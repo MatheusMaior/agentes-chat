@@ -89,7 +89,7 @@ test("layout: none without a browser the agent may use, an online computer and o
   b.s.status = { protocol: BROWSER_LAYOUT_PROTOCOL };
   expect(await b.screens.layout(b.ctx, REQUEST)).toEqual({ layout: LAYOUT });
   expect(b.calls).toEqual([
-    { op: "browser.layout", request: REQUEST, agent: { id: f.agent.id, handle: "dev", name: "Dev" } },
+    { op: "browser.layout", request: REQUEST, agent: { id: f.agent.id, handle: "dev", name: "Dev", lang: "pt-BR" } },
   ]);
 });
 
@@ -123,7 +123,7 @@ test("snapshot: the tab the run's commands go to, with the agent's sites; refusa
   expect(await b.screens.snapshot(b.ctx)).toEqual(SNAPSHOT);
   expect(b.calls.at(-1)).toEqual({
     op: "browser.snapshot",
-    agent: { id: f.agent.id, handle: "dev", name: "Dev" },
+    agent: { id: f.agent.id, handle: "dev", name: "Dev", lang: "pt-BR" },
     allowedDomains: ["shop.example"],
   });
   b.s.error = new MachineRequestError("bad_request", "The browser isn't open: open a page first");

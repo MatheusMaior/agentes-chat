@@ -49,6 +49,7 @@ import { captchaRoutes } from "./routes/app/captcha";
 import { channelRoutes } from "./routes/app/channels";
 import { chatRoutes } from "./routes/app/chat";
 import { codeSessionRoutes } from "./routes/app/code-sessions";
+import { codingRoutes } from "./routes/app/coding";
 import { connectorRoutes } from "./routes/app/connectors";
 import { customConnectorRoutes } from "./routes/app/connectors-custom";
 import { type AppDeps, agentDetailsGate, readOnlyWhileDeleting } from "./routes/app/context";
@@ -58,6 +59,7 @@ import { desktopRoutes } from "./routes/app/desktop";
 import { deviceWaitRoutes } from "./routes/app/device-waits";
 import { dmRoutes } from "./routes/app/dms";
 import { feedbackRoutes, registerFeedbackFiles, registerFeedbackInbox } from "./routes/app/feedback";
+import { fileUploadRoutes } from "./routes/app/file-uploads";
 import { firstAgentRoutes } from "./routes/app/first-agents";
 import { gifKeyRoutes } from "./routes/app/gif-key";
 import { gifRoutes } from "./routes/app/gifs";
@@ -72,6 +74,7 @@ import { liveRoutes } from "./routes/app/live";
 import { machineAccountRoutes } from "./routes/app/machine-accounts";
 import { mailRoutes } from "./routes/app/mail";
 import { managementRoutes } from "./routes/app/management";
+import { meetingRoutes } from "./routes/app/meetings";
 import { memoryRoutes } from "./routes/app/memory";
 import { missionRoutes } from "./routes/app/missions";
 import { notificationRoutes } from "./routes/app/notifications";
@@ -119,6 +122,7 @@ import { registerHelpGuide } from "./routes/help-guide";
 import { registerInstance } from "./routes/instance";
 import { registerIntegrationApi } from "./routes/integration-api";
 import { machineAppRoutes, registerMachinePublicRoutes } from "./routes/machines";
+import { registerMeetingRoutes } from "./routes/meeting-view";
 import { type AppsRouteOptions, registerAppsRoot, registerOauthRoutes } from "./routes/oauth";
 import { registerPluginTokens } from "./routes/plugin-tokens";
 import { pushRelayRoutes } from "./routes/push-relay";
@@ -286,6 +290,7 @@ export function createApp(options: AppOptions) {
     api.route("/app", referralRoutes(deps));
     api.route("/app", supportChatRoutes(deps));
     api.route("/app", artifactRoutes(deps));
+    api.route("/app", fileUploadRoutes(deps));
     api.route("/app", driveLinkRoutes(deps));
     api.route("/app", thumbRoutes(deps));
     api.route("/app", liveRoutes(deps));
@@ -296,6 +301,7 @@ export function createApp(options: AppOptions) {
     api.route("/app", missionRoutes(deps));
     // Code sessions (ADR 0215): a request in its own worktree on the agent's computer, with its conversation.
     api.route("/app", codeSessionRoutes(deps));
+    api.route("/app", codingRoutes(deps));
     api.route("/app", wikiRoutes(deps));
     api.route("/app", routineRoutes(deps));
     api.route("/app", calendarRoutes(deps));
@@ -323,6 +329,7 @@ export function createApp(options: AppOptions) {
     api.route("/app", speechKeyRoutes(deps));
     api.route("/app", voiceRoutes(deps));
     api.route("/app", callRoutes(deps));
+    api.route("/app", meetingRoutes(deps));
     api.route("/app", surfaceRoutes(deps));
     api.route("/app", viewRoutes(deps));
     api.route("/app", webhookAdminRoutes(deps));
@@ -339,6 +346,8 @@ export function createApp(options: AppOptions) {
     registerPluginTokens(api, deps);
     // A call's hidden recording viewer: its own secret, its own routes.
     registerRecorderRoutes(api, deps);
+    // The page an agent plays into an outside meeting as a guest: its own secret, its own routes.
+    registerMeetingRoutes(api, deps);
     registerConnectLinkInfo(api, deps);
     registerDesktopRoutes(
       api,
@@ -441,8 +450,9 @@ export function createApp(options: AppOptions) {
   });
   // Ties a request's failure in the log to its report, and to what the client saw (`X-Request-Id`).
   app.use("/api/*", requestId());
-  // Each route's p95 over the minute, on the operator's `GET /vitals` (`route-times.ts`, `process-health.ts`).
-  app.use("/api/*", timeRoutes);
+  // Each route's p95 and SQL statements over the minute, on the operator's `GET /vitals` (`route-times.ts`,
+  // `process-health.ts`); a slow request in the log.
+  app.use("/api/*", timeRoutes(log));
   app.use("/api/*", apiBodyLimit);
   // The apps' JSON gzipped (`http/compress.ts`): registered before the middlewares that finish an answer, so it sees
   // the answer as it leaves. Only the app's API: the operator's has its own listener.

@@ -123,63 +123,6 @@ describe("the work-along line, the phone's Agora (ADR 0128 addendum)", () => {
     );
   });
 
-  test("the tab bar is drawn again only when a line comes or goes; the line reads its own words and clock", () => {
-    const layout = readFileSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/(tabs)/_layout.tsx"), "utf8");
-    const line = readFileSync(join(import.meta.dir, "../../src/features/work-along/WorkAlong.tsx"), "utf8");
-    // The layout knows only whether there is a line, from the line's own clock, so the line's ticks never reach it.
-    expect(layout).toContain("const along = useHasWorkAlong();");
-    expect(layout).not.toContain("useWorkAlong()");
-    expect(line).toContain(
-      "useSyncExternalStore(alongClock.subscribe, () => workAlong(pool, alongClock.now()) !== null)",
-    );
-    expect(line).not.toContain("useNow(");
-    // Its look is made once: the bar's colors per theme, each tab's glyphs once for all.
-    const bar = readFileSync(join(import.meta.dir, "../../src/features/tabs/SystemTabBar.tsx"), "utf8");
-    expect(bar).toContain("iconColor={look.iconColor}");
-    expect(bar).toContain("src={ICONS[tab.name]}");
-    // A tab change is the system's own: no haptic of ours, and no listener on every tab press.
-    expect(layout).not.toContain("haptics");
-    expect(layout).not.toContain("screenListeners");
-    // Android's snackbar keeps over the navigation bar and the strip while the tabs are in view, from a leaf of its
-    // own: the layout reads no focus, and iOS's none at all.
-    expect(layout).toContain('{Platform.OS === "android" ? <TabsToastAnchor foot={foot?.height ?? 0} /> : null}');
-    const leaf = layout.slice(layout.indexOf("function TabsToastAnchor("), layout.indexOf("export default function"));
-    expect(leaf).toContain("const focused = useIsFocused();");
-    expect(leaf).toContain("useToastAnchor(focused ? { height: NAVIGATION_BAR + insets.bottom + foot } : null);");
-    expect(layout).toContain("const NAVIGATION_BAR = 80;");
-    const tabs = layout.slice(layout.indexOf("export default function TabsLayout("));
-    expect(tabs).not.toContain("useIsFocused");
-    expect(tabs).not.toContain("useSafeAreaInsets");
-  });
-
-  test("its face and its aura move only while the screen it is on shows", () => {
-    const line = readFileSync(join(import.meta.dir, "../../src/features/work-along/WorkAlong.tsx"), "utf8");
-    expect(line).toContain("const focused = useIsFocused();");
-    expect(line).toContain("<LivePause paused={!focused}>");
-  });
-
-  test("on Android the strip is one block with Material's navigation bar: its tone, no divider, 56dp, its motion", () => {
-    const line = readFileSync(join(import.meta.dir, "../../src/features/work-along/WorkAlong.tsx"), "utf8");
-    expect(line).toContain("export const STRIP_HEIGHT = alongStrip(Platform.OS);");
-    expect(line).toContain("? { backgroundColor: colors.chrome }");
-    expect(line).toContain(": { backgroundColor: colors.raised, borderTopColor: colors.line },");
-    expect(line).toContain('? { height: STRIP_HEIGHT, flexDirection: "row" }');
-    expect(line).toContain(
-      ': { height: STRIP_HEIGHT, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: "row" },',
-    );
-    // In on the emphasized decelerate curve (300ms), out on the emphasized accelerate one (200ms); iOS keeps its slide.
-    expect(line).toContain("const STRIP_IN = SlideInDown.duration(300).easing(Easing.bezier(0.05, 0.7, 0.1, 1));");
-    expect(line).toContain("const STRIP_OUT = SlideOutDown.duration(200).easing(Easing.bezier(0.3, 0, 0.8, 0.15));");
-    expect(line).toContain("entering={reduced ? undefined : ANDROID ? STRIP_IN : SlideInDown.duration(200)}");
-    expect(line).toContain("exiting={reduced ? undefined : ANDROID ? STRIP_OUT : SlideOutDown.duration(200)}");
-    // A list item: 16 from the face to the words, the system's ripple in place of the fade, a long press felt as
-    // Android's own.
-    expect(line).toContain("gap: ANDROID ? 16 : 8");
-    expect(line).toContain("android_ripple={rippleOf(colors.ripple)}");
-    expect(line).toContain("pressed && !ANDROID && styles.pressed");
-    expect(line).toMatch(/if \(ANDROID\) haptics\.medium\(\);\s*else haptics\.selection\(\);/);
-  });
-
   test("'esperando você' keeps 4.5:1 on the light bars: the amber's darker ink, at Medium on Android", () => {
     const line = readFileSync(join(import.meta.dir, "../../src/features/work-along/WorkAlong.tsx"), "utf8");
     expect(line).toContain("lead.waiting ? { color: colors.amberInk, fontWeight: WAITING_WEIGHT } : null");

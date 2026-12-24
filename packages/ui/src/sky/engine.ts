@@ -90,6 +90,11 @@ export interface SkyOptions {
   seeThrough?: boolean;
   /** Draws one frame (and again on resize/theme/options change) with no 30fps loop in between. */
   still?: boolean;
+  /**
+   * It says something is going on (an agent's voice in a call): it keeps moving behind another window or with no input
+   * for a while, as a loader does (`sight`), and stands still only out of sight, held (`holdSkies`) or with reduced motion.
+   */
+  signal?: boolean;
   /** Draws over the field (e.g. one sprite of its own) before the frame is shown. */
   after?: (frame: SkyFrame) => void;
 }
@@ -162,13 +167,15 @@ export const prefersReducedMotion = () =>
 /** Every sky held still (`holdSkies`, or nobody looking: `sight`), and what each live sky does then. */
 let held = false;
 let away = false;
+let hidden = false;
 const onHold = new Set<() => void>();
 
-const setHeld = (next: { held?: boolean; away?: boolean }) => {
-  const before = held || away;
+const setHeld = (next: { held?: boolean; away?: boolean; hidden?: boolean }) => {
+  const before = [held, away, hidden].join();
   held = next.held ?? held;
   away = next.away ?? away;
-  if (before !== (held || away)) for (const changed of onHold) changed();
+  hidden = next.hidden ?? hidden;
+  if (before !== [held, away, hidden].join()) for (const changed of onHold) changed();
 };
 
 /**
@@ -176,7 +183,7 @@ const setHeld = (next: { held?: boolean; away?: boolean }) => {
  * still, and the first input or the window coming forward moves them again. A hidden desktop window keeps running its
  * page (no throttling there), where each frame of a sky costs a core's time for nothing.
  */
-onSight((now) => setHeld({ away: now !== "present" }));
+onSight((now) => setHeld({ away: now !== "present", hidden: now === "hidden" }));
 
 /**
  * Holds every sky still, as with reduced motion: drawn once, and again on a resize or a theme change. For the Linux
@@ -189,6 +196,9 @@ export function holdSkies(hold = true) {
 }
 
 export const skiesHeld = () => held || away;
+
+/** Whether a sky stands still now: every one while held or nobody looks; one that signals only out of sight. */
+const heldNow = (signal: boolean) => (signal ? held || hidden : held || away);
 
 interface Sky {
   dirty: boolean;
@@ -244,7 +254,7 @@ export function startSky(canvas: HTMLCanvasElement, get: () => SkyOptions): () =
   if (!ctx || !parent) return () => {};
   const host: HTMLElement = parent;
   const motion = typeof window.matchMedia === "function" ? window.matchMedia(REDUCE) : null;
-  let reduced = skiesHeld() || motion?.matches === true;
+  let reduced = heldNow(get().signal === true) || motion?.matches === true;
   let w = 0;
   let h = 0;
   let px = 0;
@@ -513,7 +523,7 @@ export function startSky(canvas: HTMLCanvasElement, get: () => SkyOptions): () =
   watchTheme();
   // The setting can change while the page is open: a still sky starts moving, a moving one stops.
   const onMotion = () => {
-    reduced = skiesHeld() || motion?.matches === true;
+    reduced = heldNow(get().signal === true) || motion?.matches === true;
     sky.dirty = true;
     wake();
   };

@@ -388,16 +388,18 @@ describe("the team card", () => {
       .map((s) => s.scope);
   };
 
-  test("an admin's team gets every connected app at Ler e escrever, as every agent has it", async () => {
+  test("an admin's team gets every connected app at Ler e escrever, as every agent has it; its card lists them", async () => {
     f = await setup({ rightHand: true });
     const github = await connectGithub(f);
     const out = await call(f, await lodiRun(f, f.owner.id, "monta o time"), PROPOSE_TEAM_TOOL, TEAM);
     const id = (out.data as { actionCard: { messageId: string } }).actionCard.messageId;
-    expect((await createTeam({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, id)).card.state).toBe("created");
+    const made = await createTeam({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, id);
+    expect(made.card.state).toBe("created");
+    expect(made.card.params.apps).toEqual(["GitHub"]);
     expect(await grantsOn(f, "iara", github)).toEqual(["connector:*"]);
   });
 
-  test("a member's team starts without access (ADR 0085 §5)", async () => {
+  test("a member's team starts without access (ADR 0085 §5); its card lists no apps", async () => {
     f = await setup({ rightHand: true });
     const github = await connectGithub(f);
     const member = await addMember(f.db, f.org.id, "member");
@@ -405,7 +407,9 @@ describe("the team card", () => {
     await setMemberRoles(f.db, f.owner.id, f.org.id, member.id, [makers.id]);
     const out = await call(f, await lodiRun(f, member.id, "monta o time"), PROPOSE_TEAM_TOOL, TEAM);
     const id = (out.data as { actionCard: { messageId: string } }).actionCard.messageId;
-    expect((await createTeam({ db: f.db, pubsub: f.pubsub }, member.id, f.org.id, id)).card.state).toBe("created");
+    const made = await createTeam({ db: f.db, pubsub: f.pubsub }, member.id, f.org.id, id);
+    expect(made.card.state).toBe("created");
+    expect(made.card.params.apps).toEqual([]);
     expect(await grantsOn(f, "iara", github)).toEqual([]);
   });
 

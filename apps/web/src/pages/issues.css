@@ -1225,6 +1225,55 @@ html:not([data-pointer]) .issues-dest:focus-visible {
 .issue-description {
   margin: 0;
 }
+.issue-description--editing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+/* The description reads as a short page, in the wiki's prose (its editor too) a step under a page's sizes. A single line
+   break the text has stays one. */
+.issue-description.wiki-prose .md,
+.issue-description .wiki-prose .md {
+  gap: 0;
+  font-size: var(--text-base);
+  line-height: 1.6;
+}
+.issue-description.wiki-prose .md > *,
+.issue-description .wiki-prose .md > * {
+  margin: 0 0 var(--space-2);
+}
+.issue-description.wiki-prose .md > :last-child {
+  margin-bottom: 0;
+}
+.issue-description.wiki-prose .md h2,
+.issue-description .wiki-prose .md h2 {
+  margin: var(--space-6) 0 var(--space-2);
+  font-size: var(--text-h2);
+}
+.issue-description.wiki-prose .md :is(h3, h4),
+.issue-description .wiki-prose .md :is(h3, h4) {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: var(--text-lg);
+}
+.issue-description.wiki-prose .md > :is(h2, h3, h4):first-child,
+.issue-description .wiki-prose .md > :is(h2, h3, h4):first-child {
+  margin-top: 0;
+}
+.issue-description.wiki-prose .md p {
+  white-space: pre-line;
+}
+/* A list's markers and a checklist's boxes start on the words' edge, as the message look had them. */
+.issue-description.wiki-prose .md :is(ul, ol):not(.md__task > *),
+.issue-description .wiki-prose .md :is(ul, ol):not(.md__task > *) {
+  padding-left: 1.2em;
+}
+.issue-description__editor .wiki-bar {
+  justify-content: flex-start;
+  margin: 0 0 var(--space-1);
+}
+.issue-description__editor .wiki-rich {
+  min-height: 96px;
+}
 .issue-criterion {
   display: flex;
   align-items: flex-start;

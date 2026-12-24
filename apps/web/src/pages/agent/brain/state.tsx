@@ -1,11 +1,4 @@
-import type {
-  AgentBrain,
-  BrainKind,
-  Credential,
-  MachineAccount,
-  MachineAccountKind,
-  PlanUsage,
-} from "@agenteschat/client";
+import type { AgentBrain, BrainKind, MachineAccount, MachineAccountKind, PlanUsage } from "@agenteschat/client";
 import {
   useAiAccounts,
   useComputerSetup,
@@ -25,6 +18,7 @@ import {
   ownSignInGoesFirst,
   ownSignInListed,
   ownSignInName,
+  ownSignInReady,
   ownSignInTitle,
   signInOf,
   unnamedAccount,
@@ -40,11 +34,8 @@ import { machineTitle } from "@agenteschat/client/lib/machines";
 import {
   type AiChoice,
   aiChoiceOf,
-  dimmedLine,
   gateLine,
   kindOf,
-  type PlanChoice,
-  planGate,
   planHoldOf,
   planLabel,
   planMark,
@@ -105,8 +96,6 @@ export interface BrainRow extends HaveItem {
   account?: MachineAccount;
   /** A key row's credential, or `DEFAULT_KEY`; none: whatever key the agent has. */
   keyId?: string;
-  /** A key just saved in "Add account": not in the fetched keys yet. */
-  credential?: Credential;
   act: RowAct;
   current: boolean;
   /** Someone else's plan: its owner hears of it by email. */
@@ -118,7 +107,7 @@ export interface BrainRow extends HaveItem {
 
 export function useBrainState(view: AgentBrain, opts: { added: readonly MachineAccount[]; signingIn: boolean }) {
   const { t, i18n } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const { agent, g, saved, can, ownerFirst } = useAgentEdit();
   const work = useWork();
   const rename = useRenameAccount();
@@ -142,10 +131,18 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     machineTitle(computerRow ?? { name: view.computer?.name ?? "" }, t("machines.host.label")),
   );
 
+  // What thinks for the agent with `k` on a computer: on its own, its owner's active account or that computer's own
+  // sign-in for it; elsewhere, its owner's own computer with that CLI signed in (only they see that it is).
+  const usableOn = (k: MachineAccountKind) => (machineId: string) => {
+    if (machineId === work.machineId)
+      return ownSignInReady(view, agentRow, k) || listed.some((a) => a.kind === k && a.status === "active");
+    const row = rowOf(machineId);
+    return agent.ownerUserId === me.user.id && row?.mine === true && row.own?.[k] !== undefined;
+  };
   // A coding plan thinks through Claude Code on the agent's computer, where its key is: it never moves.
   const homeOf = (c: AiChoice) => {
     if (c === "key") return null;
-    if (!isPlanId(c)) return homeFor(kindOf(c), work.machineId, machines);
+    if (!isPlanId(c)) return homeFor(kindOf(c), work.machineId, machines, usableOn(kindOf(c)));
     const here = machines.find((m) => m.machineId === work.machineId);
     return here?.options.some((o) => o.kind === "claude_code" && o.available) ? here : null;
   };
@@ -232,17 +229,6 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
       })?.text ?? null
     );
   };
-
-  /**
-   * Why a plan can't sign in on the agent's computer yet ("Add account"), in Connect an AI's words: no computer, it
-   * is offline, its CLI isn't there or is off, the app there is too old.
-   */
-  const addGate = (c: PlanChoice) =>
-    dimmedLine(
-      t,
-      planGate({ choice: c, edition, setup: computerSetup, brain: view, computer: agentRow, standing: org.standing }),
-      { edition, kind: kindOf(c), computer: computerName, machine: computerRow ?? null },
-    );
 
   // ── the rows ──
   const mine = { key: "mine", label: t("connectAi.chat.mine") };
@@ -532,7 +518,6 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     homeOf,
     side,
     reason,
-    addGate,
     agentRow,
     allAccounts,
     listed,

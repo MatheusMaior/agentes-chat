@@ -652,6 +652,7 @@ export function TokenDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [reauth, setReauth] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const qc = useQueryClient();
   const signInAgain = useSignInAgain(qc.getQueryData<Me | null>(keys.me)?.user.email ?? "");
   if (secret) {
@@ -719,7 +720,7 @@ export function TokenDialog({ onClose }: { onClose: () => void }) {
           );
         }}
       >
-        <Locked when={createToken.isPending}>
+        <Locked when={createToken.isPending || signingIn}>
           <DialogBody className="apps-token">
             <Field label={t("apps.tokens.name")} id="apps-token-name">
               <Input
@@ -759,11 +760,20 @@ export function TokenDialog({ onClose }: { onClose: () => void }) {
           </DialogBody>
         </Locked>
         <DialogFooter>
-          <Button type="button" onClick={onClose}>
+          <Button type="button" onClick={onClose} disabled={signingIn}>
             {t("common.cancel")}
           </Button>
           {reauth ? (
-            <Button type="button" variant="primary" onClick={() => void signInAgain()}>
+            <Button
+              type="button"
+              variant="primary"
+              loading={signingIn}
+              disabled={signingIn}
+              onClick={() => {
+                setSigningIn(true);
+                signInAgain().catch(() => setSigningIn(false));
+              }}
+            >
               {t("proof.signInButton")}
             </Button>
           ) : (

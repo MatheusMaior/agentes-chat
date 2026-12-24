@@ -86,6 +86,24 @@ export function namesAndMore(names: readonly string[], said = NAMES_SAID) {
   return { names: names.slice(0, said), more: names.length - said };
 }
 
+/** How many apps an agent's line names before "and N more". */
+export const APPS_SAID = 3;
+
+/** An app's name that fits any line keeps to one ("Google Drive"); a longer one may wrap at its spaces. */
+const unbroken = (name: string) => (name.length <= 24 ? name.replaceAll(" ", "\u00a0") : name);
+
+/**
+ * What an agent's line in Settings › Agents and access says of the workspace's `total` apps: the ones it uses by name,
+ * those past the line's room counted, or that it uses every one (only when they are more than the line names).
+ */
+export function appsInUseText(t: TFunction, used: readonly string[], total: number) {
+  if (used.length === 0) return t("access.uses.none");
+  const said = namesAndMore(used, APPS_SAID);
+  if (said.more > 0 && used.length >= total) return t("access.uses.all", { count: total });
+  const names = said.names.map(unbroken).join(", ");
+  return said.more > 0 ? t("access.uses.more", { names, count: said.more }) : names;
+}
+
 /**
  * Who can use a connection, as its connect's last step left it: every agent, a few by name, or none ("Ana e Bia
  * podem usar."). `names`: the agents that have it; `total`: how many the person could give it to.

@@ -7,7 +7,14 @@
  * (§2): agents get one only through `releaseVaultLogin`/`releaseVaultKeys`, on their way into a box sealed for their
  * own computer.
  */
-import type { KeyWrapper, PubSub, VaultMatch, VaultOriginRule, VaultSources } from "@agenteschat/adapters";
+import type {
+  KeyWrapper,
+  PubSub,
+  VaultLeftOutReason,
+  VaultMatch,
+  VaultOriginRule,
+  VaultSources,
+} from "@agenteschat/adapters";
 import type { Database } from "@agenteschat/db";
 
 export type { VaultMatch, VaultOriginRule } from "@agenteschat/adapters";
@@ -148,6 +155,8 @@ export interface VaultConnection {
   status: VaultConnectionStatus;
   errorCode: string | null;
   itemCount: number;
+  /** How many items where it reads its last sync had to leave out, and why (null: none). */
+  leftOut: { count: number; reason: VaultLeftOutReason } | null;
   syncedAt: string | null;
   can: { edit: boolean };
 }

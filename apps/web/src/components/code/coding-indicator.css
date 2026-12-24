@@ -1,0 +1,19 @@
+.coding-status {
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.coding-status[data-tone="attention"] {
+  color: var(--attention);
+}
+.coding-status[data-tone="active"] {
+  color: var(--info);
+}
+.coding-status[data-tone="success"] {
+  color: var(--ok);
+}
+.coding-status[data-tone="danger"] {
+  color: var(--danger);
+}

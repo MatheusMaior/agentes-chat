@@ -1342,6 +1342,12 @@ html:not([data-pointer]) .ib-row:focus-visible {
   margin-inline: 0;
   padding-inline: 0;
 }
+/* What a question refers to: on the page's edge, at the page's reading size. */
+.ib .ib-read .rq-said {
+  padding-inline: 0;
+  font-size: var(--text-base);
+  line-height: 22px;
+}
 .ib .ib-read .rq__well {
   margin-top: 20px;
   padding-block: 16px;

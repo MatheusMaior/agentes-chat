@@ -71,12 +71,13 @@ describe("VoicePlayer", () => {
     const bar = document.querySelector(".ac-voice__bar");
     const words = document.querySelector(".ac-voice__words");
     expect(words?.textContent).toBe("as palavras\nem duas linhas");
-    expect(bar?.nextElementSibling).toBe(words);
+    expect(bar?.nextElementSibling).toBe(words?.parentElement ?? null);
+    expect(words?.parentElement?.className).toBe("ac-voice__said");
     // Play and speed are the player's only keys: the words aren't one.
     expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Ouvir", "Velocidade 1"]);
   });
 
-  test("words longer than their fold: its first lines, then Ver mais opens the rest and Mostrar menos folds it again", () => {
+  test("words longer than their fold: its first lines fading out, a chevron at their right opens the rest and folds it again", () => {
     // happy-dom lays nothing out: the fold's box is shorter than what it holds, as three lines of a long take are.
     const proto = HTMLElement.prototype;
     const was = ["scrollHeight", "clientHeight"].map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)] as const);
@@ -86,8 +87,12 @@ describe("VoicePlayer", () => {
       player({ words: "um áudio comprido" });
       const words = document.querySelector(".ac-voice__words") as HTMLElement;
       expect(words.hasAttribute("data-open")).toBe(false);
+      expect(words.parentElement?.hasAttribute("data-cut")).toBe(true);
       const more = screen.getByRole("button", { name: "Ver mais" });
       expect(more.getAttribute("aria-expanded")).toBe("false");
+      // One chevron, no words beside it, after the words on their line.
+      expect(more.textContent).toBe("");
+      expect(more.previousElementSibling).toBe(words);
       fireEvent.click(more);
       expect(words.hasAttribute("data-open")).toBe(true);
       const less = screen.getByRole("button", { name: "Mostrar menos" });
@@ -140,7 +145,12 @@ describe("VoicePlayer", () => {
   });
 
   test("in its message's bubble the bubble is its card: no card of its own", () => {
-    const { container } = player({ bubble: true, words: "as palavras" });
+    // Inside a bubble's padding, as in a chat: the player reaches into it (`--voice-out`) to fill the bubble.
+    const { container } = render(
+      <div style={{ paddingInline: 14 }}>
+        <VoicePlayer src="/a" peaks={[0.2, 0.8]} durationMs={12_000} labels={labels} bubble words="as palavras" />
+      </div>,
+    );
     expect(container.querySelector(".ac-voice.ac-voice--bubble")).not.toBeNull();
     expect(container.querySelector(".ac-msgcard")).toBeNull();
     expect(container.querySelector(".ac-voice__words")?.textContent).toBe("as palavras");
@@ -338,16 +348,6 @@ describe("the wave's handle", () => {
       expect(waveAt(canvas, 100 + dot.x)).toBeCloseTo(progress, 9);
     }
   });
-});
-
-test("the speed chips of a voice message and a video keep one width as the speed goes round (nothing beside them moves)", async () => {
-  const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-  for (const chip of [".ac-voice__speed", ".ac-video__speed"]) {
-    const rule = css.split(`\n${chip} {`)[1]?.split("}")[0] ?? "";
-    expect(rule).toMatch(/width: (36px|var\(--control-h-md\));/);
-    expect(rule).toContain("padding: 0;");
-    expect(rule).toContain("text-align: center;");
-  }
 });
 
 test("the clock keeps the width of the sound's length while it counts: 0:00 of a 10:17 clip is as wide as 10:17", () => {

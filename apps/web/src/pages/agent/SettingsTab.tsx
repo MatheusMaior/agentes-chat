@@ -66,6 +66,7 @@ import {
 } from "@/lib/agent-edit";
 import { BLANK_LOOK, cleanHandle } from "@/lib/new-agent";
 import { BrakesCard } from "./BrakesCard";
+import { CodingSettings } from "./CodingSettings";
 import { CardHead, useAgentEdit, WasLine } from "./context";
 import { ReadOnlyNote, useVisibleChannels } from "./pieces";
 
@@ -450,6 +451,7 @@ export function SettingsTab({
                   }
                 />
               )}
+              {admin && <CodingSettings key={agent.id} />}
               <AgentSecretsList agent={agent} editable={admin} />
             </Section>
           )}

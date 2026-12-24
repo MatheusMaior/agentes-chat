@@ -174,15 +174,6 @@
     "onlyOwnerRole": "決められるのは{{role}}ロールを持つ人か管理者だけです。",
     "onlyAdmins": "決定できるのは管理者だけです。",
     "notFound": "このリクエストは存在しないか、表示する権限がありません。",
-    "trait": {
-      "production": "全員向け、本番環境",
-      "irreversible": "元に戻せません",
-      "reversible": "元に戻せます",
-      "external": "社外に出ます",
-      "externalPersonal": "ワークスペースの外に出ます",
-      "unsent": "何も送信されません",
-      "deletable": "削除できます"
-    },
     "status": {
       "approved": "すでに承認済みです。",
       "refused": "すでに却下済みです。",
@@ -388,8 +379,6 @@
     "stopped": {
       "by": "{{name}}がここで停止",
       "plain": "ここで停止",
-      "limit": "ステップの上限に達しました",
-      "stuck": "行き詰まったため停止しました",
       "continue": "続ける",
       "failed": "続けられませんでした。もう一度お試しください。"
     },
@@ -925,6 +914,7 @@
       "plan_lent_female_other": "{{names}}があなたの {{plan}} プランを{{agent}}に接続しました",
       "plan_serves_other": "あなたの{{plan}}は workspace 全体で使えるようになりました",
       "plan_model_dropped_other": "{{model}}が{{plan}}から外れました。{{names}}は当面{{runs}}を使います",
+      "audience_narrowed_other": "{{names}} と話せるのは今はあなただけです。ほかの人のプランが外れました",
       "computer_disk_full_other": "コンピューターのディスクがほぼいっぱいです",
       "computer_no_chrome_other": "コンピューターにGoogle Chromeが必要です。google.com/chromeからダウンロードしてください",
       "computer_down_other": "コンピューターが応答していません",
@@ -1022,9 +1012,11 @@
       "apps": "AIアプリ, MCP",
       "computers": "デバイス, マシン, コンピュータ, スマホ",
       "storage": "ファイル, S3, ストレージ",
+      "captcha": "captcha, 検証, ブラウザ, HTTPS, 利用枠",
       "import": "エクスポート, インポート, 移行",
       "audit": "ログ, 履歴",
-      "captcha": "captcha, 検証, ブラウザ, HTTPS, 利用枠"
+      "contact": "ヘルプ, サポート, お問い合わせ, 質問, チャット",
+      "feedback": "バグ, 問題, アイデア, 提案, 報告"
     }
   },
   "homeLayout": {
@@ -1092,6 +1084,9 @@
     "edit": "編集",
     "status": "ステータス",
     "workspace": "ワークスペース",
+    "help": "ヘルプ",
+    "helpCenter": "ヘルプセンター",
+    "whatsNew": "新機能",
     "workspaceMore_other": "ほか{{count}}個",
     "workspaceMoreElsewhere_other": "ほか{{count}}個（別のサーバー）",
     "workspaceMoreServers_other": "ほか{{count}}個（複数の別サーバー）",
@@ -2196,7 +2191,6 @@
     "dontRunTitle": "このリクエストを実行しませんか？",
     "dontRunText": "キャンセルされ、上限が戻っても実行されません。",
     "change": "変更",
-    "how": "接続方法",
     "whose": "誰のキーか",
     "meanwhile": "それまでの間、エージェントはAPIキーで考えることができます。",
     "failed": "このキーを保存できませんでした。正しいか確認して、もう一度お試しください。",
@@ -2210,13 +2204,7 @@
     "audience": "応答する相手",
     "audience_female": "応答する相手",
     "another": "別のAI",
-    "question": "{{name}}は何を使って考えますか？",
-    "questionAny": "エージェントは何を使って考えますか？",
-    "planRow": "自分のAIプラン",
-    "planRowSub": "エージェントのコンピューターでログイン、キー不要",
-    "keyRow": "キー",
-    "keyRowSub": "使った分だけ、提供元に直接支払います",
-    "stepOf": "{{step}}/{{total}}",
+    "whoUses": "このAIを使うエージェント",
     "useOn": "{{name}}で使う",
     "useOn_female": "{{name}}で使う"
   },
@@ -2262,7 +2250,7 @@
       "toolsHowOwner": "ツールをタップしてオン・オフを切り替えます。",
       "agents": "エージェント",
       "seeScreen": "画面を見る",
-      "specs": "CPU {{cpus}}個 · {{memoryGb}} GB · ディスク {{diskGb}} GB",
+      "specs": "CPU {{cpus}}個 · {{memoryGb}} GB · ストレージ {{storage}}",
       "folders": "フォルダ",
       "toolsOn_other": "{{count}}個オン",
       "toolsNone": "オンなし",
@@ -2287,7 +2275,7 @@
       "browserOnly": "{{sites}}のみ",
       "browserHelping": "人が操作中",
       "version": "バージョン",
-      "disk": "ディスク"
+      "disk": "ストレージ"
     },
     "import": {
       "preparing": "ファイルを準備中…",
@@ -2703,7 +2691,10 @@
       "share1": "チーム",
       "share2": "個人",
       "share3": "企業",
-      "share4": "無料"
+      "share4": "無料",
+      "customUnit": "日",
+      "customCaption": "最高記録: {record}日",
+      "customButton": "リセット"
     },
     "formatAuto": "{{name}}が最適なものを選びます",
     "newWidget": {
@@ -3090,8 +3081,6 @@
     }
   },
   "aiHub": {
-    "accounts": "アカウント",
-    "accountsHint": "このワークスペースのすべてのプランとAPIキー(接続した人を問わず)。アカウントをタップすると、上限と使える人を確認できます。",
     "order": "使用順",
     "orderSub": "上限に達すると、エージェントは次のアカウントで続けます。",
     "skipped": "スキップ",
@@ -3148,7 +3137,9 @@
     "on": "オン",
     "codeText": "そこで開くメッセージを送信して、ここに戻ってください。",
     "openFailed": "この端末で{{surface}}を開けませんでした。下のコードを送信してください。",
-    "orType": "またはこのコードを送信"
+    "orType": "またはこのコードを送信",
+    "appCodeText": "開いたページで{{surface}}にログインしてから、ここに戻ってください。",
+    "appOpenFailed": "このスマートフォンでページを開けませんでした。もう一度試すか、パソコンから連携してください。"
   },
   "arrival": {
     "ai": {
@@ -3208,6 +3199,9 @@
     "returnToCall": "通話に戻る",
     "returnToCallIn": "{{place}}の通話に戻る",
     "liveHere_other": "ここで{{count}}人が通話中です",
+    "liveIn_other": "{{count}}人が通話中です",
+    "inElsewhere": "別のデバイスでこの通話に参加中です",
+    "inElsewhereHome": "別のデバイスで通話に参加中です",
     "minimize": "通話を最小化",
     "openChat": "チャットを開く",
     "mute": "ミュート",
@@ -3234,6 +3228,7 @@
     "connecting": "接続中",
     "reconnecting": "再接続中",
     "micBlocked": "マイクがブロックされているため、誰にも聞こえていません。設定で許可してください。",
+    "micTroubleBody": "マイクがふさがれていないか、ヘッドセット側でミュートになっていないか確認して、もう一度お試しください。",
     "openSettings": "設定を開く",
     "cameraBlocked": "カメラがブロックされています。オンにするには設定で許可してください。",
     "stillHereTitle": "まだいますか？",
@@ -3263,6 +3258,7 @@
     "channelDescription": "あなたへの着信",
     "recap": {
       "title": "通話のまとめ",
+      "outside": "外部の会議",
       "meta_other": "{{count}}分 · 通話に{{people}}人",
       "minutes_other": "{{count}}分",
       "seconds_other": "{{count}}秒",
@@ -3314,6 +3310,46 @@
         "upload": "動画をDriveに保存できませんでした。",
         "disk": "録画サーバーの空き容量がなくなったため、この通話の動画はありません。",
         "storage": "ワークスペースのファイルストレージが動画を受け付けませんでした。管理者が 設定 › ストレージ で確認できます。"
+      }
+    },
+    "meeting": {
+      "starting": "Lodiが向かっています",
+      "waiting": "Lodiが参加をリクエストしています。主催者の許可が必要です。",
+      "admit": {
+        "meet": "Meetで参加者の一覧を開き、リスクの可能性がある人の欄でLodi AIの横の⋮を押して、参加を許可してください。",
+        "teams": "Teamsで参加者の一覧を開き、Lodi AIの参加を許可してください。脅威の可能性がある人の欄も確認してください。"
+      },
+      "in": "Lodiは会議に参加中です",
+      "sees": {
+        "file": "会議に「{{title}}」が表示されています",
+        "someFile": "会議にファイルが表示されています",
+        "screen": "会議に{{name}}の画面が表示されています",
+        "someScreen": "会議にエージェントの画面が表示されています"
+      },
+      "stopShowing": "表示をやめる",
+      "again": "もう一度リクエスト",
+      "otherLink": "別のリンクを送る",
+      "sameLink": "リンクをもう一度送る",
+      "copySetting": "設定の名前をコピー",
+      "otherWorks": "{{place}}のリンクなら参加できます。",
+      "ended": {
+        "not_admitted": "Lodiの参加が許可されませんでした",
+        "refused_by_host": "主催者が参加を断りました",
+        "refused_by_platform": "主催者に届く前に{{place}}がLodiを断りました",
+        "sign_in_needed": "この会議はログインした人だけが参加できるため、Lodiは参加できません",
+        "check_needed": "この会議で人にしかできない確認を求められたため、Lodiは退出しました",
+        "bots_blocked": "この会社はAIのゲストを受け入れていません。先方のTeams管理者が変更できます。",
+        "removed": "Lodiは会議から外されました",
+        "meeting_ended": "会議が終了しました",
+        "asked_to_leave": "Lodiは退出を求められました",
+        "alone": "全員が退出したため、Lodiも退出しました",
+        "quiet": "15分間誰も話さなかったため、Lodiは退出しました",
+        "time_limit": "3時間が経ったため、Lodiは退出しました",
+        "lost": "Lodiの接続が切れました",
+        "page_changed": "Lodiは{{place}}に入れませんでした。現在対応しています。",
+        "left": "Lodiは会議から退出しました",
+        "canceled": "Lodiは参加のリクエストをやめました",
+        "other": "Lodiは会議に参加していません"
       }
     },
     "voice": {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -243,5 +243,123 @@ describe("a saved copy's newest 50", () => {
     await up(layout());
     expect(shown()).toEqual([0, 249]);
     await c.release("latest");
+  }, 15_000);
+});
+
+describe("the round button from far up", () => {
+  // The test DOM asks for reduced motion: these glide.
+  let media: { mockRestore(): void } | undefined;
+  beforeEach(() => {
+    const real = window.matchMedia.bind(window);
+    media = spyOn(window, "matchMedia").mockImplementation((query: string) =>
+      query.includes("reduce")
+        ? ({
+            matches: false,
+            media: query,
+            addEventListener() {},
+            removeEventListener() {},
+          } as unknown as MediaQueryList)
+        : real(query),
+    );
+  });
+  afterEach(() => media?.mockRestore());
+  /** The list's glides: where each started and where it was headed. */
+  function glides(list: HTMLElement) {
+    const seen: { from: number; to: number }[] = [];
+    list.scrollTo = ((o: ScrollToOptions) => {
+      if (o.behavior === "smooth") seen.push({ from: list.scrollTop, to: o.top ?? 0 });
+    }) as typeof list.scrollTo;
+    return seen;
+  }
+
+  test("300 messages up: back to the latest page with no page read, a screen above its end, and one glide down", async () => {
+    const c = longChannel(400);
+    await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: c.api });
+    await settle(10);
+    const list = layout();
+    for (let i = 0; i < 20 && (shown()[0] ?? 0) > 100; i++) await up(list);
+    expect(shown()).toEqual([100, 399]);
+    const seen = glides(list);
+    const readsBefore = c.reads.length;
+    await act(async () => fireEvent.click(toLatest()));
+    await settle(6);
+    expect(shown()).toEqual([300, 399]);
+    // At most the latest page again: no chain of newer pages on the way down.
+    expect(c.reads.slice(readsBefore).filter((r) => r !== "latest")).toEqual([]);
+    expect(c.reads.slice(readsBefore).length).toBeLessThanOrEqual(1);
+    expect(seen).toEqual([{ from: list.scrollHeight - 2 * 500, to: list.scrollHeight }]);
+  }, 15_000);
+
+  test("away from the latest page (opened at a message far back): no newer page read on the way", async () => {
+    const c = longChannel(400);
+    await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}?m=far-150`, { api: c.api });
+    await waitFor(() => expect(row("far-150")).not.toBeNull(), { timeout: 4000 });
+    await settle(6);
+    const list = layout();
+    const seen = glides(list);
+    const readsBefore = c.reads.length;
+    await act(async () => fireEvent.click(toLatest()));
+    await settle(6);
+    expect(shown()).toEqual([300, 399]);
+    expect(c.reads.slice(readsBefore).filter((r) => r === "after" || r === "before")).toEqual([]);
+    // The rows' effect may glide too, in the same commit (a new last row, once the page has settled): the leap's glide
+    // runs last and wins.
+    expect(seen.at(-1)).toEqual({ from: list.scrollHeight - 2 * 500, to: list.scrollHeight });
+  }, 15_000);
+
+  test("a little above the end: it glides from where it is", async () => {
+    const c = longChannel(400);
+    await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: c.api });
+    await settle(10);
+    const list = layout();
+    const rows = shown();
+    const from = list.scrollHeight - 500 - 600;
+    await act(async () => {
+      list.scrollTop = from;
+      fireEvent.wheel(list, { deltaY: -120 });
+      fireEvent.scroll(list);
+    });
+    await settle(4);
+    const seen = glides(list);
+    await act(async () => fireEvent.click(toLatest()));
+    await settle(6);
+    expect(shown()).toEqual(rows);
+    expect(seen).toEqual([{ from, to: list.scrollHeight }]);
+  }, 15_000);
+});
+
+describe("opened with a new reply in a thread and nothing new at the end", () => {
+  /** #general read to its end, then a reply from someone else under `root`; Threads lists that thread. */
+  function threadReplied(root: number) {
+    const c = longChannel(400);
+    const reply = { ...far(1000), id: "reply", threadId: `far-${root}` };
+    c.state.messages.push(reply);
+    const general = c.state.channels.find((x) => x.id === GENERAL_ID);
+    if (general) Object.assign(general, { unreadCount: 1, lastReadAt: new Date(START + 500_000).toISOString() });
+    const real = c.api.threads.inChannel;
+    c.api.threads.inChannel = async (orgId, channelId, filters) =>
+      channelId === GENERAL_ID && filters?.tab !== "archived"
+        ? { threads: [await c.api.threads.get(orgId, `far-${root}`)], nextCursor: null }
+        : real(orgId, channelId, filters);
+    return c;
+  }
+
+  test("a root older than the latest page: it opens at its end, with no page read around that root", async () => {
+    const c = threadReplied(5);
+    await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: c.api });
+    await settle(12);
+    layout();
+    await settle(6);
+    expect(c.reads).not.toContain("around");
+    expect(row("far-5")).toBeNull();
+    expect(row("far-399")).not.toBeNull();
+  }, 15_000);
+
+  test("a root in the latest page: still brought into view, from the rows already there", async () => {
+    const c = threadReplied(390);
+    await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: c.api });
+    await settle(12);
+    expect(c.reads).not.toContain("around");
+    expect(row("far-390")).not.toBeNull();
   }, 15_000);
 });

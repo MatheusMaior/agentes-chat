@@ -1,23 +1,12 @@
 import type { AiRouting, Credential, JevKey } from "@agenteschat/client";
-import {
-  instanceQuery,
-  useAiStatus,
-  useCheckJevKey,
-  useCredentials,
-  useJevKey,
-  useModelLabel,
-  useRemoveJevKey,
-  useSaveJevKey,
-} from "@agenteschat/client";
+import { useCheckJevKey, useCredentials, useJevKey, useRemoveJevKey, useSaveJevKey } from "@agenteschat/client";
 import { errorCode, errorText } from "@agenteschat/client/lib/errors";
 import { formatDecimal, formatUsd } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import { keyLooksValid } from "@agenteschat/client/lib/providers";
-import { routingLineOf } from "@agenteschat/client/lib/routing";
 import {
   Button,
   Card,
-  CardHeader,
   Chip,
   type ChipTone,
   codeAndBold,
@@ -33,19 +22,16 @@ import {
   ProviderLogo,
   SettingNote,
 } from "@agenteschat/ui";
-import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { Fragment, type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useApi } from "@/api/context";
 import { HelpLink } from "@/components/HelpLink";
 import { useOrg } from "@/components/org-context";
 import { OpenPage, Step, StepTitle } from "./AddAccountFlow";
 
 /*
- * Who picks the agents for a message nobody mentioned (ADR 0074), and Jev on a self-hosted server (ADR 0073):
- * Settings › AI accounts says who picks now, and the installation's owner sets up Jev's key under it, paid at
- * TypeSafe or through OpenRouter (§9). The setup asks for the same key once, with the same steps.
+ * Jev on a self-hosted server (ADR 0073): in Settings › AI accounts the installation's owner sets up Jev's key, paid
+ * at TypeSafe or through OpenRouter (§9). The setup asks for the same key once, with the same steps.
  */
 
 /** TypeSafe's console: where an account is made and credit is added, and where its keys are made. */
@@ -222,34 +208,15 @@ export function JevSteps({
 }
 
 /**
- * Settings › AI accounts, after Provider keys: who picks the agents for a message nobody mentioned, for admins, and
- * under it Jev's key for the installation's owner on a self-hosted server (the API answers null to everyone else).
+ * Settings › AI accounts, after Provider keys: Jev's key, for the installation's owner on a self-hosted server (the
+ * API answers null to everyone else).
  */
-export function WhoPicksSection() {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const admin = can(org, "manage_credentials");
+export function JevSection() {
   const jev = useJevKey();
-  // The server's owner gets Jev's card where they aren't an admin too, and its reasons follow who picks.
-  const status = useAiStatus(org.id, admin || Boolean(jev.data));
-  const modelLabel = useModelLabel();
-  // The note asks for a provider key: never on agentes.chat Cloud, where a workspace is not asked for one.
-  const cloud = useQuery(instanceQuery(useApi())).data?.cloud;
-  const line = admin ? routingLineOf(status.data, modelLabel) : null;
-  if (!line && !jev.data) return null;
+  if (!jev.data) return null;
   return (
-    <Card aria-labelledby="sec-routing" className="who-card">
-      <CardHeader
-        id="sec-routing"
-        icon="agent"
-        title={t("routing.title")}
-        action={<HelpLink slug="who-answers">{t("routing.how")}</HelpLink>}
-      />
-      {line && <p className="who-line">{t(line.key, line.params)}</p>}
-      {line && status.data?.reflection === false && cloud === false && (
-        <p className="who-line">{t("routing.reflectionOff")}</p>
-      )}
-      {jev.data && <JevCard />}
+    <Card>
+      <JevCard />
     </Card>
   );
 }

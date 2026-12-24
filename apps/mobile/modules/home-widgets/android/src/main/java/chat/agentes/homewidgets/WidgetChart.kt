@@ -53,8 +53,10 @@ private fun tint(color: Int): Paint {
   return Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) }
 }
 
+/** `tones`: a look's ground, ink and muted words in place of the surface's (ADR 0324 §7). */
 internal fun drawChart(
-  context: Context, chart: JSONObject, color: Int, shade: Int, width: Int, height: Int, labeled: Boolean
+  context: Context, chart: JSONObject, color: Int, shade: Int, width: Int, height: Int, labeled: Boolean,
+  tones: Tones? = null,
 ): Bitmap? {
   val points = chart.optJSONArray("points") ?: return null
   val n = points.length()
@@ -106,7 +108,7 @@ internal fun drawChart(
       ink.strokeJoin = Paint.Join.ROUND
       canvas.drawPath(path, ink)
       ink.style = Paint.Style.FILL
-      ink.color = context.getColor(R.color.home_widget_surface)
+      ink.color = tones?.ground ?: context.getColor(R.color.home_widget_surface)
       canvas.drawRect(w - 13, last - 5, w - 3, last + 5, ink)
       ink.color = color
       canvas.drawRect(w - 11.5f, last - 3.5f, w - 4.5f, last + 3.5f, ink)
@@ -118,8 +120,8 @@ internal fun drawChart(
       val text = readingPaint(scale)
       val labels = chart.optJSONArray("labels")
       val readings = chart.optJSONArray("readings")
-      val dark = context.getColor(R.color.home_widget_ink)
-      val muted = context.getColor(R.color.home_widget_muted)
+      val dark = tones?.ink ?: context.getColor(R.color.home_widget_ink)
+      val muted = tones?.muted ?: context.getColor(R.color.home_widget_muted)
       val focus = chart.optInt("focus", -1)
       val head = if (labeled) 18 * scale else 1f
       val foot = if (labeled) (if (zero > 0) 36 else 20) * scale else 1f

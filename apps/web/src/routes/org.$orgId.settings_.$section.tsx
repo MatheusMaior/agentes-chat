@@ -42,6 +42,14 @@ export const Route = createFileRoute("/org/$orgId/settings_/$section")({
             search: { install: search.install, connected: search.connected, agent: search.agent },
             replace: true,
           });
+    // Linking an outside app was a part of Notificações: its emailed links (`?link=asked`) open Contas vinculadas.
+    if (params.section === "notifications" && search.link !== undefined)
+      throw redirect({
+        to: "/org/$orgId/settings/$section",
+        params: { ...params, section: "links" },
+        search,
+        replace: true,
+      });
     // The admins' e-mail about a request (`?request=…&do=…`) names Members: requests are answered in Convites now.
     const moved =
       params.section === "members" && search.request !== undefined

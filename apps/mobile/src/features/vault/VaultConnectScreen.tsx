@@ -14,7 +14,7 @@ import { StyleSheet, View } from "react-native";
 import { GroupedField, GroupedHeader, GroupedList, GroupedRow, SkeletonList, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { Note, openPage } from "../ai/parts";
-import { NEXT_FIELD, SettingsPage } from "../settings/parts";
+import { NEXT_FIELD, SettingsPage, useUnsavedGuard } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useOrgId } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
@@ -83,6 +83,7 @@ function ConnectForm({
   const connect = useConnectVault(orgId);
   const update = useUpdateVaultConnection(orgId);
   const [values, setValues] = useState<Record<string, string>>(() => initialValues(source));
+  const leave = useUnsavedGuard(JSON.stringify(values) !== JSON.stringify(initialValues(source)));
   const [chosen, setChosen] = useState<VaultScope>(canTeam ? "team" : "personal");
   const [refusal, setRefusal] = useState<string | null>(null);
   const names = useVaultNames();
@@ -111,6 +112,7 @@ function ConnectForm({
           onSuccess: () => {
             successHaptic();
             toast({ title: t("mobile.vault.connect.reconnected", { name: source.name }) });
+            leave();
             goBack();
           },
           onError: failed,
@@ -129,6 +131,7 @@ function ConnectForm({
             subtitle: accessSentence(t, connected.scope, connected.access, names),
             icon: "check",
           });
+          leave();
           router.replace(vaultHref.connection(connected.id) as never);
         },
         onError: failed,

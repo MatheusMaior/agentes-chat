@@ -61,7 +61,8 @@ list.
    wait for them or arrived unread today (approvals, questions, mentions, notices; each opens where the inbox opens
    it), then every channel and DM with unread messages, mentions and DMs first, each with its unread messages, an
    Abrir and a Marcar como lida, and Marcar tudo como lido. The inbox page stays (links, pushes, "Ver tudo").
-7. **The usual marks.** An unread channel is bold with no count; a red count only for mentions and DMs. A muted
+7. **The usual marks.** An unread channel is bold with no count; a red count only for what is for the person: mentions
+   of them, a DM's messages and, since 2026-12, replies in threads they follow (`mentionCount`). Web and phone alike. A muted
    channel rests dim. An agent at work shows it in its face alone (it moves, in its aura: ADR 0084 §25): no light behind its row,
    which read as the row chosen.
 8. **The phone.** Conversas' strip of pins becomes Favoritos, reading and changing the same `view.favorites` in its

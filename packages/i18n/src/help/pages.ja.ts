@@ -908,7 +908,7 @@ export const helpJa: Partial<Record<HelpSlug, HelpDocument>> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "復元先は、ダンプを作ったバージョンかそれより新しいバージョンにします。",
+          "復元先は、ダンプを作ったバージョンかそれより新しいバージョンにします。任意の時点に復元できる継続的なバックアップ（`BACKUP_MODE=pitr`、WAL-G を使用）は、下の完全なガイドを参照してください。",
         ],
       },
       {
@@ -1147,6 +1147,52 @@ export const helpJa: Partial<Record<HelpSlug, HelpDocument>> = {
               "ほかのアプリからエージェントを移す、またはこのワークスペースを持ち出す：**設定\u00a0›\u00a0インポートとエクスポート**。",
             ],
           },
+        ],
+      },
+    ],
+  },
+  "right-hand": {
+    title: "あなたの右腕、Lodi",
+    summary: "ワークスペース全体のアシスタントです。話しかけた人のために、その人のアクセス権で動きます。",
+    sections: [
+      {
+        id: "what",
+        heading: "Lodiとは",
+        blocks: [
+          "どのワークスペースにも右腕のLodiがいます。一緒にエージェントを用意し、ワークスペースについての質問に答え、あなたの代わりに作業を進めます。",
+          "Lodiとのチャットは一人ひとり別々で、ほかの人には見えません。",
+        ],
+      },
+      {
+        id: "access",
+        heading: "誰のアクセス権で動くか",
+        blocks: [
+          "Lodiは話しかけた人のアクセス権で動き、それ以上のことはしません。あなたが開けないチャンネル、アプリ、ファイルは、Lodiもあなたのために開けません。",
+          "Lodiが覚えているのはあなたとのチャットだけです。ほかの人がLodiに伝えたことは、その人だけのものです。",
+          "管理者がLodiに渡したアプリとデータベースは、Lodiに話しかける全員に使えます。",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "チャンネルと通話で",
+        blocks: [
+          "Lodiはどのチャンネルのメンバーにもならず、追加する必要もありません。どのチャンネルでも@でメンションすれば、頼んだ人のためにその場で答えます。",
+          "ほかのエージェントと同じように、Lodiを通話に招待できます。",
+        ],
+      },
+      {
+        id: "ai",
+        heading: "Lodiが使うAI",
+        blocks: [
+          "あなたとのチャットでは、あなたがAIのプランを接続していればそれを使います。なければワークスペースのAIを使います。",
+        ],
+      },
+      {
+        id: "name",
+        heading: "名前",
+        blocks: [
+          "Lodiの名前と@は変わりません。アプリでもWhatsAppなどの連携したチャットでも、誰もが同じ方法でLodiに話しかけられます。以前に名前を変えたワークスペースは、その名前のままです。",
+          "Lodiを使える人は、管理者がLodiのページで選べます。",
         ],
       },
     ],

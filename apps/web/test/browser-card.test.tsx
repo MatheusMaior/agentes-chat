@@ -24,13 +24,21 @@ class FakeRfb {
 }
 mock.module("@novnc/novnc", () => ({ default: FakeRfb }));
 
-import { BROWSER_STUCK_MS, type BrowserHandoff, type DesktopStatus, type SocketFactory } from "@agenteschat/client";
+import {
+  BROWSER_STUCK_MS,
+  type BrowserHandoff,
+  type DesktopStatus,
+  resetCaptchaAttempts,
+  type SocketFactory,
+} from "@agenteschat/client";
 import { icons, isApple } from "@agenteschat/ui";
+import { applyStyles, hover, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { useState } from "react";
 import { BrowserCard, titleKind } from "@/components/browser/BrowserCard";
 import { BrowserHandoffCard } from "@/components/browser/BrowserHandoffCard";
 import { HandBackFoot } from "@/components/computer/control";
+import { appCss } from "./app-css";
 import { ADA_ID, createFakeApi, ENG_ID, fakeBrowserOf, ORG_ID, seedState } from "./fake-api";
 import { fakeSockets } from "./fake-socket";
 import { onScreen, renderApp, renderPage, screen, settle } from "./render";
@@ -38,6 +46,7 @@ import { onScreen, renderApp, renderPage, screen, settle } from "./render";
 let untouch: (() => void) | undefined;
 afterEach(() => {
   cleanup();
+  resetCaptchaAttempts();
   untouch?.();
   untouch = undefined;
 });
@@ -872,7 +881,8 @@ describe("the card in the message", () => {
 });
 
 describe("the frame's stop", () => {
-  test("asks 'Parar a Ada?' with her name, its words off the toolbar's edge; the frame's top is a dark surface", async () => {
+  /** Ada works in her browser; its card in #eng, with a step in its list. */
+  const working = async () => {
     const api = createFakeApi(seedState());
     const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(5);
@@ -885,13 +895,51 @@ describe("the frame's stop", () => {
     );
     await settle(3);
     const card = document.querySelector(".brw-ac") as HTMLElement;
+    return { card, over: card.querySelector(".brw-mf__over") as HTMLElement };
+  };
+
+  test("asks 'Parar a Ada?' with her name, its words off the toolbar's edge; the frame's top is a dark surface", async () => {
+    const { card, over } = await working();
     expect(card.querySelector(".brw-mf__top")?.classList.contains("ac-on-dark")).toBe(true);
-    const over = card.querySelector(".brw-mf__over") as HTMLElement;
     await act(async () => fireEvent.click(within(over).getByRole("button", { name: "Parar" })));
     await settle(2);
     const ask = over.querySelector(".brw-stopask") as HTMLElement;
     expect(ask.textContent).toBe("Parar a Ada?");
     expect(within(over).getByRole("button", { name: "Não" })).toBeTruthy();
+  });
+
+  test("the steps list and the toolbar never open together: held open, the toolbar wins; on touch, a tapped chip wins", async () => {
+    const { card, over } = await working();
+    const stop = within(over).getByRole("button", { name: "Parar" });
+    const css = await appCss("components/browser/browser.css");
+    let unstyle = applyStyles(css);
+    const chip = card.querySelector(".brw-mf__now") as HTMLElement;
+    const steps = chip.querySelector(".brw-mf__hist") as HTMLElement;
+    const isOpen = (el: Element) => styleOf(el, "opacity") === "1" && styleOf(el, "visibility") !== "hidden";
+    const open = () => ({ steps: isOpen(steps), toolbar: isOpen(over) });
+    try {
+      let leave = hover(chip);
+      expect(open()).toEqual({ steps: true, toolbar: false });
+      act(() => stop.focus());
+      expect(open()).toEqual({ steps: false, toolbar: true });
+      act(() => (document.activeElement as HTMLElement).blur());
+      leave();
+
+      unstyle();
+      unstyle = applyStyles(css, { touch: true });
+      expect(open()).toEqual({ steps: false, toolbar: true });
+      leave = hover(chip);
+      expect(open()).toEqual({ steps: true, toolbar: false });
+      leave();
+      // The stop question holds the toolbar open.
+      await act(async () => fireEvent.click(stop));
+      await settle(2);
+      leave = hover(chip);
+      expect(open()).toEqual({ steps: false, toolbar: true });
+      leave();
+    } finally {
+      unstyle();
+    }
   });
 });
 
@@ -1287,5 +1335,123 @@ describe("a helper this screen doesn't know (gone from the workspace)", () => {
     );
     await settle(6);
     expect(document.querySelector(".rq__result")?.textContent).toStartWith("Feito às ");
+  });
+});
+
+describe("an automatic verification (browser_solve)", () => {
+  test("its run waits on it: the card stays in the conversation, solving, then says how it ended", async () => {
+    const api = createFakeApi(seedState());
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(5);
+    const socket = r.sockets.last();
+    await act(async () => socket.open());
+    const run = { channelId: ENG_ID, threadId: null, runId: "r-solve", agentId: ADA_ID };
+    const push = (event: Record<string, unknown>) =>
+      act(async () => socket.push({ type: "event", channelId: ENG_ID, event: { ...run, ...event } }));
+    const captcha = (phase: string) =>
+      push({
+        type: "browser.captcha.updated",
+        captcha: { attemptId: "a-solve", runId: run.runId, agentId: ADA_ID, phase },
+      });
+    await push({ type: "agent.thinking" });
+    await push({ type: "agent.tool", tool: "browser_open" });
+    await act(async () =>
+      socket.push({
+        type: "browser.frame",
+        agentId: ADA_ID,
+        seq: 1,
+        data: FRAME_DATA,
+        metadata: { deviceWidth: 1280, deviceHeight: 800, url: "https://shop.example/signup" },
+      }),
+    );
+    await push({ type: "agent.tool", tool: "browser_solve" });
+    await captcha("solving");
+    await push({ type: "agent.run", status: "waiting_input" });
+    await settle(3);
+    const card = () => document.querySelector(".brw-ac") as HTMLElement | null;
+    const status = () => card()?.querySelector(".brw-captcha") as HTMLElement | null;
+    // The run's live block went, the card did not: the person still sees the page while it solves.
+    expect(card()).not.toBeNull();
+    expect(status()?.dataset.phase).toBe("solving");
+    expect(within(status() as HTMLElement).getByRole("status").textContent).toBe("Resolvendo a verificação…");
+    expect(within(status() as HTMLElement).getByRole("button", { name: "Cancelar" })).toBeTruthy();
+
+    // It writes a line while it waits: the card stays, still solving.
+    await push({ type: "agent.run", status: "running" });
+    await settle(3);
+    expect(document.querySelectorAll(".brw-ac")).toHaveLength(1);
+    expect(status()?.dataset.phase).toBe("solving");
+    await push({ type: "agent.run", status: "waiting_input" });
+    await settle(3);
+
+    // Its form went: the site's answer is awaited, and there is nothing left to cancel.
+    await push({
+      type: "browser.captcha.updated",
+      captcha: { attemptId: "a-solve", runId: run.runId, agentId: ADA_ID, phase: "solving", sent: true },
+    });
+    await settle(2);
+    expect(within(status() as HTMLElement).getByRole("status").textContent).toBe(
+      "Formulário enviado. Conferindo a resposta do site…",
+    );
+    expect(within(status() as HTMLElement).queryByRole("button", { name: "Cancelar" })).toBeNull();
+
+    await captcha("passed");
+    await settle(2);
+    expect(status()?.dataset.phase).toBe("passed");
+    expect(within(status() as HTMLElement).getByRole("status").textContent).toBe(
+      "Verificação aprovada e o formulário foi enviado.",
+    );
+    expect(within(status() as HTMLElement).queryByRole("button", { name: "Cancelar" })).toBeNull();
+
+    // The run goes on: its live card keeps the outcome for a moment.
+    await push({ type: "agent.run", status: "running" });
+    await push({ type: "agent.tool", tool: "browser_click" });
+    await settle(3);
+    expect(document.querySelectorAll(".brw-ac")).toHaveLength(1);
+    expect(status()?.dataset.phase).toBe("passed");
+  });
+
+  test("a run that went on after an end it never heard says nothing of solving, and offers no Cancel", async () => {
+    const api = createFakeApi(seedState());
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(5);
+    const socket = r.sockets.last();
+    await act(async () => socket.open());
+    const run = { channelId: ENG_ID, threadId: null, runId: "r-unheard", agentId: ADA_ID };
+    const push = (event: Record<string, unknown>) =>
+      act(async () => socket.push({ type: "event", channelId: ENG_ID, event: { ...run, ...event } }));
+    await push({ type: "agent.thinking" });
+    await push({ type: "agent.tool", tool: "browser_open" });
+    await push({ type: "agent.tool", tool: "browser_solve" });
+    await push({
+      type: "browser.captcha.updated",
+      captcha: { attemptId: "a-unheard", runId: run.runId, agentId: ADA_ID, phase: "solving" },
+    });
+    await push({ type: "agent.run", status: "waiting_input" });
+    await settle(3);
+    expect(document.querySelector(".brw-captcha")).not.toBeNull();
+    // Its end was lost (a reconnect): the run is back at work.
+    await push({ type: "agent.run", status: "running" });
+    await push({ type: "agent.tool", tool: "browser_click" });
+    await settle(3);
+    expect(document.querySelector(".brw-ac")).not.toBeNull();
+    expect(document.querySelector(".brw-captcha")).toBeNull();
+  });
+
+  test("with no attempt heard of, a run that waits leaves no card (what the event fixes)", async () => {
+    const api = createFakeApi(seedState());
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(5);
+    const socket = r.sockets.last();
+    await act(async () => socket.open());
+    const run = { channelId: ENG_ID, threadId: null, runId: "r-plain", agentId: ADA_ID };
+    for (const event of [
+      { type: "agent.thinking" },
+      { type: "agent.tool", tool: "browser_open" },
+      { type: "agent.run", status: "waiting_input" },
+    ])
+      await act(async () => socket.push({ type: "event", channelId: ENG_ID, event: { ...run, ...event } }));
+    await settle(3);
+    expect(document.querySelector(".brw-ac")).toBeNull();
   });
 });

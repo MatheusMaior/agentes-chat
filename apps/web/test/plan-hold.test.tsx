@@ -7,7 +7,7 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import i18next from "i18next";
-import { brainDialog, openAccounts, openAiSelect, payWith } from "./ai-picker";
+import { brainDialog, openAccounts } from "./ai-picker";
 import { ADA_ID, createFakeApi, fakeMachinesOf, ORG_ID, seedState, withRightHand } from "./fake-api";
 import { shownText } from "./hint";
 import { renderApp, screen, settle } from "./render";
@@ -52,7 +52,12 @@ const click = async (el: Element) => {
   await settle(4);
 };
 
-async function open(who: Who, path: string, accounts: AiAccounts["accounts"] = []) {
+async function open(
+  who: Who,
+  path: string,
+  accounts: AiAccounts["accounts"] = [],
+  waits = path.includes("connect=ai"),
+) {
   const state = seedState({ authConfig: who === "selfhost" ? {} : { billingUrl: "https://billing.example.com" } });
   if (path.endsWith("right_hand")) withRightHand(state);
   const held = who === "owner" || who === "member" || who === "selfhost";
@@ -64,8 +69,7 @@ async function open(who: Who, path: string, accounts: AiAccounts["accounts"] = [
       ...(held ? { standing: { state: "hold" as const, reason: "payment" } } : {}),
     }));
   for (const a of state.agents) if (a.id === ADA_ID) a.ownerUserId = state.me?.user.id ?? null;
-  if (path.includes("connect=ai"))
-    state.aiStatus = { any: false, agents: [{ agentId: ADA_ID, state: "no_ai", reason: "no_key" }] };
+  if (waits) state.aiStatus = { any: false, agents: [{ agentId: ADA_ID, state: "no_ai", reason: "no_key" }] };
   const api = createFakeApi(state);
   const machines = fakeMachinesOf.get(api);
   const paired = who === "paid" || who === "selfhost";
@@ -84,7 +88,9 @@ async function open(who: Who, path: string, accounts: AiAccounts["accounts"] = [
     accounts,
     ...(paired ? { options: EVERY_PROGRAM, accountsSupported: true, canManageAccounts: true } : NO_COMPUTER),
   });
+  // Nothing connected at all, a key neither: where the page invites one, but on a hold.
   if (/\/usage(\?|$)/.test(path)) {
+    state.credentials = [];
     const usageOf = api.orgs.planUsage;
     api.orgs.planUsage = async (orgId) => ({ ...(await usageOf(orgId)), accounts: [] });
   }
@@ -95,16 +101,16 @@ async function open(who: Who, path: string, accounts: AiAccounts["accounts"] = [
 
 async function connect(who: Who, accounts: AiAccounts["accounts"] = []) {
   const opened = await open(who, `/org/${ORG_ID}?connect=ai`, accounts);
-  return { ...opened, dialog: screen().getByRole("dialog", { name: /Conectar uma IA/ }) };
+  // On a hold nothing connects, whoever waits: "Adicionar IA" says so. Else Connect, for whoever waits.
+  return { ...opened, dialog: screen().getByRole("dialog", { name: /^(Conectar uma|Adicionar) IA/ }) };
 }
 
-/** The narrow dialog under the sky: Connect for the team (ADR 0160, addendum), its AIs as cards. */
-const inBand = (dialog: HTMLElement) => dialog.querySelector(".arrival-hero") !== null;
-
-/** A card of the team's Connect, from its first screen ("Other plan" opens the rest). */
+/** An AI's card, past what the person already has ("Other plan" opens the rest). */
 async function pickCard(dialog: HTMLElement, title: string) {
-  const back = within(dialog).queryByRole("button", { name: "Voltar" });
-  if (back) await click(back);
+  for (const past of ["Voltar", "Conectar outra IA"]) {
+    const button = within(dialog).queryByRole("button", { name: past });
+    if (button) await click(button);
+  }
   const card = () => within(dialog).queryByRole("button", { name: new RegExp(`^${title}`) });
   if (!card()) await click(within(dialog).getByRole("button", { name: /^Outro plano/ }));
   await click(card() as Element);
@@ -122,11 +128,7 @@ const CARD: Partial<Record<PlanChoice, string>> = {
 };
 
 async function planPanel(dialog: HTMLElement, choice: PlanChoice) {
-  if (inBand(dialog)) await pickCard(dialog, CARD[choice] ?? planLabel(i18next.t, choice));
-  else {
-    const rows = await openAiSelect(dialog);
-    await click(rows[PLAN_CHOICES.indexOf(choice)] as Element);
-  }
+  await pickCard(dialog, CARD[choice] ?? planLabel(i18next.t, choice));
   await settle(2);
   return within(dialog).getAllByRole("region", { name: planTitle(i18next.t, choice) })[0] as HTMLElement;
 }
@@ -139,16 +141,10 @@ describe("a plan with no agentes.chat plan in force", () => {
     const { dialog } = await connect("owner");
     expect(shownText(dialog)).toContain(WHY);
     expect(buttonNamed(dialog, PAY)).not.toBeNull();
-    expect(buttonNamed(dialog, KEY)).toBeNull();
-    expect(within(dialog).queryByRole("combobox", { name: "Plano" })).toBeNull();
-    expect(dialog.querySelector(".ai-picker")).toBeNull();
-    // The scene stays over the notice, still: nothing walks to the team before the plan.
-    const trails = Array.from(dialog.querySelectorAll(".connect-scene .team-scene__trail"));
-    expect(trails.length).toBeGreaterThan(0);
-    for (const trail of trails) expect(trail.hasAttribute("data-state")).toBe(false);
-    // A trail to the team only when there is a team to walk to.
-    const faces = dialog.querySelectorAll(".connect-scene .team-scene__agent").length;
-    expect(trails.length).toBe(faces > 0 ? 2 : 1);
+    for (const name of [KEY, "Claude", "Chave de API", "Voltar"]) expect(buttonNamed(dialog, name)).toBeNull();
+    // The sky stays over the notice, still: nothing walks to the team before the plan.
+    expect(dialog.querySelector(".team-scene")).not.toBeNull();
+    expect(dialog.querySelector(".team-scene__trail[data-state]")).toBeNull();
   });
 
   test("a member: Connect says why and who can sort it out, with nothing to press", async () => {
@@ -201,13 +197,15 @@ describe("a plan with no agentes.chat plan in force", () => {
       computer: null,
       machines: [],
     });
+    // Ada thinks already: it is Adicionar IA, for nobody in particular.
     await renderApp(`/org/${ORG_ID}?connect=ai`, { api });
     await settle(8);
-    const dialog = screen().getByRole("dialog", { name: /Conectar uma IA/ });
+    const dialog = screen().getByRole("dialog", { name: "Adicionar IA" });
     for (const choice of PLAN_CHOICES) {
-      const panel = await planPanel(dialog, choice);
-      expect(disabledButtons(panel).length).toBeGreaterThan(0);
-      expect(panel.querySelector(".ai-panel__wait")?.textContent).toMatch(/assim que o computador ficar pronto/);
+      await pickCard(dialog, CARD[choice] ?? planLabel(i18next.t, choice));
+      expect(within(dialog).getByRole("heading", { name: planTitle(i18next.t, choice) })).toBeTruthy();
+      expect(disabledButtons(dialog).length).toBeGreaterThan(0);
+      expect(shownText(dialog)).toMatch(/assim que o computador ficar pronto/);
     }
   });
 });
@@ -294,10 +292,8 @@ describe("what a plan's panel never says on the Cloud", () => {
     });
     await renderApp(`/org/${ORG_ID}?connect=ai`, { api });
     await settle(8);
-    const dialog = screen().getByRole("dialog", { name: /Conectar uma IA/ });
-    if (!inBand(dialog) && within(dialog).queryByRole("combobox", { name: "Plano" }) === null)
-      await click(payWith(dialog, "Com um plano"));
-    return planPanel(dialog, "chatgpt");
+    // Ada waits: Connect for her. On a hold, whatever it is for, nothing connects.
+    return planPanel(screen().getByRole("dialog", { name: /^Conectar uma IA/ }), "chatgpt");
   }
 
   test("a computer that hasn't said what it has: it's looking, not installing, and a key is the way on", async () => {
@@ -340,9 +336,21 @@ describe("a key on a billing hold", () => {
     expect(screen().queryByRole("button", { name: "Adicionar chave" })).toBeNull();
   });
 
-  test("self-hosted keeps the form", async () => {
+  test("self-hosted keeps the form, one step into Adicionar IA", async () => {
     await open("selfhost", `/org/${ORG_ID}/settings/keys`);
     expect(document.body.textContent).not.toContain(CLOSED);
-    expect(screen().getAllByRole("button", { name: "Adicionar chave" }).length).toBeGreaterThan(0);
+    await click(screen().getByRole("button", { name: "Adicionar IA" }));
+    const dialog = screen().getByRole("dialog", { name: "Adicionar IA" });
+    expect(shownText(dialog)).not.toContain(WHY);
+    await click(within(dialog).getByRole("button", { name: "Chave de API" }));
+    expect(within(dialog).getByPlaceholderText(/^sk-ant-/)).toBeTruthy();
+  });
+
+  test("Adicionar IA with nobody waiting for one: why and the plans page, no maker nor key to pick", async () => {
+    await open("owner", `/org/${ORG_ID}?connect=ai`, [], false);
+    const dialog = screen().getByRole("dialog", { name: "Adicionar IA" });
+    expect(shownText(dialog)).toContain(WHY);
+    expect(buttonNamed(dialog, PAY)).not.toBeNull();
+    for (const name of ["Claude", "Chave de API", "Voltar"]) expect(buttonNamed(dialog, name)).toBeNull();
   });
 });

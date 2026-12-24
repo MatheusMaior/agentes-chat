@@ -5,8 +5,10 @@ setupDom();
 
 import { type AgentQuestion, ApiError, type AppNotification } from "@agenteschat/client";
 import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
+import { applyStyles, seen } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { dispatchPushOpen, pushOpenPath } from "../src/lib/push-open";
+import { appCss } from "./app-css";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, type FakeState, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
 import { notification } from "./fakes/notifications";
 import { moreItems as entriesOf, renderApp, screen, settle } from "./render";
@@ -211,19 +213,6 @@ describe("Notificações", () => {
     await settle(8);
     const meta = document.querySelector(".ib-head .ac-pagehead__metaline > .ac-pagehead__meta");
     expect(meta?.textContent).toBe("1 coisa esperando você");
-  });
-
-  test("the count line keeps one line, the filter going under it when both don't fit; nothing hides behind a hover", async () => {
-    const css = (
-      await Bun.file(new URL("../../../packages/ui/src/styles/components.css", import.meta.url).pathname).text()
-    ).replace(/\/\*[\s\S]*?\*\//g, "");
-    const rule = /\n\.ac-pagehead__metaline > \.ac-pagehead__meta \{([^}]*)\}/.exec(css)?.[1];
-    expect(rule).toBeDefined();
-    expect(rule).not.toMatch(/nowrap|ellipsis|overflow: hidden/);
-    // Sized by its words (a basis of 0 or a contained width would wrap them beside the filter, word by word).
-    expect(rule).toMatch(/flex: 1 1 auto;/);
-    expect(rule).toMatch(/contain: none;/);
-    expect(/\n\.ac-pagehead__metaline \{([^}]*)\}/.exec(css)?.[1]).toMatch(/flex-wrap: wrap;/);
   });
 
   test("a compact header: the title and Marcar tudo como lido on one row, the count and the filter on the next", async () => {
@@ -639,6 +628,55 @@ describe("Notificações", () => {
       { choice: "Usa o cupom antigo" },
     ]);
     expect(document.body.textContent).toContain("Ada recebeu sua resposta");
+  });
+
+  test("an agent's short question shows the message it refers to, whole on demand, and opens its conversation", async () => {
+    const plan = "**Plano de lançamento:**\n\n1. Revisar o changelog.\n2. Gerar o build.\n3. Avisar o suporte.";
+    const { router } = await go(
+      seed([
+        notification({
+          id: "n-steps",
+          kind: "agent_question",
+          waiting: true,
+          actors: [{ type: "agent", id: ADA_ID }],
+          source: { channelId: ENG_ID, threadId: "m-1", messageId: "m-q", questionId: "q-1" },
+          latest: { text: "Posso publicar a versão nova?", context: plan },
+          createdAt: ago(60),
+          updatedAt: ago(60),
+        }),
+      ]),
+    );
+    const item = await open("n-steps");
+    const preview = item.querySelector(".rq__preview") as HTMLElement;
+    expect([...preview.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "Revisar o changelog.",
+      "Gerar o build.",
+      "Avisar o suporte.",
+    ]);
+    // Short, it reads whole: nothing more to open.
+    expect(within(item).queryByRole("button", { name: "Ver a mensagem inteira" })).toBeNull();
+    await click(within(item).getByRole("button", { name: "Abrir a conversa" }));
+    await settle(4);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
+  });
+
+  test("a long message before a question opens whole from its preview", async () => {
+    const report = `**A migração terminou.**\n\n${"Um parágrafo sobre as tabelas copiadas e os índices refeitos. ".repeat(12)}\n\nFim do resumo.`;
+    await go(
+      seed([
+        notification({
+          id: "n-long",
+          kind: "agent_question",
+          waiting: true,
+          actors: [{ type: "agent", id: ADA_ID }],
+          source: { channelId: ENG_ID, questionId: "q-1" },
+          latest: { text: "Posso apagar as tabelas antigas?", context: report },
+        }),
+      ]),
+    );
+    const item = await open("n-long");
+    await click(within(item).getByRole("button", { name: "Ver a mensagem inteira" }));
+    expect(item.querySelector(".rq__details")?.textContent).toContain("Fim do resumo.");
   });
 
   test("Atalhos, in the filters' menu: each row does what its key does, on the open item", async () => {
@@ -1061,6 +1099,29 @@ describe("an agent's model left its plan's list", () => {
   });
 });
 
+describe("someone else's plan left an agent and only its owner talks to it now (ADR 0059 §3)", () => {
+  test("never silent: the owner reads why, and Abrir opens the agent's Quem pode falar", async () => {
+    const narrowed = notification({
+      id: "n-narrowed",
+      kind: "audience_narrowed",
+      actors: [{ type: "agent", id: ADA_ID }],
+      source: { agentId: ADA_ID, label: "Ada" },
+      latest: {},
+      updatedAt: ago(3),
+    });
+    const { router } = await go(seed([narrowed]));
+    expect(row("n-narrowed").textContent).toContain(
+      "Só você fala com Ada agora: o plano de outra pessoa saiu, e o seu só responde a você.",
+    );
+    expect(row("n-narrowed").querySelector(".ib-row__sub")?.textContent).toBe("Quem pode falar");
+    await open("n-narrowed");
+    await click(within(read()).getByRole("button", { name: "Abrir" }));
+    await settle(8);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/agents/${ADA_ID}`);
+    expect(router.state.location.search).toMatchObject({ sec: "audience" });
+  });
+});
+
 describe("agents that failed for one cause (ADR 0097)", () => {
   const failure = (agentId: string, messageId: string) => ({
     key: `run_failed:${agentId}:${ENG_ID}:${messageId}`,
@@ -1150,13 +1211,6 @@ describe("what the workspace itself tells: nobody's face, its own", () => {
     expect(button()).toBeNull();
   });
 
-  test("a headline with no name in it carries the unread weight whole, and loses it once read", async () => {
-    const css = await Bun.file(new URL("../src/pages/notifications.css", import.meta.url).pathname).text();
-    expect(css).toMatch(/\.nt-what:not\(:has\(b\)\) \{[^}]*font-weight: 600/);
-    // The inbox's rows (ADR 0218): a read one with nobody's name in its headline is as quiet as any read row.
-    expect(css).toMatch(/\.ib-row:not\(\.is-unread\)[^{}]*:not\(:has\(b\)\)[^{}]*\{[^}]*font-weight: 500/);
-  });
-
   test("an agent held on agentes.chat Cloud: its name, then the hold's whole line, never its reason", async () => {
     const held = notification({
       id: "n-held",
@@ -1232,8 +1286,9 @@ describe("its computer is ready: what comes next", () => {
     // Opening the computer notice from the summary goes straight to the same setup flow.
     await click(within(read()).getByRole("button", { name: /computador do seu workspace está pronto/ }));
     await settle(8);
-    // Connect for the team; Claude's steps say the computer is ready first.
-    const dialog = screen().getByRole("dialog", { name: "Conectar uma IA para o time" });
+    // Ada alone waits: hers, past what he has already. Claude's steps say the computer is ready first.
+    const dialog = screen().getByRole("dialog", { name: "Conectar uma IA para a Ada" });
+    await click(within(dialog).getByRole("button", { name: "Conectar outra IA" }));
     await click(within(dialog).getByRole("button", { name: /^Claude/ }));
     await settle(4);
     const panel = within(dialog).getByRole("region", { name: "Seu plano do Claude" });
@@ -1266,8 +1321,8 @@ describe("its computer is ready: what comes next", () => {
     await settle(8);
     await click(row("n-ready"));
     await settle(8);
-    // Nobody named: Connect for the team (ADR 0160, addendum), Ada being the one without an AI.
-    expect(screen().getByRole("dialog", { name: "Conectar uma IA para o time" })).toBeTruthy();
+    // Nobody named, and Ada is the one without an AI: hers.
+    expect(screen().getByRole("dialog", { name: "Conectar uma IA para a Ada" })).toBeTruthy();
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/notifications`);
     expect(state.calls.filter((c) => c.method === "notifications.read").map((c) => c.args)).toEqual([
       [ORG_ID, "n-ready", true],
@@ -1310,36 +1365,6 @@ describe("its computer is ready: what comes next", () => {
       await settle(4);
       expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/devices/m-9`);
     });
-  });
-
-  test("a row is one button: the face, the headline with one line under it, the time at its end", async () => {
-    await go();
-    const item = row("n-thread");
-    expect(item.matches("button.ib-row")).toBe(true);
-    expect([...item.children].map((c) => c.className)).toEqual(["ib-row__face", "ib-row__text", "ib-row__end"]);
-    expect(item.querySelector(":scope > .ib-row__face .nt-stk")).toBeTruthy();
-    expect([...(item.querySelector(".ib-row__text") as HTMLElement).children].map((c) => c.className)).toEqual([
-      "ib-row__line nt-what",
-      "ib-row__sub",
-    ]);
-    expect(item.querySelector(".ib-row__end")?.textContent).toBeTruthy();
-    const css = (await Bun.file(new URL("../src/pages/notifications.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    const body = (selector: string) =>
-      new RegExp(`\\n *${selector.replace(/[.()>:]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
-    // The face, the words, the time: three columns, the words taking what is left.
-    expect(body(".ib-row")).toContain("grid-template-columns: auto minmax(0, 1fr) auto");
-    // What happened wraps whole; the excerpt under it is a one-line preview (the open item says it whole).
-    expect(body(".ib-row__line")).not.toContain("white-space: nowrap");
-    expect(body(".ib-row__line")).not.toContain("text-overflow");
-    expect(body(".ib-row__line")).toContain("overflow-wrap: anywhere");
-    expect(body(".ib-row__sub")).toContain("white-space: nowrap");
-    expect(body(".ib-row__sub")).toContain("text-overflow: ellipsis");
-    expect(css).not.toContain(".nt-who");
-    // One face size in the list: a person, the workspace's own tile, two faces or two emoji.
-    for (const face of [".nt-av24", ".nt-sys", ".nt-stk", ".nt-emo"]) expect(body(face)).toContain("height: 24px");
   });
 });
 
@@ -1496,26 +1521,31 @@ describe("Esperando você: what only points somewhere opens beside the list, wit
     }
   });
 
-  test("its geometry, from the stylesheet: the open item beside the list, one of the two at a time on a narrow screen", async () => {
-    const css = (await Bun.file(new URL("../src/pages/notifications.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    const narrow = css.split("\n@media (max-width: 900px) {")[1]?.split("\n}")[0] ?? "";
-    /** The body of a rule written at the top level of `sheet` (two-space indented inside a media block). */
-    const rule = (selector: string, sheet = css) =>
-      new RegExp(`\\n *${selector.replace(/[.()>:*[\]]/g, "\\$&")} \\{([^}]*)\\}`).exec(sheet)?.[1] ?? "";
-    const value = (selector: string, prop: string, sheet = css) =>
-      new RegExp(`(?:^|[;\\s])${prop}: ([^;]+);`).exec(rule(selector, sheet))?.[1];
-    // Side by side, the way back is not needed.
-    expect(value(".ib-read__back", "display")).toBe("none");
-    // The width the page itself reads (`NARROW`): the list alone, or the open item in its place with the way back.
-    expect(value(".ib-read", "display", narrow)).toBe("none");
-    expect(value(".ib--open > .ib-list", "display", narrow)).toBe("none");
-    expect(value(".ib--open > .ib-read", "display", narrow)).toBe("block");
-    expect(value(".ib-read__back", "display", narrow)).toBe("inline-flex");
-    // A row clips its lines: its focus ring goes inside.
-    expect(value("html:not([data-pointer]) .ib-row:focus-visible", "box-shadow")).toBe("var(--focus-ring-inset)");
+  test("side by side on a wide screen; on a narrow one the list alone, then the open item alone with the way back", async () => {
+    const css = await appCss("pages/notifications.css");
+    const ready = notification({ id: "n-ready", kind: "computer_ready", source: { machineId: "m-9" } });
+    const list = () => seen(document.querySelector(".ib-list") as Element);
+    const item = () => read() !== null && seen(read());
+    const back = () => item() && seen(read().querySelector(".ib-read__back") as Element);
+    const shown = async (width: number) => {
+      const undo = applyStyles(css, { width });
+      try {
+        await go(seed([ready]));
+        const before = { list: list(), item: item() };
+        await open("n-ready");
+        return { before, after: { list: list(), item: item(), back: back() } };
+      } finally {
+        cleanup();
+        undo();
+      }
+    };
+    // The page reads the width itself: both sides of its own breakpoint, and a phone.
+    expect((await shown(901)).after).toEqual({ list: true, item: true, back: false });
+    for (const width of [900, 390])
+      expect(await shown(width)).toEqual({
+        before: { list: true, item: false },
+        after: { list: false, item: true, back: true },
+      });
   });
 });
 

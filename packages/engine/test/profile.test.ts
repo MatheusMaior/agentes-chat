@@ -65,6 +65,13 @@ test("a computer turn's steps are shares of its stage, the model's writing the r
     { stage: "tools", ms: 5_000, queries: 0 },
     { stage: "model_write", ms: 7_800, queries: 0 },
   ]);
+  // The computer made room before the turn's own clock began: that wait is the start's, never the model's writing.
+  const roomed = { ...cold, roomMs: 5_000, beforeMs: 5_400 };
+  expect(computerTurnParts(20_000, { syncMs: 0, timings: roomed, toolsMs: 0 })).toEqual([
+    { stage: "cli_init", ms: 6_600, queries: 0 },
+    { stage: "cli_first_byte", ms: 3_000, queries: 0 },
+    { stage: "model_write", ms: 10_400, queries: 0 },
+  ]);
   // A warm process started nothing: its first byte counts from the turn's start, from its first event without a token.
   expect(
     computerTurnParts(2_000, { syncMs: 0, timings: { warm: true, initMs: 900, firstEventMs: 700 }, toolsMs: 0 }),

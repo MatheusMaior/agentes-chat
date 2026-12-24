@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { applyCallRecording, callRecordingEventOf, callRecordingUpdateOf } from "../src/calls/events";
 import { callKeys } from "../src/calls/queries";
-import { createRecorderClient, RECORDER_STOP, RecorderRefused } from "../src/calls/recorder";
+import {
+  createMeetingClient,
+  createRecorderClient,
+  RECORDER_STOP,
+  RecorderRefused,
+  VIEW_REFUSED,
+} from "../src/calls/recorder";
 import type { CallView } from "../src/calls/types";
 import {
   callRecapOf,
@@ -150,6 +156,56 @@ describe("the recording view's client", () => {
     expect(sent).toHaveLength(1);
   });
 
+  test("an agent's screen the call shows: its state from the recorder's route, its socket with the token", async () => {
+    const sent: string[] = [];
+    const client = createRecorderClient("rec.secret", async (url) => {
+      sent.push(url);
+      return new Response("{}", { status: 200 });
+    });
+    await client.fetch("/api/app/organizations/o1/agents/a1/desktop?peek=1", {});
+    expect(sent).toEqual(["/api/recorder/v1/desktop/a1"]);
+    await expect(client.fetch("/api/app/organizations/o1/agents/a1/desktop/picture", {})).rejects.toBeInstanceOf(
+      RecorderRefused,
+    );
+    const opened: { url: string; protocols: unknown }[] = [];
+    const real = globalThis.WebSocket;
+    globalThis.WebSocket = class {
+      constructor(url: string, protocols: unknown) {
+        opened.push({ url, protocols });
+      }
+    } as unknown as typeof WebSocket;
+    try {
+      client.socket("wss://app.example.com/api/desktop?orgId=o1&agentId=a1&preview=1&mode=watch");
+      client.socket("wss://app.example.com/api/live?orgId=o1&fileId=f1");
+      expect(() => client.socket("wss://app.example.com/api/terminal?orgId=o1&agentId=a1")).toThrow(RecorderRefused);
+    } finally {
+      globalThis.WebSocket = real;
+    }
+    expect(opened).toEqual([
+      {
+        url: "wss://app.example.com/api/desktop?orgId=o1&agentId=a1&preview=1&mode=watch",
+        protocols: ["agentes.recorder", "rec.secret"],
+      },
+      { url: "wss://app.example.com/api/live?orgId=o1&fileId=f1", protocols: ["agentes.recorder", "rec.secret"] },
+    ]);
+  });
+
+  test("the live file the call shows: its three reads and its pictures from the recorder's routes, nothing else of it", async () => {
+    const sent: string[] = [];
+    const client = createRecorderClient("rec.secret", async (url, init) => {
+      sent.push(`${url} ${init.credentials}`);
+      return new Response("{}", { status: 200 });
+    });
+    const file = "/api/app/organizations/o1/artifacts/f1";
+    for (const path of ["", "/live", "/fonts"]) await client.fetch(`${file}${path}`, {});
+    // Its answers set the cookie that opens the pictures, so they may bring one.
+    expect(sent).toEqual(["", "/live", "/fonts"].map((path) => `/api/recorder/v1/files/f1${path} same-origin`));
+    expect(client.assetUrl("o1", "f1", "p1")).toBe("/api/recorder/v1/files/f1/assets/p1");
+    for (const path of ["/live/versions", "/live/rename", "/conversation", "/versions", "/sharing"]) {
+      await expect(client.fetch(`${file}${path}`, {})).rejects.toBeInstanceOf(RecorderRefused);
+    }
+  });
+
   test("the events: each data line's event, in order, and a stop", async () => {
     const body = 'data: {"type":"call.updated","call":{"id":"c1"}}\n\n: ping\n\ndata: {"type":"recorder.stop"}\n\n';
     const stop = new AbortController();
@@ -161,4 +217,32 @@ describe("the recording view's client", () => {
     }, stop.signal);
     expect(seen).toEqual(["call.updated", "recorder.stop"]);
   });
+
+  test("a token refused: said once, and never asked again", async () => {
+    let asked = 0;
+    const client = createRecorderClient("t", async () => {
+      asked++;
+      return Response.json({ error: { code: "recording.token" } }, { status: 401 });
+    });
+    const seen: string[] = [];
+    await client.events((e) => seen.push(e.type), new AbortController().signal);
+    expect(seen).toEqual([VIEW_REFUSED]);
+    expect(asked).toBe(1);
+    // The refusal's code reaches the media session, which stops on a call that ended instead of trying forever.
+    await expect(client.media({})).rejects.toMatchObject({ status: 401, code: "recording.token" });
+  });
+});
+
+test("an outside meeting's page reaches its own routes alone, with its token", async () => {
+  const sent: string[] = [];
+  const client = createMeetingClient("m.secret", async (url, init) => {
+    sent.push(`${url} ${new Headers(init.headers).get("authorization")}`);
+    return Response.json({ id: "a1", name: "Nora" });
+  });
+  expect(await client.agent("a1")).toEqual({ id: "a1", name: "Nora" });
+  await client.fetch("/api/app/organizations/o1/artifacts/f1/live", {});
+  expect(sent).toEqual(["agents/a1", "files/f1/live"].map((path) => `/api/meeting/v1/${path} Bearer m.secret`));
+  for (const path of ["/api/app/me", "/api/recorder/v1/session"]) {
+    await expect(client.fetch(path, {})).rejects.toBeInstanceOf(RecorderRefused);
+  }
 });

@@ -177,16 +177,29 @@ function ChangeBubble({ rows }: { rows: Proposal[] }) {
       })}
     </div>
   );
-  // The agent asking a person, as every request: its one button the kit's own, the bubble's one strong button.
+  // The agent asking a person, as every request: its one button the kit's own, the bubble's one strong button, and
+  // Dismiss beside it, so a change nobody wants never stays waiting on them.
   const make = asking && (
-    <Button
-      size="sm"
-      variant="primary"
-      loading={decide.isPending}
-      onClick={() => decide.mutate({ accept: rows.map((p) => p.id) })}
-    >
-      {t(deleting ? "rightHand.remove.deleteNow" : "proposals.makeChange")}
-    </Button>
+    <>
+      <Button
+        size="sm"
+        variant="primary"
+        loading={decide.isPending && Boolean(decide.variables?.accept)}
+        disabled={decide.isPending}
+        onClick={() => decide.mutate({ accept: rows.map((p) => p.id) })}
+      >
+        {t(deleting ? "rightHand.remove.deleteNow" : "proposals.makeChange")}
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        loading={decide.isPending && Boolean(decide.variables?.refuse)}
+        disabled={decide.isPending}
+        onClick={() => decide.mutate({ refuse: rows.map((p) => p.id) })}
+      >
+        {t("rightHand.card.dismiss")}
+      </Button>
+    </>
   );
   if (docks)
     return (

@@ -125,6 +125,11 @@ describe("the actions one call of Composio's executor runs", () => {
       [{ sync_response_to_workbench: false }, null],
       [{ tools: [{ ...item("GITHUB_LIST_PULL_REQUESTS"), retries: 2 }] }, null],
       [{ tools: [item("GITHUB_LIST_PULL_REQUESTS", ["acme"])] }, null],
+      // Composio's multi-account mode: an item picks its account by an id or an alias, and says the same action.
+      [{ tools: [{ ...item("GITHUB_LIST_PULL_REQUESTS"), account: "work-github" }] }, ["GITHUB_LIST_PULL_REQUESTS"]],
+      [{ tools: [{ ...item("GITHUB_LIST_PULL_REQUESTS"), account: 7 }] }, null],
+      [{ tools: [{ ...item("GITHUB_LIST_PULL_REQUESTS"), account: "" }] }, null],
+      [{ tools: [{ ...item("GITHUB_LIST_PULL_REQUESTS"), account: "a".repeat(129) }] }, null],
       [{ tools: [item("github_list_pull_requests")] }, null],
       [{ tools: [item("LIST")] }, null],
       [{ tools: [item(`GITHUB_${"X".repeat(130)}`)] }, null],

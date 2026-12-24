@@ -104,7 +104,7 @@ export function PasswordMeter({ password }: { password: string }) {
   // Under the field's words (its 16 inside), as a field's help line; the empty cells at 3:1 on the page.
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16 }}>
-      <View style={{ flexDirection: "row", gap: 2 }} accessibilityElementsHidden importantForAccessibility="no">
+      <View style={{ flexDirection: "row", gap: 2 }} aria-hidden>
         {Array.from({ length: 8 }, (_, i) => (
           <View
             // biome-ignore lint/suspicious/noArrayIndexKey: eight fixed cells

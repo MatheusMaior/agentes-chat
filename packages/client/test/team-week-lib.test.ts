@@ -123,7 +123,7 @@ test("its words in pt-BR, with the agent's gender", () => {
     "@ada os passos #12, #13, #14 não precisam esperar o #11. Pode seguir com eles em paralelo.",
   );
   expect(teamWeekWhen(t, "pt-BR", { day: 5, weekHour: 17, dayHour: 9 }, "week")).toBe("Toda sexta às 17:00");
-  expect(teamWeekWhen(t, "pt-BR", { day: 6, weekHour: 9, dayHour: 8 }, "week")).toBe("Todo sábado às 9:00");
+  expect(teamWeekWhen(t, "pt-BR", { day: 6, weekHour: 9, dayHour: 8 }, "week")).toBe("Todo sábado às 09:00");
   expect(weekDay("pt-BR", "2026-11-06")).toBe("6 de nov.");
   expect(serverBody(t, "Sua semana", { bodyCode: "team_week", bodyParams: card }, "pt-BR")).toBe(
     "Como foi a semana do time, de 30 de out. a 6 de nov.",
@@ -153,7 +153,7 @@ test("Resumo do dia: its title, its hour, its line, and who gets it", () => {
   expect(teamWeekTitleKey({ period: "day" })).toBe("teamWeek.dayTitle");
   expect(teamWeekTitleKey({})).toBe("teamWeek.title");
   expect(t(teamWeekTitleKey({ period: "day" }))).toBe("Resumo do dia");
-  expect(teamWeekWhen(t, "pt-BR", { day: 5, weekHour: 17, dayHour: 9 }, "day")).toBe("Todo dia às 9:00");
+  expect(teamWeekWhen(t, "pt-BR", { day: 5, weekHour: 17, dayHour: 9 }, "day")).toBe("Todo dia às 09:00");
   expect(serverBody(t, "Seu resumo", { bodyCode: "team_week", bodyParams: { ...card, period: "day" } }, "pt-BR")).toBe(
     "Como foi o dia do time, até 6 de nov.",
   );

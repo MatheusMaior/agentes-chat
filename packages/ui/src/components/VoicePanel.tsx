@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { cx } from "../cx";
 import { Icon, type IconName } from "../icons/Icon";
 import { Button } from "./Button";
@@ -29,6 +29,8 @@ export interface VoiceToggleProps {
   onOpen?: () => void;
   /** A line under the devices (why there is no choice here). */
   note?: ReactNode;
+  /** More of the menu under the devices: the microphone's level and its noise suppression. */
+  children?: ReactNode;
 }
 
 /**
@@ -48,6 +50,7 @@ export function VoiceToggle({
   onDevice,
   onOpen,
   note,
+  children,
 }: VoiceToggleProps) {
   return (
     <div className="ac-voice-toggle ac-split" data-off={off ? "" : undefined}>
@@ -86,8 +89,38 @@ export function VoiceToggle({
           options={devices.map((d) => ({ value: d.id ?? "", label: d.label }))}
         />
         {note && <MenuNote>{note}</MenuNote>}
+        {children}
       </Menu>
     </div>
+  );
+}
+
+/** How often the meter shows the level (ms): the call measures it as often. */
+export const VOICE_LEVEL_MS = 50;
+
+/**
+ * A microphone's level as a thin bar, so a person sees their voice reach it before anyone says they can't hear them.
+ * Read from `level` every `VOICE_LEVEL_MS` and drawn straight to the bar: never React state.
+ */
+
+export function VoiceLevel({ level, label }: { level: { current: number }; label: string }) {
+  const bar = useRef<HTMLSpanElement>(null);
+  // At the pace the level is measured, and only when it moved: a style written on every display frame keeps the
+  // page restyling and compositing for a bar that reads the same.
+  useEffect(() => {
+    let shown = "";
+    const timer = setInterval(() => {
+      const next = Math.max(0, Math.min(1, level.current)).toFixed(2);
+      if (next === shown) return;
+      shown = next;
+      bar.current?.style.setProperty("--level", next);
+    }, VOICE_LEVEL_MS);
+    return () => clearInterval(timer);
+  }, [level]);
+  return (
+    <span className="ac-voice-level" role="img" aria-label={label} title={label}>
+      <span ref={bar} className="ac-voice-level__fill" />
+    </span>
   );
 }
 
@@ -140,7 +173,7 @@ export function VoiceConnection({
       aria-label={label}
       data-state={state}
     >
-      <div className="ac-voice-conn__head ac-faceline">
+      <div className="ac-voice-conn__head">
         <span
           className="ac-voice-conn__signal"
           data-quality={quality ?? undefined}
@@ -151,7 +184,7 @@ export function VoiceConnection({
           <Icon name="signal" />
         </span>
         <div className="ac-voice-conn__words">
-          <span className="ac-voice-conn__state ac-captop" role="status">
+          <span className="ac-voice-conn__state" role="status">
             {stateText}
           </span>
           <button type="button" className="ac-voice-conn__place" title={placeLabel} onClick={onPlace}>

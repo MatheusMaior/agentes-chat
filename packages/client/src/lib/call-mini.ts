@@ -24,8 +24,13 @@ export const MINI_MIN = { w: 240, h: 180 } as const;
 export const MINI_DEFAULT = { w: 300, h: 220 } as const;
 /** A face's least room in the window: under it, fewer faces show. */
 const TILE_MIN = { w: 160, h: 100 } as const;
+/** Inside the window: its padding, the gap between faces and over the bar, and the bar's height (a small control's). */
+export const MINI_PAD = 12;
+export const MINI_GAP = 8;
+const MINI_BAR = 32;
 /** The window's bar under the faces (its controls) and its padding. */
-const CHROME = { w: 16, h: 64 } as const;
+export const MINI_CHROME = { w: MINI_PAD * 2, h: MINI_PAD * 2 + MINI_GAP + MINI_BAR } as const;
+const CHROME = MINI_CHROME;
 
 /** The largest the window grows: most of the page, never past it. */
 export function miniMax(view: MiniView): { w: number; h: number } {
@@ -90,4 +95,23 @@ export function miniTileCount(size: { w: number; h: number }): { columns: number
   const columns = Math.max(1, Math.floor((size.w - CHROME.w) / TILE_MIN.w));
   const rows = Math.max(1, Math.floor((size.h - CHROME.h) / TILE_MIN.h));
   return { columns, count: columns * rows };
+}
+
+/**
+ * The floating window as the person sized it (`w`, and `h` for how many rows of faces), its height made to fit: as
+ * many 16:9 faces as fit side by side, the rows the asked height comes nearest to (no more than `count` needs, none
+ * past `maxH`), the bar under them. No band left empty under the faces, no face squashed.
+ */
+export function miniFit(w: number, h: number, count: number, maxH: number): { h: number; shown: number } {
+  const inner = w - CHROME.w;
+  const columns = clamp(Math.floor((inner + MINI_GAP) / (TILE_MIN.w + MINI_GAP)), 1, Math.max(1, count));
+  const tileH = ((inner - MINI_GAP * (columns - 1)) / columns) * (9 / 16);
+  const height = (rows: number) => Math.round(CHROME.h + rows * tileH + (rows - 1) * MINI_GAP);
+  let rows = clamp(
+    Math.round((h - CHROME.h + MINI_GAP) / (tileH + MINI_GAP)),
+    1,
+    Math.max(1, Math.ceil(count / columns)),
+  );
+  while (rows > 1 && height(rows) > maxH) rows--;
+  return { h: height(rows), shown: Math.max(1, Math.min(count, columns * rows)) };
 }

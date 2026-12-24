@@ -4,7 +4,6 @@ import type {
   Agent,
   AgentBrain,
   AgentStatus,
-  BrainScope,
   Credential,
   DirectMessage,
   Me,
@@ -117,15 +116,6 @@ export function mineStatus(
 }
 
 /**
- * What a connect flow says once an AI is chosen. The team's right hand has two AIs, and the words say which moved:
- * the workspace's (everyone without a plan of their own) or the person's alone. Any other agent has one.
- */
-export const thinksWithLine = (t: TFunction, scope: BrainScope | undefined, agent: string, label: string) =>
-  scope
-    ? t(`rightHand.saved.${scope}`, { ...agentGrammar(agent), label })
-    : t("aiAccounts.done.savedAgent", { agent, label });
-
-/**
  * The right hand on a workspace key, web and phone: the workspace's AI goes to its API key, the key is pinned, with one
  * of the key's own models where the model chosen before can't run on it (`modelOnKey`: an endpoint's own, since
  * Automático there fails every run as no AI), and the person's own DM goes back to that AI. In that order: someone the
@@ -194,7 +184,11 @@ export async function settleSavedKey(
  * the agent failed and said why), so the title says it is saved and no more. A key its provider didn't answer reads as
  * saved, never as thinking: it may still fail.
  */
-export function keyResult(t: TFunction, saved: SavedKey | null, key: Credential): { title: string; lines: string[] } {
+export function keyResult(
+  t: TFunction,
+  saved: SavedKey | null,
+  key: Pick<Credential, "label" | "check" | "reused">,
+): { title: string; lines: string[] } {
   const label = key.label;
   const unchecked = key.check === "unchecked";
   const title =
@@ -241,7 +235,13 @@ export type RightHandSentence =
   | "surface.row.none"
   | "surface.row.unlinkText"
   | "surface.row.unlinkTextShared"
-  | "surface.nudge.hint";
+  | "surface.nudge.hint"
+  | "surface.app.consent"
+  | "surface.app.title"
+  | "surface.app.doneText"
+  | "surface.app.hint"
+  | "surface.app.none"
+  | "surface.app.unlinkText";
 
 /**
  * A sentence that names the right hand: by `name`, else the generic words in lower case, capitalized only where the

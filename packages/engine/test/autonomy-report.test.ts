@@ -17,19 +17,14 @@ import {
   type EmailTemplate,
   enqueueAutonomyReport,
   expireConsultations,
-  holdOf,
   insertMessage,
   type MachineStatus,
   NEW_AGENT_DEFAULTS,
   onConsultedRunFinished,
   postPersonMessage,
-  postStretchCard,
   REFUSALS,
   renderEmail,
-  STRETCH,
-  type ToolSource,
   toolPolicy,
-  WRAP_UP_REPLY_NOTE,
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
@@ -266,7 +261,7 @@ async function seed() {
   });
   await run({ at: at("09:10:00"), status: "failed", error: "too_many_tool_calls", background: true });
   await run({ at: at("09:20:00"), status: "failed", error: "provider_error: 529" });
-  await message({ at: at("09:30:00"), by: dev, meta: { actionCard: { kind: "stretch_paused", state: "paused" } } });
+  await run({ at: at("09:30:00"), steps: [posted, ["context", { stuckCheck: { sign: "same_call", action: "end" } }]] });
   await message({ at: at("09:40:00"), by: dev, meta: { actionCard: { kind: "connect_ai" } } });
 
   // personUnanswered
@@ -362,7 +357,7 @@ describe("one workspace's day", () => {
     expect(row.promiseIgnored).toBe(1);
   });
 
-  test("limits: the step limit, a routine's run out of steps and a paused stretch; a provider error isn't one", () => {
+  test("limits: an older step limit, an older routine's run out of steps and a stuck end; a provider error isn't one", () => {
     expect(row.limitStops).toBe(3);
   });
 
@@ -721,53 +716,13 @@ describe("rows as the server writes them", () => {
     expect(day?.handoffUnanswered).toBe(3);
   });
 
-  test("a run told to wrap up near its cap stopped at a limit: its reply offers Continuar, a routine's hands off", async () => {
-    const look: ToolSource = {
-      name: "work",
-      tools: async () => [
-        {
-          name: "look",
-          description: "Look at the open pull requests",
-          scope: "context:read",
-          inputSchema: { type: "object", properties: {} },
-          execute: async () => ({ content: "3 PRs open" }),
-        },
-      ],
-    };
-    f = await setup({
-      toolSources: [look],
-      reply: (request) =>
-        JSON.stringify(request.messages.at(-1)?.content ?? "").includes(WRAP_UP_REPLY_NOTE)
-          ? { chunks: ["Vi 3 PRs. Falta revisar o #42."] }
-          : { chunks: [], toolUses: [{ name: "look", input: {} }] },
-    });
-    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
-      body: "@dev revisa os PRs",
-    });
-    await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, maxToolTurns: 4 }));
-    const [wrapped] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.trigger, "mention"));
-    expect(wrapped?.status).toBe("done");
-    const when = wrapped?.createdAt ?? new Date();
+  test("a run found stuck twice stopped at a limit, and so did an older run told to wrap up near its cap", async () => {
+    f = await setup();
+    const when = new Date();
+    await run({ at: when, steps: [["context", { stuckCheck: { sign: "same_call", action: "end" } }]] });
+    await run({ at: when, steps: [["context", { stuckCheck: { sign: "same_call", action: "note" } }]] });
     await run({ at: when, background: true, steps: [["context", { wrapUp: true }]] });
-    await run({ at: when, background: true });
     const [day] = await autonomyRows(f.db, { from: when.toISOString().slice(0, 10), days: 1 });
     expect(day?.limitStops).toBe(2);
-  });
-
-  test("a mention its stretch's limit held counts once, as that pause; one that woke nobody still counts", async () => {
-    f = await setup();
-    ops = (await createAgent(f.db, f.owner.id, f.org.id, { name: "Ops", handle: "ops" }, NEW_AGENT_DEFAULTS)).id;
-    // The card is posted as the job does, now: the mentions just before it.
-    const said = new Date(Date.now() - 2000);
-    const held = await message({ at: said, by: ops, body: "@dev sobe o staging", mentions: [f.agent.id] });
-    await message({ at: new Date(said.getTime() + 1000), by: ops, body: "@dev e a produção", mentions: [f.agent.id] });
-    const stop = { reason: "runs", limit: STRETCH.unattendedRuns } as const;
-    await postStretchCard(
-      { db: f.db, pubsub: f.pubsub },
-      f.org.id,
-      await holdOf(f.db, held, f.agent.id, "mention", stop),
-    );
-    const [day] = await autonomyRows(f.db, { from: said.toISOString().slice(0, 10), days: 1 });
-    expect(day).toMatchObject({ mentionNoRun: 1, limitStops: 1, stalls: 2 });
   });
 });

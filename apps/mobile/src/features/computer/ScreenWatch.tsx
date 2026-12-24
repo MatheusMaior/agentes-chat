@@ -32,6 +32,7 @@ export function ScreenWatch({
   connect,
   parked = false,
   onState,
+  onShape,
   radius,
   style,
   ref,
@@ -42,6 +43,8 @@ export function ScreenWatch({
   /** Kept loaded but out of sight (the card folded while the stream lingers): a quick reopen reuses the page. */
   parked?: boolean;
   onState: (state: DesktopViewState) => void;
+  /** The desktop's width over its height, once it says it. */
+  onShape?: (shape: number) => void;
   /** The box's corners, its hairline's too. */
   radius: number;
   style?: StyleProp<ViewStyle>;
@@ -141,8 +144,10 @@ export function ScreenWatch({
           onEvent={(event) => {
             if (event.type === "ready") setReady(true);
             else if (event.type === "view") setPage(event.state);
-            else if (event.type === "size") setDesk({ width: event.width, height: event.height });
-            else if (event.type === "changed") {
+            else if (event.type === "size") {
+              setDesk({ width: event.width, height: event.height });
+              onShape?.(event.width / event.height);
+            } else if (event.type === "changed") {
               void qc.invalidateQueries({ queryKey: keys.agentDesktop(orgId, agentId) });
             }
           }}

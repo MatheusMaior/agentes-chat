@@ -45,6 +45,8 @@ export interface RowContext {
   short: (iso: string) => string;
   /** An agent's call in words ("In a call in #standup", `inCallWords`), null when it isn't in one. */
   inCall?: (agentId: string) => string | null;
+  /** How many are in a channel's call now; 0 when none goes on there. */
+  callIn?: (channelId: string) => number;
 }
 
 /**
@@ -128,7 +130,14 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
         )
       : null;
   // In a call, that is what it does: said over its work, as the web's lists.
-  const call = r.kind === "dm" && agentDm ? (ctx.inCall?.(r.with.id) ?? null) : null;
+  // A channel with a call going on says so, with how many are in it: found from the list, not only from inside it.
+  const inChannel = r.kind === "channel" ? (ctx.callIn?.(r.channelId) ?? 0) : 0;
+  const call =
+    r.kind === "dm" && agentDm
+      ? (ctx.inCall?.(r.with.id) ?? null)
+      : inChannel > 0
+        ? t("call.people", { count: inChannel })
+        : null;
   // Waiting for its offline computer: dozing, no working orbit (its run only waits).
   const away = agentState?.kind === "computer";
   const threadState = r.kind === "thread" && !r.closed ? threadWorkState(r) : null;
@@ -150,7 +159,7 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
   const lastText = (last: LastLine | null) => {
     if (!last) return { who: "", text: "" };
     const who = last.name || (last.author ? dir.nameOf(last.author) : "");
-    return { who, text: previewBody(t, last.text, last.meta ?? null, last.mediaKind) };
+    return { who, text: previewBody(t, last.text, last.meta ?? null, last.mediaKind, last.threadId) };
   };
   /**
    * A DM with nothing in it yet: who the agent is (as its first conversation says), or a word to start. A personal

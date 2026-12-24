@@ -96,6 +96,10 @@ export function RecapFaces({
 /** Recaps opened from their card, for the full recap's screen (it opens from the card, never on its own). */
 const opened = new Map<string, CallRecapCard>();
 export const recapOpened = (callId: string) => opened.get(callId) ?? null;
+export function openRecap(card: CallRecapCard) {
+  opened.set(card.callId, card);
+  router.push(`/call-recap/${card.callId}`);
+}
 
 /** Who an action item is for, in words. */
 export function ownerName(
@@ -127,10 +131,7 @@ export function RecapCard({ message, time }: { message: Message; time?: string }
   const state = recapStateOf(card);
   const items = card.actionItems.slice(0, ITEMS_ON_CARD);
   const rest = card.actionItems.length - items.length;
-  const open = () => {
-    opened.set(card.callId, card);
-    router.push(`/call-recap/${card.callId}`);
-  };
+  const open = () => openRecap(card);
   return (
     <View style={[styles.card, { backgroundColor: colors.raised, borderColor: colors.line }]}>
       <View style={styles.head}>
@@ -138,6 +139,7 @@ export function RecapCard({ message, time }: { message: Message; time?: string }
         <Text variant="footnote" tone="muted">
           {[
             time,
+            card.outside ? t("mobile.phoneCall.recap.outside") : "",
             t("mobile.phoneCall.recap.meta", { count: callMinutes(card.durationMs), people: card.participants.length }),
           ]
             .filter(Boolean)

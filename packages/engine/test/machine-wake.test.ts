@@ -29,6 +29,7 @@ import {
   pollDeviceToken,
   postPersonMessage,
   type RouterStrategy,
+  requireAwakeForPerson,
   resetIntentWakes,
   revokeManagedMachine,
   routeMessage,
@@ -816,7 +817,7 @@ describe("a run's wait while it wakes", () => {
     expect(looks).toBe(2);
   });
 
-  test("a person's request: waits once for a computer in standby to wake; any other offline one fails at once", async () => {
+  test("a person's request: waits once for a computer in standby to wake; one long gone fails at once", async () => {
     const woke: string[] = [];
     let looks = 0;
     const waking = {
@@ -829,9 +830,33 @@ describe("a run's wait while it wakes", () => {
     expect(woke).toEqual(["m1:call"]);
     expect(await awakeForPerson(waking, statusOf({ online: true }))).toBe(true);
     const started = Date.now();
-    expect(await awakeForPerson(waking, statusOf({ lastSeenAt: new Date().toISOString() }))).toBe(false);
+    expect(await awakeForPerson(waking, statusOf({ lastSeenAt: SLEPT }))).toBe(false);
     expect(await awakeForPerson(waking, null)).toBe(false);
     expect(Date.now() - started).toBeLessThan(500);
+  });
+
+  test("a person's request: waits for a computer just gone, or away for our own update, until it is back", async () => {
+    const back = { status: async () => statusOf({ online: true }) };
+    expect(await awakeForPerson(back, statusOf({ lastSeenAt: new Date().toISOString() }))).toBe(true);
+    const updating = { kind: "restarting", since: SLEPT, eta: null, detail: null, away: true } as const;
+    expect(await awakeForPerson(back, statusOf({ lastSeenAt: SLEPT, maintenance: updating }))).toBe(true);
+    const offline = { status: async () => statusOf({ lastSeenAt: SLEPT }) };
+    const started = Date.now();
+    expect(await awakeForPerson(offline, statusOf({ lastSeenAt: new Date().toISOString() }))).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1_500);
+  });
+
+  test("requireAwakeForPerson: an offline computer's refusal says what we do to it", async () => {
+    const updating = { kind: "restarting", since: SLEPT, eta: null, detail: null, away: true } as const;
+    let looks = 0;
+    const gone = {
+      status: async () => statusOf(++looks >= 2 ? { lastSeenAt: SLEPT } : { lastSeenAt: SLEPT, maintenance: updating }),
+    };
+    const error = await requireAwakeForPerson(gone, { id: "m1", name: "Acme's computer", kind: "managed" }).catch(
+      (e) => e,
+    );
+    expect(error).toBeInstanceOf(MachineOfflineError);
+    expect(error.message).not.toContain("isn't answering");
   });
 
   test("callWhenBack: a request to a computer asleep goes again once it woke", async () => {

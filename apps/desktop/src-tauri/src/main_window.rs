@@ -3,7 +3,8 @@
 //! gets no access to this computer: no app command, only dragging the window by its title bar and `this_mac`
 //! (capabilities/main.json, and the same one added at runtime for another server's origin). Links to
 //! anywhere else open in the person's browser, and so does social sign-in (Google and Apple refuse embedded
-//! web views): the site hands the session back through `/desktop/sign-in` and `/desktop/signed-in`
+//! web views; on macOS the system's sign-in sheet, `sign_in_sheet.rs`): the site hands the session back through
+//! `/desktop/sign-in` and `/desktop/signed-in`
 //! (apps/server desktop-sign-in.ts). What the site may ask of this computer is `this_mac` (see `Bridge`).
 
 use std::collections::{HashMap, VecDeque};
@@ -92,6 +93,10 @@ enum Route {
     Front,
     /// Opens in the person's browser (or their mail app) instead.
     Outside,
+    /// Loads inside the site's page and nowhere else: the server's support chat, framed in its side panel (the web
+    /// view asks about frames too on macOS and Linux). A new window from it opens in the browser. The handler gets
+    /// only the address, never whether it is a frame: a same-window link there would stay too, and the site has none.
+    Frame,
     /// Goes nowhere: a scheme the system would hand to some other app (file:, smb:, an app's own links), which a
     /// page or a link someone wrote must never be able to launch.
     Drop,
@@ -106,7 +111,8 @@ fn outside_or_drop(url: &Url) -> Route {
     }
 }
 
-fn route(url: &Url, site: &Url) -> Route {
+/// `chat`: the origin of the server's support chat, once the site asked for it (`supportChat`).
+fn route(url: &Url, site: &Url, chat: Option<&str>) -> Route {
     match url.scheme() {
         "http" | "https" if same_site(url, site) => match url.path() {
             BROWSER_SIGN_IN | GITHUB_APP_MANIFEST | GITHUB_LINK => Route::Outside,
@@ -115,6 +121,7 @@ fn route(url: &Url, site: &Url) -> Route {
             _ => Route::Stay,
         },
         "https" if url.host_str() == Some(BOT_CHECK_HOST) && url.port().is_none() => Route::Stay,
+        "http" | "https" if chat.is_some_and(|c| url.origin().ascii_serialization() == c) => Route::Frame,
         "http" | "https" => Route::Outside,
         // The site's own previews (sandboxed HTML, PDFs) load from these.
         "blob" | "data" | "about" => Route::Stay,
@@ -139,7 +146,10 @@ fn route_now(app: &AppHandle, url: &Url) -> Route {
         // The server open now sends its page to another port of its name while it loads: it moved there. The cover
         // asks it and follows (`cover_moved`); a browser tab would leave the window loading forever.
         Some(site) if port_move(url, &site) && crate::cover::covering(app) => Route::Drop,
-        Some(site) => route(url, &site),
+        Some(site) => {
+            let chat = support_chat_of(app, &site.origin().ascii_serialization());
+            route(url, &site, chat.as_deref())
+        }
         None if url.as_str() == BLANK => Route::Stay,
         None => outside_or_drop(url),
     }
@@ -150,6 +160,15 @@ const BLANK: &str = "about:blank";
 
 fn open_outside(app: &AppHandle, url: &Url) {
     if url.as_str().len() > 8192 || outside_or_drop(url) == Route::Drop {
+        return;
+    }
+    // The server's own social sign-in: the system's sign-in sheet, which closes itself once done (sign_in_sheet.rs).
+    #[cfg(target_os = "macos")]
+    if url.path() == BROWSER_SIGN_IN
+        && matches!(url.scheme(), "http" | "https")
+        && site(app).is_some_and(|site| same_site(url, &site))
+    {
+        crate::sign_in_sheet::open(app, url.clone());
         return;
     }
     // A page of the server here at its address for people (a link the site hands out): this computer opens it at its
@@ -211,7 +230,9 @@ pub fn show_url(app: &AppHandle, url: Url) -> Result<(), String> {
     }
     if let Some(page) = app.get_webview(LABEL) {
         let shows_it = page.url().is_ok_and(|u| same_site(&u, &url));
-        if !shows_it || url.fragment().is_some() {
+        // Under its cover the page never painted (the server was down, its load failed): asked for again, it is a
+        // retry (the settings' Try again), so it loads again rather than only bringing the window up.
+        if !shows_it || url.fragment().is_some() || crate::cover::covering(app) {
             page.navigate(url).map_err(|e| e.to_string())?;
             return front(app);
         }
@@ -370,9 +391,11 @@ fn build(app: &AppHandle, page: Option<Url>) -> Result<(), String> {
         // it catches a connector's sign-in that comes back to this computer (`connectorRelay`, oauth_relay.rs), and
         // that the window has no title bar of the system's and its page draws the window's buttons (`windowButtons`,
         // Windows: title_bar.rs), and that it takes the language the site shows, which the app's own windows follow
-        // (`locale`); nothing else.
+        // (`locale`), that it frames the server's support chat (`supportChat`, asked first with `this_mac`), and that
+        // it floats its window for a call (`callFloat`, call_float.rs: 2, as apps that said `true` could stop for good
+        // doing it, so the site no longer asks those); nothing else.
         .initialization_script(format!(
-            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, connectorRelay: true, cache: true, callFloat: true, locale: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons} }});\n{cache_preload}",
+            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, connectorRelay: true, cache: true, callFloat: 2, locale: true, supportChat: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons} }});\n{cache_preload}",
             renderer = crate::graphics::renderer(),
             system = serde_json::to_string(&crate::graphics::system()).unwrap_or_else(|_| "null".into()),
             os_version = serde_json::to_string(&crate::prepare::system_version()).unwrap_or_else(|_| "null".into()),
@@ -381,11 +404,13 @@ fn build(app: &AppHandle, page: Option<Url>) -> Result<(), String> {
             window_buttons = crate::title_bar::OWN_BAR,
         ))
         .on_navigation(move |url| match route_now(&on_nav, url) {
-            Route::Stay => true,
+            Route::Stay | Route::Frame => true,
             Route::Front => {
                 let app = on_nav.clone();
                 // Not from inside the navigation callback: the window's own thread is busy with it.
                 std::thread::spawn(move || {
+                    #[cfg(target_os = "macos")]
+                    crate::sign_in_sheet::close(&app);
                     let _ = front(&app);
                 });
                 true
@@ -1145,6 +1170,26 @@ pub struct Bridge {
     listening: AtomicBool,
     /// The last owner sign-in, at most one every 10 seconds.
     signed_in: Mutex<Option<Instant>>,
+    /// Each server's support chat origin, as the server itself said (`supportChat`): its frame may load.
+    support_chat: Mutex<HashMap<String, String>>,
+}
+
+fn support_chat_of(app: &AppHandle, site: &str) -> Option<String> {
+    let chats = app.state::<Bridge>().support_chat.lock().unwrap_or_else(|e| e.into_inner()).get(site).cloned();
+    chats
+}
+
+/// The origin of the support chat in a server's `GET /api/app/auth-config` answer (`supportChat.url`), web only.
+fn support_chat_origin(config: &Value) -> Option<String> {
+    let url: Url = config["supportChat"]["url"].as_str()?.parse().ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some()).then(|| url.origin().ascii_serialization())
+}
+
+/// Asks the server itself where its support chat is, never the page: a page can't widen what the window loads.
+fn fetch_support_chat(server: &str) -> Option<String> {
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).redirects(0).build();
+    let text = agent.get(&format!("{server}/api/app/auth-config")).call().ok()?.into_string().ok()?;
+    support_chat_origin(&serde_json::from_str(&text).ok()?)
 }
 
 /// What the popover last worked out about this computer's essentials (`health_publish`), for the site's settings list
@@ -1239,6 +1284,8 @@ fn checked(request: &Value) -> Result<Value, String> {
         // Every server's workspaces (ADR 0154): the app reads them; the page asks nothing of its own.
         Some("workspaces") => Ok(json!({ "kind": "workspaces" })),
         Some("addWorkspace") => Ok(json!({ "kind": "addWorkspace" })),
+        // The support chat's frame (the app asks the server where it is): the page says nothing more.
+        Some("supportChat") => Ok(json!({ "kind": "supportChat" })),
         // A server of the app's list: only its origin.
         Some("openServer") => {
             let server = text("server").unwrap_or_default();
@@ -1663,6 +1710,16 @@ pub async fn this_mac(app: AppHandle, webview: tauri::Webview, request: Value) -
                 .map_err(|e| e.to_string())?;
             return serde_json::to_value(vitals).map_err(|e| e.to_string());
         }
+        Some("supportChat") => {
+            let asking = origin.clone();
+            let chat = tauri::async_runtime::spawn_blocking(move || fetch_support_chat(&asking))
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or("no_support_chat")?;
+            let bridge = app.state::<Bridge>();
+            bridge.support_chat.lock().unwrap_or_else(|e| e.into_inner()).insert(origin, chat.clone());
+            return Ok(json!({ "url": chat }));
+        }
         Some("callFloat") => {
             crate::call_float::set(&app, request["on"].as_bool().unwrap_or(false))?;
             return Ok(json!({}));
@@ -1930,7 +1987,26 @@ mod tests {
     }
 
     fn r(url: &str, site: &str) -> Route {
-        route(&url.parse().unwrap(), &site.parse().unwrap())
+        route(&url.parse().unwrap(), &site.parse().unwrap(), None)
+    }
+
+    #[test]
+    fn the_support_chat_loads_in_its_frame_once_the_server_named_it() {
+        let site: Url = "https://app.example.com".parse().unwrap();
+        let chat = support_chat_origin(&json!({ "supportChat": { "url": "https://help.example.com", "websiteToken": "t" } }));
+        assert_eq!(chat.as_deref(), Some("https://help.example.com"));
+        let at = |u: &str| route(&u.parse().unwrap(), &site, chat.as_deref());
+        assert_eq!(at("https://help.example.com/widget?website_token=t"), Route::Frame);
+        // Before the server named it, and anywhere else, it is a link like any other.
+        assert_eq!(r("https://help.example.com/widget", "https://app.example.com"), Route::Outside);
+        assert_eq!(at("https://help.example.com.evil.example/widget"), Route::Outside);
+        assert_eq!(at("https://help.example.com:8443/widget"), Route::Outside);
+        // The site's own pages and help keep their routes.
+        assert_eq!(at("https://app.example.com/org/x"), Route::Stay);
+        assert_eq!(at("https://app.example.com/help/memory"), Route::Outside);
+        assert_eq!(support_chat_origin(&json!({ "supportChat": null })), None);
+        assert_eq!(support_chat_origin(&json!({ "supportChat": { "url": "javascript:alert(1)" } })), None);
+        assert_eq!(support_chat_origin(&json!({})), None);
     }
 
     #[test]

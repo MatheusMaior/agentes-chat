@@ -303,7 +303,8 @@ export async function createPostgresPubSub(
     if (full) lastFullResync = Date.now();
     deliver(registry.topics.get(listenResumedTopic), { type: "pubsub.resumed", full });
   };
-  // The heartbeat's numbers: the last one queued, the last one that went out (and when), the last one heard back.
+  // The heartbeat's numbers: the last one queued, the last one that went out (and when), the last one heard
+  // back or sent before the LISTEN was made again.
   let beatSeq = 0;
   let pendingBeat: number | null = null;
   let beatOut = 0;
@@ -339,6 +340,8 @@ export async function createPostgresPubSub(
       () => {
         // postgres.js listening again once its connection came back: whatever was said meanwhile never came.
         if (!started || mine !== generation) return;
+        // The heartbeats sent before this LISTEN say nothing about it: only a later one unheard means it is deaf.
+        beatHeard = beatSeq;
         gap = true;
         broke("deaf", { reason: "listen_reconnected" });
       },

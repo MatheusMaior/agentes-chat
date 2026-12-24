@@ -12,7 +12,9 @@ import {
   createChannel,
   createIssue,
   createIssueToolSource,
+  createToolGateway,
   drainOutbox,
+  ensureHomeBoard,
   executeRun,
   ForbiddenError,
   getIssue,
@@ -24,13 +26,17 @@ import {
   listIssues,
   NEW_AGENT_DEFAULTS,
   NotFoundError,
+  openPersonAgentDm,
   postPersonMessage,
+  type RoutineBrief,
   searchVisible,
   setCriterion,
+  type ToolContext,
   updateIssue,
   ValidationError,
   type WorkActor,
 } from "../src";
+import { openRoutineRoom } from "../src/routine-room";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { runContext } from "./mail-fixtures";
 
@@ -896,5 +902,119 @@ describe("issues", () => {
       NotFoundError,
     );
     expect((await getIssue(f.db, inSecret, f.org.id, { id: hidden.id })).githubUrl).toBeNull();
+  });
+});
+
+describe("a routine reporting to its creator's own DM finds the tasks only they see", () => {
+  /** A run of `@dev`'s routine `creator` made, in the routine's own room (ADR 0053 §4), as a firing starts it. */
+  async function routineRun(creator: string, deliverTo: string, brief: Partial<RoutineBrief> = {}) {
+    const routineId = crypto.randomUUID();
+    const room = await openRoutineRoom(f.db, f.org.id, f.agent.id, routineId);
+    const full: RoutineBrief = {
+      routineId,
+      routineRunId: crypto.randomUUID(),
+      name: "Tarefas do dia",
+      creatorUserId: creator,
+      deliverTo: { channelId: deliverTo, threadId: null },
+      access: "act",
+      report: "when_new",
+      trigger: "schedule",
+      dueAt: new Date().toISOString(),
+      ...brief,
+    };
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: room.id,
+      author: { type: "person", userId: creator },
+      body: "Veja as tarefas.",
+      meta: { routineBrief: full, background: true },
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: room.id,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+        trigger: "mention",
+        background: true,
+        hop: 1,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    return {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: run.id,
+      channelId: room.id,
+      threadRootId: trigger.id,
+      triggerMessageId: trigger.id,
+    } satisfies ToolContext;
+  }
+  async function use(ctx: ToolContext, name: string, input: Record<string, unknown>) {
+    const gateway = createToolGateway({ sources: [createIssueToolSource(f.artifactDeps)] });
+    const res = await gateway.invoke(ctx, { toolUseId: `tu_${crypto.randomUUID()}`, name, input });
+    if (res.type !== "result") throw new Error(`not a result: ${res.type}`);
+    return res.output as { content: string; isError?: boolean };
+  }
+  /** Whether a run finds task `number` by number, by words, and can comment on it. */
+  async function finds(ctx: ToolContext, number: number) {
+    const byNumber = await use(ctx, "list_issues", { issue: `#${number}` });
+    const byWords = await use(ctx, "list_issues", { query: "Conciliar" });
+    const comment = await use(ctx, "comment_issue", { issue: `#${number}`, text: "Ainda aberta." });
+    return [!byNumber.isError, byWords.content.includes("Conciliar"), !comment.isError];
+  }
+  async function start() {
+    f = await setup();
+    await grantScopes(f.db, f.org.id, f.agent.id, ISSUES);
+    const bia = await addMember(f.db, f.org.id, "member", "Bia");
+    const dm = await openPersonAgentDm(f.db, f.org.id, bia.id, f.agent.id);
+    return { bia, dm };
+  }
+
+  test("a later run finds, by number and by words, and comments on the task an earlier run made for its creator", async () => {
+    const { bia, dm } = await start();
+    const first = await routineRun(bia.id, dm.id);
+    const made = await use(first, "create_issue", { title: "Conciliar o banco", visible_to: "requester" });
+    expect(made.isError).toBeUndefined();
+    const [task] = await f.db.select().from(schema.issues);
+    expect(task?.restricted).toBe(true);
+    expect(task?.audienceUserIds).toEqual([bia.id]);
+    expect(await finds(await routineRun(bia.id, dm.id), task?.number ?? 0)).toEqual([true, true, true]);
+  });
+
+  test("a routine reporting to a channel, a DM another person reads, or whose creator left still doesn't", async () => {
+    const { bia, dm } = await start();
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const audience = { mode: "people" as const, userIds: [bia.id] };
+    const task = await createIssue(deps, person(bia.id), f.org.id, { title: "Conciliar o banco", audience });
+    const none = [false, false, false];
+    // Reported where others read it: what it says of the task reaches them.
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
+    expect(await finds(await routineRun(bia.id, f.general.id), task.number)).toEqual(none);
+    // Caio's own private routine never reads Bia's task.
+    const caio = await addMember(f.db, f.org.id, "member", "Caio");
+    const shared = await openPersonAgentDm(f.db, f.org.id, caio.id, f.agent.id);
+    expect(await finds(await routineRun(caio.id, shared.id), task.number)).toEqual(none);
+    // Nor Bia's, reported to a DM Caio reads too.
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: shared.id, userId: bia.id });
+    expect(await finds(await routineRun(bia.id, shared.id), task.number)).toEqual(none);
+    // Bia's routine fed by a webhook's calls or reported to the Drive reads for nobody.
+    expect(await finds(await routineRun(bia.id, dm.id, { webhook: true }), task.number)).toEqual(none);
+    expect(await finds(await routineRun(bia.id, dm.id, { toDrive: true }), task.number)).toEqual(none);
+    // Nor a widget's refresh, even on her own Home, which the right hand's widgets read for her.
+    const home = await ensureHomeBoard(deps, f.org.id, bia.id);
+    const [widget] = await f.db
+      .insert(schema.dashboardWidgets)
+      .values({ orgId: f.org.id, dashboardId: home.id, agentId: f.agent.id, title: "Tarefas", createdByUserId: bia.id })
+      .returning();
+    const onHome = { widget: { widgetId: widget?.id ?? "", dashboardId: home.id } };
+    expect(await finds(await routineRun(bia.id, dm.id, onHome), task.number)).toEqual(none);
+    // Nor her DM once she has left the workspace.
+    await f.db.delete(schema.organizationMembers).where(eq(schema.organizationMembers.userId, bia.id));
+    expect(await finds(await routineRun(bia.id, dm.id), task.number)).toEqual(none);
   });
 });

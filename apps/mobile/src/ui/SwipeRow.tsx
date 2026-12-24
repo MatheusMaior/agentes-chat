@@ -292,7 +292,7 @@ function Pane({
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={action.label}
-        accessibilityElementsHidden={!visible}
+        aria-hidden={!visible}
         style={({ pressed }) => [
           styles.pane,
           !fill && { backgroundColor: action.color },

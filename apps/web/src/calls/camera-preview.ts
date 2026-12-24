@@ -4,6 +4,8 @@ import type { CameraTrack } from "./backgrounds";
 
 /** My camera for my own eyes while it is off in the call: a track of this device's that is never published. */
 export interface CameraPreview {
+  /** The camera's own picture, before any background. */
+  plain(): MediaStreamTrack;
   setBackground(background: CallBackground): Promise<void>;
   setDevice(deviceId: string): Promise<void>;
   stop(): void;
@@ -28,6 +30,9 @@ export async function openCameraPreview(
   // A cut-out that can't start leaves the preview plain: the call's own camera says so when it turns on.
   await setBackground(background).catch(() => {});
   return {
+    // `mediaStreamTrack` is the cut-out's while one runs; the camera's own is protected, open only by its key.
+    // biome-ignore lint/complexity/useLiteralKeys: see above
+    plain: () => track["_mediaStreamTrack"],
     setBackground,
     setDevice: (id) => track.restartTrack({ deviceId: id }),
     stop: () => {

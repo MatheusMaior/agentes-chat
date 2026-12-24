@@ -13,6 +13,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
+import { codingToolBaseName } from "@agenteschat/providers/coding";
 import { managesAgent, REACH_COLUMNS } from "../audience";
 import { recordAudit } from "../audit";
 import { caches } from "../cache";
@@ -184,11 +185,6 @@ export const BUILTIN_SCOPES: Record<string, { label: string; description: string
     label: "Use a browser",
     description: "Browse in the agent's own browser or in tabs a person shares through the extension.",
   },
-  "captcha:solve": {
-    label: "Automatic verification",
-    description:
-      "Use the workspace's configured verification provider on its approved sites, within its spending allowance.",
-  },
   "desktop:use": {
     label: "Use its desktop",
     description:
@@ -256,7 +252,6 @@ export const DEFAULT_AGENT_SCOPES = [
   "sandbox:run",
   "browser:use",
   "desktop:use",
-  "captcha:solve",
   "vault:read",
   "vault:write",
 ];
@@ -298,10 +293,13 @@ export type AccessState = "granted" | "inherited" | "denied" | "off";
  */
 export function toolAccess(
   granted: Set<string>,
-  tool: { name: string; scope: string; connectionId?: string | null },
+  tool: Pick<ToolDefinition, "name" | "scope" | "connectionId" | "wraps">,
 ): AccessState {
   const conn = tool.connectionId ?? null;
   if (granted.has(grantKey(conn, toolDenyScope(tool.name)))) return "denied";
+  const base = codingToolBaseName(tool.name);
+  if (base !== tool.name && granted.has(grantKey(conn, toolDenyScope(base)))) return "denied";
+  if (conn && tool.wraps) return toolAccess(granted, { name: tool.wraps[0], connectionId: conn, scope: tool.scope });
   if (granted.has(grantKey(conn, toolAllowScope(tool.name)))) return "granted";
   if (tool.scope === "" && !conn) return "inherited";
   if (conn && granted.has(grantKey(conn, CONNECTOR_ALL))) return "inherited";
@@ -329,21 +327,15 @@ export function impliedByWrite(scope: string) {
   return m ? `${m[1]}:write` : null;
 }
 
-/** Computer access and third-party verification always need separate explicit grants. */
-export const NOT_IN_ALL: ReadonlySet<string> = new Set([
-  "sandbox:run",
-  "sandbox:files",
-  "browser:use",
-  "desktop:use",
-  "captcha:solve",
-]);
+/** Computer access always needs separate explicit grants. */
+export const NOT_IN_ALL: ReadonlySet<string> = new Set(["sandbox:run", "sandbox:files", "browser:use", "desktop:use"]);
 
 export const isAllowed = (state: AccessState) => state === "granted" || state === "inherited";
 
 /** `toolAccess` with the tool it needs too (`ToolDefinition.needs`): the first not allowed decides, `of` says which. */
 export function accessWithNeeds(
   granted: Set<string>,
-  tool: Pick<ToolDefinition, "name" | "scope" | "connectionId" | "needs">,
+  tool: Pick<ToolDefinition, "name" | "scope" | "connectionId" | "needs" | "wraps">,
 ) {
   const own = toolAccess(granted, tool);
   return tool.needs && isAllowed(own)
@@ -434,8 +426,11 @@ export async function setAgentScopes(
     orgId,
     grants.map((g) => g.connectionId),
   );
+  const held = await freshGrantedKeys(db, orgId, agentId);
   for (const grant of grants) {
     if (grant.connectionId && mail.has(grant.connectionId)) continue;
+    // A built-in row the catalog has since dropped may be sent back as held (`setAgentAccess`).
+    if (!grant.connectionId && held.has(grantKey(null, grant.scope))) continue;
     const problem =
       (await builtinOnly(db, orgId, grant)) ?? (grant.connectionId ? await validate(db, orgId, grant) : null);
     if (problem) throw new ValidationError(problem);
@@ -454,7 +449,6 @@ export async function setAgentScopes(
           ne(schema.connectorConnections.ownerUserId, actorId),
         ),
       );
-    const held = await freshGrantedKeys(db, orgId, agentId);
     for (const g of grants)
       if (theirs.some((t) => t.id === g.connectionId) && !held.has(grantKey(g.connectionId, g.scope)))
         throw new ForbiddenError("Only its person gives a personal connection to an agent");

@@ -870,6 +870,7 @@ export async function withdrawSecretRequest(
   deps: { db: Database; pubsub?: PubSub },
   agentId: string,
   requestId: string,
+  onWithdraw?: (tx: Executor) => Promise<void>,
 ) {
   const withdrawn = await deps.db.transaction(async (tx) => {
     const [row] = await tx
@@ -884,6 +885,7 @@ export async function withdrawSecretRequest(
       )
       .returning();
     if (!row) return null;
+    await onWithdraw?.(tx);
     await syncSecretMessage(tx, row);
     await enqueue(tx, resumeJob(row));
     await enqueueSecretDiscard(tx, row);

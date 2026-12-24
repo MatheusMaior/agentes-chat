@@ -92,7 +92,7 @@ const nudged = (w: World) =>
 for (const c of CASES) {
   scenario(
     c.id,
-    `${c.lang}: a "can't, it needs your QR code" is posted, sent back with the hand-off, then done`,
+    `${c.lang}: a "can't, it needs your QR code" before any call is held, sent back with the hand-off, then done`,
     async () => {
       handOffs.length = 0;
       const w = await world({
@@ -115,8 +115,8 @@ for (const c of CASES) {
       expect(((held?.state.means ?? []) as string[]).join(" ")).toContain("browser_ask_person");
       expect(nudged(w)).toBe(true);
       expect(handOffs).toEqual([{ instructions: c.instructions }]);
-      // The person reads its first reply at once, while it goes on; what it got goes out below.
-      expect((await w.posts("rui")).map((p) => p.body)).toEqual([c.giveUp, c.final]);
+      // It called nothing before giving up: the person never reads that "can't", only what the retry got.
+      expect((await w.posts("rui")).map((p) => p.body)).toEqual([c.final]);
       await assertInvariants(w);
     },
   );
@@ -169,6 +169,14 @@ describe("a step that needs the person is never a blocker", () => {
     expect(d.nudge).toContain(
       "hand it over with its request (on a page or app: `browser_ask_person` once at that step; else `ask_user`), then go on.",
     );
+  });
+
+  test("the untried nudge names run_code for a command or a file change when the run has it", () => {
+    const tried = ['list_files {"path":"reports"} → ok'];
+    const nudge = untriedNudge([], tried, new Set(["run_code", "web_search"]));
+    expect(nudge).toContain("Asked to run a command or change a file? You have run_code");
+    expect(nudge).toContain("never call your session read-only unless run_code refused for that");
+    expect(untriedNudge([], tried, new Set(["web_search"]))).not.toContain("run_code");
   });
 
   test("the untried nudge names only the requests the run has, and nothing it didn't see", () => {
@@ -224,6 +232,9 @@ describe("a step that needs the person is never a blocker", () => {
     expect(criteria.done).toContain("without looking in the workspace");
     expect(criteria.untried).toContain("without first looking in the workspace");
     expect(untriedNudge([], [], new Set())).toContain("Look in the workspace first");
+    // "I can't" or "that tool isn't available" with no call at all was never tried.
+    expect(criteria.untried).toContain("`tried` is empty and it says it can't, or that a tool");
+    expect(criteria.done).toContain("isn't available, with `tried` empty");
   });
 
   test("the turn-end judge: one step's report with steps left goes on, or asks for what the next step needs", async () => {

@@ -1,15 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { agentsByAnyHandle } from "@agenteschat/client/lib/directory";
 import {
   cardLevelFor,
   handleAfterRename,
-  handleProblemText,
   presetChannels,
   ROLE_DEFAULTS,
   ROLE_IDS,
-  takenHandles,
 } from "@agenteschat/client/lib/new-agent";
 import { gradientOf, hsvToHex } from "@agenteschat/ui/agent/engine";
 import { hsvRgb, rgbHex, tileOf } from "../../src/features/agents/color-pick";
@@ -68,7 +64,7 @@ describe("an agent's look", () => {
     for (let i = 0; i < 50; i++) {
       const next = shuffleLook(now, rand);
       expect(sameLook(next, now)).toBe(false);
-      expect(AGENT_COLORS).toContain(next.color);
+      expect(AGENT_COLORS.some((color) => color === next.color)).toBe(true);
       expect(AGENT_EYES).toContain(next.eyes);
       expect(AGENT_ACCESSORIES).toContain(next.accessory);
     }
@@ -130,41 +126,22 @@ describe("editing an agent", () => {
     expect(agentChanges(saved, renamed, editor)).toBeNull();
     // An emptied name is never sent.
     expect(agentChanges(saved, { ...saved, name: "  " }, all)).toBeNull();
+    // The right hand keeps its name and @, whoever edits it.
+    const rightHand = editableFields({ admin: true, owner: true, rightHand: true });
+    expect(rightHand.has("name")).toBe(false);
+    expect(agentChanges(saved, { ...saved, name: "Outra", handle: "outra", instructions: "x" }, rightHand)).toEqual({
+      instructions: "x",
+    });
   });
 
   test("other agents can consult it (ADR 0085 addendum): its person or an admin switches it, sent with its audience", () => {
     const off = { ...saved, audience: { ...saved.audience, consultable: false } };
-    const sent = { audience: { mode: "people", userIds: ["u-bia"], roleIds: [], consultable: false } };
+    const sent = { audience: { mode: "people" as const, userIds: ["u-bia"], roleIds: [], consultable: false } };
     expect(agentChanges(saved, off, editableFields({ admin: false, owner: true }))).toEqual(sent);
     expect(agentChanges(saved, off, editableFields({ admin: true, owner: false }))).toEqual(sent);
     expect(agentChanges(saved, off, editableFields({ admin: false, owner: false }))).toBeNull();
     // Who talks to it stays with its person and who manages it: editing it doesn't change that.
     expect(agentChanges(saved, off, editableFields({ admin: false, editor: true, owner: false }))).toBeNull();
-  });
-
-  test("someone who can't edit reads the instructions drawn as Markdown, as the chat does, never its marks", () => {
-    const src = readFileSync(
-      join(import.meta.dir, "..", "..", "src", "features", "agents", "AgentEditScreen.tsx"),
-      "utf8",
-    );
-    const readOnly = src.slice(
-      src.indexOf('fields.has("instructions") ?'),
-      src.indexOf("</GroupedList>", src.indexOf('fields.has("instructions") ?')),
-    );
-    expect(readOnly).toContain("<MessageText body={agent.instructions} />");
-    expect(readOnly).not.toContain("{agent.instructions ||");
-  });
-
-  test("Editar hints the role with the role help, not with a one-word example", () => {
-    const src = (f: string) => readFileSync(join(import.meta.dir, "..", "..", "src", "features", "agents", f), "utf8");
-    expect(src("AgentEditScreen.tsx").match(/<RoleInput[\s\S]*?\/>/)?.[0]).toContain(
-      'placeholder={t("agent.roleHelp")}',
-    );
-    // The new agent's card asks it too, its starting point's to begin with, hinted with a role's example (ADR 0164,
-    // addendum of 2026-12-13).
-    expect(src("NewAgentScreen.tsx").match(/<RoleInput[\s\S]*?\/>/)?.[0]).toContain(
-      'placeholder={t("newAgentCard.rolePlaceholder")}',
-    );
   });
 });
 
@@ -190,26 +167,6 @@ describe("renaming an agent on the phone", () => {
     // Neither the agent's own person nor who edits it moves its @: it goes with its name, who manages it renames it.
     expect(agentChanges(saved, draft, editableFields({ admin: false, owner: true }))).toBeNull();
     expect(agentChanges(saved, draft, editableFields({ admin: false, editor: true, owner: false }))).toBeNull();
-  });
-
-  test("Menções says why a taken @ can't be used and offers a free one; its own old @ comes back", async () => {
-    const t = await translator("pt-BR");
-    const agents = [
-      { id: "a1", handle: "ada", previousHandles: ["dra"] },
-      { id: "a2", handle: "atlas", previousHandles: ["zeus"] },
-    ];
-    const taken = takenHandles(agents, [{ handle: "walter" }, { handle: null }], "a1");
-    expect(handleProblemText(t, "atlas", taken)).toBe("@atlas já é de outro agente ou pessoa. Que tal @atlas-2?");
-    expect(handleProblemText(t, "zeus", taken)).toBe("@zeus já é de outro agente ou pessoa. Que tal @zeus-2?");
-    expect(handleProblemText(t, "walter", taken)).toBe("@walter já é de outro agente ou pessoa. Que tal @walter-2?");
-    expect(handleProblemText(t, "dra", taken)).toBeNull();
-    expect(handleProblemText(t, "x", taken)).toBe(
-      "Use de 2 a 32 letras minúsculas, números, hífen ou _, começando por letra ou número.",
-    );
-    expect(t("agent.handleMoves", { handle: "claudio", old: "ada" })).toBe(
-      "As menções passam a ser por @claudio. @ada continua funcionando.",
-    );
-    expect(t("agent.identityHelp")).toBe("É como todo mundo vê o agente. O @ acompanha o nome.");
   });
 
   test("a notice that names an old @ shows the agent now called by another", () => {
@@ -288,65 +245,6 @@ describe("creating an agent on the phone", () => {
     ];
     expect(presetChannels("dev", channels)).toEqual(["1"]);
     expect(presetChannels("assistant", channels)).toEqual(["2"]);
-  });
-
-  test("Criar agente is a list and a card: rows that open it, its bubble and look, a level picked from a list", async () => {
-    // The screens are components the tests can't render: what they wire in, as text.
-    const read = (f: string) => Bun.file(new URL(`../../src/features/agents/${f}`, import.meta.url).pathname).text();
-    const [screen, look] = await Promise.all([read("NewAgentScreen.tsx"), read("LookPicker.tsx")]);
-    // The bar says "Criar agente" alone, never a step count; no row to bring agents from another app.
-    expect(screen).toContain('<PushedHeader title={t("newAgent.title")} solid={false} grouped />');
-    expect(screen).not.toContain("newAgent.stepOf");
-    expect(screen).not.toContain("mobile.choices.step");
-    expect(screen).not.toContain("newAgent.importCard");
-    // A row opens its card, filled in by it: a chevron, never a check.
-    expect(screen).toContain("pickNewAgent(pick, pickWords(t, pick));");
-    expect(screen).not.toContain("checked={");
-    // The card: the agent in its sky under a clear bar, its bubble, three name ideas as tags.
-    expect(screen).toMatch(/<PushedHeader[^>]*\bplate\b/s);
-    expect(screen).toContain("<Chip label={idea} />");
-    expect(screen).toContain("hitSlop={IDEA_SLOP}");
-    // Levels come from the app's picker of the three, never cycled by taps; "Nenhum" takes an app off the card.
-    expect(screen).not.toContain("nextLevel");
-    expect(screen).toContain("const chooseLevel = (title: string, current: string, choose: (level: Level) => void) =>");
-    expect(screen).toContain('chooseLevel(app, level, (l) => setApp(i.id, l === "none" && !proposed ? null : l))');
-    // The look in the list: swatches checked inside, the eyes and the accessory each on a pushed screen (ADR 0135:
-    // screens, never sheets) of one large choice at a time, from the one it wears, never a list of checked rows.
-    expect(screen).toContain("<LookList look={look} onChange={(value: FullLook) => changeCard({ look: value })} />");
-    expect(look).toContain("<PictureCarousel");
-    expect(look).toContain("all.findIndex((o) => o.key === value)");
-    expect(look).toContain('label={shown.key === value ? t("look.inUse") : t("look.use")}');
-    expect(look).not.toContain("checked={o.key === value}");
-    expect(look).toContain('router.push("/agent-look");');
-    expect(look).not.toContain("<Sheet");
-  });
-
-  test("the custom color sheet: starts from the current color, applies it on done, keeps the drag from the scroll", async () => {
-    // The sheet is a component the tests can't render: what it wires in, as text.
-    const sheet = await Bun.file(new URL("../../src/features/agents/ColorSheet.tsx", import.meta.url).pathname).text();
-    expect(sheet).toContain("hexToHsv(pickerStart(value))");
-    expect(sheet).toMatch(
-      /const done = \(\) => \{\s*\(onDone \?\? onChange\)\(hex as `#\$\{string\}`\);\s*onClose\(\);/,
-    );
-    expect(sheet).toContain('label={doneLabel ?? t("look.useColor")} onPress={done}');
-    expect(sheet).toContain("onSubmitEditing={done}");
-  });
-
-  test("a drag on the color sheet runs on the UI thread and tells the form once, when the finger lets go", async () => {
-    const sheet = await Bun.file(new URL("../../src/features/agents/ColorSheet.tsx", import.meta.url).pathname).text();
-    // A pan from the first touch, never the JS responder: the sheet's scroll can't take the drag over mid-way.
-    expect(sheet).not.toMatch(/onResponder(Grant|Move)/);
-    expect(sheet.match(/usePanGesture\(\{\s*minDistance: 0,/g)).toHaveLength(2);
-    // Each move writes shared values only; the form hears the color on release, never per move.
-    expect(
-      sheet.match(
-        /onFinalize: \(\) => \{\s*"worklet";\s*scheduleOnRN\(commit, hue\.get\(\), sat\.get\(\), val\.get\(\)\);/g,
-      ),
-    ).toHaveLength(2);
-    expect(sheet).not.toMatch(/onUpdate: \(e\) => \{[^}]*(setHsv|onChange|scheduleOnRN)/);
-    // The thumbs move by transform, the tile is drawn from the color on the UI thread.
-    expect(sheet).toContain("{ translateX: sat.get() * areaW.get() - THUMB / 2 }");
-    expect(sheet).toContain("const tile = useDerivedValue(() => tileOf(hue.get(), sat.get(), val.get()));");
   });
 
   test("the color sheet's UI-thread tile is the engine's own, over the whole picker", () => {

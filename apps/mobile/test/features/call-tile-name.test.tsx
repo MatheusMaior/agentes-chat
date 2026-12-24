@@ -1,0 +1,63 @@
+import { expect, mock, spyOn, test } from "bun:test";
+import type { CallView } from "@agenteschat/client";
+import { NAME_WAIT_MS } from "@agenteschat/client/lib/call-card";
+import { NO_MARKS } from "@agenteschat/client/lib/call-room";
+import { t } from "i18next";
+import { act, type ReactNode } from "react";
+import { on, show } from "../render";
+
+// Its hand and its face move by the phone's own animations, which have no stand-in here.
+mock.module("../../src/features/calls/hand", () => ({
+  HandFace: ({ children }: { children: ReactNode }) => children,
+  HandChip: () => null,
+}));
+type RoomMember = import("../../src/features/calls/logic").RoomMember;
+const { tilesOf } = await import("../../src/features/calls/logic");
+const { CallTile } = await import("../../src/features/calls/parts");
+
+/** The tile of `identity`, whom the workspace's lists don't have, before and after the 8 s it waits for a name. */
+async function unknownTile(call: CallView | undefined, room: RoomMember[], identity: string) {
+  const tile = tilesOf(call, room, "u-walter").find((x) => x.identity === identity);
+  if (!tile) throw new Error("no tile");
+  const waits: (() => void)[] = [];
+  const real = globalThis.setTimeout;
+  const clock = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) =>
+    ms === NAME_WAIT_MS ? waits.push(run) : real(run, ms)) as never);
+  try {
+    await show(
+      <CallTile
+        t={t}
+        tile={tile}
+        width={160}
+        face={undefined}
+        viewer="u:u-walter"
+        still
+        onCapped={() => {}}
+        onWatch={() => {}}
+      />,
+    );
+    const before = document.body.innerHTML;
+    await act(async () => {
+      for (const run of waits) run();
+    });
+    return { waits: waits.length, before };
+  } finally {
+    clock.mockRestore();
+  }
+}
+
+test("someone the workspace's lists don't have yet: no word for them until 8 s have gone by", async () => {
+  const room = { identity: "u:u-new", speaking: false, mic: true, camera: false, attributes: {}, marks: NO_MARKS };
+  const { waits, before } = await unknownTile(undefined, [room as never], "u:u-new");
+  expect(waits).toBeGreaterThan(0);
+  expect(before).not.toContain("Person");
+  expect(on().getByText("Person")).toBeTruthy();
+});
+
+test("an agent on its way in, not in the lists yet: no made-up name in its chip either, then Agent, never Person", async () => {
+  const call = { participants: [{ kind: "agent", id: "a-new", state: "joining", voice: "live" }] };
+  const { before } = await unknownTile(call as never, [], "a:a-new");
+  expect(before).not.toContain("will join in a moment");
+  expect(on().getByText("Agent")).toBeTruthy();
+  expect(on().getByText("Agent will join in a moment")).toBeTruthy();
+});

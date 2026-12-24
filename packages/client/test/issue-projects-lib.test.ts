@@ -34,9 +34,13 @@ const projects = [
 ];
 
 describe("task projects", () => {
-  test("a project takes the roles' seven colours, never sky, and a name of 80 characters at most", () => {
-    expect(PROJECT_COLORS).toEqual(["indigo", "violet", "rose", "amber", "green", "teal", "graphite"]);
-    expect(LONG).toHaveLength(PROJECT_NAME_MAX);
+  test("the dialogs offer only what the server takes: its colours, and a name as long as its own limit", async () => {
+    // Loaded by path: this package doesn't depend on the engine.
+    const engine = (file: string) => import(new URL(`../../engine/src/${file}.ts`, import.meta.url).pathname);
+    const { ROLE_COLORS } = await engine("permissions");
+    const server = await engine("issue-projects");
+    expect([...PROJECT_COLORS].sort()).toEqual([...ROLE_COLORS].sort());
+    expect(PROJECT_NAME_MAX).toBe(server.PROJECT_NAME_MAX);
   });
 
   test("a filter is a project's id or none: anything else in an address is dropped", () => {

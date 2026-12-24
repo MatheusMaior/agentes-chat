@@ -103,9 +103,31 @@ export function formatMoneyUsd(locale: string, n: number): string {
 export const formatDate = (locale: string, d: Date | string | number, opts: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat(locale, opts).format(new Date(d));
 
+const twelveHour = new Map<string, boolean>();
+
+/** Whether the locale writes 12-hour times ("1 PM") rather than 24-hour ("13:00"). Asked for every time drawn: kept. */
+export function uses12h(locale: string) {
+  let found = twelveHour.get(locale);
+  if (found === undefined) {
+    try {
+      found = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hour12 === true;
+    } catch {
+      found = false;
+    }
+    twelveHour.set(locale, found);
+  }
+  return found;
+}
+
+/**
+ * The `hour` option for a clock time: "8:39 PM" in 12-hour locales (no leading zero), "08:39" / "20:39" in 24-hour
+ * ones. Not plain "numeric" everywhere: some ICU builds then drop the 24-hour zero too ("8:39").
+ */
+export const clockHour = (locale: string): "numeric" | "2-digit" => (uses12h(locale) ? "numeric" : "2-digit");
+
 /** "10:42", "10:42 AM", by the language's own clock. */
 export const formatTime = (locale: string, d: Date | string | number) =>
-  formatDate(locale, d, { hour: "numeric", minute: "2-digit" });
+  formatDate(locale, d, { hour: clockHour(locale), minute: "2-digit" });
 
 /** How long something lasted, to the minute: "42 min", "2 hr 5 min", "2 時間 5 分". */
 export function formatSpan(locale: string, ms: number): string {

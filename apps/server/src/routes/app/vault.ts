@@ -187,6 +187,13 @@ const VaultConnection = z
     status: z.enum(["ready", "error", "syncing"]),
     errorCode: z.string().nullable().openapi({ description: "Why it failed (`auth_failed`, `locked`…) when `error`." }),
     itemCount: z.number().int(),
+    leftOut: z
+      .object({ count: z.number().int(), reason: z.enum(["organization", "unreadable"]) })
+      .nullable()
+      .openapi({
+        description:
+          "Items where it reads that its last sync left out: `organization`, an organization's whose key the account doesn't have yet; `unreadable`, encryption it can't read.",
+      }),
     syncedAt: z.string().nullable(),
     can: z.object({ edit: z.boolean() }),
   })

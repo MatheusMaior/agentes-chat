@@ -1,7 +1,7 @@
 name: Geometry baseline
 
 # Once a week, the geometry check over every screen in one run (`--prune`): CI's pull request runs lay the screens out
-# in four slices, and a slice can't tell that a baseline entry is gone, so fixed entries were never dropped. Entries
+# in slices, and a slice can't tell that a baseline entry is gone, so fixed entries were never dropped. Entries
 # nothing hits any more are dropped from scripts/geometry/baseline.json, the job fails, and the smaller baseline comes
 # as a pull request on its own branch. Never merged here: a person merges it.
 on:

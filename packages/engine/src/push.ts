@@ -21,12 +21,14 @@ import {
   inArray,
   isNull,
   lte,
+  ne,
   notInArray,
   or,
   schema,
   sql,
 } from "@agenteschat/db";
 import { approvalTitleIn, approvalWordingOn } from "./approval-wording";
+import { phoneJoinsCalls, RING_MS } from "./calls/types";
 import { errorNumber } from "./errors";
 import { machineNameIn } from "./machine-names";
 import { mediaOf } from "./media";
@@ -80,6 +82,8 @@ export const ROUTINE_STALLED_GATHER_MS = 60_000;
 
 /** How long a browser's push service keeps a push while the browser is away. */
 export const WEB_PUSH_TTL_SECONDS = 86_400;
+/** A call that rings is pushed to phones again this often until it is answered or over: one push rings only once. */
+export const RING_AGAIN_MS = 5000;
 
 /**
  * Phone platforms: Android with its FCM token, iOS with its APNs device token. Browsers register as `web` with
@@ -280,6 +284,21 @@ export async function unregisterPushDevice(db: Database, userId: string, token: 
     .where(and(eq(pushDevices.userId, userId), eq(pushDevices.token, token)))
     .returning({ id: pushDevices.id });
   return rows.length > 0;
+}
+
+/**
+ * A phone app that joins calls (`version`) asked something: the person's phones still registered as too old to join
+ * take its version, so their calls ring there. The app registers again at most once a day, so its row may still name
+ * the build it was updated from. A second phone of theirs that really is that old rings too until it registers again.
+ */
+export async function notePhoneJoinsCalls(db: Database, userId: string, version: string) {
+  const phones = await db
+    .select({ id: pushDevices.id, appVersion: pushDevices.appVersion })
+    .from(pushDevices)
+    .where(and(eq(pushDevices.userId, userId), ne(pushDevices.platform, "web")));
+  const behind = phones.filter((d) => !phoneJoinsCalls(d.appVersion)).map((d) => d.id);
+  if (behind.length > 0)
+    await db.update(pushDevices).set({ appVersion: version }).where(inArray(pushDevices.id, behind));
 }
 
 export async function listPushDevices(db: Database, userId: string) {
@@ -624,11 +643,15 @@ async function stalledRoutines(db: Database, row: NotificationRow) {
  * failure can be retried, so a retry never pushes a device twice; a failed
  * phone request that can't be retried, with nothing sent, also throws (the
  * job fails, as before browsers). Without senders it does nothing.
+ *
+ * A call that rings goes to the phones again every `RING_AGAIN_MS` (`ring`: which time this is), each push replacing
+ * the last one there, until its row is done (answered, declined, missed or ended anywhere) or the ring is over. A
+ * browser hears it once: its own ring goes on by itself. A repeat never throws, since the next one is its retry.
  */
 export async function deliverPush(
   deps: PushDeps,
   notificationId: string,
-  options: { held?: boolean } = {},
+  options: { held?: boolean; ring?: number } = {},
 ): Promise<PushDelivery> {
   const none: PushDelivery = { sent: 0, removed: 0, failed: 0 };
   if (!deps.push && !deps.webPush) return none;
@@ -636,6 +659,10 @@ export async function deliverPush(
   const now = deps.now?.() ?? new Date();
   const [row] = await db.select().from(notifications).where(eq(notifications.id, notificationId));
   if (!row || !pushWorthy(row, now, await readNoticePrefs(db, row.orgId, row.userId))) return none;
+  const ringEnds = row.kind === "call_incoming" ? row.createdAt.getTime() + RING_MS : null;
+  if (ringEnds !== null && now.getTime() >= ringEnds) return none;
+  // A device that was away through the ring never hears of it as one: the missed call has a notice of its own.
+  const ringLeft = ringEnds === null ? null : Math.ceil((ringEnds - now.getTime()) / 1000);
   const stalled = row.kind === "routine_stalled" ? await stalledRoutines(db, row) : null;
   if (stalled?.quiet) return none;
   const targets = await pushTargets(db, row.userId, now);
@@ -645,8 +672,11 @@ export async function deliverPush(
       .delete(pushDevices)
       .where(and(eq(pushDevices.userId, row.userId), inArray(pushDevices.token, targets.ended)));
   }
-  const phones = deps.push ? targets.phones : [];
-  const browsers = deps.webPush ? targets.browsers : [];
+  // A ring on a phone too old to join the call would open a call it can't answer: its other devices ring instead.
+  const phones = deps.push
+    ? targets.phones.filter((d) => row.kind !== "call_incoming" || phoneJoinsCalls(d.appVersion))
+    : [];
+  const browsers = deps.webPush && !options.ring ? targets.browsers : [];
   if (phones.length === 0 && browsers.length === 0) return none;
 
   if (!options.held && !row.waiting && (await isLooking(deps.presence, row.orgId, row.userId))) {
@@ -659,6 +689,19 @@ export async function deliverPush(
       maxAttempts: 4,
     });
     return { ...none, held: true };
+  }
+
+  // Before this one is sent: a push that fails doesn't end the ringing.
+  if (ringEnds !== null && phones.length > 0 && now.getTime() + RING_AGAIN_MS < ringEnds) {
+    const next = (options.ring ?? 0) + 1;
+    await enqueue(db, {
+      orgId: row.orgId,
+      kind: "push.send",
+      payload: { notificationId: row.id, ring: next },
+      dedupeKey: `push.send:${row.id}:ring:${next}`,
+      runAt: new Date(now.getTime() + RING_AGAIN_MS),
+      maxAttempts: 1,
+    });
   }
 
   const source = row.source as NotificationSource;
@@ -728,7 +771,9 @@ export async function deliverPush(
   let sent = 0;
   const gone: string[] = [];
   const failures: { retryable: boolean; error: string; status?: number | null }[] = [];
-  let phoneRequestFailed = false;
+  // The phone request failed, or a phone refused its push for good (FCM's 400 for a malformed message): with
+  // nothing delivered, the job fails, so it is listed.
+  let phoneFailed = false;
 
   if (deps.push && phones.length > 0) {
     // How it presents and groups on an iPhone; Android takes neither.
@@ -750,6 +795,7 @@ export async function deliverPush(
       // rings, Decline and Answer, and Android's calls channel (ADR 0298).
       ...(row.kind.startsWith("device.") || row.kind === "call_incoming" ? { category: row.kind } : {}),
       ...(row.kind === "call_incoming" && d.platform !== "ios" ? { ring: true } : {}),
+      ...(ringLeft === null ? {} : { ttlSeconds: ringLeft }),
       ...(d.platform === "ios" ? { ...grouping, ...(quiet ? { quiet: true } : {}) } : {}),
     }));
     try {
@@ -760,11 +806,12 @@ export async function deliverPush(
       // platform this server sends nothing to (`skipped`) is no failure: it would keep the others from a retry.
       for (const r of results) {
         if (r.ok || r.unregistered || r.skipped) continue;
-        failures.push({ retryable: r.retryable === true, error: r.error ?? "not sent" });
+        if (r.retryable !== true) phoneFailed = true;
+        failures.push({ retryable: r.retryable === true, error: r.error ?? "not sent", status: r.status });
       }
     } catch (error) {
-      phoneRequestFailed = true;
       const retryable = (error as { retryable?: unknown } | null)?.retryable;
+      phoneFailed = true;
       failures.push({
         retryable: retryable !== false,
         error: String(error),
@@ -783,7 +830,7 @@ export async function deliverPush(
             endpoint: d.token,
             keys: d.webKeys as WebPushKeys,
             payload: { title, body, tag: row.id, url: pushPagePath(row.orgId), data },
-            ttlSeconds: WEB_PUSH_TTL_SECONDS,
+            ttlSeconds: ringLeft ?? WEB_PUSH_TTL_SECONDS,
             urgency: row.waiting ? "high" : "normal",
             topic: row.id.replace(/-/g, ""),
           })
@@ -802,9 +849,9 @@ export async function deliverPush(
   if (gone.length > 0) {
     await db.delete(pushDevices).where(and(eq(pushDevices.userId, row.userId), inArray(pushDevices.token, gone)));
   }
-  if (sent === 0 && failures.length > 0) {
+  if (sent === 0 && failures.length > 0 && !options.ring) {
     const retryable = failures.every((f) => f.retryable);
-    if (retryable || phoneRequestFailed) {
+    if (retryable || phoneFailed) {
       // The status a sender answered, when it is the only failure: several failures have no one status.
       const status = failures.length === 1 ? (failures[0]?.status ?? undefined) : undefined;
       throw new PushError(`push not delivered: ${failures.map((f) => f.error).join("; ")}`, retryable, status);

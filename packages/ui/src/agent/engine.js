@@ -515,8 +515,8 @@ const noise = (x, y) => {
  * Draws a whole agent on a 2D canvas at (x, y), side `s` (canvas pixels).
  * Options: `color`, `eyes` (style), `pose` (see eyeShapes; `turn` and
  * `squash` also turn and breathe the body), `cells` (dither grid, default
- * from the size), `overlap` (pixels a cell runs under the next, default 0.5; over 1 leaves no faint lines between the
- * cells of a big turned body), `deep` tones, `progress` (0..1: the body forming from the
+ * from the size), `overlap` (pixels a cell runs under the next, default 1.5: a turned body is drawn scaled, and under 1
+ * the page shows through between its cells as faint lines), `deep` tones, `progress` (0..1: the body forming from the
  * sky, cells arriving from the bottom-left with noise; eyes show once formed),
  * `withEyes` (default true) and `after(ctx, s, frame)`, called in the body's
  * own space (0..s) to draw on it (accessories).
@@ -525,7 +525,7 @@ export function drawAgent(ctx, x, y, s, opts = {}) {
   const n = opts.cells ?? ditherCells(s);
   const tones = bodyTones(opts.color, opts.deep);
   const progress = opts.progress ?? 1;
-  const over = opts.overlap ?? 0.5;
+  const over = opts.overlap ?? 1.5;
   const pose = opts.pose ?? {};
   const frame = bodyFrame(pose);
   const p = s / n;

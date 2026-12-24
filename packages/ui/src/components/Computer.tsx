@@ -5,6 +5,7 @@ import {
   COMPUTER_GRID,
   COMPUTER_ROWS,
   type ComputerKind,
+  type ComputerShape,
   type ComputerState,
   type PhoneKind,
   type PortraitKind,
@@ -12,7 +13,7 @@ import {
 import { cx } from "../cx";
 import { Icon, type IconName } from "../icons/Icon";
 
-export type { ComputerKind, ComputerState, PhoneKind, PortraitKind };
+export type { ComputerKind, ComputerShape, ComputerState, PhoneKind, PortraitKind };
 
 export interface ComputerPortraitProps {
   /** A computer, or a phone reached through one. */
@@ -27,8 +28,8 @@ export interface ComputerPortraitProps {
 
 /**
  * A computer's portrait, from the one portrait
- * engine (computer/portrait.js): a Mac laptop, a Windows monitor or a Linux
- * tower, its screen lit, dimmed (paused) or dark
+ * engine (computer/portrait.js): a MacBook, a Mac desktop, a Windows monitor, a PC
+ * laptop or a Linux tower, its screen lit, dimmed (paused) or dark
  * (offline). Pixels on a 48×48 grid scaled by whole numbers; it sits directly
  * on the surface, no tile, its box as wide as the drawing (`COMPUTER_ART`).
  * Below 48 px use `ComputerIcon`.
@@ -79,10 +80,15 @@ export function ComputerPortrait({ kind, state, size = 48, label, className }: C
   );
 }
 
-const ICONS: Record<ComputerKind, IconName> = {
+const ICONS: Record<ComputerShape, IconName> = {
   mac: "computerMac",
+  macMini: "computerMacMini",
+  macStudio: "computerMacStudio",
+  imac: "computerImac",
   windows: "computerWindows",
+  windowsLaptop: "computerLaptop",
   linux: "computerLinux",
+  linuxLaptop: "computerLaptop",
 };
 
 /** A computer's line icon for 14–20 px, next to text (pickers, chips): pixels don't read that small. */
@@ -92,7 +98,7 @@ export function ComputerIcon({
   label,
   className,
 }: {
-  kind: ComputerKind;
+  kind: ComputerShape;
   size?: 14 | 16 | 18 | 20;
   label?: string;
   className?: string;

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  createFakeVoiceService,
   DESKTOP_PROTOCOL,
   DESKTOP_SWITCH_PROTOCOL,
   type MachineRequest,
@@ -9,21 +10,27 @@ import {
 import { and, eq, schema } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import {
+  agentLeft,
   authorizeStream,
   BROWSER_SCOPE,
   type BrowserLiveMessage,
   browserHandoffRecipient,
+  CONTROL_GRACE_MS,
   ConflictError,
+  callView,
   computerDrivers,
   createBrowserHandoffToolSource,
   createBrowserLive,
   createDesktopControl,
+  createDesktopPointers,
   createStreamBroker,
   DESKTOP_SCOPE,
   type DesktopControl,
   desktopPicture,
   desktopStatus,
   drainOutbox,
+  endCall,
+  expireBrowserHandoffs,
   ForbiddenError,
   finishHandoff,
   grantScopes,
@@ -31,6 +38,7 @@ import {
   type MachineHub,
   type MachineStatus,
   noticeCategoryOf,
+  personLeft,
   postPersonMessage,
   type RunnerLink,
   reauthorizeStream,
@@ -40,10 +48,12 @@ import {
   requireComputerDriver,
   type Stream,
   type StreamBroker,
+  type StreamInput,
   setAgentHold,
   setOrgStanding,
   startTakeover,
   streamClosed,
+  ValidationError,
   waitIfPersonInControl,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
@@ -158,10 +168,17 @@ async function start(options: { recheckMs?: number; agent?: boolean } = {}) {
       return { opened: true };
     },
   } as unknown as MachineHub;
+  /** Each pointer sent on: to whom, and the event. */
+  const pointed: { to: string; event: unknown }[] = [];
+  const pointers = createDesktopPointers({
+    viewers: (screenId, machineId) => created.desktopViewers(screenId, machineId),
+    send: (viewer, event) => pointed.push({ to: viewer.recording ? "film" : viewer.userId, event }),
+  });
   const created = createStreamBroker({
     db: f.db,
     hub,
     authorize: (input) => authorizeStream({ db: f.db, hub }, input),
+    onPointer: pointers.person,
     recheck: (stream) => recheckStream(f.db, stream),
     reauthorize: (stream, mode) => reauthorizeStream(f.db, stream, mode),
     onReady: (stream) => hooks.ready.push(modeOf(stream)),
@@ -174,7 +191,7 @@ async function start(options: { recheckMs?: number; agent?: boolean } = {}) {
   broker = created;
   control = createDesktopControl({ db: f.db, pubsub: f.pubsub, hub, streams: created });
   /** A person's viewer, once its stream is ready or refused; `switches`: one that takes its mode changing in place. */
-  const opened = async (userId: string, request: StreamRequest, switches = false) => {
+  const opened = async (userId: string, request: StreamRequest, switches = false, more: Partial<StreamInput> = {}) => {
     const viewer = fakeSocket();
     const stream = created.open(viewer.socket, {
       userId,
@@ -182,6 +199,7 @@ async function start(options: { recheckMs?: number; agent?: boolean } = {}) {
       agentId: f.agent.id,
       request,
       ...(switches ? { switches } : {}),
+      ...more,
     });
     await until(() => stream.runner !== null || viewer.closed !== null, "the stream");
     return { viewer, stream };
@@ -198,7 +216,7 @@ async function start(options: { recheckMs?: number; agent?: boolean } = {}) {
         mode: "system",
       },
     });
-  return { machine, hub, requests, open, opened, setMachine, systemMode, hooks, runners, broker: created };
+  return { machine, hub, requests, open, opened, setMachine, systemMode, hooks, runners, pointed, broker: created };
 }
 
 const modeOf = (stream: Stream) => (stream.request.kind === "desktop" ? stream.request.mode : "terminal");
@@ -424,6 +442,248 @@ describe("one person in control of the desktop", () => {
       (await f.db.select().from(handoff).where(eq(handoff.id, taken.id)))[0]?.expiresAt.getTime() ?? 0;
     await until(async () => (await deadline()) > Date.now() + 60_000, "the controller's presence");
     expect(driving.closed).toBeNull();
+  });
+});
+
+/** A live call in #general with these people and the agent in it; a channel has one at a time. */
+async function callWith(...people: string[]) {
+  await f.db.update(schema.calls).set({ state: "ended" }).where(eq(schema.calls.channelId, f.general.id));
+  const [call] = await f.db
+    .insert(schema.calls)
+    .values({ orgId: f.org.id, channelId: f.general.id, startedByUserId: people[0] })
+    .returning();
+  if (!call) throw new Error("no call");
+  const seat = { orgId: f.org.id, callId: call.id, state: "in" as const };
+  await f.db
+    .insert(schema.callParticipants)
+    .values([
+      ...people.map((userId) => ({ ...seat, kind: "person" as const, userId })),
+      { ...seat, kind: "agent" as const, agentId: f.agent.id },
+    ]);
+  return call;
+}
+const takeFrom = (callId: string, userId = f.owner.id) =>
+  startTakeover(deps(), userId, f.org.id, f.agent.id, null, "desktop", false, callId);
+const handoffNow = async (id: string) =>
+  (await f.db.select().from(schema.browserHandoffs).where(eq(schema.browserHandoffs.id, id)))[0];
+
+describe("control taken from a live call", () => {
+  test("the people in the call who may watch it go on watching; nobody outside it, and nobody drives with them", async () => {
+    const { opened, open, hub, systemMode } = await start();
+    await systemMode();
+    const bia = await addMember(f.db, f.org.id, "admin", "bia");
+    const eva = await addMember(f.db, f.org.id, "admin", "eva");
+    const dani = await addMember(f.db, f.org.id, "member", "dani");
+    const call = await callWith(f.owner.id, bia.id, dani.id);
+    const film = { preview: true, recording: call.id };
+    const views = {
+      bia: await open(bia.id, WATCH),
+      eva: await open(eva.id, WATCH),
+      film: (await opened(f.owner.id, WATCH, false, film)).viewer,
+    };
+
+    const taken = await takeFrom(call.id);
+    expect(taken).toMatchObject({ status: "active", controllerUserId: f.owner.id, callId: call.id });
+    await until(() => views.eva.closed !== null, "the view outside the call");
+    expect(views.eva.closed?.code).toBe(STREAM_CLOSE.hidden);
+    expect([views.bia.closed, views.film.closed]).toEqual([null, null]);
+    // Opened or asked meanwhile, the same: the call's people see it, and only who may watch that computer at all.
+    expect((await open(bia.id, WATCH)).closed).toBeNull();
+    // The film goes on when who started it isn't in the call any more.
+    expect((await opened(eva.id, WATCH, false, film)).viewer.closed).toBeNull();
+    expect((await open(eva.id, WATCH)).closed?.code).toBe(STREAM_CLOSE.hidden);
+    expect((await open(dani.id, WATCH)).closed?.code).toBe(STREAM_CLOSE.forbidden);
+    const other = { preview: true, recording: crypto.randomUUID() };
+    expect((await opened(bia.id, WATCH, false, other)).viewer.closed?.code).toBe(STREAM_CLOSE.hidden);
+    const seen = async (userId: string) =>
+      (await desktopStatus({ db: f.db, hub }, userId, f.org.id, f.agent.id)).controlShared;
+    expect([await seen(bia.id), await seen(eva.id), await seen(f.owner.id)]).toEqual([true, false, false]);
+    // Seeing isn't driving: one person at a time, and the agent waits.
+    expect((await open(bia.id, CONTROL)).closed?.code).toBe(STREAM_CLOSE.hidden);
+    await expect(takeFrom(call.id, bia.id)).rejects.toBeInstanceOf(ConflictError);
+    const run = await asker("caio");
+    const ctx = { orgId: f.org.id, agentId: f.agent.id, runId: run.runId };
+    expect((await waitIfPersonInControl(f.db, ctx, f.pubsub, "desktop"))?.data).toMatchObject({ handoffId: taken.id });
+
+    // Out of the call, out of sight at once.
+    await personLeft({ ...deps(), voice: createFakeVoiceService() }, call, bia.id);
+    await until(() => views.bia.closed !== null, "the view of who left");
+    expect(views.bia.closed?.code).toBe(STREAM_CLOSE.hidden);
+    expect((await handoffNow(taken.id))?.status).toBe("active");
+  });
+
+  test("a control taken outside the call stays private, in the call and in its film", async () => {
+    const { opened, open, systemMode } = await start();
+    await systemMode();
+    const bia = await addMember(f.db, f.org.id, "admin", "bia");
+    const call = await callWith(f.owner.id, bia.id);
+    const hers = await open(bia.id, WATCH);
+    const film = (await opened(f.owner.id, WATCH, false, { preview: true, recording: call.id })).viewer;
+    const taken = await startTakeover(deps(), f.owner.id, f.org.id, f.agent.id, null, "desktop");
+    expect(taken).not.toHaveProperty("callId");
+    await until(() => hers.closed !== null && film.closed !== null, "the hidden views");
+    expect([hers.closed?.code, film.closed?.code]).toEqual([STREAM_CLOSE.hidden, STREAM_CLOSE.hidden]);
+    const agent = (await callView(f.db, call)).participants.find((p) => p.kind === "agent");
+    expect(agent?.controlledBy).toBeNull();
+  });
+
+  test("only by someone in that call, of an agent in it, who may drive that computer today", async () => {
+    await start();
+    const bia = await addMember(f.db, f.org.id, "admin", "bia");
+    const call = await callWith(bia.id);
+    // Bia is in it, but only who paired this computer drives it.
+    await expect(takeFrom(call.id, bia.id)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(takeFrom(call.id)).rejects.toMatchObject({ code: "call.not_in" });
+    const mine = await callWith(f.owner.id);
+    await agentLeft(deps(), mine.id, f.agent.id, new Date());
+    await expect(takeFrom(mine.id)).rejects.toMatchObject({ code: "call.agent_not_in_call" });
+    await f.db.update(schema.calls).set({ state: "ended" }).where(eq(schema.calls.id, mine.id));
+    await expect(takeFrom(mine.id)).rejects.toMatchObject({ code: "call.ended" });
+    await expect(
+      startTakeover(deps(), f.owner.id, f.org.id, f.agent.id, null, "browser", false, call.id),
+    ).rejects.toBeInstanceOf(ValidationError);
+    expect(await f.db.select().from(schema.browserHandoffs)).toEqual([]);
+  });
+
+  test("someone whose app just joined counts as in the call, before the voice service says they arrived", async () => {
+    const { open } = await start();
+    const bia = await addMember(f.db, f.org.id, "admin", "bia");
+    const call = await callWith(f.owner.id, bia.id);
+    await f.db
+      .update(schema.callParticipants)
+      .set({ state: "joining" })
+      .where(and(eq(schema.callParticipants.callId, call.id), eq(schema.callParticipants.kind, "person")));
+    expect(await takeFrom(call.id)).toMatchObject({ callId: call.id });
+    expect((await open(bia.id, WATCH)).closed).toBeNull();
+  });
+
+  test("help the agent asked for in its browser, on the same window, is given from the call's screen, shared", async () => {
+    const { machine, opened, systemMode, setMachine } = await start();
+    await setMachine({ protocol: DESKTOP_SWITCH_PROTOCOL });
+    await systemMode();
+    const bia = await addMember(f.db, f.org.id, "admin", "bia");
+    const call = await callWith(f.owner.id, bia.id);
+    const [ask] = await f.db
+      .insert(schema.browserHandoffs)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        machineId: machine.machineId,
+        screen: "browser",
+        kind: "ask",
+        instructions: "Sign in",
+        expiresAt: new Date(Date.now() + 60_000),
+      })
+      .returning();
+    const mine = await opened(f.owner.id, WATCH, true);
+    const hers = await opened(bia.id, WATCH);
+    expect(await takeFrom(call.id)).toMatchObject({ id: ask?.id, status: "active", callId: call.id });
+    await until(() => modeOf(mine.stream) === "control", "control");
+    expect(hers.viewer.closed).toBeNull();
+  });
+
+  test("handed back by itself when the person leaves, the agent leaves or the call ends; everyone hears who is in control", async () => {
+    await start();
+    const calls = { ...deps(), voice: createFakeVoiceService() };
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const heard: (string | null | undefined)[] = [];
+    const off = f.pubsub.subscribe(`channel:${f.general.id}`, (event) => {
+      if (event.type !== "call.updated") return;
+      const { participants } = event.call as { participants: { kind: string; controlledBy?: string | null }[] };
+      heard.push(participants.find((p) => p.kind === "agent")?.controlledBy);
+    });
+    const over: [string, (call: Awaited<ReturnType<typeof callWith>>) => Promise<unknown>][] = [
+      ["the person", (call) => personLeft(calls, call, f.owner.id)],
+      ["the agent", (call) => agentLeft(calls, call.id, f.agent.id, new Date())],
+      ["the call", (call) => endCall(calls, call.id, "empty")],
+    ];
+    for (const [what, end] of over) {
+      const call = await callWith(f.owner.id, bia.id);
+      heard.length = 0;
+      const taken = await takeFrom(call.id);
+      await until(() => heard.length > 0, "the call's news");
+      expect(heard).toEqual([f.owner.id]);
+      await end(call);
+      expect([what, (await handoffNow(taken.id))?.status]).toEqual([what, "done"]);
+    }
+    off?.();
+  });
+
+  test("a dropped connection keeps control for the grace; back in the call keeps it, the screen left open doesn't", async () => {
+    const { opened } = await start();
+    const calls = { ...deps(), voice: createFakeVoiceService() };
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const call = await callWith(f.owner.id, bia.id);
+    const taken = await takeFrom(call.id);
+    const { stream } = await opened(f.owner.id, CONTROL);
+    await personLeft(calls, call, f.owner.id, "dropped");
+    expect((await handoffNow(taken.id))?.status).toBe("active");
+    const soon = new Date(Date.now() + 5_000);
+    const near = () =>
+      f.db.update(schema.browserHandoffs).set({ expiresAt: soon }).where(eq(schema.browserHandoffs.id, taken.id));
+    await near();
+    expect(await recheckStream(f.db, stream)).toBeNull();
+    expect((await handoffNow(taken.id))?.expiresAt).toEqual(soon);
+    const seat = (state: "in" | "left") =>
+      f.db
+        .update(schema.callParticipants)
+        .set({ state })
+        .where(and(eq(schema.callParticipants.callId, call.id), eq(schema.callParticipants.userId, f.owner.id)));
+    await seat("in");
+    await recheckStream(f.db, stream);
+    expect(Number((await handoffNow(taken.id))?.expiresAt)).toBeGreaterThan(Date.now() + CONTROL_GRACE_MS - 10_000);
+    // Never back: over with the grace, whatever is still open.
+    await seat("left");
+    await near();
+    await recheckStream(f.db, stream);
+    await expireBrowserHandoffs(deps(), new Date(soon.getTime() + 1));
+    expect((await handoffNow(taken.id))?.status).toBe("expired");
+  });
+
+  test("the person's pointer goes to the others watching, only while in control from the call, and never to the computer", async () => {
+    const { opened, setMachine, pointed, runners, broker: streams } = await start();
+    await setMachine({
+      protocol: DESKTOP_SWITCH_PROTOCOL,
+      executors: { desktop: { available: true }, terminal: { available: true }, mode: "system" },
+    });
+    const bia = await addMember(f.db, f.org.id, "admin", "bia");
+    const call = await callWith(f.owner.id, bia.id);
+    const mine = await opened(f.owner.id, WATCH, true);
+    await opened(bia.id, WATCH);
+    await opened(f.owner.id, WATCH, false, { preview: true, recording: call.id });
+    const point = (x: number, act = "move") =>
+      streams.fromViewer(mine.stream, JSON.stringify({ type: "pointer", x, y: 0.5, act }));
+    point(0.1);
+    const taken = await takeFrom(call.id);
+    await until(() => modeOf(mine.stream) === "control", "control");
+    const sentBefore = runners[0]?.socket.sent.length;
+    point(0.2);
+    // Too soon after the last one; a click is its own.
+    point(0.3);
+    point(0.4, "click");
+    const event = { type: "call.desktop.pointer", callId: call.id, agentId: f.agent.id, userId: f.owner.id, y: 0.5 };
+    const moved = { ...event, x: 0.2, act: "move" };
+    const clicked = { ...event, x: 0.4, act: "click" };
+    expect(pointed).toEqual([
+      { to: bia.id, event: moved },
+      { to: "film", event: moved },
+      { to: bia.id, event: clicked },
+      { to: "film", event: clicked },
+    ]);
+    expect(runners[0]?.socket.sent.length).toBe(sentBefore as number);
+    await finishHandoff(deps(), f.owner.id, f.org.id, taken.id, { result: "done" });
+    await until(() => modeOf(mine.stream) === "watch", "the hand back");
+    await Bun.sleep(60);
+    point(0.6);
+    // A control of their own, outside the call, shows nobody where they point.
+    await startTakeover(deps(), f.owner.id, f.org.id, f.agent.id, null, "desktop");
+    await until(() => modeOf(mine.stream) === "control", "control again");
+    point(0.7);
+    expect(pointed).toHaveLength(4);
+    // Nothing of it was a bad frame; one that isn't a point still is.
+    expect(mine.viewer.closed).toBeNull();
+    point(7);
+    expect(mine.viewer.closed as unknown).toMatchObject({ code: STREAM_CLOSE.badRequest });
   });
 });
 
@@ -868,6 +1128,7 @@ describe("the desktop's REST and keep-alive", () => {
       running: true,
       startedAt: "2026-10-24T10:00:00Z",
       controllerUserId: null,
+      controlShared: false,
       handoff: null,
       viewers: 0,
       canControl: true,

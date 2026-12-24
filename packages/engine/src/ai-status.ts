@@ -226,7 +226,11 @@ export async function agentAiState(
   if (isRightHand(agent) && !backSoon) {
     const stood = await standIn(unavailable.code);
     if (stood) return stood;
-    if (background) return { state: "no_ai", reason: rightHandNoAiReason(unavailable.code) as NoAiReason };
+    // With nothing to stand in, its run waits for a computer away for what we do to it (a restart, a move, its server's
+    // maintenance) and for the workspace's own computer, which only our own work takes away and which comes back by
+    // itself: as the executor's run does (`waitsQuietly`).
+    const ours = unavailable.code === "machine_offline" && (status?.moving === true || status?.kind === "managed");
+    if (background && !ours) return { state: "no_ai", reason: rightHandNoAiReason(unavailable.code) as NoAiReason };
   }
   return { state: "waiting" };
 }
@@ -354,6 +358,18 @@ const activeAgents = (db: Executor, orgId: string) =>
     .orderBy(asc(schema.agents.createdAt));
 
 /**
+ * An agent's state as the apps show it. Beside `agentAiState`, Codex's own sign-in on its computer reads as gone once
+ * Codex itself said so there: a run on it still goes, and hears it from the CLI, so an old report never holds one.
+ */
+export async function shownAiState(deps: AiStatusDeps, agent: AiAgent, viewer?: string): Promise<AgentAi> {
+  const ai = await agentAiState(deps, agent, undefined, viewer);
+  if (ai.state !== "ready" || isRightHand(agent)) return ai;
+  if (brainOf(agent.brain) !== "codex" || agent.brainAccountId || !agent.machineId) return ai;
+  const status = await deps.machines?.status(agent.machineId).catch(() => null);
+  return status?.executors?.codex?.loggedIn === false ? { state: "no_ai", reason: "not_signed_in", own: "codex" } : ai;
+}
+
+/**
  * Every agent that isn't archived, and `any`: at least one of them is ready or waiting for its computer. `background`:
  * its state for background work (`backgroundAiState`) where that differs from the one shown: the right hand's, shown
  * with `viewer`'s own AI.
@@ -361,7 +377,7 @@ const activeAgents = (db: Executor, orgId: string) =>
 export async function orgAiStatus(deps: AiStatusDeps, orgId: string, viewer?: string) {
   const states = await Promise.all(
     (await activeAgents(deps.db, orgId)).map(async (a) => {
-      const shown = await agentAiState(deps, a, undefined, viewer);
+      const shown = await shownAiState(deps, a, viewer);
       const background = isRightHand(a) ? (await backgroundAiState(deps, a)).state : shown.state;
       return { agentId: a.id, ...shown, ...(background === shown.state ? {} : { background }) };
     }),
@@ -416,30 +432,56 @@ export interface AiRouting {
 }
 
 /**
- * The first step of the chain that can pick for this workspace now, without asking any. `off`: the router is
- * off. `apiKey`: a key of its own, or the server's own Claude key. No key is decrypted.
+ * What checks an agent's reply at the end of its turn (`decideTurnEnd`), as Settings says it: Jev, the small model
+ * (`model`), or a plan where neither is set up (`withPlanCheck`): `plan` names the viewer's own that checks the replies
+ * to them (`claude`, `chatgpt`), null for the plan each agent thinks with. `off`: nothing checks them.
+ */
+export interface AiChecks {
+  by: "jev" | "model" | "plan" | "off";
+  model: string | null;
+  plan: "claude" | "chatgpt" | null;
+}
+
+/**
+ * The first step of the chain that can pick for this workspace now, without asking any, and what checks replies
+ * (`checks`, null with the router off: unknown here). `off`: the router is off. `apiKey`: a key of its own, or the
+ * server's own Claude key. No key is decrypted.
  */
 export async function orgRouting(
   deps: AiStatusDeps,
   routing: RoutingSetup | null,
   orgId: string,
   userId: string,
-): Promise<{ routing: AiRouting; apiKey: boolean }> {
+): Promise<{ routing: AiRouting; checks: AiChecks | null; apiKey: boolean }> {
   const keys = await orgKeyProviders(deps.db, orgId);
   const claude = routerModelOf("anthropic");
   const apiKey =
     keys.size > 0 ||
     (claude !== null && (await deps.gateway.hasModelCredential({ orgId, model: claude, credentialId: null })));
-  const of = (by: AiRouting["by"], mine: AiRouting["mine"], model: string | null, noSmallModel: string | null) => ({
-    routing: { by, mine, model, noSmallModel },
-    apiKey,
-  });
-  if (!routing) return of("off", "off", null, null);
-  if (await routing.jev()) return of("jev", "jev", null, null);
+  const of = (
+    by: AiRouting["by"],
+    mine: AiRouting["mine"],
+    model: string | null,
+    noSmallModel: string | null,
+    checks: AiChecks | null,
+  ) => ({ routing: { by, mine, model, noSmallModel }, checks, apiKey });
+  if (!routing) return of("off", "off", null, null, null);
+  if (await routing.jev()) return of("jev", "jev", null, null, { by: "jev", model: null, plan: null });
   const model = await routing.smallModel(orgId);
-  if (model) return of("model", "model", model, null);
-  const plans = routing.plans ? await planSignInsOf(deps.db, routing.plans, orgId) : [];
+  if (model) return of("model", "model", model, null, { by: "model", model, plan: null });
+  const [plans, signedIn] = routing.plans
+    ? await Promise.all([
+        planSignInsOf(deps.db, routing.plans, orgId),
+        planSignInsOf(deps.db, routing.plans, orgId, undefined, { routing: false }),
+      ])
+    : [[], []];
+  // A plan checks where one is signed in (`withPlanCheck`): the viewer's own for replies to them, else the agent's.
+  const own = signedIn.find((p) => p.ownerId === userId);
+  const checks: AiChecks =
+    signedIn.length > 0
+      ? { by: "plan", model: null, plan: own ? (own.kind === "codex" ? "chatgpt" : "claude") : null }
+      : { by: "off", model: null, plan: null };
   const mine = plans.some((p) => p.ownerId === userId) ? "plan" : "rules";
-  if (plans.length > 0) return of("plans", mine, null, null);
-  return of("rules", mine, null, keys.size > 0 ? await orgModelProvider(deps.db, orgId) : null);
+  if (plans.length > 0) return of("plans", mine, null, null, checks);
+  return of("rules", mine, null, keys.size > 0 ? await orgModelProvider(deps.db, orgId) : null, checks);
 }

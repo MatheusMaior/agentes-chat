@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import config from "../../app.config";
 
 // The phone's storage helper over SecureStore, held in memory here: what the app kept when it last closed.
 const kept = new Map<string, string>([["agenteschat.voice-speed", "1.5"]]);
@@ -33,8 +34,10 @@ const finish = () => clock.status?.({ didJustFinish: true });
 // What the player says of itself (the system's controls pause and play it), and what it gave the system to show.
 const status: { isLoaded?: boolean; playing?: boolean; isBuffering?: boolean } = {};
 const shown: { active: boolean; title?: string; artist?: string }[] = [];
+/** Whether each audio mode asked for goes on with the app in the background. */
+const modes: boolean[] = [];
 mock.module("expo-audio", () => ({
-  setAudioModeAsync: async () => undefined,
+  setAudioModeAsync: async (mode: { shouldPlayInBackground: boolean }) => void modes.push(mode.shouldPlayInBackground),
   createAudioPlayer: () => ({
     addListener: (_: string, listener: typeof clock.status) => {
       clock.status = listener;
@@ -68,6 +71,7 @@ mock.module("expo-audio", () => ({
 }));
 
 const { STORAGE_PREFIX } = await import("../../src/config");
+const { voiceAudio } = await import("../../src/lib/audio-mode");
 const { STORED } = await import("../../src/lib/storage");
 const { setVoiceSpeed, subscribeVoiceSpeed, voiceSpeed } = await import("../../src/features/voice/speed");
 const { placeOf, playingId, seekPlayback, setPlaybackSpeed, startingId, startPlayback, stopPlayback, subscribePlace } =
@@ -297,21 +301,16 @@ describe("what plays is the system's: its controls, who said it, paused there an
     }
   });
 
-  test("the audio mode keeps a playing voice going in the background, never a take", () => {
-    const mode = readFileSync(join(import.meta.dir, "../../src/lib/audio-mode.ts"), "utf8");
-    expect(mode).toContain("shouldPlayInBackground: !recording,");
-    const config = readFileSync(join(import.meta.dir, "../../app.config.ts"), "utf8");
-    expect(config).toContain("enableBackgroundPlayback: true,");
-    expect(config).toContain('["expo-video", { supportsBackgroundPlayback: true, supportsPictureInPicture: false }]');
-    // Android's media-playback service needs its permission: never blocked again.
-    expect(config).not.toContain('"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",');
-    const video = readFileSync(join(import.meta.dir, "../../src/features/files/VideoPlayer.tsx"), "utf8");
-    // The viewer's video goes on in the background; a message's stops with its screen.
-    expect(video).toContain("p.staysActiveInBackground = !tile;");
-    // No Now Playing entry for a video: the video module's own crashed a second video once the first was let go.
-    expect(video).not.toContain("showNowPlayingNotification");
-    // One thing plays at a time: a video stops a voice, a voice makes a video give way.
-    expect(video).toContain("onVoiceStarts(giveWayToVoice);");
-    expect(video).toMatch(/takeSeat\(giveWay\);\s*stopPlayback\(\);/);
+  test("a playing voice goes on in the background, never a take; the app's build lets audio and videos do so", async () => {
+    await voiceAudio(false);
+    await voiceAudio(true);
+    expect(modes.slice(-2)).toEqual([true, false]);
+    const { plugins, android } = config({ config: {} } as never);
+    expect(Object.fromEntries(plugins?.filter((p) => Array.isArray(p)) as [string, unknown][])).toMatchObject({
+      "expo-audio": { enableBackgroundPlayback: true },
+      "expo-video": { supportsBackgroundPlayback: true, supportsPictureInPicture: false },
+    });
+    // What Android's media-playback service needs.
+    expect(android?.blockedPermissions).not.toContain("android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK");
   });
 });

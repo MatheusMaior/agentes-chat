@@ -1,7 +1,7 @@
 /**
  * Words in quotation marks in a message. Agents quote often (a message they sent, a page's title, a caption), and
  * straight marks in the run of a sentence read as part of it: a quote alone in its paragraph reads as a quote (the
- * plate of a `> quote`, without its marks), and a quote inside a sentence in italics between typographic marks.
+ * plate of a `> quote`, without its marks), and a quote inside a sentence keeps the surrounding style between typographic marks.
  */
 
 /** The typographic marks a quote shows between. */

@@ -494,6 +494,40 @@ describe("receipts under the agent's reply", () => {
   });
 });
 
+describe("an approval done without asking", () => {
+  const unasked = (people: string[]) =>
+    action({
+      id: "act-ok",
+      kind: "approval.unasked",
+      target: { type: "agent", id: ADA_ID, title: "Subir o servidor de testes" },
+      params: { summary: "Subir o servidor de testes", people },
+      undoableUntil: inMs(-1_000),
+    });
+
+  test("its people get Undo, a reply to the agent, and Ask me next time, their own choice", async () => {
+    const { state } = await open(withActions([unasked(["u-walter"])]));
+    const card = receipts();
+    expect(card.textContent).toContain("Segui sem te perguntar: Subir o servidor de testes");
+    await click(within(card).getByRole("button", { name: "Desfazer" }));
+    const post = state.calls.find((c) => c.method === "chat.post");
+    expect(post?.args[2]).toMatchObject({
+      body: "Desfaça isto, por favor: Subir o servidor de testes",
+      replyTo: "m-act",
+      threadId: null,
+    });
+    expect(within(card).queryByRole("button", { name: "Desfazer" })).toBeNull();
+    expect(card.textContent).toContain("Pedido para desfazer enviado");
+    await click(within(card).getByRole("button", { name: "Perguntar da próxima vez" }));
+    expect(state.calls.find((c) => c.method === "orgs.setChatPrefs")?.args[1]).toEqual({ approvalCards: true });
+    expect(within(card).getByRole("button", { name: "Não perguntar" })).toBeTruthy();
+  });
+
+  test("someone it wouldn't have asked reads the line alone", async () => {
+    await open(withActions([unasked(["u-someone-else"])]));
+    expect(within(receipts()).queryByRole("button")).toBeNull();
+  });
+});
+
 describe("receipts this build doesn't expect", () => {
   test("every kind the app knows has its icon and its sentence in pt-BR and en", () => {
     expect(Object.keys(RECEIPT_ICONS).sort()).toEqual([...AGENT_ACTION_KINDS].sort());

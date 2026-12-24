@@ -1,6 +1,6 @@
-import { AiAccountsScreen } from "@/features/ai/AiAccountsScreen";
+import { UsageScreen } from "@/features/usage/UsageScreen";
 
-/** Contas de IA: the person's plans and the workspace's API keys, as the web's Settings › Contas de IA. */
+/** IA e uso, as the web's Settings › IA e uso: opens on Contas, the AIs the agents think with. */
 export default function AiAccountsRoute() {
-  return <AiAccountsScreen />;
+  return <UsageScreen opens="accounts" />;
 }

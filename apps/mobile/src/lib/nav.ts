@@ -93,3 +93,27 @@ export function pushOnce<A extends unknown[]>(push: (...args: A) => void, now: (
     push(...args);
   };
 }
+
+/**
+ * The press that saves a screen and closes it, once. `hold` locks the screen from that press until it is gone: on a slow
+ * phone it still took presses as it closed, and one more saved again (its Desfazer gave nothing back) and closed the
+ * screen under it too. `save` says false when it failed: the screen stays, and may be pressed again.
+ */
+export function endOnce(hold: (on: boolean) => void) {
+  let ending = false;
+  return async (save: () => boolean | Promise<boolean>, leave: () => void) => {
+    if (ending) return;
+    ending = true;
+    hold(true);
+    let saved = false;
+    try {
+      saved = await save();
+    } finally {
+      if (!saved) {
+        ending = false;
+        hold(false);
+      }
+    }
+    if (saved) leave();
+  };
+}

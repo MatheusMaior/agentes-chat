@@ -7,6 +7,7 @@ import {
   friendlyMachineNames,
   getDeviceCode,
   hostnameLike,
+  knownModel,
   notify,
   reportedModel,
   startDeviceCode,
@@ -50,6 +51,13 @@ describe("a computer's default name", () => {
     expect(reportedModel("20XW004KUS")).toBe("");
     expect(reportedModel("ThinkPad X1 Carbon Gen 9")).toBe("ThinkPad X1 Carbon Gen 9");
     expect(reportedModel("HP 250 G8")).toBe("HP 250 G8");
+  });
+
+  test("the model the apps draw a computer by: the runner's, else a Mac's host name, never a guess", () => {
+    expect(knownModel({ hostname: "Ana-Mac-mini.local", model: null })).toBe("Mac mini");
+    expect(knownModel({ hostname: "Ana-Mac-mini.local", model: "Mac Studio" })).toBe("Mac Studio");
+    expect(knownModel({ hostname: "studio", model: "To Be Filled By O.E.M." })).toBe("");
+    expect(knownModel({ hostname: "DESKTOP-AB12CD3" })).toBe("");
   });
 
   test("a Linux server is a Linux computer, never its instance id", () => {

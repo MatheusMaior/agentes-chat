@@ -274,8 +274,9 @@
   --on-dark-plate-strong: rgba(255, 255, 255, 0.26);
   /* A muted mark on a call tile's dark label. */
   --on-dark-danger: #ff9a90;
-  /* A call tile's labels over a face, a sky or a camera: dark glass, the same in both themes. */
-  --call-label: rgba(11, 13, 17, 0.62);
+  /* A call tile's labels over a face, a sky or a camera: a dark plate, the same in both themes. No blur behind it:
+     each blurred plate over a moving canvas is redrawn on every frame, and a call has dozens. */
+  --call-label: rgba(11, 13, 17, 0.7);
   /* Leave the call: filled red with white words (5.3:1), the same in both themes. */
   --call-end: #c62f25;
   --call-end-hover: #a8261d;

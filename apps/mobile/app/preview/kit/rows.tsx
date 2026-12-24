@@ -21,6 +21,7 @@ import {
   PREVIEW_PLACE_ROWS,
   PREVIEW_STEPS,
   PREVIEW_TASKS,
+  PREVIEW_USAGE,
   rowsStandInCache,
 } from "@/features/preview/rows-stand-in";
 import { useTour } from "@/features/preview/tour";
@@ -32,6 +33,7 @@ import { ActionList, PushedHeader } from "@/features/shared/parts";
 import { rowState } from "@/features/task-manager/logic";
 import { StateLine } from "@/features/task-manager/parts";
 import { StepMark, StepRow, WhoRow } from "@/features/task-manager/TaskScreen";
+import { PlanMeter } from "@/features/usage/parts";
 import { i18n, setLocale } from "@/providers/i18n";
 import { useOrgId } from "@/providers/org";
 import {
@@ -44,6 +46,7 @@ import {
   LIST_AVATAR,
   LIST_PREVIEW,
   ListRow,
+  ProviderLogo,
   Row,
   SCREEN_X,
   SectionHeader,
@@ -494,11 +497,28 @@ function PeopleRows() {
   );
 }
 
-/** An order moved by its handles (`ReorderList`), as the AI accounts' order: one, two and three lines. */
+/**
+ * The AI accounts' rows (`AccountsTab`): the button beside the name, the meter under both to the row's end. Then their
+ * order moved by its handles (`ReorderList`): one, two and three lines.
+ */
 function OrderRows() {
   const { colors } = useTheme();
   return (
     <View style={[styles.grouped, { backgroundColor: colors.grouped }]}>
+      <GroupedHeader>Contas</GroupedHeader>
+      <GroupedList>
+        <GroupedRow
+          leading={<ProviderLogo id="anthropic" size="row" />}
+          label="Trabalho"
+          labelLines={2}
+          sub="Claude Max · Mac do estúdio"
+          subLines={0}
+          below={<PlanMeter usage={PREVIEW_USAGE} compact />}
+          action={{ label: "3 agentes", onPress: () => {} }}
+          chevron
+          onPress={() => {}}
+        />
+      </GroupedList>
       <GroupedHeader>Ordem de uso</GroupedHeader>
       <GroupedList>
         <ReorderList

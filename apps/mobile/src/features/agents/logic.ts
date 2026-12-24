@@ -17,18 +17,21 @@ import type {
 import { asksAt, type Level, levelOf, resourcesOf } from "@agenteschat/client/lib/access-levels";
 import { agentSections } from "@agenteschat/client/lib/agent-groups";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
-import { lowerFirst } from "@agenteschat/client/lib/format";
+import { dateFormat, formatPercent, lowerFirst, numberFormat } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
+import { planMeterText, usageShown } from "@agenteschat/client/lib/plan-usage";
 import { isOutOfOffice } from "@agenteschat/client/lib/presence";
 import { type ChangeState, changeState, removalOf, reviewWords } from "@agenteschat/client/lib/proposals";
-import { isAuto, providerLabel } from "@agenteschat/client/lib/providers";
+import { isAuto, makerName } from "@agenteschat/client/lib/providers";
 import { splitPinned } from "@agenteschat/client/lib/sidebar-view";
+import { breaksAfterAt } from "@agenteschat/client/lib/text";
 import { type WorkItem, workByAgent } from "@agenteschat/client/lib/working";
+import { planLine } from "@agenteschat/ui/plan-state";
 import type { TFunction } from "i18next";
 import { latestFirst } from "../chats/logic";
-import { daysAgo, previewOf } from "../shared/logic";
+import { daysAgo, genderOf, previewOf } from "../shared/logic";
 
 /**
  * Who is working now (runs in progress and active missions), the crew on
@@ -188,12 +191,14 @@ export type Spend =
   | { kind: "money"; spentUsd: number; budgetUsd: number; fraction: number }
   | { kind: "percent"; percent: number; fraction: number };
 
-export function spendOf(input: {
+interface MonthUsage {
   budgetUsedPercent: number;
   monthlyBudgetUsd?: number | null;
   defaultBudgetUsd?: number;
   usage?: AgentUsage | null;
-}): Spend {
+}
+
+export function spendOf(input: MonthUsage): Spend {
   const budget = input.monthlyBudgetUsd ?? input.defaultBudgetUsd ?? null;
   const fraction = Math.min(1, Math.max(0, input.budgetUsedPercent / 100));
   if (input.usage && budget != null && budget > 0)
@@ -204,6 +209,60 @@ export function spendOf(input: {
       fraction: Math.min(1, Math.max(0, input.usage.costUsd / budget)),
     };
   return { kind: "percent", percent: Math.max(0, input.budgetUsedPercent), fraction };
+}
+
+/** The profile uses the same cached formatters for every agent in a language. */
+export const profileFormats = (locale: string) => ({
+  locale,
+  money: numberFormat(locale, { style: "currency", currency: "USD" }),
+  month: dateFormat(locale, { month: "long", timeZone: "UTC" }),
+});
+
+/** The account and the month's usage each have a destination and the full text column on the profile. */
+export function profileAiRows(
+  t: TFunction,
+  { locale, money }: ReturnType<typeof profileFormats>,
+  now: number,
+  {
+    brain,
+    fallback,
+    month,
+    name,
+    unpriced,
+  }: {
+    brain: AgentBrainLine | undefined;
+    fallback: string | null;
+    month: MonthUsage | null;
+    name: string;
+    unpriced: boolean;
+  },
+) {
+  const shown = usageShown(brain, month?.budgetUsedPercent ?? 0);
+  const meter = planMeterText(t, locale, new Date(now));
+  const plan = shown.plan ? planLine(shown.plan.usage, meter, now) : null;
+  // A plan may also have spent through the API. Keep the two amounts on a line of their own (ADR 0063 §5).
+  const spend = shown.budget && month ? spendOf(month) : null;
+  const budget = () => {
+    if (!spend) return null;
+    if (spend.kind === "percent") return `${formatPercent(locale, spend.percent)} ${t("mobile.agent.ofMonthBudget")}`;
+    return t("settings.usageAgentLine", { spent: money.format(spend.spentUsd), budget: money.format(spend.budgetUsd) });
+  };
+  const usage = [
+    [plan?.line, plan?.alert].filter(Boolean).join(" · "),
+    budget(),
+    !shown.plan && spend?.kind === "money" && spend.fraction >= 1
+      ? t(`mobile.agent.exhausted${genderOf(name)}`, { name })
+      : null,
+    spend && unpriced ? t("endpoint.budgetUnpriced") : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const row = (label: string, sub: string | null) => ({ label, labelLines: 0, ...(sub ? { sub, subLines: 0 } : {}) });
+  return {
+    // The account is known even before the computer reports a usage window.
+    thinks: row(t("mobile.intentAgents.thinks"), brain?.account ? breaksAfterAt(brain.account) : fallback),
+    usage: row(t("agentPage.tabs.usage"), usage),
+  };
 }
 
 /** "Pode usar": the apps it may use (granted or inherited), then the built-in groups, by label. */
@@ -536,8 +595,8 @@ export const othersPersonalOf = (access: AgentAccess | null | undefined, me: str
 export function modelRow(t: TFunction, brain: AgentBrainLine | undefined, apiModel: string) {
   // Only Automático carries a maker. `apiModel` may already be that maker's name (`apiModelName`): the note says
   // Automático itself, never "Claude · Claude".
-  if (brain?.kind === "model" && brain.maker)
-    return { value: providerLabel(brain.maker), valueNote: t("brain.auto.label") };
+  const maker = brain?.kind === "model" ? makerName(brain.maker) : null;
+  if (maker) return { value: maker, valueNote: t("brain.auto.label") };
   if (!brain || brain.kind === "model") return { value: apiModel, valueNote: t("brain.foot.api") };
   return {
     value: isAuto(brain.model) ? t("brain.auto.label") : (brain.model ?? apiModel),

@@ -1,9 +1,9 @@
 # 0160. The arrival after the onboarding, and feedback by email
 
-- Status: Accepted. Amended 2026-11-16 (the addendum on support requests: a record that a member asked, and where their words are kept), 2026-11-26 (the welcome wizard in place of the beta notice), 2026-12-13 (what saving a key in Connect an AI came to is a screen of its own), 2026-12-17 (Send feedback in the person's menu, no Beta mark)
+- Status: Accepted. Amended 2026-11-16 (the addendum on support requests: a record that a member asked, and where their words are kept), 2026-11-26 (the welcome wizard in place of the beta notice), 2026-12-13 (what saving a key in Connect an AI came to is a screen of its own), 2026-12-17 (Send feedback in the person's menu, no Beta mark), 2026-12-21 (one look for every way to connect an AI: no stage, no plain dialog)
 - Date: 2026-11-09
 - Code: web `components/arrival/*` (`Arrival`, `WelcomeWizard`, `WelcomeArt`, `TeamScene`, `ConnectChoices`, `FeedbackDialog`),
-  `components/Sidebar.tsx` (`AccountMenu`), `components/ConnectAi.tsx` (`ConnectAiRequest.arrival`), `pages/OnboardingPage.tsx`
+  `components/Sidebar.tsx` (`AccountMenu`), `components/ConnectAi.tsx`, `pages/OnboardingPage.tsx`
   (`?arrival=1`); server `routes/app/feedback.ts` (`POST /api/app/feedback`, `…/feedback/files`, `GET /api/feedback-files/{token}`), `auth.ts` (`auth-config.feedback`);
   engine `feedback.ts` (jobs `feedback.send`, `feedback.file.purge`), `feedback-tools.ts` (`send_feedback`, `offer_feedback`), `feedback-offers.ts` (`decideFeedbackOffer`, `APP_FAULT_HINT`); server `POST …/feedback/offers/{messageId}`; web `components/FeedbackOffer.tsx`, phone `features/chat/FeedbackOffer.tsx`; config `FEEDBACK_EMAIL`, `FEEDBACK_RELAY`, `FEEDBACK_URL`, `FEEDBACK_INBOX`; the inbox `POST /api/feedback/inbox` (`registerFeedbackInbox`, `relayQueuedFeedback`, `sendRelayedFeedback`); web
   `lib/feedback.ts`, `lib/context-menu.ts` (`setMenuReporter`); table `feedback_files` (migration 0246)
@@ -292,3 +292,43 @@ sidebar's foot in a team's workspace, on top in a personal one), beside Chat wit
 where this server offers it. The sidebar keeps no row for either and the Beta mark is gone (`feedback.mark`). A
 personal workspace's Settings gear, which shared Send feedback's line, keeps that line alone. The welcome wizard's
 line says where the item is (`arrival.welcome.ready.feedback`).
+
+## Addendum (2026-12-19): a Help menu, and you as a tile
+
+Help sat inside the menu a person's name opens, where nobody looks for it. Now:
+
+- **Help.** A "?" tile at the foot of a team's tool column opens the Help menu: Contact us (renamed from Chat with us: the
+  support chat, else the server's support email or who runs it, as the desktop app's Help menu does), Help center (the docs' index), Send feedback (where this server takes
+  it) and, under a line, What's new (the site's changelog). The two site pages open in a new tab. A personal
+  workspace's sidebar has the same tile beside its Settings gear at the bottom (under More on its rail). Go to finds
+  the same four in a Help group for "help", "support", "contact" and the like (`help.keywords`), shown only for a
+  typed query. The person's menu no longer holds Contact us or Send feedback.
+- **You.** In a team's workspace the card at the sidebar's foot is gone: your face is a tile at the tool column's foot,
+  under Help, its menu opening on its right with you on top (your face, name and line, which opens your profile), then
+  Set status, Settings, this computer's settings in the desktop app, Affiliates where offered, Open on another device
+  and Sign out. The sidebar's foot holds only the call while in one, with the microphone and the sound on the call's
+  card; out of a call there is no microphone or sound anywhere in the sidebar.
+- The welcome wizard's line says where Send feedback is now (`arrival.welcome.ready.feedback`).
+
+## Addendum (2026-12-21): one look for every way to connect an AI
+
+Connect an AI had three shapes: the arrival's stage (point 3), the narrow dialog under the sky (addendum of 2026-11-10)
+and a plain dialog for what neither covered (one agent opened from anywhere but its conversation, someone else's agent,
+a sign-in again, a key, nobody to wake). Which one a person met depended on the button they had pressed, so it read as
+several features. Adding an AI is now one flow (ADR 0061, addendum of the same day), and this is its one look.
+
+- **Only the narrow dialog** (`BandDialog`): the sky with whom it is for, the title with the way back on its line, one
+  thing in the middle, the footer. "Adicionar IA", "Quem usa?", signing in again and an agent whose AI is someone
+  else's to set wear it too. The stage and the plain dialog are gone, with `ConnectAiRequest.arrival` and the picker's
+  two tabs. This supersedes point 3 and the list of ways in that kept the plain dialog (addendum of 2026-11-10,
+  amended 2026-11-12).
+- **After the welcome wizard** the whole team's dialog opens, the same one as from any notice that names nobody.
+- **One agent that waits** gets the dialog of its own conversation from every door: what the person already has first,
+  then the choices. The two cards that say whom it is for ("All agents", or this one) show only where more agents of
+  the person's wait on that computer.
+- **How it ends.** An account used or signed in says who thinks with it now, under the day, and whom they answer there,
+  in one line. Then what comes next: more agents on that AI, or one more account of its maker where there is nobody
+  left to add. A key keeps its result screen (addendum of 2026-12-13).
+- **"Quem usa?"** shows on the sky the agents as they are checked.
+- **The phone** has the same screens under its cover (`CoverStep`), one pushed over the other. There a team ends in
+  "Quem usa?" with those agents checked.

@@ -287,7 +287,7 @@ describe("suspended", () => {
     expect(await runs()).toHaveLength(1);
     expect(f.provider.calls).toHaveLength(1);
     const posted = await f.db.select().from(schema.messages).where(eq(schema.messages.authorType, "agent"));
-    expect(posted.map((m) => m.body)).toEqual(["Looking at the logs.\n\n_Stopped._"]);
+    expect(posted.map((m) => m.body)).toEqual(["Looking at the logs.\n\n_Interrompido._"]);
     const [audit] = await f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "run.canceled"));
     expect(audit).toMatchObject({ actorType: "system", actorId: null, details: { from: "running" } });
   });

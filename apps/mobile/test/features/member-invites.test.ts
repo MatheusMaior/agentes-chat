@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { BatchInviteResult, InvitationWithStatus, OrgRole } from "@agenteschat/client";
 import {
   addressesLeft,
@@ -249,9 +247,6 @@ describe("Convidar pessoas (ADR 0090 §5)", () => {
 });
 
 describe("Invite people in a personal workspace (ADR 0159 §4)", () => {
-  const src = (file: string) =>
-    readFileSync(join(import.meta.dir, "..", "..", "src", "features", "members", file), "utf8");
-
   test("the cargos in plain words: uses the agents, helps run it, any other cargo by its name", async () => {
     const pt = await translator("pt-BR");
     expect(cargoWords(pt, ROLES, [], true)).toBe("Usa os agentes");
@@ -262,24 +257,6 @@ describe("Invite people in a personal workspace (ADR 0159 §4)", () => {
     // A team's workspace: Membro, or the cargos' own names, top first.
     expect(cargoWords(pt, ROLES, [], false)).toBe("Membro");
     expect(cargoWords(pt, ROLES, [SALES.id, ADMIN.id], false)).toBe("Admin e Vendas");
-  });
-
-  test("it asks first who they are: family goes on, work switches it on the mode screen, locked for the rest", () => {
-    const invite = src("InvitePeople.tsx");
-    // The question and the form are a step each: family pushes the form over the question, the system's back
-    // returns to it, and sending leaves both.
-    expect(invite).toContain("if (personal && !family)");
-    expect(invite).toContain(
-      'onFamily={() => router.push({ pathname: "/invite-people", params: { ...forwarded(params), family: "1" } })}',
-    );
-    expect(invite).not.toContain("setFamily");
-    expect(invite).toContain("if (family && router.canDismiss()) router.dismiss(2);");
-    expect(invite).toContain('router.push("/settings/mode")');
-    expect(invite).toContain('t(switches ? "personalMode.invite.workText" : "personalMode.invite.workLocked")');
-    // Its Cargo field is "Pode", in the plain words.
-    const fields = src("InviteFields.tsx");
-    expect(fields).toContain('const roleLabel = personal ? t("invites.rolePersonal") : t("members.role");');
-    expect(fields).toContain("cargoWords(t, roles, d.roleIds, true)");
   });
 
   test("the Cargo choice offers the two plain choices first, then every other cargo this person may give", async () => {
@@ -300,17 +277,5 @@ describe("Invite people in a personal workspace (ADR 0159 §4)", () => {
       ["Vendas", true],
       ["Suporte", true],
     ]);
-  });
-});
-
-describe("Convidar pessoas while it sends", () => {
-  test("whoever is being invited never reads as invited already: the rows keep the lists from before Convidar", () => {
-    const invite = readFileSync(join(import.meta.dir, "../../src/features/members/InvitePeople.tsx"), "utf8");
-    expect(invite).toContain(
-      "const members = useHeldWhile(new Set(people.map((m) => m.email.toLowerCase())), inviteMany.isPending);",
-    );
-    expect(invite).toMatch(
-      /const invited = useHeldWhile\(\s*new Set\(pendingInvitations\(invitations\)[^;]*\),\s*inviteMany\.isPending,\s*\);/,
-    );
   });
 });

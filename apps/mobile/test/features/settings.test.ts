@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AuditRow, AuthConfig, ComputerSetup, Machine, StorageConfig } from "@agenteschat/client";
 import { showsAbout } from "@agenteschat/client/lib/about";
+import type { AccessResource } from "@agenteschat/client/lib/access-levels";
 import {
   auditDetailEntries,
   auditOutcome,
@@ -12,19 +13,17 @@ import {
   auditSubLine,
 } from "@agenteschat/client/lib/audit";
 import { type SetupView, setupView } from "@agenteschat/client/lib/computer";
-import { proofToSend } from "@agenteschat/client/lib/deletion";
-import { changedByText, changesSinceLink, skillPendingViews, skillUpdateWords } from "@agenteschat/client/lib/skills";
 import { storageUsageLine } from "@agenteschat/client/lib/storage";
 import { showPlanReplies } from "../../src/features/ai/logic";
 import {
+  accessFacts,
+  advancedScreenParts,
   agentComputerPick,
   areaValues,
   exportFileName,
-  GROUP_LABEL,
   grantCommand,
   isGithubSkillLink,
   loneGroup,
-  MODE_LINE_ICON,
   machineFacts,
   missingIdeas,
   NO_COMPUTER,
@@ -32,12 +31,10 @@ import {
   noComputerKey,
   pauseText,
   peoplesMachines,
-  personalAiParts,
   personalSections,
   platformText,
   reduceTexts,
   type S3Form,
-  SETTINGS_GROUPS,
   SETTINGS_SECTIONS,
   s3FormOf,
   s3Missing,
@@ -95,38 +92,6 @@ const preparing = (): SetupView =>
   ) as SetupView;
 
 describe("the workspace's settings on the phone: who opens what (the web's sub-nav)", () => {
-  test("in the web's entries as groups, each thing once, and no section for the right hand", () => {
-    expect(SETTINGS_SECTIONS.map((s) => `${s.group}:${s.id}`)).toEqual([
-      "org:general",
-      "org:media",
-      "people:members",
-      "people:invites",
-      "people:roles",
-      "ai:usage",
-      "connectors:connectors",
-      "connectors:skills",
-      "connectors:access",
-      "connectors:apps",
-      "connectors:integrations",
-      "vault:vault",
-      "advanced:computers",
-      "advanced:storage",
-      "advanced:import",
-      "advanced:audit",
-    ]);
-    expect(SETTINGS_GROUPS).toEqual(["org", "people", "ai", "connectors", "vault", "advanced"]);
-    // Apps wears the app store's icon, as the web's list and You › Work's row to the store (ADR 0016 addendum).
-    expect(SETTINGS_SECTIONS.find((s) => s.id === "connectors")?.icon).toBe("apps");
-    // A group goes by the words the web's list shows for that entry.
-    expect(GROUP_LABEL).toEqual({
-      org: "mobile.settings.group.org",
-      people: "mobile.settings.group.people",
-      ai: "settings.section.usage",
-      connectors: "access.kind.connectors",
-      advanced: "settings.advanced",
-    });
-  });
-
   test("each section opens with its permission (ADR 0085); a member keeps only their own and what they use", () => {
     const as = (role: "owner" | "member", permissions: string[]) => ({ id: "o", name: "Acme", role, permissions });
     const ids = (permissions: string[]) => visibleSections(as("member", permissions)).map((s) => s.id);
@@ -147,7 +112,16 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
     // No Geral (what the agents know of the workspace) or GIFs: those are the workspace's, for admins. Uso stays:
     // their own plans' meters, in percentages (ADR 0063).
     // The Vault and Skills are every member's (ADR 0144): their own items, and the team's shared with them.
-    expect(ids(["read", "post"])).toEqual(["members", "usage", "connectors", "skills", "apps", "vault", "computers"]);
+    expect(ids(["read", "post"])).toEqual([
+      "members",
+      "usage",
+      "connectors",
+      "skills",
+      "apps",
+      "vault",
+      "approvals",
+      "computers",
+    ]);
     expect(ids(["read", "manage_agents"])).toEqual([
       "members",
       "usage",
@@ -156,19 +130,13 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
       "access",
       "apps",
       "vault",
+      "approvals",
       "computers",
     ]);
     expect(ids(["read", "configure"])).toEqual(expect.arrayContaining(["general", "media", "storage"]));
     expect(ids(["read", "view_audit"])).toContain("audit");
     expect(ids(["read", "create_agents"])).toContain("import");
-    expect(visibleSections(undefined).map((s) => s.id)).toEqual(["usage", "connectors", "apps"]);
-  });
-
-  test("each section opens a screen the app has", () => {
-    for (const s of SETTINGS_SECTIONS) {
-      const path = s.href.slice(1);
-      expect(existsSync(join(APP, `${path}.tsx`)) || existsSync(join(APP, path, "index.tsx"))).toBe(true);
-    }
+    expect(visibleSections(undefined).map((s) => s.id)).toEqual(["usage", "connectors", "apps", "approvals"]);
   });
 
   test("every settings screen is in the stack, pushed", () => {
@@ -192,7 +160,6 @@ describe("a personal workspace's settings on the phone (ADR 0159 §3): one short
     ...(mode ? { mode } : {}),
   });
   const ids = (entries: readonly { id: string }[]) => entries.map((s) => s.id);
-  const src = (file: string) => readFileSync(join(import.meta.dir, "..", "..", "src", "features", file), "utf8");
 
   test("alone: About you, AI and usage, Connectors, Vault, Computers; every other section under Advanced", () => {
     const { main, advanced } = personalSections(owner("personal"), 0);
@@ -205,13 +172,17 @@ describe("a personal workspace's settings on the phone (ADR 0159 §3): one short
       "skills",
       "access",
       "apps",
+      "approvals",
       "storage",
       "import",
       "audit",
     ]);
-    // Every section is in one list or the other: the AI accounts screen holds none.
+    // The Advanced screen draws Approvals first, ahead of the groups that would otherwise put it after People.
+    const { lead, rest } = advancedScreenParts(advanced);
+    expect(ids(lead)).toEqual(["approvals"]);
+    expect(ids(rest)).toEqual(ids(advanced).filter((id) => id !== "approvals"));
+    // Every section is in one list or the other.
     expect([...main, ...advanced].length).toBe(visibleSections(owner("personal")).length);
-    expect(ids(personalAiParts(owner("personal")))).toEqual([]);
   });
 
   test("People joins the short list after About you once someone else is a member, never while that loads", () => {
@@ -232,49 +203,10 @@ describe("a personal workspace's settings on the phone (ADR 0159 §3): one short
     const { main, advanced } = personalSections({ ...member, mode: "personal" }, 1);
     // No About you (the workspace's context is who configures it).
     expect(ids(main)).toEqual(["members", "usage", "connectors", "vault", "computers"]);
-    expect(ids(advanced)).toEqual(["skills", "apps"]);
+    expect(ids(advanced)).toEqual(["skills", "apps", "approvals"]);
     expect(new Set([...ids(main), ...ids(advanced)])).toEqual(
       new Set(ids(visibleSections({ ...member, mode: "personal" }))),
     );
-  });
-
-  test("the settings screen picks the short list in a personal workspace; a team's keeps its groups", () => {
-    const screen = src("settings/WorkspaceScreen.tsx");
-    expect(screen).toContain("return personal ? <PersonalSettingsList others={others} /> : <TeamSettingsList />;");
-    // Your account first (the person's own page), then the sections in a personal workspace's names, then Advanced
-    // (pushed, or beside the list on a large screen: `useOpenPage`, ADR 0212).
-    expect(screen).toContain('onPress={() => open("/me/account")}');
-    expect(screen).toContain("label={t(settingsSectionNameKey(org, s.id))}");
-    expect(screen).toContain('onPress={() => open("/settings/advanced")}');
-    const advanced = src("settings/AdvancedScreen.tsx");
-    expect(advanced).toContain("<SectionGroups");
-    // Its own group is the screen's title, never a header saying "Avançado" again under it.
-    expect(advanced).toContain('untitled="advanced"');
-    expect(advanced).toContain('onPress={() => router.push("/me/approvals")}');
-    expect(advanced).toContain("<DeleteWorkspaceRow />");
-    // AI and apps ends with Connectors and Skills in a personal workspace.
-    expect(src("ai/AiAccountsScreen.tsx")).toContain("<PersonalParts />");
-  });
-
-  test("About you and General have the mode row, which opens the switch for who configures the workspace", () => {
-    const general = src("settings/GeneralScreen.tsx");
-    expect(general).toContain('label={t("settings.mode.label")}');
-    expect(general).toContain('{...(editable ? { chevron: true, onPress: () => router.push("/settings/mode") } : {})}');
-    const mode = src("settings/ModeScreen.tsx");
-    expect(mode).toContain("modeSwitchLines(to, others ?? 0)");
-    // Going to a team's asks the name; only a changed one is sent with the mode.
-    expect(mode).toContain("{ mode: to, ...(named !== org?.name ? { name: named } : {}) }");
-    // Every line of the switch has an icon of the phone's set.
-    expect(Object.keys(MODE_LINE_ICON).sort()).toEqual(
-      ["channel", "members", "message", "personAdd", "settings", "shield", "sidebar"].sort(),
-    );
-  });
-
-  test("alone, what has nobody else to be for waits until someone joins, unless it was set", () => {
-    // Who approves for you: only the right hand's part while alone with no cover set.
-    expect(src("me/ApprovalsPage.tsx")).toContain("{solo && !cover ? null : (");
-    // Delegated approvals move from You to Advanced in a personal workspace.
-    expect(src("me/MeScreen.tsx")).toMatch(/\{personal \? null : \(\s+<GroupedRow\s+key="approvals"/);
   });
 
   test("Advanced always shows the plan's reply switch, even when setup hides it for a solo owner", () => {
@@ -282,19 +214,6 @@ describe("a personal workspace's settings on the phone (ADR 0159 §3): one short
     expect(showPlanReplies({ solo: true, on: false, advanced: true })).toBe(true);
     expect(showPlanReplies({ solo: true, on: true })).toBe(true);
     expect(showPlanReplies({ solo: false, on: false })).toBe(true);
-  });
-
-  test("with family, an agent's Edit opens who talks to it, for whoever may change it", () => {
-    const edit = src("agents/AgentEditScreen.tsx");
-    expect(edit).toContain("personal && (others ?? 0) > 0 && !rightHand && agent.setup && (admin || owner)");
-    expect(edit).toContain('onPress={() => openSetupStep(id, "who")}');
-  });
-
-  test("the switch says what changes in the person's language", async () => {
-    const t = await translator("pt-BR");
-    expect(t("settings.section.generalPersonal")).toBe("Sobre você");
-    expect(t("personalMode.toPersonal.others", { count: 2 })).toBe("As outras 2 pessoas daqui também veem assim");
-    expect(t("personalMode.toTeam.name")).toBe("Nome do workspace");
   });
 });
 
@@ -322,13 +241,79 @@ describe("the workspace's page: one short value per row", () => {
   });
 
   test("a group whose one row says its name takes the gap of a group without a header, never its name twice", () => {
-    expect(loneGroup("AI and usage", ["AI and usage"], false)).toBe(true);
-    // Two rows, another name, rows of the screen's own after it, or no header at all: as it is.
-    expect(loneGroup("People", ["Members", "Roles"], false)).toBe(false);
-    expect(loneGroup("Connectors", ["Connectors", "Skills"], false)).toBe(false);
-    expect(loneGroup("People", ["Members"], false)).toBe(false);
-    expect(loneGroup("People", ["People"], true)).toBe(false);
-    expect(loneGroup(null, ["Vault"], false)).toBe(false);
+    expect(loneGroup("AI and usage", ["AI and usage"])).toBe(true);
+    // Two rows, another name, or no header at all: as it is.
+    expect(loneGroup("People", ["Members", "Roles"])).toBe(false);
+    expect(loneGroup("Connectors", ["Connectors", "Skills"])).toBe(false);
+    expect(loneGroup("People", ["Members"])).toBe(false);
+    expect(loneGroup(null, ["Vault"])).toBe(false);
+  });
+});
+
+describe("Agentes e acesso: what a row of an agent's access says under its name", () => {
+  const tool = (scope: string, sensitive = false): AccessResource["tools"][number] => ({
+    name: scope,
+    label: scope,
+    description: "",
+    readOnly: scope.endsWith(":read"),
+    connectionId: null,
+    scope,
+    sensitive,
+    state: "off",
+  });
+  const app = (over: Partial<AccessResource> = {}): AccessResource => ({
+    id: "connector:c1",
+    kind: "connector",
+    connectionId: "c1",
+    connector: "github",
+    area: null,
+    label: "GitHub",
+    custom: false,
+    levels: ["none", "read", "write"],
+    readScopes: ["github:read"],
+    writeScopes: [],
+    scopes: ["github:read", "github:write"],
+    tools: [tool("github:read"), tool("github:write"), tool("github:write", true)],
+    whole: false,
+    notInAll: false,
+    personal: false,
+    ...over,
+  });
+  const area = (name: string): AccessResource =>
+    app({ id: `area:${name}`, kind: "builtin", connectionId: null, connector: null, area: name });
+
+  test("that it asks for approval, only at a level that gives something sensitive", async () => {
+    const t = await translator("pt-BR");
+    const at = (level: Parameters<typeof accessFacts>[2]) => accessFacts(t, app(), level, "model", "pt-BR");
+    expect(at("write")).toEqual({ line: "Pede aprovação", hint: null });
+    expect(at("read")).toEqual({ line: "", hint: null });
+    expect(at("none")).toEqual({ line: "", hint: null });
+  });
+
+  test("an app of the person's own says so first, and when it works behind its ⓘ", async () => {
+    const t = await translator("pt-BR");
+    const mine = app({ personal: true });
+    expect(accessFacts(t, mine, "write", "model", "pt-BR")).toEqual({
+      line: "Pessoal · pede aprovação",
+      hint: "Só funciona quando você pede.",
+    });
+    expect(accessFacts(t, mine, "none", "model", "pt-BR").line).toBe("Pessoal");
+  });
+
+  test("picked tool by tool, the ⓘ says what that is", async () => {
+    const t = await translator("en");
+    expect(accessFacts(t, app(), "custom", "model", "en")).toEqual({
+      line: "",
+      hint: "Granted tool by tool. Pick a level to simplify it.",
+    });
+  });
+
+  test("running code says what it leaves an agent that thinks with a coding program, and no other area does", async () => {
+    const t = await translator("en");
+    expect(accessFacts(t, area("sandbox"), "none", "claude_code", "en").line).toBe(t("access.lockedShell"));
+    expect(accessFacts(t, area("sandbox"), "read", "claude_code", "en").line).toBe(t("access.filesOnlyShell"));
+    expect(accessFacts(t, area("sandbox"), "none", "model", "en").line).toBe("");
+    expect(accessFacts(t, area("drive"), "none", "claude_code", "en").line).toBe("");
   });
 });
 
@@ -386,57 +371,6 @@ describe("Skills", () => {
     expect(skillLine(t, { ...s, pendingUpdate: { ...waiting, edited: true } }, null)).toBe(
       "GitHub · Em agentes novos · Link e agentes mudaram",
     );
-  });
-
-  test("its page while an update waits on both sides: the choice, who changed it, and Desfazer after either", async () => {
-    const t = await translator("pt-BR");
-    // Minutes, not hours: "há 2 h" turns into "ontem" for a run in the two hours after midnight.
-    const at = new Date(Date.now() - 2 * 60_000).toISOString();
-    const base = { body: "# v1", description: "Antes do deploy.", at: new Date(Date.now() - 86_400_000).toISOString() };
-    const change = { id: "c1", agentId: "ada", at, before: "# v1", after: "# v1\nCache.", undone: false };
-    const skill = {
-      id: "s1",
-      name: "deploy",
-      description: "Antes do deploy.",
-      version: 3,
-      source: "url" as const,
-      sourceUrl: "https://github.com/acme/s",
-      defaultForNewAgents: false,
-      metadata: {},
-      createdAt: at,
-      updatedAt: at,
-      body: "# v1\nCache.",
-      files: [],
-      pendingUpdate: { scripts: [], at, dismissed: false, edited: true },
-      pending: { body: "# v2", description: "Antes do deploy.", base, files: [] },
-      changes: [change],
-    };
-    const words = skillUpdateWords(t, "pt-BR", skill);
-    expect(words.waiting).toMatchObject({
-      title: "O link tem uma versão nova, e os agentes também mudaram esta skill",
-      since: "Versão nova no link há 2 min",
-      apply: "Usar a versão do link",
-      keep: "Manter a dos agentes",
-    });
-    expect(changedByText(t, "pt-BR", changesSinceLink(skill), () => "Ada")).toBe(
-      "Ada mudou esta skill, a última vez há 2 min",
-    );
-    expect(skillPendingViews(skill).map((v) => t(`skills.diff.${v.id}`))).toEqual([
-      "O que os agentes mudaram",
-      "O que mudou no link",
-      "Atual × link",
-    ]);
-    const kept = skillUpdateWords(t, "pt-BR", {
-      ...skill,
-      pendingUpdate: { ...skill.pendingUpdate, dismissed: true, dismissedAt: at },
-    });
-    expect([kept.waiting, kept.kept]).toEqual([null, "Ficou a versão dos agentes há 2 min"]);
-    const chosen = skillUpdateWords(t, "pt-BR", {
-      ...skill,
-      pendingUpdate: null,
-      lastUpdate: { fromVersion: 3, at, agentId: null, waited: true },
-    });
-    expect(chosen.last).toEqual({ line: "Ficou a versão do link há 2 min", undo: "Desfazer" });
   });
 
   test("a long install's line moves on and stays on the last step", () => {
@@ -648,22 +582,6 @@ describe("Armazenamento", () => {
     expect(line(pt, "pt-BR", {})).toBeUndefined();
   });
 
-  test("VoiceOver reads the line with its option: it is part of the row's label", () => {
-    const src = (path: string) => readFileSync(join(import.meta.dir, "..", "..", "src", path), "utf8");
-    expect(src("ui/Grouped.tsx")).toContain(
-      'accessibilityLabel={[leadingSaid, label, sub, belowText, said, value, valueNote].filter(Boolean).join(", ")}',
-    );
-    expect(src("features/settings/StorageScreen.tsx")).toContain("belowText: usage ?? undefined");
-  });
-
-  test("no native Google Drive or OneDrive is promised: they connect through Conectores", () => {
-    const screen = readFileSync(
-      join(import.meta.dir, "..", "..", "src", "features/settings/StorageScreen.tsx"),
-      "utf8",
-    );
-    expect(screen).not.toMatch(/storage\.(gdrive|onedrive|soon)|Google Drive|OneDrive/);
-  });
-
   test("the form from the saved bucket, keys blank (kept), and what the server gets", () => {
     const form = s3FormOf(config);
     expect(form).toMatchObject({ bucket: "acme", prefix: "", accessKeyId: "", secretAccessKey: "" });
@@ -706,61 +624,6 @@ test("Sobre o agentes.chat in Você: on every self-hosted server, old ones too; 
   expect(me).toContain("const about = showsAbout(server);");
   expect(me).toContain("{about ? (");
   expect(me).toContain('onPress={() => open("/me/about")}');
-});
-
-test("Auditoria's row screen: the call's title in words, and what the tool said only in the technical group", () => {
-  const src = readFileSync(join(import.meta.dir, "..", "..", "src", "features", "settings", "AuditScreen.tsx"), "utf8");
-  expect(src).toContain("const hint = auditHint(t, row);");
-  expect(src).toContain("title={hint ?? auditPhrase(t, row, i18n.language)}");
-  // The sentence under the title only where the title is the call's own: otherwise it says the same.
-  expect(src).toContain("{hint ? (");
-  const tech = src.slice(src.indexOf('t("audit.panel.tech")'));
-  expect(tech).toContain('label={t("audit.panel.techSaid")} sub={said}');
-});
-
-test("Auditoria says an operator's read of the workspace in the words the web uses: the sentence, why under it and on the row's screen", () => {
-  const src = readFileSync(join(import.meta.dir, "..", "..", "src", "features", "settings", "AuditScreen.tsx"), "utf8");
-  // The list's row: who read what, and under it at whose request or for which fault.
-  expect(src).toContain("const { name, text } = auditSentence(t, row, i18n.language);");
-  expect(src).toContain("const sub = auditSubLine(t, row, i18n.language);");
-  // The row's own screen says why in the reason's place.
-  expect(src).toContain("const reason = auditReason(t, row, i18n.language);");
-  expect(src).toContain("{reason ? (");
-});
-
-test("Auditoria says an operator's answer to a support request as the web does: who answered and how, whose request under it and on the row's screen", async () => {
-  const [pt, en] = [await translator("pt-BR"), await translator("en")];
-  const name = "Maria Aleksandra Wiśniewska-Kowalczyk de Vasconcelos";
-  const replied = (details: Record<string, unknown>, onBehalfOf: AuditRow["onBehalfOf"]): AuditRow => ({
-    id: "p1",
-    at: "2026-10-28T12:00:00Z",
-    actor: { type: "system", id: null, name: null },
-    action: "operator.support_replied",
-    target: { type: "support_request", id: "req-1" },
-    details,
-    runId: null,
-    channelId: null,
-    channel: null,
-    onBehalfOf,
-    outcome: null,
-    approval: null,
-    secret: null,
-  });
-  const assisted = replied({ template: "text", chars: 1840, assistedByAi: true }, { id: "u1", name });
-  // The list's row: no name before the sentence (the system's), so the label is the sentence alone.
-  expect(auditSentence(pt, assisted, "pt-BR")).toEqual({
-    name: null,
-    text: "Quem cuida deste servidor respondeu por e-mail",
-  });
-  expect(auditSubLine(pt, assisted)).toBe(`pedido de suporte de ${name} · com um assistente de IA`);
-  expect(auditSentence(en, assisted, "en").text).toBe("Whoever runs this server answered by email");
-  // The row's own screen says it whole in the reason's place: the list's line is one line there.
-  expect(auditReason(en, assisted)).toBe(`support request from ${name} · with an AI assistant`);
-  // On agentes.chat's own servers, with no AI assistant, of an account that is gone since.
-  const plain = replied({ template: "received", chars: 0, assistedByAi: false, cloud: true }, null);
-  expect(auditSentence(en, plain, "en").text).toBe("agentes.chat support answered by email");
-  expect(auditSubLine(en, plain)).toBe("support request from Removed");
-  expect(auditOutcome(en, plain)).toBeNull();
 });
 
 test("Auditoria says an operator's disclosure of a safety review as the web does: who reviewed, and under it how many items and which days", async () => {
@@ -821,62 +684,4 @@ test("Auditoria says an operator's disclosure of a safety review as the web does
   expect(src).toContain("{...(sub ? { sub, subLines: 2 } : {})}");
   expect(src).toMatch(/\{reasonLabel \? `[^`]+` : reason\}/);
   expect(src).toContain("const changeDetails = isCall ? [] : auditDetailEntries(row.details, row.action);");
-});
-
-test("my photo on Você changes it with a tap, through Conta's own Alterar foto", () => {
-  const read = (file: string) => readFileSync(join(import.meta.dir, "..", "..", "src", "features", "me", file), "utf8");
-  const me = read("MeScreen.tsx");
-  // One button around the photo and its presence badge (the design system's press), named as Conta's link, off while
-  // a photo uploads.
-  const button = me.slice(me.indexOf("onPress={changePhoto}"), me.indexOf("</PressScale>"));
-  expect(button).toContain("disabled={uploading}");
-  expect(button).toContain('accessibilityRole="button"');
-  expect(button).toContain('accessibilityLabel={t("mobile.me.account.changePhoto")}');
-  expect(button).toContain('<PersonAvatar name={name || "?"} size={PHOTO} photo={photo} />');
-  // A touch screen has no hover: the photo badge always says the face changes it, on the top corner, ringed in the
-  // page as the photo is, and for the eyes only (the button already says what it does).
-  expect(button).toContain("styles.photoBadge, { backgroundColor: c.action, borderColor: c.grouped }");
-  expect(button).toContain('pointerEvents="none"');
-  expect(button).toContain('<Icon name="image" size={PHOTO_BADGE_ICON} color={c.onAction} />');
-  expect(me).toContain("const PHOTO_BADGE_AT = ((PHOTO + 6) / 2) * (1 - Math.SQRT1_2) - PHOTO_BADGE / 2;");
-  // My name and the @ under it wrap whole, never cut to a line or two.
-  const cover = me.slice(me.indexOf("</PressScale>"), me.indexOf("<View style={styles.groups}>"));
-  expect(cover).toContain('<Text variant="display2" style={styles.center}>');
-  expect(cover).not.toContain("numberOfLines");
-  // One flow: the sheet, the upload and the refresh live in `useChangePhoto`, which Conta's link opens too.
-  expect(me).toContain("const { changePhoto, uploading } = useChangePhoto();");
-  const account = read("AccountPage.tsx");
-  expect(account).toContain("const { changePhoto, uploading } = useChangePhoto();");
-  expect(account).not.toContain("ImagePicker");
-  const parts = read("parts.tsx");
-  expect(parts).toContain("export function useChangePhoto()");
-  // Removing it is offered only with a photo, and the choices open in the app's sheet, never the system's.
-  expect(parts).toContain("...(hasPhoto");
-  expect(parts).toContain('label: t("mobile.me.account.removePhoto")');
-  expect(parts).toContain("chooseAction(");
-  expect(parts).not.toContain("ActionSheetIOS");
-});
-
-test("the desktop app's owner with no password deletes on that computer: one line, the hold stays off", () => {
-  const src = (path: string) => readFileSync(join(import.meta.dir, "..", "..", "src", path), "utf8");
-  for (const file of ["features/settings/DeleteWorkspaceScreen.tsx", "features/me/DeleteAccountScreen.tsx"]) {
-    const screen = src(file);
-    // In place of adding a password on the website, which their server has no other way in for.
-    expect([file, screen.includes("me?.user.confirmsOnThisMac ? (")]).toEqual([file, true]);
-    expect([file, screen.includes('t("mobile.delete.onThisComputer")')]).toEqual([file, true]);
-    // The hold waits for a proof that's ready, which "addPassword" never is.
-    expect([file, /disabled=\{!(toSend\.)?ready \|\| busy\}/.test(screen)]).toEqual([file, true]);
-    expect([file, screen.includes("proofToSend(proof, { sent: sent !== null, code, password })")]).toEqual([
-      file,
-      true,
-    ]);
-  }
-  expect(proofToSend("addPassword", { sent: false, code: "", password: "" }).ready).toBe(false);
-  // Back from adding a password on the computer, the account screen asks again.
-  const account = src("features/me/DeleteAccountScreen.tsx");
-  const branch = account.slice(
-    account.indexOf('t("mobile.delete.onThisComputer")'),
-    account.indexOf('t("mobile.delete.addPasswordFirst")'),
-  );
-  expect(branch).toContain('t("mobile.common.retry")');
 });

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createFakeErrorReporter, StorageError } from "@agenteschat/adapters";
 import { schema, sql } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
-import { createOutboxPump, enqueue, NotFoundError } from "@agenteschat/engine";
+import { createOutboxPump, enqueue, NotFoundError, PermanentJobError } from "@agenteschat/engine";
 import type { AgentesModule, ModuleContext } from "@agenteschat/modules";
 import { validator } from "hono/validator";
 import { createApp } from "../src/app";
@@ -162,6 +162,14 @@ describe("error reports (ADR 0104)", () => {
       // Out of attempts, even a transient one is.
       logJobFailure(log, job, Object.assign(new Error("overloaded"), { retryable: true }), "failed");
       expect(errors.reports).toHaveLength(2);
+      // A CAPTCHA job no process has a handler for is still reported; one its handler already reported (with its
+      // operation and reason) is logged only.
+      const captcha = { ...job, kind: "captcha.advance" };
+      logJobFailure(log, captcha, new PermanentJobError("no handler for job kind captcha.advance"), "failed");
+      expect(errors.reports).toHaveLength(3);
+      expect(errors.reports[2]?.tags).toMatchObject({ job_kind: "captcha.advance", job_outcome: "failed" });
+      logJobFailure(log, captcha, Object.assign(new Error("gave up"), { reported: true }), "failed");
+      expect(errors.reports).toHaveLength(3);
     } finally {
       await close();
     }

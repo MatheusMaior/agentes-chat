@@ -13,6 +13,7 @@ import {
   platformZoneName,
   routineHookUrl,
   routineReplyOf,
+  routineTriggerOptions,
   routineZoneNote,
   timezoneName,
   triggerChoices,
@@ -32,6 +33,18 @@ const msg = (id: string, minute: number, meta?: Record<string, unknown>): Messag
   agentRunId: null,
   createdAt: new Date(Date.UTC(2026, 9, 14, 10, minute)).toISOString(),
   ...(meta ? { meta } : {}),
+});
+
+test("both routine forms explain each available trigger and only offer its connected mail sources", () => {
+  const t = ((key: string) => key) as TFunction;
+  const options = (mail: boolean, connector: boolean) => routineTriggerOptions(t, mail, connector).map((o) => o.value);
+  expect(options(false, false)).toEqual(["schedule", "event", "webhook"]);
+  expect(options(true, false)).toEqual(["schedule", "event", "email", "webhook"]);
+  expect(options(false, true)).toEqual(["schedule", "event", "connector", "webhook"]);
+  expect(options(true, true)).toEqual(["schedule", "event", "email", "connector", "webhook"]);
+  for (const option of routineTriggerOptions(t, true, true)) {
+    expect(option.description).toBe(`routines.form.example.${option.value}`);
+  }
 });
 
 describe("routine messages", () => {

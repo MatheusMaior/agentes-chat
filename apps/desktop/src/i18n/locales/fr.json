@@ -444,10 +444,10 @@
       "warn": "demande votre attention"
     },
     "fail": {
+      "computer": "Ce {{device}} n’a pas pu se connecter à agentes.chat.",
       "start": "agentes.chat n'a pas démarré sur ce {{device}}.",
       "database": "La base de données n'a pas été préparée.",
-      "account": "Votre compte n'a pas été créé.",
-      "computer": "Ce {{device}} n’a pas pu se connecter à agentes.chat."
+      "account": "Votre compte n'a pas été créé."
     },
     "reason": {
       "https": "HTTPS est désactivé sur votre réseau Tailscale",
@@ -463,6 +463,9 @@
     "operatorRun": "Donnez cette autorisation une fois, dans le terminal :",
     "turnOn": "L'activer",
     "copyDetails": "Copier les détails",
+    "foreign": "{{folder}} contient une base de données créée par une autre app. agentes.chat la laisse telle quelle.",
+    "newDatabase": "Commencer avec une nouvelle base de données",
+    "help": "Besoin d’aide ? <report>Envoyez un rapport</report> ou <issues>demandez sur GitHub</issues>.",
     "slow": "Ça prend un peu plus de temps que prévu",
     "notifyFailed": "L'installation d'agentes.chat sur ce {{device}} n'a pas abouti",
     "notifyFailedBody": "Ouvrez agentes.chat pour voir ce qui s'est passé.",
@@ -627,6 +630,7 @@
     "linkBody": "Si vous n'avez rien demandé, choisissez Plus tard.",
     "waiting": "En attente que {{by}} le laisse entrer…",
     "done": "Connecté à {{org}}",
+    "already": "Ce {{device}} est déjà connecté à {{org}}",
     "doneLead": "Ses agents peuvent maintenant travailler sur ce {{device}}.",
     "share": "Laisser tout l'espace de travail l'utiliser",
     "internet": "Les agents utilisent la connexion internet de cet ordinateur",
@@ -651,7 +655,9 @@
     "ready": {
       "title": "Préparer ce {{device}} pour les agents de {{org}} ?",
       "browser": "Le navigateur propre aux agents",
-      "browserDesc": "Sans vos identifiants ni vos mots de passe.",
+      "browserDesc": "Sans vos identifiants ni vos mots de passe. Connectez votre propre Chrome dans Appareils pour qu'ils l'utilisent quand vous le demandez.",
+      "apps": "Vos apps, quand aucun navigateur n'y arrive",
+      "appsDesc": "Les agents les utilisent via l'accessibilité du système, jamais avec votre souris ni votre clavier.",
       "code": "Commandes et outils de code",
       "codeOne": "{{tool}}, déjà installé ici. Ils tournent sous votre utilisateur.",
       "codeTwo": "{{a}} et {{b}}, déjà installés ici. Ils tournent sous votre utilisateur.",
@@ -664,11 +670,12 @@
       "allow": "Le préparer"
     },
     "prepare": {
-      "title": "macOS demande trois choses, une seule fois",
+      "title": "macOS demande quatre choses, une seule fois",
       "notifications": "Notifications",
       "notificationsDesc": "Quand un agent a besoin de vous.",
       "screenDesc": "Pour que les agents voient ce qu'ils font à l'écran.",
       "diskDesc": "Pour ouvrir les dossiers que vous autorisez sans que macOS redemande.",
+      "accessibilityDesc": "Pour que les agents utilisent vos apps sans votre souris ni votre clavier.",
       "waitList": "Dans les Réglages Système qui se sont ouverts, activez agentes.chat dans la liste.",
       "waitNotifications": "Dans les Réglages Système qui se sont ouverts, autorisez les notifications d'agentes.chat.",
       "later": "Plus tard"
@@ -682,6 +689,7 @@
     "screenAgain": "macOS redemande environ une fois par mois. Choisissez Autoriser.",
     "disk": "Accès complet au disque",
     "diskDesc": "Permet aux agents d'ouvrir vos fichiers sans que macOS demande pour chaque dossier.",
+    "accessibility": "Accessibilité",
     "notifications": "Notifications",
     "notificationsDesc": "Vous prévient quand les agents ont besoin de vous, et quand quelque chose sur ce {{device}} cesse de fonctionner.",
     "diskHow": "Dans les Réglages, activez agentes.chat dans la liste, ou ajoutez-le avec +.",
@@ -726,6 +734,20 @@
         "body": "Redémarrez agentes.chat ici pour qu'il reste éveillé pour votre téléphone et vos collègues."
       }
     }
+  },
+  "programs": {
+    "title": "Que souhaitez-vous installer pour vos agents ?",
+    "lead": "Vous pourrez aussi installer ces programmes plus tard dans Dossiers et outils.",
+    "tools": "Outils de développement",
+    "desktop": "Bureau virtuel des agents",
+    "install": "Installer et continuer",
+    "installed": "Installation de {{name}} terminée.",
+    "permission": "Le système peut vous demander une autorisation pour installer avec {{manager}}.",
+    "manual": "Installez ce programme depuis votre système.",
+    "checkFailed": "Impossible de vérifier les programmes sur ce {{device}}.",
+    "failed": "Ce programme reste indisponible. Réessayez ou installez-le plus tard.",
+    "wait": "Si vous continuez maintenant, seule l’installation en cours se terminera.",
+    "leave": "Continuer sans attendre"
   },
   "tools": {
     "accessHelp": "Les interrupteurs déterminent ce que les agents peuvent utiliser. L’installation ne change pas les autorisations.",
@@ -1280,20 +1302,10 @@
     "requests": "Demandes d'accès",
     "bringAllToFront": "Tout ramener au premier plan",
     "help": "Aide",
+    "contactUs": "Nous contacter",
+    "helpCenter": "Centre d'aide",
+    "sendFeedback": "Envoyer un retour",
+    "whatsNew": "Nouveautés",
     "downloaded": "Téléchargement terminé"
-  },
-  "programs": {
-    "title": "Que souhaitez-vous installer pour vos agents ?",
-    "lead": "Vous pourrez aussi installer ces programmes plus tard dans Dossiers et outils.",
-    "tools": "Outils de développement",
-    "desktop": "Bureau virtuel des agents",
-    "install": "Installer et continuer",
-    "permission": "Le système peut vous demander une autorisation pour installer avec {{manager}}.",
-    "manual": "Installez ce programme depuis votre système.",
-    "checkFailed": "Impossible de vérifier les programmes sur ce {{device}}.",
-    "failed": "Ce programme reste indisponible. Réessayez ou installez-le plus tard.",
-    "wait": "Si vous continuez maintenant, seule l’installation en cours se terminera.",
-    "leave": "Continuer sans attendre",
-    "installed": "Installation de {{name}} terminée."
   }
 }

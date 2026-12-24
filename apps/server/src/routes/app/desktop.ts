@@ -33,6 +33,9 @@ export const DesktopStatus = z
     }),
     startedAt: z.string().nullable(),
     controllerUserId: z.string().nullable(),
+    controlShared: z.boolean().openapi({
+      description: "Someone else is in control, from a live call this person is in: they go on watching the desktop.",
+    }),
     handoff: BrowserHandoff.nullable().openapi({
       description:
         "The open handoff holding the desktop: its own, or the browser's when the agent's browser runs on its desktop (`screen`).",

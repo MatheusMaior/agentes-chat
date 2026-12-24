@@ -32,7 +32,7 @@ import { enqueue } from "./outbox";
 import { resumeRunWithResult } from "./run-resume";
 import { revokeRunToolTokens } from "./run-tool-tokens";
 import { isTerminal, type RunStatus, stopError, transitionRun } from "./runs";
-import { pauseStretch, runStretchOf, stretchStop } from "./stretch";
+import { runStretchOf } from "./stretch";
 
 const {
   missions,
@@ -540,15 +540,15 @@ export async function missionReportSince(
 /**
  * Job `mission.keep_going`: a mission run ended a while ago. With plan items open and nothing waiting on a person,
  * the main session is told to go on (`tellMainSession`): a wake-up of the mission's own, so the stuck guard counts it
- * (wake-ups in a row with no plan item moving pause the mission), and in the stretch of its last run, so the stretch
- * limits hold it even while the plan keeps changing (a person's message opens a new one). Returns whether it woke.
+ * (wake-ups in a row with no plan item moving pause the mission), and in the stretch of its last run. Returns whether
+ * it woke.
  */
 export async function keepMissionGoing(deps: MissionDeps, missionId: string) {
   const mission = await getMissionRow(deps.db, missionId);
   // What waits in its inbox goes out with the inbox's own delivery.
   if (!mission || mission.inbox.some((e) => e.sessionId === mission.mainSessionId)) return false;
   if (await keepGoingBlocker(deps.db, mission)) return false;
-  // It counts in the stretch of the thread's last run: past its limit, the pause card instead (its Continuar goes on).
+  // It counts in the stretch of the thread's last run.
   const [last] = await deps.db
     .select()
     .from(agentRuns)
@@ -563,24 +563,6 @@ export async function keepMissionGoing(deps: MissionDeps, missionId: string) {
     .orderBy(desc(agentRuns.createdAt))
     .limit(1);
   const stretchId = last ? runStretchOf(last) : undefined;
-  if (last && stretchId) {
-    const stop = await stretchStop(deps.db, mission.orgId, stretchId, mission.agentId);
-    if (stop) {
-      await pauseStretch(deps.db, mission.orgId, {
-        stretchId,
-        channelId: mission.channelId,
-        threadId: mission.threadRootId,
-        authorAgentId: mission.agentId,
-        runId: last.id,
-        hop: last.hop,
-        agentId: mission.agentId,
-        messageId: null,
-        trigger: "mention",
-        stop,
-      });
-      return false;
-    }
-  }
   const out = await tellMainSession(deps, mission, KEEP_GOING_PROMPT, {
     kind: "system",
     from: "the mission",

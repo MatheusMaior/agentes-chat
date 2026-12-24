@@ -8,6 +8,11 @@ import type { EmailWords } from "./index";
 export const words: EmailWords = {
   sentBy: (host) => (host ? atHost("Dikirim oleh server agentes.chat", "di", host) : "Dikirim oleh agentes.chat."),
   fallback: "Tombolnya tidak berfungsi? Salin alamat ini ke browser kamu:",
+  help: {
+    replyOrApp: ["Ada pertanyaan? Balas email ini atau gunakan ", { b: "Hubungi kami" }, " di aplikasi."],
+    app: ["Ada pertanyaan? Gunakan ", { b: "Hubungi kami" }, " di aplikasi."],
+    write: (email) => ["Ada pertanyaan? Tulis ke ", { mail: email }, "."],
+  },
   role: { owner: "pemilik", member: "anggota" },
   anAgent: "Seorang agen",
   someone: "Seseorang",

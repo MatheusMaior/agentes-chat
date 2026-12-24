@@ -34,6 +34,7 @@
     "./presence/badge": "./src/presence/badge.ts",
     "./presence/status-icons": "./src/presence/status-icons.ts",
     "./sfx": "./src/sfx/synth.ts",
+    "./sight": "./src/sight.ts",
     "./voice/bars": "./src/components/voice-bars.ts",
     "./sky/engine": "./src/sky/engine.ts",
     "./sky/math": "./src/sky/math.ts",
@@ -57,6 +58,7 @@
     "./format": "./src/format.ts",
     "./markdown": "./src/markdown.ts",
     "./media-grid": "./src/media-grid.ts",
+    "./meeting-link": "./src/meeting-link.ts",
     "./names": "./src/names.ts",
     "./org-logo": "./src/org-logo.ts",
     "./plan-state": "./src/plan-state.ts",
@@ -65,6 +67,8 @@
     "./timezones": "./src/timezones.ts",
     "./brand/flags": "./src/brand/flags.ts",
     "./blocks/spec": "./src/blocks/spec.ts",
+    "./widgets/custom": "./src/widgets/custom.ts",
+    "./widgets/look": "./src/widgets/look.ts",
     "./widgets/spec": "./src/widgets/spec.ts"
   },
   "scripts": {

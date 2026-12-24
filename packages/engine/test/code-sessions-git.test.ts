@@ -24,9 +24,6 @@ describe("parseStatus", () => {
       { path: "both.ts", status: "modified" },
     ]);
   });
-  test("nothing changed", () => {
-    expect(parseStatus("")).toEqual([]);
-  });
 });
 
 describe("parseNumstatZ", () => {

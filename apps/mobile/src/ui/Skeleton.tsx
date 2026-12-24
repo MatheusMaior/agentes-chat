@@ -9,7 +9,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useLivePaused } from "@/agent/live";
 import { useDrawingClock } from "@/sky/clock";
-import { LIST_AVATAR } from "./ListRow";
+import { GAP, LIST_ROW, ROOMY_ROW, SIDE } from "./list-row";
 import { SCREEN_X } from "./rhythm";
 import { useReducedMotion, useTheme } from "./theme";
 
@@ -18,17 +18,26 @@ import { useReducedMotion, useTheme } from "./theme";
  * go, pulsing softly together. A list that loads this way changes nothing when the data lands (the rows are the
  * same height), where a spinner or the word "Loading" left a blank page. With reduced motion the bars stay still.
  */
-export function SkeletonRow({ name = 42, preview = 80 }: { name?: number; preview?: number }) {
+export function SkeletonRow({
+  name = 42,
+  preview = 80,
+  roomy = false,
+}: {
+  name?: number;
+  preview?: number;
+  roomy?: boolean;
+}) {
+  const size = roomy ? ROOMY_ROW : LIST_ROW;
   const { colors } = useTheme();
   const pulse = usePulse();
   const bone = { backgroundColor: colors.plate };
   return (
     <Animated.View
-      style={[styles.row, pulse]}
+      style={[styles.row, size.row, pulse]}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <View style={[styles.avatar, bone]} />
+      <View style={[size.portrait, bone]} />
       <View style={styles.tx}>
         <View style={[styles.line, styles.name, bone, { width: `${name}%` }]} />
         <View style={[styles.line, styles.preview, bone, { width: `${preview}%` }]} />
@@ -38,12 +47,12 @@ export function SkeletonRow({ name = 42, preview = 80 }: { name?: number; previe
 }
 
 /** A few rows of a list, as `SkeletonRow`, each a little different so it reads as a list and not a pattern. */
-export function SkeletonList({ rows = 4 }: { rows?: number }) {
+export function SkeletonList({ rows = 4, roomy = false }: { rows?: number; roomy?: boolean }) {
   return (
     <View>
       {SHAPES.slice(0, rows).map((s, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: fixed shapes, never reordered
-        <SkeletonRow key={i} name={s[0]} preview={s[1]} />
+        <SkeletonRow key={i} name={s[0]} preview={s[1]} roomy={roomy} />
       ))}
     </View>
   );
@@ -280,12 +289,9 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    minHeight: 72,
+    gap: GAP,
+    paddingHorizontal: SIDE,
   },
-  avatar: { width: LIST_AVATAR, height: LIST_AVATAR, borderRadius: Math.round(LIST_AVATAR * 0.3) },
   tx: { flex: 1, minWidth: 0, gap: 8 },
   line: { borderRadius: 6 },
   // Where the 17-point name and the 15-point preview sit.

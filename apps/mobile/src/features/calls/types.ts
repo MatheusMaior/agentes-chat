@@ -25,6 +25,13 @@ export interface CallParticipant extends CallMedia {
   voice: VoiceState | null;
   /** Agents only: its office group (shared offices on camera); null or absent keeps its own room. */
   office?: string | null;
+  /**
+   * Agents only: someone asked for its screen, so it goes before one its work opened by itself. Absent from an older
+   * server.
+   */
+  screenAsked?: boolean;
+  /** Agents only: the person in control of its computer from this call (null: nobody). Absent from an older server. */
+  controlledBy?: string | null;
 }
 
 export interface CallView {
@@ -40,6 +47,8 @@ export interface CallView {
   work?: CallWork | null;
   /** The recording running on it (`recording.ts`); absent from a server that doesn't record calls. */
   recording?: { id: string; startedAt: string | null; state: "starting" | "recording" } | null;
+  /** The call is this outside meeting, which people only watch; null, or absent from an older server: none. */
+  meetingId?: string | null;
 }
 
 export interface CallWork {
@@ -93,6 +102,8 @@ export interface TranscriptItem {
   startMs: number;
   endMs: number;
   text: string;
+  /** `cut`: a line cut short by someone talking; `hand`, `hand_down`: a raised hand, no words. */
+  mark?: "cut" | "hand" | "hand_down" | null;
 }
 
 export type CallLook = "calm" | "natural" | "expressive";
@@ -123,6 +134,8 @@ export interface CallRecapCard {
   words: number;
   /** writing: posted as the call ended, still being summed up; failed: it couldn't be, the transcript stays. */
   state: "writing" | "posted" | "tasks_made" | "failed";
+  /** Of a meeting held elsewhere, with people from outside. */
+  outside?: boolean;
 }
 
 /**

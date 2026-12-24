@@ -180,15 +180,6 @@
     "onlyOwnerRole": "Yalnızca {{role}} rolüne sahip olanlar veya bir yönetici karar verebilir.",
     "onlyAdmins": "Yalnızca bir yönetici karar verebilir.",
     "notFound": "Bu istek artık yok ya da görme izniniz yok.",
-    "trait": {
-      "production": "Herkes için, canlı ortamda",
-      "irreversible": "Geri alınamaz",
-      "reversible": "Geri alınabilir",
-      "external": "Şirket dışına çıkar",
-      "externalPersonal": "Çalışma alanınızın dışına çıkar",
-      "unsent": "Hiçbir şey gönderilmez",
-      "deletable": "Silinebilir"
-    },
     "status": {
       "approved": "Zaten onaylandı.",
       "refused": "Zaten reddedildi.",
@@ -402,8 +393,6 @@
     "stopped": {
       "by": "{{name}} burada durdurdu",
       "plain": "Burada durdu",
-      "limit": "Adım sınırına ulaştı",
-      "stuck": "Takıldığı için durdu",
       "continue": "Devam et",
       "failed": "Devam edilemedi. Tekrar deneyin."
     },
@@ -1002,6 +991,8 @@
       "plan_serves_other": "{{plan}} artık tüm workspace'e hizmet ediyor",
       "plan_model_dropped_one": "{{model}}, {{plan}} listesinden çıktı. {{names}} şimdilik {{runs}} kullanıyor",
       "plan_model_dropped_other": "{{model}}, {{plan}} listesinden çıktı. {{names}} şimdilik {{runs}} kullanıyor",
+      "audience_narrowed_one": "Artık {{names}} ile yalnızca sen konuşabilirsin: başka birinin planı ayrıldı",
+      "audience_narrowed_other": "Artık {{names}} ile yalnızca sen konuşabilirsin: başka birinin planı ayrıldı",
       "computer_disk_full_one": "Bir bilgisayarın diski neredeyse dolu",
       "computer_disk_full_other": "Bir bilgisayarın diski neredeyse dolu",
       "computer_no_chrome_one": "Bir bilgisayarın Google Chrome'a ihtiyacı var. google.com/chrome adresinden indirin",
@@ -1104,9 +1095,11 @@
       "apps": "yapay zekâ uygulamaları, MCP",
       "computers": "cihazlar, makineler, bilgisayar, telefon",
       "storage": "dosyalar, S3, depolama",
+      "captcha": "captcha, doğrulama, tarayıcı, HTTPS, kota",
       "import": "dışa aktar, içe aktar, taşı",
       "audit": "kayıt, geçmiş",
-      "captcha": "captcha, doğrulama, tarayıcı, HTTPS, kota"
+      "contact": "yardım, destek, iletişim, soru, sohbet",
+      "feedback": "hata, sorun, fikir, öneri, bildir"
     }
   },
   "homeLayout": {
@@ -1175,6 +1168,9 @@
     "edit": "Düzenle",
     "status": "Durum",
     "workspace": "Çalışma alanı",
+    "help": "Yardım",
+    "helpCenter": "Yardım merkezi",
+    "whatsNew": "Yenilikler",
     "workspaceMore_one": "{{count}} tane daha",
     "workspaceMore_other": "{{count}} tane daha",
     "workspaceMoreElsewhere_one": "{{count}} tane daha, başka bir sunucuda",
@@ -2307,7 +2303,6 @@
     "dontRunTitle": "Bu istek çalıştırılmasın mı?",
     "dontRunText": "İptal edilir ve sınır geri geldiğinde çalışmaz.",
     "change": "Değiştir",
-    "how": "Nasıl bağlanır",
     "whose": "Anahtar kimin",
     "meanwhile": "Bu arada ajanlar bir API anahtarıyla düşünebilir.",
     "failed": "Bu anahtar kaydedilemedi. Doğru olduğunu kontrol edip tekrar deneyin.",
@@ -2322,13 +2317,7 @@
     "audience": "Kime yanıt verir",
     "audience_female": "Kime yanıt verir",
     "another": "Başka bir yapay zeka",
-    "question": "{{name}} nasıl düşünecek?",
-    "questionAny": "Ajanlar nasıl düşünecek?",
-    "planRow": "Yapay zeka planım",
-    "planRowSub": "Ajanın bilgisayarında oturum açar, anahtar gerekmez",
-    "keyRow": "Bir anahtar",
-    "keyRowSub": "Kullandıkça doğrudan sağlayıcıya ödersiniz",
-    "stepOf": "{{step}} / {{total}}",
+    "whoUses": "Bu yapay zekayı kullanan ajanlar",
     "useOn": "{{name}} için kullan",
     "useOn_female": "{{name}} için kullan"
   },
@@ -2374,7 +2363,7 @@
       "toolsHowOwner": "Açmak ya da kapatmak için bir araca dokunun.",
       "agents": "Ajanlar",
       "seeScreen": "Ekranı gör",
-      "specs": "{{cpus}} CPU · {{memoryGb}} GB · {{diskGb}} GB disk",
+      "specs": "{{cpus}} CPU · {{memoryGb}} GB · {{storage}} depolama",
       "folders": "Klasörler",
       "toolsOn_one": "{{count}} açık",
       "toolsOn_other": "{{count}} açık",
@@ -2828,7 +2817,10 @@
       "share1": "Ekip",
       "share2": "Kişisel",
       "share3": "Şirket",
-      "share4": "Ücretsiz"
+      "share4": "Ücretsiz",
+      "customUnit": "gün",
+      "customCaption": "Rekor: {record} gün",
+      "customButton": "Sıfırla"
     },
     "formatAuto": "En iyisini {{name}} seçer",
     "newWidget": {
@@ -3229,8 +3221,6 @@
     }
   },
   "aiHub": {
-    "accounts": "Hesaplar",
-    "accountsHint": "Bu çalışma alanındaki tüm planlar ve API anahtarları, kim bağlamış olursa olsun. Sınırlarını ve kimin kullanabileceğini görmek için bir hesaba dokunun.",
     "order": "Kullanım sırası",
     "orderSub": "Sınıra gelince ajanlar sıradaki hesapla devam eder.",
     "skipped": "atlandı",
@@ -3289,7 +3279,9 @@
     "on": "Açık",
     "codeText": "Orada açılan mesajı gönderin, sonra buraya dönün.",
     "openFailed": "{{surface}} bu telefonda açılamadı. Bunun yerine aşağıdaki kodu oraya gönderin.",
-    "orType": "Ya da bu kodu oraya gönderin"
+    "orType": "Ya da bu kodu oraya gönderin",
+    "appCodeText": "Açılan sayfada {{surface}} ile giriş yapın, sonra buraya dönün.",
+    "appOpenFailed": "Sayfa bu telefonda açılamadı. Yeniden deneyin ya da bir bilgisayardan bağlayın."
   },
   "arrival": {
     "ai": {
@@ -3350,6 +3342,10 @@
     "returnToCallIn": "{{place}} aramasına dön",
     "liveHere_one": "Burada {{count}} kişiyle bir arama sürüyor",
     "liveHere_other": "Burada {{count}} kişiyle bir arama sürüyor",
+    "liveIn_one": "{{count}} kişiyle bir arama sürüyor",
+    "liveIn_other": "{{count}} kişiyle bir arama sürüyor",
+    "inElsewhere": "Bu aramaya başka bir cihazdan katılıyorsunuz",
+    "inElsewhereHome": "Başka bir cihazdan bir aramadasınız",
     "minimize": "Aramayı küçült",
     "openChat": "Sohbeti aç",
     "mute": "Sessize al",
@@ -3376,6 +3372,7 @@
     "connecting": "Bağlanıyor",
     "reconnecting": "Yeniden bağlanıyor",
     "micBlocked": "Mikrofonun engelli, bu yüzden kimse seni duymuyor. Ayarlar'dan izin ver.",
+    "micTroubleBody": "Üzerini kapatan bir şey olmadığını ve kulaklıkta sessize alınmadığını kontrol et, sonra tekrar dene.",
     "openSettings": "Ayarlar'ı aç",
     "cameraBlocked": "Kameran engelli. Açmak için Ayarlar'dan izin ver.",
     "stillHereTitle": "Hâlâ orada mısın?",
@@ -3405,6 +3402,7 @@
     "channelDescription": "Biri seni arıyor",
     "recap": {
       "title": "Arama özeti",
+      "outside": "Dış toplantı",
       "meta_one": "{{count}} dakika · aramada {{people}} kişi",
       "meta_other": "{{count}} dakika · aramada {{people}} kişi",
       "minutes_one": "{{count}} dakika",
@@ -3460,6 +3458,46 @@
         "upload": "Video Drive’a kaydedilemedi.",
         "disk": "Kayıt sunucusunda yer kalmadı, bu yüzden bu aramanın videosu yok.",
         "storage": "Çalışma alanının dosya depolaması videoyu reddetti. Bir yönetici bunu Ayarlar › Depolama bölümünden kontrol edebilir."
+      }
+    },
+    "meeting": {
+      "starting": "Lodi yolda",
+      "waiting": "Lodi katılmak istiyor. Toplantı sahibinin izin vermesi gerekiyor.",
+      "admit": {
+        "meet": "Meet'te kişi listesini aç. Olası riskler bölümünde Lodi AI'ın yanındaki ⋮ simgesine dokun, sonra girişe izin ver.",
+        "teams": "Teams'de kişi listesini açıp Lodi AI'ı içeri al. Olası tehditler bölümüne de bak."
+      },
+      "in": "Lodi toplantıda",
+      "sees": {
+        "file": "Toplantı “{{title}}” dosyasını görüyor",
+        "someFile": "Toplantı bir dosya görüyor",
+        "screen": "Toplantı şu ekranı görüyor: {{name}}",
+        "someScreen": "Toplantı bir ajanın ekranını görüyor"
+      },
+      "stopShowing": "Göstermeyi bırak",
+      "again": "Yeniden iste",
+      "otherLink": "Başka bir bağlantı gönder",
+      "sameLink": "Bağlantıyı yeniden gönder",
+      "copySetting": "Ayarın adını kopyala",
+      "otherWorks": "{{place}} bağlantısı çalışıyor.",
+      "ended": {
+        "not_admitted": "Kimse Lodi'yi içeri almadı",
+        "refused_by_host": "Toplantı sahibi reddetti",
+        "refused_by_platform": "{{place}}, toplantı sahibi bir şey görmeden Lodi'yi geri çevirdi",
+        "sign_in_needed": "Bu toplantı yalnızca oturum açmış kişileri alıyor, bu yüzden Lodi katılamıyor",
+        "check_needed": "Bu toplantı yalnızca bir insanın yapabileceği bir doğrulama istedi, bu yüzden Lodi ayrıldı",
+        "bots_blocked": "Bu şirket yapay zekâ konukları kabul etmiyor. Teams yöneticileri bunu değiştirebilir.",
+        "removed": "Lodi toplantıdan çıkarıldı",
+        "meeting_ended": "Toplantı bitti",
+        "asked_to_leave": "Lodi'den ayrılması istendi",
+        "alone": "Herkes ayrıldı, Lodi de ayrıldı",
+        "quiet": "15 dakika boyunca kimse konuşmadı, bu yüzden Lodi ayrıldı",
+        "time_limit": "Lodi 3 saat sonra ayrıldı",
+        "lost": "Lodi'nin bağlantısı koptu",
+        "page_changed": "Lodi {{place}} toplantısına giremedi. Üzerinde çalışıyoruz.",
+        "left": "Lodi toplantıdan ayrıldı",
+        "canceled": "Lodi katılma isteğini bıraktı",
+        "other": "Lodi artık toplantıda değil"
       }
     },
     "voice": {

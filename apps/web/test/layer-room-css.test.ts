@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import path from "node:path";
-import { declarations, rules, topLevel } from "./built-css";
+import { applyStyles, setupDom, styleOf } from "@agenteschat/ui/testing";
+import { appCss } from "./app-css";
+import { rules, topLevel } from "./built-css";
+
+setupDom();
 
 const ROOT = path.join(import.meta.dir, "../../..");
 const KIT = "packages/ui/src/styles/components.css";
@@ -9,10 +13,6 @@ const sheets = async () => {
   const files = [KIT, ...new Bun.Glob("apps/web/src/**/*.css").scanSync({ cwd: ROOT })];
   return Promise.all(files.map(async (file) => ({ file, css: await read(file) })));
 };
-const last = (css: string, selector: string, property: string) =>
-  declarations(topLevel(css), selector)
-    .filter(([p]) => p === property)
-    .at(-1)?.[1];
 
 /**
  * The roots of floating layers: the kit's, and the app's own popovers and menus built on them. Not here: the time list
@@ -44,16 +44,16 @@ const isLayer = (selector: string) => {
   return LAYERS.some((c) => new RegExp(`${c.replace(".", "\\.")}(?![\\w-])`).test(own));
 };
 
-test("a kit layer is as tall as the window lets it on its side: Radix's room there, no fixed cap and no fallback", async () => {
-  const css = await read(KIT);
-  // No fallback: until Radix first places it the cap is none, so its flip measures the whole card, not a cut one.
-  expect(last(css, ".ac-popover", "max-height")).toBe("var(--radix-popover-content-available-height)");
-  expect(last(css, ".ac-date", "max-height")).toBe("var(--radix-popover-content-available-height)");
-  expect(last(css, ".ac-menu--dropdown", "max-height")).toBe("var(--radix-dropdown-menu-content-available-height)");
-  expect(last(css, ".ac-menu--select", "max-height")).toBe("var(--radix-select-content-available-height)");
-  expect(last(css, ".ac-suggest", "max-height")).toBe("var(--radix-popover-content-available-height)");
-  expect(last(css, ".ac-tz__menu.ac-menu", "max-height")).toBe("var(--radix-popover-content-available-height)");
-  expect(last(css, ".ac-filter__menu.ac-menu", "max-height")).toBe("var(--radix-popover-content-available-height)");
+test("every layer of the kit is held to the room the window leaves on its side", async () => {
+  const kit = rules(topLevel(await read(KIT)));
+  const held = (layer: string) =>
+    kit.some(
+      (r) =>
+        r.selectors.some((s) => new RegExp(`^${layer.replace(".", "\\.")}(\\.ac-menu)?$`).test(s)) &&
+        // With a fallback, the layer's first measure is of a cut card and Radix picks the wrong side for it.
+        r.declarations.some(([p, v]) => p === "max-height" && /^var\(--radix-[a-z-]+-available-height\)$/.test(v)),
+    );
+  expect(LAYERS.filter((l) => l.startsWith(".ac-") && !held(l))).toEqual([]);
 });
 
 test("no popover or menu caps its own height under the window's room, nor lifts the cap off it", async () => {
@@ -66,33 +66,32 @@ test("no popover or menu caps its own height under the window's room, nor lifts 
   expect(wrong).toEqual([]);
 });
 
-test("a popover's list under a head gives way to the window's room and scrolls there, the head kept", async () => {
-  const lists = [
-    ["apps/web/src/components/threads/threads.css", ".thread-pop__list"],
-    ["apps/web/src/pages/wiki.css", ".wiki-folders-pop__list"],
-    [KIT, ".ac-tz__list"],
-    [KIT, ".ac-filter__list"],
-  ] as const;
-  for (const [file, list] of lists) {
-    const css = await read(file);
-    expect([list, last(css, list, "max-height")]).toEqual([list, undefined]);
-    expect([list, last(css, list, "min-height")]).toEqual([list, "0"]);
-    expect([list, last(css, list, "overflow-y")]).toEqual([list, "auto"]);
+test("a popover's list under a head gives way to the window's room and scrolls to its end there", async () => {
+  const unstyle = applyStyles(await appCss("components/threads/threads.css", "pages/wiki.css"));
+  for (const [layer, list] of [
+    ["ac-menu ac-popover thread-pop", "thread-pop__list"],
+    ["ac-menu ac-popover wiki-folders-pop", "wiki-folders-pop__list"],
+    ["ac-menu ac-tz__menu", "ac-tz__list"],
+    ["ac-menu ac-tz__menu", "ac-tz__list ac-search__list"],
+    ["ac-menu ac-tz__menu", "ac-tz__list ac-searchsuggest__list"],
+    ["ac-menu ac-filter__menu", "ac-filter__list"],
+  ]) {
+    document.body.innerHTML = `<div class="${layer}"><div></div><div class="${list}"></div></div>`;
+    const box = document.body.firstElementChild as HTMLElement;
+    const el = box.lastElementChild as HTMLElement;
+    // A column the layer caps: the list takes what the head leaves, and what doesn't fit there scrolls.
+    expect({ list, column: styleOf(box, "display"), way: styleOf(box, "flex-direction") }).toEqual({
+      list,
+      column: "flex",
+      way: "column",
+    });
+    expect({ list, scrolls: /^(auto|scroll)$/.test(styleOf(el, "overflow-y")) }).toEqual({ list, scrolls: true });
+    expect({ list, stiff: styleOf(el, "flex-shrink") === "0" }).toEqual({ list, stiff: false });
+    // A cap of its own would leave room empty under a tall window's list, or run past a short one.
+    expect({ list, cap: styleOf(el, "max-height").replace("none", "") }).toEqual({ list, cap: "" });
   }
-  const kit = await read(KIT);
-  for (const r of rules(kit))
-    if (r.selectors.some((s) => /\.ac-tz__list(?![\w-])/.test(s)))
-      expect(r.declarations.filter(([p]) => p === "max-height")).toEqual([]);
-});
-
-test("a list in a dialog's body has no box of its own: the body scrolls it, only when the window can't hold it", async () => {
-  const kit = await read(KIT);
-  expect(last(kit, ".ac-dialog__body", "overflow-y")).toBe("auto");
-  expect(last(kit, ".ac-dialog__body", "min-height")).toBe("0");
-  const css = await read("apps/web/src/components/arrival/arrival.css");
-  for (const list of [".arrival-have__scroll", ".arrival-picks"])
-    for (const p of ["max-height", "height", "overflow", "overflow-y"])
-      expect([list, p, last(css, list, p)]).toEqual([list, p, undefined]);
+  document.body.innerHTML = "";
+  unstyle();
 });
 
 test("while the bulk bar shows, a list's room under its last row outranks the page's own bottom padding", async () => {

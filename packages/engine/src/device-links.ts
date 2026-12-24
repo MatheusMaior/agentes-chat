@@ -124,7 +124,8 @@ export async function openConnectLink(db: Database, code: string, now = new Date
 }
 
 export interface ConnectLinkInfo {
-  org: { name: string };
+  /** `id`: the app tells by it that its computer works for this workspace already, before it asks to join again. */
+  org: { id: string; name: string };
   by: { name: string };
   kind: ConnectLinkKind;
   expiresAt: string;
@@ -144,7 +145,12 @@ export async function connectLinkInfo(db: Database, code: string, now = new Date
     .innerJoin(organizations, eq(organizations.id, link.orgId))
     .where(eq(users.id, link.createdByUserId));
   if (!who) return null;
-  return { org: { name: who.org }, by: { name: who.by }, kind: link.kind, expiresAt: link.expiresAt.toISOString() };
+  return {
+    org: { id: link.orgId, name: who.org },
+    by: { name: who.by },
+    kind: link.kind,
+    expiresAt: link.expiresAt.toISOString(),
+  };
 }
 
 const OS_WORDS: Record<string, string> = { darwin: "macOS", windows: "Windows", linux: "Linux" };

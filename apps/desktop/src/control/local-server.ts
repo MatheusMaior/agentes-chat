@@ -8,7 +8,8 @@ import { CLOUD_SERVER } from "@agenteschat/client/lib/server";
 import type { Platform } from "./platform";
 
 /** `restarting`: it stopped by itself and starts again in a moment (nobody has to start it). */
-export type LocalPhase = "off" | "starting" | "updating" | "running" | "stopped" | "restarting" | "failing";
+/** `foreign`: another app's or build's database is in its folder (it migrated it): it won't start there. */
+export type LocalPhase = "off" | "starting" | "updating" | "running" | "stopped" | "restarting" | "failing" | "foreign";
 
 export interface LocalServerStatus {
   /** This build carries the server (Mac and Linux builds do). */
@@ -369,6 +370,7 @@ export function hereLine(status: LocalServerStatus): string {
     case "updating":
       return "desktop.server.updating";
     case "failing":
+    case "foreign":
       return "desktop.server.failing";
     default:
       return "desktop.server.stopped";
@@ -378,7 +380,7 @@ export function hereLine(status: LocalServerStatus): string {
 /** The popover's banner about the server here: stopped (Start it), not starting (Copy details), or an update that went back. */
 export function hereBanner(status: LocalServerStatus): "stopped" | "failing" | "back" | null {
   if (!status.run) return null;
-  if (status.phase === "failing") return "failing";
+  if (status.phase === "failing" || status.phase === "foreign") return "failing";
   if (status.phase === "stopped") return "stopped";
   return status.backTo ? "back" : null;
 }
@@ -405,12 +407,12 @@ export const serverPlace = (status: LocalServerStatus, server: string | null): "
 export function coverHere(
   status: LocalServerStatus,
   current: string | null,
-): "starting" | "migrating" | "stopped" | "failing" | null {
+): "starting" | "migrating" | "stopped" | "failing" | "foreign" | null {
   if (!isHereServer(status, current)) return null;
   // Starting again by itself: the same wait as a start, never "stopped".
   if (status.phase === "starting" || status.phase === "restarting") return "starting";
   if (status.phase === "updating") return "migrating";
-  if (status.phase === "failing") return "failing";
+  if (status.phase === "failing" || status.phase === "foreign") return status.phase;
   if (status.phase !== "running") return "stopped";
   return null;
 }

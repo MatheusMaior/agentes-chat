@@ -1,8 +1,17 @@
-import type { PubSub } from "@agenteschat/adapters";
+import { type OsPermission, type PubSub, permissionAllowedText, permissionWaitText } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, schema, sql } from "@agenteschat/db";
+import { serverText } from "@agenteschat/i18n";
 import { getAgentCached } from "./agents";
 import { managesAgent, ownsAgent } from "./audience";
-import { type DeviceTarget, firstNames, targetMachineId, targetName, targetRule } from "./device-resolve";
+import {
+  type DeviceTarget,
+  deviceRequester,
+  firstNames,
+  targetMachineId,
+  targetName,
+  targetRule,
+  workspaceDevices,
+} from "./device-resolve";
 import type { MachinePhoneRow } from "./devices";
 import { ForbiddenError, NotFoundError } from "./errors";
 import { publishChannelEvent, publishMessageCreated } from "./events";
@@ -10,6 +19,7 @@ import { insertMessage, messageView } from "./messages";
 import { notify, resolveNotifications } from "./notifications";
 import { can, getMembership } from "./organizations";
 import { enqueue } from "./outbox";
+import { lineLocale } from "./requester";
 import { resumeRunWithResult, type StoredTranscript } from "./run-resume";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolOutput } from "./tools/types";
@@ -47,9 +57,10 @@ export function parseDeviceWaitId(id: string): { machineId: string; phoneId: str
 /**
  * Why a run waits: its computer or the phone's host is `offline`; the phone isn't seen (`missing`), is held by another
  * agent (`busy`), needs its person (`needs_you`, `detail` the phone's reason code) or is getting ready (`preparing`);
- * or its owner was asked to let the requester use it (`asked`).
+ * or its owner was asked to let the requester use it (`asked`); or the computer's person was asked to allow an OS
+ * permission there (`permission`, `detail` the `OsPermission`, ADR 0255).
  */
-export type DeviceWaitReason = "offline" | "missing" | "busy" | "needs_you" | "preparing" | "asked";
+export type DeviceWaitReason = "offline" | "missing" | "busy" | "needs_you" | "preparing" | "asked" | "permission";
 
 /**
  * How a wait ended: the device is `back`, a person pressed Try now (`retried`) or Stop waiting (`stopped`), wrote in
@@ -90,6 +101,8 @@ export interface DeviceWaitCard {
   reason: DeviceWaitReason;
   /** With `needs_you` or `preparing`: the phone's reason code (`PhoneReason`: `locked`, `unauthorized`…). */
   detail: string | null;
+  /** With `asked`: the access request its owner answers on the card itself (`decideDeviceAccess`). */
+  requestId?: string | null;
   lastSeenAt: string | null;
   /** With `busy`: who holds the phone. */
   holder: { agentId: string | null; userId: string | null; label: string | null; since: string } | null;
@@ -118,6 +131,7 @@ export async function startDeviceWait(
     target: DeviceTarget;
     reason: DeviceWaitReason;
     detail?: string | null;
+    requestId?: string | null;
     holder?: DeviceWaitCard["holder"];
     requester: string | null;
     note?: string;
@@ -152,6 +166,7 @@ export async function startDeviceWait(
     hostName: host?.name ?? null,
     reason: input.reason,
     detail: input.detail ?? null,
+    requestId: input.requestId ?? null,
     lastSeenAt:
       (target.kind === "phone" ? (target.phone.lastSeenAt ?? host?.lastSeenAt) : host?.lastSeenAt)?.toISOString() ??
       null,
@@ -171,8 +186,8 @@ export async function startDeviceWait(
     meta: { deviceWait: card },
   });
   if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message)).catch(() => undefined);
-  // Asked for it already: the access request is what the owner reads.
-  if (owner && owner !== input.requester && input.reason !== "asked") {
+  // Asked for it already: the access request (or the app's own sheet) is what the owner reads.
+  if (owner && owner !== input.requester && input.reason !== "asked" && input.reason !== "permission") {
     const names = input.requester ? await firstNames(ctx.db, [input.requester]) : new Map<string, string>();
     await notify(deps, {
       orgId: ctx.orgId,
@@ -312,7 +327,7 @@ async function endWait(
   text: (card: DeviceWaitCard | null) => string,
 ) {
   const found = await cardOf(deps.db, wait.run, wait.waitId);
-  if (state === "back" && found?.card.reason === "asked") return false;
+  if (state === "back" && (found?.card.reason === "asked" || found?.card.reason === "permission")) return false;
   const resumed = await resumeRunWithResult(deps.db, {
     runId: wait.run.id,
     waitId: wait.waitId,
@@ -418,6 +433,52 @@ export async function afterDeviceAccessDecided(
           ? `${ownerName} said no to ${nameOf(card)}. Tell the person and use another device.`
           : `${ownerName} allowed you to use ${nameOf(card)}${forWhat}. Carry on with the work there.`,
       )) || any;
+  }
+  return any;
+}
+
+/**
+ * An agent's work on a computer stopped for an OS permission the agentes.chat app there now asks its person for (ADR
+ * 0255): the run parks on a card in its conversation, ended by `endPermissionWaits` once it is allowed.
+ */
+export async function startPermissionWait(
+  deps: DeviceWaitDeps,
+  ctx: ToolContext,
+  machineId: string,
+  permission: OsPermission,
+): Promise<ToolOutput> {
+  const computer = (await workspaceDevices(ctx.db, ctx.orgId)).computers.find((c) => c.id === machineId);
+  const name = computer?.name ?? "the computer";
+  if (!computer) return { content: permissionWaitText(name, permission), isError: true };
+  const requester = await deviceRequester(ctx);
+  const locale = await lineLocale(ctx.db, ctx.orgId, requester, ctx.runId);
+  return startDeviceWait(deps, ctx, {
+    target: { kind: "computer", computer },
+    reason: "permission",
+    detail: permission,
+    requester,
+    body: serverText(locale, "devices.permission.title", {
+      permission: serverText(locale, `devices.permission.names.${permission}`),
+      computer: name,
+    }),
+    content: `${permissionWaitText(name, permission)} This work pauses here and goes on by itself once it is allowed.`,
+  });
+}
+
+/** The person allowed `permission` on the computer: runs whose card waited on it go on. Whether any did. */
+export async function endPermissionWaits(
+  deps: DeviceWaitDeps,
+  orgId: string,
+  machineId: string,
+  computer: string,
+  permission: OsPermission,
+) {
+  let any = false;
+  for (const w of await openDeviceWaits(deps.db, orgId, { machineId })) {
+    if (w.phoneId) continue;
+    const found = await cardOf(deps.db, w.run, w.waitId);
+    if (found?.card.reason !== "permission" || found.card.detail !== permission) continue;
+    any = (await endWait(deps, w, "allowed", () => permissionAllowedText(computer, permission))) || any;
   }
   return any;
 }

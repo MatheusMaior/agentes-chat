@@ -14,6 +14,7 @@ const meta = {
       files: [
         "pages/DrivePage.tsx",
         "components/drive/DriveTrash.tsx",
+        "components/drive/DriveUploads.tsx",
         "components/live/NewFile.tsx",
         "components/artifacts/ArtifactViewer.tsx",
         "components/artifacts/ArtifactActions.tsx",
@@ -331,3 +332,44 @@ export const PublicFileUntilRevoked: StoryObj = screen(drive, {
     await sheet.findByRole("button", { name: "Revoke link" });
   },
 });
+
+/** Two files picked, the first with a long name; `upload` is what becomes of each. */
+const picked = (upload: ApiClient["artifacts"]["upload"], writes = 0) => ({
+  writes,
+  prepare: (api: ApiClient) => {
+    api.artifacts.upload = upload;
+  },
+  play: async () => {
+    await waitFor(() => expect(document.querySelector("input[data-upload-input]")).not.toBeNull(), { timeout: 5000 });
+    const input = document.querySelector("input[data-upload-input]") as HTMLInputElement;
+    const names = ["quarterly-all-hands-recording-with-the-leadership-team_final-cut.mp4", "site-photos.zip"];
+    await userEvent.upload(
+      input,
+      names.map((name) => new File(["x"], name)),
+    );
+    await waitFor(() => expect(document.querySelector(".drive-uploads__row")).not.toBeNull(), { timeout: 5000 });
+  },
+});
+
+/** Files on their way: how much of the one going up went, the next waiting, each with an × that stops it. */
+export const Uploading: StoryObj = {
+  ...screen(
+    drive,
+    picked((_org, _file, _options, upload) => {
+      upload?.onProgress?.(0.42);
+      return new Promise(() => {});
+    }, 1),
+  ),
+  tags: ["long-text"],
+};
+
+/** Files that didn't go: each says so and goes again. */
+export const UploadsFailed: StoryObj = {
+  ...screen(
+    drive,
+    picked(async () => {
+      throw new ApiError(500, "internal", "Server fallback");
+    }),
+  ),
+  tags: ["long-text"],
+};

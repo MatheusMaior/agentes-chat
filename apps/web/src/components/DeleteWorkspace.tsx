@@ -36,11 +36,10 @@ import { AddPasswordDialog } from "@/components/AddPassword";
 import { PlanMoveLine } from "@/components/PlanMove";
 import { useLocalServerHere } from "@/components/ThisMac";
 import { useNow } from "@/hooks/useNow";
-import { thisMac } from "@/lib/desktop";
 import {
   forgetSignInOnThisMac,
-  saveReturnOnThisMac,
   signedInOnThisMacLately,
+  signInAgainOnThisMac,
   takeReturnOnThisMac,
 } from "@/lib/this-mac-proof";
 import { saveExport } from "@/lib/workspace-export";
@@ -298,12 +297,10 @@ export function useDeletionProof(open: boolean, orgId: string | null, refused: u
     setSigningIn(true);
     setSignInFailed(false);
     const { pathname, searchStr } = router.state.location;
-    saveReturnOnThisMac(`${pathname}${searchStr}`);
     try {
       // The app moves this window to the sign-in it made, which comes back here: it stays pressed until then.
-      await thisMac.signIn();
+      await signInAgainOnThisMac(`${pathname}${searchStr}`);
     } catch {
-      takeReturnOnThisMac();
       setSignInFailed(true);
       setSigningIn(false);
     }

@@ -174,15 +174,6 @@
     "onlyOwnerRole": "Hanya yang punya peran {{role}} atau admin yang bisa memutuskan.",
     "onlyAdmins": "Hanya admin yang bisa memutuskan.",
     "notFound": "Permintaan ini sudah tidak ada atau tidak bisa kamu lihat.",
-    "trait": {
-      "production": "Untuk semua orang, di produksi",
-      "irreversible": "Tidak bisa dibatalkan",
-      "reversible": "Bisa dibatalkan",
-      "external": "Keluar dari perusahaan",
-      "externalPersonal": "Keluar dari ruang kerjamu",
-      "unsent": "Tidak ada yang dikirim",
-      "deletable": "Bisa dihapus"
-    },
     "status": {
       "approved": "Sudah disetujui.",
       "refused": "Sudah ditolak.",
@@ -388,8 +379,6 @@
     "stopped": {
       "by": "{{name}} menghentikannya di sini",
       "plain": "Berhenti di sini",
-      "limit": "Mencapai batas langkah",
-      "stuck": "Berhenti karena macet",
       "continue": "Lanjutkan",
       "failed": "Tidak bisa melanjutkan. Coba lagi."
     },
@@ -925,6 +914,7 @@
       "plan_lent_female_other": "{{names}} menghubungkan paket {{plan}} kamu ke {{agent}}",
       "plan_serves_other": "{{plan}} kamu sekarang melayani seluruh workspace",
       "plan_model_dropped_other": "{{model}} keluar dari {{plan}}. {{names}} memakai {{runs}} untuk sementara",
+      "audience_narrowed_other": "Sekarang hanya kamu yang bisa bicara dengan {{names}}: paket milik orang lain sudah dilepas",
       "computer_disk_full_other": "Disk komputer hampir penuh",
       "computer_no_chrome_other": "Komputer memerlukan Google Chrome. Unduh di google.com/chrome",
       "computer_down_other": "Sebuah komputer tidak merespons",
@@ -1022,9 +1012,11 @@
       "apps": "aplikasi AI, MCP",
       "computers": "perangkat, mesin, komputer, ponsel",
       "storage": "file, S3, penyimpanan",
+      "captcha": "captcha, verifikasi, browser, HTTPS, kuota",
       "import": "ekspor, impor, migrasi",
       "audit": "log, riwayat",
-      "captcha": "captcha, verifikasi, browser, HTTPS, kuota"
+      "contact": "bantuan, dukungan, kontak, pertanyaan, chat",
+      "feedback": "bug, masalah, ide, saran, laporkan"
     }
   },
   "homeLayout": {
@@ -1092,6 +1084,9 @@
     "edit": "Ubah",
     "status": "Status",
     "workspace": "Ruang kerja",
+    "help": "Bantuan",
+    "helpCenter": "Pusat bantuan",
+    "whatsNew": "Yang baru",
     "workspaceMore_other": "{{count}} lainnya",
     "workspaceMoreElsewhere_other": "{{count}} lainnya, di server lain",
     "workspaceMoreServers_other": "{{count}} lainnya, di beberapa server lain",
@@ -2196,7 +2191,6 @@
     "dontRunTitle": "Jangan jalankan permintaan ini?",
     "dontRunText": "Permintaan dibatalkan dan tidak berjalan saat batasnya kembali.",
     "change": "Ganti",
-    "how": "Cara menghubungkan",
     "whose": "Kunci milik siapa",
     "meanwhile": "Sementara itu, agen bisa berpikir dengan kunci API.",
     "failed": "Tidak bisa menyimpan kunci ini. Pastikan kuncinya benar lalu coba lagi.",
@@ -2210,13 +2204,7 @@
     "audience": "Siapa yang dia layani",
     "audience_female": "Siapa yang dia layani",
     "another": "AI lain",
-    "question": "Dengan apa {{name}} akan berpikir?",
-    "questionAny": "Dengan apa agen akan berpikir?",
-    "planRow": "Paket AI-ku",
-    "planRowSub": "Masuk di komputer agen, tanpa kunci",
-    "keyRow": "Kunci API",
-    "keyRowSub": "Kamu bayar per pemakaian, langsung ke penyedia",
-    "stepOf": "{{step}} dari {{total}}",
+    "whoUses": "Siapa yang memakai AI ini?",
     "useOn": "Pakai di {{name}}",
     "useOn_female": "Pakai di {{name}}"
   },
@@ -2262,7 +2250,7 @@
       "toolsHowOwner": "Ketuk alat untuk menyalakan atau mematikannya.",
       "agents": "Agen",
       "seeScreen": "Lihat layar",
-      "specs": "{{cpus}} CPU · {{memoryGb}} GB · disk {{diskGb}} GB",
+      "specs": "{{cpus}} CPU · {{memoryGb}} GB · penyimpanan {{storage}}",
       "folders": "Folder",
       "toolsOn_other": "{{count}} aktif",
       "toolsNone": "Tidak ada yang aktif",
@@ -2703,7 +2691,10 @@
       "share1": "Tim",
       "share2": "Pribadi",
       "share3": "Perusahaan",
-      "share4": "Gratis"
+      "share4": "Gratis",
+      "customUnit": "hari",
+      "customCaption": "Rekor: {record} hari",
+      "customButton": "Atur ulang"
     },
     "formatAuto": "{{name}} memilih yang terbaik",
     "newWidget": {
@@ -3090,8 +3081,6 @@
     }
   },
   "aiHub": {
-    "accounts": "Akun",
-    "accountsHint": "Semua paket dan kunci API di workspace ini, siapa pun yang menghubungkannya. Ketuk akun untuk melihat batasnya dan siapa yang boleh memakainya.",
     "order": "Urutan pemakaian",
     "orderSub": "Saat mencapai batas, agen lanjut dengan akun berikutnya.",
     "skipped": "dilewati",
@@ -3148,7 +3137,9 @@
     "on": "Aktif",
     "codeText": "Kirim pesan yang terbuka di sana, lalu kembali ke sini.",
     "openFailed": "Tidak bisa membuka {{surface}} di ponsel ini. Kirim kode di bawah ke sana.",
-    "orType": "Atau kirim kode ini di sana"
+    "orType": "Atau kirim kode ini di sana",
+    "appCodeText": "Masuk dengan {{surface}} di halaman yang terbuka, lalu kembali ke sini.",
+    "appOpenFailed": "Halamannya tidak bisa dibuka di ponsel ini. Coba lagi, atau tautkan dari komputer."
   },
   "arrival": {
     "ai": {
@@ -3208,6 +3199,9 @@
     "returnToCall": "Kembali ke panggilan",
     "returnToCallIn": "Kembali ke panggilan di {{place}}",
     "liveHere_other": "Ada panggilan di sini dengan {{count}} orang",
+    "liveIn_other": "Ada panggilan dengan {{count}} orang",
+    "inElsewhere": "Kamu ada di panggilan ini di perangkat lain",
+    "inElsewhereHome": "Kamu ada di panggilan di perangkat lain",
     "minimize": "Kecilkan panggilan",
     "openChat": "Buka chat",
     "mute": "Bisukan",
@@ -3234,6 +3228,7 @@
     "connecting": "Menghubungkan",
     "reconnecting": "Menghubungkan ulang",
     "micBlocked": "Mikrofon Anda diblokir, jadi tidak ada yang mendengar Anda. Izinkan di Pengaturan.",
+    "micTroubleBody": "Pastikan tidak ada yang menutupinya dan mikrofon tidak dibisukan di headset, lalu coba lagi.",
     "openSettings": "Buka Pengaturan",
     "cameraBlocked": "Kamera Anda diblokir. Izinkan di Pengaturan untuk menyalakannya.",
     "stillHereTitle": "Masih di sana?",
@@ -3263,6 +3258,7 @@
     "channelDescription": "Seseorang memanggil Anda",
     "recap": {
       "title": "Ringkasan panggilan",
+      "outside": "Rapat luar",
       "meta_other": "{{count}} menit · {{people}} dalam panggilan",
       "minutes_other": "{{count}} menit",
       "seconds_other": "{{count}} detik",
@@ -3314,6 +3310,46 @@
         "upload": "Video tidak dapat disimpan ke Drive.",
         "disk": "Server rekaman kehabisan ruang, jadi panggilan ini tidak punya video.",
         "storage": "Penyimpanan file workspace menolak video ini. Admin dapat memeriksanya di Pengaturan › Penyimpanan."
+      }
+    },
+    "meeting": {
+      "starting": "Lodi sedang menuju ke sana",
+      "waiting": "Lodi meminta bergabung. Tuan rumah harus mengizinkan Lodi masuk.",
+      "admit": {
+        "meet": "Di Meet, buka daftar peserta. Di bagian kemungkinan risiko, tekan ⋮ di samping Lodi AI, lalu izinkan masuk.",
+        "teams": "Di Teams, buka daftar peserta dan izinkan Lodi AI masuk. Lihat juga di bagian kemungkinan ancaman."
+      },
+      "in": "Lodi ada di rapat",
+      "sees": {
+        "file": "Rapat melihat “{{title}}”",
+        "someFile": "Rapat melihat sebuah file",
+        "screen": "Rapat melihat layar {{name}}",
+        "someScreen": "Rapat melihat layar seorang agen"
+      },
+      "stopShowing": "Berhenti menampilkan",
+      "again": "Minta lagi",
+      "otherLink": "Kirim tautan lain",
+      "sameLink": "Kirim tautannya lagi",
+      "copySetting": "Salin nama pengaturan",
+      "otherWorks": "Tautan {{place}} bisa dipakai.",
+      "ended": {
+        "not_admitted": "Tidak ada yang mengizinkan Lodi masuk",
+        "refused_by_host": "Tuan rumah menolak",
+        "refused_by_platform": "{{place}} menolak Lodi sebelum tuan rumah melihat apa pun",
+        "sign_in_needed": "Rapat ini hanya menerima orang yang sudah masuk dengan akun, jadi Lodi tidak bisa bergabung",
+        "check_needed": "Rapat ini meminta pemeriksaan yang hanya bisa dilakukan manusia, jadi Lodi keluar",
+        "bots_blocked": "Perusahaan ini tidak menerima tamu AI. Admin Teams mereka bisa mengubahnya.",
+        "removed": "Lodi dikeluarkan dari rapat",
+        "meeting_ended": "Rapat sudah selesai",
+        "asked_to_leave": "Lodi diminta keluar",
+        "alone": "Semua orang sudah keluar, jadi Lodi juga keluar",
+        "quiet": "Tidak ada yang berbicara selama 15 menit, jadi Lodi keluar",
+        "time_limit": "Lodi keluar setelah 3 jam",
+        "lost": "Koneksi Lodi terputus",
+        "page_changed": "Lodi tidak bisa masuk ke {{place}}. Kami sedang menanganinya.",
+        "left": "Lodi keluar dari rapat",
+        "canceled": "Lodi berhenti meminta bergabung",
+        "other": "Lodi sudah tidak di rapat"
       }
     },
     "voice": {

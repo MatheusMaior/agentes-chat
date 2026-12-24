@@ -12,6 +12,7 @@ import {
   RefreshControl,
   SCREEN_X,
   SkeletonList,
+  Text,
   useReducedMotion,
 } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -59,6 +60,9 @@ export function CodingScreen() {
       actions={[{ icon: "plus", sf: "plus", label: t("codeSessions.list.new"), onPress: openNew }]}
       refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
     >
+      <Text variant="footnote" tone="muted" style={styles.notice}>
+        {t("coding.retiring")} {t("coding.chat")}
+      </Text>
       {sessions.isLoading ? (
         // Loading: the rows' own shape, never a spinner.
         <SkeletonList rows={4} />
@@ -146,6 +150,7 @@ function SessionRow({
 }
 
 const styles = StyleSheet.create({
+  notice: { marginHorizontal: SCREEN_X, marginTop: 8 },
   // The groups in the grouped list's column, at the screen's sides (as Rotinas').
   in: { paddingHorizontal: SCREEN_X, paddingTop: 8, paddingBottom: 24 },
 });

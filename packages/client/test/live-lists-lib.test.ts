@@ -11,6 +11,24 @@ const filled = (keyList: (readonly unknown[])[]) => {
   return qc;
 };
 
+test("a run in the open conversation refreshes its task counts when work parks, resumes and ends", () => {
+  const header = [...keys.taskManager("o1"), "today", false];
+  const panel = [...keys.taskManager("o1"), "today", true];
+  const other = [...keys.taskManager("o2"), "today", false];
+  const run = { agentId: "a", runId: "r", channelId: "c", threadId: "t" };
+  for (const event of [
+    { type: "run.finished", status: "waiting_input", ...run },
+    { type: "agent.run", status: "running", ...run },
+    { type: "run.finished", status: "done", ...run },
+  ] as const) {
+    const qc = filled([header, panel, other]);
+    expect(applyConversationEvent(qc, "o1", event)).toBe(true);
+    expect(stale(qc, header)).toBe(true);
+    expect(stale(qc, panel)).toBe(true);
+    expect(stale(qc, other)).toBe(false);
+  }
+});
+
 test("artifacts.changed: the Drive's lists and its trash read again, a file's own content does not", () => {
   const list = keys.artifactList("o1", { q: "plano" });
   const trash = [...keys.artifacts("o1"), "trash"];

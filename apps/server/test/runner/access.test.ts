@@ -107,6 +107,23 @@ test("access: relative paths stay in the agent's folder; absolute ones only insi
   expect(await errorCode(() => handleRequest(ctx, read("../x"), scope()))).toBe("outside_workspace");
 });
 
+test("access: a folder allowed on the computer for other agents, or none yet, says so to the agent refused it", async () => {
+  const { ctx, granted, outside, setAccess } = setup();
+  const refused = (p: string, agent = OTHER) =>
+    handleRequest(ctx, read(p, agent), scope()).then(
+      () => "",
+      (e: Error) => e.message,
+    );
+  expect(await refused(path.join(granted, "report.md"))).toContain(
+    `${granted} is allowed on this computer, but not for you yet`,
+  );
+  // Allowed with no agent ticked: the same.
+  setAccess({ folders: [{ path: granted, agents: [] }], tools: { claude: false, codex: false, commands: true } });
+  expect(await refused(path.join(granted, "report.md"), AGENT)).toContain("Preferences › Folders");
+  // Outside every allowed folder: no such hint.
+  expect(await refused(path.join(outside, "secret.txt"))).not.toContain("allowed on this computer, but");
+});
+
 test.skipIf(!posix)("access: a symlink inside an allowed folder that points outside is refused", async () => {
   const { ctx, granted, outside } = setup();
   symlinkSync(outside, path.join(granted, "escape"));

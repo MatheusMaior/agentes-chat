@@ -8,6 +8,7 @@ import {
   BitwardenCryptoError,
   constantTimeEqual,
   decryptBytes,
+  decryptOrganizationKey,
   decryptString,
   decryptUserKey,
   deriveMasterKey,
@@ -19,7 +20,7 @@ import {
   symmetricKeyFrom,
   toBase64,
 } from "../src/vault/bitwarden-crypto";
-import { type VaultConnection, VaultSourceError } from "../src/vault/source";
+import { listingOf, type VaultConnection, type VaultSource, VaultSourceError } from "../src/vault/source";
 import { createFakeBitwarden, FAKE_BW, type FakeBitwardenOptions, type FakeLogin } from "./fixtures/vault-fakes";
 
 /*
@@ -89,6 +90,8 @@ async function cryptoError(run: () => unknown): Promise<BitwardenCryptoError> {
   throw new Error("expected a BitwardenCryptoError");
 }
 
+const listed = async (source: VaultSource, connection: VaultConnection) => listingOf(await source.list(connection));
+
 async function sourceError(run: () => Promise<unknown>): Promise<VaultSourceError> {
   try {
     await run();
@@ -152,6 +155,22 @@ describe("Bitwarden crypto: published vectors", () => {
       crypto.subtle.exportKey("jwk", publicKey),
     ]);
     expect(privateJwk.n).toBe(publicJwk.n);
+
+    // An organization's key wrapped under that public key (type 4: OAEP-SHA1; type 3: OAEP-SHA256) opens with it.
+    const orgKey = crypto.getRandomValues(new Uint8Array(64));
+    for (const [type, hash] of [
+      ["4", "SHA-1"],
+      ["3", "SHA-256"],
+    ] as const) {
+      const wrapKey = await crypto.subtle.importKey("spki", buffer(publicDer), { name: "RSA-OAEP", hash }, false, [
+        "encrypt",
+      ]);
+      const wrapped = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, wrapKey, buffer(orgKey)));
+      const opened = await decryptOrganizationKey(`${type}.${toBase64(wrapped)}`, der);
+      expect([...opened.encKey, ...opened.macKey]).toEqual([...orgKey]);
+    }
+    expect((await cryptoError(() => decryptOrganizationKey("4.AAAA", der))).reason).toBe("mac");
+    expect((await cryptoError(() => decryptOrganizationKey("6.AAAA|AAAA", der))).reason).toBe("unsupported");
   }, 20_000);
 
   test("the legacy user key (type 0, under the master key itself) opens as published", async () => {
@@ -266,6 +285,7 @@ const ID = {
   card: "0b9b2a50-1c1e-4f0e-9a3c-000000000006",
   loose: "0b9b2a50-1c1e-4f0e-9a3c-000000000007",
   broken: "0b9b2a50-1c1e-4f0e-9a3c-000000000008",
+  pending: "0b9b2a50-1c1e-4f0e-9a3c-000000000009",
   unknown: "0b9b2a50-1c1e-4f0e-9a3c-0000000000ff",
 };
 
@@ -411,7 +431,7 @@ describe("Bitwarden source", () => {
     expect(result.config.identityUrl).toBe("https://vault.acme.example/identity");
     expect(result.config.apiUrl).toBe("https://vault.acme.example/api");
     const connection = { id: "c2", orgId: "o", config: result.config, secret: result.secret };
-    expect((await source.list(connection)).map((i) => i.title)).toEqual(["Acme admin", "Billing"]);
+    expect((await listed(source, connection)).items.map((i) => i.title)).toEqual(["Acme admin", "Billing", "Shared"]);
   });
 
   test("the EU cloud and a newer token answer (KDF only under the unlock options)", async () => {
@@ -486,9 +506,11 @@ describe("Bitwarden source", () => {
     expect((await sourceError(() => source.connect(INPUT, aborted.signal))).code).toBe("unreachable");
   });
 
-  test("list: the folder's own logins, with usernames and websites, never a password", async () => {
+  test("list: the folder's logins, with usernames and websites, never a password", async () => {
     const { source, connection } = await setup();
-    const items = await source.list(connection);
+    const { items, leftOut } = await listed(source, connection);
+    // The one encrypted with a key that isn't the account's is counted, not dropped silently.
+    expect(leftOut).toEqual({ count: 1, reason: "unreadable" });
     expect(items).toEqual([
       {
         ref: ID.admin,
@@ -513,9 +535,10 @@ describe("Bitwarden source", () => {
         ],
         updatedAt: "2026-10-02T08:30:00.000Z",
       },
+      { ref: ID.shared, kind: "login", title: "Shared", updatedAt: "2026-10-02T08:30:00.000Z" },
     ]);
-    const listed = JSON.stringify(items);
-    for (const password of Object.values(PASSWORDS)) expect(listed).not.toContain(password);
+    const shown = JSON.stringify(items);
+    for (const password of Object.values(PASSWORDS)) expect(shown).not.toContain(password);
   });
 
   test("the account stays open for 10 minutes at most, and never for changed credentials", async () => {
@@ -546,10 +569,56 @@ describe("Bitwarden source", () => {
 
   test("reveal finds nothing outside the folder's own logins", async () => {
     const { source, connection } = await setup();
-    for (const ref of [ID.personal, ID.shared, ID.trashed, ID.card, ID.loose, ID.broken, ID.unknown, "../sync"]) {
+    for (const ref of [ID.personal, ID.trashed, ID.card, ID.loose, ID.broken, ID.unknown, "../sync"]) {
       expect((await sourceError(() => source.reveal(connection, ref, "password"))).code).toBe("not_found");
     }
     expect((await sourceError(() => source.reveal(connection, ID.admin, "key"))).code).toBe("not_found");
+  });
+
+  test("an organization's login in the folder opens with the organization's key, listed and revealed", async () => {
+    const org = "2c7d1e4f-0000-4000-8000-0000000000a1";
+    const { fake, source, connection } = await setup({
+      logins: [
+        {
+          id: ID.shared,
+          name: "Team CRM",
+          folder: "Agents",
+          username: "team@acme.example",
+          password: PASSWORDS.shared,
+          organizationId: org,
+          ownKey: true,
+          uris: [{ uri: "https://crm.acme.example", match: null }],
+        },
+        { id: ID.admin, name: "Acme admin", folder: "Agents", password: PASSWORDS.admin },
+      ],
+      casing: "camel",
+    });
+    // A reveal before any list reads the organizations' keys from a sync once.
+    expect(await source.reveal(connection, ID.shared, "password")).toBe(PASSWORDS.shared);
+    expect(fake.callsTo("/sync")).toHaveLength(1);
+    const listing = await listed(source, connection);
+    expect(listing.leftOut).toBeUndefined();
+    expect(listing.items.map((i) => [i.title, i.username])).toEqual([
+      ["Team CRM", "team@acme.example"],
+      ["Acme admin", undefined],
+    ]);
+    expect(JSON.stringify(listing)).not.toContain(PASSWORDS.shared);
+  });
+
+  test("an organization that hasn't confirmed the account: its logins are counted as left out, never revealed", async () => {
+    const org = "2c7d1e4f-0000-4000-8000-0000000000a2";
+    const { source, connection } = await setup({
+      logins: [
+        { id: ID.shared, name: "Team CRM", folder: "Agents", password: PASSWORDS.shared, organizationId: org },
+        { id: ID.pending, name: "Team mail", folder: "Agents", password: "fake-pass-pending-8Ip", organizationId: org },
+        { id: ID.admin, name: "Acme admin", folder: "Agents", password: PASSWORDS.admin },
+      ],
+      unconfirmedOrganizations: [org],
+    });
+    const listing = await listed(source, connection);
+    expect(listing.items.map((i) => i.title)).toEqual(["Acme admin"]);
+    expect(listing.leftOut).toEqual({ count: 2, reason: "organization" });
+    expect((await sourceError(() => source.reveal(connection, ID.shared, "password"))).code).toBe("not_found");
   });
 
   test("a revoked access token signs in again once; a refused one is auth_failed", async () => {
@@ -637,7 +706,7 @@ describe("Bitwarden source: a new login", () => {
     );
 
     const ref = created?.ref ?? "";
-    expect((await source.list(connection)).map((i) => i.ref)).toContain(ref);
+    expect((await listed(source, connection)).items.map((i) => i.ref)).toContain(ref);
     expect(await source.reveal(connection, ref, "password")).toBe(NEW.password);
   });
 

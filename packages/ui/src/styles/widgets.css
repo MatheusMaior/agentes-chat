@@ -110,7 +110,8 @@
   min-height: 30px;
   padding: 16px 20px 0;
 }
-.wg__face {
+.wg__face,
+.wg__face > [aria-hidden] {
   display: inline-flex;
   flex: none;
 }
@@ -204,15 +205,8 @@ html:not([data-pointer]) button.wg__title:focus-visible {
   line-height: 18px;
   color: var(--faint);
 }
-/*
- * What the agent says about the data (ADR 0135 §22): a quiet line right after the block, no fill of its own (a gray
- * balloon was the heaviest thing on the card), its face in its tile first, one line and the rest in "…" (the whole
- * sentence on hover). Under a number it sits right under it and how it moved, and the trend takes the rest of the
- * card; after any other block it closes the card. After a failure it says why on the same line, the way out beside it.
- * With nothing to say, its face and name close the card; a wait says what for in the same place. No hairline: the card
- * is one surface. Its row aligns by baseline: the way out stands on the balloon's words, and the row keeps to its top
- * when it takes the card's free height.
- */
+/* The agent's line (ADR 0135 §22). It sits below the title on a board and after the reading on a standalone
+   card. Resolve or Connect sits beside a failure on the same baseline. */
 .wg__say {
   display: flex;
   flex: none;
@@ -232,6 +226,7 @@ html:not([data-pointer]) button.wg__title:focus-visible {
   padding-bottom: 0;
 }
 .wg__saybub {
+  --wg-line-height: 18px;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -239,7 +234,7 @@ html:not([data-pointer]) button.wg__title:focus-visible {
   max-width: 100%;
   margin: 6px 0 0;
   font-size: 13px;
-  line-height: 18px;
+  line-height: var(--wg-line-height);
   color: var(--ink-muted);
 }
 .wg__sayface {
@@ -836,6 +831,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   box-shadow: inset 0 0 0 1.5px var(--line-strong);
 }
 .wk-goal__fill {
+  width: var(--wk-pct, 0%);
   height: 100%;
   box-sizing: border-box;
   border: 1.5px solid var(--wg-s);
@@ -1256,12 +1252,11 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   display: flex;
   align-items: center;
   gap: 4px;
-  animation: wg-arr-in 0.24s var(--spring) both;
+  animation: wg-arr-in 0.16s ease-out both;
 }
 @keyframes wg-arr-in {
   from {
     opacity: 0;
-    transform: scale(0.8);
   }
 }
 .wgrid[data-arrange] .wb-cell {
@@ -1470,6 +1465,1128 @@ html:not([data-pointer]) .wg__toggle:focus-visible {
 .wg--preview[data-h="4"] .wk-bars {
   height: 170px;
 }
+/*
+ * A widget in its agent's reply (ADR 0324 §6): as many of a board's rows high as on its board and cut there under
+ * "See more" as on a board, as wide as a message's cards (a narrow one as on the board), so its placeholder, at the
+ * size it was made at, holds its room while it loads.
+ */
+.wg--reply {
+  width: 100%;
+  height: 252px;
+  min-height: 0;
+}
+.wg--reply[data-h="3"] {
+  height: 384px;
+}
+.wg--reply[data-h="4"] {
+  height: 516px;
+}
+.wg--reply[data-w="2"] {
+  width: 240px;
+}
+
+/*
+ * ── A widget's look (ADR 0324) ─────────────────────────────────────────
+ * A clean widget tints a corner with the chart’s tone in a Bayer order. On colorful widgets and standalone
+ * cards the full ground, voice and texture apply. Their contents inherit the ground's ink and plates.
+ */
+.wg[data-look] {
+  isolation: isolate;
+}
+.wg__ground {
+  position: absolute;
+  z-index: -1;
+  inset: -1px;
+  border-radius: inherit;
+  background: var(--wl-ground);
+  box-shadow: inset 0 0 0 1px var(--wl-ring);
+  -webkit-mask-size: 8px 8px;
+  mask-size: 8px 8px;
+  pointer-events: none;
+}
+.wg[data-openable] {
+  cursor: pointer;
+}
+.wg[data-panel] {
+  min-height: 0;
+}
+.wg[data-panel]:not([data-look]) > .wg__body {
+  padding: var(--space-4) var(--space-4) var(--space-2);
+}
+.wg[data-lit]:not([data-capped]) > .wg__body {
+  padding: var(--space-6) calc(var(--space-4) + var(--space-1)) var(--space-4);
+}
+.wg[data-calm] > .wg__ground {
+  background: radial-gradient(ellipse at top right, color-mix(in srgb, var(--wg-s) 14%, transparent), transparent 68%);
+  box-shadow: none;
+}
+.wg[data-calm] > .wg__ground[data-step="0"] {
+  visibility: hidden;
+}
+/* The dotted texture: the kit's 2px dither in the ground's line tone, whole in the top corner and thinning from it. */
+.wg[data-texture="dots"] .wg__ground::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: conic-gradient(var(--wl-line) 25%, transparent 0 50%, var(--wl-line) 0 75%, transparent 0);
+  background-size: 2px 2px;
+  -webkit-mask-image: linear-gradient(to bottom left, #000, transparent 62%);
+  mask-image: linear-gradient(to bottom left, #000, transparent 62%);
+}
+.wg[data-lit] {
+  --ink: var(--wl-ink);
+  --ink2: var(--wl-ink);
+  --muted: var(--wl-muted);
+  --faint: var(--wl-muted);
+  --ink-muted: var(--wl-muted);
+  --line: var(--wl-line);
+  --line2: var(--wl-line);
+  --line-strong: var(--wl-line);
+  --plate: var(--wl-plate);
+  --sunken: var(--wl-plate);
+  --tray: var(--wl-plate);
+  --ok: var(--wl-good);
+  --warn: var(--wl-bad);
+  --danger: var(--wl-bad);
+  --action: var(--wl-go);
+  --on-action: var(--wl-go-ink);
+  --wg-bg: var(--wl-ground);
+  background-color: var(--wg-bg);
+  color: var(--wl-ink);
+}
+/* Its voice: its large numbers and words in the app's own face (as every card's), a display face, a monospace or
+   dots. A wider face shrinks a long figure sooner (`--wk-fit` is measured in the app's face). */
+.wg[data-voice="display"] :is(.wk-num, .wk-num small, .wk-stat__v, .wc-word, .wc-clock) {
+  font-family: var(--font-brand, var(--font-sans));
+  font-size-adjust: none;
+  letter-spacing: -0.035em;
+}
+.wg[data-voice="mono"] :is(.wk-num, .wk-num small, .wk-stat__v, .wc-word, .wc-clock) {
+  font-family: var(--font-mono);
+  font-size-adjust: none;
+  font-variant-ligatures: none;
+  letter-spacing: -0.05em;
+}
+.wg[data-voice="dots"] :is(.wk-num, .wk-num small, .wk-stat__v, .wc-word, .wc-clock) {
+  font-family: var(--font-dot, var(--font-mono));
+  font-size-adjust: none;
+  font-weight: 800;
+  font-variation-settings: "ROND" 100;
+  letter-spacing: 0;
+}
+.wg[data-voice="mono"] .wk-num > span {
+  font-size: min(1em, calc(var(--wk-fit, 1em) * 0.9));
+}
+.wg[data-voice="dots"] .wk-num > span {
+  font-size: min(1em, calc(var(--wk-fit, 1em) * 0.8));
+}
+/* In dots a separator is a round dot of the card's own on the baseline (Doto's marks read as crosses at its weight),
+   its mark kept unseen for copying and screen readers. */
+.wg[data-voice="dots"] .wk-sep {
+  position: relative;
+  display: inline-block;
+  width: 0.3em;
+  height: 0.1em;
+}
+.wg[data-voice="dots"] .wk-sep::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 0.1em;
+  margin-inline: auto;
+  border-radius: 50%;
+  background: currentColor;
+}
+.wg[data-voice="dots"] .wk-sep > span {
+  position: absolute;
+  opacity: 0;
+}
+/* The speaker on a board always has the same place. Its balloon opens from that corner. */
+.wg[data-anchored] > .wg__head + .wg__say {
+  flex: none;
+  padding: var(--space-2) calc(var(--space-4) + var(--space-1)) 0;
+}
+.wg[data-anchored] .wg__saybub {
+  margin: 0;
+}
+.wg[data-anchored] .wg__line {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-xs) var(--radius-section) var(--radius-section);
+  background: color-mix(in srgb, var(--ink) 5%, var(--wg-bg));
+}
+/* A number without controls can give its agent a second line. Reserve that line for all neighbours
+   with a note and balance it at the foot so their figures stay level when a sentence wraps. */
+.wg[data-anchored]:is([data-board-reading], [data-kind="goal"]) > .wg__say:has(+ .wg__body:last-child) .wg__saybub {
+  min-height: calc(2 * var(--wg-line-height) + var(--space-2));
+}
+.wg[data-anchored]:is([data-board-reading], [data-kind="goal"]) > .wg__say:has(+ .wg__body:last-child) .wg__line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-xs) var(--radius-lg) var(--radius-lg);
+}
+.wg[data-anchored]:is([data-board-reading], [data-kind="goal"]) > .wg__say + .wg__body:last-child {
+  padding-block: var(--space-1) var(--space-6);
+}
+/* An expanded card with its own title and no line keeps the face in the far corner. */
+.wg__by {
+  display: inline-flex;
+  flex: none;
+}
+.wg:has(> .wg__head > .wg__acts):is(:hover, :focus-within) .wg__by,
+.wg:has(.wg__acts [data-state="open"]) .wg__by {
+  visibility: hidden;
+}
+@media (hover: none) {
+  .wg:has(> .wg__head > .wg__acts) .wg__by {
+    display: none;
+  }
+}
+/* Leave space for the two actions only while visible. Long titles keep their ellipsis. */
+.wg:is([data-look], [data-anchored]):is(:hover, :focus-within, :has(.wg__acts [data-state="open"]))
+  .wg__head:has(.wg__acts)
+  .wg__title {
+  padding-inline-end: calc(2 * var(--control-h-sm));
+}
+@media (hover: none) {
+  .wg:is([data-look], [data-anchored]) .wg__head:has(.wg__acts) .wg__title {
+    padding-inline-end: calc(2 * var(--control-h-sm));
+  }
+}
+.wg[data-look] .wg__title {
+  font-size: var(--text-md);
+  color: var(--ink2);
+  letter-spacing: normal;
+}
+.wg[data-look] .wg__saybub {
+  margin-top: 0;
+}
+.wg:is([data-lit]:not([data-anchored]), [data-panel]) .wg__saybub {
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.wg:is([data-lit]:not([data-anchored]), [data-panel]) .wg__line {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-section) var(--radius-section) var(--radius-section) var(--radius-xs);
+  background: color-mix(in srgb, var(--ink) 11%, var(--wg-bg));
+  color: var(--ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.wg[data-lit][data-capped]:not([data-anchored]) .wg__line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.wg[data-look] > :is(.wg__body, .wc-acts):last-child {
+  padding-bottom: var(--space-4);
+}
+/* A number's trend runs down to the card's foot, cut to its corners. */
+.wg[data-look] > .wg__bleed:last-child {
+  margin-bottom: 0;
+}
+.wg[data-look] > .wg__bleed:last-child svg {
+  clip-path: inset(0 round 0 0 var(--radius-section) var(--radius-xs));
+}
+.wg[data-look] .wk-num {
+  font-size: calc(var(--text-display) * 1.5);
+  line-height: 1;
+}
+.wg[data-calm] :is(.wk-num, .wc-clock) {
+  font-weight: 640;
+}
+.wg[data-lit] .wk-num {
+  font-size: calc(var(--text-display) * 2);
+}
+.wg[data-lit] .wk-num small {
+  font-size: var(--text-h2);
+}
+.wg[data-lit] .wc-clock {
+  --wc-max: calc(var(--text-display) * 1.75);
+  color: var(--wg-s);
+}
+/* The speaker and its words occupy their own column, so even a long note leaves the actions usable. */
+.wg[data-portrait] {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas: "title title" "value speaker" "buttons speaker";
+  min-height: 200px;
+  overflow: hidden;
+}
+.wg[data-portrait] > .wg__head {
+  grid-area: title;
+}
+.wg[data-portrait] > .wg__body {
+  grid-area: value;
+  align-self: center;
+  padding-inline-end: var(--space-2);
+}
+.wg[data-portrait] > .wc-acts {
+  grid-area: buttons;
+  padding-inline-end: var(--space-2);
+}
+.wg__speaker {
+  grid-area: speaker;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-4) 0 0;
+}
+.wg[data-portrait] .wg__line {
+  flex: none;
+  align-self: center;
+  max-width: 100%;
+  position: relative;
+  z-index: 1;
+  overflow: visible;
+  font-size: var(--text-sm);
+  line-height: 1.3;
+  font-weight: 500;
+  text-align: center;
+  background: var(--wl-ink);
+  color: var(--wl-ground);
+  border-radius: var(--radius-section);
+}
+.wg[data-portrait] .wg__line::after {
+  content: "";
+  position: absolute;
+  top: calc(100% - 1px);
+  inset-inline-start: 56%;
+  width: var(--space-3);
+  height: var(--space-2);
+  background: inherit;
+  clip-path: polygon(0 0, 100% 0, 80% 100%);
+}
+.wg__portrait {
+  display: block;
+  width: min(87%, 136px);
+  aspect-ratio: 1;
+  margin-bottom: max(calc(-1 * var(--space-8)), -20%);
+  transform: rotate(-11deg);
+}
+/* Keep the whole reading above a longer message. The tip now points across to its speaker. */
+.wg[data-wide-note] {
+  grid-template-areas: "title title" "value value" "quote speaker" "buttons speaker";
+  grid-template-rows: auto auto 1fr auto;
+}
+.wg[data-wide-note] > .wg__body {
+  padding-inline-end: calc(var(--space-4) + var(--space-1));
+}
+.wg[data-wide-note] .wg__speaker {
+  display: contents;
+}
+.wg[data-wide-note] .wg__line {
+  grid-area: quote;
+  justify-self: start;
+  margin: 0 var(--space-2) var(--space-4) calc(var(--space-4) + var(--space-1));
+  text-align: start;
+}
+.wg[data-wide-note] .wg__line::after {
+  top: 45%;
+  inset-inline-start: calc(100% - var(--space-1));
+  transform: rotate(-90deg);
+}
+.wg[data-wide-note] .wg__portrait {
+  grid-area: speaker;
+  align-self: end;
+  justify-self: center;
+  width: min(72%, 120px);
+}
+/* Split-flap displays. A short number has one square per digit. Paired readings stay with their labels. */
+.wg[data-reading] {
+  border-radius: calc(var(--radius-section) + var(--space-2));
+}
+/* JetBrains Mono's caps sit above the centre of the line box. Centre the visible digit on its hinge. */
+.wg[data-score][data-voice="mono"] {
+  --wk-flap-weight: 660;
+  --wk-flap-size: 0.565;
+  --wk-char-width: 0.6;
+}
+.wg[data-score][data-voice="mono"] :is(.wk-stat__v, .wk-wheel > span, .wc-digits) {
+  padding-block-start: 0.09em;
+}
+/* Doto's middle row sits right on the fold. Keep the dots distinct from the rule between the notches. */
+.wg[data-score][data-voice="dots"] {
+  --wk-flap-weight: 900;
+  --wk-fold-opacity: 0.28;
+}
+.wg[data-score] :is(.wk-num:not(:has(.wk-wheels)), .wk-wheel, .wk-stat__v, .wc-digits) {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  aspect-ratio: 1;
+  border-radius: 13%;
+  color: var(--wl-ground);
+  background: var(--wl-ink);
+  font-weight: var(--wk-flap-weight, 560);
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: 0;
+  line-height: 1;
+}
+.wg[data-score] :is(.wk-num:not(:has(.wk-wheels)), .wk-wheel, .wk-stat__v, .wc-digits)::before,
+.wg[data-score] :is(.wk-num:not(:has(.wk-wheels)), .wk-wheel, .wk-stat__v, .wc-digits)::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.wg[data-score] :is(.wk-num:not(:has(.wk-wheels)), .wk-wheel, .wk-stat__v, .wc-digits)::before {
+  height: 11%;
+  background: linear-gradient(to right, currentColor 5.5%, transparent 5.5% 94.5%, currentColor 94.5%);
+}
+.wg[data-score] :is(.wk-num:not(:has(.wk-wheels)), .wk-wheel, .wk-stat__v, .wc-digits)::after {
+  height: clamp(1px, 2.2%, 2px);
+  background: currentColor;
+  opacity: var(--wk-fold-opacity, 1);
+}
+.wg[data-score] :is(.wk-num, .wk-stat__v) small {
+  color: inherit;
+}
+.wg[data-score] .wk-num:not(:has(.wk-wheels)) {
+  aspect-ratio: auto;
+  padding: var(--space-4) var(--space-6);
+  border-radius: var(--radius-lg);
+  align-items: baseline;
+}
+.wg[data-score] .wk-num > .wk-wheels {
+  display: flex;
+  justify-content: center;
+  gap: min(var(--space-3), 4cqi);
+  width: 100%;
+  margin-inline: auto;
+}
+.wk-wheel {
+  container-type: inline-size;
+  flex: 1;
+  max-width: calc(var(--text-display) * 3.5);
+}
+.wk-wheel > span {
+  font-size: calc(100cqi * var(--wk-flap-size, 0.54));
+}
+/* Keep the heading, the first flap and its speaker aligned when the panel is wider than the score. */
+.wg[data-reading="score"][data-kind="stats"] {
+  --wg-score-width: calc(var(--text-display) * 9.5);
+}
+.wg[data-reading="score"][data-kind="kpi"]:has(.wk-wheel:nth-child(3):last-child) {
+  --wg-score-width: calc(var(--text-display) * 10.5 + 2 * var(--space-3));
+}
+.wg[data-reading="score"] > :is(.wg__head, .wg__body, .wg__say) {
+  width: 100%;
+  max-width: calc(var(--wg-score-width, 100%) + 2 * (var(--space-4) + var(--space-1)));
+  margin-inline: auto;
+}
+.wg[data-reading="score"] .wk-stats {
+  container-type: inline-size;
+  /* A card's two equal squares share the available width outside the hinge gap. */
+  --wk-square: calc((100cqi - var(--space-4)) / 2);
+  gap: var(--space-1) var(--space-4);
+}
+.wg[data-reading="score"] .wk-stat {
+  display: contents;
+}
+.wg[data-reading="score"] .wk-stat:first-child > * {
+  grid-column: 1;
+}
+.wg[data-reading="score"] .wk-stat:last-child > * {
+  grid-column: 2;
+}
+.wg[data-reading="score"] .wk-stat__l {
+  grid-row: 1;
+  align-self: end;
+  padding-inline-start: min(8%, var(--space-2));
+  font-size: clamp(var(--text-sm), calc((var(--wk-square) - var(--space-2)) / var(--label-ems)), var(--text-h2));
+  font-weight: 420;
+  line-height: 1.12;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.wg[data-score] .wk-stat__v {
+  grid-row: 2;
+  font-size: min(
+    calc(var(--wk-square) * var(--wk-flap-size, 0.54)),
+    calc(var(--wk-square) * 0.8 / var(--stat-chars) / var(--wk-char-width, 0.72))
+  );
+}
+/* A line sized for two figures would cut through a smaller, grouped reading. */
+.wg[data-score] .wk-stat__v::after {
+  max-height: max(1px, 0.04em);
+}
+.wg[data-score] .wk-stat__v small {
+  font-size: min(var(--text-md), 0.72em);
+}
+.wg[data-score] .wk-stat__d {
+  grid-row: 3;
+  text-align: center;
+}
+.wg[data-score] .wc-clock {
+  gap: var(--space-2);
+  width: 100%;
+}
+.wg[data-score] .wc-group {
+  container-type: inline-size;
+  flex: 1;
+  min-width: 0;
+}
+.wg[data-score] .wc-digits {
+  width: 100%;
+  font-size: min(calc(100cqi * var(--wk-flap-size, 0.54)), calc(100cqi / max(1, var(--wc-chars) - 5)));
+}
+.wg[data-score] .wc-group + .wc-group::before {
+  content: none;
+}
+.wg[data-reading="score"] > .wg__say {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-bottom: var(--space-6);
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+.wg[data-reading="score"] > .wg__say > b {
+  font-weight: 600;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.wg[data-reading="score"] .wg__line {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: var(--text-lg);
+  line-height: 1.4;
+}
+.wg[data-reading="score"][data-kind="stats"] > .wg__say {
+  padding-block: var(--space-1) var(--space-8);
+}
+.wg[data-reading="score"][data-kind="stats"] .wg__line {
+  font-size: var(--text-h3);
+}
+.wg[data-reading="score"] .wg__saybub {
+  align-items: center;
+  gap: var(--space-2);
+}
+/* A board gives the reading the room between the speaker and the controls, including on a standard card.
+   Leave overflowing content at the top where the card can measure it and offer the full view. */
+.wg[data-anchored] {
+  --wg-figure-size: calc(var(--text-display) * 2);
+}
+.wg[data-anchored]:is([data-h="3"], [data-h="4"]) {
+  --wg-figure-size: calc(var(--text-display) * 2.5);
+}
+.wg[data-anchored]:is([data-kind="kpi"], [data-kind="goal"]) > .wg__body:last-child:has(> .wk-num),
+.wg[data-anchored][data-kind="stats"] > .wg__body {
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+}
+.wg[data-anchored]:is([data-kind="kpi"], [data-kind="goal"], [data-kind="stats"]) > .wg__body:last-child > * {
+  flex-shrink: 0;
+}
+.wg[data-board-reading] .wc,
+.wg[data-anchored] .wc:has(> .wc-checks:only-child) {
+  justify-content: safe center;
+}
+.wg[data-board-reading] .wc {
+  gap: var(--space-1);
+  text-align: center;
+}
+.wg[data-board-reading="number"] .wk-num,
+.wg[data-anchored][data-kind="goal"] .wk-num {
+  justify-content: center;
+  font-size: var(--wg-figure-size);
+  font-weight: 640;
+  line-height: 1;
+}
+.wg[data-board-reading="number"] .wk-delta,
+.wg[data-anchored][data-kind="goal"] .wk-sub {
+  text-align: center;
+}
+/* The same line as a single figure, even if one side needs more room for its grouping marks or unit. */
+.wg[data-board-reading="pair"] .wk-stats {
+  container-type: inline-size;
+  grid-template-columns: var(--pair-columns);
+  gap: 0;
+  margin: 0;
+  text-align: center;
+}
+.wg[data-board-reading="pair"] .wk-stat {
+  gap: var(--space-1);
+}
+.wg[data-board-reading="pair"]:not([data-score]) .wk-stat:first-child {
+  padding-inline-end: var(--space-2);
+}
+.wg[data-board-reading="pair"]:not([data-score]) .wk-stat + .wk-stat {
+  padding-inline-start: var(--space-2);
+}
+.wg[data-board-reading="pair"]:not([data-score]) .wk-stat__v {
+  order: -1;
+  min-height: min(var(--wg-figure-size), 1.6em);
+  align-content: center;
+  font-size: clamp(
+    var(--text-md),
+    calc((100cqi - var(--space-4)) / (var(--pair-places) * 0.54)),
+    var(--wg-figure-size)
+  );
+  font-weight: 640;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.wg[data-board-reading="pair"]:not([data-score]) .wk-stat__v small {
+  font-size: min(var(--text-sm), 0.7em);
+}
+.wg[data-board-reading="pair"] .wk-stat__l {
+  margin-inline: calc(-1 * var(--space-1));
+  font-size: clamp(var(--text-xs), calc((50cqi - var(--space-1)) / var(--label-ems)), var(--text-md));
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+/* As on the phone, a narrow tile takes two readings per row. A third sits below the pair. */
+.wg[data-anchored] .wk-stats[data-many] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  text-align: center;
+}
+.wg[data-anchored] .wk-stats[data-many] .wk-stat {
+  container-type: inline-size;
+  flex: 1 1 0;
+  padding-inline: 0;
+  box-shadow: none;
+}
+.wg[data-anchored][data-w="2"] .wk-stats[data-many] .wk-stat {
+  flex-basis: calc((100% - var(--space-3)) / 2);
+}
+.wg[data-anchored] .wk-stats[data-many] .wk-stat__v {
+  order: -1;
+  font-size: clamp(var(--text-md), calc(100cqi / (var(--stat-chars) * 0.54)), var(--text-display));
+  line-height: 1;
+}
+.wg[data-anchored] .wk-stats[data-many] :is(.wk-stat__v, .wk-stat__l) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* The three units share the width, up to a comfortable distance between the digits and the separators. */
+.wg[data-board-reading="countdown"] .wc-clock {
+  --wc-max: calc(var(--wg-figure-size) * 0.875);
+  width: 100%;
+  max-width: 7.5em;
+  margin-inline: auto;
+}
+.wg[data-board-reading="countdown"] .wc-group {
+  flex: 1 1 auto;
+}
+.wg[data-board-reading="countdown"] .wc-count + .wc-cap {
+  padding-top: var(--space-1);
+}
+.wg[data-board-reading="countdown"] > .wc-acts {
+  justify-content: center;
+}
+/* A score with no fixed height grows with its contents. Only a capped card has a known height
+   to share between the flaps, the speaker and the labels. */
+.wg[data-anchored][data-score] {
+  --wg-flap-max: calc(var(--text-display) * 3.5);
+  --wg-flap: var(--wg-flap-max);
+}
+.wg[data-anchored][data-score][data-capped] > .wg__body {
+  container-type: size;
+}
+.wg[data-anchored][data-score][data-capped] :is(.wk-stats, .wk-num, .wc-clock) {
+  --wg-flap: clamp(var(--control-h-md), calc(100cqb - var(--wg-caption, var(--space-8))), var(--wg-flap-max));
+}
+.wg[data-anchored][data-score] .wk-stats:has(.wk-stat__d) {
+  --wg-caption: calc(2 * var(--space-8));
+}
+.wg[data-anchored][data-score] .wk-stats {
+  --wg-caption: var(--control-h-lg);
+  --wk-square: calc((100cqi - var(--space-3)) / 2);
+  width: 100%;
+  max-width: calc(2 * var(--wg-flap) + var(--space-3));
+  margin-inline: auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.wg[data-anchored][data-score] .wk-stat {
+  padding-inline: 0;
+  box-shadow: none;
+}
+.wg[data-anchored][data-score] .wk-stat__v {
+  order: -1;
+}
+.wg[data-anchored][data-score] .wk-wheel {
+  max-width: var(--wg-flap);
+}
+.wg[data-anchored][data-score] .wk-num:not(:has(.wk-wheels)) {
+  padding: var(--space-2) var(--space-3);
+  font-size: min(var(--wg-figure-size), calc(var(--wg-flap) * 0.7));
+}
+.wg[data-anchored][data-score] .wc-clock {
+  max-width: calc(3 * var(--wg-flap) + var(--space-4));
+}
+@media (max-width: 640px) {
+  .wg[data-anchored] .wk-stats[data-many] .wk-stat {
+    flex-basis: calc((100% - var(--space-3)) / 2);
+  }
+  .wg[data-board-reading] > .wc-acts > .wc-btn:only-child {
+    flex: 1;
+  }
+}
+/* A goal on a look: ten cells 3 apart, the reached ones in its tone, as its other parts are drawn in pixels. */
+.wg[data-look] .wk-goal__track {
+  width: calc(100% + 3px);
+  height: 12px;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--line);
+  -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 calc(10% - 3px), transparent 0 10%);
+  mask-image: repeating-linear-gradient(90deg, #000 0 calc(10% - 3px), transparent 0 10%);
+}
+.wg[data-look] .wk-goal__fill {
+  width: calc(var(--wk-cells, 0) * 10%);
+  border: 0;
+  border-radius: 0;
+  background: var(--wg-s);
+}
+.wg[data-look] .wk-goal__fill[data-part] {
+  background:
+    linear-gradient(90deg, var(--wg-s) 0 calc(100% * (var(--wk-cells) - 1) / var(--wk-cells)), transparent 0),
+    var(--wg-tile) 0 0 / 8px 8px;
+  image-rendering: pixelated;
+}
+/* "See more" on a lit card: plated in its ground's tones, as the card's own buttons are (the kit's faces are the page's). */
+.wg[data-lit] .ac-card-more > .ac-btn {
+  background: linear-gradient(var(--wl-plate), var(--wl-plate)) var(--wl-ground);
+  color: var(--wl-ink);
+}
+.wg[data-lit] .ac-card-more > .ac-btn:hover {
+  background:
+    linear-gradient(var(--wl-plate), var(--wl-plate)),
+    linear-gradient(var(--wl-plate), var(--wl-plate)) var(--wl-ground);
+}
+/* At rest on a board, its main button is plated like the other: the card is the standard one until it is lit. */
+.wg[data-calm]:not([data-lit]) .wc-btn[data-primary] {
+  background: var(--plate);
+  color: var(--ink);
+}
+
+/*
+ * ── The custom kind (ADR 0324 §4) ──────────────────────────────────────
+ * Its parts top to bottom, 8 apart, its buttons at the body's end. A number is a number widget's; a word, a caption and
+ * a countdown wrap; its charts are drawn in the card's tone like every kind's.
+ */
+.wg[data-kind="custom"] > .wg__body {
+  display: flex;
+  flex-direction: column;
+}
+/* A custom tile can have two rows of controls. Keep its reading clear, with expansion in the title and only
+   the last 12px of the clipped content fading out (the row count uses the same distance). */
+.wg[data-kind="custom"][data-cut] > .wg__body {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--space-3)), transparent calc(100% - var(--space-1)));
+}
+.wg__title > .ac-icon {
+  margin-inline-end: var(--space-1);
+}
+/* A short reply has the same height as its board tile. Leave space for a two-line note and a button. */
+.wg[data-capped][data-h="2"][data-kind="custom"][data-lit] > .wg__body {
+  padding-block: var(--space-2);
+}
+.wg[data-capped][data-h="2"][data-kind="custom"] > .wg__say:has(+ .wc-acts) {
+  padding-bottom: var(--space-3);
+}
+/* Two actions may stack on a small tile. Leave the controls their full height and give the reading more room. */
+.wg[data-capped][data-h="2"]:not([data-lit]):has(> .wc-acts > :nth-child(2)) > .wg__body {
+  padding-block: var(--space-1);
+}
+.wg[data-anchored][data-h="2"]:has(> .wc-acts > :nth-child(2)) > .wg__say {
+  padding-top: var(--space-1);
+}
+.wg[data-anchored][data-h="2"]:has(> .wc-acts > :nth-child(2)) .wg__line {
+  padding-block: 0;
+}
+.wg[data-capped][data-h="2"]:not([data-lit]):has(> .wc-acts > :nth-child(2)) > .wc-acts {
+  padding-bottom: var(--space-2);
+}
+.wg[data-capped][data-h="2"][data-lit] .wg__line {
+  padding-block: var(--space-1);
+}
+.wc {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.wc-word,
+.wc-count {
+  margin: 0;
+  font-size: var(--text-display);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.wc-count {
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+}
+.wc-clock {
+  display: flex;
+  gap: 0.35em;
+  width: fit-content;
+  font-size: min(var(--wc-max, calc(var(--text-display) * 1.5)), calc(100cqi / (var(--wc-chars) * 0.65)));
+  line-height: 1;
+  white-space: nowrap;
+}
+.wc-group {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+}
+.wc-group small {
+  font-family: var(--font-sans);
+  font-size: min(var(--text-sm), 0.48em);
+  font-weight: 500;
+  line-height: 1.2;
+  font-variation-settings: normal;
+  letter-spacing: normal;
+  color: var(--muted);
+}
+/* The separators belong to the digit row and stay still. */
+.wc-group + .wc-group::before {
+  content: "";
+  position: absolute;
+  top: 0.33em;
+  left: -0.22em;
+  width: 0.09em;
+  height: 0.09em;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0.25em currentColor;
+  opacity: 0.45;
+}
+.wc-cap {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 18px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* A clock and two lines of caption take 112px at full size. Measure what's left after the buttons wrap, in
+   a reply as well as on a board, so the caption doesn't disappear behind the speaker. */
+.wg[data-capped] > .wg__body:has(> .wc > .wc-count[data-clock]:first-child + .wc-cap:last-child) {
+  container: wc-countdown / size;
+}
+@container wc-countdown (height < 112px) {
+  .wc {
+    gap: var(--space-1);
+  }
+  .wg[data-capped] .wc-clock {
+    --wc-max: var(--text-h1);
+  }
+  .wc-cap {
+    line-height: 16px;
+  }
+}
+.wc .wk-goal__track {
+  margin: 0;
+}
+.wc-bars__row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+  height: 56px;
+}
+.wc-bar {
+  flex: 1;
+  min-width: 0;
+  border-radius: var(--radius-cut) var(--radius-cut) 0 0;
+  background: var(--wg-tile) 0 0 / 8px 8px;
+  box-shadow: inset 0 2px 0 var(--wg-s);
+  image-rendering: pixelated;
+}
+.wc-bar[data-top] {
+  background: var(--wg-s);
+}
+.wc-bars .wk-axis {
+  margin-top: var(--space-1);
+}
+.wc-dots {
+  display: grid;
+  grid-template-columns: repeat(var(--wc-cols), minmax(0, 14px));
+  gap: var(--space-1);
+}
+.wc-dots > span {
+  aspect-ratio: 1;
+  border-radius: 1px;
+  background: var(--line);
+  image-rendering: pixelated;
+}
+.wc-dots > span[data-level="full"] {
+  background: var(--wg-s);
+}
+.wc-checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wc-checks li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--text-md);
+  line-height: 22px;
+}
+.wc-checks label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+/* On a lit card a box is open on its ground, ringed in its muted ink, and filled in its main tone once ticked. */
+.wg[data-lit] .wc-checks .ac-check:not([data-state="checked"]) {
+  border-color: var(--wl-muted);
+  background: transparent;
+}
+.wc-checks li[data-done] label {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.wc-people {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.wc-faces,
+.wc-who {
+  display: inline-flex;
+  flex: none;
+}
+.wc-face {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-full);
+  /* The plate is see-through: on the card's own ground, so a face over the one before hides its letters. */
+  background: linear-gradient(var(--plate), var(--plate)) var(--wg-bg);
+  box-shadow: 0 0 0 2px var(--wg-bg);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink);
+}
+.wc-faces > .wc-face + .wc-face {
+  margin-left: calc(-1 * var(--space-1));
+}
+.wc-stars {
+  display: flex;
+  gap: var(--space-1);
+  color: var(--line-strong);
+}
+.wc-stars > [data-on] {
+  color: var(--wg-s);
+}
+.wc-stars > [data-on] path {
+  fill: currentColor;
+}
+/* A warning's striped band along the card's foot, in its ink: hidden while a calm card rests. */
+.wc-tape {
+  position: absolute;
+  z-index: 1;
+  inset: auto 0 0;
+  height: 10px;
+  border-radius: 0 0 var(--radius-section) var(--radius-xs);
+  background: repeating-linear-gradient(-45deg, var(--ink) 0 7px, transparent 7px 14px);
+  pointer-events: none;
+  opacity: 0.9;
+  transition: opacity 0.24s;
+}
+.wg:not([data-calm]):has(> .wc-tape) {
+  padding-bottom: var(--space-2);
+}
+.wg[data-calm]:not([data-lit]) > .wc-tape {
+  opacity: 0;
+}
+.wc-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-1);
+}
+/* On a card, under its body (`CustomButtons`): a cut fades the parts above them, never the buttons. */
+.wg > .wc-acts {
+  flex: none;
+  margin-top: 0;
+  padding: 0 calc(var(--space-4) + var(--space-1)) var(--space-2);
+}
+/* Each row fills a narrow card, including when two buttons wrap onto separate rows. */
+.wg[data-w="2"] > .wc-acts > .wc-btn {
+  flex: 1 1 auto;
+}
+.wc-btn {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--icon-gap);
+  min-width: 0;
+  min-height: var(--control-h-sm);
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: var(--control-r-sm);
+  background: var(--plate);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--control-fs-sm);
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    transform 0.18s var(--spring);
+}
+.wc-btn[data-primary] {
+  background: var(--action);
+  color: var(--on-action);
+}
+.wc-btn:not([data-primary]):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 10%, var(--plate));
+}
+.wc-btn[data-primary]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--action) 88%, var(--on-action));
+}
+.wc-btn:active:not(:disabled) {
+  transform: scale(0.97) translateY(0.5px);
+}
+.wc-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+html:not([data-pointer]) .wc-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.wc-btn .ac-icon,
+.wc-btn__face {
+  display: inline-flex;
+  flex: none;
+}
+
+/*
+ * A widget's look, picked (ADR 0324 §1): Standard and the grounds as small cards in the agent's shape, each with its
+ * accent in the corner, in one row (two under 641), then the type and the texture.
+ */
+.wlp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--form-gap);
+}
+.wlp__grounds {
+  display: grid;
+  grid-template-columns: repeat(11, minmax(0, var(--control-h-sm)));
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.wlp__ground {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-agent);
+  background: var(--wlp-ground);
+  box-shadow: inset 0 0 0 1px var(--wlp-ring);
+  cursor: pointer;
+  transition: transform 0.2s var(--spring);
+}
+.wlp__ground[data-standard] {
+  --wlp-ground: var(--surface-raised);
+  --wlp-ring: var(--line-strong);
+}
+.wlp__ground::after {
+  content: "";
+  position: absolute;
+  right: 18%;
+  bottom: 18%;
+  width: 28%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-cut);
+  background: var(--wlp-accent);
+}
+.wlp__ground:hover:not(:disabled) {
+  transform: scale(1.08);
+}
+.wlp__ground[aria-checked="true"] {
+  /* The gap is the face it sits on (`--stack-ring` on a card or dialog), as the agents' colours' swatches. */
+  box-shadow:
+    inset 0 0 0 1px var(--wlp-ring),
+    0 0 0 2px var(--stack-ring, var(--raised)),
+    0 0 0 4px var(--ink);
+}
+html:not([data-pointer]) .wlp__ground:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1px var(--wlp-ring),
+    var(--focus-ring);
+}
+.wlp__ground:disabled {
+  cursor: default;
+}
+.wlp__voice[data-voice="display"] {
+  font-family: var(--font-brand, var(--font-sans));
+  font-size-adjust: none;
+}
+.wlp__voice[data-voice="mono"] {
+  font-family: var(--font-mono);
+  font-size-adjust: none;
+  font-variant-ligatures: none;
+}
+/*
+ * Doto's dots are sparse at a label's size: its sample a step larger and at its heaviest, and in ink where the other
+ * names not taken step back to muted, so its dots weigh what their solid strokes do and it never reads as off. A
+ * turned-off choice keeps the muted step of its row.
+ */
+.wlp__voice[data-voice="dots"] {
+  font-family: var(--font-dot, var(--font-mono));
+  font-size: var(--text-lg);
+  font-size-adjust: none;
+  font-weight: 900;
+  font-variation-settings: "ROND" 100;
+}
+.ac-seg__item:not(:disabled) > .wlp__voice[data-voice="dots"] {
+  color: var(--ink);
+}
+@media (max-width: 640px) {
+  .wlp__grounds {
+    grid-template-columns: repeat(6, minmax(0, var(--control-h-md)));
+    justify-content: start;
+  }
+}
 
 /* The format's small drawing, in chips and lists. */
 .ac-wglyph {
@@ -1500,7 +2617,9 @@ html:not([data-pointer]) .wg__toggle:focus-visible {
   .wk-bar,
   .wk-bar__b,
   .wk-goal__fill,
-  .chart-tip {
+  .chart-tip,
+  .wc-btn,
+  .wlp__ground {
     transition: none;
   }
 }

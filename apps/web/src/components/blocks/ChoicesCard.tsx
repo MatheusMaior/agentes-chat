@@ -116,6 +116,14 @@ export function ChoicesCard({ id, version }: { id: string; version?: number }) {
           ) : undefined
         }
         answer={how}
+        // In a conversation it folds to one line: what was picked for one question, how many for several.
+        receipt={
+          several
+            ? by
+              ? t("choices.receiptBy", { name: by, count: questions.length })
+              : t("choices.receipt", { count: questions.length })
+            : how.text
+        }
         what={a.title}
       />
     );

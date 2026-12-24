@@ -2,7 +2,13 @@ import { expect, test } from "bun:test";
 import type { TFunction } from "i18next";
 import { actionCardOf } from "../src/lib/action-cards";
 import { serverBody } from "../src/lib/message-body";
-import { mayContinueUsage, usagePauseCardOf, usagePauseText, usageWaitOf } from "../src/lib/usage-pause";
+import {
+  mayContinueUsage,
+  usagePauseCardOf,
+  usagePauseText,
+  usageWaitOf,
+  usageWaitTitle,
+} from "../src/lib/usage-pause";
 
 /** Says the key and its values, so a test reads which words were picked. */
 const t = ((key: string, values: Record<string, unknown> = {}) => {
@@ -74,9 +80,25 @@ test("a run waiting on its limit can be canceled: its note names the run, and sa
     ended: false,
     closed: null,
     continuedByUserId: null,
+    resetsAt: null,
   });
   // Later turns in its conversation it speaks for: its "Don't run it" says how many.
   expect(usageWaitOf({ ...note, usageWait: { ...note.usageWait, runIds: ["r2", "r3"] } })?.count).toBe(3);
+  // Its card's sentence: when it is back, as the queue's title, or that it waits for the plan or the budget.
+  const at = "2030-01-01T18:00:00.000Z";
+  const now = new Date("2030-01-01T12:00:00.000Z");
+  expect(usageWaitTitle(t, "en", note, { resetsAt: at }, "Ada", now)).toStartWith('usageQueue.back {"agent":"Ada"');
+  expect(usageWaitOf({ ...note, usageWait: { ...note.usageWait, resetsAt: at } })?.resetsAt).toBe(at);
+  expect(usageWaitTitle(t, "en", note, { resetsAt: null }, "Ada")).toBe('usageQueue.backPlan {"agent":"Ada"}');
+  expect(usageWaitTitle(t, "en", { bodyCode: "budget_wait" }, { resetsAt: null }, "Ada")).toBe(
+    'usageQueue.backBudget {"agent":"Ada"}',
+  );
+  // Nothing resets a model or region switched off, or a subscription that isn't active: it waits, with no promise.
+  for (const bodyCode of ["plan_model_region_wait", "plan_model_off_wait", "plan_inactive_wait"])
+    expect([bodyCode, usageWaitTitle(t, "en", { bodyCode }, { resetsAt: null }, "Ada")]).toEqual([
+      bodyCode,
+      'usageQueue.waits {"agent":"Ada"}',
+    ]);
   // Back at work: nothing waits to cancel.
   expect(usageWaitOf({ ...note, usageWait: { ...note.usageWait, ended: true } })?.ended).toBe(true);
   // An older note names no run: nothing to cancel from it. A card is canceled from the card.

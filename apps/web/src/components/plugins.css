@@ -180,7 +180,9 @@
 .plugin-warn {
   color: var(--warn);
 }
-/* A store row's name with its kind keeps its line where it is: the rise to the picture's top is for a name alone. */
+/* A narrow row can put the kind below the name when the connection state takes the rest of the line. */
 .store-item__text > .store-namerow {
   margin-block-start: 0;
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
 }

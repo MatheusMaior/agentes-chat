@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A square split in two. Leave the ground visible at both ends of the hinge. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="100dp" android:height="100dp"
+  android:viewportWidth="100" android:viewportHeight="100">
+  <path android:fillColor="@color/home_widget_ink"
+    android:pathData="M13,0 H87 Q100,0 100,13 V44.5 H94.5 V49 H5.5 V44.5 H0 V13 Q0,0 13,0 Z M0,55.5 H5.5 V51 H94.5 V55.5 H100 V87 Q100,100 87,100 H13 Q0,100 0,87 Z" />
+</vector>

@@ -90,16 +90,13 @@ export function RightHandIntro({ agent, channelId, waveFrom }: { agent: Agent; c
           horizon, so arriving reads as one moment, not a new screen (the face leads, the sky is decoration). */}
       {waveFrom !== undefined ? (
         <View style={styles.arrival} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Animated.View
-            entering={reduced ? FadeIn.duration(200) : FadeIn.duration(400)}
-            style={StyleSheet.absoluteFill}
-          >
+          <Animated.View entering={reduced ? undefined : FadeIn.duration(400)} style={StyleSheet.absoluteFill}>
             <WorkspaceSky fadeTop={0.35} fade={0.6} style={StyleSheet.absoluteFill} />
           </Animated.View>
           <Animated.View
             entering={
               reduced
-                ? FadeIn.duration(200)
+                ? undefined
                 : FadeInUp.duration(420)
                     .delay(120)
                     .easing(Easing.bezier(0.23, 1, 0.32, 1))
@@ -120,6 +117,9 @@ export function RightHandIntro({ agent, channelId, waveFrom }: { agent: Agent; c
       <View style={styles.text}>
         <Text variant="body" style={styles.bold}>
           {t(modeKey(org, "rightHand.intro.greeting"), agentGrammar(agent.name))}
+        </Text>
+        <Text variant="body" tone="ink2">
+          {t("rightHand.intro.who")}
         </Text>
         {lead ? (
           <Text variant="body" tone="ink2">

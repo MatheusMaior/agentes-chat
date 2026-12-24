@@ -87,10 +87,14 @@ test("a cause this build does not know keeps the server's own sentence", () => {
 });
 
 test("it opens where it is fixed", () => {
-  const section = (name: string): unknown => ({ to: "/org/$orgId/settings/$section", params: { section: name } });
+  const section = (name: string, search?: { tab: string }): unknown => ({
+    to: "/org/$orgId/settings/$section",
+    params: { section: name },
+    ...(search ? { search } : {}),
+  });
   const open = (n: AppNotification): unknown => openTarget(n);
-  expect(open(notice({ reason: "sign_in", names: ["Work"] }))).toEqual(section("usage"));
-  expect(open(notice({ reason: "sign_in_soon", names: ["Work"] }))).toEqual(section("usage"));
+  for (const reason of ["sign_in", "sign_in_soon", "plan_limit"])
+    expect(open(notice({ reason, names: ["Work"] }))).toEqual(section("usage", { tab: "accounts" }));
   expect(teamWatchOf(notice({ reason: "sign_in_soon", names: ["Work"] }))?.act).toBe(
     "notifications.teamWatch.act.sign_in",
   );
@@ -100,7 +104,9 @@ test("it opens where it is fixed", () => {
     to: "/org/$orgId/agents/$agentId",
     params: { agentId: "a1" },
   });
-  expect(open(notice({ reason: "budget_low", names: ["Dev", "Ada"] }, { count: 2 }))).toEqual(section("usage"));
+  expect(open(notice({ reason: "budget_low", names: ["Dev", "Ada"] }, { count: 2 }))).toEqual(
+    section("usage", { tab: "usage" }),
+  );
   expect(open(notice({ reason: "computer", names: ["Mac"] }, { source: { machineId: "m1" } }))).toEqual({
     to: "/org/$orgId/settings/computers/$machineId",
     params: { machineId: "m1" },

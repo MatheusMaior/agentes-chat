@@ -82,3 +82,23 @@ Consequences:
   that warning at installation. An unpacked installation gets the access with no prompt when its folder is replaced
   and reloaded.
 - A link that opens a new tab leaves that tab outside the agent's grant: the agent opens the address itself.
+
+## Addendum 2026-12-22: the agent never takes the front
+
+Every screenshot brought the shared tab forward and focused its window, and every tab the agent opened came up in front.
+While an agent worked, the person's own tab and window kept being taken from them, and their typing landed in the
+agent's tab. This replaces the first sentence of §4. The rest of §4 and the 2026-12-14 addendum are unchanged.
+
+1. **The agent's tabs stay in the background.** `open` creates the tab with `active: false` in the person's current
+   window, in the agent's group. Clicks, fills, keys and reads work on a background tab through `chrome.scripting`
+   as before. No `debugger` permission is added.
+2. **A screenshot never brings a tab forward.** It captures only a shared tab that is already the active tab of its
+   window, focused or not. A background tab answers that the agent should use read instead. The document checks and
+   the discard on a tab switch or navigation stay as they were.
+3. **Only the person brings a tab forward:** View tab in the panel, or the agent's `focus` action, which the tool
+   tells the agent to use only when the person asks to see the tab. The tool also tells it to prefer read, and that a
+   background page runs its timers slowly, so it reads again after waiting.
+4. **The toolbar shows the work.** While an agent's command runs, the extension's badge shows "..." on a green
+   background. A pending decision ("!") and a pause ("Ⅱ") still take precedence; otherwise it shows the shared tab count.
+
+Consequences: an agent that needs to see a page's pixels asks the person to look at the tab, or works from read.

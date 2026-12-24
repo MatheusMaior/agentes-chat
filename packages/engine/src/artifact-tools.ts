@@ -111,10 +111,10 @@ function contentFrom(kind: ArtifactKind, input: Record<string, unknown>): unknow
 }
 
 /** What the model reads; a `file` is its metadata, then what `fileForModel` read of it (`opened`). */
-function asText(content: ArtifactContent, opened?: ModelFile): string {
+export function artifactText(content: ArtifactContent, opened?: ModelFile): string {
   switch (content.kind) {
     case "file": {
-      const head = `File ${content.name} (${content.contentType}, ${content.size} bytes, sha256 ${content.sha256}).`;
+      const head = `File ${content.name} (${content.contentType}, ${content.size} bytes${content.sha256 ? `, sha256 ${content.sha256}` : ""}).`;
       const text = opened ? opened.text : content.text;
       return [`${head}${opened?.note ? ` ${opened.note}` : ""}`, text].filter((t) => t !== undefined).join("\n");
     }
@@ -575,7 +575,7 @@ export function createArtifactToolSource(
           // cause, where the model can't read them), Office files and audio as their text.
           const opened =
             a.content.kind === "file" ? await fileForModel(deps, actor, ctx.orgId, a.id, a.shownVersion) : undefined;
-          const text = asText(a.content, opened);
+          const text = artifactText(a.content, opened);
           const offset = typeof input.offset === "number" ? input.offset : 0;
           const end = offset + MAX_READ_CHARS;
           const shown = text.slice(offset, end);

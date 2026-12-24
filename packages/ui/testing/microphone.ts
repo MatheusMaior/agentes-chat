@@ -1,9 +1,10 @@
 /**
  * A microphone for tests that record (happy-dom has none): `getUserMedia`, `AudioContext` and `MediaRecorder`, enough
  * for the kit's recorder to record, pause, go on and stop. On `window` and on the globals alike (the DOM's are copies
- * there, `testing/dom.ts`). Returns the way back to what was there.
+ * there, `testing/dom.ts`). `open` stands for the browser's answer to the microphone (a refusal throws a
+ * `DOMException`, a question never answered never settles). Returns the way back to what was there.
  */
-export function fakeMicrophone() {
+export function fakeMicrophone(open?: () => Promise<unknown>) {
   class Recorder {
     static isTypeSupported = () => true;
     state: "inactive" | "recording" | "paused" = "inactive";
@@ -37,7 +38,7 @@ export function fakeMicrophone() {
     createAnalyser = () => ({ fftSize: 1024, getFloatTimeDomainData: (buf: Float32Array) => buf.fill(0.2) });
     createMediaStreamSource = () => ({ connect: () => {} });
   }
-  const devices = { getUserMedia: async () => ({ getTracks: () => [{ stop: () => {} }] }) };
+  const devices = { getUserMedia: open ?? (async () => ({ getTracks: () => [{ stop: () => {} }] })) };
   const fakes: [object, string, unknown][] = [
     ...[window, globalThis].flatMap((on): [object, string, unknown][] => [
       [on, "MediaRecorder", Recorder],

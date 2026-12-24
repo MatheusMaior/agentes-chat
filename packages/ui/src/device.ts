@@ -97,6 +97,18 @@ export const movesByKeys = () => byKeys;
  */
 export const onScreenNow = (entries: readonly { isIntersecting: boolean }[]) => entries.at(-1)?.isIntersecting;
 
+/**
+ * The element that scrolls what `el` is in (the work area, a conversation, else the document). `fits`: one whose content
+ * still fits counts too, for who keeps the answer while the content grows.
+ */
+export function scrollerOf(el: Element | null, fits = false): HTMLElement | null {
+  for (let p = el?.parentElement; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if ((o === "auto" || o === "scroll") && (fits || p.scrollHeight > p.clientHeight)) return p;
+  }
+  return (document.scrollingElement as HTMLElement | null) ?? null;
+}
+
 /** The last control in `root` that Tab reaches, counted as Radix's focus scope does: tab index 0 or more, enabled, shown. */
 export const lastTabbable = (root: Element) =>
   [...root.querySelectorAll<HTMLElement>("*")]

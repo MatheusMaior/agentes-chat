@@ -126,6 +126,7 @@ export function ThreadPage({
         createdAt: thread.createdAt,
       }}
       chrome={{
+        onSeeInChannel,
         // A mission's thread: its header is the mission's (no card floating over the messages).
         header: headless ? (
           () => null
@@ -141,7 +142,15 @@ export function ThreadPage({
         ) : mission && !onClose ? (
           <MissionThreadHeader thread={thread} mission={mission} />
         ) : (
-          <ThreadHeader thread={thread} onClose={onClose} onBack={onBack} onSeeInChannel={onSeeInChannel} />
+          ({ session }) => (
+            <ThreadHeader
+              session={session}
+              thread={thread}
+              onClose={onClose}
+              onBack={onBack}
+              onSeeInChannel={onSeeInChannel}
+            />
+          )
         ),
         top: isFile ? (
           file && <FileOrigin artifactId={file.artifactId} kind={file.kind} />

@@ -62,3 +62,37 @@ export const unreadThreadsOf = (body: { count?: unknown; waiting?: unknown }): U
   count: Number(body.count ?? 0),
   waiting: Number(body.waiting ?? 0),
 });
+
+/** A row's or a list's view's extent, top to bottom, in one coordinate space (the window's, or the list's content). */
+export interface Span {
+  top: number;
+  bottom: number;
+}
+
+/**
+ * The unread rows wholly out of a list's view, the closest each way: the hint at that edge shows while there is one
+ * (web sidebar, phone's Conversas). A row with any part in view is in view.
+ */
+export function unreadOutOfView<T extends Span>(rows: readonly T[], view: Span): { above: T | null; below: T | null } {
+  let above: T | null = null;
+  let below: T | null = null;
+  for (const r of rows) {
+    if (r.bottom <= view.top) {
+      if (!above || r.top > above.top) above = r;
+    } else if (r.top >= view.bottom && (!below || r.top < below.top)) {
+      below = r;
+    }
+  }
+  return { above, below };
+}
+
+/**
+ * How far to scroll a list (positive: down) to bring `row` wholly into view with a row's height of room between it and
+ * the edge it comes through, clear of that edge's fade and hint. Zero when it is already that far in.
+ */
+export function scrollToReveal(row: Span, view: Span): number {
+  const room = row.bottom - row.top;
+  if (row.bottom > view.bottom - room) return row.bottom + room - view.bottom;
+  if (row.top < view.top + room) return row.top - room - view.top;
+  return 0;
+}

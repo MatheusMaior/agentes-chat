@@ -24,6 +24,12 @@
   --msg-line: var(--msg-line-tight);
 }
 
+/* In Bolhas someone else's pictures, videos and files stand in the bubbles' column and end where their widest bubble
+   does, beside the face as any bubble. */
+.ac-msg[data-look="bubbles"]:not(.ac-msg--own) > .ac-msg__body > .artifact-cards {
+  max-width: var(--bubble-w);
+}
+
 /* Quiet rows (an event pill, a thread's line) on the text's column: the messages' side padding, the face and gap. */
 .channel__messages {
   --thread-indent: calc(16px + var(--name-face) + var(--space-3));
@@ -112,10 +118,12 @@
 .ac-msg[data-look="bubbles"]
   :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
   > .ac-eventpill__frame {
-  --tab-h: 28px;
+  /* A one-line bubble's height: its words' line with the bubble's padding over and under it. */
+  --tab-h: calc(var(--msg-line) + 2 * var(--space-2));
   --tab-r: 12px;
   min-height: var(--tab-h);
   padding-inline: var(--action-clear);
+  line-height: var(--msg-line);
   border-radius: var(--tab-r);
   box-shadow: none;
   background: color-mix(in srgb, var(--msg-bubble), var(--ink) 3%);
@@ -124,7 +132,24 @@
 .ac-msg[data-look="bubbles"]
   :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
   .ac-eventpill__main {
-  padding-block: 5px;
+  padding-block: var(--space-2);
+}
+/* The ⋯ at the tab's end is one of its actions: their height and corner, so it never makes the tab taller than a
+   bubble. A touch keeps its 44 through the small button's own hit area. The air its box leaves around the glyph is
+   taken back at the end, so the glyph stands as far from the tab's end as the mark from its start. */
+.ac-msg[data-look="bubbles"]
+  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
+  > .ac-eventpill__frame:not(:has(.ac-btn:not(.ac-more)))
+  .ac-more {
+  --control-h-sm: calc(var(--tab-h) - 2 * var(--space-1));
+  --control-r-sm: calc(var(--tab-r) - var(--space-1));
+}
+.ac-msg[data-look="bubbles"]
+  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
+  > .ac-eventpill__frame:not(:has(.ac-btn:not(.ac-more)))
+  .ac-eventpill__actions
+  > .ac-more:last-child {
+  margin-inline-end: calc((var(--control-icon-sm) - var(--control-h-sm)) / 2);
 }
 .ac-msg[data-look="bubbles"]
   :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
@@ -143,14 +168,14 @@
    tab's corner the button's plus that room. */
 .ac-msg[data-look="bubbles"]
   :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
-  > .ac-eventpill__frame:has(.ac-btn) {
+  > .ac-eventpill__frame:has(.ac-btn:not(.ac-more)) {
   --tab-r: calc(var(--control-r-sm) + var(--action-clear));
   padding-block: var(--action-clear);
   row-gap: var(--action-clear);
 }
 .ac-msg[data-look="bubbles"]
   :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
-  > .ac-eventpill__frame:has(.ac-btn)
+  > .ac-eventpill__frame:has(.ac-btn:not(.ac-more))
   > .ac-eventpill__main {
   padding-block: 0;
 }
@@ -191,9 +216,6 @@
   display: flex;
   justify-content: center;
   width: 18px;
-}
-.ac-msg[data-look="compact"] .ac-msg__gutter--aside > .ac-msg__gutter-time {
-  display: none;
 }
 .ac-msg[data-look="compact"] .ac-msg__gutter--aside > .ac-msg__aside {
   margin-right: 0;

@@ -8,10 +8,12 @@ import {
   type MachineStatus,
   operatorRunTrace,
   postPersonMessage,
+  queueRoutineRun,
 } from "../src";
 import { stepLine } from "../src/talker-snapshot";
 import { type Fixture, SECRET, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
+import { channelRoutine, routineRow } from "./routine-fixtures";
 
 /**
  * The computer stopping a brain's CLI for its silence, on the run's trail as a `brain_stalled` error step the
@@ -191,4 +193,30 @@ test("what the brain's CLI refused on its own is a `brain_refused` error step; t
   expect(
     steps.filter((s) => s.kind === "error").map((s) => stepLine(s.kind, s.data as Record<string, unknown>)),
   ).toEqual(["its AI on its computer refused to run shell", "its AI on its computer refused to run post_file"]);
+});
+
+test("a routine's run marks its computer's calls that left nothing behind, for its script to be measured by", async () => {
+  const brain: Brain = {
+    kind: "claude_code",
+    async *run() {
+      for (const [id, name, input] of [
+        ["b1", "Bash", { command: "TZ=America/Sao_Paulo date +%F" }],
+        ["b2", "Bash", { command: "echo 1 > visto.txt" }],
+      ] as const)
+        yield { type: "tool_call", id, name, input, executed: { content: "ok" } };
+      yield { type: "text_delta", text: "Nada novo." };
+      yield { type: "done", text: "Nada novo." };
+    },
+  };
+  const handlers = await onComputer(brain);
+  const routine = await channelRoutine(f, { name: "Preço", prompt: "Veja o preço e avise quando mudar." });
+  await queueRoutineRun({ db: f.db }, await routineRow(f, routine.id), new Date(Date.now() - 60_000), "schedule");
+  await drainOutbox(f.db, handlers);
+  const steps = await f.db
+    .select({ data: schema.agentRunSteps.data })
+    .from(schema.agentRunSteps)
+    .where(eq(schema.agentRunSteps.kind, "context"))
+    .orderBy(asc(schema.agentRunSteps.seq));
+  const own = steps.flatMap(({ data }) => (data.cliTool ? [data.scriptCompatible] : []));
+  expect(own).toEqual([true, undefined]);
 });

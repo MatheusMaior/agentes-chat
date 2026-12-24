@@ -57,7 +57,11 @@ export async function tellBudgetPause(
         channelId: root.channelId,
         threadId: root.threadId,
         author: { type: "agent", agentId: answers.agentId, runId: null, hop: 0, stretchId: null },
-        body: `${agent.name} paused this work · monthly budget at ${values.percent}%. It picks up when the budget renews, or sooner if it goes up.`,
+        body: serverText(
+          await personLocale(db, root.authorType === "person" ? root.authorUserId : null),
+          "chat.body.usage_paused_budget",
+          values,
+        ),
         meta: { ...bodyCode("usage_paused_budget", values), budgetPause: { agentId: agent.id } },
       });
       if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(m));

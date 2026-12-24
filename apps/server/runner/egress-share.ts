@@ -8,7 +8,7 @@ import {
   type MachineRequest,
   STREAM_CLOSE,
 } from "@agenteschat/adapters/machine-protocol";
-import { onOwnNetwork, publicAddress } from "./egress";
+import { dialAny, onOwnNetwork, publicAddress } from "./egress";
 import { RunnerError } from "./errors";
 import type { DataSocket } from "./streams";
 
@@ -71,7 +71,7 @@ export class EgressShare {
     let tcp: Socket | null = null;
     let data: DataSocket | null = null;
     try {
-      tcp = await this.reach(found[0] as string, req.port);
+      tcp = await this.reach(found, req.port);
       data = await dialData(streamId);
     } catch (error) {
       this.open--;
@@ -82,21 +82,10 @@ export class EgressShare {
     return { connected: true };
   }
 
-  private reach(address: string, port: number): Promise<Socket> {
-    return new Promise((resolve, reject) => {
-      const socket = (this.o.connect ?? ((h, p) => tcpConnect({ host: h, port: p })))(address, port);
-      const timer = setTimeout(() => {
-        socket.destroy();
-        reject(new RunnerError("not_found", "The site didn't answer in time"));
-      }, this.limits.connectMs);
-      socket.once("connect", () => {
-        clearTimeout(timer);
-        resolve(socket);
-      });
-      socket.once("error", () => {
-        clearTimeout(timer);
-        reject(new RunnerError("not_found", "The site refused the connection"));
-      });
+  private reach(addresses: string[], port: number): Promise<Socket> {
+    const connect = this.o.connect ?? ((h: string, p: number) => tcpConnect({ host: h, port: p }));
+    return dialAny(addresses, port, connect, this.limits.connectMs).catch((error: Error) => {
+      throw new RunnerError("not_found", error.message);
     });
   }
 

@@ -417,8 +417,26 @@ describe("the controller's untried verdict", () => {
     expect(d).toMatchObject({ outcome: "continue", rule: "untried" });
     expect(d.nudge).toContain("the web: `web_search`");
     expect(d.nudge).toContain("find_tools(search the web)");
-    expect(await decideTurnEnd(turn("untried", 1, 1))).toMatchObject({ outcome: "done", rule: "untried_cap" });
-    expect(await decideTurnEnd(turn("untried", 2, 9))).toMatchObject({ outcome: "done", rule: "untried_cap" });
+    // Out of tries: told once to take its own step or hand the person's over, then its question is the card; a
+    // routine's give-up ends as it is.
+    const out = await decideTurnEnd(turn("untried", 1, 1));
+    expect(out).toMatchObject({ outcome: "continue", rule: "ask" });
+    expect(out.nudge).toContain("If the next step is your own");
+    expect(out.nudge).toContain("in the language they write in");
+    const told = { ...turn("untried", 2, 9), state: advance({ count: 2, executedAtNudge: 9 }, out, 9) };
+    expect(await decideTurnEnd(told)).toMatchObject({ outcome: "ask_card", rule: "ask_card" });
+    expect(await decideTurnEnd({ ...told, state: { ...told.state, askPending: false } })).toEqual({
+      outcome: "done",
+      rule: "cap",
+    });
+    expect(await decideTurnEnd({ ...turn("untried", 1, 2), kind: "routine" })).toMatchObject({
+      outcome: "done",
+      rule: "untried_cap",
+    });
+    expect(await decideTurnEnd({ ...turn("untried", 1, 1), relayed: true })).toMatchObject({
+      outcome: "done",
+      rule: "untried_cap",
+    });
     expect(await decideTurnEnd(turn("done"))).toMatchObject({ outcome: "done", rule: "judged" });
   });
 

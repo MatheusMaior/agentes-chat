@@ -471,22 +471,28 @@ export async function profileGrantees(db: Executor, orgId: string, profileId: st
   return rows.map((r) => r.agentId);
 }
 
-/** The profiles an agent is granted (live ones), oldest grant first. */
-export async function agentBrowserProfiles(db: Executor, orgId: string, agentId: string) {
-  return db
-    .select({ id: browserProfiles.id, name: browserProfiles.name, machineId: browserProfiles.machineId })
-    .from(browserProfileGrants)
-    .innerJoin(browserProfiles, eq(browserProfiles.id, browserProfileGrants.profileId))
-    .where(
-      and(
-        eq(browserProfileGrants.orgId, orgId),
-        eq(browserProfileGrants.agentId, agentId),
-        isNull(browserProfiles.deletedAt),
-        onSingleModeMachine,
-      ),
+/** The workspace's live profiles, as they stand for an agent: the ones it is granted, oldest grant first, and the others. */
+export async function browserProfilesFor(db: Executor, orgId: string, agentId: string) {
+  const rows = await db
+    .select({
+      id: browserProfiles.id,
+      name: browserProfiles.name,
+      machineId: browserProfiles.machineId,
+      grantedAt: browserProfileGrants.createdAt,
+    })
+    .from(browserProfiles)
+    .leftJoin(
+      browserProfileGrants,
+      and(eq(browserProfileGrants.profileId, browserProfiles.id), eq(browserProfileGrants.agentId, agentId)),
     )
+    .where(and(eq(browserProfiles.orgId, orgId), isNull(browserProfiles.deletedAt), onSingleModeMachine))
     .orderBy(asc(browserProfileGrants.createdAt));
+  return { granted: rows.filter((r) => r.grantedAt), others: rows.filter((r) => !r.grantedAt) };
 }
+
+/** The profiles an agent is granted (live ones), oldest grant first. */
+export const agentBrowserProfiles = async (db: Executor, orgId: string, agentId: string) =>
+  (await browserProfilesFor(db, orgId, agentId)).granted;
 
 /**
  * "Pedir mais um perfil": a person who can't grant asks the people who can (`manage_connectors`) to give the agent
@@ -745,6 +751,7 @@ export function profileControlRow(
     requestedForUserId: holder.userId,
     controllerUserId: holder.userId,
     seatUserId: null,
+    callId: null,
     note: null,
     expiresAt: p.heldUntil,
     pageReadAt: null,

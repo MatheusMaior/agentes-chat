@@ -1,9 +1,12 @@
 import type { TFunction } from "i18next";
-import type { AgentStatusLine, WorkView } from "../api/types";
+import type { AgentStatusLine, Message, WorkView } from "../api/types";
+import type { MessageReceipt } from "../realtime/receipts";
+import type { LiveRun } from "../realtime/streams";
 import { runErrorText } from "./errors";
 import { formatTime, keepWhole, lowerFirst } from "./format";
 import { plainLines } from "./markdown";
 import { usageWhen } from "./plan-usage";
+import { replyOf } from "./reply";
 
 /**
  * Long work (ADR 0121), the same on every app: the line under the agent's "Vou cuidar disso" (WorkLine on web, its
@@ -174,7 +177,11 @@ export function handedLine(t: TFunction, w: WorkView, c: WorkLineContext): Hande
   );
   const out = { tone: base.tone, stop: base.stop, result: base.result, question: base.question };
   if (w.status === "done") return { ...out, state: say("work.handed.ready"), facts: [took] };
-  if (w.status === "failed") return { ...out, state: say("work.handed.failed"), facts: [], why: handedWhy(t, w) };
+  if (w.status === "failed") {
+    // An ordinary job's report has the full reason. Hand-offs can fold their report into this line.
+    const why = w.how !== "handed" && w.resultMessageId ? "" : handedWhy(t, w);
+    return { ...out, state: say("work.handed.failed"), facts: [], why };
+  }
   if (w.status === "canceled") return { ...out, state: say("work.handed.stopped"), facts: [took] };
   if (base.tone === "queued") return { ...out, state: say("work.handed.queued"), facts: [] };
   const mine = Boolean(c.meId && w.requestedByUserId === c.meId);
@@ -257,13 +264,190 @@ export function handedReportsShown(
   return new Set(rows.flatMap((r) => (reports.has(r.id) && !workContinuable(r.meta) ? [r.id] : [])));
 }
 
-/** Held on a person's answer or approval, whose card is in its thread: its line opens the thread, whatever else does. */
+/** Keep replies beside the job, including a preview before a question. A thread is a separate action. */
+export const replyToWorkHere = (m: Pick<Message, "threadId" | "longWork" | "meta">) =>
+  !m.threadId &&
+  Boolean(
+    (m.longWork && !m.longWork.threadId) ||
+      m.meta?.workReply === true ||
+      m.meta?.workEnd ||
+      (m.meta?.replyTo && (m.meta.questionId || m.meta.approvalId || m.meta.secretRequestId)),
+  );
+
+/** A thread the asker chose on a work card. Older jobs only sent progress there and still report in the main chat. */
+export const inWorkThread = (work: WorkView | null | undefined) =>
+  Boolean(
+    work &&
+      work.how !== "handed" &&
+      work.homeThreadId === work.anchorMessageId &&
+      work.threadId === work.anchorMessageId,
+  );
+
+/** Only the asker's live card can move. Show the return action at the root inside the chosen thread. */
+export function workThreadAction(
+  work: WorkView,
+  viewer: string | null | undefined,
+  inside: boolean,
+  hasHistory = false,
+) {
+  if (!viewer || viewer !== work.requestedByUserId || !work.runId || work.how === "handed" || workIsOver(work))
+    return null;
+  if (inside ? !inWorkThread(work) : work.homeThreadId || work.threadId) return null;
+  return {
+    runId: work.runId,
+    inThread: !inside,
+    label: inside ? "work.backToMain" : hasHistory ? "work.continueInThisThread" : "work.continueInThread",
+  } as const;
+}
+
+/**
+ * A saved page, a second device, or an older page joined while the move was in flight can still
+ * contain the original card. The anchor tells us exactly which open requests now live in its thread.
+ * Earlier decisions, local drafts and other work (even with the same question) stay where they are.
+ */
+export function withoutMovedRequests(list: Message[]) {
+  const pending = new Set<string>();
+  const runs = new Set<string>();
+  for (const { longWork: work } of list) {
+    if (!work || !inWorkThread(work) || workIsOver(work)) continue;
+    if (work.runId) runs.add(work.runId);
+    if (work.question?.messageId) pending.add(work.question.messageId);
+    if (work.approval?.messageId) pending.add(work.approval.messageId);
+  }
+  if (!runs.size && !pending.size) return list;
+  return list.filter((m) => {
+    if (m.local || m.threadId) return true;
+    if (pending.has(m.id)) return false;
+    if (!m.agentRunId || !runs.has(m.agentRunId)) return true;
+    const { question, secretRequest } = m.meta ?? {};
+    return !(
+      (question && typeof question === "object" && "status" in question && question.status === "open") ||
+      (secretRequest &&
+        typeof secretRequest === "object" &&
+        "status" in secretRequest &&
+        secretRequest.status === "pending")
+    );
+  });
+}
+
+/** The main card already links to this exact request. Don't repeat it above the other composer. */
+export function visibleRequestIds(message: Pick<Message, "id" | "longWork">, inside: boolean) {
+  const w = message.longWork;
+  const linked = !inside && w && inWorkThread(w) && workDestination(w).pending;
+  return linked ? [message.id, linked] : [message.id];
+}
+
+/** Where to follow a job. Never invent a thread from its anchor. Pending cards take priority over progress. */
+export function workDestination(w: WorkView, inside = false) {
+  const question = w.state === "waiting_input" ? w.question?.messageId : null;
+  const approval = w.state === "waiting_approval" ? w.approval?.messageId : null;
+  const pending = question || approval || null;
+  return {
+    threadId: w.threadId,
+    messageId: pending ?? (w.threadId ? null : w.anchorMessageId),
+    label:
+      w.threadId && !inside
+        ? "work.openThread"
+        : question
+          ? "work.viewQuestion"
+          : approval
+            ? "work.viewApproval"
+            : "issues.openConversation",
+    pending,
+  } as const;
+}
+
+/**
+ * Name an offscreen question by its own job, even if the agent just finished a different one.
+ * Only reuse the title shown on a loaded progress card in this conversation. A missing or stale
+ * association keeps the generic label. Never infer it from the agent, the latest job or the text.
+ */
+export function questionWorkTitle(
+  rows: readonly Pick<Message, "id" | "channelId" | "threadId" | "meta" | "longWork">[],
+  ask: { id: string; kind: string; agentId: string } | null | undefined,
+  threadId: string | null = null,
+): string | null {
+  if (ask?.kind !== "question") return null;
+  const card = rows.find((m) => m.threadId === threadId && m.meta?.questionId === ask.id);
+  if (!card || card.meta?.confidential) return null;
+  for (const row of rows) {
+    const w = row.longWork;
+    if (
+      w?.question?.messageId === card.id &&
+      w.status === "live" &&
+      w.state === "waiting_input" &&
+      w.agentId === ask.agentId &&
+      w.channelId === card.channelId &&
+      w.anchorMessageId === row.id &&
+      row.channelId === card.channelId &&
+      !row.meta?.confidential &&
+      row.threadId === threadId &&
+      w.threadId === threadId &&
+      w.homeThreadId === threadId
+    )
+      return w.title.replace(/\s+/g, " ").trim() || null;
+  }
+  return null;
+}
+
+/** Held on a person's answer or approval. */
 export const workWaitsOnPerson = (w: Pick<WorkView, "state">) =>
   w.state === "waiting_input" || w.state === "waiting_approval";
 
 /** A work that ended (done, failed or stopped): its anchor is dimmed and keeps no promise. */
 export const workIsOver = (w: Pick<WorkView, "status">) =>
   w.status === "done" || w.status === "failed" || w.status === "canceled";
+
+/** A long work the conversation's last row speaks for: its run as that row reads one, and the card its "Ver" opens. */
+export interface WorkBelow extends LiveRun {
+  anchorId: string;
+}
+
+/**
+ * The works at work whose card is no longer the conversation's last message (`rows`, oldest first): what was said after
+ * it pushed it up, so the last row says they work, as for any run (ADR 0121, addendum of 2026-12-22). By the messages'
+ * order and never by what is on screen: a row that came and went with the scroll would move the conversation. One per
+ * agent, its newest, and none for an agent whose run here (`runs`) already has that row. One that waits has its own
+ * card, and one that went on in a thread shows in that thread.
+ */
+export function worksBelow(
+  t: TFunction,
+  rows: readonly Pick<Message, "id" | "longWork">[],
+  threadId: string | null,
+  runs: readonly Pick<LiveRun, "agentId" | "status">[],
+  runOf: (runId: string) => LiveRun | undefined,
+): WorkBelow[] {
+  const taken = new Set(
+    runs.flatMap((r) =>
+      r.status === "thinking" || r.status === "queued" || r.status === "running" ? [r.agentId] : [],
+    ),
+  );
+  const out: WorkBelow[] = [];
+  for (let i = rows.length - 2; i >= 0; i--) {
+    const w = rows[i]?.longWork;
+    if (w?.status !== "live" || w.state !== "working" || !w.runId || w.homeThreadId !== threadId) continue;
+    if (taken.has(w.agentId)) continue;
+    taken.add(w.agentId);
+    const since = Date.parse(w.startedAt);
+    const run = runOf(w.runId);
+    out.push({
+      ...run,
+      // Between calls, and before this app hears the run: that it works, in a word that fits a phone.
+      intent: run?.intent ?? loose(t)("work.handed.working"),
+      runId: w.runId,
+      agentId: w.agentId,
+      channelId: w.channelId,
+      threadId,
+      // Never "writing…": its report comes whole, and it writes between its calls all along.
+      status: "thinking",
+      // The card's own time.
+      startedAt: since,
+      workingSince: since,
+      anchorId: w.anchorMessageId,
+    });
+  }
+  return out;
+}
 
 /**
  * The anchor's words once the work is over: the promise of the next update goes, since the line under it now says how
@@ -280,7 +464,7 @@ export function workAnchorBody(body: string, w: WorkView) {
  * A work's end posted home after its AI provider failed (`meta.workEnd`): Continuar goes on from there, once (ADR 0121).
  * Null for any other message or once it was continued.
  */
-export function workContinuable(meta: Record<string, unknown> | undefined): { continuedRunId: string | null } | null {
+export function workContinuable(meta: Record<string, unknown> | undefined) {
   const end = meta?.workEnd as
     | { status?: unknown; errorCode?: unknown; errorParams?: { provider?: unknown }; continuedRunId?: unknown }
     | undefined;
@@ -288,7 +472,63 @@ export function workContinuable(meta: Record<string, unknown> | undefined): { co
   // `run.our_error` with a provider: it failed there on the server's own key (`providerFailure` in the engine).
   if (!end.errorCode.startsWith("run.provider_") && !(end.errorCode === "run.our_error" && end.errorParams?.provider))
     return null;
-  return { continuedRunId: typeof end.continuedRunId === "string" ? end.continuedRunId : null };
+  return { code: end.errorCode, continuedRunId: typeof end.continuedRunId === "string" ? end.continuedRunId : null };
+}
+
+/** Who asked for a stopped job, even when its report is at the top level or the thread's root belongs to
+ * someone else. The server checks the person again. Only a report and its own work card identify the asker. */
+export function workRequester(report: Message, loaded: readonly Message[]) {
+  const end = report.meta?.workEnd as { id?: unknown; status?: unknown } | undefined;
+  if (
+    report.author.type !== "agent" ||
+    !report.agentRunId ||
+    typeof end?.id !== "string" ||
+    (end.status !== "failed" && end.status !== "canceled")
+  )
+    return null;
+  const request = replyOf(report.meta);
+  if (
+    request &&
+    !request.deleted &&
+    request.author.type === "person" &&
+    request.author.id &&
+    (request.threadId ?? null) === (report.threadId ?? null)
+  )
+    return request.author.id;
+  for (const m of loaded) {
+    const job = m.longWork;
+    if (
+      job &&
+      m.channelId === report.channelId &&
+      job.id === end.id &&
+      job.agentId === report.author.id &&
+      job.resultMessageId === report.id
+    )
+      return job.requestedByUserId;
+  }
+  return null;
+}
+
+/** A visible end owns the recovery action for its run, even after Continue was used. */
+export function workFailuresShown(rows: readonly Pick<Message, "author" | "agentRunId" | "meta" | "local">[]) {
+  let shown: Set<string> | undefined;
+  for (const row of rows) {
+    if (row.local || row.author.type !== "agent" || !row.agentRunId || !workContinuable(row.meta)) continue;
+    shown ??= new Set();
+    shown.add(row.agentRunId);
+  }
+  return shown;
+}
+
+/** Don't offer to start over under a request that already has a Continue action. Keep other agents' failures,
+ * including a later run of the same agent. Never alter the live state: paging the report out restores the receipt. */
+export function receiptBesideWork(receipt: MessageReceipt | undefined, shown: ReadonlySet<string> | undefined) {
+  if (!receipt?.runOf || !shown || receipt.byAgent) return receipt;
+  const { runOf } = receipt;
+  const agents = receipt.agents.filter(([id, phase]) => phase !== "failed" || !shown.has(runOf[id] ?? ""));
+  if (agents.length === receipt.agents.length) return receipt;
+  // Bystanders alone would now read as “nobody picked this up”.
+  return agents.some(([, phase]) => phase !== "seen") ? { ...receipt, agents } : undefined;
 }
 
 /** How far along its plan is: "2 de 5". Null without a plan. */
@@ -379,7 +619,13 @@ export function blockedText(
 function errorWords(t: TFunction, code: unknown, params?: unknown) {
   if (typeof code !== "string" || !code) return "";
   const values = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
-  return lowerFirst((runErrorText(t, code, values) ?? "").replace(/\.$/, ""));
+  // A provider interruption already offers Continue here. Do not tell the reader to send the request again.
+  const specific = code.startsWith("run.provider_")
+    ? loose(t)(`work.failure.${code.slice(4)}`, { ...values, defaultValue: "" })
+    : "";
+  const reason = specific || runErrorText(t, code, values) || "";
+  // Older reports and folded cards can lack the provider name or other interpolation values.
+  return /\{\{[^{}]+\}\}/.test(reason) ? "" : lowerFirst(reason.replace(/\.$/, ""));
 }
 
 /**
@@ -398,7 +644,10 @@ export function workEndBody(
     errorCode?: unknown;
     errorParams?: unknown;
     lastUpdate?: unknown;
+    continuedRunId?: unknown;
   };
+  if (code === "work_end_failed" && typeof e.continuedRunId === "string" && e.continuedRunId)
+    return say("work.resumed");
   const why = errorWords(t, e.errorCode, e.errorParams);
   const name = typeof params.byName === "string" ? params.byName : "";
   const key =

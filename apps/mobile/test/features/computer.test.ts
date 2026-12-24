@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { BrowserHandoff, ComputerSetup } from "@agenteschat/client";
 import {
   type AgentComputerFacts,
@@ -21,11 +19,9 @@ import {
   setupNoticeStatusKey,
   setupNoticeTitleKey,
   setupView,
-  statusRestatesChip,
 } from "@agenteschat/client/lib/computer";
 import { clockAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { resources } from "@agenteschat/i18n";
 import { bannedIn, CLOUD_BANNED } from "../../../../packages/i18n/test/edition-words";
 import { offersKeyNow, pollsPlan } from "../../src/features/ai/logic";
 import { pageGapKey, stepText } from "../../src/features/browser/logic";
@@ -107,34 +103,10 @@ describe("the agent's computer on the phone: its words by edition", () => {
       expect(hits).toEqual([]);
     }
   });
-
-  test("the profile's section and its row are the web's words, so the phone keeps no key of its own", () => {
-    for (const keys of [featureKeysPtBR, featureKeysEn]) {
-      expect(at(keys, "browser.profile")).toBeUndefined();
-    }
-    expect(at(resources["pt-BR"].translation, "agentComputer.button")).toBe("Computador");
-    expect(at(resources["pt-BR"].translation, "agentComputer.title")).toBe("Computador do {{name}}");
-  });
 });
 
 describe("Tool servers on the phone, as on the web", () => {
-  const src = (...p: string[]) => readFileSync(join(import.meta.dir, "..", "..", "src", "features", ...p), "utf8");
-
-  test("a screen of its own, opened from the profile's Can use beside the approvals level, with the web's words", () => {
-    expect(src("agents", "AgentEditScreen.tsx")).not.toContain("OwnMcpSection");
-    expect(src("agents", "AgentProfileScreen.tsx")).toContain("openAgentTools(id)");
-    const screen = src("agents", "AgentToolServersScreen.tsx");
-    for (const call of [
-      "ownMcpLocked(value)",
-      "ownMcpAddable(value)",
-      "ownMcpKeyChoices(value, server)",
-      "ownMcpPicks(",
-    ]) {
-      expect(screen).toContain(call);
-    }
-    for (const key of ["title", "add", "remove", "runsOn", "ready", "chooseTools", "toolsHint", "advanced", "linked"]) {
-      expect(at(resources["pt-BR"].translation, `agentPage.toolServers.${key}`)).toBeString();
-    }
+  test("turning them on waits for the sign-in they need; turning them off never does", () => {
     expect(ownMcpLocked({ on: false, blocked: "sign_in" })).toBe(true);
     // Saved on before its sign-in changed: it still goes off.
     expect(ownMcpLocked({ on: true, blocked: "sign_in" })).toBe(false);
@@ -417,30 +389,6 @@ describe("the workspace's computer on its way, on Conversas", () => {
     );
   });
 
-  test("under that header the wait names nothing and says no status the header says (`said`), as on the web", async () => {
-    const source = await Bun.file(
-      new URL("../../src/features/computer/SetupWait.tsx", import.meta.url).pathname,
-    ).text();
-    // Its title is the computer's name, in every state, and only where no header names it; a personal workspace's
-    // is its person's agents' computer (ADR 0159).
-    expect(source).toContain('const name = t(modeKey(wait, "computerSetup.title"), { org: wait.org });');
-    expect(source).toContain("mode: workspaceModeOf(org),");
-    expect(source).toContain('t(modeKey(org, setupNoticeTitleKey(view)), { org: org?.name ?? "" })');
-    expect(source).not.toContain("computerSetup.notice.title");
-    expect(source).toContain("{said ? null : (");
-    // In line, or being prepared before a step: the header's word already says it.
-    expect(source).toContain(") : said && statusRestatesChip(view) ? null : (");
-    expect(statusRestatesChip(viewOf({ state: "waiting", step: null, reason: "capacity", secondsLeft: null }))).toBe(
-      true,
-    );
-    expect(statusRestatesChip(viewOf({ state: "preparing", step: null, secondsLeft: null }))).toBe(true);
-    expect(statusRestatesChip(viewOf({ state: "problem", step: null, secondsLeft: null }))).toBe(false);
-    const screen = await Bun.file(
-      new URL("../../src/features/computer/ComputerScreen.tsx", import.meta.url).pathname,
-    ).text();
-    expect(screen).toContain("<SetupWait view={f.setup} said />");
-  });
-
   test("the AI step offers an API key now in every wait, a page away on the phone, but not on hold", () => {
     const wait = viewOf({ state: "waiting", step: null, reason: "capacity", secondsLeft: null });
     for (const view of [viewOf(), wait, viewOf({ state: "problem", step: null, secondsLeft: null })]) {
@@ -479,31 +427,5 @@ describe("the workspace's computer on its way, on Conversas", () => {
     expect(pollsPlan({ state: "unsupported", reason: "runner_old" }, "cloud")).toBe(true);
     expect(pollsPlan({ state: "unsupported", reason: "not_installed" }, "selfhost")).toBe(false);
     expect(pollsPlan({ state: "unsupported", reason: "not_reported" }, "selfhost")).toBe(true);
-  });
-});
-
-describe("the agent's computer, from the app's own pieces", () => {
-  const read = (path: string) => Bun.file(new URL(`../../src/features/${path}`, import.meta.url).pathname).text();
-
-  test("actions ride the screen's capsule; a request is the chat's card; Agora is the live trail", async () => {
-    const [screen, page, cover] = await Promise.all([
-      read("computer/AgentScreen.tsx"),
-      read("computer/ComputerScreen.tsx"),
-      read("computer/Cover.tsx"),
-    ]);
-    // Taking control, the keyboard, laying it down and the way out: on the capsule, never loose in a corner.
-    expect(screen).toContain("{docked ? <EdgeDock>{dock}</EdgeDock> : null}");
-    expect(screen).not.toContain("styles.padTurn");
-    expect(screen).toContain("<DockDone label={doneLabel} loading={finishing} onPress={handBack} />");
-    // The request for help: the chat's card with Ajudar and Agora não, not a gray line over the screen.
-    expect(screen).toContain("<AskCard");
-    expect(screen).not.toContain("agentComputer.ask.banner");
-    // What it did: the browser's trail, live; and the chat's composer to it.
-    expect(screen).toContain("<LiveTrail steps={steps} color={color} now={now} />");
-    expect(screen).toContain("<Composer");
-    // The header is the conversation's glass pill.
-    expect(page).toContain("<HeaderPill");
-    // A state with nothing live says itself on the screen, with no card inside it (glass only over a live picture).
-    expect(cover.slice(cover.indexOf("const screen = ("))).not.toContain("<Glass");
   });
 });

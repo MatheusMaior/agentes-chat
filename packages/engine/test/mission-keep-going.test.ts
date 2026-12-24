@@ -17,9 +17,7 @@ import {
   pauseMission,
   postPersonMessage,
   resumeMission,
-  STRETCH,
   startMission,
-  stretchCardOf,
   updatePlan,
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
@@ -254,7 +252,7 @@ describe("a mission keeps going between people's messages", () => {
     expect(await keepGoingBlocker(f.db, await missionRow())).toBeNull();
   });
 
-  test("its own wake-ups count in a stretch: past the limit, the pause card instead, even while the plan keeps changing", async () => {
+  test("its own wake-ups go on while the plan keeps changing: no count holds them, no pause card", async () => {
     await agentMission({ reply: () => ({ chunks: ["ok"] }) });
     const view = await createMission(md(), f.owner.id, f.org.id, {
       agentId: f.agent.id,
@@ -266,8 +264,8 @@ describe("a mission keeps going between people's messages", () => {
     await startMission(md(), f.owner.id, f.org.id, view.id);
     await drainOutbox(f.db, f.handlers);
     let woke = 0;
-    for (let i = 0; i < STRETCH.unattendedRuns + 2; i++) {
-      // A plan that changes on every wake resets the stuck guard: only the stretch holds it.
+    for (let i = 0; i < 12; i++) {
+      // A plan that changes on every wake resets the stuck guard.
       await updatePlan(md(), await missionRow(), {
         items: [...PLAN, { id: `again-${i}`, title: `Verificar de novo ${i}`, status: "todo" }],
         source: "executor",
@@ -276,13 +274,13 @@ describe("a mission keeps going between people's messages", () => {
       woke++;
       await drainOutbox(f.db, f.handlers);
     }
-    expect(woke).toBe(STRETCH.unattendedRuns);
+    expect(woke).toBe(12);
     expect((await missionRow()).status).toBe("active");
     await drainOutbox(f.db, f.handlers);
     const cards = (await f.db.select().from(schema.messages).where(eq(schema.messages.threadId, view.threadId))).filter(
-      (m) => stretchCardOf(m.meta)?.state === "paused",
+      (m) => String(m.meta.bodyCode ?? "").startsWith("stretch_paused"),
     );
-    expect(cards).toHaveLength(1);
+    expect(cards).toEqual([]);
   });
 
   test("waiting on a card that already asks the person, it isn't told to ask again", async () => {

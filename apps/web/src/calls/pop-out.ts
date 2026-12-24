@@ -18,14 +18,23 @@ const documentPip = (): DocumentPip | null =>
     ? ((window as { documentPictureInPicture?: DocumentPip }).documentPictureInPicture ?? null)
     : null;
 
-/** The desktop app floats its window for a call (`callFloat` in `window.__agentesDesktop`); older apps don't. */
+/**
+ * The desktop app floats its window for a call (`callFloat` in `window.__agentesDesktop`). Older apps don't, and those
+ * that say `true` could stop for good doing it with the window maximized or in full screen.
+ */
 export const desktopFloatsCalls = () =>
-  inDesktopApp() && (window as { __agentesDesktop?: { callFloat?: unknown } }).__agentesDesktop?.callFloat === true;
+  inDesktopApp() && (window as { __agentesDesktop?: { callFloat?: unknown } }).__agentesDesktop?.callFloat === 2;
 
 export type PopOutKind = "window" | "desktop" | null;
 
-/** How this device pops a call out, if it can. */
-export const popOutKind = (): PopOutKind => (desktopFloatsCalls() ? "desktop" : documentPip() ? "window" : null);
+/** How this device pops a call out, if it can. The desktop app's web view never opens the browser's window. */
+export const popOutKind = (): PopOutKind =>
+  inDesktopApp() ? (desktopFloatsCalls() ? "desktop" : null) : documentPip() ? "window" : null;
+
+const POP_OUT_EVENT = "agentes:call-pop-out";
+
+/** Pops this tab's call out from anywhere (the call page's header): run in the click, which the browser's window needs. */
+export const askPopOut = () => window.dispatchEvent(new Event(POP_OUT_EVENT));
 
 /** The size the popped-out window opens at. */
 export const POP_OUT_SIZE = { width: 360, height: 270 } as const;
@@ -95,6 +104,13 @@ export function usePopOut(inCall: boolean): PopOut {
   useEffect(() => {
     if (!inCall && (win || floating)) close();
   }, [inCall, win, floating, close]);
+
+  useEffect(() => {
+    if (!inCall || !kind) return;
+    const onAsk = () => void open().catch(() => {});
+    window.addEventListener(POP_OUT_EVENT, onAsk);
+    return () => window.removeEventListener(POP_OUT_EVENT, onAsk);
+  }, [inCall, kind, open]);
 
   // Switching tabs mid-call opens the call's window by itself, where the browser offers it.
   useEffect(() => {

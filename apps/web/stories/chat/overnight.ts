@@ -3,9 +3,8 @@ import { ADA_ID, ATLAS_ID, NOW } from "../../test/fake-api";
 import { said } from "./said";
 
 /**
- * The day's greeting's night, shared by its stories on the web (`DayGreeting.stories.tsx`) and its picture on the
- * phone (`apps/mobile/pictures`): the visit before this one, yesterday at 09:58 on the fake clock, so the first channel
- * opened greets.
+ * The day's greeting's night (`DayGreeting.stories.tsx`): the visit before this one, yesterday at 09:58 on the fake
+ * clock, so the first channel opened greets.
  */
 export const VISITED_YESTERDAY = new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() - 1, 9, 58).getTime();
 

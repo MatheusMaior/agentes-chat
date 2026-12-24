@@ -4,6 +4,11 @@ import { atHost, sentences, type Words } from "./en";
 export const ptBR: Words = {
   sentBy: (host) => (host ? atHost("Enviado pelo servidor do agentes.chat", "em", host) : "Enviado pelo agentes.chat."),
   fallback: "O botão não funcionou? Copie e cole este endereço no navegador:",
+  help: {
+    replyOrApp: ["Dúvidas? Responda a este e-mail ou use ", { b: "Fale conosco" }, " no app."],
+    app: ["Dúvidas? Use ", { b: "Fale conosco" }, " no app."],
+    write: (email) => ["Dúvidas? Escreva para ", { mail: email }, "."],
+  },
   role: { owner: "dono", member: "membro" },
   anAgent: "Um agente",
   someone: "Alguém",

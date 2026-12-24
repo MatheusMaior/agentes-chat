@@ -140,6 +140,22 @@ export function writeAwarenessUpdate(entries: readonly AwarenessEntry[]): Uint8A
   return encoding.toUint8Array(encoder);
 }
 
+/**
+ * A server frame with people's presence taken out (agents' and removals stay), for a view that shows a file outside
+ * the people in it: their names, pointers and selections are theirs. Any other frame comes back as it was.
+ */
+export function withoutPeople(frame: Uint8Array): Uint8Array {
+  if (frame[0] !== MSG_AWARENESS) return frame;
+  const decoder = decoding.createDecoder(frame);
+  decoding.readVarUint(decoder);
+  const entries = readAwarenessUpdate(decoding.readVarUint8Array(decoder));
+  return awarenessUpdateMessage(
+    writeAwarenessUpdate(
+      entries.filter((e) => e.state === null || (e.state as { user?: { kind?: unknown } }).user?.kind === "agent"),
+    ),
+  );
+}
+
 export interface ReadContext {
   doc: Y.Doc;
   awareness: Awareness;

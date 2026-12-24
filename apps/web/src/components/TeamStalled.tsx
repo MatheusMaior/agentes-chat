@@ -10,8 +10,8 @@ import "./no-ai.css";
 
 /**
  * Above #general's composer: the agents whose work waits on their monthly budget, so a stall that started in a DM
- * between agents is seen where the team reads. Who manages agents raises it from here: the agent's budget, or Uso for
- * several.
+ * between agents is seen where the team reads. Who manages agents raises it from here: the agent's budget, or Consumo
+ * for several.
  */
 export function TeamStalledBanner() {
   const { t } = useTranslation();
@@ -28,7 +28,11 @@ export function TeamStalledBanner() {
           params: { orgId: org.id, agentId: first.id },
           search: { tab: "settings", sec: "budget" },
         })
-      : void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "usage" } });
+      : void navigate({
+          to: "/org/$orgId/settings/$section",
+          params: { orgId: org.id, section: "usage" },
+          search: { tab: "usage" },
+        });
   return (
     <Notice
       icon="pause"

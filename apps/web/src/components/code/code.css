@@ -185,25 +185,38 @@
   text-align: center;
   text-wrap: balance;
 }
-/* The mode's name and its Beta mark on one line, in the middle (the name is one short line, so the mark sits on it). */
 .code-mid__head {
   display: flex;
-  align-items: center;
   justify-content: center;
-  gap: 20px;
 }
-/* Opening the home: the agent builds itself (`CodeHomeAgent`) while its words rise into place under it, the title
-   first, then the field, overlapping by less each time; nothing waits for the build and the field
-   takes the caret at once. Until the home knows its agent (their place depends on it) the words wait, unseen. */
-.code-mid:not(.is-in) > :not(.code-agent) {
-  opacity: 0;
+.code-mid__transition {
+  margin: 0;
+  color: var(--muted);
+  text-align: center;
+  text-wrap: balance;
+  font-size: var(--text-sm);
+  line-height: 1.5;
 }
+.code-mid__transition a {
+  color: var(--ink2);
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-underline-offset: 0.2em;
+}
+.code-mid__transition a:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+.code-mid:not(.is-in) {
+  align-items: center;
+}
+/* The title and field rise into place with the agent. A pending request still shows the loading state. */
 @media (prefers-reduced-motion: no-preference) {
   .code-mid.is-in > .code-mid__head {
     --rise: 10px;
     animation: code-rise 520ms cubic-bezier(0.2, 0.8, 0.2, 1) 120ms both;
   }
-  .code-mid.is-in > :is(.code-start, .code-mid__none) {
+  .code-mid.is-in > :is(.code-start, .code-mid__none, .code-mid__transition) {
     --rise: 6px;
     animation: code-rise 460ms cubic-bezier(0.2, 0.8, 0.2, 1) 240ms both;
   }
@@ -377,20 +390,6 @@
     opacity: 0;
     transform: translate(-20%, 360px) rotate(26deg);
   }
-}
-/* Beta, as a tag of the title's own: its face in capitals, on a line of the info color, the sky showing through. */
-.code-mid__beta {
-  align-self: center;
-  padding: 3px 7px 2px;
-  border: 1.5px solid color-mix(in srgb, var(--info) 45%, transparent);
-  border-radius: 6px;
-  color: var(--info);
-  font-family: var(--font-brand);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  line-height: 16px;
-  text-transform: uppercase;
 }
 /* The title in the brand's face, in today's title box (40 tall), so the field stays where it is; the question under it. */
 .code-mid__t--brand {
@@ -1286,6 +1285,32 @@ html:not([data-pointer]) .code-tabs :is(.code-tabs__tab, .code-tabs__open):focus
   .code-list {
     display: none;
   }
+  /* Keep the session links reachable below the home when the two columns no longer fit. */
+  .code[data-home] {
+    grid-template-rows: minmax(0, 1fr) auto;
+    row-gap: var(--space-2);
+  }
+  .code[data-home] .code-list:not(:has(.code-list__empty)) {
+    display: flex;
+    grid-row: 2;
+    max-height: 30dvh;
+  }
+  .code[data-home] :is(.code-row--new, .code-list__new) {
+    display: none;
+  }
+  .code-mid {
+    width: min(820px, calc(100% - var(--space-6)));
+  }
+  .code-start__hint {
+    display: none;
+  }
+  .code-start__opts {
+    justify-content: space-between;
+  }
+  .code-select {
+    min-width: 0;
+    max-width: 100%;
+  }
   /* Stacked, the 8 of the gutter they lose stays between them. */
   .code-panes {
     flex-direction: column;
@@ -1663,91 +1688,4 @@ html:not([data-pointer]) .code-tree__row:focus-visible {
 }
 .code-tree__row > .code-vcs__letter {
   margin-left: auto;
-}
-
-/* The beta notice (`CodeBetaDialog`): the home's sky and its title's block at the top, then what the mode is as a
-   diff. Its pieces come in one after another, the block first. */
-.ac-dialog.code-beta {
-  overflow: hidden;
-}
-.code-beta__hero {
-  position: relative;
-  height: 168px;
-  overflow: hidden;
-  display: grid;
-  place-items: center;
-}
-.code-beta__hero > .code-title {
-  position: relative;
-  margin-top: 12px;
-}
-.code-beta__hero .code-mid__t {
-  margin: 0;
-}
-/* On the sky: white, whatever the theme. */
-.code-beta__close {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  z-index: 1;
-}
-.code-beta__lede {
-  padding: 20px var(--dialog-pad) 8px;
-}
-.code-beta__title {
-  margin: 0 0 6px;
-  font-size: 22px;
-  font-weight: 650;
-  line-height: 28px;
-  letter-spacing: -0.01em;
-}
-.code-beta__text {
-  margin: 0;
-  color: var(--muted);
-  text-wrap: pretty;
-}
-.code-beta__diff {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.code-beta__diff li {
-  display: flex;
-  gap: 10px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  font-size: var(--text-md);
-  line-height: 20px;
-}
-.code-beta__diff li > span {
-  flex: none;
-  width: 10px;
-  font-family: var(--font-mono);
-  font-variant-ligatures: none;
-  font-weight: 700;
-}
-.code-beta__diff li[data-kind="add"] {
-  background: color-mix(in srgb, var(--ok) 12%, transparent);
-}
-.code-beta__diff li[data-kind="add"] > span {
-  color: var(--ok);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .code-beta__hero .code-block--add {
-    animation: code-drop 640ms 260ms both;
-  }
-  .code-beta__lede > p,
-  .code-beta__diff > li {
-    animation: code-beta-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-    animation-delay: calc(700ms + var(--step, 0) * 90ms);
-  }
-}
-@keyframes code-beta-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
 }

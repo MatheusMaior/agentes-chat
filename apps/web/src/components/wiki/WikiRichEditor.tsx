@@ -1,7 +1,19 @@
 import type { WikiPageSummary } from "@agenteschat/client";
-import { Button, Icon, type IconName, Kbd, Menu, MenuItem, modKey, placeList, useLocked } from "@agenteschat/ui";
+import {
+  Button,
+  Icon,
+  type IconName,
+  Kbd,
+  Menu,
+  MenuItem,
+  modKey,
+  pastedFiles,
+  placeList,
+  useLocked,
+} from "@agenteschat/ui";
 import {
   type ClipboardEvent,
+  type FormEvent,
   forwardRef,
   type KeyboardEvent,
   type MouseEvent,
@@ -14,7 +26,16 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { markdownFromRich, pastedHtml, pastedText, richFromMarkdown, wikiLinkHtml } from "@/lib/wiki-rich";
+import {
+  markdownFromRich,
+  pastedHtml,
+  pastedText,
+  richFromMarkdown,
+  typedBlock,
+  typedMark,
+  wikiLinkHtml,
+} from "@/lib/wiki-rich";
+import "@/pages/wiki.css";
 
 /** What the editor hands its page: the text as Markdown now (saving reads it), and the caret. */
 export interface WikiRichEditorHandle {
@@ -23,7 +44,7 @@ export interface WikiRichEditorHandle {
 }
 
 type Kind = "p" | "h2" | "h3" | "ul" | "ol" | "task" | "table" | "call" | "code" | "quote";
-type Command = Kind | "bold" | "italic" | "strike" | "link" | "rule";
+type Command = Kind | "h4" | "bold" | "italic" | "strike" | "link" | "rule";
 
 /** The blocks of the "/" menu and of the toolbar's selector: what each is called and does. */
 /** A block's name in `wiki.rich.blocks`. */
@@ -120,6 +141,43 @@ const exec = (command: string, value?: string) => {
   if (typeof document.execCommand === "function") document.execCommand(command, false, value);
 };
 
+/** The block element the caret's line is in (the text itself when the browser left words straight in it). */
+function blockAt(node: Node, root: HTMLElement): HTMLElement {
+  const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
+  const block = el?.closest("p,div,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,th,aside");
+  return block instanceof HTMLElement && root.contains(block) && block !== root ? block : root;
+}
+
+/** The words from the start of the caret's line to the caret, and the range they span. */
+function lineBefore(root: HTMLElement): { block: HTMLElement; range: Range; text: string } | null {
+  const sel = getSelection();
+  if (!sel?.rangeCount || !sel.isCollapsed) return null;
+  const caret = sel.getRangeAt(0);
+  const block = blockAt(caret.startContainer, root);
+  const range = document.createRange();
+  range.setStart(block, 0);
+  range.setEnd(caret.startContainer, caret.startOffset);
+  return { block, range, text: range.toString() };
+}
+
+/** A task's box at the start of `li`, with the caret after it. */
+function addBox(li: HTMLElement) {
+  li.classList.add("md__task");
+  let tick = li.querySelector<HTMLElement>(":scope > .md__task-box");
+  if (!tick) {
+    tick = document.createElement("span");
+    tick.className = "md__task-box";
+    tick.contentEditable = "false";
+    li.prepend(tick);
+  }
+  const sel = getSelection();
+  const at = document.createRange();
+  at.setStartAfter(tick);
+  at.collapse(true);
+  sel?.removeAllRanges();
+  sel?.addRange(at);
+}
+
 /**
  * The wiki's visual editor: the page as it reads, editable in place, saved as Markdown (`@/lib/wiki-rich`). The
  * toolbar stays on top while the page scrolls (its selector names the block the caret is in; marks light up when
@@ -135,13 +193,21 @@ export const WikiRichEditor = forwardRef<
     title?: string;
     onChange: (markdown: string) => void;
     onSave: () => void;
-    pages: WikiPageSummary[];
+    /** The pages `[[` links to; without them (a task's description) there is no page link to make. */
+    pages?: WikiPageSummary[];
     label: string;
     autoFocus?: boolean;
     /** "Pedir a um agente" with the selected text (empty: the whole page). */
     onAsk?: (quote: string) => void;
+    /** What an empty text says (the wiki's own by default). */
+    placeholder?: string;
+    /** A text whose single line breaks read as breaks (a task's description), not as spaces (a page). */
+    breaks?: boolean;
   }
->(function WikiRichEditor({ value, title, onChange, onSave, pages, label, autoFocus = false, onAsk }, ref) {
+>(function WikiRichEditor(
+  { value, title, onChange, onSave, pages, label, autoFocus = false, onAsk, placeholder, breaks = false },
+  ref,
+) {
   const { t } = useTranslation();
   const locked = useLocked();
   const box = useRef<HTMLDivElement>(null);
@@ -177,7 +243,7 @@ export const WikiRichEditor = forwardRef<
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const rich = richFromMarkdown(value, { title });
+    const rich = richFromMarkdown(value, { title, breaks });
     el.innerHTML = rich.html;
     const snapshots = new Map<number, string>();
     for (const c of Array.from(el.children) as HTMLElement[])
@@ -247,6 +313,11 @@ export const WikiRichEditor = forwardRef<
 
   const run = (cmd: Command) => {
     restore();
+    apply(cmd);
+  };
+
+  /** Runs a command where the caret is now. */
+  const apply = (cmd: Command) => {
     const selected = getSelection()?.toString() ?? "";
     switch (cmd) {
       case "bold":
@@ -261,6 +332,7 @@ export const WikiRichEditor = forwardRef<
       case "p":
       case "h2":
       case "h3":
+      case "h4":
         exec("formatBlock", `<${cmd}>`);
         break;
       case "quote":
@@ -275,13 +347,8 @@ export const WikiRichEditor = forwardRef<
       case "task": {
         if (!currentLi()) exec("insertUnorderedList");
         const li = currentLi();
-        if (li && !li.classList.contains("md__task")) {
-          li.classList.add("md__task");
-          const tick = document.createElement("span");
-          tick.className = "md__task-box";
-          tick.contentEditable = "false";
-          li.prepend(tick);
-        } else if (li) {
+        if (li && !li.classList.contains("md__task")) addBox(li);
+        else if (li) {
           li.classList.remove("md__task");
           li.removeAttribute("data-done");
           li.querySelector(".md__task-box")?.remove();
@@ -328,14 +395,14 @@ export const WikiRichEditor = forwardRef<
   const q = menu?.query.trim().toLowerCase() ?? "";
   const linkOptions =
     menu?.kind === "link"
-      ? pages
+      ? (pages ?? [])
           .filter((p) => !q || p.title.toLowerCase().includes(q))
           .sort((a, b) => Number(!a.title.toLowerCase().startsWith(q)) - Number(!b.title.toLowerCase().startsWith(q)))
           .slice(0, 8)
       : [];
   const blockOptions =
     menu?.kind === "block"
-      ? BLOCKS.filter((b) =>
+      ? BLOCKS.filter((b) => b.cmd !== "link" || pages).filter((b) =>
           t(`wiki.rich.blocks.${b.key}`)
             .toLowerCase()
             .split(/\s+/)
@@ -383,7 +450,47 @@ export const WikiRichEditor = forwardRef<
     }
   };
 
-  const onInput = () => {
+  const onInput = (e: FormEvent<HTMLDivElement>) => {
+    const root = box.current;
+    if (root) {
+      // A box taken out (Backspace over it) makes its item a plain one again.
+      for (const li of Array.from(root.querySelectorAll("li.md__task")))
+        if (!li.querySelector(":scope > .md__task-box")) {
+          li.classList.remove("md__task");
+          li.removeAttribute("data-done");
+        }
+      // `**words**` and `*words*` turn bold and italic as they close.
+      const typed = e.nativeEvent as InputEvent;
+      const line = typed.inputType === "insertText" && typed.data === "*" ? lineBefore(root) : null;
+      const mark = line ? typedMark(line.text) : null;
+      const sel = getSelection();
+      const caret = sel?.rangeCount ? sel.getRangeAt(0) : null;
+      if (line && mark && caret && caret.startContainer.nodeType === 3) {
+        const node = caret.startContainer as Text;
+        const end = caret.startOffset;
+        const start = end - line.text.length + mark.at;
+        if (start >= 0) {
+          const r = document.createRange();
+          r.setStart(node, start);
+          r.setEnd(node, end);
+          sel?.removeAllRanges();
+          sel?.addRange(r);
+          exec("insertText", mark.text);
+          const after = getSelection()?.getRangeAt(0);
+          if (after) {
+            const words = document.createRange();
+            words.setStart(after.startContainer, Math.max(0, after.startOffset - mark.text.length));
+            words.setEnd(after.startContainer, after.startOffset);
+            sel?.removeAllRanges();
+            sel?.addRange(words);
+            exec(mark.mark);
+            sel?.collapseToEnd();
+            // What is typed next goes on without the mark.
+            exec(mark.mark);
+          }
+        }
+      }
+    }
     emit();
     const link = tokenAt("[[");
     const slash = link ? null : tokenAt("/");
@@ -412,6 +519,63 @@ export const WikiRichEditor = forwardRef<
       setMenu(null);
       return;
     }
+    const root = box.current;
+    const composing = e.nativeEvent.isComposing;
+    // A marker at the start of a line ("- ", "1. ", "[] ", "# ", "> ") turns the line into its block.
+    if (e.key === " " && !mod && !e.altKey && !composing && root) {
+      const line = lineBefore(root);
+      const to = line ? typedBlock(line.text) : null;
+      const tag = line?.block.tagName;
+      const fits = tag === "P" || tag === "DIV" || line?.block === root || (tag === "LI" && to === "task");
+      if (line && to && fits && !line.block.classList.contains("md__task")) {
+        e.preventDefault();
+        const sel = getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(line.range);
+        exec("delete");
+        apply(to);
+        return;
+      }
+    }
+    const li = root ? currentLi() : null;
+    // Tab and Shift-Tab nest an item under the one above it and bring it back out. Where neither can, Tab leaves the
+    // editor as it does anywhere else.
+    if (e.key === "Tab" && !mod && li && root?.contains(li)) {
+      const outer = li.parentElement?.parentElement;
+      const nests = !e.shiftKey && !!li.previousElementSibling;
+      const unnests = e.shiftKey && !!outer && outer !== root && root.contains(outer) && !!outer.closest("li,ul,ol");
+      if (nests || unnests) {
+        e.preventDefault();
+        exec(nests ? "indent" : "outdent");
+        emit();
+        return;
+      }
+    }
+    // Enter in a checklist adds an open box under it; on an empty one it leaves the checklist, as a list's Enter does.
+    if (e.key === "Enter" && !e.shiftKey && !mod && !composing && li?.classList.contains("md__task")) {
+      e.preventDefault();
+      if (!li.textContent?.trim() && !li.querySelector("ul,ol")) {
+        li.classList.remove("md__task");
+        li.removeAttribute("data-done");
+        li.querySelector(":scope > .md__task-box")?.remove();
+        if (!li.firstChild) li.append(document.createElement("br"));
+        const at = document.createRange();
+        at.setStart(li, 0);
+        at.collapse(true);
+        getSelection()?.removeAllRanges();
+        getSelection()?.addRange(at);
+        exec("insertParagraph");
+      } else {
+        exec("insertParagraph");
+        const next = currentLi();
+        if (next && next !== li) {
+          next.removeAttribute("data-done");
+          addBox(next);
+        }
+      }
+      emit();
+      return;
+    }
     if (!mod) return;
     const k = e.key.toLowerCase();
     if (k === "s") {
@@ -419,7 +583,7 @@ export const WikiRichEditor = forwardRef<
       if (timer.current) clearTimeout(timer.current);
       onChange(read());
       onSave();
-    } else if (k === "k" && !e.shiftKey) {
+    } else if (k === "k" && !e.shiftKey && pages) {
       // ⌘K in the text links a page (the palette stays outside the text).
       e.preventDefault();
       e.stopPropagation();
@@ -440,6 +604,8 @@ export const WikiRichEditor = forwardRef<
   const onPaste = (e: ClipboardEvent<HTMLDivElement>) => {
     const html = e.clipboardData.getData("text/html");
     const text = e.clipboardData.getData("text/plain");
+    // A file with no rich text (a screenshot) is left to whoever takes files around the editor (a task's Anexos).
+    if (!html && pastedFiles(e.clipboardData).length > 0) return;
     e.preventDefault();
     const sel = getSelection();
     // A web address over selected words makes them a link.
@@ -532,7 +698,7 @@ export const WikiRichEditor = forwardRef<
         {tool("ol", "numberedList", t("wiki.rich.blocks.numbered"), kind === "ol")}
         {tool("task", "checks", t("wiki.editor.task"), kind === "task")}
         <span className="wiki-bar__sep" aria-hidden="true" />
-        {tool("link", "link", t("wiki.rich.linkPage"), false, `${modKey()} K`)}
+        {pages && tool("link", "link", t("wiki.rich.linkPage"), false, `${modKey()} K`)}
         {tool("table", "table", t("wiki.rich.blocks.table"), kind === "table")}
         {tool("call", "quote", t("wiki.rich.blocks.callout"), kind === "call")}
         {tool("code", "codeBlock", t("wiki.editor.code"), kind === "code")}
@@ -563,7 +729,7 @@ export const WikiRichEditor = forwardRef<
           aria-label={label}
           aria-controls={menu ? listId : undefined}
           spellCheck
-          data-placeholder={t("wiki.rich.placeholder")}
+          data-placeholder={placeholder ?? t("wiki.rich.placeholder")}
           onInput={onInput}
           onKeyDown={onKeyDown}
           onClick={onClick}

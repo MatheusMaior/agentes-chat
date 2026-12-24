@@ -159,6 +159,7 @@ export function cleanTerms(terms: string[], max: number, words: number): string[
 
 const AUDIO_EXTENSIONS: Readonly<Record<string, string>> = {
   "audio/ogg": "ogg",
+  "application/ogg": "ogg",
   "audio/mpeg": "mp3",
   "audio/mp4": "m4a",
   "audio/aac": "aac",

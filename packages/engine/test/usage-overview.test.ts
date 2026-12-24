@@ -1,7 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
 import type { PlanUsage } from "@agenteschat/adapters";
-import { eq, inArray, schema } from "@agenteschat/db";
-import { budgetPeriodOf, createAgent, forecastOf, orgUsageOverview, overviewSpan, recordPlanUsage } from "../src";
+import { and, eq, inArray, schema } from "@agenteschat/db";
+import {
+  budgetPeriodOf,
+  createAgent,
+  forecastOf,
+  orgUsageOverview,
+  overviewSpan,
+  RIGHT_HAND,
+  recordPlanUsage,
+} from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
@@ -24,8 +32,8 @@ const hours = (n: number) => new Date(Date.now() + n * HOUR).toISOString();
 const usage = (windows: PlanUsage["windows"]): PlanUsage => ({ windows, source: "turn", at: new Date().toISOString() });
 
 /** A MacBook with a "Pessoal" Claude account Dev thinks with; Atlas thinks with the computer's own sign-in. */
-async function scene(week = 30) {
-  f = await setup();
+async function scene(week = 30, options: Parameters<typeof setup>[0] = {}) {
+  f = await setup(options);
   const { machineId } = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, {
     name: "MacBook",
     exec: true,
@@ -315,6 +323,70 @@ test("an account no agent thinks with now still shows its limits under the other
     [{ agentId: f.agent.id, name: "Dev", percent: 60 }],
     [{ agentId: f.agent.id, name: "Dev", percent: 30 }],
   ]);
+});
+
+test("the right hand on a person's own AI is among who uses their account, and never makes it the answer", async () => {
+  const { machineId, atlas } = await scene(30, { rightHand: true });
+  const [hand] = await f.db
+    .select()
+    .from(schema.agents)
+    .where(and(eq(schema.agents.orgId, f.org.id), eq(schema.agents.builtin, RIGHT_HAND)));
+  if (!hand) throw new Error("no right hand");
+  const bia = await addMember(f.db, f.org.id, "member", "Bia");
+  const BIAS = "0193eeee-0000-4000-8000-000000000004";
+  await f.db.insert(schema.machineAccounts).values({
+    id: BIAS,
+    orgId: f.org.id,
+    machineId,
+    kind: "claude_code",
+    label: "Da Bia",
+    status: "active",
+    createdBy: bia.id,
+    // Fuller than Pessoal: it would be the answer if an agent thought with it.
+    usage: usage([{ kind: "seven_day", usedPercent: 90, resetsAt: hours(72) }]),
+  });
+  // Ana's right hand thinks with the account Dev is on, Bia's with an account no agent uses, Caio's with the
+  // computer's own sign-in, where Atlas is.
+  const caio = await addMember(f.db, f.org.id, "member", "Caio");
+  const own = { orgId: f.org.id, brain: "claude_code" };
+  await f.db.insert(schema.rightHandBrains).values([
+    { ...own, userId: f.owner.id, brainAccountId: PESSOAL },
+    { ...own, userId: bia.id, brainAccountId: BIAS },
+    { ...own, userId: caio.id, machineId },
+  ]);
+
+  const view = await orgUsageOverview(f.db, f.owner.id, f.org.id);
+  const who = new Map(view.sources.map((s) => [s.key, s.agents.map((a) => a.agentId)]));
+  expect(who.get(`${machineId}:claude_code:${PESSOAL}`)).toEqual([f.agent.id, hand.id]);
+  expect(who.get(`${machineId}:claude_code:${BIAS}`)).toEqual([hand.id]);
+  expect(who.get(`${machineId}:claude_code:computer`)).toEqual([atlas.id, hand.id]);
+  // The answer stays the team's: the account its agents think with, not one person's own.
+  expect(view.outlook?.account).toMatchObject({ label: "Pessoal" });
+  expect(view.outlook?.agents.map((a) => a.agentId)).toEqual([f.agent.id, hand.id]);
+  // An older app's list says the same.
+  expect(view.accounts.find((a) => a.account.label === "Da Bia")?.agents.map((a) => a.agentId)).toEqual([hand.id]);
+});
+
+test("with no key to call it, the API isn't among the places the tokens go, nor the answer", async () => {
+  const { atlas } = await scene(30);
+  await f.db
+    .update(schema.agents)
+    .set({ brain: "model", machineId: null, brainAccountId: null })
+    .where(eq(schema.agents.orgId, f.org.id));
+  const read = (keyed: boolean) =>
+    orgUsageOverview(f.db, f.owner.id, f.org.id, "month", new Date(), null, { hasModelCredential: async () => keyed });
+  const waiting = await read(false);
+  expect(waiting.sources.map((s) => s.type)).toEqual(["plan"]);
+  expect(waiting).toMatchObject({ outlook: null, api: null });
+
+  const ready = await read(true);
+  const onApi = ready.sources.find((s) => s.type === "api")?.agents.map((a) => a.agentId) ?? [];
+  expect(onApi.sort()).toEqual([f.agent.id, atlas.id].sort());
+  expect(ready.outlook).toMatchObject({ kind: "api" });
+
+  // What was spent on it this month still counts, whoever paid for it.
+  await apiCall(f.agent.id, 5_000, 1);
+  expect((await read(false)).sources.find((s) => s.type === "api")).toMatchObject({ tokens: 5_000, agents: [] });
 });
 
 test("another period: its own days and the span before it; nothing used reads as no comparison", async () => {

@@ -568,13 +568,28 @@ const PLAIN_LINE = new Set([
   // A name an agent was asked aloud to invite: only the voice service meets these, and the agent says the line.
   "call.invitee_ambiguous",
   "call.invitee_not_found",
-  // Recording a call: the recorder and the voice service meet the token, upload and size codes on their own routes;
-  // `recording.already` is adopted by the app as the live recording; a stopped one is gone from the bar.
+  "call.already_in",
+  // Recording a call: the recorder and the voice service meet the token, upload, size and agent-computer codes on
+  // their own routes; `recording.already` is adopted by the app as the live recording; a stopped one is gone from the
+  // bar.
+  "recording.agent_not_in_call",
   "recording.already",
   "recording.not_found",
   "recording.not_uploading",
   "recording.token",
   "recording.too_large",
+  // Outside meetings (ADR 0298): the link and what is shown are asked through an agent, which says the refusal in its
+  // own words; the rest only the meeting's own page and the voice service meet.
+  "meeting.file_kind",
+  "meeting.link",
+  "meeting.media",
+  "meeting.no_controls",
+  "meeting.no_screen",
+  "meeting.not_recorded",
+  "meeting.not_shown",
+  "meeting.one_agent",
+  "meeting.token",
+  "meeting.zoom",
   // Calls' media signaling (`sfu` joins): the device's media engine acts on these (rebuilds, stops, or says the call
   // moved to the person's other device), and a failed join is worded by the apps' own media errors.
   "call.media_busy",
@@ -645,6 +660,8 @@ const PLAIN_LINE = new Set([
   "host.own",
   "host.too_many",
   "host.needs_https",
+  // Only the operator API moves a coding CLI's release (ADR 0327): no person in the apps meets its refusal.
+  "unconfirmed",
   // Only an agent names a project by a name that isn't one, and the pickers offer only projects that exist.
   "issue_project.unknown",
   "issue_project.not_found",

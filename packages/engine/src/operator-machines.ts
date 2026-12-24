@@ -1,10 +1,11 @@
-import { EGRESS_SHARE_PROTOCOL } from "@agenteschat/adapters";
+import { EGRESS_SHARE_PROTOCOL, TASK_EXECUTORS } from "@agenteschat/adapters";
 import { and, asc, type Database, desc, eq, gte, inArray, isNull, type SQL, schema, sql } from "@agenteschat/db";
+import { decodeCursor } from "./cursor";
 import { provisioningStatus } from "./machine-provisioning";
 import { machineActivity } from "./machine-wake";
 import { egressViaNow, inStandby, machineOnline, machinePause } from "./machines";
 import { operatorAccountColumns } from "./operator-lookups";
-import { codeOf } from "./operator-paging";
+import { codeOf, listedOf, ms, olderThan, orgExists, type PageQuery, pageOf, UuidCursor } from "./operator-paging";
 
 /**
  * Computers for the operator API (ADR 0056 §10): whether each is there, what runs on it and what waits for it.
@@ -249,4 +250,74 @@ export async function machineNetworkFailures(db: Database, since: Date, now = ne
       lentOnly: own.length > 0 ? { lending: own.some((l) => l.online && !l.paused && !l.stalled), lenders: own } : null,
     };
   });
+}
+
+export const OPERATOR_TASK_STATUSES = schema.machineTaskStatusEnum.enumValues;
+// What the runner reports as a process's signal: only a signal's name leaves.
+const SIGNAL = /^SIG[A-Z0-9]{1,12}$/;
+
+export interface OperatorTaskQuery extends PageQuery {
+  agentId?: string;
+  /** Created at or after. */
+  from?: Date;
+}
+
+/**
+ * A workspace's background tasks on computers, newest first, in keyset pages: what ran them, how and when each ended,
+ * and whether it went on with a session an earlier task of its agent had. Never its title, command, prompt, output or
+ * files: of its result only how long it is. Null: no such workspace.
+ */
+export async function operatorTasks(db: Database, orgId: string, query: OperatorTaskQuery) {
+  const after = query.cursor ? decodeCursor(query.cursor, UuidCursor) : null;
+  if (!(await orgExists(db, orgId))) return null;
+  const at = ms(machineTasks.createdAt);
+  // The server asks the executor to go on with the session when its agent ran one under that id before (`start_task`).
+  // The outer task named in full, as in `machineColumns`.
+  const earlier = sql<boolean>`exists (select 1 from ${machineTasks} as earlier
+    where earlier.org_id = "machine_tasks"."org_id" and earlier.agent_id = "machine_tasks"."agent_id"
+    and earlier.session_id = "machine_tasks"."session_id" and earlier.created_at < "machine_tasks"."created_at")`;
+  const rows = await db
+    .select({
+      id: machineTasks.id,
+      agentId: machineTasks.agentId,
+      machineId: machineTasks.machineId,
+      runId: machineTasks.runId,
+      missionId: machineTasks.missionId,
+      channelId: machineTasks.channelId,
+      threadRootId: machineTasks.threadRootId,
+      executor: machineTasks.executor,
+      status: machineTasks.status,
+      exitCode: machineTasks.exitCode,
+      signal: machineTasks.signal,
+      seconds: machineTasks.seconds,
+      hasSession: sql<boolean>`${machineTasks.sessionId} is not null`,
+      earlier,
+      resumedFromId: machineTasks.resumedFromId,
+      resumeCount: machineTasks.resumeCount,
+      resultChars: sql<number | null>`length(${machineTasks.result})`.mapWith((v) => (v === null ? null : Number(v))),
+      createdAt: at,
+      startedAt: machineTasks.startedAt,
+      endedAt: machineTasks.endedAt,
+    })
+    .from(machineTasks)
+    .where(
+      and(
+        eq(machineTasks.orgId, orgId),
+        query.agentId ? eq(machineTasks.agentId, query.agentId) : undefined,
+        query.from ? gte(machineTasks.createdAt, query.from) : undefined,
+        olderThan(at, machineTasks.id, after),
+      ),
+    )
+    .orderBy(desc(at), desc(machineTasks.id))
+    .limit(query.limit + 1);
+  const { items, next } = pageOf(rows, query.limit, (r) => [r.createdAt, r.id]);
+  const tasks = items.map(({ hasSession, earlier, signal, seconds, ...t }) => ({
+    ...t,
+    executor: listedOf(TASK_EXECUTORS, t.executor),
+    signal: signal && SIGNAL.test(signal) ? signal : null,
+    seconds:
+      seconds ?? (t.startedAt && t.endedAt ? Math.round((t.endedAt.getTime() - t.startedAt.getTime()) / 1000) : null),
+    session: !hasSession ? null : earlier || t.resumedFromId ? ("resumed" as const) : ("cold" as const),
+  }));
+  return { tasks, next };
 }

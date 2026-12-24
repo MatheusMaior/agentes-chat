@@ -7,6 +7,7 @@ import type {
   TextWidgetSpec,
   WidgetHeight,
   WidgetKind,
+  WidgetLastRun,
   WidgetSchedule,
   WidgetSpec,
   WidgetStatus,
@@ -14,9 +15,9 @@ import type {
   WidgetWait,
   WidgetWidth,
 } from "@agenteschat/client";
-import { widgetCardStatus, widgetStepActivity } from "@agenteschat/client";
+import { widgetCardStatus, widgetLastRunText, widgetStepActivity } from "@agenteschat/client";
 import type { ChartSpec } from "@agenteschat/client/lib/chart";
-import type { AgentColorName } from "@agenteschat/ui/agent/engine";
+import { type AgentColorName, mixHex } from "@agenteschat/ui/agent/engine";
 import {
   areaCells,
   areaClip,
@@ -27,11 +28,27 @@ import {
   nearestPoint,
   smoothPath,
 } from "@agenteschat/ui/sky/chart";
+import {
+  standaloneReading,
+  type WidgetBoardMode,
+  type WidgetLook,
+  wideWidgetNote,
+  widgetCardLook,
+} from "@agenteschat/ui/widgets/look";
 import { phoneSpan } from "@agenteschat/ui/widgets/spec";
 import { Canvas, DashPathEffect, Group, Path, Rect, Skia, Line as SkiaLine } from "@shopify/react-native-skia";
 import { type ComponentRef, memo, type ReactNode, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type LayoutChangeEvent, PixelRatio, Platform, Pressable, StyleSheet, View } from "react-native";
+import {
+  type LayoutChangeEvent,
+  PixelRatio,
+  Platform,
+  Pressable,
+  type StyleProp,
+  StyleSheet,
+  type TextStyle,
+  View,
+} from "react-native";
 import Animated, { Easing, FadeIn, useAnimatedStyle } from "react-native-reanimated";
 import { useLivePaused } from "@/agent/live";
 import { useDrawingClock } from "@/sky/clock";
@@ -39,6 +56,7 @@ import { CardHorizon, CHROME_MAX_SCALE, Icon, LineIcon, PressScale, Text, useRed
 import { Line, Picked } from "../chat/ChartCard";
 import { AgentFace } from "../shared/Face";
 import { useSurface } from "../shared/parts";
+import { CustomButtons, type CustomHandlers, CustomView } from "./CustomView";
 import { CellImage } from "./cell-image";
 import { DitherShape } from "./Dither";
 import { useAgentLook, useWidgetWords } from "./hooks";
@@ -50,18 +68,37 @@ import {
   bleedPoints,
   bleedSeries,
   bleedTip,
+  dotsFigure,
   formatWidgetNumber,
   formatWithUnit,
   goalShare,
+  hasTape,
   isTall,
+  lookShade,
   pointTip,
   roundRectPath,
+  shownButtons,
   shownWidgetTitle,
   softCardColor,
   topRoundedPath,
+  type WidgetTone,
+  widgetAgentLayout,
+  widgetHasNotice,
   widgetTones,
 } from "./logic";
-import { Days, Funnel, Rank, Share, Stats, Status } from "./WidgetKinds";
+import { Days, Delta, Funnel, Rank, Share, Stats, Status } from "./WidgetKinds";
+import {
+  type CardLook,
+  CardLookProvider,
+  GroundLayer,
+  LookTheme,
+  PixelProgress,
+  SCORE_PAIR_WIDTH,
+  ScoreNumber,
+  Tape,
+  useCardLook,
+  voiceStyle,
+} from "./WidgetLook";
 
 /**
  * The phone's widget (ADR 0135): a block an agent keeps up to date, drawn from its spec like the web's. Numbers in
@@ -77,6 +114,15 @@ import { Days, Funnel, Rank, Share, Stats, Status } from "./WidgetKinds";
 /** The card's corners: three round ones and the design system's cut one (bottom left). */
 const CARD_ROUND = 20;
 const CARD_CUT = 6;
+/** The card's corners as a style, for what stands around it (a reply's shadow and ring, ADR 0324 §6). */
+export const WIDGET_CORNERS = {
+  borderTopLeftRadius: CARD_ROUND,
+  borderTopRightRadius: CARD_ROUND,
+  borderBottomRightRadius: CARD_ROUND,
+  borderBottomLeftRadius: CARD_CUT,
+} as const;
+/** With a look, its agent's face in the title line's corner (ADR 0324 §1). */
+const CORNER_FACE = 20;
 /** The room between a card's parts, on a board and on the strip. */
 const GAP = 10;
 const GAP_COMPACT = 8;
@@ -151,6 +197,7 @@ export const WidgetBody = memo(function WidgetBody({
   agentId,
   needsAi = false,
   big = false,
+  featured = false,
   bleed = false,
   compact = false,
   wide = false,
@@ -158,6 +205,8 @@ export const WidgetBody = memo(function WidgetBody({
   onLayout,
   pickable = false,
   showNote = true,
+  tone,
+  custom,
 }: {
   spec: WidgetSpec | null;
   status: WidgetStatus;
@@ -166,6 +215,8 @@ export const WidgetBody = memo(function WidgetBody({
   needsAi?: boolean;
   /** The widget's own screen and the previews: bigger numbers and charts. */
   big?: boolean;
+  /** On a board, center a standalone reading between the speaker and the controls. */
+  featured?: boolean;
   /** The card draws the trend (or the bare line) along its bottom (`bleedSeries`): not here. */
   bleed?: boolean;
   /** The home's strip: the card's height, whole sentences only, the first rows only. */
@@ -183,6 +234,10 @@ export const WidgetBody = memo(function WidgetBody({
    * the data stands alone there.
    */
   showNote?: boolean;
+  /** Its charts' tone: its agent's color, or its look's (ADR 0324 §3). */
+  tone?: WidgetTone | undefined;
+  /** What a custom widget's buttons and ticks do here (ADR 0324 §5). */
+  custom?: CustomHandlers | undefined;
 }) {
   const { t } = useTranslation();
   const look = useAgentLook(agentId);
@@ -230,14 +285,16 @@ export const WidgetBody = memo(function WidgetBody({
     >
       <SpecBody
         spec={spec}
-        color={look.color}
-        big={big}
+        color={tone ?? look.color}
+        big={big || featured}
+        featured={featured}
         bleed={bleed}
         compact={compact}
         wide={wide}
         mark={mark}
         pickable={pickable}
         showNote={showNote}
+        custom={custom}
       />
     </View>
   );
@@ -247,30 +304,53 @@ function SpecBody({
   spec,
   color,
   big,
+  featured,
   bleed,
   compact,
   wide,
   mark,
   pickable,
   showNote,
+  custom,
 }: {
   spec: WidgetSpec;
-  color: AgentColorName;
+  color: WidgetTone;
   big: boolean;
+  featured: boolean;
   bleed: boolean;
   compact: boolean;
   wide: boolean;
   mark?: ReactNode;
   pickable: boolean;
   showNote: boolean;
+  custom?: CustomHandlers | undefined;
 }) {
   switch (spec.kind) {
     case "kpi":
       return (
-        <Kpi spec={spec} color={color} big={big} bleed={bleed} compact={compact} mark={mark} showNote={showNote} />
+        <Kpi
+          spec={spec}
+          color={color}
+          big={big}
+          featured={featured}
+          bleed={bleed}
+          compact={compact}
+          mark={mark}
+          showNote={showNote}
+        />
       );
     case "goal":
-      return <Goal spec={spec} color={color} big={big} compact={compact} mark={mark} showNote={showNote} />;
+      return (
+        <Goal
+          spec={spec}
+          color={color}
+          big={big}
+          featured={featured}
+          compact={compact}
+          mark={mark}
+          showNote={showNote}
+        />
+      );
     case "bars":
       return compact ? (
         <CompactBars spec={spec} color={color} />
@@ -290,7 +370,7 @@ function SpecBody({
     case "stats":
       return (
         <View>
-          <Stats spec={spec} color={color} wide={wide || big} />
+          <Stats spec={spec} color={color} wide={wide || big} featured={featured} />
           {showNote ? <Note text={spec.note} /> : null}
         </View>
       );
@@ -329,22 +409,43 @@ function SpecBody({
           {showNote ? <Note text={spec.note} /> : null}
         </View>
       );
+    case "custom":
+      return (
+        <View>
+          <CustomView spec={spec} color={color} big={big} featured={featured} compact={compact} handlers={custom} />
+          {showNote ? <Note text={spec.note} /> : null}
+        </View>
+      );
   }
 }
+
+/**
+ * A number on a card with a look (ADR 0324 §1): larger, in the look's voice, shrinking to the card's width past it;
+ * in dots its separators are round dots (`dotsFigure`). Null on the standard card.
+ */
+const numberLook = (look: CardLook | null, big: boolean): StyleProp<TextStyle> =>
+  look?.lit ? [big ? styles.numLookBig : styles.numLook, voiceStyle(look.voice)] : null;
+const lookFit = (look: CardLook | null, featured = false) =>
+  look || featured ? { adjustsFontSizeToFit: true, minimumFontScale: 0.4 } : {};
+const affixStyle = (look: CardLook | null): StyleProp<TextStyle> =>
+  look?.lit ? [styles.affix, voiceStyle(look.voice), styles.affixLook] : styles.affix;
+const voicedFigure = (text: string, look: CardLook | null) => (look?.voice === "dots" ? dotsFigure(text) : text);
 
 /** The big number: what comes before and after it smaller, how it moved and the note each on a line, its trend. */
 function Kpi({
   spec,
   color,
   big,
+  featured,
   bleed,
   compact = false,
   mark,
   showNote = true,
 }: {
   spec: KpiWidgetSpec;
-  color: AgentColorName;
+  color: WidgetTone;
   big: boolean;
+  featured: boolean;
   bleed: boolean;
   compact?: boolean;
   mark?: ReactNode;
@@ -352,6 +453,7 @@ function Kpi({
 }) {
   const { i18n } = useTranslation();
   const { colors: c } = useTheme();
+  const look = useCardLook();
   const spark = spec.spark ?? [];
   const trend = useMemo(
     () =>
@@ -363,31 +465,59 @@ function Kpi({
         : null,
     [spark, bleed],
   );
+  const formatted = formatWidgetNumber(spec.value, i18n.language);
+  const number = (
+    <Text
+      variant="display"
+      numberOfLines={1}
+      {...lookFit(look, featured)}
+      style={[
+        styles.num,
+        big ? styles.numBig : null,
+        numberLook(look, big),
+        styles.shrink,
+        { color: look?.score ? c.bg : c.ink },
+      ]}
+    >
+      {voicedFigure(formatted, look)}
+      {spec.suffix ? (
+        <Text style={[affixStyle(look), { color: look?.score ? c.bg : c.muted }]}>{` ${spec.suffix}`}</Text>
+      ) : null}
+    </Text>
+  );
+  const figure = (
+    <View style={[styles.figure, featured && styles.centerRow]}>
+      {spec.prefix ? (
+        <Text style={[affixStyle(look), { color: look?.score ? c.bg : c.muted }]}>{spec.prefix}</Text>
+      ) : null}
+      {number}
+    </View>
+  );
   return (
     <View>
       {/* What comes before the number ("US$") is a text of its own on the number's baseline: as the first, smaller
           part of the number's text, Android set the line's height by it and cut the top off the digits. */}
       <View style={styles.numRow}>
-        <View style={[styles.figure, styles.grow]}>
-          {spec.prefix ? <Text style={[styles.affix, { color: c.muted }]}>{spec.prefix}</Text> : null}
-          <Text
-            variant="display"
-            numberOfLines={1}
-            style={[styles.num, big ? styles.numBig : null, styles.shrink, { color: c.ink }]}
-          >
-            {formatWidgetNumber(spec.value, i18n.language)}
-            {spec.suffix ? <Text style={[styles.affix, { color: c.muted }]}>{` ${spec.suffix}`}</Text> : null}
-          </Text>
+        <View style={styles.grow}>
+          {look?.score ? (
+            <ScoreNumber value={spec.prefix || spec.suffix ? undefined : formatted}>{figure}</ScoreNumber>
+          ) : (
+            figure
+          )}
         </View>
         {mark}
       </View>
       {/* How it moved, on a line of its own (the quiet ink on the strip, one accent per screen: the waiting strip's;
           its color on a board), then the agent's note: neither cuts the other. */}
-      {spec.delta ? (
+      {spec.delta && !(look?.score && !featured && !showNote && noteOf(spec)) ? (
         <Text
           variant="label"
           numberOfLines={1}
-          style={[styles.delta, { color: compact ? c.ink2 : spec.delta.up ? c.ok : c.danger }]}
+          style={[
+            styles.delta,
+            featured && styles.center,
+            { color: compact ? c.ink2 : spec.delta.up ? c.ok : c.danger },
+          ]}
         >
           {spec.delta.text}
         </Text>
@@ -414,18 +544,21 @@ function Goal({
   spec,
   color,
   big,
+  featured,
   compact = false,
   mark,
   showNote = true,
 }: {
   spec: GoalWidgetSpec;
-  color: AgentColorName;
+  color: WidgetTone;
   big: boolean;
+  featured: boolean;
   compact?: boolean;
   mark?: ReactNode;
   showNote?: boolean;
 }) {
   const { colors: c, scheme } = useTheme();
+  const look = useCardLook();
   const tones = widgetTones(color, scheme === "dark");
   const [width, onLayout] = useWidth();
   const height = big ? 16 : compact ? 8 : 12;
@@ -435,31 +568,39 @@ function Goal({
   const fill = Math.round(Math.max(0, width - 3) * goalShare(spec.pct));
   return (
     <View>
-      <View style={styles.numRow}>
+      <View style={[styles.numRow, featured && styles.centerRow]}>
         <Text
           variant="display"
           numberOfLines={1}
-          style={[styles.num, big ? styles.numBig : null, styles.shrink, { color: c.ink }]}
+          {...lookFit(look)}
+          style={[styles.num, big ? styles.numBig : null, numberLook(look, big), styles.shrink, { color: c.ink }]}
         >
-          {Math.round(spec.pct)}
-          <Text style={[styles.affix, { color: c.muted }]}>%</Text>
+          {voicedFigure(String(Math.round(spec.pct)), look)}
+          <Text style={[affixStyle(look), { color: c.muted }]}>%</Text>
         </Text>
         {mark}
       </View>
-      <View onLayout={onLayout} style={[styles.track, { height, borderColor: c.line2 }]}>
-        {fill > 3 ? (
-          <Canvas style={{ width: fill, height: inner }}>
-            <DitherShape
-              width={fill}
-              height={inner}
-              shape={roundRectPath(0.75, 0.75, fill - 1.5, inner - 1.5, radius)}
-              fill={tones.fill}
-              stroke={tones.stroke}
-            />
-          </Canvas>
-        ) : null}
-      </View>
-      <Text variant="footnote" tone="ink2" numberOfLines={big ? 3 : 2}>
+      {look ? (
+        // On a look its ten cells, as its other parts are drawn in pixels (ADR 0324 §1).
+        <View style={styles.cells}>
+          <PixelProgress pct={spec.pct} color={color} height={compact ? 8 : 12} />
+        </View>
+      ) : (
+        <View onLayout={onLayout} style={[styles.track, { height, borderColor: c.line2 }]}>
+          {fill > 3 ? (
+            <Canvas style={{ width: fill, height: inner }}>
+              <DitherShape
+                width={fill}
+                height={inner}
+                shape={roundRectPath(0.75, 0.75, fill - 1.5, inner - 1.5, radius)}
+                fill={tones.fill}
+                stroke={tones.stroke}
+              />
+            </Canvas>
+          ) : null}
+        </View>
+      )}
+      <Text variant="footnote" tone="ink2" numberOfLines={big ? 3 : 2} style={featured && styles.center}>
         {spec.line}
         {spec.note && !compact && showNote ? (
           <Text variant="footnote" tone="faint">
@@ -480,7 +621,7 @@ function Bars({
   showNote = true,
 }: {
   spec: BarsWidgetSpec;
-  color: AgentColorName;
+  color: WidgetTone;
   big: boolean;
   pickable: boolean;
   showNote?: boolean;
@@ -590,7 +731,7 @@ function Bars({
  * the card has room for. What they count is at the title line's end (`WidgetCard`); their values are on the widget's
  * screen (the card is one button named by its title).
  */
-function CompactBars({ spec, color }: { spec: BarsWidgetSpec; color: AgentColorName }) {
+function CompactBars({ spec, color }: { spec: BarsWidgetSpec; color: WidgetTone }) {
   const { colors: c, scheme } = useTheme();
   const tones = widgetTones(color, scheme === "dark");
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -685,7 +826,7 @@ function LineBody({
   showNote = true,
 }: {
   spec: LineWidgetSpec;
-  color: AgentColorName;
+  color: WidgetTone;
   big: boolean;
   bleed: boolean;
   showNote?: boolean;
@@ -747,7 +888,7 @@ function BleedLine({
   label,
 }: {
   values: number[];
-  color: AgentColorName;
+  color: WidgetTone;
   height: number;
   fill?: boolean;
   edge?: boolean;
@@ -1037,6 +1178,10 @@ export interface WidgetCardData {
   wait?: WidgetWait | null;
   /** While it builds or updates, the call its run is in ("reading GitHub"): the foot says it. */
   step?: WidgetStep | null;
+  /** Its look (ADR 0324): a ground, a voice and a texture. Null or absent, the standard card. */
+  look?: WidgetLook | null;
+  /** Its latest slot when it didn't redo it (in line, or passed and why): said in the foot, as a wait is. */
+  lastRun?: WidgetLastRun | null;
 }
 
 /** The card's soft surface (no border, no shadow): its background, by theme. */
@@ -1071,6 +1216,8 @@ export function WidgetCard({
   onPress,
   label,
   compact = false,
+  boardMode,
+  custom,
 }: {
   widget: WidgetCardData;
   big?: boolean;
@@ -1087,9 +1234,13 @@ export function WidgetCard({
    * agent's foot shorter, its face and what it says.
    */
   compact?: boolean;
+  /** The viewer's preference for this widget on the board. The compact strip always uses Clean. Standalone previews omit it. */
+  boardMode?: WidgetBoardMode | undefined;
+  /** What a custom widget's buttons and ticks do here (ADR 0324 §5). */
+  custom?: CustomHandlers | undefined;
 }) {
   const { t, i18n } = useTranslation();
-  const { colors: c } = useTheme();
+  const { colors: c, scheme } = useTheme();
   const soft = useWidgetSurface();
   const card = useSurface();
   const gap = compact ? GAP_COMPACT : GAP;
@@ -1098,6 +1249,17 @@ export function WidgetCard({
   const padX = compact ? COMPACT_PAD : PAD_X;
   const look = useAgentLook(w.agentId);
   const words = useWidgetWords();
+  const {
+    look: cardLook,
+    lit,
+    resting,
+    reading: readingLayout,
+  } = useMemo(() => widgetCardLook(w.spec, w.look, boardMode), [w.spec, w.look, boardMode]);
+  const looked = Boolean(cardLook);
+  const [pressed, setPressed] = useState(false);
+  const dark = scheme === "dark";
+  const shade = useMemo(() => (cardLook ? lookShade(cardLook, lit, dark) : null), [cardLook, lit, dark]);
+  const tone: WidgetTone = shade ? shade.chart : look.color;
   // A widget 4 rows tall on a board draws its data big, as on its own screen.
   const large = big || isTall(w.h ?? 2);
   // Half the board or more: the phone's whole row.
@@ -1106,6 +1268,21 @@ export function WidgetCard({
   // A refresh that waits stands still and says what for: its data as it was, or (with none yet) under a still sweep.
   const status = widgetCardStatus({ status: w.status, wait: w.wait ?? null }, words.now);
   const waits = status !== w.status;
+  const notice = widgetHasNotice(w, waits);
+  const showReading = boardMode ? status !== "building" : status === "ok";
+  const layout = !compact && !notice && showReading ? readingLayout : null;
+  const cardLookValue = useMemo<CardLook | null>(
+    () =>
+      cardLook
+        ? {
+            voice: cardLook.voice,
+            lit,
+            score: layout === "score",
+            go: lit && shade ? { fill: shade.tones.go, ink: shade.tones.goInk } : null,
+          }
+        : null,
+    [cardLook, lit, shade, layout],
+  );
   // The agent's word: on every card but the ones that bring their own (`footer`), and those that want none (`null`).
   const agentFoot = footer === undefined;
   const working = agentFoot && !waits && (status === "building" || status === "updating");
@@ -1115,7 +1292,7 @@ export function WidgetCard({
   // What it says, in its balloon: the call it is in while it builds or updates (the step worded as the web's balloon
   // says it), that it couldn't update after a failure, else its note; nothing while a refresh waits (the foot at rest says it).
   const said =
-    !agentFoot || waits
+    !agentFoot || notice
       ? ""
       : status === "failed"
         ? couldnt
@@ -1123,6 +1300,13 @@ export function WidgetCard({
           ? (widgetStepActivity(t, w.step) ??
             t(status === "building" ? "widgets.doing.building" : "widgets.doing.updating"))
           : noteOf(w.spec);
+  const { anchored, rests, trendLast } = widgetAgentLayout({
+    showAgent: agentFoot,
+    byTitle: !!boardMode && head === undefined,
+    hasLook: looked,
+    waiting: notice,
+    speaking: Boolean(said),
+  });
   const shownBody =
     body !== undefined ? (
       body
@@ -1151,6 +1335,8 @@ export function WidgetCard({
             : 48;
   // A number's word comments on it, right under it; any other's closes the card.
   const number = drawn && (kind === "kpi" || kind === "goal");
+  // The phone's home strip has its own height. Only use the board's larger reading on the mosaic itself.
+  const featured = anchored && !compact && !notice && drawn && (kind === "goal" || Boolean(standaloneReading(w.spec)));
   // The data keeps its own height when something follows it closely (a number's word, a trend that takes the free
   // height); else it takes the card's free height and the word closes the card. On the strip the data gives way first.
   const kept = agentFoot && (grows || number);
@@ -1174,13 +1360,22 @@ export function WidgetCard({
       : "";
   // When it last updated, at the title line's end where there's room (a wide card, its own screen): a half-width
   // card's title stays whole, its time is on its screen.
+  // With a look its agent's face has that corner (ADR 0324 §1): its screen says when.
   const when =
-    agentFoot && !working && !waits && status === "ok" && w.refreshedAt && (wide || big) && !unitEnd && !footTime
+    agentFoot &&
+    !looked &&
+    !working &&
+    !waits &&
+    status === "ok" &&
+    w.refreshedAt &&
+    (wide || big) &&
+    !unitEnd &&
+    !footTime
       ? words.ago(w.refreshedAt)
       : "";
   // A card with room to spare under its data gets the agents' horizon at its foot, as on the web: not under a trend
   // (it already runs along the foot), not on the big preview, not while it builds, not over the agent's foot.
-  const horizon = Boolean(onPress) && !big && drawn && !bleed && !agentFoot;
+  const horizon = Boolean(onPress) && !big && drawn && !bleed && !agentFoot && !looked;
   const [frame, setFrame] = useState({ width: 0, height: 0 });
   const frameRef = useRef<ComponentRef<typeof View>>(null);
   // Where the card stands on the screen: cards side by side continue one wave, as on the web.
@@ -1192,7 +1387,6 @@ export function WidgetCard({
   // The trend closes the card (under the agent's word, or on a card with no foot of the agent's) and runs into its
   // bottom edge; only over the agent at rest does it end short of it, its dither thinned out by then. Closing the card,
   // a growing trend's least height takes in that margin too, so no card changes size.
-  const trendLast = !agentFoot || Boolean(said);
   const trendBox = grows
     ? [styles.trendGrows, trendLast ? null : styles.trendOverRest]
     : [styles.bleedBox, compact ? styles.bleedBoxCompact : null];
@@ -1200,7 +1394,7 @@ export function WidgetCard({
     <View style={trendBox}>
       <BleedLine
         values={bleed}
-        color={look.color}
+        color={tone}
         height={grows && trendLast ? bleedHeight + TREND_BOTTOM : bleedHeight}
         fill={grows}
         edge={trendLast}
@@ -1209,69 +1403,33 @@ export function WidgetCard({
       />
     </View>
   ) : null;
-  const content = (
+  // A custom widget's buttons close it, under what its agent says (not on the strip, which only opens it); its tape
+  // runs along the card's foot, hidden while a calm card rests (ADR 0324 §4, §5).
+  const customSpec = drawn && w.spec?.kind === "custom" ? w.spec : null;
+  const buttons =
+    customSpec && !compact && agentFoot && shownButtons(customSpec, custom?.can).length > 0 ? customSpec : null;
+  const taped = hasTape(customSpec);
+  const portrait = layout === "agent" && agentFoot && !above && !body && shade;
+  const wideNote = Boolean(portrait && wideWidgetNote(said));
+  const quote =
+    portrait && said ? (
+      <View style={[styles.quote, { backgroundColor: portrait.tones.ink }]}>
+        <Text variant="footnote" style={[!wideNote && styles.center, { color: portrait.tones.ground }]}>
+          {said}
+        </Text>
+        <View style={[styles.tail, wideNote && styles.tailAcross, { borderTopColor: portrait.tones.ink }]} />
+      </View>
+    ) : null;
+  const footShown = Boolean((!anchored && !portrait && said) || trend || rests || buttons);
+  // Over the whole card, out to its edges: a pressable card's content sits inside its padding.
+  const edges = onPress ? [styles.edgeOut, { left: -padX, right: -padX }] : StyleSheet.absoluteFill;
+  const reading = (
     <>
-      {horizon ? (
-        <>
-          <View
-            ref={frameRef}
-            pointerEvents="none"
-            style={StyleSheet.absoluteFill}
-            onLayout={(e) => {
-              const { width, height } = e.nativeEvent.layout;
-              setFrame((f) => (f.width === width && f.height === height ? f : { width, height }));
-              frameRef.current?.measureInWindow((x) => setWaveX(Math.round(x - padX)));
-            }}
-          />
-          {dataHeight > 0 && frame.width > 0 ? (
-            <CardHorizon
-              width={frame.width + 2 * padX}
-              room={room}
-              surface={compact ? c.raised : soft.backgroundColor}
-              x={waveX}
-              {...(compact ? { minRoom: COMPACT_HORIZON_ROOM } : {})}
-              style={compact ? [styles.horizon, styles.horizonCompact] : styles.horizon}
-            />
-          ) : null}
-        </>
-      ) : null}
-      {head === undefined ? (
-        <View style={[styles.head, large ? styles.headTop : null]}>
-          {/* With the agent's foot its face is down there; a preview with no foot keeps it before the title. */}
-          {compact || agentFoot ? null : <AgentFace agentId={w.agentId} size={16} live={false} />}
-          <Text variant="label" tone="muted" numberOfLines={large ? 2 : 1} style={[styles.title, styles.grow]}>
-            {title}
-          </Text>
-          {when ? (
-            <Text
-              variant="caption"
-              tone="faint"
-              numberOfLines={1}
-              maxFontSizeMultiplier={CHROME_MAX_SCALE}
-              style={styles.when}
-            >
-              {when}
-            </Text>
-          ) : null}
-          {unitEnd ? (
-            <Text
-              variant="footnote"
-              tone="faint"
-              numberOfLines={1}
-              maxFontSizeMultiplier={CHROME_MAX_SCALE}
-              style={styles.unitEnd}
-            >
-              {unitEnd}
-            </Text>
-          ) : null}
-          {number ? null : mark}
-        </View>
-      ) : (
-        head
-      )}
-      {above}
       <View
-        style={compact ? (kept ? styles.bodyCompactKept : styles.bodyCompact) : kept ? styles.bodyKept : styles.body}
+        style={[
+          compact ? (kept ? styles.bodyCompactKept : styles.bodyCompact) : kept ? styles.bodyKept : styles.body,
+          featured && styles.featured,
+        ]}
         onLayout={horizon ? (e) => setBodyTop(e.nativeEvent.layout.y) : undefined}
       >
         {shownBody === undefined ? (
@@ -1281,12 +1439,15 @@ export function WidgetCard({
             agentId={w.agentId}
             needsAi={w.needsAi}
             big={large}
+            featured={featured}
             bleed={Boolean(bleed)}
             compact={compact}
             wide={wide}
             mark={number ? (mark ?? undefined) : undefined}
             pickable={!onPress}
             showNote={!agentFoot}
+            tone={tone}
+            custom={custom}
             {...(horizon ? { onLayout: (e: LayoutChangeEvent) => setDataHeight(e.nativeEvent.layout.height) } : {})}
           />
         ) : (
@@ -1294,44 +1455,200 @@ export function WidgetCard({
         )}
       </View>
       {agentFoot ? (
-        // The agent's word, the trend after it and the agent at rest, out to the card's sides and its bottom edge,
-        // spaced by their own margins (the card's gap cancelled).
-        <View style={[styles.bottom, kept ? styles.bottomGrows : null, { marginHorizontal: -padX, marginTop: -gap }]}>
-          {said ? (
-            <View style={[{ paddingHorizontal: padX }, trend ? null : styles.balloonLast]}>
-              <SayBalloon agentId={w.agentId} text={said} working={working} compact={compact} whole={!onPress} />
-            </View>
-          ) : null}
-          {trend}
-          {said ? null : (
-            <RestFoot widget={w} waits={waits} compact={compact} whole={!onPress} padX={padX} time={footTime} />
-          )}
-        </View>
+        // The agent's word, a custom widget's buttons, the trend and the agent at rest, out to the card's sides and
+        // its bottom edge, spaced by their own margins (the card's gap cancelled). Nothing to put there: none.
+        footShown ? (
+          <View style={[styles.bottom, kept ? styles.bottomGrows : null, { marginHorizontal: -padX, marginTop: -gap }]}>
+            {!anchored && !portrait && said ? (
+              <View style={[{ paddingHorizontal: padX }, trend || buttons ? null : styles.balloonLast]}>
+                {layout === "score" ? (
+                  <View style={[styles.scoreFoot, w.spec?.kind === "stats" && styles.pairFoot]}>
+                    <AgentFace agentId={w.agentId} size={20} live={false} framed={false} />
+                    <Text variant="subhead" tone="muted" style={styles.grow}>
+                      {said}
+                    </Text>
+                    {w.spec?.kind === "kpi" && <Delta delta={w.spec.delta} style={styles.scoreChange} />}
+                  </View>
+                ) : (
+                  <SayBalloon
+                    agentId={w.agentId}
+                    text={said}
+                    working={working}
+                    compact={compact}
+                    whole={!onPress}
+                    bubble={lit || (big && !boardMode)}
+                  />
+                )}
+              </View>
+            ) : null}
+            {buttons ? (
+              <View style={[{ paddingHorizontal: padX }, styles.buttons, trend || rests ? null : styles.balloonLast]}>
+                <CustomButtons spec={buttons} handlers={custom} wide={wide || large} />
+              </View>
+            ) : null}
+            {trend}
+            {rests ? (
+              <RestFoot widget={w} waits={waits} compact={compact} whole={!onPress} padX={padX} time={footTime} />
+            ) : null}
+          </View>
+        ) : null
       ) : (
         <>
           {footer}
           {trend ? <View style={status === "ok" || compact ? null : styles.dim}>{trend}</View> : null}
         </>
       )}
-      {working ? (
-        // Over the whole card, out to its edges: a pressable card's content sits inside its padding.
-        <View
-          pointerEvents="none"
-          style={onPress ? [styles.edgeOut, { left: -padX, right: -padX }] : StyleSheet.absoluteFill}
-        >
-          <LoadingEdge color={look.color} round={CARD_ROUND} cut={CARD_CUT} />
-        </View>
-      ) : null}
     </>
   );
-  if (!onPress) return <View style={[styles.card, surface]}>{content}</View>;
+  const content = (
+    <>
+      {cardLook && shade ? (
+        <GroundLayer
+          key={resting ? "corner" : "ground"}
+          tones={shade.tones}
+          texture={cardLook.texture}
+          want={lit || pressed}
+          corner={resting ? widgetTones(tone, dark).stroke : null}
+          round={CARD_ROUND}
+          cut={layout && !boardMode ? CARD_ROUND : CARD_CUT}
+          style={edges}
+        />
+      ) : null}
+      <CardLookProvider value={cardLookValue}>
+        <LookTheme tones={lit && shade ? shade.tones : null} dark={shade?.dark ?? dark}>
+          {horizon ? (
+            <>
+              <View
+                ref={frameRef}
+                pointerEvents="none"
+                style={StyleSheet.absoluteFill}
+                onLayout={(e) => {
+                  const { width, height } = e.nativeEvent.layout;
+                  setFrame((f) => (f.width === width && f.height === height ? f : { width, height }));
+                  frameRef.current?.measureInWindow((x) => setWaveX(Math.round(x - padX)));
+                }}
+              />
+              {dataHeight > 0 && frame.width > 0 ? (
+                <CardHorizon
+                  width={frame.width + 2 * padX}
+                  room={room}
+                  surface={compact ? c.raised : soft.backgroundColor}
+                  x={waveX}
+                  {...(compact ? { minRoom: COMPACT_HORIZON_ROOM } : {})}
+                  style={compact ? [styles.horizon, styles.horizonCompact] : styles.horizon}
+                />
+              ) : null}
+            </>
+          ) : null}
+          {head === undefined ? (
+            <View style={[styles.head, large ? styles.headTop : null]}>
+              {anchored ? (
+                <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                  <AgentFace agentId={w.agentId} size={16} live={false} framed aura={working} />
+                </View>
+              ) : null}
+              {compact || agentFoot || looked ? null : <AgentFace agentId={w.agentId} size={16} live={false} />}
+              <Text variant="label" tone="muted" numberOfLines={large ? 2 : 1} style={[styles.title, styles.grow]}>
+                {title}
+              </Text>
+              {when ? (
+                <Text
+                  variant="caption"
+                  tone="faint"
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={CHROME_MAX_SCALE}
+                  style={styles.when}
+                >
+                  {when}
+                </Text>
+              ) : null}
+              {unitEnd ? (
+                <Text
+                  variant="footnote"
+                  tone="faint"
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={CHROME_MAX_SCALE}
+                  style={styles.unitEnd}
+                >
+                  {unitEnd}
+                </Text>
+              ) : null}
+              {number ? null : mark}
+              {looked && !anchored && !portrait && !said ? (
+                // Who looks after it, in its sky tile (its aura while it works): the card's title names the card.
+                <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                  <AgentFace agentId={w.agentId} size={CORNER_FACE} live={false} framed aura={working} />
+                </View>
+              ) : null}
+            </View>
+          ) : (
+            head
+          )}
+          {anchored && said ? (
+            <View
+              style={[
+                styles.boardBubble,
+                {
+                  backgroundColor:
+                    lit && shade ? mixHex(shade.tones.ground, shade.tones.ink, 0.05) : mixHex(c.raised, c.ink, 0.05),
+                },
+              ]}
+              accessibilityRole={working ? "progressbar" : undefined}
+            >
+              <Text variant={compact ? "caption" : "footnote"} tone="muted" numberOfLines={featured ? 2 : 1}>
+                {said}
+              </Text>
+            </View>
+          ) : null}
+          {above}
+          {portrait ? (
+            <>
+              {wideNote && reading}
+              <View style={[styles.withAgent, wideNote && styles.nextToNote]}>
+                <View style={[styles.grow, styles.cardIn, wideNote && styles.quoteColumn]}>
+                  {wideNote ? quote : reading}
+                </View>
+                <View style={styles.portrait}>
+                  {!wideNote && quote}
+                  <View style={styles.lean} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                    <AgentFace
+                      agentId={w.agentId}
+                      size={112}
+                      live={false}
+                      framed={false}
+                      ground={shade.dark ? "dark" : "light"}
+                    />
+                  </View>
+                </View>
+              </View>
+            </>
+          ) : (
+            reading
+          )}
+          {/* A resting card hides the stripes and aligns its actions with the other cards. */}
+          {taped && !resting && !compact ? <View style={styles.tapeRoom} /> : null}
+          {taped && !resting ? (
+            <Tape style={[styles.tape, onPress ? { left: -padX, right: -padX, bottom: -PAD_Y } : null]} />
+          ) : null}
+          {working ? (
+            <View pointerEvents="none" style={edges}>
+              <LoadingEdge color={look.color} round={CARD_ROUND} cut={CARD_CUT} />
+            </View>
+          ) : null}
+        </LookTheme>
+      </CardLookProvider>
+    </>
+  );
+  const cardStyle = [styles.card, surface, layout && !boardMode && styles.openReading];
+  if (!onPress) return <View style={cardStyle}>{content}</View>;
   return (
     <PressScale
       to={0.98}
       onPress={onPress}
+      {...(resting ? { onPressIn: () => setPressed(true), onPressOut: () => setPressed(false) } : {})}
       accessibilityRole="button"
       accessibilityLabel={label ?? title}
-      style={[styles.card, surface]}
+      style={cardStyle}
       contentStyle={compact ? [styles.cardIn, styles.cardInCompact] : styles.cardIn}
       fill={false}
     >
@@ -1351,14 +1668,28 @@ function SayBalloon({
   working,
   compact,
   whole,
+  bubble,
 }: {
   agentId: string;
   text: string;
   working: boolean;
   compact: boolean;
   whole: boolean;
+  bubble: boolean;
 }) {
+  const { colors: c } = useTheme();
   const variant = compact ? "caption" : "footnote";
+  if (bubble)
+    return (
+      <View style={[styles.balloon, styles.speaking]} accessibilityRole={working ? "progressbar" : undefined}>
+        <AgentFace agentId={agentId} size={28} live={false} aura={working} />
+        <View style={[styles.speech, { backgroundColor: mixHex(c.bg, c.ink, 0.11) }]}>
+          <Text variant={variant} numberOfLines={whole ? undefined : 2}>
+            {text}
+          </Text>
+        </View>
+      </View>
+    );
   return (
     <View style={styles.balloon} accessibilityRole={working ? "progressbar" : undefined}>
       {/* On the words' first line, in its sky tile at 16 (bare, its body sat under the words' middle). */}
@@ -1394,10 +1725,27 @@ function RestFoot({
   time: string;
 }) {
   const { colors: c } = useTheme();
+  const { t } = useTranslation();
   const look = useAgentLook(w.agentId);
   const words = useWidgetWords();
   const box = [styles.rest, { paddingHorizontal: padX }];
   const lines = whole ? undefined : 1;
+  // Its latest slot didn't redo it: the foot says so (and when), so a widget that stops updating never only looks old.
+  if (!waits && w.lastRun && w.status === "ok") {
+    return (
+      <View style={box}>
+        <LineIcon
+          variant="caption"
+          name={w.lastRun.status === "queued" ? "clock" : "pause"}
+          size={13}
+          color={c.muted}
+        />
+        <Text variant="caption" tone="muted" numberOfLines={lines} style={styles.grow}>
+          {widgetLastRunText(t, w.lastRun)} · {words.ago(w.lastRun.at)}
+        </Text>
+      </View>
+    );
+  }
   if (waits) {
     return (
       <View style={box}>
@@ -1434,10 +1782,7 @@ function RestFoot({
 
 const styles = StyleSheet.create({
   card: {
-    borderTopLeftRadius: CARD_ROUND,
-    borderTopRightRadius: CARD_ROUND,
-    borderBottomRightRadius: CARD_ROUND,
-    borderBottomLeftRadius: CARD_CUT,
+    ...WIDGET_CORNERS,
     paddingHorizontal: PAD_X,
     paddingTop: PAD_Y,
     paddingBottom: PAD_Y,
@@ -1448,6 +1793,31 @@ const styles = StyleSheet.create({
     // Two widgets side by side stand as tall as each other.
     flexGrow: 1,
   },
+  openReading: { borderBottomLeftRadius: CARD_ROUND },
+  scoreFoot: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 16, marginBottom: 4 },
+  pairFoot: { alignSelf: "center", width: "100%", maxWidth: SCORE_PAIR_WIDTH },
+  scoreChange: { maxWidth: "40%" },
+  nextToNote: { minHeight: 92, gap: 24 },
+  quoteColumn: { justifyContent: "center", alignItems: "flex-start" },
+  withAgent: { flexDirection: "row", gap: 12, alignItems: "stretch", minHeight: 148 },
+  portrait: { width: "40%", alignItems: "center", justifyContent: "flex-end", gap: 32, marginBottom: -PAD_Y - 24 },
+  lean: { transform: [{ rotate: "-11deg" }] },
+  quote: { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8 },
+  tail: {
+    position: "absolute",
+    left: "56%",
+    bottom: -7,
+    borderLeftWidth: 9,
+    borderRightWidth: 3,
+    borderTopWidth: 8,
+    borderColor: "transparent",
+  },
+  tailAcross: { left: "100%", bottom: "46%", transform: [{ translateX: -3 }, { rotate: "-90deg" }] },
+  center: { textAlign: "center" },
+  centerRow: { justifyContent: "center" },
+  featured: { flexGrow: 1, justifyContent: "center" },
+  speaking: { alignItems: "flex-end", gap: 8 },
+  speech: { flexShrink: 1, borderRadius: 16, borderBottomLeftRadius: 4, paddingHorizontal: 12, paddingVertical: 8 },
   cardIn: { gap: GAP, flexGrow: 1 },
   cardInCompact: { gap: GAP_COMPACT },
   head: { flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 },
@@ -1459,7 +1829,13 @@ const styles = StyleSheet.create({
   bodyKept: { minWidth: 0 },
   num: { fontSize: 30, lineHeight: 34, fontWeight: "700", letterSpacing: -0.9, fontVariant: ["tabular-nums"] },
   numBig: { fontSize: 40, lineHeight: 44, letterSpacing: -1.2 },
+  // On a look (ADR 0324 §1): its numbers larger, their affixes too.
+  numLook: { fontSize: 52, lineHeight: 56 },
+  numLookBig: { fontSize: 64, lineHeight: 68 },
   affix: { fontSize: 15, fontWeight: "600", letterSpacing: 0 },
+  affixLook: { fontSize: 20, letterSpacing: 0 },
+  // A goal's ten cells on a look, where its track would be.
+  cells: { marginTop: 8, marginBottom: 8 },
   // The prefix and the number on one baseline, a space's width apart.
   figure: { flexDirection: "row", alignItems: "baseline", gap: 4 },
   // A long number gives way (and ends in "…"), never the prefix beside it.
@@ -1500,7 +1876,14 @@ const styles = StyleSheet.create({
   trendGrows: { flexGrow: 1, marginTop: TREND_TOP },
   // Over the agent at rest the trend ends this far over it; closing the card it runs into the card's bottom edge.
   trendOverRest: { marginBottom: TREND_BOTTOM },
-  // A quiet line, no fill of its own (a gray balloon was the heaviest thing on the card), as the web's.
+  boardBubble: {
+    alignSelf: "flex-start",
+    maxWidth: "100%",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderTopLeftRadius: 4,
+  },
   balloon: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -1523,6 +1906,11 @@ const styles = StyleSheet.create({
   footName: { fontWeight: "600" },
   tabular: { fontVariant: ["tabular-nums"] },
   edgeOut: { position: "absolute", top: -PAD_Y, bottom: -PAD_Y },
+  // A custom widget's buttons, under its data or what its agent says.
+  buttons: { paddingTop: 12 },
+  // Its tape along the card's foot, out to its sides (the card's corners clip it), and the room kept over it.
+  tape: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  tapeRoom: { height: 8, marginTop: -GAP },
   // When it last updated, at the title line's end: the title gives way first.
   when: { flexShrink: 0, fontVariant: ["tabular-nums"] },
   // Out to the card's edges and its bottom: the card's padding cancelled.

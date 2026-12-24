@@ -8,17 +8,26 @@ RUN pip install --no-cache-dir --root-user-action=ignore "fonttools[woff]==4.60.
 COPY scripts/fonts /fonts-src
 RUN python -I /fonts-src/build.py /fonts-src/fonts.lock.json /fonts
 
-FROM oven/bun:1.5.0
+# What an earlier build compiled of the web app. Empty, so an image is compiled whole; CI's boot check gives its own
+# folder here (`compiled` in ci.yml), with REACT_COMPILER_CACHE.
+FROM scratch AS compiled
+
+# Everything that doesn't change with each commit, for CI to keep between builds.
+FROM oven/bun:1.5.0 AS base
 WORKDIR /app
 # The wiki sync worker uses Git's smart HTTP transport for connected repositories.
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 # A named volume mounted on an empty image directory takes its owner: FILES_DIR in docker-compose.yml.
 RUN install -d -o bun -g bun /data/files /data/speech
-COPY . .
 COPY --from=fonts /fonts /app/fonts
+
+FROM base
+ARG REACT_COMPILER_CACHE
+COPY . .
 # The build tools (Vite, drizzle-kit and the native binaries they bring) stay out of the image: once the web app and
 # the runner are built, the packages are installed again without devDependencies, and the download cache goes.
-RUN bun install --frozen-lockfile \
+RUN --mount=type=bind,from=compiled,target=/compiled,rw \
+    bun install --frozen-lockfile \
  && bun run --filter '@agenteschat/web' build \
  && bun build apps/server/runner/main.ts --target=node --banner '#!/usr/bin/env node' --outfile apps/web/dist/runner/agentes-runner.mjs \
  && rm -rf node_modules apps/*/node_modules packages/*/node_modules \

@@ -373,7 +373,7 @@ describe("unread marks: bold, red counts for mentions alone", () => {
     const count = link("random").querySelector(".sidebar__unread") as HTMLElement;
     expect(count.textContent).toBe("2");
     expect(count.classList.contains("sidebar__unread--quiet")).toBe(false);
-    expect(count.getAttribute("aria-label")).toBe("2 menções a você");
+    expect(count.getAttribute("aria-label")).toBe("2 para você");
     expect(link("general").dataset.unread).toBe("false");
     expect(link("general").querySelector(".sidebar__unread")).toBeNull();
     cleanup();

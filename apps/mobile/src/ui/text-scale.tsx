@@ -24,5 +24,5 @@ export function useFontScale(): number {
 export function useRowType() {
   const screen = useWindowDimensions();
   const fontScale = screen.fontScale * useTextScale();
-  return { fontScale, fullWidth: fullWidthRowText(screen.width, fontScale) };
+  return { width: screen.width, fontScale, fullWidth: fullWidthRowText(screen.width, fontScale) };
 }

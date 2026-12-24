@@ -403,6 +403,29 @@ describe("the look", () => {
     );
   });
 
+  test("the footer says where to get help: the app's Contact us and a reply, else the server's address, else nothing", () => {
+    const cloud = { ...emailArtAt("https://agentes.chat"), help: { chat: true, replies: true, email: null } };
+    expect(renderEmail(verify, cloud).text).toContain(
+      "\nQuestions? Reply to this email or use Contact us in the app.\n",
+    );
+    expect(renderEmail(verify, cloud).html).toContain("<b");
+    expect(renderEmail({ ...verify, locale: "pt-BR" }, cloud).text).toContain(
+      "Dúvidas? Responda a este e-mail ou use Fale conosco no app.",
+    );
+    const noReplies = { ...cloud, help: { chat: true, replies: false, email: "help@example.com" } };
+    expect(renderEmail(verify, noReplies).text).toContain("\nQuestions? Use Contact us in the app.\n");
+    const box = {
+      ...emailArtAt("https://chat.acme.com"),
+      help: { chat: false, replies: true, email: "help@example.com" },
+    };
+    expect(renderEmail(verify, box).text).toContain("\nQuestions? Write to help@example.com.\n");
+    expect(renderEmail(verify, { ...box, help: { chat: false, replies: true, email: null } }).text).not.toContain(
+      "Questions?",
+    );
+    // The sign-in code already says whom to write to.
+    expect(renderEmail(EMAIL_SAMPLES["sign_in_code.en"] as EmailTemplate, cloud).text).not.toContain("Questions?");
+  });
+
   test("a self-hosted server's sign-up and password emails name it, not agentes.chat, as the place", () => {
     const reset = EMAIL_SAMPLES["password_reset.en"] as EmailTemplate;
     const box = emailArtAt("https://chat.acme.com");

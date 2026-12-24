@@ -2,12 +2,13 @@ import type { ApiClient, SocketFactory } from "@agenteschat/client";
 import { KitWords } from "@agenteschat/ui";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { i18n as I18n } from "i18next";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
 import { ApiProvider } from "@/api/context";
 import type { AuthClient } from "@/auth/client";
 import { AuthProvider } from "@/auth/context";
 import { CallMediaContext, type ConnectCallMedia, connectRoomMedia } from "@/calls/media";
+import { copyPillAddresses } from "@/chat/link-pill-copy";
 import { ThemeProvider } from "@/lib/theme";
 import { ToastProvider, type ToastStore } from "@/lib/toast";
 import { SocketFactoryContext } from "@/realtime/context";
@@ -47,6 +48,10 @@ function KitText({ children }: { children: ReactNode }) {
 
 /** Everything a page needs around it: theme, i18n, data, auth, toasts. Shared by the app and the tests. */
 export function AppProviders({ services, children }: { services: AppServices; children: ReactNode }) {
+  useEffect(() => {
+    document.addEventListener("copy", copyPillAddresses);
+    return () => document.removeEventListener("copy", copyPillAddresses);
+  }, []);
   return (
     <I18nextProvider i18n={services.i18n}>
       <KitText>

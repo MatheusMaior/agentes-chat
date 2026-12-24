@@ -1,6 +1,6 @@
 import { and, asc, type Executor, eq, inArray, schema, sql } from "@agenteschat/db";
 import type { Judge, JudgeQuestion } from "../judge";
-import { near, words } from "./widget";
+import { near, notesApart, ownUpdate, words } from "./widget";
 
 /**
  * Whether a routine script's report says what its agent posted on the same firing (ADR 0317 §3): what proves the
@@ -12,7 +12,7 @@ import { near, words } from "./widget";
  * nothing. Explicit version and identifier differences are final, even when a judge would round them away.
  */
 
-const { agentRuns, agentRunSteps } = schema;
+const { agentRuns, agentRunSteps, routineRuns, routines } = schema;
 
 // A version's components and pre-release suffixes are identifiers. Also recognize a bare dotted
 // version unless the dots are valid thousands separators. Long identifiers must never go through Number.
@@ -223,5 +223,34 @@ export async function firingReportVerdict(
     runId: input.agentRunId,
     script: input.message,
     agent: theirs.message,
+  });
+}
+
+/**
+ * A shadow or recheck firing of a widget whose script and agent gave the same data and worded its note otherwise
+ * (`settleFiring`, ADR 0330): the two notes, compared as two reports are. Null when that isn't what sets them apart, or
+ * nothing can tell.
+ */
+export async function firingNoteVerdict(
+  deps: { db: Executor; judge?: Judge | null },
+  input: { orgId: string; routineRunId: string; agentRunId: string; data: Record<string, unknown> },
+): Promise<ReportVerdict> {
+  if (typeof input.data.note !== "string") return null;
+  const [row] = await deps.db
+    .select({ agentId: routines.agentId, target: routines.target })
+    .from(routineRuns)
+    .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(and(eq(routineRuns.id, input.routineRunId), eq(routineRuns.orgId, input.orgId)));
+  const { widgetId } = (row?.target ?? {}) as { widgetId?: unknown };
+  if (!row || typeof widgetId !== "string") return null;
+  const theirs = await ownUpdate(deps.db, input.orgId, widgetId, input.routineRunId);
+  const notes = theirs && notesApart(input.data, theirs);
+  if (!notes) return null;
+  return compareReports(deps.judge, {
+    orgId: input.orgId,
+    agentId: row.agentId,
+    runId: input.agentRunId,
+    script: notes.mine,
+    agent: notes.theirs,
   });
 }

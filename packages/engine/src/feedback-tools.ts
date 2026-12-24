@@ -17,6 +17,12 @@ import type { ToolDefinition, ToolSource } from "./tools/types";
 const { agents, users } = schema;
 
 export const SEND_FEEDBACK_TOOL = "send_feedback";
+export const OFFER_CONTACT_TOOL = "offer_contact_us";
+
+/** `meta.contactOffer`: a Contact us button under an agent's reply, for the person the run worked for. */
+export interface ContactOffer {
+  forUserId: string;
+}
 
 const NOBODY =
   "Feedback goes in a person's name, and nobody asked for this one: nothing was sent. Say it in your reply instead.";
@@ -35,6 +41,8 @@ export function createFeedbackToolSource(deps: {
   version: string;
   /** The form's limiter, so both ways in count toward the same hour. */
   rateLimiter?: RateLimiter;
+  /** The server has a support chat (`SUPPORT_CHAT_*`): `offer_contact_us` is listed. */
+  contact?: boolean;
 }): ToolSource {
   // Who reads it: the operator, or the people who make the app when it goes to their inbox (ADR 0160 §13).
   const reader = isFeedbackRelay(deps.to) ? "the agentes.chat team, who make this app" : "whoever runs this server";
@@ -198,5 +206,29 @@ export function createFeedbackToolSource(deps: {
       };
     },
   };
-  return { name: "feedback", tools: async () => (deps.to ? [tool, offer] : []) };
+  /**
+   * `offer_contact_us`: a Contact us button under the reply that opens the support chat. It sends nothing: the person
+   * opens the chat and writes there themselves.
+   */
+  const contact: ToolDefinition = {
+    name: OFFER_CONTACT_TOOL,
+    description:
+      "Put a Contact us button under your reply: it opens a chat with the support team of this app, where the person writes to people, not agents. Offer it when they are stuck and you can't get them further, are upset with the app, ask to talk to a person, the team or support, or report a problem with the app you can't solve (their account, billing, sign-in, a bug). It sends nothing and you never write to support for them. Still answer as well as you can, and say in a few words that the button is there.",
+    scope: "",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    async execute(_input, ctx) {
+      const person = await personBehindCall(ctx);
+      if (!person || !(await getMembership(ctx.db, person, ctx.orgId)))
+        return { content: "Nobody is behind this run to press it: nothing was offered.", isError: true };
+      const contactOffer: ContactOffer = { forUserId: person };
+      return {
+        content: "A Contact us button goes under your reply. Finish your answer.",
+        data: { contactOffer },
+      };
+    },
+  };
+  return {
+    name: "feedback",
+    tools: async () => [...(deps.to ? [tool, offer] : []), ...(deps.contact ? [contact] : [])],
+  };
 }

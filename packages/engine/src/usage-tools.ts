@@ -1,4 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
+import { and, eq, schema } from "@agenteschat/db";
 import { planState, planWindows, windowReadAt } from "@agenteschat/ui/plan-state";
 import { zoneOf } from "./context";
 import { ago } from "./format";
@@ -6,6 +7,7 @@ import { defaultAccountLabel } from "./machine-accounts";
 import { place } from "./places";
 import { type AgentPlanUsageView, type ApiAgentUsage, agentUsageFor, type PlanAccountUsage } from "./plan-usage";
 import { personBehindCall } from "./requester";
+import { thinkingAgent } from "./right-hand";
 import { describeWhen } from "./schedule";
 import type { ToolDefinition, ToolSource } from "./tools/types";
 import { grantUsageOverride, IGNORE_LIMIT_TOOL } from "./usage-pause";
@@ -31,7 +33,7 @@ function planName(a: PlanAccountUsage) {
 
 /** The plan it thinks with: its windows as the apps draw them (tightest first, a reset one empty), with its part. */
 function planText(a: PlanAccountUsage, agentId: string, zone: string, now: Date) {
-  const head = `You think with ${planName(a)}${a.signedOut ? ", signed out on its computer" : ""}.`;
+  const head = `In this conversation you think with ${planName(a)}${a.signedOut ? ", signed out on its computer" : ""}: what you use here counts against that plan's limits, not against an API budget.`;
   const usage = a.usage;
   if (!usage || (usage.windows.length === 0 && !usage.limited)) {
     return `${head} Its limits aren't known yet: its computer reports them while you think.`;
@@ -78,12 +80,34 @@ function tokensText(view: AgentPlanUsageView) {
         : api > 0
           ? " (all through the API)"
           : "";
-  return `Tokens this month (UTC): ${view.tokens.toLocaleString("en-US")}${split}.`;
+  return `Tokens this month (UTC), in all your conversations: ${view.tokens.toLocaleString("en-US")}${split}.`;
 }
 
 function budgetText(api: ApiAgentUsage, zone: string, now: Date) {
   const resets = describeWhen(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)), zone, now);
-  return `API budget this month: ${api.budgetPercent}% used. It resets ${resets}.`;
+  return `API budget this month: ${api.budgetPercent}% used (only use through the API counts, never a plan's). It resets ${resets}.`;
+}
+
+/**
+ * Which account answers this conversation, said once: what thinks for this run (`ToolContext.thinksWith`, a stand-in
+ * key or plan included) over the agent's stored brain, and for the right hand the AI of the person it answers.
+ */
+function thinkerText(
+  view: AgentPlanUsageView,
+  agentId: string,
+  runBrain: string | null,
+  onApi: boolean,
+  zone: string,
+  now: Date,
+) {
+  if (runBrain === "model" && view.current)
+    return `In this conversation you think through the API: a key stands in for ${planName(view.current)}, which can't think for you now. What you use here counts against your monthly API budget, not against the plan's limits.`;
+  if (view.current) return planText(view.current, agentId, zone, now);
+  if (runBrain && runBrain !== "model")
+    return "In this conversation a plan of the workspace thinks for you, standing in for your key: what you use here counts against that plan's limits, not against your API budget.";
+  return onApi
+    ? "In this conversation you think through the API (a key, not a plan): what you use here counts against your monthly API budget, with no plan limits."
+    : "No plan thinks for you right now.";
 }
 
 /**
@@ -103,17 +127,21 @@ export function createUsageToolSource(deps: { pubsub?: PubSub } = {}): ToolSourc
     async execute(_input, ctx) {
       const now = new Date();
       const person = await personBehindCall(ctx);
+      const [agent] = await ctx.db
+        .select()
+        .from(schema.agents)
+        .where(and(eq(schema.agents.orgId, ctx.orgId), eq(schema.agents.id, ctx.agentId)));
+      // The right hand thinks with the AI of the person it answers, while its row keeps the workspace's.
+      const thinker = agent ? await thinkingAgent(ctx.db, agent, person) : undefined;
       const [{ view, brain, api }, zone] = await Promise.all([
-        agentUsageFor(ctx.db, null, ctx.orgId, ctx.agentId, now),
+        agentUsageFor(ctx.db, null, ctx.orgId, ctx.agentId, now, thinker),
         zoneOf(ctx.db, ctx.orgId, person),
       ]);
-      const onApi = brain === "model";
+      // `model:<provider>` or a computer brain's kind, once the run took its first turn.
+      const runBrain = ctx.thinksWith?.split(":")[0] || null;
+      const onApi = (runBrain ?? brain) === "model";
       const parts = [
-        view.current
-          ? planText(view.current, ctx.agentId, zone, now)
-          : onApi
-            ? "You think through the API (a key, not a plan): no plan limits, only your monthly budget."
-            : "No plan thinks for you right now.",
+        thinkerText(view, ctx.agentId, runBrain, onApi, zone, now),
         tokensText(view),
         api && (onApi || view.sources.some((s) => s.type === "api")) ? budgetText(api, zone, now) : "",
         `People see the same on your page, in ${place("agent_usage")}, and in ${place("ai")}. Amounts in US$ are there too, for people allowed to see the workspace's costs, never here.`,

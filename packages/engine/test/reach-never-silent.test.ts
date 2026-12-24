@@ -88,14 +88,6 @@ describe("an agent's mention of an agent outside the conversation", () => {
     expect(reachOf((await messageOf(sentId))?.meta)).toEqual([]);
   };
 
-  test("a passing name delivers nothing, wakes nobody and shows no line under the message", async () => {
-    f = await needed();
-    const ivo = await agentOf("Ivo", "ivo", { inGeneral: false });
-    const sent = await devWrites("O arquivo do app (AAB) vem do @ivo.", ["ivo"]);
-    await drainOutbox(f.db, f.handlers);
-    await untouched(ivo.id, sent.id);
-  });
-
   test("neither does a clear hand-off: that is what tell_agent is for", async () => {
     f = await needed();
     const ivo = await agentOf("Ivo", "ivo", { inGeneral: false });

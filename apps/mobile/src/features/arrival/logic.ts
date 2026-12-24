@@ -77,9 +77,18 @@ export const paidSteps = (ai: boolean): ArrivalStep[] => (ai ? ["ai", "photo"] :
 
 /**
  * Screens a sheet of the welcome never opens over: the first run and the sign-in still in front, an invitation, and
- * Connect an AI opened from the AI sheet (the photo waits until the person is back).
+ * Connect an AI opened from the AI sheet, with who uses it at its end (the photo waits until the person is back).
  */
-const BUSY_PATHS = ["/connect-ai", "/onboarding", "/sign-in", "/invite", "/join", "/reset-password", "/new-agent"];
+const BUSY_PATHS = [
+  "/connect-ai",
+  "/who-uses",
+  "/onboarding",
+  "/sign-in",
+  "/invite",
+  "/join",
+  "/reset-password",
+  "/new-agent",
+];
 
 /** Whether the screen in front (`pathname`) leaves room for the welcome's next sheet. */
 export const roomFor = (pathname: string): boolean =>

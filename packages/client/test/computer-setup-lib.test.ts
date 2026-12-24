@@ -22,7 +22,9 @@ import {
   setupPending,
   setupPortrait,
   setupView,
+  specsValues,
   statusRestatesChip,
+  storageText,
   WORKSPACE_COMPUTER_KIND,
   workspaceComputerOn,
 } from "../src/lib/computer";
@@ -51,6 +53,18 @@ const external = (patch: Partial<ComputerSetup> = {}): ComputerSetup => ({
 });
 
 describe("the workspace's own computer (ADR 0056 §10)", () => {
+  test("its storage reads in the reader's unit, a terabyte once the disk passes 1,024 GB", () => {
+    expect(storageText("en", 75)).toBe("75 GB");
+    expect(storageText("en", 1050)).toBe("1 TB");
+    expect(storageText("pt-BR", 1536)).toBe("1,5 TB");
+    expect(specsValues("en", { cpus: 6, memoryGb: 12, diskGb: 2048 })).toEqual({
+      cpus: 6,
+      memoryGb: 12,
+      diskGb: 2048,
+      storage: "2\u00a0TB",
+    });
+  });
+
   test("nothing to show where people connect their own computers, or before the answer", () => {
     expect(setupView(undefined)).toBeNull();
     expect(setupView({ ...external(), mode: "pair", state: null })).toBeNull();

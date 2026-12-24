@@ -56,24 +56,35 @@ export function waitingAway(
   context?: WaitContext,
 ): ConversationWait[] {
   const cards = new Map<string, ConversationWait>();
+  const local = ({ source }: WaitingItem) =>
+    (source.channelId ?? source.dmId) === channelId && (source.threadId ?? null) === threadId;
+  // A question next to this composer must not look like it answers a card on another timeline.
+  // Once the local question is answered, the other conversation's link can return.
+  const answering = items?.some(
+    (i) => i.kind === "agent_question" && local(i) && i.source.messageId && loaded.has(i.source.messageId),
+  );
   const add = (item: WaitingItem, approval?: Approval, neutral = false) => {
     const { messageId, threadId: root } = item.source;
     const origin = item.source.channelId ?? item.source.dmId;
     if (!messageId || !origin || loaded.has(messageId) || cards.has(messageId)) return;
-    const here = origin === channelId && (!threadId || root === threadId);
+    const here = local(item);
+    if (!here && answering && item.kind === "agent_question") return;
+    // A channel still links to its threads. A thread only links to other places for its own agents.
     if (
-      !here &&
+      !(here || (origin === channelId && !threadId)) &&
       (!context || item.asker?.type !== "agent" || !context.agents.has(item.asker.id) || !BAR_KINDS[item.kind])
     )
       return;
-    if (origin !== channelId && !context?.channels.has(origin)) return;
+    const channel = context?.channels.get(origin);
+    if (channel === undefined && (origin !== channelId || (!here && !root))) return;
     cards.set(messageId, {
       ...item,
       source: { ...item.source, channelId: origin },
       ...(neutral && { neutral: true }),
-      // Never quote another conversation's notification. The card comes from the reader's approvals.
-      ...(origin !== channelId && { fromChannel: context?.channels.get(origin), question: "" }),
-      ...(origin === channelId && !root && approval && { fromChannel: context?.channels.get(origin) }),
+      // Show a link, never the other timeline's question by the input. A DM and its threads
+      // share a channel id, so testing only that id would also leave a return to the DM unnamed.
+      ...(!here && { question: "" }),
+      ...((origin !== channelId || (!root && (!here || approval))) && { fromChannel: channel }),
       ...(root && root !== threadId && { fromThread: root }),
       ...(approval?.canDecide && approval.messageId === messageId && { review: approval }),
     });
@@ -103,8 +114,7 @@ export function waitingAway(
       true,
     );
   }
-  const priority = (i: ConversationWait) =>
-    (i.source.channelId !== channelId || (threadId && i.source.threadId !== threadId) ? 2 : 0) + (i.neutral ? 1 : 0);
+  const priority = (i: ConversationWait) => (local(i) ? 0 : 2) + (i.neutral ? 1 : 0);
   return [...cards.values()].sort((a, b) => priority(a) - priority(b) || a.since.localeCompare(b.since));
 }
 

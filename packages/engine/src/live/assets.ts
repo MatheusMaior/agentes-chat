@@ -432,6 +432,17 @@ export async function getAsset(
   if (!(await liveFileAccess(deps, actor, orgId, fileId)) && !(await mediaFileOf(deps, actor, orgId, fileId))) {
     return null;
   }
+  return assetFile(deps, orgId, fileId, assetId);
+}
+
+/** A picture or font of a live file with no access check: the caller already said this file may be read. */
+export async function assetFile(
+  deps: ArtifactDeps,
+  orgId: string,
+  fileId: string,
+  assetId: string,
+): Promise<LiveAssetFile | null> {
+  if (!UUID.test(assetId)) return null;
   const [row] = await deps.db
     .select()
     .from(liveAssets)

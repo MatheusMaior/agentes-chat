@@ -1,4 +1,5 @@
 import { type LivePresent, type LiveRoom, useLivePeers } from "@agenteschat/client";
+import { joinNames } from "@agenteschat/client/lib/format";
 import type { Peer } from "@agenteschat/live/awareness";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
@@ -101,25 +102,49 @@ function StackFace({
 const CARD_FACES = 3;
 const CARD_FACE = 18;
 
+/** Who is in a file now, as a screen reader says it, by name as on the web; nothing when nobody is in. */
+export function useInItNow(present: readonly LivePresent[] | undefined): string | undefined {
+  const { t } = useTranslation();
+  const look = usePeerLook();
+  if (!present?.length) return undefined;
+  return t("live.shell.presence.inNow", {
+    names: joinNames(
+      present.map((p) => look(p).name),
+      t,
+    ),
+  });
+}
+
 /**
  * Who is in a file now, on its card (the Drive's, a message's): up to three faces of 18 overlapping, then "+N", from
  * the presence the cards ask for (`useLivePresence`); whoever edits ringed in their color. Nothing when nobody is in.
+ * Read out as one, by name (`useInItNow`): nothing beside them says who they are.
  */
 export const PresentFaces = memo(function PresentFaces({
   present,
   ring,
+  said = false,
 }: {
   present: readonly LivePresent[] | undefined;
   /** The color behind the faces. */
   ring: string;
+  /** Inside a control, which is read as one by its own name and never what is in it: that name says who is in. */
+  said?: boolean;
 }) {
+  const inItNow = useInItNow(present);
   const look = usePeerLook();
   const { colors } = useTheme();
   if (!present || present.length === 0) return null;
   const shown = present.slice(0, CARD_FACES);
   const more = present.length - shown.length;
   return (
-    <View style={styles.row} accessible={false} importantForAccessibility="no-hide-descendants">
+    <View
+      style={styles.row}
+      accessible={!said}
+      aria-hidden={said}
+      accessibilityRole="image"
+      accessibilityLabel={inItNow}
+    >
       {shown.map((p, i) => {
         const agent = p.kind === "agent";
         const editing = p.mode === "editing";

@@ -6,6 +6,7 @@ import {
   recordingLength,
   transcriptCsv,
   transcriptFileName,
+  transcriptShown,
   transcriptText,
   transcriptTurns,
 } from "@agenteschat/client/lib/call-card";
@@ -149,7 +150,9 @@ function RecapDialog({
     const who = parseCallIdentity(speaker);
     return (who && card.participants.find((p) => p.kind === who.kind && p.id === who.id)?.name) ?? "";
   };
-  const turns = transcriptTurns(transcript.data?.items ?? []);
+  const turns = transcriptTurns(
+    transcriptShown(transcript.data?.items ?? [], { handUp: t("callRecap.handUp"), handDown: t("callRecap.handDown") }),
+  );
   const title = card.title || t("callRecap.titleDm");
   // The transcript to keep, made here from what the tab shows: plain text, or a CSV a spreadsheet opens.
   const download = (ext: "txt" | "csv") => {
@@ -248,6 +251,7 @@ export function RecapCard({
   const state = recapStateOf(card);
   const facts = [
     ...(time ? [time] : []),
+    ...(card.outside ? [t("callMeeting.outside")] : []),
     t("callRecap.minutes", { count: minutesOf(card) }),
     t("callRecap.joined", { count: card.participants.length }),
   ].join(" · ");

@@ -5,6 +5,7 @@ import {
   type ManagedTask,
   type Me,
   type Member,
+  type PlanUsage,
   type RecentPlace,
 } from "@agenteschat/client";
 import type { TeamWeekRow } from "@agenteschat/client/lib/team-week";
@@ -473,6 +474,16 @@ export const PREVIEW_ACCOUNTS = [
   { id: "home", place: 2, label: "Pessoal", sub: "Plano Max · da Bia", state: "" },
   { id: "team", place: 3, label: "Time", sub: "Plano Pro · do Leo", state: "Semana em 88%" },
 ] as const;
+
+/** How much of its plan an account used, under its row's button (`AccountsTab`). */
+export const PREVIEW_USAGE: PlanUsage = {
+  windows: [
+    { kind: "five_hour", usedPercent: 24, resetsAt: ago(-95) },
+    { kind: "seven_day", usedPercent: 62, resetsAt: ago(-60 * 24 * 3) },
+  ],
+  source: "turn",
+  at: ago(2),
+};
 
 /**
  * The week card's places (`PlaceRow`): an agent's approvals, its title over a line that wraps (three lines beside the

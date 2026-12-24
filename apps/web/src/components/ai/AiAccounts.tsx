@@ -1,22 +1,21 @@
 import type { AiAccounts as AiAccountsView, AiHubAccount } from "@agenteschat/client";
-import { keys, useAiAccounts, useApi, useMachines } from "@agenteschat/client";
+import { aiLists, useAiAccounts, useApi, useMachines } from "@agenteschat/client";
 import { CLI_OF_BRAIN } from "@agenteschat/client/lib/activity";
 import {
-  accountTitle,
-  againLogin,
+  accountInLine,
   endsOnClaude,
   groupPlans,
   identityUnknown,
   nextAccountOf,
   offersSignInAgain,
-  type PlanAccount,
   signInNote,
   unusedCopies,
 } from "@agenteschat/client/lib/ai-accounts";
 import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames } from "@agenteschat/client/lib/format";
-import { isPlanId, planOf, signInProviderOf } from "@agenteschat/client/lib/plans";
+import { holderOf } from "@agenteschat/client/lib/plan-usage";
+import { planOf } from "@agenteschat/client/lib/plans";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   Button,
@@ -32,23 +31,20 @@ import {
   SettingNote,
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PlanHold, usePlanHold } from "@/components/ai/plan-hold";
+import { useConnectAi } from "@/components/connect-ai-context";
 import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
-import { AddAccount } from "./AddAccountFlow";
 import { CliFetchLine } from "./CliFetchLine";
-import { UseOnAgentsDialog } from "./UseOnAgents";
 
 /*
- * What can be done with an AI account in "Contas de IA" (ADR 0059), as its detail's ⋯ menu: renaming it and
- * disconnecting it (whoever manages it), signing in again and dropping copies (its owner), giving a coding plan's key
- * to every agent. Its logins (one per agent) act as one.
+ * What can be done with an AI account in "Contas" (ADR 0059), as its detail's ⋯ menu: renaming it and disconnecting it
+ * (whoever manages it), signing in again and dropping copies (its owner). Its logins (one per agent) act as one.
  */
 
 type Row = AiAccountsView["accounts"][number];
-type Open = "rename" | "again" | "remove" | "all";
+type Open = "rename" | "remove";
 
 /** The ⋯ of an account's detail; nothing when the viewer can do nothing with it. */
 export function AccountMenu({
@@ -68,6 +64,7 @@ export function AccountMenu({
   const toast = useToast();
   const ai = useAiAccounts(org.id);
   const machines = useMachines(org.id);
+  const connectAi = useConnectAi();
   const [open, setOpen] = useState<Open | null>(null);
   const [busy, setBusy] = useState(false);
   const account = groupPlans(logins)[0];
@@ -75,8 +72,7 @@ export function AccountMenu({
   if (!account || !a) return null;
   const names = (list: string[]) => joinNames(list, t);
   const refetch = () => {
-    for (const key of [keys.aiAccounts(org.id), keys.planUsage(org.id), keys.agents(org.id)])
-      void qc.invalidateQueries({ queryKey: key });
+    for (const key of aiLists(org.id)) void qc.invalidateQueries({ queryKey: key });
   };
   const computer = computerNameOf(t, org.name, a.computer, isPersonal(org));
   // Every login of the account goes; `copies`: only those that think for no agent, each a sign-in made again.
@@ -97,9 +93,8 @@ export function AccountMenu({
   // Where its agents go once it's disconnected: another account of its owner's of its kind there, else none.
   const next = nextAccountOf(account.logins, ai.data?.hub?.accounts ?? ai.data?.accounts ?? []);
   const plan = planOf(a.provider);
-  const again = a.mine && (account.logins.some(offersSignInAgain) || Boolean(plan));
-  const all = Boolean(plan) && a.status === "active" && a.rights.canUse;
-  if (!canManage && !again && !all && copies.length === 0) return null;
+  const again = a.mine && connectAi !== null && (account.logins.some(offersSignInAgain) || Boolean(plan));
+  if (!canManage && !again && copies.length === 0) return null;
   return (
     <>
       <MoreMenu label={label} disabled={busy}>
@@ -109,13 +104,8 @@ export function AccountMenu({
           </MenuItem>
         )}
         {again && (
-          <MenuItem icon="key" onSelect={() => setOpen("again")}>
+          <MenuItem icon="key" onSelect={() => connectAi?.open({ again: a.id })}>
             {plan ? t("aiAccounts.page.newKey") : t("aiAccounts.page.signInAgain")}
-          </MenuItem>
-        )}
-        {all && (
-          <MenuItem icon="members" onSelect={() => setOpen("all")}>
-            {t("aiAccounts.page.useAll")}
           </MenuItem>
         )}
         {copies.length > 0 && (
@@ -132,13 +122,6 @@ export function AccountMenu({
           </MenuItem>
         )}
       </MoreMenu>
-      {open === "all" && (
-        <UseOnAgentsDialog
-          initial={{ brain: a.kind, account: a.id, machineId: a.machineId, model: null }}
-          allPicked
-          onClose={() => setOpen(null)}
-        />
-      )}
       {open === "rename" && (
         <RenameDialog
           account={a}
@@ -149,28 +132,18 @@ export function AccountMenu({
           }}
         />
       )}
-      {open === "again" && (
-        <AgainDialog
-          account={account}
-          onClose={() => setOpen(null)}
-          onDone={() => {
-            setOpen(null);
-            refetch();
-          }}
-        />
-      )}
       {open === "remove" && (
         <Dialog
           open
           onOpenChange={(o) => !o && !busy && setOpen(null)}
-          title={t("aiAccounts.page.disconnectTitle", { label: accountTitle(t, a) })}
+          title={t("aiAccounts.page.disconnectTitle", { label: accountInLine(t, a) })}
           description={[
             account.usedBy.length > 0
               ? t(next ? "aiAccounts.page.disconnectMoves" : "aiAccounts.page.disconnectAgents", {
                   count: account.usedBy.length,
                   agents: names(account.usedBy),
                   computer,
-                  ...(next ? { next: accountTitle(t, next) } : {}),
+                  ...(next ? { next: accountInLine(t, next) } : {}),
                 })
               : t("aiAccounts.page.disconnectNone", { computer }),
             ...(account.logins.some((l) =>
@@ -194,7 +167,7 @@ export function AccountMenu({
               loading={busy}
               disabled={busy}
               onClick={() =>
-                void remove(account.logins, t("aiAccounts.page.disconnected", { label: accountTitle(t, a) }))
+                void remove(account.logins, t("aiAccounts.page.disconnected", { label: accountInLine(t, a) }))
               }
             >
               {t("aiAccounts.page.disconnect")}
@@ -283,8 +256,7 @@ function HeldNote({ account, appealUrl }: { account: AiHubAccount; appealUrl: st
     setBusy(true);
     try {
       await api.machines.retryAccount(org.id, account.machineId, account.id);
-      for (const key of [keys.aiAccounts(org.id), keys.planUsage(org.id), keys.agents(org.id)])
-        void qc.invalidateQueries({ queryKey: key });
+      for (const key of aiLists(org.id)) void qc.invalidateQueries({ queryKey: key });
       toast.show(t("aiAccounts.held.retried"));
     } catch (e) {
       toast.show(errorText(t, e), "error");
@@ -292,7 +264,7 @@ function HeldNote({ account, appealUrl }: { account: AiHubAccount; appealUrl: st
       setBusy(false);
     }
   };
-  const maker = account.provider ? (planOf(account.provider)?.label ?? "Claude") : "Claude";
+  const maker = holderOf(account);
   return (
     <SettingNote
       icon="alert"
@@ -319,52 +291,6 @@ function HeldNote({ account, appealUrl }: { account: AiHubAccount; appealUrl: st
   );
 }
 
-/**
- * Signing in again: a coding plan's new key goes to every login of the account, a sign-in to its first login out
- * (else one unchecked, else its first). Closes once each login took it.
- */
-export function AgainDialog({
-  account,
-  onClose,
-  onDone,
-}: {
-  account: PlanAccount<Row>;
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const { t } = useTranslation();
-  const hold = usePlanHold();
-  const added = useRef(new Set<string>());
-  const a = againLogin(account);
-  if (!a) return null;
-  const key = isPlanId(a.provider);
-  const fanOut = key ? account.logins.map((l) => ({ id: l.id, again: l.id })) : undefined;
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={accountTitle(t, a)} closeLabel={t("common.close")}>
-      <DialogBody>
-        {hold ? (
-          <PlanHold hold={hold} />
-        ) : (
-          <AddAccount
-            machineId={a.machineId}
-            kind={a.kind}
-            computer={a.computer}
-            again={a.id}
-            email={a.email}
-            {...(signInProviderOf(a.provider) ? { provider: signInProviderOf(a.provider) } : {})}
-            {...(fanOut ? { fanOut } : {})}
-            onBack={onClose}
-            onAdded={(_, login) => {
-              added.current.add(login ?? a.id);
-              if (added.current.size >= (fanOut?.length ?? 1)) onDone();
-            }}
-          />
-        )}
-      </DialogBody>
-    </Dialog>
-  );
-}
-
 function RenameDialog({
   account,
   onClose,
@@ -387,7 +313,7 @@ function RenameDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t("aiAccounts.page.renameTitle", { label: accountTitle(t, account) })}
+      title={t("aiAccounts.page.renameTitle", { label: accountInLine(t, account) })}
       closeLabel={t("common.close")}
       size="sm"
     >

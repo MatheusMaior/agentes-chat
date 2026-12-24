@@ -1,4 +1,10 @@
-import { type AppPresence, createVitals, STARTUP_WINDOW_MS, type StartupPhases } from "@agenteschat/client/lib/vitals";
+import {
+  type AppPresence,
+  createVitals,
+  STARTUP_WINDOW_MS,
+  type StartupPhases,
+  sampleVital,
+} from "@agenteschat/client/lib/vitals";
 import { AppState, Platform } from "react-native";
 
 /**
@@ -169,3 +175,18 @@ export function markFirstRows(): void {
 export const countReconnect = vitals.countReconnect;
 /** Starts measuring for this place's API and cache; returns the stop. */
 export const startPerfReports = vitals.start;
+
+/** When the conversation on its way began to open (its screen's first render); null once it showed. */
+let chatOpenAt: number | null = null;
+
+/** A conversation's screen rendered for the first time: its opening is timed from here (`chatOpenMs`). */
+export function startChatOpen(): void {
+  chatOpenAt = perf.now();
+}
+
+/** The conversation's messages are in view: its opening goes to the speed report, once. */
+export function chatOpenShown(): void {
+  if (chatOpenAt === null) return;
+  sampleVital("chatOpenMs", perf.now() - chatOpenAt);
+  chatOpenAt = null;
+}

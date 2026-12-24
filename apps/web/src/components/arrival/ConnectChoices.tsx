@@ -1,13 +1,17 @@
-import { joinNames } from "@agenteschat/client/lib/format";
-import { type AiChoice, PLAN_CHOICES, type PlanChoice, planLabel, planMark } from "@agenteschat/client/lib/no-ai";
+import {
+  type AiChoice,
+  FIRST_PLANS,
+  FREE_PLAN,
+  OTHER_PLANS,
+  othersOffSystem,
+  type PlanChoice,
+  planLabel,
+  planMark,
+} from "@agenteschat/client/lib/no-ai";
 import { Icon, type OptionLinkItem, OptionLinks, ProviderLogo, ProviderStack } from "@agenteschat/ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-/** The two plans most people have, on top; OpenCode's free models last, as the way in without a plan. */
-const FIRST: readonly PlanChoice[] = ["claude", "chatgpt"];
-const FREE: PlanChoice = "zen";
-const OTHERS = PLAN_CHOICES.filter((c) => !FIRST.includes(c) && c !== FREE);
 /** The other plans' row leads with three of their makers, overlapping. */
 const OTHERS_SHOWN = 3;
 
@@ -48,23 +52,12 @@ export function ConnectChoices({
       system ? t("connectAi.offSystem", { system }) : undefined,
     );
   };
-  const offOthers = OTHERS.filter((c) => off(c));
+  const offOthers = othersOffSystem(t, off);
   const more: OptionLinkItem = {
     value: "others",
-    leading: <ProviderStack ids={OTHERS.slice(0, OTHERS_SHOWN).map(planMark)} />,
+    leading: <ProviderStack ids={OTHER_PLANS.slice(0, OTHERS_SHOWN).map(planMark)} />,
     title: t("arrival.connect.others"),
-    ...(offOthers.length > 0
-      ? {
-          description: t("connectAi.offSystemSome", {
-            count: offOthers.length,
-            names: joinNames(
-              offOthers.map((c) => planLabel(t, c)),
-              t,
-            ),
-            system: off(offOthers[0] as PlanChoice),
-          }),
-        }
-      : {}),
+    ...(offOthers ? { description: offOthers } : {}),
     end: "chevronDown",
     button: { "aria-expanded": false },
     onSelect: () => setOthers(true),
@@ -74,10 +67,14 @@ export function ConnectChoices({
       flat
       className="arrival-opts"
       options={[
-        ...FIRST.map(plan),
-        ...(others ? OTHERS.map(plan) : [more]),
+        ...FIRST_PLANS.map(plan),
+        ...(others ? OTHER_PLANS.map(plan) : [more]),
         ...(mayAddKey ? [row("key", <Icon name="key" size={20} />, t("connectAi.key.title"))] : []),
-        row(FREE, <ProviderLogo id={planMark(FREE)} size="xs" off={dims(FREE)} />, t("arrival.connect.free")),
+        row(
+          FREE_PLAN,
+          <ProviderLogo id={planMark(FREE_PLAN)} size="xs" off={dims(FREE_PLAN)} />,
+          t("arrival.connect.free"),
+        ),
       ]}
     />
   );

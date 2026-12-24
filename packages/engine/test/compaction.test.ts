@@ -478,5 +478,9 @@ test("15 large reports and a 120K agent on a 1M endpoint keep the first report r
   const [row] = await f.db.select().from(schema.agentRuns);
   const stored = row?.transcript as unknown as Transcript;
   expect(JSON.stringify(stored.messages)).not.toContain("Removed to save space");
-  for (let i = 0; i < 15; i++) expect(JSON.stringify(stored.messages).includes(report(i, 48000))).toBe(true);
+  // Whole results compared, not searched for: a search over long runs of one letter took most of this test's 30 s in CI.
+  const results = stored.messages.flatMap((m) =>
+    typeof m.content === "string" ? [] : m.content.flatMap((b) => (b.type === "tool_result" ? [b.content] : [])),
+  );
+  for (let i = 0; i < 15; i++) expect(results.includes(report(i, 48000))).toBe(true);
 });

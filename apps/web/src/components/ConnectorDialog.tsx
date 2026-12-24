@@ -92,7 +92,7 @@ import { useApi } from "@/api/context";
 import { FoldedBody } from "@/chat/FoldedBody";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { brandCover } from "@/components/BrandArt";
-import { ConnectorIcon } from "@/components/ConnectorIcon";
+import { ConnectorIcon, connectionMark } from "@/components/ConnectorIcon";
 import { useRoutineOffer, useStartRoutine } from "@/components/ConnectRoutine";
 import { FlowTitle } from "@/components/FlowTitle";
 import { LoadingList } from "@/components/Loading";
@@ -123,8 +123,10 @@ export function HeaderNames({ names }: { names: string[] }) {
 }
 
 /** A connection's art: its service's mark and colors, or the plug of a server by address. */
-export const connectionLook = (item: Pick<ConnectedItem, "def">) =>
-  brandLook(item.def?.iconUrl ?? MCP_MARK, item.def?.brandColor ?? null);
+export function connectionLook(item: Pick<ConnectedItem, "def" | "server">) {
+  const def = connectionMark(item.def, item.server);
+  return brandLook(def?.iconUrl ?? MCP_MARK, def?.brandColor ?? null);
+}
 
 /** Who uses a connection, in words: everyone, a few by name, or how many of the team. */
 export function whoUsesText(t: TFunction, language: string, list: readonly Agent[], total: number) {
@@ -249,7 +251,9 @@ export function ConnectorDialog({
       onOpenChange={(o) => !o && onClose()}
       // Every page keeps the service's art and mark: a page names what it shows, the connection's name under it.
       title={
-        <FlowTitle tile={<ConnectorIcon def={item.def} image={item.image} label={name} size="lg" />}>
+        <FlowTitle
+          tile={<ConnectorIcon def={item.def} image={item.image} server={item.server} label={name} size="lg" />}
+        >
           <span className="store-namerow">
             <span>{pageTitle ?? name}</span>
             {main && <KindTag kind="mcp" />}
@@ -853,7 +857,9 @@ export function ConnectedWho({
       open
       onOpenChange={(o) => !o && end()}
       title={
-        <FlowTitle tile={<ConnectorIcon def={item.def} image={item.image} label={name} size="lg" />}>
+        <FlowTitle
+          tile={<ConnectorIcon def={item.def} image={item.image} server={item.server} label={name} size="lg" />}
+        >
           {t("connectFlow.done.title", { name })}
         </FlowTitle>
       }

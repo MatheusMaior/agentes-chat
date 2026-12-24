@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import path from "node:path";
 import { Glob } from "bun";
-import { builtCss, declarations, rules } from "./built-css";
+import { rules } from "./built-css";
 
 const ROOT = path.join(import.meta.dir, "../../..");
 const SOURCES = ["apps/web/src", "packages/ui/src"];
@@ -17,10 +17,4 @@ test("a button centres its icon and words; only the rows dressed as buttons star
           left.push(...rule.selectors.filter((s) => BUTTON.test(s)));
   // The sidebar's "Criar agente" lines up with the rows around it. A board column adds a task from its head's "+".
   expect(left.sort()).toEqual([".sidebar__create.ac-btn"]);
-});
-
-test("the sign-in's 'Último usado' ships on its button's corner, out of the flow, so the words stay centred", async () => {
-  const css = await builtCss("src/components/auth.css");
-  expect(declarations(css, ".auth-last")).toContainEqual(["position", "absolute"]);
-  expect(declarations(css, ".auth-last-host")).toContainEqual(["position", "relative"]);
 });

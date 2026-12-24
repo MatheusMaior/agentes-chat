@@ -2298,6 +2298,12 @@ export async function agentSkillList(db: Database, actorId: string, orgId: strin
 }
 
 /**
+ * How many skills one save turns on or off for an agent, on its page and through the settings tools alike: room for
+ * every skill of a large plugin at once, so nobody splits one request in batches.
+ */
+export const AGENT_SKILLS_PER_SAVE = 500;
+
+/**
  * Turns skills on or off for an agent: who edits it (`editsAgent`: its owner, who manages it, its "Quem pode editar",
  * ADR 0085 addendum of 2026-11-17).
  */

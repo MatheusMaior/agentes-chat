@@ -22,7 +22,7 @@ export function FilePaper({ type, page, ground }: { type: string; page?: ReactNo
   const dark = scheme === "dark";
   const face = dark ? c.raised2 : c.raised;
   return (
-    <View style={styles.paper} accessible={false} importantForAccessibility="no-hide-descendants">
+    <View style={styles.paper} accessible={false} aria-hidden>
       <Svg width={37} height={47} viewBox={BOX} style={styles.drawing}>
         <Path d={SHEET} fill={face} />
       </Svg>

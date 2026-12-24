@@ -7,6 +7,7 @@ import {
   createVaultItem,
   deleteVaultItemByAgent,
   getVaultItem,
+  listUnsharedTeamVault,
   listUsableVault,
   recordVaultUse,
   releaseVaultKeys,
@@ -16,6 +17,7 @@ import {
   updateVaultItem,
   type VaultAccess,
   VaultRefusal,
+  vaultPersonOfRun,
 } from "../src";
 import {
   everythingStored,
@@ -142,6 +144,44 @@ describe("listing", () => {
     const found = await listUsableVault(v.deps, run, { query: "olinda" }, undefined, 1);
     expect(found.map((i) => [i.title, i.contact])).toEqual([["Beta", { city: "Olinda" }]]);
     expect((await reads()).sort()).toEqual([first.id, second.id].sort());
+  });
+});
+
+describe("what the team keeps but hasn't shared with the agent", () => {
+  test("names only, for a person who sees them; who manages credentials shares in one press", async () => {
+    v = await vaultSetup();
+    const sentry = await createVaultItem(v.deps, v.carla.id, v.f.org.id, {
+      kind: "key",
+      scope: "team",
+      title: "Sentry",
+      keyName: "SENTRY_TOKEN",
+      secret: "sentry_value_123456789",
+      access: access({ everyone: true, agentIds: [v.infra.id] }),
+    });
+    await createVaultItem(v.deps, v.carla.id, v.f.org.id, {
+      kind: "key",
+      scope: "team",
+      title: "Shared npm",
+      keyName: "NPM_TOKEN",
+      secret: "team_npm_value_123456",
+      access: access({ everyone: true, allAgents: true }),
+    });
+    await createVaultItem(v.deps, v.bruno.id, v.f.org.id, {
+      kind: "key",
+      scope: "personal",
+      title: "Bruno's own",
+      keyName: "OWN_TOKEN",
+      secret: "bruno_own_value_123456",
+    });
+    const unshared = async (userId: string, filter: Parameters<typeof listUnsharedTeamVault>[2] = {}) => {
+      const run = await runAskedBy(v, v.dev.id, userId);
+      return listUnsharedTeamVault(v.deps, run, filter, await vaultPersonOfRun(v.f.db, run));
+    };
+    const forBruno = await unshared(v.bruno.id);
+    expect(forBruno.map((u) => [u.item.id, u.item.keyName, u.shares])).toEqual([[sentry.id, "SENTRY_TOKEN", false]]);
+    expect(JSON.stringify(forBruno)).not.toContain("sentry_value");
+    expect((await unshared(v.carla.id, { query: "sentry" })).map((u) => u.shares)).toEqual([true]);
+    expect(await unshared(v.carla.id, { kind: "login" })).toEqual([]);
   });
 });
 

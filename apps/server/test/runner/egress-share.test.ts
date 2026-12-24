@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
-import { connect, createServer, type Server, type Socket } from "node:net";
+import { connect, createServer, type Server, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -117,6 +117,47 @@ test("a lent connection reaches only public addresses, never port 25, and carrie
     expect(new TextDecoder().decode(data.sent[sent])).toBe("HELLO");
   }
   data.socket.close();
+});
+
+test("a lent connection tries the name's other addresses when one refuses or stays silent", async () => {
+  const { port } = await echo();
+  // A port nothing listens on any more.
+  const gone = await echo();
+  await new Promise((done) => gone.server.close(done));
+  for (const dead of [() => connect({ host: "127.0.0.1", port: gone.port }), () => new Socket()]) {
+    const sockets: Socket[] = [];
+    const share = new EgressShare({
+      resolve: async () => ["2606:4700::1", "2606:4700::2", "203.0.113.7"],
+      connect: (address) => {
+        const socket = address === "203.0.113.7" ? connect({ host: "127.0.0.1", port }) : dead();
+        sockets.push(socket);
+        return socket;
+      },
+    });
+    const data = fakeData();
+    const req = { op: "egress.dial", streamId: STREAM, host: "gov.example", port: 443 } as const;
+    expect(await share.dial(req, async () => data.socket)).toEqual({ connected: true });
+    data.peer(new TextEncoder().encode("hello"));
+    await until(() => data.sent.length > 0, "the echo");
+    // The one that answered carries it, and nothing is left open behind it.
+    expect(sockets.filter((s) => !s.destroyed)).toHaveLength(1);
+    data.socket.close();
+  }
+
+  // Every address is checked before any is tried, and with all of them dead the dial fails.
+  const tried: string[] = [];
+  const share = (addresses: string[]) =>
+    new EgressShare({
+      resolve: async () => addresses,
+      connect: (address) => {
+        tried.push(address);
+        return connect({ host: "127.0.0.1", port: gone.port });
+      },
+    }).dial({ op: "egress.dial", streamId: STREAM, host: "gov.example", port: 443 }, async () => fakeData().socket);
+  await expect(share(["203.0.113.7", "192.168.1.1"])).rejects.toMatchObject({ code: "not_allowed" });
+  expect(tried).toEqual([]);
+  await expect(share(["2606:4700::1", "2606:4700::2", "203.0.113.7"])).rejects.toMatchObject({ code: "not_found" });
+  expect(tried).toEqual(["2606:4700::1", "203.0.113.7", "2606:4700::2"]);
 });
 
 test("a lent connection's flow: the server's pause stops reading the site; a site slow to read makes it say pause", async () => {

@@ -1,5 +1,5 @@
 /**
- * "macOS asks three things, once" (route `prepare`, ADR 0265 §7): right after this Mac was made ready, the
+ * "macOS asks four things, once" (route `prepare`, ADR 0265 §7): right after this Mac was made ready, the
  * permissions agents need, asked now so nothing stops them later. Each row reads its state live (`useMacGrants`: when
  * the window comes back to the front, and every few seconds while one is off): "On" in the ok colour, or Allow. Allow
  * raises the system's prompt the first time and opens System Settings after that (always for Full Disk Access); the
@@ -18,7 +18,12 @@ import { useMacGrants } from "../../ui/permissions";
 import { hintFor, PrefRow } from "../../ui/settings";
 import { Sheet, SheetIcon, SheetWaiting } from "./SheetFrame";
 
-const ICONS: Record<MacPermission, IconName> = { notifications: "bell", screen: "eye", disk: "drive" };
+const ICONS: Record<MacPermission, IconName> = {
+  notifications: "bell",
+  screen: "eye",
+  disk: "drive",
+  accessibility: "pointer",
+};
 
 /**
  * The permission the person is turning on in System Settings: the one they just sent there, else (after macOS
@@ -111,9 +116,9 @@ export function PrepareSheet({
                     {t("desktop.prepare.on")}
                   </span>
                 ) : grant ? (
-                  // Bordered: Continue is the sheet's one primary button.
+                  // The row's quiet action, its words alone: the plates are the footer's.
                   <Button
-                    size="sm"
+                    variant="link"
                     loading={pending === p}
                     disabled={pending !== null && pending !== p}
                     onClick={() => allow(p, grant)}
@@ -127,7 +132,7 @@ export function PrepareSheet({
                   <SheetWaiting>
                     {there}
                     {/* Screen Recording and Full Disk Access take effect once the app opens again. */}
-                    {p !== "notifications" && <small>{t("desktop.prepare.reopen")}</small>}
+                    {(p === "screen" || p === "disk") && <small>{t("desktop.prepare.reopen")}</small>}
                   </SheetWaiting>
                 )
               }

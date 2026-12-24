@@ -54,13 +54,17 @@ export function reportedModel(model: string | null | undefined) {
   return m && /(^|[\s(-])\p{L}{2,}(?=[\s)-]|$)/u.test(m) && !NO_MODEL.test(m) ? m : "";
 }
 
-/** The model a name says: the reported one, else the Mac's from its host name, else "Mac" or "PC" by its system. */
-export function machineModel(device: { hostname: string; os: string; model?: string | null }) {
-  const reported = reportedModel(device.model);
-  if (reported) return reported;
+/** The model its runner reported, else a Mac's from its host name ("Ana-Mac-mini"); empty when neither says one. */
+export function knownModel(device: { hostname: string; model?: string | null }) {
   const host = device.hostname.toLowerCase();
-  const mac = MAC_MODELS.find(([pattern]) => pattern.test(host))?.[1];
-  if (mac || device.os === "darwin") return mac ?? "Mac";
+  return reportedModel(device.model) || (MAC_MODELS.find(([pattern]) => pattern.test(host))?.[1] ?? "");
+}
+
+/** The model a name says: `knownModel`, else "Mac" or "PC" by its system. */
+export function machineModel(device: { hostname: string; os: string; model?: string | null }) {
+  const known = knownModel(device);
+  if (known) return known;
+  if (device.os === "darwin") return "Mac";
   return device.os === "windows" ? "PC" : "";
 }
 

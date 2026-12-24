@@ -114,6 +114,7 @@ export const BROWSER_POINTER_ACTS = [
   "drag",
   "wait",
   "open",
+  "solve",
 ] as const;
 
 /**
@@ -126,6 +127,8 @@ export interface BrowserPointer {
   width: number;
   height: number;
   act: (typeof BROWSER_POINTER_ACTS)[number];
+  /** `solve`: the verification widget it points at, in the same pixels. */
+  box?: { x: number; y: number; width: number; height: number };
   /** The agent's last pointer, said before this view opened: the server sends it again as the view opens. */
   replay?: true;
 }
@@ -133,11 +136,16 @@ export interface BrowserPointer {
 /** A pointer out of a message (the browser's, or a desktop's `agent.desktop.pointer` event), or null. */
 export function parseBrowserPointer(v: unknown): BrowserPointer | null {
   if (typeof v !== "object" || v === null) return null;
-  const { x, y, width, height, act, replay } = v as Record<string, unknown>;
+  const { x, y, width, height, act, box, replay } = v as Record<string, unknown>;
   const known = BROWSER_POINTER_ACTS.find((a) => a === act);
   const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
   if (!known || !finite(x) || !finite(y) || !finite(width) || !finite(height) || width <= 0 || height <= 0) return null;
-  return { x, y, width, height, act: known, ...(replay === true ? { replay } : {}) };
+  const b = known === "solve" && isObject(box) ? box : null;
+  const widget =
+    b && finite(b.x) && finite(b.y) && finite(b.width) && finite(b.height) && b.width > 0 && b.height > 0
+      ? { box: { x: b.x, y: b.y, width: b.width, height: b.height } }
+      : {};
+  return { x, y, width, height, act: known, ...widget, ...(replay === true ? { replay } : {}) };
 }
 
 export type BrowserLiveMessage =

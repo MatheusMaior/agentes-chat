@@ -349,6 +349,8 @@ test("even at never ask, a person must confirm each agent request. Declined and 
       canDecide: true,
       tool: "request_public_link",
       params: { file_id: artifactId, minutes: 15, snapshot: { count: 1 } },
+      // With the asker's own access: someone else is offered "Ask me instead", never the decision.
+      approvers: { askerOnly: true },
     });
     expect((await review({ artifactId })).link).toBeNull();
     return approvals[0]?.id;

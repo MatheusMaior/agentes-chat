@@ -61,10 +61,13 @@ export async function authenticateAppBearer(db: Database, header: string | undef
       tokenScopes: appTokens.scopes,
       personName: users.name,
       open: accountInUse,
+      /** The workspace's own `/mcp` limit per 10 minutes (`limits.ts`); null: the server's default. */
+      mcpCallsPer10Min: organizations.limitMcpCallsPer10Min,
     })
     .from(appTokens)
     .innerJoin(appGrants, eq(appGrants.id, appTokens.grantId))
     .innerJoin(users, eq(users.id, appGrants.userId))
+    .innerJoin(organizations, eq(organizations.id, appGrants.orgId))
     .where(
       and(
         eq(appTokens.tokenHash, sha256(raw)),

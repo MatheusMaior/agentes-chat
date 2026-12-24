@@ -63,7 +63,7 @@ Components
 Discord-style layout
 32. Members column on the right, open by default on desktop, toggled from the header. Roles have configurable colours and their marks are full circles.
 33. Agents hold no roles. Their card shows "Quem pode falar" as plain lines (mark or face, then name) with an "Editar" link, never pills.
-34. Unread is a bold name and a left pill. A red count only for mentions.
+34. Unread is a bold name and a left pill, no number. A red count only for what is for me: mentions, a DM's messages, replies in threads I follow.
 35. The left sidebar has one "Mensagens diretas" section. The pinned bar under the header stays.
 
 ## Routine for every UI change

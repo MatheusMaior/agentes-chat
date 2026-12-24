@@ -2,7 +2,7 @@
  * Vault rows as people and agents see them (ADR 0144). Never a value: a contact's fields are the only thing opened
  * here, since they are meant to be read (by the people who see the item and by the agents who may use it).
  */
-import { VAULT_READ_ONLY_CONFIG, type VaultSources } from "@agenteschat/adapters";
+import { VAULT_LEFT_OUT_CONFIG, VAULT_READ_ONLY_CONFIG, type VaultSources } from "@agenteschat/adapters";
 import { asc, type Executor, eq, schema } from "@agenteschat/db";
 import {
   accessView,
@@ -209,6 +209,13 @@ export function agentView(
   };
 }
 
+/** What the connection's last sync left out (`VAULT_LEFT_OUT_CONFIG`), or null. */
+function leftOutOf(row: Pick<ConnectionRow, "config">): VaultConnection["leftOut"] {
+  const count = Number(row.config[VAULT_LEFT_OUT_CONFIG.count] ?? 0);
+  if (!Number.isInteger(count) || count <= 0) return null;
+  return { count, reason: row.config[VAULT_LEFT_OUT_CONFIG.reason] === "organization" ? "organization" : "unreadable" };
+}
+
 /** A connection for a person: its settings safe to show, never its secret. */
 export function connectionView(
   sources: VaultSources,
@@ -229,6 +236,7 @@ export function connectionView(
     status: row.status as VaultConnectionStatus,
     errorCode: row.status === "error" ? row.errorCode : null,
     itemCount,
+    leftOut: leftOutOf(row),
     syncedAt: iso(row.syncedAt),
     can: { edit: viewer !== null && viewerManages(row.ownerUserId, viewer) },
   };

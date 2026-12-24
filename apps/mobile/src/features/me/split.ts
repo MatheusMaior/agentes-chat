@@ -13,7 +13,7 @@ import { createSplitStore, type SplitStore } from "../shared/split-store";
 export const ME_PAGES = [
   "/me/status",
   "/me/notifications",
-  "/me/approvals",
+  "/me/linked-accounts",
   "/me/start",
   "/me/appearance",
   "/me/activity",

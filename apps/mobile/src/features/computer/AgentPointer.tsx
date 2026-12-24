@@ -7,6 +7,9 @@ import {
   type CursorLook,
   type CursorMarkKind,
   type CursorSpot,
+  captchaSolvingSince,
+  cursorLook,
+  cursorSolves,
   desktopPointerOf,
   glideMs,
   glidePoint,
@@ -14,6 +17,7 @@ import {
   nextPointer,
   pixelCells,
   pointerInView,
+  useCaptchaFor,
 } from "@agenteschat/client";
 import { useSeat } from "@agenteschat/client/lib/seat-context";
 import { actionTone } from "@agenteschat/ui/agent/engine";
@@ -47,6 +51,10 @@ const DROP = 1;
 const RING = 22;
 const RING_MS = 500;
 const FADE_MS = 600;
+/** The widget outline's distance out from the widget, and how far its ring travels (the web's `.brw-cur-solve`). */
+const SOLVE_GAP = 5;
+const SOLVE_RING = 10;
+const SOLVE_BEAT_MS = 1600;
 
 /**
  * Where the agent's pointer last went on its desktop (ADR 0062): the server sends it to whoever has the screen open,
@@ -124,6 +132,14 @@ function Mark({ kind, turn, flip, tone }: { kind: CursorMarkKind; turn: number; 
     if (kind === "scroll") k.value = withRepeat(from0(once(800)), -1);
     if (kind === "spin") k.value = withRepeat(from0(once(800, Easing.steps(4, false))), -1);
     if (kind === "open") k.value = withRepeat(from0(once(600)), 2);
+    if (kind === "shield")
+      k.value = withRepeat(
+        withSequence(
+          withDelay(SOLVE_BEAT_MS / 2, withTiming(1, { duration: 0 })),
+          withDelay(SOLVE_BEAT_MS / 2, withTiming(0, { duration: 0 })),
+        ),
+        -1,
+      );
   }, []);
   const motion = useAnimatedStyle(() => {
     if (reduced) return {};
@@ -131,6 +147,7 @@ function Mark({ kind, turn, flip, tone }: { kind: CursorMarkKind; turn: number; 
     // In and out as it slides: full at a third of its way.
     const seen = v < 0.35 ? v / 0.35 : (1 - v) / 0.65;
     if (kind === "caret") return { opacity: 1 - v };
+    if (kind === "shield") return { opacity: 1 - 0.45 * v };
     if (kind === "spin") return { transform: [{ rotate: `${v * 360}deg` }] };
     if (kind === "scroll") return { opacity: seen, transform: [{ translateY: -2 + 5 * v }] };
     return { opacity: seen, transform: [{ translateX: -2 + 5 * v }] };
@@ -151,7 +168,51 @@ type PointerProps = {
   name: string;
   color: string | undefined;
   view: Readonly<SharedValue<PointerBox>>;
+  /** Since when an automatic verification of the agent's solves (`captchaSolvingSince`); null for none. */
+  solving?: number | null;
 };
+
+/**
+ * The widget an automatic verification solves, outlined a few points out as on the web: the agent's color between
+ * paper edges, and a ring that keeps leaving it in steps (none with reduced motion). `box` is in the picture's
+ * pixels, `size` the picture's.
+ */
+function SolveOutline({
+  box,
+  size,
+  view,
+  tone,
+}: {
+  box: NonNullable<CountedPointer["box"]>;
+  size: { width: number; height: number };
+  view: Readonly<SharedValue<PointerBox>>;
+  tone: string;
+}) {
+  const reduced = useReducedMotion();
+  const k = useSharedValue(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: started once, as it mounts.
+  useEffect(() => {
+    if (!reduced) k.value = withRepeat(withTiming(1, { duration: SOLVE_BEAT_MS, easing: Easing.steps(8, false) }), -1);
+  }, []);
+  const { x, y, width, height } = box;
+  const around = (out: number) => {
+    "worklet";
+    const a = pointerInView({ x: x / size.width, y: y / size.height }, view.value);
+    const b = pointerInView({ x: (x + width) / size.width, y: (y + height) / size.height }, view.value);
+    return { left: a.x - out, top: a.y - out, width: b.x - a.x + 2 * out, height: b.y - a.y + 2 * out };
+  };
+  const outline = useAnimatedStyle(() => around(SOLVE_GAP));
+  const ring = useAnimatedStyle(() => ({
+    ...around(SOLVE_GAP + SOLVE_RING * k.value),
+    opacity: reduced ? 0 : 0.8 * (1 - k.value),
+  }));
+  return (
+    <>
+      <Animated.View style={[styles.solve, styles.solveEdge, { borderColor: tone }, outline]} />
+      <Animated.View style={[styles.solve, { borderColor: tone }, ring]} />
+    </>
+  );
+}
 
 /**
  * The agent's cursor over the picture of its page or its desktop (ADR 0040 §7.2), as the web's `AgentCursor`: the
@@ -169,8 +230,13 @@ export const AgentPointer = memo(function AgentPointer({
   color,
   pointer,
   view,
+  solving = null,
 }: PointerProps & { pointer: CountedPointer | null }) {
   const reduced = useReducedMotion();
+  // While it solves the cursor stays at full strength: never dimmed to rest.
+  const solves = pointer !== null && cursorSolves(pointer, solving);
+  const solvesNow = useRef(solves);
+  solvesNow.current = solves;
   const { t: say } = useTranslation();
   const from = useSharedValue<CursorSpot>({ x: 0, y: 0 });
   const to = useSharedValue<CursorSpot>({ x: 0, y: 0 });
@@ -233,7 +299,7 @@ export const AgentPointer = memo(function AgentPointer({
       t.value = 1;
       squash.value = 1;
       setLook({ gesture: null, flip: step.flip, lift: step.lift });
-      seen.value = CURSOR_REST_OPACITY;
+      seen.value = solvesNow.current ? 1 : CURSOR_REST_OPACITY;
       return;
     }
     const start = glideStart(placed.current ? glidePoint(from.value, to.value, t.value, ratio.value) : null, step.to);
@@ -262,6 +328,7 @@ export const AgentPointer = memo(function AgentPointer({
         setTimeout(() => {
           setLook((l) => ({ ...l, gesture: null }));
           squash.value = 1;
+          if (solvesNow.current) return;
           seen.value = reduced ? CURSOR_REST_OPACITY : withTiming(CURSOR_REST_OPACITY, { duration: FADE_MS });
         }, CURSOR_IDLE_MS),
       );
@@ -284,10 +351,17 @@ export const AgentPointer = memo(function AgentPointer({
       for (const id of timers) clearTimeout(id);
     };
   }, [pointer?.n, reduced]);
+  // A solve that starts or ends while the cursor rests: full strength, then back to rest.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when solving starts or ends.
+  useEffect(() => {
+    if (!pointer || look.gesture) return;
+    seen.value = solves ? 1 : reduced ? CURSOR_REST_OPACITY : withTiming(CURSOR_REST_OPACITY, { duration: FADE_MS });
+  }, [solves]);
 
   if (!pointer) return null;
   const tone = actionTone(color);
-  const gesture = look.gesture;
+  const gesture = solves ? { ...cursorLook("solve"), n: pointer.n } : look.gesture;
+  const box = solves && pointer.act === "solve" ? pointer.box : undefined;
   return (
     <View
       pointerEvents="none"
@@ -295,6 +369,7 @@ export const AgentPointer = memo(function AgentPointer({
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
+      {box ? <SolveOutline key={pointer.n} box={box} size={pointer} view={view} tone={tone} /> : null}
       <Animated.View style={[styles.ring, { borderColor: tone }, ring0]} />
       <Animated.View style={[styles.ring, { borderColor: tone }, ring1]} />
       <Animated.View style={[styles.cursor, cursor]}>
@@ -329,7 +404,9 @@ export const AgentPointer = memo(function AgentPointer({
  */
 export function DesktopAgentPointer({ enabled, ...props }: PointerProps & { enabled: boolean }) {
   const pointer = useDesktopPointer(props.agentId);
-  return <AgentPointer {...props} pointer={enabled ? pointer : null} />;
+  // The agent's automatic verification: its cursor says so while it solves.
+  const solving = captchaSolvingSince(useCaptchaFor({ agentId: props.agentId }));
+  return <AgentPointer solving={solving} {...props} pointer={enabled ? pointer : null} />;
 }
 
 /** The bubble turned left where the box's right edge is near, lifted over the arrow near its bottom (`pointerStep`). */
@@ -352,6 +429,10 @@ const styles = StyleSheet.create({
   cursor: { position: "absolute", left: 0, top: 0, right: 0, bottom: 0 },
   arrow: { position: "absolute", left: 0, top: 0, transformOrigin: "left top" },
   mark: { position: "absolute", top: 0 },
+  solve: { position: "absolute", borderWidth: 2, borderRadius: 4 },
+  solveEdge: {
+    boxShadow: `0px 0px 0px 1px ${PAPER}, inset 0px 0px 0px 1px ${PAPER}, 1px 1px 0px 1px rgba(10, 20, 40, 0.38)`,
+  },
   ring: {
     position: "absolute",
     left: -RING / 2,

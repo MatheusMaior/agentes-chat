@@ -481,7 +481,9 @@ function CodeShown({ code, label, copy = code }: { code: string; label: string; 
         variant="secondary"
         size="sm"
         label={t("common.copy")}
-        onPress={() => void copyText(copy, { confirm: () => toast({ title: t("common.copied"), icon: "copy" }) })}
+        onPress={() =>
+          void copyText(copy, { sensitive: true, confirm: () => toast({ title: t("common.copied"), icon: "copy" }) })
+        }
       />
     </View>
   );
@@ -695,7 +697,7 @@ function DeviceSignIn({
           wide
           label={t("plugins.deviceFlow.open", { plugin })}
           onPress={() => {
-            void copyText(written);
+            void copyText(written, { sensitive: true });
             void WebBrowser.openBrowserAsync(url);
           }}
         />

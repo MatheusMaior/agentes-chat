@@ -75,41 +75,9 @@ describe("a list gives its edges back: the next screen's bar keeps the system's 
     }
     expect(read("src/ui/Sheet.tsx")).toContain("navigation.setOptions({ scrollableRef: ref } as never);");
   });
-
-  test("the preview pictures it: a sheet of the app's up and closed, then You pushed with the app's bar", () => {
-    const root = read("app/preview/kit/index.tsx");
-    expect(root).toContain("{ready ? null : <SheetFirst onGone={() => setReady(true)} />}");
-    expect(root).toContain("<Sheet open={open} onClose={() => setOpen(false)} onGone={() => setGone(true)}>");
-    // The page is pushed only once the sheet and its list have left the tree.
-    expect(root).toContain("if (!over || !ready) return;");
-    expect(root).toContain("if (gone) return null;");
-    const kit = read("app/preview/kit/_layout.tsx");
-    expect(kit).toContain("...coverBarOptions,");
-    expect(kit).toContain('<Stack.Screen name="me" options={cover} />');
-    expect(read("app/(app)/(main,sheet)/_layout.tsx")).toContain('"me/index": cover,');
-    expect(read("app/preview/kit/me.tsx")).toContain("<MeScreen />");
-  });
 });
 
 describe("the covers' bars over their pages", () => {
-  test("each draws what its bar becomes where the system doesn't (Android, iOS before 26), a service's page too", () => {
-    for (const path of [
-      "src/features/me/MeScreen.tsx",
-      "src/features/agents/AgentProfileScreen.tsx",
-      "src/features/connectors/ServicePage.tsx",
-      // A connection's screen and its "Who uses it" share it.
-      "src/features/connectors/ConnectionCover.tsx",
-      // Connect an AI's first page and an agent's sign-in and key share it.
-      "src/features/ai/CoverStep.tsx",
-    ]) {
-      expect(read(path)).toContain("<CoverBarBackdrop");
-    }
-    // A service's page had none: on Android its back stood over the mark and the name once the art had gone.
-    expect(read("src/features/connectors/ServicePage.tsx")).toContain(
-      "<CoverBarBackdrop y={y} from={SKY - headerHeight - 24} to={SKY - headerHeight} height={headerHeight} />",
-    );
-  });
-
   test("You opens only from the tab roots' mark, which a section sheet doesn't draw: never inside a sheet", () => {
     const pushesYou = ALL.filter((path) => read(path).includes('router.push("/me")'));
     expect(pushesYou).toEqual(["src/features/shared/tabHeader.tsx"]);

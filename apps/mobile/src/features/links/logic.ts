@@ -57,6 +57,7 @@ export type AppHref =
   | "/computer-setup"
   | "/connect-ai?ready=1"
   | "/usage"
+  | "/usage?view=people"
   | typeof IMPROVEMENTS_HREF
   | "/dashboards"
   | "/ai-accounts"
@@ -308,7 +309,12 @@ export function notificationHref(
   )
     return routineHref(s.routineId);
   // Asking for one more browser profile: the agent's page, where its browsers are.
-  if (n.kind === "agent_unreached" || n.kind === "browser_profile_request" || n.kind === "desktop_taken")
+  if (
+    n.kind === "agent_unreached" ||
+    n.kind === "browser_profile_request" ||
+    n.kind === "desktop_taken" ||
+    n.kind === "audience_narrowed"
+  )
     return isSafeId(s.agentId) ? `/agent/${s.agentId}` : null;
   if (n.kind === "approval") return isSafeId(s.approvalId) ? `/approval/${s.approvalId}` : null;
   // A sign-in on another device: Conta, where a new password on the web ends every other session.
@@ -343,7 +349,7 @@ export function notificationHref(
   if (n.kind === "proposal_waiting" || n.kind === "proposal_applied") return IMPROVEMENTS_HREF;
   // Someone who joined: Membros, where they now are (the app has no "say hi" of its own for them).
   if (n.kind === "invitation_accepted") return "/me/members";
-  // Who approves for whom (ADR 0139): Perfil › Aprovações, where it is set and declined.
+  // Who approves for whom (ADR 0139): Configurações › Avançado › Aprovações, where it is set and declined.
   if (n.kind === "approval_cover") return "/me/approvals";
   // What the right hand does without asking: its own settings.
   if (n.kind === "right_hand_paused") return "/settings/right-hand";
@@ -360,8 +366,8 @@ export function notificationHref(
   if (n.kind === "composio_limit") return "/usage";
   // Small decisions refused past the platform AI (ADR 0079): Uso, where the month's AI is (no purchase on the phone).
   if (n.kind === "platform_ai_refused") return "/usage";
-  // A person's monthly limit (ADR 0141): Uso, where the people's months and one's own are.
-  if (n.kind === "usage_limit") return "/usage";
+  // A person's monthly limit (ADR 0141): IA e uso › Pessoas, where the people's months and one's own are.
+  if (n.kind === "usage_limit") return "/usage?view=people";
   // A widget's alert or failure opens the widget; an agent asking to publish a dashboard, the dashboard (ADR 0135).
   if (n.kind === "widget_alert" || n.kind === "widget_failed") return widgetHref(s.widgetId, s.dashboardId);
   if (n.kind === "dashboard_proposal") return boardHref(s.dashboardId);

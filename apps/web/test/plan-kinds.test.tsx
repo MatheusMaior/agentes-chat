@@ -5,6 +5,7 @@ setupDom();
 
 import type { OrgPlanUsage, PlanAccountUsage } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { accountRows, rowMain } from "./ai-rows";
 import { ADA_ID, ATLAS_ID, createFakeApi, fakeMachinesOf, LODI_ID, ORG_ID, seedState, withRightHand } from "./fake-api";
 import { shareLabel, shareRow } from "./plan-rows";
 import { renderApp, screen, settle, showIn } from "./render";
@@ -112,7 +113,7 @@ async function openUsage(account: PlanAccountUsage, lang?: "en", open = true) {
   const { services } = await renderApp(`/org/${ORG_ID}/settings/usage?tab=accounts`, { api });
   await settle(6);
   if (lang) await showIn(services, lang);
-  await act(async () => fireEvent.click(document.querySelector(".aa-list .plan-row__head") as Element));
+  await act(async () => fireEvent.click(rowMain(accountRows()[0])));
   await settle(4);
   (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
   const detail = screen().getAllByRole("dialog").at(-1) as HTMLElement;

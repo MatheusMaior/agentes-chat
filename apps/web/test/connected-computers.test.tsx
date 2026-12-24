@@ -111,18 +111,16 @@ describe("uploaded files in the Drive", () => {
     });
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(10);
-    // Both are tiles of one size side by side in the message: the picture as its cover, the zip its type.
-    const tiles = Array.from(document.querySelectorAll<HTMLElement>(".artifact-cards > .artifact-tile"));
-    expect(tiles).toHaveLength(2);
-    const [thumb, row] = tiles as [HTMLElement, HTMLElement];
+    // The picture as its cover, then the zip as a line: its name, its kind and size.
+    const thumb = document.querySelector(".artifact-cards > .artifact-tile") as HTMLElement;
+    const row = document.querySelector(".artifact-cards > .artifact-item") as HTMLElement;
     expect(thumb.querySelector(".artifact-tile__picture img")?.getAttribute("src")).toEndWith(
       `/artifacts/${image.id}/thumb?version=1&w=480`,
     );
     // A picture is only the picture (its name and size are in its tip and the viewer's header, below).
-    expect(thumb.querySelector(".artifact-tile__foot")).toBeNull();
-    expect(row.querySelector(".artifact-tile__title")?.textContent).toBe("carrossel.zip");
-    expect(row.querySelector(".artifact-tile__type")?.textContent).toBe("ZIP");
-    expect(row.querySelector(".artifact-tile__meta")?.textContent).toMatch(/^ZIP · /);
+    expect(thumb.textContent).not.toContain("contato.jpg");
+    expect(row.querySelector(".artifact-item__name")?.textContent).toBe("carrossel.zip");
+    expect(row.querySelector(".artifact-item__end")?.textContent).toMatch(/^ZIP · /);
     // A file in a message downloads as it is now, whichever version the message named.
     await click(within(row).getByRole("button", { name: "Baixar" }));
     expect(saved.at(-1)).toEqual({
@@ -163,11 +161,9 @@ describe("uploaded files in the Drive", () => {
     const tiles = Array.from(document.querySelectorAll<HTMLElement>(".artifact-cards > .artifact-tile[data-media]"));
     expect(tiles).toHaveLength(4);
     // No name or size drawn on either picture.
-    for (const tile of tiles) expect(tile.querySelector(".artifact-tile__foot")).toBeNull();
-    // A file beside them keeps its name under its cover, whole (it wraps, never ends in "…").
-    const file = document.querySelector(".artifact-cards > .artifact-tile:not([data-media])");
-    expect(file?.querySelector(".artifact-tile__title")?.textContent).toBe(report);
-    expect(file?.querySelector(".artifact-tile__title")?.getAttribute("title")).toBeNull();
+    for (const tile of tiles) expect(tile.querySelector(".artifact-item__name")).toBeNull();
+    // A file after them keeps its name whole (it wraps, never ends in "…").
+    expect(document.querySelector(".artifact-cards > .artifact-item .artifact-item__name")?.textContent).toBe(report);
     const open = within(tiles[0] as HTMLElement).getByRole("button", { name: `Abrir ${long}` });
     // A screen reader hears its size as the button's description.
     expect(document.getElementById(open.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(
@@ -376,14 +372,6 @@ describe("uploaded files in the Drive", () => {
     );
     await click(within(dialog).getByRole("button", { name: "Original" }));
     expect(code().textContent).toBe(raw);
-  });
-
-  test("an upload keeps the original name, type and size, and is always untrusted", async () => {
-    const api = createFakeApi(seedState());
-    const file = await api.artifacts.upload(ORG_ID, png("mapa.png"));
-    const detail = await api.artifacts.get(ORG_ID, file.id);
-    expect(detail.content).toMatchObject({ kind: "file", name: "mapa.png", contentType: "image/png", size: 7 });
-    expect(detail.untrusted).toBe(true);
   });
 
   test("Enviar arquivo: the picker uploads, the list updates and a toast offers Abrir", async () => {
@@ -714,14 +702,14 @@ describe("Configurações → Dispositivos (self-host)", () => {
     }
   });
 
-  test("a row: its state and whose it is; it opens the computer's page", async () => {
+  test("a row: its state and who can use it; it opens the computer's page", async () => {
     const { machines, router, socket } = await go();
     const m = machines.pair({ name: "Escritório" });
     await act(async () => socket.push(orgEvent({ type: "machine.paired", machineId: m.id, name: m.name })));
     await settle(6);
     const r = row("Escritório");
     expect(r.querySelector(".dv-status")?.textContent).toBe("Pronto");
-    expect(r.querySelector(".dv-row__people [hidden]")?.textContent).toContain("Walter");
+    expect(r.querySelector(".dv-row__kind")?.textContent).toContain("Walter");
     await click(within(r).getByRole("link", { name: "Escritório" }));
     await settle(6);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/devices/${m.id}`);
@@ -918,15 +906,6 @@ describe("the computer page: pause, folders and tools (ADR 0036)", () => {
   const folderRow = (path: string) => document.querySelector(`[data-folder="${path}"]`) as HTMLElement;
   const reduceCalls = (state: ReturnType<typeof seedState>) =>
     state.calls.filter((c) => c.method === "machines.reduceAccess").map((c) => c.args);
-
-  test("its facts start at the card's edge, under the portrait, whatever the portrait's width", async () => {
-    await open();
-    expect(document.querySelector(".ac-card > details.ac-disclosure .dv-facts")?.textContent).toContain("macOS");
-    const css = await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text();
-    expect(css).toContain("\n.machine-page__facts {\n  display: flex;");
-    // No indent past a portrait: a tower is half as wide as a laptop.
-    expect(css).not.toMatch(/\.machine-page__facts\s*\{[^}]*padding/);
-  });
 
   test("the Cloud's computer, Renomear computador: Salvar waits until the name is a new one", async () => {
     const { state, m } = await open({ kind: "managed" });

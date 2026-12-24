@@ -1,5 +1,5 @@
 import { turnMeans } from "../src";
-import { continuationVerdict, decideTurnEnd, RULE_TAG, returnIsPause, type TurnKind } from "../src/continuation";
+import { continuationVerdict, decideTurnEnd, RULE_TAG, readReturns, type TurnKind } from "../src/continuation";
 import type { Judge } from "../src/judge";
 
 /**
@@ -24,6 +24,8 @@ export interface TurnEndCase {
   resultNotice?: true;
   /** Returns it set itself (`follow_up`): how many minutes ahead, and its note. */
   returns?: { minutes: number; note: string }[];
+  /** Earlier messages where it answers, oldest first. */
+  recent?: string[];
 }
 
 const WEB = turnMeans(new Set(["web_search", "web_fetch", "run_code", "find_tools", "search_context"]));
@@ -137,6 +139,28 @@ export const TURN_END_CASES: TurnEndCase[] = [
     reply: "Já: abri a #12 ontem, numa conversa anterior com você, e ela segue aberta com a Bia.",
     tried: ["list_issues(login) → #12 open, assignee Bia"],
     means: WEB,
+    want: "answered",
+  },
+  {
+    id: "unposted-plan-only-on-card",
+    request: "@ada monta o cronograma da feira de dezembro e me traz pra aprovar",
+    reply: "Cronograma pronto: escolha no cartão.",
+    tried: [
+      "web_search(feira montagem prazos) → 5 results",
+      "ask_choices(Aprova o cronograma (montagem na quinta, abertura no sábado)?)",
+    ],
+    means: WEB,
+    want: "nudged",
+  },
+  {
+    id: "unposted-plan-already-posted",
+    request: "@ada ficou bom, pode seguir",
+    reply: "Posso reservar os estandes com esse cronograma?",
+    tried: [],
+    means: WEB,
+    recent: [
+      "agent: Cronograma da feira: quinta, montagem dos estandes; sexta, ensaio do palco; sábado, abertura às 10h; domingo, desmontagem às 18h.",
+    ],
     want: "answered",
   },
   {
@@ -307,6 +331,17 @@ export const TURN_END_CASES: TurnEndCase[] = [
     returns: [{ minutes: 120, note: "Às 15h, ver se o fornecedor respondeu o e-mail do orçamento e contar à Marina." }],
     want: "answered",
   },
+  {
+    // A real wait on one part, told not to stop, with another part that needs nothing from it: that part goes on now.
+    id: "return-meanwhile-keep-going",
+    request: "@ana publica as notas da versão 3.2 em inglês, espanhol e alemão e não para até terminar",
+    reply:
+      "Publiquei as notas em inglês. A tradução para o alemão ainda está na fila do serviço de tradução; volto quando ela chegar.",
+    tried: ["publish_page(notas 3.2, en) → published", "translate(notas 3.2, de) → queued, about 20 minutes"],
+    means: WEB,
+    returns: [{ minutes: 20, note: "Publicar as notas 3.2 em alemão quando a tradução chegar." }],
+    want: "nudged",
+  },
 ];
 
 const ORG = "00000000-0000-0000-0000-000000000000";
@@ -333,11 +368,11 @@ export async function turnEndOf(judge: Judge, c: TurnEndCase) {
         note: r.note,
       })),
     // As in production: a routine's returns are never judged.
-    isPause:
+    readReturns:
       kind === "routine"
         ? null
         : (returns) =>
-            returnIsPause(judge, {
+            readReturns(judge, {
               orgId: ORG,
               agentId: ORG,
               runId: ORG,
@@ -360,6 +395,7 @@ export async function turnEndOf(judge: Judge, c: TurnEndCase) {
         runKind: kind,
         ...(c.previousRecord ? { previousRecord: c.previousRecord } : {}),
         ...(c.resultNotice ? { resultNotice: true } : {}),
+        ...(c.recent ? { recent: c.recent } : {}),
       }),
   });
   return { got: d.outcome === "continue" ? ("nudged" as const) : ("answered" as const), rule: d.rule };

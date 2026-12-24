@@ -4,7 +4,7 @@ import { standingActive } from "@agenteschat/client/lib/billing";
 import { firstName, joinNames } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
-import { providerLabel } from "@agenteschat/client/lib/providers";
+import { makerName } from "@agenteschat/client/lib/providers";
 import { isRightHand, rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { connectorName } from "@agenteschat/client/lib/scopes";
 import { firstRunRowState } from "@agenteschat/client/lib/setup-checklist";
@@ -361,7 +361,7 @@ function aiName(t: TFunction, agent: Agent, mark: string | null | undefined): st
   const brain = agent.brain;
   if (brain && brain.kind !== "model")
     return planLabel(t, planOfAccount({ kind: brain.kind, provider: brain.provider ?? null }));
-  return mark ? providerLabel(mark) : null;
+  return makerName(mark);
 }
 
 function Board({ rows, delivery }: { rows: BoardRow[]; delivery: FirstDelivery | null }) {

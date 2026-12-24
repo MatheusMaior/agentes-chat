@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { createBitwardenSource } from "../src/vault/bitwarden";
 import { createOnePasswordSource } from "../src/vault/onepassword";
 import {
+  listingOf,
   type VaultConnection,
   type VaultSecretField,
   type VaultSource,
@@ -186,7 +187,7 @@ for (const [name, make] of HARNESSES) {
 
     test("list is metadata only", async () => {
       const h = await make();
-      const items = await h.source.list(await connected(h));
+      const { items } = listingOf(await h.source.list(await connected(h)));
       expect(items.length).toBeGreaterThan(0);
       const listed = JSON.stringify(items);
       for (const secret of [...h.secrets, ACCESS_TOKEN_SHAPE]) expect(listed).not.toContain(secret);

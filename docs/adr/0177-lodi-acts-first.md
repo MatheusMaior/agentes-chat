@@ -377,6 +377,9 @@ ended, nobody heard of it until a run failed, so an agent nobody messaged stayed
   name). Every other cause still follows the switch.
 - A failed run, routine or widget that already said `not_logged_in` for an agent there keeps the row from repeating it.
 - No email in this cut.
+- Amended 2026-12-22: only a sign-in that was in can end, so a CLI whose first word is that it is out gets no stamp.
+  Before, a computer where nobody had signed in was stamped as it connected, and an agent left there once its account
+  was removed told its owner that a sign-in they never made had ended.
 
 ## Addendum (2026-12-05): the right hand explains the workspace's setup
 

@@ -15,6 +15,7 @@ const meta = {
         "components/ConnectorCatalog.tsx",
         "components/Connectors.tsx",
         "components/ConnectFlow.tsx",
+        "components/MaestriDialog.tsx",
         "components/ConnectorDialog.tsx",
         "components/ConnectedRow.tsx",
         "components/ReconnectPill.tsx",
@@ -34,6 +35,20 @@ const GITHUB = `${SETTINGS}?service=on:conn-gh`;
 
 /** The store: the categories beside the page, featured services, what is already connected. */
 export const Store: StoryObj = screen(STORE, {});
+
+export const T3Code: StoryObj = screen(`${STORE}&app=coding:t3`, {});
+export const Orca: StoryObj = screen(`${STORE}&app=coding:orca`, {});
+export const Maestri: StoryObj = screen(`${STORE}&app=coding:maestri`, {});
+export const MaestriPairing: StoryObj = screen(`${STORE}&app=coding:maestri`, {
+  prepare(api) {
+    api.code.maestri = async () => ({ computers: [{ id: "computer", label: "Studio" }], links: [] });
+  },
+  play: async () => {
+    const page = within(document.body);
+    await userEvent.click(await page.findByRole("button", { name: /Maestri/ }, { timeout: 5000 }));
+    await onPage(".cflow [role='group']");
+  },
+});
 
 /** A category reached by Tab: its ring whole inside the list, which scrolls and clips what it holds. */
 export const StoreCategoryFocused: StoryObj = screen(STORE, {

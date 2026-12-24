@@ -8,6 +8,7 @@ import {
   CONTACT_FIELDS,
   deleteVaultItemByAgent,
   listUnreachedConnections,
+  listUnsharedTeamVault,
   listUsableVault,
   listVaultPlaces,
   saveVaultItemByAgent,
@@ -166,6 +167,34 @@ export function vaultUnreachedText(
   ].join("\n");
 }
 
+/**
+ * The team's logins and keys kept but not shared with this agent (`listUnsharedTeamVault`): their names and where
+ * they go, so it asks for the one it needs with `request_secret` instead of saying it has none. Never a value.
+ */
+export function vaultUnsharedText(
+  unshared: { item: VaultItemForAgent; shares: boolean }[],
+  who: { name: string | null; manages?: boolean; mayAsk?: boolean },
+): string | null {
+  if (unshared.length === 0 || who.mayAsk === false) return null;
+  const shown = unshared.slice(0, VAULT_LIST_MAX);
+  const lines = shown.map(({ item }) =>
+    item.kind === "login"
+      ? `- login, ${siteText(item)}, kept in ${vaultPlaceName(item.place)}:\n${itemBlock([`${quoted(item.title)}${item.username ? `, username ${quoted(item.username)}` : ""}`])}`
+      : `- key ${item.keyName ?? "(no variable name)"}, kept in ${vaultPlaceName(item.place)}:\n${itemBlock([quoted(item.title)])}`,
+  );
+  const person = who.name ?? "the person";
+  const how = shown.every((u) => u.shares)
+    ? `its card offers ${person} to share it with you in one press`
+    : `its card offers it in one press to ${person} where they manage it; else whoever manages the workspace's credentials shares it in ${appPlace("vault")}`;
+  return [
+    `Kept for the team but not shared with you (names only, never a value). Don't ask anyone to type one of these: call request_secret for it (a login: \`site\` its address and \`username\`; a key: \`name\` its variable name), and ${how}. Tell the person in one line it is already kept and you only need access to it.`,
+    ...lines,
+    ...(unshared.length > shown.length
+      ? [`${unshared.length - shown.length} more: narrow it with \`query\`, \`site\` or \`kind\`.`]
+      : []),
+  ].join("\n");
+}
+
 /** What `vault_list` answers (see the file's comment): never a value. */
 export function vaultListText(
   items: VaultItemForAgent[],
@@ -174,10 +203,12 @@ export function vaultListText(
   filtered: boolean,
   places: VaultPlace[] = [],
   unreached: VaultUnreached[] = [],
+  unshared: { item: VaultItemForAgent; shares: boolean }[] = [],
 ): string {
   const forWhom = who.name ? ` for ${who.name}` : "";
   const kept = vaultPlacesText(places);
-  const closed = vaultUnreachedText(unreached, who);
+  const notShared = vaultUnsharedText(unshared, who);
+  const closed = [notShared, vaultUnreachedText(unreached, who)].filter(Boolean).join("\n\n") || null;
   if (items.length === 0) {
     const none = filtered
       ? `Nothing in the Vault matches that for you here${forWhom}.`
@@ -273,6 +304,8 @@ export function createVaultToolSource(deps: VaultDeps): ToolSource {
         const name = person.personId ? await userNameOf(ctx.db, person.personId) : null;
         const places = await listVaultPlaces(deps, run, person);
         const unreached = await listUnreachedConnections(deps, run, person);
+        const filter = { ...(kind ? { kind } : {}), ...(site ? { site } : {}), ...(query ? { query } : {}) };
+        const unshared = await listUnsharedTeamVault(deps, run, filter, person);
         return {
           content: vaultListText(
             items,
@@ -280,6 +313,7 @@ export function createVaultToolSource(deps: VaultDeps): ToolSource {
             Boolean(kind || site || query),
             places,
             unreached,
+            unshared,
           ),
           data: { vaultItems: items.length },
         };

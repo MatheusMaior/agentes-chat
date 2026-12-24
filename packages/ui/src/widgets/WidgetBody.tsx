@@ -4,7 +4,11 @@ import { Icon } from "../icons/Icon";
 import { prefersReducedMotion } from "../sky/engine";
 import { bayerAt, parseColor } from "../sky/math";
 import { ChartTip, type ChartTipAt, DitherLine, useChartCursor, useElementWidth } from "./ChartPieces";
+import { CustomBody, type CustomHandlers } from "./CustomBody";
+import type { CustomWords } from "./custom";
+import { Figure, ScoreDigits } from "./Figure";
 import { formatWidgetNumber, formatWithUnit, isMarkUnit, seriesTip, useCountUp, widgetDigits } from "./format";
+import { longestLabelWord, pairWidths } from "./look";
 import type {
   BarsWidgetSpec,
   DaysWidgetSpec,
@@ -23,7 +27,7 @@ import type {
   WidgetStatus,
 } from "./spec";
 import { kpiText } from "./spec";
-import { ditherTile, WIDGET_CELL, widgetTones } from "./tiles";
+import { ditherTile, goalFill, WIDGET_CELL, type WidgetColor, widgetTones } from "./tiles";
 
 /** The words a few kinds draw with, in the reader's language (the apps pass them from `widgets.kindWords.*`). */
 export interface WidgetWords {
@@ -32,13 +36,15 @@ export interface WidgetWords {
   /** The ends of the days' key: "fewer" … "more". */
   fewer: string;
   more: string;
+  /** A custom widget's (ADR 0324): its countdown's time left, its stars, its checklist. */
+  custom?: CustomWords;
 }
 
 export interface WidgetBodyProps {
   spec: WidgetSpec | null;
   status: WidgetStatus;
   /** The agent who looks after it: its color, as `AgentAvatar` takes it. */
-  color: string;
+  color: WidgetColor;
   /** Its size in the board's cells (ADR 0135 §23): `w` of 8 columns, `h` rows. */
   size: { w: number; h: number };
   /** The reader's language, for numbers. */
@@ -47,6 +53,10 @@ export interface WidgetBodyProps {
   buildingText?: string;
   /** A number's trend line is drawn by the card, edge to edge at its bottom (`WidgetBleed`), not in the body. */
   sparkApart?: boolean;
+  /** The standalone scoreboard uses one plate per digit of a short number. */
+  score?: boolean;
+  /** A scoreboard can put a KPI change next to its note in the footer. */
+  deltaApart?: boolean;
   /** The widget's title: its chart's name for a screen reader. */
   label?: string;
   /**
@@ -55,6 +65,10 @@ export interface WidgetBodyProps {
    */
   withNote?: boolean;
   words?: WidgetWords;
+  /** A custom widget's buttons and ticks (ADR 0324 §5): without them, they wait. */
+  custom?: CustomHandlers | undefined;
+  /** On a card, which draws a custom widget's buttons and tape itself (`CustomButtons`, `hasTape`). */
+  customApart?: boolean;
 }
 
 /**
@@ -72,9 +86,13 @@ export function WidgetBody({
   locale,
   buildingText,
   sparkApart = false,
+  score = false,
+  deltaApart = false,
   label,
   withNote = true,
   words,
+  custom,
+  customApart = false,
 }: WidgetBodyProps) {
   if (status === "building" || !spec) {
     return (
@@ -89,7 +107,15 @@ export function WidgetBody({
     case "kpi":
       return (
         <>
-          <KpiBody spec={spec} color={color} locale={locale} spark={!sparkApart} label={label} />
+          <KpiBody
+            spec={spec}
+            color={color}
+            locale={locale}
+            spark={!sparkApart}
+            label={label}
+            score={score}
+            deltaApart={deltaApart}
+          />
           {note}
         </>
       );
@@ -160,10 +186,27 @@ export function WidgetBody({
           {note}
         </>
       );
+    case "custom":
+      return (
+        <>
+          <CustomBody
+            spec={spec}
+            color={color}
+            locale={locale}
+            words={words?.custom}
+            handlers={custom}
+            apart={customApart}
+            score={score}
+          />
+          {note}
+        </>
+      );
   }
 }
 
-const Delta = ({ delta }: { delta: WidgetDelta }) => <b className={delta.up ? "wk-up" : "wk-down"}>{delta.text}</b>;
+export const Delta = ({ delta }: { delta: WidgetDelta }) => (
+  <b className={delta.up ? "wk-up" : "wk-down"}>{delta.text}</b>
+);
 
 function KpiBody({
   spec,
@@ -171,9 +214,13 @@ function KpiBody({
   locale,
   spark,
   label,
+  score,
+  deltaApart,
 }: {
   spec: KpiWidgetSpec;
-  color: string;
+  deltaApart: boolean;
+  score: boolean;
+  color: WidgetColor;
   locale: string;
   spark: boolean;
   label?: string | undefined;
@@ -190,12 +237,18 @@ function KpiBody({
         {spec.prefix && (
           <small className={isMarkUnit(spec.prefix) ? "wk-num__pre wk-num__mark" : "wk-num__pre"}>{spec.prefix}</small>
         )}
-        <span>{formatWidgetNumber(shown, locale, widgetDigits(spec.value))}</span>
+        {score && !spec.prefix && !spec.suffix ? (
+          <ScoreDigits text={formatWidgetNumber(spec.value, locale, widgetDigits(spec.value))} />
+        ) : (
+          <span>
+            <Figure text={formatWidgetNumber(shown, locale, widgetDigits(spec.value))} />
+          </span>
+        )}
         {spec.suffix && (
           <small className={isMarkUnit(spec.suffix) ? "wk-num__suf wk-num__mark" : "wk-num__suf"}>{spec.suffix}</small>
         )}
       </div>
-      {spec.delta && (
+      {!deltaApart && spec.delta && (
         <div className="wk-delta">
           <Delta delta={spec.delta} />
         </div>
@@ -226,11 +279,17 @@ function GoalBody({ spec, locale }: { spec: GoalWidgetSpec; locale: string }) {
         <small className="wk-num__pct">%</small>
       </div>
       <div className="wk-goal__track">
-        <div className="wk-goal__fill" style={{ width: `${pct}%` }} />
+        <GoalFill pct={pct} />
       </div>
       <div className="wk-sub">{spec.line}</div>
     </>
   );
+}
+
+/** A goal's fill (`goalFill`): on a look, whole cells, the last one dithered when reached in part. */
+export function GoalFill({ pct }: { pct: number }) {
+  const fill = goalFill(pct);
+  return <div className="wk-goal__fill" style={fill.style} data-part={fill.part || undefined} />;
 }
 
 function BarsBody({ spec, size, locale }: { spec: BarsWidgetSpec; size: { w: number; h: number }; locale: string }) {
@@ -296,7 +355,7 @@ function LineBody({
   label,
 }: {
   spec: LineWidgetSpec;
-  color: string;
+  color: WidgetColor;
   size: { w: number; h: number };
   locale: string;
   label?: string | undefined;
@@ -365,23 +424,36 @@ function TextBody({ spec }: { spec: TextWidgetSpec }) {
 const DENSITY = [0.9, 0.55, 0.3, 0.14];
 
 /** The agent's dither tile at each density, as a CSS background. */
-function useDensityTiles(color: string): (i: number) => string {
+function useDensityTiles(color: WidgetColor): (i: number) => string {
   const dark = useDarkTheme();
   const { fill } = widgetTones(color, dark);
   return (i) => `${ditherTile(fill, DENSITY[Math.min(i, DENSITY.length - 1)] ?? 0.14)} 0 0 / 8px 8px`;
 }
 
 /** Two to four numbers side by side, each with its name, how it moved and a short trend. */
-function StatsBody({ spec, color, locale }: { spec: StatsWidgetSpec; color: string; locale: string }) {
+function StatsBody({ spec, color, locale }: { spec: StatsWidgetSpec; color: WidgetColor; locale: string }) {
+  const values = spec.items.map((it) => formatWidgetNumber(it.value, locale));
+  const readings = spec.items.map((it, i) => [it.prefix, values[i], it.suffix].filter(Boolean).join(""));
+  // Both halves of a scoreboard take the type size that fits the longer of the two readings.
+  const longest = Math.max(1, ...readings.map((value) => value.length));
+  const labels = spec.items.map((it) => it.label);
+  const word = Math.max(1, ...labels.map(longestLabelWord));
+  const widths = readings.length === 2 ? pairWidths(readings[0] ?? "", readings[1] ?? "", labels) : null;
+  const style = {
+    "--n": spec.items.length,
+    "--stat-chars": longest,
+    "--label-ems": word * 0.55,
+    ...(widths && { "--pair-columns": `${widths[0]}fr ${widths[1]}fr`, "--pair-places": widths[0] + widths[1] }),
+  } as CSSProperties;
   return (
-    <div className="wk-stats" style={{ "--n": spec.items.length } as CSSProperties}>
+    <div className="wk-stats" style={style} data-many={spec.items.length > 2 || undefined}>
       {spec.items.map((it, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: the numbers, in order
         <div key={i} className="wk-stat">
           <span className="wk-stat__l">{it.label}</span>
           <span className="wk-stat__v">
             {it.prefix && <small className="wk-stat__pre">{it.prefix}</small>}
-            {formatWidgetNumber(it.value, locale)}
+            <Figure text={values[i] ?? ""} />
             {it.suffix && <small className="wk-stat__suf">{it.suffix}</small>}
           </span>
           {it.delta && (
@@ -437,7 +509,7 @@ function DaysBody({
   words,
 }: {
   spec: DaysWidgetSpec;
-  color: string;
+  color: WidgetColor;
   locale: string;
   words?: WidgetWords | undefined;
 }) {
@@ -544,7 +616,7 @@ function FunnelBody({
   words,
 }: {
   spec: FunnelWidgetSpec;
-  color: string;
+  color: WidgetColor;
   locale: string;
   words?: WidgetWords | undefined;
 }) {
@@ -577,7 +649,7 @@ function FunnelBody({
 }
 
 /** Parts of a whole: one bar cut in the agent's dither, densest first, and the legend with each part's share. */
-function ShareBody({ spec, color, locale }: { spec: ShareWidgetSpec; color: string; locale: string }) {
+function ShareBody({ spec, color, locale }: { spec: ShareWidgetSpec; color: WidgetColor; locale: string }) {
   const tile = useDensityTiles(color);
   const total = spec.parts.reduce((sum, p) => sum + Math.max(0, p.value), 0) || 1;
   const pct = (v: number) => `${formatWidgetNumber((Math.max(0, v) / total) * 100, locale, 0)}%`;
@@ -611,7 +683,7 @@ function ShareBody({ spec, color, locale }: { spec: ShareWidgetSpec; color: stri
  * A widget being built: the agent's dither with a wave walking across it (one frame, still, with reduced motion or
  * when nothing is being built).
  */
-export function BuildingDither({ color, still = false }: { color: string; still?: boolean }) {
+export function BuildingDither({ color, still = false }: { color: WidgetColor; still?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const dark = useDarkTheme();
   useEffect(() => {

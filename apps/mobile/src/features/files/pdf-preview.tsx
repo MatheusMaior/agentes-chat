@@ -121,7 +121,7 @@ export function PdfCover({
       onLayout={sight.seen ? undefined : sight.look}
       style={StyleSheet.absoluteFill}
       accessible={false}
-      importantForAccessibility="no-hide-descendants"
+      aria-hidden
     >
       {drawnBefore ? <View style={[StyleSheet.absoluteFill, styles.paper]} /> : children}
       {path ? <PdfFirstPage key={key} path={path} drawnKey={key} onFailed={() => setFailed(key)} /> : null}

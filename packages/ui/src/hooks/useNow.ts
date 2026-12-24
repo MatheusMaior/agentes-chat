@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { pageHidden } from "../sight";
 
 /**
  * The time now, moving on every `every` ms (a countdown, the minutes a request has left); `false`: still. A
@@ -11,7 +12,7 @@ export function useNow(every: number | false | ((now: number) => number | false)
   useEffect(() => {
     if (ms === false) return;
     const tick = () => {
-      if (!document.hidden) setNow(Date.now());
+      if (!pageHidden()) setNow(Date.now());
     };
     tick();
     const id = setInterval(tick, ms);

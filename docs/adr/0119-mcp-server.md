@@ -266,3 +266,21 @@ dialog. A connection is meant to be as autonomous as the person in the app, so:
    `folder` answers `folder_access` (`own` and the closest limited folder `above`, as the dialog shows them) to the
    people who may open the folder's dialog, and leaves it out for the others (`getWikiFolderAudience`).
 3. **Budget.** The field details live in `describe_actions`; `tools/list` grew by 49 characters, under §7's budget.
+
+## Addendum (2026-12-21): windows of minutes, never a day
+
+A connection that writes all day hit §8's 5,000 requests a day. The window starts at its first call, so the 429 asked it
+to wait the rest of the day: over an hour, with nothing saying which limit it was.
+
+1. **Per connection**, 120 requests a minute and a number per 10 minutes: the workspace's own (`mcpCallsPer10Min`,
+   which a billing service sets through the operator API's limits, ADR 0079), else `APPS_MCP_CALLS_PER_10_MIN`
+   (1,000). No day window, so `Retry-After` is 600 seconds at most. The 429 says which limit it hit in its message
+   ("at most 1000 in 10 min") and in `data` (`retry_after`, `limit`, `window_seconds`, `resets_at`).
+2. **Per person and workspace**, the same: creations 30 a minute and 150 per 10 minutes, sending 20 and 100, wiki
+   writes 60 and 400. A refusal names the limit and the seconds to wait, with the same `data`. Integration apps (ADR
+   0251) count 1,000 calls and 200 posts per 10 minutes the same way.
+3. **Keys.** Each window has its own key (`mcp:t:<grant>`, `mcp:send:<person>:<org>:<windowMs>`…): a day window's
+   count left in `rate_limits` never holds a shorter window shut.
+4. **A task changed** (`issue.updated`) is a routine event, so a routine can start once a task is saved: a person's
+   change, or another routine's work, which starts the next routine and never itself, at most 20 runs a day of each
+   routine from other routines' changes. The event carries the task's id and what changed (`changes`), never its text.

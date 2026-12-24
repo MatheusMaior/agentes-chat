@@ -6,7 +6,8 @@ import type { ClientVitalsReport } from "../api/types";
  * How fast an app runs where people use it, reported to its server (`POST /api/app/client-vitals`, summed up into the
  * operator's `GET /vitals` and the usage report, nobody's id): the cold start to its first screen and to its first
  * rows, how late the JavaScript thread ran, the heap, the reads after each return to the app, and the socket's
- * reconnects; the phone also sends its launch phase by phase (`StartupPhases`), once. Each app says what only it knows
+ * reconnects, and each conversation opened, older page read and picture shown (`sampleVital`); the phone also sends its
+ * launch phase by phase (`StartupPhases`), once. Each app says what only it knows
  * (`VitalsHost`): the phone its `AppState`, the web its page's visibility.
  */
 
@@ -55,6 +56,21 @@ export interface StartupPhases {
   warm?: boolean;
 }
 
+/** What happens many times between two reports, each time kept (`sampleVital`). */
+export type SampledMeasure = "chatOpenMs" | "chatOpenFetchMs" | "historyPageMs" | "mediaFirstPaintMs";
+/** Times kept per measure between two reports: past it, the rest wait for the next one. */
+const SAMPLES_KEPT = 50;
+/** While times wait to be sent and the app is in front, a report goes this often: one left open all day tells them. */
+export const SAMPLES_REPORT_MS = 5 * 60_000;
+
+/** The app's measures that are running (`createVitals`'s `start`), where `sampleVital` puts a time. */
+let sampleSink: ((measure: SampledMeasure, ms: number) => void) | null = null;
+
+/** One more time of something that happens many times (a conversation opened); nothing before the app reports. */
+export function sampleVital(measure: SampledMeasure, ms: number) {
+  if (Number.isFinite(ms) && ms >= 0) sampleSink?.(measure, Math.round(ms));
+}
+
 /** A report with the launch's phases (`startup`, the first report only). */
 export type VitalsReport = ClientVitalsReport & { startup?: StartupPhases };
 
@@ -95,6 +111,7 @@ export function createVitals(host: VitalsHost) {
     reported: false,
   };
   let lags: number[] = [];
+  let samples: Partial<Record<SampledMeasure, number[]>> = {};
   let reads = 0;
   let reconnects = 0;
   const sinceStart = (now: number) => {
@@ -107,9 +124,11 @@ export function createVitals(host: VitalsHost) {
     const heap = host.heapBytes();
     const out = { ...lagStats(lags), ...(typeof heap === "number" && heap > 0 ? { heapBytes: Math.round(heap) } : {}) };
     lags = [];
+    const timed = samples;
+    samples = {};
     const counted = reconnects;
     reconnects = 0;
-    return counted > 0 ? { ...out, reconnects: counted } : out;
+    return { ...out, ...timed, ...(counted > 0 ? { reconnects: counted } : {}) };
   };
 
   /**
@@ -120,7 +139,10 @@ export function createVitals(host: VitalsHost) {
     // An older server has no such route: its 404 is dropped like any other failure.
     const post = (report: Omit<VitalsReport, "platform">) =>
       void api.system.reportVitals?.({ platform: host.platform, ...report }).catch(() => undefined);
+    // The last report's time: times waiting go on their own once `SAMPLES_REPORT_MS` passed since (the probe's turn).
+    let sentAt = host.now();
     const send = (report: Omit<VitalsReport, "platform">) => {
+      sentAt = host.now();
       if (!host.own) return post(report);
       void host
         .own()
@@ -157,6 +179,7 @@ export function createVitals(host: VitalsHost) {
           if (lags.length > LAGS_KEPT) lags.shift();
         }
         due = now + LAG_PROBE_MS;
+        if (marks.reported && now - sentAt >= SAMPLES_REPORT_MS && Object.keys(samples).length > 0) send(shared());
       }, LAG_PROBE_MS);
     };
     probing(host.presence() === "front");
@@ -188,6 +211,12 @@ export function createVitals(host: VitalsHost) {
     };
     waitForRows();
 
+    sampleSink = (measure, ms) => {
+      const list = samples[measure] ?? [];
+      samples[measure] = list;
+      if (list.length < SAMPLES_KEPT) list.push(ms);
+    };
+
     let last: AppPresence = host.presence();
     const offPresence = host.onPresence((presence) => {
       probing(presence === "front");
@@ -200,6 +229,7 @@ export function createVitals(host: VitalsHost) {
     });
 
     return () => {
+      sampleSink = null;
       offPresence();
       offReads();
       probing(false);

@@ -20,21 +20,20 @@ export interface BandScene {
 
 /** How deep each screen of the narrow dialog is: a deeper one comes in from the end, a shallower one from the start. */
 const DEPTH: Record<string, number> = {
-  loading: 0,
   pick: 0,
   other: 1,
   all: 1,
   agents: 1,
   steps: 2,
-  used: 3,
   done: 3,
+  who: 3,
   failed: 3,
 };
 
 /**
- * The narrow dialog under the sky (ADR 0160, addendum), for the conversation's Connect and the team's: the sky with
- * who wakes, the title with the way back on its line, one thing in the middle, a plan's own actions when it has any,
- * and the footer. A screen that changes slides in from the side it comes from, its title with it; no motion for
+ * The narrow dialog under the sky (ADR 0160, addendum) every way to connect or add an AI opens: the sky with who wakes,
+ * the title with the way back on its line, one thing in the middle, a plan's own actions when it has any, and the
+ * footer. A screen that changes slides in from the side it comes from, its title with it; no motion for
  * whoever asked for less (arrival.css).
  */
 export function BandDialog({

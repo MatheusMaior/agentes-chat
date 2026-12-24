@@ -19,24 +19,6 @@ const { SF_SYMBOLS } = await import("../src/ui/icons.sf");
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../src", path), "utf8");
 
-/**
- * Each `<IconButton …>` opening tag in `source`, whole: the braces of its props (an arrow's `=>`, an element) are
- * stepped over as they nest, so a prop written after them is still in the tag.
- */
-function iconButtonTags(source: string): string[] {
-  return [...source.matchAll(/<IconButton\b/g)].map(({ index: at = 0 }) => {
-    let depth = 0;
-    let end = at;
-    for (; end < source.length; end++) {
-      const c = source[end];
-      if (c === "{") depth++;
-      else if (c === "}") depth--;
-      else if (c === ">" && depth === 0) break;
-    }
-    return source.slice(at, end + 1);
-  });
-}
-
 describe("a sheet's close is the system's bar button, wherever the bar is drawn", () => {
   test("the bar button as the system draws it in a sheet: a 44 circle 16 from the top and side, a 17 large symbol", () => {
     // Measured in the Simulator (iPhone 17, iOS 26.5 and 27.2) on a section sheet's close and a pushed screen's back,
@@ -80,50 +62,6 @@ describe("a sheet's close is the system's bar button, wherever the bar is drawn"
     expect(src("ui/BarButton.tsx")).toContain("const symbol = barSymbolOf(icon, liquidHere);");
   });
 
-  test("the drawn one is the system's own pieces: the bar's symbol on the system's glass, its answer the only one", () => {
-    const button = src("ui/BarButton.tsx");
-    // SwiftUI's symbol at the bar's configuration: the close's xmark medium (regular before iOS 26), the back's chevron
-    // semibold.
-    expect(button).toContain("const symbol = barSymbolOf(icon, liquidHere);");
-    expect(button).toContain(
-      "const symbolAt = [font({ size: symbol.size, weight: symbol.weight }), imageScale(symbol.scale)];",
-    );
-    // iOS 26: a 44 circle of the system's interactive glass, tinted as a bar's is on iOS 26, the whole circle taking the
-    // touch; the symbol in the color the system gives what stands on glass, but for the bar's own in light mode.
-    expect(button).toContain("const target = frame({ width: BAR_BUTTON.size, height: BAR_BUTTON.size });");
-    expect(button).toContain("{liquidHere ? (");
-    expect(button).toContain(
-      'glass: { variant: "regular", interactive: !disabled, ...(GLASS_TINT ? { tint: GLASS_TINT } : {}) },',
-    );
-    expect(button).toContain('shape: "circle",');
-    expect(button).toContain("const GLASS_TINT = barGlassTint(Platform.OS, Platform.Version);");
-    expect(button).toContain("const ink = barSymbolInk(Platform.OS, Platform.Version, scheme);");
-    const glass = button.slice(button.indexOf("{liquidHere ? ("), button.indexOf(") : ("));
-    expect(glass.match(/foregroundStyle\([^)]*\)/g)).toEqual(["foregroundStyle(ink)"]);
-    expect(glass).toContain("...(ink ? [foregroundStyle(ink)] : []),");
-    expect(glass).toContain("target,\n            contentShape(shapes.circle()),");
-    expect(glass).toContain("...(disabled ? [] : [onTapGesture(onPress)]),");
-    // Before iOS 26 the symbol alone in the bar's tint (the native bars' `headerTintColor`), fading while pressed, its
-    // leading edge where a bar's first button starts, and the whole 44 target taking the touch (a plain button's label
-    // takes it only where it draws, its symbol, without a content shape).
-    const plain = button.slice(button.indexOf(") : ("));
-    expect(plain).toContain('modifiers={[buttonStyle("plain"), mods.disabled(disabled), accessibilityLabel(label)]}');
-    expect(plain).toContain(
-      [
-        "...symbolAt,",
-        "foregroundStyle(colors.ink),",
-        'frame({ width: BAR_BUTTON.size, height: BAR_BUTTON.size, alignment: "leading" }),',
-        "contentShape(shapes.rectangle()),",
-      ].join("\n              "),
-    );
-    expect(src("ui/navigation.tsx")).toContain("headerTintColor: colors.ink,");
-    // No second answer to a press on top of the glass's: no scale of ours, no haptic. Said as a button, with our words.
-    expect(button).not.toContain("PressScale");
-    expect(button).not.toContain("haptics");
-    expect(button).toContain("accessibilityLabel(label),");
-    expect(button).toContain('accessibilityAddTraits(["isButton"]),');
-  });
-
   test("iOS 26's bar glass draws a little lighter than a view's: a 4% white tint there, none on iOS 27 or elsewhere", () => {
     expect(BAR_GLASS_TINT_26).toBe("#ffffff0a");
     expect(Math.round((0x0a / 255) * 1000) / 10).toBe(3.9);
@@ -158,56 +96,5 @@ describe("a sheet's close is the system's bar button, wherever the bar is drawn"
     expect(barSymbolInk("ios", "28.0", "light")).toBeUndefined();
     expect(barSymbolInk("ios", "18.6", "light")).toBeUndefined();
     expect(barSymbolInk("android", 36, "light")).toBeUndefined();
-  });
-
-  test("a sheet's bar and a floating plate draw that button; a small plate keeps the toolbar's 32 in its glass", () => {
-    const icon = src("ui/IconButton.tsx");
-    expect(icon).toContain("if ((bar || (plate && liquidHere)) && !small && !mark && drawsBarButton(icon)) {");
-    expect(icon).toContain("return <BarButton icon={icon} label={label} onPress={onPress} disabled={disabled} />;");
-    // A card's tool over a picture: the same glass answering the press alone (no scale), the bars' tint and weight.
-    const small = icon.slice(icon.indexOf("if (plate && small && liquidHere) {"));
-    expect(small).toContain("<Glass liquid tint={GLASS_TINT} style={styles.smallGlass}>");
-    expect(small).toContain("color={colors.ink} weight={BAR_BUTTON.symbol.weight}");
-    expect(small.slice(0, small.indexOf("</Pressable>"))).not.toContain("PressScale");
-    const bar = src("ui/SheetBar.tsx");
-    const ios = bar.slice(bar.lastIndexOf("\n  return (\n"));
-    expect(ios).toMatch(/<IconButton\s+icon=\{icon\}\s+bar\s+label=/);
-    expect(ios).not.toContain("plate");
-    // The title's side balances the button's 44.
-    expect(bar).toContain('side: { minWidth: BAR_BUTTON.size, alignItems: "flex-end" },');
-  });
-
-  test("every bar puts its close where the system does: at the sheet's top edge, or drawn up out of a padded body", () => {
-    const bar = src("ui/SheetBar.tsx");
-    expect(bar).toContain("edge: { paddingTop: SHEET_BAR.top, paddingHorizontal: SHEET_X },");
-    expect(bar).toContain("insetEdge: { marginTop: SHEET_BAR.top - SHEET_TOP },");
-    // A padded body brings `SHEET_TOP` above the bar: the inset bar's circle lands 16 under the sheet's edge too.
-    expect(src("ui/Sheet.tsx")).toContain("const body = useSheetBody(header ? 8 : SHEET_TOP);");
-    expect(src("ui/SheetScreen.tsx")).toContain("const body = useSheetBody();");
-    // The zones sheet's header is such a body on both systems (on iOS it had no room over its bar).
-    expect(src("features/me/AccountPage.tsx")).toContain("paddingTop: SHEET_TOP,");
-    // The call's sheet too: its title sat under the grabber.
-    expect(src("features/calls/CallScreen.tsx")).toContain("paddingTop: SHEET_TOP,");
-    // Every task sheet's close goes through the bar: none draws a plate of its own, wherever the prop stands in the tag.
-    expect(iconButtonTags('<IconButton icon="x" onPress={() => close()} plate label="Close" />')).toEqual([
-      '<IconButton icon="x" onPress={() => close()} plate label="Close" />',
-    ]);
-    expect(iconButtonTags('<IconButton icon="x" mark={<Logo />} plate onPress={onClose} />')[0]).toMatch(
-      /\splate(?=[\s=/>])/,
-    );
-    for (const file of [
-      "features/new/NewScreen.tsx",
-      "features/share/ShareScreen.tsx",
-      "features/chat/CodeCard.tsx",
-      "features/chat/ChartCard.tsx",
-      "features/shared/PickerSheet.tsx",
-      "features/right-hand/TeamCard.tsx",
-      "features/files/ShareSheet.tsx",
-      "features/new/parts.tsx",
-      "features/me/AccountPage.tsx",
-    ]) {
-      const own = iconButtonTags(src(file)).some((tag) => /\splate(?=[\s=/>])/.test(tag));
-      expect({ file, own }).toEqual({ file, own: false });
-    }
   });
 });

@@ -1,21 +1,22 @@
 import { useAiStatus } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { agentPlan, mayConnectAi } from "@agenteschat/client/lib/no-ai";
+import { mayConnectAi } from "@agenteschat/client/lib/no-ai";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import * as WebBrowser from "expo-web-browser";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
 import { GroupedList, GroupedRow } from "@/ui";
 import { useDirectory, useMeId } from "../shared/hooks";
-import { BRAIN_LIST, opensAgentBrain } from "./brain-flow";
-import { openAgentBrain, openConnectAi } from "./NoAiCard";
+import { changesAgentAi } from "../shared/owner";
+import { openAgentAi } from "./AgentAiScreen";
+import { openConnectAi } from "./NoAiCard";
 
 /**
  * As the web's `SignedOutLines`: the agents of `agentIds` whose own account is signed out or held by its provider, on an
- * agent's page and on its computer's. It can't think, or another account thinks for it meanwhile; whose account it is signs it in again
- * from the row, everyone else reads it. For who may change the agent's AI, a row opens its own brain screens:
- * "Thinks with" to switch from an account on hold, or signing its account in again right over it (as its "Sign in again");
- * anyone else, Connect an AI.
+ * agent's page and on its computer's. It can't think, or another account thinks for it meanwhile. Whose account it is
+ * signs it in again from the row, everyone else reads it. From an account on hold, whoever may change the agent's AI
+ * switches it in "Thinks with"; anyone else, Connect an AI.
  */
 export function SignedOutRows({ agentIds }: { agentIds: readonly string[] }) {
   const { t } = useTranslation();
@@ -47,9 +48,9 @@ export function SignedOutRows({ agentIds }: { agentIds: readonly string[] }) {
                       sub: t("noAi.heldSwitch"),
                       chevron: true,
                       onPress: () =>
-                        opensAgentBrain(agent, meId, dir.memberById)
-                          ? openAgentBrain(agentId, BRAIN_LIST)
-                          : openConnectAi({ agentId, plan: agentPlan(agent) ?? undefined }),
+                        !isRightHand(agent) && changesAgentAi(dir.memberById, meId, agent)
+                          ? openAgentAi(agentId)
+                          : openConnectAi({ agentId }),
                     }
                   : {})}
               />
@@ -77,12 +78,7 @@ export function SignedOutRows({ agentIds }: { agentIds: readonly string[] }) {
               ? {
                   sub: t("agentPage.work.brain.signInAgain"),
                   chevron: true,
-                  onPress: () => {
-                    const plan = agentPlan(agent);
-                    if (plan && opensAgentBrain(agent, meId, dir.memberById))
-                      openAgentBrain(agentId, { at: "again", plan });
-                    else openConnectAi({ agentId, plan: plan ?? undefined });
-                  },
+                  onPress: () => openConnectAi({ again: signedOut.accountId }),
                 }
               : {})}
           />

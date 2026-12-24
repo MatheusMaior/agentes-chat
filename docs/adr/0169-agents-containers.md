@@ -40,7 +40,10 @@ started inside it.
    from 600,100,000 up for the default range, beyond what useradd hands out itself. At each agent's first request per
    runner process, `ensureSubids` makes that block the agent's only range (useradd gave a new user the next free one by
    the order users came in, which no other computer repeats) through usermod, which takes the files' lock. Anyone
-   else's range over the block leaves the agent with none, logged: ids are never shared.
+   else's range over the block leaves the agent with none, logged: ids are never shared. Each start of its containers
+   service (`ensureContainers`: its worker, desktop or terminal) checks the block again and puts it back when another
+   tool rewrote the files, reading them only when it is there; a service that failed before the files last changed,
+   whoever wrote them, is started again.
 3. **Each agent has a containers service** (but those of §9), `agentes-containers-<uid>.service`: a systemd user
    manager of its own, which runs Podman's API (`podman.socket`), the healthcheck timers, compose's DNS helper
    (aardvark-dns) and the containers themselves. Root starts it as a transient unit of the agent's slice

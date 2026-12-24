@@ -14,7 +14,7 @@ import { maintenanceOf } from "@agenteschat/client/lib/computer-maintenance";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
-  computerKind,
+  computerShape,
   computerState,
   computerStateText,
   folderName,
@@ -124,7 +124,7 @@ function TargetPortrait({ target }: { target: Extract<ComputerTarget, { kind: "m
   return (
     <ComputerPortrait
       className="agp-pc__logo"
-      kind={computerKind(m?.os)}
+      kind={computerShape(m)}
       state={m ? computerState(m) : target.online ? "online" : "offline"}
     />
   );
@@ -314,7 +314,7 @@ function AgentComputerRow({
     id === NO_COMPUTER && none ? (
       <NoComputerIcon choice={none} />
     ) : (
-      <ComputerIcon kind={computerKind(machines.find((m) => m.id === id)?.os)} size={16} />
+      <ComputerIcon kind={computerShape(machines.find((m) => m.id === id))} size={16} />
     );
   const host = t("machines.host.label");
   const nameOf = (id: string) => {

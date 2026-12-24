@@ -1,4 +1,10 @@
-import { recapStateOf, transcriptCsv, transcriptFileName, transcriptText } from "@agenteschat/client/lib/call-card";
+import {
+  recapStateOf,
+  transcriptCsv,
+  transcriptFileName,
+  transcriptShown,
+  transcriptText,
+} from "@agenteschat/client/lib/call-card";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, Share, StyleSheet, View } from "react-native";
@@ -34,7 +40,9 @@ export function RecapScreen({ callId }: { callId: string }) {
       </>
     );
   const title = card.title || t("mobile.phoneCall.recap.title");
-  const turns = transcriptParagraphs(transcript.data?.items ?? []);
+  const turns = transcriptParagraphs(
+    transcriptShown(transcript.data?.items ?? [], { handUp: t("callRecap.handUp"), handDown: t("callRecap.handDown") }),
+  );
   const nameOf = (speaker: string) => {
     const who = identityOf(speaker);
     return who ? dir.nameOf({ type: who.kind, id: who.id }) : "";

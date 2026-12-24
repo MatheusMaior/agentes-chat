@@ -117,6 +117,10 @@ const PAGES: Record<string, Titled | Keeps | Elsewhere> = {
     path: at("settings/devices/android-setup"),
     title: "Dispositivos · Configurações · Acme",
   },
+  "/org/$orgId/settings_/devices/browser-setup": {
+    path: at("settings/devices/browser-setup"),
+    title: "Dispositivos · Configurações · Acme",
+  },
   "/org/$orgId/settings_/devices/iphone-setup": {
     path: at("settings/devices/iphone-setup"),
     title: "Dispositivos · Configurações · Acme",
@@ -144,6 +148,7 @@ const PAGES: Record<string, Titled | Keeps | Elsewhere> = {
   "/welcome/$orgId": { keeps: "a new member's flow: its rail names each step" },
   "/autorizar": { keeps: "an AI app's sign-in, open for a moment" },
   "/conectar": { keeps: "pairing a computer, open for a moment" },
+  "/connect/browser": { keeps: "connecting this browser for someone signed in to the desktop app" },
   "/conectando": { keeps: "a provider's sign-in tab while the computer starts it" },
   "/conectado": { keeps: "a provider's sign-in tab, done" },
   "/email-undo": { keeps: "an email's undo link, open for a moment" },

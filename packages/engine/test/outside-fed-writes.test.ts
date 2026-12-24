@@ -5,6 +5,7 @@ import {
   type ApprovalsLevel,
   addChannelMember,
   createAgent,
+  createApprovalRequestToolSource,
   createRoutine,
   createScheduleToolSource,
   decideApproval,
@@ -113,10 +114,10 @@ const source: ToolSource = {
   tools: async () => [REPLY, HAND_OVER, READ_CONVERSATION, SUSPEND, REFUND, REVEAL, RUN_CODE, DESKTOP],
 };
 
-async function world(level: ApprovalsLevel, codeAsks = false) {
+async function world(level: ApprovalsLevel, codeAsks = false, more: ToolSource[] = []) {
   ran.length = 0;
   RUN_CODE = codeTool(codeAsks);
-  f = await setup({ toolSources: [source] });
+  f = await setup({ toolSources: [source, ...more] });
   await grantScopes(f.db, f.org.id, f.agent.id, [
     { connectionId: null, scope: "*" },
     { connectionId: null, scope: "sandbox:run" },
@@ -311,6 +312,21 @@ describe("a run a customer's words feed", () => {
     expect(ran).toEqual([READ_CONVERSATION.name, REVEAL.name, REPLY.name, HAND_OVER.name]);
     expect(await f.db.select().from(schema.approvals)).toEqual([]);
   });
+});
+
+test("never: an approval its rules ask of its owner keeps the card in a run a customer's words started", async () => {
+  const approvals = createApprovalRequestToolSource();
+  const routineId = await world("never", false, [approvals]);
+  const [request] = await approvals.tools(await ownerRun());
+  if (!request) throw new Error("no request_approval");
+  const input = { why: WHY, summary: "Suspend the workspace", details: "suspend workspace 1" };
+  expect(await outcome(await routineRun(routineId, true), request, input)).toBe("asked");
+  expect(await f.db.select().from(schema.agentActions)).toEqual([]);
+  // The same routine run by hand, and the owner's own ask, go ahead with a receipt.
+  expect(await outcome(await routineRun(routineId, false), request, input)).toBe("ran");
+  expect(await outcome(await ownerRun(), request, input)).toBe("ran");
+  const receipts = await f.db.select({ kind: schema.agentActions.kind }).from(schema.agentActions);
+  expect(receipts.map((r) => r.kind)).toEqual(["approval.unasked", "approval.unasked"]);
 });
 
 /** A teammate agent in #general, for the desk's agent to ask or hand work to. */
@@ -653,7 +669,7 @@ describe("code a customer's words could have written", () => {
     const asked = await f.tools?.invoke(await routineRun(routineId, true), {
       toolUseId: "tu_offers",
       name: RUN_CODE.name,
-      input: { id: "1", why: WHY },
+      input: { id: "2", why: WHY },
     });
     const offers = asked?.type === "approval" ? asked.offers : "";
     expect(offers).toContain('no "Aprovar sempre"');

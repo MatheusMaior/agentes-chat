@@ -395,6 +395,8 @@
   position: absolute;
   z-index: var(--z-lifted);
   display: flex;
+  /* Its own width, not what is left of the page after its left: measured to keep it inside the page. */
+  width: max-content;
   padding: 2px;
   border-radius: var(--radius-md);
   transform: translateY(calc(-100% - var(--space-2)));

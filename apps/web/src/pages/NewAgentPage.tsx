@@ -28,6 +28,7 @@ import {
   newAgentStartText,
 } from "@agenteschat/client/lib/agent-setup";
 import { accountInLine } from "@agenteschat/client/lib/ai-accounts";
+import type { AiChoice } from "@agenteschat/client/lib/ai-choice";
 import { thinksWith } from "@agenteschat/client/lib/brain";
 import {
   type BrainPickOption,
@@ -36,6 +37,7 @@ import {
   brainPickValue,
   needsOwnSignIn,
   newPlanAccountOption,
+  ownSignInOption,
   planAccountOption,
 } from "@agenteschat/client/lib/brain-picker";
 import { type ConnectedItem, itemName, personalAllowed } from "@agenteschat/client/lib/connected";
@@ -437,9 +439,9 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     setLevels((prev) => {
       const missing = connectedList.filter((i) => prev[i.id] === undefined);
       if (missing.length === 0) return prev;
-      return { ...prev, ...presetLevels(role ?? "custom", missing, personal) };
+      return { ...prev, ...presetLevels(role ?? "custom", missing) };
     });
-  }, [connectedList, role, managesAgents, personal]);
+  }, [connectedList, role, managesAgents]);
 
   // Before a sign-in on another site may reload the app.
   const keepForReturn = () => {
@@ -506,23 +508,44 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
   const connectHere = () => {
     if (!connect) return;
     setOptionsBefore(ownerId === me.user.id ? new Set(brainOptions.map((o) => o.value)) : null);
-    connect.open(ownerId === me.user.id ? { forNewAgent: true } : { intent: "api_key", overDraft: true });
+    connect.open({
+      forNewAgent: true,
+      onAdded: addedHere,
+      ...(ownerId === me.user.id ? {} : { start: "key" as const }),
+    });
+  };
+  // A key saved there, or OpenCode's free models, is what the agent thinks with, at once; a plan account once its
+  // computer lists it.
+  const addedHere = (ai: AiChoice) => {
+    if (ai.account || (ai.brain !== "model" && !ai.machineId)) return;
+    setOptionsBefore(null);
+    setAiPicked(true);
+    setConnectPlan(null);
+    setPlan(ai.brain !== "model" && ai.machineId ? { kind: ai.brain, machineId: ai.machineId, model: AUTO } : null);
+    setModel(ai.model ?? AUTO);
+    if (ai.brain === "model") setKey(ai.key ?? DEFAULT_KEY);
   };
   const connectedHere = optionsBefore ? newPlanAccountOption(brainOptions, optionsBefore) : undefined;
   // A plan account of mine that can think for it (one connected in place from the model step, or before I had any
-  // agent), with nothing else to think with or no last setup to start from: the agent thinks with it. A default, not
-  // a pick: another owner drops it.
+  // agent), else a computer of mine whose Claude Code or Codex is signed in on its own, with nothing else to think
+  // with or no last setup to start from: the agent thinks with it. A default, not a pick: another owner drops it.
   const ownPlan =
     connectedHere ??
     (connectAfter || (!aiPicked && plan === null && connectPlan === null && startOf(me.user.id) === null)
-      ? planAccountOption(brainOptions)
+      ? (planAccountOption(brainOptions) ??
+        (owner === me.user.id ? ownSignInOption(brainOptions, aiAccounts.data?.computers) : undefined))
       : undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once an account shows up, after what it starts with
   useEffect(() => {
     const p = ownPlan?.pick;
-    if (!startsReady || !started.current || !p || !("accountId" in p) || !p.accountId) return;
+    if (!startsReady || !started.current || !p || p.kind === "model" || p.kind === "connect") return;
     setModel(AUTO);
-    setPlan({ kind: p.kind, machineId: p.machineId, accountId: p.accountId, label: p.account, model: AUTO });
+    setPlan({
+      kind: p.kind,
+      machineId: p.machineId,
+      ...(p.accountId ? { accountId: p.accountId, label: p.account } : {}),
+      model: AUTO,
+    });
   }, [ownPlan?.value, startsReady]);
   const check: DraftCheck = {
     role,
@@ -711,11 +734,11 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
       ))
         ? joined
         : [];
-    // New agents start with the built-in defaults; the chosen connector levels go on top, in one
-    // write that reads the agent's grants first (nothing written afterwards replaces them).
+    // New agents start with the built-in defaults and every connected app (`createAgent`); the levels chosen here go
+    // on top, "none" too, in one write that reads the agent's grants first (nothing written afterwards replaces them).
     const chosen = Object.fromEntries(
       connectedList
-        .filter((item) => (levels[item.id] ?? "none") !== "none")
+        .filter((item) => levels[item.id] !== undefined)
         .map((item) => [`connector:${item.id}`, levels[item.id] as Level]),
     );
     if (Object.keys(chosen).length > 0) await savePart(failures, () => saveLevels(api, org.id, agent.id, chosen));
@@ -749,8 +772,8 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     scrollTop();
     // On a billing hold nothing connects before the plan.
     if (held) return;
-    if (plan && signIn) connect?.open({ agentId: agent.id, plan: planOfKind(plan.kind) });
-    if (connectPlan) connect?.open({ agentId: agent.id, plan: connectPlan });
+    if (plan && signIn) connect?.open({ agentId: agent.id, start: planOfKind(plan.kind) });
+    if (connectPlan) connect?.open({ agentId: agent.id, start: connectPlan });
     if (connectAfter) connect?.open({ agentId: agent.id, agentIds: [agent.id] });
   };
   const next = () => {
@@ -790,7 +813,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     setHandleTouched(false);
     setLook(BLANK_LOOK);
     setInstructions("");
-    setLevels(presetLevels("custom", connectedList, personal));
+    setLevels(presetLevels("custom", connectedList));
     setSkillIds(library.data ? new Set(library.data.filter((s) => s.defaultForNewAgents).map((s) => s.id)) : null);
     setChannelIds(new Set(asked));
     setOwner(me.user.id);
@@ -854,7 +877,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     setHandleTouched(false);
     setLook({ ...preset.look });
     setInstructions(t(`newAgent.roles.${id}.instructions`));
-    if (managesAgents) setLevels(presetLevels(id, connectedList, personal));
+    if (managesAgents) setLevels(presetLevels(id, connectedList));
     setChannelIds(new Set([...asked, ...presetChannels(id, myChannels)]));
     startWith(startOf(ownerId));
     setAiPicked(false);
@@ -876,7 +899,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     setHandleTouched(false);
     setLook({ ...s.look });
     setInstructions(t(`teamTemplates.agents.${s.id}.line`));
-    if (managesAgents) setLevels(presetLevels("custom", connectedList, personal));
+    if (managesAgents) setLevels(presetLevels("custom", connectedList));
     setChannelIds(new Set(asked));
     startWith(startOf(ownerId));
     setAiPicked(false);
@@ -1288,7 +1311,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
                       }
                       onValueChange={(l) => {
                         if (l === "none") {
-                          setLevels(presetLevels("custom", connectedList, personal));
+                          setLevels(Object.fromEntries(connectedList.map((i) => [i.id, "none" as Level])));
                           setMailLevels({});
                         } else if (l === "read") {
                           setLevels(Object.fromEntries(connectedList.map((i) => [i.id, "read" as Level])));

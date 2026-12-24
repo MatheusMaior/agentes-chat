@@ -66,6 +66,16 @@ people than asked.
    A run that ends without the call fails the widget (`no_update`); a failed run carries its routine code
    (`budget_exceeded`, `waiting_computer`, `creator_left`…). "Ask for a change" queues a run with the person's words; it
    may change the title, the kind and the standing instructions.
+
+   Addendum (2026-12-19): a refresh also runs commands on its agent's computer (`run_code`, a skill's script) and reads
+   its screen (`desktop_read`, `desktop_screenshot`, `apps_read`), with the limits and approvals of a routine's run (an
+   agent that always asks asks for each command; no background task, no driving the screen). An agent can build a
+   widget whose only source is a command (a query over SSH, a script on its computer); refusing it there left such a
+   widget failing on every update. The refresh is told to run only commands that read, and to fail with why in the
+   person's words and the way out when its computer is away or a command is refused. `create_widget` tells the agent
+   at once when its run read with a tool the updates can't use (a connected app's tool that isn't a read, a tool the
+   run policy doesn't know, asking another agent; `widgetRefreshCantUse`, marked on the call's step), so it switches
+   the source or tells the person before the first scheduled update fails.
 6. **States, history, alerts.** A widget is `building` (its first run), `ok`, `updating` (a run is redoing it; the last
    data stays on screen) or `failed` (a human reason and "Resolve", which runs it again, takes the routine over when its
    creator can no longer run it, and resumes it when it paused itself: failures, its creator gone or out of the board).

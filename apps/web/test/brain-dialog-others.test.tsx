@@ -6,7 +6,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { addAccount, brainDialog, brainNotes, openAccounts, pickAccount } from "./ai-picker";
+import { addAi, brainDialog, brainNotes, openAccounts, pickAccount, toScreen } from "./ai-picker";
 import { ADA_ID, ATLAS_ID, createFakeApi, fakeAgentBrain, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
 import { shownText } from "./hint";
 import { renderApp, settle } from "./render";
@@ -60,7 +60,7 @@ async function ada(view: Partial<AgentBrain>, owner = "u-walter") {
         name: "MacBook",
         online: true,
         mine: owner === "u-walter",
-        canAdd: true,
+        canAdd: view.canManageAccounts !== false,
         keys: true,
         brains: { claude_code: true, codex: true },
       },
@@ -105,14 +105,11 @@ describe("an admin on someone else's agent", () => {
       ["Chaves de API", "Claude da Acme", false, false],
     ]);
     expect(rows[1]?.sub).toBe("Max · de João");
-    // Adding one here: every AI listed but off, on a computer where only someone else adds accounts; the API key is
-    // the one added from here, in this same dialog.
-    await addAccount(d);
-    const ais = within(d).getAllByRole("button", { name: /^(Claude|ChatGPT|Gemini)/ });
-    expect(ais.length).toBeGreaterThan(0);
-    for (const ai of ais) expect((ai as HTMLButtonElement).disabled).toBe(true);
-    expect((within(d).getByRole("button", { name: /^Chave de API/ }) as HTMLButtonElement).disabled).toBe(false);
-    expect(within(d).queryByRole("button", { name: /^Entrar/ })).toBeNull();
+    // Adding one, on a computer where only someone else adds accounts: no plan signs in, the API key is the way.
+    const flow = await addAi(d);
+    await toScreen(flow, "Claude");
+    expect(within(flow).queryByRole("button", { name: /^Entrar/ })).toBeNull();
+    expect(within(flow).getByRole("button", { name: "Usar uma chave de API agora" })).toBeTruthy();
   });
 });
 

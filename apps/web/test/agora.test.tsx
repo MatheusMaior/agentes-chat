@@ -187,8 +187,8 @@ describe("the button", () => {
   test("at the tool column's foot, over the collapse: a line of activity at rest, its tip says nobody works", async () => {
     await go(seedState());
     const column = nav().querySelector(".sidebar__col") as HTMLElement;
-    // Settings is the voice panel's gear at the sidebar's foot; the column has its own only on the rail.
-    expect([...column.children].slice(-2).map((c) => c.getAttribute("aria-label"))).toEqual([
+    // Under the collapse, a line, then Help and my face.
+    expect([...column.children].slice(-5, -3).map((c) => c.getAttribute("aria-label"))).toEqual([
       "Agora",
       "Minimizar barra lateral",
     ]);
@@ -517,28 +517,14 @@ describe("the list", () => {
 });
 
 describe("the rail and the Mac app", () => {
-  test("its box is the collapse's: 32 beside ⌘K, the rail's 40px tile, 40 under a finger; the Mac app hides only the collapse", () => {
-    const css = readFileSync(join(import.meta.dir, "../src/layout.css"), "utf8");
-    expect(css).toContain(":is(.sidebar__collapse, .sidebar__agora).ac-btn {");
-    expect(css).toContain('.sidebar[data-rail="true"] :is(.sidebar__collapse, .sidebar__agora).ac-btn {');
-    expect(css).toContain('.sidebar:not([data-rail="true"]) :is(.sidebar__collapse, .sidebar__agora).ac-btn {');
-    const desktop = readFileSync(join(import.meta.dir, "../src/desktop.css"), "utf8");
-    expect(desktop).toContain(
-      "html[data-desktop] :is(.sidebar__collapse, .sidebar__head-collapse) {\n  display: none;",
-    );
-    expect(desktop).not.toContain(".sidebar__jump-row");
-    expect(desktop).not.toContain(".sidebar__agora");
-  });
-
   test("collapsed, the column stays: Agora a tile at its foot, the toggle under it", async () => {
     await go(seedState());
     await click(within(nav()).getByRole("button", { name: "Minimizar barra lateral" }));
     try {
       expect(nav().dataset.rail).toBe("true");
       const column = nav().querySelector(".sidebar__col") as HTMLElement;
-      expect([...column.children].slice(-3).map((c) => c.getAttribute("aria-label"))).toEqual([
+      expect([...column.children].slice(-5, -3).map((c) => c.getAttribute("aria-label"))).toEqual([
         "Agora",
-        "Configurações",
         "Expandir barra lateral",
       ]);
     } finally {

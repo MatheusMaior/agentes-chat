@@ -384,7 +384,7 @@ export async function enqueueTeamWatches(db: Database, now: Date = new Date()): 
 
 /**
  * A look at the workspace now, before the sweep's next one: an AI sign-in just ended or was refused, which is told at
- * once. `key` names that event, so one event queues one look.
+ * once, or came back, and what told it leaves. `key` names that event, so one event queues one look.
  */
 export const queueTeamWatch = (db: Executor, orgId: string, key: string) =>
   enqueue(db, {

@@ -694,6 +694,12 @@
   color: var(--muted);
   font-size: 13px;
 }
+/* The automatic verification's line takes the steps' place: one line, no card padding. */
+.cmp-steps > .brw-captcha {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+}
 .cmp-steps li {
   flex: 0 4 auto;
   min-width: 0;

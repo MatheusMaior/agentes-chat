@@ -3214,6 +3214,160 @@
       "when": 1797644951350,
       "tag": "0478_captcha_recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 479,
+      "version": "7",
+      "when": 1797738788532,
+      "tag": "0479_outbox_open_created",
+      "breakpoints": true
+    },
+    {
+      "idx": 480,
+      "version": "7",
+      "when": 1797744398091,
+      "tag": "0480_connected_coding",
+      "breakpoints": true
+    },
+    {
+      "idx": 481,
+      "version": "7",
+      "when": 1797776362682,
+      "tag": "0481_call_utterance_mark",
+      "breakpoints": true
+    },
+    {
+      "idx": 484,
+      "version": "7",
+      "when": 1797790987155,
+      "tag": "0484_surface_link_avatar",
+      "breakpoints": true
+    },
+    {
+      "idx": 486,
+      "version": "7",
+      "when": 1797802326400,
+      "tag": "0486_captcha_outcome_days",
+      "breakpoints": true
+    },
+    {
+      "idx": 491,
+      "version": "7",
+      "when": 1797852644164,
+      "tag": "0491_mcp_calls_limit",
+      "breakpoints": true
+    },
+    {
+      "idx": 492,
+      "version": "7",
+      "when": 1797864458644,
+      "tag": "0492_machine_connector_pairings",
+      "breakpoints": true
+    },
+    {
+      "idx": 493,
+      "version": "7",
+      "when": 1797910179136,
+      "tag": "0493_widget_looks",
+      "breakpoints": true
+    },
+    {
+      "idx": 494,
+      "version": "7",
+      "when": 1797922111994,
+      "tag": "0494_surface_call_routed",
+      "breakpoints": true
+    },
+    {
+      "idx": 495,
+      "version": "7",
+      "when": 1797926371031,
+      "tag": "0495_cli_releases",
+      "breakpoints": true
+    },
+    {
+      "idx": 496,
+      "version": "7",
+      "when": 1797933517043,
+      "tag": "0496_learned_models",
+      "breakpoints": true
+    },
+    {
+      "idx": 497,
+      "version": "7",
+      "when": 1797951230361,
+      "tag": "0497_cli_tool_steps_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 498,
+      "version": "7",
+      "when": 1797957476704,
+      "tag": "0498_file_uploads",
+      "breakpoints": true
+    },
+    {
+      "idx": 502,
+      "version": "7",
+      "when": 1797961369539,
+      "tag": "0502_browser_desktop_app",
+      "breakpoints": true
+    },
+    {
+      "idx": 503,
+      "version": "7",
+      "when": 1797975838969,
+      "tag": "0503_call_screen_by",
+      "breakpoints": true
+    },
+    {
+      "idx": 506,
+      "version": "7",
+      "when": 1797982992073,
+      "tag": "0506_agent_run_browser_machine",
+      "breakpoints": true
+    },
+    {
+      "idx": 512,
+      "version": "7",
+      "when": 1797985103716,
+      "tag": "0512_browser_device_machine",
+      "breakpoints": true
+    },
+    {
+      "idx": 513,
+      "version": "7",
+      "when": 1797994090461,
+      "tag": "0513_handoff_call",
+      "breakpoints": true
+    },
+    {
+      "idx": 514,
+      "version": "7",
+      "when": 1798003928010,
+      "tag": "0514_call_meetings",
+      "breakpoints": true
+    },
+    {
+      "idx": 515,
+      "version": "7",
+      "when": 1798008064134,
+      "tag": "0515_meeting_invites",
+      "breakpoints": true
+    },
+    {
+      "idx": 516,
+      "version": "7",
+      "when": 1798014405786,
+      "tag": "0516_machine_account_missing_since",
+      "breakpoints": true
+    },
+    {
+      "idx": 517,
+      "version": "7",
+      "when": 1798034764390,
+      "tag": "0517_run_foreign_key_indexes",
+      "breakpoints": true
     }
   ]
 }

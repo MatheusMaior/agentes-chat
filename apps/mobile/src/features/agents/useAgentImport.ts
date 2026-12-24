@@ -83,6 +83,13 @@ export function openAgentImport(): number {
   return sessionId;
 }
 
+/** The first screen's guard over what was pasted (`useUnsavedGuard`'s `leave`), let go once the agents are in. */
+let release: (() => void) | null = null;
+export function holdAgentImport(leave: () => void) {
+  release = leave;
+}
+export const finishAgentImport = () => release?.();
+
 /** Its first screen went away: its session ends (one opened since, by a screen still sliding in, stays). */
 export function closeAgentImport(id: number) {
   if (id !== sessionId) return;

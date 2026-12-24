@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import config from "../app.config";
 import { liveActivityLinkHref } from "../src/features/links/app-links";
-import { facePath, liveActivityTargetOf, takesBroadcast } from "../src/features/live-activity/props";
+import { liveActivityTargetOf, takesBroadcast } from "../src/features/live-activity/props";
 
 const src = (file: string) => readFileSync(join(import.meta.dir, "..", file), "utf8");
 
@@ -25,20 +25,6 @@ describe("the agents' Live Activity (ADR 0210)", () => {
     expect(liveActivityLinkHref(url, "o2")).toStartWith("/link?org=o1&to=");
     expect(liveActivityLinkHref("https://example.com", "o1")).toBeNull();
     expect(src("app/+native-intent.tsx")).toContain("const island = liveActivityLinkHref(path, workspaceOnScreen());");
-  });
-
-  test("the faces are where the server points: <widgets directory>/faces/<agent id>.png", () => {
-    expect(facePath("file:///group/widgets/", "a1")).toBe("file:///group/widgets/faces/a1.png");
-    expect(facePath("file:///group/widgets", "a1")).toBe("file:///group/widgets/faces/a1.png");
-  });
-
-  test("iOS only: Android never loads expo-widgets, and the switch has nothing native", () => {
-    expect(src("src/features/live-activity/useLiveActivity.ts")).not.toContain('from "expo-widgets"');
-    expect(src("src/features/live-activity/switch.ts")).not.toContain('from "expo-widgets"');
-    expect(src("src/features/me/PreferencePages.tsx")).toContain(
-      'import { setLiveActivityOn, useLiveActivityOn } from "@/features/live-activity/switch";',
-    );
-    expect(src("src/features/live-activity/useLiveActivity.ios.ts")).toContain("addPushToStartTokenListener");
   });
 
   test("the Home Screen shares the extension with the Live Activity and its pushes", () => {
@@ -68,29 +54,6 @@ describe("the agents' Live Activity (ADR 0210)", () => {
       "expandedBottom:",
     ])
       expect([region, layout.includes(region)]).toEqual([region, true]);
-  });
-
-  test("a timer's box is as wide as what it shows, on one line; a paused agent shows when it runs again, no timer", () => {
-    const layout = src("src/features/live-activity/AgentsActivity.tsx");
-    // "59:59" under an hour, "9:59:59" under ten, "99:59:59" past that: a box for "59:59" broke a timer past an hour
-    // in two on the Lock Screen and cut it in the closed island.
-    expect(layout).toContain("const ems = elapsed < HOUR_MS ? 3.2 : elapsed < 10 * HOUR_MS ? 4.3 : 5;");
-    expect(layout).toContain('frame({ width: Math.ceil(size * ems), alignment: "trailing" })');
-    expect(layout).toContain("minimumScaleFactor(0.75)");
-    // Paused: the server's word, then the time the system draws in the phone's own zone and format; an hourglass in
-    // the closed island.
-    expect(layout).toContain('{props?.resumeWord ?? ""}');
-    expect(layout).toContain('dateStyle="time"');
-    expect(layout).toContain('systemName="hourglass"');
-  });
-
-  test("the app registers its push-to-start token and every running activity's token, and stops when off", () => {
-    const hook = src("src/features/live-activity/useLiveActivity.ios.ts");
-    expect(hook).toContain("void api.push.liveActivityOff(id).catch(() => undefined);");
-    expect(hook).toContain('activity.end("immediate")');
-    expect(hook).toContain("activity.addPushTokenListener(");
-    expect(hook).toContain("const token = await activity.getPushToken().catch(() => null);");
-    expect(src("app/(app)/_layout.tsx")).toContain("<LiveActivityWork />");
   });
 
   test("iOS 18 and later take a start on a broadcast channel; an activity a push started hands its token over in the background", () => {

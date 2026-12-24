@@ -12,6 +12,8 @@ import {
   drainOutbox,
   ForbiddenError,
   findFreeTime,
+  formatSlot,
+  formatWhen,
   grantScopes,
   listMembers,
   occurrences,
@@ -192,6 +194,14 @@ describe("calendar", () => {
     const when = (email?.payload as { template?: { when?: string } } | undefined)?.template?.when;
     expect(when).toContain("GMT-3");
     expect(when).toContain("9:00");
+  });
+
+  test("an invitation's time follows its language's clock: a padded hour in 24 hours, the day period in 12", () => {
+    const morning = new Date("2026-10-28T12:05:00Z");
+    const zone = "America/Sao_Paulo";
+    expect(formatWhen(morning, zone, "pt-BR")).toContain("09:05");
+    expect(formatSlot(morning, new Date("2026-10-28T12:35:00Z"), zone, "pt-BR")).toContain("09:05");
+    expect(formatWhen(morning, zone, "en")).toMatch(/\b9:05\sAM\b/);
   });
 
   test("free time: everyone's busy blocks, weekdays 9:00 to 18:00", async () => {

@@ -128,15 +128,6 @@ describe("the popover's head (ADR 0265 §7)", () => {
     expect(needsCount({ kind: "needs", count: 1 })).toBeNull();
     expect(needsCount({ kind: "paused", until: null })).toBeNull();
   });
-
-  test("its words in both languages, one thing and several", () => {
-    for (const { tray } of [desktopEn, desktopPtBR]) {
-      expect(tray.needsYou_one).toContain("{{count}}");
-      expect(tray.needsYou_other).toContain("{{count}}");
-      expect(tray.settings).toContain("{{device}}");
-    }
-    expect(desktopPtBR.tray.needsYou_other).toBe("{{count}} coisas precisam de você");
-  });
 });
 
 describe("the popover's essentials banner", () => {

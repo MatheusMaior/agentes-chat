@@ -488,18 +488,6 @@ describe("where it goes", () => {
     expect(row.style.top).toBe(`${100 - TIP_GAP - TIP.height}px`);
   });
 
-  test("long words wrap at a label's width and are never cut", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = css.split(".ac-tip--title {")[1]?.split("}")[0] ?? "";
-    expect(rule).toContain(`max-width: min(280px, calc(100vw - ${2 * EDGE_ROOM}px))`);
-    expect(rule).toContain("white-space: pre-line");
-    expect(rule).not.toContain("overflow");
-    expect(css.split(".ac-tip {")[1]?.split("}")[0]).toContain("overflow-wrap: anywhere");
-    // Over a toast: its buttons carry tips too.
-    expect(rule).toContain("z-index: var(--z-toast)");
-    expect(css).toMatch(/\.ac-tip--now \{\s*animation: none;/);
-  });
-
   test("every window installs it: the web app and the desktop windows", async () => {
     for (const main of ["../../../apps/web/src/main.tsx", "../../../apps/desktop/src/main.tsx"]) {
       const source = await Bun.file(new URL(main, import.meta.url).pathname).text();

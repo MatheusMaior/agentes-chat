@@ -65,6 +65,8 @@ export interface SlideViewProps {
   mode: SlideMode;
   /** The slide's corners, in points (none when presenting: the screen's black is around it). */
   radius?: number;
+  /** Its words are read out: where nothing over the slide says them. */
+  spoken?: boolean;
 }
 
 export const SlideView = memo(function SlideView({
@@ -75,6 +77,7 @@ export const SlideView = memo(function SlideView({
   picture,
   mode,
   radius = 6,
+  spoken = false,
 }: SlideViewProps) {
   const theme = themeOf(themeId);
   const shared = useContext(SlideFontsContext);
@@ -90,7 +93,7 @@ export const SlideView = memo(function SlideView({
       pointerEvents="none"
       style={[styles.slide, { width, height, backgroundColor: ground, borderRadius: radius }]}
       accessible={false}
-      importantForAccessibility="no-hide-descendants"
+      aria-hidden={!spoken}
     >
       {bgPicture ? (
         <Image source={bgPicture} contentFit="cover" style={StyleSheet.absoluteFill} accessible={false} />

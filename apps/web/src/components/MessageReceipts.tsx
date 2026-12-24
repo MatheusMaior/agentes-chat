@@ -11,9 +11,10 @@ import {
   useReactions,
   useSteerState,
 } from "@agenteschat/client";
-import { errorText, runFailureParts } from "@agenteschat/client/lib/errors";
+import { errorText, PLAN_NO_ACCESS, planLinkOf, runErrorText, runFailureParts } from "@agenteschat/client/lib/errors";
 import { joinNames, sentAtLine } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { receiptBesideWork } from "@agenteschat/client/lib/long-work";
 import { mayConnectAi, noAiReceiptLine, plansNotYoursOf } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import { retryAnswer } from "@agenteschat/client/lib/retry-answer";
@@ -137,11 +138,22 @@ function SteerMark({ steer, size }: { steer: SteerState; size?: 14 }) {
  * failure, no AI connected) or what nobody can (the AI provider is down, it retries by itself; the plan or budget has to renew): then the whole
  * receipt is a line under the message (`part="line"`), so the text still follows the name.
  */
-export function MessageReceipts({ message, part }: { message: Message; part: "check" | "line" }) {
+export function MessageReceipts({
+  message,
+  part,
+  reportedFailures,
+}: {
+  message: Message;
+  part: "check" | "line";
+  reportedFailures?: ReadonlySet<string> | undefined;
+}) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const actions = useChannelActions();
-  const receipt = useLive((s) => s.receipts[message.id]);
+  const receipt = receiptBesideWork(
+    useLive((s) => s.receipts[message.id]),
+    reportedFailures,
+  );
   const steer = useSteerState(org.id, message.channelId, part === "check" ? message.id : "");
   // Waiting for the agent's next pause: no mark at all. It was sent, and a spinner or a clock beside its time reads as
   // a message that never arrived; the agent's row says when it reads it.
@@ -522,12 +534,31 @@ function FailureWords({
   const failed = failedAgent
     ? runFailureParts(t, name(failedAgent), failure, i18n.language)
     : { lead: t("receipts.failed", { count: agents.length, names: joinNames(agents.map(name), t) }), why: null };
+  // A refused plan: the short reason on the line, the provider's full words behind its ⓘ, its link as a button.
+  const fullWords = failure?.code === PLAN_NO_ACCESS ? runErrorText(t, failure.code, failure.params) : null;
+  const link = planLinkOf(failure);
   return (
     <span className="ac-receipt__words">
       <span>
         <span className="ac-receipt__failed">{failed.lead}</span>
-        {failed.why && ` ${failed.why}`}
+        {failed.why && " "}
+        {failed.why && fullWords ? (
+          <HintLine name={t("common.about", { label: failed.why })} hint={fullWords}>
+            {failed.why}
+          </HintLine>
+        ) : (
+          failed.why
+        )}
       </span>
+      {link && (
+        <ReceiptAction>
+          <Button asChild variant="link" className="ac-receipt__action">
+            <a href={link} target="_blank" rel="noopener noreferrer">
+              {t("receipts.openProviderLink")}
+            </a>
+          </Button>
+        </ReceiptAction>
+      )}
       {failedAgent && fixes && (
         <ReceiptAction>
           <FailedRunFix code={failure?.code} agentId={failedAgent} className="ac-receipt__action" />

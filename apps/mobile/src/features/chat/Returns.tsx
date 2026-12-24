@@ -108,7 +108,7 @@ export function ReturnLine({
           accessibilityLabel={[`${plain}${about}`, more, t("followUps.title")].filter(Boolean).join(". ")}
           style={({ pressed }) => [styles.line, pressed && styles.pressed]}
         >
-          <View style={styles.stack} importantForAccessibility="no-hide-descendants">
+          <View style={styles.stack} aria-hidden>
             {returnFaces(returns).map((id, i) => (
               <View key={id} style={[styles.tok, { backgroundColor: c.bg }, i > 0 && styles.overlap]}>
                 <AgentFace agentId={id} size={18} mode="idle" />

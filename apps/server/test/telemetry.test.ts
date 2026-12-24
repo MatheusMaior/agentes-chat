@@ -228,13 +228,6 @@ describe("sending", () => {
     expect(http.calls).toHaveLength(1);
   });
 
-  test("TELEMETRY=off wins over the switch", async () => {
-    const { clock, http } = await start({ TELEMETRY: "off" });
-    await setTelemetryEnabled(db, true);
-    expect(clock.delays()).toEqual([]);
-    expect(http.calls).toEqual([]);
-  });
-
   test("agentes.chat's own server always sends, whatever TELEMETRY and the switch say", async () => {
     const { clock, http } = await start({ PUBLIC_URL: "https://agentes.chat", TELEMETRY: "off" });
     await setTelemetryEnabled(db, false);

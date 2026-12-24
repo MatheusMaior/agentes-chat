@@ -1,12 +1,12 @@
 import { type Message, useApi } from "@agenteschat/client";
-import { callRecapOf } from "@agenteschat/client/lib/call-card";
+import { callMeetingOf, callRecapOf, meetingInviteOf } from "@agenteschat/client/lib/call-card";
 import type { ConsultNoticeFold } from "@agenteschat/client/lib/consult-group";
 import { agentsByAnyHandle } from "@agenteschat/client/lib/directory";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames } from "@agenteschat/client/lib/format";
 import { serverBody } from "@agenteschat/client/lib/message-body";
 import { isSystemLine, joinLineOf, stoppedNoticeOf } from "@agenteschat/client/lib/notices";
-import { type TalkNotice, talkNoticeOf, talkSides } from "@agenteschat/client/lib/talk-line";
+import { plainWords, type TalkNotice, talkNoticeOf, talkSides } from "@agenteschat/client/lib/talk-line";
 import { WAVE_SECONDS } from "@agenteschat/ui/agent/stickers";
 import { useSyncLayout } from "@legendapp/list/react-native";
 import { memo, useState } from "react";
@@ -23,15 +23,20 @@ import {
   useReducedMotion,
   useToast,
 } from "@/ui";
+import { router } from "@/ui/navigation";
 import { fullLook } from "../agents/edit";
+import { MeetingCard } from "../calls/MeetingCard";
+import { MeetingInviteCard } from "../calls/MeetingInviteCard";
 import { RecapCard } from "../calls/RecapCard";
 import { RecordingCard } from "../calls/RecordingCard";
 import { callRecordingOf } from "../calls/recording";
 import { Face } from "../shared/Face";
 import { useOrgId, useWhen } from "../shared/hooks";
+import { AgentTalkCard } from "./AgentTalkCard";
+import { useRowGrows } from "./ClippedMessage";
 import { ConsultPairRow } from "./ConsultGroup";
 import { keepOpen, keptOpen } from "./kept-sizes";
-import { eventLineOf, eventRowFrame } from "./logic";
+import { eventLineOf, eventRowFrame, talkMentionHref } from "./logic";
 import { MessageText } from "./MessageText";
 import { useRowDirectory } from "./row-data";
 import { StoppedLine } from "./StoppedLine";
@@ -46,26 +51,30 @@ import { StoppedLine } from "./StoppedLine";
  * A task a person stopped has its own pill (`StoppedLine`), drawn in the stopped reply's when that reply is here.
  * Drawn again only when what it shows changes (the conversation redraws its rows when a receipt or a thread changes),
  * and opened, it comes back open when its row comes back into view (`keptOpen`).
+ * `canWrite`: this person may write in the conversation.
  */
 export const EventLine = memo(function EventLine({
   message,
   fold,
   talk,
   gap,
+  canWrite = false,
 }: {
   message: Message;
   fold?: ConsultNoticeFold;
   talk?: TalkNotice[];
   gap: number;
+  canWrite?: boolean;
 }) {
   const { t } = useTranslation();
   const dir = useRowDirectory();
   const when = useWhen();
   const keep = `event:${message.id}`;
   const [open, setOpen] = useState(() => keptOpen(keep));
+  const grows = useRowGrows();
   const syncLayout = useSyncLayout();
   // What the workspace posts itself (a call's recap, the voice time used up): no sender, whoever it is stored as.
-  if (isSystemLine(message.meta)) return <SystemLine message={message} gap={gap} />;
+  if (isSystemLine(message.meta)) return <SystemLine message={message} gap={gap} canWrite={canWrite} />;
   // A person stopped one of the agent's tasks (ADR 0128): its own line, with the reason, or a way to give one.
   const stopped = stoppedNoticeOf(message.meta);
   if (stopped) return <StoppedLine message={message} notice={stopped} gap={gap} />;
@@ -95,6 +104,20 @@ export const EventLine = memo(function EventLine({
   // Another agent's request in this agent's DM, or an answer from another agent with its question, its reply not here:
   // the one talk line, never the text written for the agents; a tap opens what they said.
   const notice = talkNoticeOf(message.meta);
+  // An agent's @mention in a channel that woke this DM's agent: a tap opens it where it was written.
+  const mentionHref = notice && talkMentionHref(notice);
+  if (notice && mentionHref)
+    return (
+      <View style={{ marginTop: gap }}>
+        <AgentTalkCard
+          askers={[notice.askerId]}
+          asked={[notice.askedId]}
+          question={plainWords(notice.item.question) || null}
+          foot={null}
+          onOpen={() => router.push(mentionHref)}
+        />
+      </View>
+    );
   if (notice)
     return (
       <View style={{ marginTop: gap }}>
@@ -119,6 +142,7 @@ export const EventLine = memo(function EventLine({
         label: open ? t("chat.notice.hide") : t("chat.notice.show"),
         expanded: open,
         onPress: () => {
+          grows?.(!open);
           keepOpen(keep, !open);
           setOpen(!open);
           // Measure the new height in the same update, before the footer can cover the next event.
@@ -126,12 +150,9 @@ export const EventLine = memo(function EventLine({
         },
       }
     : null;
-  const more =
-    show && line.kind !== "notice" ? (
-      <Button variant="secondary" size="ask" wide={line.kind === "card"} wrap muted {...show} />
-    ) : null;
-  const footer =
-    line.kind === "card" ? <DecisionRow main={<AnswerGitHub messageId={message.id} />} other={more} /> : null;
+  // "Ver" is a quiet word and its chevron on every event, a GitHub card's too: never a plated button beside it.
+  const more = show ? <EventPillAction {...show} /> : null;
+  const footer = line.kind === "card" ? <DecisionRow main={<AnswerGitHub messageId={message.id} />} /> : null;
   return (
     <View style={eventRowFrame(gap, line.kind)}>
       <EventPill
@@ -150,7 +171,7 @@ export const EventLine = memo(function EventLine({
           )
         }
         time={when.time(message.createdAt)}
-        actions={line.kind === "notice" && show ? <EventPillAction {...show} /> : null}
+        actions={line.kind === "summary" ? null : more}
         trailing={line.kind === "summary" ? more : null}
         footer={footer}
         below={
@@ -173,10 +194,10 @@ export const EventLine = memo(function EventLine({
 });
 
 /**
- * A line the workspace posts itself (the web's `SystemLine`): a call's recap is its card, its time in the card's facts;
- * the month's voice time used up is a pill with its time.
+ * A line the workspace posts itself (the web's `SystemLine`): a call's recap, its recording, an outside meeting and
+ * an invitation to one are cards, their time in their facts; the month's voice time used up is a pill with its time.
  */
-function SystemLine({ message, gap }: { message: Message; gap: number }) {
+function SystemLine({ message, gap, canWrite }: { message: Message; gap: number; canWrite: boolean }) {
   const { t, i18n } = useTranslation();
   const when = useWhen();
   const time = when.time(message.createdAt);
@@ -191,6 +212,20 @@ function SystemLine({ message, gap }: { message: Message; gap: number }) {
     return (
       <View style={eventRowFrame(gap, "card")}>
         <RecordingCard card={recording} time={time} />
+      </View>
+    );
+  const meeting = callMeetingOf(message.meta);
+  if (meeting)
+    return (
+      <View style={eventRowFrame(gap, "card")}>
+        <MeetingCard message={message} card={meeting} time={time} canWrite={canWrite} />
+      </View>
+    );
+  const invite = meetingInviteOf(message.meta);
+  if (invite)
+    return (
+      <View style={eventRowFrame(gap, "card")}>
+        <MeetingInviteCard message={message} card={invite} time={time} canWrite={canWrite} />
       </View>
     );
   return (

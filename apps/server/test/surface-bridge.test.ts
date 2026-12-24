@@ -5,6 +5,7 @@ import {
   addAgentReaction,
   chartFileId,
   createFileArtifact,
+  createOrganization,
   enableSvgRasterizer,
   insertMessage,
   lodiFor,
@@ -37,6 +38,13 @@ beforeAll(async () => {
     env: { ...SURFACE_ENV, OPERATOR_API_TOKEN: OPERATOR, ALLOW_SIGNUP: "true", GROQ_API_KEY: "groq-key-1234" },
     // A fake speech provider: the words of any recording.
     speechFetch: (async () => Response.json({ text: "Ada, oi" })) as unknown as typeof fetch,
+    // Which workspace a message is about (ADR 0326): the one whose name it says, sure.
+    judge: (kind, _q, state) => {
+      if (kind !== "surface_place") return undefined;
+      const sketches = state.workspaces as Record<string, { name: string }>;
+      const [id] = Object.entries(sketches).find(([, w]) => String(state.message).includes(w.name)) ?? [];
+      return id ? { choice: id, probabilities: { [id]: 0.9, none: 0.1 } } : undefined;
+    },
   });
 });
 afterAll(() => {
@@ -203,15 +211,58 @@ test("a text message posts as the linked person in their DM, recorded with whom 
   const res = await send({ externalId: SENDER, inboundId: "in-text-1", text: "Bom dia" });
   expect(res.status).toBe(201);
   expect(res.body).toMatchObject({ status: "posted", voiceAsFile: false, orgId: anaOrg, orgName: "Acme" });
+  // Where it went (ADR 0326), and nothing of how it was picked.
+  expect(res.body.workspace).toEqual({ id: anaOrg, name: "Acme", linkId: expect.any(String), switched: false });
+  expect(res.body).not.toHaveProperty("routedBy");
   const m = await stored(res.body.messageId);
   expect(m.body).toBe("Bom dia");
   expect(m.meta.via).toMatchObject({ kind: "surface", surface: "example chat" });
   const again = await send({ externalId: SENDER, inboundId: "in-text-1", text: "Bom dia" });
   expect(again.body).toMatchObject({ status: "duplicate", messageId: res.body.messageId });
   const [row] = await t.db.select().from(schema.surfaceCalls).orderBy(asc(schema.surfaceCalls.id)).limit(1);
-  expect(row).toMatchObject({ route: `${SURFACE_PREFIX}/messages`, status: 201, orgId: anaOrg });
+  // One workspace: nothing to route, so no routing mark.
+  expect(row).toMatchObject({ route: `${SURFACE_PREFIX}/messages`, status: 201, orgId: anaOrg, routedBy: null });
   expect(row?.externalHash).toBe(sha256(SENDER).slice(0, 16));
   expect(row?.linkId).not.toBeNull();
+});
+
+test("a message about another of the sender's workspaces goes there, says so, and is audited as routed", async () => {
+  const b = browser(t);
+  await signUp(b, "bia@example.com");
+  const initech = (
+    (await (await b("/api/app/organizations", { json: { name: "Initech", context: "" } })).json()) as {
+      organization: { id: string };
+    }
+  ).organization.id;
+  const [member] = await t.db
+    .select({ userId: schema.organizationMembers.userId })
+    .from(schema.organizationMembers)
+    .where(eq(schema.organizationMembers.orgId, initech));
+  const globex = (await createOrganization(t.db, member?.userId ?? "", { name: "Globex", context: "" })).organization
+    .id;
+  const { code } = (await (await b(`/api/app/organizations/${initech}/surface-link/code`, { json: {} })).json()) as {
+    code: string;
+  };
+  const fetch = listener();
+  if (!fetch) throw new Error("no listener");
+  const claimed = await fetch(
+    new Request(`http://127.0.0.1${SURFACE_PREFIX}/links/claim`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${BRIDGE}` },
+      body: JSON.stringify({ externalId: "sender-2003", display: "+1 555 0101", profileName: "Bia", code }),
+    }),
+  );
+  const { linkId } = (await claimed.json()) as { linkId: string };
+  expect((await b(`/api/app/me/surface-links/${linkId}/confirm`, { json: {} })).status).toBe(200);
+
+  await t.db.delete(schema.surfaceCalls);
+  const res = await send({ externalId: "sender-2003", inboundId: "in-route-1", text: "what is new at Globex today?" });
+  expect(res.status).toBe(201);
+  expect(res.body.workspace).toEqual({ id: globex, name: "Globex", linkId: expect.any(String), switched: true });
+  expect(res.body).not.toHaveProperty("routedBy");
+  const [row] = await t.db.select().from(schema.surfaceCalls).orderBy(asc(schema.surfaceCalls.id)).limit(1);
+  expect(row).toMatchObject({ status: 201, orgId: globex, routedBy: "judge", switched: true, linkId });
+  expect(row?.userId).not.toBeNull();
 });
 
 test("files and a forwarded mark go through; a voice note is queued for its words", async () => {

@@ -626,11 +626,12 @@ export function NewWidgetScreen({ dashboardId }: { dashboardId: string }) {
  */
 function BuildClock({ since, onStop, waiting }: { since: number; onStop: () => void; waiting: boolean }) {
   const { t } = useTranslation();
+  const { reducedMotion } = useTheme();
   const elapsed = Math.max(0, useNow(1000) - since);
   return (
     <View style={styles.gap8}>
       {!waiting && elapsed >= WIDGET_STILL_MS ? (
-        <Animated.View entering={FadeIn.duration(200)}>
+        <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(200)}>
           <Text variant="caption" tone="faint">
             {t("dashboards.newWidget.stillWorking")}
           </Text>

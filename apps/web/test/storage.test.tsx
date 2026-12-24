@@ -176,6 +176,51 @@ describe("Configurações → Armazenamento", () => {
     );
   });
 
+  test("what each agent keeps on the workspace computer: the largest first, five, then all of them", async () => {
+    const state = withRightHand(seedState());
+    const ada = state.agents[0] as (typeof state.agents)[number];
+    // Worst case: a hundred agents more, long names, and one home past a petabyte.
+    const long = "Assistente de pesquisa e operações financeiras internacionais";
+    const many = Array.from({ length: 100 }, (_, i) => ({
+      ...ada,
+      id: `agent-many-${i}`,
+      name: `${long} ${i}`,
+      handle: `many${i}`,
+    }));
+    state.agents.push(...many);
+    const api = createFakeApi(state);
+    const machines = fakeMachinesOf.get(api);
+    machines?.setSetup({ state: "ready", machineId: "machine_1" });
+    const agents = Object.fromEntries([
+      [ada.id, 1_234_567.8],
+      ...many.map((a, i) => [a.id, i + 0.5]),
+      // An agent removed since the measure: not listed.
+      ["agent-gone", 999],
+    ]);
+    machines?.pair({
+      name: "Computador da Acme",
+      kind: "managed",
+      os: "other",
+      disk: { freeGb: 50, use: 0.75, sharedGb: 2, sizeGb: 200, parts: null, agents },
+    });
+    await renderApp(`/org/${ORG_ID}/settings/storage`, { api });
+    await settle(5);
+    const card = screen().getByRole("region", { name: "Armazenamento por agente" });
+    const rows = () => [...card.querySelectorAll(".ac-setrow")].map(text);
+    expect(rows()).toEqual([
+      "Ada1.206 TB",
+      `${long} 99100 GB`,
+      `${long} 9899 GB`,
+      `${long} 9798 GB`,
+      `${long} 9697 GB`,
+    ]);
+    await click(within(card).getByRole("button", { name: "Ver todos os 101" }));
+    expect(rows()).toHaveLength(101);
+    expect(rows().at(-1)).toBe(`${long} 0512 MB`);
+    await click(within(card).getByRole("button", { name: "Mostrar menos" }));
+    expect(rows()).toHaveLength(5);
+  });
+
   test("almost out of room on the Cloud: the bigger disk another plan gives, the way there for the payer, whom to ask for others", async () => {
     const offer = async (payer: { you: boolean; name: string | null }, use: number) => {
       cleanup();

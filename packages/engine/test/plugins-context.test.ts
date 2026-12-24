@@ -2,17 +2,26 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
 import { systemText } from "@agenteschat/providers";
 import {
+  addChannelMember,
   buildRunContext,
   createAgent,
+  createFindAgentToolSource,
+  EVERY_TOOL,
+  forgetTeam,
+  matchingPlugins,
   PLUGIN_BIN,
   PLUGIN_RUN,
   type PluginStatus,
   pluginRecipe,
   pluginsContext,
   postPersonMessage,
+  presentTools,
+  type ToolContext,
+  type ToolDefinition,
 } from "../src";
-import { type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
+import { runContext } from "./mail-fixtures";
 
 /**
  * What an agent is told of its plugins (ADR 0280 §8): each ready one's own words, its program's path in them, while
@@ -147,5 +156,90 @@ describe("the run's context", () => {
     expect(withTools).toContain(`~/${PLUGIN_BIN}/wacli`);
     const without = systemText((await buildRunContext(f.db, run, agent, { maxMessages: 10 })).system);
     expect(without).not.toContain("# Plugins");
+  });
+});
+
+const search = async (ctx: ToolContext, query: string, names = ["run_code", "ask_agent"], groups = [EVERY_TOOL]) => {
+  const tools: ToolDefinition[] = names.map((name) => ({
+    name,
+    description: name,
+    inputSchema: { type: "object", properties: {} },
+    scope: "",
+    execute: async () => ({ content: "ok" }),
+  }));
+  const find = presentTools(tools, undefined, groups).find((t) => t.name === "find_tools");
+  if (!find) throw new Error("no find_tools");
+  return (await find.execute({ query }, ctx)).content;
+};
+
+describe("plugin discovery", () => {
+  test("service names, programs and whole words, including X", () => {
+    expect(matchingPlugins("twitter x home timeline for you feed")).toEqual(["x-api"]);
+    expect(matchingPlugins("plugin do X")).toEqual(["x-api"]);
+    expect(matchingPlugins("xurl")).toEqual(["x-api"]);
+    expect(matchingPlugins("export text to xlsx")).toEqual([]);
+    expect(matchingPlugins("App Store Connect and Google Play")).toEqual(["app-store-connect", "google-play"]);
+    expect(matchingPlugins("wacli and HeyGen")).toEqual(["whatsapp", "heygen"]);
+  });
+
+  test("find_tools points to the ready program and distinguishes it from an unrelated binary", async () => {
+    const c = await contextSetup();
+    await c.add("x-api", "ready", c.studio, { account: "@example" });
+    await c.add("telegram", "ready", null);
+    const ctx = await runContext(f);
+    const ask = "twitter x home timeline for you feed";
+    expect(await c.told()).toContain("## X API (Twitter) plugin");
+    expect(await c.told()).toContain("ask before spending credits on a different feed");
+    const result = await search(ctx, ask);
+    expect(result).toContain("X API (Twitter) plugin ready for you.");
+    expect(result).toContain(`Use run_code with language "bash" and code starting with \`~/${PLUGIN_BIN}/xurl\``);
+    expect(result).not.toContain("No other tool matches");
+    expect(result).not.toContain("@example");
+    expect(await search(ctx, "plugins", ["run_code", "find_agent"], [])).toContain("Telegram plugin ready");
+    expect(await search(ctx, "invoices")).not.toContain("xurl");
+    expect(await search(ctx, "X", ["list_issues"])).toContain("run_code is unavailable");
+    expect(await search({ ...ctx, bridge: { machineId: c.laptop, taskId: "mission" } }, "X")).not.toContain(PLUGIN_BIN);
+    await c.workOn(c.laptop);
+    const moved = await search(ctx, ask);
+    expect(moved).toContain("No ready X API (Twitter) plugin for this agent");
+    expect(moved).not.toContain(PLUGIN_BIN);
+    await c.workOn(null);
+    await f.db.update(schema.agentPlugins).set({ machineId: null });
+    expect(await c.told()).not.toContain("xurl");
+    expect(await search(ctx, "xurl")).not.toContain(PLUGIN_BIN);
+  });
+
+  test("a plugin on another agent is discoverable only by an allowed audience, without its account or path", async () => {
+    const c = await contextSetup();
+    const ops = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Ops", handle: "ops", role: "Ops", instructions: "", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    await c.workOn(c.studio, ops.id);
+    await c.add("x-api", "ready", c.studio, { agentId: ops.id, account: "@private_example" });
+    await c.add("heygen", "broken", c.studio, { agentId: ops.id });
+    const member = await addMember(f.db, f.org.id, "member", "reader");
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: member.id });
+    const ctx = await runContext({ ...f, owner: member });
+    const find = (await createFindAgentToolSource().tools(ctx)).find((t) => t.name === "find_agent");
+    if (!find) throw new Error("no find_agent");
+    const who = async () => (await find.execute({ query: "X" }, ctx)).content;
+    const result = await search(ctx, "plugin do X");
+    expect(result).toContain("No ready X API (Twitter) plugin for this agent");
+    expect(result).toContain("@ops has X API (Twitter) ready");
+    expect(result).not.toContain("@private_example");
+    expect(result).not.toContain(PLUGIN_BIN);
+    expect(await search(ctx, "plugins")).not.toContain("HeyGen");
+    expect(await search(ctx, "X", ["run_code"])).not.toContain("@ops");
+    expect(await who()).toContain("@ops: Ops");
+    expect(await who()).toContain("Ready plugins: X API (Twitter)");
+    expect(await who()).not.toContain("@private_example");
+    await f.db.update(schema.agents).set({ audienceMode: "owner" }).where(eq(schema.agents.id, ops.id));
+    forgetTeam(f.org.id);
+    expect(await search(ctx, "X")).not.toContain("@ops");
+    expect(await who()).not.toContain("@ops");
   });
 });

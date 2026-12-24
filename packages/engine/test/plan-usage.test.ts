@@ -104,6 +104,64 @@ test("a CLI's model name is priced by its catalog id", () => {
   expect(catalogModelOf(null)).toBeNull();
 });
 
+test("a computer's own sign-ins its runner says are signed in are listed before any agent uses them", async () => {
+  f = await setup();
+  const { machineId } = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "Laptop" });
+  const view = async () =>
+    (await orgPlanUsage(f.db, f.owner.id, f.org.id)).accounts.map((a) => [a.key, a.plan, a.mine]);
+  expect(await view()).toEqual([]);
+  await f.db
+    .update(schema.machines)
+    .set({
+      executors: {
+        claude: { version: "2.1.0", loggedIn: true, plan: "max" },
+        codex: { version: "0.9.0", loggedIn: true, plan: "plus" },
+      },
+    })
+    .where(eq(schema.machines.id, machineId));
+  expect(await view()).toEqual([
+    [sourceKeyOf(machineId, "claude_code", null), "max", true],
+    [sourceKeyOf(machineId, "codex", null), "plus", true],
+  ]);
+  // Whether a CLI is signed in on someone's computer is theirs alone, until an agent thinks with it.
+  const bia = await addMember(f.db, f.org.id, "admin", "Bia");
+  expect((await orgPlanUsage(f.db, bia.id, f.org.id)).accounts).toEqual([]);
+  // Signed out there: no longer an account to list.
+  await f.db
+    .update(schema.machines)
+    .set({ executors: { claude: { version: "2.1.0", loggedIn: false }, codex: { version: "0.9.0" } } })
+    .where(eq(schema.machines.id, machineId));
+  expect(await view()).toEqual([]);
+});
+
+test("an agent left on a computer's own sign-in that is out thinks with no account; what it used of it still shows", async () => {
+  const { machineId, atlas, spend } = await scene();
+  const out = (cli: "claude" | "codex") =>
+    f.db
+      .update(schema.machines)
+      .set({ executors: { [cli]: { version: "2.1.0", loggedIn: false } } })
+      .where(eq(schema.machines.id, machineId));
+  const own = async () =>
+    (await orgPlanUsage(f.db, f.owner.id, f.org.id)).accounts
+      .filter((a) => a.accountId === null)
+      .map((a) => [a.kind, a.signedOut, a.agents.map((x) => [x.name, x.now])]);
+  const now = async () => (await agentPlanUsage(f.db, f.owner.id, f.org.id, atlas.id)).current;
+
+  await out("claude");
+  expect(await own()).toEqual([]);
+  expect(await now()).toBeNull();
+  await spend(atlas.id, null, "claude-sonnet-5-5", 1_000);
+  expect(await own()).toEqual([["claude_code", true, [["Atlas", false]]]]);
+  expect(await now()).toBeNull();
+
+  // Codex's the same.
+  await f.db.update(schema.agents).set({ brain: "codex" }).where(eq(schema.agents.id, atlas.id));
+  const codex = async () => (await own()).filter(([kind]) => kind === "codex");
+  expect(await codex()).toEqual([["codex", false, [["Atlas", true]]]]);
+  await out("codex");
+  expect(await codex()).toEqual([]);
+});
+
 test("an account's windows split by agent and its month by agent; the email for its owner, money for admins", async () => {
   const { machineId, atlas, spend } = await scene();
   // The same tokens, but Opus weighs more against a plan than Haiku. Atlas used Pessoal before moving.

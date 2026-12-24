@@ -144,8 +144,8 @@ export function onVersionReload(watcher: () => void) {
 }
 
 /**
- * A page's code or styles from before a deploy are gone from the server (Vite's `vite:preloadError`): the app
- * reloads into the new version, at most once a minute. True when it reloads.
+ * A page's code or styles from before a deploy are gone from the server (`reloadForMissingFile`): the app reloads
+ * into the new version, at most once a minute. True when it reloads.
  */
 export function reloadForNewVersion(now = Date.now()): boolean {
   if (now - Number(sessionStore.get(STORAGE_KEYS.versionReload)) < VERSION_RELOAD_MS) return false;
@@ -190,6 +190,17 @@ export async function reloadFresh() {
 }
 
 let holds = 0;
+
+/**
+ * A file of the app didn't come (`vite:preloadError`): a deploy took it away, so the app reloads into the new version
+ * (`reloadForNewVersion`). Never offline, where it is the connection that is gone and a reload would leave the
+ * browser's own error page; nor over a hold or a write on its way, which a file fetched ahead must not cut (an
+ * upload). True when it reloads.
+ */
+export function reloadForMissingFile(now = Date.now()): boolean {
+  if (navigator.onLine === false || holds > 0 || writesInFlight() > 0) return false;
+  return reloadForNewVersion(now);
+}
 
 /** Something a reload would cut (control of a computer, an import's copy) holds the tab on its version. Returns the release. */
 export function holdReload(): () => void {

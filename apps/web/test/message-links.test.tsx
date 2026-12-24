@@ -136,6 +136,26 @@ describe("a message link in a message is a pill", () => {
     expect(screen().queryByRole("link", { name: /Mensagem sem acesso/ })).toBeNull();
   });
 
+  test("a file's conversation: the file's title, opening its thread", async () => {
+    const link = at(messagePath(ORG_ID, { id: REPLY, channelId: ENG_ID, threadId: TARGET }));
+    const api = createFakeApi(withLinks(`aprova aqui ${link}`));
+    // As the server names a message in a file's conversation for someone who reads the file.
+    api.chat.messageCard = async () => ({
+      id: REPLY,
+      channelId: ENG_ID,
+      threadId: TARGET,
+      kind: "file",
+      name: "Planilha de metas",
+      author: "Ada",
+    });
+    await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api });
+    await settle(6);
+    const pill = screen().getByRole("link", { name: "Mensagem de Ada na conversa de Planilha de metas" });
+    expect(pill.textContent).toBe("Planilha de metas");
+    expect(pill.getAttribute("href")).toBe(`/org/${ORG_ID}/threads/${TARGET}?m=${REPLY}`);
+    (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+  });
+
   test("another server's link stays a link out: its site's pill, never a message's", async () => {
     const link = `https://elsewhere.example${messagePath(ORG_ID, { id: TARGET, channelId: ENG_ID })}`;
     await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: createFakeApi(withLinks(link)) });
@@ -525,9 +545,10 @@ describe("a DM opened with an unread reply under a root it never draws", () => {
       return messages(orgId, channelId, options);
     };
     await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api });
-    await waitFor(() => expect(asked && around).toBe(true), { timeout: 4000 });
+    await waitFor(() => expect(asked).toBe(true), { timeout: 4000 });
     await settle(10);
-    // Back at the end it opened at, not left in the page read around a root that never shows.
+    // The root is older than the latest page: no page is read around it, and the conversation stays at its end.
+    expect(around).toBe(false);
     expect(document.querySelector(`[data-message-id="${after.at(-1)?.id}"]`)).not.toBeNull();
     expect(document.body.textContent).not.toContain(missing);
   });

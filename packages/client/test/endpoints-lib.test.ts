@@ -66,6 +66,52 @@ describe("the endpoint form", () => {
     expect(endpointReady(d)).toBe(true);
   });
 
+  test("Reads images starts as the list says, and a model already there keeps its own", () => {
+    let d = withListedModels(emptyEndpointDraft(), [
+      { id: "eyes", images: true },
+      { id: "text", images: false },
+      { id: "quiet" },
+    ]);
+    expect(d.models.map((m) => [m.id, m.images])).toEqual([
+      ["eyes", true],
+      ["text", false],
+      ["quiet", false],
+    ]);
+    d = { ...d, models: d.models.map((m) => (m.id === "eyes" ? { ...m, images: false } : m)) };
+    d = withListedModels(d, [{ id: "eyes", images: true }]);
+    expect(d.models.find((m) => m.id === "eyes")?.images).toBe(false);
+  });
+
+  test("on an Anthropic-compatible endpoint a Claude model the list says nothing of starts reading images, and stays so when saved", () => {
+    const anthropic = { ...emptyEndpointDraft(), style: "anthropic" as const };
+    const typed = withTypedModel(anthropic, "global.anthropic.claude-opus-5-5");
+    const d =
+      typed &&
+      withListedModels(typed, [
+        { id: "claude-haiku-5-5" },
+        { id: "claude-sonnet-5-5", images: false },
+        { id: "kimi-k2.5" },
+      ]);
+    expect(d?.models.map((m) => [m.id, m.images])).toEqual([
+      ["global.anthropic.claude-opus-5-5", true],
+      ["claude-haiku-5-5", true],
+      ["claude-sonnet-5-5", false],
+      ["kimi-k2.5", false],
+    ]);
+    // An OpenAI-compatible one is never assumed to.
+    expect(withTypedModel(emptyEndpointDraft(), "claude-opus-5-5")?.models[0]?.images).toBe(false);
+    // A row saved before the switch existed, edited for its price: still on. The admin's off stays off.
+    const saved = draftOfEndpoint("Bedrock", {
+      style: "anthropic",
+      baseURL: "https://gw.example/anthropic",
+      models: [{ id: "global.anthropic.claude-sonnet-5-5" }, { id: "claude-haiku-5-5", images: false }],
+    });
+    expect(endpointModelsOf(saved)?.map((m) => [m.id, m.images])).toEqual([
+      ["global.anthropic.claude-sonnet-5-5", true],
+      ["claude-haiku-5-5", false],
+    ]);
+  });
+
   test("prices: both or neither, a comma reads as a point, junk is refused", () => {
     expect(parsePrice("")).toBeUndefined();
     expect(parsePrice("0,5")).toBe(0.5);
@@ -76,13 +122,16 @@ describe("the endpoint form", () => {
     expect(pricesProblem({ input: "x", output: "1" })).toBe("invalid");
     const d = {
       models: [
-        { id: "a", on: true, input: "1", output: "2" },
-        { id: "b", on: true, input: "", output: "" },
-        { id: "c", on: false, input: "x", output: "" },
+        { id: "a", on: true, input: "1", output: "2", images: true },
+        { id: "b", on: true, input: "", output: "", images: false },
+        { id: "c", on: false, input: "x", output: "", images: false },
       ],
     };
-    expect(endpointModelsOf(d)).toEqual([{ id: "a", prices: { input: 1, output: 2 } }, { id: "b" }]);
-    expect(endpointModelsOf({ models: [{ id: "a", on: true, input: "1", output: "" }] })).toBeNull();
+    expect(endpointModelsOf(d)).toEqual([
+      { id: "a", prices: { input: 1, output: 2 }, images: true },
+      { id: "b", images: false },
+    ]);
+    expect(endpointModelsOf({ models: [{ id: "a", on: true, input: "1", output: "", images: false }] })).toBeNull();
     expect(endpointModelsOf({ models: [] })).toBeNull();
   });
 
@@ -92,11 +141,11 @@ describe("the endpoint form", () => {
     const d = draftOfEndpoint("GW", {
       style: "anthropic",
       baseURL: "https://gw.example/anthropic",
-      models: [{ id: "x", prices: { input: 1, output: 3 } }, { id: "y" }],
+      models: [{ id: "x", prices: { input: 1, output: 3 }, images: true }, { id: "y" }],
     });
     expect(d.models).toEqual([
-      { id: "x", on: true, input: "1", output: "3" },
-      { id: "y", on: true, input: "", output: "" },
+      { id: "x", on: true, input: "1", output: "3", images: true },
+      { id: "y", on: true, input: "", output: "", images: false },
     ]);
     expect(
       checksInOrder(d, [

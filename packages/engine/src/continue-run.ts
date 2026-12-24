@@ -27,11 +27,10 @@ const { agentRuns, agents, messages, channels, users } = schema;
  * a new run of the same agent, in the same conversation, picks up from the
  * stopped run's conversation plus "[Ana asked you to continue from where you
  * stopped.]". Same people as stopping it (`mayStopRun`). Only a run a person
- * stopped while it ran, one that ended at its step limit (its reply has
- * `meta.stepLimit`), or long work its AI provider cut off (its end home has
+ * stopped while it ran, or long work its AI provider cut off (its end home has
  * `meta.workEnd`); that reply is the new run's trigger, so it continues once,
  * and never while the agent already works in that conversation. The reply gets
- * `continuedRunId` in that meta (`meta.canceled`, `stepLimit` or `workEnd`) and the
+ * `continuedRunId` in that meta (`meta.canceled` or `workEnd`) and the
  * app hears `run.continued`. Audited.
  */
 export async function continueRun(
@@ -71,9 +70,12 @@ export async function continueRun(
   const byPerson = stopped.status === "canceled";
   // Long work its AI provider cut off (ADR 0121): its end, posted home, is where it goes on from.
   const providerCut = stopped.status === "failed";
-  if (!(byPerson || providerCut || stopped.status === "done") || !stopped.transcript) throw notContinuable();
+  if (!(byPerson || providerCut || skipped) || !stopped.transcript) throw notContinuable();
   const [work] = stopped.workId
-    ? await db.select().from(schema.agentWorks).where(eq(schema.agentWorks.id, stopped.workId))
+    ? await db
+        .select()
+        .from(schema.agentWorks)
+        .where(and(eq(schema.agentWorks.orgId, orgId), eq(schema.agentWorks.id, stopped.workId)))
     : [];
   const replyId = skipped
     ? await skippedNoteOf(db, stopped)
@@ -83,16 +85,19 @@ export async function continueRun(
   if (!replyId) throw notContinuable();
   const reply = await getMessage(db, orgId, replyId);
   // How it ended decides, as at a work's end (`continuableEnd`); a catch-up the check skipped is answered anyway.
-  if (!reply || (!skipped && !continuableEnd(stopped, reply))) throw notContinuable();
-  // Its reply says how it ended: stopped by a person (`meta.canceled`), at its step limit (`meta.stepLimit`), its
-  // work's end after a provider error (`meta.workEnd`), or skipped as handled (`meta.usageWait.closed`).
-  const ending = skipped ? "usageWait" : byPerson ? "canceled" : providerCut ? "workEnd" : "stepLimit";
+  if (!reply || (!skipped && !continuableEnd(stopped))) throw notContinuable();
+  // Each continuation reuses the work. After it finishes, resultMessageId points to a different run.
+  // A delayed retry of Continue must never revive the old failure from that newer report.
+  if (providerCut && (reply.agentRunId !== stopped.id || work?.status !== "failed")) throw notContinuable();
+  // Its reply says how it ended: stopped by a person (`meta.canceled`), its work's end after a provider error
+  // (`meta.workEnd`), or skipped as handled (`meta.usageWait.closed`).
+  const ending = skipped ? "usageWait" : byPerson ? "canceled" : "workEnd";
   const ended = reply.meta[ending] as { continuedRunId?: unknown; closed?: ClosedNote } | undefined;
   if (reply.deletedAt || !ended || ended.continuedRunId) throw notContinuable();
   if (skipped && !(Date.now() - Date.parse(ended.closed?.at ?? "") < ANSWER_ANYWAY_MS)) throw notContinuable();
 
   // The new run answers where the stopped reply is: its thread, or (flat: a DM) the reply itself. Long work (ADR 0121)
-  // goes on in its own thread, as the same work; a handed one where it was handed the work, not where it reports.
+  // keeps its existing destination and identity. A handed one resumes where it was handed the work.
   const place = placeAfter(stopped, reply);
   const threadRootId =
     work?.how === "handed" ? stopped.threadRootId : ((work ? updatesThreadOf(work) : null) ?? place.threadRootId);
@@ -108,8 +113,9 @@ export async function continueRun(
         eq(agentRuns.agentId, stopped.agentId),
         eq(agentRuns.channelId, stopped.channelId),
         inArray(agentRuns.status, [...ACTIVE_RUN_STATUSES]),
-        // A background run (a routine's) holds no conversation.
+        // Routines and unrelated background works hold no conversation. Reopening a work still observes its queue.
         eq(agentRuns.background, false),
+        work ? sql`(${agentRuns.workId} is null or ${agentRuns.workId} = ${work.id}::uuid)` : undefined,
         inConversation,
       ),
     )
@@ -169,7 +175,7 @@ export async function continueRun(
       .onConflictDoNothing()
       .returning({ id: agentRuns.id });
     if (!inserted) return false;
-    if (work) await reopenWork(tx, work.id);
+    if (work) await reopenWork(tx, work);
     // A skipped note says who asked for the answer, in its own words ("Ana pediu para eu responder mesmo assim").
     const mark = JSON.stringify({
       continuedRunId: newRunId,

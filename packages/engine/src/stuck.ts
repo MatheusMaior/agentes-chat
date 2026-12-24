@@ -24,8 +24,6 @@ import { canonicalJson } from "./tools/json-schema";
  *   7th step. A new call with the same answer ("Sent." to someone else, the next page of numbers) is new.
  * - `window`: the steps remembered (and the ones the judge reads), enough to see a three-step cycle come round twice.
  * - `verdict`: stuck when the judge gives it this much, as the other judgments that act (a stop, a promise).
- * - `progress`: the latest steps a run at its limit of steps is judged on (`progressing`): a two-step cycle shows
- *   nothing new in three.
  */
 export const STUCK = {
   sameCall: 3,
@@ -34,7 +32,6 @@ export const STUCK = {
   nothingNew: 5,
   window: 8,
   verdict: 0.6,
-  progress: 3,
 } as const;
 
 export type StuckSign = "same_call" | "same_error" | "failing" | "nothing_new";
@@ -51,8 +48,6 @@ export interface StepPrint {
   error?: string;
   /** Every call was made before in a remembered step, and got the same back. */
   stale: boolean;
-  /** A call that worked got back what no remembered step had (`progressing`). */
-  found?: true;
   /** Each call's tool, input and the start of what came back. */
   said: { tool: string; input: string; result: string; failed?: true }[];
 }
@@ -72,11 +67,11 @@ export interface StuckState {
 export const STUCK_NOTE =
   "Your last steps repeat without getting you closer to done. Try a different approach. If something blocks you, stop and say plainly what it is.";
 
-/** What a conversation run found stuck again reads: the run ends with its answer, and Continuar under it. */
+/** What a conversation run found stuck again reads: the run ends with its answer; the person's next message picks it up. */
 export const STUCK_END_REPLY_NOTE =
-  "You are still going in circles, so this run stops here. Stop starting new work and reply with what you did, what you tried and what is left, so the person can let you pick up from there.";
+  "You are still going in circles, so this run stops here. Stop starting new work and reply with what you did, what you tried and what is left.";
 
-/** What a routine's run found stuck again reads: it hands off what it has, as near its limit of steps. */
+/** What a routine's run found stuck again reads: it hands off what it has, then its run fails with its record. */
 export const STUCK_END_NOTE =
   "You are still going in circles, so this run stops here. If the people need to know what you found or what blocks you, call hand_off now with it. Then end with your record (a short summary of what you tried).";
 
@@ -106,7 +101,6 @@ export function noteStep(
     outcomes,
     ...(failed.length > 0 ? { error: print(failed.sort().join("\n")) } : {}),
     stale: outcomes.every((o) => seen.has(o)),
-    ...(outcomes.some((o, i) => !seen.has(o) && !calls[i]?.isError) ? { found: true as const } : {}),
     said: calls.map((c) => ({
       tool: c.name,
       input: cutText(canonicalJson(c.input ?? {}), 200),
@@ -127,15 +121,6 @@ export function noteStep(
           ? "nothing_new"
           : null;
   return { state: next, sign };
-}
-
-/**
- * Whether a run at its limit of steps still gets somewhere: a full window of steps since it started or a person last
- * spoke, and one of its latest (`STUCK.progress`) got back what no remembered step had, from a call that worked.
- */
-export function progressing(state: StuckState | undefined): boolean {
-  const steps = state?.steps ?? [];
-  return steps.length >= STUCK.window && steps.slice(-STUCK.progress).some((s) => s.found);
 }
 
 const REPEATED: Record<StuckSign, string> = {

@@ -164,3 +164,26 @@ Code: `DEFAULT_CHAT_TONE` in `packages/client/src/lib/chat-look.ts`, read by the
 `packages/client/test/chat-look-lib.test.ts`, `apps/web/test/chat-looks.test.tsx`,
 `apps/mobile/test/features/chat-look.test.ts`; stories `Kit/Chat/Message` (grouped bubbles, neutral tone) and
 `Web/Chat/Links` (neutral bubbles).
+
+## Addendum (2026-12-22): a message's files are one list
+
+Every file in a message drew what it held over its name: a document's first page, a table's rows, a page, a PDF's
+cover. Two documents took 200 px of a conversation and the covers, too small to read, hid the one thing that says
+which file it is. Chat apps draw a file as its icon, its name and its kind and size, and keep the drawing for photos
+and videos.
+
+- A file is one row: the icon of its kind, its name whole (it wraps, never ends in an ellipsis) and its kind and size at
+  the row's end, or under the name on a phone's width. Who is in a live file now shows beside its kind. What the file
+  holds is one tap away.
+- Files that follow each other are one card with the frame every card in a message has. A file that was removed or can't be
+  found is a quiet row of the same card, so a list never breaks around it.
+- Photos, videos and sounds come before the files, a lone photo at its own size. Albums stay as they were, their files
+  in the same rows under them.
+- On the web Download and More take the end's place under the pointer or the keyboard's focus. A touch screen shows More
+  alone, which has Download too. On the phone holding a row opens its actions.
+- Past six files the list shows five and a row that says how many more there are. On the web it opens the list of all of
+  them, so it asks for no folded file's details, which replaces ADR 0019's "+ N" tile that opened the viewer.
+
+The Drive keeps its covers: there people look for a file by what it looks like. Web `components/artifacts/FileRow.tsx`
+and `file-rows.css` (rows join by CSS, whatever drew them, so a file whose details come late joins the list with
+nothing moving), `MessageFileCards.tsx`. Phone `features/files/FileRow.tsx`, `MessageFiles.tsx`.

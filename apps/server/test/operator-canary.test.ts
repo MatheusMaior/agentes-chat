@@ -16,25 +16,26 @@ import { type Browser, browser, createTestServer, joinByInvitation, seedOrg, sig
 /**
  * ADR 0056, "never content, never secrets", for every GET of the operator API at once.
  *
- * A workspace's history is made the way people make it, with "canary" in everything anyone wrote and in the secrets
+ * A workspace's history is made the way people make it, with "tripwire" in everything anyone wrote and in the secrets
  * seeded beside it. Every GET of the contract is then called with the read-only token, and no answer may say
- * "canary" or a secret the server made, nor name a field like one. Then every other text column of the database is
- * given a canary of its own, whatever its table, and the reads are called again: what an answer may carry is the
+ * "tripwire" or a secret the server made, nor name a field like one. Then every other text column of the database is
+ * given a tripwire of its own, whatever its table, and the reads are called again: what an answer may carry is the
  * closed list in `KEPT`, so a read that starts returning another column fails here. So does a GET no call reaches,
- * and a table the reads query that this history leaves empty.
+ * and a table the reads query that this history leaves empty. The mark is a word the product never says of its own
+ * ("canary" is one it does: the CLI releases' state and settings).
  */
 
 const TOKEN = "operator-test-token-".padEnd(48, "x");
 const READ = "operator-read-token-".padEnd(48, "x");
 const REVEAL = "operator-reveal-token-".padEnd(48, "x");
 const UNKNOWN = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
-const WHY = "canary-why: the person asked for it and nothing else answers this.";
-const CONFIDENTIAL_JOB_ERROR = "canary-confidential-job: what the run was writing";
+const WHY = "tripwire-why: the person asked for it and nothing else answers this.";
+const CONFIDENTIAL_JOB_ERROR = "tripwire-confidential-job: what the run was writing";
 
 /**
  * Stored text the reads return by design, as `table: columns` (`column.path` inside a JSON column): who and what
  * (names, addresses, handles), an error's first characters, and the kinds, states and codes the server itself
- * writes. Everything else that holds text gets a canary. Adding a column here says its text may leave the server.
+ * writes. Everything else that holds text gets a tripwire. Adding a column here says its text may leave the server.
  */
 const KEPT: Record<string, string[]> = {
   users: ["email", "name", "blocked_reason"],
@@ -138,6 +139,8 @@ const KEPT: Record<string, string[]> = {
   // A server process's own vitals: only the process writes them, from its role, its release, its snapshot's name and
   // the patterns of its routes (as registered, ids left out).
   server_processes: ["role", "version", "heap_snapshot_file", "routes.route"],
+  // A coding CLI's vendor release: only the hourly job and this API write it, from the vendor's own list.
+  cli_releases: ["cli", "version", "channel", "state", "reason"],
   captcha_attempts: [
     "org_id",
     "agent_id",
@@ -150,9 +153,11 @@ const KEPT: Record<string, string[]> = {
     "actual_nano_usd",
   ],
   managed_captcha_policy: ["blocked_domains"],
+  // Codes only the server writes: why browser_solve ended before an attempt, and the challenge's kind.
+  captcha_outcome_days: ["reason", "kind"],
 };
 
-/** The places the proof is about: each holds a canary before any read, and after every column got one. */
+/** The places the proof is about: each holds a tripwire before any read, and after every column got one. */
 const PLACES: [what: string, table: string, value: string, where?: string][] = [
   ["a message's body", "messages", "body"],
   ["a step's tool input", "agent_run_steps", "data->>'input'", "kind = 'tool_call'"],
@@ -165,6 +170,10 @@ const PLACES: [what: string, table: string, value: string, where?: string][] = [
   ["a question's text", "agent_questions", "text"],
   ["a routine's instructions", "routines", "prompt"],
   ["a routine's name", "routines", "name"],
+  ["a routine script's source", "routine_scripts", "code"],
+  ["a routine script's summary", "routine_scripts", "summary"],
+  ["a routine script's memory", "routine_scripts", "state::text"],
+  ["a held widget result", "routine_runs", "script->'data'->>'note'"],
   ["a credential", "provider_credentials", "secret_ciphertext"],
   ["a connection's credential", "connector_connections", "secret_ciphertext"],
   ["a session", "sessions", "token"],
@@ -193,8 +202,8 @@ const tools: ToolSource = {
       description: "Looks something up",
       scope: "test:read",
       inputSchema: { type: "object", properties: { q: { type: "string" } }, required: ["q"] },
-      describe: (input) => ({ title: `canary-title ${input.q}` }),
-      execute: async () => ({ content: "canary-tool-result" }),
+      describe: (input) => ({ title: `tripwire-title ${input.q}` }),
+      execute: async () => ({ content: "tripwire-tool-result" }),
     },
     {
       name: "ship",
@@ -206,8 +215,8 @@ const tools: ToolSource = {
         properties: { what: { type: "string" }, why: { type: "string" } },
         required: ["what"],
       },
-      describe: () => ({ title: "canary-approval-title" }),
-      execute: async () => ({ content: "canary-shipped" }),
+      describe: () => ({ title: "tripwire-approval-title" }),
+      execute: async () => ({ content: "tripwire-shipped" }),
     },
   ],
 };
@@ -226,7 +235,7 @@ const confidential = { runId: "", taskId: "", requestId: "" };
 /** Every GET of the committed contract, as its path's template. */
 let contract: string[];
 let calls: Call[];
-/** What no answer may say, beside "canary": an address, a key, and the secrets the server made itself. */
+/** What no answer may say, beside "tripwire": an address, a key, and the secrets the server made itself. */
 const hidden = ["203.0.113.7", "sk-ant-api-secret-9876"];
 
 /** Posts in #general, and the jobs it queued run (the agent answers). */
@@ -243,20 +252,22 @@ beforeAll(async () => {
     toolSources: [tools],
     reply: (request) => {
       const last = JSON.stringify(request.messages.at(-1)?.content);
-      if (last.includes("tool_result")) return { chunks: ["canary-reply after its tool"] };
-      if (last.includes("canary-ship")) {
-        return { chunks: [], toolUses: [{ name: "ship", input: { what: "canary-ship-input", why: WHY } }] };
+      if (last.includes("tool_result")) return { chunks: ["tripwire-reply after its tool"] };
+      if (last.includes("tripwire-ship")) {
+        return { chunks: [], toolUses: [{ name: "ship", input: { what: "tripwire-ship-input", why: WHY } }] };
       }
-      if (last.includes("canary-ask")) {
+      if (last.includes("tripwire-ask")) {
         return {
           chunks: [],
-          toolUses: [{ name: "ask_user", input: { why: WHY, question: "canary-question?", choices: ["sim", "nao"] } }],
+          toolUses: [
+            { name: "ask_user", input: { why: WHY, question: "tripwire-question?", choices: ["sim", "nao"] } },
+          ],
         };
       }
-      if (last.includes("canary-look")) {
-        return { chunks: [], toolUses: [{ name: "lookup", input: { q: "canary-tool-input" } }] };
+      if (last.includes("tripwire-look")) {
+        return { chunks: [], toolUses: [{ name: "lookup", input: { q: "tripwire-tool-input" } }] };
       }
-      return { chunks: ["canary-reply"] };
+      return { chunks: ["tripwire-reply"] };
     },
   });
   // A server that provisions computers lists the workspaces waiting for one: the only read its setting changes.
@@ -286,11 +297,11 @@ beforeAll(async () => {
     { connectionId: null, scope: "test:read" },
     { connectionId: null, scope: "test:write" },
   ]);
-  const look = await post("@dev canary-look this up");
-  await post("@dev canary-ask me first");
-  await post("canary-yes");
-  await post("canary-plain words for whoever");
-  await post("@dev canary-ship it");
+  const look = await post("@dev tripwire-look this up");
+  await post("@dev tripwire-ask me first");
+  await post("tripwire-yes");
+  await post("tripwire-plain words for whoever");
+  await post("@dev tripwire-ship it");
   await joinByInvitation(t, owner, orgId, "member@acme.test", { role: "admin" });
   const invited = await owner(`/api/app/organizations/${orgId}/invitations`, {
     json: { email: "invited@acme.test", roleIds: [] },
@@ -304,7 +315,7 @@ beforeAll(async () => {
     .where(eq(schema.agentRuns.triggerMessageId, look));
   if (!run) throw new Error("no run for the first message");
   // What the time per task reads beside the runs: the ask's kind as Jev read it, and the long work it stepped into.
-  await db.insert(schema.askKinds).values({ messageId: look, orgId, kind: "canary-kind words", p: 0.9 });
+  await db.insert(schema.askKinds).values({ messageId: look, orgId, kind: "tripwire-kind words", p: 0.9 });
   const [work] = await db
     .insert(schema.agentWorks)
     .values({
@@ -313,11 +324,11 @@ beforeAll(async () => {
       channelId,
       anchorMessageId: look,
       ownThread: true,
-      title: "canary-work title",
+      title: "tripwire-work title",
       status: "live",
       how: "agent",
       lastUpdateAt: new Date(),
-      lastUpdateText: "canary-work update",
+      lastUpdateText: "tripwire-work update",
     })
     .returning({ id: schema.agentWorks.id });
   await db
@@ -331,9 +342,9 @@ beforeAll(async () => {
   await addRunStep(db, run, "tool_call", {
     toolUseId: "call-1",
     name: "get_issue",
-    input: { q: "canary-connector-input" },
-    detail: "canary-detail",
-    command: "canary-command",
+    input: { q: "tripwire-connector-input" },
+    detail: "tripwire-detail",
+    command: "tripwire-command",
     connector: "GitHub",
     service: "github",
   });
@@ -341,38 +352,38 @@ beforeAll(async () => {
     toolUseId: "call-1",
     name: "get_issue",
     isError: true,
-    content: "canary-refusal words",
-    data: { code: "tool.not_allowed", refusal: "policy", note: "canary-result-data" },
+    content: "tripwire-refusal words",
+    data: { code: "tool.not_allowed", refusal: "policy", note: "tripwire-result-data" },
   });
   await addRunStep(db, run, "error", {
     reason: "transient",
     code: "run.provider_rate_limit",
-    message: "canary-error message",
+    message: "tripwire-error message",
   });
   // What the reads work facts out of: a failed result with a status, a pause's reading, a hand-on. Each holds words
   // where a number, a listed word or an id belongs.
-  await addRunStep(db, run, "tool_call", { toolUseId: "call-3", name: "get_issue", input: "canary-input words" });
+  await addRunStep(db, run, "tool_call", { toolUseId: "call-3", name: "get_issue", input: "tripwire-input words" });
   await addRunStep(db, run, "tool_result", {
     toolUseId: "call-3",
     name: "get_issue",
     isError: true,
-    content: "Tool failed: canary-failure words",
-    data: { code: "tool.failed", status: "canary-status" },
+    content: "Tool failed: tripwire-failure words",
+    data: { code: "tool.failed", status: "tripwire-status" },
   });
   await addRunStep(db, run, "error", {
     reason: "usage_wait",
     code: "usage_pause",
-    message: "canary-pause words",
-    pause: { source: "plan", used: "canary-used", window: "canary-window" },
+    message: "tripwire-pause words",
+    pause: { source: "plan", used: "tripwire-used", window: "tripwire-window" },
   });
-  await addRunStep(db, run, "error", { reason: "no_ai", code: "canary_reason" });
+  await addRunStep(db, run, "error", { reason: "no_ai", code: "tripwire_reason" });
   await addRunStep(db, run, "context", {
     redispatchedMessageIds: [look],
-    reason: "canary_reason",
-    toRunId: "canary-run",
+    reason: "tripwire_reason",
+    toRunId: "tripwire-run",
   });
   // A run parked on its plan's limit. An error's first characters are returned by design: a credential in them never.
-  const failed = "connect failed: postgres://app:canary-pass@db.example.com/main";
+  const failed = "connect failed: postgres://app:tripwire-pass@db.example.com/main";
   await db.update(schema.routingDecisions).set({ error: failed });
   await db.insert(schema.agentRuns).values({
     orgId,
@@ -385,16 +396,16 @@ beforeAll(async () => {
     status: "waiting_input",
     error: failed,
     transcript: {
-      system: "canary-prompt",
+      system: "tripwire-prompt",
       waitingForBrain: {
         kind: "claude_code",
         machineId: "",
         code: "usage_pause",
         source: "plan",
-        waitKey: "plan:canary-computer:claude_code:canary-account",
+        waitKey: "plan:tripwire-computer:claude_code:tripwire-account",
         resetsAt: new Date(Date.now() + 3600_000).toISOString(),
-        plan: "canary-plan words",
-        model: "canary-model",
+        plan: "tripwire-plan words",
+        model: "tripwire-model",
       },
     },
   });
@@ -413,7 +424,7 @@ beforeAll(async () => {
       trigger: "mention",
       hop: 1,
       status: "failed",
-      error: "canary-confidential: what the run read",
+      error: "tripwire-confidential: what the run read",
     })
     .returning({ id: schema.agentRuns.id, orgId: schema.agentRuns.orgId });
   if (!confidentialRun) throw new Error("no confidential run");
@@ -421,16 +432,16 @@ beforeAll(async () => {
   await addRunStep(db, confidentialRun, "tool_call", {
     toolUseId: "call-4",
     name: "get_issue",
-    input: { q: "canary-confidential-input" },
+    input: { q: "tripwire-confidential-input" },
   });
   await addRunStep(db, confidentialRun, "tool_result", {
     toolUseId: "call-4",
     name: "get_issue",
     isError: true,
-    content: "canary-confidential-result",
+    content: "tripwire-confidential-result",
   });
-  await addRunStep(db, confidentialRun, "model_call", { narration: "canary-confidential-narration" });
-  await addRunStep(db, confidentialRun, "error", { reason: "transient", message: "canary-confidential-message" });
+  await addRunStep(db, confidentialRun, "model_call", { narration: "tripwire-confidential-narration" });
+  await addRunStep(db, confidentialRun, "error", { reason: "transient", message: "tripwire-confidential-message" });
   // Its job failed on a write: what a database answers then names the values the run was writing.
   await db.insert(schema.outbox).values({
     orgId,
@@ -441,23 +452,34 @@ beforeAll(async () => {
     lastError: CONFIDENTIAL_JOB_ERROR,
   });
 
-  // What the conversation didn't write, each with its canary.
+  // What the conversation didn't write, each with its tripwire.
   const [user] = await db
     .select({ id: schema.users.id })
     .from(schema.users)
     .where(eq(schema.users.email, "owner@acme.test"));
   const ownerId = user?.id ?? "";
   const soon = new Date(Date.now() + 3600_000);
-  await db.update(schema.organizations).set({ context: "canary context" }).where(eq(schema.organizations.id, orgId));
+  await db.update(schema.organizations).set({ context: "tripwire context" }).where(eq(schema.organizations.id, orgId));
   await db.insert(schema.contextItems).values({
     orgId,
     agentId,
     kind: "note",
     scopeType: "agent",
-    title: "canary memory title",
-    content: "canary memory",
+    title: "tripwire memory title",
+    content: "tripwire memory",
   });
   await db.insert(schema.hosts).values({ host: "app.northwind.example", name: "Northwind Studio", accent: "#7c3aed" });
+  await db.insert(schema.cliReleases).values({
+    cli: "claude",
+    version: "9.0.0",
+    channel: "stable",
+    builds: {},
+    foundAt: new Date(),
+    state: "canary",
+    stateAt: new Date(),
+    confirmedAt: new Date(),
+    reason: "0 turns with it so far",
+  });
   await db.insert(schema.serverProcesses).values({
     id: crypto.randomUUID(),
     role: "all",
@@ -477,7 +499,7 @@ beforeAll(async () => {
     action: "tool.call",
     targetType: "tool",
     targetId: "lookup",
-    details: { input: { q: "canary audit details" } },
+    details: { input: { q: "tripwire audit details" } },
   });
   // The three actions whose details the audit read looks into: words in every place it reads, and beside them.
   const changed = { orgId, actorType: "system" as const, targetType: "agent", targetId: agentId };
@@ -486,30 +508,30 @@ beforeAll(async () => {
       ...changed,
       action: "agent.audience_changed",
       details: {
-        from: { mode: "canary-mode", userIds: ["canary-person"], roleIds: [] },
-        to: { mode: "people", userIds: ["canary-other-person"], roleIds: ["canary-role"] },
-        planOwner: "canary-owner",
-        via: "canary-via",
+        from: { mode: "tripwire-mode", userIds: ["tripwire-person"], roleIds: [] },
+        to: { mode: "people", userIds: ["tripwire-other-person"], roleIds: ["tripwire-role"] },
+        planOwner: "tripwire-owner",
+        via: "tripwire-via",
       },
     },
     {
       ...changed,
       action: "connector.tool_definitions_changed",
       details: {
-        connection: "canary-connection",
-        tools: [{ tool: "canary_tool", descriptionBefore: "canary-before", descriptionAfter: "canary-after" }],
+        connection: "tripwire-connection",
+        tools: [{ tool: "tripwire_tool", descriptionBefore: "tripwire-before", descriptionAfter: "tripwire-after" }],
       },
     },
     {
       ...changed,
       action: "run.canceled",
-      details: { agentId: "canary-agent", from: "canary-status", reason: "canary-reason words" },
+      details: { agentId: "tripwire-agent", from: "tripwire-status", reason: "tripwire-reason words" },
     },
   ]);
-  const sealed = { secretCiphertext: "canary-ciphertext", wrappedDataKey: "canary-wrapped", kekId: "local:v1" };
+  const sealed = { secretCiphertext: "tripwire-ciphertext", wrappedDataKey: "tripwire-wrapped", kekId: "local:v1" };
   await db
     .insert(schema.providerCredentials)
-    .values({ ...sealed, orgId, provider: "openai", label: "canary credential label", keyHint: "canary-hint" });
+    .values({ ...sealed, orgId, provider: "openai", label: "tripwire credential label", keyHint: "tripwire-hint" });
   // What a workspace connected: a custom server (only its host is ever told) and its tools, a mailbox and a
   // database. A connection's label and its last error's first characters are returned by design.
   const [server] = await db
@@ -517,21 +539,21 @@ beforeAll(async () => {
     .values({
       ...sealed,
       orgId,
-      connector: "custom:canary-server",
+      connector: "custom:tripwire-server",
       label: "Billing server",
-      serverUrl: "https://mcp.example.com/canary-path?access=canary-access",
+      serverUrl: "https://mcp.example.com/tripwire-path?access=tripwire-access",
       authType: "api_key",
-      toolPrefix: "canary_prefix",
-      accountLabel: "canary account",
+      toolPrefix: "tripwire_prefix",
+      accountLabel: "tripwire account",
       lastError: failed,
     })
     .returning({ id: schema.connectorConnections.id });
   await db.insert(schema.customTools).values({
     orgId,
     connectionId: server?.id ?? "",
-    name: "canary_tool",
-    description: "canary tool description",
-    label: "canary tool label",
+    name: "tripwire_tool",
+    description: "tripwire tool description",
+    label: "tripwire tool label",
     access: "read",
   });
   await db.insert(schema.mailAccounts).values({
@@ -539,19 +561,19 @@ beforeAll(async () => {
     orgId,
     provider: "gmail",
     via: "composio",
-    address: "canary-mailbox@example.com",
+    address: "tripwire-mailbox@example.com",
     label: "Support",
     status: "active",
     lastError: failed,
-    username: "canary-user",
+    username: "tripwire-user",
   });
   await db.insert(schema.dbConnections).values({
     ...sealed,
     orgId,
     label: "Production",
-    host: "canary-db.example.com",
-    database: "canary_db",
-    username: "canary_user",
+    host: "tripwire-db.example.com",
+    database: "tripwire_db",
+    username: "tripwire_user",
     lastError: failed,
   });
   await db.insert(schema.secretRequests).values({
@@ -561,32 +583,34 @@ beforeAll(async () => {
     channelId,
     toolUseId: "call-2",
     requestedForUserId: ownerId,
-    name: "CANARY_NAME",
-    label: "canary secret label",
-    purpose: "canary purpose",
+    name: "TRIPWIRE_NAME",
+    label: "tripwire secret label",
+    purpose: "tripwire purpose",
     targetKind: "env",
-    publicKey: "canary-public",
+    publicKey: "tripwire-public",
     expiresAt: soon,
   });
   await db
     .insert(schema.sessions)
-    .values({ id: "canary-session-id", token: "canary-session", userId: ownerId, expiresAt: soon });
+    .values({ id: "tripwire-session-id", token: "tripwire-session", userId: ownerId, expiresAt: soon });
   await db.insert(schema.verifications).values({
-    id: "canary-verification-id",
-    identifier: "canary-identifier",
-    value: "canary-code",
+    id: "tripwire-verification-id",
+    identifier: "tripwire-identifier",
+    value: "tripwire-code",
     expiresAt: soon,
   });
-  await db.insert(schema.pushDevices).values({ userId: ownerId, token: "canary-push", platform: "ios", locale: "en" });
+  await db
+    .insert(schema.pushDevices)
+    .values({ userId: ownerId, token: "tripwire-push", platform: "ios", locale: "en" });
   await db.insert(schema.outbox).values({
     orgId,
     kind: "email.send",
     payload: {
-      key: "canary-email",
-      to: ["canary@example.com"],
-      template: { kind: "invitation", orgName: "canary org", url: "https://example.com/invite/canary-link" },
+      key: "tripwire-email",
+      to: ["tripwire@example.com"],
+      template: { kind: "invitation", orgName: "tripwire org", url: "https://example.com/invite/tripwire-link" },
     },
-    dedupeKey: "email:canary-address",
+    dedupeKey: "email:tripwire-address",
     lastError: failed,
     nextAttemptAt: soon,
   });
@@ -594,9 +618,9 @@ beforeAll(async () => {
     orgId,
     email: "ask@example.com",
     name: "Asker",
-    note: "canary request note",
-    passwordHash: "canary-password-hash",
-    claimHash: "canary-claim-hash",
+    note: "tripwire request note",
+    passwordHash: "tripwire-password-hash",
+    claimHash: "tripwire-claim-hash",
     expiresAt: soon,
   });
   // Outside collaborators (ADR 0191): one waiting for an answer, one in.
@@ -605,7 +629,7 @@ beforeAll(async () => {
     userId: ownerId,
     email: "outside@example.com",
     name: "Outsider",
-    note: "canary outside note",
+    note: "tripwire outside note",
     outsideOf: "Example Consulting",
     expiresAt: soon,
   });
@@ -615,10 +639,10 @@ beforeAll(async () => {
     .where(and(eq(schema.organizationMembers.orgId, orgId), ne(schema.organizationMembers.userId, ownerId)));
   await db
     .insert(schema.waitlistEntries)
-    .values({ email: "waiting@example.com", confirmedAt: new Date(), confirmTokenHash: "canary-confirm-hash" });
+    .values({ email: "waiting@example.com", confirmedAt: new Date(), confirmTokenHash: "tripwire-confirm-hash" });
   await db
     .insert(schema.earlyAccessInvitations)
-    .values({ email: "early@example.com", tokenHash: "canary-early-hash", sentAt: new Date(), expiresAt: soon });
+    .values({ email: "early@example.com", tokenHash: "tripwire-early-hash", sentAt: new Date(), expiresAt: soon });
 
   // The agent's computer and what is on it, its sign-in to a plan, and what the agent has.
   const [box] = await db
@@ -627,20 +651,20 @@ beforeAll(async () => {
       orgId,
       kind: "managed",
       name: "Box",
-      tokenHash: "canary-machine-hash",
-      hostKey: "canary-host-mark",
-      hostname: "canary-host",
-      workspace: "/home/canary/agents",
+      tokenHash: "tripwire-machine-hash",
+      hostKey: "tripwire-host-mark",
+      hostname: "tripwire-host",
+      workspace: "/home/tripwire/agents",
       runnerVersion: "1.2.3",
       protocol: 50,
       online: true,
       lastSeenAt: new Date(),
       executors: {
-        claude: { version: "2.0.31 (Claude Code)", loggedIn: true, authMethod: "canary-auth", plan: "canary-plan" },
-        browser: { available: true, version: "0.9.1", reason: "canary reason" },
+        claude: { version: "2.0.31 (Claude Code)", loggedIn: true, authMethod: "tripwire-auth", plan: "tripwire-plan" },
+        browser: { available: true, version: "0.9.1", reason: "tripwire reason" },
       },
       access: {
-        folders: [{ path: "/canary/folder", agents: [] }],
+        folders: [{ path: "/tripwire/folder", agents: [] }],
         tools: { claude: true, codex: true, commands: true },
       },
       egress: { ip: "203.0.113.7", at: new Date().toISOString() },
@@ -654,19 +678,19 @@ beforeAll(async () => {
     machineId,
     kind: "claude_code",
     label: "Work plan",
-    email: "canary-plan@example.com",
-    keyHint: "canary-hint",
-    orgName: "canary org name",
-    providerOrgId: "canary-provider-org",
+    email: "tripwire-plan@example.com",
+    keyHint: "tripwire-hint",
+    orgName: "tripwire org name",
+    providerOrgId: "tripwire-provider-org",
     plan: "max",
     authMethod: "setup_token",
     lastFailureCause: "auth_rejected",
     lastFailureAt: new Date(),
     usage: {
-      windows: [{ kind: "five_hour", label: "canary window", usedPercent: 40 }],
+      windows: [{ kind: "five_hour", label: "tripwire window", usedPercent: 40 }],
       source: "turn",
       at: new Date().toISOString(),
-      answered: "canary-answered",
+      answered: "tripwire-answered",
     },
   });
   await db.insert(schema.machineProvisioning).values({
@@ -680,11 +704,11 @@ beforeAll(async () => {
     agentId,
     machineId,
     channelId,
-    title: "canary task",
+    title: "tripwire task",
     executor: "claude",
-    command: "canary command",
-    prompt: "canary prompt",
-    lastLine: "canary line",
+    command: "tripwire command",
+    prompt: "tripwire prompt",
+    lastLine: "tripwire line",
     status: "running",
   });
   const [confidentialTask] = await db
@@ -695,25 +719,25 @@ beforeAll(async () => {
       machineId,
       channelId,
       runId: confidential.runId,
-      title: "canary confidential task",
+      title: "tripwire confidential task",
       executor: "claude",
-      command: "canary confidential command",
-      prompt: "canary confidential prompt",
-      result: "canary confidential result",
-      lastLine: "canary confidential line",
-      recentLines: ["canary confidential lines"],
-      files: ["canary/confidential.txt"],
+      command: "tripwire confidential command",
+      prompt: "tripwire confidential prompt",
+      result: "tripwire confidential result",
+      lastLine: "tripwire confidential line",
+      recentLines: ["tripwire confidential lines"],
+      files: ["tripwire/confidential.txt"],
       status: "done",
     })
     .returning({ id: schema.machineTasks.id });
   confidential.taskId = confidentialTask?.id ?? "";
   await db
     .insert(schema.machineHolds)
-    .values({ orgId, agentId, machineId, what: "canary hold", why: "canary hold reason" });
+    .values({ orgId, agentId, machineId, what: "tripwire hold", why: "tripwire hold reason" });
   await db
     .update(schema.agents)
     .set({
-      instructions: "canary instructions",
+      instructions: "tripwire instructions",
       machineId,
       brainAccountId: accountId,
       operatorHoldAt: new Date(),
@@ -725,9 +749,9 @@ beforeAll(async () => {
     .values({
       orgId,
       slug: "deploys",
-      name: "canary skill",
-      description: "canary skill description",
-      body: "canary skill body",
+      name: "tripwire skill",
+      description: "tripwire skill description",
+      body: "tripwire skill body",
       source: "manual",
     })
     .returning({ id: schema.skills.id });
@@ -736,13 +760,13 @@ beforeAll(async () => {
   const unnamed = await owner(`/api/app/organizations/${orgId}/routines`, {
     json: {
       agentId,
-      prompt: "canary routine nobody named",
+      prompt: "tripwire routine nobody named",
       target: { type: "channel", channelId },
       trigger: { type: "once", at: soon.toISOString() },
     },
   });
   const reminder = await owner(`/api/app/organizations/${orgId}/reminders`, {
-    json: { channelId, agentId, at: soon.toISOString(), text: "canary reminder" },
+    json: { channelId, agentId, at: soon.toISOString(), text: "tripwire reminder" },
   });
   expect([unnamed.status, reminder.status]).toEqual([201, 201]);
   // Never a routine's name, its instructions, the words of its schedule nor its firings' reports.
@@ -751,18 +775,35 @@ beforeAll(async () => {
     .values({
       orgId,
       agentId,
-      name: "canary routine name",
-      prompt: "canary routine prompt",
-      target: { type: "dm", note: "canary target" },
+      name: "tripwire routine name",
+      prompt: "tripwire routine prompt",
+      target: { type: "dm", note: "tripwire target" },
       triggerType: "schedule",
-      phrase: "canary every morning",
-      description: "canary schedule",
+      phrase: "tripwire every morning",
+      description: "tripwire schedule",
       cron: "0 9 * * *",
       timezone: "America/Sao_Paulo",
-      rule: { freq: "daily", timezone: "America/Sao_Paulo", note: "canary rule" },
+      rule: { freq: "daily", timezone: "America/Sao_Paulo", note: "tripwire rule" },
       pausedReason: "creator_no_access",
     })
     .returning({ id: schema.routines.id });
+  const scriptId = crypto.randomUUID();
+  await db.insert(schema.routineScripts).values({
+    id: scriptId,
+    orgId,
+    agentId,
+    routineId: routine?.id ?? "",
+    code: "tripwire code",
+    summary: "tripwire summary",
+    state: { last: "tripwire-state" },
+    tools: ["tripwire-tool"],
+    widgetFingerprint: "tripwire-widget",
+    status: "retired",
+    retiredReason: "tripwire",
+  });
+  await addRunStep(db, run, "context", {
+    routineScript: { scriptId, mode: "shadow", outcome: "report", error: "tripwire-error" },
+  });
   await db.insert(schema.routineRuns).values({
     orgId,
     routineId: routine?.id ?? "",
@@ -770,10 +811,11 @@ beforeAll(async () => {
     trigger: "event",
     status: "failed",
     code: "error",
-    summary: "canary summary",
-    event: { body: "canary event" },
-    dedupeKey: "canary-delivery",
+    summary: "tripwire summary",
+    event: { body: "tripwire event" },
+    dedupeKey: "tripwire-delivery",
     agentRunId: run.id,
+    script: { scriptId, mode: "shadow", outcome: "report", calls: 1, ms: 10, data: { note: "tripwire-widget" } },
   });
   await db.insert(schema.agentConsultations).values({
     orgId,
@@ -782,16 +824,16 @@ beforeAll(async () => {
     targetAgentId: agentId,
     channelId,
     messageId: crypto.randomUUID(),
-    waitId: "canary-wait",
-    question: "canary consultation",
+    waitId: "tripwire-wait",
+    question: "tripwire consultation",
     chain: [agentId],
-    answer: "canary consultation answer",
+    answer: "tripwire consultation answer",
     expiresAt: soon,
   });
   const person = { createdByType: "person", createdById: ownerId } as const;
   const [task] = await db
     .insert(schema.issues)
-    .values({ ...person, orgId, number: 7, title: "canary task title", description: "canary task description" })
+    .values({ ...person, orgId, number: 7, title: "tripwire task title", description: "tripwire task description" })
     .returning({ id: schema.issues.id });
   const [file] = await db
     .insert(schema.artifacts)
@@ -799,8 +841,8 @@ beforeAll(async () => {
       ...person,
       orgId,
       kind: "document",
-      title: "canary file title",
-      excerpt: "canary excerpt",
+      title: "tripwire file title",
+      excerpt: "tripwire excerpt",
       channelId,
       updatedByType: "person",
       updatedById: ownerId,
@@ -811,12 +853,12 @@ beforeAll(async () => {
     orgId,
     artifactId: file?.id ?? "",
     version: 1,
-    blobKey: "canary-blob",
+    blobKey: "tripwire-blob",
     contentType: "text/plain",
     size: 12,
-    sha256: "canary-digest",
-    fileName: "canary-file.txt",
-    note: "canary version note",
+    sha256: "tripwire-digest",
+    fileName: "tripwire-file.txt",
+    note: "tripwire version note",
     authorType: "person",
     authorId: ownerId,
   });
@@ -825,7 +867,7 @@ beforeAll(async () => {
     orgId,
     artifactId: file?.id ?? "",
     kind: "document",
-    state: "canary-live-state",
+    state: "tripwire-live-state",
     stateBytes: 17,
     editedByType: "person",
     editedById: ownerId,
@@ -834,12 +876,12 @@ beforeAll(async () => {
     id: crypto.randomUUID(),
     orgId,
     artifactId: file?.id ?? "",
-    blobKey: "canary-live-blob",
+    blobKey: "tripwire-live-blob",
     contentType: "image/png",
     size: 12,
-    sha256: "canary-live-digest",
+    sha256: "tripwire-live-digest",
     source: "upload",
-    origin: { url: "https://example.com/canary-live-picture.png", credit: "canary credit" },
+    origin: { url: "https://example.com/tripwire-live-picture.png", credit: "tripwire credit" },
     createdByType: "person",
     createdById: ownerId,
   });
@@ -847,28 +889,28 @@ beforeAll(async () => {
     orgId,
     skillId: skill?.id ?? "",
     version: 1,
-    path: "canary/notes.md",
+    path: "tripwire/notes.md",
     size: 5,
     mime: "text/markdown",
     status: "stored",
-    blobKey: "canary-skill-blob",
+    blobKey: "tripwire-skill-blob",
   });
   await db.insert(schema.storageConfigs).values({
     ...sealed,
     orgId,
     kind: "s3",
-    options: { bucket: "canary-bucket", endpoint: "https://canary.example.com" },
-    accessKeyHint: "canary-hint",
-    secretHint: "canary-hint",
-    fingerprint: "canary-fingerprint",
+    options: { bucket: "tripwire-bucket", endpoint: "https://tripwire.example.com" },
+    accessKeyHint: "tripwire-hint",
+    secretHint: "tripwire-hint",
+    fingerprint: "tripwire-fingerprint",
     status: "inactive",
   });
   await db.insert(schema.voiceClips).values({
     orgId,
     channelId,
     userId: ownerId,
-    clientId: "canary-client",
-    blobKey: "canary-voice-blob",
+    clientId: "tripwire-client",
+    blobKey: "tripwire-voice-blob",
     contentType: "audio/webm",
     size: 10,
     durationMs: 1000,
@@ -879,8 +921,8 @@ beforeAll(async () => {
     agentId,
     machineId,
     kind: "ask",
-    instructions: "canary handoff instructions",
-    note: "canary handoff note",
+    instructions: "tripwire handoff instructions",
+    note: "tripwire handoff note",
     expiresAt: soon,
   });
   await db.insert(schema.notifications).values({
@@ -889,15 +931,15 @@ beforeAll(async () => {
     kind: "mention",
     groupKey: `mention:${look}`,
     actors: [{ type: "user", id: ownerId }],
-    source: { channelId, messageId: look, userId: ownerId, label: "canary source label" },
-    latest: { text: "canary notification", title: "canary notification title" },
+    source: { channelId, messageId: look, userId: ownerId, label: "tripwire source label" },
+    latest: { text: "tripwire notification", title: "tripwire notification title" },
   });
   await db.insert(schema.deviceAccessRequests).values({
     orgId,
     machineId,
     requesterUserId: ownerId,
     agentId,
-    reason: "canary device reason",
+    reason: "tripwire device reason",
     expiresAt: soon,
   });
   await db.insert(schema.managedCaptchaPolicy).values({ id: 1, blockedDomains: ["sensitive.example.com"] });
@@ -908,11 +950,11 @@ beforeAll(async () => {
       origin: "https://shop.example.com",
       pageUrl: "https://shop.example.com/newsletter",
       kind: "hcaptcha_standard",
-      sitekey: "canary-public-sitekey",
-      challengeFingerprint: "canary-fingerprint",
+      sitekey: "tripwire-public-sitekey",
+      challengeFingerprint: "tripwire-fingerprint",
       policyVersion: 1,
       provider: "ninetile_hcaptcha",
-      providerAttemptId: "canary-provider-attempt",
+      providerAttemptId: "tripwire-provider-attempt",
       state: "accepted",
       actualNanoUsd: 1_000_000,
       deadlineAt: soon,
@@ -923,11 +965,11 @@ beforeAll(async () => {
       origin: "https://shop.example.com",
       pageUrl: "https://shop.example.com/updates",
       kind: "recaptcha_v3",
-      sitekey: "canary-public-sitekey-v3",
-      challengeFingerprint: "canary-fingerprint-v3",
+      sitekey: "tripwire-public-sitekey-v3",
+      challengeFingerprint: "tripwire-fingerprint-v3",
       policyVersion: 1,
       provider: "capmonster",
-      providerAttemptId: "canary-provider-unknown",
+      providerAttemptId: "tripwire-provider-unknown",
       state: "submit_unknown",
       reservedNanoUsd: 1_000_000,
       reconciliationRequired: true,
@@ -935,7 +977,15 @@ beforeAll(async () => {
     },
   ]);
   await db.insert(schema.captchaBudgetMonths).values({ orgId, periodStart: "2026-12-01", reservedNanoUsd: 1_000_000 });
-  hidden.push("canary-provider-attempt", "canary-provider-unknown");
+  await db.insert(schema.captchaOutcomeDays).values({
+    orgId,
+    agentId,
+    day: new Date().toISOString().slice(0, 10),
+    reason: "unsupported",
+    kind: "turnstile",
+    count: 2,
+  });
+  hidden.push("tripwire-provider-attempt", "tripwire-provider-unknown");
   // A member's request for help, with its words kept as on a server that lets its operator read them.
   const [asked] = await db
     .insert(schema.supportRequests)
@@ -943,17 +993,17 @@ beforeAll(async () => {
       orgId,
       userId: ownerId,
       source: "form",
-      ref: "canary-ref",
+      ref: "tripwire-ref",
       aboutKind: "message",
       messageId: look,
-      text: "canary request words",
-      about: "canary reported words",
+      text: "tripwire request words",
+      about: "tripwire reported words",
     })
     .returning({ id: schema.supportRequests.id });
   confidential.requestId = asked?.id ?? "";
   await db
     .insert(schema.githubAppInstallations)
-    .values({ orgId, installationId: 1, accountLogin: "canary-login", accountType: "Organization" });
+    .values({ orgId, installationId: 1, accountLogin: "tripwire-login", accountType: "Organization" });
   await db.insert(schema.channelPermissionOverrides).values({ orgId, channelId, userId: ownerId, deny: ["post"] });
   await db.insert(schema.signupSettings).values({ mode: "invite" });
   await db.insert(schema.claudeAuthSettings).values({ method: "setup_token" });
@@ -981,7 +1031,7 @@ beforeAll(async () => {
   // The operator answered that request in its own words: until the email goes out, its job holds them.
   const replied = await as(REVEAL)(`/reveal/orgs/${orgId}/replies`, {
     requestId: confidential.requestId,
-    text: "canary reply words",
+    text: "tripwire reply words",
     operator: "someone",
     assistedByAi: true,
   });
@@ -1045,15 +1095,16 @@ beforeAll(async () => {
     "/ai-accounts?limit=200",
     "/claude-auth",
     "/hosts",
+    "/clis/releases",
     "/users?q=acme&limit=200",
     "/users?email=owner%40acme.test",
     "/jobs?limit=200",
     "/jobs?summary=true",
     "/jobs?stuck=true",
     `/jobs?orgId=${orgId}&kind=email.send`,
-    // By the address as it was written, and as it reads once every text column holds a canary.
-    "/email-jobs?to=canary%40example.com",
-    "/email-jobs?to=canary.outbox.payload.to&limit=200",
+    // By the address as it was written, and as it reads once every text column holds a tripwire.
+    "/email-jobs?to=tripwire%40example.com",
+    "/email-jobs?to=tripwire.outbox.payload.to&limit=200",
     "/usage",
     "/machine-network?minutes=1440",
     ...["agent", "day", "hour", "model", "provider", "payer", "purpose"].map(
@@ -1073,7 +1124,7 @@ beforeAll(async () => {
       `/orgs/${id}/runs?groupBy=error`,
       `/orgs/${id}/tool-calls?limit=200`,
       ...["tool", "agent", "outcome"].map((by) => `/orgs/${id}/tool-calls?groupBy=${by}`),
-      ...["connections", "audit", "asks", "routines", "unanswered", "support-requests"].map(
+      ...["connections", "audit", "asks", "routines", "unanswered", "support-requests", "tasks"].map(
         (list) => `/orgs/${id}/${list}?limit=200`,
       ),
       `/orgs/${id}/unanswered?summary=true`,
@@ -1103,6 +1154,7 @@ beforeAll(async () => {
     ...["approval", "question", "secret", "handoff", "consultation"].map((kind) => `/orgs/${orgId}/asks?kind=${kind}`),
     `/orgs/${orgId}/asks?runId=${run.id}&open=false`,
     `/orgs/${orgId}/routines?agentId=${agentId}`,
+    `/orgs/${orgId}/tasks?agentId=${agentId}&from=2020-01-01T00:00:00Z`,
     ...messages.map((id) => `/messages/${id}/explain`),
     `/orgs/${orgId}/timeline?channelId=${channelId}&limit=200`,
     `/orgs/${orgId}/timeline?messageId=${look}`,
@@ -1131,7 +1183,7 @@ beforeAll(async () => {
     [`/orgs/${orgId}/timeline`, 400],
     [`/orgs/${orgId}/tool-calls?runId=${UNKNOWN}`, 404],
     [`/orgs/${orgId}/tool-calls?outcome=maybe`, 400],
-    ...["connections", "audit", "asks", "routines", "support-requests", "outside-access"].map(
+    ...["connections", "audit", "asks", "routines", "support-requests", "outside-access", "tasks"].map(
       (list): Call => [`/orgs/${UNKNOWN}/${list}`, 404],
     ),
     [`/orgs/${orgId}/support-requests?cursor=nope`, 400],
@@ -1166,11 +1218,11 @@ afterAll(async () => {
   await t.close();
 });
 
-/** The places of `PLACES` that hold no canary. */
+/** The places of `PLACES` that hold no tripwire. */
 async function unmarked() {
   const none: string[] = [];
   for (const [what, table, value, where] of PLACES) {
-    const found = `select 1 from ${table} where ${value} like '%canary%'${where ? ` and ${where}` : ""} limit 1`;
+    const found = `select 1 from ${table} where ${value} like '%tripwire%'${where ? ` and ${where}` : ""} limit 1`;
     if (rowsOf(await t.db.execute(sql.raw(found))).length === 0) none.push(what);
   }
   return none;
@@ -1210,7 +1262,7 @@ async function readEverything() {
       const text = await res.text();
       if (res.status !== status) wrong[path] = res.status;
       else if (status === 200 || status === 403) reached.push(path.split("?")[0] ?? "");
-      for (const word of [...(text.match(/canary[^"\\\s]*/gi) ?? []), ...hidden.filter((h) => text.includes(h))]) {
+      for (const word of [...(text.match(/tripwire[^"\\\s]*/gi) ?? []), ...hidden.filter((h) => text.includes(h))]) {
         said[word.replace(/\.r\d+$/, "")] ??= path;
       }
       // The contract itself names its fields' types, not anyone's data.
@@ -1223,7 +1275,7 @@ async function readEverything() {
   const uncalled = contract.filter(
     (template) => !reached.some((p) => new RegExp(`^${template.replace(/\{\w+\}/g, "[^/]+")}$`).test(p)),
   );
-  // A table the reads query and this history leaves empty is under no canary: whoever reads it seeds it here.
+  // A table the reads query and this history leaves empty is under no tripwire: whoever reads it seeds it here.
   const unseeded: string[] = [];
   for (const { name } of rowsOf<{ name: string }>(await t.db.execute(sql.raw(TABLES)))) {
     if (read.has(name) && rowsOf(await t.db.execute(sql.raw(`select 1 from "${name}" limit 1`))).length === 0) {
@@ -1258,7 +1310,7 @@ test("a confidential thread's run: what its steps and the task it started hold i
     { purpose: "fault", runId: confidential.runId },
     { purpose: "member_request", requestId: confidential.requestId },
   ];
-  const said = (text: string) => text.match(/canary[^"\\\s]*/gi) ?? [];
+  const said = (text: string) => text.match(/tripwire[^"\\\s]*/gi) ?? [];
   const answers: Record<string, unknown> = {};
   for (const path of blocks) {
     const res = await as(TOKEN)(path);
@@ -1282,8 +1334,8 @@ test("a confidential thread's run: what its steps and the task it started hold i
   });
 });
 
-test("no GET says anything else the database holds: a canary in every other text column, and none comes back", async () => {
-  expect(await poison(t.db, KEPT)).toBeGreaterThan(500);
+test("no GET says anything else the database holds: a tripwire in every other text column, and none comes back", async () => {
+  expect(await poison(t.db, KEPT, "tripwire")).toBeGreaterThan(500);
   // A run's job is its run's by its name alone, and its name is text: the confidential run's job gets its own back.
   await t.db
     .update(schema.outbox)

@@ -26,8 +26,16 @@ import { useTranslation } from "react-i18next";
 import { Platform, type ScrollEvent, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type AnyHref, withPath } from "@/features/dock/logic";
-import { afterSheets, leaveSectionSheet, openSectionLink, placeNow, type SheetOpen } from "@/features/dock/sheets";
+import {
+  afterSheets,
+  leaveSectionSheet,
+  openSectionLink,
+  placeNow,
+  type SheetOpen,
+  sectionSheetUp,
+} from "@/features/dock/sheets";
 import { isStill, landsOnRoot, STILL_PARAM, withConversationUnder } from "@/features/links/landing";
+import { leaveHeldScreens } from "@/features/shared/hold-screen";
 import { androidStackProps, needsHeaderBlur, pushOnce } from "@/lib/nav";
 import { withAlpha } from "./palette";
 import { useTheme } from "./theme";
@@ -75,22 +83,24 @@ const sheetRouter: SheetOpen = {
  * one in front there (a thread of it included), pushed: in one action only TrueSheet's navigator gets the link's push,
  * and the conversation in front took the new one's params in its place; on the docked iPhone a section's tab root
  * opens its sheet, its tab being hidden; anything else as expo-router places it (inside a sheet, in the sheet's copy of
- * the screens).
+ * the screens). What closes the sheet asks first about what in it isn't saved (`leaveSectionSheet`).
  */
 function follow(how: Follow, href: Href, options?: FollowOptions) {
   const place = placeNow(href as AnyHref);
   if (place.kind === "sheet") return openSectionLink(href as AnyHref, place.section, how, sheetRouter);
   if (place.kind === "leave") {
-    leaveSectionSheet();
     // A conversation is pushed whatever the link asked: any other way takes the place of the conversation in front (its
     // route has no id of its own), and what the link would replace was in the sheet, gone with it.
     const then = place.push ? "push" : how;
-    afterSheets(() => FOLLOW[then](href, options));
+    leaveSectionSheet((close) => {
+      afterSheets(() => FOLLOW[then](href, options));
+      close();
+    });
     return;
   }
-  const to = place.kind === "base" ? (withPath(href as AnyHref, place.path) as Href) : href;
-  if (how === "push") push(to, options);
-  else expoRouter[how](to, options);
+  const open = (to: Href) => (how === "push" ? push(to, options) : expoRouter[how](to, options));
+  if (place.kind === "base") leaveSectionSheet(() => open(withPath(href as AnyHref, place.path) as Href));
+  else open(href);
 }
 
 const FOLLOW: Record<Follow, (href: Href, options?: FollowOptions) => void> = {
@@ -314,6 +324,21 @@ export function closeToHome(): boolean {
     // The router isn't up yet: nothing is pushed.
     return false;
   }
+}
+
+/**
+ * Runs `go`, which puts another workspace on screen, once what is open here may go: each screen with something not saved
+ * asks first, and one that stays drops `go`, this workspace still on screen. A section's sheet is gone by then:
+ * `closeToHome` waits for one still up, and would then close what `go` opened too.
+ */
+export function leaveWorkspace(go: () => void) {
+  if (!sectionSheetUp()) return leaveHeldScreens(go);
+  leaveSectionSheet((close) =>
+    leaveHeldScreens(() => {
+      afterSheets(go);
+      close();
+    }),
+  );
 }
 
 /** `<Redirect>` for a screen with nothing to show: it lands (`landOn`) where it sends the person. */

@@ -98,12 +98,15 @@ function RequestDetails({ approval: a }: { approval: Approval }) {
   const ownerName = ownerNameIn(ownerOf, dir.memberById, roles);
   const owner = approvalWaitsFor(a, ownerName);
   const holders = !a.approvers?.label && ownerOf.ownerRoleId ? ownerName : undefined;
+  // Only its asker decides it, with their own access (an admin can't either): the card leaves the why to this line.
   const deciders = [
-    holders
-      ? t("mobile.approval.onlyOwnerRole", { role: holders })
-      : owner
-        ? t("mobile.approval.onlyOwner", { name: owner })
-        : t("mobile.approval.onlyAdmins"),
+    a.approvers?.askerOnly && owner
+      ? t("approval.askerOnly", { name: owner })
+      : holders
+        ? t("mobile.approval.onlyOwnerRole", { role: holders })
+        : owner
+          ? t("mobile.approval.onlyOwner", { name: owner })
+          : t("mobile.approval.onlyAdmins"),
     requesterDecidesLine(t, a),
   ]
     .filter(Boolean)

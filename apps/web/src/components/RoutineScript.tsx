@@ -1,7 +1,15 @@
-import type { Routine, RoutineRunScript, RoutineScript } from "@agenteschat/client";
+import type { Routine, RoutineRunScript } from "@agenteschat/client";
 import { useRoutineAction, useRoutineScript } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { doneByScript, habitShown, routineScriptWords, runScriptLine } from "@agenteschat/client/lib/routine-script";
+import { formatShortDate } from "@agenteschat/client/lib/format";
+import {
+  doneByScript,
+  habitShown,
+  habitStatus,
+  routineScriptWords,
+  runScriptLine,
+  scriptChoices,
+} from "@agenteschat/client/lib/routine-script";
 import {
   Button,
   DetailsSection,
@@ -9,8 +17,8 @@ import {
   DialogBody,
   DialogFooter,
   Icon,
-  type IconName,
-  InfoHint,
+  MenuItem,
+  MoreMenu,
   SettingRow,
   Switch,
 } from "@agenteschat/ui";
@@ -22,74 +30,78 @@ import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
 import "./routine-script.css";
 
-/*
- * A routine's script on its page (ADR 0317), its habit in people's words: what it is now (tested beside its agent,
- * doing the runs without AI, or back with the agent and why), its code in a dialog for whoever reads the routine's
- * instructions, and, for whoever may change the routine, the way back ("Voltar ao agente" for an active one, "Parar o
- * teste" while it is tested) and the switch that allows habits at all, "Pode virar hábito" (`habitShown`).
- */
-
-const STATE_ICON: Record<RoutineScript["status"], IconName> = { shadow: "code", active: "bolt", retired: "sendBack" };
-
-/** The section in the routine's details. `title`: the routine's, `agent`: its agent's name. */
-export function RoutineScriptSection({ routine: r, title, agent }: { routine: Routine; title: string; agent: string }) {
-  const { t } = useTranslation();
+export function RoutineHabitPermission({
+  routine: r,
+  agent,
+  onSaved,
+}: {
+  routine: Routine;
+  agent: string;
+  onSaved: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const toast = useToast();
+  const action = useRoutineAction(org.id);
   const shown = habitShown(r);
-  if (!shown) return null;
+  if (!shown?.toggle) return null;
   return (
-    <DetailsSection title={t("routines.script.title")}>
-      {shown.script && <ScriptState routine={r} script={shown.script} title={title} agent={agent} />}
-      {shown.toggle && <HabitSwitch routine={r} allowed={shown.allowed} agent={agent} />}
+    <DetailsSection label={t("routines.script.title")}>
+      <SettingRow
+        title={t("routines.script.allow")}
+        id={`routine-habit-${r.id}`}
+        sub={habitStatus(t, shown.script, agent, i18n.language)}
+      >
+        <Switch
+          checked={shown.allowed}
+          disabled={action.isPending}
+          onCheckedChange={(on) =>
+            action.mutate(
+              { type: "update", id: r.id, patch: { scriptsAllowed: on } },
+              { onSuccess: onSaved, onError: (error) => toast.show(errorText(t, error), "error") },
+            )
+          }
+        />
+      </SettingRow>
     </DetailsSection>
   );
 }
 
-/** Its state on one line with an ⓘ, what it did under it, then its buttons and their dialogs. */
-function ScriptState({
-  routine: r,
-  script,
-  title,
-  agent,
-}: {
-  routine: Routine;
-  script: RoutineScript;
-  title: string;
-  agent: string;
-}) {
+/** Keep the record and its actions with the runs the habit handled. */
+export function RoutineScriptRecord({ routine: r, title, agent }: { routine: Routine; title: string; agent: string }) {
   const { t, i18n } = useTranslation();
   const [reading, setReading] = useState(false);
   const [sending, setSending] = useState(false);
+  const choices = scriptChoices(r);
+  if (!choices?.script) return null;
+  const { script, read, back } = choices;
   const words = routineScriptWords(t, script, agent, i18n.language);
-  // Its code is for whoever reads the routine's instructions: the server leaves out the summary for anyone else.
-  const readable = script.summary !== null;
-  const back = r.canManage && script.status !== "retired";
   return (
-    <>
-      <p className="routine-script__state ac-iconline">
-        <Icon name={STATE_ICON[script.status]} size={16} />
-        <span>
-          <b>{words.title}</b>{" "}
-          <InfoHint name={t("common.about", { label: t("routines.script.title") })}>
-            {t("routines.script.hint", { needed: script.needed })}
-          </InfoHint>
-        </span>
+    <DetailsSection
+      label={t("routines.script.title")}
+      title={words.title}
+      actions={
+        (read || back) && (
+          <MoreMenu label={t("common.more")}>
+            {read && (
+              <MenuItem icon="code" onSelect={() => setReading(true)}>
+                {t("routines.script.see")}
+              </MenuItem>
+            )}
+            {back && (
+              <MenuItem icon="sendBack" onSelect={() => setSending(true)}>
+                {t(`routines.script.${back}`)}
+              </MenuItem>
+            )}
+          </MoreMenu>
+        )
+      }
+    >
+      <p className="small">
+        {script.retired && `${formatShortDate(i18n.language, script.retired.at)} · `}
+        {words.line}
       </p>
-      <p className="small muted">{words.line}</p>
-      {(readable || back) && (
-        <div className="ac-acts routine-script__acts">
-          {readable && (
-            <Button size="sm" icon="code" onClick={() => setReading(true)}>
-              {t("routines.script.see")}
-            </Button>
-          )}
-          {back && (
-            <Button size="sm" icon="sendBack" onClick={() => setSending(true)}>
-              {t(script.status === "shadow" ? "routines.script.stopTest" : "routines.script.undo")}
-            </Button>
-          )}
-        </div>
-      )}
-      {readable && (
+      {read && (
         <ScriptCode routine={r} title={title} summary={script.summary} open={reading} onOpenChange={setReading} />
       )}
       {back && (
@@ -97,42 +109,12 @@ function ScriptState({
           routine={r}
           title={title}
           agent={agent}
-          testing={script.status === "shadow"}
+          testing={back === "stopTest"}
           open={sending}
           onOpenChange={setSending}
         />
       )}
-    </>
-  );
-}
-
-/**
- * "Pode virar hábito", off by default while habits are tried out: on, a later run may ask its agent for one; off, its
- * habit stops at once (tested or doing the runs) and its agent does every run, never asked. The line under it says
- * what turning it on lets the agent do.
- */
-function HabitSwitch({ routine: r, allowed, agent }: { routine: Routine; allowed: boolean; agent: string }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const toast = useToast();
-  const action = useRoutineAction(org.id);
-  return (
-    <SettingRow
-      id={`routine-habit-${r.id}`}
-      title={t("routines.script.allow")}
-      sub={t("routines.script.allowLine", { name: agent })}
-    >
-      <Switch
-        checked={allowed}
-        disabled={action.isPending}
-        onCheckedChange={(on) =>
-          action.mutate(
-            { type: "update", id: r.id, patch: { scriptsAllowed: on } },
-            { onError: (error) => toast.show(errorText(t, error), "error") },
-          )
-        }
-      />
-    </SettingRow>
+    </DetailsSection>
   );
 }
 

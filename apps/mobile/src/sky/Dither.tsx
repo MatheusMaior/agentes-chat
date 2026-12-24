@@ -45,7 +45,7 @@ export interface DitherProps {
   clear?: boolean;
   /** The drawing's width, from the UI thread, when it changes faster than a layout should (the canvas stays). */
   liveWidth?: SharedValue<number>;
-  /** The `pill` drawing's `work` uniform, from the UI thread: 0 at rest, 1 working. */
+  /** The `pill` and `ripples` drawings' `work` uniform, from the UI thread: 0 at rest, 1 working (speaking). */
   liveWork?: SharedValue<number>;
   style?: StyleProp<ViewStyle>;
 }

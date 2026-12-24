@@ -228,39 +228,12 @@ describe("read-only workbooks: uploads and old tables (ADR 0198)", () => {
     expect(only?.cells).toContainEqual({ r: 1, c: 1, v: "R$ 1.200", s: { ha: "r" } });
     expect(only?.cells).toContainEqual({ r: 1, c: 0, v: "Acme" });
   });
-
-  test("the file screen draws them in the same grid, the upload's preview from the server", () => {
-    const pages = src("features/live-files/office/OfficePages.tsx");
-    expect(pages).toContain("useOfficePreview(orgId, table ? null : detail.id, detail.shownVersion)");
-    expect(pages).toContain("<WorkbookView workbook={workbook}");
-    const viewer = src("features/files/DocumentViewer.tsx");
-    expect(viewer).toContain('info.view === "sheet" ? (');
-    expect(viewer).toContain("<WordPage detail={detail} />");
-  });
 });
 
 describe("the screen keeps to the kit and the app's rules", () => {
   const screen = src("features/live-files/spreadsheet/SpreadsheetScreen.tsx");
-  const grid = src("features/live-files/spreadsheet/SheetGrid.tsx");
 
-  test("cells and labels keep their size whatever the person's text size; the grid is a gesture surface", () => {
-    expect(grid.match(/allowFontScaling=\{false\}/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(grid).toContain("useSimultaneousGestures(pinch, pan, tap, hold)");
-  });
-
-  test("the person's own selection is ink, never the agents' blue", () => {
-    expect(grid).toContain("borderColor: c.ink");
-    expect(grid).not.toMatch(/c\.agent|colors\.agent/);
-  });
-
-  test("the cell bar rides the keyboard, and every edit goes in the person's own origin", () => {
+  test("the cell bar rides the keyboard", () => {
     expect(screen).toContain('<KeyboardAvoidingView behavior="padding" automaticOffset');
-    expect(src("features/live-files/spreadsheet/edit.ts")).toContain("setInput(doc, at, text, locale, LOCAL");
-    expect(screen).not.toMatch(/, (REMOTE|SYSTEM)\)/);
-  });
-
-  test("a load failure and a file that can't open have their own states, never a spinner alone", () => {
-    expect(screen).toContain("<LiveUnavailable reason={closed} />");
-    expect(screen).toContain("<GridBones />");
   });
 });

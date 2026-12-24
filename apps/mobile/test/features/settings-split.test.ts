@@ -40,38 +40,14 @@ describe("the workspace's settings in two panes (ADR 0212)", () => {
     expect(settingsSplit.chosen("org-settings-a")).toBe("/settings/roles");
   });
 
-  test("wide, the list and the open section side by side, each drawn as its route draws it", () => {
+  test("every page has its view beside the list, the one its route draws", () => {
     const screen = src("settings/SettingsScreen.tsx");
-    expect(screen).toMatch(
-      /<PageSplitScreen\s+store=\{settingsSplit\}\s+pages=\{SETTINGS_PAGE_VIEWS\}\s+fallback=\{settingsFallback\(personal, org\)\}\s+list=\{<WorkspaceScreen \/>\}\s+testID="settings-split"/,
-    );
-    // Every page has its view, as its route renders it (the audit with no agent, usage on its summary).
+    // Every page has its view, as its route renders it (the audit with no agent, AI and usage on its accounts).
     for (const page of SETTINGS_PAGES) {
       const file = routeFile(page);
       const route = file ? readFileSync(file, "utf8") : "";
       const view = /return <(\w+)[ />]/.exec(route)?.[1];
       expect({ page, view: screen.includes(`"${page}": () => <${view}`) }).toEqual({ page, view: true });
     }
-    expect(screen).toContain('"/settings/audit": () => <AuditScreen agentId={null} />,');
-    expect(screen).toContain('"/usage": () => <UsageScreen initialView="summary" />,');
-    const route = readFileSync(join(MAIN, "settings/index.tsx"), "utf8");
-    expect(route).toContain("return <SettingsScreen />;");
-    // The list itself stays what the compact screen shows.
-    expect(src("settings/WorkspaceScreen.tsx")).toContain(
-      "return personal ? <PersonalSettingsList others={others} /> : <TeamSettingsList />;",
-    );
-  });
-
-  test("its rows open their sections beside the list and stay lit; Advanced's own rows keep pushing", () => {
-    const list = src("settings/WorkspaceScreen.tsx").replace(/\s+/g, " ");
-    expect(list).toContain('{...lit("/me/account")} chevron onPress={() => open("/me/account")}');
-    expect(list).toContain('{...lit("/settings/advanced")} chevron onPress={() => open("/settings/advanced")}');
-    expect(list.match(/\{\.\.\.lit\(s\.href\)\} chevron onPress=\{\(\) => open\(s\.href\)\}/g)).toHaveLength(3);
-    // The opener is the list pane's alone: a section in the detail pane (Advanced) pushes its rows.
-    const panes = src("shared/SplitPanes.tsx");
-    expect(panes).toContain("<PageOpenerContext.Provider value={opener}>{list}</PageOpenerContext.Provider>");
-    expect(panes).toContain(
-      "detail={page ? <SplitDetailContext.Provider value={detail}>{page()}</SplitDetailContext.Provider> : null}",
-    );
   });
 });

@@ -25,6 +25,7 @@ export function AddPasswordDialog({ open, onClose }: { open: boolean; onClose: (
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [reauth, setReauth] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const me = qc.getQueryData<Me | null>(keys.me);
   // An account with a password: a new one in its place (ADR 0158). Only `false` means none, as on its Sua conta row.
   const replaces = me?.user.hasPassword !== false;
@@ -33,6 +34,7 @@ export function AddPasswordDialog({ open, onClose }: { open: boolean; onClose: (
     setPassword("");
     setError(null);
     setReauth(false);
+    setSigningIn(false);
   }, [open]);
   const save = useMutation({
     mutationFn: () => api.account.addPassword(password),
@@ -66,7 +68,7 @@ export function AddPasswordDialog({ open, onClose }: { open: boolean; onClose: (
           if (ok && !save.isPending) save.mutate();
         }}
       >
-        <Locked when={save.isPending}>
+        <Locked when={save.isPending || signingIn}>
           <DialogBody>
             <Field label={t("shell.addPasswordLabel")} id="add-password">
               <Input
@@ -82,11 +84,21 @@ export function AddPasswordDialog({ open, onClose }: { open: boolean; onClose: (
           </DialogBody>
         </Locked>
         <DialogFooter>
-          <Button type="button" onClick={onClose}>
+          <Button type="button" onClick={onClose} disabled={signingIn}>
             {t("common.cancel")}
           </Button>
           {reauth ? (
-            <Button type="button" variant="primary" onClick={() => void signInAgain()}>
+            <Button
+              type="button"
+              variant="primary"
+              loading={signingIn}
+              disabled={signingIn}
+              onClick={() => {
+                setSigningIn(true);
+                // It stays pressed until the window leaves for the sign-in (the app's, or the sign-in page).
+                signInAgain().catch(() => setSigningIn(false));
+              }}
+            >
               {t("proof.signInButton")}
             </Button>
           ) : (

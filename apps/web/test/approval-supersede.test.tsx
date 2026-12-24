@@ -81,6 +81,41 @@ describe("an approval the agent asked for again", () => {
     (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
   });
 
+  test("asked again on a card of its own: the old card says it was replaced, the one to decide is the newest", async () => {
+    const state = replaced();
+    const card = state.messages.find((m) => m.id === "msg-card");
+    if (!card) throw new Error("no card");
+    // The agent said something in between, then asked again: its new card comes last.
+    state.messages.push(
+      {
+        ...card,
+        id: "msg-between",
+        body: "Ajustei o texto.",
+        meta: {},
+        createdAt: new Date(Date.now() - 2 * 60_000).toISOString(),
+      },
+      {
+        ...card,
+        id: "msg-card-new",
+        meta: { ...card.meta, approvalId: "ap-new" },
+        createdAt: new Date(Date.now() - 60_000).toISOString(),
+      },
+    );
+    const fresh = state.approvals.find((a) => a.id === "ap-new");
+    if (fresh) fresh.messageId = "msg-card-new";
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(4);
+    await act(async () => r.sockets.last().open());
+    const rows = [...document.querySelectorAll("[data-message-id]")].map((el) => el.getAttribute("data-message-id"));
+    expect(rows.indexOf("msg-card-new")).toBeGreaterThan(rows.indexOf("msg-card"));
+    const old = document.querySelector('[data-message-id="msg-card"]') as HTMLElement;
+    expect(old.querySelector('[data-status="pending"]')).toBeNull();
+    expect(old.textContent).toContain("Substituída pela versão abaixo");
+    const latest = document.querySelector('[data-message-id="msg-card-new"]') as HTMLElement;
+    expect(within(latest).getByRole("button", { name: "Recusar" })).toBeTruthy();
+    (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+  });
+
   test("worst case: an unbreakable subject, long addresses and mixed scripts wrap inside the message", async () => {
     const state = seedState();
     const [merge] = state.approvals;

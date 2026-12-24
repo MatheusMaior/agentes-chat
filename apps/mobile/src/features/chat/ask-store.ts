@@ -57,6 +57,8 @@ const NO_DOCK: DockState = { entries: [], front: null, folded: false, flash: 0 }
 export interface AwayAsk {
   ask: PendingAsk;
   more: number;
+  /** Supplied by the screen when the matching progress card is also loaded here. */
+  workTitle?: string;
 }
 
 /** What the screen measures of a request's card: where it sits in the window (a React Native view has it). */

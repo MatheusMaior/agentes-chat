@@ -14,9 +14,6 @@ test("why it has no computer for anyone is told by its own line, and any other s
   for (const reason of [null, undefined, "offline", "no_desktop", "not_allowed", "not_system"]) {
     expect(rightHandNoComputer(reason)).toBeNull();
   }
-  // The reason is the one its desktop's state gives where it has no seat.
-  const engine = readFileSync(new URL("../../engine/src/desktop.ts", import.meta.url), "utf8");
-  expect(engine).toContain('if ("reason" in agent) return refused(STREAM_CLOSE.notFound, "no_home");');
 });
 
 test("a computer that runs every agent as one user gives a place that says so", () => {

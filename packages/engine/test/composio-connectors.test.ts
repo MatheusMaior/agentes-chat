@@ -38,12 +38,14 @@ import {
   meterComposio,
   missingConnectors,
   openEnded,
+  pendingConnectors,
   postPersonMessage,
   reconcileComposioConnectors,
   revokeConnection,
   saveCustomTools,
   syncCustomTools,
   type ToolContext,
+  type UnlistedWhy,
   ValidationError,
   withComposio,
 } from "../src";
@@ -787,6 +789,29 @@ describe("tools through Composio", () => {
       JSON.stringify({ type: "account.expired", connectedAccountId: code }),
     );
     expect(await row()).toMatchObject({ status: "needs_reconnect", lastError: "composio_expired" });
+  });
+
+  test("a granted account whose sign-in stopped working is named so in the prompt, never as not enabled", async () => {
+    const w = await world();
+    const { connection } = await w.connect("ana@acme.com");
+    const source = createConnectorToolSource({ ...w.deps, artifacts: f.artifactDeps });
+    const ctx = await runOf(f);
+    const ready = await source.tools(ctx);
+    expect(ready.length).toBeGreaterThan(0);
+    await f.db
+      .update(schema.connectorConnections)
+      .set({ status: "needs_reconnect" })
+      .where(eq(schema.connectorConnections.id, connection.id));
+    const unlisted = new Map<string, UnlistedWhy>();
+    const listed = await source.tools({ ...ctx, unlistedConnection: (id, why) => unlisted.set(id, why) });
+    expect(listed).toEqual([]);
+    expect(unlisted.get(connection.id)).toBe("sign_in");
+    const [drive] = await pendingConnectors(f.db, f.org.id, new Set(), { agentId: ctx.agentId, unlisted });
+    expect(drive?.reason).toContain("enabled for you, but its sign-in stopped working");
+    // Taken off the agent, it says so instead.
+    await f.db.delete(schema.agentScopes).where(eq(schema.agentScopes.connectionId, connection.id));
+    const [off] = await pendingConnectors(f.db, f.org.id, new Set(), { agentId: ctx.agentId, unlisted });
+    expect(off?.reason).toContain("the tools were not enabled for you");
   });
 
   test("calls count per workspace and month before they are made: at the cap nothing reaches Composio, admins hear it once", async () => {

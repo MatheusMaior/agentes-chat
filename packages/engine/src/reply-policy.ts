@@ -123,7 +123,7 @@ export interface ReplyPolicy {
 
 /** The prompt block of a run woken to answer what was passed on to its ended background work (`passedOnAsks`). */
 export const WHY_PASSED_ON =
-  "# Why you were called\nYour background work ended, and people's messages were passed on to it while it ran: the current message quotes each one with its id. None of them is answered yet. Answer each one in this conversation: do what it asks and say what came of it, start the work it needs, or say you won't and why. pass is refused until each has your answer.";
+  "# Why you were called\nYour background work ended, and people's messages were passed on to it while it ran: the current message quotes each one with its id. Address what is still open in one reply here. Do not repeat the report. For each request, do what it asks and say what came of it, start the work it needs, or say you won't and why. pass is refused until each has your answer.";
 
 /** The ids of the messages a `work_follow_up` notice quotes (`followUpWork`); none for any other trigger. */
 export function passedOnAsks(trigger: Pick<Message, "meta"> | null | undefined): string[] {

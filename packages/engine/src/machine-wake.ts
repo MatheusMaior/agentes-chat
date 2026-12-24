@@ -229,10 +229,13 @@ export async function machineActivity(
         or exists (select 1 from ${browserHandoffs}
           where ${browserHandoffs.orgId} = ${orgId} and ${browserHandoffs.machineId} = ${id}
             and ${browserHandoffs.status} = 'active')`,
-      // Agent by agent, on the (org_id, agent_id, created_at) indexes.
-      runAt: sql<Date | null>`(select max(coalesce(r.finished_at, r.updated_at)) from ${agents} a
-        join ${agentRuns} r on r.org_id = a.org_id and r.agent_id = a.id and r.created_at > ${since}
-        where a.org_id = ${orgId})`.mapWith(at),
+      // The last run finished and the active ones (a run has `finished_at` once it isn't active), each on its own partial
+      // index: never every run of the window, thousands in a busy workspace.
+      runAt: sql<Date | null>`greatest(
+        (select max(r.finished_at) from ${agentRuns} r where r.org_id = ${orgId} and r.finished_at > ${since}),
+        (select max(r.updated_at) from ${agentRuns} r where r.org_id = ${orgId} and r.created_at > ${since}
+          and r.status in ('queued', 'running', 'waiting_approval', 'waiting_input')))`.mapWith(at),
+      // Agent by agent, on the (org_id, agent_id, created_at) index.
       taskAt: sql<Date | null>`(select max(t.updated_at) from ${agents} a
         join ${machineTasks} t on t.org_id = a.org_id and t.agent_id = a.id and t.created_at > ${since}
         where a.org_id = ${orgId} and t.machine_id = ${id})`.mapWith(at),

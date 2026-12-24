@@ -260,6 +260,7 @@ function resultOf(token: string, r: Partial<PushResult>): PushResult {
     ok: false,
     unregistered: r.unregistered === true,
     ...(r.unregistered === true ? {} : { retryable: r.retryable === true }),
+    ...(typeof r.status === "number" ? { status: r.status } : {}),
     error: typeof r.error === "string" ? r.error : "error",
   };
 }
@@ -304,6 +305,8 @@ function relayMessageOf(m: PushMessage) {
     ...(m.from ? { from: m.from } : {}),
     // A call that rings, on Android's calls channel (ADR 0298). A relay from before it sends it as any other push.
     ...(m.platform === "android" && m.ring ? { ring: true } : {}),
+    // How long it is kept for a phone that is away. A relay from before it keeps it a day.
+    ...(m.ttlSeconds ? { ttlSeconds: m.ttlSeconds } : {}),
   };
 }
 

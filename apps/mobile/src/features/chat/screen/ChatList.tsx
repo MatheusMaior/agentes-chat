@@ -28,10 +28,12 @@ import Animated, {
 } from "react-native-reanimated";
 import { useStillWhileScrolling } from "@/agent/live";
 import { StickerStageContext } from "@/agent/StickerCanvas";
+import { chatOpenShown } from "@/lib/perf";
 import { chatShown, markChatOpening, noteChatOpening, noteChatOpeningValue, PERF_BENCH } from "@/lib/perf-bench";
 import { useScreenReaderOn } from "@/lib/screen-reader";
-import { Text } from "@/ui";
+import { ProviderLogo, Text } from "@/ui";
 import { chatScrollAnchor } from "@/ui/EdgeBlur";
+import { SPACE } from "@/ui/rhythm";
 import { AgentSetupIntro } from "../../agents/setup/SetupCard";
 import { BrowserCard, BrowserRunCard } from "../../browser/BrowserCard";
 import { CodeOrigin } from "../../coding/Origin";
@@ -53,6 +55,7 @@ import { EventLine } from "../EventLine";
 import { IssueTakenLine } from "../issue-work";
 import { dayInView } from "../logic";
 import { RowLookContext, useRhythm } from "../look";
+import { MessageRow } from "../MessageRow";
 import { stickerRowsOnScreen } from "../media";
 import { PinnedLines } from "../PinsSheet";
 import { peekAgentOf } from "../peek";
@@ -322,6 +325,7 @@ export function useListPlacement({
       listShown.value = duration ? withTiming(1, { duration }) : 1;
       listPlaced.set(true);
       watchList();
+      chatOpenShown();
       // Measuring builds only: how long it took to show, and a scripted scroll when a bench link asked (`perf-bench`).
       if (PERF_BENCH) chatShown(listRef.current);
     };
@@ -532,8 +536,8 @@ export function useListPlacement({
     setReadHold,
   ]);
 
-  // Opened with something unread that isn't at its end: a reply in a thread, one link under its root, maybe far
-  // above. That root comes into view, flashed, instead of an end with nothing new (as on the web). Once, with what
+  // Opened with something unread that isn't at its end: a reply in a thread, one link under its root in the latest
+  // page. That root comes into view, flashed, instead of an end with nothing new (as on the web). Once, with what
   // was unread on opening; never over a message the screen was asked to open at, nor when asked for its end.
   const openedUnread = useRef<{ count: number; at: string | null | undefined } | undefined>(undefined);
   if (openedUnread.current === undefined && (channel || dm))
@@ -550,7 +554,8 @@ export function useListPlacement({
     threadLanded.current = true;
     if (opened.count === 0) return;
     const root = unreadThreadRootId(
-      list.filter((m) => !m.threadId),
+      // The latest page alone: older pages kept from an earlier visit would let a long-read root qualify.
+      (top.data ?? []).filter((m) => !m.threadId),
       // A thread made from a range has no root in the conversation (its marker stands there).
       (channelThreads.data?.threads ?? []).filter((x) => !x.context),
       opened.at,
@@ -566,7 +571,7 @@ export function useListPlacement({
     channelThreads.isSuccess,
     channelThreads.isFetching,
     channelThreads.data,
-    list,
+    top.data,
     meId,
     seekQuietly,
   ]);
@@ -942,15 +947,31 @@ export function ChatList({
           return <FileOrigin artifactId={item.artifactId} kind={item.fileKind} />;
         case "codeOrigin":
           return <CodeOrigin sessionId={item.sessionId} />;
+        case "codingRequest":
+          return <MessageRow message={item.message} grouped={false} meId={meId} readOnly inThread />;
+        case "codingProgress":
+          return (
+            <View style={[cardRow, styles.codingProgress]} accessibilityLiveRegion="polite">
+              <ProviderLogo id={item.provider} size="xs" />
+              <Text variant="footnote" tone="muted" style={{ flexShrink: 1 }}>
+                {item.text}
+              </Text>
+            </View>
+          );
         case "wait":
           return <QueueWaitRow channelId={channelId} wait={item.wait} />;
         case "unseen":
           return <UnseenLine />;
         case "browser": {
-          const agentId = item.run ? item.run.agentId : item.handoff.agentId;
           return (
             <Animated.View entering={isFresh(item.key) ? ENTER : undefined} style={cardRow}>
-              {item.run ? <BrowserRunCard run={item.run} /> : <BrowserCard agentId={agentId} handoff={item.handoff} />}
+              {item.run ? (
+                <BrowserRunCard run={item.run} />
+              ) : item.handoff ? (
+                <BrowserCard agentId={item.handoff.agentId} handoff={item.handoff} />
+              ) : (
+                <BrowserCard agentId={item.captcha.agentId} runId={item.captcha.runId} />
+              )}
             </Animated.View>
           );
         }
@@ -981,6 +1002,7 @@ export function ChatList({
                 fold={consultFolds.get(item.message.id)}
                 talk={item.talk}
                 gap={item.afterLine ? rhythm.part : rhythm.turn}
+                canWrite={canReply}
               />
             );
           // An agent took an issue made from this conversation: one quiet line, not a voice.
@@ -1282,6 +1304,7 @@ function DayPill({ day, ...pill }: Omit<ComponentProps<typeof DatePill>, "day"> 
 const styles = StyleSheet.create({
   // Under the agent's words, like a card on its message.
   browserRow: { paddingRight: 16 },
+  codingProgress: { flexDirection: "row", alignItems: "center", gap: SPACE[2] },
   grow: { flex: 1 },
   day: { alignSelf: "center", textAlign: "center", fontWeight: "600" },
   dayAt: { fontWeight: "400" },

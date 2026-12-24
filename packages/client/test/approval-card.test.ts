@@ -98,12 +98,21 @@ test("a routine group's rows: one agent's requests that read the same are one ro
   // Ten of one kind by one agent: one row with how many. What ten hold is too much to say under it.
   const ten = Array.from({ length: 10 }, (_, i) => page(String(i)));
   expect(digestRows(ten, titleOf, detailOf)).toEqual({
-    rows: [{ id: "0", title: "Create page", agentId: "agent-ada", count: 10, detail: "" }],
+    rows: [{ id: "0", title: "Create page", agentId: "agent-ada", count: 10, detail: "", why: null }],
     hidden: 0,
     folds: false,
   });
   // Up to three are said whole.
   expect(digestRows(ten.slice(0, 3), titleOf, detailOf).rows[0]?.detail).toBe("Note 0, Note 1, Note 2");
+  const reasons = [
+    page("a", { why: "For the team" }),
+    page("b", { why: "For the client" }),
+    page("c", { why: "For  the team" }),
+  ];
+  expect(digestRows(reasons, titleOf, detailOf).rows.map((r) => [r.why, r.count])).toEqual([
+    ["For the team", 2],
+    ["For the client", 1],
+  ]);
   // Another agent's, or another title, keeps its own row.
   const mixed = [page("a"), page("b", { agentId: "agent-theo" }), page("c", { title: "Update page" }), page("d")];
   expect(digestRows(mixed, titleOf, detailOf).rows.map((r) => [r.id, r.count, r.detail])).toEqual([

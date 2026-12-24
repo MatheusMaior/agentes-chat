@@ -3,6 +3,8 @@ import {
   type BrowserCaptchaApplyRequest,
   type BrowserCaptchaDescriptor,
   type BrowserCaptchaKind,
+  CAPTCHA_FORM_LIMITS,
+  type CaptchaFormSummary,
   isObject,
   type MachineReplies,
 } from "@agenteschat/adapters/machine-protocol";
@@ -28,6 +30,37 @@ export interface CaptchaObservation {
   providerFrameId: string | null;
   providerLoaderId: string | null;
   descriptor: BrowserCaptchaDescriptor;
+  /** The widget's form as detected; null when it has none a summary can describe (nothing will be sent). */
+  form: CaptchaFormSummary | null;
+  /**
+   * Where the widget shows, read and never written: its box in the page's viewport (`view`), and the viewport's corner
+   * on the screen. None for reCAPTCHA v3, which has nothing to see.
+   */
+  shown?: { box: { x: number; y: number; width: number; height: number }; view: { width: number; height: number } };
+  corner?: { x: number; y: number };
+}
+
+/** The provider frame's box, the viewport and its corner on the screen (as `VIEWPORT_ON_SCREEN` reads it). */
+const WIDGET_BOX = `function() {
+  const r = this.getBoundingClientRect();
+  return [r.left, r.top, r.width, r.height, innerWidth, innerHeight, screenX + (outerWidth - innerWidth) / 2, screenY + outerHeight - innerHeight - (outerWidth - innerWidth) / 2];
+}`;
+
+/** Where a provider frame shows, from its `WIDGET_BOX` answer; nothing for one that isn't in view. */
+async function whereShown(page: Cdp, objectId: string): Promise<Pick<CaptchaObservation, "shown" | "corner">> {
+  const read = await page
+    .call("Runtime.callFunctionOn", { objectId, functionDeclaration: WIDGET_BOX, returnByValue: true })
+    .catch(() => null);
+  const v = isObject(read?.result) && Array.isArray(read.result.value) ? read.result.value : [];
+  const [x, y, width, height, vw, vh, cx, cy] = Array.from({ length: 8 }, (_, i) =>
+    typeof v[i] === "number" && Number.isFinite(v[i]) ? (v[i] as number) : Number.NaN,
+  ) as [number, number, number, number, number, number, number, number];
+  if (![x, y, width, height, vw, vh].every(Number.isFinite) || width < 1 || height < 1 || vw < 1 || vh < 1) return {};
+  if (x + width <= 0 || y + height <= 0 || x >= vw || y >= vh) return {};
+  return {
+    shown: { box: { x, y, width, height }, view: { width: vw, height: vh } },
+    ...(Number.isFinite(cx) && Number.isFinite(cy) ? { corner: { x: cx, y: cy } } : {}),
+  };
 }
 
 interface Frame {
@@ -159,18 +192,114 @@ const DISCOVER_SCRIPT = String.raw`(() => {
   .replace("__V3_SITEKEYS__", `(${V3_SITEKEYS})()`)
   .replace("__V3_ACTION__", `(${V3_ACTION})()`);
 
-const WRITE_RESPONSE = `function(token) {
+/** A form's submit controls, in its order: what a summary lists and what a chosen index names. */
+const SUBMITS = `(form) => [...form.elements].filter((e) => (e.tagName === 'BUTTON' || e.tagName === 'INPUT') && (e.type === 'submit' || e.type === 'image'))`;
+
+/**
+ * Payment providers whose card fields are frames of their own (hosted fields, as most card forms are now): the card
+ * number is typed there, never in one of the form's elements, so a frame from one of these hosts makes a card form.
+ * ponytail: the common providers only; another one's form counts as a card form through its `cc-*` fields alone. Add
+ * its host when one shows up.
+ */
+const CARD_FRAME_HOSTS = String.raw`/(^|\.)(stripe\.com|braintreegateway\.com|braintree-api\.com|adyen\.com|checkout\.com|squarecdn\.com|squareup\.com|paypal\.com|recurly\.com|chargebee\.com|spreedly\.com|mollie\.com|cybersource\.com|authorize\.net|worldpay\.com|shopifyinc\.com|razorpay\.com|mercadopago\.com|paddle\.com)$/i`;
+
+/**
+ * The structure of the form a challenge belongs to, never a field's value: what the decision to send it reads, and what
+ * binds that decision (its JSON is hashed). Null: no live form, or more submit controls than a summary lists.
+ */
+export const FORM_SUMMARY = String.raw`(form) => {
+  if (!form || !form.isConnected || form.tagName !== 'FORM') return null;
+  const cut = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, ${CAPTCHA_FORM_LIMITS.label});
+  // A label wrapping its field would also give a textarea's text and a select's options: its own words only.
+  const labelOf = (l) => {
+    if (!l) return '';
+    const own = l.cloneNode(true);
+    own.querySelectorAll('input, select, textarea, button').forEach((n) => n.remove());
+    return own.textContent;
+  };
+  const where = (raw) => {
+    try {
+      const u = new URL(raw, document.baseURI);
+      return u.protocol === 'https:' || u.protocol === 'http:' ? u.origin + u.pathname : '';
+    } catch { return ''; }
+  };
+  const cardFrame = (f) => {
+    try {
+      const src = f.getAttribute('src');
+      return !!src && ${CARD_FRAME_HOSTS}.test(new URL(src, document.baseURI).hostname);
+    } catch { return false; }
+  };
+  const submits = (${SUBMITS})(form);
+  if (submits.length > ${CAPTCHA_FORM_LIMITS.submits}) return null;
+  const fields = [...form.elements]
+    .filter((e) => !submits.includes(e) && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(e.tagName) && e.type !== 'hidden')
+    .slice(0, ${CAPTCHA_FORM_LIMITS.fields})
+    .map((e) => ({
+      type: cut(e.type || e.tagName.toLowerCase()).slice(0, 32),
+      label: cut(labelOf(e.labels && e.labels[0]) || e.getAttribute('aria-label') || e.getAttribute('placeholder') || e.getAttribute('name')),
+    }));
+  const method = String(form.getAttribute('method') || 'get').toLowerCase();
+  return {
+    method: method === 'post' || method === 'dialog' ? method : 'get',
+    action: where(form.getAttribute('action') || document.baseURI),
+    fields,
+    submits: submits.map((e) => {
+      const own = e.getAttribute('formaction');
+      return {
+        label: cut(e.tagName === 'INPUT' ? (e.type === 'image' ? e.getAttribute('alt') : e.value) || e.getAttribute('aria-label') : e.textContent || e.getAttribute('aria-label')),
+        enabled: !e.disabled,
+        ...(own ? { action: where(own) } : {}),
+      };
+    }),
+    cardFields:
+      [...form.elements].some((e) => /(^|\s)cc-/.test(e.getAttribute('autocomplete') || '')) ||
+      [...form.querySelectorAll('iframe')].some(cardFrame),
+  };
+}`;
+
+/**
+ * Sends `form` once through the chosen control, while its summary is still the one hashed (`expected`, its JSON):
+ * `form` when the form changed or the control can't send it, else whether it went. `write` runs between the check and
+ * the submission. Compared field by field, not by `JSON.stringify`: in the page's own world (reCAPTCHA v3) a library
+ * may have changed how it serializes.
+ */
+export const SEND_CHOSEN = `(form, expected, control, write) => {
+  const same = (a, b) => {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every((k) => Object.prototype.hasOwnProperty.call(b, k) && same(a[k], b[k]));
+  };
+  if (!form || !same((${FORM_SUMMARY})(form), JSON.parse(expected))) return 'form';
+  const submitter = control === null ? null : (${SUBMITS})(form)[control];
+  if (control === null ? (${SUBMITS})(form).length !== 0 : !submitter || submitter.disabled) return 'form';
+  if (!write()) return false;
+  if (submitter && (!submitter.isConnected || submitter.disabled || submitter.form !== form)) return 'form';
+  if (submitter) form.requestSubmit(submitter);
+  else form.requestSubmit();
+  return true;
+}`;
+
+/** Writes the artifact, then sends the field's own form once through the chosen control. */
+const WRITE_AND_SUBMIT = `function(token, expected, control) {
   if (!this || !/^(TEXTAREA|INPUT)$/.test(this.tagName) || !this.isConnected) return false;
-  const proto = this.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
-  setter.call(this, token);
-  this.dispatchEvent(new Event('input', { bubbles: true }));
-  this.dispatchEvent(new Event('change', { bubbles: true }));
-  return this.isConnected && this.value === token;
+  const field = this;
+  return (${SEND_CHOSEN})(field.form, expected, control, () => {
+    const proto = field.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(field, token);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+    return field.isConnected && field.value === token;
+  });
+}`;
+
+/** A field the target emptied or replaced, or a form it removed: the page answered without a new document. */
+const ANSWERED = `function() {
+  return !this.isConnected || (/^(TEXTAREA|INPUT)$/.test(this.tagName) && this.value === '');
 }`;
 
 /** The main-world call returns before the site's async submit handler consumes the artifact. It is restored at once. */
-const APPLY_V3 = `function(sitekey, action, token) {
+const APPLY_V3 = `function(sitekey, action, token, expected, control) {
   const execute = this.execute;
   const api = this;
   try {
@@ -179,8 +308,7 @@ const APPLY_V3 = `function(sitekey, action, token) {
       return Promise.resolve(token);
     };
     if (document.forms.length !== 1) return false;
-    document.forms[0].requestSubmit();
-    return true;
+    return (${SEND_CHOSEN})(document.forms[0], expected, control, () => true);
   } catch {
     return false;
   } finally {
@@ -224,6 +352,57 @@ function frameAddress(url: string): string {
   } catch {
     return "";
   }
+}
+
+const short = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max;
+
+/** A summary the page answered, checked against its bounds (never cut: the hash is of what the page said). */
+function formSummary(raw: unknown): { summary: CaptchaFormSummary; json: string } | null {
+  if (!isObject(raw) || !Array.isArray(raw.fields) || !Array.isArray(raw.submits)) return null;
+  const { label } = CAPTCHA_FORM_LIMITS;
+  const ok =
+    (raw.method === "get" || raw.method === "post" || raw.method === "dialog") &&
+    short(raw.action, 2048) &&
+    typeof raw.cardFields === "boolean" &&
+    raw.fields.length <= CAPTCHA_FORM_LIMITS.fields &&
+    raw.fields.every((f) => isObject(f) && short(f.type, 32) && short(f.label, label)) &&
+    raw.submits.length <= CAPTCHA_FORM_LIMITS.submits &&
+    raw.submits.every(
+      (b) =>
+        isObject(b) &&
+        short(b.label, label) &&
+        typeof b.enabled === "boolean" &&
+        (b.action === undefined || short(b.action, 2048)),
+    );
+  if (!ok) return null;
+  const json = JSON.stringify(raw);
+  const fingerprint = createHash("sha256").update(json).digest("hex");
+  return { summary: { fingerprint, ...(raw as Omit<CaptchaFormSummary, "fingerprint">) }, json };
+}
+
+/** The live form of the widget (its response field's, or the page's one form for reCAPTCHA v3), read apart from the page's scripts. */
+async function readForm(page: Cdp, frameId: string, c: Candidate) {
+  if (c.kind !== "recaptcha_v3") {
+    if (!c.response?.objectId) return null;
+    const read = await page.call("Runtime.callFunctionOn", {
+      objectId: c.response.objectId,
+      functionDeclaration: `function() { return (${FORM_SUMMARY})(this.form); }`,
+      returnByValue: true,
+    });
+    return formSummary(isObject(read.result) ? read.result.value : null);
+  }
+  const world = await page.call("Page.createIsolatedWorld", {
+    frameId,
+    worldName: "agentes-captcha-form",
+    grantUniveralAccess: false,
+  });
+  if (typeof world.executionContextId !== "number") return null;
+  const read = await page.call("Runtime.evaluate", {
+    expression: `document.forms.length === 1 ? (${FORM_SUMMARY})(document.forms[0]) : null`,
+    contextId: world.executionContextId,
+    returnByValue: true,
+  });
+  return formSummary(isObject(read.result) ? read.result.value : null);
 }
 
 function candidate(raw: unknown): Candidate | null {
@@ -390,10 +569,13 @@ export async function detectCaptcha(o: {
         providerFrameId: live?.id ?? null,
         providerLoaderId: live?.loaderId ?? null,
         descriptor,
+        form: (await readForm(page, top.id, c))?.summary ?? null,
+        ...(c.providerObjectId ? await whereShown(page, c.providerObjectId) : {}),
       },
     };
-  } catch {
-    return { status: "unsupported", kind: "unknown" };
+  } catch (error) {
+    const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    return { status: "unsupported", kind: "unknown", error: timeout ? "timeout" : "browser" };
   } finally {
     page?.close();
   }
@@ -418,15 +600,74 @@ async function userAgentMatches(page: Cdp, frameId: string, expected?: string): 
   return main && isObject(isolated.result) && isolated.result.value === expected;
 }
 
-/** Refills a visible widget's field, or supplies v3 to its bound submit handler. No artifact reaches the result. */
+/** How long the target gets to answer the one submission, and to finish loading a new document it sends. */
+export interface CaptchaTiming {
+  answerMs: number;
+  settleMs: number;
+  pollMs: number;
+}
+const TIMING: CaptchaTiming = { answerMs: 10_000, settleMs: 1_500, pollMs: 250 };
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const RESTORE_MS = 3_000;
+
+/**
+ * What the target did with the submission, read until it answers or `answerMs` runs out: a new top document
+ * (`navigated`, read once it has loaded and its widgets had `settleMs` to render), the field emptied or the form gone
+ * from the same document (`changed`), or nothing yet (`unchanged`). The old widget is never read as the answer.
+ */
+async function targetAnswer(
+  page: Cdp,
+  documentLoaderId: string,
+  watched: string | null,
+  timing: CaptchaTiming,
+): Promise<NonNullable<MachineReplies["browser.captcha.apply"]["submission"]>> {
+  const end = Date.now() + timing.answerMs;
+  while (Date.now() < end) {
+    await pause(timing.pollMs);
+    const top = flatten(await page.call("Page.getFrameTree").catch(() => null))[0];
+    if (top && top.loaderId !== documentLoaderId) {
+      while (Date.now() < end) {
+        const ready = await page
+          .call("Runtime.evaluate", { expression: "document.readyState", returnByValue: true })
+          .catch(() => null);
+        if (isObject(ready?.result) && ready.result.value === "complete") break;
+        await pause(timing.pollMs);
+      }
+      await pause(timing.settleMs);
+      return "navigated";
+    }
+    if (!watched) continue;
+    const read = await page
+      .call("Runtime.callFunctionOn", { objectId: watched, functionDeclaration: ANSWERED, returnByValue: true })
+      .catch(() => null);
+    if (isObject(read?.result) && read.result.value === true) {
+      await pause(timing.settleMs);
+      return "changed";
+    }
+  }
+  return "unchanged";
+}
+
+/**
+ * Puts the artifact into the widget's form and sends that form once through the control the engine chose for it, under
+ * the provider's user agent when it gave one, then waits for the target's answer. No choice, a changed form or a
+ * control that can't send it refuses before anything is written. No artifact or user agent reaches the result.
+ */
 export async function applyCaptcha(o: {
   bridge: CaptchaBridge;
   observation: CaptchaObservation;
   request: BrowserCaptchaApplyRequest;
   signal?: AbortSignal;
+  timing?: CaptchaTiming;
+  /** The form just went: said before the site's answer is awaited. */
+  onSent?: () => void;
 }): Promise<MachineReplies["browser.captcha.apply"]> {
-  const timeout = AbortSignal.timeout(BRIDGE_MS);
+  const timing = o.timing ?? TIMING;
+  const timeout = AbortSignal.timeout(BRIDGE_MS + timing.answerMs + timing.settleMs);
   let page: Cdp | null = null;
+  let overridden = false;
+  let sent = false;
   try {
     const endpoint = o.bridge.open(o.observation.targetId, o.signal ? AbortSignal.any([o.signal, timeout]) : timeout);
     page = await openCdp(endpoint.wsUrl, endpoint.connect, endpoint.signal ?? timeout);
@@ -470,42 +711,77 @@ export async function applyCaptcha(o: {
     ) {
       return { status: "stale", reason: "widget" };
     }
-    if (d.kind === "recaptcha_v3" && o.request.userAgent) {
+    // The form is sent only through the control chosen for this very form: never one the runner picks itself.
+    const submit = o.request.submit;
+    if (!submit || !o.observation.form) return { status: "refused", reason: "form" };
+    const form = await readForm(page, top.id, c);
+    if (
+      !form ||
+      form.summary.fingerprint !== o.observation.form.fingerprint ||
+      form.summary.fingerprint !== submit.formFingerprint
+    ) {
+      return { status: "stale", reason: "form" };
+    }
+    const chosen = submit.control === null ? null : form.summary.submits[submit.control];
+    if (submit.control === null ? form.summary.submits.length > 0 : !chosen?.enabled) {
+      return { status: "refused", reason: "form" };
+    }
+    if (o.request.userAgent) {
+      overridden = true;
       await page.call("Network.setUserAgentOverride", { userAgent: o.request.userAgent });
     }
     if (!(await userAgentMatches(page, top.id, o.request.userAgent))) {
       return { status: "refused", reason: "user_agent" };
     }
+    let watched: string | null;
     if (d.kind === "recaptcha_v3") {
       const api = await page.call("Runtime.evaluate", { expression: "window.grecaptcha", returnByValue: false });
       const apiId = isObject(api.result) && typeof api.result.objectId === "string" ? api.result.objectId : null;
       if (!apiId) return { status: "refused", reason: "widget" };
+      const element = await page.call("Runtime.evaluate", { expression: "document.forms[0]", returnByValue: false });
+      watched =
+        isObject(element.result) && typeof element.result.objectId === "string" ? element.result.objectId : null;
       const written = await page.call("Runtime.callFunctionOn", {
         objectId: apiId,
         functionDeclaration: APPLY_V3,
-        arguments: [{ value: d.sitekey }, { value: d.action }, { value: o.request.token }],
+        arguments: [
+          { value: d.sitekey },
+          { value: d.action },
+          { value: o.request.token },
+          { value: form.json },
+          { value: submit.control },
+        ],
         returnByValue: true,
         userGesture: false,
       });
-      return isObject(written.result) && written.result.value === true
-        ? { status: "applied" }
-        : { status: "refused", reason: "widget" };
+      sent = isObject(written.result) && written.result.value === true;
+      if (isObject(written.result) && written.result.value === "form") return { status: "stale", reason: "form" };
+    } else {
+      watched = c.response?.objectId ?? null;
+      const written = await page.call("Runtime.callFunctionOn", {
+        objectId: watched,
+        functionDeclaration: WRITE_AND_SUBMIT,
+        arguments: [{ value: o.request.token }, { value: form.json }, { value: submit.control }],
+        returnByValue: true,
+        userGesture: false,
+      });
+      sent = isObject(written.result) && written.result.value === true;
+      if (isObject(written.result) && written.result.value === "form") return { status: "stale", reason: "form" };
     }
-    if (!c.response?.objectId) return { status: "refused", reason: "widget" };
-    const written = await page.call("Runtime.callFunctionOn", {
-      objectId: c.response.objectId,
-      functionDeclaration: WRITE_RESPONSE,
-      arguments: [{ value: o.request.token }],
-      returnByValue: true,
-      userGesture: false,
-    });
-    if (isObject(written.result) && written.result.value === true) return { status: "applied" };
-    return { status: "refused", reason: "widget" };
+    if (!sent) return { status: "refused", reason: "widget" };
+    o.onSent?.();
+    return { status: "applied", submission: await targetAnswer(page, top.loaderId, watched, timing) };
   } catch {
-    return { status: "refused", reason: "unavailable" };
+    // Once the form went, the target has the artifact: what it did with it is unknown, never a refusal.
+    return sent ? { status: "applied", submission: "unchanged" } : { status: "refused", reason: "unavailable" };
   } finally {
-    if (page && o.observation.descriptor.kind === "recaptcha_v3" && o.request.userAgent) {
-      await page.call("Network.setUserAgentOverride", { userAgent: "" }).catch(() => {});
+    // An empty override drops this connection's own; the tab's other DevTools clients keep theirs.
+    // Bounded: a browser that stopped answering must not hold the runner; closing the socket drops the override too.
+    if (page && overridden) {
+      await Promise.race([
+        page.call("Network.setUserAgentOverride", { userAgent: "" }, undefined, true).catch(() => {}),
+        pause(RESTORE_MS),
+      ]);
     }
     page?.close();
   }

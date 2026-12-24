@@ -265,11 +265,7 @@ function GlassPill({
         {/* The same Liquid Glass as the bar's own buttons beside it (iOS 26); the blur and a hairline before. */}
         <Glass liquid intensity={70} style={[styles.pill, closed && styles.pillClosed, { borderColor: colors.line2 }]}>
           {lead ? <View style={styles.lead}>{lead}</View> : null}
-          <Animated.View
-            style={[styles.text, wordsShown]}
-            importantForAccessibility="no-hide-descendants"
-            pointerEvents="none"
-          >
+          <Animated.View style={[styles.text, wordsShown]} aria-hidden pointerEvents="none">
             <WordCutText room={room - chrome} variant="callout" maxFontSizeMultiplier={PILL_MAX} style={styles.title}>
               {title}
             </WordCutText>
@@ -355,7 +351,7 @@ function BarTitle({
         style={[styles.bar, leadGap !== BAR_GAP && { gap: leadGap }]}
       >
         {lead ? <View style={[styles.lead, { width: leadSize }]}>{lead}</View> : null}
-        <View style={styles.barWords} importantForAccessibility="no-hide-descendants">
+        <View style={styles.barWords} aria-hidden>
           <View style={styles.barNameRow}>
             {mark}
             <WordCutText room={words} variant="title2" maxFontSizeMultiplier={PILL_MAX} style={styles.barName}>

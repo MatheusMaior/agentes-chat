@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { cpuName } from "@agenteschat/adapters/host-stats";
+import { CHROME_LINUX_COMMAND } from "@agenteschat/adapters/machine-protocol";
 import { createTerm } from "@agenteschat/setup/src/term";
 import { connections, type DoctorPhone, type DoctorSources, runDoctor } from "../../runner/doctor";
 import { acquireLock } from "../../runner/lock";
@@ -252,6 +253,19 @@ test("doctor: a runner that is this user's systemd unit with linger off says it 
     expect(r.text).not.toContain("log out");
     expect(r.code).toBe(0);
   }
+});
+
+test("doctor: Google Chrome, which the agents' browsers run on: its version, else the way to get it", async () => {
+  const found = await doctor(mac({ chrome: () => ({ version: "159.0.8154.113" }) }, [[]]));
+  expect(found.text).toContain(
+    "◇  Google Chrome 159.0.8154.113\n   The agents' browsers run on it; it updates itself\n",
+  );
+  const macMissing = await doctor(mac({ chrome: () => null }, [[]]));
+  expect(macMissing.code).toBe(1);
+  expect(macMissing.text).toContain("■  Google Chrome isn't installed\n   The runner installs it from Google");
+  const linuxMissing = await doctor(mac({ platform: "linux", chrome: () => null }, [[]]));
+  expect(linuxMissing.text).toContain("Google Chrome isn't installed, so agents have no browser here");
+  expect(linuxMissing.text).toContain(CHROME_LINUX_COMMAND);
 });
 
 test("linger: read from loginctl, turned on when off, unknown when loginctl can't say or there is no user unit", () => {

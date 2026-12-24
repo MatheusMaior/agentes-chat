@@ -101,6 +101,7 @@ import {
 } from "./executors";
 import { readSmallJson, writeJson } from "./json-file";
 import {
+  antigravityUsage,
   checkClaudeSignIn,
   checkClaudeToken,
   codexUsage,
@@ -2407,6 +2408,23 @@ export class AccountManager {
       return this.keepCliKey(login, login.provider, code);
     }
     if (login.provider) return this.keepKey(login, login.provider, code);
+    return this.typeCode(login, code);
+  }
+
+  /**
+   * The code typed in this computer's own app (control `account.code`): it never leaves the computer, so nothing seals
+   * it. Only a CLI's sign-in that waits for a pasted code takes one, never a key.
+   */
+  async localCode(loginId: string, code: string): Promise<void> {
+    const login = this.waiting(loginId);
+    if ((login.kind !== "claude_code" && login.kind !== "antigravity" && login.kind !== "devin") || login.provider) {
+      throw new RunnerError("bad_request", "This sign-in doesn't take a code");
+    }
+    return this.typeCode(login, String(code ?? "").trim());
+  }
+
+  /** A sign-in code handed to the CLI waiting for it, as a terminal sends a paste. */
+  private typeCode(login: Login, code: string) {
     if (!code || code.length > MAX_CODE_CHARS || /[\r\n]/.test(code)) {
       throw new RunnerError("bad_request", "That doesn't look like a sign-in code");
     }
@@ -3374,8 +3392,8 @@ export class AccountManager {
   }
 
   /**
-   * Root's Gemini sign-in for all agents, read once root's own CLI is done in its folder (`cliOps`): the status look
-   * refreshes the file in place, and a read meanwhile could find half of it.
+   * Root's Gemini sign-in for all agents, read once root's own CLI is done in its folder (`cliOps`): the status look and
+   * `/usage` refresh the file in place, and a read meanwhile could find half of it.
    */
   private agySignIn(id: string): Promise<AgySignIn | null> {
     return this.serial(id, async () => agySignInOf(this.dirOf("antigravity", id)), this.cliOps);
@@ -3653,8 +3671,8 @@ export class AccountManager {
       });
     }
     // A token makes model requests only: its usage comes from its turns, or, stuck at its limit, from one check on the
-    // cheapest model the server asked for (`list.recheck`).
-    const shared = this.isShared(target.kind, id);
+    // cheapest model the server asked for (`list.recheck`). Gemini's for all agents is its CLI's own.
+    const shared = this.isShared(target.kind, id) && target.kind !== "antigravity";
     const check = this.tokenChecks.delete(id);
     if (!own && check && shared && target.kind === "claude_code" && this.lentTo(target.kind, id) === null) {
       const token = await tokenOf(target.cwd);
@@ -3677,6 +3695,13 @@ export class AccountManager {
       shared && target.kind === "codex" && codexProbeSafe(target.cwd, (this.opts.now ?? Date.now)());
     if (!own && (this.lentTo(target.kind, id) !== null || (shared && !codexReadable))) return null;
     const probe = { command: this.command(target.kind, Boolean(own)), cwd: target.cwd, env: target.env, ...limits };
+    // The Antigravity CLI answers `/usage` itself in print mode: the plan's quotas and when they refresh. Any CLI that
+    // answers otherwise, or not at all, leaves no reading.
+    if (target.kind === "antigravity") {
+      if (own) return null;
+      const r = await runCli(probe.command, ["-p", "/usage"], probe.env, timeoutMs ?? STATUS_TIMEOUT_MS);
+      return r.status === 0 ? antigravityUsage(r.stdout, "probe") : null;
+    }
     const found = await (target.kind === "codex"
       ? probeCodexUsage(probe, this.usage.get(id))
       : probeClaudeUsage(probe));

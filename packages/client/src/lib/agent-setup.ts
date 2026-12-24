@@ -90,11 +90,15 @@ export function setupResultLine(
   return `${ai} · ${autonomy}`;
 }
 
+/** An agent's line with the computer the setup gives it, where it had none. */
+export const withComputer = (t: TFunction, r: AgentSetupResult | undefined, line: string) =>
+  r?.computer ? `${line} · ${t("agentPage.work.brain.copy.computer", { computer: r.computer.name })}` : line;
+
 function aiLine(t: TFunction, r: AgentSetupResult, o: { now: string; owner?: string | null | undefined }): string {
   const p = r.params ?? {};
   if (r.status === "same") return t("agentPage.work.brain.copy.same");
   if (r.status === "applied") {
-    if (!r.keeps) return t("agentPage.work.brain.copy.now", { brain: o.now });
+    if (!r.keeps) return withComputer(t, r, t("agentPage.work.brain.copy.now", { brain: o.now }));
     return r.keeps.account
       ? t("agentPage.work.brain.copy.keeps", { account: r.keeps.account })
       : t("agentPage.work.brain.copy.keepsOwn");

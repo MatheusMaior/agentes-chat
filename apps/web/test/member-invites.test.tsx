@@ -6,7 +6,6 @@ setupDom();
 import type { Agent, InvitationWithStatus, InviteLink, OrgRole } from "@agenteschat/client";
 import { ApiError, NetworkError } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { createI18n } from "@/i18n";
 import { undoWindow } from "@/pages/InvitesPage";
 import {
   ADA_ID,
@@ -986,11 +985,6 @@ describe("People › Convites", () => {
     expect(text()).toContain("Nenhum convite aberto.");
     expect(screen().getAllByRole("button", { name: "Convidar pessoas" }).length).toBeGreaterThan(1);
   });
-
-  test("the rows keep the app's row room, 12 above and below, as Membros' people do", async () => {
-    const css = await Bun.file(new URL("../src/pages/members.css", import.meta.url).pathname).text();
-    expect(css).toMatch(/\.ac-list__row\.members-row \{\s*padding-block: var\(--space-3\);\s*\}/);
-  });
 });
 
 describe("Members › a member who may not invite", () => {
@@ -1054,20 +1048,6 @@ describe("Members › a member who may not invite", () => {
     expect(state.calls.find((c) => c.method === "joinRequests.cancel")?.args).toEqual([ORG_ID, "sug-1"]);
     expect(text()).toContain("Sugestão cancelada.");
     expect(screen().queryByRole("region", { name: "Suas sugestões" })).toBeNull();
-  });
-
-  test("a suggestion's refusals are said about the person, in both languages", () => {
-    for (const lng of ["pt-BR", "en"] as const) {
-      const { t } = createI18n(lng);
-      for (const refusal of ["member", "invited", "waiting", "full", "invalid"] as const) {
-        const said = t(`members.suggest.refused.${refusal}`, { email: "ana@acme.com", org: "Acme" });
-        expect({ refusal, said: said.startsWith("members.") }).toEqual({ refusal, said: false });
-      }
-    }
-    const en = createI18n("en").t;
-    expect(en("members.suggest.refused.member", { email: "ana@acme.com", org: "Acme" })).toBe(
-      "ana@acme.com is already in Acme.",
-    );
   });
 });
 

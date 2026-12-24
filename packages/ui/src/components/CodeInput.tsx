@@ -4,6 +4,8 @@ import { cx } from "../cx";
 export interface CodeInputProps {
   /** How many boxes (one character each). */
   length: number;
+  /** Use medium alongside other form fields. Standalone codes use large boxes by default. */
+  size?: "md" | "lg";
   /** The code so far (at most `length` characters). */
   value: string;
   onChange: (value: string) => void;
@@ -31,6 +33,7 @@ const keep = (text: string, numeric: boolean) => (numeric ? text.replace(/\D/g, 
  */
 export function CodeInput({
   length,
+  size = "lg",
   value,
   onChange,
   label,
@@ -96,7 +99,7 @@ export function CodeInput({
   };
   return (
     // biome-ignore lint/a11y/useSemanticElements: one labelled group of boxes, not a fieldset with a legend
-    <div role="group" aria-label={label} className={cx("ac-code", className)}>
+    <div role="group" aria-label={label} className={cx("ac-code", size === "md" && "ac-code--md", className)}>
       {chars.map((c, i) => (
         <input
           // biome-ignore lint/suspicious/noArrayIndexKey: a fixed row of boxes, one per position

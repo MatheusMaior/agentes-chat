@@ -5,26 +5,34 @@ import {
   useChannels,
   useRoutineAction,
   useRoutineRun,
+  useSetWorkThread,
   type WorkView,
+  workRunOf,
 } from "@agenteschat/client";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { type ConsultPairItem, workPairItem } from "@agenteschat/client/lib/consult-group";
+import { errorText } from "@agenteschat/client/lib/errors";
 import { upperFirst } from "@agenteschat/client/lib/format";
 import { heldBack } from "@agenteschat/client/lib/issues";
 import {
   handedLine,
   handedRows,
+  inWorkThread,
   type WorkTone,
+  workDestination,
+  workIsOver,
   workLine,
   workPlanProgress,
+  workThreadAction,
   workWaitsOnPerson,
 } from "@agenteschat/client/lib/long-work";
 import { can } from "@agenteschat/client/lib/permissions";
 import { type RoutineRunRef, routineRunLine, routineRunsOf } from "@agenteschat/client/lib/routine-run-line";
 import { isRunAtWork } from "@agenteschat/client/lib/routine-view";
 import { talkStateOfWork } from "@agenteschat/client/lib/talk-line";
-import { WorkLine, WorkLineAction, WorkPlan } from "@agenteschat/ui";
+import { workNow } from "@agenteschat/client/lib/work";
+import { Button, Icon, WorkLine, WorkLineAction, WorkPlan } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useContext, useState } from "react";
@@ -38,6 +46,7 @@ import { useOrg } from "@/components/org-context";
 import { StopTaskButton } from "@/components/tasks/TaskBits";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
+import { useStreams } from "@/realtime/context";
 
 /** The line of a long work (ADR 0121) and its actions, the same under the anchor and on the card. */
 function useWorkLine(work: WorkView, inUpdatesThread = false) {
@@ -185,32 +194,90 @@ export function MessageWorkLine({
   message,
   threaded,
   inThread,
+  readOnly,
 }: {
   message: Message;
   threaded?: boolean;
   inThread?: boolean;
+  readOnly?: boolean;
 }) {
   const work = message.longWork;
   if (!work) return null;
-  return <AnchorLine work={work} threaded={Boolean(threaded)} inThread={Boolean(inThread)} />;
+  return (
+    <AnchorLine
+      work={work}
+      threaded={Boolean(threaded)}
+      inThread={Boolean(inThread)}
+      readOnly={readOnly || !!message.threadId || !!message.meta?.confidential}
+    />
+  );
 }
 
 /** The work below a reply keeps its latest question or update alongside its progress and actions. */
-function AnchorLine({ work, threaded, inThread }: { work: WorkView; threaded: boolean; inThread: boolean }) {
-  const { org } = useOrg();
+function AnchorLine({
+  work,
+  threaded,
+  inThread,
+  readOnly,
+}: {
+  work: WorkView;
+  threaded: boolean;
+  inThread: boolean;
+  readOnly: boolean;
+}) {
+  const { org, me } = useOrg();
+  const toast = useToast();
+  const move = useSetWorkThread(org.id, work.channelId);
   const { i18n } = useTranslation();
   const navigate = useNavigate();
   const actions = useChannelActions();
   const { view, handed, stop, t } = useWorkLine(work, inThread);
   const state = handed();
-  const question = view.question?.text ?? null;
+  const destination = workDestination(work, inThread);
+  const here = !view.threadId || inThread;
+  const movedAway = !inThread && inWorkThread(work);
+  const destinationChange =
+    !readOnly && actions?.canMoveWork && (inThread ? actions.openMain : actions.openThread)
+      ? workThreadAction(work, me.user.id, inThread, threaded)
+      : null;
+  const changePlace = async () => {
+    if (!destinationChange || move.isPending) return;
+    // The live event can regroup the messages and unmount this row before the HTTP response.
+    try {
+      const { work: fresh } = await move.mutateAsync(destinationChange);
+      const target = workDestination(fresh);
+      if (target.threadId) actions?.openThread?.(target.threadId, target.pending ?? undefined);
+      else actions?.openMain?.(target.pending ?? fresh.anchorMessageId);
+    } catch (error) {
+      toast.show(errorText(t, error), "error");
+    }
+  };
+  // An inline question already has its full card in this conversation. Keep just one copy of the question.
+  const question = movedAway || (here && destination.pending) ? null : (view.question?.text ?? null);
+  // At work: what it does now, from its run as this app hears it, in place of its last update (ADR 0121).
+  const working = work.status === "live" && work.state === "working";
+  const run = useStreams((s) => (working ? workRunOf(s, work.runId) : undefined));
+  const steps = working ? workNow(t, run, i18n.language) : null;
   const ways = [
-    view.threadId && (!threaded || workWaitsOnPerson(work)) && actions?.openThread && (
-      <WorkLineAction
-        key="thread"
-        onClick={() => actions.openThread?.(view.threadId as string, view.question?.messageId ?? undefined)}
-      >
-        {t("work.openThread")}
+    here && destination.pending && actions?.jumpTo && (
+      <WorkLineAction key="pending" onClick={() => actions.jumpTo?.(destination.pending as string)}>
+        {t(destination.label)}
+      </WorkLineAction>
+    ),
+    !inThread &&
+      view.threadId &&
+      (movedAway ? !workIsOver(work) : !threaded || workWaitsOnPerson(work)) &&
+      actions?.openThread && (
+        <WorkLineAction
+          key="thread"
+          onClick={() => actions.openThread?.(view.threadId as string, destination.pending ?? undefined)}
+        >
+          {t("work.openThread")}
+        </WorkLineAction>
+      ),
+    destinationChange && (
+      <WorkLineAction key="move" disabled={move.isPending || stop.isPending} onClick={changePlace}>
+        {t(destinationChange.label)}
       </WorkLineAction>
     ),
     view.task && (
@@ -227,7 +294,15 @@ function AnchorLine({ work, threaded, inThread }: { work: WorkView; threaded: bo
       </WorkLineAction>
     ),
     view.result && (
-      <WorkLineAction key="result" onClick={() => actions?.jumpTo?.(view.result?.messageId as string)}>
+      <WorkLineAction
+        key="result"
+        onClick={() => {
+          const id = view.result?.messageId;
+          if (!id) return;
+          if (work.homeThreadId && !inThread) actions?.openThread?.(work.homeThreadId, id);
+          else actions?.jumpTo?.(id);
+        }}
+      >
         {view.result.label}
       </WorkLineAction>
     ),
@@ -236,7 +311,7 @@ function AnchorLine({ work, threaded, inThread }: { work: WorkView; threaded: bo
   return (
     <WorkCard
       tone={state.tone}
-      title={t("work.working")}
+      title={(work.threadId === work.homeThreadId && work.title) || t("work.working")}
       state={upperFirst(state.state, i18n.language)}
       facts={facts}
       ways={ways}
@@ -255,11 +330,44 @@ function AnchorLine({ work, threaded, inThread }: { work: WorkView; threaded: bo
           <p className="work-card__question" title={question}>
             {question}
           </p>
-        ) : view.update ? (
+        ) : !movedAway && steps ? (
+          <WorkSteps now={steps.now ?? view.update} recent={steps.recent} />
+        ) : !movedAway && view.update ? (
           <p className="work-card__update">{view.update}</p>
         ) : null
       }
     />
+  );
+}
+
+/**
+ * A long work's live line: what it does now, changed in place as it goes, never a new message. With steps behind it,
+ * the line opens them under it, newest first.
+ */
+function WorkSteps({ now, recent }: { now: string | null; recent: string[] }) {
+  const [open, setOpen] = useState(false);
+  if (!recent.length) return now ? <p className="work-card__update work-card__now">{now}</p> : null;
+  return (
+    <>
+      <Button
+        variant="bare"
+        className="work-card__update work-card__now work-card__now--opens"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span>{now ?? recent.at(-1)}</span>
+        <Icon name={open ? "chevronUp" : "chevronDown"} size={14} />
+      </Button>
+      {open && (
+        <ol className="work-card__steps">
+          {[...(now ? recent : recent.slice(0, -1))].reverse().map((step, i) => (
+            // Steps repeat ("Consultou o GitHub"), so their place is their key.
+            // biome-ignore lint/suspicious/noArrayIndexKey: a list rebuilt whole, never reordered
+            <li key={i}>{step}</li>
+          ))}
+        </ol>
+      )}
+    </>
   );
 }
 
@@ -423,17 +531,18 @@ function CardBlock({ issue, work }: { issue: Issue; work: WorkView }) {
     work.requestedByUserId === me.user.id ||
     (issue.createdBy.type === "person" && issue.createdBy.id === me.user.id) ||
     can(org, "manage_agents");
+  const destination = workDestination(work);
   const openConversation = () =>
-    view.threadId
+    destination.threadId
       ? void navigate({
           to: "/org/$orgId/threads/$threadId",
-          params: { orgId: org.id, threadId: view.threadId },
-          search: view.question?.messageId ? { m: view.question.messageId } : {},
+          params: { orgId: org.id, threadId: destination.threadId },
+          search: destination.messageId ? { m: destination.messageId } : {},
         })
       : void navigate({
           to: "/org/$orgId/c/$channelId",
           params: { orgId: org.id, channelId: work.channelId },
-          search: { m: work.anchorMessageId },
+          search: { m: destination.messageId ?? work.anchorMessageId },
         });
   return (
     <div className="issue-work-block">
@@ -444,7 +553,7 @@ function CardBlock({ issue, work }: { issue: Issue; work: WorkView }) {
         question={view.question?.text}
         actions={
           <>
-            <WorkLineAction onClick={openConversation}>{t("work.openThread")}</WorkLineAction>
+            <WorkLineAction onClick={openConversation}>{t(destination.label)}</WorkLineAction>
             {view.stop && (
               <WorkLineAction danger disabled={stop.isPending} onClick={() => stop.mutate(view.stop?.runId as string)}>
                 {t("work.stop")}

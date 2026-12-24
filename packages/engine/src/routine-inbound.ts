@@ -34,6 +34,7 @@ export const ROUTINE_EVENT_TEXT: Record<RoutineEvent, "outside" | "team" | "hook
   "github.pr_comment": (e) => !githubFromTeam(e),
   "github.pr_closed": (e) => !githubFromTeam(e),
   "issue.created": "team",
+  "issue.updated": "team",
   "deploy.succeeded": "team",
   "email.received": "outside",
   "webhook.received": "hook",

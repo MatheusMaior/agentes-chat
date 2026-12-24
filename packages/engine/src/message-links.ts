@@ -1,12 +1,12 @@
 import { and, type Database, type Executor, eq, inArray, isNull, schema } from "@agenteschat/db";
 import { filePath, type MessagePlace, messagePath, parseMessageLink } from "@agenteschat/tokens/message-links";
 import { UUID } from "./authority";
-import { channelCard } from "./channels";
+import { channelCard, requireChannelAccess } from "./channels";
 import { NotFoundError } from "./errors";
 import { requirePermission } from "./organizations";
 import { quotedUntrusted } from "./untrusted";
 
-const { messages, channels, channelMembers, users, agents, codeSessions } = schema;
+const { messages, channels, channelMembers, users, agents, codeSessions, artifacts, issues } = schema;
 
 /** This server's address (`PUBLIC_URL`), set at boot with the other process-wide switches (`applyBootSwitches`). */
 let base = "http://localhost:3000";
@@ -137,17 +137,18 @@ export async function describeMessages(db: Executor, orgId: string, ids: string[
 export interface MessageCard {
   id: string;
   channelId: string;
-  /** The thread a reply is in; null for any other message. */
+  /** The thread a reply is in; null for any other message. A file's or a task's conversation: always its thread. */
   threadId: string | null;
-  kind: "channel" | "dm";
-  /** The channel's name, or who else is in the DM (people and agents, without the viewer). */
+  kind: "channel" | "dm" | "file" | "task";
+  /** The channel's name, who else is in the DM (people and agents, without the viewer), or the file's or task's title. */
   name: string;
   author: string;
 }
 
 /**
  * A message link's pill for `userId`: a channel's message when they can see that channel (its `#channel` card's rule),
- * a DM's only when they are in it. Anything else is not found, so the pill names nothing of a place they can't see.
+ * a DM's only when they are in it, a file's or a task's conversation when they read the file or see the task. Anything
+ * else is not found, so the pill names nothing of a place they can't see.
  */
 export async function messageCard(
   db: Database,
@@ -157,7 +158,7 @@ export async function messageCard(
 ): Promise<MessageCard> {
   await requirePermission(db, userId, orgId, "read");
   const [m] = await describeMessages(db, orgId, [messageId]);
-  if (!m || (m.channelKind !== "channel" && m.channelKind !== "dm")) throw new NotFoundError("Message not found");
+  if (!m || !["channel", "dm", "file", "task"].includes(m.channelKind)) throw new NotFoundError("Message not found");
   const card = (name: string): MessageCard => ({
     id: m.id,
     channelId: m.channelId,
@@ -166,6 +167,18 @@ export async function messageCard(
     name,
     author: m.who.replace(/ \(@[^)]*\)$/, ""),
   });
+  if (m.channelKind === "file" || m.channelKind === "task") {
+    await requireChannelAccess(db, userId, orgId, m.channelId).catch(() => {
+      throw new NotFoundError("Message not found");
+    });
+    const of = m.channelKind === "file" ? artifacts : issues;
+    const [place] = await db
+      .select({ title: of.title })
+      .from(of)
+      .where(and(eq(of.orgId, orgId), eq(of.conversationChannelId, m.channelId)));
+    // Opens on the thread page, which shows these conversations; their channel has no page of its own.
+    return { ...card(place?.title ?? ""), kind: m.channelKind, threadId: m.threadId ?? m.id };
+  }
   if (m.channelKind === "channel") {
     const channel = await channelCard(db, userId, orgId, m.channelId).catch(() => null);
     if (!channel || channel.archived) throw new NotFoundError("Message not found");

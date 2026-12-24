@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 // By path: the client doesn't depend on the adapters, so the package isn't linked here.
-import { STREAM_CLOSE, STREAM_LIMITS } from "../../adapters/src/machine-protocol";
+import { parseStreamControl, STREAM_CLOSE, STREAM_LIMITS } from "../../adapters/src/machine-protocol";
 import type { BrowserHandoff, DesktopStatus } from "../src/index";
 import {
   applyBrowserHandoff,
@@ -20,6 +20,8 @@ import {
   desktopWithHandoff,
   drivesOnDesktop,
   keys,
+  PERSON_POINTER_MS,
+  personPointerFrame,
   previewGivesUp,
   screenRefusalMs,
   TERMINAL_SIZE,
@@ -63,6 +65,31 @@ const status = (over: Partial<DesktopStatus> = {}): DesktopStatus => ({
 });
 
 describe("the agent's screen", () => {
+  test("the pointer a person in control sends is one the server takes, kept on the screen and never sent too often", () => {
+    expect(parseStreamControl(personPointerFrame(0.5, 0.25, "click"))).toEqual({
+      type: "pointer",
+      x: 0.5,
+      y: 0.25,
+      act: "click",
+    });
+    expect(parseStreamControl(personPointerFrame(-3, 9, "move"))).toEqual({ type: "pointer", x: 0, y: 1, act: "move" });
+    expect(PERSON_POINTER_MS).toBeGreaterThanOrEqual(STREAM_LIMITS.personPointerMs);
+  });
+
+  test("control taken from a call: a view of it stays open until the server says who sees it", () => {
+    const from = (over: Partial<BrowserHandoff>) =>
+      desktopWithHandoff(status(), handoff({ controllerUserId: "ana", ...over }));
+    expect(desktopStatusState(from({ callId: "c1" }), "me")).toBeNull();
+    expect(desktopStatusState(from({}), "me")).toBe("hidden");
+    const qc = new QueryClient();
+    const key = keys.agentDesktop("o", "a1");
+    qc.setQueryData(key, status());
+    applyBrowserHandoff(qc, "o", handoff({ controllerUserId: "ana" }));
+    expect(qc.getQueryState(key)?.isInvalidated).toBe(false);
+    applyBrowserHandoff(qc, "o", handoff({ controllerUserId: "ana", callId: "c1" }));
+    expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
   test("the mirror matches the protocol's close codes", () => {
     for (const [name, code] of Object.entries(DESKTOP_CLOSE)) {
       expect(STREAM_CLOSE[name as keyof typeof STREAM_CLOSE]).toBe(code);
@@ -124,6 +151,8 @@ describe("the agent's screen", () => {
     expect(desktopStatusState(status({ running: false }), "me")).toBeNull();
     expect(desktopStatusState(status({ controllerUserId: "ana" }), "me")).toBe("hidden");
     expect(desktopStatusState(status({ controllerUserId: "me" }), "me")).toBeNull();
+    // Taken from a call this person is in: they go on watching.
+    expect(desktopStatusState(status({ controllerUserId: "ana", controlShared: true }), "me")).toBeNull();
     expect(desktopStatusState(status({ available: false, reason: "offline" }), "me")).toBe("offline");
     expect(desktopStatusState(status({ available: false, reason: "runner_outdated" }), "me")).toBe("outdated");
     expect(desktopStatusState(status({ available: false, reason: "not_allowed" }), "me")).toBe("unavailable");

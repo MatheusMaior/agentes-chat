@@ -202,7 +202,7 @@ export const ActivityEnd: StoryObj = settings("activity", "", toEnd);
 
 export const AppSettingsEnd: StoryObj = settings("app", "", toEnd);
 
-/** Adding a Claude Code account: the CLI's sign-in open in the browser, waiting. */
+/** Adding a Claude Code account: the CLI's sign-in open in the browser, waiting for the code Claude's page shows. */
 export const AccountSigningIn: StoryObj = settings("folders", "", {
   play: async () => {
     const [add] = await within(document.body).findAllByRole("button", { name: words().prefs.accounts.add });

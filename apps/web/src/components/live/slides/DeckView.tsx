@@ -7,7 +7,8 @@ import type {
   ThemeId,
 } from "@agenteschat/live/slides";
 import { isSlideLayout, isThemeId } from "@agenteschat/live/slides";
-import { type CSSProperties, useEffect, useMemo, useState } from "react";
+import { useNearScreen } from "@agenteschat/ui";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { objectUrls } from "@/components/artifacts/FileView";
 import { Scaled, SlideBody, SlideImages, type SlideImageUrl, themeFrom } from "./render";
@@ -54,22 +55,11 @@ function LazySlide({
   h: number;
   width: number;
 }) {
-  const [el, setEl] = useState<HTMLDivElement | null>(null);
-  const [seen, setSeen] = useState(typeof IntersectionObserver === "undefined");
-  useEffect(() => {
-    if (!el || seen) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) setSeen(true);
-      },
-      { rootMargin: "600px 0px" },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [el, seen]);
+  const ref = useRef<HTMLDivElement>(null);
+  const seen = useNearScreen(ref);
   const scale = width / w;
   return (
-    <div ref={setEl} className="sl-deck__frame" style={{ width: w * scale, height: h * scale } as CSSProperties}>
+    <div ref={ref} className="sl-deck__frame" style={{ width: w * scale, height: h * scale } as CSSProperties}>
       {seen && (
         <Scaled scale={scale} w={w} h={h}>
           <SlideBody slide={slide} theme={themeFrom(theme)} mode="show" w={w} h={h} />

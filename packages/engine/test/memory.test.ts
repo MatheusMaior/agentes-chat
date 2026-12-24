@@ -1931,6 +1931,8 @@ describe("proposals for teammates (one card, a row per agent and kind of change)
   test("the tool names apps as request_permission does (a connection by its name, a built-in scope) and posts one card", async () => {
     f = await setup();
     const ada = await teammate("ada");
+    // Made before Linear is connected: an agent made after starts with it.
+    const lia = await teammate("lia");
     const [linear] = await f.db
       .insert(schema.connectorConnections)
       .values({
@@ -1986,7 +1988,6 @@ describe("proposals for teammates (one card, a row per agent and kind of change)
     expect(grants.map((g) => g.scope)).not.toContain("browser:use");
 
     // An app disconnected after the proposal can't be turned on: the row goes stale instead of failing.
-    const lia = await teammate("lia");
     const later = await proposeFor({
       target: "agent_instructions",
       agentIds: [],

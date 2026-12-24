@@ -2,13 +2,14 @@ import { afterEach, expect, test } from "bun:test";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import vm from "node:vm";
 import { isStartPage, START_FILE } from "@agenteschat/adapters/browser-start";
 import { accentSky } from "@agenteschat/tokens/accent";
 import { cityOf } from "@agenteschat/ui/timezones";
 import { parseAgents } from "../../runner/access";
 import { chromeLaunchArgs, domainAllowed, isWebPage } from "../../runner/browser";
 import { START_WORDS } from "../../runner/page-words";
-import { prepareStartPage, startPageHtml, unsafeStartFolder } from "../../runner/start-page";
+import { prepareStartPage, startPageHtml, unsafeStartFolder, writeStartPage } from "../../runner/start-page";
 import { startPageScript } from "../../scripts/start-page";
 import { removeDirs, tempDir } from "./helpers";
 
@@ -24,7 +25,7 @@ test("the start page is one self-contained file: no network, no other file, the 
   dirs.push(home);
   const dir = path.join(home, "start");
   const evil = { name: "</script><script>alert(1)</script>", handle: "ada" };
-  const data = { locale: "pt-BR", egress: { ip: "8.8.8.8", country: "US" } };
+  const data = { locale: "pt-BR" };
   const file = prepareStartPage(dir, evil, data);
   expect(file).toBe(path.join(dir, START_FILE));
   const html = readFileSync(file, "utf8");
@@ -54,14 +55,12 @@ test("the start page is one self-contained file: no network, no other file, the 
   const before = statSync(file).mtimeMs;
   prepareStartPage(dir, evil, data);
   expect(statSync(file).mtimeMs).toBe(before);
-  prepareStartPage(dir, { name: "Ada", handle: "ada" }, { locale: "en", egress: null });
+  prepareStartPage(dir, { name: "Ada", handle: "ada" }, { locale: "en" });
   expect(pageData(readFileSync(file, "utf8"))).toEqual({
     name: "Ada",
     look: {},
     locale: "en",
     words: START_WORDS.en,
-    egress: null,
-    flag: null,
   });
   expect(readFileSync(file, "utf8")).toContain('<html lang="en" translate="no">');
 });
@@ -131,7 +130,19 @@ test("the start page's folder: this user's and closed to others; on Windows the 
   expect(unsafeStartFolder(folder(0o666, 0, false), "win32", undefined)).toBe(true);
 });
 
-test("Chrome opens on the start page file; it and Chrome's new tab page are the only pages the allowlist lets by", () => {
+test("the start page is written into a blank tab, so no address of this computer shows, and never over a site", () => {
+  const html = startPageHtml({ name: "Ada \u2028 `${1}`", handle: "ada" });
+  const shownOn = (href: string) => {
+    const wrote: string[] = [];
+    const document = { open: () => {}, write: (text: string) => wrote.push(text), close: () => {} };
+    vm.runInNewContext(writeStartPage(html), { location: { href }, document });
+    return wrote;
+  };
+  expect(shownOn("about:blank")).toEqual([html]);
+  expect(shownOn("https://shop.example/")).toEqual([]);
+});
+
+test("Chrome opens on a blank page; the start page file and Chrome's new tab page are the only others the allowlist lets by", () => {
   const file = `/opt/agentes-runner/browser/start/2001/${START_FILE}`;
   const url = pathToFileURL(file).href;
   for (const page of [url, "chrome://newtab/", "chrome://new-tab-page/"]) {
@@ -143,13 +154,13 @@ test("Chrome opens on the start page file; it and Chrome's new tab page are the 
   // The agent itself never opens it: only web pages.
   expect(isWebPage(url)).toBe(false);
   expect(isWebPage("chrome://settings/")).toBe(false);
-  const args = chromeLaunchArgs("156.0.1.2", "/profile", "linux", "en", true, undefined, 0, file, true);
-  expect(args.at(-1)).toBe(url);
+  const args = chromeLaunchArgs("156.0.1.2", "/profile", "linux", "en", true, undefined, 0, true);
+  expect(args.at(-1)).toBe("about:blank");
   // Google Chrome ignores extensions loaded from the command line: none is.
   expect(args.some((a) => a.startsWith("--load-extension"))).toBe(false);
   expect(args).toContain("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
   // A page to open again (a move, a restart) wins over the start page.
-  expect(chromeLaunchArgs("156.0.1.2", "/p", "linux", "en", true, "https://shop.example/", 0, file).at(-1)).toBe(
+  expect(chromeLaunchArgs("156.0.1.2", "/p", "linux", "en", true, "https://shop.example/", 0).at(-1)).toBe(
     "https://shop.example/",
   );
   expect(chromeLaunchArgs(null, "/profile")).not.toContain("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");

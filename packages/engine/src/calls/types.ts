@@ -16,6 +16,10 @@ export type CallParticipantView = {
   voice: CallVoice | null;
   /** Agents only: its office group (`officeGroups`); null keeps its own room. */
   office?: string | null;
+  /** Agents only: someone asked for its screen, so it goes before one its work opened by itself. */
+  screenAsked?: boolean;
+  /** Agents only: the person in control of its desktop from this call; null while nobody is. */
+  controlledBy?: string | null;
 } & CallMediaView;
 
 /**
@@ -43,6 +47,8 @@ export type CallView = {
   work: CallWork | null;
   /** The call's recording while one runs (`starting`: asked for, not filming yet); null: none. */
   recording: { id: string; startedAt: string | null; state: "starting" | "recording" } | null;
+  /** The call is an outside meeting (`CallMeetingCard` has the rest): people only watch it. Null: an ordinary call. */
+  meetingId: string | null;
 };
 
 /** Someone in a live call; `channelId` only for a channel the asker reads (a DM is never named). */
@@ -99,6 +105,8 @@ export type CallRecapCard = {
   state: "writing" | "posted" | "tasks_made" | "failed";
   /** The call's recordings, each a card of its own in the conversation. */
   recordings?: { recordingId: string; messageId: string; artifactId: string | null; durationMs: number | null }[];
+  /** Of an outside meeting; absent: an ordinary call. */
+  outside?: true;
 };
 
 export type CallRecordingState = "starting" | "recording" | "processing" | "ready" | "failed";
@@ -157,6 +165,13 @@ export type CallRecordingEvent = {
   recording: CallRecordingView;
 };
 
+/**
+ * What a transcript row marks beyond words: `cut`, an agent's line cut short by someone talking (its text is what
+ * played); `hand` and `hand_down`, a raised hand going up or down (no words of its own).
+ */
+export const UTTERANCE_MARKS = ["cut", "hand", "hand_down"] as const;
+export type UtteranceMark = (typeof UTTERANCE_MARKS)[number];
+
 export type CallUtteranceView = {
   speaker: string;
   kind: "person" | "agent";
@@ -165,6 +180,7 @@ export type CallUtteranceView = {
   endMs: number;
   text: string;
   lang: string | null;
+  mark: UtteranceMark | null;
 };
 
 /** What the voice service reports to core (`POST /api/voice/v1/events`); each one is safe to send twice. */
@@ -177,14 +193,25 @@ export type VoiceEvent =
       agentId: string;
       state: "joining" | "joined" | "left";
       voice: CallVoice;
+      /** Why it left; `asked_to_leave`: someone in the call told it to go. */
+      reason?: string;
     }
   | { id: string; type: "activity"; callId: string; at: string }
-  | ({ id: string; type: "media"; callId: string; identity: string } & CallMediaView)
+  | ({ id: string; type: "media"; callId: string; identity: string; screenAsked?: boolean } & CallMediaView)
   | {
       id: string;
       type: "utterances";
       callId: string;
-      items: { speaker: string; startMs: number; endMs: number; text: string; lang: string | null }[];
+      items: {
+        speaker: string;
+        startMs: number;
+        endMs: number;
+        text: string;
+        lang: string | null;
+        mark?: UtteranceMark;
+        /** How the line was spoken and carried: logged by the bridge, never stored. */
+        stats?: Record<string, number | string | null>;
+      }[];
     }
   | { id: string; type: "transcript_closed"; callId: string }
   /** The call's media list changed (`sfu` calls): passed on to the people in it, never stored. */
@@ -238,3 +265,13 @@ export type VoiceRecordingEvent =
       state: "failed";
       reason: "no_start" | "recorder" | "upload" | "disk";
     };
+
+/** How long a call rings on the people it rings before it counts as missed. */
+export const RING_MS = 45_000;
+
+/** The phone app's first release that joins calls through the forwarding unit (`room-sfu.ts`): older ones can't join. */
+const PHONE_CALLS_SINCE = "0.1.30";
+
+/** A phone app at `version` (its `X-Agentes-App-Version`; null: a build from before the header) can join calls. */
+export const phoneJoinsCalls = (version: string | null) =>
+  version !== null && version.localeCompare(PHONE_CALLS_SINCE, "en", { numeric: true }) >= 0;

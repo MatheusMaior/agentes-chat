@@ -122,7 +122,7 @@ function grade(
 }
 
 async function runApi(c: ResilienceCase, attempt: number): Promise<Outcome> {
-  const run = await runCase(c, { apiKey: apiKey as string, provider, maxToolTurns: 12, agentModel: model });
+  const run = await runCase(c, { apiKey: apiKey as string, provider, agentModel: model });
   const reply = [run.reply, run.cards ?? ""].join("\n");
   return {
     id: c.id,

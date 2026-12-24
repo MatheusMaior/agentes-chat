@@ -91,3 +91,24 @@ export function headParts(head: string): (string | null)[] {
   if (head && parts.at(-1) !== null) parts.push(null);
   return parts;
 }
+
+/** At most this many letters stay after the cut of an address: the account's domain or the host's last two labels. */
+const ADDRESS_TAIL_MAX = 14;
+/** Letters kept from an address's end when its last part is longer than that. */
+const ADDRESS_TAIL_LETTERS = 8;
+
+/**
+ * An address (a host, an email) in the two parts a one-line label draws it in, so that a cut falls in its middle
+ * ("build-box.tail0…ts.net"): `head` gives way with an ellipsis, `tail` never does. The tail is the email's "@domain" or
+ * the host's last two labels, else its last letters. Words with spaces end-cut as usual: all head, no tail.
+ */
+export function addressParts(text: string): { head: string; tail: string } {
+  if (/\s/u.test(text)) return { head: text, tail: "" };
+  const at = text.lastIndexOf("@");
+  const lastDot = text.lastIndexOf(".");
+  const dot = lastDot > 0 ? text.lastIndexOf(".", lastDot - 1) : -1;
+  const from = at > 0 ? at : dot > 0 ? dot + 1 : -1;
+  const cut = from > 0 && text.length - from <= ADDRESS_TAIL_MAX ? from : text.length - ADDRESS_TAIL_LETTERS;
+  if (cut <= 0) return { head: text, tail: "" };
+  return { head: text.slice(0, cut), tail: text.slice(cut) };
+}

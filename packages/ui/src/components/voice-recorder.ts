@@ -11,8 +11,11 @@ export interface VoiceTake {
   peaks: number[];
 }
 
-/** What the app says in its own words when a recording doesn't go. */
-export type VoiceNotice = "tooShort" | "silent" | "blocked" | "noMic" | "failed" | "noPlayback";
+/**
+ * What the app says in its own words when a recording doesn't go. `asking`: the browser still waits for the person
+ * to answer its own microphone question (a prompt or, in Chromium's quieter mode, only an icon by the address).
+ */
+export type VoiceNotice = "tooShort" | "silent" | "blocked" | "noMic" | "failed" | "noPlayback" | "asking";
 
 export type VoicePhase = "idle" | "starting" | "rec" | "paused";
 
@@ -25,6 +28,8 @@ const PEAKS = 48;
 /** Below this the whole recording was silence. */
 const SILENCE = 0.05;
 const LEVEL_MS = 45;
+/** The browser takes this long to open the microphone only when it is asking the person: then the app says so. */
+const ASKING_MS = 1200;
 /** Prefers what also plays on an iPhone. */
 const TYPES = ["audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/webm;codecs=opus", "audio/webm"];
 
@@ -323,7 +328,11 @@ export function useVoiceRecorder(options: VoiceRecorderOptions | undefined, wave
           setHold(false);
         }
         stopVoicePlayback();
-        const rec = await Recording.open();
+        // A question the browser asks may show only as an icon by the address: without this the press looks dead.
+        const asking = setTimeout(() => {
+          if (!dropped.current) latest.current?.onNotice("asking");
+        }, ASKING_MS);
+        const rec = await Recording.open().finally(() => clearTimeout(asking));
         // Let go, or dropped, while the browser asked for the microphone: nothing to record, and no mic left on.
         if (dropped.current || (holding && released.current)) {
           rec.cancel();

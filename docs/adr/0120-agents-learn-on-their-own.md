@@ -172,3 +172,13 @@ updates who can create, share and enable a skill on request. It leaves promotion
 - **The same checks as every skill write:** kebab-case name and description limits (`validateSkill`), no credentials (`looksLikeSecret`), no permission or approval rules (the permission judge), a name nobody holds here (a removed skill keeps its name), and at most 2 a run and 6 a day per agent (`SKILL_CREATE_LIMITS`).
 - **Prompt:** the install line names it too ("Asked to make one: `create_skill`. Never a repository or your CLI's own skills folder"), one line for both since every DM's prompt carries it (the size ceiling in `turns-eval.test.ts`).
 - Code: `context/learned-skills.ts` (`createSkillAsAgent`), `skill-tools.ts` (`create_skill`), `capabilities.ts`, `tools/run-policy.ts` (area `skills`), `tools/directory.ts` (`RARE_TOOLS`).
+
+## Applying lasting corrections at the source (2026-12-20)
+
+An agent's instructions still named a service the team had replaced. The agent recorded the change in its notebook,
+then followed the outdated instructions again in the next conversation.
+
+The working rules and the notebook tool now direct the agent to apply a lasting correction where the old rule lives.
+It calls `propose_instruction_change` with the exact old words in `replaces`, or `update_skill` for a skill.
+Existing checks on who can edit, trust, review and Undo apply. A one-off exception leaves the shared rule alone.
+This guidance affects future turns. It cannot identify or rewrite old conflicts automatically.

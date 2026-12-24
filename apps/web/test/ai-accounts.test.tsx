@@ -6,6 +6,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { aiRows, rowMain, rowState, rowSub, accountRows as rows, rowTitle, rowUses } from "./ai-rows";
 import { ADA_ID, createFakeApi, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
 import { shownText } from "./hint";
 import { afterSealing, renderApp, screen, settle } from "./render";
@@ -73,12 +74,9 @@ async function page(accounts: AiAccounts["accounts"], role: "owner" | "member" =
   return { state, api };
 }
 
-/** Contas de IA's rows: one per account. */
-const rows = () => [...document.querySelectorAll(".aa-list .plan-row:not(.plan-row--own)")] as HTMLElement[];
-
 /** An account opened from its row: its detail. */
 async function opened(row: HTMLElement | undefined) {
-  await click((row as HTMLElement).querySelector(".plan-row__head") as HTMLElement);
+  await click(rowMain(row));
   return screen().getAllByRole("dialog").at(-1) as HTMLElement;
 }
 
@@ -111,7 +109,7 @@ async function actions(detail: HTMLElement) {
 }
 
 describe("IA e uso: the viewer's own accounts", () => {
-  test("a Gemini account's detail says Google doesn't share its usage and where to see it", async () => {
+  test("a Gemini account's detail not read yet says its limits weren't read, never that Google doesn't share them", async () => {
     const gemini: AiAccounts["accounts"][number] = {
       ...base,
       kind: "antigravity",
@@ -122,11 +120,11 @@ describe("IA e uso: the viewer's own accounts", () => {
     };
     await page([gemini]);
     const detail = await opened(rows()[0]);
-    expect(detail.textContent).toContain("O Google não mostra o uso por aqui. Veja no app do Antigravity.");
-    expect(detail.textContent).not.toContain("Os limites ainda não foram lidos.");
+    expect(detail.textContent).toContain("Os limites ainda não foram lidos.");
+    expect(detail.textContent).not.toContain("não mostra o uso");
   });
 
-  test("the old address opens IA e uso; Add account is on the page's header (or in its empty state), and opens one more account", async () => {
+  test("the old address opens IA e uso; Adicionar IA is on the page's header (or in its empty state), and opens the one flow", async () => {
     // Walter's agents all think, and he has an account already.
     const state = seedState();
     for (const a of state.agents) a.ownerUserId = "u-walter";
@@ -136,40 +134,44 @@ describe("IA e uso: the viewer's own accounts", () => {
     const { router } = await renderApp(`/org/${ORG_ID}/settings/keys`, { api });
     await settle(6);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/usage`);
-    // One way to add an account: on the page's header, or in its empty state with nothing at all.
-    const [connect, ...more] = screen().getAllByRole("button", { name: "Adicionar conta" });
+    // One way to add an AI: on the page's header, or in its empty state with nothing at all.
+    const [connect, ...more] = screen().getAllByRole("button", { name: "Adicionar IA" });
     expect(more).toEqual([]);
     expect(connect?.closest(".ac-empty, .settings__head-acts")).not.toBeNull();
     await act(async () => fireEvent.click(connect as HTMLElement));
     await settle(4);
-    // Every agent already thinks: one more account, the makers one line each, with nobody to choose.
-    const dialog = screen().getAllByRole("dialog", { name: "Adicionar uma conta de IA" }).at(-1) as HTMLElement;
+    // Every agent already thinks: the makers one line each, with nobody to choose before one is in.
+    const dialog = screen().getAllByRole("dialog", { name: "Adicionar IA" }).at(-1) as HTMLElement;
     expect(within(dialog).getByRole("button", { name: "Claude" })).toBeTruthy();
     expect(within(dialog).queryByRole("group", { name: "Qual IA eles vão usar?" })).toBeNull();
   });
 
-  test("a member sees their own accounts, one line each, never the workspace's keys; an admin sees both", async () => {
+  test("a member sees their own accounts, one line each, and which keys there are; an admin manages the keys there", async () => {
     const member = await page([WORK, MINIMAX], "member");
     // Looking at the plans asks the computers for fresh usage.
     expect(member.state.calls.some((c) => c.method === "machines.refreshAccountUsage")).toBe(true);
     const [work, mm] = rows();
-    // One line: its name, its plan, its window closest to the limit.
-    const head = work?.querySelector(".plan-row__head") as HTMLElement;
-    expect(head.querySelector(".plan-row__title")?.textContent).toBe("Trabalho");
-    // The viewer's own: in "Suas contas", its plan alone.
-    expect(head.querySelector(".plan-row__owner")?.textContent).toBe("Team");
-    expect(head.querySelector(".ac-planmeter__line")?.textContent).toBe("5h 84%");
-    expect(within(head).getAllByRole("meter")).toHaveLength(1);
+    // Its name, its plan alone (the viewer's own), its window closest to the limit, then who uses it.
+    expect(rowTitle(work)).toBe("Trabalho");
+    expect(rowSub(work)).toBe("Team");
+    expect(rowState(work)).toContain("5h 84%");
+    expect(within(work as HTMLElement).getAllByRole("meter")).toHaveLength(1);
+    expect(rowUses(work).textContent).toContain("1 agente");
     // A coding plan's key: its maker's mark; opened, its key's end and the way to a new key.
     expect(mm?.querySelector('[data-mark="minimax"]')).not.toBeNull();
     const detail = await opened(mm);
     expect(detail.textContent).toContain("chave …MnOp");
     expect(await action(detail, "Trocar a chave")).toBeTruthy();
-    expect(screen().queryByRole("region", { name: "Chaves de API" })).toBeNull();
+    // The workspace's key after them, with nothing to press.
+    const keys = () => aiRows().filter((r) => rowSub(r)?.startsWith("Chave de API"));
+    const buttons = () => keys().map((r) => r.querySelectorAll("button").length);
+    expect(buttons()).toEqual([0]);
     cleanup();
     await page([WORK]);
+    // The admin's is on the same list, after the accounts: who uses it and its ⋯.
     expect(screen().getByRole("region", { name: "Contas" })).toBeTruthy();
-    expect(screen().getByRole("region", { name: "Chaves de API" })).toBeTruthy();
+    expect(buttons()).toEqual([2]);
+    expect(aiRows().indexOf(keys()[0] as HTMLElement)).toBeGreaterThan(aiRows().indexOf(rows()[0] as HTMLElement));
   });
 
   test("an OpenCode key and a Gemini Enterprise seat each show their maker's logo, never a letter", async () => {
@@ -187,7 +189,7 @@ describe("IA e uso: the viewer's own accounts", () => {
     expect(oc?.textContent).toContain("OpenCode");
     expect(oc?.querySelector(".ac-brand")?.getAttribute("data-mark")).toBe("opencode");
     expect(gemini?.querySelector(".ac-brand")?.getAttribute("data-mark")).toBe("gemini");
-    expect(document.querySelectorAll(".plan-row .ac-brand__initial")).toHaveLength(0);
+    expect(document.querySelectorAll(".ai-row .ac-brand__initial")).toHaveLength(0);
   });
 
   test("a signed-out account its computer couldn't check says so, and still signs in again", async () => {
@@ -215,7 +217,8 @@ describe("IA e uso: the viewer's own accounts", () => {
     expect(within(detail).getByRole("button", { name: /^Quem gerencia/ })).toBeTruthy();
     // Its button opens the same sign-in again as the ⋯'s.
     await click(within(note).getByRole("button", { name: "Entrar de novo" }));
-    expect(screen().getAllByRole("dialog").at(-1)?.textContent).toContain("Entrar com Claude");
+    const again = screen().getByRole("dialog", { name: "Entrar de novo no Claude" });
+    expect(again.textContent).toContain("Entrar com Claude");
   });
 
   test("an account Claude put on hold says so on its row and in its detail, with its appeal link and Try again", async () => {
@@ -247,7 +250,7 @@ describe("IA e uso: the viewer's own accounts", () => {
       duplicate: { label: "Pessoal", account: free },
     });
     await click(await action(await opened(rows()[0]), "Entrar de novo"));
-    const dialog = screen().getAllByRole("dialog", { name: "Trabalho" }).at(-1) as HTMLElement;
+    const dialog = screen().getByRole("dialog", { name: "Entrar de novo no Claude" });
     const realOpen = window.open;
     window.open = (() => ({ closed: false, opener: {}, location: { href: "" }, close: () => {} })) as never;
     try {
@@ -291,7 +294,7 @@ describe("IA e uso: the viewer's own accounts", () => {
       throw new ApiError(409, "account.method_unsupported", "This computer can't connect Claude this way yet.");
     };
     await click(await action(await opened(rows()[0]), "Entrar de novo"));
-    const dialog = screen().getAllByRole("dialog", { name: "Trabalho" }).at(-1) as HTMLElement;
+    const dialog = screen().getByRole("dialog", { name: "Entrar de novo no Claude" });
     const realOpen = window.open;
     window.open = (() => ({ closed: false, opener: {}, location: { href: "" }, close: () => {} })) as never;
     const signIn = async () => {
@@ -483,10 +486,10 @@ describe("IA e uso: a plan with a login per agent", () => {
   test("one row for the account, one meter from the newest usage; opened, its key's end and what its owner does", async () => {
     await page(LOGINS);
     expect(rows()).toHaveLength(1);
-    expect(rows()[0]?.querySelector(".plan-row__head .ac-planmeter__line")?.textContent).toBe("5h 62%");
+    expect(rowState(rows()[0])).toContain("5h 62%");
     const detail = await opened(rows()[0]);
     expect(detail.textContent).toContain("chave …4f2a");
-    expect(await actions(detail)).toEqual(["Renomear", "Trocar a chave", "Usar em todos os agentes", "Desconectar"]);
+    expect(await actions(detail)).toEqual(["Renomear", "Trocar a chave", "Desconectar"]);
   });
 
   test("one login signed out: whose, said under the facts", async () => {
@@ -530,7 +533,7 @@ describe("IA e uso: a plan with a login per agent", () => {
     const machines = fakeMachinesOf.get(api);
     for (const [n, l] of LOGINS.entries()) machines?.endLogin(`login_${n + 1}`, { state: "done", account: l });
     await click(await action(await opened(rows()[0]), "Trocar a chave"));
-    const dialog = screen().getAllByRole("dialog", { name: "GLM Coding" }).at(-1) as HTMLElement;
+    const dialog = screen().getByRole("dialog", { name: "Trocar a chave" });
     await act(async () =>
       fireEvent.change(within(dialog).getByLabelText("Chave do GLM Coding"), {
         target: { value: "0123456789abcdef0123456789abcdef.AbCdEfGhIjKlMnOp" },
@@ -559,7 +562,7 @@ describe("IA e uso: a plan with a login per agent", () => {
     machines?.endLogin("login_3", { state: "failed" });
     machines?.endLogin("login_4", { state: "done", account: lia });
     await click(await action(await opened(rows()[0]), "Trocar a chave"));
-    const dialog = screen().getAllByRole("dialog", { name: "GLM Coding" }).at(-1) as HTMLElement;
+    const dialog = screen().getByRole("dialog", { name: "Trocar a chave" });
     const send = async () => {
       await act(async () =>
         fireEvent.change(within(dialog).getByLabelText("Chave do GLM Coding"), {

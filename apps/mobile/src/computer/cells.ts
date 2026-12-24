@@ -1,6 +1,7 @@
 import {
   COMPUTER_GRID,
   type ComputerKind,
+  type ComputerShape,
   type ComputerState,
   drawComputer,
   type PortraitKind,
@@ -18,7 +19,7 @@ import {
  */
 
 /** `PortraitKind`: a computer, or a phone a computer reaches (the same engine draws both). */
-export type { ComputerKind, ComputerState, PortraitKind };
+export type { ComputerKind, ComputerShape, ComputerState, PortraitKind };
 
 /** One layer's cells of one color: flat [x, y, x, y, …] on the 48 grid. */
 export interface CellRun {

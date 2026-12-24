@@ -78,12 +78,20 @@ const GLYPHS: Record<WidgetKind | "auto", ReactNode> = {
       <path d="M17 9v7M21 9v7" stroke="currentColor" strokeWidth="1.6" />
     </>
   ),
+  custom: (
+    <>
+      <path d="M4 5h9" stroke="currentColor" strokeWidth="3.4" />
+      <path d="M4 10.5h15" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <rect x="4" y="15" width="11" height="6" rx="1.8" fill="currentColor" />
+      <rect x="17.7" y="15.7" width="6.6" height="4.6" rx="1.4" fill="none" stroke="currentColor" strokeWidth="1.4" />
+    </>
+  ),
 };
 
 /**
  * The small drawing of a widget's format (ADR 0135), for the format chips and lists: a number, numbers side by side,
- * a line, bars, a ranking, days, health, a funnel, parts of a whole, a list, a summary, a goal, or "auto". Decorative:
- * the chip's word names it.
+ * a line, bars, a ranking, days, health, a funnel, parts of a whole, a list, a summary, a goal, a custom widget's parts
+ * and buttons (ADR 0324), or "auto". Decorative: the chip's word names it.
  */
 export function WidgetGlyph({ kind, size = 28 }: { kind: WidgetKind | "auto"; size?: number }) {
   return (

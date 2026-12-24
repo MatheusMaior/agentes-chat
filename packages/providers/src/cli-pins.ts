@@ -7,7 +7,7 @@ import { cliVersionAtLeast } from "./plans";
  * publishes none, the one we took when pinning it). A runner runs the person's own copy at this version or newer;
  * otherwise it fetches this build on demand, checks the hash, keeps it in its own folder and runs that one, never
  * touching the person's. `scripts/cli-pins.ts` rewrites the list from the vendors' latest stable releases (the
- * `cli-pins` workflow, daily, as a pull request).
+ * `cli-pins` workflow says daily, in one issue, when it is behind).
  */
 /**
  * The seven coding CLIs, and Git for Windows' portable build (`git`), which Claude Code needs on Windows for its shell
@@ -496,6 +496,10 @@ export function pinPlatformOf(platform: string, arch: string, musl: boolean): Pi
   if (platform === "win32") return `win32-${cpu}`;
   return null;
 }
+
+/** Whether `version` is newer than `than` (`2.1.325` over `2.1.308`); two that read the same are not. */
+export const isNewerVersion = (version: string, than: string) =>
+  cliVersionAtLeast(version, than) === true && cliVersionAtLeast(than, version) === false;
 
 /** The person's own copy runs when it is at the pinned version or newer (a line with no version never does). */
 export const ownCopyServes = (pin: CliPin, versionLine: string | null | undefined) =>

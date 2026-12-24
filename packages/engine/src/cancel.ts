@@ -18,6 +18,7 @@ import { resolveQuestionNotifications } from "./notification-producers";
 import { can, type Membership, requireActiveMembership } from "./organizations";
 import { enqueue, jobsOfRun } from "./outbox";
 import { type AgentQuestionRow, publishQuestion, syncQuestionMessage } from "./questions";
+import { lineLocale } from "./requester";
 import { isRightHandId } from "./right-hand";
 import { seatScopes } from "./right-hand-seats";
 import { closeRoutineRun } from "./routine-ledger";
@@ -363,7 +364,7 @@ export async function stopRun(
       // is posted here, already as the run would publish it, or the person never sees it. Stopped to read a message
       // ("Parar e mandar"), it goes just before that message, as written, with no stop said.
       const held = (moved.transcript as { heldWording?: string } | null)?.heldWording;
-      if (held && status !== "running" && !moved.background && actor.type === "person") {
+      if (held && status !== "running" && !moved.background && !moved.workId && actor.type === "person") {
         const [sent] = options.sendMessageId
           ? await tx
               .select({ createdAt: messages.createdAt })
@@ -383,7 +384,7 @@ export async function stopRun(
           ...(sent
             ? { body: held, createdAt: new Date(sent.createdAt.getTime() - 1) }
             : {
-                body: `${held}\n\n${stopNote(person?.name, stopper?.name)}`,
+                body: `${held}\n\n${stopNote(await lineLocale(tx, orgId, null, moved.id), person?.name, stopper?.name)}`,
                 meta: {
                   canceled: {
                     byUserId: actor.id,
@@ -523,7 +524,12 @@ export async function stopRun(
     }
   }
   // Long work (ADR 0121): its end goes home now ("Parado por …"), whoever runs it; the card goes back to A fazer.
-  if (run.workId) await endWork(deps, run, "canceled").catch(() => null);
+  if (run.workId)
+    await endWork(
+      { ...deps, stoppedWhileRunning: previous === "running" && !options.sendMessageId },
+      run,
+      "canceled",
+    ).catch(() => null);
   // A routine's background run is stopped quietly (ADR 0053 §6.7): nothing in a conversation, its ledger
   // ends `canceled` with who stopped it. Any other stop of it (a pause, a delete, the next slot) is closed
   // by whoever stopped it, with its own reason.
@@ -537,8 +543,9 @@ export async function stopRun(
     agentId: run.agentId,
     runId: run.id,
   };
-  const bg = run.background ? { background: true as const } : {};
-  if (actor.type === "person" && !run.background)
+  const bg = run.background || run.workId ? { background: true as const } : {};
+  // A background work already has its public end. A foreground stop notice would add a second bubble.
+  if (actor.type === "person" && !run.background && !run.workId)
     await publishChannelEvent(deps.pubsub, {
       type: "run.canceled",
       ...where,
@@ -555,9 +562,9 @@ export async function stopRun(
     await publishChannelEvent(deps.pubsub, { type: "run.finished", ...where, ...bg, status: "canceled" });
   } else if (previous !== "running") {
     // Nobody is executing it: finish it for the app here.
-    await publishChannelEvent(deps.pubsub, { type: "agent.idle", ...where });
+    await publishChannelEvent(deps.pubsub, { type: "agent.idle", ...where, ...bg });
     const passed = run.startedAt ? {} : { passed: true as const };
-    await publishChannelEvent(deps.pubsub, { type: "run.finished", ...where, status: "canceled", ...passed });
+    await publishChannelEvent(deps.pubsub, { type: "run.finished", ...where, ...bg, status: "canceled", ...passed });
     await publishChannelEvent(deps.pubsub, {
       type: "message.handled",
       channelId: run.channelId,
@@ -567,6 +574,9 @@ export async function stopRun(
       status: "canceled",
       ...passed,
     });
+    // Asked out loud in a call: it hears there that the work is over, and waits on nobody.
+    const { spokenRunEnded } = await import("./calls/bridge");
+    await spokenRunEnded(db, run, "canceled").catch(() => false);
     // It may have been answering another agent's question (ADR 0034): the asker hears it couldn't now, not when
     // the question expires. A running one is heard from its worker, once (`executor.ts`); a run its workspace
     // stopped hands nothing on.

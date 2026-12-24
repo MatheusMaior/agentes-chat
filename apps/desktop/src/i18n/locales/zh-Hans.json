@@ -438,10 +438,10 @@
       "warn": "需要你处理"
     },
     "fail": {
+      "computer": "这台{{device}}无法连接到 agentes.chat。",
       "start": "agentes.chat 没有在这台 {{device}} 上启动。",
       "database": "数据库没有准备好。",
-      "account": "你的账号没有创建成功。",
-      "computer": "这台{{device}}无法连接到 agentes.chat。"
+      "account": "你的账号没有创建成功。"
     },
     "reason": {
       "https": "你的 Tailscale 网络未开启 HTTPS",
@@ -457,6 +457,9 @@
     "operatorRun": "请在终端中授予一次该权限：",
     "turnOn": "开启",
     "copyDetails": "复制详细信息",
+    "foreign": "{{folder}} 中有另一个应用创建的数据库。agentes.chat 不会改动它。",
+    "newDatabase": "使用新数据库开始",
+    "help": "需要帮助？<report>发送报告</report>或<issues>在 GitHub 上提问</issues>。",
     "slow": "比预期稍慢一些",
     "notifyFailed": "在这台 {{device}} 上设置 agentes.chat 没有完成",
     "notifyFailedBody": "打开 agentes.chat 查看发生了什么。",
@@ -621,6 +624,7 @@
     "linkBody": "如果不是你发起的请求，请选择“以后再说”。",
     "waiting": "正在等待 {{by}} 允许加入…",
     "done": "已连接到 {{org}}",
+    "already": "这台 {{device}} 已连接到 {{org}}",
     "doneLead": "智能体现在可以在这台 {{device}} 上工作了。",
     "share": "让整个工作区使用",
     "internet": "智能体使用这台电脑的网络",
@@ -645,7 +649,9 @@
     "ready": {
       "title": "要为 {{org}} 的智能体准备好这台 {{device}} 吗？",
       "browser": "智能体自己的浏览器",
-      "browserDesc": "不含你的登录信息和密码。",
+      "browserDesc": "不含你的登录信息和密码。在“设备”中连接你自己的 Chrome，你开口时他们就能使用。",
+      "apps": "浏览器做不到时，用你的应用",
+      "appsDesc": "智能体通过系统的辅助功能操作它们，从不使用你的鼠标或键盘。",
       "code": "命令和编程工具",
       "codeOne": "{{tool}} 已在这里。它们以你的用户身份运行。",
       "codeTwo": "{{a}} 和 {{b}} 已在这里。它们以你的用户身份运行。",
@@ -658,11 +664,12 @@
       "allow": "准备好"
     },
     "prepare": {
-      "title": "macOS 会询问三件事，只问一次",
+      "title": "macOS 会询问四件事，只问一次",
       "notifications": "通知",
       "notificationsDesc": "当智能体需要你时。",
       "screenDesc": "让智能体能看到自己在屏幕上做的事。",
       "diskDesc": "打开你允许的文件夹时，macOS 不会再次询问。",
+      "accessibilityDesc": "让智能体不用你的鼠标或键盘就能使用你的应用。",
       "waitList": "在打开的系统设置中，在列表里开启 agentes.chat。",
       "waitNotifications": "在打开的系统设置中，允许 agentes.chat 的通知。",
       "later": "以后再说"
@@ -676,6 +683,7 @@
     "screenAgain": "macOS 大约每月会再问一次，请选择“允许”。",
     "disk": "完全磁盘访问权限",
     "diskDesc": "让智能体打开你的文件，macOS 不会再逐个文件夹询问。",
+    "accessibility": "辅助功能",
     "notifications": "通知",
     "notificationsDesc": "在智能体需要你，或这台 {{device}} 上有东西停止运行时通知你。",
     "diskHow": "在设置的列表中打开 agentes.chat，或用 + 添加。",
@@ -720,6 +728,20 @@
         "body": "在这里重启 agentes.chat，让它为你的手机和团队保持唤醒。"
       }
     }
+  },
+  "programs": {
+    "title": "要为智能体安装什么？",
+    "lead": "稍后也可以在“文件夹和工具”中安装。",
+    "tools": "开发工具",
+    "desktop": "智能体的虚拟桌面",
+    "install": "安装并继续",
+    "installed": "已安装 {{name}}。",
+    "permission": "通过 {{manager}} 安装时，系统可能会请求授权。",
+    "manual": "请通过系统安装。",
+    "checkFailed": "无法检查这台{{device}}上的程序。",
+    "failed": "仍不可用。请重试或稍后安装。",
+    "wait": "如果现在继续，只有正在进行的安装会完成。",
+    "leave": "直接继续"
   },
   "tools": {
     "accessHelp": "用开关选择智能体可以使用的工具。安装不会更改权限。",
@@ -1270,20 +1292,10 @@
     "requests": "访问请求",
     "bringAllToFront": "全部置于顶层",
     "help": "帮助",
+    "contactUs": "联系我们",
+    "helpCenter": "帮助中心",
+    "sendFeedback": "发送反馈",
+    "whatsNew": "新功能",
     "downloaded": "下载完成"
-  },
-  "programs": {
-    "title": "要为智能体安装什么？",
-    "lead": "稍后也可以在“文件夹和工具”中安装。",
-    "tools": "开发工具",
-    "desktop": "智能体的虚拟桌面",
-    "install": "安装并继续",
-    "permission": "通过 {{manager}} 安装时，系统可能会请求授权。",
-    "manual": "请通过系统安装。",
-    "checkFailed": "无法检查这台{{device}}上的程序。",
-    "failed": "仍不可用。请重试或稍后安装。",
-    "wait": "如果现在继续，只有正在进行的安装会完成。",
-    "leave": "直接继续",
-    "installed": "已安装 {{name}}。"
   }
 }

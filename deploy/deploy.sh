@@ -36,6 +36,9 @@
 #   docker compose up --detach --wait $(docker compose config --services | grep -vx speech)
 set -euo pipefail
 
+# One query's answer from the compose project's database.
+sql() { docker compose exec -T postgres psql -U agentes -d agentes -tAc "$1"; }
+
 main() {
   cd "$(dirname "${BASH_SOURCE[0]}")/.."
   if [[ -n ${1:-} && ! $1 =~ ^[0-9a-f]{40}$ ]]; then
@@ -84,6 +87,17 @@ main() {
       false
     fi
   fi
+  # Compose recreates the postgres container when its definition changed (its image, command or volumes): a restart
+  # of the database, seconds of failed statements and a cold cache, and another one should the deploy roll back.
+  # Only at a moment someone picked.
+  local db
+  db=$(docker compose ps --quiet postgres 2>/dev/null || true)
+  if [[ -n $db && -z ${DEPLOY_RESTART_POSTGRES:-} &&
+    $(docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$db" 2>/dev/null) != \
+    "$(docker compose config --hash postgres 2>/dev/null | awk '{ print $2 }')" ]]; then
+    echo "deploy: ${target:0:7} changes the postgres service, so it would restart the database: deploy it at a quiet moment with DEPLOY_RESTART_POSTGRES=1 before deploy/deploy.sh" >&2
+    false
+  fi
   echo "deploy: ${target:0:7}${version:+ ($version)}"
   if [[ -n ${DEPLOY_IMAGE:-} ]]; then
     docker pull --quiet "$DEPLOY_IMAGE"
@@ -101,14 +115,38 @@ main() {
     # In the image, not in the container's environment: a rollback to it, or a restart by hand, keeps its version.
     docker build --quiet --tag agentes:next - <<<$'FROM agentes:next\nENV APP_VERSION='"$version" >/dev/null
   fi
+  # Compose recreates the backup container, ending a dump it runs, when the container's image or settings differ
+  # from the service's: a new image (deploy/backup changed, a pruned build cache fetched newer packages, or an
+  # earlier deploy built one and failed) or a changed setting. Compared as compose does, with the running container:
+  # its com.docker.compose.image label against the image's id for the daemon's platform. With the containerd image
+  # store the plain id (and the container's .Image) is the image index's digest, which a rebuild from cache changes
+  # (buildx stamps a provenance attestation with the build time into the index); the platform's manifest stays the
+  # same. With the classic store both are the config digest. A Docker whose image inspect lacks --platform waits.
+  local backup_kept=1 container platform running built
   if docker compose config --services | grep -x backup >/dev/null; then
     docker build --quiet --tag agentes-backup:current deploy/backup
+    container=$(docker compose ps --quiet backup 2>/dev/null || true)
+    platform=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}' 2>/dev/null || true)
+    running=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.image"}}' "$container" 2>/dev/null || true)
+    built=$(docker image inspect --platform "$platform" --format '{{.Id}}' agentes-backup:current 2>/dev/null || true)
+    [[ -n $container && -n $running && $running == "$built" &&
+      $(docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$container" 2>/dev/null) == \
+      "$(docker compose config --hash backup 2>/dev/null | awk '{ print $2 }')" ]] || backup_kept=
   fi
 
   # A dump in progress (the backup service's pg_dump) holds every table until it ends: a migration that
   # changes one would wait for it, and the running app's requests to that table would wait behind it.
-  local waited=0
-  while [[ $(docker compose exec -T postgres psql -U agentes -d agentes -tAc \
+  # A version with no migration the database lacks goes ahead (dumps of a big database take hours), unless
+  # compose would recreate the backup container (above) or, with a changed compose file, another service.
+  local waited=0 newest applied dump_holds=1
+  newest=$(grep -o '"when": *[0-9]*' packages/db/migrations/meta/_journal.json 2>/dev/null | grep -o "[0-9]*$" | sort -n | tail -1 || true)
+  # Drizzle applies each migration whose "when" is past the newest recorded created_at.
+  applied=$(sql "select max(created_at) from drizzle.__drizzle_migrations" 2>/dev/null || true)
+  if [[ -n $backup_kept && $newest =~ ^[0-9]+$ && $applied =~ ^[0-9]+$ ]] && ((newest <= applied)) &&
+    git diff --quiet "$previous" HEAD -- docker-compose.yml; then
+    dump_holds=
+  fi
+  while [[ -n $dump_holds && $(sql \
     "select 1 from pg_stat_activity where application_name = 'pg_dump' and datname = current_database() limit 1" \
     2>/dev/null) == 1 ]]; do
     if ((waited >= 300)); then
@@ -118,6 +156,9 @@ main() {
     sleep 10
     waited=$((waited + 10))
   done
+  # With continuous backups (BACKUP_MODE=pitr), a moment to restore to exactly should a migration damage data:
+  # backup.sh restore --name deploy-<version>. Without archiving it is a WAL record and nothing more.
+  sql "select pg_create_restore_point('deploy-${version:-${target:0:12}}')" >/dev/null || true
   # Before the swap, so a migration that fails leaves the running app serving.
   AGENTES_IMAGE=agentes:next docker compose run --rm agentes migrate
   local current next

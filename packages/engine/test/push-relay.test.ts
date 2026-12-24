@@ -165,6 +165,19 @@ describe("relay sending", () => {
     ).rejects.toMatchObject({ code: "invalid_request" });
   });
 
+  test("how long a message is kept goes on to both phones, a day at most; one from an older server says nothing", async () => {
+    const { instance } = await registered();
+    const sender = createFakePushSender();
+    const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
+    await relaySend(deps, instance, [msg(1, { ring: true, ttlSeconds: 45 }), iphone(2, { ttlSeconds: 40 }), msg(3)]);
+    expect(sender.sent).toEqual([msg(1, { ring: true, ttlSeconds: 45 }), iphone(2, { ttlSeconds: 40 }), msg(3)]);
+    for (const ttlSeconds of [0, 1.5, 86_401, "45" as unknown as number]) {
+      await expect(relaySend(deps, instance, [msg(4, { ttlSeconds })])).rejects.toMatchObject({
+        code: "invalid_request",
+      });
+    }
+  });
+
   test("who a push is from goes on to both phones; one that doesn't check out or doesn't fit is dropped, never the push", async () => {
     const { instance } = await registered();
     const sender = createFakePushSender();

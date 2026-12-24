@@ -448,6 +448,23 @@ describe("what lists a GitHub event (previews, notifications)", () => {
   });
 });
 
+describe("what lists a reminder (previews, notifications)", () => {
+  const pt = i18next.createInstance();
+  void pt.init({ lng: "pt-BR", resources, initAsync: false, interpolation: { escapeValue: false } });
+  const t: TFunction = pt.t.bind(pt);
+
+  test("as its card says it: the reader's label, its words without the server's mention and English prefix", () => {
+    const meta = { reminder: true };
+    expect(previewBody(t, "@walter Reminder: sexta, 6/3: ligar para o fornecedor", meta)).toBe(
+      "Lembrete: sexta, 6/3: ligar para o fornecedor",
+    );
+    // The inbox's text is already the reminder's own words.
+    expect(latestText(t, { text: "ligar para o fornecedor", meta })).toBe("Lembrete: ligar para o fornecedor");
+    // Not a reminder: the words as written.
+    expect(previewBody(t, "Reminder: x", null)).toBe("Reminder: x");
+  });
+});
+
 describe("who joined or left a channel", () => {
   const meta = (kind: string, refs: Record<string, string>) => ({
     notice: { kind, text: "Iara and Bento joined this channel, added by Ana", refs },

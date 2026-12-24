@@ -438,11 +438,34 @@ html:not([data-pointer]) .brw-key:focus-visible {
   color: var(--ink);
   font-weight: 600;
 }
+/* An automatic verification under the page: its words, and while it solves Cancel and Take over, which go under the
+   words when the card is too narrow for both. */
+.brw-captcha {
+  display: flex;
+  /* As tall solving (with its buttons) as ended (words alone): the card doesn't shrink when it ends. */
+  min-height: calc(var(--control-h-sm) + 2 * var(--space-2));
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--ink2);
+}
+.brw-captcha__line {
+  flex: 1 1 16em;
+  min-width: 0;
+}
+.brw-captcha__line.is-now {
+  color: var(--ink);
+  font-weight: 600;
+}
 .brw-captcha__actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   justify-content: flex-end;
+  margin-left: auto;
 }
 
 /* ---------- the agent's browser in its card ---------- */

@@ -342,6 +342,8 @@ describe("offer_open_page", () => {
     const bad = await call(f, ctx, OFFER_OPEN_PAGE_TOOL, { page: "nowhere", why: "x" });
     expect(bad.isError).toBe(true);
     expect(Object.keys(APP_PAGES)).toContain("ai_accounts");
+    // Linking WhatsApp or another outside app is its own page, not Notifications.
+    expect(Object.keys(APP_PAGES)).toContain("linked_accounts");
     const sectors = await call(f, ctx, OFFER_OPEN_PAGE_TOOL, {
       page: "sectors",
       why: "Junte os dois setores Financeiro.",

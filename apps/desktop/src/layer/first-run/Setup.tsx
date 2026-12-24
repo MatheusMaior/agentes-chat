@@ -1,6 +1,8 @@
 /**
  * Run here's progress (ADR 0311). Progress stays in the list. Decisions stay in the footer, including
- * Tailscale's HTTPS approval and recovery after the local server is already running.
+ * Tailscale's HTTPS approval and recovery after the local server is already running. A failed step says where help
+ * is. Another app's database in the data folder (`foreign`) is a choice: a new database in a folder of the app's own,
+ * or Quit, that folder never touched.
  */
 import { Button, Icon, PixelSpinner, useNow } from "@agenteschat/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -17,7 +19,7 @@ import {
   stepClock,
   stepStates,
 } from "../../control/local-server";
-import { CopyDetails, ReachProblem, ReachProgress } from "../../ui/here";
+import { CopyDetails, HereHelp, ReachProblem, ReachProgress } from "../../ui/here";
 import { elapsedClock } from "../../ui/time";
 import { Flow } from "./Flow";
 
@@ -34,6 +36,8 @@ export interface Setup {
   way: ReachWay | null;
   /** Set up already: access alone runs again (nothing to cancel). */
   reachOnly?: boolean;
+  /** Failed on another app's database in the data folder (`local_server_install`'s "foreign"). */
+  foreign?: boolean;
 }
 
 export function HereSetup({
@@ -42,9 +46,12 @@ export function HereSetup({
   activeAt,
   end,
   reachOnly = false,
+  foreign = false,
   port,
+  dir,
   previouslyShared,
   onCancel,
+  onNewDatabase,
   onRetry,
   onContinue,
   onSkipReach,
@@ -53,9 +60,13 @@ export function HereSetup({
 }: Setup & {
   /** The server here's port at loopback: where the person's tunnel should point. */
   port: number | null;
+  /** Its data folder, named when another app's database is there. */
+  dir: string;
   /** A failed change can leave the previous public address in place. */
   previouslyShared: boolean;
   onCancel: () => void;
+  /** "Start with a new database": a folder of the app's own, set up from the start. */
+  onNewDatabase: () => void;
   onRetry: () => void;
   onContinue: () => void;
   /** "Continue locally": stop waiting on Tailscale's page; agentes.chat stays on this computer only. */
@@ -164,6 +175,14 @@ export function HereSetup({
           {t("desktop.here.approveOpen")}
         </Button>
       );
+    } else if (end === "failed" && foreign) {
+      titleKey = "desktop.here.settingFailed";
+      quiet = <Button onClick={() => void host.quit().catch(() => {})}>{t("desktop.tray.quit")}</Button>;
+      action = (
+        <Button variant="primary" autoFocus onClick={onNewDatabase}>
+          {t("desktop.here.newDatabase")}
+        </Button>
+      );
     } else if (end === "failed") {
       titleKey = "desktop.here.settingFailed";
       quiet = (
@@ -236,7 +255,14 @@ export function HereSetup({
                       {t("desktop.here.slow")} · <CopyDetails as="link" />
                     </span>
                   )}
-                  {state === "failed" && <span className="dk-honest">{t(FAIL_TEXT[step])}</span>}
+                  {state === "failed" && (
+                    <>
+                      <span className="dk-honest">
+                        {foreign ? t("desktop.here.foreign", { folder: dir }) : t(FAIL_TEXT[step])}
+                      </span>
+                      <HereHelp />
+                    </>
+                  )}
                   {reachActive && approval && (
                     <span className="dk-first__ask">
                       <span>

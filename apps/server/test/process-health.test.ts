@@ -2,10 +2,12 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { tracingLogger } from "@agenteschat/db";
+import { Hono } from "hono";
 import { createLogger } from "../src/logger";
 import { createOperatorApp } from "../src/operator/app";
 import { HEAP_SNAPSHOTS_KEPT, watchProcessHealth } from "../src/process-health";
-import { takeRouteTimes } from "../src/route-times";
+import { SLOW_REQUEST_MS, takeRouteTimes, timeRoutes } from "../src/route-times";
 import { createTestServer, type TestServer } from "./harness";
 
 const TOKEN = "operator-test-token-".padEnd(48, "x");
@@ -39,7 +41,9 @@ test("a process writes its vitals for GET /vitals, and one heap snapshot once it
         umasks.push(process.umask());
         return path;
       },
-      routeTimes: () => [{ route: "GET /api/app/me", count: 3, p95Ms: 40, maxMs: 41, totalMs: 90 }],
+      routeTimes: () => [
+        { route: "GET /api/app/me", count: 3, p95Ms: 40, maxMs: 41, totalMs: 90, queries: 2, maxQueries: 2 },
+      ],
       machineHellosBusy: () => 7,
     },
     60_000,
@@ -71,7 +75,7 @@ test("a process writes its vitals for GET /vitals, and one heap snapshot once it
       arrayBuffersBytes: 60 * MB,
       eventLoopP99Ms: 12.5,
       heapSnapshot: { file: written[0]?.slice("/data/heap/".length) },
-      routes: [{ route: "GET /api/app/me", count: 3, p95Ms: 40, maxMs: 41, totalMs: 90 }],
+      routes: [{ route: "GET /api/app/me", count: 3, p95Ms: 40, maxMs: 41, totalMs: 90, queries: 2, maxQueries: 2 }],
       // What the apps that reported to it over the minute measured.
       clientVitals: { ios: { reports: 3, coldStartMs: { n: 3, p50: 1200, p95: 2100, max: 2100 } } },
       machineHellosBusy: 7,
@@ -120,6 +124,38 @@ test("each API route's requests are timed by the route they matched, and taken o
   expect(taken.find((r) => r.route === "GET /api/app/me")).toMatchObject({ count: 3 });
   expect(taken.find((r) => r.route === "GET /api/health")).toMatchObject({ count: 1 });
   expect(taken.every((r) => r.p95Ms <= r.maxMs && r.maxMs <= r.totalMs)).toBe(true);
+  expect(taken.every((r) => r.queries >= 0 && r.maxQueries >= r.queries)).toBe(true);
   // Taken: the next tick starts afresh.
   expect(takeRouteTimes()).toEqual([]);
+});
+
+test("a slow request goes to the log with its route and the SQL statements it ran; a long poll never does", async () => {
+  takeRouteTimes();
+  const logged: Record<string, unknown>[] = [];
+  const app = new Hono();
+  app.use(
+    "/api/*",
+    timeRoutes({ info: (_msg: string, fields?: Record<string, unknown>) => void logged.push(fields ?? {}) }),
+  );
+  const slow = async () => {
+    tracingLogger.logQuery();
+    tracingLogger.logQuery();
+    await Bun.sleep(SLOW_REQUEST_MS + 20);
+  };
+  app.get("/api/items/:id", async (c) => {
+    await slow();
+    return c.json({});
+  });
+  app.post("/api/browser-devices/poll", async (c) => {
+    await slow();
+    return c.json({});
+  });
+  app.get("/api/fast", (c) => c.json({}));
+  await app.request("/api/items/42");
+  await app.request("/api/browser-devices/poll", { method: "POST" });
+  await app.request("/api/fast");
+  expect(logged).toEqual([
+    { route: "GET /api/items/:id", path: "/api/items/42", status: 200, ms: expect.any(Number), queries: 2 },
+  ]);
+  expect(takeRouteTimes().find((r) => r.route === "GET /api/items/:id")).toMatchObject({ queries: 2, maxQueries: 2 });
 });

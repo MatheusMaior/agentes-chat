@@ -1,3 +1,4 @@
+import { codingToolBaseName } from "@agenteschat/providers/coding";
 import type { TFunction } from "i18next";
 import type { Approval, ApprovalCoverView, ApprovalRule, CardDelegate } from "../api/types";
 import type { AgentOwnerLike } from "./agent-owner";
@@ -222,6 +223,8 @@ function wordedTitle(t: TFunction, approval: TitledApproval): string | null {
   const inner = innerTool(approval);
   if (inner) return toolName(t, doneParts(inner, false) ?? AS_WRITTEN, inner);
   const p = approval.params ?? {};
+  if (codingToolBaseName(approval.tool) === "import_coding_project")
+    return p.repository ? t("approval.titles.clone_coding_project") : t("toolNames.label.import_coding_project");
   if (OWN_TITLES.has(plainGitTool(approval.tool)))
     return t(`approval.titles.${plainGitTool(approval.tool)}`, {
       language: say(p.language),
@@ -316,6 +319,9 @@ export function digestLine(t: TFunction, counts: { waiting: number; routine: num
 function permissionLabel(t: TFunction, permission: string, title: string) {
   const fromServer = title.replace(/^Turn on: /, "");
   if (!permission || permission.startsWith("connector:")) return fromServer;
+  // The person's own browser, by the name the server quoted (`Your own browser "Work"`).
+  if (permission.startsWith("personal-browser:"))
+    return t("approval.personalBrowser", { name: /"(.*)"$/.exec(fromServer)?.[1] ?? "Chrome" });
   return (t as unknown as Tt)(`scopes.${permission.replace(/[^a-zA-Z0-9]/g, "_")}.label`, { defaultValue: fromServer });
 }
 
@@ -667,11 +673,12 @@ export function approveAlwaysSeveralHint(
  */
 export function approveAlwaysOffWhy(
   t: TFunction,
-  approval: Pick<Approval, "approveAlways" | "approveAlwaysOff"> & Partial<Pick<Approval, "approvers">>,
+  approval: Pick<Approval, "approveAlways" | "approveAlwaysOff"> & Partial<Pick<Approval, "approvers" | "tool">>,
   agentName: string,
 ) {
   const off = approval.approveAlwaysOff ?? (approval.approveAlways ? null : "once");
   if (!off) return null;
+  if (off === "once" && approval.tool === "request_permission") return t("approval.permissionLasts");
   const label = approval.approvers?.label;
   if (off === "named") return label ? t("approval.always.off.named", { label }) : t("approval.always.off.once");
   return t(`approval.always.off.${off}`, { name: agentName });
@@ -771,6 +778,18 @@ export function approvalGroupWaitsFor(items: Pick<Approval, "approvers" | "statu
   const names = new Set((waiting.length > 0 ? waiting : items).map((a) => approvalWaitsFor(a, ownerName)));
   return [...names].filter(Boolean).join(", ") || undefined;
 }
+
+/**
+ * Waiting on the person whose message the agent answers, with their own access (`approvers.askerOnly`: a public link to
+ * their file), and `meId` can't decide it: the card offers "Ask me instead", which asks the agent in the conversation
+ * to ask them, and its details say why.
+ */
+export const asksAnotherAsker = (a: Pick<Approval, "approvers" | "status" | "canDecide">, meId: string) =>
+  a.status === "pending" &&
+  !a.canDecide &&
+  a.approvers?.askerOnly === true &&
+  Boolean(a.approvers.requestedByUserId) &&
+  a.approvers.requestedByUserId !== meId;
 
 /**
  * The line saying the person whose request it is decides it too, as an approver by role (ADR 0126): while it waits

@@ -5,13 +5,19 @@ import {
   type ModelRequest,
   modelInfo,
   modelProvider,
+  ProviderError,
+  rememberToolCap,
   type SystemBlock,
   type ToolSpec,
+  toolCapKey,
+  toolCountRefusal,
+  toolLimitOf,
 } from "@agenteschat/providers";
 import type { Agent } from "../agents";
 import { orderModelSystem, turnNotes } from "../context";
 import { sentToolSteps } from "../context-budget";
 import type { GatewayResult, ModelGateway } from "../gateway";
+import { capTools } from "../tools/directory";
 import type { Brain, BrainEvent, BrainIO, BrainTurn } from "./types";
 
 /**
@@ -41,6 +47,11 @@ export interface ModelBrainOptions {
   conversation(): ModelConversation;
   /** The agent's conversation, the same on each of its calls (`StreamOptions.session`). */
   session?: string;
+  /**
+   * The run's tools within `max`, for this turn and its next ones, when the provider refused a request for listing
+   * more (the last groups behind `find_tools`). Absent: the turn's own list, cut.
+   */
+  fewerTools?(max: number): BrainTurn["tools"];
 }
 
 /**
@@ -66,8 +77,12 @@ export class ModelBrain implements Brain {
   readonly kind = "model" as const;
   /** The gateway result of the last completed `run()`. */
   last: GatewayResult | null = null;
+  /** The most tools a request may list: the model's API's cap (`toolLimitOf`), or a lower one it refused a request over. */
+  private maxTools: number | null;
 
-  constructor(private readonly options: ModelBrainOptions) {}
+  constructor(private readonly options: ModelBrainOptions) {
+    this.maxTools = toolLimitOf(options.agent.model, toolCapKey(options.agent));
+  }
 
   run(turn: BrainTurn, io: BrainIO): AsyncIterable<BrainEvent> {
     return this.turn(turn, io);
@@ -88,7 +103,9 @@ export class ModelBrain implements Brain {
     const laid = turnNotes(system, notesAt, messages);
     const orderedSystem = orderModelSystem(laid.system);
     const session = agent.model.startsWith("custom:") ? opencodeAgentSession(agent.id) : this.options.session;
-    const specs: ToolSpec[] = turn.tools.map((t) => ({
+    // Never more than the API takes: the engine lists fewer first (`groupsWithin`), this is the last guard.
+    const listed = this.maxTools === null ? turn.tools : capTools(turn.tools, this.maxTools);
+    const specs: ToolSpec[] = listed.map((t) => ({
       name: t.name,
       description: t.description,
       inputSchema: t.inputSchema,
@@ -125,13 +142,26 @@ export class ModelBrain implements Brain {
     const { gateway } = this.options;
     this.last = null;
     const deltas = eventQueue<BrainEvent>();
-    const request = this.request(turn);
-    const call = gateway
-      .stream({
-        ...request,
+    const send = (t: BrainTurn) =>
+      gateway.stream({
+        ...this.request(t),
         onDelta: (text) => deltas.push({ type: "text_delta", text }),
         onNote: (text) => deltas.push({ type: "note", text }),
         signal: io.signal,
+      });
+    const call = send(turn)
+      // Refused for listing too many tools, before anything streamed: once more with fewer, the rest behind `find_tools`.
+      .catch((error: unknown) => {
+        const sent = this.maxTools === null ? turn.tools.length : Math.min(turn.tools.length, this.maxTools);
+        const refusal = error instanceof ProviderError ? toolCountRefusal(error, sent) : null;
+        if (!refusal) throw error;
+        // No number in its words: half, as with an output cap (`outputCapRefusal`).
+        const max = refusal.max ?? Math.floor(sent / 2);
+        if (max < 1) throw error;
+        this.maxTools = max;
+        // The next runs on this key and model list within it from their first turn.
+        rememberToolCap(toolCapKey(this.options.agent), max);
+        return send({ ...turn, tools: this.options.fewerTools?.(max) ?? turn.tools });
       })
       .then(
         (result) => {

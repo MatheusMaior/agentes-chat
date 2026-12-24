@@ -49,6 +49,7 @@ export const ROUTINE_CODE_TEXT: Record<string, string> = {
   waiting_plan_late: "Missed: the plan reset too late",
   waiting_budget_late: "Missed: the budget renewed too late",
   stopped: "Stopped",
+  declined: "Not run this time: the plan's owner said no",
   stalled: "Released: nothing moved in it for 20 minutes",
   no_report: "Ended without a report",
   auto_report: "Reported its final answer",

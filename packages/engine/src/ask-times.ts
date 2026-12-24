@@ -3,7 +3,7 @@ import { ASK_KINDS, type AskKind } from "./asks";
 import { UUID } from "./authority";
 import { BRAIN_KINDS } from "./brain-settings";
 import { ValidationError } from "./errors";
-import { getOrMake, percentile } from "./format";
+import { groupBy, percentile } from "./format";
 import { heavyRead, instantOf } from "./operator-paging";
 import { MODEL_SQL, NOT_A_REPLY } from "./run-timings";
 import { failureOf } from "./work-analytics";
@@ -136,12 +136,6 @@ export function askMeasures(rows: readonly AskRow[], now: Date) {
 
 const bucketOf = (at: Date, bucket: (typeof ASK_TIME_BUCKETS)[number]) =>
   `${at.toISOString().slice(0, bucket === "hour" ? 13 : 10)}${bucket === "hour" ? ":00:00Z" : "T00:00:00Z"}`;
-
-function groupBy<T>(rows: readonly T[], key: (row: T) => string) {
-  const groups = new Map<string, T[]>();
-  for (const r of rows) getOrMake(groups, key(r), () => []).push(r);
-  return groups;
-}
 
 /** The operator's answer from the asks read: overall, per kind, per brain and model, and per hour or day. */
 export function askTimes(rows: readonly AskRow[], bucket: (typeof ASK_TIME_BUCKETS)[number], now: Date) {

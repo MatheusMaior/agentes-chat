@@ -18,6 +18,7 @@ import { webUrl } from "@agenteschat/client/lib/guards";
 import { NO_PROJECT } from "@agenteschat/client/lib/issue-projects";
 import { handedFinished, issueEventText } from "@agenteschat/client/lib/issues";
 import { can } from "@agenteschat/client/lib/permissions";
+import { toggleTask } from "@agenteschat/client/lib/wiki";
 import { foldSteps, shownSteps } from "@agenteschat/client/lib/work";
 import {
   Button,
@@ -37,7 +38,6 @@ import {
   Input,
   LimitLine,
   Locked,
-  limitShown,
   MenuItem,
   MenuSeparator,
   MoreMenu,
@@ -48,7 +48,6 @@ import {
   Select,
   TabPanel,
   Tabs,
-  useAutoGrow,
 } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -75,6 +74,7 @@ import { SidePanel } from "@/components/SidePanel";
 import { TaskConversationButton, TaskConversationPanel, TaskConversationSummary } from "@/components/TaskConversation";
 import { IssueWhoSeesDialog, WhoSeesButton } from "@/components/WhoSees";
 import { renderWikiLink } from "@/components/WikiLinks";
+import { WikiRichEditor, type WikiRichEditorHandle } from "@/components/wiki/WikiRichEditor";
 import { useOpenConversation } from "@/hooks/useOpenConversation";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import { useTextLimit } from "@/hooks/useTextLimit";
@@ -444,61 +444,83 @@ function IssueTitle({ issue: i, onSaved }: { issue: Issue; onSaved: () => void }
   );
 }
 
-/** The description, edited in place in the creation's box: leaving it, Esc or ⌘↵ saves it. */
+/**
+ * The description, edited in place in the wiki's visual editor (Markdown all the same: agents read and write it as
+ * ever): leaving it, Esc or ⌘↵ saves it. Read, its boxes tick where they are.
+ */
 function IssueDescription({ issue: i, hasFiles, onSaved }: { issue: Issue; hasFiles: boolean; onSaved: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const action = useIssueAction(org.id);
   const [draft, setDraft] = useState<string | null>(null);
+  const editor = useRef<WikiRichEditorHandle>(null);
   const sent = useSent<string>(i.description);
   const description = sent.pending ?? i.description;
-  const ref = useFocusAtEnd<HTMLTextAreaElement>(draft !== null);
-  // As tall as its text where the engine can't size it from CSS (`field-sizing`, which the Mac app's WebKit lacks).
-  useAutoGrow(ref, draft ?? "", draft !== null);
   const limit = useTextLimit(FIELD_LIMITS.issueDescription);
-  const save = () => {
-    // Past its limit it stays open, the line under it saying so: nothing is saved cut.
-    if (draft === null || overLimit(draft, limit)) return;
-    const next = draft.trim();
-    setDraft(null);
-    if (next === description.trim()) return;
+  const send = (next: string) => {
     sent.send(next);
     action.mutate(
       { type: "update", id: i.id, patch: { description: next } },
       { onSuccess: onSaved, onError: sent.clear },
     );
   };
+  const save = () => {
+    if (draft === null) return;
+    const text = editor.current?.markdown() ?? draft;
+    // Past its limit it stays open, the line under it saying so: nothing is saved cut.
+    if (overLimit(text, limit)) {
+      setDraft(text);
+      return;
+    }
+    const next = text.trim();
+    setDraft(null);
+    if (next !== description.trim()) send(next);
+  };
   if (draft !== null)
     return (
-      <>
-        <div className="issue-new__editor" data-inplace="">
-          <textarea
-            ref={ref}
-            className="issue-new__text"
-            rows={4}
+      // biome-ignore lint/a11y/noStaticElementInteractions: Esc and ⌘↵ from the editor inside, which has the role
+      <div
+        className="issue-description issue-description--editing"
+        onBlur={(e) => {
+          // Into its toolbar or a menu of it: still editing.
+          const to = e.relatedTarget;
+          if (to instanceof Element && (e.currentTarget.contains(to) || to.closest('[role="menu"]'))) return;
+          save();
+        }}
+        onKeyDown={(e) => {
+          if (e.defaultPrevented) return;
+          if (e.key !== "Escape" && !(e.key === "Enter" && (e.metaKey || e.ctrlKey))) return;
+          e.preventDefault();
+          save();
+        }}
+      >
+        <div className="issue-new__editor issue-description__editor" data-inplace="">
+          <WikiRichEditor
+            ref={editor}
             value={draft}
-            aria-invalid={overLimit(draft, limit) || undefined}
-            aria-describedby={limitShown(draft, limit) ? `issue-description-${i.id}-limit` : undefined}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={save}
-            onKeyDown={(e) => {
-              if (e.key !== "Escape" && !(e.key === "Enter" && (e.metaKey || e.ctrlKey))) return;
-              e.preventDefault();
-              e.currentTarget.blur();
-            }}
+            onChange={setDraft}
+            onSave={save}
+            label={t("issues.description")}
             placeholder={t("issues.form.descriptionPlaceholder")}
-            aria-label={t("issues.description")}
+            breaks
+            autoFocus
           />
         </div>
         <LimitLine id={`issue-description-${i.id}-limit`} value={draft} limit={limit} />
         <p className="issue-new__hint small muted">{t("issues.edit.hint")}</p>
-      </>
+      </div>
     );
   return (
     <EditInPlace label={t("issues.edit.description")} onEdit={() => setDraft(description)}>
       {description ? (
-        <div className="issue-description">
-          <Markdown source={description} variant="message" wikiLink={renderWikiLink} idRef={renderIdRef} />
+        <div className="issue-description wiki-prose">
+          <Markdown
+            source={description}
+            breaks
+            wikiLink={renderWikiLink}
+            idRef={renderIdRef}
+            onToggleTask={(line) => send(toggleTask(description, line))}
+          />
         </div>
       ) : (
         // With the files it was created with and no text, the files say it all; the pencil still opens the box.

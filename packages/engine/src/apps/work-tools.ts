@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { listAudit } from "../agent-audit";
 import { getArtifact, listArtifacts, listArtifactVersions, listDeletedArtifacts } from "../artifacts";
+import { getCodingTask } from "../coding/tasks";
 import { listDatabaseConnections, listDatabaseTables } from "../databases/connections";
 import { listDevices } from "../devices";
 import { listFolders } from "../drive-folders";
+import { ForbiddenError, NotFoundError } from "../errors";
 import { listInviteLinks, listWaitingJoinRequests } from "../invite-requests";
 import { createIssueColumn, deleteIssueColumn, listIssueColumns, updateIssueColumn } from "../issue-columns";
 import { deleteIssue } from "../issue-deletion";
@@ -34,7 +36,7 @@ import { getSandboxSettings } from "../sandbox";
 import { describeHits, searchForUser } from "../search";
 import { canViewCost, usageSummary } from "../usage";
 import type { AppPrincipal } from "./grants";
-import { type AppsToolDeps, page, type RegisterTool } from "./tools";
+import { type AppsToolDeps, cleanUntrusted, page, type RegisterTool } from "./tools";
 import { appsUrls } from "./urls";
 import { appWrites, areaInput, asData, confirmed, fieldsOf, givenFields, needArgs, needKey, services } from "./writes";
 
@@ -48,6 +50,7 @@ export const APP_WORK_TOOLS = { read_workspace: "read", search: "read", work: "w
 const READS = [
   "tasks",
   "task",
+  "coding_task",
   "task_activity",
   "columns",
   "projects",
@@ -107,6 +110,36 @@ const IDS = z.array(ID).max(200);
 
 const ASSIGNEE = z.object({ type: z.enum(["person", "agent"]), id: ID }).strict();
 
+/** The session link carries its remote id, so stays in the app. This read reaches no external service. */
+async function codingCard(deps: AppsToolDeps, p: AppPrincipal, id: string) {
+  const hidden = () => new NotFoundError("No coding task with this id");
+  const task = await getCodingTask({ db: deps.db }, p.userId, p.orgId, id).catch((error) => {
+    if (error instanceof ForbiddenError || error instanceof NotFoundError) throw hidden();
+    throw error;
+  });
+  const outside = (value: string, max: number) => {
+    const { text, truncated } = cleanUntrusted(value, max);
+    return { untrusted_text: text, truncated };
+  };
+  // No credentials, query strings or private fragments from the remote.
+  const pr = task.prUrl && URL.canParse(task.prUrl) ? new URL(task.prUrl) : null;
+  return {
+    coding_task: {
+      id,
+      thread_id: task.threadId,
+      provider: task.provider,
+      state: task.state,
+      title: outside(task.title, 300),
+      project: outside(task.project, 300),
+      text: task.text ? outside(task.text, 8_000) : null,
+      pr_url: pr && pr.protocol === "https:" && !pr.username && !pr.password ? pr.origin + pr.pathname : null,
+      pr_state: task.prState,
+      ci: task.ci,
+      updated_at: task.updatedAt,
+    },
+  };
+}
+
 /** Each action's fields, checked when it runs: `describe_actions` lists them, `tools/list` doesn't. */
 export const WORK_FIELDS = z
   .object({
@@ -160,7 +193,7 @@ export function registerWorkTools(deps: AppsToolDeps, p: AppPrincipal, tool: Reg
     {
       scope: "read",
       title: "Read the workspace",
-      description: `Reads what ${p.personName} sees in the app, with the same permission: tasks, files, people, roles, invitations, usage, runs, audit, notifications, settings, databases, computers. id names the task, file or database connection for task, task_activity, file, file_versions and database_tables. Lists page with limit and cursor.`,
+      description: `Reads what ${p.personName} sees. Lists take limit and cursor. task, task_activity, file, file_versions and database_tables take id. coding_task takes the coding_task_id from read_conversation as id and returns progress, result, PR, checks and the local thread_id for read_conversation.`,
       input: z
         .object({
           what: z.enum(READS),
@@ -185,6 +218,8 @@ export function registerWorkTools(deps: AppsToolDeps, p: AppPrincipal, tool: Reg
           return listed(await listIssues(deps.db, person, p.orgId, { q: args.query, status: args.status }), args, key);
         case "task":
           return one(await getIssueDetail(deps.db, person, p.orgId, { id: needArgs(args, "task", "id").id }));
+        case "coding_task":
+          return codingCard(deps, p, needArgs(args, "coding_task", "id").id);
         case "task_activity":
           return listed(
             await listIssueActivity(deps.db, person, p.orgId, needArgs(args, "task_activity", "id").id),

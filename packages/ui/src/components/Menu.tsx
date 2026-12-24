@@ -6,6 +6,7 @@ import { PHONE_QUERY, useMatchMedia, useSideWithRoom } from "../hooks/useMatchMe
 import { useOpenFrom } from "../hooks/useOpenFrom";
 import { usePullToFit } from "../hooks/usePullToFit";
 import { Icon, type IconName } from "../icons/Icon";
+import { pointIn } from "../rect";
 import { Button } from "./Button";
 import { useKitWords } from "./KitWords";
 import { ScrollArea } from "./ScrollArea";
@@ -503,11 +504,25 @@ export function MenuNote({ children }: { children: ReactNode }) {
 
 /**
  * A small uppercase heading over a group of items ("Lembrar de novo"). `plain`: a group's own name under a section's
- * heading (a server's, an account's address), in its own case and led by its `icon`.
+ * heading (a server's, an account's address), in its own case and led by its `icon`, on one line: `title` holds its
+ * whole text for when an ellipsis cuts it.
  */
-export function MenuHeading({ children, plain, icon }: { children: ReactNode; plain?: boolean; icon?: IconName }) {
+export function MenuHeading({
+  children,
+  plain,
+  icon,
+  title,
+}: {
+  children: ReactNode;
+  plain?: boolean;
+  icon?: IconName;
+  title?: string;
+}) {
   return (
-    <DropdownMenu.Label className={cx("ac-menu__heading", plain && "ac-menu__heading--plain", icon && "ac-iconline")}>
+    <DropdownMenu.Label
+      className={cx("ac-menu__heading", plain && "ac-menu__heading--plain", icon && "ac-iconline")}
+      title={title}
+    >
       {icon && <Icon name={icon} size={14} />}
       {children}
     </DropdownMenu.Label>
@@ -580,8 +595,13 @@ export function MenuAt({
   useEffect(() => {
     const close = () => onClose();
     const onScroll = (e: Event) => {
-      // Scrolling a long menu itself keeps it open.
-      if (e.target instanceof Element && e.target.closest(".ac-menu--at")) return;
+      // Scrolling a long menu itself keeps it open, and so does a box scrolling elsewhere (a call's captions or a chat
+      // following its newest line): only what moves the point it was opened at takes it away.
+      if (
+        e.target instanceof Element &&
+        (e.target.closest(".ac-menu--at") || !pointIn(e.target.getBoundingClientRect(), at.x, at.y))
+      )
+        return;
       onClose();
     };
     window.addEventListener("blur", close);
@@ -594,7 +614,7 @@ export function MenuAt({
       window.removeEventListener("resize", close);
       window.removeEventListener("scroll", onScroll, true);
     };
-  }, [onClose, follows]);
+  }, [onClose, follows, at]);
   return (
     <DropdownMenu.Root open onOpenChange={(open) => !open && onClose()} modal={false}>
       <DropdownMenu.Trigger asChild>

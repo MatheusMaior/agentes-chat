@@ -12,7 +12,7 @@
 // marks it never turned on, is refused by Google (`invalid_grant`), one with "offline" can't reach Google, one with
 // "ineligible" signs in an account `models` then refuses; else "Logged in as …", exit 0. `models` in a signed-in home
 // with $FAKE_AGY_REFRESH_MS refreshes its sign-in in place first, the file empty for that long. `-p /usage` prints the
-// quotas (agentes.chat never asks: a test fails on it), `-p /logout` signs out. `-p <prompt> --output-format stream-json` prints one turn: init (the conversation:
+// quotas, `-p /logout` signs out. `-p <prompt> --output-format stream-json` prints one turn: init (the conversation:
 // `--conversation`'s, or a new one when it doesn't know that one; its tools: our server's alone with `--agent`, else
 // the CLI's own and ours, or $FAKE_AGY_TOOLS), a text delta, a shell step (none with "BRIDGE_ONLY"), a call to our
 // server (a tool of the CLI's own with "OWN_TOOL"), the last delta with usage and the result. "LIMIT": an AGY_ERROR

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
   browserBand,
@@ -316,6 +316,36 @@ test("a check loads it again only when what it is made of changed, or when it is
   g.reconcile();
   expect(pc.loaded).toHaveLength(changes.length + 2);
   g.stop();
+});
+
+test("its timer looks at the inputs every 2 s and asks nft for the table every 10 s", () => {
+  jest.useFakeTimers();
+  try {
+    let busy: string | null = null;
+    const pc = computer({ refuse: () => busy });
+    pc.state.slices.set(agentCgroup(20001), "201");
+    const g = pc.guard();
+    g.start();
+    const before = pc.calls.length;
+    jest.advanceTimersByTime(8000);
+    expect(pc.calls).toHaveLength(before);
+    pc.state.tables = false;
+    busy = "Error: Device or resource busy";
+    jest.advanceTimersByTime(2000);
+    expect(pc.calls[before]).toBe("nft list tables");
+    expect(pc.loaded).toHaveLength(1);
+    // A load that failed is tried again by the next check, not 10 s later.
+    busy = null;
+    jest.advanceTimersByTime(2000);
+    expect(pc.loaded).toHaveLength(2);
+    // An agent's new slice never waits for that.
+    pc.state.slices.set(agentCgroup(20002), "202");
+    jest.advanceTimersByTime(2000);
+    expect(pc.loaded).toHaveLength(3);
+    g.stop();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test("a slice gone between the look and the load: looked at again once; else what is loaded stays, never flushed", () => {

@@ -38,6 +38,61 @@ export interface BlobStore {
    * to the bucket; null (or absent) where `signedUrl` would be.
    */
   signedPutUrl?(key: string, options: { expiresInSeconds: number; contentType: string }): Promise<string | null>;
+  /** Writing one object in parts (ADR 0328), so a big file is never whole in memory nor in one request. */
+  readonly parts: BlobParts;
+}
+
+/** An object being written in parts: every part but the last is `partSize` bytes. */
+export interface PartedUpload {
+  key: string;
+  /** What `BlobParts.start` returned: the bucket's upload id, or a name of the store's own. */
+  id: string;
+  partSize: number;
+}
+
+/** One part a store holds. `etag` is the bucket's; empty where the store has none. */
+export interface StoredPart {
+  /** From 1. */
+  number: number;
+  size: number;
+  etag: string;
+}
+
+/** The object is there only after `complete`: until then `get`, `stream` and `list` don't know it. */
+export interface BlobParts {
+  start(key: string, options: { contentType: string }): Promise<string>;
+  /** Keeps a part, over an earlier one of that number. A `StorageError` `not_found` once the upload ended. */
+  put(upload: PartedUpload, number: number, body: Uint8Array): Promise<void>;
+  /** A short-lived URL that takes one part in a `PUT`, straight to the bucket; null where `signedUrl` would be. */
+  signedUrl(upload: PartedUpload, number: number, options: { expiresInSeconds: number }): Promise<string | null>;
+  /** The parts kept so far, by number. A `StorageError` `not_found` once the upload ended. */
+  list(upload: PartedUpload): Promise<StoredPart[]>;
+  /** Makes the object of `parts` (all of `list`'s). Again after it was made: does nothing. */
+  complete(upload: PartedUpload, parts: StoredPart[]): Promise<void>;
+  /** Forgets the upload and its parts; nothing when it is gone already. */
+  abort(upload: PartedUpload): Promise<void>;
+}
+
+export type StorageErrorCode =
+  | "auth"
+  | "bucket_missing"
+  | "region"
+  | "permission"
+  | "network"
+  | "not_found"
+  | "invalid_endpoint"
+  | "other";
+
+/** A storage failure with a code the app can explain ("The key was not accepted"…). */
+export class StorageError extends Error {
+  constructor(
+    readonly code: StorageErrorCode,
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = "StorageError";
+  }
 }
 
 /** Bytes `start` to `end` of an object, both included (`Range: bytes=start-end`). */
@@ -89,6 +144,7 @@ export function singleStoreResolver(store: BlobStore, root = "orgs"): BlobStoreR
 /** In-memory store (tests and local experiments). `signedUrl` returns a fake URL unless `sign: false`. */
 export function createMemoryBlobStore(options: { sign?: boolean; kind?: string } = {}) {
   const objects = new Map<string, { body: Uint8Array; contentType: string }>();
+  const uploads = new Map<string, { contentType: string; parts: Map<number, Uint8Array> }>();
   const store: BlobStore & { objects: typeof objects } = {
     kind: options.kind ?? "memory",
     objects,
@@ -112,6 +168,40 @@ export function createMemoryBlobStore(options: { sign?: boolean; kind?: string }
     async signedPutUrl(key, { expiresInSeconds }) {
       if (options.sign === false) return null;
       return `memory://${encodeURIComponent(key)}?put&expires=${expiresInSeconds}`;
+    },
+    parts: {
+      async start(key, { contentType }) {
+        uploads.set(key, { contentType, parts: new Map() });
+        return "memory";
+      },
+      async put({ key }, number, body) {
+        const upload = uploads.get(key);
+        if (!upload) throw new StorageError("not_found", "no such upload");
+        upload.parts.set(number, new Uint8Array(body));
+      },
+      async signedUrl() {
+        return null;
+      },
+      async list({ key }) {
+        const upload = uploads.get(key);
+        if (!upload) throw new StorageError("not_found", "no such upload");
+        return [...upload.parts]
+          .map(([number, b]) => ({ number, size: b.length, etag: "" }))
+          .sort((a, b) => a.number - b.number);
+      },
+      async complete({ key }, parts) {
+        const upload = uploads.get(key);
+        if (!upload) {
+          if (objects.has(key)) return;
+          throw new StorageError("not_found", "no such upload");
+        }
+        const body = Buffer.concat(parts.map((p) => upload.parts.get(p.number) ?? new Uint8Array()));
+        objects.set(key, { body: new Uint8Array(body), contentType: upload.contentType });
+        uploads.delete(key);
+      },
+      async abort({ key }) {
+        uploads.delete(key);
+      },
     },
   };
   return store;

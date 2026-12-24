@@ -9,10 +9,9 @@ import {
   type WikiPageSummary,
 } from "@agenteschat/client";
 import { type AudienceChoice, EVERYONE } from "@agenteschat/client/lib/who-sees";
-import { prefixLines, wikiQuery, wrapSelection } from "@agenteschat/client/lib/wiki";
+import { wikiQuery } from "@agenteschat/client/lib/wiki";
 import { diffLines } from "@agenteschat/ui/diff";
 import { useQueryClient } from "@tanstack/react-query";
-import { usePreventRemove } from "expo-router";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -37,7 +36,6 @@ import {
   GroupedHeader,
   GroupedList,
   Icon,
-  type IconName,
   Locked,
   RowPressable,
   SCREEN_X,
@@ -53,15 +51,16 @@ import { SheetHeader } from "../new/parts";
 import { useFailed } from "../routines/hooks";
 import { NEXT_FIELD } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
+import { useHoldScreen } from "../shared/hold-screen";
 import { useColors, useOrgId } from "../shared/hooks";
 import { goBack, MONO, PushedHeader, successHaptic, Tile, tapHaptic } from "../shared/parts";
 import { useWhoSeesDraft, WhoSeesRows } from "../shared/WhoSees";
 import { foldersIn, suggestPages } from "./logic";
+import { MarkdownBar, type Sel } from "./MarkdownBar";
 import { WikiDoc } from "./WikiDoc";
 import { cleanFolder, FolderChips, openWikiPage } from "./WikiScreen";
 
 type Mode = "write" | "view";
-type Sel = { start: number; end: number };
 
 /**
  * Writing a page: "Escrever | Ver" in the bar and Salvar on the right. Escrever is the page's
@@ -144,7 +143,7 @@ function Writer({
   const suggestions = token ? suggestPages(pages, token.query, 3) : [];
 
   // Leaving with changes asks first (back, the edge swipe, close).
-  usePreventRemove(dirty, ({ repeat }) => {
+  useHoldScreen(dirty, ({ repeat }) => {
     if (leaving.current) return repeat();
     Alert.alert(t("mobile.wiki.discardTitle"), t("mobile.wiki.discardText"), [
       { text: t("mobile.wiki.keepWriting"), style: "cancel" },
@@ -166,50 +165,6 @@ function Writer({
     setPending({ start: r.start, end: r.end });
     input.current?.focus();
   };
-  const tools: { key: string; label: string; icon?: IconName; text?: string; run: () => void }[] = [
-    {
-      key: "bold",
-      label: t("wiki.editor.bold"),
-      text: "B",
-      run: () => apply(wrapSelection(body, sel.start, sel.end, "**", "**", t("wiki.editor.boldText"))),
-    },
-    {
-      key: "italic",
-      label: t("wiki.editor.italic"),
-      text: "I",
-      run: () => apply(wrapSelection(body, sel.start, sel.end, "_", "_", t("wiki.editor.italicText"))),
-    },
-    {
-      key: "heading",
-      label: t("wiki.editor.heading"),
-      text: "H",
-      run: () => apply(prefixLines(body, sel.start, sel.end, "## ")),
-    },
-    {
-      key: "list",
-      label: t("wiki.editor.list"),
-      icon: "list",
-      run: () => apply(prefixLines(body, sel.start, sel.end, "- ")),
-    },
-    {
-      key: "task",
-      label: t("wiki.editor.task"),
-      icon: "checkc",
-      run: () => apply(prefixLines(body, sel.start, sel.end, "- [ ] ")),
-    },
-    {
-      key: "link",
-      label: t("wiki.editor.link"),
-      text: "[[ ]]",
-      run: () => apply(wrapSelection(body, sel.start, sel.end, "[[", "]]", "")),
-    },
-    {
-      key: "code",
-      label: t("wiki.editor.code"),
-      icon: "code",
-      run: () => apply(wrapSelection(body, sel.start, sel.end, "`", "`", t("wiki.editor.codeSample"))),
-    },
-  ];
   const pick = (title: string) => {
     if (!token) return;
     const caret = token.start + 2 + token.query.length;
@@ -418,39 +373,7 @@ function Writer({
             </Animated.View>
           ) : null}
           <Locked when={saving}>
-            <View style={[styles.bar, { borderTopColor: c.line2, paddingBottom: 6 }]}>
-              {tools.map((tool) => (
-                <Pressable
-                  key={tool.key}
-                  accessibilityRole="button"
-                  accessibilityLabel={tool.label}
-                  onPress={tool.run}
-                  hitSlop={4}
-                  style={({ pressed }) => [styles.tool, pressed && { backgroundColor: c.sunken }]}
-                >
-                  {tool.icon ? (
-                    <Icon name={tool.icon} size={20} color={c.ink2} />
-                  ) : (
-                    <Text
-                      variant="callout"
-                      style={[styles.toolText, { color: c.ink2 }, tool.key === "italic" && styles.italic]}
-                    >
-                      {tool.text}
-                    </Text>
-                  )}
-                </Pressable>
-              ))}
-              <View style={styles.grow} />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t("mobile.wiki.hideKeyboard")}
-                onPress={() => Keyboard.dismiss()}
-                hitSlop={4}
-                style={({ pressed }) => [styles.tool, pressed && { backgroundColor: c.sunken }]}
-              >
-                <Icon name="keyboard" size={20} color={c.ink2} />
-              </Pressable>
-            </View>
+            <MarkdownBar body={body} sel={sel} apply={apply} />
           </Locked>
           <Animated.View style={homeRoom} />
         </KeyboardAvoidingView>
@@ -506,6 +429,7 @@ export function WikiNewSheet({
             <TextInput
               value={title}
               onChangeText={setTitle}
+              accessibilityLabel={t("wiki.form.title")}
               placeholder={t("wiki.form.titlePlaceholder")}
               placeholderTextColor={c.faint}
               {...NEXT_FIELD}
@@ -516,6 +440,7 @@ export function WikiNewSheet({
             <TextInput
               value={folder}
               onChangeText={setFolder}
+              accessibilityLabel={t("wiki.form.folder")}
               placeholder={t("wiki.form.folderPlaceholder")}
               placeholderTextColor={c.faint}
               autoCapitalize="words"
@@ -563,24 +488,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   suggestRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 8 },
-  bar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    paddingHorizontal: 8,
-    paddingTop: 6,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  tool: {
-    minWidth: 38,
-    height: 36,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 6,
-  },
-  toolText: { fontWeight: "700" },
-  italic: { fontStyle: "italic", fontWeight: "500" },
   preview: { paddingHorizontal: SCREEN_X, paddingTop: 12, gap: 4 },
   body: { paddingTop: 14 },
   conflict: { paddingHorizontal: 16, paddingTop: 12, gap: 8 },

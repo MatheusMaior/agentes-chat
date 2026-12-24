@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type LineBox, listRowBand, listRowPlaces, pastTwoLines } from "../src/ui/list-row";
+import {
+  buttonUnder,
+  LIST_ROW,
+  type LineBox,
+  listRowBand,
+  listRowPlaces,
+  pastTwoLines,
+  ROOMY_ROW,
+  valueUnder,
+} from "../src/ui/list-row";
 import {
   fullWidthRowText,
   leadBox,
@@ -12,6 +21,18 @@ import {
 } from "../src/ui/type-scale";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../src", path), "utf8");
+
+test("recent conversations leave more room around a slightly larger face, including while loading", () => {
+  expect(ROOMY_ROW.avatar).toBe(44);
+  expect(ROOMY_ROW.inset).toBe(72);
+  expect(ROOMY_ROW.portrait.width).toBe(ROOMY_ROW.avatar);
+  expect(ROOMY_ROW.inset - LIST_ROW.inset).toBe(ROOMY_ROW.avatar - LIST_ROW.avatar);
+  expect(ROOMY_ROW.row.minHeight - ROOMY_ROW.avatar).toBeGreaterThan(LIST_ROW.row.minHeight - LIST_ROW.avatar);
+  for (const os of ["ios", "android"] as const) {
+    const band = listRowBand(os, ROOMY_ROW.avatar, { title: line(os, "title"), twoLine: 44, lines: 2 });
+    expect(listRowPlaces(ROOMY_ROW.avatar, 44, band)).toEqual({ lead: 0, words: 0, end: 22 });
+  }
+});
 
 /** A line of a variant at the text size `k`, as `textLineOf` gives it (`lineHeight`: one set over the variant). */
 function line(os: OS, variant: TextVariant, k = 1, lineHeight?: number): LineBox {
@@ -144,76 +165,9 @@ describe("a list row's face, dot and chevron stand on its words' first line, nev
     expect(fullWidthRowText(874, 3.1)).toBe(false);
     expect(fullWidthRowText(768, 3.1)).toBe(false);
   });
-
-  test("ListRow lays it out so: the row centres one line of parts, each lead and end a column down its band", () => {
-    const row = src("ui/ListRow.tsx");
-    expect(row).toContain("maxHeight: listRowBand(os, leadingSize, {");
-    expect(row).toContain("const twoLine = titleLine + LINE_GAP + previewLine;");
-    // The parts' line, centred in the row's 72; the words centred in it, the face's column stretched down its band.
-    expect(row).toContain('line: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP },');
-    expect(row).toContain(
-      'avatar: { width: LIST_AVATAR, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },',
-    );
-    expect(row).toContain('end: { alignSelf: "stretch", justifyContent: "center" },');
-    // The unread dot stands where a count badge does, under the time: every row's time ends on one edge. A row with no
-    // second line has it on the title's line before its time, never after it (that moved the time off the edge).
-    expect(row).toContain("trailing ??");
-    expect(row).not.toContain("styles.dotEnd");
-    expect(row).toMatch(/\{ minHeight: titleLine \}\]\}>\s*\{dotOnTitle\}\s*\{pinned \?/);
-    expect(row.match(/\{dotOnTitle\}/g)).toHaveLength(1);
-    // Android reads its words' height as laid out (Material tops a three-line item), whatever draws them, a line of
-    // the caller's own included; iOS needs no count.
-    expect(row).toContain("setPastTwo(pastTwoLines(e.nativeEvent.layout.height, twoLine, previewLine))");
-    expect(row).toContain("lines: pastTwo ? 3 : 2");
-    expect(row).not.toContain("onTextLayout");
-    // The time and the preview's badge stay on their own lines' first rows; the badge, taller than its line, overhangs
-    // it, so an unread row's words are as tall as a read one's and its face sits where theirs does.
-    expect(row).toContain("styles.time, styles.timeRow, { minHeight: titleLine }");
-    expect(row).toContain("styles.trailing, { height: previewLine }");
-  });
-
-  test("every lead fills the face column or says how tall it is, so the band keeps it on the first line", () => {
-    // The team's and the wiki's tiles were left at the column's old 52, overflowing the 40.
-    expect(src("features/team/TeamEntry.tsx")).toContain('leading={<Tile icon="members" size={LIST_AVATAR} />}');
-    expect(src("features/team/TeamScreen.tsx")).toContain('leading={<Tile icon="members" size={LIST_AVATAR} />}');
-    expect(src("features/wiki/WikiScreen.tsx")).toContain("const ROW_TILE = LIST_AVATAR;");
-    // A task's check and who asks to join (their faces side by side) are smaller: they say so.
-    expect(src("features/issues/IssuesScreen.tsx")).toMatch(/size=\{CHECK\}[^\n]*\n\s*leadingSize=\{CHECK\}/);
-    expect(src("features/activity/ActivityScreen.tsx")).toContain(
-      "{...(!who && join ? { leadingSize: JOIN_FACE } : {})}",
-    );
-  });
 });
 
 describe("the app's other rows keep what leads them on the first line of words that take more than two", () => {
-  test("a grouped row (settings, members): two lines stay centred, past them the label's first line tops its lead", () => {
-    const grouped = src("ui/Grouped.tsx");
-    // A media row's head with a label that wraps (an invitation's address): on its first line too.
-    expect(grouped).toContain("const headFirst = flat && laid.label > (ANDROID ? 2 : 1);");
-    // The tile's middle on the label's line, what ends the row there too, whichever made `line`.
-    expect(grouped).toContain("<View style={[styles.lead, tileOnLine, dim]}>");
-    expect(grouped).toMatch(/\{chevron && !ANDROID \? \(\s*<View style=\{\[onLine\(ROW_MARK\.disclosure\), dim\]\}>/);
-  });
-
-  test("a card's row keeps the meta and chevron on the first line when the title or subtitle wraps", () => {
-    const row = src("ui/Row.tsx");
-    expect(row).toContain("titleLines = 1,");
-    expect(row).toContain("numberOfLines={titleLines}");
-    expect(row).toContain("const tall = titleLines !== 1 || subtitleLines !== 1 || Boolean(below);");
-    expect(row).toContain('alignItems: tall ? "flex-start" : "center",');
-    expect(row).toContain("<View style={line ? leadBox(line, ROW_MARK.disclosure) : null}>");
-  });
-
-  test("a sheet's action and a search's result: past two lines the lead stands on the label's first line", () => {
-    const parts = src("features/shared/parts.tsx");
-    expect(parts).toContain("const firstLine = !ANDROID && !tall && labelLines + (it.hint ? 1 : 0) > 2;");
-    expect(parts).toContain("const countsLines = !ANDROID && !it.oneLine;");
-    expect(parts).toContain(
-      "{(tall || firstLine) && !it.leading ? <View style={onLine(ACTION_GLYPH)}>{leading}</View> : leading}",
-    );
-    expect(parts).toContain('actionFirstLine: { alignItems: "flex-start" },');
-  });
-
   test("a task's screen: the agent's face tops its name and the wait that wraps, the chevron on the name's line", () => {
     // iOS: the 36 face beside the name over the state (44), and over a wait that wraps with what comes next (84).
     const ios = rowWords("ios");
@@ -236,40 +190,6 @@ describe("the app's other rows keep what leads them on the first line of words t
     expect(screen).toContain('whoFace: { alignSelf: "stretch", justifyContent: "center" },');
     expect(screen).toContain("<View style={[styles.firstLine, leadBox(name, ROW_MARK.disclosure)]}>");
     expect(screen).toContain("setPastTwo(pastTwoLines(e.nativeEvent.layout.height, twoLine, stateLine))");
-  });
-
-  test("a task's step: past one line its mark and its time stand on the first (Android past two)", () => {
-    const screen = src("features/task-manager/TaskScreen.tsx");
-    expect(screen).toContain("const top = lines > (ANDROID ? 2 : 1);");
-    expect(screen).toContain("style={[styles.step, top ? styles.stepTop : null]}");
-    expect(screen).toContain('stepTop: { alignItems: "flex-start" },');
-    // The mark's box as tall as the words' line, the mark in its middle; one line stays centred in the row.
-    expect(screen).toContain("<View style={[styles.lead, { height: line }]}>{leading}</View>");
-    expect(screen).toContain('lead: { width: GROUPED_ROW.lead, alignItems: "center", justifyContent: "center" },');
-    expect(screen).toContain("onTextLayout={(e) => setLines(Math.max(1, e.nativeEvent.lines.length))}");
-  });
-
-  test("a grouped row's × and buttons stand on the label's line with its marks; a reorder grip too", () => {
-    const grouped = src("ui/Grouped.tsx");
-    // Each finger circle's middle on the line's: the glyph in it lands where the eye reads the label (12.4 under the
-    // line's top), not 4 over it (the ×) or 3 under it (a button), as the circles' own margins put them.
-    const ios = rowWords("ios");
-    const circle = { marginTop: ios.title.middle - 44 / 2 };
-    expect(circle.marginTop + 44 / 2).toBeCloseTo(ios.title.middle, 6);
-    expect(-14 + 44 / 2 - ios.title.middle).toBeLessThan(-4);
-    expect(-7 + 44 / 2 - ios.title.middle).toBeGreaterThan(2);
-    expect(grouped).toContain(
-      "? { marginTop: line.middle - TOUCH / 2, marginBottom: line.height - line.middle - TOUCH / 2 }",
-    );
-    expect(grouped).toContain("[styles.button, styles.remove, buttonOnLine, pressed ? pressedFill : null]");
-    expect(grouped).toContain("<View style={[styles.buttons, ANDROID ? m3.buttons : null, buttonOnLine]}>");
-    // A list's handle beside the row (`ReorderList`) is told where the label reads while the row tops its marks.
-    expect(grouped).toContain("const tellLine = useContext(RowFirstLine);");
-    expect(grouped).toContain("(tall && !ANDROID ? GROUPED_ROW.tallPadY : GROUPED_ROW.padY)");
-    const reorder = src("ui/ReorderList.tsx");
-    expect(reorder).toContain("<RowFirstLine.Provider value={setLineAt}>");
-    expect(reorder).toContain("lineAt === null ? null : [styles.handleTop, { paddingTop: lineAt - GRIP / 2 }]");
-    expect(reorder).toContain('handleTop: { justifyContent: "flex-start" },');
   });
 
   test("a card's rows: the week card's places and a setup card's asks keep their lead and chevron on the first line", () => {
@@ -295,23 +215,25 @@ describe("the app's other rows keep what leads them on the first line of words t
     expect(setup).toContain("<View style={top ? leadBox(line, ASK_ICON) : null}>");
     expect(setup).toContain('taskTop: { alignItems: "flex-start" },');
   });
+});
 
-  test("a board's row on iOS: the thumbnail's top with the name's line, the chevron on it", () => {
-    const parts = src("features/dashboards/parts.tsx");
-    expect(parts).toContain("style={[styles.boardRow, IOS ? styles.boardRowTop : null]}");
-    expect(parts).toContain('boardRowTop: { alignItems: "flex-start" },');
-    expect(parts).toContain("<View style={leadBox(titleLine, ROW_MARK.disclosure)}>");
-  });
+test("a word button goes under the words it squeezes past two lines, and stays there while they are the same", () => {
+  expect(buttonUnder(null, "Conta do time", 1)).toBeNull();
+  expect(buttonUnder(null, "marina@example.com", 2)).toBeNull();
+  const long = "Conta reserva da equipe de atendimento";
+  expect(buttonUnder(null, long, 3)).toBe(long);
+  // The row's width back, it takes two lines: beside the button again, it would be squeezed again.
+  expect(buttonUnder(long, long, 2)).toBe(long);
+  // Another name, or another width, is measured beside the button anew.
+  expect(buttonUnder(long, "Conta do time", 1)).toBeNull();
+});
 
-  test("a task's row in the task manager and an approval's agent keep their face on the first line", () => {
-    const tasks = src("features/task-manager/rows.tsx");
-    expect(tasks).toContain("maxHeight: listRowBand(os, FACE, {");
-    expect(tasks).toMatch(/<View style=\{styles\.parts\}>\s*\{face \? \(\s*<View style=\{\[styles\.face, band\]\}>/);
-    expect(tasks).toContain('face: { alignSelf: "stretch", justifyContent: "center" },');
-    const approvals = src("features/approvals/parts.tsx");
-    expect(approvals).toMatch(
-      /<LineIcon variant="subhead" size=\{20\}>\s*<AgentFace agentId=\{g\.agentId\} size=\{20\} \/>/,
-    );
-    expect(approvals).toContain('byAgentWho: { flexDirection: "row", alignItems: "flex-start", gap: 8 },');
-  });
+test("a name asked whole goes under its label once the row's end would wrap it, and stays there", () => {
+  expect(valueUnder(null, "Conta do time", 1)).toBeNull();
+  const long = "Conta reserva da equipe de atendimento";
+  expect(valueUnder(null, long, 2)).toBe(long);
+  // Under the label it has the row's width and takes one line: back at the row's end, it would wrap again.
+  expect(valueUnder(long, long, 1)).toBe(long);
+  // Another account picked, or another width, is measured at the row's end anew.
+  expect(valueUnder(long, "Conta do time", 1)).toBeNull();
 });

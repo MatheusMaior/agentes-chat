@@ -4,8 +4,10 @@ import { setupDom } from "../testing/dom";
 setupDom();
 
 import { fireEvent, render, within } from "@testing-library/react";
-import { Avatar, CallControls, CallTile, CallTileSky, PictureTile } from "../src";
-import { RIPPLE_FACE_V, ripplesField, ripplesMotes } from "../src/sky/ripples";
+import { Avatar, CallControls, CallTile, CallTileSky, PictureTile, VoiceLevel } from "../src";
+import { workAuraColors } from "../src/agent/aura";
+import { callTileSkyOptions } from "../src/components/CallTileSky";
+import { RIPPLE_FACE_V, type RippleMode, ringsShown, ripplesField, ripplesMotes } from "../src/sky/ripples";
 
 const words = {
   mute: "Mute",
@@ -69,11 +71,12 @@ describe("CallControls", () => {
     expect(names).toEqual(["Mute", "Leave"]);
   });
 
-  test("leaving: every control waits", () => {
+  test("connecting: every control waits but leave, the way out", () => {
     const { container } = render(
-      <CallControls words={words} muted={false} onMute={noop} onInvite={noop} onLeave={noop} leaving />,
+      <CallControls words={words} muted={false} onMute={noop} onInvite={noop} onLeave={noop} connecting />,
     );
-    for (const b of within(container).getAllByRole("button")) expect((b as HTMLButtonElement).disabled).toBe(true);
+    for (const b of within(container).getAllByRole("button"))
+      expect((b as HTMLButtonElement).disabled).toBe(b.getAttribute("aria-label") !== words.leave);
   });
 
   test("a bar's controls (sm): icons only, each named in its tip, what comes after leave in the same row", () => {
@@ -118,6 +121,13 @@ describe("CallTile", () => {
     const { container } = render(<CallTile name="Ada" face={face} muted={why} />);
     const mark = within(container).getByRole("img", { name: why });
     expect(mark.getAttribute("title")).toBe(why);
+  });
+
+  test("the weak connection mark carries its words as its name and tip, for the keyboard too", () => {
+    const { container } = render(<CallTile name="Maya" face={face} weak="Maya's connection is weak" />);
+    const mark = within(container).getByRole("img", { name: "Maya's connection is weak" });
+    expect([mark.getAttribute("title"), mark.tabIndex]).toEqual(["Maya's connection is weak", 0]);
+    expect(mark.querySelector(".ac-signal__1")).not.toBeNull();
   });
 
   test("a long name keeps the whole of itself in its tip", () => {
@@ -167,28 +177,52 @@ describe("CallTile", () => {
     expect(tile.querySelector(".ac-call-tile__face")).toBeNull();
     expect(tile.textContent).toContain("Ada will join in a moment");
   });
+
+  test("a raised hand rings the tile in the hand's tones besides its mark: a person's amber, an agent's own", () => {
+    const person = render(<CallTile name="Walter" face={face} hand="Walter raised a hand" />).container
+      .firstElementChild as HTMLElement;
+    expect(person.hasAttribute("data-hand")).toBe(true);
+    expect(person.querySelector(".ac-hand-chip")).not.toBeNull();
+    expect(person.style.getPropertyValue("--call-hand-l")).toBe(workAuraColors("amber").glow);
+    const agent = render(<CallTile name="Ada" face={face} hand="Ada raised a hand" handColor="violet" />).container
+      .firstElementChild as HTMLElement;
+    expect(agent.style.getPropertyValue("--call-hand-d")).toBe(workAuraColors("violet", true).mid);
+    const down = render(<CallTile name="Ada" face={face} />).container.firstElementChild as HTMLElement;
+    expect(down.hasAttribute("data-hand")).toBe(false);
+  });
 });
 
 describe("CallTileSky", () => {
   // A ring born at t = 0 stands at half its reach (0.475 of the height) at t = 0.45 while speaking (0.9 s a ring).
-  const onRing = (mode: Parameters<typeof ripplesField>[3], level = 0) =>
-    ripplesField(0.5, RIPPLE_FACE_V + 0.475, 0.45, mode, level, 16 / 9);
+  const onRing = (rings: number, level = 0) => ripplesField(0.5, RIPPLE_FACE_V + 0.475, 0.45, rings, level, 16 / 9);
 
   test("speaking sends rings out from behind the face, brighter as the voice is louder", () => {
-    expect(onRing("speaking")).toBeGreaterThan(onRing("quiet") + 0.1);
-    expect(onRing("speaking", 1)).toBeGreaterThan(onRing("speaking", 0.2) + 0.3);
+    expect(onRing(1)).toBeGreaterThan(onRing(0) + 0.1);
+    expect(onRing(1, 1)).toBeGreaterThan(onRing(1, 0.2) + 0.3);
     // Between two rings the field is the quiet one.
-    expect(ripplesField(0.5, RIPPLE_FACE_V + 0.32, 0.45, "speaking", 1, 16 / 9)).toBeCloseTo(
-      ripplesField(0.5, RIPPLE_FACE_V + 0.32, 0.45, "quiet", 1, 16 / 9),
+    expect(ripplesField(0.5, RIPPLE_FACE_V + 0.32, 0.45, 1, 1, 16 / 9)).toBeCloseTo(
+      ripplesField(0.5, RIPPLE_FACE_V + 0.32, 0.45, 0, 1, 16 / 9),
       2,
     );
   });
 
-  test("thinking and joining draw no rings; the field is lightest behind the face", () => {
-    for (const t of [0, 1.3, 2.9]) {
-      expect(ripplesField(0.3, 0.8, t, "thinking", 1, 1)).toBe(ripplesField(0.3, 0.8, t, "quiet", 1, 1));
-    }
-    expect(ripplesField(0.5, RIPPLE_FACE_V, 0, "quiet", 0, 1)).toBeGreaterThan(ripplesField(0, 0, 0, "quiet", 0, 1));
+  test("only a speaking agent has rings: a silent one's sky is the field alone, lightest behind the face", () => {
+    const at = (mode: RippleMode, since?: number) =>
+      callTileSkyOptions("sky", mode, { current: 1 }, () => 1, since).base(0.5, RIPPLE_FACE_V + 0.475, 0.45);
+    const field = ripplesField(0.5, RIPPLE_FACE_V + 0.475, 0.45, 0, 1, 1);
+    for (const mode of ["listening", "thinking", "quiet"] as const) expect(at(mode)).toBe(field);
+    expect(at("speaking")).toBeGreaterThan(field + 0.3);
+    expect(ripplesField(0.5, RIPPLE_FACE_V, 0, 0, 0, 1)).toBeGreaterThan(ripplesField(0, 0, 0, 0, 0, 1));
+  });
+
+  test("the rings come and go over a moment, and the sky moves until the last of them has gone", () => {
+    const sky = (mode: RippleMode, since: number) => callTileSkyOptions("sky", mode, { current: 0 }, () => 1, since);
+    expect(ringsShown("speaking", 0)).toBe(0);
+    expect(ringsShown("speaking", 100)).toBe(0.5);
+    expect(ringsShown("listening", 100)).toBe(0.5);
+    expect(ringsShown("listening", 200)).toBe(0);
+    expect(sky("listening", 100).still).toBe(false);
+    expect(sky("listening", 1000).still).toBe(true);
   });
 
   test("three motes circle the face, apart from each other and off its middle", () => {
@@ -199,6 +233,14 @@ describe("CallTileSky", () => {
     expect(ripplesMotes(1, 120, 68)).not.toEqual(motes);
   });
 
+  test("only a speaking or thinking agent's sky moves; a listening or joining one is drawn once", () => {
+    const still = (mode: RippleMode) => callTileSkyOptions("sky", mode, { current: 0 }, () => 1).still;
+    expect(still("speaking")).toBe(false);
+    expect(still("thinking")).toBe(false);
+    expect(still("listening")).toBe(true);
+    expect(still("quiet")).toBe(true);
+  });
+
   test("one canvas behind the tile, its mode from the tile's state", () => {
     const { container } = render(
       <CallTile name="Ada" face={<Avatar name="Ada" size="fill" />} backdrop={<CallTileSky state="joining" />} />,
@@ -206,6 +248,46 @@ describe("CallTileSky", () => {
     const sky = container.querySelector(".ac-call-tile__backdrop > .ac-call-sky");
     expect(sky?.getAttribute("data-mode")).toBe("quiet");
     expect(sky?.querySelectorAll("canvas.ac-sky")).toHaveLength(1);
+  });
+});
+
+describe("CallTile's control", () => {
+  test("who is in control takes the chip's place, said in full to a screen reader, with its one button beside it", () => {
+    const { container } = render(
+      <CallTile
+        name="Ada"
+        face={null}
+        chip="Sharing their screen"
+        control="Ana is in control"
+        footAction={<button type="button">Hand back</button>}
+      />,
+    );
+    const mark = within(container).getByRole("status");
+    expect(mark.textContent).toBe("Ana is in control");
+    expect(mark.getAttribute("title")).toBe("Ana is in control");
+    expect(container.textContent).not.toContain("Sharing their screen");
+    expect(container.querySelector("[data-foot-action] .ac-call-tile__act button")).not.toBeNull();
+  });
+});
+
+describe("VoiceLevel", () => {
+  test("shows the level at the meter's pace, never on every display frame", async () => {
+    const asked = globalThis.requestAnimationFrame;
+    let frames = 0;
+    globalThis.requestAnimationFrame = (cb) => {
+      frames++;
+      return asked(cb);
+    };
+    try {
+      const level = { current: 0.5 };
+      const { container } = render(<VoiceLevel level={level} label="Level" />);
+      await new Promise((r) => setTimeout(r, 120));
+      const fill = container.querySelector<HTMLElement>(".ac-voice-level__fill");
+      expect(fill?.style.getPropertyValue("--level")).toBe("0.50");
+      expect(frames).toBe(0);
+    } finally {
+      globalThis.requestAnimationFrame = asked;
+    }
   });
 });
 

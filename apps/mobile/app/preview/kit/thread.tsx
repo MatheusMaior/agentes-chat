@@ -105,7 +105,6 @@ function Thread() {
   const [asks] = useState(() => new AskStore());
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const shown = useSharedValue(1);
-  const [today] = useState(() => new Date().toISOString());
   useTour([
     { name: "thread", ms: STEP_MS },
     { name: "thread-end", ms: STEP_MS, run: () => scroll.current?.scrollToEnd({ animated: false }) },
@@ -162,7 +161,7 @@ function Thread() {
               style={[styles.band, { height: headerHeight, backgroundColor: colors.chrome }]}
             />
           ) : null}
-          <DatePill day={today} shown={shown} top={headerHeight + 8} />
+          <DatePill day={PREVIEW_THREAD_QUESTION.createdAt} shown={shown} top={headerHeight + 8} />
         </View>
       </RowLookContext.Provider>
     </AskStoreProvider>

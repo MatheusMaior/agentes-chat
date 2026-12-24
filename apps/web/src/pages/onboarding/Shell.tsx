@@ -124,7 +124,7 @@ export function World({
                 {marks && marks.ids.length > 0 && (
                   <>
                     <Trail from={0} state={marks.state} />
-                    <span className="connect-scene__marks" aria-hidden="true">
+                    <span className="onbw__marks" aria-hidden="true">
                       {marks.ids.map((id) => (
                         <span key={id} className="team-scene__mark">
                           <ProviderLogo id={id} size="sm" />
@@ -278,10 +278,10 @@ export function Pass({
   cast: readonly ShellFace[];
   computer?: boolean;
 }) {
-  const options = useMemo(() => teamSky(day, 0), [day]);
+  const options = useMemo(() => teamSky(day), [day]);
   return (
     <div className="onb-pass" data-awake={awake ? "" : undefined} aria-hidden="true">
-      <div className="team-scene team-scene--band onb-pass__sky">
+      <div className="team-scene onb-pass__sky">
         <PixelSky options={options} />
         <div className="team-scene__row">
           <div className="team-scene__cast" data-awake={awake ? "" : undefined}>
@@ -445,7 +445,7 @@ export function Photo({
   person: { name: string; image: string | null };
   say?: string;
 }) {
-  const options = useMemo(() => teamSky(1, 0), []);
+  const options = useMemo(() => teamSky(1), []);
   const [lead, ...rest] = cast;
   const face = (a: ShellFace, i: number) => (
     <span
@@ -460,7 +460,7 @@ export function Photo({
   );
   return (
     <div className="onb-pass onb-photo" data-awake="" aria-hidden="true">
-      <div className="team-scene team-scene--band onb-pass__sky">
+      <div className="team-scene onb-pass__sky">
         <PixelSky options={options} />
         <Confetti />
         <div className="team-scene__row">

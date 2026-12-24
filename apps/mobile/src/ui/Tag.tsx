@@ -7,14 +7,7 @@ import { Text } from "./Text";
  */
 export function Tag({ label }: { label: string }) {
   return (
-    <Text
-      variant="footnote"
-      tone="faint"
-      numberOfLines={1}
-      accessibilityElementsHidden
-      importantForAccessibility="no"
-      style={{ flexShrink: 0 }}
-    >
+    <Text variant="footnote" tone="faint" numberOfLines={1} aria-hidden style={{ flexShrink: 0 }}>
       {label}
     </Text>
   );

@@ -37,7 +37,6 @@ import {
   STUCK_END_NOTE,
   STUCK_NOTE,
   type ToolSource,
-  WRAP_UP_NOTE,
 } from "../src";
 import { deliverNotice } from "../src/delivery";
 import { personBehindCall, typedPersonBehindCall } from "../src/requester";
@@ -245,21 +244,6 @@ describe("a routine's background run never posts by itself", () => {
     expect((await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id)))[0]?.statusKind).toBe(
       "routine",
     );
-  });
-
-  test("a failure: nothing posted, the ledger fails with the run's error code", async () => {
-    f = await setup({
-      toolSources: [workTools()],
-      reply: () => ({ chunks: [], toolUses: [{ name: "look", input: {} }] }),
-    });
-    const handlers = createJobHandlers({ ...f.jobDeps, maxToolTurns: 1 });
-    const { run, routineRun } = await backgroundRun();
-    await drainOutbox(f.db, handlers);
-
-    expect(await runById(run.id)).toMatchObject({ status: "failed", error: "too_many_tool_calls" });
-    expect(await agentMessages()).toEqual([]);
-    expect(ends()).toEqual([{ runId: run.id, status: "failed", code: "too_many_tool_calls" }]);
-    expect(await routineRunById(routineRun.id)).toMatchObject({ status: "failed", code: "too_many_tool_calls" });
   });
 
   test("stopped by a person while it works: quiet, the ledger says who stopped it", async () => {
@@ -491,28 +475,7 @@ describe("a routine's background run never posts by itself", () => {
     expect(await routineRunById(routineRun.id)).toMatchObject({ status: "failed", code: "executor_crashed" });
   });
 
-  test("near its cap a model run is told once to wrap up, with its tools still there", async () => {
-    f = await setup({
-      toolSources: [workTools()],
-      reply: (req) =>
-        lastText(req).includes(WRAP_UP_NOTE)
-          ? { chunks: ["Resumo: 3 PRs abertos, nenhum novo."] }
-          : { chunks: [], toolUses: [{ name: "look", input: {} }] },
-    });
-    const handlers = createJobHandlers({ ...f.jobDeps, maxToolTurns: 4 });
-    const { run } = await backgroundRun();
-    await drainOutbox(f.db, handlers);
-
-    const requests = f.provider.calls.map((c) => c.request);
-    expect(requests).toHaveLength(3);
-    expect(lastText(requests[1] as ModelRequest)).not.toContain(WRAP_UP_NOTE);
-    expect(lastText(requests[2] as ModelRequest)).toContain(WRAP_UP_NOTE);
-    expect(requests[2]?.tools?.map((t) => t.name)).toContain("look");
-    expect((await runById(run.id))?.status).toBe("done");
-    expect(ends()).toEqual([{ runId: run.id, status: "done", text: "Resumo: 3 PRs abertos, nenhum novo." }]);
-  });
-
-  test("still getting somewhere near its cap, it never goes on by itself: it is told to wrap up", async () => {
+  test("a routine's run that keeps finding something new goes on: no cap, no wrap-up note", async () => {
     const pages: ToolSource = {
       name: "report",
       tools: async () => [
@@ -527,21 +490,18 @@ describe("a routine's background run never posts by itself", () => {
     };
     f = await setup({
       toolSources: [pages],
-      reply: (req, n) =>
-        lastText(req).includes(WRAP_UP_NOTE)
-          ? { chunks: ["Li até a página 8."] }
-          : { chunks: [], toolUses: [{ name: "read_page", input: { page: n } }] },
+      reply: (_req, n) =>
+        n <= 12
+          ? { chunks: [], toolUses: [{ name: "read_page", input: { page: n } }] }
+          : { chunks: ["Li as 12 páginas."] },
     });
     const { run } = await backgroundRun();
-    await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, maxToolTurns: 10 }));
+    await drainOutbox(f.db, f.handlers);
 
-    // Two calls before a cap of 10, its window of 8 steps all found something new: a conversation run would go on.
     const requests = f.provider.calls.map((c) => c.request);
-    expect(requests).toHaveLength(9);
-    expect(lastText(requests[8] as ModelRequest)).toContain(WRAP_UP_NOTE);
-    const steps = await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, run.id));
-    expect(steps.flatMap((s) => (s.data as { autoContinued?: unknown }).autoContinued ?? [])).toEqual([]);
-    expect(ends()).toEqual([{ runId: run.id, status: "done", text: "Li até a página 8." }]);
+    expect(requests).toHaveLength(13);
+    expect(requests.some((r) => lastText(r).includes("limit of steps"))).toBe(false);
+    expect(ends()).toEqual([{ runId: run.id, status: "done", text: "Li as 12 páginas." }]);
   });
 
   test("going in circles: one note, then told to hand off what it has, then it fails as stuck in its ledger", async () => {
@@ -781,7 +741,10 @@ describe("what a run owes", () => {
       reply: (_req, call) =>
         call === 1
           ? { chunks: [], toolUses: [{ name: "look", input: {} }] }
-          : { chunks: [], toolUses: [{ name: "pass", input: { reason: "é com o QA" } }] },
+          : call === 2
+            ? { chunks: [], toolUses: [{ name: "pass", input: { reason: "é com o QA" } }] }
+            : // QA's own run, called by name: it can't pass.
+              { chunks: ["Atualizado."] },
     });
     const qa = await createAgent(
       f.db,
@@ -873,54 +836,6 @@ describe("what a run owes", () => {
 
     const posted = await agentMessages();
     expect(posted.map((m) => m.meta.bodyCode)).toEqual(["no_reply_limit"]);
-  });
-
-  test("a message read at the cap is never lost: it gets a run of its own", async () => {
-    let queued = "";
-    let looks = 0;
-    f = await setup({
-      toolSources: [
-        workTools({
-          onLook: async (ctx) => {
-            looks++;
-            if (looks !== 2) return;
-            const m = await insertMessage(ctx.db, {
-              orgId: f.org.id,
-              channelId: f.general.id,
-              threadId: null,
-              author: { type: "person", userId: f.owner.id },
-              // No mention: only the run's inbox brings it to the agent.
-              body: "MSG-M e o staging?",
-            });
-            queued = m.id;
-            await queueOnRun(ctx.db, ctx.runId, m.id);
-          },
-        }),
-      ],
-      reply: (req) =>
-        lastText(req).includes("MSG-M")
-          ? { chunks: ["Visto."] }
-          : { chunks: [], toolUses: [{ name: "look", input: {} }] },
-    });
-    const handlers = createJobHandlers({ ...f.jobDeps, maxToolTurns: 2 });
-    const ask = await insertMessage(f.db, {
-      orgId: f.org.id,
-      channelId: f.general.id,
-      author: { type: "person", userId: f.owner.id },
-      body: "olha os PRs",
-    });
-    const [first] = await f.db.transaction((tx) => createAgentRuns(tx, ask, [f.agent.id], "mention"));
-    const events = f.listen(f.general.id);
-    await drainOutbox(f.db, handlers);
-
-    expect(await runById(first?.id ?? "")).toMatchObject({ status: "done", error: null });
-    // Never marked read by the run that ended at the cap.
-    const read = events.filter((e) => e.type === "agent.run.read" && e.runId === first?.id) as {
-      messageIds?: string[];
-    }[];
-    expect(read.some((e) => e.messageIds?.includes(queued))).toBe(false);
-    const [own] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, queued));
-    expect(own).toMatchObject({ trigger: "mention", status: "done" });
   });
 });
 

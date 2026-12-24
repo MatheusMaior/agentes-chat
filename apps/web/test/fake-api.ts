@@ -121,6 +121,7 @@ import type {
   TeamConsultation,
   TeamProposalCard,
   TeamTemplate,
+  ThreadAfterReturn,
   UnreadTask,
   UsageOutlook,
   UsageOverview,
@@ -278,7 +279,7 @@ export function fakeSteps(
 export function fakeUsageOverview(money: boolean, period: UsageOverview["period"] = "month"): UsageOverview {
   const { usage, agents: _a, monthTokens: _m, equivalentUsd: _e, ...account } = fakePlanAccount(money);
   const now = Date.now();
-  // The phone pictures use this server too. Only the current month has days left to project.
+  // Only the current month has days left to project.
   const dayMs = 86_400_000;
   const date = (ms: number) => new Date(ms).toISOString().slice(0, 10);
   const at = new Date(now);
@@ -618,6 +619,10 @@ export interface FakeState {
    */
   surface?: {
     name: string;
+    /** The surface's id, when it isn't the lower-cased name (a name that is a symbol). */
+    id?: string;
+    /** `app`: listed as a surface whose replies stay in the app (ADR 0322), alone in `surfaces`. */
+    reply?: "app";
     allowed?: boolean;
     links: SurfaceLink[];
     /** The workspaces the link can answer in; unset: the answer names none, as an older server's. */
@@ -682,7 +687,7 @@ export interface FakeState {
   /** Its `params`: the provider's name and words. */
   keyRefusalParams?: Record<string, unknown>;
   /** What an endpoint lists (ADR 0146); absent: nothing. */
-  endpointList?: { baseURL: string; models: { id: string }[]; error?: string };
+  endpointList?: { baseURL: string; models: { id: string; images?: boolean }[]; error?: string };
   /** The coding plans' models as the server read them from their makers' lists; absent: an older server. */
   planModels?: Partial<Record<string, readonly PlanModel[]>>;
   /** Each model's test result when an endpoint is saved; absent: `ok`. */
@@ -822,6 +827,7 @@ export interface FakeState {
   actionErrors?: Record<string, ApiError>;
   /** Set by `createFakeApi`: `chat.post` with `openThread` marks the thread (the threads fake). */
   openThread?: (orgId: string, threadId: string, at: string) => Promise<void>;
+  syncWorkThread?: (orgId: string, threadId: string, inThread: boolean) => Promise<ThreadAfterReturn | undefined>;
   /** Set by `createFakeApi`: the server closing a thread by itself (the threads fake). */
   closeThreadByItself?: (orgId: string, threadId: string) => Promise<void>;
   /** Set by `createFakeApi`: the Drive an import copies the agents' files into (the artifacts fake). */
@@ -941,6 +947,8 @@ export interface FakeState {
   deletionError?: ApiError;
   /** Make `orgs.deletionCode` and `account.deletionCode` fail with this error (`reauth.code_wait`…). */
   codeError?: ApiError;
+  /** Make `account.addPassword` fail with this error (`reauth.sign_in`…). */
+  addPasswordError?: ApiError;
   /** What `account.changeEmail` answers without a code; unset: a code goes to my address first (`code`). */
   emailChange?: EmailChange;
   /** Make `account.changeEmail` fail with this error (`email.held`, `reauth.code_wrong`…). */
@@ -2220,6 +2228,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
       addPassword: async (password) => {
         log("account.addPassword", { password });
+        if (state.addPasswordError) throw state.addPasswordError;
         if (state.me) state.me.user.hasPassword = true;
       },
       signIns: async () => ({ providers: state.signIns ?? [] }),
@@ -2523,6 +2532,12 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       list: async () => {
         log("surfaces.list");
         const sf = state.surface;
+        if (sf?.reply === "app") {
+          const { name, reply, links, workspaces = [] } = sf;
+          const id = sf.id ?? name.toLowerCase();
+          const entry = { id, name, reply, allowed: sf.allowed ?? true, links, workspaces };
+          return { surfaces: [entry], surface: null, allowed: false, links: [] };
+        }
         return sf
           ? {
               surface: { name: sf.name },
@@ -2532,8 +2547,8 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
             }
           : { surface: null, allowed: false, links: [] };
       },
-      mintCode: async (orgId) => {
-        log("surfaces.mintCode", orgId);
+      mintCode: async (orgId, surface) => {
+        log("surfaces.mintCode", orgId, ...(state.surface?.reply ? [surface] : []));
         const sf = state.surface;
         if (!sf) throw new ApiError(404, "surface.off", "Outside chat surfaces are off on this server");
         if (sf.mintError) throw sf.mintError;
@@ -4102,6 +4117,26 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("agents.continueRun", orgId, runId);
         return { runId: `${runId}-continued` };
       },
+      setWorkThread: async (orgId, runId, inThread) => {
+        log("agents.setWorkThread", orgId, runId, inThread);
+        const anchor = state.messages.find((m) => m.longWork?.runId === runId);
+        const work = anchor?.longWork;
+        if (!anchor || !work) throw new Error("No job");
+        const threadId = inThread ? anchor.id : null;
+        const fresh = { ...work, threadId, homeThreadId: threadId };
+        anchor.longWork = fresh;
+        const messageIds: string[] = [];
+        for (const message of state.messages) {
+          if (message.id === work.question?.messageId || message.id === work.approval?.messageId) {
+            messageIds.push(message.id);
+            message.threadId = threadId;
+            const question = message.meta?.question as AgentQuestion | undefined;
+            if (question) question.threadId = threadId;
+          }
+        }
+        const threadAfterReturn = await state.syncWorkThread?.(orgId, anchor.id, inThread);
+        return { work: fresh, messageIds, ...(threadAfterReturn !== undefined ? { threadAfterReturn } : {}) };
+      },
       activeRuns: async (_orgId, channelId) => {
         log("agents.activeRuns", channelId);
         return state.activeRuns ? (state.activeRuns[channelId] ?? []) : null;
@@ -5625,6 +5660,7 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
   const threads = createFakeThreads(ctx, (method, ...args) => state.calls.push({ method, args }));
   const missions = createFakeMissions(ctx, (method, ...args) => state.calls.push({ method, args }));
   state.openThread = threads.openByReply;
+  state.syncWorkThread = threads.syncWorkThread;
   state.closeThreadByItself = threads.closeByItself;
   const machines = createFakeMachines(ctx, (method, ...args) => state.calls.push({ method, args }));
   const devices = createFakeDevices(
@@ -5718,6 +5754,10 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
       },
     },
     missions,
+    threadFollows: {
+      follow: (orgId, threadId) => threads.setFollowing(orgId, threadId, true),
+      unfollow: (orgId, threadId) => threads.setFollowing(orgId, threadId, false),
+    },
     skills: createFakeSkills(
       ctx,
       (method, ...args) => state.calls.push({ method, args }),
@@ -6000,6 +6040,33 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
     calls: createFakeCalls(state, (method, ...args) => state.calls.push({ method, args })),
     // Code sessions (ADR 0215): none in these tests.
     code: {
+      maestri: async () => ({ computers: [], links: [] }),
+      pairMaestri: async () => {},
+      forgetMaestri: async () => {},
+      conversationTasks: async () => [],
+      task: async () => {
+        throw new Error("no external coding task");
+      },
+      act: async () => {
+        throw new Error("no external coding task");
+      },
+      agentCoding: async () => ({
+        provider: null,
+        connectionId: null,
+        projectId: null,
+        connections: [],
+        computers: [],
+        defaultComputerId: null,
+        hasComputer: false,
+      }),
+      setAgentCoding: async (_orgId, _agentId, input) => ({
+        ...input,
+        connections: [],
+        computers: [],
+        defaultComputerId: null,
+        hasComputer: false,
+      }),
+      projects: async () => [],
       list: async () => [],
       start: async () => ({ agents: [] }),
       create: async () => {
@@ -6134,6 +6201,24 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
   // unless a test's `setAiAccounts` gave one. Permissions start at their defaults (Gerenciar: its owner and admins,
   // Usar em agentes: as "Quem usa" was, Atender todos: the agent's owner) and keep what a test saved.
   const permissionsSaved = new Map<string, AccountPermissions>();
+  // Who thinks with each account, as the server lists it from then on.
+  const putOn = (agentId: string, accountId: string | null | undefined) =>
+    machines.putOn({ id: agentId, name: state.agents.find((a) => a.id === agentId)?.name ?? "" }, accountId ?? null);
+  const seededBrain = client.agents.setBrain;
+  client.agents.setBrain = async (...args) => {
+    const next = await seededBrain(...args);
+    putOn(args[1], next.brain === "model" ? null : next.account);
+    return next;
+  };
+  const seededSetup = client.agents.applySetup;
+  client.agents.applySetup = async (orgId, input) => {
+    const results = await seededSetup(orgId, input);
+    if (input.preview) return results;
+    const { setup } = input;
+    for (const r of results)
+      if (r.status === "applied" && !r.keeps) putOn(r.agentId, setup.brain === "model" ? null : setup.account);
+    return results;
+  };
   const seededPermissions = client.machines.setAccountPermissions;
   client.machines.setAccountPermissions = async (orgId, accountId, input) => {
     const saved = await seededPermissions(orgId, accountId, input);
@@ -6143,8 +6228,12 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
   };
   const seededAi = client.machines.aiAccounts;
   client.machines.aiAccounts = async (...args) => {
-    const view = await seededAi(...args);
-    if (view.hub) return view;
+    const answer = await seededAi(...args);
+    if (answer.hub) return answer;
+    // As the server's, who uses each account by id too (a test names them).
+    const idOf = (name: string) => state.agents.find((x) => x.name === name)?.id ?? [];
+    const accounts = answer.accounts.map((a) => ({ ...a, usedByIds: a.usedByIds ?? a.usedBy.flatMap(idOf) }));
+    const view = { ...answer, accounts };
     const nobody = { userIds: [], roleIds: [] };
     const { groups, keyFallback, canConfigure } = await client.machines.accountOrder(args[0]);
     return {
@@ -6186,6 +6275,7 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
             label: c.label,
             keyHint: c.keyHint,
             isDefault: c.id === (state.defaultCredentialId ?? null),
+            ...(c.usedBy ? { usedBy: c.usedBy } : {}),
             ...(c.endpoint ? { endpoint: c.endpoint } : {}),
           })),
         order: groups,

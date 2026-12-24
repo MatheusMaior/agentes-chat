@@ -286,12 +286,20 @@ describe("the right words for the right empty", () => {
     expect(ptBR.issues.askFirst).toBe("Me ajuda a criar as primeiras tarefas do time.");
   });
 
-  test("a plain member connects a plan for their right hand", async () => {
-    const api = createFakeApi(fresh(["read", "talk_to_agents"]), { seed: false });
-    api.orgs.planUsage = async () => ({ month: "2026-10", money: false, accounts: [], api: [] });
-    await renderApp(`/org/${ORG_ID}/settings/usage?tab=accounts`, { api });
-    await settle(8);
-    expect(within(empty()).getByRole("button", { name: "Adicionar conta" })).toBeDefined();
+  test("a plain member connects a plan for their right hand, with the workspace's key on the page or nothing", async () => {
+    for (const key of [true, false]) {
+      const state = fresh(["read", "talk_to_agents"]);
+      if (!key) state.credentials = [];
+      const api = createFakeApi(state, { seed: false });
+      api.orgs.planUsage = async () => ({ month: "2026-10", money: false, accounts: [], api: [] });
+      await renderApp(`/org/${ORG_ID}/settings/usage?tab=accounts`, { api });
+      await settle(8);
+      // One way in: the page's own button while something is listed, the empty place's while nothing is.
+      expect(screen().getAllByRole("button", { name: "Adicionar IA" })).toHaveLength(1);
+      if (key) expect(document.querySelector(".ac-empty")).toBeNull();
+      else expect(within(empty()).getByRole("button", { name: "Adicionar IA" })).toBeDefined();
+      cleanup();
+    }
   });
 
   test("a channel I only read: no greeting, no chips for a composer that isn't there", async () => {

@@ -37,7 +37,7 @@ function Faces({ flight, barHeight }: { flight: Flight; barHeight: number }) {
   const from = { x: width / 2 - FACE / 2, y: height * 0.7 };
   const to = { x: SCREEN_X + 22 - FACE / 2, y: Math.max(0, barHeight - 22 - FACE / 2) };
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden>
+    <View style={StyleSheet.absoluteFill} pointerEvents="none" aria-hidden>
       {flight.faces.map((f, i) => (
         <Face
           key={f.key}

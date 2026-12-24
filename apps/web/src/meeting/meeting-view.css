@@ -1,0 +1,79 @@
+/* The two pages an outside meeting's guest films, each the whole window (1280 by 720), as people there see them. */
+.meeting-camera,
+.meeting-stage {
+  position: fixed;
+  inset: var(--window-top) 0 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+/* What it is, on the picture itself. Large: a meeting shows this camera as a tile a few hundred pixels wide. */
+.meeting-camera__tag {
+  position: absolute;
+  inset-block-end: var(--space-8);
+  inset-inline: var(--space-8);
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--space-8));
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-6);
+  border-radius: var(--radius-md);
+  font-size: var(--text-display);
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+.meeting-stage {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-4) var(--space-6) var(--space-6);
+}
+
+.meeting-stage__strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  min-height: var(--space-8);
+  font-size: var(--text-h2);
+  overflow-wrap: anywhere;
+}
+
+.meeting-stage .call-work__file {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.meeting-stage__busy {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+  font-size: var(--text-h2);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+/* The whole screen, as large as its shape fits. */
+.meeting-stage__screen {
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+.meeting-stage__screen > .call-agent-screen {
+  width: min(100cqw, 100cqh * (var(--shape)));
+  aspect-ratio: var(--shape);
+}
+
+/* A document's "who made it, when": the page knows no person of the workspace, so a maker has no name here. */
+.meeting-stage .lf-meta {
+  display: none;
+}

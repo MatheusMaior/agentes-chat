@@ -3,9 +3,13 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { ApiError, keys, type Message } from "@agenteschat/client";
+import { type ApiClient, ApiError, keys, type Message } from "@agenteschat/client";
 import { LONG_MESSAGE, MAX_MESSAGE_LENGTH } from "@agenteschat/client/lib/message-length";
+import { applyStyles, pastListEdge, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { LiveBlock } from "@/components/blocks/LiveBlock";
+import { SpecBlock } from "@/components/blocks/SpecBlock";
+import { appCss } from "./app-css";
 import {
   ADA_ID,
   comfortable,
@@ -17,9 +21,8 @@ import {
   seedState,
   withChatPrefs,
 } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { onScreen, renderApp, renderPage, screen, settle } from "./render";
 
-const ROOT = new URL("../../../", import.meta.url).pathname;
 const TALL = "Relatório longo do trimestre";
 
 // No layout here: the tall message's words measure past the rule's height, any other under it.
@@ -27,10 +30,13 @@ const heights = {
   scrollHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight"),
   clientHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight"),
 };
+/** A block's parts, past its card's 420. */
+const TALL_BLOCK = 640;
 const tall = (el: HTMLElement) => el.classList.contains("msg-clip") && Boolean(el.textContent?.includes(TALL));
 Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
   configurable: true,
   get(this: HTMLElement) {
+    if (this.classList.contains("spec-block")) return TALL_BLOCK;
     return tall(this) ? 2400 : 0;
   },
 });
@@ -75,11 +81,13 @@ const said = (id: string, who: string, body: string, minutes: number, extra: Par
     ...extra,
   }) as Message;
 
-const open = async (state = seedState()) => {
+const open = async (state = seedState(), prepare?: (api: ApiClient) => Promise<void>) => {
   const prefs = state.me?.organizations[0]?.chatPrefs;
   comfortable(state);
   withChatPrefs(state, { ...state.me?.organizations[0]?.chatPrefs, ...prefs });
-  const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+  const api = createFakeApi(state);
+  await prepare?.(api);
+  const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
   await settle(10);
   return { ...r, state };
 };
@@ -89,6 +97,37 @@ const row = (id: string) => {
   return el;
 };
 const composer = () => screen().getByRole("combobox", { name: /Mensagem para/ }) as HTMLTextAreaElement;
+
+/** The page's resize observers, held to be told by hand: `list().grow` makes the conversation that tall. */
+const watchSizes = () => {
+  const native = globalThis.ResizeObserver;
+  const observers: ResizeObserverCallback[] = [];
+  globalThis.ResizeObserver = class {
+    constructor(cb: ResizeObserverCallback) {
+      observers.push(cb);
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  return {
+    list: () => {
+      const log = screen().getByRole("region", { name: "Mensagens" });
+      let height = 2000;
+      Object.defineProperty(log, "scrollHeight", { configurable: true, get: () => height });
+      Object.defineProperty(log, "clientHeight", { configurable: true, value: 500 });
+      const grow = (to: number) =>
+        act(async () => {
+          height = to;
+          for (const cb of observers) cb([], {} as ResizeObserver);
+        });
+      return { log, grow };
+    },
+    undo: () => {
+      globalThis.ResizeObserver = native;
+    },
+  };
+};
 
 describe("a tall message in the conversation", () => {
   const body = `${TALL}\n\n${Array.from({ length: 80 }, (_, i) => `Linha ${i + 1} com **números**.`).join("\n\n")}`;
@@ -190,34 +229,17 @@ describe("a tall message in the conversation", () => {
   });
 
   test("opening it lets go of the end: what grows below no longer pulls the list from the words", async () => {
-    const native = globalThis.ResizeObserver;
-    const observers: ResizeObserverCallback[] = [];
-    globalThis.ResizeObserver = class {
-      constructor(cb: ResizeObserverCallback) {
-        observers.push(cb);
-      }
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    } as unknown as typeof ResizeObserver;
+    const sizes = watchSizes();
     try {
       await open(seedState({ messages: [said("a1", ADA_ID, body, 2), later] }));
-      const log = screen().getByRole("region", { name: "Mensagens" });
-      let height = 2000;
-      Object.defineProperty(log, "scrollHeight", { configurable: true, get: () => height });
-      Object.defineProperty(log, "clientHeight", { configurable: true, value: 500 });
-      const grow = (to: number) =>
-        act(async () => {
-          height = to;
-          for (const cb of observers) cb([], {} as ResizeObserver);
-        });
+      const { log, grow } = sizes.list();
       await grow(2100);
       expect(log.scrollTop).toBe(2100);
       await act(async () => fireEvent.click(within(row("a1")).getByRole("button", { name: "Ver mais" })));
       await grow(4100);
       expect(log.scrollTop).toBe(2100);
     } finally {
-      globalThis.ResizeObserver = native;
+      sizes.undo();
     }
   });
 
@@ -295,23 +317,118 @@ describe("a tall message in the conversation", () => {
     }
   });
 
-  test("the stylesheet's heights are the shared rule's", async () => {
-    const css = (await Bun.file(`${ROOT}apps/web/src/layout.css`).text()).replace(/\s+/g, " ");
-    expect(css).toContain(`.msg-clip--cut { max-height: ${LONG_MESSAGE.shows}px; overflow-y: clip;`);
-    // Ver mais sits on the fade's clear end, so the words show continuing right above it.
-    expect(css).toContain("mask-image: linear-gradient(#000 calc(100% - 128px), transparent calc(100% - 20px));");
-    expect(css).toContain(".msg-clip--cut + .msg-clip__foot { position: relative; margin-top: -20px; }");
-    // A scrollbar that takes width keeps its room whether the list scrolls or not: the column's width never follows it.
-    expect(css).toContain(
-      "@media (hover: hover) and (pointer: fine) { .channel__messages { scrollbar-gutter: stable; } }",
-    );
+  test("a cut message is as tall as the rule it is measured by says", async () => {
+    const unstyle = applyStyles(await appCss());
+    await open(seedState({ messages: [said("a1", ADA_ID, body, 2), later] }));
+    const words = row("a1").querySelector(".msg-clip--cut") as HTMLElement;
+    expect(styleOf(words, "max-height")).toBe(`${LONG_MESSAGE.shows}px`);
+    unstyle();
+  });
+});
+
+describe("a block taller than its card", () => {
+  const INLINE = 420;
+  const view = () => document.querySelector<HTMLElement>(".live-block__view") as HTMLElement;
+  const api = () => {
+    const out = createFakeApi();
+    out.artifacts.blockState = async (_orgId, id) => ({ id, version: 1, rev: 0, state: {}, changes: {} });
+    return out;
+  };
+  /** Cut with Ver mais; one press shows it whole for good, here and when it is drawn again. */
+  const opensForGood = async (draw: () => Promise<unknown>, whole: number) => {
+    await draw();
+    expect([view().style.height, view().dataset.cut]).toEqual([`${INLINE}px`, "true"]);
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Ver mais" })));
+    const isWhole = () => {
+      expect([view().style.height, view().dataset.cut]).toEqual([`${whole}px`, undefined]);
+      expect(screen().queryByRole("button", { name: /^Ver / })).toBeNull();
+    };
+    isWhole();
+    cleanup();
+    await draw();
+    isWhole();
+  };
+
+  test("the app's own block opens whole with Ver mais, and nothing folds it back", async () => {
+    const spec = { parts: [{ type: "text", text: "Uma parte alta" }] };
+    await opensForGood(async () => {
+      await renderPage(<SpecBlock id="b-spec" version={1} spec={spec} agentId={ADA_ID} />, { api: api(), org: true });
+      await settle(4);
+    }, TALL_BLOCK);
   });
 
-  test("a Live or Spec block taller than its card: Ver mais opens it whole, and nothing folds it back", async () => {
-    for (const file of ["LiveBlock.tsx", "SpecBlock.tsx"]) {
-      const src = await Bun.file(`${ROOT}apps/web/src/components/blocks/${file}`).text();
-      const once = src.includes("{tall && !open && (") && src.includes('{t("channel.long.more")}');
-      expect({ file, once, less: src.includes("blocks.showLess") }).toEqual({ file, once: true, less: false });
+  test("an agent's page opens whole with Ver mais, and nothing folds it back", async () => {
+    const unwatch = onScreen("div:has(> .live-block__view)");
+    await opensForGood(async () => {
+      await renderPage(<LiveBlock id="b-page" version={1} title="Jogo" html="<p>oi</p>" agentId={ADA_ID} />, {
+        api: api(),
+        org: true,
+      });
+      await settle(4);
+      const run = screen().queryByRole("button", { name: "Abrir bloco" });
+      if (run) await act(async () => fireEvent.click(run));
+      await settle(6);
+      const source = document.querySelector("iframe")?.contentWindow;
+      const data = { agentes: 1, type: "height", height: 900 };
+      await act(async () => void window.dispatchEvent(new MessageEvent("message", { data, source })));
+    }, 900);
+    unwatch();
+  });
+
+  /** The conversation with one message, an agent's page in it. */
+  const withPage = async () => {
+    const state = seedState({ messages: [] });
+    return open(state, async (api) => {
+      const { id } = await api.artifacts.create(ORG_ID, {
+        title: "Jogo",
+        channelId: ENG_ID,
+        content: { kind: "block", subtitle: "", html: "<p>oi</p>" },
+      });
+      state.messages.push(said("b1", ADA_ID, "Pronto.", 2, { meta: { artifacts: [{ id, version: 1 }] } }));
+    });
+  };
+
+  test("an agent's page that never starts says so, with a button that asks for it again", async () => {
+    const unwatch = onScreen("div:has(> .live-block__view)");
+    const later = globalThis.setTimeout;
+    // The page is given seconds to start, twice.
+    globalThis.setTimeout = ((fn: () => void, ms = 0) => later(fn, ms >= 4000 ? 0 : ms)) as typeof setTimeout;
+    try {
+      await withPage();
+      await act(async () => fireEvent.click(within(row("b1")).getByRole("button", { name: "Abrir bloco" })));
+      await settle(6);
+      expect(within(row("b1")).getByText("Esta parte não abriu")).toBeTruthy();
+      expect(within(row("b1")).getByRole("button", { name: "Pedir de novo" })).toBeTruthy();
+    } finally {
+      globalThis.setTimeout = later;
+      unwatch();
+    }
+  });
+
+  test.each([
+    ["a conversation longer than the window", 2100],
+    ["one that still fits it", 500],
+  ])("an agent's page in %s grows down from where it is opened, and stays near the list's edge", async (_, tallest) => {
+    const edge = pastListEdge(400);
+    const sizes = watchSizes();
+    const unstyle = applyStyles(await appCss());
+    try {
+      await withPage();
+      const { log, grow } = sizes.list();
+      await grow(tallest);
+      expect(log.scrollTop).toBe(tallest);
+      await act(async () => fireEvent.click(within(row("b1")).getByRole("button", { name: "Abrir bloco" })));
+      await grow(2460);
+      expect(log.scrollTop).toBe(tallest);
+      // Near the list, though it had nothing to scroll yet: the window's own margin never reaches past what it cuts.
+      await settle(4);
+      expect(row("b1").querySelector("iframe") !== null).toBe(true);
+      await act(async () => edge.scroll(800));
+      expect(row("b1").querySelector("iframe") !== null).toBe(false);
+    } finally {
+      sizes.undo();
+      unstyle();
+      edge.undo();
     }
   });
 });

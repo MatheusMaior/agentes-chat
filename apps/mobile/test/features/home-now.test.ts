@@ -23,6 +23,8 @@ const work = (key: string, agentId: string, over: Partial<WorkItem> = {}): WorkI
   plan: null,
   since: at(30),
   waiting: false,
+  forAgentId: null,
+  messageId: null,
   ...over,
 });
 
@@ -133,7 +135,7 @@ describe("Atividade: cards and what comes next", () => {
       nextRunAt: minutesAhead === null ? null : at(-minutesAhead, NOW),
     });
     expect(nextRoutine([r("a", 180), r("b", 60), r("c", 10, false), r("d", null), r("e", -5)], now)?.id).toBe("b");
-    expect(nextRoutine([r("c", 10, false)], now)).toBe(null);
+    expect(nextRoutine([r("c", 10, false)], now)).toBeNull();
   });
 
   test("when the next event is: today, tomorrow, later", () => {

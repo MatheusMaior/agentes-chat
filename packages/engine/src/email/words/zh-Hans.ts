@@ -8,6 +8,11 @@ import type { EmailWords } from "./index";
 export const words: EmailWords = {
   sentBy: (host) => (host ? ["由 ", { nobr: host }, " 上的 agentes.chat 服务器发送。"] : "由 agentes.chat 发送。"),
   fallback: "按钮无法使用？把这个地址复制到浏览器中打开：",
+  help: {
+    replyOrApp: ["有问题？回复这封邮件，或在应用中使用", { b: "联系我们" }, "。"],
+    app: ["有问题？在应用中使用", { b: "联系我们" }, "。"],
+    write: (email) => ["有问题？请发邮件至 ", { mail: email }, "。"],
+  },
   role: { owner: "所有者", member: "成员" },
   anAgent: "一个智能体",
   someone: "有人",

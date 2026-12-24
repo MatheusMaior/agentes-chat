@@ -631,7 +631,7 @@ describe("the broker", () => {
     expect(terminal.viewer.closed?.code).toBe(STREAM_CLOSE.badRequest);
   });
 
-  test("caps: 4 viewers per desktop, 3 terminals per agent and 10 per computer; closeWhere and stop", async () => {
+  test("caps: 12 viewers per desktop, 3 terminals per agent and 10 per computer; closeWhere and stop", async () => {
     f = await setup();
     const machine = await paired();
     const { broker } = brokerFor(machine);
@@ -642,7 +642,7 @@ describe("the broker", () => {
       return { viewer, stream };
     };
     const watchers = [];
-    for (let i = 0; i < 3; i++) watchers.push(await open(WATCH));
+    for (let i = 0; i < 11; i++) watchers.push(await open(WATCH));
     const bia = await open(WATCH, f.agent.id, "bia");
     expect([...watchers, bia].every((w) => w.viewer.closed === null)).toBe(true);
     expect((await open(WATCH)).viewer.closed?.code).toBe(STREAM_CLOSE.tooMany);
@@ -652,7 +652,7 @@ describe("the broker", () => {
     expect(broker.closeWhere(others, STREAM_CLOSE.hidden)).toBe(1);
     expect(bia.viewer.closed?.code).toBe(STREAM_CLOSE.hidden);
     expect((await open(WATCH)).viewer.closed).toBeNull();
-    expect(broker.count(f.agent.id, "desktop")).toBe(4);
+    expect(broker.count(f.agent.id, "desktop")).toBe(12);
 
     for (let i = 0; i < 3; i++) expect((await open(TERMINAL)).viewer.closed).toBeNull();
     expect((await open(TERMINAL)).viewer.closed?.code).toBe(STREAM_CLOSE.tooMany);
@@ -663,7 +663,7 @@ describe("the broker", () => {
     expect((await open(TERMINAL, "d")).viewer.closed?.code).toBe(STREAM_CLOSE.tooMany);
 
     broker.stop();
-    expect(watchers.map((w) => w.viewer.closed?.code)).toEqual([1001, 1001, 1001]);
+    expect(watchers.map((w) => w.viewer.closed?.code)).toEqual(Array(11).fill(1001));
     expect(broker.count(f.agent.id, "desktop")).toBe(0);
   });
 });
@@ -784,7 +784,7 @@ describe("a phone's screen", () => {
 });
 
 describe("a browser card's view of the screen (ADR 0058 §7)", () => {
-  test("never starts the desktop, holds 3 of its 4 places, yields to a full viewer and never changes mode", async () => {
+  test("never starts the desktop, leaves one place, yields to a full viewer and never changes mode", async () => {
     f = await setup();
     const machine = await paired();
     let off = true;
@@ -795,6 +795,7 @@ describe("a browser card's view of the screen (ADR 0058 §7)", () => {
         agent: { id: input.agentId, handle: "dev" },
         switches: true,
       }),
+      limits: { viewersPerDesktop: 4 },
       reply: async (request) => {
         if (request.op !== "stream.open") throw new Error(`unexpected ${request.op}`);
         if (off && request.start !== true) {
@@ -862,6 +863,44 @@ describe("a browser card's view of the screen (ADR 0058 §7)", () => {
     expect(requests.slice(before).map((r) => r.op)).toEqual(["stream.open", "stream.open"]);
     expect(requests.at(-1)).toMatchObject({ start: true });
     expect(broker.count(f.agent.id, "desktop")).toBe(4);
+  });
+
+  test("a computer that takes fewer viewers than the server refuses the screen itself: a card gives its place there too", async () => {
+    f = await setup();
+    const machine = await paired();
+    let full = false;
+    const { broker, requests } = brokerFor(machine, {
+      reply: async (request) => {
+        if (request.op !== "stream.open") throw new Error(`unexpected ${request.op}`);
+        if (full) {
+          full = false;
+          throw new MachineRequestError("too_many_streams", "Too many");
+        }
+        const link = broker.accept(fakeSocket().socket);
+        const hello = { type: "stream.hello", token: machine.token, streamId: request.streamId };
+        await broker.fromRunner(link, JSON.stringify(hello));
+        return { opened: true };
+      },
+    });
+    const open = async (what: StreamInput) => {
+      const viewer = fakeSocket();
+      const stream = broker.open(viewer.socket, what);
+      await until(() => stream.runner !== null || viewer.closed !== null, "the stream");
+      return viewer;
+    };
+    const card = { ...input(WATCH), preview: true };
+    const cards = [await open(card), await open(card)];
+    full = true;
+    expect((await open(input(CONTROL))).closed).toBeNull();
+    expect(cards.map((c) => c.closed?.reason ?? null)).toEqual(["preview_yield", null]);
+    // A card takes nobody's place, and with no card left the computer's word stands.
+    full = true;
+    expect((await open(card)).closed?.reason).toBe("too_many_streams");
+    broker.closeWhere((s) => s.preview === true, STREAM_CLOSE.normal);
+    full = true;
+    const before = requests.length;
+    expect((await open(input(WATCH))).closed?.reason).toBe("too_many_streams");
+    expect(requests).toHaveLength(before + 1);
   });
 });
 

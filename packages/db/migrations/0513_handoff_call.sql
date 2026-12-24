@@ -1,0 +1,3 @@
+ALTER TABLE "browser_handoffs" ADD COLUMN "call_id" uuid;--> statement-breakpoint
+ALTER TABLE "browser_handoffs" ADD CONSTRAINT "browser_handoffs_call_id_calls_id_fk" FOREIGN KEY ("call_id") REFERENCES "public"."calls"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "browser_handoffs_call_id_index" ON "browser_handoffs" USING btree ("call_id") WHERE "browser_handoffs"."call_id" is not null;

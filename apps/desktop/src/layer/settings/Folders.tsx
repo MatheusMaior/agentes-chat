@@ -41,9 +41,16 @@ export function Folders() {
   const add = async (home: Home) => {
     const path = await host.pickFolder().catch(() => null);
     if (!path) return;
+    // Every agent of the workspace uses it until the person narrows it in the list that opens next.
+    const agents = (home.status?.agents ?? []).map((a) => a.id);
     try {
-      await store.request(home.homeId, { type: "folders.add", path, agents: [] });
-      toast(t("desktop.prefs.folders.added", { folder: baseName(path) }), "drive");
+      await store.request(home.homeId, { type: "folders.add", path, agents });
+      toast(
+        agents.length > 0
+          ? t("desktop.tray.allowedAll", { folder: baseName(path) })
+          : t("desktop.prefs.folders.added", { folder: baseName(path) }),
+        "drive",
+      );
       setOpenFor(`${home.homeId} ${path}`);
     } catch (err) {
       toast(

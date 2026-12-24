@@ -56,6 +56,7 @@ import { cutText } from "../format";
 import type { Judge } from "../judge";
 import { ownTypedSql } from "../message-origin";
 import { notify, resolveNotifications } from "../notifications";
+import { openChangeSql } from "../open-requests";
 import { can, type Membership, requirePermission } from "../organizations";
 import { enqueue } from "../outbox";
 import { maySql } from "../permissions";
@@ -689,6 +690,11 @@ async function outdatedIds(db: Database, orgId: string, rows: Proposal[]) {
       })
       .map((r) => r.id),
   );
+  // Apps given or taken since: the grants it was made against moved.
+  for (const r of open) {
+    if (r.target !== "agent_access" || !r.agentId || out.has(r.id)) continue;
+    if (grantsHash(await replaceableGrants(db, orgId, r.agentId)) !== r.baseHash) out.add(r.id);
+  }
   for (const r of open) {
     if (r.target !== "agent_settings" || !r.agentId || deletes(r)) continue;
     const agent = await getAgent(db, orgId, r.agentId);
@@ -737,8 +743,9 @@ export async function decideProposal(
     .where(and(eq(contextProposals.id, proposalId), eq(contextProposals.orgId, orgId)));
   if (!p) throw new NotFoundError("Proposal not found");
   const review = options.review;
-  // What the review left out, whoever may make it still applies from its card.
-  const reapply = !review && decision === "accept" && leftOutByReview(p);
+  // What the review left out, whoever may make it still applies from its card, or dismisses it there: it then ends as
+  // their refusal and stops waiting on them.
+  const reapply = !review && leftOutByReview(p);
   if (!(await mayDecide(db, actorId, p, undefined, !!review || reapply)))
     throw new ForbiddenError("Only the agent's owner or an admin can decide this");
   if (p.status !== "pending" && !reapply) throw new ConflictError("This proposal was already decided");
@@ -944,6 +951,28 @@ async function settled(deps: { db: Database; pubsub?: PubSub }, p: Proposal) {
       proposalId: p.id,
       status: p.status,
     });
+}
+
+/**
+ * The agent takes back a change it proposed that still waits on a person (`withdraw_request`): it ends as left out by
+ * that agent, its card stops asking, and whoever it waited on stops counting it. False when it was decided meanwhile.
+ */
+export async function withdrawProposal(deps: { db: Database; pubsub?: PubSub }, agentId: string, proposalId: string) {
+  const [row] = await deps.db
+    .update(contextProposals)
+    .set({
+      status: "rejected",
+      decidedByUserId: null,
+      decidedByAgentId: agentId,
+      review: null,
+      reviewLocale: null,
+      decidedAt: new Date(),
+    })
+    .where(and(eq(contextProposals.id, proposalId), eq(contextProposals.proposedByAgentId, agentId), openChangeSql))
+    .returning();
+  if (!row) return false;
+  await settled(deps, row).catch(() => {});
+  return true;
 }
 
 const askGroup = (proposalId: string) => `change_request:${proposalId}`;

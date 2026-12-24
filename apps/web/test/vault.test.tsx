@@ -302,6 +302,20 @@ describe("Settings › Vault (ADR 0144)", () => {
     expect(dialog.textContent).not.toContain("Ana Souza");
   });
 
+  test("logins its last sync left out: the connection says how many, why and what to do", async () => {
+    const overview = overviewOf();
+    const connection = overview.connections[0] as VaultOverview["connections"][number];
+    Object.assign(connection, { leftOut: { count: 3, reason: "organization" } });
+    const { t } = await openVault(seedState(), overview);
+    const views = screen().getByRole("radiogroup", { name: t("vault.tab.label") });
+    await click(within(views).getByRole("radio", { name: new RegExp(`^${t("vault.tab.connections")}`) }));
+    const card = screen().getByRole("region", { name: "1Password" });
+    const note = t("vault.connections.leftOut.organization", { count: 3, name: "1Password" });
+    expect(note).toContain("3 logins");
+    expect(card.textContent).toContain(note);
+    expect(within(card).getByRole("button", { name: t("vault.connections.syncNow") })).toBeTruthy();
+  });
+
   test("a full Vault: the connection says so and offers Sync now, not Reconnect", async () => {
     const overview = overviewOf();
     const connection = overview.connections[0] as VaultOverview["connections"][number];

@@ -241,6 +241,7 @@ describe("Canal", () => {
       title: "Painel: Goal upsert",
       detail: `panel.goal_upsert · month=${month}`,
       connector: "panel",
+      why: `Vou atualizar a meta de vendas de ${month} no painel da equipe.`,
       params: { month },
       createdAt: new Date(Date.now() - minutes * 60_000).toISOString(),
     });
@@ -253,6 +254,9 @@ describe("Canal", () => {
     expect(card.querySelector(".rq__top-words")?.textContent).toBe("Ada pede 3 aprovações");
     const items = () => [...card.querySelectorAll(".rq__items > .rq__item")] as HTMLElement[];
     expect(items()).toHaveLength(3);
+    expect(items().map((li) => li.querySelector(".rq__why--whole")?.textContent)).toEqual(
+      state.approvals.slice(0, 3).map((a) => a.why ?? undefined),
+    );
     // Each says where it acts in words (here its service, beside its mark), never the values it runs with
     // ("Month: 2026-12"): its own details show them, with its own decision.
     expect(items().map((li) => li.querySelector(".rq__wt small")?.textContent)).toEqual(["panel", "panel", "panel"]);
@@ -271,6 +275,7 @@ describe("Canal", () => {
     };
     const second = items()[1];
     expect(await details(second)).toContain("2026-12");
+    expect(second?.textContent?.split("Vou atualizar")).toHaveLength(2);
     expect(second?.querySelector('[data-approve="ap-g2"]')).not.toBeNull();
     // A fourth joins the open card over realtime, not a card of its own.
     const fourth = { ...goal("ap-g4", "2027-02", 0), canDecide: false };
@@ -752,6 +757,42 @@ describe("Canal: requests over the composer", () => {
     } finally {
       undo();
     }
+  });
+
+  test("an approval arriving before its message stays actionable when the message takes over the dock", async () => {
+    const state = docking();
+    const message = state.messages.find((m) => m.id === "msg-card");
+    const approval = state.approvals.find((a) => a.messageId === message?.id);
+    if (!message || !approval) throw new Error("Missing approval fixture");
+    state.messages = state.messages.filter((m) => m !== message);
+    state.approvals = state.approvals.filter((a) => a !== approval);
+    const { socket } = await open(state);
+    const approve = () => screen().getByRole("button", { name: "Aprovar merge" });
+    state.approvals.push(approval);
+    await act(async () => socket.push({ type: "event", scope: "user", event: { type: "approval.created", approval } }));
+    await settle(4);
+    expect(approve().closest(".wait-review")).not.toBeNull();
+    expect(document.querySelector(".rq-stub")).toBeNull();
+    state.messages.push(message);
+    await act(async () =>
+      socket.push({
+        type: "event",
+        channelId: ENG_ID,
+        event: { type: "message.created", channelId: ENG_ID, messageId: message.id, message },
+      }),
+    );
+    await settle(4);
+    const stub = document.querySelector(".rq-stub") as HTMLElement;
+    expect(stub).not.toBeNull();
+    expect(approve().closest(".rq-dock")).not.toBeNull();
+    expect(document.querySelectorAll('[data-approve="ap-merge"]')).toHaveLength(1);
+    await act(async () => fireEvent.click(stub));
+    await act(async () => fireEvent.click(approve()));
+    await settle(4);
+    expect(state.calls.filter((c) => c.method === "approvals.approve").map((c) => c.args)).toEqual([
+      [ORG_ID, approval.id, undefined],
+    ]);
+    expect(document.querySelector(".rq-stub")).toBeNull();
   });
 
   test("on: the stub says what waits, the request's own words as text (no markup of theirs reaches it)", async () => {

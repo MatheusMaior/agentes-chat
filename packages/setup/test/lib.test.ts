@@ -735,15 +735,17 @@ describe("the agents' computer", () => {
     expect(computerOffer(mac, null, false, DIR)).toEqual({ mac: true, simple: false, yes: true, why: null });
   });
 
-  test("no by default under 4 GB, or without apt-get for the screens' and browsers' packages, saying why", () => {
+  test("under 4 GB still yes by default, with no screens or browsers; no without apt-get, saying why", () => {
     expect(computerOffer({ ...server, memory: 2 * GB }, null, false, DIR)).toEqual({
       mac: false,
       simple: false,
-      yes: false,
-      why: "This machine has 2 GB of memory. Each agent's screen needs about 0.2 GB, and its browser 0.6 GB more.",
+      lite: true,
+      yes: true,
+      why: "This machine has 2 GB of memory, too little for agents' screens and browsers (about 0.8 GB each). So they work in its terminal, with no screen or browser: enough for AI plans like Claude and ChatGPT.",
     });
     expect(computerOffer({ ...server, memory: 1.9 * GB }, null, false, DIR)).toMatchObject({
-      why: expect.stringMatching(/^This machine has 1\.9 GB of memory\./),
+      lite: true,
+      why: expect.stringMatching(/^This machine has 1\.9 GB of memory,/),
     });
     expect(computerOffer({ ...server, apt: false }, null, false, DIR)).toEqual({
       mac: false,
@@ -872,7 +874,7 @@ describe("the agents' computer", () => {
 
     test("a first run asks, yes by default; yes writes a new token, no the key left empty", () => {
       expect(decide(server)).toEqual({ ask: "computer", yes: true });
-      expect(decide({ ...server, memory: 2 * GB })).toEqual({ ask: "computer", yes: false });
+      expect(decide({ ...server, memory: 2 * GB })).toEqual({ ask: "computer", yes: true });
       const yes = decide(server, { answers: { on: true } });
       expect(plan(yes)).toMatchObject({ state: "on", mac: false, commands: true, kept: false });
       expect("entries" in yes && yes.entries.HOST_COMPUTER_TOKEN).toMatch(/^[A-Za-z0-9+/]{64}$/);
@@ -880,6 +882,22 @@ describe("the agents' computer", () => {
         plan: { state: "off", wasOn: false },
         entries: { HOST_COMPUTER_TOKEN: "" },
       });
+    });
+
+    test("a small machine's yes installs no screens or browsers: --system --no-browser, without --desktop", () => {
+      const small = plan(decide({ ...server, memory: 2 * GB }, { answers: { on: true } }));
+      expect(small).toMatchObject({ state: "on", lite: true });
+      expect(small?.state === "on" && small.install.args).toEqual([
+        "--system",
+        "--no-browser",
+        "--server",
+        "http://127.0.0.1:3000",
+        "--host-token-file",
+        "/opt/agentes/host-computer-token",
+      ]);
+      const full = plan(decide(server, { answers: { on: true } }));
+      expect(full?.state === "on" && full.install.args.slice(0, 2)).toEqual(["--system", "--desktop"]);
+      expect(full).not.toHaveProperty("lite");
     });
 
     test("on a Mac a second question, commands, yes by default", () => {
@@ -1589,6 +1607,12 @@ describe("what the agents need", () => {
     });
   });
 
+  test("a small machine's computer (lite) asks for no screens, browsers or desktop control: the AI plans' programs and the tools", () => {
+    const lite = checkRequirements({ mac: false, simple: false, lite: true, arch: "x64", exists: () => false });
+    expect(lite.map((c) => c.id)).toEqual(["claude", "codex", "tools"]);
+    expect(askableRequirements(lite).map((c) => c.id)).toEqual(["claude", "codex", "tools"]);
+  });
+
   test("checked where the runner looks for each; system mode's installer brings the browser and screens itself", () => {
     const has = (paths: string[]) => (p: string) => paths.includes(p);
     const nothing = checkRequirements({ mac: false, simple: true, arch: "arm64", exists: has([]) });
@@ -1599,15 +1623,16 @@ describe("what the agents need", () => {
       ["codex", false, false],
       ["tools", false, false],
     ]);
-    expect(nothing[0]?.label).toStartWith("Chromium");
+    // Google Chrome on ARM too, never Chromium.
+    expect(nothing[0]?.label).toStartWith("Google Chrome");
     expect(askableRequirements(nothing).map((c) => c.id)).toEqual(all.filter((c) => c !== "desktop-use"));
-    // Ubuntu's snap Chromium on ARM, the screens' packages and Claude Code there already.
+    // Google Chrome on ARM, the screens' packages and Claude Code there already.
     const some = checkRequirements({
       mac: false,
       simple: true,
       arch: "arm64",
       exists: has([
-        "/snap/bin/chromium",
+        "/opt/google/chrome/chrome",
         ...DESKTOP_PROGRAMS.map(([cmd]) => `/usr/bin/${cmd}`),
         "/usr/local/bin/claude",
         "/usr/bin/git",
@@ -1620,8 +1645,8 @@ describe("what the agents need", () => {
     const nodeHost = checkRequirements({ mac: false, simple: true, needsBun: true, arch: "x64", exists: () => true });
     expect(askableRequirements(nodeHost).map((c) => c.id)).toEqual(["desktop"]);
     expect(nodeHost[1]?.label).toContain("Bun");
-    // On x86_64 only Google Chrome counts.
-    const x64 = checkRequirements({ mac: false, simple: true, arch: "x64", exists: has(["/usr/bin/chromium"]) });
+    // Only Google Chrome counts.
+    const x64 = checkRequirements({ mac: false, simple: true, arch: "arm64", exists: has(["/usr/bin/chromium"]) });
     expect(x64[0]).toMatchObject({ present: false, label: expect.stringMatching(/^Google Chrome/) });
     // System mode brings the browser and the screen itself. Desktop controls need its separate users.
     const system = checkRequirements({ mac: false, simple: false, arch: "x64", exists: has([]) });

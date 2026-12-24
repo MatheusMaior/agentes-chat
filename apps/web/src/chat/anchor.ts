@@ -6,6 +6,37 @@
  * screen shifts. Safari has none: there the list is moved by hand, by what `anchorShift` says.
  */
 
+const centering = new WeakMap<HTMLElement, HTMLElement>();
+
+/**
+ * Rows outside the viewport can still have estimated heights. Lay out the list before the jump so
+ * Chromium can anchor it, then center again after the next frame has drawn the surrounding rows.
+ * A smooth scroll across skipped rows can stop at the old position, leaving the choices offscreen.
+ * Only glide to a target already overlapping the viewport. A newer jump wins on the same list.
+ */
+export function centerChatItem(list: HTMLElement, item: HTMLElement, smooth = false) {
+  void list.scrollHeight;
+  centering.delete(list);
+  if (smooth) {
+    const view = list.getBoundingClientRect();
+    const box = item.getBoundingClientRect();
+    if (box.bottom > view.top && box.top < view.bottom) {
+      item.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      return;
+    }
+  }
+  item.scrollIntoView?.({ block: "center" });
+  centering.set(list, item);
+  // Layout follows the frame callbacks. Wait for a task after the frame, as the card can grow then.
+  requestAnimationFrame(() =>
+    setTimeout(() => {
+      if (centering.get(list) !== item) return;
+      centering.delete(list);
+      if (list.contains(item)) item.scrollIntoView?.({ block: "center" });
+    }, 0),
+  );
+}
+
 /** A row whose height changed: its top now, in the list's content (0 = the content's top), and its height before and now. */
 export interface RowResize {
   top: number;

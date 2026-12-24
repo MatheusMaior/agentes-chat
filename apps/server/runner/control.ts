@@ -128,6 +128,8 @@ export class ControlServer {
         return d.accountsList();
       case "account.begin":
         return d.accountBegin(m.kind);
+      case "account.code":
+        return d.accountCode(str(m.loginId), str(m.code));
       case "account.status":
         return d.accountStatus(str(m.loginId));
       case "account.cancel":

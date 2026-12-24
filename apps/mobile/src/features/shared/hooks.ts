@@ -26,6 +26,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import { useTranslation } from "react-i18next";
 import { AppState, type AppStateStatus } from "react-native";
 import { rememberAgentLooks } from "@/agent/looks";
+import { endOnce } from "@/lib/nav";
 import { useOrgId } from "@/providers/org";
 import { useRealtime } from "@/providers/realtime";
 import { haptics } from "@/ui/haptics";
@@ -392,6 +393,13 @@ export function usePullRefresh(refetch: () => Promise<unknown>): { refreshing: b
       .finally(() => setRefreshing(false));
   }, []);
   return { refreshing, onRefresh };
+}
+
+/** `endOnce` for a screen: `ending` from the press that saves it until the screen is gone. */
+export function useEndOnce() {
+  const [ending, hold] = useState(false);
+  const [end] = useState(() => endOnce(hold));
+  return { ending, end };
 }
 
 /** A failed request's toast: its reason in the person's words (`errorText`), never a bare "try again". */

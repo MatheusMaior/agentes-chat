@@ -46,6 +46,12 @@ const KNOWN_ACTIONS = new Set<string>(WORKSPACE_ACTION_IDS);
 export const actionTextKey = (a: Pick<AgentAction, "kind">) =>
   KNOWN_KINDS.has(a.kind) ? `agentActions.${a.kind}` : "agentActions.other";
 
+/** Who an approval done without asking would have asked (`approval.unasked`): they get Undo and "Ask me next time". */
+export const unaskedPeople = (a: Pick<AgentAction, "kind" | "params">): string[] =>
+  a.kind === "approval.unasked" && Array.isArray(a.params.people)
+    ? a.params.people.filter((id): id is string => typeof id === "string")
+    : [];
+
 /** The i18n key of an action error code (`action.changed_since` → `agentActions.errors.changed_since`). */
 export const actionErrorKey = (code: string) => `agentActions.errors.${code.replace(/^action\./, "")}`;
 
@@ -171,6 +177,8 @@ export function actionTextValues(
       const applied = fields.length === 1 && ["instructions", "role", "apps", "context"].includes(only ?? "");
       return { agentName: str(p.agentName) || title, ...(applied ? { context: only } : {}) };
     }
+    case "approval.unasked":
+      return { summary: str(p.summary) || title };
     case "pr.merged":
       return p.number
         ? { repo: str(p.repo), number: str(p.number) }
@@ -265,7 +273,8 @@ const DRIVE_FILES = ["drive_file_delete", "drive_file_restore"];
 /**
  * The kinds whose changes blend into one row (`receiptRows`). The row says `agentActions.several.<kind>`, or the kind's
  * own sentence for a `slot`.
- * An agent's changed settings stay one row each: each has its own "See the change" and Undo.
+ * An agent's changed settings stay one row each: each has its own "See the change" and Undo. So does an approval done
+ * without asking (`approval.unasked`): its own Undo and "Ask me next time".
  * ponytail: any other workspace change, a renamed conversation, a channel's responsible agent, a branch merge and a
  * restricted page stay one row each, their sentences saying more than a name. Give them `several` sentences once agents make many of them in one reply.
  */

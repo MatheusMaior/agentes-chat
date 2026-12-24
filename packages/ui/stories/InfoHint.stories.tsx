@@ -21,6 +21,10 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Closed: Story = {};
+export const TitleMark: Story = {
+  name: "Page title mark",
+  args: { icon: "globe", iconSize: 18, name: "Who can see this", children: "Everyone in Acme" },
+};
 export const Open: Story = {
   play: async ({ canvasElement, args }) => {
     await userEvent.click(within(canvasElement).getByRole("button", { name: args.name }));

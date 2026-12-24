@@ -46,6 +46,7 @@ import { useTranslation } from "react-i18next";
 import { type LayoutChangeEvent, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { type SharedValue, useDerivedValue } from "react-native-reanimated";
 import { useTheme } from "@/ui";
+import { DOCK_FADE } from "./dock-height";
 import { AUTO_BANDS, photoCover, skyPixels, wallpaperKey } from "./wallpaper-logic";
 import { useWallpaperPhoto } from "./wallpaper-photo";
 
@@ -334,13 +335,6 @@ export const ChatWallpaper = memo(ChatWallpaperView, sameProps);
 
 /** From solid to clear under the bar, as the conversation's own fade (alpha only: the colors are the background's). */
 const BAND_ALPHA = ["rgba(0,0,0,1)", "rgba(0,0,0,1)", "rgba(0,0,0,0)"];
-
-/**
- * How tall the conversation's fade is above the composer's box (points): above it the conversation shows, below it the
- * box is solid. The box's first line (who is working, the reply bar) sits right under it, never over the words of a
- * message passing behind (a fade down the box's top third ran right through that line).
- */
-export const DOCK_FADE = 16;
 
 function WallpaperBandView({
   wallpaper,

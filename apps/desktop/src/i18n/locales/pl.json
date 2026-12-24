@@ -447,10 +447,10 @@
       "warn": "wymaga twojej uwagi"
     },
     "fail": {
+      "computer": "Urządzenie {{device}} nie mogło połączyć się z agentes.chat.",
       "start": "agentes.chat nie uruchomił się na tym urządzeniu ({{device}}).",
       "database": "Baza danych nie została przygotowana.",
-      "account": "Twoje konto nie zostało utworzone.",
-      "computer": "Urządzenie {{device}} nie mogło połączyć się z agentes.chat."
+      "account": "Twoje konto nie zostało utworzone."
     },
     "reason": {
       "https": "HTTPS jest wyłączone w twojej sieci Tailscale",
@@ -466,6 +466,9 @@
     "operatorRun": "Daj to pozwolenie raz, w terminalu:",
     "turnOn": "Włącz",
     "copyDetails": "Kopiuj szczegóły",
+    "foreign": "{{folder}} zawiera bazę danych utworzoną przez inną aplikację. agentes.chat zostawia ją bez zmian.",
+    "newDatabase": "Zacznij z nową bazą danych",
+    "help": "Potrzebujesz pomocy? <report>Wyślij raport</report> lub <issues>zapytaj na GitHubie</issues>.",
     "slow": "Trwa to trochę dłużej, niż oczekiwano",
     "notifyFailed": "Konfiguracja agentes.chat na tym urządzeniu ({{device}}) się nie zakończyła",
     "notifyFailedBody": "Otwórz agentes.chat, aby zobaczyć, co się stało.",
@@ -630,6 +633,7 @@
     "linkBody": "Jeśli to nie Ty prosisz, wybierz Nie teraz.",
     "waiting": "Czekam na zgodę od {{by}}…",
     "done": "Połączono z {{org}}",
+    "already": "To urządzenie ({{device}}) jest już połączone z {{org}}",
     "doneLead": "Agenci mogą już pracować na tym urządzeniu ({{device}}).",
     "share": "Pozwól całej przestrzeni roboczej z niego korzystać",
     "internet": "Agenci korzystają z internetu tego komputera",
@@ -654,7 +658,9 @@
     "ready": {
       "title": "Przygotować to urządzenie ({{device}}) dla agentów z {{org}}?",
       "browser": "Własna przeglądarka agentów",
-      "browserDesc": "Bez twoich loginów i haseł.",
+      "browserDesc": "Bez twoich loginów i haseł. Połącz swojego Chrome w Urządzeniach, żeby używali go, gdy poprosisz.",
+      "apps": "Twoje aplikacje, gdy żadna przeglądarka nie da rady",
+      "appsDesc": "Agenci używają ich przez dostępność systemu, nigdy twojej myszy ani klawiatury.",
       "code": "Polecenia i narzędzia do kodu",
       "codeOne": "{{tool}} już tu jest. Działają jako twój użytkownik.",
       "codeTwo": "{{a}} i {{b}} już tu są. Działają jako twój użytkownik.",
@@ -667,11 +673,12 @@
       "allow": "Przygotuj"
     },
     "prepare": {
-      "title": "macOS pyta o trzy rzeczy, jeden raz",
+      "title": "macOS pyta o cztery rzeczy, jeden raz",
       "notifications": "Powiadomienia",
       "notificationsDesc": "Gdy agent cię potrzebuje.",
       "screenDesc": "Żeby agenci widzieli, co robią na ekranie.",
       "diskDesc": "Żeby otwierać foldery, na które pozwolisz, bez ponownych pytań macOS.",
+      "accessibilityDesc": "Żeby agenci mogli używać twoich aplikacji bez twojej myszy i klawiatury.",
       "waitList": "W Ustawieniach systemowych, które się otworzyły, włącz agentes.chat na liście.",
       "waitNotifications": "W Ustawieniach systemowych, które się otworzyły, zezwól na powiadomienia agentes.chat.",
       "later": "Zrób to później"
@@ -685,6 +692,7 @@
     "screenAgain": "macOS pyta ponownie mniej więcej raz w miesiącu. Wybierz Zezwól.",
     "disk": "Pełny dostęp do dysku",
     "diskDesc": "Pozwala agentom otwierać twoje pliki bez pytań macOS o każdy folder.",
+    "accessibility": "Dostępność",
     "notifications": "Powiadomienia",
     "notificationsDesc": "Mówią ci, kiedy agenci cię potrzebują i kiedy coś na tym urządzeniu ({{device}}) przestaje działać.",
     "diskHow": "W Ustawieniach włącz agentes.chat na liście albo dodaj go przyciskiem +.",
@@ -729,6 +737,20 @@
         "body": "Uruchom ponownie agentes.chat tutaj, żeby urządzenie nie usypiało, gdy korzystają z niego twój telefon i zespół."
       }
     }
+  },
+  "programs": {
+    "title": "Co zainstalować dla agentów?",
+    "lead": "Możesz też zainstalować te programy później w sekcji Foldery i narzędzia.",
+    "tools": "Narzędzia programistyczne",
+    "desktop": "Pulpit wirtualny dla agentów",
+    "install": "Zainstaluj i kontynuuj",
+    "installed": "Zainstalowano {{name}}.",
+    "permission": "System może poprosić o zgodę na instalację przy użyciu {{manager}}.",
+    "manual": "Zainstaluj program w systemie.",
+    "checkFailed": "Nie udało się sprawdzić programów na urządzeniu {{device}}.",
+    "failed": "Program jest nadal niedostępny. Spróbuj ponownie lub zainstaluj go później.",
+    "wait": "Jeśli przejdziesz dalej, zakończy się tylko bieżąca instalacja.",
+    "leave": "Kontynuuj bez czekania"
   },
   "tools": {
     "accessHelp": "Przełącznikami wybierasz, z czego mogą korzystać agenci. Instalacja nie zmienia uprawnień.",
@@ -1285,20 +1307,10 @@
     "requests": "Prośby o dostęp",
     "bringAllToFront": "Przenieś wszystko na wierzch",
     "help": "Pomoc",
+    "contactUs": "Skontaktuj się z nami",
+    "helpCenter": "Centrum pomocy",
+    "sendFeedback": "Wyślij opinię",
+    "whatsNew": "Co nowego",
     "downloaded": "Pobieranie zakończone"
-  },
-  "programs": {
-    "title": "Co zainstalować dla agentów?",
-    "lead": "Możesz też zainstalować te programy później w sekcji Foldery i narzędzia.",
-    "tools": "Narzędzia programistyczne",
-    "desktop": "Pulpit wirtualny dla agentów",
-    "install": "Zainstaluj i kontynuuj",
-    "permission": "System może poprosić o zgodę na instalację przy użyciu {{manager}}.",
-    "manual": "Zainstaluj program w systemie.",
-    "checkFailed": "Nie udało się sprawdzić programów na urządzeniu {{device}}.",
-    "failed": "Program jest nadal niedostępny. Spróbuj ponownie lub zainstaluj go później.",
-    "wait": "Jeśli przejdziesz dalej, zakończy się tylko bieżąca instalacja.",
-    "leave": "Kontynuuj bez czekania",
-    "installed": "Zainstalowano {{name}}."
   }
 }

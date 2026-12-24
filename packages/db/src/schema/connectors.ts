@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  check,
   date,
   foreignKey,
   index,
@@ -18,17 +19,17 @@ import {
 import { agents } from "./agents";
 import { users } from "./auth";
 import { channels } from "./chat";
+import { machines } from "./machines";
 import { organizations } from "./tenancy";
 
 /**
- * An organization's connection to an MCP server (layer 1 of ADR 0016: the org
- * connects once; agents get subsets of its scopes in `agent_scopes`).
- * `connector` is a key of the catalog in `@agenteschat/engine`
- * (`CONNECTOR_CATALOG`), which maps each tool to one of our scopes.
- * Credentials (OAuth tokens or an API key, as JSON) are envelope-encrypted
- * like provider credentials and bound to (org_id, id). One active connection
- * per catalog connector per organization; an MCP server by address may have
- * several, one per account (ADR 0099). A service through Composio (ADR 0107)
+ * A connection to a service or to an app paired through a computer (ADR 0323).
+ * Service connections have tool grants. A pairing inherits the computer's access rules.
+ * `connector` is a catalog key, a `custom:` server ID or a `machine:` app ID.
+ * Server-side credentials are envelope-encrypted and bound to (org_id, id).
+ * Catalog services allow one active connection per owner in the organization.
+ * An MCP server by address may have several, one per account (ADR 0099).
+ * A service through Composio (ADR 0107)
  * is a server by address too, at its toolkit's address, with Composio's
  * connected account and no secret: Composio holds the tokens.
  */
@@ -41,10 +42,13 @@ export const connectorConnections = pgTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     connector: text().notNull(),
     label: text().notNull(),
+    /** Set only for machine-backed connections. Their address and credentials stay on the runner. */
+    machineId: uuid(),
+    /** Empty for machine pairings. Only service connections have an endpoint on the server. */
     serverUrl: text().notNull(),
     /**
      * `oauth`, `api_key` or `none`; `github_app`: GitHub through the workspace's installations of the GitHub App
-     * alone (ADR 0156), with no secret and the installations' accounts as `account_label`.
+     * alone (ADR 0156), with no secret and the installations' accounts as `account_label`. `machine` uses the runner.
      */
     authType: text().notNull(),
     secretCiphertext: text(),
@@ -59,6 +63,7 @@ export const connectorConnections = pgTable(
     /**
      * What this connection's tool names start with (`stripe` → `stripe_list_customers`), set once: renaming
      * never changes a tool's name, so per-tool grants and denials keep applying. A catalog connector's is its id.
+     * Machine pairings reserve an opaque prefix and expose no tools through this field.
      * A row the previous version inserts while this one deploys (or after a rollback) gets one from a trigger
      * (migration 0157), named as that version named its tools.
      */
@@ -110,10 +115,22 @@ export const connectorConnections = pgTable(
     revokedAt: timestamp({ withTimezone: true }),
   },
   (t) => [
-    // One live connection per catalog connector for the team, and one for each person.
-    uniqueIndex("connector_connections_one_active")
+    // Keep service reconnection scoped to the owner. Pairing a second computer never replaces the first.
+    uniqueIndex("connector_connections_active_service")
       .on(t.orgId, t.connector, sql`coalesce(${t.ownerUserId}, '')`)
-      .where(sql`${t.revokedAt} is null`),
+      .where(sql`${t.revokedAt} is null and ${t.machineId} is null`),
+    uniqueIndex("connector_connections_active_machine")
+      .on(t.orgId, t.connector, t.machineId)
+      .where(sql`${t.revokedAt} is null and ${t.machineId} is not null`),
+    foreignKey({ columns: [t.orgId, t.machineId], foreignColumns: [machines.orgId, machines.id] }).onDelete("cascade"),
+    check(
+      "connector_connections_transport",
+      sql`(${t.machineId} is null and ${t.authType} <> 'machine' and ${t.connector} not like 'machine:%')
+          or (${t.machineId} is not null and ${t.authType} = 'machine' and ${t.ownerUserId} is not null
+            and ${t.connector} like 'machine:%' and ${t.serverUrl} = ''
+            and ${t.secretCiphertext} is null and ${t.wrappedDataKey} is null and ${t.kekId} is null
+            and ${t.oauthClientId} is null and ${t.composioAccountId} is null)`,
+    ),
     uniqueIndex("connector_connections_tool_prefix").on(t.orgId, t.toolPrefix).where(sql`${t.revokedAt} is null`),
     index().on(t.orgId),
     index().on(t.composioAccountId),

@@ -3,6 +3,32 @@ import type { SurfaceLink, SurfaceLinkCode, SurfaceLinks } from "../api/types";
 import { CONNECTOR_MARK } from "./connected";
 import { capitalize } from "./format";
 
+/**
+ * One surface as its settings row reads it: the shape of `GET /me/surface-links` for that surface alone, with its id
+ * and where its replies are read (ADR 0322).
+ */
+export type SurfaceEntry = SurfaceLinks & { id: string; reply: "chat" | "app" };
+
+/** Every surface of the answer, in the server's order. An older server lists none: its one surface is the chat's. */
+export function surfacesOf(data: SurfaceLinks | null | undefined): SurfaceEntry[] {
+  if (!data) return [];
+  if (data.surfaces) {
+    return data.surfaces.map(({ id, name, reply, allowed, links, workspaces }) => ({
+      id,
+      reply,
+      surface: { name },
+      allowed,
+      links,
+      workspaces,
+    }));
+  }
+  return data.surface ? [{ ...data, id: data.surface.name.toLowerCase(), reply: "chat" }] : [];
+}
+
+/** The entry of surface `id`, or null. */
+export const surfaceEntryOf = (data: SurfaceLinks | null | undefined, id: string) =>
+  surfacesOf(data).find((s) => s.id === id) ?? null;
+
 /** What the outside chat surface's settings row shows (ADR 0187). `surface` is the server's name for it. */
 export type SurfaceRow =
   | { kind: "hidden" }
@@ -67,19 +93,45 @@ export function newlyLinked(data: SurfaceLinks | null | undefined, before: reado
   return data?.links.find((l) => l.status === "active" && !before.includes(l.id)) ?? null;
 }
 
-/** The surface's name for a message's `via` (its id, the name lower-cased): the server's when it matches, else the id. */
+/**
+ * The surface's name for a message's `via` (its id): the server's name for the surface of that id (`surfaceEntryOf`),
+ * which may read nothing like the id (a symbol), else the id capitalized (a surface the server no longer bridges).
+ */
 export function surfaceViaName(id: string, name: string | null | undefined, locale?: string): string {
-  return name && name.toLowerCase() === id.toLowerCase() ? name : capitalize(id, locale);
+  return name?.trim() || capitalize(id, locale);
 }
 
 /**
- * The connector mark named like the surface (`/connectors/<name>.svg`, a one-color brand icon), or null when its name
- * can't name one. The name is the operator's own, so the file may not exist: the apps load it before showing it.
+ * The connector mark named like the surface's id (`/connectors/<id>.svg`, a one-color brand icon), or null when its id
+ * can't name one. The id is the operator's own, so the file may not exist: the apps load it before showing it.
  */
-export function surfaceMarkUrl(name: string): string | null {
-  const url = `/connectors/${name.trim().toLowerCase()}.svg`;
+export function surfaceMarkUrl(id: string): string | null {
+  const url = `/connectors/${id.trim().toLowerCase()}.svg`;
   return CONNECTOR_MARK.test(url) ? url : null;
 }
+
+/**
+ * How a surface's own sign-in page ended, as it sends the person back (`/surface-link?surface=&result=`, ADR 0322 §6):
+ * `pending` waits on their confirm; the others linked nothing.
+ */
+export const SURFACE_LINK_RESULTS = ["pending", "denied", "expired", "failed"] as const;
+export type SurfaceLinkResult = (typeof SURFACE_LINK_RESULTS)[number];
+export const isSurfaceLinkResult = (v: unknown): v is SurfaceLinkResult =>
+  SURFACE_LINK_RESULTS.includes(v as SurfaceLinkResult);
+
+/**
+ * The line the link dialog shows back from that page: `pending` with no link waiting once the list is loaded (its 10
+ * minutes ran out, or another device confirmed or dropped it) reads as `expired`, since there is nothing to confirm.
+ */
+export const surfaceReturnLine = (
+  result: SurfaceLinkResult | undefined,
+  loaded: boolean,
+  waiting: boolean,
+): Exclude<SurfaceLinkResult, "pending"> | undefined =>
+  result === "pending" ? (loaded && !waiting ? "expired" : undefined) : result;
+
+/** Whether Linked accounts shows: a surface the server bridges lets this account link it. */
+export const linksShown = (data: SurfaceLinks | null | undefined) => surfacesOf(data).some((s) => s.allowed);
 
 /** The nudge's delays the apps offer, in hours (ADR 0234). */
 export const NUDGE_AFTER_HOURS = [1, 2, 4, 8, 12, 24] as const;

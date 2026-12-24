@@ -1,12 +1,13 @@
-import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { Canvas, Path, Rect, RoundedRect, Skia } from "@shopify/react-native-skia";
 import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type LayoutChangeEvent, type StyleProp, StyleSheet, type TextStyle, View } from "react-native";
 import { CHROME_MAX_SCALE, Icon, Text, useTheme } from "@/ui";
+import { SPACE } from "@/ui/rhythm";
 import { Line } from "../chat/ChartCard";
 import { DitherShape } from "./Dither";
 import {
+  boardPairLayout,
   DAY_DENSITY,
   type DaysSpec,
   daysGrid,
@@ -18,13 +19,15 @@ import {
   type ShareSpec,
   type StatsSpec,
   type StatusSpec,
+  scoreFontRatio,
   shareParts,
   statColumns,
   statSize,
   tickOf,
   weeksThatFit,
 } from "./kinds";
-import { formatWidgetNumber, roundRectPath, widgetTones } from "./logic";
+import { dotsFigure, formatWidgetNumber, roundRectPath, type WidgetTone, widgetTones } from "./logic";
+import { SCORE_PAIR_WIDTH, ScorePlate, useCardLook, voiceStyle } from "./WidgetLook";
 
 /**
  * The newer widget kinds on the phone (ADR 0135), as the web draws them: numbers side by side, a ranking, a calendar of
@@ -79,7 +82,13 @@ function SlotCanvas({ children, show }: { children: ReactNode; show: boolean }) 
 }
 
 /** How a value moved: in the good color or the attention one, as the number's own line says it. */
-function Delta({ delta, style }: { delta?: { text: string; up: boolean } | undefined; style?: StyleProp<TextStyle> }) {
+export function Delta({
+  delta,
+  style,
+}: {
+  delta?: { text: string; up: boolean } | undefined;
+  style?: StyleProp<TextStyle>;
+}) {
   const { colors: c } = useTheme();
   if (!delta) return null;
   return (
@@ -92,10 +101,54 @@ function Delta({ delta, style }: { delta?: { text: string; up: boolean } | undef
 // ── Numbers side by side ─────────────────────────────────────────────────────
 
 /** Two to four numbers of one story, each with its name, how it moved and a short line; a hairline between them. */
-export function Stats({ spec, color, wide }: { spec: StatsSpec; color: AgentColorName; wide: boolean }) {
+export function Stats({
+  spec,
+  color,
+  wide,
+  featured,
+}: {
+  spec: StatsSpec;
+  color: WidgetTone;
+  wide: boolean;
+  featured: boolean;
+}) {
   const { i18n } = useTranslation();
   const { colors: c } = useTheme();
+  // On a card with a look its numbers speak in its voice (ADR 0324 §1).
+  const look = useCardLook();
+  const voice = look ? voiceStyle(look.voice) : null;
+  const figure = (text: string) => (look?.voice === "dots" ? dotsFigure(text) : text);
   const items = spec.items.slice(0, 4);
+  if (featured && !look?.score) {
+    return <BoardPair items={items} locale={i18n.language} />;
+  }
+  if (look?.score) {
+    const values = items.map((it) =>
+      [it.prefix, figure(formatWidgetNumber(it.value, i18n.language)), it.suffix].filter(Boolean).join(" "),
+    );
+    const fontRatio = scoreFontRatio(values, look.voice);
+    return (
+      <View style={[styles.scoreRow, featured && styles.boardScore]}>
+        {items.map((it, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the two metrics keep their positions
+          <View key={index} style={[styles.stat, styles.score]} accessible>
+            {featured && <ScorePlate value={values[index]} fontRatio={fontRatio} />}
+            <Text
+              variant={featured ? "footnote" : "body"}
+              tone="muted"
+              numberOfLines={featured ? 2 : 1}
+              adjustsFontSizeToFit
+              style={featured ? styles.centered : styles.scoreLabel}
+            >
+              {it.label}
+            </Text>
+            {!featured && <ScorePlate value={values[index]} fontRatio={fontRatio} />}
+            <Delta delta={it.delta} />
+          </View>
+        ))}
+      </View>
+    );
+  }
   const columns = statColumns(items.length, wide);
   const size = statSize(columns);
   const rows: (typeof items)[] = [];
@@ -123,9 +176,9 @@ export function Stats({ spec, color, wide }: { spec: StatsSpec; color: AgentColo
                   numberOfLines={1}
                   adjustsFontSizeToFit
                   minimumFontScale={0.7}
-                  style={[styles.statValue, { fontSize: size, lineHeight: size + 4, color: c.ink }]}
+                  style={[styles.statValue, voice, { fontSize: size, lineHeight: size + 4, color: c.ink }]}
                 >
-                  {formatWidgetNumber(it.value, i18n.language)}
+                  {figure(formatWidgetNumber(it.value, i18n.language))}
                   {it.suffix ? <Text style={[styles.statAffix, { color: c.muted }]}>{` ${it.suffix}`}</Text> : null}
                 </Text>
               </View>
@@ -159,10 +212,49 @@ export function Stats({ spec, color, wide }: { spec: StatsSpec; color: AgentColo
   );
 }
 
+/** Keep both values at one size. Let a grouped reading borrow room from its neighbour before shrinking them. */
+function BoardPair({ items, locale }: { items: StatsSpec["items"]; locale: string }) {
+  const { colors: c } = useTheme();
+  const [width, setWidth] = useState(0);
+  const values = items.map((item) =>
+    [item.prefix, formatWidgetNumber(item.value, locale), item.suffix].filter(Boolean).join(" "),
+  );
+  const { widths, size } = boardPairLayout(
+    values[0] ?? "",
+    values[1] ?? "",
+    width - SPACE[4],
+    items.map((it) => it.label),
+  );
+  return (
+    <View style={styles.pair} onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}>
+      {items.map((item, index) => (
+        <View
+          // biome-ignore lint/suspicious/noArrayIndexKey: the two readings keep their positions
+          key={index}
+          accessible
+          style={[
+            styles.pairItem,
+            { flex: widths[index] },
+            index === 0 ? styles.pairFirst : [styles.pairSecond, { borderLeftColor: c.line2 }],
+          ]}
+        >
+          <Text variant="display" numberOfLines={1} adjustsFontSizeToFit style={[styles.pairValue, { fontSize: size }]}>
+            {values[index]}
+          </Text>
+          <Text variant="footnote" tone="muted" style={styles.centered}>
+            {item.label}
+          </Text>
+          <Delta delta={item.delta} style={styles.centered} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 // ── A ranking ────────────────────────────────────────────────────────────────
 
 /** A name per row, its bar lying down and its number at the right edge; the unit once, over the numbers. */
-export function Rank({ spec, color }: { spec: RankSpec; color: AgentColorName }) {
+export function Rank({ spec, color }: { spec: RankSpec; color: WidgetTone }) {
   const { i18n } = useTranslation();
   const { colors: c, scheme } = useTheme();
   const tones = widgetTones(color, scheme === "dark");
@@ -267,7 +359,7 @@ function Bar({
  * Steps that lose people on the way: a row each, its name with how many of the step before went on, its number at the
  * right edge, and under them a track the first step wide (full: got here; light: lost at this step).
  */
-export function Funnel({ spec, color }: { spec: FunnelSpec; color: AgentColorName }) {
+export function Funnel({ spec, color }: { spec: FunnelSpec; color: WidgetTone }) {
   const { t, i18n } = useTranslation();
   const { colors: c, scheme } = useTheme();
   const tones = widgetTones(color, scheme === "dark");
@@ -321,7 +413,7 @@ const VALUE_MAX = 118;
  * attention one) and its state in words. Every row's ticks start and end on the same columns: the names and the words
  * take the widest one's room.
  */
-export function Status({ spec, color }: { spec: StatusSpec; color: AgentColorName }) {
+export function Status({ spec, color }: { spec: StatusSpec; color: WidgetTone }) {
   const { colors: c, scheme } = useTheme();
   const tones = widgetTones(color, scheme === "dark");
   const rows = spec.rows.slice(0, 6);
@@ -405,7 +497,7 @@ export function Status({ spec, color }: { spec: StatusSpec; color: AgentColorNam
 // ── Parts of a whole ─────────────────────────────────────────────────────────
 
 /** One bar cut in the agent's dither (the largest part densest), and the legend two by two with each part's percent. */
-export function Share({ spec, color }: { spec: ShareSpec; color: AgentColorName }) {
+export function Share({ spec, color }: { spec: ShareSpec; color: WidgetTone }) {
   const { colors: c, scheme } = useTheme();
   const tones = widgetTones(color, scheme === "dark");
   const parts = shareParts(spec.parts.slice(0, 5));
@@ -488,7 +580,7 @@ const WEEKDAY_COL = 14;
  * the last day marked; the months over their first week, the weekdays down the side, and the key under it. As many
  * of the latest weeks as fit cells of at least 9 points.
  */
-export function Days({ spec, color }: { spec: DaysSpec; color: AgentColorName }) {
+export function Days({ spec, color }: { spec: DaysSpec; color: WidgetTone }) {
   const { t, i18n } = useTranslation();
   const { colors: c, scheme } = useTheme();
   const tones = widgetTones(color, scheme === "dark");
@@ -617,6 +709,22 @@ const styles = StyleSheet.create({
   unitRight: { textAlign: "right", marginBottom: 4 },
   // Numbers side by side.
   statRows: { gap: 14 },
+  pair: { flexDirection: "row", paddingVertical: SPACE[2] },
+  pairItem: { minWidth: 0, gap: SPACE[1] },
+  pairFirst: { paddingRight: SPACE[2] },
+  pairSecond: { paddingLeft: SPACE[2], borderLeftWidth: StyleSheet.hairlineWidth },
+  pairValue: {
+    textAlign: "center",
+    lineHeight: 44,
+    fontVariant: ["tabular-nums"],
+    fontWeight: "700",
+    letterSpacing: -0.9,
+  },
+  centered: { textAlign: "center" },
+  scoreRow: { flexDirection: "row", width: "100%", maxWidth: SCORE_PAIR_WIDTH, alignSelf: "center", gap: 16 },
+  boardScore: { gap: 8, maxWidth: 216 },
+  score: { gap: 4 },
+  scoreLabel: { marginLeft: 4 },
   statRow: { flexDirection: "row", gap: 12 },
   stat: { flex: 1, minWidth: 0, gap: 2 },
   statFigure: { flexDirection: "row", alignItems: "baseline", gap: 3, minWidth: 0 },

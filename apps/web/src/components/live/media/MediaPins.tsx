@@ -1,3 +1,4 @@
+import { formatTime } from "@agenteschat/client/lib/format";
 import { cx } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -125,9 +126,7 @@ function PinPeek({ pin, name }: { pin: MediaPin; name: string }) {
   const mark = pin.selection.mark;
   if (!mark) return null;
   const at = pinAt(mark);
-  const when = new Intl.DateTimeFormat(i18n.language, { hour: "2-digit", minute: "2-digit" }).format(
-    new Date(pin.message.createdAt),
-  );
+  const when = formatTime(i18n.language, pin.message.createdAt);
   const words = pin.message.body.replace(/\s+/g, " ").trim();
   return (
     <div

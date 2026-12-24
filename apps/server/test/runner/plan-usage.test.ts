@@ -9,8 +9,10 @@ import {
   parsePlanUsage,
   parseRunnerFrame,
 } from "@agenteschat/adapters/machine-protocol";
+import { planState } from "@agenteschat/ui/plan-state";
 import { AccountManager, type AccountManagerOptions } from "../../runner/accounts";
 import {
+  antigravityUsage,
   CLAUDE_PROBE_ARGS,
   CLAUDE_TOKEN_CHECK_ARGS,
   checkClaudeToken,
@@ -312,6 +314,95 @@ test("Codex's credits: what is left, unlimited, none, and a workspace's spend ca
   expect(usageCrossed(read, spent)).toBe(true);
   // The server takes them as they are.
   expect(parsePlanUsage(spent)).toEqual(spent);
+});
+
+test("a Codex turn's update is sparse and per bucket: the week read before stays, and another bucket's says nothing", () => {
+  const week = { usedPercent: 100, windowDurationMins: 10080, resetsAt: RESET };
+  const hours = (usedPercent: number) => ({ usedPercent, windowDurationMins: 300, resetsAt: RESET });
+  const read = codexUsage(codexLimits({ primary: hours(40), secondary: week }), "probe", NOW - 60_000) as PlanUsage;
+  // The plan's bucket names its 5 hours alone: the full week stays, read when it was.
+  const turn = codexUsage(codexLimits({ primary: hours(8), secondary: null }), "turn", NOW, read) as PlanUsage;
+  expect(turn.windows).toEqual([
+    { kind: "seven_day", usedPercent: 100, resetsAt: new Date(RESET * 1000).toISOString(), at: read.at },
+    { kind: "five_hour", usedPercent: 8, resetsAt: new Date(RESET * 1000).toISOString() },
+  ]);
+  expect(oldestRead(turn)).toBe(Date.parse(read.at));
+  // A model with limits of its own reports its bucket: never in place of the plan's windows.
+  const other = codexLimits({ limitId: "codex_other_model", primary: hours(8), secondary: hours(3) });
+  expect(codexUsage(other, "turn", NOW, read)).toBeNull();
+});
+
+/** Google's usage panel for an Antigravity sign-in, line by line: every percentage is what is left. */
+const agyPanel = (gemini: { week: number; five: number }, argon = 100, info = "", color = (s: string) => s) =>
+  [
+    color("Gemini Models"),
+    `Weekly Limit Remaining${info}`,
+    color(`${gemini.week}%`),
+    `Five Hour Limit Remaining${info}`,
+    color(`${gemini.five}%`),
+    "",
+    color(`Claude and GPT models${info}`),
+    `Weekly Limit Remaining${info}`,
+    color("100%"),
+    `Five Hour Limit Remaining${info}`,
+    color("100%"),
+    "",
+    color(`Gemini 4 Argon${info}`),
+    `Gemini 4 Argon Weekly Limit${info}`,
+    color(`${argon}%`),
+  ].join("\n");
+const ansi = (s: string) => `\u001b[1;36m${s}\u001b[0m`;
+
+test("Antigravity's panel: every percentage is what is left; only Gemini's group is the plan's, the others are named", () => {
+  for (const text of [agyPanel({ week: 100, five: 100 }), agyPanel({ week: 100, five: 100 }, 100, " ⓘ", ansi)]) {
+    const usage = antigravityUsage(text, "probe", NOW);
+    expect(usage?.windows).toEqual([
+      { kind: "seven_day", usedPercent: 0 },
+      { kind: "five_hour", usedPercent: 0 },
+      { kind: "other", label: "Claude and GPT models · 7d", usedPercent: 0 },
+      { kind: "other", label: "Claude and GPT models · 5h", usedPercent: 0 },
+      { kind: "other", label: "Gemini 4 Argon · 7d", usedPercent: 0 },
+    ]);
+    expect(planState(usage as PlanUsage, NOW).state).toBe("ok");
+  }
+  // Gemini's week spent: the plan is at its limit.
+  const spent = antigravityUsage(agyPanel({ week: 0, five: 100 }, 100, " ⓘ", ansi), "probe", NOW) as PlanUsage;
+  expect(spent.windows[0]).toEqual({ kind: "seven_day", usedPercent: 100 });
+  expect(planState(spent, NOW).state).toBe("limited");
+  // Argon's own week spent: shown under its name, never the plan's limit.
+  const argon = antigravityUsage(agyPanel({ week: 80, five: 100 }, 0), "probe", NOW) as PlanUsage;
+  expect(argon.windows.at(-1)).toEqual({ kind: "other", label: "Gemini 4 Argon · 7d", usedPercent: 100 });
+  expect(planState(argon, NOW)).toEqual({ state: "ok", until: null, used: 20 });
+  // One line per limit, and a line that says "used" counts up.
+  expect(
+    antigravityUsage("Gemini Models\nWeekly Limit: 30% used\nFive Hour Limit Remaining 90%", "probe", NOW)?.windows,
+  ).toEqual([
+    { kind: "seven_day", usedPercent: 30 },
+    { kind: "five_hour", usedPercent: 10 },
+  ]);
+});
+
+test("Antigravity's rows: Gemini's group is the plan's wherever the CLI lists it, a row that says used counts up, an unstarted quota resets never", () => {
+  // Another model group listed first: its spent five hours are its own, never the whole plan's.
+  const report = [
+    "Claude and GPT models\tWeekly Limit Remaining\t40%\t2030-01-05T10:00:00Z",
+    "Claude and GPT models\tFive Hour Limit Remaining\t0%\t2030-01-01T13:00:00Z",
+    "Gemini Models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z",
+    "Gemini Models\tFive Hour Limit Remaining\t100%\t1970-01-01T00:00:00Z",
+    "",
+  ].join("\n");
+  const usage = antigravityUsage(report, "probe", NOW) as PlanUsage;
+  expect(usage.windows).toEqual([
+    { kind: "other", label: "Claude and GPT models · 7d", usedPercent: 60, resetsAt: "2030-01-05T10:00:00.000Z" },
+    { kind: "other", label: "Claude and GPT models · 5h", usedPercent: 100, resetsAt: "2030-01-01T13:00:00.000Z" },
+    { kind: "seven_day", usedPercent: 0 },
+    { kind: "five_hour", usedPercent: 0 },
+  ]);
+  expect(planState(usage, NOW)).toEqual({ state: "ok", until: null, used: 0 });
+  // A row whose quota says "used" is counted up, as the panel's lines are.
+  expect(
+    antigravityUsage("Gemini Models\tFive Hour Limit Used\t0%\t2030-01-01T13:00:00Z", "probe", NOW)?.windows,
+  ).toEqual([{ kind: "five_hour", usedPercent: 0, resetsAt: "2030-01-01T13:00:00.000Z" }]);
 });
 
 test("people hear at once only when a limit is hit or cleared or a window crosses 80, 90 (its bar turns red) or 100", () => {
@@ -660,13 +751,13 @@ test.if(posix)(
   },
 );
 
-test.if(posix)("probes: only Claude's and ChatGPT's; Gemini's, Devin's and the other CLIs' never run one", async () => {
+test.if(posix)("probes: Devin's and the other CLIs' never run one, nor a computer's own Gemini sign-in", async () => {
   const kinds = ["antigravity", "devin", "cursor", "grok", "opencode"] as const;
   const fake = [process.execPath, FAKE_CLAUDE];
   const { m, home, probes } = manager({ commands: Object.fromEntries(kinds.map((k) => [k, fake])) });
   const ids = kinds.map((_, n) => `0193eeee-0000-7000-8000-00000000020${n}`);
   for (const [n, k] of kinds.entries())
-    mkdirSync(path.join(home, "accounts", k, ids[n] as string), { recursive: true });
+    if (k !== "antigravity") mkdirSync(path.join(home, "accounts", k, ids[n] as string), { recursive: true });
   m.probeUsage([...ids, ...kinds.map((k) => OWN_USAGE_ID[k])]);
   await new Promise((r) => setTimeout(r, 300));
   expect(probes()).toHaveLength(0);

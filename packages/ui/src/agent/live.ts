@@ -53,7 +53,7 @@ export interface LiveAgent {
     ground?: "light" | "dark";
     /** In a call: where it looks, [x, y] in -1..1 ([0, 0] at the viewer); null lets it look around. */
     gaze?: readonly [number, number] | null;
-    /** In a call: its voice's level (0..1), read each frame. While set, the agent counts as busy. */
+    /** In a call: its voice's level (0..1), read each frame. While it is heard, the agent counts as busy. */
     level?: { current: number };
   };
 }
@@ -413,7 +413,7 @@ export function agentMotion(
     reacting: boolean;
     gazing: boolean;
     hovered: boolean;
-    /** In a call (a voice level read each frame, or turning to a new gaze): moves even with nobody touching the app. */
+    /** In a call (its voice heard, or turning to a new gaze): moves even with nobody touching the app. */
     live?: boolean;
   },
 ): AgentMotion {
@@ -436,9 +436,15 @@ const motionOf = (a: LiveAgent): AgentMotion => {
     reacting: Boolean(look.reactionKey && reactions.has(look.reactionKey)),
     gazing: Boolean(gaze && a.box.closest("[data-gaze]")),
     hovered: hovered.has(a.box),
-    live: Boolean(look.level) || turning(a, look.gaze),
+    live: voiceMoves(look.level) || turning(a, look.gaze),
   });
 };
+
+/** Below this level an agent's voice is silence: a listening face in a call stands still until it turns or speaks. */
+const VOICE_MOVES = 0.02;
+
+/** An agent's voice in a call moves its face: only while it is heard, not for being in a call. */
+export const voiceMoves = (level: { current: number } | undefined) => (level?.current ?? 0) > VOICE_MOVES;
 
 function tick(now: number) {
   raf = 0;

@@ -202,7 +202,7 @@ Scheduled Tasks.
 | Invitations or password resets never arrive | No `SMTP_URL` or `MILLIONSEND_API_KEY`. | Set one; until then the email is in the log, on purpose. |
 | Container restarts under load | `AGENTES_MEMORY` is at or above the host's RAM. | Lower it (`3g` on a 4 GB host). |
 | `/mcp` fails from claude.ai or ChatGPT, or `.well-known/oauth-*` 403s | A CDN in front is challenging bot-like paths. | Skip challenges and rate limits on `/mcp`, `/.well-known/*` and `/api/oauth/*`. |
-| Uploads over ~100 MB fail | A proxy in front has a body limit. | Coolify's Traefik has none; Cloudflare free has 100 MB. |
+| A large skill archive fails to upload | A proxy in front has a body limit. | Coolify's Traefik has none; Cloudflare free has 100 MB. Drive files go up in 8 MB parts and pass either. |
 | WebSockets drop every minute | A proxy in front is timing out idle sockets. | Read timeout of 60 s or more; the app pings every 30 s. |
 
 ## 11. Optional services

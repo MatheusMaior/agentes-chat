@@ -4,7 +4,7 @@ import { pending } from "./known";
 // computer, a mission, a coding CLI brain), and names the branch it waits on. Give one a body in the file of its
 // invariant when its piece lands. The branches they named (work-by-default, handoffs-come-back, missions-keep-going,
 // this controller) are merged: what each still lacks is only its harness piece. The controller's progress rule on a
-// computer brain is covered outside the world, in engine-brains.test.ts.
+// computer brain is covered outside the world, in engine-brains*.test.ts.
 
 const COMPUTER = "needs a paired fake computer (machine-fixtures) in the world";
 
@@ -18,7 +18,7 @@ pending(
   "S24",
   "a Codex resume into a folder gone after the drop starts fresh with a note",
   [],
-  "closed on main (sessionLost, ADR 0032 addendum; engine-brains.test.ts); end to end needs a paired fake computer",
+  "closed on main (sessionLost, ADR 0032 addendum; engine-brains-line.test.ts); end to end needs a paired fake computer",
 );
 pending(
   "S28",

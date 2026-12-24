@@ -27,6 +27,26 @@ export interface Caption {
   lang: string | null;
 }
 
+/** A line whose speaker is talking and whose words are not written yet: their face and the voice's bars. */
+export const captionWaiting = (c: Pick<Caption, "text" | "final">) => !c.final && !c.text.trim();
+
+/** A caption line on this device, with when its newest update came. */
+export interface CaptionLine extends Caption {
+  at: number;
+}
+
+/**
+ * How long a line's bars wait with no update. The voice moves a talking speaker's line every 0.8 s while it hears new
+ * words and ends it with a final, which this device never gets when its connection drops or the voice restarts mid-turn.
+ */
+export const CAPTION_WAIT_MS = 9000;
+
+/** The lines without the bars last updated at or before `before`; the same list when none go. */
+export function withoutWaitsBefore(lines: readonly CaptionLine[], before: number): CaptionLine[] {
+  const next = lines.filter((c) => !(captionWaiting(c) && c.at <= before));
+  return next.length === lines.length ? (lines as CaptionLine[]) : next;
+}
+
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -141,7 +161,20 @@ export function gazeToward(from: Box, to: Box | "me" | null): [number, number] |
   return [Number((dx / len).toFixed(3)), Number((dy / len).toFixed(3))];
 }
 
-/** Root mean square of 8-bit time-domain samples (an `AnalyserNode`'s bytes), 0..1. */
+/** A voice's level (0..1) from its root mean square, scaled so that ordinary speech reads as 0.1 to 0.3. */
+export const levelOfRms = (rms: number) => Math.min(1, rms * 3);
+
+/** Root mean square of time-domain samples, 0..1. */
+export function rmsOf(samples: Float32Array): number {
+  let sum = 0;
+  for (const v of samples) sum += v * v;
+  return Math.sqrt(sum / samples.length);
+}
+
+/**
+ * The level (0..1) of 8-bit time-domain samples (an `AnalyserNode`'s bytes). They round down, so any sound at all, however
+ * faint, reads as about 0.016.
+ */
 export function rmsOfBytes(samples: Uint8Array): number {
   if (samples.length === 0) return 0;
   let sum = 0;
@@ -149,5 +182,5 @@ export function rmsOfBytes(samples: Uint8Array): number {
     const v = (b - 128) / 128;
     sum += v * v;
   }
-  return Math.min(1, Math.sqrt(sum / samples.length) * 3);
+  return levelOfRms(Math.sqrt(sum / samples.length));
 }

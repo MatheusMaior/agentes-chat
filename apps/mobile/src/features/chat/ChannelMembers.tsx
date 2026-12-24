@@ -12,7 +12,7 @@ import {
   useUpdateChannel,
 } from "@agenteschat/client";
 import { WORK_TICK_MS, workForConversation, workLine, workLineText } from "@agenteschat/client/lib/agent-work";
-import { managesAgent, opensDetails } from "@agenteschat/client/lib/audience";
+import { listsAgent, managesAgent, opensDetails } from "@agenteschat/client/lib/audience";
 import { inCallWords } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
@@ -20,7 +20,7 @@ import { useHeldWhile } from "@agenteschat/client/lib/hold";
 import { isConnected, sheetGroups } from "@agenteschat/client/lib/member-groups";
 import { can, leavesChannel, makesAgents, managesChannel, setsAutoReply } from "@agenteschat/client/lib/permissions";
 import { agentMemberLine, agentStatusShort, agentWhyKey, isAgentOff, liveLine } from "@agenteschat/client/lib/presence";
-import { joinsChannels } from "@agenteschat/client/lib/right-hand";
+import { isRightHand, joinsChannels } from "@agenteschat/client/lib/right-hand";
 import { leadTakesRoom, picksForMe, replyAloneKey } from "@agenteschat/client/lib/routing";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
@@ -686,6 +686,12 @@ export function AddChannelMembersScreen({ channelId }: { channelId: string }) {
   ].filter((w) => !inChannel.has(`${w.kind}:${w.id}`));
   const needle = q.trim().toLowerCase();
   const rows = candidates.filter((w) => !needle || `${w.name} ${w.line}`.toLowerCase().includes(needle));
+  // The right hand is never added (ADR 0137 §4): its row atop the list says a mention reaches it, as the web's.
+  const right = dir.agents.find(isRightHand);
+  const rightRow =
+    right && listsAgent(org, right) && (!needle || `${right.name} @${right.handle}`.toLowerCase().includes(needle))
+      ? right
+      : null;
   const elsewhere = [
     ...(can(org, "invite_people")
       ? [
@@ -749,6 +755,19 @@ export function AddChannelMembersScreen({ channelId }: { channelId: string }) {
           />
         </View>
       )}
+      {rightRow && !roster.isPending && !dir.loading ? (
+        <>
+          <GroupedList>
+            <GroupedRow
+              leading={<Face who={{ type: "agent", id: rightRow.id }} size={FACE} live={false} />}
+              label={rightRow.name}
+              sub={t("channelMembers.rightHand", { handle: rightRow.handle })}
+              subLines={3}
+            />
+          </GroupedList>
+          <Gap />
+        </>
+      ) : null}
       {roster.isPending || dir.loading ? (
         <SkeletonList rows={4} />
       ) : roster.isError ? (

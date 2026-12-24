@@ -486,7 +486,7 @@ describe("what opens when the app starts", () => {
     const link = await renderApp(`/org/${ORG_ID}?connect=ai`, { api: backend(email) });
     await settle();
     expect(link.router.state.location.pathname).toBe(`/org/${ORG_ID}/home`);
-    expect(screen().getByRole("dialog", { name: "Conectar uma IA" })).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: "Adicionar IA" })).toBeTruthy();
   });
 
   test("chosen in Settings › Account, not on Início, kept on the server for every device", async () => {

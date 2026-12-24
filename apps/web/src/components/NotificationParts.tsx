@@ -229,6 +229,7 @@ type WhatKey =
   | "planLent"
   | "planServes"
   | "planModelDropped"
+  | "audienceNarrowed"
   | "joinSuggestion"
   | "joinOutside"
   | "invitationAccepted"
@@ -384,6 +385,8 @@ export function Headline({
         plan: n.latest.plan ?? "",
         runs: n.latest.nowModel ?? "",
       });
+    case "audience_narrowed":
+      return k("audienceNarrowed", { name });
     case "routine_waiting_plan":
       return k("routineWaitingPlan", { name });
     case "plan_reset_unknown":

@@ -53,6 +53,19 @@ test("hello carries the phones and toolchains the host reports, each field check
   expect(frame.phones?.[2]).not.toHaveProperty("transport");
 });
 
+test("Orca discovery accepts only presence flags, never executable paths", () => {
+  const report = (toolchains: Record<string, string>) =>
+    parseRunnerFrame(JSON.stringify({ type: "toolchains.changed", toolchains }));
+  expect(report({ orca: "present", "orca-ide": "/bin/orca-ide" })).toEqual({
+    type: "toolchains.changed",
+    toolchains: { orca: "present" },
+  });
+  expect(report({ "orca-ide": "present", orca: "/bin/orca" })).toEqual({
+    type: "toolchains.changed",
+    toolchains: { "orca-ide": "present" },
+  });
+});
+
 test("toolchains.changed carries the whole list, each field checked like hello's", () => {
   expect(
     parseRunnerFrame(

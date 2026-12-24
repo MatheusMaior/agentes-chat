@@ -1,5 +1,147 @@
-import { type CodeChangeStatus, type CodeSession, isLocalPlace } from "@agenteschat/client";
+import {
+  type AgentCoding,
+  type CodeChangeStatus,
+  type CodeSession,
+  type CodingProvider,
+  type CodingTarget,
+  type CodingTask,
+  codingAppLabel,
+  codingApps,
+  codingIndicator,
+  codingTargets,
+  defaultCodingConnection,
+  isCodingApp,
+  isLocalPlace,
+  type OpenConversationThread,
+  readyCodingApps,
+} from "@agenteschat/client";
+import { formatInt } from "@agenteschat/client/lib/format";
+import { threadMessageCount, threadTitle } from "@agenteschat/client/lib/threads";
+import type { TFunction } from "i18next";
+import type { IconName } from "@/ui";
+import type { AppColors } from "@/ui/palette";
 import { chatHref } from "../links/logic";
+
+export { type CodingRoot, codingRequest, codingRoot, codingStatus } from "@agenteschat/client";
+
+/** An app name from a link must never put a trusted logo on an address from that link. */
+export function codingAddress(app: unknown, initialUrl: string, team: boolean) {
+  if (!team || initialUrl || !isCodingApp(app)) return null;
+  const info = codingApps[app];
+  return info.target === "mcp" ? { ...info, id: app } : null;
+}
+
+/** In automatic mode suggest an app only if a single app is advertised. A computer alone doesn't imply an installed CLI. */
+export function codingExampleApp(settings: AgentCoding, provider: CodingProvider | null) {
+  if (provider) return codingTargets(settings, provider).length ? provider : null;
+  const apps = readyCodingApps(settings);
+  return apps.length === 1 ? apps[0] : null;
+}
+
+/** Return from the connection screen with the draft intact. Never carry a project to a different connection. */
+export function codingResume(settings: AgentCoding, draft: CodingTarget): CodingTarget {
+  const targets = codingTargets(settings, draft.provider);
+  if (targets.some((target) => target.id === draft.connectionId)) return draft;
+  const connectionId = draft.connectionId ? null : defaultCodingConnection(settings, draft.provider);
+  return { provider: draft.provider, connectionId, projectId: null };
+}
+
+const STATUS_ICONS = {
+  starting: "clock",
+  working: "code",
+  answer: "comment",
+  approval: "shield",
+  app: "out",
+  completed: "checkc",
+  failed: "x",
+  stopped: "stop",
+  disconnected: "plug",
+  prOpen: "gitPull",
+  prMerged: "checks",
+  prClosed: "gitPull",
+  ciPending: "clock",
+  ciFailed: "x",
+} as const satisfies Record<ReturnType<typeof codingIndicator>["kind"], IconName>;
+
+const STATUS_COLOR = {
+  active: "info",
+  attention: "amberInk",
+  danger: "danger",
+  muted: "muted",
+  success: "ok",
+} as const satisfies Record<ReturnType<typeof codingIndicator>["tone"], keyof AppColors>;
+
+/** The legacy task details disclosure retains its status icon. */
+function codingSignal(task: Parameters<typeof codingIndicator>[0], readOnly: boolean) {
+  const status = codingIndicator(task, readOnly);
+  return { ...status, icon: STATUS_ICONS[status.kind], color: STATUS_COLOR[status.tone] };
+}
+
+/** A conversation list is informational. Only the full task establishes who can answer. */
+export function openThreadLine(t: TFunction, { thread, task }: OpenConversationThread) {
+  const label =
+    thread?.title?.trim() || task?.title?.trim() || (thread && threadTitle(thread)) || t("mobile.chat.thread");
+  if (task?.provider && task.state) {
+    const signal = codingIndicator({ ...task, state: task.state }, true);
+    return {
+      label,
+      sub: [codingAppLabel(task.provider), t(signal.key)].join(" · "),
+      attention: signal.tone === "attention",
+      provider: task.provider,
+    };
+  }
+  const sub = thread?.needsYou
+    ? t("threads.status.needsYou")
+    : thread?.working
+      ? t("threads.status.working")
+      : thread?.wait
+        ? t(`threads.status.${thread.wait}`)
+        : thread
+          ? t("threads.messages", { count: threadMessageCount(thread) })
+          : t("threads.status.open");
+  return { label, sub, attention: !!thread?.needsYou, provider: null };
+}
+
+/** Answer and open lead to the same thread. In an existing discussion the message only opens its own details. */
+export function codingEntry(
+  task: Parameters<typeof codingIndicator>[0] | undefined,
+  opensThread: boolean,
+  readOnly: boolean,
+  replyCount?: number,
+) {
+  const signal = task ? codingSignal(task, readOnly) : null;
+  const canAnswer = signal?.kind === "answer" && task?.text?.trim() && task.canControl && !readOnly;
+  return {
+    action: !opensThread ? "coding.details" : canAnswer ? "question.answer" : "coding.openThread",
+    signal,
+    replies: opensThread && replyCount && replyCount > 0 ? replyCount : undefined,
+  } as const;
+}
+
+/** A connected task keeps the provider's full branch. Missing counts and a measured zero are distinct. */
+export function codingContext(
+  task: Pick<CodingTask, "branch" | "changes" | "provider" | "targetLabel">,
+  locale: string,
+) {
+  const name = task.targetLabel?.trim();
+  const machine = codingApps[task.provider]?.target === "computer";
+  return {
+    target: name
+      ? ({
+          name,
+          label: machine ? "coding.computer" : "devices.facts.connection",
+          icon: machine ? "laptop" : "cloud",
+        } as const)
+      : null,
+    branch: task.branch?.trim() || null,
+    changes: task.changes
+      ? {
+          added: `+${formatInt(locale, task.changes.additions)}`,
+          removed: `−${formatInt(locale, task.changes.deletions)}`,
+        }
+      : null,
+  };
+}
 
 /*
  * Code sessions on the phone (ADR 0215): the web's Code page as pushed screens. The list, a new session, its

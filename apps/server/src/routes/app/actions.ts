@@ -84,6 +84,10 @@ const WorkspaceActionCard = z
         .boolean()
         .optional()
         .openapi({ description: "It changes whoever applies it (their status…): only the person it was for may." }),
+      stale: z.boolean().optional().openapi({
+        description:
+          "Dismissed because what it changes already was that way when someone applied it: nothing was done.",
+      }),
     }),
     state: z.enum(["pending", "applied", "dismissed"]),
     decidedByUserId: z.string().nullable(),

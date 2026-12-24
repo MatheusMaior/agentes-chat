@@ -8,6 +8,7 @@ import {
   entryOf,
   holdReload,
   metaOf,
+  reloadForMissingFile,
   reloadForNewVersion,
   reloadFresh,
   reloadIfStale,
@@ -91,6 +92,25 @@ describe("a page's file from before a deploy (vite:preloadError)", () => {
       expect(reloadForNewVersion(1_060_000)).toBe(true);
       expect(reload).toHaveBeenCalledTimes(2);
     } finally {
+      reload.mockRestore();
+    }
+  });
+
+  test("a file that didn't come offline, or while an upload holds the page, never reloads it", () => {
+    const reload = spyOn(window.location, "reload").mockImplementation(() => {});
+    const online = (value: boolean) => Object.defineProperty(navigator, "onLine", { configurable: true, value });
+    online(false);
+    try {
+      expect(reloadForMissingFile(1_000_000)).toBe(false);
+      online(true);
+      const release = holdReload();
+      expect(reloadForMissingFile(1_000_000)).toBe(false);
+      release();
+      expect(reload).not.toHaveBeenCalled();
+      expect(reloadForMissingFile(1_000_000)).toBe(true);
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(navigator, "onLine");
       reload.mockRestore();
     }
   });

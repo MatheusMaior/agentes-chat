@@ -171,7 +171,7 @@ export function createNotebookToolSource(): ToolSource {
     },
     {
       name: "notebook_write",
-      description: `Write your notebook, the page every run of yours reads: what you're working on, what's next, what you learned that the next conversation needs. \`replace\` (default) writes the whole page, \`append\` adds to its end. Markdown, at most ${NOTEBOOK_MAX} characters. In a person's own DM it writes their page, which only they and you read; anywhere else the shared page, read in all your conversations, so nothing private to one conversation goes there. Never a secret's value.`,
+      description: `Write your notebook, the page every run of yours reads: what you're working on, what's next, what you learned that the next conversation needs. \`replace\` (default) writes the whole page, \`append\` adds to its end. Markdown, at most ${NOTEBOOK_MAX} characters. In a person's own DM it writes their page, which only they and you read; anywhere else the shared page, read in all your conversations, so nothing private to one conversation goes there. Apply lasting corrections to the instructions or skill they change. Never a secret's value.`,
       scope: "memory:write",
       inputSchema: {
         type: "object",

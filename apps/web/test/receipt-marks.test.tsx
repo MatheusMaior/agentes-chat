@@ -3,8 +3,6 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { keys, type Message, steerStore } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { useEffect } from "react";
@@ -172,60 +170,6 @@ describe("a receipt never changes a message's height", () => {
     expect(sending.querySelector(".ac-msg__own-foot .ac-receipt__seen")).toBeNull();
     await act(async () => release());
     await settle(2);
-  });
-
-  test("the face keeps the check's width and the name's line, and no stylesheet gives a receipt a line", () => {
-    const css = (path: string) => readFileSync(join(import.meta.dir, path), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-    const kit = css("../../../packages/ui/src/styles/components.css");
-    const app = css("../src/layout.css");
-    const value = (sheet: string, selector: string, prop: string) =>
-      [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-        .filter((m) => (m[1] ?? "").split(",").some((s) => s.trim() === selector))
-        .map((m) => new RegExp(`(?:^|;)\\s*${prop}:\\s*([^;]+)`).exec(m[2] ?? "")?.[1]?.trim())
-        .findLast(Boolean);
-    const px = (v: string | undefined) => Number.parseFloat(v ?? "");
-    // The check: a 16px icon with 2px each side. The action bar keeps its one place over it (components.test.tsx).
-    const check = px(value(kit, ".ac-receipt__check .ac-icon", "width")) + 2 * 2;
-    expect(value(kit, ".ac-receipt__check", "padding")).toBe("0 2px");
-    expect(
-      value(
-        kit,
-        ".ac-msg:has(> .ac-msg__gutter--aside .ac-msg__aside:not(:empty)) > .ac-msg__body > .ac-msg__actions",
-        "right",
-      ),
-    ).toBeUndefined();
-    // The reader's face (18px) with 1px each side: the same 20px, and no taller than the name's line.
-    const face = px(value(kit, ".ac-avatar--xs", "width"));
-    expect(value(app, ".ac-receipt__check:has(> .ac-avatar)", "padding")).toBe("0 1px");
-    expect(face + 2 * 1).toBe(check);
-    // At every text size: the name's line is the tighter one, at its smallest on the smallest step.
-    expect(value(kit, ".ac-msg__head", "line-height")).toBe("var(--msg-line-tight)");
-    expect(px(value(kit, ".ac-avatar--xs", "height"))).toBeLessThanOrEqual(
-      px(value(kit, '[data-text-size="xs"]', "--msg-line-tight")),
-    );
-    // A DM's face slot takes no width of its own: empty, it leaves the time on the bubble's edge.
-    expect(value(app, ".ac-receipt__seen", "width")).toBeUndefined();
-    expect(px(value(app, ".ac-receipt__seen", "height"))).toBe(16);
-    // The mark ends the first line: right after the time in the name's line (never pushed to the row's far end), or
-    // in a grouped message's gutter, ending 4px short of its words.
-    expect(value(kit, ".ac-msg__head > .ac-msg__aside", "align-self")).toBe("center");
-    expect(value(kit, ".ac-msg__aside", "margin-left")).toBeUndefined();
-    expect(value(kit, ".ac-msg__gutter--aside > .ac-msg__aside", "margin-right")).toBe(
-      "calc(var(--space-1) - var(--space-3))",
-    );
-    // On my own rows it ends the time's line, no taller than the time, so it never adds a line either.
-    expect(px(value(kit, ".ac-msg__own-foot > .ac-msg__aside", "height"))).toBe(16);
-    expect(px(value(kit, ".ac-msg__own-time", "min-height"))).toBe(16);
-    // No line of words under a message, nor a row after it, for a receipt.
-    const src = join(import.meta.dir, "../src");
-    const sheets = (dir: string): string[] =>
-      readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-        e.isDirectory() ? sheets(join(dir, e.name)) : e.name.endsWith(".css") ? [join(dir, e.name)] : [],
-      );
-    const all = sheets(src)
-      .map((file) => readFileSync(file, "utf8"))
-      .join("\n");
-    expect(all).not.toMatch(/\.(msg-steer|channel__seen)\b/);
   });
 });
 

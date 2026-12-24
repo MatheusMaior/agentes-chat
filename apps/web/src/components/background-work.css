@@ -55,3 +55,35 @@
 .work-card__update {
   color: var(--ink2);
 }
+/* A long work's live line: changed in place as the work goes. With steps behind it, it opens them. */
+.work-card__now--opens {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  justify-self: start;
+  border-radius: var(--radius-sm);
+}
+/* The chevron on the first line's capitals' middle, as `.ac-iconline`'s lead, after the words. */
+.work-card__now--opens > svg {
+  flex: none;
+  /* Browsers without the lh unit: the page's 22px line. */
+  translate: 0 calc(11px - var(--cap-mid) - 50%);
+  color: var(--muted);
+}
+@supports (top: 1lh) {
+  .work-card__now--opens > svg {
+    translate: 0 calc(0.5lh - var(--cap-mid) - 50%);
+  }
+}
+.work-card__now--opens:hover,
+.work-card__now--opens:hover > svg {
+  color: var(--ink);
+}
+.work-card__steps {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+}

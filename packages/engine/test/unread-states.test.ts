@@ -27,6 +27,7 @@ import {
   postPersonMessage,
   publishMessageCreated,
   setChannelMuted,
+  setThreadFollow,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -247,7 +248,8 @@ describe("threads I follow", () => {
     await post(f.owner.id, f.general.id, "second reply", root.id);
     expect((await getThread(f.db, bia.id, f.org.id, root.id)).unread).toBe(2);
     expect(await countUnreadThreads(f.db, bia.id, f.org.id)).toBe(1);
-    expect((await general(bia.id)).unreadCount).toBe(2);
+    // Replies in a thread I follow are for me: the red count, as a mention is.
+    expect(await general(bia.id)).toMatchObject({ unreadCount: 2, mentionCount: 2 });
     // Ana wrote the replies: nothing unread for her.
     expect((await getThread(f.db, f.owner.id, f.org.id, root.id)).unread).toBe(0);
 
@@ -261,6 +263,19 @@ describe("threads I follow", () => {
     await nextMillisecond();
     await post(f.owner.id, f.general.id, "third reply", root.id);
     expect(await countUnreadThreads(f.db, bia.id, f.org.id)).toBe(1);
+  });
+
+  test("a thread I stopped following counts nothing; a reply that names me there still does", async () => {
+    f = await setup();
+    const bia = await withBia();
+    const root = await post(bia.id, f.general.id, "Weekly report");
+    await markChannelRead(f.db, bia.id, f.org.id, f.general.id);
+    await setThreadFollow(deps(), bia.id, f.org.id, root.id, false);
+    await nextMillisecond();
+    await post(f.owner.id, f.general.id, "a reply", root.id);
+    expect(await general(bia.id)).toMatchObject({ unreadCount: 0, mentionCount: 0 });
+    await post(f.owner.id, f.general.id, "@bia one for you", root.id);
+    expect(await general(bia.id)).toMatchObject({ unreadCount: 1, mentionCount: 1 });
   });
 
   test("only a reply that mentions me makes a thread wait on me; reading it there clears it", async () => {

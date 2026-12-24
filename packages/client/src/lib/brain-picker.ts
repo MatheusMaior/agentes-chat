@@ -143,6 +143,22 @@ export function apiPickOptions(t: TFunction, locale: string, choices: [string, M
 export const planAccountOption = (options: readonly BrainPickOption[]) =>
   options.find((o) => !o.disabled && "accountId" in o.pick && Boolean(o.pick.accountId) && o.pick.model === AUTO);
 
+/**
+ * A computer the person connected whose own Claude Code or Codex sign-in is there (`AiComputer.own`), on Automático:
+ * what a new agent of theirs starts on with no plan account, rather than the workspace's computer where no CLI may be
+ * signed in for them. An online one first.
+ */
+export function ownSignInOption(options: readonly BrainPickOption[], computers: AiAccounts["computers"] | undefined) {
+  const rowOf = (o: BrainPickOption) => {
+    const p = o.pick;
+    if (o.disabled || p.kind === "model" || p.kind === "connect" || p.accountId || p.model !== AUTO) return undefined;
+    const row = computers?.find((c) => c.machineId === p.machineId);
+    return row?.mine && row.own?.[p.kind] !== undefined ? row : undefined;
+  };
+  const ready = options.filter((o) => rowOf(o) !== undefined);
+  return ready.find((o) => rowOf(o)?.online) ?? ready[0];
+}
+
 /** That plan account on Automático, where "Quem pensa" offers it: what "Criar um agente com este plano" starts on. */
 export const planAccountOptionOf = (options: readonly BrainPickOption[], accountId: string) =>
   planAccountOption(options.filter((o) => "accountId" in o.pick && o.pick.accountId === accountId));

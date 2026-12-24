@@ -15,9 +15,18 @@ import { SheetHostProvider } from "../shared/SheetHost";
 import { AddressRow, kindOf, Lockup, openCategory, ShelfRow, useGallery, useStoreWords } from "./ConnectorsScreen";
 import { openAddress as openAddressScreen } from "./connect";
 import { FeaturedCards } from "./FeaturedCards";
-import { catalogShelves, galleryTiles, SHELF_ROWS, type Shelf, SUGGESTED, searchStore, suggestionsOf } from "./logic";
+import {
+  catalogShelves,
+  galleryTiles,
+  SHELF_ROWS,
+  type Shelf,
+  SUGGESTED,
+  searchStore,
+  suggestionsOf,
+  tileConnected,
+} from "./logic";
 import { CONNECTORS } from "./nav";
-import { isPluginTile, type StoreDef } from "./plugins";
+import type { StoreDef } from "./plugins";
 
 /** The featured cards at the top: the suggested services that open here, not connected yet (`suggestionsOf`). */
 const FEATURED = 6;
@@ -59,12 +68,19 @@ function Store({ personal: asked, fromApps }: { personal: boolean | undefined; f
     pluginCatalog,
     installs,
     plugins,
+    coding,
+    computerApps,
+    devices,
+    maestri,
+    pair,
   } = useGallery(side);
   const pull = usePullRefresh(async () => {
     await Promise.all([
       catalog.refetch(),
       connections.refetch(),
       servers.refetch(),
+      devices.refetch(),
+      ...(pair ? [maestri.refetch()] : []),
       mailAccounts.refetch(),
       // A refetch asks even where the query is off: plugins only for who manages apps.
       ...(manages ? [pluginCatalog.refetch(), installs.refetch()] : []),
@@ -82,12 +98,13 @@ function Store({ personal: asked, fromApps }: { personal: boolean | undefined; f
   // A plugin stays on its shelf once an agent has it: it goes on another agent too (the check says it is on one).
   const offered: StoreDef[] = useMemo(
     () => [
+      ...coding,
       ...galleryTiles(list, items)
         .filter((x) => x.opens && !x.connected)
         .map((x) => x.def),
       ...plugins,
     ],
-    [list, items, plugins],
+    [list, items, plugins, coding],
   );
   // The suggested services are the featured cards at the top (each opens its page); the shelves under them are the
   // catalog by category.
@@ -108,12 +125,13 @@ function Store({ personal: asked, fromApps }: { personal: boolean | undefined; f
             (key) => i18n.exists(key),
             [
               ...galleryTiles(list, items).filter((x) => x.opens),
+              ...coding.map((def) => ({ def, connected: def.connected })),
               ...plugins.map((p) => ({ def: p, connected: p.on.size > 0 })),
             ],
             q,
           )
         : [],
-    [searching, list, q, items, t, i18n, plugins],
+    [searching, list, q, items, t, i18n, plugins, coding],
   );
   // Without Composio here, the services that connect only through it are left out: admins read why.
   const composioOff = admin ? composioOffText(t, list, SUGGESTED) : null;
@@ -122,7 +140,7 @@ function Store({ personal: asked, fromApps }: { personal: boolean | undefined; f
   const openAddress = () => openAddressScreen({ url: address, personal });
   const shelfTitle = (shelf: Shelf<StoreDef>) => t(`connectors.category.${shelf.key}`);
   const catalogFailed = catalog.isError && !catalog.data;
-  const connected = items.length + mailboxes.length;
+  const connected = items.length + mailboxes.length + computerApps.reduce((sum, app) => sum + app.targets.length, 0);
   // A server the store doesn't list connects by its address, in the bar as every list's "+".
   const bar: HeaderAction[] = mayAdd
     ? [{ icon: "plus", sf: "plus", label: t("connectors.otherConnect"), onPress: openAddress }]
@@ -208,7 +226,7 @@ function Store({ personal: asked, fromApps }: { personal: boolean | undefined; f
               name={name}
               text={words.text}
               kind={kindOf}
-              connected={(d) => isPluginTile(d) && d.on.size > 0}
+              connected={tileConnected}
               onOpen={open}
               // The whole category on a screen of its own, when the shelf has more than its first column.
               {...(shelf.defs.length > SHELF_ROWS ? { onAll: () => openCategory(shelf.key, personal) } : {})}

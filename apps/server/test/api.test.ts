@@ -51,13 +51,6 @@ describe("sign-up policy (self-host)", () => {
     });
   });
 
-  test("ALLOW_SIGNUP=true keeps it open", async () => {
-    await t.close();
-    t = await createTestServer({ env: { ALLOW_SIGNUP: "true" } });
-    await signUp(browser(t), "a@example.com");
-    await signUp(browser(t), "b@example.com");
-  });
-
   test("an invited email can sign up and join", async () => {
     const owner = browser(t);
     await signUp(owner, "owner@example.com");

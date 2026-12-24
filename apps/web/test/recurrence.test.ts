@@ -54,7 +54,7 @@ describe("next occurrences", () => {
     ).toEqual(["2026-10-16 18:00", "2026-10-19 08:30", "2026-10-19 18:00"]);
   });
 
-  test("monthly: the 2nd Tuesday; the last business day; day 31 in a short month", () => {
+  test("monthly: the 2nd Tuesday; the last business day; day 31 skips short months", () => {
     expect(local({ ...base, freq: "monthly", byWeekday: ["TU"], bySetPos: 2 }, undefined, 2)).toEqual([
       "2026-10-13 09:00",
       "2026-11-10 09:00",
@@ -64,7 +64,7 @@ describe("next occurrences", () => {
     ).toEqual(["2026-10-30 09:00", "2026-11-30 09:00"]);
     expect(local({ ...base, freq: "monthly", byMonthDay: [31], start: "2026-10-01" }, undefined, 2)).toEqual([
       "2026-10-31 09:00",
-      "2026-11-30 09:00",
+      "2026-12-31 09:00",
     ]);
   });
 
@@ -88,6 +88,17 @@ describe("next occurrences", () => {
 
 describe("rule ⇄ sentence ⇄ API", () => {
   const now = new Date(2026, 9, 15);
+  test("one weekly time reads as a sentence, keeping the zone and any end", () => {
+    expect(ruleSentence(t, "pt-BR", base, now, false)).toBe("Toda segunda às 09:00");
+    expect(ruleSentence(t, "pt-BR", { ...base, byWeekday: ["SA"], count: 4 }, now)).toBe(
+      "Todo sábado às 09:00 (horário de Brasília), 4 vezes",
+    );
+    expect(ruleSentence(t, "pt-BR", { ...base, times: [] }, now, false)).toBe("Toda semana, seg");
+    expect(ruleSentence(t, "pt-BR", { ...base, times: ["09:00", "16:30"] }, now, false)).toBe(
+      "Toda semana, seg, às 09:00 e 16:30",
+    );
+  });
+
   test("the live sentence", () => {
     expect(ruleSentence(t, "pt-BR", { ...base, interval: 2, byWeekday: ["MO", "WE"], until: "2026-12-31" }, now)).toBe(
       "A cada 2 semanas, seg e qua, às 09:00 (horário de Brasília), até 31/12",
@@ -113,9 +124,9 @@ describe("rule ⇄ sentence ⇄ API", () => {
     await en.changeLanguage("en");
     const te = en.t.bind(en) as TFunction;
     const monthly = { ...base, freq: "monthly" as const, byMonthDay: [1], times: ["08:00", "17:30"] };
-    expect(ruleSentence(te, "en", monthly, now, false)).toBe("Every month on day 1, at 8:00 AM and 5:30 PM");
+    expect(ruleSentence(te, "en", monthly, now, false)).toBe("Every month on day 1, at 8:00\u00a0AM and 5:30\u00a0PM");
     expect(ruleSentence(te, "en", { ...base, freq: "hourly", interval: 6, times: ["06:00"] }, now, false)).toBe(
-      "Every 6 hours, from 6:00 AM",
+      "Every 6 hours, from 6:00\u00a0AM",
     );
     expect(ruleSentence(t, "pt-BR", monthly, now, false)).toBe("Todo mês no dia 1, às 08:00 e 17:30");
   });
@@ -127,10 +138,10 @@ describe("rule ⇄ sentence ⇄ API", () => {
     const on = (bySetPos: number) =>
       ruleSentence(te, "en", { ...base, freq: "monthly", byWeekday: ["TU"], bySetPos }, now, false);
     expect([1, 2, 3, 4].map(on)).toEqual([
-      "Every month on the 1st Tuesday, at 9:00 AM",
-      "Every month on the 2nd Tuesday, at 9:00 AM",
-      "Every month on the 3rd Tuesday, at 9:00 AM",
-      "Every month on the 4th Tuesday, at 9:00 AM",
+      "Every month on the 1st Tuesday, at 9:00\u00a0AM",
+      "Every month on the 2nd Tuesday, at 9:00\u00a0AM",
+      "Every month on the 3rd Tuesday, at 9:00\u00a0AM",
+      "Every month on the 4th Tuesday, at 9:00\u00a0AM",
     ]);
     expect([1, 2, 3, 4, -1].map(recurrenceLabels(te, "en", base).nth)).toEqual(["1st", "2nd", "3rd", "4th", "last"]);
   });

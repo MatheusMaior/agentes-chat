@@ -9,6 +9,7 @@ import { ACTIVE_RUN_STATUSES, BOUNDARY_IN_FLIGHT, releaseInbox, returnInFlight, 
 import { type RunRow, runColumns } from "./run-state";
 import { type AgentRun, addRunStep } from "./runs";
 import { sayNowApplies } from "./say-now";
+import { outsideContextNote } from "./surfaces/outside-posts";
 
 const { agentRuns, agentRunSteps, messages, users, agents } = schema;
 
@@ -103,6 +104,8 @@ export function answerNoTurn(pubsub: PubSub, runId: string): () => void {
 export interface SteeredText {
   id: string;
   text: string;
+  /** `text` without the outside posts beside it (`meta.outsideContext`): what quotes or judges the request reads. */
+  said: string;
 }
 
 /**
@@ -156,6 +159,11 @@ export async function renderSteered(
     /** The reading run thinks through the Model Gateway: its thread, and what it thinks with (`thinksAsThread`). */
     unseal?: { threadRootId: string; thinksWith: string | undefined };
     runId?: string;
+    /**
+     * The outside posts beside a message whole. Unset, a long one reads as its start, with the id `expand` reopens it
+     * by: what goes into a turn at work is cut to a size, and a post would push the messages after it out.
+     */
+    wholePosts?: boolean;
   } = {},
 ): Promise<SteeredText[]> {
   if (ids.length === 0) return [];
@@ -201,12 +209,15 @@ export async function renderSteered(
       : options.beforeStart
         ? `[${name}]: ${m.body}`
         : `${NEW_MESSAGE_LEAD}${name}, while you were working]: ${m.body}`;
+    const notice = taskNotice({ body: m.body, meta: m.meta }, true, false, true);
+    const posts = notice ? "" : outsideContextNote(m.meta, options.wholePosts ? {} : { cutFor: m.id });
+    const after = passedOn ? `\n${PASSED_ON_NOTE}` : m.id === askAfter ? `\n${SAY_HOW_YOU_TAKE_IT}` : "";
+    // A background task that ended while it worked: the notice with its result, as news for a run already at work.
+    const said = notice ?? `${line}${attachedLine(m)}`;
     return {
       id: m.id,
-      // A background task that ended while it worked: the notice with its result, as news for a run already at work.
-      text:
-        taskNotice({ body: m.body, meta: m.meta }, true, false, true) ??
-        `${line}${attachedLine(m)}${passedOn ? `\n${PASSED_ON_NOTE}` : m.id === askAfter ? `\n${SAY_HOW_YOU_TAKE_IT}` : ""}`,
+      text: `${said}${posts ? `\n${posts}` : ""}${notice ? "" : after}`,
+      said: `${said}${notice ? "" : after}`,
     };
   });
 }

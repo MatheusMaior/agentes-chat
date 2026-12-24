@@ -10,9 +10,15 @@
 .side-col__head.channel__header {
   flex: none;
   flex-wrap: nowrap;
-  min-height: var(--side-head-h, 56px);
+  min-height: var(--side-head-h, var(--chat-head-h));
   padding-block: var(--space-2);
   padding-inline: var(--space-4);
+}
+/* Over a phone's whole screen, as tall as a page's header there (responsive.css), unless it sets its own. */
+@media (max-width: 760px) {
+  .side-col__head.channel__header {
+    min-height: var(--side-head-h, 56px);
+  }
 }
 .side-col__title {
   flex: 1 1 auto;
@@ -227,7 +233,7 @@ html:not([data-pointer]) .side-row--press:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
-.side-row > :is(.ac-avatar, .drive-pv) {
+.side-row > :is(.side-row__pin-face, .drive-pv) {
   flex: none;
   width: var(--name-face);
   height: var(--name-face);
@@ -267,6 +273,31 @@ html:not([data-pointer]) .side-row--press:focus-visible {
   font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
+}
+/* App logos and the thread icon share the same tile beside two lines of text. */
+.side-rows--threads .side-row {
+  padding-block: var(--space-2);
+}
+.side-rows--threads .side-row__text {
+  gap: calc(var(--space-1) / 2);
+}
+.side-rows--threads .side-row__title {
+  font-weight: 500;
+}
+.side-thread .side-row__sub:has(> time) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+}
+.side-thread .side-row__time {
+  margin-inline-start: auto;
+}
+.side-rows--threads [data-tone="attention"] {
+  color: var(--attention);
+}
+.side-rows--threads [data-tone="danger"] {
+  color: var(--danger);
 }
 /* A name keeps its one line, cut with an ellipsis, whole on hover: the title, and under a file who changed it (an
    agent's name can be a sentence long), so the words beside the file's preview stay two lines. */
@@ -363,5 +394,30 @@ html:not([data-pointer]) .side-row--press:focus-visible {
 @media (max-width: 760px) {
   .lf-talk-grip.side-col-grip {
     display: none;
+  }
+}
+
+.side-thread {
+  position: relative;
+}
+.side-thread__action {
+  position: absolute;
+  inset-inline-end: var(--space-2);
+  top: 50%;
+  translate: 0 -50%;
+}
+@media (hover: hover) {
+  .side-thread:not(:hover, :focus-within) .side-thread__action {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.side-thread:has(.side-thread__action):is(:hover, :focus-within) .side-row {
+  padding-inline-end: calc(var(--control-h-sm) + var(--space-3));
+  background: var(--side-hover);
+}
+@media (hover: none) {
+  .side-thread:has(.side-thread__action) .side-row {
+    padding-inline-end: calc(var(--control-h-sm) + var(--space-3));
   }
 }

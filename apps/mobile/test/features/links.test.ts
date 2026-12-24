@@ -168,7 +168,7 @@ describe("inbox items", () => {
     expect(notificationHref(notification({ id: "n", kind: "mission_finished", source: { missionId: "m1" } }))).toBe(
       "/mission/m1",
     );
-    // The right hand paused what it does without asking: its own settings. Who approves for whom: Perfil › Aprovações.
+    // The right hand paused what it does without asking: its own settings. Who approves for whom: Avançado.
     expect(notificationHref(notification({ id: "n", kind: "right_hand_paused", source: {} }))).toBe(
       "/settings/right-hand",
     );

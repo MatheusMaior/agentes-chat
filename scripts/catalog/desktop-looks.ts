@@ -26,6 +26,7 @@ export const UNSEEN: Record<string, string> = {
   "realtime/context.tsx#RealtimeProvider": "the system's notifications while the window is away",
   "components/DesktopMenus.tsx#MenuBarActions": "the Dock's badge and the menu bar's actions, outside the page",
   "pages/OnboardingPage.tsx#OnboardingPage": "the workspaces it hands the menu bar's Go menu",
+  "routes/index.tsx": "which page someone signed out goes to from the browser extension's link: both are pictured",
   "components/Connectors.tsx#ConnectorsSection": "where a connector's sign-in comes back",
   "components/ConnectFlow.tsx#ConnectStep": "where a connector's sign-in comes back",
   "components/MailConnect.tsx#OAuthStep": "where a mailbox's sign-in comes back",

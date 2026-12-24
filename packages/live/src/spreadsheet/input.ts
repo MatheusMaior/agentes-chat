@@ -60,7 +60,9 @@ function readNumber(raw: string, locale: SheetLocale): NumberRead | null {
   let s = normalizeSpaces(raw).trim();
   if (s.length === 0 || s.length > 64) return null;
   let negative = false;
+  let parenthesized = false;
   if (s.startsWith("(") && s.endsWith(")")) {
+    parenthesized = true;
     negative = true;
     s = s.slice(1, -1).trim();
   }
@@ -70,7 +72,7 @@ function readNumber(raw: string, locale: SheetLocale): NumberRead | null {
   const signs = [locale.currency, ...CURRENCIES];
   const takeSign = () => {
     if (s.startsWith("-") || s.startsWith("+")) {
-      if (s.startsWith("-")) negative = !negative;
+      if (s.startsWith("-") && !parenthesized) negative = !negative;
       s = s.slice(1).trim();
       return true;
     }

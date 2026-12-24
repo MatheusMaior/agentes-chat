@@ -135,6 +135,12 @@ const MEDIUM: TextStyle = { fontWeight: weights.medium };
 const BREAKS: RNTextProps | null = os === "android" ? { textBreakStrategy: "simple" } : null;
 
 /**
+ * Centred words' lines evened out (Android's balanced breaking, iOS's push-out): no word is left alone on the last line
+ * ("works.", "do?"), nor an address's end (".com") under a button's first line.
+ */
+export const EVEN_LINES = { textBreakStrategy: "balanced", lineBreakStrategyIOS: "push-out" } as const;
+
+/**
  * Text in the design system's scale and tones. Names stay in ink; counts use `Count`.
  *
  * The person's text size (`useTextScale`) grows the variant's size and line. Text that sets its own `fontSize` keeps it

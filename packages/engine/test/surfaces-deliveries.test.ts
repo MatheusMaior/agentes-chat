@@ -36,6 +36,7 @@ import {
   surfaceOfRun,
   switchLinkWorkspace,
   takeDeliveries,
+  tellSurfaceMeeting,
   tellSurfaceVoiceDropped,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
@@ -910,4 +911,34 @@ test("the reminder never also fires for what went out unprompted: nothing is lef
     .insert(notifications)
     .values({ orgId: f.org.id, userId: f.owner.id, kind: "agent_reply", groupKey: "test:unsent" });
   expect(await queueSurfaceNudges(f.db, later)).toBe(1);
+});
+
+test("how an outside meeting goes is said on the surface, while the conversation it was sent from is there", async () => {
+  const { id: linkId } = await link();
+  const dm = await dmOf();
+  const tell = (outside = false, userId = f.owner.id) =>
+    tellSurfaceMeeting(deps(), { orgId: f.org.id, channelId: dm.id, userId }, (l) => `in ${l}`, outside);
+  await said("join this", {});
+  await tell();
+  expect(await deliveries()).toEqual([]);
+
+  await said("join this", { via: linkId });
+  await tell();
+  await tell(true);
+  // Someone else's meeting is none of theirs.
+  await tell(false, crypto.randomUUID());
+  const rows = await deliveries();
+  expect(rows.map((r) => [r.kind, r.linkId, r.inReplyTo])).toEqual([
+    ["reply", linkId, null],
+    ["reply", linkId, null],
+  ]);
+  const posted = await f.db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.channelId, dm.id), eq(messages.authorType, "agent")));
+  const lines = posted.filter((m) => m.meta.bodyCode === "surfaceMeeting");
+  expect(lines.every((m) => m.body.startsWith("in "))).toBe(true);
+  // A stranger's words mark the conversation as holding some.
+  expect(lines.map((m) => m.meta.readOutside === true).sort()).toEqual([false, true]);
+  expect(autoPostNote(lines[0] ?? {})).toContain("stranger's words");
 });

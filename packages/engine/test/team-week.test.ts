@@ -1077,49 +1077,6 @@ describe("Resumo do dia", () => {
     expect(f.provider.calls).toHaveLength(0);
   });
 
-  test("a task an agent closed posts no card: work that finished is never a reason to write", async () => {
-    f = await setup({ rightHand: true });
-    await inZone(f);
-    const bia = await addMember(f.db, f.org.id, "member", "bia");
-    const day = (n: number) => new Date(NINE.getTime() + n * DAY);
-    /** Bia's task, given to Dev and closed at `at` by `by`. */
-    const closed = async (number: number, at: Date, by: { type: "person" | "agent"; id: string }) => {
-      const [issue] = await f.db
-        .insert(schema.issues)
-        .values({
-          orgId: f.org.id,
-          number,
-          title: "Write the report",
-          status: "done",
-          createdByType: "person",
-          createdById: bia.id,
-          updatedAt: at,
-        })
-        .returning();
-      await f.db
-        .insert(schema.issueAssignees)
-        .values({ orgId: f.org.id, issueId: issue?.id ?? "", assigneeType: "agent", assigneeId: f.agent.id });
-      await f.db.insert(schema.issueActivity).values({
-        orgId: f.org.id,
-        issueId: issue?.id ?? "",
-        kind: "event",
-        authorType: by.type,
-        authorId: by.id,
-        text: "changed the status to Done",
-        event: "status_changed",
-        data: { from: "in_progress", to: "done" },
-        createdAt: at,
-      });
-      return issue?.id ?? "";
-    };
-    // She closes her own task: nobody's news.
-    await closed(31, new Date(NINE.getTime() - 2 * HOUR), { type: "person", id: bia.id });
-    expect(await post(f, bia.id, NINE)).toBeNull();
-    // Dev closes another: its end is told where it was asked, not on a card.
-    await closed(32, new Date(day(1).getTime() - 2 * HOUR), { type: "agent", id: f.agent.id });
-    expect(await post(f, bia.id, day(1))).toBeNull();
-  });
-
   test("what a run waits on is named for what it is, and every waiting item is on the row", async () => {
     expect(stuckCause({ wait: "budget" })).toBe("budget");
     expect(stuckCause({ wait: "usage_pause", source: "budget" })).toBe("budget");

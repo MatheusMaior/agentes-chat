@@ -29,7 +29,7 @@ import {
 import { helpingDevices, withHelping } from "@agenteschat/client/lib/devices";
 import { clockAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { computerKind, isPaused } from "@agenteschat/client/lib/machines";
+import { computerKind, computerShape, isPaused } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { useSeat } from "@agenteschat/client/lib/seat-context";
@@ -44,7 +44,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useNow } from "@/hooks/useNow";
 import { lookOf } from "@/lib/look";
 import { useSaid, useToast } from "@/lib/toast";
-import { BrowserCard, Cover, stepText } from "../browser/BrowserCard";
+import { BrowserCard, CaptchaStatus, Cover, stepText, useRunCaptcha } from "../browser/BrowserCard";
 import { DesktopView } from "../desktop/DesktopView";
 import { useDevices } from "../devices/queries";
 import { MachineToolButton, useToolOneClick } from "../devices/ToolOneClick";
@@ -299,6 +299,8 @@ export function ComputerStage({
   const waitingFor = f?.handoff && isWaitingHandoff(f.handoff) ? f.handoff : null;
   const now = useNow(waitingFor ? 15_000 : false);
   const flashing = useReadyFlash(surface);
+  // The agent's automatic verification: the page's card says it, the screen's line does here.
+  const captcha = useRunCaptcha({ agentId: agent.id });
   const reader = useWaitReader();
   const machine = view.machine;
   const oneClick = useToolOneClick(machine);
@@ -484,13 +486,22 @@ export function ComputerStage({
         )}
       </>
     );
-    steps = f.working && !mine && view.steps.length > 0 && (
-      <ol className="cmp-steps" aria-label={t("browser.watch.title")}>
-        {view.steps.slice(-3).map((s) => (
-          <li key={s.id}>{stepText(t, s, s.screen)}</li>
-        ))}
-      </ol>
-    );
+    steps =
+      surface === "screen" && captcha ? (
+        <div className="cmp-steps">
+          <CaptchaStatus captcha={captcha} color={color} />
+        </div>
+      ) : (
+        f.working &&
+        !mine &&
+        view.steps.length > 0 && (
+          <ol className="cmp-steps" aria-label={t("browser.watch.title")}>
+            {view.steps.slice(-3).map((s) => (
+              <li key={s.id}>{stepText(t, s, s.screen)}</li>
+            ))}
+          </ol>
+        )
+      );
   } else if (machine && !machine.online && !machine.standby) {
     const since = machine.lastSeenAt ? clockAt(i18n.language, machine.lastSeenAt) : null;
     const outage = outages.data?.outages.find((o) => o.machineId === machine.id);
@@ -503,7 +514,7 @@ export function ComputerStage({
             color={color}
             art={<ComputerPortrait kind={WORKSPACE_COMPUTER_KIND} state="paused" size={96} />}
             text={maintenanceLine(t, away)}
-            help={maintenanceDetails(t, i18n.language, away).join(" ")}
+            help={maintenanceDetails(t, away)[0]}
           />
         </Stage>
         {notice}
@@ -527,7 +538,7 @@ export function ComputerStage({
         <Stage>
           <Cover
             color={color}
-            art={<ComputerPortrait kind={computerKind(machine.os)} state="offline" size={96} />}
+            art={<ComputerPortrait kind={computerShape(machine)} state="offline" size={96} />}
             text={t("agentComputer.state.offline", { computer })}
             // The head already says since when.
             help={withHelping(t, t("agentComputer.state.offlineHelpPlain", g), helping)}

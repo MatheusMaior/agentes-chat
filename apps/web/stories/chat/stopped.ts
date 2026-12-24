@@ -2,7 +2,7 @@ import { ADA_ID, ATLAS_ID, ENG_ID, type FakeState } from "../../test/fake-api";
 import { lineOf } from "./open-page";
 
 /**
- * Stopped replies, the same on the phone and the web: Atlas stopped after a few words by a teammate with a long name
+ * Stopped replies: Atlas stopped after a few words by a teammate with a long name
  * (its line wraps under them), Ada stopped before she wrote (her line right under her name and time, where her words
  * would start, past her closed work on the name's line), then again in the same group (no name over it) before she
  * called anything, and Atlas asked again and stopped before he wrote, alone in his turn (his face on the name's line,

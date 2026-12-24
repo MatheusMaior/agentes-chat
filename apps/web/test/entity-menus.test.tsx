@@ -3,9 +3,10 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { readFileSync } from "node:fs";
+import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedDm, seedState } from "./fake-api";
+import { read } from "./ratchet";
 import { renderApp, screen, settle } from "./render";
 
 /**
@@ -375,7 +376,7 @@ describe("dragging in the sidebar", () => {
     await act(async () => fireEvent.dragEnd(grip, { dataTransfer }));
   });
 
-  test("the agents' ghost is never the header of a sector listed inside them", async () => {
+  const inSections = () => {
     const state = seedState();
     const org = state.me?.organizations[0];
     if (org) {
@@ -383,7 +384,11 @@ describe("dragging in the sidebar", () => {
       org.chatPrefs = { agentList: "sections" };
     }
     state.agentGroups = [{ id: "g-1", name: "Produto", agentIds: [ADA_ID] }];
-    await go(`c/${ENG_ID}`, state);
+    return state;
+  };
+
+  test("the agents' ghost is never the header of a sector listed inside them", async () => {
+    await go(`c/${ENG_ID}`, inSections());
     const images: Element[] = [];
     const dataTransfer = { setData: () => {}, setDragImage: (el: Element) => void images.push(el) };
     const block = nav().querySelector('[data-section="agents"]') as HTMLElement;
@@ -394,25 +399,17 @@ describe("dragging in the sidebar", () => {
     await act(async () => fireEvent.dragEnd(grip, { dataTransfer }));
   });
 
-  test("one mark where a drag lands, the same for sections, channels, categories and agents", () => {
-    const css = readFileSync(new URL("../src/layout.css", import.meta.url), "utf8");
-    const rule = (selector: string) => {
-      const start = css.indexOf(`${selector} {`);
-      return start < 0 ? "" : css.slice(start, css.indexOf("}", start));
-    };
-    // The line: the accent at reduced strength, 2px, round ends, from the names' column.
-    const line = rule('.sidebar :is([data-drop="before"], [data-drop="after"])::after,\n.sidebar__drop-line');
-    expect(line).toContain("height: 2px");
-    expect(line).toContain("border-radius: 999px");
-    expect(line).toContain("color-mix(in srgb, var(--agent) 60%, transparent)");
-    expect(line).toContain("left: var(--drop-inset, 36px)");
-    // No second line in ink stacked on it (a section's box once drew both).
-    expect(css).not.toMatch(/data-drop[^{]*\{[^}]*inset 0 -?2px 0 var\(--ink\)/);
-    expect(rule(".sidebar__block[data-drop]::after")).not.toContain("background");
-    expect(rule(".sidebar__drop-line")).not.toContain("var(--ink)");
-    // The desktop app lets the section's grip (a draggable button) start its drag.
-    const desktop = readFileSync(new URL("../src/desktop.css", import.meta.url), "utf8");
-    expect(desktop).toContain('button:not([draggable="true"])');
+  test("in the desktop app a section's grip starts its drag, where any other button is held still", async () => {
+    await go(`c/${ENG_ID}`, inSections());
+    document.documentElement.dataset.desktop = "mac";
+    const unstyle = applyStyles(read("apps/web/src/desktop.css"));
+    const drag = (el: Element | null) => styleOf(el as Element, "-webkit-user-drag");
+    const grips = nav().querySelectorAll(".sidebar__grip");
+    expect(grips.length).toBeGreaterThan(0);
+    for (const grip of grips) expect(drag(grip)).not.toBe("none");
+    expect(drag(nav().querySelector('button:not([draggable="true"])'))).toBe("none");
+    delete document.documentElement.dataset.desktop;
+    unstyle();
   });
 });
 

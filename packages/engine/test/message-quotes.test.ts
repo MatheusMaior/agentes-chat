@@ -66,6 +66,27 @@ test("in a file's conversation, a passage of the file is quoted with the file; a
   ]);
 });
 
+test("in a channel, a passage of a file of that channel (a panel, a document) is quoted with it; another channel's isn't", async () => {
+  f = await setup();
+  const other = await createChannel(f.db, f.owner.id, f.org.id, { name: "other" });
+  const panel = await makeLiveFile(f, "canvas", { title: "Painel do projeto", channelId: f.general.id });
+  const elsewhere = await makeLiveFile(f, "spreadsheet", { title: "Notas", channelId: other.id });
+  const loose = await makeLiveFile(f, "spreadsheet", { title: "Solto" });
+  const gone = await makeLiveFile(f, "spreadsheet", { title: "Apagado", channelId: f.general.id });
+  await f.db.update(schema.artifacts).set({ deletedAt: new Date() }).where(eq(schema.artifacts.id, gone.id));
+  const sent = await post("> Prazo de 30 dias\npassa pra 45\n\n> x\n\n> y\n\n> z", {
+    quotes: [
+      { text: "Prazo de 30 dias", artifactId: panel.id },
+      { text: "x", artifactId: elsewhere.id },
+      { text: "y", artifactId: loose.id },
+      { text: "z", artifactId: gone.id },
+    ],
+  });
+  expect(sent.meta.quotes).toEqual([
+    { text: "Prazo de 30 dias", source: { kind: "file", artifactId: panel.id, title: "Painel do projeto" } },
+  ]);
+});
+
 test("a source that doesn't hold the passage, another channel's or a deleted message is left out", async () => {
   f = await setup();
   const other = await createChannel(f.db, f.owner.id, f.org.id, { name: "other" });

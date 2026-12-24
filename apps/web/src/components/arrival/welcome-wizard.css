@@ -90,10 +90,10 @@
 /* A phone: the tour is a card of its own on its sky, centred as on a computer, never a sheet under an empty sky. */
 @media (max-width: 640px) {
   .ac-dialog.wiz {
-    inset: 0;
+    inset: var(--window-top) 0 0;
     width: auto;
     height: fit-content;
-    max-height: calc(100dvh - 2 * var(--space-4));
+    max-height: calc(100dvh - 2 * var(--space-4) - var(--window-top));
     margin: auto var(--space-4);
     border-radius: var(--radius-section);
     padding-bottom: 0;

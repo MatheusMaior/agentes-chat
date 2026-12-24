@@ -1,6 +1,6 @@
 {
   "identifier": "cover",
-  "description": "The main window's cover (cover.rs): a page of the app over the server's page. It may drag the window and, on Windows, where it draws the window's title bar, maximize it with a double click on it and minimize, maximize or close it from its buttons (`window_button`), ask which server is open, load it again once it is reachable, follow it to another port of its own name once it says it moved there, step aside, or stay over a server whose app API this app doesn't speak; for the server here, start it, copy its details or send a report of them (with this computer's system, size, the web view's memory and the opening's time), for a workspace on a Tailscale network it can't reach, name it (the workspaces the app keeps), read Tailscale's state (whether it is installed, on, and has its app to open) and open or download it (ADR 0265 §4); for a server out of reach or the server here stopped, open the first run on another server (the app layer, ADR 0265) or another server of the app's list. Nothing of the server's page, the runners or this computer.",
+  "description": "The main window's cover (cover.rs): a page of the app over the server's page. It may drag the window and, on Windows, where it draws the window's title bar, maximize it with a double click on it and minimize, maximize or close it from its buttons (`window_button`), ask which server is open, load it again once it is reachable, follow it to another port of its own name once it says it moved there, step aside, or stay over a server whose app API this app doesn't speak; for the server here, start it, copy its details or send a report of them, and when another app's database is in its folder, move it to a new folder of its own or quit the app (with this computer's system, size, the web view's memory and the opening's time), for a workspace on a Tailscale network it can't reach, name it (the workspaces the app keeps), read Tailscale's state (whether it is installed, on, and has its app to open) and open or download it (ADR 0265 §4); for a server out of reach or the server here stopped, open the first run on another server (the app layer, ADR 0265) or another server of the app's list. Nothing of the server's page, the runners or this computer.",
   "webviews": ["main-cover"],
   "permissions": [
     "core:window:allow-start-dragging",
@@ -17,6 +17,8 @@
     "allow-local-server-status",
     "allow-local-server-start",
     "allow-local-server-diagnostics",
+    "allow-local-server-new-folder",
+    "allow-quit-app",
     "allow-problem-report-parts",
     "allow-problem-report-on",
     "allow-problem-report-send",

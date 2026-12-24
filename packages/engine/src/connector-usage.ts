@@ -17,10 +17,12 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
+import { codingApps, isCodingApp } from "@agenteschat/providers/coding";
 import { CONNECTOR_CATALOG } from "./connectors/catalog";
 import { GITHUB_APP_AUTH } from "./connectors/connections";
 import { CUSTOM_PREFIX } from "./connectors/custom";
 import { MCP_PRESETS, mcpPreset, presetForServer } from "./connectors/presets";
+import { machineAppId } from "./connectors/transport";
 import { ValidationError } from "./errors";
 import { getOrMake, utcDayMs } from "./format";
 import { orgOfComposioUser } from "./mail/accounts";
@@ -82,7 +84,7 @@ function customKey(serverUrl: string) {
 }
 
 export type ConnectorKeySource =
-  /** A `connector_connections` row: a catalog connector or a custom server. */
+  /** A `connector_connections` row: a catalog connector, a custom server or a paired app. */
   | { connector: string; serverUrl: string }
   /** A `mail_accounts` row. */
   | { provider: string; via: string; preset: string | null }
@@ -105,7 +107,7 @@ export function connectorKeyOf(source: ConnectorKeySource): string {
   } else if (source.connector.startsWith(CUSTOM_PREFIX)) {
     key = customKey(source.serverUrl);
   } else {
-    key = source.connector;
+    key = machineAppId(source.connector) ?? source.connector;
   }
   return CONNECTOR_KEY.test(key) ? key : "other";
 }
@@ -121,6 +123,7 @@ export function connectorLabelOf(key: string): string {
   return (
     CONNECTOR_CATALOG[key]?.label ??
     mcpPreset(key)?.label ??
+    (isCodingApp(key) ? codingApps[key].label : undefined) ??
     OWN_LABELS.get(key) ??
     MAIL_PRESETS.find((p) => imapKey(p.id) === key)?.label ??
     key
@@ -339,7 +342,7 @@ async function accountCounts(db: Database, r: Range, byOrg: boolean) {
       accounts,
       added,
       connector: connectorKeyOf(c),
-      via: "mcp" as const,
+      via: machineAppId(c.connector) ? ("native" as const) : ("mcp" as const),
     })),
     ...installations.map((i) => ({ ...i, connector: "github", via: "native" as const })),
     ...mailboxes.map(({ orgId, accounts, added, ...m }) => {

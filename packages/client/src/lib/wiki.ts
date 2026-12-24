@@ -120,7 +120,7 @@ export function toggleTask(body: string, line: number): string {
   const lines = body.split("\n");
   const at = lines[line];
   if (at === undefined) return body;
-  const next = at.replace(/^(\s*[-*]\s+\[)([ xX])\]/, (_m, open: string, mark: string) =>
+  const next = at.replace(/^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])\]/, (_m, open: string, mark: string) =>
     mark === " " ? `${open}x]` : `${open} ]`,
   );
   if (next === at) return body;

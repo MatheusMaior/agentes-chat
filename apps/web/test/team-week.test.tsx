@@ -249,7 +249,7 @@ test("what still waits on the person is a row with the agent's face and a chevro
   expect(group.textContent).not.toContain("Precisa de você");
   expect(group.textContent).not.toContain("Quando envio o relatório?");
   expect(within(group).getByRole("button", { name: "Menos disso" })).toBeTruthy();
-  expect(group.textContent).toContain("Todo dia às 9:00");
+  expect(group.textContent).toContain("Todo dia às 09:00");
   const waits = within(group).getByRole("button", { name: /Ada espera uma resposta/ });
   expect(waits.querySelector(".ac-avatar")).toBeTruthy();
   expect(waits.querySelector(".tw__chev")).toBeTruthy();

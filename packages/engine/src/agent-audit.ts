@@ -22,7 +22,7 @@ import { cutText } from "./format";
 import { can, requirePermission } from "./organizations";
 import { MAKE_KEY_TOOL, REQUEST_SECRET_TOOL } from "./secrets";
 import { taskSeenSql } from "./task-access";
-import { redactCredentials as masked } from "./tool-detail";
+import { redactCredentials as masked, shownInput } from "./tool-detail";
 import type { ToolOutput } from "./tools/types";
 import { visibleWikiPageIds } from "./wiki-links";
 
@@ -164,7 +164,7 @@ export async function recordToolCall(
   const input = call.confidential
     ? {}
     : asked === null
-      ? call.input
+      ? shownInput(call.tool, call.input)
       : (JSON.parse(unnamed(JSON.stringify(rest))) as Record<string, unknown>);
   const reason = call.confidential ? null : call.reason && unnamed(call.reason);
   await recordAudit(db, {

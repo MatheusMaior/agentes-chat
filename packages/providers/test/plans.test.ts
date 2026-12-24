@@ -63,7 +63,12 @@ describe("coding plans' models", () => {
       "K3 256K",
     ]);
     expect(aliases("kimi")).toEqual({ opus: "k3.1-pro", sonnet: "kimi-for-coding", haiku: "kimi-for-coding" });
-    expect(ids("minimax")).toEqual(["MiniMax-M3.1-Flash[1m]"]);
+    expect(ids("minimax")).toEqual(["MiniMax-M3.1-Flash[1m]", "MiniMax-M4[1m]"]);
+    expect(aliases("minimax")).toEqual({
+      opus: "MiniMax-M4[1m]",
+      sonnet: "MiniMax-M3.1-Flash[1m]",
+      haiku: "MiniMax-M3.1-Flash[1m]",
+    });
     expect(aliases("opencode")).toEqual({ opus: "minimax-m3", sonnet: "minimax-m3", haiku: "claude-haiku-5-5" });
     // All 32 of OpenCode Go's live list (2026-11-17). The ones that train on what they're sent say so, and those and
     // the free ones run only when chosen: "Automático" never picks one.

@@ -15,7 +15,10 @@ import { envValue } from "./executors";
  */
 const MARK = "__AGENTES_PATH__";
 
-/** Common install folders, in the order a shell would usually have them. */
+/** An app's own command, which ships inside it and which a shell finds only once the person registers it in the app. */
+const macAppBin = (apps: string) => path.join(apps, "Orca.app", "Contents", "Resources", "bin");
+
+/** Common install folders, in the order a shell would usually have them, then the Mac apps' own commands. */
 export function usualDirs(home = os.homedir()): string[] {
   return [
     path.join(home, ".local", "bin"),
@@ -25,6 +28,8 @@ export function usualDirs(home = os.homedir()): string[] {
     "/opt/homebrew/bin",
     "/opt/homebrew/sbin",
     "/usr/local/bin",
+    macAppBin("/Applications"),
+    macAppBin(path.join(home, "Applications")),
   ];
 }
 

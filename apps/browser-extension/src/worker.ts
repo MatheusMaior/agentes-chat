@@ -1,4 +1,5 @@
 import { type BrowserOffer, DEVICE_LIMITS } from "@agenteschat/adapters/browser-device";
+import type { ExtensionState } from "@agenteschat/client/lib/browser-extension";
 import { deviceApi, exchange } from "./link";
 import {
   type Activity,
@@ -8,6 +9,7 @@ import {
   Problem,
   type Profile,
   type Prompt,
+  pairingPage,
   parsePairing,
   permissionPattern,
   type View,
@@ -36,17 +38,43 @@ function view(): View {
     notice,
   };
 }
+/** What a page of the app learns: a browser's id only on its own server. */
+const here = (origin: string): ExtensionState =>
+  current
+    ? { state: "connected", browser: current.credential.server === origin ? current.profile?.id : undefined }
+    : { state: "ready" };
+let told: string | undefined;
+/** The app's open pages follow a browser that connects or disconnects. */
+async function tell() {
+  const now = current ? `${current.credential.server} ${current.profile?.id ?? ""}` : "";
+  if (now === told) return;
+  told = now;
+  for (const tab of await chrome.tabs.query({})) {
+    const page = pairingPage(tab.url);
+    if (page && tab.id !== undefined)
+      void chrome.tabs.sendMessage(tab.id, { type: "here", value: here(page.origin) }).catch(() => {});
+  }
+}
+/** The app's page finds out that the extension is here, a page already open when it was installed too. */
+function greet(tab: chrome.tabs.Tab) {
+  if (tab.id !== undefined && !tab.incognito && pairingPage(tab.url))
+    void chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["bridge.js"] }).catch(() => {});
+}
 function publish() {
+  void tell();
   const snapshot = view();
+  const acting = !snapshot.prompt && !snapshot.profile?.paused && !!current?.acting;
   const text = snapshot.prompt
     ? "!"
     : snapshot.profile?.paused
       ? "Ⅱ"
-      : snapshot.tabs.length
-        ? String(snapshot.tabs.length)
-        : "";
+      : acting
+        ? "..."
+        : snapshot.tabs.length
+          ? String(snapshot.tabs.length)
+          : "";
   void chrome.action.setBadgeText({ text });
-  void chrome.action.setBadgeBackgroundColor({ color: snapshot.prompt ? "#9a5b00" : "#0063d1" });
+  void chrome.action.setBadgeBackgroundColor({ color: snapshot.prompt ? "#9a5b00" : acting ? "#1a7f37" : "#0063d1" });
   // No messages, prompts, screenshots or credentials are stored with the cleanup list.
   void chrome.storage.session.set({ cleanup: current?.tabs.cleanup ?? [] });
   void chrome.runtime.sendMessage({ type: "state", value: snapshot }).catch(() => {});
@@ -63,6 +91,10 @@ class Session {
   private job?: { agentId: string; handle?: string; destination?: string };
   get workingTab() {
     return this.job?.handle;
+  }
+  /** An agent's command is running here. Its tabs can be in the background, so the toolbar shows it. */
+  get acting() {
+    return !!this.job;
   }
   private polling = false;
   private updatingPause = false;
@@ -376,6 +408,17 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (current?.tabs.owned(message.handle, sender.tab.id, sender.documentId)) void current.pause(true).catch(() => {});
     return;
   }
+  // The app's own page, through bridge.js: it can open the panel on the person's click and learn whether this browser
+  // is connected. Nothing it says pairs or allows anything.
+  const page = sender.frameId === 0 ? pairingPage(sender.tab?.url) : null;
+  if (page && message?.type === "open" && sender.tab) {
+    openPanel(sender.tab.windowId);
+    return;
+  }
+  if (page && message?.type === "hello") {
+    void ready.then(() => reply(here(page.origin)));
+    return true;
+  }
   if (sender.url !== panel || !message || typeof message.type !== "string") return;
   void receive(message).then(
     (value) => reply({ ok: true, value }),
@@ -391,7 +434,9 @@ chrome.tabs.onRemoved.addListener((id) => {
   const grant = current?.tabs.byId(id);
   if (grant) void current?.handle({ type: "unshare", handle: grant.handle });
 });
+chrome.runtime.onInstalled.addListener(() => void chrome.tabs.query({}).then((tabs) => tabs.forEach(greet)));
 chrome.tabs.onUpdated.addListener((id, change, tab) => {
+  if (change.url || change.status === "complete") greet(tab);
   if (change.status === "loading" || change.url) current?.cancelPromptForTab(id);
   void current?.tabs.changedTab(id, change, tab);
 });
@@ -419,10 +464,13 @@ async function detached() {
 chrome.windows.onRemoved.addListener((id) => {
   if (id === windowId) windowId = undefined;
 });
-chrome.action.onClicked.addListener((tab) => {
-  // open() needs the original click. Several Chromium browsers do not expose a side panel.
-  if (chrome.sidePanel?.open) void chrome.sidePanel.open({ windowId: tab.windowId }).catch(detached);
+/** open() needs the original click. Several Chromium browsers do not expose a side panel. */
+function openPanel(windowId: number) {
+  if (chrome.sidePanel?.open) void chrome.sidePanel.open({ windowId }).catch(detached);
   else void detached();
+}
+chrome.action.onClicked.addListener((tab) => {
+  openPanel(tab.windowId);
   void ready.then(() => {
     publish();
     if (!current) void chrome.runtime.sendMessage({ type: "pairing-gesture" }).catch(() => {});

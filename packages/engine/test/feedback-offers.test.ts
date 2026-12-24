@@ -296,3 +296,23 @@ test("only an error nobody wrote for the model reads as the app's own fault", ()
   expect(isUnexpectedError(new Error("No issue with that number"))).toBe(false);
   expect(isUnexpectedError(new NotFoundError("Not found"))).toBe(false);
 });
+
+test("offer_contact_us: listed only with a support chat, a button for the person behind the run on the next reply", async () => {
+  f = await setup();
+  const { bia, run } = await askedByBia();
+  expect((await source().tools({} as ToolContext)).map((t) => t.name)).not.toContain("offer_contact_us");
+  expect((await source({ to: undefined, contact: true }).tools({} as ToolContext)).map((t) => t.name)).toEqual([
+    "offer_contact_us",
+  ]);
+  const [tool] = await source({ to: undefined, contact: true }).tools({} as ToolContext);
+  if (!tool) throw new Error("no tool");
+  expect(tool.sensitive).toBeUndefined();
+  expect(toolKind(tool)).toEqual({ kind: "here" });
+  const out = await tool.execute({}, ctxOf(run));
+  expect(out.isError).toBeUndefined();
+  const effects: ToolSideEffects = {};
+  absorbToolData(effects, out.data ?? {});
+  expect(effects.contactOffer).toEqual({ forUserId: bia.id });
+  const nobody = { ...ctxOf(run), runId: "", triggerMessageId: "" } as ToolContext;
+  expect((await tool.execute({}, nobody)).isError).toBe(true);
+});

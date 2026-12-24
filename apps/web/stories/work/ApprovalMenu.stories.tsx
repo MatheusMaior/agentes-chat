@@ -39,16 +39,16 @@ const state = (s: FakeState) => {
 
 /** The ⋯ beside the open request's Refuse and Approve. */
 const openMore = async () => {
-  const read = await waitFor(
+  const more = await waitFor(
     () => {
-      const open = document.querySelector<HTMLElement>(".ib-read:not(.ib-read--none)");
-      // The list keeps an empty pane beside it until an item opens.
-      if (!open) throw new Error("no request open yet");
-      return open;
+      // The inbox can show its summary first, then replace the whole reading pane with the linked approval.
+      const actions = document.querySelector<HTMLElement>(".ib-read .rqp__acts");
+      if (!actions) throw new Error("no request actions yet");
+      return within(actions).getByRole("button", { name: "More options" });
     },
     { timeout: 5000 },
   );
-  await userEvent.click(await within(read).findByRole("button", { name: "More options" }, { timeout: 5000 }));
+  await userEvent.click(more);
   return page().findByRole("menu", {}, { timeout: 5000 });
 };
 

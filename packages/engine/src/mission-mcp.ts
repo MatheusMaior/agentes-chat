@@ -139,6 +139,7 @@ async function uploadFromTask(
     machineId: task.machineId,
     path,
     title,
+    maxBytes: deps.artifacts.maxFileBytes,
   });
   const agent = await getAgentCached(deps.db, mission.orgId, mission.agentId);
   try {
@@ -269,11 +270,11 @@ export function createMissionRunToolSource(deps: Omit<MissionDeps, "db">): ToolS
   };
   return {
     name: "mission-run-bridge",
-    async tools(ctx) {
+    async tools(ctx, listed) {
       const bridge = ctx.bridge;
       if (!bridge || bridge.taskId || !ctx.runId) return [];
       const machineId = bridge.machineId;
-      const ours = await missionOfRun(ctx);
+      const ours = await (listed?.mission?.() ?? missionOfRun(ctx));
       /** The run as the mission sees it: its main session, on the computer that holds the bridge. */
       const asTask = (m: MissionRow) =>
         ({
@@ -355,6 +356,10 @@ function taskGatewayOf(deps: HookDeps) {
   return gateway;
 }
 
+/** A mission task's own gateway; a run's, or a task outside a mission (ADR 0032 addendum 2026-12-21), the agent's. */
+const gatewayOf = (deps: HookDeps, id: { taskId?: string; agentTools?: true }) =>
+  id.taskId && !id.agentTools ? taskGatewayOf(deps) : (deps.tools ?? null);
+
 /** Who a frame acts for: its token's run or task, or (older runners, no token) the task it names. */
 async function identityOf(
   deps: HookDeps,
@@ -404,13 +409,14 @@ export async function handleMissionMcpCall(
   const id = who.identity;
   const held = await standingRefusal(deps.db, id.orgId, id.agentId);
   if (held) return refuse(held.code, held.message);
-  const tools = id.taskId ? taskGatewayOf(deps) : (deps.tools ?? null);
+  const tools = gatewayOf(deps, id);
   try {
-    const out = await invokeToolForRun({ db: deps.db, pubsub: deps.pubsub, tools }, id, {
-      id: frame.callId,
-      name: frame.tool,
-      input: frame.args,
-    });
+    const out = await invokeToolForRun(
+      { db: deps.db, pubsub: deps.pubsub, tools },
+      id,
+      { id: frame.callId, name: frame.tool, input: frame.args },
+      who.run,
+    );
     if (!out.result.isError) {
       // What people wrote meanwhile rides on the result: a turn that can't take messages live reads them now.
       const heard = id.taskId ? null : await readAtToolBoundary(deps, id.runId).catch(() => null);
@@ -441,10 +447,7 @@ export async function handleMissionMcpList(
   const held = await standingRefusal(deps.db, id.orgId, id.agentId);
   if (held) return { ok: false, error: { code: held.code, message: held.message } };
   try {
-    const tools = await bridgeToolsFor(
-      { db: deps.db, tools: id.taskId ? taskGatewayOf(deps) : (deps.tools ?? null) },
-      id,
-    );
+    const tools = await bridgeToolsFor({ db: deps.db, tools: gatewayOf(deps, id) }, id, who.run);
     return {
       ok: true,
       tools: tools.slice(0, MCP_TOOLS_MAX).map((t) => ({

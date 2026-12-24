@@ -61,6 +61,11 @@ function fakeApns(answer: (call: Call, n: number) => Answer | Error = () => ({ s
 }
 
 describe("APNs request", () => {
+  test("a message that says how long it is kept expires then", () => {
+    const now = 1_800_000_000_000;
+    expect(apnsRequest(msg(1, { ttlSeconds: 45 }), APP, now).headers["apns-expiration"]).toBe(String(now / 1000 + 45));
+  });
+
   test("an alert with the data under `body`, priority 10, a day's expiration", () => {
     const now = 1_800_000_000_000;
     const { headers, body } = apnsRequest(msg(1, { priority: "default", category: "device.join" }), APP, now);

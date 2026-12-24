@@ -76,9 +76,8 @@ export function buildIntegrationMcpServer(deps: IntegrationMcpDeps, p: Integrati
           return toolResult(await run(args));
         } catch (error) {
           if (error instanceof TooManyError) {
-            return toolError("Too many requests from this app. Try again later.", {
-              retry_after: error.params?.retryAfter ?? 60,
-            });
+            const retryAfter = error.params?.retryAfter ?? 60;
+            return toolError(`${error.message}. Try again in ${retryAfter} s.`, { retry_after: retryAfter });
           }
           return errorResult(error, deps, { tool: name, orgId: p.orgId, appId: p.appId });
         }

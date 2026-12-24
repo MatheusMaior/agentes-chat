@@ -57,7 +57,7 @@ function writeIfChanged(file: string, text: string) {
  * The account's `settings.json`, the same for every turn on it: its sign-in type (and the Google Cloud project the
  * CLI saved for an Enterprise seat) kept, everything else ours. Terminal commands in the sandbox, nothing outside the
  * turn's folder, our server's tools without asking, no AI credits spent past the plan's quota. Slash commands stay on
- * here: turns pass `--disable-slash-commands`, and `/logout` must reach the CLI, not the model.
+ * here: turns pass `--disable-slash-commands`, and `/usage` and `/logout` must reach the CLI, not the model.
  * `gcp`: the seat's project from the home whose sign-in this one copies.
  */
 export function writeAgySettings(home: string, auth?: AgyAuth, gcp?: Record<string, unknown>) {

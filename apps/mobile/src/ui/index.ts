@@ -67,7 +67,7 @@ export {
   type GroupedRowProps,
   GroupedTextField,
 } from "./Grouped";
-export { HoldButton, type HoldButtonProps } from "./HoldButton";
+export { HoldButton, type HoldButtonProps, holdFree } from "./HoldButton";
 export { haptics } from "./haptics";
 export {
   BarPressable,
@@ -101,6 +101,7 @@ export {
 } from "./ListRow";
 export { Locked } from "./Locked";
 export { LogoMark } from "./LogoMark";
+export { ROOMY_ROW } from "./list-row";
 export { MarkIcon } from "./MarkIcon";
 export { MediaRow, type MediaRowProps } from "./MediaRow";
 export { MEDIA_ROW, type MediaRowSize } from "./media-row";

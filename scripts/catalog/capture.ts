@@ -3,8 +3,8 @@
  * pictures' hashes to a manifest and each picture to a file named by its hash. Chrome comes from CHROME_BIN, or one
  * found on the machine, over plain DevTools Protocol.
  *
- *   bun scripts/catalog/capture.ts --site <built catalog dir> --out <dir> [--shard i/n] [--only <glob>] [--ids <file>]
- *     [--slow n] [--browsers n] [--first <manifest> [--retakes n]]
+ *   bun scripts/catalog/capture.ts --site <built catalog dir> --out <dir> [--only <glob>] [--ids <file>] [--slow n]
+ *     [--browsers n] [--first <manifest> [--retakes n]]
  *
  * `--ids` names a file of exact story ids, one per line: only those stories are pictured. `--slow` runs the pages on a
  * CPU n times slower, as a slower machine would: a story drawn from how long the page took (a phase from
@@ -29,7 +29,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { arch, platform, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
-import { findChrome, launch, parseShard, sliceOf } from "../geometry/check";
+import { findChrome, launch } from "../geometry/check";
 import { type Mode, modesFor } from "./modes";
 import { contentBox, type Difference, decode, difference } from "./png";
 
@@ -313,8 +313,8 @@ export function trimmed(clip: Clip, box: ReturnType<typeof contentBox>, scale: n
 
 /**
  * Runs in the page, on a picture of it with see-through pixels (`png`, `clip`, at `scale`): the same picture over the
- * colour the page has where it is most see-through, so that no pixel is. On the runner, Chrome leaves what is outside
- * the rounded corners of a pane that scrolls undrawn.
+ * colour the page has where it is most see-through, so that no pixel is. On Linux, headless Chrome leaves what is
+ * outside the rounded corners of a pane that scrolls undrawn.
  */
 async function overPage(png: string, clip: Clip, scale: number) {
   const image = new Image();
@@ -409,7 +409,6 @@ function environment(chrome: string) {
 }
 
 function commitHere() {
-  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA;
   try {
     return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   } catch {
@@ -446,15 +445,14 @@ export function serve(site: string) {
 }
 
 /**
- * A catalog broken as a whole (no story renders) would spend a second settle on every look and run past the job's
- * time with no list of what broke: a run spends this many second tries, then records a first error as it comes.
+ * A catalog broken as a whole (no story renders) would spend a second settle on every look: a run spends this many
+ * second tries, then records a first error as it comes.
  */
 const SECOND_TRIES = 25;
 
 export async function capture(opts: {
   site: string;
   out: string;
-  shard?: string;
   only?: string;
   ids?: string[];
   slow?: number;
@@ -483,7 +481,7 @@ export async function capture(opts: {
       return null;
     }
   };
-  const stories = sliceOf(storiesOf(index, opts.only, opts.ids), parseShard(opts.shard));
+  const stories = storiesOf(index, opts.only, opts.ids);
   const jobs = stories.flatMap((story) => modesFor(story.tags ?? []).map((mode) => ({ story, mode })));
   const shots = new Map<string, Record<string, Shot>>(stories.map((s) => [s.id, {}]));
   const secondTries: string[] = [];
@@ -519,7 +517,7 @@ export async function capture(opts: {
       await emulateMedia(tab.call, mode.theme);
       const key = `${story.id} ${mode.id}`;
       const before = firstShots.get(key);
-      // Only the first take's picture is a repeat: a story that races may draw main's on one take and another on the
+      // Only the first take's picture is a repeat: a story that races may draw the base's on one take and another on the
       // next, and must stay unstable.
       const repeat = before && "hash" in before ? before.hash : null;
       let taken: Awaited<ReturnType<typeof stablePicture>> | undefined;
@@ -666,7 +664,6 @@ if (import.meta.main) {
     options: {
       site: { type: "string" },
       out: { type: "string" },
-      shard: { type: "string" },
       only: { type: "string" },
       ids: { type: "string" },
       slow: { type: "string" },
@@ -677,14 +674,13 @@ if (import.meta.main) {
   });
   if (!values.site || !values.out) {
     throw new Error(
-      "Usage: capture.ts --site <built catalog dir> --out <dir> [--shard i/n] [--only <glob>] [--ids <file>] [--slow n] [--browsers n] [--first <manifest> [--retakes n]]",
+      "Usage: capture.ts --site <built catalog dir> --out <dir> [--only <glob>] [--ids <file>] [--slow n] [--browsers n] [--first <manifest> [--retakes n]]",
     );
   }
   const started = Date.now();
   const manifest = await capture({
     site: values.site,
     out: values.out,
-    shard: values.shard,
     only: values.only,
     ids: values.ids
       ? readFileSync(values.ids, "utf8")

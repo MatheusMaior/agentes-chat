@@ -1,10 +1,12 @@
 import { type ApiClient, type ArtifactDetail, type ArtifactRef, keys, type ReadyToSend } from "@agenteschat/client";
 import { deviceFailure, withServerTries } from "@agenteschat/client/lib/errors";
+import { goesInParts } from "@agenteschat/client/lib/files";
 import type { QueryClient } from "@tanstack/react-query";
 import { reportError } from "@/lib/error-reports";
 import { isLocalMedia, type LocalFile, localFilesOf, uploadMessageFiles, withSentFiles } from "../files/local-files";
 import { rememberLocalCopy } from "../files/source";
 import { uploadPart } from "../files/upload-part";
+import { followUpload } from "../files/upload-progress";
 import { readyToUpload, sentCopyOf } from "./attach/library-photo";
 
 /** Where a file goes up: the conversation it is sent in (a thread's files are its channel's). */
@@ -24,15 +26,19 @@ export async function uploadLocalFile(
   orgId: string,
   place: FilePlace,
   picked: LocalFile,
+  signal?: AbortSignal,
 ): Promise<ArtifactRef> {
+  const { onProgress, done } = followUpload(picked.uri);
   try {
     // A photo from the panel's grid goes up as the JPEG made from it (`readyToUpload`); anything else as it is.
     const file = await readyToUpload(picked);
     const saved: ArtifactDetail = await withServerTries(() =>
-      api.artifacts.upload(orgId, uploadPart(file), {
-        channelId: place.channelId,
-        ...(place.threadId ? { threadId: place.threadId } : {}),
-      }),
+      api.artifacts.upload(
+        orgId,
+        uploadPart(file),
+        { channelId: place.channelId, ...(place.threadId ? { threadId: place.threadId } : {}) },
+        { ...(goesInParts({ size: picked.size ?? 0 }) ? { onProgress } : {}), ...(signal ? { signal } : {}) },
+      ),
     );
     // The row switches from the upload to the delivered file with its version and dimensions already known.
     qc.setQueryData(keys.artifact(orgId, saved.id), saved);
@@ -43,6 +49,8 @@ export async function uploadLocalFile(
     // A file this phone couldn't read or hand over; the server's refusals and the network's are no bug here.
     if (deviceFailure(error)) reportError(error, { where: "attachment.upload", file_type: picked.type });
     throw error;
+  } finally {
+    done();
   }
 }
 

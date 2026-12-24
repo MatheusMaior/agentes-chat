@@ -590,7 +590,8 @@ describe("what reading by id must not open", () => {
     expect(read.isError).toBe(true);
     expect(read.content).not.toContain("Plano Ouro");
     expect(read.content).toContain("Nobody is behind this run");
-    expect(read.content).toContain("share it with the whole workspace");
+    expect(read.content).toContain("attaches it in the conversation you report to");
+    expect(read.content).not.toContain("share it with the whole workspace");
   });
 
   test("a file asking for someone else's file gets nothing: the second read is refused as any other", async () => {

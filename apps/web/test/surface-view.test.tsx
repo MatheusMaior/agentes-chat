@@ -641,6 +641,21 @@ test("a connect_ai page is the app's own Connect an AI: every plan the app offer
   for (const plan of ["Claude", "ChatGPT", "Gemini", "Grok", "Cursor", "Devin", "GLM Coding"]) {
     expect(plans.some((p) => p?.startsWith(plan))).toBe(true);
   }
+  // By what people call it: its maker, what it is sold as.
+  const search = screen().getByRole("combobox", { name: "Search providers" });
+  for (const [typed, plan] of [
+    ["openai", "ChatGPT"],
+    ["supergrok", "Grok"],
+    ["glm", "GLM Coding"],
+  ] as const) {
+    await act(async () => fireEvent.change(search, { target: { value: typed } }));
+    await settle(2);
+    expect(
+      screen()
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual([plan]);
+  }
   await closeAiSelect();
   await click(screen().getByRole("radio", { name: "With an API key" }));
   const makers = (await openAiSelect(document.body, "Provider" as "Provedor")).map((o) => o.textContent ?? "");

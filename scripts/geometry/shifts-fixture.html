@@ -20,6 +20,13 @@
   - bad-shift--stack: notes stacked on a corner's foot in a flex column: a second one coming pushes the first up.
   - good-shift--stack: each note stands on the foot, the older lifted over the newer by a transform (the kit's
     `.ac-toasts`): no shift, though it moves the same.
+  - good-shift--rise: rows that rise 6 px as they come, on a page too busy to draw again before the rise is over.
+  - bad-shift--rise: the same rise taken away midway: the rows snap up.
+  - good-shift--rise-jump: the same rise played out unseen, in a list pinned to its end: the 6 px also lengthen it, so
+    it scrolls back as they go and the rows stand still.
+  - bad-shift--rise-jump: its last row also grew 180 px meanwhile: the rows above jump, whatever the rise moved.
+  - good-shift--rising: a list pinned to its end whose rows rise slowly, drawn all the way: it scrolls back as they go.
+  - bad-shift--rising: its last row also grows 180 px midway: the rows above jump while they rise.
   Waited on until the page settles (`settle`):
   - bad-settle--churn: a mark that changes its class every 100 ms, forever: the page never settles, and the check says
     what kept changing.
@@ -41,6 +48,7 @@
       .card { flex: none; margin: 8px 16px; background: #222; border-radius: 12px; }
       .spacer { flex: 1 0 0; }
       .box { background: #ccc; }
+      @keyframes rise { from { transform: translateY(6px); } }
     </style>
   </head>
   <body>
@@ -79,6 +87,53 @@
         later(() => {
           note("Segundo aviso");
           if (good) first.style.transform = "translateY(-108px)";
+        });
+      } else if (twin?.endsWith("-shift--rising")) {
+        const list = document.createElement("section");
+        list.className = "channel__messages";
+        for (let i = 0; i < 20; i++) {
+          const row = document.createElement("div");
+          row.className = "row";
+          row.textContent = `Mensagem ${i + 1}`;
+          row.style.animation = "rise 400ms";
+          list.append(row);
+        }
+        const pin = () => {
+          list.scrollTop = list.scrollHeight;
+        };
+        screen.append(list);
+        pin();
+        if (twin === "bad-shift--rising")
+          setTimeout(() => {
+            list.lastElementChild.style.height = "244px";
+            pin();
+          }, 200);
+      } else if (twin?.includes("-shift--rise")) {
+        const cut = twin === "bad-shift--rise";
+        const list = document.createElement("section");
+        list.className = "channel__messages";
+        for (let i = 0; i < (twin.endsWith("-jump") ? 20 : 7); i++) {
+          const row = document.createElement("div");
+          row.className = "row";
+          row.textContent = `Mensagem ${i + 1}`;
+          row.style.animation = cut ? "rise 100ms 5s backwards" : "rise 100ms";
+          list.append(row);
+        }
+        later(() => {
+          screen.append(list);
+          list.scrollTop = list.scrollHeight;
+          // A task of its own, so the frame that shows the rows is painted first.
+          requestAnimationFrame(() =>
+            setTimeout(() => {
+              const end = performance.now() + (cut ? 0 : 200);
+              while (performance.now() < end);
+              if (cut) for (const row of list.children) row.style.animation = "";
+              if (twin === "bad-shift--rise-jump") {
+                list.lastElementChild.style.height = "244px";
+                list.scrollTop = list.scrollHeight;
+              }
+            }),
+          );
         });
       } else if (twin?.endsWith("-shift--overflow") || twin?.endsWith("-shift--fresh") || twin?.endsWith("-shift--late")) {
         const build = () => {

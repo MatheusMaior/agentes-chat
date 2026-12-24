@@ -483,6 +483,28 @@ export const extraIcons = {
     ["path", { d: "M2.5 7.17h15" }],
     ["path", { d: "m6 10 2.17 1.75-2.17 1.75M10 13.58h3.83" }],
   ],
+  /** Computers: a low square box, its top over its front (a Mac mini). */
+  computerMacMini: [
+    ["rect", { x: "2.5", y: "6.25", width: "15", height: "8.33", rx: "2.5" }],
+    ["path", { d: "M2.5 11.25h15" }],
+  ],
+  /** Computers: the same box, taller, its ports on the front (a Mac Studio, a Mac Pro). */
+  computerMacStudio: [
+    ["rect", { x: "4.17", y: "4.17", width: "11.67", height: "11.67", rx: "2.5" }],
+    ["path", { d: "M4.17 8.75h11.67" }],
+    ["path", { d: "M7 12.92h1.67M10.42 12.92h2.5" }],
+  ],
+  /** Computers: an all-in-one, its chin and slim stand (an iMac). */
+  computerImac: [
+    ["rect", { x: "2.92", y: "2.5", width: "14.17", height: "10.83", rx: "1.67" }],
+    ["path", { d: "M2.92 10.42h14.17" }],
+    ["path", { d: "M8.75 13.33 8.33 17.08h3.33L11.25 13.33" }],
+  ],
+  /** Computers: a PC laptop (no notch). */
+  computerLaptop: [
+    ["rect", { x: "3.33", y: "3.75", width: "13.33", height: "9.17", rx: "1.67" }],
+    ["path", { d: "M2.08 15.17h15.83l-.75 .92a1.33 1.33 0 0 1-1 .5H3.83a1.33 1.33 0 0 1-1-.5Z" }],
+  ],
   /** "Reagir" and the composer's emoji button (our face, never an emoji glyph). */
   smile: [
     ["circle", { cx: "10", cy: "10", r: "7" }],

@@ -203,4 +203,34 @@ describe("startAccountLogin", () => {
     await flush();
     expect(sent.map((r) => r.type)).toEqual(["account.begin", "account.status"]);
   });
+
+  test("Claude's code goes to the runner's waiting sign-in, trimmed, and polling goes on until it signs in", async () => {
+    let done = false;
+    const { handle, sent, timers, views } = login({
+      "account.begin": () => ({ loginId: ID1, url: "https://claude.com/cai/oauth/authorize?state=st4te" }),
+      "account.code": () => {
+        done = true;
+        return { sent: true };
+      },
+      "account.status": () =>
+        done ? { state: "done", account: { id: ID1, kind: "claude_code", loggedIn: true } } : { state: "waiting" },
+    });
+    await flush();
+    await handle.sendCode("  abc#st4te \n");
+    expect(sent.find((r) => r.type === "account.code")).toEqual({
+      type: "account.code",
+      loginId: ID1,
+      code: "abc#st4te",
+    });
+    timers.fire();
+    await flush();
+    expect(views.at(-1)).toEqual({ phase: "done", account: { id: ID1, kind: "claude_code", loggedIn: true } });
+    // Ended: no code goes to a sign-in that isn't waiting.
+    expect(await handle.sendCode("again").catch((e: unknown) => (e as ControlError).code)).toBe("bad_request");
+  });
+
+  test("no code before the runner started the sign-in", async () => {
+    const { handle } = login({ "account.begin": () => new Promise(() => {}) });
+    expect(await handle.sendCode("abc").catch((e: unknown) => (e as ControlError).code)).toBe("bad_request");
+  });
 });

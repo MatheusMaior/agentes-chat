@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { applyCallEvent, callKeys, callRingEndedOf, callRingingOf } from "../src/calls";
+import { applyCallEvent, callKeys, callPointerOf, callRingEndedOf, callRingingOf } from "../src/calls";
 import {
   callIdentity,
   callRecapOf,
@@ -8,9 +8,21 @@ import {
   RECAP_WRITING_MAX_MS,
   recapCanMakeTasks,
   recapStateOf,
+  transcriptShown,
   transcriptTurns,
 } from "../src/lib/call-card";
-import { applyFaceEvent, FACE_IDLE, gazeToward, parseCaption, parseFaceEvent, rmsOfBytes } from "../src/lib/call-faces";
+import {
+  applyFaceEvent,
+  CAPTION_WAIT_MS,
+  type CaptionLine,
+  captionWaiting,
+  FACE_IDLE,
+  gazeToward,
+  parseCaption,
+  parseFaceEvent,
+  rmsOfBytes,
+  withoutWaitsBefore,
+} from "../src/lib/call-faces";
 import {
   agentKeepsCallAwake,
   CALL_IDLE_LEAVE_MS,
@@ -22,7 +34,7 @@ import {
   callIdleStart,
 } from "../src/lib/call-idle";
 import { callInvitees } from "../src/lib/call-invite";
-import { CAPTIONS_KEPT, createCallStore, peopleIn, withCaption } from "../src/lib/call-store";
+import { CAPTIONS_KEPT, createCallStore, peopleIn, receiveCaption, withCaption } from "../src/lib/call-store";
 
 describe("call idle", () => {
   const alone = callIdlePeople(callIdleStart(0), 1, 0);
@@ -170,18 +182,92 @@ describe("call recap card", () => {
     ]);
     expect(turns.map((t) => t.text)).toEqual(["Right now", "On it"]);
   });
+
+  test("a hand is a row of its own in the reader's words, and a line cut short ends where it was cut", () => {
+    const shown = transcriptShown(
+      [
+        { speaker: "a:1", startMs: 0, endMs: 0, text: "", lang: null, mark: "hand" },
+        { speaker: "a:1", startMs: 500, endMs: 2000, text: "The deploy failed because", lang: "en", mark: "cut" },
+        { speaker: "a:1", startMs: 2100, endMs: 2100, text: "", lang: null, mark: "hand_down" },
+      ],
+      { handUp: "(raised a hand)", handDown: "(lowered their hand)" },
+    );
+    expect(transcriptTurns(shown).map((t) => t.text)).toEqual([
+      "(raised a hand)",
+      "The deploy failed because—",
+      "(lowered their hand)",
+    ]);
+  });
 });
 
 describe("call store and events", () => {
   test("captions keep the newest few, a growing line in place", () => {
-    let list = withCaption([], { id: "1", speaker: "a:1", text: "Hel", final: false, lang: null });
-    list = withCaption(list, { id: "1", speaker: "a:1", text: "Hello", final: true, lang: null });
+    let list = withCaption([], { id: "1", speaker: "a:1", text: "Hel", final: false, lang: null }, 0);
+    list = withCaption(list, { id: "1", speaker: "a:1", text: "Hello", final: true, lang: null }, 0);
     expect(list).toHaveLength(1);
     const last = CAPTIONS_KEPT + 8;
     for (let i = 2; i <= last; i++)
-      list = withCaption(list, { id: String(i), speaker: "u:1", text: "x", final: true, lang: null });
+      list = withCaption(list, { id: String(i), speaker: "u:1", text: "x", final: true, lang: null }, 0);
     expect(list).toHaveLength(CAPTIONS_KEPT);
     expect(list[list.length - 1]?.id).toBe(String(last));
+  });
+
+  test("a speaker's line shows bars until its words, and goes when the hearing found none", () => {
+    const waiting = { id: "u:1:0", speaker: "u:1", text: "", final: false, lang: null };
+    let list = withCaption([], waiting, 0);
+    expect(list.map(captionWaiting)).toEqual([true]);
+    list = withCaption(list, { ...waiting, text: "Bom" }, 0);
+    expect(list.map(captionWaiting)).toEqual([false]);
+    list = withCaption(list, { id: "u:2:0", speaker: "u:2", text: "", final: false, lang: null }, 0);
+    expect(list.map((c) => c.speaker)).toEqual(["u:1", "u:2"]); // two people talking at once: a line each
+    list = withCaption(list, { id: "u:2:0", speaker: "u:2", text: "", final: true, lang: null }, 0);
+    expect(list.map((c) => c.id)).toEqual(["u:1:0"]);
+  });
+
+  test("two people talking at once are two runs of lines; answers and an agent talked over keep their order", () => {
+    const say = (list: readonly CaptionLine[], id: string, final = true) =>
+      withCaption(list, { id, speaker: `${id[0]}:${id[1]}`, text: "x", final, lang: null }, 0);
+    const ids = (list: readonly CaptionLine[]) => list.map((c) => c.id);
+    // u1 goes on over u2's open line, twice, then u2 over u1's.
+    let list = say(say(say([], "u1-a"), "u2-a", false), "u1-b");
+    expect(ids(list)).toEqual(["u1-a", "u1-b", "u2-a"]);
+    list = say(say(list, "u2-a"), "u2-b", false);
+    expect(ids(say(list, "u1-c"))).toEqual(["u1-a", "u1-b", "u1-c", "u2-a", "u2-b"]);
+    // One after the other: each line answers the one before it.
+    expect(ids(say(say(say([], "u1-a"), "u2-a"), "u1-b"))).toEqual(["u1-a", "u2-a", "u1-b"]);
+    // Cutting in on an agent.
+    expect(ids(say(say(say([], "u1-a"), "a1-a", false), "u1-b"))).toEqual(["u1-a", "a1-a", "u1-b"]);
+  });
+
+  test("bars whose final never came go after their wait; a rejoin takes every waiting line away", () => {
+    let list = withCaption([], { id: "u:1:0", speaker: "u:1", text: "", final: false, lang: null }, 1000);
+    list = withCaption(list, { id: "u:2:0", speaker: "u:2", text: "", final: false, lang: null }, 5000);
+    list = withCaption(list, { id: "u:3:0", speaker: "u:3", text: "Oi", final: false, lang: null }, 1000);
+    const at = (now: number) => now - CAPTION_WAIT_MS;
+    expect(withoutWaitsBefore(list, at(1000 + CAPTION_WAIT_MS - 1))).toBe(list);
+    expect(withoutWaitsBefore(list, at(1000 + CAPTION_WAIT_MS)).map((c) => c.id)).toEqual(["u:2:0", "u:3:0"]);
+    expect(withoutWaitsBefore(list, 5000).map((c) => c.id)).toEqual(["u:3:0"]); // words stay
+  });
+
+  test("a waiting caption checks back after its wait, and keeps a line that moved since", () => {
+    const real = globalThis.setTimeout;
+    const later: { fn: () => void; ms: number }[] = [];
+    globalThis.setTimeout = ((fn: () => void, ms: number) => later.push({ fn, ms })) as unknown as typeof setTimeout;
+    let lines: CaptionLine[] = [];
+    const update = (next: (l: readonly CaptionLine[]) => CaptionLine[]) => {
+      lines = next(lines);
+    };
+    try {
+      receiveCaption({ id: "u:1:0", speaker: "u:1", text: "", final: false, lang: null }, update);
+      receiveCaption({ id: "u:2:0", speaker: "u:2", text: "", final: false, lang: null }, update);
+      receiveCaption({ id: "u:2:0", speaker: "u:2", text: "Bom", final: false, lang: null }, update);
+    } finally {
+      globalThis.setTimeout = real;
+    }
+    expect(later.map((l) => l.ms)).toEqual([CAPTION_WAIT_MS, CAPTION_WAIT_MS]);
+    lines = lines.map((c) => ({ ...c, at: c.at - CAPTION_WAIT_MS }));
+    for (const l of later) l.fn();
+    expect(lines.map((c) => c.id)).toEqual(["u:2:0"]);
   });
 
   test("the store tells its listeners", () => {
@@ -193,7 +279,8 @@ describe("call store and events", () => {
     off();
     store.set({ micOn: true });
     expect(heard).toBe(2);
-    expect(store.get().captionsOn).toBe(false);
+    // Off until the person turns them on, as on the phone.
+    expect(store.get().captionsOn).toBe(true);
     expect(peopleIn({ members: [] })).toBe(0);
   });
 
@@ -252,6 +339,21 @@ test("the voice-capped line names the day voice comes back, in the reader's word
   );
 });
 
+test("a routine's declined firing says when it runs next, in the reader's words", async () => {
+  const { resources } = await import("@agenteschat/i18n");
+  const i18next = (await import("i18next")).default;
+  const { serverBody } = await import("../src/lib/message-body");
+  const instance = i18next.createInstance();
+  void instance.init({ lng: "en", fallbackLng: "en", resources, initAsync: false });
+  const t = instance.t.bind(instance) as unknown as import("i18next").TFunction;
+  const at = new Date(Date.now() + 30 * 86_400_000).toISOString();
+  const line = serverBody(t, "FALLBACK", { bodyCode: "routine_declined", bodyParams: { at } }, "en");
+  expect(line).toStartWith("Ok, I won't run it this time. It runs again on ");
+  expect(serverBody(t, "FALLBACK", { bodyCode: "routine_declinedNoNext", bodyParams: {} }, "en")).toBe(
+    "Ok, I won't run it this time.",
+  );
+});
+
 test("a call event carries the whole call: the live list takes it, an ended one leaves", async () => {
   const { QueryClient } = await import("@tanstack/react-query");
   const { applyCallEvent, callKeys, callRecapUpdateOf } = await import("../src/calls");
@@ -274,6 +376,46 @@ test("a call event carries the whole call: the live list takes it, an ended one 
   expect(
     callRecapUpdateOf({ type: "call_recap.updated", channelId: "ch", messageId: "m", recap: {} } as never),
   ).toBeNull();
+});
+
+test("an agent's computer changes hands in a call: whether this person sees it is asked again, and only then", async () => {
+  const { QueryClient } = await import("@tanstack/react-query");
+  const { keys } = await import("../src");
+  const qc = new QueryClient();
+  const call = (controlledBy?: string | null) => ({
+    id: "c1",
+    channelId: "ch",
+    state: "live",
+    participants: [{ kind: "agent", id: "a1", ...(controlledBy === undefined ? {} : { controlledBy }) }],
+  });
+  const key = keys.agentDesktop("o", "a1");
+  qc.setQueryData(callKeys.live("o"), [call()]);
+  const askedAgain = (controlledBy?: string | null) => {
+    qc.setQueryData(key, {});
+    applyCallEvent(qc, "o", { type: "call.updated", call: call(controlledBy) } as never);
+    return qc.getQueryState(key)?.isInvalidated;
+  };
+  expect([askedAgain(null), askedAgain("ana"), askedAgain("ana"), askedAgain(null)]).toEqual([
+    false,
+    true,
+    false,
+    true,
+  ]);
+});
+
+test("the pointer of the person in control: only for that call and computer, and only a point on it", () => {
+  const event = { type: "call.desktop.pointer", callId: "c1", agentId: "a1", userId: "ana", x: 0.2, y: 1, act: "move" };
+  expect(callPointerOf(event, "c1", "a1")).toEqual({ userId: "ana", x: 0.2, y: 1, act: "move" });
+  expect(callPointerOf({ ...event, shared: true } as never, "c1", "a1", true)).not.toBeNull();
+  const others = [
+    { callId: "c2" },
+    { agentId: "a2" },
+    { shared: true },
+    { x: 2 },
+    { act: "type" },
+    { type: "call.room" },
+  ];
+  for (const other of others) expect(callPointerOf({ ...event, ...other }, "c1", "a1")).toBeNull();
 });
 
 test("an agent finds its voice under the listed voice that sounds the same", async () => {

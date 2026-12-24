@@ -54,6 +54,15 @@ export const Default: Story = {
   },
 };
 export const MutedCameraOn: Story = { name: "Muted, camera on", args: { muted: true, cameraOff: false } };
+export const Connecting: Story = {
+  args: { connecting: true },
+  play: async ({ canvasElement, args }) => {
+    const bar = within(canvasElement);
+    await expect(bar.getByRole("button", { name: "Mute" })).toBeDisabled();
+    await userEvent.click(bar.getByRole("button", { name: "Leave" }));
+    await expect(args.onLeave).toHaveBeenCalled();
+  },
+};
 export const Sharing: Story = { args: { sharing: true, captions: false } };
 export const NoAgentInTheCall: Story = {
   name: "No agent in the call",
@@ -62,7 +71,6 @@ export const NoAgentInTheCall: Story = {
 export const HandRaised: Story = { name: "Hand raised", args: { hand: true, onHand: fn() } };
 export const Recording: Story = { args: { recording: "on" } };
 export const RecordingStarting: Story = { name: "Recording, starting", args: { recording: "starting" } };
-export const Leaving: Story = { args: { leaving: true } };
 export const Mini: Story = {
   name: "Mini window",
   args: {

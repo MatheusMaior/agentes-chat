@@ -42,3 +42,10 @@ describe("what lists a notice never shows the words written for the agent", () =
     expect(pushQuote({ text: body, meta: meta ?? undefined })).toBeNull();
   });
 });
+
+test("a reminder's preview says it is one, so the apps label it in the reader's language", () => {
+  expect(previewMeta({ reminder: true, reminderText: "call the bank", routine: { id: "r" } })).toEqual({
+    reminder: true,
+  });
+  expect(previewMeta({ routine: { id: "r" } })).toBeNull();
+});

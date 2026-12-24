@@ -10,6 +10,7 @@ import {
   grantScopes,
   type MachineCaller,
   SANDBOX_SCOPE,
+  storeMachinePermissions,
 } from "../src";
 import { fakeHub } from "./desktop-fixtures";
 import { type Fixture, setup } from "./fixtures";
@@ -158,15 +159,58 @@ test("an agent that never asks never asks", async () => {
   expect(a.runs().some((c) => c.command === "click")).toBe(true);
 });
 
-test("the CLI's refusals in the agent's words", async () => {
+test("Accessibility off: the run waits on a card for the Mac's person, and goes on by itself once they allow it", async () => {
   const a = await appsSetup();
   a.s.respond = (r) =>
     r.op === "apps.run" ? { ok: false, error: { code: "PERM_DENIED", message: "no", retry: "safe" } } : undefined;
   const r = await a.invoke("apps_read", { app: "Mail" });
   if (r.type !== "result") throw new Error("expected a result");
-  expect(r.output.isError).toBe(true);
   expect(r.output.content).toContain("Accessibility");
   expect(r.output.content).toContain("Ana's Mac");
+  const pause = r.output.data?.pause as { kind: string; id: string };
+  expect(pause.kind).toBe("device");
+  const [card] = (await f.db.select().from(schema.messages)).filter((m) => m.meta?.deviceWait);
+  // In the language of whom it works for.
+  expect(card?.body).toBe("Aguardando Acessibilidade em Ana's Mac");
+  expect(card?.meta.deviceWait).toMatchObject({
+    reason: "permission",
+    detail: "accessibility",
+    state: "waiting",
+    // The Mac's person allows it there: the one the card names.
+    device: { kind: "computer", name: "Ana's Mac", ownerUserId: f.owner.id },
+  });
+
+  // Parked as the executor parks it; the app says Accessibility is on now.
+  if (!card) throw new Error("no card");
+  const wait = card.meta.deviceWait as { runId: string; device: { id: string } };
+  const runId = wait.runId;
+  await f.db
+    .update(schema.agentRuns)
+    .set({
+      status: "waiting_input",
+      transcript: { pending: { calls: [{ toolUseId: "tu_1", name: "apps_read", waitId: pause.id }] } },
+    })
+    .where(eq(schema.agentRuns.id, runId));
+  const machineId = wait.device.id;
+  await storeMachinePermissions({ db: f.db, pubsub: f.pubsub }, machineId, [], ["accessibility"]);
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId));
+  const calls = (run?.transcript as { pending?: { calls: { result?: { content: string } }[] } } | undefined)?.pending
+    ?.calls;
+  expect(calls?.[0]?.result?.content).toContain("Accessibility is allowed on Ana's Mac now");
+  const [ended] = (await f.db.select().from(schema.messages)).filter((m) => m.meta?.deviceWait);
+  expect(ended?.meta.deviceWait).toMatchObject({ state: "allowed" });
+});
+
+test("the CLI's other refusals in the agent's words", async () => {
+  const a = await appsSetup();
+  a.s.respond = (r) =>
+    r.op === "apps.run"
+      ? { ok: false, error: { code: "APP_NOT_FOUND", message: "No app Mail", retry: "safe" } }
+      : undefined;
+  const r = await a.invoke("apps_read", { app: "Mail" });
+  if (r.type !== "result") throw new Error("expected a result");
+  expect(r.output.isError).toBe(true);
+  expect(r.output.content).toContain("See what is open with apps_list");
 });
 
 test("words that send, pay, publish or delete, in the apps' languages", () => {

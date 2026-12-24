@@ -18,6 +18,7 @@ import {
   modelPickerUndo,
   needsOwnSignIn,
   newPlanAccountOption,
+  ownSignInOption,
   pickGroups,
   planAccountOptionOf,
 } from "../src/lib/brain-picker";
@@ -369,6 +370,39 @@ test("a plan account by its id: its Automático option, never another account's 
   expect(planAccountOptionOf(options, "b")?.value).toBe("claude@m1#b/auto");
   expect(planAccountOptionOf(options, "c")).toBeUndefined();
   expect(planAccountOptionOf(options, "missing")).toBeUndefined();
+});
+
+test("ownSignInOption: a new agent starts on the person's own computer whose CLI is signed in, an online one first", () => {
+  const row = (machineId: string, kind = "claude_code", extra: Record<string, unknown> = {}) =>
+    ({
+      value: `${kind}@${machineId}/auto`,
+      disabled: false,
+      pick: { kind, machineId, model: AUTO, ...extra },
+    }) as never;
+  const computer = (machineId: string, patch: Partial<AiAccounts["computers"][number]> = {}) => ({
+    machineId,
+    name: machineId,
+    online: true,
+    mine: true,
+    canAdd: true,
+    keys: true,
+    brains: { claude_code: true, codex: true },
+    own: { claude_code: {} },
+    ...patch,
+  });
+  const options = [row("host"), row("old"), row("mac"), row("mac", "claude_code", { accountId: "a" })];
+  const computers = [
+    computer("host", { mine: false }),
+    computer("old", { online: false }),
+    computer("mac"),
+  ] as AiAccounts["computers"];
+  expect(ownSignInOption(options, computers)?.value).toBe("claude_code@mac/auto");
+  expect(ownSignInOption(options, [computers[1]] as AiAccounts["computers"])?.value).toBe("claude_code@old/auto");
+  expect(ownSignInOption(options, [computer("mac", { own: {} })] as AiAccounts["computers"])).toBeUndefined();
+  expect(ownSignInOption([row("mac", "codex")], [computer("mac", { own: { codex: {} } })] as never)?.value).toBe(
+    "codex@mac/auto",
+  );
+  expect(ownSignInOption(options, undefined)).toBeUndefined();
 });
 
 test("a key's models for every agent: the one that answered, the refused ones and why, the rest not tried", () => {

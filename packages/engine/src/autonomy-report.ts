@@ -14,8 +14,7 @@ import { REFUSALS } from "./tools/run-policy";
  *
  * Stalls:
  * - `mentionNoRun`: an agent @mentioned another agent and that agent got no run and never read the message in
- *   one; mentions the judge read as only a reference ("Só mencionado") are left out, never those it failed to read,
- *   and so are those a stretch's limit held (its pause card counts them, in `limitStops`).
+ *   one; mentions the judge read as only a reference ("Só mencionado") are left out, never those it failed to read.
  * - `readOnly`: conversation runs the policy kept from tools the agent's scopes grant, for who was behind them
  *   (ADR 0053), from the run's first `context` step (`heldBack`), and runs with a tool call refused for that
  *   (`tool.call` audit rows with a run-policy refusal).
@@ -23,9 +22,9 @@ import { REFUSALS } from "./tools/run-policy";
  *   `promiseIgnored`: those that ended after the nudge without doing anything (`ACTED`).
  * - `handoffUnanswered`: notes (`tell_agent`) with no reply in the agents' DM, questions (`ask_agent`) not answered,
  *   and @mentions that reached the agent without a word from it in the conversation, each within 30 minutes.
- * - `limitStops`: runs whose reply offers Continuar after a limit (`meta.stepLimit`: at the cap, or told to wrap up
- *   near it), runs told to wrap up (a routine's hands off instead), runs failed on a limit (steps, budget, stuck),
- *   stretches paused at their limit (one card each), and missions their stuck guard paused (`meta.missionStuck`).
+ * - `limitStops`: runs found stuck twice (the `stuckCheck` step with `action: end`), runs failed on a limit (budget,
+ *   stuck), and missions their stuck guard paused (`meta.missionStuck`). Older days also count the step limit runs had
+ *   then (`meta.stepLimit`, a `wrapUp` step, `too_many_tool_calls`).
  * - `personUnanswered`: a person's message meant for agents (a mention, a DM with an agent, the router's pick, or a
  *   channel message the router never decided on) with no agent message there within 10 minutes.
  * - `taskStartFailed`: background tasks that failed within a minute ("Not logged in", a missing CLI).
@@ -116,13 +115,12 @@ const ACTED = sql.raw(`((s.kind = 'tool_call' and coalesce(s.data->>'name', '') 
   or s.kind = 'approval' or (s.kind = 'model_call' and coalesce((s.data->>'executed')::int, 0) > 0))`);
 
 /**
- * SQL: an agent message `a` that is a word from the agent, not a server line (a notice, a no-AI card, a pause card).
+ * SQL: an agent message `a` that is a word from the agent, not a server line (a notice, a no-AI card).
  * The talker's quick reply while a task works is a notice too, and an answer. The line before slow work (`say_now`,
  * ADR 0207) is no answer: the reply it announces is.
  */
 const SPOKE = sql.raw(`(a.author_type = 'agent' and a.deleted_at is null
-  and not ((a.meta ? 'notice' and not a.meta ? 'talker') or a.meta ? 'noAi' or a.meta ? 'sayNow')
-  and coalesce(a.meta->'actionCard'->>'kind', '') <> 'stretch_paused')`);
+  and not ((a.meta ? 'notice' and not a.meta ? 'talker') or a.meta ? 'noAi' or a.meta ? 'sayNow'))`);
 
 /**
  * SQL: a run `w` of the report's runs, matching `on`, ended done without a word (it passed, or only reacted): the
@@ -188,7 +186,8 @@ export function autonomySql(range: AutonomyRange) {
           min(s.seq) filter (where s.kind = 'context' and s.data->>'nudged' = 'promise') as nudged_at,
           min(s.seq) filter (where s.kind = 'context' and s.data->>'nudged' = 'untried') as untried_at,
           coalesce(bool_or(s.kind = 'context' and s.data ? 'heldBack'), false) as held_back,
-          coalesce(bool_or(s.kind = 'context' and s.data ? 'wrapUp'), false) as wrapped_up
+          coalesce(bool_or(s.kind = 'context' and s.data ? 'wrapUp'), false) as wrapped_up,
+          coalesce(bool_or(s.kind = 'context' and s.data->'stuckCheck'->>'action' = 'end'), false) as stuck_end
         from agent_run_steps s where s.run_id = r.id
       ) f
       where r.created_at >= ${start}::timestamptz and r.created_at < ${end}::timestamptz
@@ -220,13 +219,7 @@ export function autonomySql(range: AutonomyRange) {
               and r.created_at > m.created_at - interval '1 day' and r.created_at < m.created_at
               and s.kind = 'context' and s.data->'steeredMessageIds' ? m.id::text) as reached,
         exists (select 1 from routing_decisions d
-          where d.message_id = m.id and d.error is null and not (a.agent_id = any(d.selected_agent_ids))) as referenced,
-        -- Held by its stretch's limit: that pause card counts it (limitStops). A card stays open for 7 days.
-        exists (select 1 from messages k where k.org_id = m.org_id and k.channel_id = m.channel_id
-          and k.created_at > m.created_at - interval '7 days' and k.created_at < ${end}::timestamptz + interval '1 day'
-          and k.author_type = 'agent' and k.meta->'actionCard'->>'kind' = 'stretch_paused'
-          and k.meta->'actionCard'->'held' @> jsonb_build_array(jsonb_build_object('messageId', m.id, 'agentId', a.agent_id))
-        ) as held
+          where d.message_id = m.id and d.error is null and not (a.agent_id = any(d.selected_agent_ids))) as referenced
       from messages m
       join orgs o on o.id = m.org_id
       join channels c on c.org_id = m.org_id and c.id = m.channel_id
@@ -281,17 +274,17 @@ export function autonomySql(range: AutonomyRange) {
         group by 1, 2
       union all
       select day, org_id, 'limitStops', count(*) from runs
-        where wrapped_up or reply_limit
+        where stuck_end or wrapped_up or reply_limit
           or (status = 'failed' and error in ('too_many_tool_calls', 'budget_exceeded', ${STUCK_ERROR}))
         group by 1, 2
       union all
       select (m.created_at at time zone 'UTC')::date, m.org_id, 'limitStops', count(*) from messages m
         join orgs o on o.id = m.org_id
         where m.created_at >= ${start}::timestamptz and m.created_at < ${end}::timestamptz
-          and m.author_type = 'agent' and (m.meta->'actionCard'->>'kind' = 'stretch_paused' or m.meta ? 'missionStuck')
+          and m.author_type = 'agent' and m.meta ? 'missionStuck'
         group by 1, 2
       union all
-      select day, org_id, 'mentionNoRun', count(*) from mentions where not reached and not referenced and not held
+      select day, org_id, 'mentionNoRun', count(*) from mentions where not reached and not referenced
         group by 1, 2
       union all
       select m.day, m.org_id, 'handoffUnanswered', count(*) from mentions m
@@ -412,7 +405,7 @@ const COLUMNS: { key: keyof AutonomyCounts; head: string; means: string }[] = [
   {
     key: "limitStops",
     head: "limit",
-    means: "runs at or near the step limit, stuck, out of budget; stretches, stuck missions paused",
+    means: "runs stuck or out of budget (older days: at the step limit); stuck missions paused",
   },
   { key: "personUnanswered", head: "person", means: "people's messages for agents unanswered in 10 min" },
   { key: "taskStartFailed", head: "task", means: 'background tasks failed in their first minute ("Not logged in")' },

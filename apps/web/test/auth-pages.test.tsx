@@ -6,11 +6,13 @@ setupDom();
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ApiError, type InvitationPreview, NetworkError, type SignInOptions } from "@agenteschat/client";
+import { applyStyles, seen, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createBetterAuthClient } from "@/auth/better-auth";
 import { rememberSignIn } from "@/components/SocialButtons";
 import { setNavigateAway } from "@/lib/navigate";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
+import { appCss } from "./app-css";
 import { ADA_ID, createFakeApi, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
 import { createFakeAuth } from "./fake-auth";
 import { installTurnstile, removeTurnstile } from "./fake-turnstile";
@@ -301,10 +303,12 @@ describe("Entrar (e-mail primeiro)", () => {
     await press(/^Entrar/, 10);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/home`);
     expect(router.state.location.search).toEqual({});
-    // Asked for no agent in particular: Connect for the team (ADR 0160, addendum), whose Claude says it's ready.
-    const dialog = screen().getByRole("dialog", { name: "Conectar uma IA para o time" });
-    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: /^Claude/ })));
-    await settle(4);
+    // Asked for no agent in particular, and Ada alone waits: hers, whose Claude says it's ready.
+    const dialog = screen().getByRole("dialog", { name: "Conectar uma IA para a Ada" });
+    for (const next of ["Conectar outra IA", /^Claude/]) {
+      await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: next })));
+      await settle(4);
+    }
     const panel = within(dialog).getByRole("region", { name: "Seu plano do Claude" });
     expect(panel.textContent).toContain("O computador está pronto.");
   });
@@ -1794,33 +1798,53 @@ describe("Onboarding: the first question, then a team's name, which make the wor
     }
   });
 
-  test("the onboarding clears the desktop app's title bar: its top bar under the window's buttons, no strip under the system's", () => {
-    const sheet = (path: string) => readFileSync(join(import.meta.dir, "../src", path), "utf8");
-    const css = sheet("pages/onboarding/shell.css");
-    const desktop = sheet("desktop.css");
-    // A rule by one of its selectors, the first of a list or the only one: up to its end.
-    const rule = (from: string, selector: string) => {
-      const at = [`${selector} {`, `${selector},\n`].map((s) => from.indexOf(s)).filter((i) => i >= 0);
-      return at.length ? (from.slice(Math.min(...at)).split("}")[0] ?? "") : "";
+  test("the onboarding clears the desktop app's title bar: its top bar under the window's buttons, no strip under the system's", async () => {
+    await start();
+    const unstyle = applyStyles(await appCss("desktop.css", "pages/onboarding/shell.css"));
+    const html = document.documentElement;
+    const bar = document.querySelector(".onbw__top") as HTMLElement;
+    const add = (className: string) => {
+      const el = document.createElement("div");
+      el.className = className;
+      return document.body.appendChild(el);
     };
-    // The logo and the account in a bar of their own, 56px tall.
-    expect(rule(css, "\n.onbw__top")).toContain("height: 56px");
+    const rail = add("onb__rail");
+    const strip = add("titlebar-strip");
+    const at = (...window: string[]) => {
+      for (const name of ["desktop", "window-buttons", "fullscreen", "system-bar"])
+        html.removeAttribute(`data-${name}`);
+      for (const said of window) html.setAttribute(`data-${said.split("=")[0]}`, said.split("=")[1] ?? "");
+      const [height, padding] = [styleOf(bar, "height"), styleOf(bar, "padding-top")];
+      // Faded out it would still take the clicks; there, nothing around it may hide it.
+      const drags = styleOf(strip, "display") !== "none";
+      expect(seen(strip)).toBe(drags);
+      return { height, padding, rail: styleOf(rail, "padding-top"), strip: drags };
+    };
+    const browser = at();
+    const title = styleOf(html, "--titlebar-h");
+    expect(browser.height).not.toContain(title);
     // Under the window's buttons (a Mac's, and Windows' that the page draws, ADR 0306) the bar grows by the title bar's
-    // height and keeps its 56px under it; a new agent's rail moves down too.
-    const mac = 'html[data-desktop="mac"]:not([data-fullscreen])';
-    const windows = "html[data-window-buttons]:not([data-system-bar], [data-fullscreen])";
-    const top = rule(desktop, `\n${mac} .onbw__top`);
-    expect(top).toContain(`${windows} .onbw__top`);
-    expect(top).toContain("height: calc(56px + var(--titlebar-h))");
-    expect(top).toContain("padding-top: var(--titlebar-h)");
-    const rail = rule(desktop, `\n${mac} .onb__rail`);
-    expect(rail).toContain(`${windows} .onb__rail`);
-    expect(rail).toContain("padding-top: calc(var(--titlebar-h) + 8px)");
+    // height and keeps its own under it; a new agent's rail moves down too.
+    for (const window of [["desktop=mac"], ["desktop=windows", "window-buttons"]]) {
+      const under = at(...window);
+      expect(under.padding).toBe(title);
+      expect(under.height).toBe(`calc(${browser.height} + ${title})`);
+      expect(under.rail).toContain(title);
+      expect(under.strip).toBe(true);
+    }
     // Where the window isn't dragged from the page (full screen, Linux's own title bar, Windows' when the system's bar
     // is back), no drag strip lies over the bar.
-    expect(
-      rule(desktop, '\nhtml:is([data-fullscreen], [data-desktop="linux"], [data-system-bar]) .titlebar-strip'),
-    ).toContain("display: none");
+    for (const window of [
+      ["desktop=mac", "fullscreen"],
+      ["desktop=windows", "window-buttons", "fullscreen"],
+      ["desktop=windows", "window-buttons", "system-bar"],
+      ["desktop=linux"],
+    ])
+      expect(at(...window)).toEqual({ ...browser, strip: false });
+    at();
+    rail.remove();
+    strip.remove();
+    unstyle();
   });
 
   test("owning a workspace that waits for its plan: another is refused, with the way to that one's plan", async () => {

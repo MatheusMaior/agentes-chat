@@ -1,6 +1,6 @@
 # 0061. No AI connected, and agents that set up the workspace
 
-- Status: Accepted; amended 2026-11-04 (§5, a plan's panel never waits with no end; §5, the real reason a plan can't sign in yet)
+- Status: Accepted; amended 2026-11-04 (§5, a plan's panel never waits with no end; §5, the real reason a plan can't sign in yet); addendum 2026-12-21 (one flow to add an AI and to say who uses it, which supersedes §5's Connect dialog wherever no agent waits for an AI)
 - Date: 2026-10-24
 - Extends: ADR 0032 (brains and the fallback to the model), ADR 0037 (act with undo), ADR 0041 (plan sign-ins on a computer), ADR 0043 (tool groups chosen by the judge), ADR 0053 (who is behind a run)
 - Out of scope for now: invitation and app cards, agents creating agents or changing their own brain, plan sign-in from the phone app
@@ -126,3 +126,38 @@ The key step gets "Conectar depois". The agents are created without one, and the
 - **Leave the run waiting, and resume the organization's waiting runs when a key or account is added** (like runs waiting for a computer): no endpoint and no deleted runs, but it answers old messages nobody is waiting for anymore.
 - **Guess the intent from keywords without Jev:** wrong too often, in both languages. The Connect button is enough.
 - **Agents that connect an AI or send invitations themselves:** they would hold credentials or act for a person without a click.
+
+## Addendum (2026-12-21): one flow to add an AI and to say who uses it
+
+Adding an AI and choosing who thinks with it read as two flows for one thing. "Adicionar conta" in Settings ended on an account nobody used yet. Connect, opened from an agent, ended on that agent. "Quem pensa" added one in screens of its own (ADR 0032, addenda of 2026-12-08 and 2026-12-10), and the phone had one more for a plan and one for a key. To put every agent on one account, a person opened them one by one, or found "Usar em outros agentes" behind one agent's options, which gives them its model and its effort too.
+
+**Adding an AI is one flow, and it ends asking who uses it.** "Adicionar IA" is which AI, then its sign-in (always a new one) or its API key, then "Quem usa {conta}?". On the web it is one dialog (`AddAccountDialog`, in Connect's look, ADR 0160); on the phone, pushed screens (`/connect-ai`, then `/who-uses`). Where it was opened decides only its first step and who starts checked:
+
+- IA e uso: the agents with no AI.
+- An agent ("Quem pensa", a notice that asks for a key or a plan, the right hand's settings), or the ones picked in "Mudar IA": those. On the web Back returns to the dialog it was opened from.
+- One more account for when another reaches its limit: nobody. With nobody checked the button says "Deixar de reserva".
+- An agent still being made: nothing is asked, and that agent starts on the AI.
+- A key asked for by a message, or pasted (§7): on the key's step, the maker picked.
+
+"Começar grátis" is OpenCode's free models, which need no sign-in where its program runs (ADR 0132 §6). Its step offers them first and OpenCode's key second, as an agent's own steps do, and the free models go straight to "Quem usa?". Nothing was added by then: Back returns to the choice, and the button waits for an agent.
+
+With nobody to ask about (no agent yet), it says the AI is connected and offers an agent that thinks with it. The key's step asks for the maker and the key; on the web a name for it and its Claude Console workspace wait behind "Mais opções". On a billing hold the flow is its notice alone.
+
+**"Quem usa?" is one list**, wherever agents go onto an AI or come off it (`useWhoUses` and `lib/who-uses.ts` in `packages/client`, drawn by the web's `ai/WhoUses.tsx` and the phone's `features/ai/WhoUses.tsx`): the end of adding one, the button at the end of each AI's row in IA e uso ("3 agentes", or "Usar" with none), an account's Agentes page and "Usar em mais agentes".
+
+- A check per agent: those that use it first, then those that start checked, then the others that can, then those that can't, dimmed. "Selecionar todos" over them says how many are checked out of how many it can reach. From nine agents on there is a search, and "Selecionar todos" is then for the ones it shows.
+- Under each name, what the agent thinks with now, where it goes once unchecked, or why it can't. That is the server's previews (`POST …/agent-setup`, ADR 0094, and `POST …/ai-accounts/{id}/release`, ADR 0059), never a second set of rules. One that ends with nothing to think with says "Sem IA", never the computer's account where nobody is signed in nor a key the workspace doesn't have (`to.kind` `none`).
+- One button says how many agents it goes to. One toast says how many changed and how many didn't, and its Desfazer puts every one of them back on what it had.
+- Only the account or the key changes (`accountOnly`, ADR 0094 §2): each agent keeps its model where the new AI runs it.
+- The team's right hand thinks with each person's own AI (ADR 0137 §11). On an account its row is the viewer's own choice, and says so; on a key, the workspace's AI for it, for whoever manages it. With none chosen it thinks by itself with a plan that serves the person (ADR 0137 §7), so its check stays on the only AI there is, and its line says there is no other. A computer's own sign-in leaves it out.
+- On a plan whose agents answer only their own owner, one line over the list says so, and opens the viewer's own account to the team in place (ADR 0059 §5). OpenCode's free models are nobody's plan: their line names no subscription and has no terms behind it.
+
+**Connect is for the agents that wait for an AI**: a notice, the first-run list, a team just made. It knows whom it is for, so it doesn't ask who uses it: what the person already has comes first, then the choices, and the agent wakes with it (ADR 0160's addenda). Its end offers "Usar em mais agentes", the same list, or, with no other agent to offer, one more account of that maker. A team that waits signs in through its own steps on the web, one login per agent where the plan can't share one; on the phone it ends in "Quem usa?" with those agents checked. With nobody of the person's waiting, the same doors open "Adicionar IA". Which of the two opens is one rule for both apps (`connectWay` in `lib/no-ai.ts`), decided once: connecting changes who waits.
+
+**An agent whose AI isn't the person's to set** says who sets it, with a button to that person's conversation, in place of choices that would not work. Whoever may give it a key of the workspace's, but not a plan, starts on the key's step.
+
+**Signing in again is asked alone** (`SignInAgain`, the phone's `/connect-ai?again=`), from every place that says an account is out: that account, with the agents that think with it asleep, and nothing else. A coding plan's new key goes to every login of the account on the web, and on the phone to the one that is out. An account gone meanwhile opens "Adicionar IA".
+
+**Changing an AI ends in the same place.** "Quem pensa" for one agent, and "Mudar IA" for the ones picked on Equipe or in IA e uso › Agentes, choose among what is there. "Adicionar IA" at the foot of their list opens the flow above for those agents, and its last step answers what they asked. A link to an agent's AI that asks for another one (`brain=add`, `add:<plan>`, `key`, `key:<provider>`) opens it too.
+
+Consequences: the arrival's stage, Connect's plain dialog, "Quem pensa"'s add screens and the phone's screens for one agent's plan and key are gone (ADR 0160 and ADR 0032 say which). An account can still have nobody on it, by choice.

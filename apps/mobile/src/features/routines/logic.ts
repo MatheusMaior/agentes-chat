@@ -16,7 +16,7 @@ import type {
 } from "@agenteschat/client";
 import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
 import { githubFilterOf, isGitHubPrEvent, sameGitHubFilter } from "@agenteschat/client/lib/routine-github";
-import { doneByScript, type HabitShown, habitShown } from "@agenteschat/client/lib/routine-script";
+import { doneByScript, habitShown } from "@agenteschat/client/lib/routine-script";
 import {
   hasFired,
   isEventDriven,
@@ -26,10 +26,11 @@ import {
   type RunStatus,
   runPixels,
 } from "@agenteschat/client/lib/routine-view";
-import { zoneOf } from "@agenteschat/client/lib/routines";
+import { type RoutineTriggerKind, zoneOf } from "@agenteschat/client/lib/routines";
 import type { IconName } from "@/ui";
 import { defaultRule, fromApiRule, onceAt, onceRule, type RecurrenceRule, toApiRule } from "./rule";
 
+export { scriptChoices } from "@agenteschat/client/lib/routine-script";
 export {
   hasFired,
   isEventDriven,
@@ -37,6 +38,7 @@ export {
   type NextLine,
   nextLine,
 } from "@agenteschat/client/lib/routine-view";
+export { routineTitle } from "@agenteschat/client/lib/routines";
 
 /**
  * Rotinas on the phone, as pure rules (the web's `RoutinesPage` says the same): which routines are live,
@@ -52,6 +54,7 @@ export const ROUTINE_EVENTS: RoutineEvent[] = [
   "github.pr_comment",
   "github.pr_closed",
   "issue.created",
+  "issue.updated",
   "deploy.succeeded",
   "telegram.message",
 ];
@@ -71,20 +74,6 @@ export const isPaused = (r: Pick<Routine, "trigger" | "active">) => !r.active &&
 /** A plain reminder from the chat: the agent's own message at a time, no run (nothing to run or stop). */
 export const isReminder = (r: Pick<Routine, "target">) =>
   r.target.type === "conversation" && r.target.reminder === true;
-
-/**
- * A title for the row: a routine made from a chat message may be named with its whole prompt; a widget's routine is
- * its widget's title (ADR 0135).
- */
-export function routineTitle(r: Pick<Routine, "name" | "prompt"> & Partial<Pick<Routine, "widget">>): string {
-  if (r.widget?.title) return r.widget.title;
-  const name = r.name.trim();
-  if (name !== (r.prompt ?? "").trim() && name.length <= 80) return name;
-  const first = (name.split("\n")[0] ?? name).trim();
-  if (first.length <= 60) return first;
-  const cut = first.slice(0, 60);
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 40)).trimEnd()}…`;
-}
 
 /** Every N minutes for a routine kept as a cron (`*\/N * * * *`, no rule); null otherwise. */
 export function everyMinutes(cron: string): number | null {
@@ -240,35 +229,6 @@ export const SCRIPT_ICON: Record<RoutineScript["status"], IconName> = {
   active: "bolt",
   retired: "undo",
 };
-
-/** What the routine's habit offers me on its screen (`scriptChoices`). */
-export interface ScriptChoices extends HabitShown {
-  /** Its code, for who reads the routine's instructions (the server leaves the summary out for anyone else). */
-  read: boolean;
-  /**
-   * For who changes the routine, the way back: "Parar o teste" while it is tested beside the agent, "Voltar ao
-   * agente" while it does the runs, none once it went back.
-   */
-  back: "stopTest" | "undo" | null;
-}
-
-/**
- * What the routine's habit offers me on its screen, the web's rule (`habitShown`): its state while habits are
- * allowed, with its code and the way back, and the switch "Pode virar hábito" (off by default) for who changes the
- * routine where a habit fits it or it has one. Null for nothing at all.
- */
-export function scriptChoices(
-  r: Pick<Routine, "script" | "scriptsAllowed" | "scriptable" | "canManage">,
-): ScriptChoices | null {
-  const shown = habitShown(r);
-  if (!shown) return null;
-  const s = shown.script;
-  return {
-    ...shown,
-    read: s !== null && s.summary !== null,
-    back: !s || !r.canManage || s.status === "retired" ? null : s.status === "shadow" ? "stopTest" : "undo",
-  };
-}
 
 /** A run's script line's icon: done without AI, or tested or handed to the agent. */
 export const runScriptIcon = (mark: RoutineRunScript | undefined): IconName => (doneByScript(mark) ? "bolt" : "code");
@@ -495,7 +455,7 @@ export const emailDraftOf = (r: Routine | undefined): EmailDraft =>
 
 // ── The form ────────────────────────────────────────────────────────────────
 
-export type TriggerKind = "schedule" | "event" | "email" | "webhook" | "connector";
+export type TriggerKind = RoutineTriggerKind;
 
 /** "Email no MillionSend" (ADR 0130): the connection and the inbox's address, sender and subject filters. */
 export interface ConnectorDraft {
@@ -553,6 +513,7 @@ export interface RoutineDraft {
   connector: ConnectorDraft;
   rule: RecurrenceRule;
   active: boolean;
+  scriptsAllowed?: boolean;
   report: RoutineReport;
 }
 
@@ -573,6 +534,7 @@ export function draftOf(r: Routine | undefined, zone: string, today = new Date()
         : { connectionId: "", filter: {} },
     rule: ruleOf(r, zone, today),
     active: r?.active ?? true,
+    ...(r && habitShown(r)?.toggle ? { scriptsAllowed: r.scriptsAllowed } : {}),
     report: r?.report ?? "when_new",
   };
 }
@@ -626,8 +588,8 @@ const minuteOf = (iso: string) => Math.floor(Date.parse(iso) / 60_000);
  */
 export function draftChanges(r: Routine, d: RoutineDraft, savedRule: string, ruleTyped = false): RoutinePatch {
   const patch: RoutinePatch = {};
-  if (d.name.trim() && d.name.trim() !== r.name) patch.name = d.name.trim();
-  if (r.prompt !== null && d.prompt.trim() !== r.prompt) patch.prompt = d.prompt.trim();
+  if (d.name.trim() && d.name.trim() !== r.name.trim()) patch.name = d.name.trim();
+  if (r.prompt !== null && d.prompt.trim() !== r.prompt.trim()) patch.prompt = d.prompt.trim();
   if (d.agentId !== r.agentId) patch.agentId = d.agentId;
   if (d.target !== TARGET_KEEP && d.target !== targetChoice(r.target)) patch.target = draftTarget(d);
   const once = d.rule.freq === "once";
@@ -662,6 +624,8 @@ export function draftChanges(r: Routine, d: RoutineDraft, savedRule: string, rul
   if (triggerChanged) patch.trigger = draftTrigger(d);
   if (d.active !== r.active) patch.active = d.active;
   if (d.report !== r.report) patch.report = d.report;
+  if (d.scriptsAllowed !== undefined && d.scriptsAllowed !== r.scriptsAllowed && habitShown(r)?.toggle)
+    patch.scriptsAllowed = d.scriptsAllowed;
   return patch;
 }
 

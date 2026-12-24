@@ -23,13 +23,15 @@ export function PluginMark({ recipe, size = "md" }: { recipe: PluginRecipe; size
   return <ConnectorIcon def={pluginMark(recipe)} label={pluginName(t, recipe.id)} size={size} />;
 }
 
-/** What a store entry is, beside its name: a plugin goes on one agent, MCP is the workspace's. */
-export function KindTag({ kind }: { kind: "plugin" | "mcp" }) {
+/** The connection type shown beside the app name in the store. */
+export type StoreKind = "plugin" | "mcp" | "computer";
+
+export function KindTag({ kind }: { kind: StoreKind }) {
   const { t } = useTranslation();
   return (
     <span className="store-kind">
-      <Icon name={kind === "plugin" ? "agent" : "plug"} size={14} inline />
-      <span className="store-kind__text">{t(`plugins.kind.${kind}`)}</span>
+      <Icon name={kind === "computer" ? "computer" : kind === "plugin" ? "agent" : "plug"} size={14} inline />
+      <span className="store-kind__text">{kind === "computer" ? t("coding.computer") : t(`plugins.kind.${kind}`)}</span>
     </span>
   );
 }

@@ -904,7 +904,7 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "덤프를 만든 버전이나 그보다 새 버전에 복원하세요.",
+          "덤프를 만든 버전이나 그보다 새 버전에 복원하세요. 원하는 시점으로 복원할 수 있는 연속 백업(`BACKUP_MODE=pitr`, WAL-G 사용)은 아래 전체 가이드를 참고하세요.",
         ],
       },
       {
@@ -1141,6 +1141,50 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
               "다른 앱에서 에이전트 가져오기, 또는 이 워크스페이스 가져가기: **설정\u00a0›\u00a0가져오기와 내보내기**.",
             ],
           },
+        ],
+      },
+    ],
+  },
+  "right-hand": {
+    title: "당신의 오른팔, Lodi",
+    summary: "워크스페이스 전체를 위한 어시스턴트입니다. 말을 건 사람을 위해, 그 사람의 접근 권한으로 일합니다.",
+    sections: [
+      {
+        id: "what",
+        heading: "Lodi란",
+        blocks: [
+          "모든 워크스페이스에는 오른팔인 Lodi가 있습니다. 함께 에이전트를 만들고, 워크스페이스에 대한 질문에 답하고, 대신 일을 처리합니다.",
+          "누구나 Lodi와 자기만의 비공개 채팅을 가집니다.",
+        ],
+      },
+      {
+        id: "access",
+        heading: "누구의 권한으로 일하나요",
+        blocks: [
+          "Lodi는 말을 건 사람의 권한으로만 일하며, 그 이상은 하지 않습니다. 내가 열 수 없는 채널, 앱, 파일은 Lodi도 나를 위해 열 수 없습니다.",
+          "Lodi는 나와의 채팅만 기억합니다. 다른 사람이 Lodi에게 한 말은 그 사람에게만 남습니다.",
+          "관리자가 Lodi에게 준 앱과 데이터베이스는 Lodi와 대화하는 모든 사람에게 작동합니다.",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "채널과 통화에서",
+        blocks: [
+          "Lodi는 채널 멤버가 되지 않으며, 추가할 필요도 없습니다. 어느 채널에서든 @로 멘션하면, 요청한 사람을 위해 그 자리에서 답합니다.",
+          "다른 에이전트처럼 Lodi를 통화에 초대할 수 있습니다.",
+        ],
+      },
+      {
+        id: "ai",
+        heading: "Lodi가 쓰는 AI",
+        blocks: ["내 채팅에서 Lodi는 내가 연결한 AI 플랜이 있으면 그것을 씁니다. 없으면 워크스페이스의 AI를 씁니다."],
+      },
+      {
+        id: "name",
+        heading: "이름",
+        blocks: [
+          "Lodi는 이름과 @가 바뀌지 않아, 앱에서도 WhatsApp 같은 연결된 채팅에서도 모두가 같은 방법으로 Lodi를 찾을 수 있습니다. 예전에 이름을 바꾼 워크스페이스는 그 이름을 유지합니다.",
+          "관리자는 Lodi의 페이지에서 누가 Lodi를 쓸 수 있는지 정합니다.",
         ],
       },
     ],

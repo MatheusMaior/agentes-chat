@@ -125,6 +125,7 @@ export function collectOpenMausBot(options: { dataDir: string }): Collected {
       const lists = (key: string) => (Array.isArray(team[key]) ? (team[key] as unknown[]) : []);
       found.counts.agents = lists("bots").length;
       found.counts.channels = lists("rooms").length;
+      found.counts.routines = lists("routines").length;
     } catch {}
     if (found.entries.length === 0) throw new MigrateError("nothing", "OpenMausBot exported nothing.");
     return found;

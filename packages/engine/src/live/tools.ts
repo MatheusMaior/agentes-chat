@@ -2737,6 +2737,8 @@ const PROVIDER_CAUSES: Record<ImageProviderSaid["cause"], string> = {
   down: "It failed this time. Say so; try once more only if it matters.",
   timeout: "It took too long this time. Say so; try once more only if it matters.",
   unreachable: "It couldn't be reached this time. Say so; try once more only if it matters.",
+  // A call that lists no tools: never this cause, worded for the type alone.
+  too_many_tools: "It refused the request. Say so, with its words.",
   ours: "The server's own key was refused: nothing anyone here can fix. Say so.",
   said: "Say so, with its words. The same request again would fail the same way: change what they point at, or say why it can't be made.",
 };

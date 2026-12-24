@@ -109,7 +109,7 @@ function matches(rule: RecurrenceRule, d: Date, start: Date): boolean {
       }
       const days = rule.byMonthDay?.length ? rule.byMonthDay : [start.getUTCDate()];
       const last = lastDayOfMonth(d);
-      return days.some((n) => (n < 0 ? last + 1 + n : Math.min(n, last)) === d.getUTCDate());
+      return days.some((n) => (n < 0 ? last + 1 + n : n) === d.getUTCDate());
     }
     case "yearly":
       return (

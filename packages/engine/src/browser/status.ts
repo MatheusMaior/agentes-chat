@@ -1,6 +1,7 @@
 import { BROWSER_PROTOCOL } from "@agenteschat/adapters";
-import type { Database } from "@agenteschat/db";
+import { type Database, eq, schema } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
+import { UUID } from "../authority";
 import type { MachineCaller, MachineStatus } from "../machine-hub";
 import { REMOVED_COMPUTER_MESSAGE } from "../machines";
 import { type RunRef, toolMachineId } from "../right-hand-seats";
@@ -35,6 +36,16 @@ export type AgentBrowserStatus =
       detail: string | null;
     };
 
+/** The other computer a run moved its browser to (`agent_runs.browser_machine_id`), or null. */
+export async function runBrowserMachine(db: Database, runId: string | undefined): Promise<string | null> {
+  if (!runId || !UUID.test(runId)) return null;
+  const [row] = await db
+    .select({ machineId: schema.agentRuns.browserMachineId })
+    .from(schema.agentRuns)
+    .where(eq(schema.agentRuns.id, runId));
+  return row?.machineId ?? null;
+}
+
 /**
  * Whether an agent's browser can be offered (ADR 0040 §3): its computer is a
  * connected machine on protocol 12 or later, the person turned the browser
@@ -47,7 +58,7 @@ export async function agentBrowserStatus(
   hub: Pick<MachineCaller, "status"> | undefined,
   orgId: string,
   agentId: string,
-  /** In a mission's thread: the mission's computer (ADR 0029). */
+  /** In a mission's thread: the mission's computer (ADR 0029). Another computer the run moved to comes first. */
   machineOverride?: string | null,
   /** The call behind it: where the right hand's seat for it sits (`toolMachineId`). */
   run?: RunRef,
@@ -60,7 +71,10 @@ export async function agentBrowserStatus(
     detail: null,
   });
   const agent = await getAgentCached(db, orgId, agentId);
-  const machineId = machineOverride ?? (await toolMachineId(db, agent, run));
+  const machineId =
+    (await (run?.browserMachine?.() ?? runBrowserMachine(db, run?.runId))) ??
+    machineOverride ??
+    (await toolMachineId(db, agent, run));
   if (!machineId || !hub) return none("no_machine");
   const status = await hub.status(machineId);
   if (!status || status.orgId !== orgId) return none("machine_removed", machineId);

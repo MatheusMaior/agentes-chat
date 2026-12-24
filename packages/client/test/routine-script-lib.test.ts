@@ -2,7 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import type { Routine, RoutineScript } from "../src/api/types";
-import { doneByScript, habitShown, routineScriptWords, runScriptLine } from "../src/lib/routine-script";
+import {
+  doneByScript,
+  habitShown,
+  habitStatus,
+  routineScriptWords,
+  runScriptLine,
+  scriptChoices,
+} from "../src/lib/routine-script";
 
 /** ADR 0317: a routine's script in words, on its page and on each run. */
 
@@ -27,6 +34,14 @@ const script = (over: Partial<RoutineScript> = {}): RoutineScript => ({
   lastRunAt: null,
   retired: null,
   ...over,
+});
+
+test("the permission shows a single short line, leaving run counts for the history", () => {
+  expect(habitStatus(pt, null, "Lia", "pt-BR")).toBe("Deixe Lia automatizar tarefas repetitivas.");
+  expect(habitStatus(pt, script(), "Lia", "pt-BR")).toBe("Testando um hábito");
+  const active = script({ status: "active", finished: 12, promotedAt: "2026-12-03T12:00:00Z" });
+  expect(habitStatus(pt, active, "Lia", "pt-BR")).toMatch(/^Ativo desde .*3/);
+  expect(habitStatus(en, script({ status: "retired" }), "Lia", "en")).toBe("Back with Lia");
 });
 
 describe("a routine's script on its page", () => {
@@ -99,6 +114,16 @@ describe("what a routine's page shows of its habit", () => {
     });
     // Turned off: no state, whatever went before; the switch says it.
     expect(habitShown(page({ script: testing }))).toEqual({ script: null, toggle: true, allowed: false });
+  });
+
+  test("only the live habit offers actions in the run history, respecting the viewer's access", () => {
+    const record = (over: Partial<Shown>) => scriptChoices(page({ scriptsAllowed: true, script: script(), ...over }));
+    expect(record({})).toMatchObject({ read: true, back: "stopTest" });
+    expect(record({ script: script({ status: "active" }) })).toMatchObject({ read: true, back: "undo" });
+    expect(record({ canManage: false })).toMatchObject({ read: true, back: null, toggle: false });
+    expect(record({ canManage: false, script: script({ summary: null }) })).toMatchObject({ read: false, back: null });
+    expect(record({ script: script({ status: "retired" }) })).toMatchObject({ read: false, back: null });
+    expect(record({ scriptsAllowed: false })).toMatchObject({ script: null, read: false, back: null });
   });
 
   test("nothing where no habit fits; who only reads the routine sees its habit alone, never the switch", () => {

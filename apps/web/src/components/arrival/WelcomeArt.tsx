@@ -86,7 +86,7 @@ export function WelcomeArt({ step, s }: { step: WelcomeStep; s: Scene }) {
 
 /** The team's sky, by day (a computer's wallpaper too). */
 function Sky({ day = 1 }: { day?: number }) {
-  const options = useMemo(() => teamSky(day, 0), [day]);
+  const options = useMemo(() => teamSky(day), [day]);
   return (
     <div className="team-scene wiz-sky">
       <PixelSky options={options} />

@@ -36,6 +36,15 @@ description = "A made-up Stripe-shaped key in an onboarding test, in one past co
 targetRules = ["stripe-access-token"]
 commits = ["4ab7eabf182cbd7da2e1cf0fad078b0dcfcd87c0"]
 
+# A test's made-up key in a website label (an option to Jev must never carry it) had a Stripe secret key's shape
+# ("sk_live_" and twenty capitals in order), in one commit of the CAPTCHA decision's branch. History stays as it is, so
+# that commit is allowed for this rule only; the test now uses a password in no provider's format, and a real key in
+# any other commit still fails the scan.
+[[allowlists]]
+description = "A made-up Stripe-shaped key in the CAPTCHA decision's test, in one past commit"
+targetRules = ["stripe-access-token"]
+commits = ["d4f9eaffed883ff5cb10093e550b7310b6ad2331"]
+
 # A test's made-up private keys (a run nobody is behind must never send a credential) once sat close enough
 # that the private-key rule read them as one key, in a commit already on main. History stays as it is, so
 # that commit is allowed for this rule only; a real key in any other commit still fails the scan.

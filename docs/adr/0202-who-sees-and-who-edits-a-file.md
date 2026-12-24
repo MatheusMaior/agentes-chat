@@ -1,6 +1,6 @@
 # 0202. Who sees and who edits a file: people, roles and agents
 
-- Status: Accepted (built)
+- Status: Accepted (built). Amended 2026-12-19: §5 (a file naming an agent reaches a run nobody is behind, where everyone who reads its answer sees the file)
 - Date: 2026-11-18
 - Extends: 0157 (who sees a file), 0196 (live files), 0199 (a file's conversation), 0200 (documents)
 - Amends: 0157 (Compartilhar sets a level per row, not only who sees), 0196 ("whoever reads a live file edits it" now
@@ -57,6 +57,10 @@ itself reached every agent.
    `agent_base` `none` closes the file to every other agent, which neither opens it nor finds it in lists and search
    (`artifactScope`); otherwise the base applies to every agent for a Drive file and to the agents where it lives for
    a conversation's file. An agent elsewhere, asked by someone who reads a conversation's file, reads it, never edits.
+   *Amended 2026-12-19:* naming an agent is also a reach of its own where nobody is behind the run (a routine's,
+   work scheduled for later), only while everyone who reads where the run answers sees the file already
+   (`namedWhereSeen`, by `readersSee`), and never where no person reads the answer (a routine's room with no report,
+   an agents' DM). It still widens nobody: those readers see the file anyway. See ADR 0053 §2.
 6. **Who changes it.** `PUT …/artifacts/{id}/access` (`setFileAccess`): someone who reads the file where it lives and
    edits it; for a Drive file, its maker or an administrator. Others get 403 `artifact.sharing_forbidden`, and the
    apps show them the list as it is, read-only. Levels outside the three are 400 `artifact.access_invalid`; people,

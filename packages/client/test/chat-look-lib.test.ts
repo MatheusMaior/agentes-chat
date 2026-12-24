@@ -95,7 +95,11 @@ test("the first unread message is past the read mark and not mine", () => {
 test("opened with an unread reply in a thread and nothing new at the end: the thread's root to bring into view", () => {
   const ada = { type: "agent" as const, id: "ada" };
   const me = { type: "person" as const, id: "me" };
-  const list = [said("root", ada, "2026-11-01T10:00:00.000Z"), said("mine", me, "2026-11-05T10:00:00.000Z")];
+  const list = [
+    said("root", ada, "2026-11-01T10:00:00.000Z"),
+    said("other", ada, "2026-11-02T10:00:00.000Z"),
+    said("mine", me, "2026-11-05T10:00:00.000Z"),
+  ];
   const thread = (id: string, author: typeof ada | typeof me, createdAt: string) => ({
     id,
     lastMessage: { author, excerpt: "", createdAt },
@@ -117,4 +121,14 @@ test("opened with an unread reply in a thread and nothing new at the end: the th
   // Something new in the conversation itself: the end has it.
   const withNew = [...list, said("new", ada, "2026-11-05T12:30:00.000Z")];
   expect(unreadThreadRootId(withNew, [thread("root", ada, "2026-11-05T12:00:00.000Z")], read, "me")).toBeNull();
+  // A new reply under a root older than the latest page: the conversation opens at its end.
+  expect(unreadThreadRootId(list, [thread("weeks-old", ada, "2026-11-05T12:00:00.000Z")], read, "me")).toBeNull();
+  expect(
+    unreadThreadRootId(
+      list,
+      [thread("weeks-old", ada, "2026-11-05T13:00:00.000Z"), thread("root", ada, "2026-11-05T12:00:00.000Z")],
+      read,
+      "me",
+    ),
+  ).toBe("root");
 });

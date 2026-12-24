@@ -28,6 +28,7 @@ import {
   smoothPath,
 } from "../sky/chart";
 import { parseColor } from "../sky/math";
+import type { WidgetColor } from "./tiles";
 
 /** Paints cells (one canvas pixel each, drawn at `CHART_CELL` points) in the color `tone(value)` gives. */
 export function paintCells(
@@ -213,8 +214,8 @@ export function DitherLine({
   className,
 }: {
   values: readonly number[];
-  /** An agent color, as `AgentAvatar` takes it. */
-  color: string;
+  /** An agent color, as `AgentAvatar` takes it, or a look's pair (ADR 0324). */
+  color: WidgetColor;
   height: number;
   bleed?: boolean;
   dot?: boolean;

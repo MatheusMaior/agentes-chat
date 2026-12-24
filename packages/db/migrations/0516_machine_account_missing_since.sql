@@ -1,0 +1,1 @@
+ALTER TABLE "machine_accounts" ADD COLUMN "missing_since" timestamp with time zone;

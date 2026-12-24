@@ -125,7 +125,7 @@ async function reports(run: AgentRun, body: string) {
     channelId: run.channelId,
     author: { type: "agent", agentId: run.agentId, runId: run.id, hop: run.hop },
     body,
-    meta: { workEnd: { id: run.workId, status: "done" } },
+    meta: { workEnd: { id: run.workId, status: "done" }, toAgent: f.agent.id },
   });
   await f.db
     .update(schema.agentRuns)
@@ -185,6 +185,19 @@ describe("work handed to another agent reports where the person asked (F1)", () 
     expect(out).toMatchObject({
       output: { content: expect.stringContaining("you are not woken to relay what comes of it") },
     });
+  });
+
+  test("the helper is told its report goes to the person as-is: written to them, in their language", async () => {
+    f = await setup({ askAgent: true });
+    const atlas = await addAgent("Atlas");
+    const dev = await devRun("@dev get the report ready");
+    await tell(dev, "@atlas", "Build the October sales report.");
+    const [c] = await consultations();
+    const context = await buildRunContext(f.db, await runOf(c?.targetRunId), atlas, { maxMessages: 10 });
+    const system = systemText(context.system);
+    expect(system).toContain("your last message is your report, posted as-is as your own message where");
+    expect(system).toContain("in their language, never as a note to that agent");
+    expect(system).not.toContain("which relays it to");
   });
 
   test("a run a note only joined never becomes a handed work, even through work_in_background", async () => {
@@ -309,6 +322,8 @@ describe("work handed to another agent reports where the person asked (F1)", () 
       .where(eq(schema.messages.id, w?.resultMessageId ?? ""));
     expect(copy).toMatchObject({ channelId: f.general.id, body: said.body, agentRunId: run.id });
     expect(copy?.meta.handedReport).toEqual({ fromMessageId: said.id });
+    // Written to the person: not folded as words to another agent.
+    expect(copy?.meta).not.toHaveProperty("toAgent");
     const issue = await getIssue(f.db, { type: "person", userId: f.owner.id }, f.org.id, { id: issueId });
     expect(issue.status).toBe("done");
     expect(issue.backgroundWork?.result).toEqual({ text: "Report saved in Drive.", messageId: copy?.id ?? "" });
@@ -391,6 +406,8 @@ describe("a helper waiting on something slow comes back where the person asked, 
       (m) => (m.meta.notice as { kind?: string } | undefined)?.kind === "follow_up",
     );
     expect(line).toMatchObject({ channelId: f.general.id, threadId: null, authorAgentId: atlas.id });
+    // It answers the agent that handed the work: past the stretch's run limit it is held like any wake between agents.
+    expect((line?.meta.notice as { refs?: { own?: string } } | undefined)?.refs?.own).toBeUndefined();
     // People see it where they read, and the helper's promise is kept: no nudge to wait in its turn.
     expect((await pendingReturns(f.db, f.owner.id, f.org.id)).map((r) => r.messageId)).toEqual([line?.id ?? ""]);
     expect((await runReturns(f.db, await runOf(run.id))).map((r) => r.id)).toEqual([line?.id ?? ""]);
@@ -411,6 +428,7 @@ describe("a helper waiting on something slow comes back where the person asked, 
     // At its time it wakes in the person's conversation, not in the agents' DM.
     const woke = await wakeFollowUp({ db: f.db, pubsub: f.pubsub }, f.org.id, line?.id ?? "");
     expect(woke).toMatchObject({ channelId: f.general.id, authorAgentId: atlas.id });
+    expect((woke?.meta.notice as { refs?: { own?: string } } | undefined)?.refs?.own).toBeUndefined();
     const fresh = (await f.db.select().from(schema.agentRuns)).filter((r) => r.agentId === atlas.id && r.id !== run.id);
     expect(fresh.map((r) => r.channelId)).toEqual([f.general.id]);
   });
@@ -487,56 +505,72 @@ describe("the person who asked for a work reaches it from any conversation they 
   });
 });
 
-describe("a background work's card counts one reply per question or hand-off", () => {
-  for (const tool of ["ask_agent", "tell_agent"] as const)
-    test(`one ${tool} inside background work: its helper's updates, report and notice count once`, async () => {
-      f = await setup({ askAgent: true });
-      await addAgent("Atlas");
-      const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
-      const first = await devRun("Get the report ready", dm.id);
-      const moved = await moveToBackground({ db: f.db, pubsub: f.pubsub }, first.id, { how: "agent", title: "Report" });
-      const card = moved?.anchor.id ?? "";
-      const ask = async (words: string) => {
-        const input = tool === "ask_agent" ? { agent: "@atlas", question: words } : { agent: "@atlas", message: words };
-        await f.tools?.invoke(ctxOf(await runOf(first.id)), {
-          toolUseId: `tu_${crypto.randomUUID()}`,
-          name: tool,
-          input,
+for (const legacy of [false, true])
+  describe(`a ${legacy ? "legacy threaded" : "flat"} work counts a helper once`, () => {
+    for (const tool of ["ask_agent", "tell_agent"] as const)
+      test(`one ${tool} inside background work: its helper's updates, report and notice count once`, async () => {
+        f = await setup({ askAgent: true });
+        await addAgent("Atlas");
+        const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+        const first = await devRun("Get the report ready", dm.id);
+        const moved = await moveToBackground({ db: f.db, pubsub: f.pubsub }, first.id, {
+          how: "agent",
+          title: "Report",
         });
-        const c = (await consultations()).at(-1);
-        // A question its helper takes to the background, as a hand-off is from the start.
-        if (tool === "ask_agent")
-          await moveToBackground({ db: f.db, pubsub: f.pubsub }, c?.targetRunId ?? "", {
-            how: "auto",
-            title: "Orders",
-          });
-        const run = await runOf(c?.targetRunId);
-        for (const [i, text] of ["Pulled the orders.", "Matched the refunds."].entries()) {
-          const at = new Date(Date.now() + i * 10 * 60_000);
-          expect(await postWorkUpdate({ db: f.db }, run.id, { text }, at)).toMatchObject({ ok: true });
+        if (!moved) throw new Error("no work");
+        const card = moved.anchor.id;
+        if (legacy) {
+          await f.db.update(schema.agentWorks).set({ ownThread: true }).where(eq(schema.agentWorks.id, moved.work.id));
+          await f.db.update(schema.agentRuns).set({ threadRootId: card }).where(eq(schema.agentRuns.id, first.id));
+          await f.db.insert(schema.threads).values({ orgId: f.org.id, channelId: dm.id, rootMessageId: card });
         }
-        return run;
-      };
-      const count = async () => {
-        const { threads } = await listThreads(f.db, f.owner.id, { orgId: f.org.id, channelId: dm.id });
-        const n = threads.find((x) => x.id === card)?.replyCount;
-        const top = await listMessages(f.db, f.owner.id, f.org.id, dm.id, { includeReplies: true });
-        expect(top.find((m) => m.id === card)?.replies?.count).toBe(n);
-        // The DM and the card's thread both carry the helper's works: the same rows in either.
-        const inside = await listMessages(f.db, f.owner.id, f.org.id, dm.id, { threadId: card });
-        for (const list of [top, inside]) expect(list.flatMap((m) => m.handedWorks ?? [])).toHaveLength(n ?? 0);
-        return n;
-      };
-      const run = await ask("Which orders are in?");
-      expect(await count()).toBe(1);
-      await f.db.update(schema.agentRuns).set({ status: "running" }).where(eq(schema.agentRuns.id, run.id));
-      await reports(await runOf(run.id), "1,284 orders.");
-      expect(await count()).toBe(1);
-      // A second real one to the same agent is another.
-      await ask("And the refunds?");
-      expect(await count()).toBe(2);
-    });
-});
+        const ask = async (words: string) => {
+          const input =
+            tool === "ask_agent" ? { agent: "@atlas", question: words } : { agent: "@atlas", message: words };
+          await f.tools?.invoke(ctxOf(await runOf(first.id)), {
+            toolUseId: `tu_${crypto.randomUUID()}`,
+            name: tool,
+            input,
+          });
+          const c = (await consultations()).at(-1);
+          // A question its helper takes to the background, as a hand-off is from the start.
+          if (tool === "ask_agent")
+            await moveToBackground({ db: f.db, pubsub: f.pubsub }, c?.targetRunId ?? "", {
+              how: "auto",
+              title: "Orders",
+            });
+          const run = await runOf(c?.targetRunId);
+          for (const [i, text] of ["Pulled the orders.", "Matched the refunds."].entries()) {
+            const at = new Date(Date.now() + i * 10 * 60_000);
+            expect(await postWorkUpdate({ db: f.db }, run.id, { text }, at)).toMatchObject({ ok: true });
+          }
+          return run;
+        };
+        const count = async () => {
+          const { threads } = await listThreads(f.db, f.owner.id, { orgId: f.org.id, channelId: dm.id });
+          const n = threads.find((x) => x.id === card)?.replyCount;
+          const top = await listMessages(f.db, f.owner.id, f.org.id, dm.id, { includeReplies: true });
+          if (!legacy) {
+            expect(n).toBeUndefined();
+            expect(top.find((m) => m.id === card)?.replies?.count).toBe(0);
+            return top.flatMap((m) => m.handedWorks ?? []).length;
+          }
+          expect(top.find((m) => m.id === card)?.replies?.count).toBe(n);
+          // The DM and the card's thread both carry the helper's works: the same rows in either.
+          const inside = await listMessages(f.db, f.owner.id, f.org.id, dm.id, { threadId: card });
+          for (const list of [top, inside]) expect(list.flatMap((m) => m.handedWorks ?? [])).toHaveLength(n ?? 0);
+          return n;
+        };
+        const run = await ask("Which orders are in?");
+        expect(await count()).toBe(1);
+        await f.db.update(schema.agentRuns).set({ status: "running" }).where(eq(schema.agentRuns.id, run.id));
+        await reports(await runOf(run.id), "1,284 orders.");
+        expect(await count()).toBe(1);
+        // A second real one to the same agent is another.
+        await ask("And the refunds?");
+        expect(await count()).toBe(2);
+      });
+  });
 
 describe("the agent that handed it goes on when a step of its own waits on the result", () => {
   /** The delegate's reply matters to the sender; `next` is the judge's reading of whether the sender goes on. */
@@ -962,7 +996,7 @@ describe("the channel's responsible agent gets the turn when work a person asked
     expect(systemText(context.system)).toContain(WHY_GOING_ON);
   });
 
-  test("not when the judge reads no step, the lead waits to be mentioned, or people can continue that end", async () => {
+  test("not when the judge reads no step, or the lead waits to be mentioned", async () => {
     f = await setup({ judge: judging(0.1) });
     const first = await ownWorkEnds();
     expect(await tellChannelLead(leadDeps(), f.org.id, { workId: first.work.id, runId: first.run.id })).toBeNull();
@@ -976,15 +1010,6 @@ describe("the channel's responsible agent gets the turn when work a person asked
     expect(
       await tellChannelLead(leadDeps(), f.org.id, { workId: mentioned.work.id, runId: mentioned.run.id }),
     ).toBeNull();
-    await f.close();
-    f = await setup({ judge: judging(0.9) });
-    const cut = await ownWorkEnds();
-    // Its step limit cut it short: Continuar goes on from that reply.
-    await f.db
-      .update(schema.messages)
-      .set({ meta: { ...cut.said.meta, stepLimit: true } })
-      .where(eq(schema.messages.id, cut.said.id));
-    expect(await tellChannelLead(leadDeps(), f.org.id, { workId: cut.work.id, runId: cut.run.id })).toBeNull();
   });
 
   test("work handed off queues nothing: it goes back to the agent that handed it", async () => {

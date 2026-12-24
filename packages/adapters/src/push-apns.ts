@@ -1,4 +1,5 @@
 import { type ClientHttp2Session, connect, constants } from "node:http2";
+import { pemToDer } from "./google-token";
 import {
   type ApnsTarget,
   type LiveActivityChannelResult,
@@ -8,7 +9,6 @@ import {
   type PushSender,
   pushFromOf,
 } from "./push";
-import { pemToDer } from "./push-fcm";
 import { base64url, mapLimit } from "./push-util";
 
 /**
@@ -92,7 +92,7 @@ export const APNS_GROUP_ID = /^[A-Za-z0-9:._-]{1,64}$/;
  * which may be minutes later. A quiet message (ADR 0071, addendum of 2026-12-07) is the exception: no sound, no
  * banner, the screen left dark, and priority 5, since nobody waits on it. `thread-id` groups a conversation's
  * notifications; `apns-collapse-id` makes a later push of the same notification replace this one. A day's
- * expiration, so a phone that was away still gets it.
+ * expiration, so a phone that was away still gets it, unless the message says its own (`ttlSeconds`).
  *
  * A push from someone (`from`, ADR 0071, addendum of 2026-12-10) carries them beside `body`, with `mutable-content`:
  * the app's notification service extension draws their face and presents the push as their message.
@@ -106,7 +106,7 @@ export function apnsRequest(m: PushMessage, topic: string, now = Date.now()) {
       "apns-topic": topic,
       "apns-push-type": "alert",
       "apns-priority": m.quiet ? "5" : "10",
-      "apns-expiration": String(Math.floor(now / 1000) + APNS_TTL_SECONDS),
+      "apns-expiration": String(Math.floor(now / 1000) + (m.ttlSeconds ?? APNS_TTL_SECONDS)),
       ...(collapse ? { "apns-collapse-id": collapse } : {}),
       "content-type": "application/json",
     } as Record<string, string>,

@@ -1,7 +1,7 @@
 import type { ComputerBrain, MachineOutage, MachineOutages, OutageTarget } from "@agenteschat/client";
 import { useMachineOutages, useMachines, useMoveAgents } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
-import { maintenanceLine, maintenanceNamed, maintenanceOf } from "@agenteschat/client/lib/computer-maintenance";
+import { maintenanceNamed, maintenanceOf } from "@agenteschat/client/lib/computer-maintenance";
 import { awayText } from "@agenteschat/client/lib/computer-queue";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames, timeAgo } from "@agenteschat/client/lib/format";
@@ -76,7 +76,9 @@ export function OutageNotices() {
       return kept;
     });
   }, [outages.data, liveKeys]);
-  const shown = list.filter((o) => o.agents.length > 0 && !dismissed.includes(outageKey(o)));
+  // Work we do on a computer (an update, a restart, a move) has no notice: it comes back by itself, and its agents' rows
+  // and held tasks already say they wait for it.
+  const shown = list.filter((o) => o.agents.length > 0 && !maintenanceOf(o) && !dismissed.includes(outageKey(o)));
   if (!manage || shown.length === 0 || !outages.data) return null;
   const dismiss = (o: MachineOutage) => {
     const next = [...dismissed, outageKey(o)];
@@ -119,9 +121,8 @@ function OutageNotice({
     o.agents.map((a) => a.name),
     t,
   );
-  const away = maintenanceOf(o);
   const sub = [
-    cloud && !away ? t("outage.cloudSub") : null,
+    cloud ? t("outage.cloudSub") : null,
     t("outage.waitFor", { count: o.agents.length, names }),
     o.waitingRuns > 0 ? t("outage.stopped", { count: o.waitingRuns }) : null,
   ]
@@ -134,11 +135,9 @@ function OutageNotice({
         <b>
           {here
             ? t("machines.thisMac.outageTitle", { ago: timeAgo(t, o.offlineSince, now) })
-            : away
-              ? maintenanceLine(t, away)
-              : cloud
-                ? t("outage.titleCloud", { name: o.name, ago: timeAgo(t, o.offlineSince, now) })
-                : t("outage.title", { name: o.name, ago: timeAgo(t, o.offlineSince, now) })}
+            : cloud
+              ? t("outage.titleCloud", { name: o.name, ago: timeAgo(t, o.offlineSince, now) })
+              : t("outage.title", { name: o.name, ago: timeAgo(t, o.offlineSince, now) })}
         </b>
         <span>{sub}</span>
       </span>
@@ -255,7 +254,10 @@ export function SwitchComputerDialog({
           const signIn = plans.signIn;
           const action =
             signIn && connect
-              ? { label: t("outage.done.signIn", { name: targetName }), run: () => connect.open(signIn) }
+              ? {
+                  label: t("outage.done.signIn", { name: targetName }),
+                  run: () => connect.open({ account: true, start: signIn.plan, agentIds: signIn.agentIds }),
+                }
               : undefined;
           toast.show(text, r.moved.length > 0 ? "info" : "error", action, detail || undefined);
           onOpenChange(false);

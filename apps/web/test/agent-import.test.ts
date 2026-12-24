@@ -237,6 +237,49 @@ describe("OpenMausBot", () => {
     expect(left(b, "model")).toEqual(["openai/gpt-imaginary-1"]);
   });
 
+  test("the team file: its routines come paused, and one with no bot or schedule we can say stays behind", () => {
+    const team = [
+      "version: 1",
+      "bots:",
+      "  - name: Room Lead",
+      "routines:",
+      "  - name: Weekly triage",
+      "    bot: room lead",
+      "    schedule: { type: cron, expression: '45 8 * * 3', timeZone: Europe/Madrid }",
+      "    prompt: { file: prompts/triage.md }",
+      "    enabled: true",
+      "    sameConversation: true",
+      "    timeoutMinutes: 30",
+      "  - name: Orphan",
+      "    bot: Nobody",
+      "    schedule: { type: cron, expression: '0 9 * * *', timeZone: UTC }",
+      "    prompt: Say hello.",
+      "  - name: Broken",
+      "    bot: Room Lead",
+      "    schedule: { type: cron, expression: soon, timeZone: UTC }",
+      "    prompt: Say hello.",
+      "",
+    ].join("\n");
+    const files = [
+      { name: "openmausbot/team.yaml", text: team },
+      { name: "openmausbot/prompts/triage.md", text: "Sort the new requests.\n" },
+    ];
+    expect(detectSource(files)).toBe("openmausbot");
+    const b = parseImport(files);
+    expect(b.routines).toEqual([
+      {
+        key: "weekly-triage",
+        name: "Weekly triage",
+        agent: "room-lead",
+        prompt: "Sort the new requests.",
+        channel: null,
+        trigger: { cron: "45 8 * * 3", timezone: "Europe/Madrid" },
+        paused: true,
+      },
+    ]);
+    expect(left(b, "routine")).toEqual(["Orphan (Nobody)", "Broken (Room Lead)"]);
+  });
+
   test("the team file: approval modes, the working folder and the MCP servers the runner listed by name", () => {
     const team = [
       "version: 1",

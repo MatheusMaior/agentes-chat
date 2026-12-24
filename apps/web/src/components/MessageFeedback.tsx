@@ -1,7 +1,7 @@
 import { useCorrectMessage } from "@agenteschat/client";
 import { formatInt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { Button, Dialog, DialogBody, DialogFooter, Field, Locked, Textarea } from "@agenteschat/ui";
+import { Button, Dialog, DialogBody, DialogFooter, Field, Locked, MessageBarTime, Textarea } from "@agenteschat/ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useToast } from "@/lib/toast";
@@ -43,6 +43,7 @@ export function MessageFeedback({
         aria-label={t("channel.actions", { name: agentName })}
         data-open={correcting ?? false}
       >
+        <MessageBarTime />
         <ReactButton reactions={reactions} />
         {quick}
         <Button

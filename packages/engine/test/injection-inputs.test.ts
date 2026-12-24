@@ -676,7 +676,10 @@ describe("the system prompt", () => {
     await w.say("@ari oi");
     await w.settle();
     const [prompt] = w.prompts("ari");
-    const block = prompt?.slice(prompt.indexOf("# How to reply"), prompt.indexOf("- Reply in the language"));
+    const block = prompt?.slice(
+      prompt.indexOf("# How to reply"),
+      prompt.indexOf("- If your instructions say which language"),
+    );
     expect(block).toMatchSnapshot();
   });
 });

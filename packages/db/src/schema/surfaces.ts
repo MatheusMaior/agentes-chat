@@ -36,6 +36,8 @@ export const surfaceLinks = pgTable(
     /** What the surface shows of the sender (a number, a handle). Shown only, never looked up by. */
     display: text(),
     profileName: text(),
+    /** The sender's picture there (`https://`, at most 500 characters), as the surface's service sent it. Shown only. */
+    avatarUrl: text(),
     status: text().$type<"pending" | "active">().notNull(),
     orgId: uuid().references(() => organizations.id, { onDelete: "set null" }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -129,6 +131,12 @@ export const surfaceCalls = pgTable(
     userId: text(),
     orgId: uuid(),
     externalHash: text(),
+    /**
+     * A posted message of a sender with several places (ADR 0326): `judge` when the judge picked where it went (the
+     * current place or another), `current` when it stayed where the sender was. `switched`: the judge moved it, and the sender, to another place.
+     */
+    routedBy: text().$type<"judge" | "current">(),
+    switched: boolean(),
   },
   (t) => [index().on(t.at)],
 );

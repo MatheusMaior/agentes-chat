@@ -4,8 +4,8 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { addKey, chooseAi } from "./ai-picker";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
-import { pick } from "./new-agent-flow";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -16,24 +16,40 @@ const click = async (el: Element) => {
 };
 const type = (el: Element, value: string) => act(async () => fireEvent.change(el, { target: { value } }));
 
-describe("Outro provedor in Settings › Chaves de IA", () => {
+/** An endpoint the workspace has already. */
+const SAVED = {
+  id: "cred-gw",
+  provider: "custom",
+  label: "OpenGateway",
+  keyHint: "4567",
+  endpoint: { style: "openai" as const, baseURL: "https://gw.example/v1", models: [{ id: "m-1" }] },
+  createdAt: "2026-11-01T10:00:00.000Z",
+  revokedAt: null,
+};
+
+describe("Outro provedor in Adicionar IA", () => {
+  /** "Adicionar IA" › Chave de API, on "Outro provedor". */
+  const openForm = async (state = seedState()) => {
+    const api = createFakeApi(state);
+    await renderApp(`/org/${ORG_ID}/settings/keys`, { api });
+    await settle(5);
+    const add = await addKey();
+    await chooseAi(add, "Outro provedor", true);
+    return { add, api };
+  };
+
   test("named, its models fetched and typed, prices on one, saved and tested: each model's result shows", async () => {
     const state = seedState({
-      endpointList: { baseURL: "https://gw.example/v1", models: [{ id: "llama-4" }, { id: "qwen-3" }] },
+      endpointList: { baseURL: "https://gw.example/v1", models: [{ id: "llama-4", images: true }, { id: "qwen-3" }] },
       endpointChecks: { "qwen-3": { model: "qwen-3", check: "no_tools" } },
     });
-    await renderApp(`/org/${ORG_ID}/settings/keys`, { api: createFakeApi(state) });
-    await settle(5);
-    const keys = screen().getByRole("region", { name: "Chaves de API" });
-    await click(within(keys).getByRole("button", { name: "Adicionar chave" }));
-    const add = screen().getByRole("dialog", { name: "Adicionar chave de API" });
-    await pick(within(add).getByRole("combobox", { name: "Provedor" }), /Outro provedor/);
-
-    const save = () => within(add).getByRole("button", { name: "Salvar e testar" });
-    expect(save().hasAttribute("disabled")).toBe(true);
+    const { add } = await openForm(state);
+    // Its save comes up once there is something to save, never greyed before.
+    const save = () => within(add).queryByRole("button", { name: "Salvar e testar" });
+    expect(save()).toBeNull();
     await type(within(add).getByLabelText("Nome"), "OpenGateway");
     await type(within(add).getByLabelText("Endereço"), "https://gw.example/v1/");
-    await type(within(add).getByLabelText("Chave de API"), "gw-key-1234567");
+    await type(within(add).getByLabelText("Chave de API", { selector: "input" }), "gw-key-1234567");
     await click(within(add).getByRole("button", { name: "Buscar modelos" }));
     expect(state.calls.find((c) => c.method === "agents.endpointModels")?.args[1]).toMatchObject({
       style: "openai",
@@ -41,15 +57,19 @@ describe("Outro provedor in Settings › Chaves de IA", () => {
       apiKey: "[redacted]",
     });
     // Listed models start off: nothing to save yet.
-    expect(save().hasAttribute("disabled")).toBe(true);
+    expect(save()).toBeNull();
     await click(within(add).getByRole("checkbox", { name: "llama-4" }));
     await type(within(add).getByLabelText("llama-4: preço de entrada"), "1");
     expect(add.textContent).toContain("Preencha entrada e saída, ou nenhum dos dois.");
     await type(within(add).getByLabelText("llama-4: preço de saída"), "2,5");
+    // The list said it reads pictures: on already, with an ⓘ that says what it does.
+    const reads = within(add).getByRole("checkbox", { name: "llama-4 lê imagens" });
+    expect(reads.getAttribute("aria-checked")).toBe("true");
+    expect(within(add).getAllByRole("button", { name: "Sobre Lê imagens" })).toHaveLength(1);
     await type(within(add).getByLabelText("Adicionar um modelo"), "qwen-3");
     await click(within(add).getByRole("button", { name: "Adicionar" }));
     expect(add.textContent).toContain("Um modelo sem preço não custa nada nos orçamentos");
-    await click(save());
+    await click(save() as Element);
     await settle(4);
 
     expect(state.calls.find((c) => c.method === "agents.addCredential")?.args[1]).toEqual({
@@ -59,41 +79,26 @@ describe("Outro provedor in Settings › Chaves de IA", () => {
       endpoint: {
         style: "openai",
         baseURL: "https://gw.example/v1",
-        models: [{ id: "llama-4", prices: { input: 1, output: 2.5 } }, { id: "qwen-3" }],
+        models: [
+          { id: "llama-4", prices: { input: 1, output: 2.5 }, images: true },
+          { id: "qwen-3", images: false },
+        ],
       },
     });
     expect(add.textContent).toContain("llama-4 · Funciona, com ferramentas");
     expect(add.textContent).toContain("qwen-3 · Responde, mas não usou ferramenta.");
+    // Read, then who uses it, as any AI added.
     await click(within(add).getByRole("button", { name: "Concluir" }));
-    expect(screen().queryByRole("dialog", { name: "Adicionar chave de API" })).toBeNull();
+    await settle(4);
+    expect(within(add).getByRole("heading", { name: "Quem usa OpenGateway?" })).toBeTruthy();
   });
 
-  const openForm = async (state = seedState()) => {
-    const api = createFakeApi(state);
-    await renderApp(`/org/${ORG_ID}/settings/keys`, { api });
-    await settle(5);
-    const keys = screen().getByRole("region", { name: "Chaves de API" });
-    await click(within(keys).getByRole("button", { name: "Adicionar chave" }));
-    const add = screen().getByRole("dialog", { name: "Adicionar chave de API" });
-    await pick(within(add).getByRole("combobox", { name: "Provedor" }), /Outro provedor/);
-    return { add, api };
-  };
-
   test("the same endpoint and key saved again: the saved one is updated, and the results say so", async () => {
-    const saved = {
-      id: "cred-gw",
-      provider: "custom",
-      label: "OpenGateway",
-      keyHint: "4567",
-      endpoint: { style: "openai" as const, baseURL: "https://gw.example/v1", models: [{ id: "m-1" }] },
-      createdAt: "2026-11-01T10:00:00.000Z",
-      revokedAt: null,
-    };
-    const state = seedState({ credentials: [saved] });
+    const state = seedState({ credentials: [SAVED] });
     const { add } = await openForm(state);
     await type(within(add).getByLabelText("Nome"), "OpenGateway");
     await type(within(add).getByLabelText("Endereço"), "https://gw.example/v1");
-    await type(within(add).getByLabelText("Chave de API"), "gw-key-1234567");
+    await type(within(add).getByLabelText("Chave de API", { selector: "input" }), "gw-key-1234567");
     await type(within(add).getByLabelText("Adicionar um modelo"), "m-1");
     await click(within(add).getByRole("button", { name: "Adicionar" }));
     await click(within(add).getByRole("button", { name: "Salvar e testar" }));
@@ -101,20 +106,35 @@ describe("Outro provedor in Settings › Chaves de IA", () => {
     expect(state.credentials.map((c) => c.id)).toEqual(["cred-gw"]);
   });
 
-  test("laid out as a dialog: its fields in the body, Buscar modelos on the label's line, Cancelar then the save in the footer", async () => {
+  test("its parts: the provider's mark, the API as a field, Buscar modelos on the label's line, the + inside the field", async () => {
     const { add } = await openForm();
-    const body = add.querySelector(".ac-dialog__body") as HTMLElement;
-    expect(body.querySelector(".ac-brand__initial")).toBeNull();
-    expect(body.querySelector('.ac-brand[data-mark="custom"]')).not.toBeNull();
-    expect(within(body).getByRole("radiogroup", { name: "API" }).closest(".ac-field")).not.toBeNull();
-    const fetch = within(body).getByRole("button", { name: "Buscar modelos" });
+    expect(add.querySelector(".ac-brand__initial")).toBeNull();
+    expect(add.querySelector('.ac-brand[data-mark="custom"]')).not.toBeNull();
+    expect(within(add).getByRole("radiogroup", { name: "API" }).closest(".ac-field")).not.toBeNull();
+    const fetch = within(add).getByRole("button", { name: "Buscar modelos" });
     expect(fetch.closest(".ac-field__label-row")?.textContent).toContain("Adicionar um modelo");
     expect(fetch.className).not.toContain("ac-btn");
-    expect(within(body).getByRole("button", { name: "Adicionar" }).closest(".ac-input-affix")).not.toBeNull();
-    const foot = add.querySelector(".ac-dialog__foot") as HTMLElement;
-    expect([...foot.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Cancelar", "Salvar e testar"]);
+    expect(within(add).getByRole("button", { name: "Adicionar" }).closest(".ac-input-affix")).not.toBeNull();
+  });
+
+  test("a saved one's models, from its row's ⋯: a dialog with Cancelar then the save in its footer", async () => {
+    const api = createFakeApi(seedState({ credentials: [SAVED] }));
+    await renderApp(`/org/${ORG_ID}/settings/keys`, { api });
+    await settle(5);
+    const more = screen().getByRole("button", { name: "Ações de OpenGateway" });
+    more.focus();
+    await act(async () => fireEvent.keyDown(more, { key: "Enter" }));
+    await settle(2);
+    await click(within(screen().getByRole("menu")).getByRole("menuitem", { name: "Modelos" }));
+    const models = screen().getByRole("dialog", { name: "Modelos de OpenGateway" });
+    expect(within(models).getByRole("checkbox", { name: "m-1" }).getAttribute("aria-checked")).toBe("true");
+    const foot = models.querySelector(".ac-dialog__foot") as HTMLElement;
+    expect([...foot.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "Cancelar",
+      "Salvar e testar de novo",
+    ]);
     await click(within(foot).getByRole("button", { name: "Cancelar" }));
-    expect(screen().queryByRole("dialog", { name: "Adicionar chave de API" })).toBeNull();
+    expect(screen().queryByRole("dialog")).toBeNull();
   });
 
   test("by keyboard: Enter adds without saving, the + and a × leave the focus in the field, Buscar modelos comes before it", async () => {
@@ -130,7 +150,7 @@ describe("Outro provedor in Settings › Chaves de IA", () => {
     await act(async () => fireEvent.keyDown(typed, { key: "Enter" }));
     await settle();
     expect(saves).toBe(0);
-    expect(screen().queryByRole("dialog", { name: "Adicionar chave de API" })).not.toBeNull();
+    expect(add.isConnected).toBe(true);
     expect(within(add).queryByRole("checkbox", { name: "llama-4" })).not.toBeNull();
 
     await type(typed, "qwen-3");
@@ -158,7 +178,7 @@ describe("Outro provedor in Settings › Chaves de IA", () => {
     );
     await type(within(add).getByLabelText("Endereço"), "https://gw.example/v1");
     await click(within(add).getByRole("button", { name: "Buscar modelos" }));
-    const rows = () => [...add.querySelectorAll(".endpoint-model label")].map((l) => l.textContent);
+    const rows = () => [...add.querySelectorAll(".endpoint-model > label")].map((l) => l.textContent);
     expect(rows()).toHaveLength(15);
     await click(within(add).getByRole("checkbox", { name: "kimi-k2" }));
     const search = within(add).getByRole("searchbox", { name: "Buscar modelo" });
@@ -204,10 +224,7 @@ describe("Outro provedor in Settings › Chaves de IA", () => {
     (api.agents as { addCredential: unknown }).addCredential = () => new Promise(() => {});
     await click(within(add).getByRole("button", { name: "Salvar e testar" }));
     expect(add.textContent).toContain("Testando cada modelo…");
-    expect(within(add).getByRole("button", { name: "Cancelar" }).hasAttribute("disabled")).toBe(true);
-    expect(add.querySelector("fieldset.ac-locked")?.hasAttribute("disabled")).toBe(true);
-    expect(
-      add.querySelector("fieldset.ac-locked")?.contains(within(add).getByRole("combobox", { name: "Provedor" })),
-    ).toBe(true);
+    expect(typed.closest("fieldset[disabled]")).not.toBeNull();
+    expect(within(add).getByLabelText("Nome").closest("fieldset[disabled]")).not.toBeNull();
   });
 });

@@ -32,6 +32,17 @@ describe("the agent's pointer on the wire", () => {
     });
   });
 
+  test("a verification's widget rides on its solve pointer, inside the surface; no other act carries one", () => {
+    const box = { x: 1200, y: 300.4, width: 300, height: 78 };
+    expect(frame({ type: "desktop.pointer", act: "solve", box })).toMatchObject({
+      act: "solve",
+      box: { x: 1200, y: 300, width: 80, height: 78 },
+    });
+    expect(frame({ type: "browser.pointer", act: "click", box })).not.toHaveProperty("box");
+    expect(frame({ type: "browser.pointer", act: "solve", box: { ...box, width: 0 } })).not.toHaveProperty("box");
+    expect(frame({ type: "browser.pointer", act: "solve", box: { ...box, y: "1" } })).not.toHaveProperty("box");
+  });
+
   test("no agent, no size, an unknown act or a number that isn't one: dropped", () => {
     expect(frame({ type: "browser.pointer", agentId: 7 })).toBeNull();
     expect(frame({ type: "browser.pointer", width: 0 })).toBeNull();

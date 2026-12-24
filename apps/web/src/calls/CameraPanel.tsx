@@ -9,9 +9,6 @@ import { useToast } from "@/lib/toast";
 import { useCallState, useCalls } from "./CallProvider";
 import { backgroundsSupported, cameraDevices, savedBackground, savedCamera } from "./media";
 
-/** The meadow under the blur tiles: what a blurred room looks like, in the product's own picture. */
-const BLUR_SAMPLE = CALL_BACKGROUNDS.find((b) => b.id === "meadow") as Extract<CallBackground, { kind: "art" }>;
-
 /** A picture's tile: the camera's picture in its sky pixels, scaled by the box in whole squares. */
 function ArtThumb({ background }: { background: Extract<CallBackground, { kind: "art" }> }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -19,6 +16,21 @@ function ArtThumb({ background }: { background: Extract<CallBackground, { kind: 
     if (ref.current) paintCallArtOn(ref.current, background.id);
   }, [background]);
   return <canvas ref={ref} className="call-bg__art" />;
+}
+
+/**
+ * A blur's tile: my own camera blurred that much, over the blur's plain symbol, which is what shows while there is no
+ * camera picture (it is starting, blocked or missing).
+ */
+function BlurThumb() {
+  const calls = useCalls();
+  const attach = calls?.attachVideo;
+  const me = useOrg().me.user.id;
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (video.current) return attach?.(callIdentity("person", me), "plain", video.current);
+  }, [attach, me]);
+  return <video ref={video} autoPlay playsInline muted aria-hidden className="call-bg__blur" />;
 }
 
 /**
@@ -87,7 +99,7 @@ function CameraPreview({ onOpen }: { onOpen: () => void }) {
  * camera while it is on, is kept on this device for the next calls, and holds every tile while it starts; a browser that
  * can't cut a person out says so and keeps the camera plain.
  */
-export function CameraPanel() {
+export function CameraPanel({ size = "md" }: { size?: "md" | "sm" }) {
   const { t } = useTranslation();
   const calls = useCalls();
   const toast = useToast();
@@ -128,10 +140,14 @@ export function CameraPanel() {
         if (next && backgroundsSupported())
           void import("./backgrounds").then((b) => b.warmBackgrounds()).catch(() => {});
       }}
-      align="center"
+      align={size === "sm" ? "start" : "center"}
       trigger={
         <Button
           iconOnly
+          size={size}
+          variant={size === "sm" ? "ghost" : undefined}
+          // Small, it is the chevron of a voice toggle's split plate (`VoiceToggle`), as the sidebar's microphone has.
+          className={size === "sm" ? "ac-voice-toggle__more" : undefined}
           icon={open ? "chevronDown" : "chevronUp"}
           aria-label={t("call.camera.settings")}
           title={t("call.camera.settings")}
@@ -167,8 +183,10 @@ export function CameraPanel() {
                   {b.kind === "off" ? (
                     // Its word, not a glyph: a tile of the camera's shape is no icon button.
                     <span className="call-bg__none">{name}</span>
+                  ) : b.kind === "blur" ? (
+                    <BlurThumb />
                   ) : (
-                    <ArtThumb background={b.kind === "art" ? b : BLUR_SAMPLE} />
+                    <ArtThumb background={b} />
                   )}
                 </PictureTile>
               );

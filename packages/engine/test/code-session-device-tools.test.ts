@@ -531,7 +531,7 @@ describe("the owner's consent in a session", () => {
     const refused = await call(ana, "phone_screenshot", { phone: "Pixel 8" });
     expect(refused.isError).toBe(true);
     expect(refused.content).toContain(
-      'Sam was asked to let you use it in this code session (they answer Allow for this session, Always or No). Tell the person, then call wait_for_device("Pixel 8")',
+      'Sam was asked to let you use it in this code session (they answer Allow for this session, Always or No). Call wait_for_device("Pixel 8") now: its card in this conversation lets Sam allow it with one click',
     );
     const requests = () => f.db.select().from(schema.deviceAccessRequests);
     expect(await requests()).toMatchObject([

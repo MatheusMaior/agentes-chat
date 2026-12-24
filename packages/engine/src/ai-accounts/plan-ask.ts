@@ -1,7 +1,8 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, desc, type Executor, eq, ne, schema, sql } from "@agenteschat/db";
+import { and, type Database, desc, type Executor, eq, isNull, ne, schema, sql } from "@agenteschat/db";
 import type { Agent } from "../agents";
 import { runAuthorityById } from "../authority";
+import { routineOfRun } from "../background";
 import { consultationOrigin } from "../consultations";
 import { ConflictError } from "../errors";
 import type { AgentRun } from "../runs";
@@ -12,7 +13,7 @@ import { setAccountPermissions } from "./permissions";
 import { PLAN_ANSWER_TOOL } from "./reply";
 import { type AccountAudience, accountPermissionsOf } from "./serves";
 
-const { approvals, machineAccounts, organizationMembers, users } = schema;
+const { approvals, machineAccounts, organizationMembers, routines, users } = schema;
 
 /** What a plan ask carries (`approvals.params`): the plan, the person it would answer and the names its card says. */
 export interface PlanAskParams {
@@ -117,6 +118,34 @@ export async function asksPlanOwner(db: Executor, runId: string): Promise<boolea
     .where(and(eq(approvals.runId, runId), eq(approvals.tool, PLAN_ANSWER_TOOL), eq(approvals.status, "pending")))
     .limit(1);
   return Boolean(row);
+}
+
+/**
+ * A routine firing whose plan ask was refused ("No"): who refused it, its card, and when the routine runs next (null
+ * when it is paused, deleted or has no next slot). Null for any other run, and for an ask that expired or was withdrawn.
+ */
+export async function refusedFiring(
+  db: Executor,
+  run: Pick<AgentRun, "id" | "orgId" | "triggerMessageId" | "background">,
+): Promise<{ byUserId: string; messageId: string | null; nextRunAt: Date | null } | null> {
+  if (!run.background) return null;
+  const routine = await routineOfRun(db, run);
+  if (!routine) return null;
+  const [row] = await db
+    .select({ byUserId: approvals.decidedByUserId, messageId: approvals.messageId, nextRunAt: routines.nextRunAt })
+    .from(approvals)
+    .leftJoin(
+      routines,
+      and(
+        eq(routines.orgId, approvals.orgId),
+        eq(routines.id, routine.routineId),
+        eq(routines.active, true),
+        isNull(routines.deletedAt),
+      ),
+    )
+    .where(and(eq(approvals.runId, run.id), eq(approvals.tool, PLAN_ANSWER_TOOL), eq(approvals.status, "refused")))
+    .limit(1);
+  return row?.byUserId ? { byUserId: row.byUserId, messageId: row.messageId, nextRunAt: row.nextRunAt } : null;
 }
 
 /**

@@ -4,7 +4,7 @@ export { appHeaders } from "@/lib/auth";
 
 /**
  * A part of the sign-in client the made-up workspace has no answer for: logged, and refused as a server's error would
- * be, so the screen shows its own failure where the picture can see it.
+ * be, so the screen shows its own failure.
  */
 function missing(path: string): unknown {
   return new Proxy(() => {}, {
@@ -43,7 +43,7 @@ const client: Record<string, unknown> = {
   $fetch: async () => refused,
 };
 
-/** Better Auth's client as the app uses it: signed in as the world says, never on the network. */
+/** Better Auth's client as the app uses it: signed in as Walter, never on the network. */
 const proxied = new Proxy(client, {
   get: (target, key) => {
     if (typeof key === "symbol") return undefined;

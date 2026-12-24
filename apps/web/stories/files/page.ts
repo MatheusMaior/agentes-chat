@@ -87,13 +87,12 @@ async function englishFakes(api: ApiClient) {
   for (const page of WIKI) await api.wiki.create(ORG_ID, page);
 }
 
-/** `screen` with the Drive's files and the wiki in English, and the Code page's beta notice already seen. */
+/** `screen` with the Drive's files and the wiki in English. */
 export function filesScreen(path: string, options: Options = {}): StoryObj {
   const { prepare } = options;
   return screen(path, {
     ...options,
     prepare: async (api) => {
-      localStorage.setItem("code:betaSeen", "1");
       await englishFakes(api);
       // A diagram's thumbnail says "Rendering…" until this answers (false under the catalog's fixed clock, then kept
       // for the page load): asked before the page mounts, the picture never lands on either side of that change.

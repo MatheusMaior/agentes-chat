@@ -1,11 +1,12 @@
 import { retryInSeconds } from "@agenteschat/adapters";
 import { isLoopback } from "@agenteschat/client/lib/server";
 import { isWorkAreaAnswer, WORK_AREA_ANSWERS } from "@agenteschat/client/lib/work-area";
-import { productAnalyticsOf, supportChatOf } from "@agenteschat/config";
+import { maxFileBytes, productAnalyticsOf, supportChatOf } from "@agenteschat/config";
 import {
   acceptInvitation,
   accountDeletionPlan,
   adoptDeviceZone,
+  allSurfaces,
   announceMembers,
   announceProfile,
   avatarFile,
@@ -76,7 +77,6 @@ import {
   setWallpaperPhoto,
   signInOptions,
   soleOwnerRefusal,
-  surfaceOn,
   toldReason,
   USER_LOCALES,
   undoEmailChange,
@@ -471,6 +471,10 @@ export function accountRoutes(deps: AppDeps) {
               description:
                 "One of agentes.chat's own servers (`cloud` in `GET /api/instance`): the apps show no About screen there, which every other server shows.",
             }),
+            maxFileBytes: z.number().int().openapi({
+              description:
+                "The largest file this server takes (`MAX_FILE_MB`, ADR 0328): over 8 MiB it goes up in parts (`POST /api/app/organizations/{orgId}/uploads`).",
+            }),
             turnstileSiteKey: z.string().nullable().openapi({
               description:
                 "The bot check's site key (`TURNSTILE_SITE_KEY`, ADR 0075): pages run Cloudflare Turnstile and send its token in `x-captcha-response`. Null: no check, and nothing loads from Cloudflare; always null on a registered host (`host`), which runs no check.",
@@ -498,7 +502,7 @@ export function accountRoutes(deps: AppDeps) {
               }),
             supportChat: z.object({ url: z.string(), websiteToken: z.string() }).nullable().openapi({
               description:
-                "A Chatwoot-compatible support chat (`SUPPORT_CHAT_*`): the apps offer Chat with us, which opens `{url}/widget` signed in through `GET /api/app/support-chat/identity`. Null: no chat, and nothing loads from it.",
+                "A Chatwoot-compatible support chat (`SUPPORT_CHAT_*`): the apps offer Contact us, which opens `{url}/widget` signed in through `GET /api/app/support-chat/identity`. Null: no chat, and nothing loads from it.",
             }),
             analytics: z
               .object({
@@ -523,7 +527,7 @@ export function accountRoutes(deps: AppDeps) {
             }),
             surface: z.boolean().openapi({
               description:
-                "An outside chat surface is bridged (`SURFACE_BRIDGE_TOKEN`, ADR 0187). Whether this account may link it is `GET /api/app/me/surface-links`'s `allowed`.",
+                "At least one outside surface is bridged (`SURFACE_BRIDGE_TOKEN` or `SURFACES`, ADRs 0187 and 0322). Whether this account may link it is `GET /api/app/me/surface-links`'s `allowed`.",
             }),
             host: z
               .object({
@@ -569,6 +573,7 @@ export function accountRoutes(deps: AppDeps) {
           billingUrl: config.BILLING_URL ?? null,
           referralsUrl: config.REFERRALS_URL ?? null,
           cloud: isAgentesCloud(config.PUBLIC_URL),
+          maxFileBytes: maxFileBytes(config),
           turnstileSiteKey: look ? null : (deps.adapters.humanCheck?.siteKey ?? null),
           errorReports: reportsTo(config.SENTRY_WEB_DSN),
           desktopErrorReports: reportsTo(config.SENTRY_DESKTOP_DSN ?? config.SENTRY_WEB_DSN),
@@ -581,7 +586,7 @@ export function accountRoutes(deps: AppDeps) {
             asks: asksFirst(c.req.raw.headers),
             scriptUrl: analytics.webScriptUrl,
           },
-          surface: surfaceOn() !== null,
+          surface: allSurfaces().length > 0,
           localOnly: localOnly(config),
           host: look && {
             name: look.name,

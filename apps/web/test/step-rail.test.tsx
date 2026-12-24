@@ -104,33 +104,3 @@ describe("a step left for later", () => {
     expect(css).toContain(".onb__steps li[data-later] .onb__n {\n  color: var(--faint);\n}");
   });
 });
-
-describe("the step bar on a phone fits its seven steps", () => {
-  const css = readFileSync(join(import.meta.dir, "../src/layout.css"), "utf8");
-  const phone = css.slice(css.indexOf("/* Phone: the rail is a compact step bar"));
-  const rule = (selector: string) => phone.slice(phone.indexOf(`  ${selector} {`)).split("}")[0] ?? "";
-  const px = (body: string, prop: string) => Number(new RegExp(`\\n\\s*${prop}:\\s*(\\d+)px`).exec(body)?.[1]);
-
-  test("the setup's: beside the logo's mark below 440px (a 262px strip at 390px), as the whole logo leaves too little", () => {
-    const step = 24 + 2 * px(rule(".onb:not(.newag) .onb__step"), "padding");
-    const gap = px(rule(".onb:not(.newag) .onb__steps"), "gap");
-    const steps = 7 * step + 6 * gap;
-    // 390px less the bar's 16px sides, the account's 32px face, two 12px gaps and the mark (28px) with its 6px sides.
-    const strip = 390 - 2 * 16 - 32 - 2 * 12 - 40;
-    expect(steps).toBeLessThanOrEqual(strip);
-    // The whole logo (its word about 87px more, as the pictures at 390px measured) leaves room for six steps.
-    expect(steps).toBeGreaterThan(strip - 87);
-    // The current step's 4px ring shows whole: room around the steps, inside the strip that scrolls.
-    expect(
-      px(rule(".onb:not(.newag) .onb__steps"), "padding") + px(rule(".onb:not(.newag) .onb__step"), "padding"),
-    ).toBe(4);
-    const narrow = phone.slice(phone.indexOf("@media (max-width: 439px)"));
-    expect(narrow.split("}")[0]).toContain(".onb__brand .ac-logo > :not(.ac-logo__mark) {\n    display: none;");
-  });
-
-  test("Criar agente's and the landing's keep the shared strip: 32px steps 4px apart, on their page's edge", () => {
-    expect(px(rule(".onb__steps"), "gap")).toBe(4);
-    expect(px(rule(".onb__step"), "padding")).toBe(4);
-    expect(rule(".onb__steps")).not.toMatch(/\n\s*(margin|padding)(-inline)?:/);
-  });
-});

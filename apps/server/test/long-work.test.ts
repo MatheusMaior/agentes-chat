@@ -80,8 +80,11 @@ test("the anchor carries its work's view; agent.work goes out live; Parar is ref
   expect(work?.status).toBe("canceled");
   const after = await timeline();
   const end = after.find((m) => (m.meta.workEnd as { id?: string } | undefined)?.id === work?.id);
-  expect(end?.threadId).toBeNull();
-  expect(end?.meta.workEnd).toMatchObject({ status: "canceled" });
+  if (!end) throw new Error("Missing work end");
+  expect(end.threadId).toBeNull();
+  expect(end.meta.workEnd).toMatchObject({ status: "canceled" });
+  expect(after.filter((m) => m.meta.workEnd || m.meta.canceled).map((m) => m.id)).toEqual([end.id]);
+  expect(end.meta.replyTo).toMatchObject({ messageId: list.find((m) => !m.longWork)?.id });
   expect(after.find((m) => m.longWork)?.longWork).toMatchObject({ status: "canceled" });
 });
 

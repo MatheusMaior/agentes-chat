@@ -80,9 +80,10 @@ export interface LargeTitleScreenProps {
   /**
    * Drawn fixed over the screen's foot, under the bar's band and the tab foot, never scrolling: what shows as the list
    * is pulled past its end (Conversas: the team peeking up from behind the tab bar), handed the list's scroll view to
-   * read the pull from on the UI thread. Used with `drawnTitle`.
+   * read the pull from on the UI thread, and how much of the screen the bar (`top`) and the tab bar and foot (`bottom`)
+   * cover. Used with `drawnTitle`.
    */
-  pastEnd?: (scroll: AnimatedRef<Animated.ScrollView>) => ReactNode;
+  pastEnd?: (scroll: AnimatedRef<Animated.ScrollView>, edges: { top: number; bottom: number }) => ReactNode;
   /**
    * The grouped gray background (settings-like screens) with white cards on it; the tabs, lists and chat
    * stay on the plain (white, in light) background.
@@ -446,7 +447,7 @@ function DrawnTitleScreen({
       {/* Over the list's rows, under the team standing past its end: the rows soften under the toolbar, the agents
           standing at the foot stay whole. */}
       {slot ? <ToolbarFade color={grouped ? colors.grouped : colors.bg} /> : null}
-      {pastEnd?.(scroll.ref)}
+      {pastEnd?.(scroll.ref, { top: headerHeight, bottom: IOS ? safe.bottom + tabBar + footRoom : footRoom })}
       <CoverBarBackdrop y={y} from={0} to={12} height={headerHeight} />
       {searching ? null : foot?.node}
     </View>

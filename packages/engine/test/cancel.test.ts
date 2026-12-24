@@ -74,7 +74,7 @@ describe("canceling a run", () => {
     expect(f.provider.calls).toHaveLength(1);
     // Asked in the channel: the stopped reply is in the main timeline.
     const main = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
-    expect(main.at(-1)?.body).toBe("Começando a análise.\n\n_Stopped by ana._");
+    expect(main.at(-1)?.body).toBe("Começando a análise.\n\n_Interrompido por ana._");
     expect(main.at(-1)?.meta).toMatchObject({ canceled: { byUserId: f.owner.id } });
 
     const usage = await f.db
@@ -109,6 +109,8 @@ describe("canceling a run", () => {
         return "hang";
       },
     });
+    // The line under it is in the language of whom the agent works for (a linked chat relays the body as it is).
+    await f.db.update(schema.users).set({ locale: "en" }).where(eq(schema.users.id, f.owner.id));
     await ask("@dev compila");
     const started = Date.now();
     await drainOutbox(f.db, f.handlers);

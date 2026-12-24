@@ -48,6 +48,7 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { Note, openPage } from "../ai/parts";
+import { useUnsavedGuard } from "../settings/parts";
 import { copyText, MONO, tapHaptic } from "../shared/parts";
 import { TextArea } from "../shared/TextArea";
 import { fullLook } from "./edit";
@@ -62,7 +63,7 @@ import {
   todoHref,
 } from "./import";
 import { IMPORT_LOGO } from "./import-logos";
-import type { AgentImport } from "./useAgentImport";
+import { type AgentImport, holdAgentImport } from "./useAgentImport";
 
 /** A source's mark in its row: a list row's tile. */
 const MARK = 32;
@@ -117,6 +118,8 @@ export function ImportPicker({ imp, orgId }: { imp: AgentImport; orgId: string }
           ? "prompt"
           : null;
   const [text, setText] = useState("");
+  const leave = useUnsavedGuard(text.trim() !== "");
+  useEffect(() => holdAgentImport(leave), [leave]);
   const [archive, setArchive] = useState(false);
   const busy = imp.busy !== null;
 

@@ -1,16 +1,5 @@
-/* "Contas de IA" (AiHub.tsx): one quiet line per account; its detail; the order of use. */
+/* "Contas de IA" (AiHub.tsx): its rows, its detail, the order of use. */
 
-/* Let the plan and owner follow the last word of a wrapped name. A flex item would take the entire
-   width for both lines, leaving the plan alone on a third. */
-.plan-rows.aa-list .plan-row__head > .plan-acct__name {
-  min-width: 0;
-}
-.plan-rows.aa-list .plan-acct__name > :not(:last-child) {
-  margin-inline-end: var(--space-2);
-}
-.plan-rows.aa-list .plan-row__title {
-  min-width: 0;
-}
 .aa-state {
   grid-column: 3;
   justify-self: end;
@@ -24,11 +13,6 @@
 }
 .aa-state[data-level="limited"] {
   color: var(--danger);
-}
-/* After the name and its plan: the faces of the agents that think with the account, their names on hover. */
-.plan-acct__name > .aa-agents {
-  display: inline-flex;
-  vertical-align: middle;
 }
 
 /* What the detail says before its sections: a signed-out account's way back in first, then who it is. */
@@ -97,63 +81,6 @@
 }
 
 @media (max-width: 560px) {
-  /* A line on a phone: the mark, the name (wrapping whole) and the chevron. Under them, from the mark's edge, one line
-     of its plan and owner with the tightest window's use (its words, no bar) at its end, then the agents that think
-     with it. Beside the mark only the name, never a column of lines. */
-  .plan-rows.aa-list .plan-row__head {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    row-gap: var(--space-1);
-  }
-  .plan-rows.aa-list .plan-row__head > .plan-acct__name {
-    display: contents;
-  }
-  .plan-rows.aa-list .plan-acct__name > :not(:last-child) {
-    margin-inline-end: 0;
-  }
-  /* The name runs on over the use's column (the use is a line lower), clear of the chevron: its 16px and the gap. */
-  .plan-rows.aa-list .plan-row__title {
-    grid-column: 2 / -1;
-    padding-inline-end: calc(var(--space-4) + var(--space-3));
-  }
-  .plan-rows.aa-list .plan-row__head > .plan-row__chevron {
-    grid-area: 1 / 3;
-    justify-self: end;
-  }
-  .plan-rows.aa-list .plan-row__facts {
-    grid-area: 2 / 1 / 3 / 3;
-    font-size: 13px;
-    line-height: 20px;
-  }
-  .plan-rows.aa-list .plan-row__owner {
-    font-size: inherit;
-    white-space: normal;
-  }
-  .plan-rows.aa-list .plan-row__head > :is(.plan-row__meter, .aa-state) {
-    grid-area: 2 / 3;
-    justify-self: end;
-    min-height: 0;
-    font-size: 13px;
-    line-height: 20px;
-  }
-  /* No plan or owner to say: the use starts the line. */
-  .plan-rows.aa-list .plan-row__head:not(:has(.plan-row__facts)) > :is(.plan-row__meter, .aa-state) {
-    grid-column: 1 / -1;
-    justify-self: start;
-  }
-  .plan-rows.aa-list .plan-row__head > .plan-row__meter {
-    display: block;
-    white-space: nowrap;
-  }
-  .plan-rows.aa-list .plan-row__head > .plan-row__meter .ac-meter {
-    display: none;
-  }
-  .plan-rows.aa-list .plan-row__meter[data-level="almost"] .ac-planmeter__line {
-    color: var(--warn);
-  }
-  .plan-rows.aa-list .plan-row__meter[data-level="limited"] .ac-planmeter__line {
-    color: var(--danger);
-  }
-
   /* An order's row: its place, then the name, its plan and owner, and its state, each on a line. */
   .ac-dialog.aa-order .plan-row--placed > .plan-row__head {
     grid-template-columns: calc(var(--control-h-sm) + var(--space-3)) minmax(0, 1fr);
@@ -187,5 +114,185 @@
     > .plan-row__head
     > :is(.plan-acct__name, .aa-state) {
     grid-column: 1;
+  }
+}
+
+/* What needs a press before the list: a signed-out account, one at its limit. */
+.ai-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.ai-notes > * {
+  margin: 0;
+}
+/* IA e uso › Agentes: its search, then its list. */
+.ai-agents {
+  display: flex;
+  flex-direction: column;
+  gap: var(--form-gap);
+}
+/* Contas and Agentes: what it is, its state, then its one button, every row's on one edge. */
+.ai-rows {
+  container-type: inline-size;
+}
+.ai-rows .ai-row {
+  flex-wrap: nowrap;
+  min-height: calc(var(--control-h-lg) + var(--space-2));
+}
+.ai-row__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ai-row__text > b {
+  font-weight: 600;
+}
+
+/* Contas: its mark, its words, its state and its button in columns of their own. The name's press covers the row, what
+   has a press or a tip of its own above it. */
+.ai-rows .ai-row--ai {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+/* On the middle of a name alone; with more lines beside it, its top on the first one's capitals (as a MediaRowButton's
+   face: the box is as tall as the row up to the air above them, the mark at its bottom). */
+.ai-row__mark {
+  display: flex;
+  align-items: flex-end;
+  align-self: start;
+  height: min(100%, calc(30px + 11px - var(--cap-top)));
+}
+.ai-row__open {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.ai-row__open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.ai-rows .ai-row--ai:has(.ai-row__open:hover, > label.ai-row__state:hover) {
+  background: var(--plate-soft);
+}
+html:not([data-pointer]) .ai-row__open:focus-visible {
+  outline: none;
+}
+html:not([data-pointer]) .ai-rows .ai-row--ai:has(.ai-row__open:focus-visible) {
+  box-shadow: var(--focus-ring-inset);
+}
+/* Every bar one width, and every state on one edge whatever the button after it says. */
+.ai-row__state {
+  position: relative;
+  min-width: 112px;
+  text-align: end;
+}
+label.ai-row__state {
+  cursor: pointer;
+}
+.ai-row__state:empty {
+  display: none;
+}
+.ai-row__state > .plan-row__meter {
+  width: 100%;
+}
+/* The room beside its buttons is the row's to press. */
+.ai-row__end {
+  position: relative;
+  grid-column: 4;
+  justify-content: flex-end;
+  min-width: 140px;
+  pointer-events: none;
+}
+.ai-row__end > * {
+  pointer-events: auto;
+}
+
+/* Agentes: its check and its face, then its name and the AI on a button, under the name where both don't fit. */
+.ai-row__lead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+}
+.ai-row__line {
+  flex: 1 1 0%;
+}
+label.ai-row__text {
+  cursor: pointer;
+}
+.ai-row__ai {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.ai-row--all {
+  cursor: pointer;
+  font-weight: 600;
+}
+.ai-row--all > .ai-row__text {
+  flex: 1;
+}
+
+@media (max-width: 640px) {
+  /* The name has the line; under it, from the row's edge, its state and its button share the last one, so the mark
+     never keeps a column beside them. */
+  .ai-rows .ai-row--ai {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: var(--space-2);
+  }
+  .ai-row--ai .ai-row__text {
+    grid-column: 2 / -1;
+  }
+  .ai-row__state {
+    grid-area: 2 / 1 / auto / span 2;
+    min-width: 0;
+    text-align: start;
+  }
+  .ai-row__state > .plan-row__meter {
+    max-width: 144px;
+  }
+  .ai-row__state > .aa-state {
+    line-height: 20px;
+    white-space: normal;
+  }
+  .ai-row__end {
+    grid-area: 2 / 3;
+    min-width: 0;
+  }
+  .ai-row__text + .ai-row__end,
+  .ai-row__state:empty + .ai-row__end {
+    grid-column: 1 / -1;
+  }
+  .ai-row__end:empty {
+    display: none;
+  }
+  /* The check, the face and the name stay on the first line whatever goes under it. */
+  .ai-rows .ai-row:not(.ai-row--ai, .ai-row--all) {
+    align-items: flex-start;
+    padding-block: var(--space-3);
+  }
+  .ai-row__lead,
+  .ai-row__line > .ai-row__text {
+    min-height: var(--control-h-sm);
+  }
+  .ai-row__line > .ai-row__text {
+    justify-content: center;
+  }
+}
+/* A list too narrow for both on that line: how many, without the faces. */
+@container (max-width: 319px) {
+  .ai-uses__faces {
+    display: none;
   }
 }

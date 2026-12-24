@@ -10,12 +10,12 @@ import { type AppleLook, type AppleTeam, appleLook, appleLookOf, teamLabel } fro
 /**
  * What this computer can build and drive phones with (`hello.toolchains`): versions found, best effort. A look runs
  * each tool's version command (Maestro's starts a JVM, about 2 s), so it is cached in `<home>/toolchains.json`:
- * `hello` carries the last look, and a new one runs in the background at start and every `TOOLCHAINS_TTL_MS`. On a
- * Mac, Xcode's part (its version, its iPhone SDK, the Apple team) is looked at every `APPLE_LOOK_MS`: a person
- * setting up an iPhone signs in to Xcode and waits for the step to turn done.
+ * `hello` carries the last look, and a new one runs in the background at start and every `TOOLCHAINS_TTL_MS`. What a
+ * person sets up while a screen waits for it is looked at every `QUICK_LOOK_MS`: Orca, which needs no command run, and
+ * on a Mac Xcode's part (its version, its iPhone SDK, the Apple team).
  */
 export const TOOLCHAINS_TTL_MS = 6 * 3600_000;
-export const APPLE_LOOK_MS = 60_000;
+export const QUICK_LOOK_MS = 60_000;
 export const TOOLCHAINS_FILE = "toolchains.json";
 
 export interface ToolchainsProbe {
@@ -30,6 +30,7 @@ export interface ToolchainsProbe {
 }
 
 type AppleKeys = Pick<RunnerToolchains, "xcode" | "xcodeSdk" | "appleTeam" | "appleAccount" | "xcodeBlocked">;
+type OrcaKeys = Pick<RunnerToolchains, "orca" | "orca-ide">;
 
 /** `/Applications/Xcode.app`, else the newest-named other Xcode there (`Xcode-beta.app`, `Xcode_27.2.app`). */
 export function findXcodeApp(apps = "/Applications"): string | null {
@@ -104,6 +105,15 @@ export async function xcodeBlocked(opts: ToolchainsProbe): Promise<RunnerToolcha
   return r.code !== 0 && /xcodebuild -license|license agreement/i.test(said) ? "license" : undefined;
 }
 
+/** Looking for an IDE must never launch it. On Linux, "orca" is a screen reader. */
+function orcaKeys(opts: ToolchainsProbe): OrcaKeys {
+  const { platform, find } = finder(opts);
+  return {
+    orca: platform === "darwin" && find("orca") ? "present" : undefined,
+    "orca-ide": platform === "linux" && find("orca-ide") ? "present" : undefined,
+  };
+}
+
 const defined = <T extends object>(o: T) =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 
@@ -136,25 +146,29 @@ export async function probeToolchains(opts: ToolchainsProbe = {}): Promise<Runne
     ...apple,
     node: version(nodeV, /^/),
     podman: version(podmanV, /podman version/),
+    ...orcaKeys(opts),
   });
 }
 
 /**
- * The last look, and a fresh one in the background now and every `TOOLCHAINS_TTL_MS` (written to `file`). `apple.look`
- * (a Mac): Xcode's part every `APPLE_LOOK_MS`. Whenever a look differs from what the server heard, `onChange` gets the
+ * The last look, and a fresh one in the background now and every `TOOLCHAINS_TTL_MS` (written to `file`). `quick.look`
+ * (`quickToolchains`): its part every `QUICK_LOOK_MS`. Whenever a look differs from what the server heard, `onChange` gets the
  * whole list (false: not sent, tried again the next minute).
  */
 export function cachedToolchains(
   file: string,
   probe: () => Promise<RunnerToolchains> = () => probeToolchains(),
-  apple: { look?: () => Promise<AppleKeys>; onChange: (toolchains: RunnerToolchains) => unknown } | null = null,
+  quick: {
+    look?: () => Promise<AppleKeys & OrcaKeys>;
+    onChange: (toolchains: RunnerToolchains) => unknown;
+  } | null = null,
 ) {
   let current = readJson<RunnerToolchains>(file);
   const said = (t: RunnerToolchains | null) => JSON.stringify(t ?? {});
   /** The list as the server last heard it (`hello` reads `get`, or a frame that went out). */
   let told = said(current);
   const tell = (t: RunnerToolchains) => {
-    if (apple && said(t) !== told && apple.onChange(t) !== false) told = said(t);
+    if (quick && said(t) !== told && quick.onChange(t) !== false) told = said(t);
   };
   let looking: Promise<void> | null = null;
   const look = () =>
@@ -172,13 +186,13 @@ export function cachedToolchains(
   void look();
   const timer = setInterval(() => void look(), TOOLCHAINS_TTL_MS);
   timer.unref?.();
-  let appleLooking = false;
-  /** One look at Xcode's part; resolves once it is stored (and told, when it changed). */
-  const lookApple = async () => {
-    if (!apple?.look || appleLooking || looking) return;
-    appleLooking = true;
+  let quickLooking = false;
+  /** One quick look; resolves once it is stored (and told, when it changed). */
+  const lookQuick = async () => {
+    if (!quick?.look || quickLooking || looking) return;
+    quickLooking = true;
     try {
-      const keys = defined(await apple.look());
+      const keys = defined(await quick.look());
       const before = current ?? {};
       const next = defined<RunnerToolchains>({
         ...before,
@@ -187,6 +201,8 @@ export function cachedToolchains(
         appleTeam: undefined,
         appleAccount: undefined,
         xcodeBlocked: undefined,
+        orca: undefined,
+        "orca-ide": undefined,
         ...keys,
       });
       if (JSON.stringify(next) !== JSON.stringify(before)) {
@@ -198,24 +214,27 @@ export function cachedToolchains(
     } catch {
       // the next minute's look
     } finally {
-      appleLooking = false;
+      quickLooking = false;
     }
   };
-  const appleTimer = apple?.look ? setInterval(() => void lookApple(), APPLE_LOOK_MS) : null;
-  appleTimer?.unref?.();
+  const quickTimer = quick?.look ? setInterval(() => void lookQuick(), QUICK_LOOK_MS) : null;
+  quickTimer?.unref?.();
   return {
     get: () => {
       told = said(current);
       return current ?? undefined;
     },
     look,
-    lookApple,
+    lookQuick,
     stop: () => {
       clearInterval(timer);
-      if (appleTimer) clearInterval(appleTimer);
+      if (quickTimer) clearInterval(quickTimer);
     },
   };
 }
 
-/** Xcode's part of the toolchains, the 60 s look (`cachedToolchains`'s `apple`). */
-export const appleToolchains = (opts: ToolchainsProbe = {}) => appleKeys(opts);
+/** The 60 s look (`cachedToolchains`'s `quick`): Orca, and Xcode's part on a Mac. */
+export const quickToolchains = async (opts: ToolchainsProbe = {}): Promise<AppleKeys & OrcaKeys> => ({
+  ...(await appleKeys(opts)),
+  ...orcaKeys(opts),
+});

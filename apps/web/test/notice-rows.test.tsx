@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { cleanup } from "@testing-library/react";
+import { act, cleanup, fireEvent } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -62,4 +62,22 @@ test("a mention that woke nobody: the event pill and the reach line with its act
   expect(row.querySelector(".ac-eventpill__text")?.textContent).toContain("só quem cuida dele pode");
   expect(row.querySelector(".ac-eventpill__action")?.textContent).toBe("Deixar João falar com ele");
   expect(screen().getByText("A menção de Ada não chamou Atlas")).toBeTruthy();
+});
+
+test("an agent's Contact us button: only its person sees it, and it opens the support chat", async () => {
+  const state = seedState({ authConfig: { supportChat: { url: "https://chat.example.com", websiteToken: "site" } } });
+  const me = state.me?.user.id;
+  if (!me) throw new Error("missing session");
+  state.messages = [
+    agentLine("m-contact", { contactOffer: { forUserId: me } }, "Não consigo mudar a cobrança daqui."),
+    agentLine("m-other", { contactOffer: { forUserId: "u-joao" } }, "Isso precisa de alguém da equipe."),
+  ];
+  const { router } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+  await settle(6);
+  const rows = screen().getAllByRole("group", { name: "Fale conosco" });
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.textContent).toContain("Uma pessoa do suporte pode ajudar com isso");
+  await act(async () => fireEvent.click(rows[0]?.querySelector("button") as HTMLElement));
+  await settle(2);
+  expect(router.state.location.search).toMatchObject({ support: "chat" });
 });

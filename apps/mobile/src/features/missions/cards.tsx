@@ -316,6 +316,7 @@ export function ReviewCardView({ review: r, mission }: { review: MissionReview; 
                     title={t("mobile.mission.review.whatChange")}
                     placeholder={t("mobile.mission.review.changesPlaceholder")}
                     submitLabel={t("mobile.mission.review.sendChanges")}
+                    keep={`mission-changes:${r.id}`}
                     onSubmit={(note) =>
                       act.mutateAsync({ outcome: "changes", note }).then(
                         () => {
@@ -326,7 +327,10 @@ export function ReviewCardView({ review: r, mission }: { review: MissionReview; 
                             ...(agentId ? { agentId } : {}),
                           });
                         },
-                        () => toast({ title: t("mobile.app.failed"), icon: "x" }),
+                        () => {
+                          toast({ title: t("mobile.app.failed"), icon: "x" });
+                          return false;
+                        },
                       )
                     }
                   />,
@@ -556,6 +560,7 @@ export function PlanCard({ missionId, goal }: { missionId: string; goal: string 
                     title={t("mobile.mission.plan.changeTitle")}
                     placeholder={t("mobile.mission.plan.changePlaceholder")}
                     submitLabel={t("mobile.app.send")}
+                    keep={`mission-plan:${m.id}`}
                     onSubmit={(text) =>
                       api.missions.message(orgId, m.id, text).then(
                         (out) => {
@@ -567,7 +572,10 @@ export function PlanCard({ missionId, goal }: { missionId: string; goal: string 
                             agentId: m.agentId,
                           });
                         },
-                        () => toast({ title: t("mobile.app.failed"), icon: "x" }),
+                        () => {
+                          toast({ title: t("mobile.app.failed"), icon: "x" });
+                          return false;
+                        },
                       )
                     }
                   />,

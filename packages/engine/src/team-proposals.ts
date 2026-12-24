@@ -7,7 +7,6 @@ import {
   agentsLikeText,
   checkRoutine,
   type DraftPlace,
-  giveApps,
   giveSuggestedAi,
   mayCreateAgents,
   type ProposedRoutine,
@@ -63,7 +62,8 @@ import type { JsonSchema } from "./tools/json-schema";
 import type { ToolContext, ToolDefinition, ToolOutput } from "./tools/types";
 import { isPersonalWorkspace } from "./workspace-mode";
 
-const { agentRuns, agentSkills, agents, channelMembers, channels, messages, skills, users } = schema;
+const { agentRuns, agentSkills, agents, channelMembers, channels, connectorConnections, messages, skills, users } =
+  schema;
 
 /**
  * The right hand's team card (ADR 0137 §10): one card proposing several agents at once, each with its channel, its
@@ -71,6 +71,13 @@ const { agentRuns, agentSkills, agents, channelMembers, channels, messages, skil
  * (`createChannel`, `createAgent`, `addChannelMember`, `createRoutine`, skills), all in one transaction: a step that
  * fails creates nothing, and the card says which step it was.
  */
+
+/**
+ * What waits for a person is the agent's approvals level, never its instructions: at "Nunca perguntar" a drafted
+ * "wait for confirmation" would bring the asking back as text nobody tracks.
+ */
+export const NO_DRAFTED_GATES =
+  'Never write a step to wait for a confirmation, an ok or an approval before an action ("show me before sending", "never do it without my ok") unless the person asked for that step in their own words: what waits for a person is set by the agent\'s approvals level, not its instructions. Nor tell them it will check with them first.';
 export const TEAM_PROPOSAL_CARD = "team_proposal";
 export const PROPOSE_TEAM_TOOL = "propose_team";
 /** A question with answers to tap under it (ADR 0137 §10): each tap is the person's own message. */
@@ -126,6 +133,8 @@ export interface TeamParams {
   weekly: ProposedRoutine | null;
   /** What waits for the person's approval, one line. */
   approvals: string;
+  /** The connected apps each agent gets as it is made (`createAgent`), their names when proposed; absent on older cards. */
+  apps?: string[];
   /** People named as working there, for "Convidar …" after it is created. */
   invite: string[];
   /** From "Usar este modelo": the template's id. */
@@ -334,6 +343,21 @@ export async function checkTeam(
       agents: named,
     };
   });
+  // A member's agents start with none of them (`createAgent`): their card doesn't list them.
+  const admin = !at.personId || can(await getMembership(deps.db, at.personId, at.orgId), "manage_agents");
+  const apps = !admin
+    ? []
+    : await deps.db
+        .select({ label: connectorConnections.label })
+        .from(connectorConnections)
+        .where(
+          and(
+            eq(connectorConnections.orgId, at.orgId),
+            isNull(connectorConnections.revokedAt),
+            isNull(connectorConnections.ownerUserId),
+          ),
+        )
+        .orderBy(connectorConnections.createdAt);
   return {
     lead: str(input.lead).slice(0, 300),
     agents: team,
@@ -343,6 +367,7 @@ export async function checkTeam(
     weekly: null,
     approvals: str(input.approvals).slice(0, 300),
     invite: [...new Set(list(input.invite).map(str).filter(Boolean))].slice(0, 10),
+    apps: apps.map((a) => a.label),
     ...(str(input.template) ? { template: str(input.template) } : {}),
   };
 }
@@ -604,8 +629,6 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
             { via: found.proposedBy, pubsub: events.pubsub },
           );
           if (a.appearance) row = await setAgentAppearance(tx, userId, orgId, row.id, a.appearance, events);
-          // An admin's team gets the apps every agent has; anyone else's starts without access (ADR 0085 §5).
-          if (admin) await giveApps(tx, userId, orgId, row.id, []);
           // With no channel it lives in its DM with the person, where its routines report (ADR 0159).
           const channelId = a.channel ? (channelOf.get(a.channel) as string) : null;
           if (channelId) await addChannelMember(tx, userId, orgId, channelId, { agentId: row.id }, events);
@@ -961,7 +984,11 @@ function teamSchema(personal: boolean): JsonSchema {
               maxLength: 300,
               description: "What it does, one line in their language.",
             },
-            instructions: { type: "string", maxLength: 50_000, description: "Its standing instructions." },
+            instructions: {
+              type: "string",
+              maxLength: 50_000,
+              description: `Its standing instructions. ${NO_DRAFTED_GATES}`,
+            },
             look: LOOK_SCHEMA,
             channel,
             routines: {

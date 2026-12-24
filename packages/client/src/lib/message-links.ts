@@ -16,10 +16,11 @@ export {
   parseMessageLink,
 } from "@agenteschat/tokens/message-links";
 
-/** The pill's accessible name: "Mensagem de Bia em #general", "…na DM com Ana"; null card: no access. */
+/** The pill's accessible name: "Mensagem de Bia em #general", "…na DM com Ana", "…na conversa de Plano.pdf"; null card: no access. */
 export function messageRefLabel(t: TFunction, card: MessageCard | null | undefined): string {
   if (!card) return t("messageRefs.noAccess");
   const words = { author: card.author, name: card.name };
   if (card.kind === "dm") return t("messageRefs.dmLabel", words);
+  if (card.kind === "file" || card.kind === "task") return t("messageRefs.conversationLabel", words);
   return card.threadId ? t("messageRefs.threadLabel", words) : t("messageRefs.label", words);
 }

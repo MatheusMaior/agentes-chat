@@ -1,9 +1,13 @@
 import {
   codeSessionOf,
+  codingAcknowledged,
+  codingProgressText,
   fileConversationOf,
+  keys,
   type Message,
   type ReceiptsState,
   type RunConsultation,
+  useApi,
   useConsultations,
   useSteerState,
 } from "@agenteschat/client";
@@ -16,12 +20,14 @@ import {
 } from "@agenteschat/client/lib/consult-group";
 import { consultationsOf } from "@agenteschat/client/lib/consultations";
 import { handedTasksOf, linedTasksOf, taskConversationOf } from "@agenteschat/client/lib/issues";
-import { handedReportsShown } from "@agenteschat/client/lib/long-work";
+import { handedReportsShown, receiptBesideWork, workFailuresShown } from "@agenteschat/client/lib/long-work";
 import { supersededBrainNotices } from "@agenteschat/client/lib/machine-outages";
 import { talkFolds } from "@agenteschat/client/lib/talk-line";
 import { stopsMovedOn } from "@agenteschat/client/lib/work";
+import { useQueries } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { useTranslation } from "react-i18next";
+import { codingRequest } from "../../coding/logic";
 import { markRowId, receiptMessageId } from "../agent-receipts";
 import { buildRows, inTimeOrder, keepSameRows, sameItems } from "../logic";
 import type { Unseen } from "../scroll";
@@ -52,8 +58,10 @@ export function useChatRows({
     | "atWork"
     | "browsing"
     | "channelThreads"
+    | "coding"
     | "consults"
     | "held"
+    | "captchas"
     | "isThread"
     | "list"
     | "live"
@@ -70,8 +78,10 @@ export function useChatRows({
     atWork,
     browsing,
     channelThreads,
+    coding,
     consults,
     held,
+    captchas,
     isThread,
     list,
     live,
@@ -101,6 +111,10 @@ export function useChatRows({
   // #eng"). Its count, not the lists' objects: the DM and channel lists are read again with each message, and the rows
   // were all built again with them.
   const replyCount = thread.data?.replyCount;
+  const requestId = coding?.requestId ?? null;
+  // A new message in the parent chat should not rebuild the thread's rows.
+  const cached = requestId ? top.data?.find((m) => m.id === requestId) : undefined;
+  const request = useMemo(() => codingRequest(cached, channelId, requestId), [cached, channelId, requestId]);
   // Both the time dividers and which requests join the speaker's turn depend on the look.
   const style = rowLook.style;
   // Questions agents asked other agents from here, and work they handed over: each is one card in the conversation
@@ -169,7 +183,7 @@ export function useChatRows({
               : [{ id: r.message.id, meta: r.message.meta }],
         ),
       );
-      if (groups.size === 0) return rows;
+      if (groups.size === 0 && gone.size === 0) return rows;
       return rows.flatMap((r): Row[] => {
         if (r.kind !== "message") return [r];
         if (gone.has(r.message.id)) return [];
@@ -185,43 +199,70 @@ export function useChatRows({
       // is never shown: under where it was opened from, when a suggestion opened it (§11).
       const file = root ? fileConversationOf(root.meta) : null;
       const code = root ? codeSessionOf(root.meta) : null;
-      const head: Row[] = file
-        ? [{ kind: "origin", key: "origin", artifactId: file.artifactId, fileKind: file.kind }]
-        : code?.fromChat
-          ? [{ kind: "codeOrigin", key: "code-origin", sessionId: code.sessionId }]
-          : root && !taskConversationOf(root.meta) && !codeSessionOf(root.meta)
-            ? [
-                // The root as it started the thread (its mission card is pinned above already).
-                {
-                  kind: "message",
-                  key: root.id,
-                  message: { ...root, meta: { ...root.meta, missionStart: undefined, missionLink: undefined } },
-                  grouped: false,
-                },
-                {
-                  kind: "marker",
-                  key: "replies",
-                  text: t("mobile.chat.replies", { count: replyCount ?? replies.length }),
-                },
-              ]
-            : [];
+      // Keep the agent's own acknowledgement after the request. Older generated roots repeat the session header.
+      const acknowledgement = coding && root && codingAcknowledged(root) ? root : null;
+      const codingIntro = !!acknowledgement || !!(coding && replies.length);
+      const showRoot = root && !taskConversationOf(root.meta) && !codeSessionOf(root.meta) && !codingIntro;
+      const head: Row[] = request
+        ? [{ kind: "codingRequest", key: "coding-request", message: request }]
+        : file
+          ? [{ kind: "origin", key: "origin", artifactId: file.artifactId, fileKind: file.kind }]
+          : code?.fromChat
+            ? [{ kind: "codeOrigin", key: "code-origin", sessionId: code.sessionId }]
+            : showRoot
+              ? [
+                  // The root as it started the thread (its mission card is pinned above already).
+                  {
+                    kind: "message",
+                    key: root.id,
+                    message: { ...root, meta: { ...root.meta, missionStart: undefined, missionLink: undefined } },
+                    grouped: false,
+                  },
+                  {
+                    kind: "marker",
+                    key: "replies",
+                    text: t("mobile.chat.replies", { count: replyCount ?? replies.length }),
+                  },
+                ]
+              : [];
+      if (acknowledgement)
+        head.push({ kind: "message", key: acknowledgement.id, message: acknowledgement, grouped: false });
       const hidden = (m: Message) => superseded.has(m.id) || folded(m);
       return withTalks(withRelays([...head, ...buildRows(replies, hidden, style)]));
     }
     // A thread's replies live in the thread; the channel shows its link.
     const hidden = (m: Message) => superseded.has(m.id) || Boolean(m.threadId) || folded(m);
     return withTalks(withRelays(buildRows(list, hidden, style)));
-  }, [isThread, threadId, list, replyCount, superseded, style, relays, t]);
+  }, [isThread, threadId, list, replyCount, superseded, style, relays, t, coding, request]);
+  // The thread header refreshes this task. Observe that same cache only while the dedicated thread is open.
+  const api = useApi();
+  const [session] = useQueries({
+    queries: (coding ? [coding] : []).map(({ id }) => ({
+      queryKey: keys.codingTask(orgId, id),
+      queryFn: () => api.code.task(orgId, id),
+      enabled: false,
+    })),
+  });
+  const task = session?.isError ? undefined : session?.data;
+  const progress = useMemo(
+    () =>
+      coding && task?.id === coding.id && task.threadId === coding.threadId ? codingProgressText(task, list) : null,
+    [coding, task, list],
+  );
   // What agents do here now, after the messages (a browser card where it showed): browser cards, a picture on its way,
   // turns waiting for a computer.
   const liveRows = useMemo<Row[]>(
     () => [
       ...browsing.map((run) => ({ kind: "browser" as const, key: `browser-${run.agentId}`, run })),
       ...held.map((h) => ({ kind: "browser" as const, key: `browser-${h.agentId}`, run: null, handoff: h })),
+      ...captchas.map((c) => ({ kind: "browser" as const, key: `browser-${c.agentId}`, run: null, captcha: c })),
       ...making.map((run) => ({ kind: "image" as const, key: `image-${run.runId}`, run })),
       ...waits.map((wait) => ({ kind: "wait" as const, key: `wait-${wait.runId ?? wait.agentId}`, wait })),
+      ...(progress && task?.provider
+        ? [{ kind: "codingProgress" as const, key: "coding-progress", provider: task.provider, text: progress }]
+        : []),
     ],
-    [browsing, held, making, waits],
+    [browsing, held, captchas, making, waits, progress, task?.provider],
   );
   // The exchanges a hand-off card stands for, the same lists while they are the same: the rows aren't drawn again.
   const earlierNow = relaysNow.earlier;
@@ -399,7 +440,8 @@ export function useRowReceipts({
     [receiptId, receiptSteered, receiptMine, rows, rowLook.faces, rowLook.style],
   );
   // The line redraws when what it shows changes, not on every event that touches the receipt (typing).
-  const receiptNow = receiptId ? live.receipts[receiptId] : undefined;
+  const reported = useMemo(() => workFailuresShown(shownMessages), [shownMessages]);
+  const receiptNow = receiptId ? receiptBesideWork(live.receipts[receiptId], reported) : undefined;
   const receiptKey = receiptNow
     ? JSON.stringify([
         receiptNow.agents,
@@ -424,10 +466,13 @@ export function useRowReceipts({
       ),
     [shownMessages],
   );
-  const fanNow = fanned.map((m) => [m.id, live.receipts[m.id]] as const);
+  const fanNow = fanned.flatMap((m) => {
+    const shown = receiptBesideWork(live.receipts[m.id], reported);
+    return shown ? [[m.id, shown] as const] : [];
+  });
   const fanKey = JSON.stringify(fanNow);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `fanKey` stands for the receipts
-  const receipts: ReceiptsState = useMemo(() => Object.fromEntries(fanNow.filter(([, r]) => r)), [fanKey]);
+  const receipts: ReceiptsState = useMemo(() => Object.fromEntries(fanNow), [fanKey]);
   return { receiptId, receipt, markAt, receipts };
 }
 

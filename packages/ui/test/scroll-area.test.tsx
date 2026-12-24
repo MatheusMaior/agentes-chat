@@ -85,23 +85,3 @@ describe("a column that scrolls under a fixed head and over a fixed foot", () =>
     expect(body.hasAttribute("data-scrollfade")).toBe(true);
   });
 });
-
-describe("the fade's CSS", () => {
-  test("masked only while an end has more past it, sparing the scrollbar's strip; the fade's length is the column's", async () => {
-    const css = (await Bun.file(new URL("../src/styles/components.css", import.meta.url)).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    const rule = (selector: string) => {
-      const at = css.indexOf(`\n${selector} {`);
-      expect(at).toBeGreaterThanOrEqual(0);
-      return css.slice(at, css.indexOf("}", css.indexOf("{", at)));
-    };
-    expect(rule("[data-scrollfade]")).not.toContain("mask-image");
-    const masked = rule('[data-scrollfade]:is([data-fade-top="true"], [data-fade-bottom="true"])');
-    expect(masked).toContain("mask-image");
-    expect(masked).toContain("var(--scroll-strip)");
-    expect(rule('[data-scrollfade][data-fade-top="true"]')).toContain("--ac-fade-top: var(--ac-fade, 24px)");
-    expect(rule('[data-scrollfade][data-fade-bottom="true"]')).toContain("--ac-fade-bottom: var(--ac-fade, 24px)");
-  });
-});

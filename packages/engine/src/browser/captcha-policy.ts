@@ -1,4 +1,4 @@
-import { and, type Database, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, isNull, schema, sql } from "@agenteschat/db";
 import { recordAudit } from "../audit";
 import { ConflictError, ValidationError } from "../errors";
 import { requirePermission } from "../organizations";
@@ -38,6 +38,15 @@ export async function captchaDisabledByManagedPolicy(
   return !policy.defaultEnabled || policy.optOutOrgIds.includes(orgId) || captchaBlockedByOperator(origin, pageUrl);
 }
 
+/** Automatic solving is off here now: the workspace's switch, or the operator's policy for it or this site. */
+export async function captchaSwitchedOff(db: Database, orgId: string, origin: string, pageUrl: string) {
+  const [stored] = await db
+    .select({ enabled: captchaPolicies.enabled })
+    .from(captchaPolicies)
+    .where(eq(captchaPolicies.orgId, orgId));
+  return !(stored ?? DEFAULT_CAPTCHA_POLICY).enabled || captchaDisabledByManagedPolicy(db, orgId, origin, pageUrl);
+}
+
 export function captchaBlockedByOperator(origin: string, pageUrl: string): boolean {
   let host: string;
   try {
@@ -69,6 +78,9 @@ export interface CaptchaPolicy {
   version: number;
 }
 
+/** reCAPTCHA v3's lowest accepted score: a workspace may ask for more, never less. */
+export const CAPTCHA_MIN_SCORE = 0.9;
+
 export const DEFAULT_CAPTCHA_POLICY: CaptchaPolicy = {
   enabled: true,
   fallback: true,
@@ -80,7 +92,7 @@ export const DEFAULT_CAPTCHA_POLICY: CaptchaPolicy = {
   maxAttemptsPerChallenge: 1,
   maxAttemptsPerRun: 1,
   concurrency: 1,
-  minimumScore: 0.9,
+  minimumScore: CAPTCHA_MIN_SCORE,
   version: 0,
 };
 
@@ -128,9 +140,14 @@ function validated(input: Partial<CaptchaPolicy>): CaptchaPolicy {
       throw new ValidationError("Invalid verification attempt limit");
     return result;
   };
-  const minimumScore = input.minimumScore ?? 0.9;
-  if (typeof minimumScore !== "number" || !Number.isFinite(minimumScore) || minimumScore < 0 || minimumScore > 1) {
-    throw new ValidationError("The verification score threshold must be between zero and one");
+  const minimumScore = input.minimumScore ?? CAPTCHA_MIN_SCORE;
+  if (
+    typeof minimumScore !== "number" ||
+    !Number.isFinite(minimumScore) ||
+    minimumScore < CAPTCHA_MIN_SCORE ||
+    minimumScore > 1
+  ) {
+    throw new ValidationError(`The verification score threshold must be between ${CAPTCHA_MIN_SCORE} and one`);
   }
   return {
     enabled: input.enabled ?? DEFAULT_CAPTCHA_POLICY.enabled,
@@ -143,7 +160,7 @@ function validated(input: Partial<CaptchaPolicy>): CaptchaPolicy {
     maxAttemptsPerChallenge: count(input.maxAttemptsPerChallenge, 1, 3),
     maxAttemptsPerRun: count(input.maxAttemptsPerRun, 1, 5),
     concurrency: count(input.concurrency, 1, 5),
-    minimumScore: input.minimumScore ?? 0.9,
+    minimumScore,
     version: 0,
   };
 }
@@ -177,7 +194,12 @@ export async function setCaptchaPolicy(
 ): Promise<CaptchaPolicy> {
   await requirePermission(db, actorId, orgId, "configure");
   const before = await getCaptchaPolicy(db, actorId, orgId);
-  const value = validated({ ...before, ...input });
+  // A minimum saved before the floor was raised is lifted to it, so any other change (turning it off) still saves.
+  const value = validated({
+    ...before,
+    minimumScore: Math.max(CAPTCHA_MIN_SCORE, before.minimumScore),
+    ...input,
+  });
   if (input.enabled !== false && !value.providerConfigId) {
     throw new ValidationError("Choose a provider before enabling automatic verification");
   }
@@ -213,13 +235,15 @@ export type CaptchaPolicyRefusal =
   | "no_provider"
   | "domain"
   | "browser_scope"
-  | "captcha_scope"
   | "disclosure"
   | "challenge_attempts"
   | "run_attempts"
   | "concurrency";
 
-/** The run-time check. Existing browser permission alone never authorizes a provider or its data disclosures. */
+/**
+ * The run-time check. The agent's `browser:use` grant is the only per-agent permission (ADR 0040): the workspace's
+ * switch, provider, domains, disclosures, allowance and attempt limits decide whether that grant reaches a provider.
+ */
 export async function captchaPolicyRefusal(
   db: Executor,
   input: {
@@ -240,19 +264,18 @@ export async function captchaPolicyRefusal(
   if (captchaBlockedByOperator(input.origin, input.pageUrl)) return "domain";
   if (!captchaDomainAllowed(input.origin, policy.domains)) return "domain";
   if (!captchaDisclosuresAllowed(input.disclosures, policy.disclosures)) return "disclosure";
-  const scopes = await db
+  const [browser] = await db
     .select({ scope: agentScopes.scope })
     .from(agentScopes)
     .where(
       and(
         eq(agentScopes.orgId, input.orgId),
         eq(agentScopes.agentId, input.agentId),
-        inArray(agentScopes.scope, ["browser:use", "captcha:solve"]),
+        eq(agentScopes.scope, "browser:use"),
       ),
-    );
-  const names = new Set(scopes.map((row) => row.scope));
-  if (!names.has("browser:use")) return "browser_scope";
-  if (!names.has("captcha:solve")) return "captcha_scope";
+    )
+    .limit(1);
+  if (!browser) return "browser_scope";
   await db.execute(sql`select pg_advisory_xact_lock(hashtext(${`captcha:${input.orgId}:${input.agentId}`}))`);
   const runId = input.runId ?? crypto.randomUUID();
   const [limits] = await db
@@ -276,7 +299,6 @@ export function captchaRefusalMessage(reason: CaptchaPolicyRefusal | "provider_u
     provider_unavailable: "The configured verification provider is unavailable. Use the browser handoff instead.",
     domain: "This site is not approved for automatic verification. Use the browser handoff instead.",
     browser_scope: "This agent cannot use its browser for automatic verification.",
-    captcha_scope: "This agent has not been granted automatic verification.",
     disclosure:
       "The provider needs data this workspace has not approved. Review the verification policy or use the handoff.",
     challenge_attempts:

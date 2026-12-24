@@ -1,4 +1,5 @@
 import { safeRedirect } from "@agenteschat/client/lib/guards";
+import { thisMac } from "@/lib/desktop";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
 
 /**
@@ -30,6 +31,20 @@ export const forgetSignInOnThisMac = () => sessionStore.remove(STORAGE_KEYS.this
 /** Before the app signs the window in again: the page `to` come back to (a dialog kept in its address opens again). */
 export const saveReturnOnThisMac = (to: string) =>
   sessionStore.set(STORAGE_KEYS.thisMacReturn, JSON.stringify({ to, at: Date.now() }));
+
+/**
+ * The app signs its owner in again, with no sign-in page: the window goes through `/desktop/handover` and comes back to
+ * `back` (a dialog kept in its address opens again). Throws when the app refuses, with no way back left saved.
+ */
+export async function signInAgainOnThisMac(back: string) {
+  saveReturnOnThisMac(back);
+  try {
+    await thisMac.signIn();
+  } catch (error) {
+    takeReturnOnThisMac();
+    throw error;
+  }
+}
 
 /** The page saved by `saveReturnOnThisMac` within its time, taken once; null without one. */
 export function takeReturnOnThisMac(now = Date.now()): string | null {

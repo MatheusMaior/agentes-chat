@@ -75,7 +75,7 @@ export function CallLine({ session, inline = false }: { session: CallSession; in
             small
             icon={session.mic ? "mic" : "micOff"}
             label={t(session.mic ? "mobile.phoneCall.mute" : "mobile.phoneCall.unmute")}
-            disabled={session.micBlocked}
+            disabled={session.micBlocked || session.status === "connecting"}
             onPress={() => void setMic(!session.mic)}
           />
           <IconButton small icon="callEnd" label={t("mobile.phoneCall.leave")} onPress={() => void leaveCall("left")} />

@@ -11,10 +11,12 @@ import {
   messageCard,
   messageLink,
   openDm,
+  openFileConversation,
   postPersonMessage,
   type ToolContext,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
+import { makeLiveFile } from "./live-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -353,5 +355,24 @@ describe("messageCard (a pasted link's pill)", () => {
     expect(await messageCard(f.db, bia.id, f.org.id, inDm.id)).toMatchObject({ kind: "dm", name: "ana" });
     expect(await messageCard(f.db, f.owner.id, f.org.id, inDm.id)).toMatchObject({ kind: "dm", name: "bia" });
     await expect(messageCard(f.db, leo.id, f.org.id, inDm.id)).rejects.toThrow("Message not found");
+  });
+
+  test("a file's conversation: named by the file for whoever reads it, opening on its thread", async () => {
+    f = await setup();
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const secret = await createChannel(f.db, f.owner.id, f.org.id, { name: "secreto", visibility: "private" });
+    const sheet = await makeLiveFile(f, "spreadsheet", { title: "Orçamento", channelId: secret.id });
+    const at = await openFileConversation(f.artifactDeps, f.owner.id, f.org.id, sheet.id);
+    const reply = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, at.channelId, {
+      body: "aprova o link?",
+      threadId: at.rootId,
+    });
+    expect(await messageCard(f.db, f.owner.id, f.org.id, reply.id)).toMatchObject({
+      kind: "file",
+      name: "Orçamento",
+      threadId: at.rootId,
+    });
+    // Bia doesn't read the file: the pill names nothing.
+    await expect(messageCard(f.db, bia.id, f.org.id, reply.id)).rejects.toThrow("Message not found");
   });
 });

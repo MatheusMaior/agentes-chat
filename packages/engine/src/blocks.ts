@@ -1,5 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, count, type Database, eq, inArray, isNotNull, isNull, lt, schema } from "@agenteschat/db";
+import { and, count, type Database, eq, inArray, isNotNull, isNull, lt, schema, sql } from "@agenteschat/db";
 import type { BlockSpec } from "@agenteschat/ui/blocks/spec";
 import { type ApprovalView, listApprovals } from "./approvals";
 import {
@@ -12,9 +12,10 @@ import {
   getArtifactsBatch,
   updateArtifact,
 } from "./artifacts";
-import { runAuthorityById, UUID } from "./authority";
+import { type RunAuthority, runAuthorityById, UUID } from "./authority";
 import { type BlockStateView, getBlockState } from "./block-state";
 import { requireChannelAccess } from "./channels";
+import { getChannelCached } from "./context";
 import { publishDelivery } from "./delivery";
 import { inAgentOnlyDm, isAgentOnlyDm } from "./dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
@@ -290,21 +291,50 @@ async function replyAsPerson(
   deps: ReplyDeps,
   userId: string,
   orgId: string,
-  a: { channelId: string | null; threadId: string | null; createdBy: { id: string } },
+  a: { id: string; channelId: string | null; threadId: string | null; createdBy: { type: string; id: string } },
   text: string,
   meta: Record<string, unknown>,
   clientId?: string | null,
   quiet?: boolean,
 ): Promise<MessageView> {
   if (!a.channelId) throw new NotFoundError("Not in a conversation");
+  const byAgent = a.createdBy.type === "agent" && UUID.test(a.createdBy.id);
   const [where] = await deps.db
     .select({ kind: channels.kind, handle: agents.handle })
     .from(channels)
-    .leftJoin(agents, and(eq(agents.orgId, orgId), eq(agents.id, a.createdBy.id)))
+    .leftJoin(agents, byAgent ? and(eq(agents.orgId, orgId), eq(agents.id, a.createdBy.id)) : sql`false`)
     .where(and(eq(channels.id, a.channelId), eq(channels.orgId, orgId)));
   // Other agents may be in the channel: the answer goes to the one that asked.
   const body = where?.handle && where.kind !== "dm" ? `@${where.handle} ${text}` : text;
-  return postPersonMessage(deps, userId, orgId, a.channelId, { body, threadId: a.threadId, clientId, meta, quiet });
+  let threadId = a.threadId;
+  // Older work created a separate updates thread, then attached its cards to a report in the main timeline.
+  // Repair that specific mismatch at click time only when the original, visible report carries this exact card.
+  // A card sent in a real thread (or shared somewhere else) keeps its original audience.
+  if (threadId && byAgent) {
+    const w = schema.agentWorks;
+    const [report] = await deps.db
+      .select({ id: messages.id })
+      .from(w)
+      .innerJoin(messages, and(eq(messages.orgId, w.orgId), eq(messages.id, w.resultMessageId)))
+      .where(
+        and(
+          eq(w.orgId, orgId),
+          eq(w.channelId, a.channelId),
+          eq(w.agentId, a.createdBy.id),
+          eq(w.anchorMessageId, threadId),
+          eq(w.ownThread, true),
+          isNull(w.homeThreadId),
+          eq(messages.channelId, a.channelId),
+          eq(messages.authorAgentId, w.agentId),
+          isNull(messages.threadId),
+          isNull(messages.deletedAt),
+          sql`not (${messages.meta} ? 'confidential') and ${messages.meta}->'workEnd'->>'id' = ${w.id}::text
+          and ${messages.meta}->'artifacts' @> ${JSON.stringify([{ id: a.id }])}::jsonb`,
+        ),
+      );
+    if (report) threadId = null;
+  }
+  return postPersonMessage(deps, userId, orgId, a.channelId, { body, threadId, clientId, meta, quiet });
 }
 
 /**
@@ -473,15 +503,15 @@ export async function answerChoices(
   return { choices, message };
 }
 
-/** Choices need someone to pick: a run a person is behind, where people read (ADR 0124). */
-export async function someoneAnswers(ctx: ToolContext) {
+/**
+ * Choices need someone to pick: a run a person is behind, where people read (ADR 0124). `behind`: who is, when the
+ * caller knows.
+ */
+export async function someoneAnswers(ctx: ToolContext, behind?: Promise<RunAuthority | null>) {
   if (ctx.background || !ctx.runId) return false;
-  const [channel] = await ctx.db
-    .select({ kind: channels.kind, dmKey: channels.dmKey })
-    .from(channels)
-    .where(and(eq(channels.id, ctx.channelId), eq(channels.orgId, ctx.orgId)));
+  const channel = await getChannelCached(ctx.db, ctx.orgId, ctx.channelId);
   if (!channel || isAgentOnlyDm(channel)) return false;
-  return (await runAuthorityById(ctx.db, ctx.orgId, ctx.runId)).kind === "person";
+  return (await (behind ?? runAuthorityById(ctx.db, ctx.orgId, ctx.runId)))?.kind === "person";
 }
 
 /**
@@ -602,7 +632,7 @@ export function createBlockToolSource(deps: ArtifactDeps): ToolSource {
   const askChoices: ToolDefinition = {
     name: ASK_CHOICES_TOOL,
     description:
-      'Ask the person to pick between a few clear options, as a one-click card (options numbered 1, 2, 3…), instead of writing "you have two options: 1… 2…" in your reply. Use it for a short decision between options you can name: which way to go, which fix, now or later. Several related decisions can go in one card (questions, up to 5), each taking a written answer too: never add an "Other" option. Never for an open question, a secret (request_secret) or an approval of a sensitive action (that action asks by itself). Their pick or written answer reaches you as their next message. To stop mid-work for an answer, use ask_user instead. After calling, write at most one short line around it and end your turn (go_on: go on instead): don\'t repeat the options in your text.',
+      'Ask the person to pick between a few clear options, as a one-click card (options numbered 1, 2, 3…), instead of writing "you have two options: 1… 2…" in your reply. Use it for a short decision between options you can name: which way to go, which fix, now or later. Several related decisions can go in one card (questions, up to 5), each taking a written answer too: never add an "Other" option. Never for an open question, a secret (request_secret) or an approval of a sensitive action (that action asks by itself). To approve a plan, text or file you made: post it whole first or send the file; the card never stands in for it. Their pick or written answer reaches you as their next message. To stop mid-work for an answer, use ask_user instead. After calling, write at most one short line around it and end your turn (go_on: go on instead): don\'t repeat the options in your text.',
     scope: "",
     inputSchema: {
       type: "object",
@@ -655,12 +685,14 @@ export function createBlockToolSource(deps: ArtifactDeps): ToolSource {
             ...(input.go_on === true ? { goOn: true } : {}),
           },
         });
+        const goOn = a.content.kind === "choices" && a.content.goOn;
         return {
-          content:
-            a.content.kind === "choices" && a.content.goOn
-              ? "The card is in your reply, your recommendation marked as what you went with. Go on with it now, in this turn, and say in one line that another pick redoes it. A different pick reaches you as their next message: redo the work from there."
-              : "The card is in your reply. Their pick reaches you as their next message: end your turn now.",
-          data: { artifact: { id: a.id, version: a.version, title: a.title } },
+          content: goOn
+            ? "The card is in your reply, your recommendation marked as what you went with. Go on with it now, in this turn, and say in one line that another pick redoes it. A different pick reaches you as their next message: redo the work from there."
+            : "The card is in your reply. Their pick reaches you as their next message: end your turn now.",
+          data: {
+            artifact: { id: a.id, version: a.version, title: a.title, ...(goOn ? {} : { waitsForChoice: true }) },
+          },
         };
       } catch (error) {
         return failed(error);
@@ -685,13 +717,13 @@ export function createBlockToolSource(deps: ArtifactDeps): ToolSource {
 
   return {
     name: "blocks",
-    tools: async (ctx) =>
+    tools: async (ctx, run) =>
       listsEveryTool(ctx)
         ? [showBlock, startPoll, choices]
         : // A block or a poll in a conversation between agents would show to nobody.
           ctx.runId && (await inAgentOnlyDm(ctx))
           ? []
-          : [showBlock, startPoll, ...((await someoneAnswers(ctx)) ? [askChoices] : [])],
+          : [showBlock, startPoll, ...((await someoneAnswers(ctx, run?.authority)) ? [askChoices] : [])],
   };
 }
 

@@ -53,3 +53,16 @@ export function capTiles<T>(list: readonly T[], cap: number): { shown: T[]; more
 export function raisedHands<T extends { hand: number | null }>(members: readonly T[]): T[] {
   return members.filter((m) => m.hand !== null).sort((a, b) => (a.hand ?? 0) - (b.hand ?? 0));
 }
+
+/**
+ * Who shares a screen, in the order they started, the newest last: `before`'s order kept for those still sharing, the
+ * ones who just started after them. Mine counts too: what I share takes my stage, as a meeting app shows the presenter.
+ */
+export function screenOrder(
+  before: readonly string[],
+  members: readonly { identity: string; screenOn: boolean }[],
+): string[] {
+  const sharing = new Set(members.filter((m) => m.screenOn).map((m) => m.identity));
+  const kept = before.filter((id) => sharing.has(id));
+  return [...kept, ...[...sharing].filter((id) => !kept.includes(id))];
+}

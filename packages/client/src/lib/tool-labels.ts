@@ -1,3 +1,4 @@
+import { codingToolBaseName } from "@agenteschat/providers/coding";
 import type { i18n as I18n, TFunction } from "i18next";
 import { useEffect } from "react";
 
@@ -118,7 +119,7 @@ export const appNameOf = (word: string): string | null => {
  * and its name is built from its verb and nouns (`toolName` in `tool-review.ts`).
  */
 export function catalogLabel(t: TFunction, name: string): string | null {
-  const key = `toolNames.label.${toolKey(name).key}`;
+  const key = `toolNames.label.${toolKey(codingToolBaseName(name)).key}`;
   const label = (t as unknown as (key: string) => unknown)(key);
   // i18next answers a key it lacks with the key itself, and a name that is also a property of every object
   // (`constructor`) with that property.

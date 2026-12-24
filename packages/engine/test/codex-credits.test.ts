@@ -232,7 +232,7 @@ test("the credits run out: the note says so with the week's reset", async () => 
   const said = await listMessages(fx.db, fx.owner.id, fx.org.id, fx.general.id);
   const note = said.find((m) => m.meta.bodyCode === "plan_limit_wait");
   expect(note?.meta.usageWait).toMatchObject({ resetsAt: RESET, creditsEnded: true });
-  expect(note?.body).toContain("The ChatGPT credits ran out too.");
+  expect(note?.body).toContain("Os créditos do ChatGPT também acabaram.");
 });
 
 test("credits bought while work waits wake it; the same reading after a refusal doesn't", async () => {

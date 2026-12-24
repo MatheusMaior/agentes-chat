@@ -6,6 +6,6 @@ import { AddressScreen } from "@/features/connectors/AddressScreen";
  * (presentation set in `_layout`: a clear bar over its art).
  */
 export default function ConnectorAddressRoute() {
-  const { url, personal } = useLocalSearchParams<{ url?: string; personal?: string }>();
-  return <AddressScreen initialUrl={url ?? ""} personal={personal === "1"} />;
+  const { url, personal, codingApp } = useLocalSearchParams<{ url?: string; personal?: string; codingApp?: string }>();
+  return <AddressScreen initialUrl={url ?? ""} personal={personal === "1"} codingApp={codingApp} />;
 }

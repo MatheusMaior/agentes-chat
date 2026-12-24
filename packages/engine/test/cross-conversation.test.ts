@@ -14,6 +14,7 @@ import {
   openDm,
   peopleAllIn,
   postPersonMessage,
+  removeChannelMember,
   requesterSharedChannels,
   retrieveForRun,
 } from "../src";
@@ -201,6 +202,49 @@ describe("what stays in a DM", () => {
 
     // The other way round, only ana reads her DM and she reads the room: the room's work may show in the DM.
     expect(await peopleAllIn(f.db, f.org.id, dm.id, room.id)).toBe(true);
+  });
+
+  test("a private channel's work shows in a person's own DM only while they are in that channel", async () => {
+    const prompts: string[] = [];
+    f = await setup({
+      artifactTools: true,
+      reply: (req: ModelRequest) => {
+        const last = JSON.stringify(req.messages.at(-1)?.content);
+        prompts.push(systemText(req.system ?? ""));
+        if (last.includes("tool_result")) return { chunks: ["Done."] };
+        if (last.includes("write the budget")) {
+          return {
+            chunks: [],
+            toolUses: [
+              {
+                name: "create_artifact",
+                input: { title: "Budget draft", kind: "document", markdown: "# Budget\n120" },
+              },
+            ],
+          };
+        }
+        return { chunks: ["ok"] };
+      },
+    });
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const ana = await addMember(f.db, f.org.id, "member", "ana");
+    const room = await createChannel(f.db, f.owner.id, f.org.id, { name: "finance", visibility: "private" });
+    await addChannelMember(f.db, f.owner.id, f.org.id, room.id, { userId: ana.id });
+    await addChannelMember(f.db, f.owner.id, f.org.id, room.id, { agentId: f.agent.id });
+    await postPersonMessage(deps, ana.id, f.org.id, room.id, { body: "@dev write the budget" });
+    await drainOutbox(f.db, f.handlers);
+
+    const dm = await openDm(f.db, ana.id, f.org.id, { agentId: f.agent.id });
+    const promptInDm = async (body: string) => {
+      const before = prompts.length;
+      await postPersonMessage(deps, ana.id, f.org.id, dm.id, { body });
+      await drainOutbox(f.db, f.handlers);
+      expect(prompts.length).toBeGreaterThan(before);
+      return prompts.at(-1);
+    };
+    expect(await promptInDm("good morning")).toContain("Budget draft");
+    await removeChannelMember(f.db, f.owner.id, f.org.id, room.id, { userId: ana.id });
+    expect(await promptInDm("good afternoon")).not.toContain("Budget draft");
   });
 });
 

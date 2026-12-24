@@ -236,10 +236,6 @@
     padding-inline: 12px;
     column-gap: 10px;
   }
-  /* No room left of a grouped row's receipt for its time here: the receipt's popover says when it went out. */
-  .channel__messages .ac-msg__gutter--aside > .ac-msg__gutter-time {
-    display: none;
-  }
   /* Still 4px short of the words across this narrower gap. */
   .channel__messages .ac-msg__gutter--aside > .ac-msg__aside {
     margin-right: calc(var(--space-1) - 10px);

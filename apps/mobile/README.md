@@ -86,8 +86,8 @@ needs the watchOS platform on the runner; a run downloads it when it's missing. 
 watch app built for the watchOS Simulator and opened on its sample screens (`-demo <scene>`), the pictures kept as the
 run's artifact (`watch-screens-<run>`).
 
-To time conversation pushes, run **Phone pictures** with **ios_simulator** set to an iOS Simulator run ID.
-This rebundles the unsigned Simulator copy with the phone pictures' sample team on an iPhone 17.
+To time conversation pushes, run **Phone timing** with **ios_simulator** set to an iOS Simulator run ID.
+This rebundles the unsigned Simulator copy with a sample team (`pictures/`) on an iPhone 17.
 The logs in `ios-chat-timing` include three `chatPush` entries per theme. Each time is in milliseconds
 from requesting navigation, including the stack event received by JavaScript (`transitionStart`) and the placed
 list (`shown`). These are timings on that runner, without a physical tap. Compare a first opening with a first
@@ -98,7 +98,7 @@ partway across the window and `landed` is the first sample at the destination, i
 navigation request. `maxGap` measures the longest interval between samples during motion. `gapStepPct`
 is how far the screen moved over that interval as a percentage of its width. `maxStepPct` is the largest
 step including the distance already covered by the first moving sample. A missing sample
-means the sampler missed that part of the transition. Leave it out of the comparison. The picture build
+means the sampler missed that part of the transition. Leave it out of the comparison. The timing build
 writes the JavaScript results together at the end of the walk. The workflow appends the native samples
 in order. Match them by opening number only if both counts agree.
 
@@ -167,7 +167,7 @@ looking at the phone's Home Screen can read its data. Read access to the dashboa
   choose **Edit Widget** to pick its card. On iOS 16, all placements show the most recently allowed widget.
 
 On Android, the widgets follow the system theme even when the app is closed. These emulator screenshots use
-the sample dashboard from the phone's picture build.
+a sample dashboard.
 
 <img src="../../docs/images/home-widgets-android-light.png" width="240" alt="Revenue and orders on a light Android Home Screen"> <img src="../../docs/images/home-widgets-android-dark.png" width="240" alt="The same widgets with light labels and a dark surface">
 

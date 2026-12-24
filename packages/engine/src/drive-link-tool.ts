@@ -38,7 +38,7 @@ export function createDriveLinkToolSource(deps: PublicLinkDeps): ToolSource {
   const tool: ToolDefinition = {
     name: "request_public_link",
     description:
-      "Ask the person to publish one Drive file as a read-only link. Anyone with the link can open the saved version without signing in. Returns a direct file URL (e.g. a .jpg for a connector) and a separate viewer URL. Give the direct URL when asked for the file itself. A new URL replaces any existing link for this file.",
+      "Ask the person to publish one Drive file as a read-only link. Anyone with the link can open the saved version without signing in. Returns a direct file URL (e.g. a .jpg for a connector) and a separate viewer URL. Give the direct URL when asked for the file itself. A new URL replaces any existing link for this file. Only the person whose message you answer decides, with their own access to the file: when someone else wants to decide it, call this again in their turn, which replaces the request still waiting.",
     scope: "drive:write",
     sensitive: true,
     external: true,

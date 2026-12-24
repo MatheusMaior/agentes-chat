@@ -1,0 +1,1 @@
+ALTER TABLE "agent_runs" ADD COLUMN "browser_machine_id" uuid;

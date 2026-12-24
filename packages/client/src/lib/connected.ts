@@ -9,7 +9,7 @@ import { reviewToolsOf } from "./tool-review";
 /** A one-color mark the web app serves, drawn in its brand color. Only a file of ours by name, never any URL. */
 export const CONNECTOR_MARK = /^\/connectors\/[a-z0-9-]+\.svg$/;
 /** A mark in its maker's colors the web app serves, drawn as it is. */
-export const OWN_MARK = /^\/brands\/[a-z0-9-]+\.svg$/;
+export const OWN_MARK = /^\/brands\/(?:[a-z0-9-]+\.svg|maestri\.png)$/;
 /** `Connection.authType` of GitHub through the agentes.chat app alone (mirror of `GITHUB_APP_AUTH` in the engine). */
 export const GITHUB_APP_AUTH = "github_app";
 /** A server's own icon, as the backend keeps and serves it behind the session (never the server's URL). */

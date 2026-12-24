@@ -35,11 +35,14 @@ function signatureFields(url: URL, headers: Headers) {
   };
 }
 
+const escapeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
 /**
  * An in-process S3 server for tests (no network): path-style and
  * virtual-hosted requests, SigV4 checked against the expected key pair and
  * region, PUT / GET (a byte range, a presigned link's `response-content-*`) /
- * DELETE / ListObjectsV2, and switches for the failures a storage test must
+ * DELETE / ListObjectsV2, multipart uploads (parts listed two at a time, so
+ * paging shows), and switches for the failures a storage test must
  * explain (wrong key, missing bucket, wrong region, no write or delete
  * permission).
  */
@@ -54,6 +57,11 @@ export function createFakeS3(options: {
   const buckets = new Map<string, Map<string, FakeObject>>();
   for (const name of options.buckets) buckets.set(name, new Map());
   const state = { denyWrite: false, denyDelete: false, requests: 0 };
+  /** Multipart uploads under way, by their id. */
+  const uploads = new Map<
+    string,
+    { bucket: string; key: string; contentType: string; parts: Map<number, Uint8Array> }
+  >();
 
   function checkSignature(method: string, url: URL, headers: Headers, body: Uint8Array): Response | null {
     const f = signatureFields(url, headers);
@@ -104,9 +112,57 @@ export function createFakeS3(options: {
     const prefix = url.searchParams.get("prefix") ?? "";
     const max = Number(url.searchParams.get("max-keys") ?? "1000");
     const keys = [...bucket.keys()].filter((k) => k.startsWith(prefix)).slice(0, max);
-    const escapeXml = (k: string) => k.replace(/&/g, "&amp;").replace(/</g, "&lt;");
     const contents = keys.map((k) => `<Contents><Key>${escapeXml(k)}</Key></Contents>`);
     return `<?xml version="1.0"?><ListBucketResult>${contents.join("")}</ListBucketResult>`;
+  }
+
+  const etagOf = (part: Uint8Array) => `&quot;${sha(part).slice(0, 32)}&quot;`;
+
+  /** What one multipart upload answers: a part, its parts, finishing it or giving it up. */
+  function multipart(
+    method: string,
+    url: URL,
+    id: string,
+    upload: { key: string; contentType: string; parts: Map<number, Uint8Array> },
+    body: Uint8Array,
+    bucket: Map<string, FakeObject>,
+  ) {
+    if (method === "PUT") {
+      if (state.denyWrite) return xmlError(403, "AccessDenied", "Access Denied");
+      upload.parts.set(Number(url.searchParams.get("partNumber")), body);
+      return new Response(null, { status: 200 });
+    }
+    const numbers = [...upload.parts.keys()].sort((a, b) => a - b);
+    if (method === "GET") {
+      const left = numbers.filter((n) => n > Number(url.searchParams.get("part-number-marker") ?? "0"));
+      const page = left.slice(0, 2);
+      const parts = page.map((n) => {
+        const part = upload.parts.get(n) ?? new Uint8Array();
+        return `<Part><PartNumber>${n}</PartNumber><ETag>${etagOf(part)}</ETag><Size>${part.length}</Size></Part>`;
+      });
+      const more = left.length > page.length;
+      return new Response(
+        `<ListPartsResult><NextPartNumberMarker>${page.at(-1) ?? 0}</NextPartNumberMarker><IsTruncated>${more}</IsTruncated>${parts.join("")}</ListPartsResult>`,
+      );
+    }
+    if (method === "DELETE") {
+      uploads.delete(id);
+      return new Response(null, { status: 204 });
+    }
+    // Finishing: every part named, in order, with the tag it was given.
+    const xml = new TextDecoder().decode(body);
+    const named = [...xml.matchAll(/<PartNumber>(\d+)<\/PartNumber><ETag>([^<]*)<\/ETag>/g)];
+    const whole = named.map(([, n, tag]) => {
+      const part = upload.parts.get(Number(n));
+      return part && tag?.replace(/"/g, "&quot;") === etagOf(part) ? part : null;
+    });
+    // As S3 does: 200, with the failure in the body.
+    if (whole.length === 0 || whole.includes(null))
+      return new Response("<Error><Code>InvalidPart</Code><Message>A part is wrong.</Message></Error>");
+    const bytes = new Uint8Array(Buffer.concat(whole.flatMap((p) => p ?? [])));
+    bucket.set(upload.key, { body: bytes, contentType: upload.contentType });
+    uploads.delete(id);
+    return new Response("<CompleteMultipartUploadResult></CompleteMultipartUploadResult>");
   }
 
   const fetch: S3Fetch = async (input, init) => {
@@ -121,6 +177,25 @@ export function createFakeS3(options: {
     const bucket = buckets.get(target.bucket);
     if (!bucket) return xmlError(404, "NoSuchBucket", "The specified bucket does not exist");
 
+    const uploadId = url.searchParams.get("uploadId");
+    if (method === "POST" && url.searchParams.has("uploads")) {
+      if (state.denyWrite) return xmlError(403, "AccessDenied", "Access Denied");
+      const id = `upload-${uploads.size + 1}&x`;
+      const contentType = headers.get("content-type") ?? "application/octet-stream";
+      uploads.set(id, { ...target, contentType, parts: new Map() });
+      return new Response(
+        `<InitiateMultipartUploadResult><UploadId>${escapeXml(id)}</UploadId></InitiateMultipartUploadResult>`,
+      );
+    }
+    if (uploadId !== null) {
+      // As MinIO does: a finish that names no part is refused before the upload is looked for.
+      if (method === "POST" && !new TextDecoder().decode(body).includes("<Part>"))
+        return xmlError(400, "InvalidRequest", "You must specify at least one part");
+      const upload = uploads.get(uploadId);
+      if (!upload || upload.key !== target.key) return xmlError(404, "NoSuchUpload", "The upload does not exist.");
+      return multipart(method, url, uploadId, upload, body, bucket);
+    }
+    if (method === "HEAD") return new Response(null, { status: bucket.has(target.key) ? 200 : 404 });
     if (method === "PUT") {
       if (state.denyWrite) return xmlError(403, "AccessDenied", "Access Denied");
       bucket.set(target.key, { body, contentType: headers.get("content-type") ?? "application/octet-stream" });
@@ -156,5 +231,5 @@ export function createFakeS3(options: {
     return xmlError(405, "MethodNotAllowed", "Not supported by the fake");
   };
 
-  return { fetch, buckets, state };
+  return { fetch, buckets, state, uploads };
 }

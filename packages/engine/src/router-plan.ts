@@ -10,8 +10,11 @@ import { and, asc, type Database, type Executor, eq, inArray, isNotNull, isNull,
 import { compareInOrder } from "@agenteschat/providers/plans";
 import { getAgent } from "./agents";
 import { audienceAllowsSql } from "./ai-accounts/serves";
+import { runAuthorityById } from "./authority";
 import { recordPlanUsage, toolOff } from "./brains/claude-code";
 import { publishChannelEvent } from "./events";
+import { JevOffError } from "./jev-key";
+import { type Judge, judgeAnswersOf, judgeOutputSchema, judgePrompt, judgeSystem, refuseConfidential } from "./judge";
 import { type MachineCaller, MachineRequestError } from "./machine-hub";
 import { thinkingAgent } from "./right-hand";
 import { parseRouterJson, RouterSkip, type RouterStrategy, routerPrompt, scoresOf } from "./router";
@@ -224,7 +227,8 @@ export async function answerOnPlan(
   orgId: string,
   /** `thinkingAgentId`: the agent the person is talking to, whose own sign-in may answer too. */
   who: { userId: string; agentIds: readonly string[]; thinkingAgentId?: string },
-  ask: { system: string; prompt: string; schema: Record<string, unknown> },
+  /** `usage`: what the plan's usage row records it as (default `summary`). */
+  ask: { system: string; prompt: string; schema: Record<string, unknown>; usage?: "summary" | "router" },
 ): Promise<{ json: Record<string, unknown> } | "none" | "busy" | "failed"> {
   const [own, all] = await Promise.all([
     planSignInsOf(deps.db, deps.hub, orgId, who.userId, { routing: false }),
@@ -287,7 +291,7 @@ export async function answerOnPlan(
     await recordPlanUsage(deps.db, {
       orgId,
       agentId: s.agent.id,
-      kind: "summary",
+      kind: ask.usage ?? "summary",
       personId: who.userId,
       provider: s.kind,
       machineId: s.machineId,
@@ -371,6 +375,76 @@ export function createPlanRouterStrategy(deps: {
         };
       }
       throw new Error("every sign-in is busy");
+    },
+  };
+}
+
+/**
+ * The judgments a turn's end may ask of a plan (`createPlanJudge`): its verdict alone. The other checks there take
+ * their default on failure, and each plan call is seconds of a person's plan.
+ */
+export const PLAN_JUDGED_KINDS: ReadonlySet<string> = new Set(["follow_through"]);
+
+/**
+ * A turn's end checked on a plan where no other judge answers (a self-hosted server with neither Jev nor a key for a
+ * small model): the plan of the person the run works for, else the one the agent thinks with, which is answering them
+ * in this very turn (`answerOnPlan`). A run nobody is behind (a routine's) goes to its agent's owner's. Recorded on the
+ * plan as a routing call, at no cost. Fails when no such sign-in is online or each one is busy: the turn ends as it
+ * would with no judge.
+ */
+export function createPlanJudge(deps: { db: Database; hub: Pick<MachineCaller, "call" | "status"> }): Judge {
+  return {
+    name: "plan",
+    async ask(request) {
+      refuseConfidential(request);
+      if (!PLAN_JUDGED_KINDS.has(request.kind) || !request.agentId || !request.runId || request.calibrated)
+        throw new Error(`judge: ${request.kind} is not asked of a plan`);
+      const { orgId, agentId, runId } = request;
+      const person =
+        (await runAuthorityById(deps.db, orgId, runId)).personId ??
+        (await getAgent(deps.db, orgId, agentId))?.ownerUserId ??
+        null;
+      if (!person) throw new Error("judge: no plan to check with");
+      const answer = await answerOnPlan(
+        deps,
+        orgId,
+        { userId: person, agentIds: [], thinkingAgentId: agentId },
+        {
+          system: judgeSystem(request),
+          prompt: judgePrompt(request),
+          schema: judgeOutputSchema(request.questions),
+          usage: "router",
+        },
+      );
+      if (typeof answer === "string") throw new Error(`judge: no plan answered (${answer})`);
+      return judgeAnswersOf(request.questions, answer.json);
+    },
+  };
+}
+
+/**
+ * How long a turn's end waits for a plan's check (`withPlanCheck`): a plan answers through its CLI, seconds where a
+ * small model takes one, and the reply waits on it.
+ */
+export const PLAN_CHECK_BUDGET_MS = 20_000;
+
+/**
+ * `judge`, and `plan` for a turn end's verdict when no judge is set up here (`JevOffError`: no Jev key, and no small
+ * model on the workspace's keys answered in its place). Any other failure (a cap, a judge down or slow) stays as it is.
+ */
+export function withPlanCheck(judge: Judge, plan: Judge | null): Judge {
+  if (!plan) return judge;
+  return {
+    get name() {
+      return judge.name;
+    },
+    async ask(request) {
+      try {
+        return await judge.ask(request);
+      } catch (error) {
+        if (!(error instanceof JevOffError) || !PLAN_JUDGED_KINDS.has(request.kind)) throw error;
+        return plan.ask(request);
+      }
     },
   };
 }

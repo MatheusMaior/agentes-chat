@@ -57,6 +57,9 @@ export const PrepareWaitsInSystemSettings: StoryObj = sheet(
   "&mac=notifications,screen&asked=disk",
 );
 
+/** The link of a workspace this Mac works for already. */
+export const PairLinkAlready: StoryObj = sheet({ screen: "pairLink", server: SERVER, code: "HEREHERE" }, "&mac=ready");
+
 /** The link's maker said no. */
 export const PairLinkDeclined: StoryObj = sheet(
   { screen: "pairLink", server: SERVER, code: "HGFEDCBA" },

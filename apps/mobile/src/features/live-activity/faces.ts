@@ -13,18 +13,25 @@ export const faceKey = (look: AgentLookInput) => `2|${look.color}|${look.eyes ??
 
 /**
  * One agent's still face on its night sky, `px` pixels square, as the app draws its tile on a dark page: in the
- * tile's corners, or square where the system cuts its own shape (a share sheet's circle). Null: nothing drew.
+ * tile's corners, square where the system cuts its own shape (a share sheet's circle), or on a transparent
+ * canvas when standing on a widget. Null: nothing drew.
  */
-export function stillFace(id: string, look: AgentLookInput, px = FACE_PX, corners = true): SkImage | null {
+export function stillFace(
+  id: string,
+  look: AgentLookInput,
+  px = FACE_PX,
+  corners: boolean | "unframed" = true,
+): SkImage | null {
   const surface = Skia.Surface.Make(px, px);
   if (!surface) return null;
   const canvas = surface.getCanvas();
-  if (corners) {
+  if (corners === true) {
     const corner = px * 0.3;
     canvas.clipRRect(Skia.RRectXY(Skia.XYWHRect(0, 0, px, px), corner, corner), ClipOp.Intersect, true);
   }
   // Still, its sky under it (the island is black, and so is a share sheet's dark plate).
-  const frame = agentFrame(look, px, "idle", STILL_T, seedOf(id), true, { dark: true }, undefined, true);
+  const tile = corners === "unframed" ? undefined : { dark: true };
+  const frame = agentFrame(look, px, "idle", STILL_T, seedOf(id), true, tile, undefined, true);
   replay(canvas, frame);
   surface.flush();
   return surface.makeImageSnapshot();

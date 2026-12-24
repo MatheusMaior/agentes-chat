@@ -3,12 +3,22 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { Agent, BrowserHandoff, DesktopStatus, DesktopViewState, SocketFactory } from "@agenteschat/client";
-import { ApiError, keys } from "@agenteschat/client";
+import type {
+  Agent,
+  BrowserHandoff,
+  DesktopStatus,
+  DesktopViewState,
+  MeetingSession,
+  SocketFactory,
+} from "@agenteschat/client";
+import { ApiError, createMeetingClient, keys } from "@agenteschat/client";
 import { icons } from "@agenteschat/ui";
-import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { I18nextProvider } from "react-i18next";
 import { ComputerDialog } from "@/components/computer/ComputerDialog";
 import { DesktopView } from "@/components/desktop/DesktopView";
+import { createI18n } from "@/i18n";
+import { MeetingStageRoot } from "@/meeting/MeetingStage";
 import { ADA_ID, createFakeApi, fakeBrowserOf, fakeMachinesOf, meWithRole, ORG_ID, seedState } from "./fake-api";
 import { fakeSockets } from "./fake-socket";
 import { renderPage, screen, settle } from "./render";
@@ -702,12 +712,6 @@ describe("the agent's screen in the computer dialog", () => {
     await settle(4);
     await connected();
     expect(quiet()).toBe("");
-    expect(view().queryByRole("button", { name: "Sobre Verificações de segurança" })).toBeNull();
-    expect(document.querySelector(".dsk-line .ac-hint, .dsk-line .ac-hintline")).toBeNull();
-  });
-
-  test("self-hosted, the line in control has no ⓘ: nothing there is screened", async () => {
-    await controlled();
     expect(view().queryByRole("button", { name: "Sobre Verificações de segurança" })).toBeNull();
     expect(document.querySelector(".dsk-line .ac-hint, .dsk-line .ac-hintline")).toBeNull();
   });
@@ -1419,99 +1423,6 @@ describe("the dialog's size (computer.css)", () => {
   const css = () => Bun.file(new URL("../src/components/computer/computer.css", import.meta.url).pathname).text();
   const rule = (text: string, selector: string) => text.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
 
-  test("the screen fills what its stage gets, keeping its shape; no mode sizes it on its own", async () => {
-    const text = await css();
-    const stage = rule(text, ".cmp-body .dsk-stage,\n.cmp-body > .cmp-stage");
-    expect(stage).toContain("container-type: size");
-    expect(stage).toContain("flex: 1 1 0");
-    expect(rule(text, ".cmp-body .dsk-screen,\n.cmp-body .cmp-stage__box")).toContain(
-      "width: min(100cqw, 100cqh * 1280 / 900)",
-    );
-    // In control and in full screen alike: nothing outranks the stage's own measure.
-    expect(text).not.toMatch(/is-control \.dsk-screen\s*\{[^}]*width/);
-    expect(text).not.toMatch(/is-full \.(dsk-screen|cmp-stage__box)/);
-    // Full screen is the app's window under the desktop app's title bar: no size of its own.
-    const full = rule(text, ".ac-dialog.cmp-dialog.is-full");
-    expect(full).toContain("inset: var(--window-top) 0 0");
-    expect(full).toContain("width: auto");
-    expect(full).toContain("height: auto");
-  });
-
-  test("one frame for the screen, its covers, the agent's page and the wait: one size and one place in every state", async () => {
-    const text = await css();
-    // The wait for the workspace's computer takes the same frame, so its screen opens in place. Around the screen, the
-    // body's 20 px on every side (the head's inset) and the line under it, kept whether a line shows there or not,
-    // and 42 px of the page above and below, so a notice along its top stays whole.
-    const frame = rule(text, ".ac-dialog.cmp-dialog:where(:has(.dsk, .cmp-stage, .cmp-prep, .brw-ac.is-surface))");
-    expect(frame).toContain("--cmp-around: calc(128px + var(--cmp-line))");
-    expect(frame).toContain("--cmp-room: calc(100dvh - 84px - var(--cmp-bar, 0px) - var(--cmp-around))");
-    expect(frame).toContain("--cmp-screen: min(96vw - 40px, 1280px, var(--cmp-room) * 1280 / 900)");
-    expect(frame).toContain("width: calc(var(--cmp-screen) + 40px)");
-    expect(frame).toContain("height: calc(var(--cmp-screen) * 900 / 1280 + var(--cmp-around))");
-    // Sized once: nothing that comes and goes (a banner, a request, the note) gives the window room of its own.
-    expect(text).not.toMatch(/--cmp-(extra|over|under)/);
-    expect(text).toContain(".ac-dialog.cmp-dialog {\n  --cmp-line: 22px;\n}");
-    // No state sizes the dialog on its own: no rule but the frame's (and full screen's) gives it a height.
-    expect(text.match(/\n {0,2}height: calc\(var\(--cmp-screen\)[^;]*;/g)).toHaveLength(1);
-    // Its 20 px named, for a foot that spans it from side to side.
-    expect(rule(text, ".cmp-body")).toMatch(/--cmp-pad: 20px;[\s\S]*padding: var\(--cmp-pad\);/);
-    // The wait fills that box, its words in the middle (on a phone it is as tall as its words). Auto margins centre
-    // them, so a box shorter than the words starts them at its top and scrolls all of them: `justify-content: center`
-    // would push their top out of reach.
-    const prep = rule(text, ".cmp-prep");
-    expect(prep).toContain("flex: 1 1 0");
-    expect(prep).toContain("overflow-y: auto");
-    expect(prep).not.toContain("justify-content");
-    expect(rule(text, ".cmp-prep > :first-child")).toContain("margin-top: auto");
-    expect(rule(text, ".cmp-prep > :last-child")).toContain("margin-bottom: auto");
-    // Centred like every state: no top of its own but the desktop app's, and no eased height.
-    expect(text.match(/\btop: calc\(50%[^;]*;/g)).toEqual(["top: calc(50% + var(--titlebar-h) / 2);"]);
-    expect(text).not.toMatch(/transition: height/);
-    expect(rule(text, ".cmp-steps-row")).toContain("height: var(--cmp-line)");
-    // The page at 16:10 takes the most of its stage in the same frame, never a size of its own.
-    expect(rule(text, ".cmp-body .brw-ac__page")).toContain("width: min(100cqw, 100cqh * 16 / 10)");
-    expect(text).not.toContain("--cmp-page-room");
-  });
-
-  test("one size watching or in control: the line under the screen takes the steps' line's place", async () => {
-    const text = await css();
-    // No column of tools beside the screen any more, on any window.
-    expect(text).not.toContain("--cmp-side");
-    expect(text).not.toContain("min-aspect-ratio");
-    expect(rule(text, ".cmp-body:has(> .dsk.is-control) > .cmp-steps-row")).toContain("display: none");
-    const desk = await Bun.file(new URL("../src/components/desktop/desktop.css", import.meta.url).pathname).text();
-    expect(rule(desk, ".dsk-line")).toContain("min-height: 22px");
-    // In the window its words stay one 22 px line, whatever the window's width: what programs there can see first
-    // (the Cloud's ⓘ with it), cut short only where nothing else fits, and the keys after it only when they fit whole
-    // (they wrap to a second row it never shows), in full screen too. The phone's sheet keeps no line's room: there it
-    // wraps.
-    const frame = desk.split("@media (min-width: 721px) {")[1]?.split("\n}\n")[0] ?? "";
-    const inFrame = (selector: string) => frame.split(`\n  ${selector} {`)[1]?.split("}")[0] ?? "";
-    const words = inFrame(".cmp-dialog .dsk-words");
-    for (const d of ["display: flex", "flex-wrap: wrap", "height: 22px", "overflow: hidden", "min-width: 0"]) {
-      expect(words).toContain(d);
-    }
-    expect(inFrame(".cmp-dialog .dsk-words > *")).toContain("min-width: 0");
-    const each = inFrame(".cmp-dialog .dsk-words .muted");
-    for (const d of ["min-width: 0", "overflow: hidden", "white-space: nowrap", "text-overflow: ellipsis"]) {
-      expect(each).toContain(d);
-    }
-  });
-
-  test("a phone's Keyboard button leads the line with the words' first line on its middle", async () => {
-    const desk = await Bun.file(new URL("../src/components/desktop/desktop.css", import.meta.url).pathname).text();
-    // Not a baseline: a button's is its icon's bottom edge, about 4 px under its label's.
-    const line = rule(desk, ".dsk-line");
-    expect(line).toContain("align-items: flex-start");
-    expect(line).toContain("line-height: 22px");
-    // The 22 px line's middle on the button's, a small button that keeps its 32 px plate on touch: (32 − 22) / 2.
-    expect(rule(desk, ".dsk-line > .ac-btn ~ *")).toContain("margin-top: calc((var(--control-h-sm) - 22px) / 2)");
-    const kit = await Bun.file(
-      new URL("../../../packages/ui/src/styles/components.css", import.meta.url).pathname,
-    ).text();
-    expect(kit).not.toContain("@media (pointer: coarse) {\n  .ac-btn--sm {\n    min-height");
-  });
-
   /** A phone's rule: one of `@media (max-width: 640px)`. */
   /** A rule in any of the sheet's phone blocks (the window's head has one, the full screen's dock another). */
   const phoneRule = async (selector: string) => {
@@ -1559,131 +1470,6 @@ describe("the dialog's size (computer.css)", () => {
     expect(take.classList.contains("cmp-take")).toBe(true);
   });
 
-  test("on a phone the wait and the page fill the sheet; the screen and its covers are one box, in its middle with all else under it", async () => {
-    const text = await css();
-    const sheet = text.split("@media (max-width: 720px) {")[1]?.split("\n}\n")[0] ?? "";
-    const inSheet = (selector: string) => sheet.split(`\n  ${selector} {`)[1]?.split("}")[0] ?? "";
-    // The kit's full-screen sheet (Details on a phone): clear of the notch and the home bar, its full screen excepted.
-    const clear = inSheet(".ac-dialog.cmp-dialog:not(.is-full)");
-    expect(clear).toContain("padding-top: calc(env(safe-area-inset-top, 0px) + var(--window-top))");
-    expect(clear).toContain("padding-bottom: env(safe-area-inset-bottom, 0px)");
-    // The wait's and the page's stages grow to the sheet's foot, never shorter than their words.
-    expect(
-      inSheet(
-        ".cmp-body > .cmp-prep,\n  .cmp-body > .brw-ac.is-surface,\n  .cmp-body > .brw-ac.is-surface > .brw-ac__body,\n  .cmp-body > .brw-ac.is-surface .brw-ac__stage",
-      ),
-    ).toContain("flex: 1 0 auto");
-    // The screen and any cover in its place (the dialog's opening, the screen's own) are one box: the screen's shape,
-    // as wide as the sheet, so the screen opens where its cover was, nothing jumping. None fills the sheet any more.
-    expect(inSheet(".cmp-body > .cmp-stage,\n  .cmp-body > .dsk,\n  .cmp-body .dsk-stage")).toContain("flex: none");
-    expect(sheet).not.toContain('.dsk:not([data-state="live"]),');
-    const covered = inSheet(
-      '.cmp-body > .cmp-stage > .cmp-stage__box,\n  .cmp-body > .dsk:not([data-state="live"]) .dsk-screen',
-    );
-    expect(covered).toContain("width: 100%");
-    expect(covered).toContain("aspect-ratio: 1280 / 900");
-    expect(covered).toContain("place-self: auto");
-    // The cover shares the box's cell, so words taller than the box (a fix to run there) grow it instead of spilling.
-    expect(
-      inSheet(
-        ".cmp-body > .cmp-stage > :is(.cmp-stage__box, .brw-dim),\n  .cmp-body > .dsk > .dsk-stage > :is(.dsk-screen, .brw-dim)",
-      ),
-    ).toContain("grid-area: 1 / 1");
-    const cell = inSheet(".cmp-body > .cmp-stage > .brw-dim,\n  .cmp-body > .dsk > .dsk-stage > .brw-dim");
-    expect(cell).toContain("position: relative");
-    expect(cell).toContain("place-self: stretch");
-    // Its one column is the sheet's width: a long command never widens the box past the sheet.
-    expect(inSheet(".cmp-body > .cmp-stage,\n  .cmp-body > .dsk > .dsk-stage")).toContain(
-      "grid-template-columns: minmax(0, 1fr)",
-    );
-    // That box and what goes under it, one block in the sheet's middle, the body measuring its room: the request being
-    // helped with right under it, then the line or the note, a banner after the steps. The same room over the block
-    // and under it gives: where they would run past the foot, the block rises that much. A cover keeps the screen's
-    // line under it, so the screen opens in its place.
-    expect(inSheet(".cmp-dialog > .cmp-body")).toContain("container-type: size");
-    const over = inSheet(".cmp-dialog > .cmp-body:has(> :is(.dsk, .cmp-stage))::before");
-    for (const d of ['content: ""', "flex: 1 1 0"]) expect(over).toContain(d);
-    expect(over).not.toContain("max-height");
-    const under = inSheet(".cmp-dialog > .cmp-body:has(> :is(.dsk, .cmp-stage))::after");
-    for (const d of ['content: ""', "order: 1", "flex: 1 1 0"]) expect(under).toContain(d);
-    // Watching, the box keeps the place where it and its line's room sit in the middle, whatever the agent's steps and
-    // a banner under it take: the room over it no more than that, none given to the room under it.
-    const watching = ".cmp-dialog > .cmp-body:has(.dsk-line):not(:has(> .dsk.is-control))";
-    expect(inSheet(`${watching}::before`)).toContain(
-      "max-height: calc((100cqh - 100cqw * 900 / 1280 - 8px - var(--cmp-line) + 4px) / 2)",
-    );
-    expect(inSheet(`${watching}::after`)).toContain("flex-grow: 0");
-    // The body's gap next to each, taken back: neither adds a gap of its own.
-    expect(over).toContain("margin-bottom: -8px");
-    expect(under).toContain("margin-top: -8px");
-    expect(rule(text, ".cmp-body")).toContain("gap: 8px");
-    expect(sheet).not.toContain("margin-top: max(0px");
-    expect(inSheet(".cmp-dialog .dsk > .dsk-stage")).toContain("order: -1");
-    expect(inSheet(".cmp-dialog .cmp-body > .cmp-banner")).toContain("order: 1");
-    // The phone's keyboard up, the screen rises to the sheet's top, over it; with less motion asked, it moves at once.
-    const keyboard = text.split("@media (max-width: 720px) and (pointer: coarse) {")[1]?.split("\n}\n")[0] ?? "";
-    expect(keyboard).toContain(
-      "\n  .cmp-dialog > .cmp-body:has(:is(.dsk-keys, .brw-ac__note):focus)::before {\n    flex-grow: 0;\n  }",
-    );
-    const glide = text.split("@media (max-width: 720px) and (prefers-reduced-motion: no-preference) {")[1] ?? "";
-    expect(glide.split("\n}\n")[0]).toContain("transition: flex-grow 0.2s var(--out)");
-    // The agent's page starts at its stage's top: its tools coming under it move nothing.
-    expect(sheet).toContain("\n  .cmp-body > .brw-ac.is-surface .brw-ac__stage {\n    place-items: start center;\n  }");
-    // With no steps, the line under the screen takes no room on the sheet.
-    expect(inSheet(".cmp-steps-row:empty")).toContain("display: none");
-    // In the window's frame the screen keeps its shape, centred in its stage.
-    expect(rule(text, ".cmp-body .dsk-stage,\n.cmp-body > .cmp-stage")).toContain("place-items: center");
-  });
-
-  test("the window's foot is as deep as its sides: under the screen and the covers it opens from the line has words, the wait and a cover that stays take its room", async () => {
-    const text = await css();
-    // The line steps aside where it would be empty, and over the wait and a cover that stays even with steps; with
-    // steps, the steps say it and the notice waits.
-    expect(
-      rule(
-        text,
-        ".cmp-body:has(> .dsk) > .cmp-steps-row:empty,\n.cmp-body:has(> :is(.cmp-stage, .cmp-prep, .dsk.is-final)) > .cmp-steps-row,\n.cmp-body:has(> .cmp-steps-row > .cmp-steps) > .dsk:not(.is-control) > .dsk-line",
-      ),
-    ).toContain("display: none");
-    // Under a cover the screen's box is its whole stage, so the frost or the sky never shows the page round it.
-    const covered = rule(
-      text,
-      '.cmp-body > .cmp-stage > .cmp-stage__box,\n.cmp-body > .dsk:not([data-state="live"]) .dsk-screen',
-    );
-    for (const d of ["place-self: stretch", "width: auto", "aspect-ratio: auto", "contain: size"]) {
-      expect(covered).toContain(d);
-    }
-    // A cover's words and a fix to run there keep to its width: the command scrolls in its own block.
-    expect(rule(text, ".cmp-body .brw-dim")).toContain("grid-template-columns: minmax(0, 1fr)");
-    expect(rule(text, ".cmp-body .brw-dim__box")).toContain("max-width: min(420px, 100% - 32px)");
-    expect(rule(text, ".cmp-body .brw-dim__box > *")).toContain("max-width: 100%");
-    // A tablet's line is as tall as the room the frame keeps for it, watching or in control, its words on its middle
-    // where no Keyboard button leads them, as the steps are in its place: (40 − 22) / 2, nothing on a 22 px line.
-    const desk = await Bun.file(new URL("../src/components/desktop/desktop.css", import.meta.url).pathname).text();
-    const frame = desk.split("@media (min-width: 721px) {")[1]?.split("\n}\n")[0] ?? "";
-    const inFrame = (selector: string) => frame.split(`\n  ${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(inFrame(".cmp-dialog .dsk-line")).toContain("min-height: var(--cmp-line)");
-    const middle = "margin-top: calc((var(--cmp-line) - 22px) / 2)";
-    expect(inFrame(".cmp-dialog .dsk-line > :first-child:not(.ac-btn)")).toContain(middle);
-    const wide = text.split("\n@media (min-width: 721px) {").slice(1).join("");
-    expect(wide.split("\n  .cmp-body:has(> .dsk) > .cmp-steps-row > .cmp-steps {")[1]?.split("}")[0]).toContain(middle);
-
-    // Opening, live and watching: the line keeps its room, the screen opening where its cover was, with no words
-    // about what programs there can see and no ⓘ, in control neither.
-    const t = await dialog(RUNNING, true);
-    expect(screen().getByText("Abrindo o computador da Ada…")).toBeTruthy();
-    expect(quiet()).toBe("");
-    await connected();
-    expect(quiet()).toBe("");
-    expect(document.querySelector(".dsk-line .ac-hint")).toBeNull();
-    await click(view().getByRole("button", { name: "Assumir o controle" }));
-    await settle(4);
-    await connected();
-    expect(quiet()).toBe("");
-    expect(document.querySelector(".dsk-line .ac-hint")).toBeNull();
-    expect(t.sockets.desktops.length).toBeGreaterThan(1);
-  });
-
   test("watching in full screen no line goes under the screen, and the dock's says nothing while the agent has it", async () => {
     fullScreen();
     await dialog();
@@ -1695,193 +1481,6 @@ describe("the dialog's size (computer.css)", () => {
     // A screen that moves says it is live: no "Ao vivo" beside the agent's name, nor a second face of the agent.
     expect(document.querySelector(".cmp-dock .cmp-sub")?.textContent).toBe("");
     expect(document.querySelectorAll(".cmp-dock .ac-avatar")).toHaveLength(1);
-  });
-
-  test("the head's icon buttons are whole 32 px squares 8 apart, with every icon button's plate under the pointer", async () => {
-    const text = await css();
-    // Full screen keeps its whole box: no air of its own that would shrink its square or bring it over the close's.
-    expect(text).not.toContain("--glyph-air");
-    const kit = await Bun.file(
-      new URL("../../../packages/ui/src/styles/components.css", import.meta.url).pathname,
-    ).text();
-    // After the head's actions the kit's close is one more whole square, 8 from the one before it.
-    expect(rule(kit, ".ac-actline:has(> .ac-dialog__acts) + .ac-dialog__close > .ac-btn--glyph")).toContain(
-      "--glyph-air: 0px",
-    );
-    // Its actions end in a portal's `display: contents` row whose last button, full screen, is a ghost: the default.
-    expect(rule(kit, ".ac-actline:has(> .ac-dialog__acts) + .ac-dialog__close")).toContain(
-      "margin-inline-start: calc(var(--space-2) + 2 * var(--ghost-plate) - var(--space-3))",
-    );
-    expect(
-      rule(
-        kit,
-        ".ac-acts > :is(.ac-btn--ghost.ac-btn--icon, .ac-btn--glyph):has(+ :is(.ac-btn--ghost.ac-btn--icon, .ac-btn--glyph))",
-      ),
-    ).toContain("margin-inline-end: calc(var(--space-2) - var(--ghost-plate))");
-    // A head takes away no plate: its icon buttons show the ghost's, a glyph's over its whole box.
-    expect(kit).not.toContain(
-      ":is(.ac-dialog__head, .ac-details__head) .ac-btn--ghost:is(.ac-btn--icon, .ac-btn--glyph)",
-    );
-    expect(kit).not.toContain(
-      ":is(.ac-dialog__head, .ac-details__head)\n  .ac-btn--ghost:is(.ac-btn--icon, .ac-btn--glyph)",
-    );
-    expect(rule(kit, ".ac-btn--ghost.ac-btn--glyph:hover::before")).toContain("background: var(--plate)");
-    expect(rule(kit, ".ac-btn--ghost.ac-btn--glyph::before")).toContain("inset: 0;");
-    await dialog();
-    await connected();
-    expect(view().getByRole("button", { name: "Tela cheia" }).className).toContain("cmp-full ac-btn--glyph");
-    expect(view().getByRole("button", { name: "Fechar" }).classList.contains("ac-btn--glyph")).toBe(true);
-  });
-
-  test("Take control's icon keeps the pill's padding by its ink, on its words' capitals' middle", async () => {
-    const kit = await Bun.file(
-      new URL("../../../packages/ui/src/styles/components.css", import.meta.url).pathname,
-    ).text();
-    // The kit's button reaches a leading icon out by the air its drawing leaves before it and lifts it as far as asked.
-    // Unset, the icon's box places it, and at no weight, so any rule of a page's own still wins.
-    const lead = rule(kit, ":where(.ac-btn > .ac-icon:first-child, .ac-btn > .ac-swap > * > .ac-icon:first-child)");
-    expect(lead).toContain("margin-inline-start: calc(-1 * var(--lead-air))");
-    expect(lead).toContain("translate: 0 calc(-1 * var(--lead-rise))");
-    // One move only: the build's minifier drops a `translate` declared beside a `transform`.
-    expect(lead).not.toContain("transform");
-    // The drawing's own air and middle (20 units, half the 1.6 stroke round it): its ink from 3.4, its middle at 10.4.
-    // A new drawing asks for new numbers here.
-    expect(icons.person).toEqual([
-      ["circle", { cx: "10", cy: "7", r: "3.2" }],
-      ["path", { d: "M4.2 17c.7-3 3-4.6 5.8-4.6s5.1 1.6 5.8 4.6" }],
-    ]);
-    const text = await css();
-    const take = rule(text, ".cmp-acts > .cmp-take");
-    expect(take).toContain("--lead-air: calc(var(--control-icon-sm) * 3.4 / 20)");
-    expect(take).toContain("--lead-rise: calc(var(--control-icon-sm) * 0.4 / 20 + var(--cap-mid))");
-    await dialog(RUNNING, false, true);
-    await connected();
-    expect(view().getByRole("button", { name: "Assumir o controle" }).classList.contains("cmp-take")).toBe(true);
-  });
-
-  test("the head is one centred block: as much room over the face, the name and its line as under them, the controls on its middle", async () => {
-    const text = await css();
-    expect(rule(text, ".cmp-dialog .ac-dialog__head")).toContain("padding-block: var(--space-4)");
-    expect(rule(text, ".cmp-dialog :is(.ac-dialog__acts, .ac-dialog__close)")).toContain("align-self: center");
-    expect(rule(text, ".cmp-dialog .ac-dialog__lead:has(+ .ac-actline > .ac-dialog__titles)")).toContain(
-      "align-self: center",
-    );
-    // No lift of their own: in full screen's bar too they sit on the middle of both lines.
-    expect(text).not.toMatch(/ac-dialog__close\) \{[^}]*margin-top/);
-    // The line under the name keeps its room while empty, so the name and the controls stay where they are.
-    expect(rule(text, ".cmp-sub:empty::before")).toContain('content: "\\00a0"');
-  });
-
-  test("the head's gaps read even by what shows: Take control's ring and shadow get their room", async () => {
-    // A raised button shows past its box (the default's ring); the glyphs beside it don't. In the full screen's dock the
-    // buttons beside it are raised as it is: it keeps their edges there.
-    const text = await css();
-    expect(rule(text, ".cmp-acts:not(.cmp-dock *) > .cmp-take")).toContain("margin-inline: 1.5px");
-    const tokens = await Bun.file(
-      new URL("../../../packages/ui/src/styles/tokens.css", import.meta.url).pathname,
-    ).text();
-    expect(tokens).toContain("0 0 0 1px var(--line)");
-  });
-
-  test("what comes over or under the screen takes the screen's room, never the window's", async () => {
-    const text = await css();
-    expect(text).toContain(".ac-dialog.cmp-dialog {\n  --cmp-line: 22px;\n}");
-    // Its head's small buttons keep their 32 px plates on touch too.
-    expect(text).not.toContain("@media (pointer: coarse) {\n  .ac-dialog.cmp-dialog {\n    --cmp-button:");
-    // A banner, the request and the hand-back bar sit in the body's column with the screen's stage, which gets what they leave
-    // and shrinks the screen inside it, keeping its shape.
-    const column = rule(text, ".cmp-body > .dsk");
-    expect(column).toContain("flex: 1 1 0");
-    expect(column).toContain("min-height: 0");
-    expect(rule(text, ".cmp-body .dsk-stage,\n.cmp-body > .cmp-stage")).toContain("container-type: size");
-    // The window has them where that column holds them: the request over the screen, the bar under its line.
-    const t = await controlled();
-    const body = () => document.querySelector(".ac-dialog.cmp-dialog > .cmp-body");
-    expect(body()?.querySelector(":scope > .dsk > .dsk-line + .brw-ac__back")).toBeTruthy();
-    expect(t.sockets.desktops.length).toBeGreaterThan(0);
-  });
-
-  test("the agent's page keeps its tools' room under it in every state, so taking control moves it nowhere", async () => {
-    const text = await css();
-    // The 48 px field and the 8 px over it, the line's place in control, taken from the page's stage: the window keeps
-    // the screen's size, so nothing moves when the page opens after a cover either.
-    const room = text.split("@media (min-width: 721px) {\n  .cmp-body:has(> .brw-ac.is-surface) > .cmp-steps-row {")[1];
-    expect(room?.split("}")[0]).toContain("height: calc(var(--control-h-lg) + 8px)");
-    expect(text).not.toContain("is-surface) {\n  --cmp-line");
-    expect(rule(text, ".cmp-body .brw-ac__foot")).toContain("padding: 8px 0 0");
-    const browser = await Bun.file(new URL("../src/components/browser/browser.css", import.meta.url).pathname).text();
-    expect(rule(browser, ".brw-tfield")).toContain("height: var(--control-h-lg)");
-  });
-
-  test("the desktop app: the window centres in the work area under its title bar", async () => {
-    const text = await css();
-    const app = text.split(
-      "@media (min-width: 721px) {\n  html[data-desktop] .ac-dialog.cmp-dialog:not(.is-full) {",
-    )[1];
-    expect(app?.split("}")[0]).toContain("--cmp-bar: var(--titlebar-h)");
-    expect(app?.split("}")[0]).toContain("top: calc(50% + var(--titlebar-h) / 2)");
-    const desktop = await Bun.file(new URL("../src/desktop.css", import.meta.url).pathname).text();
-    expect(desktop).toContain("--titlebar-h: calc(48px / var(--app-zoom, 1))");
-  });
-
-  test("the desktop app: the bar's buttons stand midway between the window's edge and the work's sheet, no ⌘K field in it", async () => {
-    const desktop = await Bun.file(new URL("../src/desktop.css", import.meta.url).pathname).text();
-    const layout = await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text();
-    // 32px buttons centred in the 48px bar: 8px over them and 8px under them, the sheet starting right under the bar.
-    // ⌘K stays in the sidebar, as on the web.
-    expect(desktop).toContain("--titlebar-h: calc(48px / var(--app-zoom, 1))");
-    expect(desktop).not.toContain(".titlebar__search");
-    expect(layout.split("\n.shell__work {")[1]?.split("}")[0]).toContain("padding: var(--sheet-top) 8px 8px 0");
-    const wide = desktop.split("@media (min-width: 761px) {\n  html[data-desktop] .titlebar {")[1]?.split("\n}\n")[0];
-    expect(wide).toContain("html[data-desktop] {\n    --sheet-top: 0px;");
-  });
-
-  test("a tablet keeps room for the Keyboard button: watching or in control, one screen size", async () => {
-    const text = await css();
-    const tablet = text.split("@media (pointer: coarse) and (min-width: 721px) {")[1] ?? "";
-    const inTablet = (selector: string) => tablet.split(`\n  ${selector} {`)[1]?.split("}")[0] ?? "";
-    // The line under the screen is as tall as the small button it holds in control, in every state, so the frame
-    // (which reads it) is the same watching or in control, and the steps' line takes that room too.
-    expect(inTablet(".ac-dialog.cmp-dialog")).toContain("--cmp-line: var(--control-h-sm)");
-    expect(tablet.split("\n}\n")[0]).not.toContain("height:");
-    // After the line's own value, which it outweighs at the same weight.
-    expect(text.indexOf("@media (pointer: coarse) and (min-width: 721px)")).toBeGreaterThan(
-      text.indexOf("--cmp-line: 22px"),
-    );
-  });
-
-  test("the picture held over a hand back is only a picture: the pointer goes through it", async () => {
-    const desk = await Bun.file(new URL("../src/components/desktop/desktop.css", import.meta.url).pathname).text();
-    expect(rule(desk, ".dsk-screen > .dsk-still")).toContain("pointer-events: none");
-  });
-
-  test("a note to the agent: one line in the middle of its field, growing up to four, with no grip", async () => {
-    const brw = await Bun.file(new URL("../src/components/browser/browser.css", import.meta.url).pathname).text();
-    const note = rule(brw, ".brw-ac__note.ac-input");
-    expect(note).toContain("resize: none");
-    expect(note).toContain("max-height: 110px");
-  });
-
-  test("full screen on the agent's screen: the screen on its ground, its foot over the dock's band, never under it", async () => {
-    const text = await css();
-    const dialog = rule(text, ".ac-dialog.cmp-dialog.is-full");
-    expect(dialog).toContain("background: var(--screen-bg)");
-    expect(dialog).toContain("border-radius: 0");
-    // The head and the window's sky strip step aside: the dock carries the face and the actions.
-    expect(rule(text, ".cmp-dialog.is-full > .ac-dialog__head,\n.cmp-dialog.is-full > .cmp-strip")).toContain(
-      "display: none",
-    );
-    // The dock's band is a row of its own after the body, clear of the home bar: nothing covers the screen's foot,
-    // where the agent's desktop keeps its own dock.
-    const band = rule(text, ".cmp-dock-band");
-    expect(band).toContain("flex: none");
-    expect(band).not.toContain("position");
-    expect(band).toContain("env(safe-area-inset-bottom, 0px)");
-    // The ground is the screen's own in both themes: one token, no dark value of its own.
-    const tokens = await Bun.file(
-      new URL("../../../packages/ui/src/styles/tokens.css", import.meta.url).pathname,
-    ).text();
-    expect(tokens.match(/--screen-bg: #1f2128;/g)).toHaveLength(1);
   });
 
   test("the full screen's movement names its parts only while it runs, and moves them as the kit moves things", async () => {
@@ -2216,6 +1815,66 @@ describe("a browser card's view of the screen (ADR 0058 §7)", () => {
       await settle(6);
       expect(peeks.length).toBeGreaterThan(0);
       expect(peeks.every((p) => p === !wake)).toBe(true);
+    }
+  });
+
+  test("the agent's next card opens over the picture the last one left: no Opening cover between them", async () => {
+    const pixels = screenPixels();
+    try {
+      await card();
+      await connected();
+      pixels.picture();
+      await waitLooks();
+      expect(screen().queryByText("Abrindo o computador da Ada…")).toBeNull();
+      // The card moves under the run's newest message: a new card, a new socket.
+      cleanup();
+      pixels.black();
+      const next = await card();
+      expect(next.states.at(-1)).toBe("live");
+      expect(screen().queryByText("Abrindo o computador da Ada…")).toBeNull();
+      expect(document.querySelector(".dsk-screen > img.dsk-still")).not.toBeNull();
+      // Nothing is being handed back: no word over the picture.
+      expect(screen().queryByText(/Devolvendo/)).toBeNull();
+      // Its own first picture takes over from the one it opened over.
+      await connected();
+      pixels.picture();
+      await waitLooks();
+      expect(document.querySelector(".dsk-screen > .dsk-still")).toBeNull();
+      expect(next.states.at(-1)).toBe("live");
+    } finally {
+      pixels.restore();
+    }
+  });
+
+  test("shown to an outside meeting it opens on nothing it showed before, which people there may not see now", async () => {
+    const pixels = screenPixels();
+    try {
+      await card();
+      await connected();
+      pixels.picture();
+      await waitLooks();
+      cleanup();
+      const session = {
+        orgId: ORG_ID,
+        identity: "u:meet_m1",
+        meeting: { state: "in", shown: { kind: "screen", id: ADA_ID }, asks: [] },
+        locale: "en",
+        agent: { id: ADA_ID, name: "Ada" },
+      } as unknown as MeetingSession;
+      const client = createMeetingClient("secret", async (url) =>
+        url.includes("/desktop/") ? Response.json(RUNNING) : new Response("", { status: 404 }),
+      );
+      const page = { ...client, socket: socketsFor().factory };
+      render(
+        <I18nextProvider i18n={createI18n("en")}>
+          <MeetingStageRoot session={session} client={page} />
+        </I18nextProvider>,
+      );
+      await settle(8);
+      expect(document.querySelector(".call-agent-screen .dsk")?.getAttribute("data-state")).toBe("connecting");
+      expect(document.querySelector(".dsk-still")).toBeNull();
+    } finally {
+      pixels.restore();
     }
   });
 

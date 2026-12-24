@@ -543,7 +543,7 @@ describe("Preparing the agents' programs", () => {
       async (screen) => {
         await toPrograms(screen);
         const text = () => screen.el.querySelector(".dk-first__rowtext");
-        expect(text()?.querySelector("small")?.textContent).toBe("Chrome for Testing");
+        expect(text()?.querySelector("small")?.textContent).toBe("Google Chrome");
         await screen.press("Install and continue");
         expect(text()?.children).toHaveLength(2);
         expect(text()?.querySelector("small")?.textContent).toBe("Installing…");
@@ -1141,6 +1141,69 @@ describe("Setting everything up", () => {
           host.installLocalServer = (choice) => {
             runs++;
             return install(choice);
+          };
+        },
+      },
+    );
+  });
+
+  test("a failed step says where help is: Send a report shows the report over the window, GitHub its issues", async () => {
+    await firstRun(
+      "first",
+      async (screen) => {
+        const { el, button, press, opened } = screen;
+        await toSetup(screen);
+        await until(() => button("Try again"));
+        const failed = stepOf(el, "Starting the server") as HTMLElement;
+        expect(failed.querySelector(".dk-fr__stepline")?.textContent).toBe(
+          "Need help? Send a report or ask on GitHub.",
+        );
+        await press("ask on GitHub");
+        expect(opened).toEqual(["https://github.com/agentes-chat/agentes-chat/issues"]);
+        await press("Send a report");
+        await until(() => document.querySelector(".dk-report-scrim .dk-report"));
+      },
+      { here: { fail: "start", pace: 10 } },
+    );
+  });
+
+  test("another app's database in the folder: nothing touched, Quit or a new database, which sets it up there", async () => {
+    const quits: number[] = [];
+    let folders = 0;
+    await firstRun(
+      "first",
+      async (screen) => {
+        const { el, button, press, foot, title, choices, host } = screen;
+        await toSetup(screen);
+        await until(() => button("Start with a new database"));
+        const { dir } = await host.localServer();
+        const failed = el.querySelector('.dk-first__steps > li[data-state="failed"]') as HTMLElement;
+        expect(failed.querySelector(".dk-honest")?.textContent).toBe(
+          `${dir} holds a database another app made. agentes.chat leaves it as it is.`,
+        );
+        expect(title()).toBe("Setup didn't finish");
+        expect(foot()).toEqual(["Quit agentes.chat", "Start with a new database"]);
+        await press("Quit agentes.chat");
+        expect(quits).toHaveLength(1);
+        await press("Start with a new database");
+        // The setup runs again at once, in the app's own folder, with the same owner and access.
+        await until(() => choices.length === 2 && !button("Start with a new database"));
+        expect(folders).toBe(1);
+        expect(choices[1]).toEqual(choices[0] as LocalChoice);
+        const moved = (await host.localServer()).dir;
+        expect(moved).not.toBe(dir);
+        expect(moved).toEndWith("/chat.agentes.desktop/server");
+      },
+      {
+        here: { fail: "foreign", pace: 10 },
+        host: (host) => {
+          host.quit = async () => {
+            quits.push(1);
+          };
+          const next = host.newLocalFolder;
+          host.newLocalFolder = () => {
+            folders++;
+            return next();
           };
         },
       },

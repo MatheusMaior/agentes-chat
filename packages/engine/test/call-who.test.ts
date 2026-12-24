@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import {
+  parseAside,
   parseWho,
   WHO_INSTRUCTIONS,
   WHO_SYSTEM,
+  WHO_TIMEOUT_MS,
   type WhoInput,
   whoAnswer,
   whoPrompt,
@@ -40,6 +42,23 @@ test("the reply model's prompt: the call's agents and people in the cached part,
   ]);
   expect(whoPrompt({ ...input, recent: [] }).turn).toContain("(nothing yet: this is the first line)");
   expect(turn).not.toContain("Possibly said");
+});
+
+test("a line right after the speaker's own line to one agent is said to go on with it", () => {
+  const after = (from: string, text: string) =>
+    whoPrompt({ ...input, turn: "Just tell me the total.", recent: [...input.recent, { from, text }] }).turn;
+  expect(after("Walter Demo", "Ada, forget it.")).toContain("still talking: their line right before was to Ada");
+  expect(after("Walter Demo", "It works now. Thanks, Ada!")).toContain("was to Ada");
+  // Someone else spoke since, the line before called nobody or two of them, or only mentioned the agent.
+  for (const [from, text] of [
+    ["Maya Demo", "Ada, forget it."],
+    ["Walter Demo", "Never mind."],
+    ["Walter Demo", "Ada, stop. Bruno, stop."],
+    ["Walter Demo", "Ada mentioned a refund this morning."],
+    ["Walter Demo", "Maya, did Ada send it?"],
+    ["Walter Demo", "Adaptamos tudo."],
+  ] as const)
+    expect(after(from, text)).not.toContain("still talking");
 });
 
 test("a name the service heard in the turn, misheard or not, is a hint in the turn and in the judge's state", () => {
@@ -91,6 +110,27 @@ test("the rules every decider reads, with examples in three languages", () => {
   expect(WHO_INSTRUCTIONS).toContain('"morning all can everyone hear me" → everyone');
 });
 
+test("a line to any agent gets one; going on gives the floor back; a request between people and a question without its mark", () => {
+  for (const text of [WHO_SYSTEM, WHO_INSTRUCTIONS]) {
+    expect(text).toContain("gets exactly one agent, never nobody");
+    expect(text).toContain("gives that agent the floor");
+    expect(text).toContain("a request one makes of another");
+    expect(text).toContain("A question often comes without its question mark");
+    expect(text).toContain("naming it while describing what one did or sees");
+  }
+  expect(WHO_SYSTEM).toContain('"can any of the agents check if the site is up" → {"answer":["a2"]}');
+  expect(WHO_SYSTEM).toContain('"algum agente sabe quando vence a fatura" → {"answer":["a1"]}');
+  expect(WHO_SYSTEM).toContain('"e o boleto já foi junto" → {"answer":["a1"]}');
+  expect(WHO_SYSTEM).toContain('"sorry go on" → {"answer":["a2"]}');
+  expect(WHO_SYSTEM).toContain('"ok and send me that spreadsheet after the call" → {"answer":[]}');
+  expect(WHO_INSTRUCTIONS).toContain('"moví el cuadro de max a la izquierda para ver el gráfico" → nobody');
+});
+
+test("core waits for the judge longer than a live call's slowest answer, and less than the voice service", () => {
+  expect(WHO_TIMEOUT_MS).toBeGreaterThanOrEqual(2500);
+  expect(WHO_TIMEOUT_MS).toBeLessThan(3000);
+});
+
 test("the router's judge: one choice over the agents, everyone and nobody; the turn and the call in the state", () => {
   const { state, questions, keys } = whoQuestion(input);
   expect(questions.to.type).toBe("choice");
@@ -99,6 +139,7 @@ test("the router's judge: one choice over the agents, everyone and nobody; the t
     "Bruno",
     "everyone",
     "nobody",
+    "aside",
   ]);
   expect(keys.get("Bruno")).toBe("id-bruno");
   expect(state).toEqual({
@@ -139,4 +180,29 @@ test("the judge's pick becomes the agents that answer, in order", () => {
   expect(whoAnswer({ choice: "Bruno", probabilities: { Bruno: 0.8, Ada: 0.1 } }, keys, ids).answer).toEqual([
     "id-bruno",
   ]);
+});
+
+test("a turn keeping the agents out: nobody answers, and both deciders say so", () => {
+  const { keys } = whoQuestion(input);
+  expect(whoAnswer({ choice: "aside", probabilities: { aside: 0.8 } }, keys, ids)).toEqual({
+    answer: [],
+    aside: true,
+    reason: "aside 0.80",
+  });
+  expect(parseAside('{"answer": [], "aside": true}')).toBe(true);
+  for (const no of ['{"answer": ["a1"]}', '{"answer": [], "aside": "yes"}', "", "{aside: true}"])
+    expect(parseAside(no)).toBe(false);
+  for (const text of [WHO_SYSTEM, WHO_INSTRUCTIONS]) {
+    expect(text).toContain("the agents keep out of the talk until someone calls one of them by name");
+    // Someone called by a name no agent has (someone outside the call, another assistant) gets nobody.
+    expect(text).toContain("calls by name someone who is not one of the agents");
+    expect(text).toContain("oscar can you water the plants while I'm on this");
+  }
+  expect(WHO_SYSTEM).toContain('"agentes esta parte la resolvemos nosotros" → {"answer":[],"aside":true}');
+  expect(WHO_INSTRUCTIONS).toContain('"agentes esta parte la resolvemos nosotros" → aside');
+});
+
+test("an agent named like the keep-out option keeps an option of its own", () => {
+  const { keys } = whoQuestion({ ...input, agents: [{ ...ada, name: "aside" }, bruno] });
+  expect([...keys.keys()]).toEqual(["aside (2)", "Bruno"]);
 });

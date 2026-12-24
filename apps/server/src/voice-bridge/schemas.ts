@@ -1,5 +1,7 @@
+import { MEETING_BRIEF_CHARS, MEETING_FILES, UTTERANCE_MARKS } from "@agenteschat/engine";
 import { z } from "@hono/zod-openapi";
 import { CallMarks } from "../routes/app/call-schemas";
+import { MEETING_REASONS, MEETING_STATES } from "../routes/app/meetings";
 
 const Id = z.string().min(1).max(64);
 const Iso = z.string().max(40);
@@ -23,6 +25,9 @@ const AgentState = z.object({
   agentId: z.uuid(),
   state: z.enum(["joining", "joined", "left"]),
   voice: z.enum(["on", "capped"]),
+  reason: z.string().max(40).optional().openapi({
+    description: "Why it left. `asked_to_leave`: someone in the call told it to go, which ends an outside meeting.",
+  }),
 });
 const Media = z
   .object({
@@ -33,9 +38,21 @@ const Media = z
     micOn: z.boolean().nullable(),
     cameraOn: z.boolean().nullable(),
     screenOn: z.boolean().nullable(),
+    screenAsked: z.boolean().optional().openapi({
+      description:
+        "An agent's screen is on, or off, because someone asked: on, it stays when its work ends, even if that work had opened it; off, its work doesn't turn it on again until someone asks for it.",
+    }),
   })
   .openapi({ description: "What someone's microphone, camera and shared screen do now (an agent's, from its seat)." });
 const Activity = z.object({ id: Id, type: z.literal("activity"), callId: z.uuid(), at: Iso });
+/** How a line was spoken and carried, for the logs only: numbers and short names, never words. */
+const LineStats = z
+  .record(z.string().max(40), z.union([z.number(), z.string().max(80), z.null()]))
+  .refine((r) => Object.keys(r).length <= 30, { message: "at most 30 numbers" })
+  .openapi({
+    description:
+      "How the line was spoken and carried, logged by core with the call: an agent's voice, model, first audio and playout gaps; the media path's packets, loss, jitter and round trip.",
+  });
 const Utterances = z.object({
   id: Id,
   type: z.literal("utterances"),
@@ -48,6 +65,11 @@ const Utterances = z.object({
         endMs: z.number().int().min(0).max(2_147_483_647),
         text: z.string().max(4000),
         lang: z.string().max(16).nullable(),
+        mark: z.enum(UTTERANCE_MARKS).optional().openapi({
+          description:
+            "`cut`: an agent's line cut short by someone talking (its text is what played); `hand`, `hand_down`: a raised hand going up or down (no text).",
+        }),
+        stats: LineStats.optional(),
       }),
     )
     .max(200),
@@ -98,6 +120,48 @@ const Recording = z
       "A recording the service films: `recording` once filming began, `stopped` when filming ended by itself (the " +
       "view saw the call end, the length limit, or the recorder broke; the file still uploads), `uploaded` once the " +
       "video is in the bucket (`POST /recordings/{id}/upload`), `failed` with why. A state never goes back.",
+  });
+
+const Seat = z
+  .object({
+    id: Id,
+    type: z.literal("seat"),
+    callId: z.uuid(),
+    seatId: z.uuid(),
+    state: z.enum(MEETING_STATES),
+    reason: z.enum(MEETING_REASONS).optional(),
+    at: Iso,
+  })
+  .refine((e) => (e.state === "ended") === (e.reason !== undefined), {
+    message: "`ended`, and only it, needs `reason`",
+  })
+  .openapi({
+    description:
+      "A guest in an outside meeting (`seatId`): `waiting` to be let in, `in` it, or `ended` with why. A state never goes back.",
+  });
+const SeatSpeakers = z
+  .object({
+    id: Id,
+    type: z.literal("seat_speakers"),
+    callId: z.uuid(),
+    seatId: z.uuid(),
+    items: z.array(z.object({ at: Iso, name: z.string().max(80) })).max(200),
+  })
+  .openapi({
+    description: "Who the meeting's page shows as speaking, as strangers typed it. Accepted and not kept yet.",
+  });
+const SeatAsk = z
+  .object({
+    id: Id,
+    type: z.literal("seat_ask"),
+    callId: z.uuid(),
+    seatId: z.uuid(),
+    text: z.string().max(500),
+    at: Iso,
+  })
+  .openapi({
+    description:
+      "What someone in the meeting asked for beyond talk, as said there: who sent the agent decides it on the meeting's card. The newest 5 wait.",
   });
 
 const Layer = z.enum(["f", "h", "q"]);
@@ -154,6 +218,9 @@ export const VoiceEventSchema = z
     Media,
     MediaList,
     Recording,
+    Seat,
+    SeatSpeakers,
+    SeatAsk,
   ])
   .openapi("VoiceEvent");
 
@@ -219,6 +286,10 @@ export const VoiceContext = z
       role: z.string().max(500),
       persona: z.string().max(20_000),
       computer: z.boolean().openapi({ description: "It has a computer whose screen it may show in the call." }),
+      screen: z.boolean().openapi({
+        description:
+          "Its browser runs on its desktop, which its tile shows: what it does on its computer can show in the call.",
+      }),
       camera: z
         .object({ scene: z.string().max(64), name: z.string().max(200), line: z.string().max(500) })
         .optional()
@@ -227,6 +298,13 @@ export const VoiceContext = z
         description:
           "What links it to other agents in a shared office on camera: another agent of the call with one in common sits there with it, when both rooms are offices.",
       }),
+      workWaits: z
+        .object({ on: z.enum(["plan", "budget", "computer", "provider", "ai"]), until: Iso.optional() })
+        .optional()
+        .openapi({
+          description:
+            "Work asked of it in this call can't go on now: its plan's limit, its budget, its computer, its AI provider, or having no AI until someone puts right what the chat shows (`ai`), and when that ends, when known. Absent when none waits. The notes of each spoken answer (`/reply`) say it as it is then.",
+        }),
     }),
     org: z.object({ name: z.string().max(200), context: z.string().max(20_000) }),
     cameraRooms: z
@@ -247,6 +325,21 @@ export const VoiceContext = z
     /** The workspace's people and agents, those in the call first: what the hearing leans toward. */
     names: z.array(z.string().max(200)).max(200),
     recentChat: z.array(z.object({ identity: Identity, text: z.string().max(4000), at: Iso })).max(20),
+    outside: z
+      .object({
+        sender: z.string().max(200).openapi({ description: "The first name of who sent it; empty: gone since." }),
+        language: z.string().max(16),
+        brief: z.string().max(MEETING_BRIEF_CHARS),
+        files: z.array(z.object({ title: z.string().max(200), text: z.string().max(20_000) })).max(MEETING_FILES),
+        asks: z.literal(true).openapi({
+          description: "What the agent can't answer there goes to who sent it: say so, and send it as `seat_ask`.",
+        }),
+      })
+      .optional()
+      .openapi({
+        description:
+          "The call is a meeting with people from outside: all the agent knows there is this, its name and its role; every field about the workspace is empty. Anyone there may ask for any of it.",
+      }),
   })
   .openapi("VoiceContext");
 
@@ -276,6 +369,9 @@ export const VoiceReply = z
     notes: z.string().max(8000).optional(),
     maxTokens: z.number().int().min(1).max(300),
     screen: Screen.optional(),
+    camera: Screen.optional().openapi({
+      description: "The speaker's camera as they started speaking, while it is on: the answer to them sees it.",
+    }),
     speaker: z
       .string()
       .regex(/^u:[A-Za-z0-9_-]{1,64}$/)
@@ -307,7 +403,10 @@ export const VoiceControl = z
       .string()
       .regex(/^u:[A-Za-z0-9_-]{1,64}$/)
       .openapi({ description: "The person who asked: the control moves as them, with their permissions." }),
-    action: z.enum(["record", "stop_recording", "invite"]),
+    action: z.enum(["record", "stop_recording", "invite", "stop_work"]).openapi({
+      description:
+        "`stop_work`: what the agent does for this call, asked by them (or by anyone, when they may stop it).",
+    }),
     name: z.string().min(1).max(200).optional().openapi({ description: "`invite`: whom, as said aloud." }),
   })
   .openapi("VoiceControl");
@@ -347,6 +446,10 @@ export const VoiceWho = z
 export const VoiceWhoAnswer = z
   .object({
     answer: z.array(z.uuid()).openapi({ description: "The agents that answer, in order; empty: nobody." }),
+    aside: z.boolean().optional().openapi({
+      description:
+        "True: the turn keeps the agents out (told to stop, or people talking among themselves). Nobody answers it, and the service holds no agent answers until one is called by name.",
+    }),
     reason: z.string(),
   })
   .openapi("VoiceWhoAnswer");

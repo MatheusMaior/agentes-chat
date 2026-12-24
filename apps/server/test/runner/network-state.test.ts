@@ -6,6 +6,7 @@ import {
   NetworkDrain,
   networkConfig,
   networkKey,
+  PassProcesses,
   processStartTicks,
   readNetworkProcesses,
   uidHasOtherProcesses,
@@ -83,6 +84,35 @@ test("process observation uses kernel UIDs, ignores zombies and exits, and refus
   expect(readNetworkProcesses(root)).toBeNull();
 });
 
+test("a pass reads the processes only when it asks, once, and never uses an earlier pass's list", () => {
+  const mine = [{ pid: 20, ppid: 1, uids: [1000] }];
+  let found: typeof mine | null = mine;
+  let reads = 0;
+  const processes = new PassProcesses(() => {
+    reads++;
+    return found;
+  });
+  const busy = () => uidHasOtherProcesses(processes.current, 1000);
+  expect(busy()).toBe(true); // No pass yet: unknown is busy.
+  processes.begin(true);
+  processes.begin(true);
+  expect(reads).toBe(0);
+  expect([busy(), busy()]).toEqual([true, true]);
+  expect(reads).toBe(1);
+  found = [];
+  expect(busy()).toBe(true);
+  processes.begin(true);
+  expect(busy()).toBe(false);
+  // An incomplete read is busy for the whole pass, asked once.
+  found = null;
+  processes.begin(true);
+  expect([busy(), busy()]).toEqual([true, true]);
+  expect(reads).toBe(3);
+  // No launcher or mark anywhere: nothing to look for.
+  processes.begin(false);
+  expect(busy()).toBe(false);
+  expect(reads).toBe(3);
+});
 test("a finite drain survives restart and never extends when the same policy repeats", () => {
   const now = Date.parse("2026-11-01T00:00:00Z");
   const pending = [{ uid: 21000, agentId: "a1" }];

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { deviceInfo } from "../../runner/daemon";
-import { modelFrom } from "../../runner/model";
+import { chassisFormFactor, macFormFactor, modelFrom } from "../../runner/model";
 
 test("a computer's model as people say it, from what its firmware writes", () => {
   expect(modelFrom({ vendor: "Dell Inc.", product: "Inspiron 15 3520", version: "1.0" })).toBe("Dell Inspiron 15 3520");
@@ -17,4 +17,17 @@ test("a computer's model as people say it, from what its firmware writes", () =>
 test("the server hears the model only when the runner read one", () => {
   expect(deviceInfo(undefined, undefined, "MacBook Pro")).toMatchObject({ model: "MacBook Pro" });
   expect(deviceInfo()).not.toHaveProperty("model");
+});
+
+test("what kind of box: a Mac by its model, any other computer by its firmware's chassis type", () => {
+  expect(macFormFactor("MacBook Air")).toBe("laptop");
+  expect(macFormFactor("Mac mini")).toBe("desktop");
+  expect(macFormFactor("")).toBeUndefined();
+  expect(chassisFormFactor("10\n")).toBe("laptop");
+  expect(chassisFormFactor("3")).toBe("desktop");
+  expect(chassisFormFactor("23")).toBe("server");
+  // A virtual machine says "Other" (1); Windows may list more than one, the first one known wins.
+  expect(chassisFormFactor("1")).toBeUndefined();
+  expect(chassisFormFactor("1,9")).toBe("laptop");
+  expect(chassisFormFactor("")).toBeUndefined();
 });

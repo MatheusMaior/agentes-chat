@@ -1,4 +1,5 @@
 import { headerCase } from "@agenteschat/client/lib/format";
+import { breaksAfterAt, isEmail } from "@agenteschat/client/lib/text";
 import {
   Children,
   type ComponentRef,
@@ -29,7 +30,7 @@ import { Icon, type IconName } from "./Icon";
 import { IconTile, ROW_TILE } from "./IconTile";
 import { InfoHint, useInfoHint } from "./InfoHint";
 import { InlineIcon } from "./InlineIcon";
-import { alignToLabel } from "./list-row";
+import { alignToLabel, buttonUnder, valueUnder } from "./list-row";
 import { MarkIcon } from "./MarkIcon";
 import { MEDIA_ROW } from "./media-row";
 import { PRESS_DELAY } from "./PressScale";
@@ -360,13 +361,15 @@ interface GroupedHeaderProps {
   aside?: ReactNode;
   /** An ⓘ after the header's words with what the whole group is for; its text shows under the header. */
   hint?: { name: string; text: string };
+  /** One line at any width: words that don't fit give way in their middle (a server's long address, its end kept). */
+  oneLine?: boolean;
 }
 
 /**
  * The small header of a group, semibold in its own case, with `aside` at the end of its line: a small text action. On
  * Android Material's title small (14/20 medium) in the secondary ink, 24 over the group.
  */
-export function GroupedHeader({ children, aside, hint }: GroupedHeaderProps) {
+export function GroupedHeader({ children, aside, hint, oneLine = false }: GroupedHeaderProps) {
   const bleed = useSheetBleed();
   const small = useSmallText();
   const plain = useContext(PlainSheet);
@@ -382,6 +385,8 @@ export function GroupedHeader({ children, aside, hint }: GroupedHeaderProps) {
         variant={small.variant}
         tone={small.tone}
         accessibilityRole="header"
+        numberOfLines={oneLine ? 1 : undefined}
+        ellipsizeMode={oneLine ? "middle" : undefined}
         style={[styles.header, ANDROID ? m3.header : null, plain ? styles.plainHeader : null, styles.shrink]}
       >
         {headerCase(children)}
@@ -480,9 +485,15 @@ interface RowProps {
   subLines?: number;
   /** `amber`: the small line says what waits or ends soon (a link that is full, or with less than a day left). */
   subTone?: "faint" | "amber";
-  /** Under the small line, in the text column (a second line of facts). */
+  /**
+   * Under the small line, in the text column (a second line of facts). Beside a word button (`action`) it runs on under
+   * the button to the row's end: a meter in what the button left of the column was a stub.
+   */
   below?: ReactNode;
-  /** A line of facts under the small line, in faint, read out with the label (a `below` node is not). */
+  /**
+   * A line of facts under the small line, in faint, read out with the label (a `below` node is not); it runs on under a
+   * word button as `below` does. Two lines at most, as many as it needs with `subLines` 0.
+   */
   belowText?: string;
   /** A rounded tile with this icon on the left. */
   icon?: IconName;
@@ -507,6 +518,12 @@ interface RowProps {
   valueNote?: string;
   /** Drawn just before the value (a picked agent's face, a format's glyph). */
   valueLeading?: ReactNode;
+  /**
+   * The value is a name to read whole (the account an agent thinks with), never cut at half the row: under the label
+   * with its picture (`valueLeading`), always on Android, and on iOS where it would wrap at the row's end, as the
+   * system's value cell does.
+   */
+  wholeValue?: boolean;
   /**
    * The value is a figure (how many people, connectors; a share used): at the row's end on Android too, Material's
    * trailing supporting text, as iOS has it. Under the label as a summary a bare "2" read as a broken line.
@@ -564,7 +581,8 @@ interface RowProps {
   labelTone?: "ok" | "amber" | "quiet";
   /**
    * A word button at the row's end, before its marks (an agent's "View screen" on a computer's page): the kit's small
-   * secondary button, on the label's line. `said` names it for VoiceOver, which has it as one of the row's actions.
+   * secondary button, on the label's line, or under the words it would squeeze past two lines (`buttonUnder`, for words
+   * asked whole). `said` names it for VoiceOver, which has it as one of the row's actions.
    * `disabled`: the button alone is off, the row stays whole (an app an agent will connect once it is named).
    */
   action?: { label: string; said?: string; onPress: () => void; disabled?: boolean };
@@ -636,6 +654,7 @@ function Row({
   valueTone,
   valueNote,
   valueLeading,
+  wholeValue = false,
   figure = false,
   chevron: opensScreen = false,
   selected,
@@ -664,14 +683,19 @@ function Row({
   labelAfter,
 }: RowProps & { said?: string; labelAfter?: ReactNode }) {
   const { colors: c } = useTheme();
-  const { fontScale, fullWidth } = useRowType();
-  const { stacked, labelLines, subLines, summaryLines } = listTextLayout(
+  const { width, fontScale, fullWidth } = useRowType();
+  const layout = listTextLayout(
     ANDROID ? "android" : "ios",
     fontScale,
     requestedLabelLines,
     requestedSubLines,
     toggle !== undefined,
   );
+  const { labelLines, subLines } = layout;
+  const summaryLines = wholeValue ? 0 : layout.summaryLines;
+  const valueMeasured = [width, fontScale, label, value].join("\n");
+  const [valueWrapped, setValueWrapped] = useState<string | null>(null);
+  const stacked = layout.stacked || (wholeValue && valueWrapped === valueMeasured);
   // iOS: the row keeps the "…"'s room in its line and the menu is drawn over that room from outside the row's press,
   // where Android's "…" (an icon button of ours, which takes its own touch) stands in the line itself.
   const menuOver = !ANDROID && Boolean(actions?.items.length);
@@ -723,7 +747,7 @@ function Row({
             ? c.ink2
             : quiet;
   // On Android and at accessibility sizes, stack a setting and its note under the label. Keep short counts at the end.
-  const trailing = valueLeading || (figure && inlineFigure(fullWidth, value));
+  const trailing = (valueLeading && !wholeValue) || (figure && inlineFigure(fullWidth, value));
   const summary = stacked && !trailing ? [value, valueNote].filter(Boolean).join(" · ") : "";
   const choice = rowChoice(ANDROID ? "android" : "ios", checked, many);
   const leadingChoice = choice?.role === "checkbox" || choice?.role === "radio";
@@ -764,9 +788,13 @@ function Row({
   // otherwise.
   const [laid, setLaid] = useState({ label: 1, summary: 1, sub: 1 });
   const [belowLines, setBelowLines] = useState(1);
+  const measured = [width, fontScale, label, sub, action?.label].join("\n");
+  const [squeezed, setSqueezed] = useState<string | null>(null);
+  const actionUnder = action !== undefined && !flat && squeezed === measured;
   const linesOf = (part: "label" | "summary" | "sub") => (e: TextLayoutEvent) => {
     const n = Math.max(1, e.nativeEvent.lines.length);
     setLaid((was) => (was[part] === n ? was : { ...was, [part]: n }));
+    if (action) setSqueezed((was) => buttonUnder(was, measured, n));
   };
   // Where a wrapped label's last line ends, for the ⓘ after it (`labelAfter`): beside the first line it stood far from
   // the words that end the label, as if it were the switch's.
@@ -839,14 +867,8 @@ function Row({
   const guideX = ANDROID
     ? M3_ROW.padX + (leadingChoice ? M3_ROW.icon + M3_ROW.gap : 0) + (plainIcon ? M3_ROW.icon : LEAD_COLUMN) / 2
     : TREE_X;
-  const lead = (
+  const leadIn = (
     <>
-      {leadingChoice ? (
-        // At the top of a three-line row, on its tile's middle: on the label's line it stood over the tile's.
-        <View style={[m3.icon, tall && icon && !centered && !plainIcon ? m3.onTile : null, dim]}>
-          {choice.role === "checkbox" ? <CheckboxMark on={Boolean(checked)} /> : <RadioMark on={Boolean(checked)} />}
-        </View>
-      ) : null}
       {/* One column for whatever leads (an icon's tile, a 24 to 36 face, a mark): the text, and the hairline above,
           start at 64 in every row, so a list mixing tiles and faces reads as one column (Android: the 40 column, the
           text at 68). */}
@@ -869,6 +891,21 @@ function Row({
       {leading ? <View style={[styles.lead, dim]}>{leading}</View> : null}
     </>
   );
+  // Android's mark of a choice, on the middle of the tile or the face after it, else of the label's first line: at the
+  // top of a three-line row it stood over both.
+  const lead = leadingChoice ? (
+    <View style={m3.choice}>
+      <View style={[m3.icon, { minHeight: textLineOf("body", fontScale).height }, dim]}>
+        {choice.role === "checkbox" ? <CheckboxMark on={Boolean(checked)} /> : <RadioMark on={Boolean(checked)} />}
+      </View>
+      {leadIn}
+    </View>
+  ) : (
+    leadIn
+  );
+  // An address alone beside a button took its last letters to a second line ("marina@exampl" over "e.com").
+  const wordsOf = (text: string) => (isEmail(label) ? breaksAfterAt(text) : text);
+  const words = wordsOf(label);
   const labelText = (
     <>
       {labelAfter && !separate ? (
@@ -884,13 +921,13 @@ function Row({
                   part.mark ? (
                     // biome-ignore lint/suspicious/noArrayIndexKey: segments of one fixed text
                     <Text key={i} variant="body" style={[{ color: tone }, styles.marked]}>
-                      {part.text}
+                      {wordsOf(part.text)}
                     </Text>
                   ) : (
-                    part.text
+                    wordsOf(part.text)
                   ),
                 )
-              : label}
+              : words}
             {LABEL_SLACK}
           </Text>
           {/* Wrapped: its room stays in the line, so the words keep their breaks, and the ⓘ follows the last word as
@@ -914,30 +951,41 @@ function Row({
                 part.mark ? (
                   // biome-ignore lint/suspicious/noArrayIndexKey: segments of one fixed text
                   <Text key={i} variant="body" style={[{ color: tone }, styles.marked]}>
-                    {part.text}
+                    {wordsOf(part.text)}
                   </Text>
                 ) : (
-                  part.text
+                  wordsOf(part.text)
                 ),
               )
-            : label}
+            : words}
         </Text>
       )}
     </>
   );
-  const under = (
+  const summaryText = summary ? (
+    // A long value (a person's whole name) wraps onto a second line rather than being cut.
+    <Text
+      variant={SMALL_TEXT.variant}
+      numberOfLines={summaryLines}
+      onTextLayout={linesOf("summary")}
+      style={{ color: disabled ? c.faint : valueColor }}
+    >
+      {isEmail(summary) ? breaksAfterAt(summary) : summary}
+    </Text>
+  ) : null;
+  const lines = (
     <>
-      {summary ? (
-        // A long value (a person's whole name) wraps onto a second line rather than being cut.
-        <Text
-          variant={SMALL_TEXT.variant}
-          numberOfLines={summaryLines}
-          onTextLayout={linesOf("summary")}
-          style={{ color: disabled ? c.faint : valueColor }}
-        >
-          {summary}
-        </Text>
-      ) : null}
+      {summaryText && wholeValue && valueLeading ? (
+        // Its picture on the name's first line, the name's lines in a column of their own.
+        <View style={styles.wholeValue}>
+          <View style={[{ height: 2 * textLineOf(SMALL_TEXT.variant, fontScale).middle }, styles.onLine, dim]}>
+            {valueLeading}
+          </View>
+          <View style={styles.shrink}>{summaryText}</View>
+        </View>
+      ) : (
+        summaryText
+      )}
       {sub ? (
         <Text
           variant={small.variant}
@@ -956,6 +1004,10 @@ function Row({
           {sub}
         </Text>
       ) : null}
+    </>
+  );
+  const beneath = (
+    <>
       {below && ANDROID ? (
         <View
           onLayout={(e) => {
@@ -969,12 +1021,53 @@ function Row({
         below
       )}
       {belowText ? (
-        <Text variant={small.variant} tone={underTone} numberOfLines={2}>
+        <Text variant={small.variant} tone={underTone} numberOfLines={subLines === 0 ? 0 : summaryLines}>
           {belowText}
         </Text>
       ) : null}
     </>
   );
+  const under = (
+    <>
+      {lines}
+      {beneath}
+    </>
+  );
+  // Beside the words the small button's middle is on the label's line, as the switch's: it overhangs the line into the
+  // row's padding.
+  const button = action ? (
+    <View
+      style={
+        actionUnder
+          ? styles.buttonUnder
+          : line
+            ? {
+                marginTop: line.middle - BUTTON_SIZES.sm.height / 2,
+                marginBottom: line.height - line.middle - BUTTON_SIZES.sm.height / 2,
+              }
+            : null
+      }
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+    >
+      <Button
+        variant="secondary"
+        size="sm"
+        label={action.label}
+        onPress={action.onPress}
+        disabled={disabled || Boolean(action.disabled)}
+      />
+    </View>
+  ) : null;
+  const endLines = wholeValue
+    ? {
+        numberOfLines: 0,
+        onTextLayout: (e: TextLayoutEvent) => {
+          const n = e.nativeEvent.lines.length;
+          setValueWrapped((was) => valueUnder(was, valueMeasured, n));
+        },
+      }
+    : { numberOfLines: 1 };
   const end = (
     <>
       {summary ? null : valueLeading || valueNote ? (
@@ -988,7 +1081,7 @@ function Row({
         >
           {valueLeading}
           {value ? (
-            <Text variant="body" numberOfLines={1} style={[styles.shrink, { color: valueColor }]}>
+            <Text variant="body" {...endLines} style={[styles.shrink, { color: valueColor }]}>
               {value}
             </Text>
           ) : null}
@@ -1000,34 +1093,12 @@ function Row({
         </View>
       ) : value ? (
         <View style={[styles.value, line ? { minHeight: line.height, justifyContent: "center" } : null]}>
-          <Text variant="body" numberOfLines={1} style={[styles.shrink, { color: valueColor }]}>
+          <Text variant="body" {...endLines} style={[styles.shrink, { color: valueColor }]}>
             {value}
           </Text>
         </View>
       ) : null}
-      {action ? (
-        // The small button's middle on the label's line, as the switch's: it overhangs the line into the row's padding.
-        <View
-          style={
-            line
-              ? {
-                  marginTop: line.middle - BUTTON_SIZES.sm.height / 2,
-                  marginBottom: line.height - line.middle - BUTTON_SIZES.sm.height / 2,
-                }
-              : null
-          }
-          importantForAccessibility="no-hide-descendants"
-          accessibilityElementsHidden
-        >
-          <Button
-            variant="secondary"
-            size="sm"
-            label={action.label}
-            onPress={action.onPress}
-            disabled={disabled || Boolean(action.disabled)}
-          />
-        </View>
-      ) : null}
+      {actionUnder ? null : button}
       {/* iOS's marks at the end. Android's list has none: the value is the summary, a choice its leading mark, and a row that
           opens a screen says so by opening it. */}
       {menu && !ANDROID ? (
@@ -1209,6 +1280,21 @@ function Row({
           </View>
           {/* Under the face and the words, never under the choice's mark: the mark answers for the whole row. */}
           {hasUnder ? <View style={leadingChoice ? m3.underMark : null}>{under}</View> : null}
+        </>
+      ) : action && (below || belowText || actionUnder) ? (
+        <>
+          {lead}
+          <View style={styles.grow}>
+            <View style={[styles.buttonHead, tall ? styles.firstLine : null]}>
+              <View style={styles.grow}>
+                {labelText}
+                {lines}
+              </View>
+              {end}
+            </View>
+            {beneath}
+            {actionUnder ? button : null}
+          </View>
         </>
       ) : (
         <>
@@ -1449,6 +1535,9 @@ const styles = StyleSheet.create({
   firstLine: { alignItems: "flex-start" },
   media: { flexDirection: "column", alignItems: "stretch", gap: MEDIA_ROW.under },
   mediaHead: { flexDirection: "row", alignItems: "center", gap: 12 },
+  // The label's lines and the button beside them, over what runs on under both (`below`, `belowText`).
+  buttonHead: { flexDirection: "row", alignItems: "center", gap: 12 },
+  buttonUnder: { marginTop: 8 },
   separateEnd: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 16, paddingTop: 8 },
   // A control taller than the label's line (the 28-point switch) is centred on it rather than pushed below it.
   onLine: { justifyContent: "center" },
@@ -1459,6 +1548,8 @@ const styles = StyleSheet.create({
   tail: { position: "absolute" },
   value: { flexShrink: 1, maxWidth: "50%" },
   valued: { flexDirection: "row", alignItems: "center", gap: 6 },
+  // A whole value under its label: its picture, then its words.
+  wholeValue: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   // A note that doesn't fit beside its value goes under it, so the value isn't cut for it.
   noted: { flexWrap: "wrap", justifyContent: "flex-end" },
   field: {
@@ -1513,9 +1604,10 @@ const m3 = StyleSheet.create({
   mediaHead: { gap: M3_ROW.gap },
   // An icon or a radio's column (the list's 24dp leading icon).
   icon: { width: M3_ROW.icon, alignItems: "center", justifyContent: "center" },
+  // A radio or checkbox and what leads the row after it, on one middle.
+  choice: { flexDirection: "row", alignItems: "center", gap: M3_ROW.gap },
   // A media row's lines under its head start past the radio or checkbox, where its face does.
   underMark: { paddingLeft: M3_ROW.icon + M3_ROW.gap },
-  onTile: { height: M3_ROW.lead },
   selected: { borderRadius: SELECTED_CORNER },
   // A row's icon buttons side by side, each a finger's target, pulled in by as much as each overhangs its 24 glyph: the
   // glyphs sit where a list's trailing icons do (the row's 12 after the words, 16 from the row's end) and the row keeps

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { statSync } from "node:fs";
+import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDiskBlobStore } from "../src";
@@ -78,3 +79,59 @@ test("a range streams only its part, both ends included", async () => {
   expect(await new Response(await store.stream?.("orgs/o1/clip", { start: 9, end: 9 })).text()).toBe("9");
   expect(await store.stream?.("orgs/o1/gone", { start: 0, end: 1 })).toBeNull();
 });
+
+test("saving again swaps the file whole: whoever has the old one open still reads all of it", async () => {
+  const store = createDiskBlobStore(dir);
+  await store.put("orgs/o1/doc", bytes("the old file"), { contentType: "text/plain" });
+  const old = await open(join(dir, "orgs/o1/doc"));
+  try {
+    await store.put("orgs/o1/doc", bytes("new"), { contentType: "text/markdown" });
+    expect(await old.readFile("utf8")).toBe("the old file");
+  } finally {
+    await old.close();
+  }
+  expect(await store.get("orgs/o1/doc")).toEqual({ body: bytes("new"), contentType: "text/markdown" });
+  expect((await stat(join(dir, ".tmp"))).mode & 0o777).toBe(0o700);
+  expect(await readdir(join(dir, ".tmp"))).toEqual([]);
+});
+
+test("a save that fails leaves nothing at its key, nor a temporary file", async () => {
+  const store = createDiskBlobStore(dir);
+  // A folder where the content type goes.
+  await mkdir(join(dir, "orgs/o1/doc.type"), { recursive: true });
+  await expect(store.put("orgs/o1/doc", bytes("x"), { contentType: "text/plain" })).rejects.toThrow();
+  expect(await store.stream?.("orgs/o1/doc")).toBeNull();
+  expect(await readdir(join(dir, ".tmp"))).toEqual([]);
+});
+
+test("what a stopped server left half saved is never listed, and goes once it is an hour old", async () => {
+  await mkdir(join(dir, ".tmp"));
+  const hoursAgo = new Date(Date.now() - 2 * 60 * 60_000);
+  for (const name of ["left", "left.type", "saving"]) await writeFile(join(dir, ".tmp", name), "half");
+  for (const name of ["left", "left.type"]) await utimes(join(dir, ".tmp", name), hoursAgo, hoursAgo);
+  const store = createDiskBlobStore(dir);
+  expect(await store.list("orgs/")).toEqual([]);
+  await store.put("orgs/o1/doc", bytes("x"), { contentType: "text/plain" });
+  // Another server may still be writing the recent one.
+  expect(await readdir(join(dir, ".tmp"))).toEqual(["saving"]);
+  expect(await store.list("")).toEqual(["orgs/o1/doc"]);
+});
+
+const otherDisk = "/dev/shm";
+const device = (path: string) => statSync(path, { throwIfNoEntry: false })?.dev;
+test.skipIf(!device(otherDisk) || device(otherDisk) === device(tmpdir()))(
+  "a folder inside that is on another disk still takes files",
+  async () => {
+    const elsewhere = await mkdtemp(join(otherDisk, "agentes-blobs-"));
+    try {
+      await symlink(elsewhere, join(dir, "orgs"));
+      const store = createDiskBlobStore(dir);
+      await store.put("orgs/o1/doc", bytes("x"), { contentType: "text/plain" });
+      expect(await store.get("orgs/o1/doc")).toEqual({ body: bytes("x"), contentType: "text/plain" });
+      expect((await stat(join(elsewhere, "o1/doc"))).mode & 0o777).toBe(0o600);
+      expect(await readdir(join(dir, ".tmp"))).toEqual([]);
+    } finally {
+      await rm(elsewhere, { recursive: true, force: true });
+    }
+  },
+);

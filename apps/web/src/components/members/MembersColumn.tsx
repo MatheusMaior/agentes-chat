@@ -415,7 +415,8 @@ function AgentRow({
   const work = workForConversation(shown?.work, channelId);
   // The name of where it works alone: the whole list moves with every message's unread count.
   const workChannel = useChannelName(org.id, work?.channelId);
-  const clock = useNow(work !== null, WORK_TICK_MS);
+  // Background work's line counts its minutes too.
+  const clock = useNow(work !== null || shown?.line?.kind === "work", WORK_TICK_MS);
   const now = workLine(
     t,
     i18n.language,

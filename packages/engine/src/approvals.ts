@@ -63,6 +63,7 @@ import { quietEnd, withMootRequest } from "./parked-asks";
 import { maySql, type RolePermission } from "./permissions";
 import { accountInUse } from "./standing";
 import { fileConversationReaderSql, taskReaderSql } from "./task-access";
+import { shownInput } from "./tool-detail";
 import { AHEAD_GRACE_MS, type Approval, asksByChoice, isSensitive, readsSqlOnly, routineCall } from "./tools/gateway";
 import { canonicalJson } from "./tools/json-schema";
 import { REQUEST_PERMISSION_TOOL } from "./tools/permission";
@@ -175,7 +176,7 @@ export interface ApprovalView {
    * Asked with `request_approval` (ADR 0126): who decides, in words ("Diretoria", "Ana, Bruno"), and the person
    * whose request it was, who decides it only when `requesterDecides` (an approver by role). Null: any other approval.
    */
-  approvers: { label: string; requestedByUserId: string | null; requesterDecides: boolean } | null;
+  approvers: { label: string; requestedByUserId: string | null; requesterDecides: boolean; askerOnly: boolean } | null;
   /**
    * Still waiting, and plain enough to approve along with others in one tap (`routineIds`). The server alone says
    * so: `decideApprovals` with `only: "routine"` decides nothing else.
@@ -614,9 +615,9 @@ export const approvalView = (a: Approval, canDecide = false, routine = false): A
   scope: a.scope,
   title: a.title,
   detail: a.detail,
-  params: a.params,
+  params: shownInput(a.tool, a.params),
   kind: a.tool,
-  titleParams: scalarParams(a.params),
+  titleParams: scalarParams(shownInput(a.tool, a.params)),
   status: a.status,
   expiresAt: a.expiresAt.toISOString(),
   createdAt: a.createdAt.toISOString(),
@@ -650,10 +651,18 @@ export const approvalView = (a: Approval, canDecide = false, routine = false): A
         label: a.approvers.label,
         requestedByUserId: a.approvers.requestedBy,
         requesterDecides: a.approvers.requesterDecides,
+        askerOnly: askerOnly(a.approvers),
       }
     : null,
   routine,
 });
+
+/**
+ * The action uses the access of the person whose message the run answers (a public link to their file): they alone
+ * decide it, and someone else gets it asked of them by asking the agent themselves.
+ */
+const askerOnly = (a: NonNullable<Approval["approvers"]>) =>
+  a.required === true && a.userIds.length === 1 && a.userIds[0] === a.requestedBy;
 
 /** What "Aprovar sempre" would keep for an approval: the kind the gateway offered on it (`rememberKinds`). */
 const alwaysKindOf = (a: Pick<Approval, "approveAlways">): RememberedKind | null => rememberedKindOf(a.approveAlways);
@@ -1165,25 +1174,30 @@ export function approvalTarget(params: Record<string, unknown>): string | null {
 }
 
 /**
- * The agent asked for the same action again in a later run (same tool, connection, card and target), as when it
- * reworded an email it was told to fix: its older requests still waiting on that card (`openApprovalCard` joined them:
- * one conversation) are canceled as replaced by `newer` (`supersededById`). Their runs read that, not a refusal, and may
- * end quietly (`mootRequests`). Two calls of one run, an action prepared ahead and an action naming no target are never
- * replaced. In the transaction that links `newer` to its card; then `publishApproval` each row returned.
+ * The agent asked for the same action again in a later run (same tool, connection and target), as when it reworded an
+ * email it was told to fix: its older requests still waiting in that conversation (the channel, and the thread or run
+ * `openApprovalCard` looks in), on any card, since a re-ask gets a card of its own. Two calls of one run, an action
+ * prepared ahead and an action naming no target never replace one another.
  */
-export async function supersedeApprovals(tx: Executor, newer: Approval): Promise<Approval[]> {
+export async function replacedApprovals(
+  tx: Executor,
+  newer: Approval,
+  at: { channelId: string; threadRootId: string },
+): Promise<Approval[]> {
   const target = approvalTarget(newer.params);
-  if (!target || !newer.runId || !newer.messageId || newer.runAt) return [];
+  if (!target || !newer.runId || newer.runAt) return [];
   const older = await tx
-    .select()
+    .select({ approval: approvals })
     .from(approvals)
+    .innerJoin(messages, and(eq(messages.orgId, approvals.orgId), eq(messages.id, approvals.messageId)))
     .where(
       and(
         eq(approvals.orgId, newer.orgId),
         eq(approvals.agentId, newer.agentId),
         eq(approvals.tool, newer.tool),
         newer.connectionId ? eq(approvals.connectionId, newer.connectionId) : isNull(approvals.connectionId),
-        eq(approvals.messageId, newer.messageId),
+        eq(messages.channelId, at.channelId),
+        eq(approvals.threadRootId, at.threadRootId),
         eq(approvals.status, "pending"),
         isNull(approvals.runAt),
         ne(approvals.id, newer.id),
@@ -1191,7 +1205,16 @@ export async function supersedeApprovals(tx: Executor, newer: Approval): Promise
         lt(approvals.createdAt, newer.createdAt),
       ),
     );
-  const ids = older.filter((r) => approvalTarget(r.params) === target).map((r) => r.id);
+  return older.map((r) => r.approval).filter((r) => approvalTarget(r.params) === target);
+}
+
+/**
+ * Cancels `older` (`replacedApprovals`) as replaced by `newer` (`supersededById`). Their runs read that, not a
+ * refusal, and may end quietly (`mootRequests`). In the transaction that links `newer` to its own card; then
+ * `publishApproval` each row returned.
+ */
+export async function supersedeApprovals(tx: Executor, newer: Approval, older: Approval[]): Promise<Approval[]> {
+  const ids = older.map((r) => r.id);
   if (ids.length === 0) return [];
   const rows = await tx
     .update(approvals)
@@ -1973,7 +1996,7 @@ export async function routinesAhead(
       tool: r.tool,
       scope: r.scope,
       title: r.title,
-      params: r.params,
+      params: shownInput(r.tool, r.params),
       status: r.status as RoutineAheadView["status"],
       runAt: r.runAt.toISOString(),
     };

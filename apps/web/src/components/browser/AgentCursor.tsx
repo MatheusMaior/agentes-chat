@@ -6,6 +6,7 @@ import {
   type CursorLook,
   type CursorSpot,
   cursorLook,
+  cursorSolves,
   cursorTagFlips,
   cursorTagLifts,
   glideMs,
@@ -28,6 +29,8 @@ interface AgentCursorProps {
   color: string | undefined;
   /** Where its pointer last went; `n` changes with every gesture. Null draws nothing. */
   pointer: CountedPointer | null;
+  /** Since when an automatic verification of its solves (`captchaSolvingSince`); null for none. */
+  solving?: number | null;
 }
 
 /**
@@ -38,8 +41,10 @@ interface AgentCursorProps {
  * agent's name once it rests, dimmed, after a quiet while (a gesture already over when shown is placed there at
  * once). Drawn here, over the picture, never in the page: the page has no pointer of its own (the agent's input goes
  * straight to it), and the agent's own screenshots stay clean. Decoration: the steps beside it say what it does.
+ * While a verification solves (`cursorSolves`) it shows a shield and says so, at full strength, and the widget the
+ * computer pointed it at is outlined until the form goes.
  */
-export function AgentCursor({ agentId, name, color, pointer }: AgentCursorProps) {
+export function AgentCursor({ agentId, name, color, pointer, solving = null }: AgentCursorProps) {
   const reduced = usePrefersReducedMotion();
   const cursor = useRef<HTMLSpanElement>(null);
   const at = useRef<CursorSpot | null>(null);
@@ -117,7 +122,10 @@ export function AgentCursor({ agentId, name, color, pointer }: AgentCursorProps)
   }, [rings.length]);
 
   if (!pointer) return null;
-  const gesture = cursorLook(pointer.act);
+  const solves = cursorSolves(pointer, solving);
+  // A solve pointer whose attempt is over is a plain point: the agent's name.
+  const gesture = cursorLook(solves ? "solve" : pointer.act === "solve" ? "move" : pointer.act);
+  const box = solves && pointer.act === "solve" ? pointer.box : undefined;
   const frame = {
     aspectRatio: `${pointer.width} / ${pointer.height}`,
     width: `min(100cqw, 100cqh * ${pointer.width / pointer.height})`,
@@ -126,6 +134,17 @@ export function AgentCursor({ agentId, name, color, pointer }: AgentCursorProps)
   return (
     <span className="brw-cur-layer" aria-hidden="true">
       <span className="brw-cur-frame" style={frame}>
+        {box && (
+          <span
+            className="brw-cur-solve"
+            style={{
+              left: `${(box.x / pointer.width) * 100}%`,
+              top: `${(box.y / pointer.height) * 100}%`,
+              width: `${(box.width / pointer.width) * 100}%`,
+              height: `${(box.height / pointer.height) * 100}%`,
+            }}
+          />
+        )}
         {rings.map((r) => (
           <span
             key={r.key}
@@ -139,7 +158,8 @@ export function AgentCursor({ agentId, name, color, pointer }: AgentCursorProps)
           className={[
             "brw-cur",
             (look.press || (look.active && gesture.held)) && "is-press",
-            look.idle && "is-idle",
+            look.idle && !solves && "is-idle",
+            solves && "is-solving",
             look.placed && "is-placed",
             look.flip && "is-flip",
             look.lift && "is-lift",
@@ -147,7 +167,11 @@ export function AgentCursor({ agentId, name, color, pointer }: AgentCursorProps)
             .filter(Boolean)
             .join(" ")}
         >
-          <CursorMark agentId={agentId} name={name} gesture={look.active ? { ...gesture, n: pointer.n } : undefined} />
+          <CursorMark
+            agentId={agentId}
+            name={name}
+            gesture={look.active || solves ? { ...gesture, n: pointer.n } : undefined}
+          />
         </span>
       </span>
     </span>
@@ -176,7 +200,7 @@ export function CursorPixels({ rows, className }: { rows: readonly string[]; cla
 /**
  * The cursor's drawing, inside a `.brw-cur` that places it: the pixel arrow in the agent's color (`--cursor`), the
  * mark of the gesture under way beside its head, and the bubble with the agent's face and the gesture's words, or its
- * name with none. Also Lodi's (`LodiCursor`) and the Code home's agent's (`CodeHomeAgent`).
+ * name with none. Also Lodi's (`LodiCursor`).
  */
 export function CursorMark({
   agentId,

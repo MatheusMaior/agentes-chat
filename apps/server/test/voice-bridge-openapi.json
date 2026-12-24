@@ -134,6 +134,11 @@
               "voice": {
                 "type": "string",
                 "enum": ["on", "capped"]
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "Why it left. `asked_to_leave`: someone in the call told it to go, which ends an outside meeting."
               }
             },
             "required": ["id", "type", "callId", "agentId", "state", "voice"]
@@ -204,6 +209,29 @@
                     "lang": {
                       "type": ["string", "null"],
                       "maxLength": 16
+                    },
+                    "mark": {
+                      "type": "string",
+                      "enum": ["cut", "hand", "hand_down"],
+                      "description": "`cut`: an agent's line cut short by someone talking (its text is what played); `hand`, `hand_down`: a raised hand going up or down (no text)."
+                    },
+                    "stats": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 80
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "description": "How the line was spoken and carried, logged by core with the call: an agent's voice, model, first audio and playout gaps; the media path's packets, loss, jitter and round trip."
                     }
                   },
                   "required": ["speaker", "startMs", "endMs", "text", "lang"]
@@ -322,6 +350,10 @@
               },
               "screenOn": {
                 "type": ["boolean", "null"]
+              },
+              "screenAsked": {
+                "type": "boolean",
+                "description": "An agent's screen is on, or off, because someone asked: on, it stays when its work ends, even if that work had opened it; off, its work doesn't turn it on again until someone asks for it."
               }
             },
             "required": ["id", "type", "callId", "identity", "micOn", "cameraOn", "screenOn"],
@@ -469,6 +501,132 @@
             },
             "required": ["id", "type", "callId", "recordingId", "state"],
             "description": "A recording the service films: `recording` once filming began, `stopped` when filming ended by itself (the view saw the call end, the length limit, or the recorder broke; the file still uploads), `uploaded` once the video is in the bucket (`POST /recordings/{id}/upload`), `failed` with why. A state never goes back."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "type": {
+                "type": "string",
+                "enum": ["seat"]
+              },
+              "callId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "seatId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["starting", "waiting", "in", "ended"]
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "not_admitted",
+                  "refused_by_host",
+                  "refused_by_platform",
+                  "sign_in_needed",
+                  "check_needed",
+                  "bots_blocked",
+                  "removed",
+                  "meeting_ended",
+                  "asked_to_leave",
+                  "alone",
+                  "quiet",
+                  "time_limit",
+                  "lost",
+                  "page_changed",
+                  "left"
+                ]
+              },
+              "at": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "required": ["id", "type", "callId", "seatId", "state", "at"],
+            "description": "A guest in an outside meeting (`seatId`): `waiting` to be let in, `in` it, or `ended` with why. A state never goes back."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "type": {
+                "type": "string",
+                "enum": ["seat_speakers"]
+              },
+              "callId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "seatId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "maxLength": 40
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 80
+                    }
+                  },
+                  "required": ["at", "name"]
+                },
+                "maxItems": 200
+              }
+            },
+            "required": ["id", "type", "callId", "seatId", "items"],
+            "description": "Who the meeting's page shows as speaking, as strangers typed it. Accepted and not kept yet."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "type": {
+                "type": "string",
+                "enum": ["seat_ask"]
+              },
+              "callId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "seatId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "at": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "required": ["id", "type", "callId", "seatId", "text", "at"],
+            "description": "What someone in the meeting asked for beyond talk, as said there: who sent the agent decides it on the meeting's card. The newest 5 wait."
           }
         ]
       },
@@ -478,6 +636,10 @@
           "hand": {
             "type": ["number", "null"],
             "description": "When the hand went up (ms), null while down."
+          },
+          "weak": {
+            "type": "boolean",
+            "description": "A person on a weak connection."
           },
           "quiet": {
             "type": "boolean",
@@ -737,6 +899,10 @@
                 "type": "boolean",
                 "description": "It has a computer whose screen it may show in the call."
               },
+              "screen": {
+                "type": "boolean",
+                "description": "Its browser runs on its desktop, which its tile shows: what it does on its computer can show in the call."
+              },
               "camera": {
                 "type": "object",
                 "properties": {
@@ -764,9 +930,24 @@
                 },
                 "maxItems": 2,
                 "description": "What links it to other agents in a shared office on camera: another agent of the call with one in common sits there with it, when both rooms are offices."
+              },
+              "workWaits": {
+                "type": "object",
+                "properties": {
+                  "on": {
+                    "type": "string",
+                    "enum": ["plan", "budget", "computer", "provider", "ai"]
+                  },
+                  "until": {
+                    "type": "string",
+                    "maxLength": 40
+                  }
+                },
+                "required": ["on"],
+                "description": "Work asked of it in this call can't go on now: its plan's limit, its budget, its computer, its AI provider, or having no AI until someone puts right what the chat shows (`ai`), and when that ends, when known. Absent when none waits. The notes of each spoken answer (`/reply`) say it as it is then."
               }
             },
-            "required": ["name", "role", "persona", "computer"]
+            "required": ["name", "role", "persona", "computer", "screen"]
           },
           "org": {
             "type": "object",
@@ -862,6 +1043,49 @@
               "required": ["identity", "text", "at"]
             },
             "maxItems": 20
+          },
+          "outside": {
+            "type": "object",
+            "properties": {
+              "sender": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The first name of who sent it; empty: gone since."
+              },
+              "language": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "brief": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 20000
+                    }
+                  },
+                  "required": ["title", "text"]
+                },
+                "maxItems": 5
+              },
+              "asks": {
+                "type": "boolean",
+                "enum": [true],
+                "description": "What the agent can't answer there goes to who sent it: say so, and send it as `seat_ask`."
+              }
+            },
+            "required": ["sender", "language", "brief", "files", "asks"],
+            "description": "The call is a meeting with people from outside: all the agent knows there is this, its name and its role; every field about the workspace is empty. Anyone there may ask for any of it."
           }
         },
         "required": ["call", "agent", "org", "roster", "names", "recentChat"]
@@ -913,6 +1137,16 @@
           "screen": {
             "$ref": "#/components/schemas/VoiceScreen"
           },
+          "camera": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VoiceScreen"
+              },
+              {
+                "description": "The speaker's camera as they started speaking, while it is on: the answer to them sees it."
+              }
+            ]
+          },
           "speaker": {
             "type": "string",
             "pattern": "^u:[A-Za-z0-9_-]{1,64}$",
@@ -950,6 +1184,10 @@
               "format": "uuid"
             },
             "description": "The agents that answer, in order; empty: nobody."
+          },
+          "aside": {
+            "type": "boolean",
+            "description": "True: the turn keeps the agents out (told to stop, or people talking among themselves). Nobody answers it, and the service holds no agent answers until one is called by name."
           },
           "reason": {
             "type": "string"
@@ -1116,7 +1354,8 @@
           },
           "action": {
             "type": "string",
-            "enum": ["record", "stop_recording", "invite"]
+            "enum": ["record", "stop_recording", "invite", "stop_work"],
+            "description": "`stop_work`: what the agent does for this call, asked by them (or by anyone, when they may stop it)."
           },
           "name": {
             "type": "string",
@@ -1421,7 +1660,7 @@
       "post": {
         "tags": ["Voice"],
         "summary": "An agent's spoken answer, streamed as it is written",
-        "description": "NDJSON: one `{\"delta\":\"…\"}` line per piece of text, then `{\"done\":true,\"costNanoUsd\":n}`; a failure after the first line ends with `{\"error\":\"<code>\"}`. Refused before any line when the call isn't live, the agent isn't in it, or the workspace can't work now.",
+        "description": "NDJSON: one `{\"delta\":\"…\"}` line per piece of text, then `{\"done\":true,\"costNanoUsd\":n}`; the first also has `screen`: whether the agent's screen can show in the call now (as in its context, which a person's permission or switch may have changed since it joined); a failure after the first line ends with `{\"error\":\"<code>\"}`. Refused before any line when the call isn't live, the agent isn't in it, or the workspace can't work now.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1734,8 +1973,8 @@
     "/control": {
       "post": {
         "tags": ["Voice"],
-        "summary": "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone",
-        "description": "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, …) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off, is done.",
+        "summary": "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone, stop its work",
+        "description": "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, …) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off or work already over, is done.",
         "requestBody": {
           "required": true,
           "content": {

@@ -1,9 +1,4 @@
-import {
-  type CodeSuggestion,
-  type Message,
-  useKeepCodeSuggestionHere,
-  useOpenCodeSuggestion,
-} from "@agenteschat/client";
+import { type CodeSuggestion, type Message, useKeepCodeSuggestionHere } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
@@ -19,9 +14,7 @@ import "./code-suggestion.css";
 /**
  * A code session an agent suggested under its reply (ADR 0215 §11): the request card of the chat, kind `code`, read as
  * an approval is (ADR 0273): what it opens as the title, then the project and whose computer it runs on, "Ver o
- * pedido" opening the person's words it starts with, and the decision: "Abrir sessão" (the session opens with those
- * words, and the page goes to it) or "Fazer aqui". Only the person who asked decides; anyone else reads who it waits
- * for at the first line's end (addendum of 2026-12-14). Decided, it folds to what it opened and how it ended, with the
+ * pedido" showing the original request. Pending suggestions can continue in chat. Older cards still show the
  * way to the session it opened.
  */
 export function CodeSuggestionCard({ message, suggestion }: { message: Message; suggestion: CodeSuggestion }) {
@@ -29,7 +22,6 @@ export function CodeSuggestionCard({ message, suggestion }: { message: Message; 
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const navigate = useNavigate();
-  const open = useOpenCodeSuggestion(org.id);
   const here = useKeepCodeSuggestionHere(org.id);
   const [error, setError] = useState<string | null>(null);
   const agent = dir.anyAgent(suggestion.agentId);
@@ -67,7 +59,7 @@ export function CodeSuggestionCard({ message, suggestion }: { message: Message; 
           : {}),
       }
     : undefined;
-  const busy = open.isPending || here.isPending || opening;
+  const busy = here.isPending || opening;
   return (
     <RequestCard
       id={suggestion.id}
@@ -96,32 +88,18 @@ export function CodeSuggestionCard({ message, suggestion }: { message: Message; 
       answer={answer}
       actions={
         mine && (
-          <>
-            <Button
-              variant="primary"
-              size="sm"
-              icon="code"
-              loading={open.isPending || opening}
-              disabled={busy}
-              onClick={() => {
-                setError(null);
-                open.mutate(decision, { onSuccess: (session) => goTo(session.id), onError: failed });
-              }}
-            >
-              {t("codeSessions.suggestion.open")}
-            </Button>
-            <Button
-              size="sm"
-              loading={here.isPending}
-              disabled={busy}
-              onClick={() => {
-                setError(null);
-                here.mutate(decision, { onError: failed });
-              }}
-            >
-              {t("codeSessions.suggestion.here")}
-            </Button>
-          </>
+          <Button
+            size="sm"
+            variant="primary"
+            loading={here.isPending}
+            disabled={busy}
+            onClick={() => {
+              setError(null);
+              here.mutate(decision, { onError: failed });
+            }}
+          >
+            {t("codeSessions.suggestion.here")}
+          </Button>
         )
       }
     />

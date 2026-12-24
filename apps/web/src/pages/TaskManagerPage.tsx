@@ -659,7 +659,11 @@ function CapacityStrip({
         lead: brain ? <ProviderLogo id={brain} size="xs" /> : <Icon name="clock" size={18} />,
         act: t("taskManager.capacity.usage"),
         onAct: () =>
-          void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "usage" } }),
+          void navigate({
+            to: "/org/$orgId/settings/$section",
+            params: { orgId: org.id, section: "usage" },
+            search: { tab: "usage" },
+          }),
       };
     }
     if (cause.kind === "computer")

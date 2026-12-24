@@ -177,8 +177,11 @@ function AgentsList() {
       ),
     [statuses],
   );
-  // A teammate's private agent seen by its facts alone is on the team too, locked.
-  const agents = useMemo(() => dir.agents.filter((a) => listsAgent(org, a) || seesFactsOnly(a)), [dir.agents, org]);
+  // A teammate's private agent seen by its facts alone is on the team too, locked: the server unlists it everywhere else.
+  const agents = useMemo(
+    () => [...dir.agentById.values()].filter((a) => seesFactsOnly(a) || (a.listed !== false && listsAgent(org, a))),
+    [dir.agentById, org],
+  );
   // The same lines while nothing they come from changes: the rows below are memoized on what each line holds.
   const { waiting, working, free } = useMemo(
     () => teamLines(agents, work, dms.data ?? [], asking, offline, atWork),
@@ -277,6 +280,7 @@ function AgentsList() {
     ]),
   );
   const total = agents.length;
+  const noTeam = total === 0 && dir.agents.length === 0;
   // The team's first load: its rows arrive over the stand-ins (a refetch plays nothing).
   const load = useFirstLoad(dir.loading);
   // Archived agents have no profile: who manages each one brings it back, or deletes it for good (ADR 0082), from here;
@@ -354,7 +358,7 @@ function AgentsList() {
             ]
           : []),
         ...(creates
-          ? Platform.OS === "android" && !dir.loading && dir.agents.length === 0
+          ? Platform.OS === "android" && !dir.loading && noTeam
             ? [] // The first-use screen already has its own create button.
             : [tabCreateAction({ label: t("mobile.agents.create"), onPress: () => router.push("/new-agent") })]
           : header.actions),
@@ -394,7 +398,7 @@ function AgentsList() {
       ) : null}
       {dir.loading ? null : directory.isError && !directory.data ? (
         <LoadFailed onRetry={() => void directory.refetch()} size="page" />
-      ) : dir.agents.length === 0 ? (
+      ) : noTeam ? (
         <FirstUse
           place="agents"
           acts={mayCreate(org, "agent")}

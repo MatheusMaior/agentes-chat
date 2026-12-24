@@ -5,7 +5,8 @@ import type { TFunction } from "i18next";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@/ui";
-import { type Directory, useDirectory } from "../../shared/hooks";
+import { useRowDirectory } from "../../chat/row-data";
+import type { Directory } from "../../shared/hooks";
 import { agentLook } from "../../shared/logic";
 import type { PeerWhere } from "../logic";
 
@@ -19,17 +20,23 @@ export function peerTint(user: Peer["user"], dark: boolean, dir: Pick<Directory,
   return peerColor(user.id, dark);
 }
 
-/** A file's people as faces and words: their tint and name, read from the workspace's directory. */
+/**
+ * A file's people as faces and words: their tint and name, read from the workspace's directory (one no longer in it
+ * reads as unknown, as on the web).
+ */
 export function usePeerLook() {
-  const dir = useDirectory();
+  const { t } = useTranslation();
+  const dir = useRowDirectory();
   const { scheme } = useTheme();
   const dark = scheme === "dark";
   return useCallback(
     (user: Peer["user"]) => ({
       tint: peerTint(user, dark, dir),
-      name: dir.nameOf({ type: user.kind === "agent" ? "agent" : "person", id: user.id }),
+      name:
+        dir.nameOf({ type: user.kind === "agent" ? "agent" : "person", id: user.id }) ||
+        t(user.kind === "agent" ? "channel.unknownAgent" : "channel.unknownPerson"),
     }),
-    [dir, dark],
+    [dir, dark, t],
   );
 }
 

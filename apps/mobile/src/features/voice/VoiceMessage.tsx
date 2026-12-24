@@ -3,6 +3,7 @@ import { voiceAudioGone, voiceAudioUrl, voiceClock, voiceExpired, voiceOf } from
 import { steadyClock } from "@agenteschat/ui/voice/bars";
 import { Skia, type SkPath } from "@shopify/react-native-skia";
 import type { AudioSource } from "expo-audio";
+import { LinearGradient } from "expo-linear-gradient";
 import { memo, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
@@ -50,8 +51,12 @@ const PLAY = 36;
 const ROW_GAP = 12;
 /** The list recycles rows: what a clip learnt lives outside them (where a clip stands: `placeOf`). */
 const expired = new Set<string>();
-/** A voice message's words show this many lines until "Ver mais" (the web's `.ac-voice__words`). */
+/** A voice message's words show this many lines until their chevron opens them (the web's `.ac-voice__words`). */
 const WORDS_FOLD = 3;
+/** How much of what is behind them the folded words' last line ends in (the web's mask ends at 0.2 of the words). */
+const FADE_END = 0.8;
+/** The chevron's width beside the words. */
+const CHEV_W = 24;
 
 /** My bubble of a color of my own (`bubbleInk`): its words' color, and its fill, the play key's glyph. */
 export interface OwnBubble {
@@ -88,6 +93,7 @@ export const VoiceMessage = memo(function VoiceMessage({
   under = false,
   tone,
   own,
+  behind,
 }: {
   message: Message;
   /** Inside the message's bubble (Bolhas, my own row): the bubble is its card, the player and its words its lines. */
@@ -98,6 +104,8 @@ export const VoiceMessage = memo(function VoiceMessage({
   tone?: string;
   /** On my bubble of a color of my own: the bubble's words' color for the key, the wave, the clock and the words. */
   own?: OwnBubble | undefined;
+  /** In a bubble: its colours, bottom layer first, so the folded words' last line fades into exactly what is there. */
+  behind?: readonly string[];
 }) {
   const { t } = useTranslation();
   const orgId = useOrgId();
@@ -126,6 +134,7 @@ export const VoiceMessage = memo(function VoiceMessage({
       nowPlaying={nowPlaying}
       {...(tone ? { tone } : {})}
       {...(own ? { own } : {})}
+      {...(behind ? { behind } : {})}
     />
   );
 });
@@ -151,6 +160,7 @@ export function VoiceClip({
   nowPlaying,
   tone,
   own,
+  behind,
 }: {
   /** The playback's id: one sound plays at a time, and each keeps its place. */
   clipId: string;
@@ -177,6 +187,8 @@ export function VoiceClip({
   tone?: string;
   /** On my bubble of a color of my own (`VoiceMessage`'s `own`). */
   own?: OwnBubble;
+  /** What is behind the words, bottom layer first (`VoiceMessage`'s `behind`); the card's own colour without it. */
+  behind?: readonly string[];
 }) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
@@ -204,6 +216,9 @@ export function VoiceClip({
   const [broken, setBroken] = useState(false);
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState(0);
+  // The words' last line's height, for the fade over it and the chevron beside it.
+  const [line, setLine] = useState(0);
+  const cut = Boolean(words) && lines > WORDS_FOLD;
 
   // A recycled row takes on another message.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when the row shows another recording
@@ -419,48 +434,68 @@ export function VoiceClip({
           ) : null}
         </View>
         {words ? (
-          // As the message's words: their size, line and ink (on my bubble, its words' color), folded to their first
-          // lines with "Ver mais" when there are more. The twin, unseen and unfolded, counts the lines at this width:
-          // a folded text reports only what it shows on Android.
-          <View>
-            <Text
-              variant="body"
-              tone={text ? "ink2" : "ink"}
-              selectable={false}
-              numberOfLines={open ? undefined : WORDS_FOLD}
-              style={[bare ? null : styles.words, text, own ? { color: own.ink } : null]}
-              {...(text ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {})}
-            >
-              {words}
-            </Text>
-            <Text
-              variant="body"
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-              onTextLayout={(e) => setLines(e.nativeEvent.lines.length)}
-              style={[bare ? null : styles.words, text, styles.twin]}
-              {...(text ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {})}
-            >
-              {words}
-            </Text>
-          </View>
-        ) : null}
-        {words && lines > WORDS_FOLD ? (
-          // The conversation's "Ver mais" (ClippedMessage): a 20-point line, 12 of slop for the 44-point target.
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: open }}
-            hitSlop={12}
-            onPress={() => setOpen(!open)}
-            style={({ pressed }) => [styles.more, bare ? null : styles.words, pressed && styles.pressed]}
-          >
-            <Text variant="label" tone="ink2" style={own ? { color: own.ink } : undefined}>
-              {open ? t("folded.less") : t("channel.long.more")}
-            </Text>
-            <View style={open ? styles.flip : undefined}>
-              <Icon name="chev" size={14} color={own?.ink ?? c.ink2} />
+          // As the message's words: their size, line and ink (on my bubble, its words' color), as wide as the wave,
+          // folded to their first lines, the last fading out, with one chevron at their right when there are more. The
+          // twin, unseen and unfolded, counts the lines at this width: a folded text reports only what it shows on
+          // Android.
+          <View style={[styles.said, bare ? null : styles.words]}>
+            <View style={styles.saidWords}>
+              <Text
+                variant="body"
+                tone={text ? "ink2" : "ink"}
+                selectable={false}
+                numberOfLines={open ? undefined : WORDS_FOLD}
+                style={[text, own ? { color: own.ink } : null]}
+                {...(text ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {})}
+              >
+                {words}
+              </Text>
+              <Text
+                variant="body"
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                onTextLayout={(e) => {
+                  setLines(e.nativeEvent.lines.length);
+                  setLine(e.nativeEvent.lines[0]?.height ?? 0);
+                }}
+                style={[text, styles.twin]}
+                {...(text ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {})}
+              >
+                {words}
+              </Text>
+              {cut && !open && line > 0
+                ? (behind ?? (bare ? [] : [c.raised])).map((color, i) => (
+                    <LinearGradient
+                      // biome-ignore lint/suspicious/noArrayIndexKey: the layers behind one text, in order
+                      key={i}
+                      pointerEvents="none"
+                      colors={[withOpacity(color, 0), withOpacity(color, FADE_END)]}
+                      style={[styles.fade, { height: line }]}
+                    />
+                  ))
+                : null}
             </View>
-          </Pressable>
+            {cut ? (
+              // One chevron, its name for the screen reader; 16 drawn on the last line, the 44 a finger needs.
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={open ? t("folded.less") : t("channel.long.more")}
+                accessibilityState={{ expanded: open }}
+                hitSlop={{
+                  top: Math.max(0, (TOUCH - (line || CHEV_W)) / 2),
+                  bottom: Math.max(0, (TOUCH - (line || CHEV_W)) / 2),
+                  left: (TOUCH - CHEV_W) / 2,
+                  right: (TOUCH - CHEV_W) / 2,
+                }}
+                onPress={() => setOpen(!open)}
+                style={({ pressed }) => [styles.chev, { height: line || CHEV_W }, pressed && styles.pressed]}
+              >
+                <View style={open ? styles.flip : undefined}>
+                  <Icon name="chev" size={16} color={own?.ink ?? c.ink2} />
+                </View>
+              </Pressable>
+            ) : null}
+          </View>
         ) : null}
       </View>
       {broken ? (
@@ -520,7 +555,10 @@ const styles = StyleSheet.create({
   speedText: { fontVariant: ["tabular-nums"], fontWeight: "700" },
   pressed: { opacity: 0.6 },
   twin: { position: "absolute", left: 0, right: 0, top: 0, opacity: 0 },
-  more: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: SPACE[1] },
+  said: { flexDirection: "row", alignItems: "flex-end", gap: SPACE[1] },
+  saidWords: { flex: 1, minWidth: 0 },
+  fade: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  chev: { width: CHEV_W, alignItems: "center", justifyContent: "center" },
   flip: { transform: [{ rotate: "180deg" }] },
   retry: { fontWeight: "600", textDecorationLine: "underline" },
   // On the card's words' edge, as far in as its other side (14).

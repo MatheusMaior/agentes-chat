@@ -360,6 +360,9 @@ describe("the agent's card at the person's limit", () => {
     await click(screen().getByRole("button", { name: "Pedir mais" }));
     expect(state.calls.some((c) => c.method === "orgs.requestMoreUsage")).toBe(true);
     expect(screen().getByRole("button", { name: "Pedido enviado" })).toBeTruthy();
+    expect(screen().getByRole("link", { name: "Ver meu uso" }).getAttribute("href")).toBe(
+      `/org/${ORG_ID}/settings/usage?tab=people`,
+    );
     cleanup();
 
     const other = seedState();

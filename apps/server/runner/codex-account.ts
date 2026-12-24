@@ -66,15 +66,34 @@ export async function readCodexAccount(opts: {
   }
 }
 
-/** Codex's `model/list` answer (`data[]`: `model`, `displayName`, `hidden`): the models it offers, hidden ones left out. */
+/**
+ * Codex's `model/list` answer (`data[]`: `model`, `displayName`, `hidden`, `supportedReasoningEfforts` as
+ * `{ reasoningEffort }`): the models it offers with the levels each takes, hidden ones left out.
+ */
 export function parseCodexModels(result: unknown): CursorModelInfo[] {
   const data = (result as { data?: unknown } | null)?.data;
   if (!Array.isArray(data)) return [];
   const out: CursorModelInfo[] = [];
-  for (const m of data as { model?: unknown; id?: unknown; displayName?: unknown; hidden?: unknown }[]) {
+  for (const m of data as {
+    model?: unknown;
+    id?: unknown;
+    displayName?: unknown;
+    hidden?: unknown;
+    supportedReasoningEfforts?: unknown;
+  }[]) {
     const id = m?.model ?? m?.id;
     if (typeof id !== "string" || m.hidden === true) continue;
-    out.push({ id, ...(typeof m.displayName === "string" ? { label: m.displayName } : {}) });
+    const efforts = Array.isArray(m.supportedReasoningEfforts)
+      ? m.supportedReasoningEfforts.flatMap((e: unknown) => {
+          const level = typeof e === "string" ? e : (e as { reasoningEffort?: unknown } | null)?.reasoningEffort;
+          return typeof level === "string" ? [level] : [];
+        })
+      : [];
+    out.push({
+      id,
+      ...(typeof m.displayName === "string" ? { label: m.displayName } : {}),
+      ...(efforts.length ? { efforts } : {}),
+    });
     if (out.length >= CURSOR_MODEL_LIMITS.models) break;
   }
   return out;

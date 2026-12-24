@@ -56,7 +56,10 @@ describe("Rotinas: started by a webhook", () => {
     const form = screen().getByRole("dialog", { name: "Nova rotina" });
     await type(within(form).getByLabelText("O que fazer"), "Confira o pedido que chegou.");
     await type(within(form).getByLabelText("Nome (opcional)"), "Pedidos pagos");
-    await click(within(form).getByRole("radio", { name: "Webhook" }));
+    const when = within(form).getByRole("combobox", { name: "Quando" });
+    when.focus();
+    await act(async () => fireEvent.keyDown(when, { key: "Enter" }));
+    await click(screen().getByRole("option", { name: /^Quando o webhook for chamado/ }));
     expect(shownText(form)).toContain("A rotina ganha um endereço só dela.");
     expect(shownText(form)).not.toContain("Cada POST que chegar nele");
     expect(hintOf("Endereço", form).text).toContain("Cada POST que chegar nele aciona o agente");

@@ -12,7 +12,6 @@ import {
   useProposals,
   useRoutines,
 } from "@agenteschat/client";
-import { stretchPauseMessageOf } from "@agenteschat/client/lib/action-cards";
 import { approvalLines } from "@agenteschat/client/lib/approval-card";
 import { approvalOriginWords } from "@agenteschat/client/lib/approval-origin";
 import { approvalDoing, approvalTitle } from "@agenteschat/client/lib/approval-words";
@@ -113,7 +112,6 @@ import {
   waitingRowWords,
 } from "./logic";
 import { useNoticeTitle } from "./noticeTitle";
-import { StretchContinueNotice } from "./StretchContinue";
 
 /**
  * The inbox: what waits on you on top as rows of the list (who asks, how long is left, what it is about; a request
@@ -848,12 +846,6 @@ export const ActivityRow = memo(function ActivityRow({
       {n.kind === "talk_request" && !n.doneAt ? (
         <View style={styles.change}>
           <TalkRequestActions n={n} />
-        </View>
-      ) : null}
-      {/* Agents paused to check with the person: they go on from here. */}
-      {stretchPauseMessageOf(n) ? (
-        <View style={styles.change}>
-          <StretchContinueNotice n={n} />
         </View>
       ) : null}
       {/* A person asks for more (ADR 0141): raised or refused right here. */}

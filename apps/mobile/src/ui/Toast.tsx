@@ -59,6 +59,8 @@ export interface ToastInput {
   agentId?: string;
   /** Or pass the look directly. */
   agent?: AgentLookInput;
+  /** A face drawn by the caller (a person's photo, an agent's), 24 points, in place of the icon. Not on Android's snackbar. */
+  face?: ReactNode;
   /**
    * One word at the toast's end that acts on what it reports ("Desfazer" after "Feito"): the toast stays longer
    * (`ACTION_MS`, Android's `SNACK_ACTION_MS`) and tapping the word runs it and puts the toast away.
@@ -374,8 +376,9 @@ function ToastView({ item, replaced, onGone }: { item: Shown; replaced: boolean;
   // dismisses, else it springs home with the finger's speed, and its time runs on. The tap (a finger that didn't
   // move): on the action's word it runs the action, anywhere else it puts the toast away.
   const start = useSharedValue(0);
-  // Where the action's word starts in the toast, its slop included (none: never).
+  // Where the action's word starts in the toast, its slop included (none: never), to dim it under the finger.
   const actionFrom = useSharedValue(Number.POSITIVE_INFINITY);
+  const { place, tapped } = useActionTap(act, dismiss);
   const actionDown = useSharedValue(0);
   const gesture = useMemo(() => {
     const pan = Gesture.Pan()
@@ -407,16 +410,14 @@ function ToastView({ item, replaced, onGone }: { item: Shown; replaced: boolean;
         if (e.x >= actionFrom.get()) actionDown.set(withDelay(PRESS_DELAY, withTiming(1, { duration: 0 })));
       })
       .onEnd((e, success) => {
-        if (!success) return;
-        if (e.x >= actionFrom.get()) scheduleOnRN(act);
-        else scheduleOnRN(dismiss);
+        if (success) scheduleOnRN(tapped, e.x);
       })
       .onFinalize(() => {
         actionDown.set(0);
       });
     // The swipe first: a tap counts only once the finger lifts without having moved.
     return Gesture.Exclusive(pan, tap);
-  }, [act, actionDown, actionFrom, dismiss, hold, leave, release, start, y]);
+  }, [actionDown, actionFrom, hold, leave, release, start, tapped, y]);
 
   const style = useAnimatedStyle(() => ({ opacity: opacity.get(), transform: [{ translateY: y.get() }] }));
   const actionStyle = useAnimatedStyle(() => ({ opacity: 1 - 0.4 * actionDown.get() }));
@@ -434,7 +435,9 @@ function ToastView({ item, replaced, onGone }: { item: Shown; replaced: boolean;
       >
         {/* A calm capsule on the screen's glass: the tone is the icon's color alone, no plate behind it and no tint. */}
         <Glass intensity={70} style={styles.glass}>
-          {look ? (
+          {item.face ? (
+            item.face
+          ) : look ? (
             <AgentAvatar agent={look} size={24} />
           ) : (
             <Icon name={item.icon ?? "check"} size={18} color={toneColor(colors, tone)} />
@@ -459,7 +462,11 @@ function ToastView({ item, replaced, onGone }: { item: Shown; replaced: boolean;
               onAccessibilityAction={(e: AccessibilityActionEvent) => {
                 if (e.nativeEvent.actionName === "activate") act();
               }}
-              onLayout={(e) => actionFrom.set(e.nativeEvent.layout.x - ACTION_SLOP)}
+              onLayout={(e) => {
+                const from = e.nativeEvent.layout.x - ACTION_SLOP;
+                place.current = { from, to: Number.POSITIVE_INFINITY };
+                actionFrom.set(from);
+              }}
               style={[styles.action, actionStyle]}
             >
               <Text
@@ -479,6 +486,23 @@ function ToastView({ item, replaced, onGone }: { item: Shown; replaced: boolean;
 }
 
 const ACTIVATE = [{ name: "activate" as const }];
+
+/**
+ * What a tap on a toast does: on its action (`place`) it runs it, anywhere else it puts the toast away. Decided here,
+ * where the place always comes before a tap on it. The finger's side hears of the place later: on a phone still busy
+ * with what the toast reports, a tap on "Desfazer" would only put the toast away.
+ */
+function useActionTap(act: () => void, dismiss: () => void) {
+  const place = useRef({ from: Number.POSITIVE_INFINITY, to: Number.NEGATIVE_INFINITY });
+  const tapped = useCallback(
+    (x: number) => {
+      if (x >= place.current.from && x <= place.current.to) act();
+      else dismiss();
+    },
+    [act, dismiss],
+  );
+  return { place, tapped };
+}
 
 /** Pulled down past rest, the toast follows less the further it goes (it lives above, there is nothing below). */
 function rubberband(overshoot: number, dimension = 80, constant = 0.55) {
@@ -633,9 +657,11 @@ function SnackbarView({ item, replaced, onGone }: { item: Shown; replaced: boole
   // it (the other way it stays put); let go, a fling decides by its way and a slow let-go by how far it went. The tap:
   // on the action it runs the action, anywhere else it puts the snackbar away.
   const start = useSharedValue(0);
-  // Where the action sits in the snackbar, from its start edge to its end edge (none: never).
+  // Where the action sits in the snackbar, from its start edge to its end edge (none: never), to light it under the
+  // finger.
   const actionFrom = useSharedValue(Number.POSITIVE_INFINITY);
   const actionTo = useSharedValue(Number.NEGATIVE_INFINITY);
+  const { place, tapped } = useActionTap(act, dismiss);
   const actionDown = useSharedValue(0);
   const gesture = useMemo(() => {
     const pan = Gesture.Pan()
@@ -675,16 +701,14 @@ function SnackbarView({ item, replaced, onGone }: { item: Shown; replaced: boole
         }
       })
       .onEnd((e, success) => {
-        if (!success) return;
-        if (e.x >= actionFrom.get() && e.x <= actionTo.get()) scheduleOnRN(act);
-        else scheduleOnRN(dismiss);
+        if (success) scheduleOnRN(tapped, e.x);
       })
       .onFinalize(() => {
         actionDown.set(0);
       });
     // The swipe first: a tap counts only once the finger lifts without having moved.
     return Gesture.Exclusive(pan, tap);
-  }, [act, actionDown, actionFrom, actionTo, dismiss, hold, leave, reducedMotion, release, start, width, x]);
+  }, [actionDown, actionFrom, actionTo, hold, leave, reducedMotion, release, start, tapped, width, x]);
 
   const style = useAnimatedStyle(() => {
     const wide = width.get();
@@ -730,6 +754,7 @@ function SnackbarView({ item, replaced, onGone }: { item: Shown; replaced: boole
               }}
               onLayout={(e) => {
                 const { x: from, width: across } = e.nativeEvent.layout;
+                place.current = { from, to: from + across };
                 actionFrom.set(from);
                 actionTo.set(from + across);
               }}

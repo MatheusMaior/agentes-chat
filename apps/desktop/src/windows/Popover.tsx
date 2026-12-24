@@ -600,7 +600,8 @@ export function Popover() {
       </span>
     </p>
   );
-  const hereNeeds = local.run && (local.phase === "failing" || (local.phase === "stopped" && !local.held));
+  const hereNeeds =
+    local.run && (local.phase === "failing" || local.phase === "foreign" || (local.phase === "stopped" && !local.held));
   const required = update.state.required || outdated;
   const back = showsBack(local, backSeen);
   // The head: this computer, and how it is (ADR 0265 §7). Nothing of it at work: the way in and what waits there.

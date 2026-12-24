@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { agentMotion } from "../src/agent/live";
+import { agentMotion, voiceMoves } from "../src/agent/live";
 
 const on = (over: Partial<Parameters<typeof agentMotion>[1]> = {}) => ({
   sight: "present" as const,
@@ -48,4 +48,11 @@ test("out of sight, or with reduced motion: nothing moves", () => {
   for (const state of ["thinking", "writing", "waiting", "idle"] as const)
     expect(agentMotion(state, on({ sight: "hidden", hovered: true, reacting: true }))).toBe("still");
   expect(agentMotion("writing", on({ reduced: true, reacting: true }))).toBe("still");
+});
+
+test("in a call a face moves while its voice is heard, not for being in the call", () => {
+  expect(voiceMoves({ current: 0 })).toBe(false);
+  expect(voiceMoves({ current: 0.005 })).toBe(false);
+  expect(voiceMoves({ current: 0.3 })).toBe(true);
+  expect(voiceMoves(undefined)).toBe(false);
 });

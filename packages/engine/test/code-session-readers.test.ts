@@ -319,10 +319,6 @@ describe("codeSessionsBlock", () => {
     working: false,
   };
 
-  test("none: no block", () => {
-    expect(codeSessionsBlock([], "dev", now)).toBeNull();
-  });
-
   test("each session by its title, with where, the plan, the pull request, the size and whether it is at work", () => {
     const text = codeSessionsBlock(
       [

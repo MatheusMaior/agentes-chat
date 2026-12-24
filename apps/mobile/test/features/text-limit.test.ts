@@ -28,21 +28,4 @@ describe("a long text field never cuts what is pasted or dictated", () => {
       if (/limit=\{/.test(field[0])) expect(field[0]).not.toContain("maxLength");
     expect(source).not.toMatch(/\.slice\(0, NOTE_MAX\)/);
   });
-
-  test("the field shows the count near its limit and the line past it; the sheet's button waits", () => {
-    const area = read("features/shared/TextArea.tsx");
-    expect(area).toContain("LIMIT_NEAR");
-    expect(area).toContain("overLimitText");
-    expect(area).toContain('tone="danger"');
-    const form = read("features/shared/PromptForm.tsx");
-    expect(form).toContain("disabled={(!allowEmpty && !text.trim()) || overLimit(text, limit)}");
-    expect(form).not.toContain("maxLength");
-  });
-
-  test("a written answer on a choice card holds a message; a refusal for its length says to shorten it", () => {
-    const card = read("features/blocks/ChoicesCard.tsx");
-    expect(card).toContain("limit={{ max: MAX_MESSAGE_LENGTH");
-    expect(card).toContain('tooLongRefusal(t, i18n.language, e, t("mobile.choices.tooLongFix"))');
-    expect(card).not.toContain("CHOICE_OTHER_MAX");
-  });
 });

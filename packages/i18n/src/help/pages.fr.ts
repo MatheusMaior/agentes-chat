@@ -913,7 +913,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "Restaurez dans la version qui a fait la sauvegarde, ou une plus récente.",
+          "Restaurez dans la version qui a fait la sauvegarde, ou une plus récente. Pour des sauvegardes continues qui restaurent à n'importe quel moment (`BACKUP_MODE=pitr`, avec WAL-G), voyez le guide complet ci-dessous.",
         ],
       },
       {
@@ -1152,6 +1152,52 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
               "Amener des agents d'une autre app, ou emporter cet espace de travail : **Paramètres\u00a0›\u00a0Importer et exporter**.",
             ],
           },
+        ],
+      },
+    ],
+  },
+  "right-hand": {
+    title: "Lodi, votre bras droit",
+    summary: "Un assistant pour tout l'espace de travail. Il travaille pour la personne qui lui parle, avec ses accès.",
+    sections: [
+      {
+        id: "what",
+        heading: "Ce qu'est Lodi",
+        blocks: [
+          "Chaque espace de travail est livré avec Lodi, son bras droit. Il crée des agents avec vous, répond aux questions sur l'espace de travail et fait des tâches pour vous.",
+          "Chacun a sa propre conversation privée avec Lodi.",
+        ],
+      },
+      {
+        id: "access",
+        heading: "Les accès qu'il utilise",
+        blocks: [
+          "Lodi agit avec les accès de la personne qui lui parle, jamais plus. Si vous ne pouvez pas ouvrir un canal, une app ou un fichier, Lodi ne peut pas l'ouvrir pour vous non plus.",
+          "Il ne se souvient que de votre propre conversation avec lui. Ce qu'une autre personne dit à Lodi reste avec elle.",
+          "Les apps et bases de données qu'un admin a données à Lodi fonctionnent pour tous ceux qui lui parlent.",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "Dans les canaux et les appels",
+        blocks: [
+          "Lodi n'est jamais membre d'un canal, et vous n'avez pas besoin de l'ajouter. Mentionnez-le par son @ dans n'importe quel canal et il répond là, pour la personne qui a demandé.",
+          "Vous pouvez inviter Lodi à un appel comme n'importe quel agent.",
+        ],
+      },
+      {
+        id: "ai",
+        heading: "L'IA avec laquelle il réfléchit",
+        blocks: [
+          "Dans votre conversation, Lodi réfléchit avec votre propre forfait d'IA si vous en avez connecté un. Sinon, il utilise l'IA de l'espace de travail.",
+        ],
+      },
+      {
+        id: "name",
+        heading: "Son nom",
+        blocks: [
+          "Lodi garde son nom et son @, pour que tout le monde le trouve de la même façon dans l'app et dans les chats liés, comme WhatsApp. Un espace de travail qui l'avait déjà renommé garde ce nom.",
+          "Les admins choisissent qui peut utiliser Lodi sur sa page.",
         ],
       },
     ],

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { WikiPageSummary } from "@agenteschat/client";
+import { toggleTask } from "@agenteschat/client/lib/wiki";
 import {
   continueReading,
   docBlocks,
@@ -123,6 +124,21 @@ describe("wiki text", () => {
     expect(blocks[2]).toMatchObject({ kind: "task", done: true, line: 3 });
     expect(blocks[3]).toMatchObject({ kind: "task", done: false, line: 4 });
     expect(blocks[5]).toEqual({ kind: "code", text: "code" });
+  });
+
+  test("nested items and checklists sit under the item above them, and a tap ticks the box's own line", () => {
+    const text = "1. Design\n   - [ ] sketch\n     - [x] colors\n2. Copy\n\nNotes";
+    const blocks = docBlocks(text);
+    expect(blocks.map((b) => (b.kind === "task" || b.kind === "bullet" ? [b.kind, b.level] : [b.kind]))).toEqual([
+      ["bullet", 0],
+      ["task", 1],
+      ["task", 2],
+      ["bullet", 0],
+      ["paragraph"],
+    ]);
+    expect(toggleTask(text, 2)).toBe("1. Design\n   - [ ] sketch\n     - [ ] colors\n2. Copy\n\nNotes");
+    expect(toggleTask("1. [ ] numbered", 0)).toBe("1. [x] numbered");
+    expect(toggleTask(text, 0)).toBe(text);
   });
 
   test("slugs from the route", () => {

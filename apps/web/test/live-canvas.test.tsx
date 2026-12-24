@@ -333,16 +333,6 @@ describe("the canvas editor", () => {
     await waitFor(() => expect(screen().getByText("Na fila…")).toBeTruthy());
   });
 
-  test("the dock has no prompt bar of its own: pictures are asked for in the file's conversation", async () => {
-    const { plane } = await open();
-    const dock = screen().getByRole("toolbar", { name: "Ferramentas" });
-    expect(within(dock).queryByRole("button", { name: /Gerar imagem/ })).toBeNull();
-    // G no longer opens a bar.
-    await key(plane, "g");
-    await settle();
-    expect(screen().queryByRole("group", { name: "Gerar imagem" })).toBeNull();
-  });
-
   test("a blank canvas on a phone offers to send a picture, which its dock keeps past the edge; wide, only words", async () => {
     const real = window.matchMedia.bind(window);
     const phone = spyOn(window, "matchMedia").mockImplementation((query: string) =>

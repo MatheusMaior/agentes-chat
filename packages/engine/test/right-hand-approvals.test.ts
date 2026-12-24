@@ -320,6 +320,30 @@ describe("the right hand approves for a person (ADR 0139 §2)", () => {
     expect(decisionCalls()).toHaveLength(0);
   });
 
+  test("a connected app the card lists only because every new agent starts with it: in reach, and never given", async () => {
+    await world();
+    await on();
+    const [conn] = await f.db
+      .insert(schema.connectorConnections)
+      .values({
+        orgId: f.org.id,
+        connector: "notion",
+        label: "Notion",
+        toolPrefix: "notion",
+        serverUrl: "https://notion.example.com/mcp",
+        authType: "none",
+      })
+      .returning();
+    const { card, delegate } = await proposeAndDecide(await runFor({ userId: f.owner.id }));
+    expect(card.params.draft.access).toEqual([{ connectionId: conn?.id ?? "", level: "write", auto: true }]);
+    expect(delegate?.state).toBe("approved");
+    const grants = await f.db
+      .select()
+      .from(schema.agentScopes)
+      .where(eq(schema.agentScopes.agentId, card.agentId ?? ""));
+    expect(grants.filter((g) => g.connectionId !== null)).toEqual([]);
+  });
+
   test("outside the kind: a new agent with apps goes to Ana with no call", async () => {
     await world();
     await on();

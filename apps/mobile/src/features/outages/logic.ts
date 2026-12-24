@@ -1,10 +1,5 @@
 import type { MachineOutages as ClientOutages, ComputerMaintenance, PlanDropped } from "@agenteschat/client";
-import {
-  maintenanceLine,
-  maintenanceNamed,
-  maintenanceOf,
-  maintenanceShort,
-} from "@agenteschat/client/lib/computer-maintenance";
+import { maintenanceNamed } from "@agenteschat/client/lib/computer-maintenance";
 import { joinNames } from "@agenteschat/client/lib/format";
 import {
   agentWaitingPhrase,
@@ -95,7 +90,8 @@ export function namesText(t: TFunction, names: readonly string[]): string {
 /**
  * The notice: "O MacBook Air desconectou" and "Ada e Theo esperam por ele" (how many tasks wait is the sheet's to
  * say, per agent). On the Cloud the
- * workspace's computer isn't answering, and it is being looked after: nothing to do there.
+ * workspace's computer isn't answering, and it is being looked after: nothing to do there. Work we do on a computer
+ * (an update, a move) has no notice (`OutageNotices`).
  */
 export function noticeText(t: TFunction, o: OutageLike, cloud = false) {
   const n = outageNotice(o);
@@ -104,15 +100,12 @@ export function noticeText(t: TFunction, o: OutageLike, cloud = false) {
     names.length === 1
       ? t("mobile.outage.whoOne", { name: names[0] })
       : t("mobile.outage.whoMany", { names: namesText(t, names) });
-  const away = maintenanceOf(o);
-  const sub = [cloud && !away ? t("mobile.outage.cloudSub") : null, who].filter(Boolean).join(" · ");
+  const sub = [cloud ? t("mobile.outage.cloudSub") : null, who].filter(Boolean).join(" · ");
   return {
-    title: away
-      ? maintenanceLine(t, away)
-      : cloud
-        ? t("mobile.outage.titleCloud", { computer: n.computer })
-        : t("mobile.outage.title", { computer: n.computer }),
-    a11y: away ? maintenanceShort(t, away) : cloud ? t("mobile.outage.a11yCloud") : t("mobile.outage.a11y"),
+    title: cloud
+      ? t("mobile.outage.titleCloud", { computer: n.computer })
+      : t("mobile.outage.title", { computer: n.computer }),
+    a11y: cloud ? t("mobile.outage.a11yCloud") : t("mobile.outage.a11y"),
     sub,
   };
 }

@@ -115,7 +115,7 @@ export function PlanMeter({
     >
       {headline && <p className="ac-planmeter__state">{headline}</p>}
       {rows.length > 0 && (
-        <ul className="ac-planmeter__windows">
+        <ul className={cx("ac-planmeter__windows", !sections && "ac-meters")}>
           {(sections ?? rows.map((w) => ({ w, group: null, first: false }))).map(({ w, group, first }, i) => {
             const quota = modelQuota(w);
             const name =

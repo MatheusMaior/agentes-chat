@@ -1,6 +1,8 @@
 import {
   type AgentScope,
-  BROWSER_CAPTCHA_PROTOCOL,
+  ASK_AGAIN,
+  approvalMessage,
+  BROWSER_CAPTCHA_SUBMIT_PROTOCOL,
   BROWSER_DEVICE_SIZES,
   BROWSER_DEVICES,
   BROWSER_FAST_PROTOCOL,
@@ -13,9 +15,12 @@ import {
   type BrowserSetup,
   type BrowserTabs,
   type BrowserViewport,
+  type BrowserWait,
   browserSetupOf,
   browserTabsOf,
   browserViewportOf,
+  CAPTCHA_SHOWN_PROTOCOL,
+  type CaptchaFormSummary,
   chromeFailureKind,
   type ErrorReporter,
   emulatedOf,
@@ -31,9 +36,18 @@ import {
   vaultRuleLabel,
 } from "@agenteschat/adapters";
 import { PAGE_LAYOUT_LIMITS, type PageLayoutRequest } from "@agenteschat/adapters/page-layout";
-import { and, type Database, desc, eq, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, desc, type Executor, eq, isNull, notInArray, schema, sql } from "@agenteschat/db";
+import { meetingLink } from "@agenteschat/ui/meeting-link";
 import { getAgentCached } from "../agents";
-import { ToolOffError, ValidationError } from "../errors";
+import {
+  checkDeviceUse,
+  mayStillUseComputer,
+  noteDeviceInUse,
+  pickDevice,
+  secretsMayGo,
+  workspaceDevices,
+} from "../device-resolve";
+import { ConflictError, ToolOffError, ValidationError } from "../errors";
 import type { Judge } from "../judge";
 import type { ScreenRenderer } from "../live/screen-renderer";
 import { callWhenBack, type MachineCaller, MachineRequestError } from "../machine-hub";
@@ -43,7 +57,7 @@ import { missionOfRun } from "../mission-context";
 import { notifyComputerNoChrome } from "../notification-producers";
 import type { NotificationDeps } from "../notifications";
 import { isRightHand } from "../right-hand";
-import { machineScope, screenKey } from "../right-hand-seats";
+import { agentLang, machineScope, screenKey, toolMachineId } from "../right-hand-seats";
 import { getSandboxSettings, SANDBOX_SCOPE, SandboxUnavailableError, withConnectedMachine } from "../sandbox";
 import {
   actsBeforeOpening,
@@ -54,8 +68,10 @@ import {
   formatPlanReport,
   KNOWN_LOOK_MS,
   MAX_CODE_BOXES,
+  MAX_PRESSES,
   MAX_WAIT_MS,
   type PlanReport,
+  PRESS_INTERVAL_MS,
   resolveTarget,
   runPlan,
   type ScreenImage,
@@ -70,6 +86,7 @@ import { REQUEST_SECRET_TOOL, SITE_SECRET_TTL_TEXT, siteSecretGone } from "../se
 import { sessionFolder, sessionPathOn, shownPath } from "../session-paths";
 import { toolDetail } from "../tool-detail";
 import type { JsonSchema } from "../tools/json-schema";
+import { WHY_GUIDANCE, WHY_MAX_CHARS, WHY_MIN_CHARS } from "../tools/run-policy";
 import {
   grantedScopeKeys,
   isAllowed,
@@ -79,7 +96,7 @@ import {
   VAULT_SAVE_TOOL,
   VAULT_WRITE_SCOPE,
 } from "../tools/scopes";
-import type { CallCheck, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
+import type { CallCheck, ListedFor, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { SHARE_HINT, SHARE_INPUT, shareSavedFile } from "../uploads";
 import {
   checkVaultLogin,
@@ -97,7 +114,17 @@ import {
 } from "../vault";
 import type { BrowserPageReader } from "../web-tools";
 import { createCaptchaAttempt } from "./captcha";
-import { enqueueCaptchaAttempt } from "./captcha-jobs";
+import { captchaFormOf } from "./captcha-decision";
+import { captchaPhaseOf, enqueueCaptchaAttempt } from "./captcha-jobs";
+import { CAPTCHA_MIN_SCORE } from "./captcha-policy";
+import {
+  type CaptchaFacts,
+  type CaptchaOperation,
+  type CaptchaReports,
+  captchaReason,
+  noCaptchaReports,
+  recordCaptchaOutcome,
+} from "./captcha-reports";
 import { captchaDisclosures } from "./captcha-runner";
 import {
   ASK_PERSON_TOOL,
@@ -114,6 +141,7 @@ import { noteBrowserRun } from "./pictures";
 import {
   agentBrowserProfiles,
   type BrowserProfileView,
+  browserProfilesFor,
   getBrowserProfile,
   holderOf,
   PROFILE_WAIT_MS,
@@ -123,7 +151,7 @@ import {
   type TurnResult,
   takeProfileTurn,
 } from "./profiles";
-import { type AgentBrowserStatus, agentBrowserStatus, browserUnavailableText } from "./status";
+import { type AgentBrowserStatus, agentBrowserStatus, browserUnavailableText, runBrowserMachine } from "./status";
 import {
   type BrowserLink,
   type BrowserReply,
@@ -147,10 +175,11 @@ export {
 import { publishChannelEvent } from "../events";
 import { cutText } from "../format";
 import { outboundRefusal } from "../outbound";
+import { ACTIVE_RUN_STATUSES } from "../run-inbox";
 import { releaseProfileTurns, replyThreadOf } from "../runs";
 import { neutralizeUntrusted } from "../untrusted";
 
-const { agents, agentRuns, secretRequests, users } = schema;
+const { agents, agentRuns, machines, secretRequests, users } = schema;
 
 /**
  * The run's browser becomes this profile, or its own (`null`): the turn it held elsewhere is let go at once, and the
@@ -172,6 +201,21 @@ export function browsersPrompt(profiles: { id: string; name: string }[], default
   return `Browsers: ${[own, ...named].join(", ")}. Switch with \`browser_profile\`; the profiles are the workspace's shared logins, one agent at a time.`;
 }
 
+/**
+ * Where sites place the agent's browser, for "What you can do": the country its computer's last observed way out was
+ * in (`machines.egress`: a proxy's, a lent connection's or its own). Sites that go by address answer in that country's
+ * language, currency and results whatever the person's, so the agent sets the person's own place where it matters.
+ * Empty when no country was seen there.
+ */
+export async function browserPlacePrompt(db: Executor, machineId: string | null) {
+  if (!machineId) return "";
+  const [row] = await db.select({ egress: machines.egress }).from(machines).where(eq(machines.id, machineId));
+  const country = row?.egress?.ip ? row.egress.country : undefined;
+  if (!country || !/^[A-Z]{2}$/.test(country)) return "";
+  const place = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" }).of(country) ?? country;
+  return `Sites see your browser in ${place}, where the internet address it goes out from is: sites that go by address answer in ${place}'s language, currency and results. When where the person is matters (prices, flights, shops, local results), set their own place and currency on the site, and never pass ${place}'s off as theirs.`;
+}
+
 /** Where the agent's browser runs now (`agents.browser_machine_id`): written only when it changes. */
 export async function rememberBrowserMachine(db: Database, orgId: string, agentId: string, machineId: string) {
   await db
@@ -186,12 +230,50 @@ export async function rememberBrowserMachine(db: Database, orgId: string, agentI
     );
 }
 
-/** The agent as its browser requests name it. */
-const scopeOf = (agentId: string, agent: Awaited<ReturnType<typeof getAgentCached>>): AgentScope => ({
-  id: agentId,
-  handle: agent?.handle ?? "agent",
-  ...(agent?.name ? { name: agent.name } : {}),
-});
+/**
+ * A run that moved its browser to another computer ended: the agent's browser is its own again, so its live view and
+ * its next run's prompt (`browserPlacePrompt`) no longer read the other computer. Kept while the run waits to go on.
+ */
+export async function forgetMovedBrowser(db: Database, runId: string) {
+  const ended = db
+    .select({ agentId: agentRuns.agentId, orgId: agentRuns.orgId, machineId: agentRuns.browserMachineId })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.id, runId), notInArray(agentRuns.status, [...ACTIVE_RUN_STATUSES])));
+  await db
+    .update(agents)
+    .set({ browserMachineId: null })
+    .where(sql`(${agents.id}, ${agents.orgId}, ${agents.browserMachineId}) = (${ended})`);
+}
+
+/**
+ * The run's browser leaves the computer it was moved to, for `to` (null: home). The agent's own pointer lets go of the
+ * old one in the same step: `forgetMovedBrowser` finds it only through the run's, which no longer names it.
+ */
+async function leaveMovedBrowser(ctx: ToolContext, from: string | null, to: string | null) {
+  await ctx.db.transaction(async (tx) => {
+    await tx.update(agentRuns).set({ browserMachineId: to }).where(eq(agentRuns.id, ctx.runId));
+    if (!from) return;
+    await tx
+      .update(agents)
+      .set({ browserMachineId: null })
+      .where(and(eq(agents.id, ctx.agentId), eq(agents.orgId, ctx.orgId), eq(agents.browserMachineId, from)));
+  });
+}
+
+/** The agent as its browser requests name it, with the language its Chrome starts in. */
+const scopeOf = async (
+  db: Database,
+  agentId: string,
+  agent: Awaited<ReturnType<typeof getAgentCached>>,
+): Promise<AgentScope> => {
+  const lang = await agentLang(db, agent);
+  return {
+    id: agentId,
+    handle: agent?.handle ?? "agent",
+    ...(agent?.name ? { name: agent.name } : {}),
+    ...(lang ? { lang } : {}),
+  };
+};
 
 /**
  * Starts the agent's Chrome before its next browser command, on the computer that command goes to (protocol 27,
@@ -223,10 +305,54 @@ export async function warmAgentBrowser(
   const desktop = await browserOnDesktop(db, orgId, agentId, status.machineId);
   const reply = await hub.call<"browser.warm">(status.machineId, {
     op: "browser.warm",
-    agent: scopeOf(agentId, agent),
+    agent: await scopeOf(db, agentId, agent),
     ...(desktop ? { desktop: true } : {}),
   });
   return reply.started === true;
+}
+
+/**
+ * Opens the agent's browser on its desktop, at its start page, or finds it there: false when it has no window there
+ * after that. It waits its turn behind the commands the agent's work sent before it.
+ */
+export async function openAgentBrowser(
+  hub: MachineCaller,
+  machineId: string,
+  agent: AgentScope,
+  allowedDomains: string[] | null,
+): Promise<boolean> {
+  const reply = await hub
+    .call<"browser.batch">(
+      machineId,
+      {
+        op: "browser.batch",
+        agent,
+        // A wait needs no page, and like any command it starts the browser first.
+        commands: [{ command: "wait", args: ["1"], timeoutSeconds: 60, tolerate: true }],
+        desktop: true,
+        ...(allowedDomains ? { allowedDomains } : {}),
+      },
+      { timeoutMs: 90_000 },
+    )
+    .catch(() => null);
+  const answer = reply?.answers[0];
+  // A person driving it has its window in front of them.
+  return !reply?.offDesktop && (answer?.success === true || answer?.code === "person_in_control");
+}
+
+/**
+ * The page the agent's browser is on, on its desktop: null for a blank one, undefined when it isn't open there, its
+ * computer didn't say, or a person drives it. It never starts the browser.
+ */
+export async function agentBrowserPage(hub: MachineCaller, machineId: string, agent: AgentScope) {
+  const reply = await hub
+    .call<"browser.act">(
+      machineId,
+      { op: "browser.act", agent, command: "get", args: ["title"], timeoutSeconds: 3, desktop: true },
+      { timeoutMs: 10_000 },
+    )
+    .catch(() => null);
+  return reply?.success && !reply.offDesktop && reply.tabs ? currentTab(reply.tabs) : undefined;
 }
 
 /**
@@ -321,6 +447,8 @@ export interface BrowserToolDeps {
     solvers: Record<string, import("@agenteschat/adapters").CaptchaSolver>;
     providerOrder(kind: import("@agenteschat/adapters").CaptchaKind): string[];
   };
+  /** Automatic verification's technical failures and unsupported challenges, to the error reports (`createCaptchaReports`). */
+  captchaReports?: CaptchaReports;
 }
 
 /** One report per computer and kind of Chrome failure this often, at most: an agent may try again and again. */
@@ -383,8 +511,29 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 const int = (v: unknown, fallback: number, min: number, max: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback;
 
-/** The chat's chip says which profile a command ran in (`meta.browser.steps`). */
+/** A tab's title: the site's words, on one line. */
+const tabTitle = (title: string) => neutralizeUntrusted(title).replace(/\s+/g, " ").trim().slice(0, 80);
+
+/** The step's profile, for the chat's chip (`meta.browser.steps`). */
 const profileData = (profile: { id: string; name: string } | null) => (profile ? { browserProfile: profile } : {});
+
+/** The tab a step left the browser on, for `ToolOutput.browser`; null: a blank one ("blank" is the runner's word). */
+function currentTab(tabs: BrowserTabs): { title: string; host: string } | null {
+  const tab = tabs.open.find((t) => t.current);
+  if (!tab?.host || tab.host === "blank") return null;
+  // Chrome titles a page that has no title with its address, and an address can hold a token.
+  const words = tabTitle(tab.title).split(" ");
+  const address = (w: string) => /:\/\/|\.\S*[/?#]/.test(w) || w.startsWith(tab.host);
+  return { title: words.filter((w) => !address(w)).join(" "), host: tab.host.slice(0, 100) };
+}
+
+/** Where a browser step's answer left the browser (`ToolOutput.browser`). */
+const leftAt = (linked: { offDesktop: () => boolean; tabs: () => BrowserTabs | undefined }) => {
+  const tabs = linked.tabs();
+  return {
+    browser: { ...(linked.offDesktop() ? { offDesktop: true } : {}), ...(tabs ? { tab: currentTab(tabs) } : {}) },
+  };
+};
 
 /**
  * Files stay out of shared profiles for now: the profile's folder isn't the agent's, so a file to send or a
@@ -498,6 +647,17 @@ function pageOrigin(url: string | null): string | null {
   }
 }
 
+/** Why a page isn't opened. A meeting never is: a browser there neither hears nor speaks, and knocks under any name. */
+async function openRefusal(ctx: ToolContext, url: string): Promise<ToolOutput | null> {
+  if (!meetingLink(url)) return outboundRefusal(ctx, url);
+  return {
+    content:
+      "Meetings aren't joined in a browser: you would neither hear nor speak there. Use `join_meeting`. When it isn't among your tools, or it says no, tell the person plainly that you can't join this meeting, and try no other way in.",
+    isError: true,
+    data: { code: "browser.meeting" },
+  };
+}
+
 /** A login id the run can't use: the same words whether it exists or not (ADR 0144). */
 const NO_SUCH_LOGIN =
   "No Vault login like that is shared with you for this request. Look with vault_list, or ask the person for the password with request_secret.";
@@ -594,6 +754,12 @@ function emulatedLine(v: NonNullable<BrowserViewport> | undefined): string {
     : "";
 }
 
+/** What the agent is told while its browser runs with no window on the desktop it belongs on; "" otherwise. */
+const offDesktopLine = (off: boolean) =>
+  off
+    ? "\nYour browser has no window on your desktop right now, so whoever watches your screen doesn't see this page."
+    : "";
+
 /**
  * The agent's tabs, when it has more than one or the runner closed some: how many, which one it is on, the others by
  * title (the sites' words: data) and host.
@@ -601,7 +767,7 @@ function emulatedLine(v: NonNullable<BrowserViewport> | undefined): string {
 function tabsLine(t: BrowserTabs | undefined): string {
   if (!t || (t.count <= 1 && !t.closed)) return "";
   const name = (tab: BrowserTabs["open"][number]) => {
-    const title = neutralizeUntrusted(tab.title).replace(/\s+/g, " ").trim().slice(0, 80);
+    const title = tabTitle(tab.title);
     return title ? `"${title}" (${tab.host})` : tab.host;
   };
   const own = t.open.find((tab) => tab.current);
@@ -685,6 +851,14 @@ const targetProp = {
   maxLength: 500,
 } as const;
 
+/** `computer` on `browser_open` and `browser_do` (`moveBrowser`). */
+const COMPUTER_PROP = {
+  type: "string",
+  description:
+    "Another computer's browser to use, by its name as computer_status lists it (one of the person's own computers, say), when your own can't do it or they ask: your browser calls in this run go there until you name another. Your own computer's name brings them back. Someone else's computer asks its owner first.",
+  maxLength: 200,
+} as const;
+
 const VERBS: readonly ScreenVerb[] = [
   "open",
   "click",
@@ -701,6 +875,22 @@ const VERBS: readonly ScreenVerb[] = [
   "read",
 ];
 
+/** A key pressed again and again in one step. */
+const PRESS_PROPS = {
+  count: {
+    type: "integer",
+    minimum: 1,
+    maximum: MAX_PRESSES,
+    description: "`press`: how many times in a row (a game, a list, a slider), in one step. Default 1.",
+  },
+  interval_ms: {
+    type: "integer",
+    minimum: PRESS_INTERVAL_MS.min,
+    maximum: PRESS_INTERVAL_MS.max,
+    description: `\`press\` with \`count\`: milliseconds between two presses. Default ${PRESS_INTERVAL_MS.usual}.`,
+  },
+} as const;
+
 /** One step of `browser_do`. */
 const STEP_SCHEMA: JsonSchema = {
   type: "object",
@@ -715,6 +905,7 @@ const STEP_SCHEMA: JsonSchema = {
     },
     value: { type: "string", description: "`select`: the option's value or visible text.", maxLength: 1000 },
     key: { type: "string", description: "`press`: `Enter`, `Tab`, `Escape`, `Control+a`…", maxLength: 64 },
+    ...PRESS_PROPS,
     secret: {
       type: "string",
       description: "`type_secret`: the secret's name, asked with request_secret for this site.",
@@ -786,6 +977,7 @@ export function createBrowserToolSource(
   deps: BrowserToolDeps,
 ): ToolSource & { readPage: BrowserPageReader; screens: ScreenRenderer } {
   const hub = deps.machines?.hub;
+  const reports = deps.captchaReports ?? noCaptchaReports;
   const judge = deps.judge ?? NO_JUDGE;
   const targets = deps.targets ?? createTargetCache();
   const now = deps.now ?? Date.now;
@@ -843,9 +1035,67 @@ export function createBrowserToolSource(
     }
   }
 
-  async function machineOf(ctx: ToolContext) {
-    const mission = await missionOfRun(ctx);
-    return agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, mission?.machineId ?? null, ctx);
+  /** `at`: that computer's browser instead of the run's (null: the agent's own, or its mission's). */
+  async function machineOf(ctx: ToolContext, run?: ListedFor, at?: string | null) {
+    const mission = await (run?.mission?.() ?? missionOfRun(ctx));
+    return agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, mission?.machineId ?? null, {
+      ...ctx,
+      computer: run?.computer,
+      browserMachine: at === undefined ? run?.browserMachine : () => Promise.resolve(at),
+    });
+  }
+
+  /**
+   * A run on another computer's browser that may no longer use it (its owner took the access back, or it was
+   * removed): its browser calls go home, and the agent reads why. Checked on every call there, asking nobody.
+   */
+  async function movedRefusal(ctx: ToolContext): Promise<string | null> {
+    const moved = await runBrowserMachine(ctx.db, ctx.runId);
+    if (!moved || (await mayStillUseComputer(ctx, moved))) return null;
+    await leaveMovedBrowser(ctx, moved, null);
+    seen.forget(await seenKey(ctx));
+    return "You may no longer use that computer's browser: its access changed, or it was removed. Your browser calls go to your own computer's browser again; open the page there.";
+  }
+
+  /** Passwords and Vault logins never go to someone else's computer the run moved its browser to (`secretsMayGo`). */
+  async function secretsRefusal(ctx: ToolContext, machineId: string): Promise<string | null> {
+    if ((await runBrowserMachine(ctx.db, ctx.runId)) !== machineId || (await secretsMayGo(ctx, machineId))) return null;
+    return "Passwords and Vault logins never go to someone else's computer: its owner could read them. Sign in on your own computer's browser (name it with `computer` on browser_open or browser_do), or ask the person to sign in there themselves.";
+  }
+
+  /**
+   * `computer` on `browser_open` and `browser_do`: the run's browser calls go to that computer's browser from now on
+   * (its own name: back home), once the device check lets the agent use it for its person, as `run_code`'s does. A
+   * profile in use is left for the agent's own browser there. The refusal the agent reads, or null.
+   */
+  async function moveBrowser(ctx: ToolContext, asked: unknown): Promise<ToolOutput | null> {
+    const name = str(asked).trim();
+    if (!name) return null;
+    if (await missionOfRun(ctx)) {
+      return {
+        content: "In a mission's thread the browser runs on the mission's computer: leave `computer` out.",
+        isError: true,
+      };
+    }
+    const picked = pickDevice((await workspaceDevices(ctx.db, ctx.orgId)).computers, name, "computer");
+    if (!picked.ok) return { content: picked.message, isError: true };
+    const target = { kind: "computer" as const, computer: picked.item };
+    const check = await checkDeviceUse({ db: ctx.db, pubsub: deps.pubsub }, ctx, target, "Using the browser");
+    if (!check.ok) return { content: check.message, isError: true };
+    const home = await toolMachineId(ctx.db, await getAgentCached(ctx.db, ctx.orgId, ctx.agentId), ctx);
+    const machineId = picked.item.id === home ? null : picked.item.id;
+    const from = await runBrowserMachine(ctx.db, ctx.runId);
+    if (machineId === from) return null;
+    // Moved only to a browser that can be used now: one turned off or offline there would leave the run without any.
+    if (machineId) {
+      const there = await machineOf(ctx, undefined, machineId);
+      if (!there.available) return { content: browserUnavailableText(there), isError: true };
+    }
+    if (await runBrowserProfile(ctx.db, ctx)) await switchRunBrowser(ctx.db, ctx.runId, null);
+    await leaveMovedBrowser(ctx, from, machineId);
+    seen.forget(await seenKey(ctx));
+    if (machineId) await noteDeviceInUse({ db: ctx.db, pubsub: deps.pubsub }, ctx, target, check.requester);
+    return null;
   }
 
   /**
@@ -865,6 +1115,8 @@ export function createBrowserToolSource(
         profile: { id: string; name: string } | null;
         /** The page size its browser emulated at its last answer (protocol 52); undefined at its own. */
         emulated: () => NonNullable<BrowserViewport> | undefined;
+        /** Its browser ran with no window at its last answer, although it belongs on the agent's desktop. */
+        offDesktop: () => boolean;
         /** Its tabs at its last answer; undefined from a runner that doesn't say. */
         tabs: () => BrowserTabs | undefined;
         /** What a request of another kind carries (ADR 0276): the agent, its sites, its desktop, the profile. */
@@ -908,8 +1160,15 @@ export function createBrowserToolSource(
         kind: machine.kind,
       };
     } else {
+      const refused = await movedRefusal(ctx);
+      if (refused) return { ok: false, text: refused };
       const own = await machineOf(ctx);
-      if (!own.available) return { ok: false, text: browserUnavailableText(own) };
+      if (!own.available) {
+        const back = (await runBrowserMachine(ctx.db, ctx.runId))
+          ? " Name your own computer with `computer` on browser_open or browser_do to go back to your own browser."
+          : "";
+        return { ok: false, text: `${browserUnavailableText(own)}${back}` };
+      }
       status = own;
     }
     const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
@@ -923,8 +1182,9 @@ export function createBrowserToolSource(
     }
     const setup: BrowserSetup = {};
     const addSetup = (reply: { setup?: unknown }) => {
-      const s = browserSetupOf(reply.setup) ?? {};
-      for (const key of Object.keys(s) as (keyof BrowserSetup)[]) setup[key] = (setup[key] ?? 0) + (s[key] ?? 0);
+      const { commands, ...waits } = browserSetupOf(reply.setup) ?? {};
+      for (const key of Object.keys(waits) as BrowserWait[]) setup[key] = (setup[key] ?? 0) + (waits[key] ?? 0);
+      if (commands) setup.commands = [...(setup.commands ?? []), ...commands];
     };
     const domains = agent?.browserAllowedDomains ?? null;
     // A profile's Chrome is never on a desktop (the runner keeps it headless too).
@@ -955,6 +1215,7 @@ export function createBrowserToolSource(
     const fast = status.protocol >= BROWSER_FAST_PROTOCOL;
     let reached = false;
     let emulated: NonNullable<BrowserViewport> | undefined;
+    let offDesktop = false;
     let tabs: BrowserTabs | undefined;
     // The live view, take over and Stop follow the computer the browser runs on (a mission's or the agent's own).
     const reachedOnce = async () => {
@@ -994,12 +1255,19 @@ export function createBrowserToolSource(
       }
       addSetup(reply);
       emulated = emulatedOf(reply.emulated);
+      offDesktop = reply.offDesktop === true;
       tabs = browserTabsOf(reply.tabs);
       await reachedOnce();
       return reply.success ? { ok: true, data: reply.data } : failed(reply.error, reply.code);
     };
     const link: BrowserLink = {
-      detectCaptcha: () => caller.call(status.machineId, { op: "browser.captcha.detect", ...common }),
+      // Only `browser_solve` detects: whoever watches sees the agent's cursor go to the widget it starts on.
+      detectCaptcha: () =>
+        caller.call(status.machineId, {
+          op: "browser.captcha.detect",
+          ...common,
+          ...(status.protocol >= CAPTCHA_SHOWN_PROTOCOL ? { show: true as const } : {}),
+        }),
       applyCaptcha: (request) => caller.call(status.machineId, { op: "browser.captcha.apply", ...request, ...common }),
       act,
       async batch(commands) {
@@ -1042,6 +1310,7 @@ export function createBrowserToolSource(
         }
         addSetup(reply);
         emulated = emulatedOf(reply.emulated);
+        offDesktop = reply.offDesktop === true;
         tabs = browserTabsOf(reply.tabs);
         await reachedOnce();
         return reply.answers.map((a) => (a.success ? { ok: true, data: a.data } : failed(a.error, a.code)));
@@ -1087,6 +1356,7 @@ export function createBrowserToolSource(
       setup,
       profile: turn ? { id: turn.profile.id, name: turn.profile.name } : null,
       emulated: () => emulated,
+      offDesktop: () => offDesktop,
       tabs: () => tabs,
       target: {
         agent: scope,
@@ -1111,8 +1381,9 @@ export function createBrowserToolSource(
     if (!r.ok) return { content: neutralizeUntrusted(r.text), isError: true };
     const url = urlOf(r.data);
     return {
-      content: `${done(r.data)}${emulatedLine(linked.emulated())}${tabsLine(linked.tabs())}`,
+      content: `${done(r.data)}${emulatedLine(linked.emulated())}${offDesktopLine(linked.offDesktop())}${tabsLine(linked.tabs())}`,
       data: { ...(url ? { url } : {}), ...profileData(linked.profile), ...(extra?.(r.data) ?? {}) },
+      ...leftAt(linked),
     };
   }
 
@@ -1139,10 +1410,12 @@ export function createBrowserToolSource(
   async function loginRefusal(
     ctx: ToolContext,
     id: string,
-    status: Pick<Extract<AgentBrowserStatus, { available: true }>, "machineName" | "protocol" | "kind">,
+    status: Pick<Extract<AgentBrowserStatus, { available: true }>, "machineId" | "machineName" | "protocol" | "kind">,
     profile: { id: string; name: string } | null,
     made: boolean,
   ): Promise<string | null> {
+    const away = await secretsRefusal(ctx, status.machineId);
+    if (away) return away;
     const vault = deps.vault;
     if (!vault) return "The Vault isn't available on this server: ask the person for the password with request_secret.";
     const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
@@ -1175,6 +1448,8 @@ export function createBrowserToolSource(
     field: string,
     url: string | null,
   ): Promise<VaultTyping | string> {
+    const away = await secretsRefusal(ctx, status.machineId);
+    if (away) return away;
     const vault = deps.vault;
     if (!vault || !hub) return "The Vault isn't available on this server.";
     const run = ids(ctx);
@@ -1223,7 +1498,7 @@ export function createBrowserToolSource(
     options: { trail?: boolean; made?: boolean; onReport?: (report: PlanReport) => void } = {},
   ): Promise<ToolOutput> {
     for (const s of steps) {
-      const refused = s.do === "open" && s.url ? await outboundRefusal(ctx, s.url) : null;
+      const refused = s.do === "open" && s.url ? await openRefusal(ctx, s.url) : null;
       if (refused) return refused;
     }
     const linked = await linkFor(ctx);
@@ -1306,7 +1581,7 @@ export function createBrowserToolSource(
     }
     const f = formatPlanReport(report);
     // Said on every answer while it lasts: a later run, or another agent on a profile, didn't choose it.
-    const summary = `${f.summary}${emulatedLine(linked.emulated())}${tabsLine(linked.tabs())}`;
+    const summary = `${f.summary}${emulatedLine(linked.emulated())}${offDesktopLine(linked.offDesktop())}${tabsLine(linked.tabs())}`;
     const content = f.screen ? `${summary}\n${wrapPage(f.screen)}` : summary;
     const url = report.after?.url ?? null;
     const timing = {
@@ -1326,11 +1601,12 @@ export function createBrowserToolSource(
         content: `${content}\n${waiting.content}`,
         ...(waiting.isError ? { isError: true } : {}),
         data: { ...data, ...(waiting.data ?? {}) },
+        ...leftAt(linked),
       };
     }
     // A step that ran and only failed its check was done: not an error (it must not be done again).
     const nothingDone = report.steps.every((s) => s.status !== "done" && !s.ran);
-    return { content, ...(f.failed && nothingDone ? { isError: true } : {}), data };
+    return { content, ...(f.failed && nothingDone ? { isError: true } : {}), data, ...leftAt(linked) };
   }
 
   /**
@@ -1361,6 +1637,8 @@ export function createBrowserToolSource(
       }
       const linked = await linkFor(ctx);
       if (!linked.ok) return { content: linked.text, isError: true };
+      const away = await secretsRefusal(ctx, linked.status.machineId);
+      if (away) return { content: away, isError: true };
       const at = await linked.link.act({ command: "get", args: ["url"], timeoutSeconds: COMMAND_SECONDS });
       const website = at.ok ? pageOrigin(urlOf(at.data)) : null;
       if (!website?.startsWith("https://")) {
@@ -1522,8 +1800,12 @@ export function createBrowserToolSource(
     browserOnly: true,
     ...(deps.pubsub ? { pubsub: deps.pubsub } : {}),
     async onComputer(ctx, fn) {
+      const refused = await movedRefusal(ctx);
+      if (refused) throw new Error(refused);
       const status = await machineOf(ctx);
       if (!status.available) throw new Error(browserUnavailableText(status));
+      const away = await secretsRefusal(ctx, status.machineId);
+      if (away) throw new Error(away);
       if (!hub) throw new Error("Connected computers are not available on this server.");
       const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
       return withConnectedMachine(
@@ -1550,6 +1832,7 @@ export function createBrowserToolSource(
       runId: string;
       machineId: string;
       descriptor: Extract<MachineReplies["browser.captcha.detect"], { status: "detected" }>["descriptor"];
+      form: CaptchaFormSummary;
     },
   ) {
     const registry = deps.captcha;
@@ -1562,8 +1845,9 @@ export function createBrowserToolSource(
         db,
         solvers: registry?.solvers ?? {},
         providerOrder: registry?.providerOrder ?? (() => []),
+        decide: async () => ({ outcome: "manual_required", reason: "unavailable" }),
         apply: async () => ({ status: "refused", error: "worker_only" }),
-        verify: async () => ({ status: "rejected", error: "worker_only" }),
+        verify: async () => ({ status: "manual_required", error: "worker_only" }),
       },
       {
         orgId: input.orgId,
@@ -1581,7 +1865,10 @@ export function createBrowserToolSource(
         pageUrl: input.descriptor.pageUrl,
         sitekey: input.descriptor.sitekey,
         ...(input.descriptor.action ? { action: input.descriptor.action } : {}),
-        ...(input.descriptor.kind === "recaptcha_v3" ? { minScore: policy?.minimumScore ?? 0.9 } : {}),
+        ...(input.descriptor.kind === "recaptcha_v3"
+          ? { minScore: Math.max(CAPTCHA_MIN_SCORE, policy?.minimumScore ?? CAPTCHA_MIN_SCORE) }
+          : {}),
+        form: input.form,
       },
     );
   }
@@ -1589,47 +1876,138 @@ export function createBrowserToolSource(
   const definitions: ToolDefinition[] = [
     {
       name: "browser_solve",
-      description: `${BROWSER_TOOL_INFO.browser_solve.description} Use this when a supported verification challenge blocks the current page. It takes no parameters: the browser supplies the live challenge. If automatic recovery is unavailable or uncertain, ask a person with browser_ask_person instead.`,
-      inputSchema: { type: "object", properties: {}, additionalProperties: false },
-      scope: "captcha:solve",
-      needs: { name: "browser_read", scope: BROWSER_SCOPE },
+      description: `${BROWSER_TOOL_INFO.browser_solve.description} Use this when a supported verification challenge blocks the current page, once the form is filled in: you don't need to be told to submit it, finishing the task is yours. The browser supplies the live challenge. It solves the challenge and sends the form once, through the submit button that fits, unless your person (or a routine's brief) said not to send it yet (to wait for them, to let them review it, to only fill it in): then nothing is paid for and the form is left filled in for them. A form that asks for payment card details asks a person's approval first, as your approvals settings say. The send is this tool's, made for you, so never press submit again yourself, and check the site's answer. It makes one attempt: a site that turns the token down (a low score included) gets no second token and no second send. The result says which happened. If automatic recovery is unavailable or uncertain, ask a person with browser_ask_person instead.`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          why: {
+            type: "string",
+            maxLength: WHY_MAX_CHARS,
+            description: `Required if held for approval (a form that pays with a card; min ${WHY_MIN_CHARS} chars). Never triggers approval. ${WHY_GUIDANCE}`,
+          },
+        },
+        additionalProperties: false,
+      },
+      // `browser:use` alone (ADR 0040): the workspace's switch and policy gate the provider when it runs.
+      scope: BROWSER_SCOPE,
+      // A form that pays with a card is held for a person like a command the computer holds (the gateway's card, or a
+      // run again as approved where the agent never asks or someone kept "Aprovar sempre").
+      whyAsks: true,
       execute: async (_input, ctx) => {
-        if (!hub) return { content: "Automatic verification is not available on this server.", isError: true };
+        // An end before any attempt exists: counted (`captcha_outcome_days`) and coded on the result, never an error.
+        const outcome = (reason: string, content: string, kind?: string | null): ToolOutput => {
+          void recordCaptchaOutcome(ctx.db, { orgId: ctx.orgId, agentId: ctx.agentId, reason, kind });
+          return { content, isError: true, data: { code: `captcha.${reason}` } };
+        };
+        if (!hub) return outcome("unavailable", "Automatic verification is not available on this server.");
         const linked = await linkFor(ctx);
         if (!linked.ok) return { content: linked.text, isError: true };
-        if (linked.status.protocol < BROWSER_CAPTCHA_PROTOCOL) {
-          return {
-            content:
-              "This computer's browser needs an update for automatic verification. Use browser_ask_person instead.",
-            isError: true,
-          };
+        const at = { ...ids(ctx), machineId: linked.status.machineId, protocol: linked.status.protocol };
+        // An older runner sends a form through a control nobody chose: it never gets an artifact.
+        if (linked.status.protocol < BROWSER_CAPTCHA_SUBMIT_PROTOCOL) {
+          return outcome(
+            "runner_outdated",
+            "This computer's browser needs an update for automatic verification. Use browser_ask_person instead.",
+          );
         }
         if (!linked.link.detectCaptcha) {
-          return {
-            content: "This browser does not support automatic verification. Use browser_ask_person instead.",
-            isError: true,
-          };
+          return outcome(
+            "runner_unsupported",
+            "This browser does not support automatic verification. Use browser_ask_person instead.",
+          );
         }
-        const detected = await linked.link.detectCaptcha();
+        const failed = (operation: CaptchaOperation, error: unknown, more: Partial<CaptchaFacts> = {}): ToolOutput => {
+          const reason = captchaReason(error);
+          reports.failure({ ...at, ...more, operation, reason });
+          return {
+            content: `Automatic verification couldn't start (${reason}); nothing was solved, paid for or sent. Read the page with browser_read, then use browser_ask_person if the challenge is still there.`,
+            isError: true,
+            data: { code: `captcha.${operation}_failed` },
+          };
+        };
+        let detected: MachineReplies["browser.captcha.detect"];
+        try {
+          detected = await linked.link.detectCaptcha();
+        } catch (error) {
+          // The run stopping is no failure of the check.
+          if (error instanceof MachineRequestError && error.code === "canceled") throw error;
+          return failed("detect", error);
+        }
         if (detected.status !== "detected") {
+          const kind = detected.kind && detected.kind !== "unknown" ? detected.kind : null;
+          if (detected.error) return failed("detect", `runner_${detected.error}`);
+          if (detected.status === "ambiguous") {
+            return outcome(
+              "ambiguous",
+              "The page has more than one possible verification challenge. Use browser_ask_person instead.",
+              kind,
+            );
+          }
+          // A challenge the page shows that detection can't serve (a widget it can't bind): worth an operator's look.
+          if (detected.status === "unsupported") {
+            reports.warning({ ...at, operation: "detect", reason: `unsupported_${kind ?? "unknown"}`, kind });
+          }
+          return outcome(
+            detected.status === "none" ? "no_challenge" : detected.status,
+            "No supported active verification challenge was found. Read the page again before deciding what to do.",
+            kind,
+          );
+        }
+        const descriptor = detected.descriptor;
+        const facts = { kind: descriptor.kind, origin: descriptor.origin };
+        // Nothing is paid for when there is no form the solved artifact could be sent with.
+        const form = captchaFormOf(detected.form);
+        if (!form) {
+          return outcome(
+            "no_form",
+            "The verification on this page isn't part of a form the browser can send. Use browser_ask_person instead.",
+            descriptor.kind,
+          );
+        }
+        if (form.cardFields && !ctx.approved) {
           return {
-            content:
-              detected.status === "ambiguous"
-                ? "The page has more than one possible verification challenge. Use browser_ask_person instead."
-                : "No supported active verification challenge was found. Read the page again before deciding what to do.",
+            content: approvalMessage(
+              "Nothing was solved or paid for yet: this form asks for payment card details, and sending it pays with a card",
+              ASK_AGAIN,
+            ),
             isError: true,
+            data: { code: "command.approval_needed" },
           };
         }
-        const attempt = await requestCaptchaRecovery(ctx.db, {
-          orgId: ctx.orgId,
-          agentId: ctx.agentId,
-          runId: ctx.runId,
-          machineId: linked.status.machineId,
-          descriptor: detected.descriptor,
+        let attempt: Awaited<ReturnType<typeof requestCaptchaRecovery>>;
+        try {
+          attempt = await requestCaptchaRecovery(ctx.db, {
+            orgId: ctx.orgId,
+            agentId: ctx.agentId,
+            runId: ctx.runId,
+            machineId: linked.status.machineId,
+            descriptor,
+            form,
+          });
+        } catch (error) {
+          // The workspace's policy saying no (switched off, a site not allowed, a limit) is its answer, not a fault.
+          if (
+            error instanceof ConflictError &&
+            error.code.startsWith("captcha_") &&
+            error.code !== "captcha_provider_unavailable"
+          ) {
+            return outcome(error.code.slice("captcha_".length), error.message, descriptor.kind);
+          }
+          return failed("attempt", error, facts);
+        }
+        try {
+          await enqueueCaptchaAttempt(ctx.db, attempt);
+        } catch (error) {
+          return failed("job", error, { ...facts, attemptId: attempt.id });
+        }
+        await publishChannelEvent(deps.pubsub, {
+          type: "browser.captcha.updated",
+          channelId: ctx.channelId,
+          threadId: replyThreadOf(ctx),
+          captcha: { attemptId: attempt.id, runId: ctx.runId, agentId: ctx.agentId, phase: captchaPhaseOf(attempt) },
         });
-        await enqueueCaptchaAttempt(ctx.db, attempt);
         return {
-          content: `Automatic verification started on ${attempt.origin}. It will continue after the target's response is checked.`,
+          content: `Automatic verification started on ${attempt.origin}. It solves the challenge and sends the form once itself, unless the request behind this task says not to send it yet: don't press its submit button. It will continue after the target's response is checked.`,
           data: { pause: { kind: "captcha", id: attempt.id }, captchaAttemptId: attempt.id },
         };
       },
@@ -1639,7 +2017,10 @@ export function createBrowserToolSource(
       `${BROWSER_TOOL_INFO.browser_do.description} ${APP_TOOLS_FIRST} Cookie and consent banners are accepted for you as pages open; one still in the way is yours to accept without asking ("Accept all"), never a blocker. The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. You don't need to have seen a page to plan on it: name each target in words (\`the Email field\`, \`Export\`) and it is found on the page as it is at that step, even pages the plan reaches on its way. Give \`expect\` on steps whose result matters (\`signed in\`, \`the order is confirmed\`): it's checked, and the plan stops at the first step that fails or doesn't show what you expected, telling you why and what's on the page then, so you can go on from there. To report what the page says at the end, finish with a \`read\` step and \`find\` (\`the status message\`). ${changes}`,
       {
         type: "object",
-        properties: { steps: { type: "array", minItems: 1, maxItems: MAX_PLAN_STEPS, items: STEP_SCHEMA } },
+        properties: {
+          steps: { type: "array", minItems: 1, maxItems: MAX_PLAN_STEPS, items: STEP_SCHEMA },
+          computer: COMPUTER_PROP,
+        },
         required: ["steps"],
         additionalProperties: false,
       },
@@ -1654,6 +2035,8 @@ export function createBrowserToolSource(
           const stale = await requirePageRead(ctx.db, ctx);
           if (stale) return stale;
         }
+        const refused = await moveBrowser(ctx, input.computer);
+        if (refused) return refused;
         return plan(ctx, valid, { trail: true });
       },
     ),
@@ -1674,6 +2057,7 @@ export function createBrowserToolSource(
             required: ["device"],
             additionalProperties: false,
           },
+          computer: COMPUTER_PROP,
         },
         required: ["url"],
         additionalProperties: false,
@@ -1682,9 +2066,11 @@ export function createBrowserToolSource(
         const url = str(input.url).trim();
         if (!/^https?:\/\//i.test(url))
           return { content: "Give a full web address starting with https://.", isError: true };
-        if (input.viewport === undefined) return plan(ctx, [{ do: "open", url }]);
-        const args = viewportArgs(input.viewport);
-        if (!args) return { content: VIEWPORT_HELP, isError: true };
+        const args = input.viewport === undefined ? null : viewportArgs(input.viewport);
+        if (input.viewport !== undefined && !args) return { content: VIEWPORT_HELP, isError: true };
+        const refused = await moveBrowser(ctx, input.computer);
+        if (refused) return refused;
+        if (!args) return plan(ctx, [{ do: "open", url }]);
         const linked = await linkFor(ctx);
         if (!linked.ok) return { content: linked.text, isError: true };
         if (linked.status.protocol < BROWSER_VIEWPORT_PROTOCOL) {
@@ -1744,7 +2130,7 @@ export function createBrowserToolSource(
           if (url && !/^https?:\/\//i.test(url)) {
             return Promise.resolve({ content: "Give a full web address starting with https://.", isError: true });
           }
-          const refused = url ? await outboundRefusal(ctx, url) : null;
+          const refused = url ? await openRefusal(ctx, url) : null;
           if (refused) return refused;
           args = ["new", ...(url ? [url] : [])];
         } else if (action === "switch") {
@@ -1812,12 +2198,14 @@ export function createBrowserToolSource(
             return {
               content: `${head}Where the page answers "${question}"${partly}${part}:\n${wrapPage(found.text)}`,
               data: { ...(url ? { url } : {}), ...profileData(linked.profile) },
+              ...leftAt(linked),
             };
           }
           if (found) {
             return {
               content: `${head}Nothing on the page answers "${question}"${part}. Read the whole page (no \`find\`) to look yourself, or go where it would be.`,
               data: { ...(url ? { url } : {}), ...profileData(linked.profile) },
+              ...leftAt(linked),
             };
           }
         }
@@ -1825,6 +2213,7 @@ export function createBrowserToolSource(
         return {
           content: `${head}${wrapPage(text || "(the page is empty)")}`,
           data: { ...(url ? { url } : {}), ...profileData(linked.profile) },
+          ...leftAt(linked),
         };
       },
       { seesThePage: true },
@@ -1862,11 +2251,12 @@ export function createBrowserToolSource(
         type: "object",
         properties: {
           key: { type: "string", description: "`Enter`, `Tab`, `Escape`, `Control+a`…", maxLength: 64 },
+          ...PRESS_PROPS,
         },
         required: ["key"],
         additionalProperties: false,
       },
-      (input) => ({ do: "press", key: str(input.key) }),
+      (input) => screenStepOf({ ...input, do: "press" }, ["press"]) as ScreenStep,
     ),
     step(
       "browser_scroll",
@@ -2133,11 +2523,12 @@ export function createBrowserToolSource(
       { type: "object", properties: {}, additionalProperties: false },
       async (_input, ctx) => {
         seen.forget(await seenKey(ctx));
-        return run(
+        const closed = await run(
           ctx,
           { command: "close", args: [], timeoutSeconds: COMMAND_SECONDS },
           () => "Closed. Logins stay saved.",
         );
+        return { ...closed, browser: { ...closed.browser, tab: null } };
       },
       { restarts: true },
     ),
@@ -2299,7 +2690,7 @@ export function createBrowserToolSource(
     await hub
       .call<"browser.warm">(machineId, {
         op: "browser.warm",
-        agent: scopeOf(ctx.agentId, agent),
+        agent: await scopeOf(ctx.db, ctx.agentId, agent),
         profile: { id: profileId },
       })
       .catch(() => {});
@@ -2309,21 +2700,27 @@ export function createBrowserToolSource(
     name: "browser",
     readPage,
     screens,
-    async tools(ctx) {
+    async tools(ctx, run) {
       if (!hub) return [];
       // Most agents have no browser: the cached grants decide before any machine lookup. Without them the
       // gateway keeps these from the agent, and `find_tools` names them as not allowed yet.
       const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
       if (!definitions.some((t) => isAllowed(toolAccess(granted, t)))) return definitions;
-      const profiles = await agentBrowserProfiles(ctx.db, ctx.orgId, ctx.agentId);
-      const status = await machineOf(ctx);
-      if (!status.available && profiles.length === 0) return [];
+      const [{ granted: profiles }, status] = await Promise.all([
+        run?.profiles?.() ?? browserProfilesFor(ctx.db, ctx.orgId, ctx.agentId),
+        machineOf(ctx, run),
+      ]);
+      // A run on another computer whose browser went away keeps its tools while its own works: naming it goes back.
+      if (!status.available && profiles.length === 0) {
+        const moved = await (run?.browserMachine?.() ?? runBrowserMachine(ctx.db, ctx.runId));
+        if (!moved || !(await machineOf(ctx, run, null)).available) return [];
+      }
       const offered = profiles.length > 0 ? [...definitions, profileTool(profiles)] : definitions;
       // A browser password needs `request_secret`: the computer's tools offer it when the agent may run code
       // there; otherwise this source does, bound to one site (one tool by that name either way).
       const sandboxOffers =
         isAllowed(toolAccess(granted, { name: REQUEST_SECRET_TOOL, scope: SANDBOX_SCOPE })) &&
-        (await getSandboxSettings(ctx.db, ctx.orgId)).enabled;
+        (await (run?.sandbox?.() ?? getSandboxSettings(ctx.db, ctx.orgId))).enabled;
       return sandboxOffers ? offered : [...offered, requestBrowserSecret];
     },
   };

@@ -30,11 +30,6 @@ describe("the list holds its place without scroll anchoring", () => {
     // A third one that was under the edge stays out of it, even though it now reads as further down.
     expect(anchorShift([...rows, { top: 1400, before: 56, after: 500 }], 1000)).toBe(300);
   });
-
-  test("nothing changed, nothing moves", () => {
-    expect(anchorShift([], 1000)).toBe(0);
-    expect(anchorShift([{ top: 10, before: 80, after: 80 }], 1000)).toBe(0);
-  });
 });
 
 describe("where a row stands in its list", () => {

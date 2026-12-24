@@ -1,5 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, gte, inArray, isNull, lte, or, schema, sql } from "@agenteschat/db";
+import { clockHour } from "@agenteschat/i18n/format";
 import { localeInfo } from "@agenteschat/i18n/locale";
 import { currentHandles, getAgent } from "./agents";
 import { zonedParts, zonedTime } from "./cron";
@@ -327,7 +328,7 @@ const whenFormat = (timeZone: string, locale: EmailLocale) =>
     year: "numeric",
     month: "short",
     day: "numeric",
-    hour: "numeric",
+    hour: clockHour(localeInfo(locale).intl),
     minute: "2-digit",
     timeZoneName: "short",
   });

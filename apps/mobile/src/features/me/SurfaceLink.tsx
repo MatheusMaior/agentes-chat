@@ -22,9 +22,14 @@ import {
   linkDigits,
   NUDGE_AFTER_HOURS,
   newlyLinked,
+  type SurfaceEntry,
+  type SurfaceLinkResult,
   type SurfaceRow,
+  surfaceEntryOf,
   surfaceMarkUrl,
+  surfaceReturnLine,
   surfaceRowOf,
+  surfacesOf,
   surfaceWorkspaceChoice,
   surfaceWorkspacesOf,
 } from "@agenteschat/client/lib/surface-links";
@@ -36,12 +41,15 @@ import { ActivityIndicator, Linking, StyleSheet, TextInput, View } from "react-n
 import { serverUrl } from "@/lib/server";
 import { useAppActive } from "@/lib/useAppActive";
 import { useOrg } from "@/providers/org";
-import { Button, GroupedList, GroupedRow, haptics, Sheet, Text, useToast } from "@/ui";
+import { Button, GroupedList, GroupedRow, haptics, PersonAvatar, rowFace, Sheet, Text, useToast } from "@/ui";
+import { router } from "@/ui/navigation";
 import { iconUri } from "../connectors/logic";
 import { confirmAction } from "../settings/parts";
 import { useColors, useNow } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
 import { MONO } from "../shared/parts";
+import { usePersonPhoto } from "../shared/photo";
+import { Page } from "./parts";
 import {
   askExpiredShown,
   codeIsStale,
@@ -50,38 +58,77 @@ import {
   linkRanOut,
   linkStep,
   quietHoursText,
+  surfaceReturnOf,
   surfaceRowText,
   surfaceSenderText,
   surfaceWorkspaceText,
 } from "./surface";
 
 /**
- * The outside chat surface's row in Notificações (ADR 0187), only where this account may link it: none opens the
- * sheet, pending opens it at the confirm, active shows the sender with Unlink, then the workspace that answers there
- * (for someone in several). Opened from a link with `?link` (the request's email has `asked`), the sheet starts open.
- * `asked` lasts only until the person closes the sheet, opens it from the row, or starts again inside it.
+ * Você › Linked accounts: one row per surface the server bridges and lets this account link (ADR 0187, ADR 0322), each
+ * with its own settings under it, as the web's tab of Your account.
  */
-export function SurfaceLinkRow() {
+export function LinkedAccountsPage() {
+  const { t } = useTranslation();
+  const links = useSurfaceLinks();
+  return (
+    <Page title={t("settings.section.links")}>
+      <View style={styles.gap} />
+      {surfacesOf(links.data).map((entry) => (
+        <SurfaceLinkRow key={entry.id} entry={entry} />
+      ))}
+    </Page>
+  );
+}
+
+/**
+ * An outside chat surface's row in Linked accounts (ADR 0187), only where this account may link it: none opens the
+ * sheet, pending opens it at the confirm, active shows the sender (with their picture when the surface sent one) with
+ * Unlink, then the workspace that answers there (for someone in several). Opened from a link with `?link` (the
+ * request's email has `asked`), the chat surface's sheet starts open; with `?surface=<id>&result=` (back from that
+ * surface's own sign-in page), that surface's sheet opens on what happened there. `asked` and `result` last only until
+ * the person closes the sheet, opens it from the row, or starts again inside it. A surface whose replies stay in the
+ * app (`reply: "app"`) says so in its own words and has no unread reminder.
+ */
+function SurfaceLinkRow({ entry }: { entry: SurfaceEntry }) {
   const { t } = useTranslation();
   const toast = useToast();
   const { orgId, orgs } = useOrg();
-  const links = useSurfaceLinks();
   const agents = useAgents(orgId);
   const remove = useRemoveSurfaceLink();
-  const { link } = useLocalSearchParams<{ link?: string }>();
-  const [open, setOpen] = useState(link !== undefined);
-  const [asked, setAsked] = useState(link === "asked");
+  const chat = entry.reply === "chat";
+  const params = useLocalSearchParams<{ link?: string; surface?: string; result?: string }>();
+  const back = surfaceReturnOf(params, entry.id);
+  const [open, setOpen] = useState(back !== null || (chat && params.link !== undefined));
+  const [asked, setAsked] = useState(chat && params.link === "asked");
+  const [result, setResult] = useState<SurfaceLinkResult | undefined>(back?.result);
+  // Back from the sign-in page while this screen is open, it gets new params rather than mounting again. Consumed at
+  // once, so the same result coming back a second time is a change too.
+  useEffect(() => {
+    const back = surfaceReturnOf({ surface: params.surface, result: params.result }, entry.id);
+    if (!back) return;
+    setAsked(false);
+    setResult(back.result);
+    setOpen(true);
+    router.setParams({ surface: undefined, result: undefined });
+  }, [params.surface, params.result, entry.id]);
   // The server sends no event when a pending link runs out, so the clock drops it, quickly while the sheet is open.
   const now = useNow(open ? 5_000 : 60_000);
-  const row = surfaceRowOf(links.data, now);
+  const row = surfaceRowOf(entry, now);
   if (row.kind === "hidden") return null;
-  const workspaces = surfaceWorkspacesOf(links.data, orgs);
+  const workspaces = surfaceWorkspacesOf(entry, orgs);
+  const face = row.kind === "active" && row.link.avatarUrl ? row.link : null;
   const assistant = rightHandName(agents.data);
-  const text = surfaceRowText(t, row, assistant);
+  const text = surfaceRowText(t, row, assistant, chat);
   const unlink = (link: SurfaceLink) =>
     confirmAction({
       title: t("surface.row.unlinkTitle", { surface: row.surface }),
-      text: rightHandSays(t, link.shared ? "surface.row.unlinkTextShared" : "surface.row.unlinkText", assistant),
+      text: rightHandSays(
+        t,
+        !chat ? "surface.app.unlinkText" : link.shared ? "surface.row.unlinkTextShared" : "surface.row.unlinkText",
+        assistant,
+        { surface: row.surface },
+      ),
       action: t("surface.row.unlink"),
       cancel: t("mobile.common.cancel"),
       onConfirm: () =>
@@ -95,8 +142,9 @@ export function SurfaceLinkRow() {
       <GroupedList>
         <GroupedRow
           media
-          icon="chat"
-          mark={iconUri(serverUrl(), surfaceMarkUrl(row.surface))}
+          {...(face
+            ? { leading: <SenderFace link={face} size={ROW_FACE} /> }
+            : { icon: "chat" as const, mark: iconUri(serverUrl(), surfaceMarkUrl(entry.id)) })}
           label={row.surface}
           labelLines={0}
           {...(text.sub ? { status: text.sub, subLines: 0 } : {})}
@@ -110,6 +158,7 @@ export function SurfaceLinkRow() {
                 chevron: true,
                 onPress: () => {
                   setAsked(false);
+                  setResult(undefined);
                   setOpen(true);
                 },
               })}
@@ -117,15 +166,21 @@ export function SurfaceLinkRow() {
         {row.kind === "active" && surfaceWorkspaceChoice(row.link, workspaces) ? (
           <WorkspaceRow link={row.link} surface={row.surface} workspaces={workspaces} />
         ) : null}
-        {row.kind === "active" && <NudgeRows link={row.link} surface={row.surface} assistant={assistant} />}
+        {row.kind === "active" && chat && <NudgeRows link={row.link} surface={row.surface} assistant={assistant} />}
       </GroupedList>
       <SurfaceLinkSheet
+        entry={entry}
         open={open}
         asked={asked}
-        onStartAgain={() => setAsked(false)}
+        result={result}
+        onStartAgain={() => {
+          setAsked(false);
+          setResult(undefined);
+        }}
         onClose={() => {
           setOpen(false);
           setAsked(false);
+          setResult(undefined);
         }}
         row={row}
       />
@@ -248,19 +303,23 @@ function NudgeRows({ link, surface, assistant }: { link: SurfaceLink; surface: s
  * `onStartAgain` (Not me, or a refused confirm) drops it.
  */
 function SurfaceLinkSheet({
+  entry,
   open,
   asked,
+  result,
   onStartAgain,
   onClose,
   row,
 }: {
+  entry: SurfaceEntry;
   open: boolean;
   asked: boolean;
+  result: SurfaceLinkResult | undefined;
   onStartAgain: () => void;
   onClose: () => void;
   row: Exclude<SurfaceRow, { kind: "hidden" }>;
 }) {
-  const { data } = useSurfaceLinks();
+  const data = surfaceEntryOf(useSurfaceLinks().data, entry.id);
   const [linked, setLinked] = useState<SurfaceLink | null>(null);
   // The active links when the sheet opened: one more, confirmed on another device, ends it as linked.
   const [before, setBefore] = useState<string[] | null>(null);
@@ -279,9 +338,11 @@ function SurfaceLinkSheet({
       }}
     >
       <LinkSteps
+        entry={entry}
         row={row}
         linked={done}
         asked={asked}
+        result={result}
         onStartAgain={onStartAgain}
         onLinked={setLinked}
         onClose={onClose}
@@ -291,15 +352,19 @@ function SurfaceLinkSheet({
 }
 
 function LinkSteps({
+  entry,
   row,
   asked,
+  result,
   onStartAgain,
   linked,
   onLinked,
   onClose,
 }: {
+  entry: SurfaceEntry;
   row: Exclude<SurfaceRow, { kind: "hidden" }>;
   asked: boolean;
+  result: SurfaceLinkResult | undefined;
   onStartAgain: () => void;
   linked: SurfaceLink | null;
   onLinked: (link: SurfaceLink) => void;
@@ -309,6 +374,7 @@ function LinkSteps({
   const { orgId } = useOrg();
   const links = useSurfaceLinks();
   const step = linkStep(row, Boolean(linked));
+  const chat = entry.reply === "chat";
   // The link answers in its own workspace, which may not be the one the phone is in (a code made elsewhere).
   const linkOrg = (linked ?? (row.kind === "pending" ? row.link : null))?.orgId ?? orgId;
   const assistant = linkAssistant(useAgents(linkOrg));
@@ -337,7 +403,9 @@ function LinkSteps({
       <View style={styles.col}>
         <Text variant="title">{t("surface.link.doneTitle", { surface: row.surface })}</Text>
         <Text variant="body" tone="muted">
-          {rightHandSays(t, "surface.link.doneText", assistant ?? null)}
+          {rightHandSays(t, chat ? "surface.link.doneText" : "surface.app.doneText", assistant ?? null, {
+            surface: row.surface,
+          })}
         </Text>
         <Button variant="primary" wide label={t("mobile.common.done")} onPress={onClose} />
       </View>
@@ -345,6 +413,7 @@ function LinkSteps({
   if (step === "confirm" && row.kind === "pending")
     return (
       <ConfirmStep
+        chat={chat}
         surface={row.surface}
         link={row.link}
         assistant={assistant}
@@ -354,18 +423,36 @@ function LinkSteps({
         onLinked={onLinked}
       />
     );
-  return <CodeStep surface={row.surface} asked={asked} assistant={assistant} error={error} setError={setError} />;
+  return (
+    <CodeStep
+      surfaceId={entry.id}
+      chat={chat}
+      surface={row.surface}
+      asked={asked}
+      result={surfaceReturnLine(result, true, row.kind === "pending")}
+      assistant={assistant}
+      error={error}
+      setError={setError}
+    />
+  );
 }
 
 function CodeStep({
+  surfaceId,
+  chat,
   surface,
   asked,
+  result,
   assistant,
   error,
   setError,
 }: {
+  surfaceId: string;
+  chat: boolean;
   surface: string;
   asked: boolean;
+  /** How the surface's own sign-in page ended, when it just sent the person back: what happened, over Open. */
+  result: Exclude<SurfaceLinkResult, "pending"> | undefined;
   assistant: string | null | undefined;
   error: string | null;
   setError: (error: string | null) => void;
@@ -382,13 +469,16 @@ function CodeStep({
   const { mutate, isPending } = mint;
   const make = () => {
     setFailed(false);
-    mutate(orgId, {
-      onSuccess: (made) => setCode({ made, deadline: codeDeadline(made, Date.now()) }),
-      onError: (e) => {
-        setFailed(true);
-        setError(errorText(t, e));
+    mutate(
+      { orgId, surface: surfaceId },
+      {
+        onSuccess: (made) => setCode({ made, deadline: codeDeadline(made, Date.now()) }),
+        onError: (e) => {
+          setFailed(true);
+          setError(errorText(t, e));
+        },
       },
-    });
+    );
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new code only when the shown one is gone or ending
   useEffect(() => {
@@ -397,10 +487,17 @@ function CodeStep({
 
   return (
     <View style={styles.col}>
-      <Text variant="title">{rightHandSays(t, "surface.link.title", assistant ?? null, { surface })}</Text>
+      <Text variant="title">
+        {rightHandSays(t, chat ? "surface.link.title" : "surface.app.title", assistant ?? null, { surface })}
+      </Text>
       {askExpiredShown(asked, error) ? <Text variant="body">{t("surface.link.askExpired", { surface })}</Text> : null}
+      {result && !error ? (
+        <Text variant="body" accessibilityLiveRegion="polite">
+          {t(`surface.app.result.${result}`, { surface })}
+        </Text>
+      ) : null}
       <Text variant="body" tone="muted">
-        {t("mobile.surface.codeText")}
+        {chat ? t("mobile.surface.codeText") : t("mobile.surface.appCodeText", { surface })}
       </Text>
       {error ? (
         <Text variant="small" tone="danger" accessibilityLiveRegion="polite">
@@ -417,21 +514,24 @@ function CodeStep({
             onPress={() => {
               setError(null);
               void Linking.openURL(code.made.openUrl).catch(() =>
-                setError(t("mobile.surface.openFailed", { surface })),
+                setError(chat ? t("mobile.surface.openFailed", { surface }) : t("mobile.surface.appOpenFailed")),
               );
             }}
           />
-          <View style={styles.code}>
-            <Text variant="small" tone="muted">
-              {t("mobile.surface.orType")}
-            </Text>
-            <Text selectable style={[styles.mono, { color: c.ink }]}>
-              {code.made.code}
-            </Text>
-            <Text variant="small" tone="faint">
-              {codeLeftText(t, code.deadline, now)}
-            </Text>
-          </View>
+          {/* A surface whose replies stay in the app takes the code from the page it opens, never typed. */}
+          {chat && (
+            <View style={styles.code}>
+              <Text variant="small" tone="muted">
+                {t("mobile.surface.orType")}
+              </Text>
+              <Text selectable style={[styles.mono, { color: c.ink }]}>
+                {code.made.code}
+              </Text>
+              <Text variant="small" tone="faint">
+                {codeLeftText(t, code.deadline, now)}
+              </Text>
+            </View>
+          )}
         </>
       ) : failed ? (
         <Button
@@ -457,6 +557,7 @@ function CodeStep({
 }
 
 function ConfirmStep({
+  chat,
   surface,
   link,
   assistant,
@@ -465,6 +566,7 @@ function ConfirmStep({
   onStartAgain,
   onLinked,
 }: {
+  chat: boolean;
   surface: string;
   link: SurfaceLink;
   assistant: string | null | undefined;
@@ -499,7 +601,12 @@ function ConfirmStep({
     const fresh = () => {
       qc.setQueryData<SurfaceLinks>(
         keys.surfaceLinks,
-        (d) => d && { ...d, links: d.links.filter((l) => l.id !== link.id) },
+        (d) =>
+          d && {
+            ...d,
+            links: d.links.filter((l) => l.id !== link.id),
+            surfaces: d.surfaces?.map((e) => ({ ...e, links: e.links.filter((l) => l.id !== link.id) })),
+          },
       );
       setError(null);
       onStartAgain();
@@ -515,18 +622,23 @@ function ConfirmStep({
       <Text variant="title">{t("surface.link.confirmTitle", { surface })}</Text>
       <View style={[styles.sender, { backgroundColor: c.sunken }]}>
         <Text variant="small" tone="muted">
-          {link.asked ? t("surface.link.askedBy") : t("surface.link.sentBy")}
+          {link.asked ? t("surface.link.askedBy") : t(chat ? "surface.link.sentBy" : "surface.app.sentBy")}
         </Text>
-        {sender.display ? (
-          <Text variant="body" selectable style={styles.strong}>
-            {sender.display}
-          </Text>
-        ) : null}
-        {sender.profileName ? (
-          <Text variant="body" tone="ink2" selectable>
-            {sender.profileName}
-          </Text>
-        ) : null}
+        <View style={styles.who}>
+          {link.avatarUrl ? <SenderFace link={link} size={CONFIRM_FACE} /> : null}
+          <View style={styles.words}>
+            {sender.display ? (
+              <Text variant="body" selectable style={styles.strong}>
+                {sender.display}
+              </Text>
+            ) : null}
+            {sender.profileName ? (
+              <Text variant="body" tone="ink2" selectable>
+                {sender.profileName}
+              </Text>
+            ) : null}
+          </View>
+        </View>
       </View>
       <Text variant="body" tone="muted">
         {link.asked ? t("surface.link.onlyIfAsked", { surface }) : t("surface.link.onlyYou")}
@@ -565,7 +677,7 @@ function ConfirmStep({
       ) : null}
       {assistant !== undefined ? (
         <Text variant="small" tone="muted">
-          {rightHandSays(t, "surface.link.consent", assistant, { surface })}
+          {rightHandSays(t, chat ? "surface.link.consent" : "surface.app.consent", assistant, { surface })}
         </Text>
       ) : (
         <ActivityIndicator color={c.muted} />
@@ -590,7 +702,19 @@ function ConfirmStep({
   );
 }
 
+/** The sender's picture from the surface, their initials while it loads or when it doesn't. */
+function SenderFace({ link, size }: { link: SurfaceLink; size: number }) {
+  const photo = usePersonPhoto(link.avatarUrl);
+  return <PersonAvatar name={link.profileName ?? link.display ?? "?"} size={size} photo={photo} />;
+}
+
+const ROW_FACE = rowFace(36);
+const CONFIRM_FACE = 40;
+
 const styles = StyleSheet.create({
+  gap: { height: 14 },
+  who: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  words: { flex: 1, minWidth: 0, gap: 4 },
   col: { gap: 16 },
   code: { alignItems: "center", gap: 4 },
   mono: { fontFamily: MONO, fontSize: 22, letterSpacing: 2 },

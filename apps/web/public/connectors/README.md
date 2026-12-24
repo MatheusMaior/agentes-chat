@@ -8,4 +8,6 @@ Most come from [Simple Icons](https://simpleicons.org) 16.32.0 (CC0 1.0, public 
 
 A mark in its maker's colors, which a mask would flatten (PayPal's, Canva's, Outlook's), is in `../brands/`. The mailboxes' marks (Gmail, Outlook, iCloud) and colors live in `MAIL_BRANDS` in `packages/client/src/lib/mail.ts`.
 
+`t3.svg` and `orca.svg` use the same 24×24 paths as the chat's logos in [marks.ts](../../../../packages/ui/src/brand/marks.ts), from [T3 Code](https://github.com/pingdotgg/t3code/blob/34ab662ce5b146d6fec01651eaf438e37f423f21/apps/mobile/assets/widget/T3Mark.svg) and [Orca](https://github.com/stablyai/orca/blob/d5187d2d09c0d348137f59378148a52e77ac0546/resources/logo.svg).
+
 Each icon is a trademark of its owner, used only to name the service.

@@ -29,7 +29,7 @@ test("kit-boundary: a selector styles a kit element when its last compound names
   expect(restylesKit(".page .ac-btn:hover")).toBe(true);
   expect(restylesKit(".ac-btn svg")).toBe(true);
   expect(restylesKit(".ac-dialog > .ac-dialog__body")).toBe(true);
-  expect(restylesKit(".sidebar__user:not(.ac-faceline)")).toBe(false);
+  expect(restylesKit(".sidebar__item:not(.ac-faceline)")).toBe(false);
   expect(restylesKit(".newag__hint:has(> .ac-kbd)")).toBe(false);
   expect(restylesKit(".ac-msg--own .artifact-cards")).toBe(false);
   expect(restylesKit(".ac-btn > .connector-icon")).toBe(false);

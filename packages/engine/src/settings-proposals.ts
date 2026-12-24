@@ -328,7 +328,11 @@ export async function setValue(
     case "group": {
       const name = typeof value === "string" && value.trim() ? value.trim() : null;
       const named = name ? await departmentsNamed(db, orgId, name) : [];
-      if (name && named.length === 0) throw new NotFoundError("That department is gone", "agent_group.not_found");
+      if (name && named.length === 0)
+        throw new NotFoundError(
+          `There is no department called ${name}: create it first, then move the agent`,
+          "agent_group.not_found",
+        );
       if (named.length > 1)
         throw new ValidationError(`Two departments are called ${name}`, "agent_group.ambiguous", { name: name ?? "" });
       const [group] = named;
@@ -503,7 +507,6 @@ const RIGHT_HAND_SETTINGS: ReadonlySet<SettingField> = new Set([
   "effort",
   "budget",
   "audience",
-  "name",
   "look",
   "skill",
 ]);
@@ -758,7 +761,9 @@ async function refusal(
       const name = w.to.trim();
       const named = await departmentsNamed(db, orgId, name);
       if (named.length > 1) return `two departments are called "${name}": ask the person to rename one of them first.`;
-      return named.length ? null : `there is no department called "${name}" here.`;
+      return named.length
+        ? null
+        : `there is no department called "${name}" here: create it first (workspace_action department, or ask the person to), then propose the move again.`;
     }
     default: {
       const [channel] = await db

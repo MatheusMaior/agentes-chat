@@ -114,8 +114,8 @@ const details = async (name: string) => {
   await settle(4);
   return screen().getByRole("dialog", { name });
 };
-/** The details' strip under its head: "No ar" and the fields that change at once. */
-const asideOf = (panel: HTMLElement) => within(panel).getByRole("group", { name: /^Detalhes: / });
+/** The group of settings in Details. */
+const fieldsOf = (panel: HTMLElement) => within(panel).getByRole("group", { name: /^Detalhes: / });
 /** What a control means: its description to a screen reader, the words its tip shows. */
 const meaning = (el: HTMLElement) =>
   (el.getAttribute("aria-describedby") ?? "")
@@ -319,6 +319,7 @@ describe("Rotinas: each routine's state, with its one-tap fix", () => {
     expect(card("Avaliações").textContent).not.toContain("Every");
     // The last run's line is in the details, out of the list's rows.
     const panel = await details("Issues da Ada");
+    await runsTab(panel);
     expect(panel.textContent).toContain("Parada há 5 min");
     expect(panel.textContent).not.toContain("Não rodou");
   });
@@ -364,20 +365,13 @@ describe("Rotinas: each routine's state, with its one-tap fix", () => {
     expect(words.querySelector("[data-cut]")).toBeNull();
   });
 
-  test("a short record shows whole, with no button", async () => {
-    await open([routine({ id: "rt-short", name: "Revisar PRs" })], {
-      "rt-short": [routineRun({ at: ago(5), status: "silent", summary: "Nada novo." })],
-    });
-    const panel = await details("Revisar PRs");
-    await runsTab(panel);
-    expect(within(panel.querySelector(".routine-runs__words") as HTMLElement).queryByRole("button")).toBeNull();
-  });
-
   test("the strip's last runs read as sentences: each after the first starts with a capital", async () => {
     const now = routineRun({ at: ago(0.5), status: "reported" });
     const yesterday = routineRun({ at: ago(24 * 60), status: "silent" });
     await open([routine({ id: "rt-runs", name: "Erros do Sentry", lastRun: now, recentRuns: [now, yesterday] })]);
-    const strip = within(await details("Erros do Sentry")).getByRole("img", { name: /^Últimas execuções/ });
+    const panel = await details("Erros do Sentry");
+    await runsTab(panel);
+    const strip = within(panel).getByRole("img", { name: /^Últimas execuções/ });
     expect(strip.getAttribute("aria-label")).toMatch(
       /^Últimas execuções: agora: respondeu\. Ontem \d{1,2}:\d{2}: nada novo, ficou em silêncio$/,
     );
@@ -474,14 +468,9 @@ describe("Rotinas: a routine's details", () => {
     await openOn([busy], ["MacBook do Walter", "Mac mini"], runs);
     const panel = await details("Revisar PRs");
     const region = (name: string) => within(panel).getByRole("region", { name });
-    const aside = asideOf(panel);
-    // This week in its well: how many went right, then what else happened; the usage on the strip's quiet line.
-    const week = panel.querySelector(".routine-week") as HTMLElement;
-    expect(week.querySelector("b")?.textContent).toBe("12 de 14 OK esta semana");
-    expect(week.textContent).toContain("2 puladas");
-    expect(panel.querySelector(".routine-props__line")?.textContent).toContain(
-      "Uso esta semana: 14 execuções · 120 mil tokens do plano",
-    );
+    const aside = fieldsOf(panel);
+    expect(panel.textContent).not.toContain("12 de 14 OK esta semana");
+    expect(panel.textContent).not.toContain("Uso esta semana");
     // Two computers: where it runs is the computer, by its name alone.
     expect(aside.textContent).toContain("Onde roda: MacBook do Walter");
     expect(panel.textContent).not.toContain("Claude Code no");
@@ -492,7 +481,7 @@ describe("Rotinas: a routine's details", () => {
     // When it posts: the answer, its line as its meaning, and what the choice means behind its ⓘ.
     const posts = within(aside).getByRole("combobox", { name: "Quando posta" });
     expect(posts.textContent).toContain("Toda vez");
-    expect(meaning(posts)).toBe("Mesmo sem novidade");
+    expect(meaning(posts)).toContain("Mesmo sem novidade");
     const about = within(aside).getByRole("button", { name: "Sobre Quando posta" });
     expect(document.getElementById(about.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
       "Posta depois de toda execução, mesmo quando nada mudou, ou só quando encontra algo novo.",
@@ -503,6 +492,9 @@ describe("Rotinas: a routine's details", () => {
     expect(panel.textContent).not.toContain("Contou o que achou");
     await runsTab(panel);
     const text = panel.textContent ?? "";
+    expect(text).toContain("12 de 14 OK esta semana");
+    expect(text).toContain("2 puladas");
+    expect(text).toContain("Uso esta semana: 14 execuções · 120 mil tokens do plano");
     expect(text).toContain("Trabalhando agora");
     expect(text).toContain("Contou o que achou");
     expect(text).toContain("3 erros novos no checkout");
@@ -523,7 +515,7 @@ describe("Rotinas: a routine's details", () => {
   test("one computer says nothing about where it runs; the Cloud's, always on, no busy note either", async () => {
     const one = await openOn([structuredClone(busy)], ["MacBook do Walter"], runs);
     let panel = await details("Revisar PRs");
-    expect(asideOf(panel).textContent).not.toContain("Onde roda");
+    expect(fieldsOf(panel).textContent).not.toContain("Onde roda");
     // Still someone's computer, which has to stay on: unnamed.
     expect(within(panel).getByRole("region", { name: "Próximas" }).textContent).toContain(
       "Roda 24 vezes por dia no computador, que precisa ficar ligado.",
@@ -536,7 +528,7 @@ describe("Rotinas: a routine's details", () => {
     };
     await openOn([cloud], ["Computador da Acme"], runs, true);
     panel = await details("Revisar PRs");
-    expect(asideOf(panel).textContent).not.toContain("Onde roda");
+    expect(fieldsOf(panel).textContent).not.toContain("Onde roda");
     expect(panel.textContent).not.toContain("Computador da Acme");
     expect(panel.textContent).not.toContain("Roda 24 vezes");
   });
@@ -587,8 +579,8 @@ describe("Rotinas: a routine's details", () => {
     expect(within(panel).queryByRole("button", { name: "Rodar agora" })).toBeNull();
     // Every routine does what its agent can (ADR 0109): no access section; when it posts: the answer, its meaning behind the ⓘ.
     expect(within(panel).queryByRole("region", { name: "O que pode fazer sozinha" })).toBeNull();
-    const aside = asideOf(panel);
-    expect(within(aside).queryByRole("switch")).toBeNull();
+    const aside = fieldsOf(panel);
+    expect(within(panel).queryByRole("switch")).toBeNull();
     expect(within(aside).queryByRole("combobox")).toBeNull();
     expect(within(aside).getByRole("button", { name: "Sobre Quando posta" })).toBeTruthy();
     expect(aside.textContent).toContain("Só quando tiver novidade");
@@ -596,14 +588,15 @@ describe("Rotinas: a routine's details", () => {
     expect(panel.textContent).toContain("Contou o que achou");
   });
 
-  test("who may see it but not change it: the values in the strip, the prompt as text, no pencils", async () => {
+  test("who may see it but not change it: the labelled values, the prompt as text, no pencils", async () => {
     await open([routine({ id: "rt-ro", name: "Erros do dia", canManage: false })]);
     const panel = await details("Erros do dia");
-    const aside = asideOf(panel);
-    expect(within(aside).queryByRole("switch")).toBeNull();
+    const aside = fieldsOf(panel);
+    expect(within(panel).queryByRole("switch")).toBeNull();
     expect(within(aside).queryByRole("combobox")).toBeNull();
     expect(within(aside).queryByRole("button", { name: /^Quando/ })).toBeNull();
-    expect(aside.textContent).toContain("No ar");
+    expect(panel.textContent).toContain("Ativa");
+    expect(within(panel).queryByRole("textbox")).toBeNull();
     expect(aside.textContent).toContain("Quem faz");
     expect(aside.textContent).toContain("Atlas");
     expect(aside.textContent).toContain("#eng");
@@ -631,7 +624,7 @@ describe("Rotinas: a routine's details", () => {
       state,
     );
     const panel = await details("Lembrar do fornecedor");
-    const where = within(asideOf(panel)).getByRole("combobox", { name: "Onde entrega" });
+    const where = within(fieldsOf(panel)).getByRole("combobox", { name: "Onde entrega" });
     expect(where.textContent).toContain("Na DM com o Jorge");
     expect(meaning(where)).toBe("Só você vê");
   });

@@ -146,6 +146,8 @@ describe("OpenRouter's model list", () => {
       cacheWrite: 300,
     });
     expect(m["deepseek/deepseek-v4.1-flash-1017"]?.longContext).toBeUndefined();
+    expect(m["deepseek/deepseek-v4.1-flash-1017"]?.variablePrices).toBe(true);
+    expect(m["openai/gpt-6-luna"]?.variablePrices).toBeUndefined();
     // GPT-6 Luna: dearer from 272K prompt tokens on.
     expect(m["openai/gpt-6-luna"]?.longContext).toEqual({
       aboveInputTokens: 271_999,
@@ -263,6 +265,59 @@ describe("OpenRouter adapter (Chat Completions, scripted transport)", () => {
     expect(tool?.content).not.toContain("is not shown to you:");
     expect((await turn([pdf, { mediaType: "image/png", data: "UE5H" }])).imagesLeftOut).toBe(true);
     expect(JSON.stringify(requests[1]?.body.messages)).toContain("The picture is not shown to you: this agent's AI");
+  });
+
+  test("a model that reads pictures gets a tool result's picture as an image part right after the tool message", async () => {
+    const { fetcher, requests } = scripted({ body: sse([delta({ content: "a bar chart" }, "stop")]) });
+    const info = {
+      provider: "custom" as const,
+      label: "vision-small",
+      prices: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      serverSideFallback: false,
+    };
+    const turn = (images: boolean) =>
+      createOpenRouterProvider({
+        fetch: fetcher,
+        maxRetries: 0,
+        compatible: { id: "custom", baseURL: "https://gw.example.com/v1", info: { ...info, images } },
+      }).stream(
+        {
+          model: "vision-small",
+          system: "s",
+          maxTokens: 900,
+          messages: [
+            { role: "user", content: "what is it?" },
+            { role: "assistant", content: [{ type: "tool_use", id: "call_0", name: "read_artifact", input: {} }] },
+            {
+              role: "user",
+              content: [
+                {
+                  type: "tool_result",
+                  toolUseId: "call_0",
+                  content: "chart.png",
+                  images: [{ mediaType: "image/png", data: "UE5H" }],
+                },
+                { type: "text", text: "and this one?" },
+              ],
+            },
+          ],
+        },
+        { apiKey: "gw-test-key", onDelta: () => {} },
+      );
+    expect((await turn(true)).imagesLeftOut).toBeUndefined();
+    const sent = requests[0]?.body.messages as Record<string, unknown>[];
+    expect(sent.slice(-2)).toEqual([
+      { role: "tool", tool_call_id: "call_0", content: "chart.png" },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "and this one?" },
+          { type: "image_url", image_url: { url: "data:image/png;base64,UE5H" } },
+        ],
+      },
+    ]);
+    expect((await turn(false)).imagesLeftOut).toBe(true);
+    expect(JSON.stringify(requests[1]?.body.messages)).not.toContain("image_url");
   });
 
   test("the request: attribution, the key, system and tools, tool round trips, its own reasoning sent back", async () => {

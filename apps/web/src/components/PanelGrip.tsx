@@ -7,6 +7,8 @@ import "./live/talk-grip.css";
 
 /** What a grip sizes: the panel it measures, the length on the work area it sets, and that length's bounds. */
 export interface GripDock {
+  /** `y`: its height, by its top edge. Left out, its width, by its left edge. */
+  axis?: "x" | "y";
   /** The custom property on the work area that holds the panel's width. */
   prop: string;
   /** Where the person's width is kept (`.<user id>.<org id>` after it). */
@@ -40,10 +42,11 @@ export const SIDE_COLUMN_DOCK: GripDock = {
 };
 
 /**
- * The handle on a docked panel's left edge (ADR 0199), the kit's `ResizeHandle`: dragged, the panel takes that width
- * and what is beside it follows as it moves; ←/→ change it a step, Home and End go to the narrowest and the widest, a
- * double click or a double tap gives back the default. The width is the person's, kept per person and workspace, and
- * set on `work` as `dock.prop`. `label` names it for a screen reader, `hint` is its tip. `className` places it.
+ * The handle on a docked panel's left edge, or its top one (`dock.axis` "y") (ADR 0199), the kit's `ResizeHandle`:
+ * dragged, the panel takes that size and what is beside it follows as it moves; the arrows change it a step, Home and
+ * End go to its least and its most, a double click or a double tap gives back the default. The size is the person's,
+ * kept per person and workspace, and set on `work` as `dock.prop`. `label` names it for a screen reader, `hint` is its
+ * tip. `className` places it.
  */
 export function PanelGrip({
   work,
@@ -86,7 +89,11 @@ export function PanelGrip({
       const watch = new ResizeObserver((entries) => {
         for (const entry of entries) {
           if (entry.target === work) apply();
-          else if (!moving.current) setShown(Math.round(entry.borderBoxSize?.[0]?.inlineSize ?? panel.offsetWidth));
+          else if (!moving.current) {
+            const box = entry.borderBoxSize?.[0];
+            const size = dock.axis === "y" ? box?.blockSize : box?.inlineSize;
+            setShown(size === undefined ? panelWidth(work, dock) : Math.round(size));
+          }
         }
       });
       watch.observe(work);
@@ -116,10 +123,10 @@ export function PanelGrip({
   // The handle is the panel's left edge: the panel is after it, so leftwards widens it.
   return (
     <ResizeHandle
-      axis="x"
+      axis={dock.axis ?? "x"}
       grows="after"
       variant="edge"
-      className={cx("lf-talk-grip", className)}
+      className={dock.axis === "y" ? className : cx("lf-talk-grip", className)}
       value={shown ?? dock.min}
       min={dock.min}
       max={widest}
@@ -139,9 +146,11 @@ export function PanelGrip({
   );
 }
 
-/** The docked panel's width on screen now. */
-const panelWidth = (work: HTMLElement, dock: GripDock) =>
-  Math.round(queryVisible(dock.panel, work)?.getBoundingClientRect().width ?? dock.min);
+/** The docked panel's width (its height, for one sized by its top edge) on screen now. */
+const panelWidth = (work: HTMLElement, dock: GripDock) => {
+  const box = queryVisible(dock.panel, work)?.getBoundingClientRect();
+  return Math.round((dock.axis === "y" ? box?.height : box?.width) ?? dock.min);
+};
 
 /** Sets the panel's width on the work area (its width and the room kept for it). */
 function showWidth(work: HTMLElement, dock: GripDock, width: number | null) {

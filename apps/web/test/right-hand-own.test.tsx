@@ -58,7 +58,7 @@ test("an admin sets when each card comes and stops either with its row's switch,
 
   await act(async () => fireEvent.click(within(day).getByRole("combobox")));
   await settle(2);
-  await act(async () => fireEvent.click(screen().getByRole("option", { name: "7:00" })));
+  await act(async () => fireEvent.click(screen().getByRole("option", { name: "07:00" })));
   await settle(4);
   expect(saved(state, "orgs.setTeamWeek")).toEqual([{ dayHour: 7 }]);
 

@@ -14,9 +14,12 @@
  */
 import {
   isReservedSecretName,
+  listingOf,
   SECRET_NAME,
+  VAULT_LEFT_OUT_CONFIG,
   VaultSourceError,
   type VaultSourceItem,
+  type VaultSourceListing,
   vaultOrigin,
 } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, inArray, isNull, lt, not, or, schema, sql } from "@agenteschat/db";
@@ -143,9 +146,10 @@ export async function syncConnectionRow(
   }
   await db.update(vaultConnections).set({ status: "syncing" }).where(where);
   let listed: VaultSourceItem[];
+  let leftOut: VaultSourceListing["leftOut"];
   try {
     const opened = await sourceConnection(deps, connection);
-    listed = await sourceCall((signal) => source.list(opened, signal));
+    ({ items: listed, leftOut } = listingOf(await sourceCall((signal) => source.list(opened, signal))));
   } catch (error) {
     const failure = failureOf(error);
     return ended({ status: "error", errorCode: failure.code }, failure);
@@ -181,7 +185,17 @@ export async function syncConnectionRow(
   // Missing: what the source no longer lists, whatever the cap kept out.
   const gone = existing.filter((r) => !r.missing && !byRef.has(r.externalRef ?? "")).map((r) => r.id);
 
+  // Merged into the config in SQL: a read-only mark written meanwhile stays.
+  const keys = VAULT_LEFT_OUT_CONFIG;
+  const leftOutConfig =
+    leftOut && leftOut.count > 0 ? { [keys.count]: String(leftOut.count), [keys.reason]: leftOut.reason } : {};
   await db.transaction(async (tx) => {
+    await tx
+      .update(vaultConnections)
+      .set({
+        config: sql`(${vaultConnections.config} - ${keys.count}::text - ${keys.reason}::text) || ${JSON.stringify(leftOutConfig)}::jsonb`,
+      })
+      .where(where);
     for (let i = 0; i < rows.length; i += 200) {
       await tx
         .insert(vaultItems)

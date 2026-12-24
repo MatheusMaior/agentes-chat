@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   BREATH_MS,
   breathDelay,
@@ -17,8 +15,6 @@ import {
   RING,
   stopBreath,
 } from "../src/agent/orbit";
-
-const src = (file: string) => readFileSync(join(import.meta.dir, "../src", file), "utf8");
 
 /** A cell's age at `ms` into its round: its keyframes hold from one offset to the next (`step-end`). */
 const ageAt = (ms: number) => Math.floor((((ms % ORBIT_ROUND_MS) + ORBIT_ROUND_MS) % ORBIT_ROUND_MS) / ORBIT_STEP_MS);
@@ -72,19 +68,5 @@ describe("the orbits turn on the UI thread, as they did on the shared clock", ()
     expect(breathRound()).toEqual({ 0: { opacity: 1 }, 0.5: { opacity: 0.6 }, 1: { opacity: 1 } });
     expect(stopBreath(0)).toBeCloseTo(1);
     expect(stopBreath(BREATH_MS / 2)).toBeCloseTo(0.6);
-  });
-
-  test("no frame of theirs on the JS thread: held where they are off screen, still with reduced motion", () => {
-    const orbit = src("agent/PixelOrbit.tsx");
-    const marks = src("agent/PixelMarks.tsx");
-    for (const file of [orbit, marks]) {
-      expect(file).not.toContain("useFrameTime");
-      expect(file).toContain("useLivePaused()");
-      expect(file).toContain("loopStyle(");
-    }
-    expect(orbit).toContain("const turning = !reduced && !still;");
-    expect(marks).toContain("const turning = !reduced;");
-    expect(marks).toContain("const breathing = !reduced && moving;");
-    expect(src("agent/loop.ts")).toContain('animationPlayState: paused ? "paused" : "running"');
   });
 });

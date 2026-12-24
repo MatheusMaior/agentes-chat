@@ -128,10 +128,12 @@ export const ChatMessage = memo(function ChatMessage({
       before={item.before}
       elsewhere={item.elsewhere}
       linedTasks={item.linedTasks}
+      answeredChoiceId={item.answeredChoiceId}
       meId={meId}
       thread={thread}
       replying={replying}
       inThread={isThread}
+      canReply={canReply}
       {...(hold.open ? { onLongPress: hold.open } : {})}
       onRetry={hands.onRetry}
       onDiscard={hands.onDiscard}

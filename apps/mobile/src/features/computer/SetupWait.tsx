@@ -9,6 +9,7 @@ import {
   setupPending,
   setupPortrait,
   setupView,
+  specsValues,
   statusRestatesChip,
   useEtaNow,
   WORKSPACE_COMPUTER_KIND,
@@ -68,7 +69,7 @@ export function useSetupWait(view: SetupView | null, workspace?: WaitWorkspace) 
 function Steps({ n, total }: { n: number; total: number }) {
   const c = useColors();
   return (
-    <View style={styles.steps} importantForAccessibility="no-hide-descendants">
+    <View style={styles.steps} aria-hidden>
       {Array.from({ length: total }, (_, i) => (
         <View
           // biome-ignore lint/suspicious/noArrayIndexKey: fixed bars, never reordered
@@ -110,7 +111,7 @@ export function SetupWait({
   workspace?: WaitWorkspace;
   said?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const wait = useSetupWait(view, workspace);
   const name = t(modeKey(wait, "computerSetup.title"), { org: wait.org });
   return (
@@ -146,7 +147,9 @@ export function SetupWait({
       {wait.live && wait.emailed ? (
         <Line icon="mail" text={t("computerSetup.email.you", { email: wait.email })} />
       ) : null}
-      {view.specs ? <Line icon="server" text={t("computerSetup.specs", view.specs)} /> : null}
+      {view.specs ? (
+        <Line icon="server" text={t("computerSetup.specs", specsValues(i18n.language, view.specs))} />
+      ) : null}
     </View>
   );
 }

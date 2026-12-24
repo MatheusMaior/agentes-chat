@@ -334,7 +334,12 @@ export type ProviderCause =
   | "rate_limit"
   | "down"
   | "timeout"
-  | "unreachable";
+  | "unreachable"
+  | "too_many_tools";
+
+/** A provider's words refusing a request for the number of tools it listed ("Too many tools: at most 150 per request"). */
+export const TOO_MANY_TOOLS =
+  /too many tools|tools?\W.{0,60}(?:at most|maximum|too long|exceed|limit)|(?:at most|maximum of|limit of) \d+ tools/i;
 
 const NO_CREDIT =
   /no prepaid credit|insufficient[ _](?:credits?|quota|balance|funds)|credit balance|requires more credits|exceeded your current quota|key limit exceeded|quota used up|api usage limits|billing (?:hard )?limit/i;
@@ -354,6 +359,7 @@ export function providerCause(error: Pick<ProviderError, "status" | "message" | 
   if (status === 404 || NO_MODEL.test(words)) return "model_unavailable";
   // OpenRouter's 403 is also its moderation refusing the text: no key fixes that, its words say why.
   if (status === 403) return /moderation|flagged/i.test(words) ? null : "no_access";
+  if ([400, 413, 422].includes(status) && TOO_MANY_TOOLS.test(words.slice(0, 2000))) return "too_many_tools";
   if (status === 429 || /rate.?limit|too many requests/i.test(words)) return "rate_limit";
   if (status === 408 || status === 504 || status === 524 || /timed? ?out/i.test(words)) return "timeout";
   if (status >= 500 || /overloaded/i.test(words)) return "down";

@@ -40,7 +40,13 @@ export function LogoMark({ size, sky, eyes = true }: { size: number; sky?: SkyPa
   const rects = useMemo(() => dither(top, bottom), [top, bottom]);
   const clip = `logo-${useId().replace(/[^\w-]/g, "")}`;
   return (
-    <Svg width={size} height={size} viewBox="0 0 32 32" accessibilityElementsHidden importantForAccessibility="no">
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
       <Defs>
         <ClipPath id={clip}>
           <Path d={BODY} />

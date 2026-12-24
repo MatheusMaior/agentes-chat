@@ -10,6 +10,7 @@ import {
   listNotifications,
   listProposals,
   MissingCredentialError,
+  postPersonMessage,
   proposeChange,
   proposeFromItem,
   SETTLE_JOB,
@@ -23,7 +24,9 @@ import {
   NO_CHANNEL_REASON,
   proposeSkillChange,
   queueSettle,
+  withdrawProposal,
 } from "../src/context/proposals";
+import { openRequestsOf } from "../src/open-requests";
 import { addMember, setup as baseSetup, type Fixture } from "./fixtures";
 
 let f: Fixture;
@@ -595,5 +598,63 @@ describe("the review's why reaches people in their language, with no internal na
       expect(reviewLine("en", line)).not.toContain("proposals.");
       expect({ line, same: reviewLine("pt-BR", line) === reviewLine("en", line) }).toEqual({ line, same: false });
     }
+  });
+});
+
+describe("a left-out change never stays waiting on a click", () => {
+  const leftOut = async (change: string) => {
+    const ada = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Ada", handle: `ada${Math.random().toString(36).slice(2, 6)}`, role: "Dev", instructions: "Seja breve." },
+      { model: "claude-sonnet-5-5" },
+    );
+    const { proposals } = await proposeChange(
+      { db: f.db, pubsub: f.pubsub, judge: f.context.judge },
+      {
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        target: "agent_instructions",
+        agentIds: [ada.id],
+        change,
+        rationale: "",
+        requesterId: f.owner.id,
+      },
+    );
+    const [p] = proposals;
+    if (!p) throw new Error("not proposed");
+    verdicts = [{ apply: false, why: "Ninguém pediu isso." }];
+    expect(await settle([p.id], "asked_other")).toEqual({ applied: [], left: [p.id] });
+    return p.id;
+  };
+  const view = async (id: string) => (await listProposals(f.db, f.owner.id, f.org.id, { ids: [id] }))[0];
+
+  test("whoever may make it dismisses it: it ends as their refusal and stops asking them", async () => {
+    f = await setup();
+    const id = await leftOut("Responda em francês.");
+    expect((await view(id))?.applicable).toBe(true);
+    const dismissed = await decideProposal(f.db, f.owner.id, f.org.id, id, "reject", { pubsub: f.pubsub });
+    expect(dismissed).toMatchObject({ status: "rejected", decidedByUserId: f.owner.id });
+    expect((await view(id))?.applicable).toBe(false);
+    await expect(decideProposal(f.db, f.owner.id, f.org.id, id, "accept")).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  test("the agent that proposed it lists it as open and withdraws it", async () => {
+    f = await setup();
+    const id = await leftOut("Responda em alemão.");
+    const message = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev retire a proposta",
+    });
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, message.id));
+    if (!run) throw new Error("missing run");
+    const open = await openRequestsOf(f.db, run);
+    expect(open.map((r) => [r.id, r.kind])).toEqual([[id, "change"]]);
+    // Another agent can't take it back.
+    expect(await withdrawProposal({ db: f.db, pubsub: f.pubsub }, crypto.randomUUID(), id)).toBe(false);
+    expect(await withdrawProposal({ db: f.db, pubsub: f.pubsub }, f.agent.id, id)).toBe(true);
+    expect(await openRequestsOf(f.db, run)).toEqual([]);
+    expect((await view(id))?.applicable).toBe(false);
+    expect(await row(id)).toMatchObject({ status: "rejected", decidedByAgentId: f.agent.id, review: null });
   });
 });

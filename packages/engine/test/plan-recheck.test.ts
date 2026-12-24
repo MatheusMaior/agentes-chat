@@ -97,12 +97,12 @@ test("a CLI login at its limit is probed every 5 minutes, a token checked every 
   expect(await recheckStuckPlans({ db: f?.db as Fixture["db"], hub }, NOW + TOKEN_RECHECK_MS)).toContain(tokenLater);
 });
 
-test("a Gemini or Devin plan at its limit is never asked: its computer reads no usage for it", async () => {
+test("a Gemini plan at its limit is asked again like Claude's; a Devin one never is: its computer reads no usage for it", async () => {
   const { hub, calls, account } = await world();
-  await account(reading(100, ago(6 * 60_000), true), "cli_login", "antigravity");
+  const gemini = await account(reading(100, ago(6 * 60_000), true), "cli_login", "antigravity");
   await account(reading(100, ago(6 * 60_000), true), "cli_login", "devin");
-  expect(await recheckStuckPlans({ db: f?.db as Fixture["db"], hub }, NOW)).toEqual([]);
-  expect(calls).toHaveLength(0);
+  expect(await recheckStuckPlans({ db: f?.db as Fixture["db"], hub }, NOW)).toEqual([gemini]);
+  expect(calls).toHaveLength(1);
 });
 
 test("the migration: Gemini readings go; long work paused on one goes on now, a run the plan refused keeps its wait", async () => {

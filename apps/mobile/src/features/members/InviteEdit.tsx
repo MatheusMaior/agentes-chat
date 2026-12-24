@@ -14,8 +14,8 @@ import { changedLists, inviteRefusal, inviteRefusalText, type RefusedPick } from
 import { sendsEmail } from "@agenteschat/client/lib/join-requests";
 import { can } from "@agenteschat/client/lib/permissions";
 import { breaksAfterSlashes } from "@agenteschat/client/lib/text";
-import { useLocalSearchParams, usePreventRemove } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useLocalSearchParams } from "expo-router";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
@@ -24,6 +24,7 @@ import { Note } from "../ai/parts";
 import { RowBones } from "../roles/parts";
 import { Gap, SettingsPage } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
+import { useHoldWhileBusy } from "../shared/hold-screen";
 import { copyText, errorHaptic, goBack, successHaptic } from "../shared/parts";
 import { EMPTY_INVITE, useDraftStart, useInviteDraft } from "./draft";
 import { openPick, useStartFields } from "./InviteFields";
@@ -100,11 +101,7 @@ export function EditLinkScreen() {
   const draft = useInviteDraft(key);
   const start = useStartFields(key, draft, { refused });
   const busy = edit.isPending || turnOff.isPending;
-  // While it saves, nothing goes back from under it; a finished save goes back itself.
-  const leaving = useRef(false);
-  usePreventRemove(busy, ({ repeat }) => {
-    if (leaving.current) repeat();
-  });
+  const saved = useHoldWhileBusy(busy);
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), COPIED_MS);
@@ -119,8 +116,7 @@ export function EditLinkScreen() {
       await edit.mutateAsync({ id, ...changes });
       successHaptic();
       toast({ title: t("invites.linkSaved") });
-      leaving.current = true;
-      goBack();
+      saved(goBack);
     } catch (e) {
       if (!take(e)) failed(e);
     }
@@ -129,8 +125,7 @@ export function EditLinkScreen() {
     try {
       await turnOff.mutateAsync(id);
       toast({ title: t("invites.linkTurnedOff") });
-      leaving.current = true;
-      goBack();
+      saved(goBack);
     } catch (e) {
       failed(e);
     }
@@ -246,11 +241,7 @@ export function EditInvitationScreen() {
   const draft = useInviteDraft(key);
   const start = useStartFields(key, draft, { refused });
   const busy = update.isPending || resend.isPending;
-  // While it saves, nothing goes back from under it; a finished save goes back itself.
-  const leaving = useRef(false);
-  usePreventRemove(busy, ({ repeat }) => {
-    if (leaving.current) repeat();
-  });
+  const saved = useHoldWhileBusy(busy);
   const expired = Boolean(inv && invitationExpired(inv) && !renewed);
   const changes = inv ? changedLists(inv, start.send) : {};
   const changed = Object.keys(changes).length > 0;
@@ -261,8 +252,7 @@ export function EditInvitationScreen() {
       await update.mutateAsync({ id, ...changes });
       successHaptic();
       toast({ title: t("invites.invitationSaved", { email: inv.email }) });
-      leaving.current = true;
-      goBack();
+      saved(goBack);
     } catch (e) {
       if (!take(e)) failed(e);
     }
@@ -276,6 +266,7 @@ export function EditInvitationScreen() {
       toast({
         title: t(emails ? "members.invitations.renewed" : "members.invitations.renewedNoEmail", { email: inv.email }),
       });
+      saved();
     } catch (e) {
       failed(e);
     }

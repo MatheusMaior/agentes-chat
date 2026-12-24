@@ -153,7 +153,7 @@ export default function Scan() {
             key={read ? "read" : "aim"}
             entering={reduced ? undefined : CORNERS_IN}
             style={styles.target}
-            accessibilityElementsHidden
+            aria-hidden
           >
             <Corner tone={tone} at="tl" />
             <Corner tone={tone} at="tr" />

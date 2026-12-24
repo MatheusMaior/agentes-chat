@@ -1,4 +1,12 @@
-import { useAuthConfig, useChannels, useOverview, useRecents, useSidebarItems, useWikiTree } from "@agenteschat/client";
+import {
+  useAuthConfig,
+  useChannels,
+  useOverview,
+  useRecents,
+  useSidebarItems,
+  useSurfaceLinks,
+  useWikiTree,
+} from "@agenteschat/client";
 import { AGENT_SECTIONS, AGENT_TABS, PERSONAL_AGENT_TABS } from "@agenteschat/client/lib/agent-edit";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { canTalk, listsAgent, managesAgent, startsDm, writesDm } from "@agenteschat/client/lib/audience";
@@ -10,6 +18,7 @@ import { settingsSectionNameKey } from "@agenteschat/client/lib/personal-view";
 import { recentFace, recentName, recentTarget, recentWhere } from "@agenteschat/client/lib/recents";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { offersCode } from "@agenteschat/client/lib/sidebar-items";
+import { linksShown } from "@agenteschat/client/lib/surface-links";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { Avatar, CommandPalette, Icon, type PaletteItem } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
@@ -17,6 +26,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
 import { useAppStore } from "@/components/app-store-context";
+import { useHelpItems } from "@/components/Help";
 import { useInviteDialog } from "@/components/invite/InviteDialog";
 import { NewChannelDialog } from "@/components/NewChannelDialog";
 import { goToTarget } from "@/components/NotificationOpen";
@@ -79,6 +89,8 @@ function CommandMenuOpen({
   const dir = useDirectory(org.id);
   const channels = useChannels(org.id);
   const server = useAuthConfig().data;
+  // Linked accounts only for an account some bridged surface lets link, as in the settings list.
+  const links = linksShown(useSurfaceLinks().data);
   // Code only where it has anything for me, as in the sidebar (ADR 0215 §12).
   const code = offersCode(useOverview(org.id).data?.code, useSidebarItems(org.id).data);
   const navigate = useNavigate();
@@ -88,6 +100,7 @@ function CommandMenuOpen({
   const theme = useTheme();
   const wiki = useWikiTree(org.id, true);
   const recents = useRecents(org.id, true);
+  const help = useHelpItems();
 
   const goTo = t("palette.goTo");
   const items = useMemo<PaletteItem[]>(() => {
@@ -198,7 +211,7 @@ function CommandMenuOpen({
     // Before the agents' options: a section's name an agent's tab shares ("Aplicativos") finds the section first.
     const settingsGroup = t("palette.settingsGroup");
     for (const s of SETTINGS_SECTIONS) {
-      if (!s.allowed(org, server)) continue;
+      if (!s.allowed(org, server) || (s.id === "links" && !links)) continue;
       // Every section, by the name its settings list shows (a personal workspace's About you, ADR 0159), found by its
       // usual name too, and by what it holds ("time zone", "key").
       const label = t(settingsSectionNameKey(org, s.id));
@@ -215,6 +228,7 @@ function CommandMenuOpen({
           s.id === "usage" ? t("palette.keysKeywords") : "",
           s.id === "account" ? t("palette.accountKeywords") : "",
           s.id === "vault" ? t("palette.vaultKeywords") : "",
+          s.id === "devices" || s.id === "apps" ? t("palette.extensionKeywords") : "",
         ].join(" "),
         mark: s.id === "account" ? <MyFace size="xs" /> : <Icon name={s.icon} size={16} />,
         onSelect: () => void navigate({ to: "/org/$orgId/settings/$section", params: { orgId, section: s.id } }),
@@ -363,8 +377,20 @@ function CommandMenuOpen({
             search: { create: 1 },
           }),
       });
+    // The Help menu's ways to reach us and the docs, found by "help", "support", "contact"…
+    for (const a of help)
+      list.push({
+        key: `help:${a.key}`,
+        group: t("help.title"),
+        label: a.label,
+        keywords: t("help.keywords"),
+        mark: <Icon name={a.icon} size={16} />,
+        searchOnly: true,
+        onSelect: a.run,
+      });
     return list;
   }, [
+    help,
     channels.data,
     recents.data,
     dir.authorName,
@@ -374,6 +400,7 @@ function CommandMenuOpen({
     me.user.id,
     org,
     server,
+    links,
     code,
     navigate,
     t,

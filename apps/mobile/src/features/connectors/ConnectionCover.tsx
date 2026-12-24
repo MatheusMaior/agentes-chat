@@ -12,7 +12,7 @@ import { NavBarScrim } from "@/ui/navigation";
 import { PushedHeader } from "../shared/parts";
 import { BrandArt } from "./BrandArt";
 import { ConnectorIcon } from "./ConnectorIcon";
-import { MCP_MARK } from "./logic";
+import { connectionBrand, MCP_MARK } from "./logic";
 import { MARK_SHADOW } from "./ServicePage";
 
 /** The connection's art behind the bar and its mark, going into the page under it. */
@@ -51,6 +51,7 @@ export function ConnectionCover({
   // Where the title sits under the clear bar, for the bar's own title to come in as it leaves.
   const [titleBox, setTitleBox] = useState({ top: 0, bottom: 0 });
   const name = item ? itemName(t, item) : "";
+  const brand = item ? connectionBrand(item) : null;
   return (
     <View style={[styles.screen, { backgroundColor: c.grouped }]}>
       <PushedHeader
@@ -77,7 +78,7 @@ export function ConnectionCover({
         <View>
           <CoverParallax y={y} style={styles.sky}>
             <BrandArt
-              look={brandLook(item?.def?.iconUrl ?? MCP_MARK, item?.def?.brandColor ?? null)}
+              look={brandLook(brand?.iconUrl ?? MCP_MARK, brand?.brandColor ?? null)}
               template="pattern"
               surface={c.grouped}
               dark={scheme === "dark"}
@@ -87,7 +88,7 @@ export function ConnectionCover({
           {/* Under the clear bar: on Android as tall as the navigator says it is (Material 3's 64 under the clock). */}
           <View style={[styles.hero, { paddingTop: Platform.OS === "android" ? headerHeight : insets.top + 56 }]}>
             <View style={[styles.mark, { boxShadow: MARK_SHADOW }]}>
-              <ConnectorIcon def={item?.def ?? null} image={item?.image} label={name || "·"} size={MARK} />
+              <ConnectorIcon def={brand} image={item?.image} label={name || "·"} size={MARK} />
             </View>
             <Text
               variant="display2"

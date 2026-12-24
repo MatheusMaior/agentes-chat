@@ -56,6 +56,21 @@ export function peaksOf(levels: readonly number[], n = 48): number[] {
   return out;
 }
 
+/**
+ * Which file of a take plays at `ms`, a take that couldn't be made one file having several: `before`, how long the ones
+ * before it last; `next`, when the one after it starts, null for the last.
+ */
+export function pieceAt<File extends { ms: number }>(files: readonly File[], ms: number) {
+  let before = 0;
+  for (const [i, file] of files.entries()) {
+    const end = before + file.ms;
+    if (i === files.length - 1) return { ...file, before, next: null };
+    if (ms < end) return { ...file, before, next: end };
+    before = end;
+  }
+  return null;
+}
+
 /** The wave's grid (ADR 0100): square cells of 4, columns 6 apart, and the square handle a played wave moves by. */
 export const WAVE_CELL = 4;
 export const WAVE_PITCH = 6;

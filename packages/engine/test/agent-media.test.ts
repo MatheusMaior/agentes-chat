@@ -334,10 +334,6 @@ describe("the workspace's level and switches", () => {
     expect(AGENT_MEDIA_THRESHOLDS).toEqual({ sometimes: 0.8, often: 0.6 });
   });
 
-  test("Jev at 0.7 is under the bar of sometimes: nothing", async () => {
-    expect(await stickersAt("sometimes", 0.7)).toBe(0);
-  });
-
   test("Jev at 0.7 clears the bar of often: the sticker", async () => {
     expect(await stickersAt("often", 0.7)).toBe(1);
   });

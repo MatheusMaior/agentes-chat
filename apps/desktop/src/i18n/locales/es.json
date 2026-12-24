@@ -444,10 +444,10 @@
       "warn": "necesita tu atención"
     },
     "fail": {
+      "computer": "Este {{device}} no pudo conectarse a agentes.chat.",
       "start": "agentes.chat no se inició en esta {{device}}.",
       "database": "La base de datos no se preparó.",
-      "account": "Tu cuenta no se creó.",
-      "computer": "Este {{device}} no pudo conectarse a agentes.chat."
+      "account": "Tu cuenta no se creó."
     },
     "reason": {
       "https": "HTTPS está desactivado en tu red de Tailscale",
@@ -463,6 +463,9 @@
     "operatorRun": "Da ese permiso una vez, en la terminal:",
     "turnOn": "Activarlo",
     "copyDetails": "Copiar detalles",
+    "foreign": "{{folder}} tiene una base de datos que creó otra app. agentes.chat la deja como está.",
+    "newDatabase": "Empezar con una base de datos nueva",
+    "help": "¿Necesitas ayuda? <report>Envía un informe</report> o <issues>pregunta en GitHub</issues>.",
     "slow": "Está tardando un poco más de lo esperado",
     "notifyFailed": "La configuración de agentes.chat en esta {{device}} no terminó",
     "notifyFailedBody": "Abre agentes.chat para ver qué pasó.",
@@ -627,6 +630,7 @@
     "linkBody": "Si no lo pediste, elige Ahora no.",
     "waiting": "Esperando a que {{by}} la deje entrar…",
     "done": "Conectada a {{org}}",
+    "already": "Esta {{device}} ya está conectada a {{org}}",
     "doneLead": "Sus agentes ya pueden trabajar en esta {{device}}.",
     "share": "Dejar que todo el espacio de trabajo lo use",
     "internet": "Los agentes usan el internet de esta computadora",
@@ -651,7 +655,9 @@
     "ready": {
       "title": "¿Preparar esta {{device}} para los agentes de {{org}}?",
       "browser": "El navegador propio de los agentes",
-      "browserDesc": "Sin tus inicios de sesión ni tus contraseñas.",
+      "browserDesc": "Sin tus inicios de sesión ni tus contraseñas. Conecta tu propio Chrome en Dispositivos para que lo usen cuando lo pidas.",
+      "apps": "Tus apps, cuando ningún navegador puede",
+      "appsDesc": "Los agentes las usan con la accesibilidad del sistema, nunca con tu ratón ni tu teclado.",
       "code": "Comandos y herramientas de código",
       "codeOne": "{{tool}}, ya instalado aquí. Se ejecutan con tu usuario.",
       "codeTwo": "{{a}} y {{b}}, ya instalados aquí. Se ejecutan con tu usuario.",
@@ -664,11 +670,12 @@
       "allow": "Prepararla"
     },
     "prepare": {
-      "title": "macOS pide tres cosas, una sola vez",
+      "title": "macOS pide cuatro cosas, una sola vez",
       "notifications": "Notificaciones",
       "notificationsDesc": "Cuando un agente te necesita.",
       "screenDesc": "Para que los agentes vean lo que hacen en la pantalla.",
       "diskDesc": "Para abrir las carpetas que permitas sin que macOS vuelva a preguntar.",
+      "accessibilityDesc": "Para que los agentes usen tus apps sin tu ratón ni tu teclado.",
       "waitList": "En los Ajustes del Sistema que se abrieron, activa agentes.chat en la lista.",
       "waitNotifications": "En los Ajustes del Sistema que se abrieron, permite las notificaciones de agentes.chat.",
       "later": "Hacerlo después"
@@ -682,6 +689,7 @@
     "screenAgain": "macOS vuelve a preguntar más o menos una vez al mes. Elige Permitir.",
     "disk": "Acceso total al disco",
     "diskDesc": "Permite que los agentes abran tus archivos sin que macOS pregunte por cada carpeta.",
+    "accessibility": "Accesibilidad",
     "notifications": "Notificaciones",
     "notificationsDesc": "Te avisa cuando los agentes te necesitan y cuando algo en esta {{device}} deja de funcionar.",
     "diskHow": "En Ajustes, activa agentes.chat en la lista o agrégalo con +.",
@@ -726,6 +734,20 @@
         "body": "Reinicia agentes.chat aquí para que se mantenga activa para tu teléfono y tu equipo."
       }
     }
+  },
+  "programs": {
+    "title": "¿Qué instalamos para tus agentes?",
+    "lead": "También puedes instalar estos programas más tarde en Carpetas y herramientas.",
+    "tools": "Herramientas de desarrollo",
+    "desktop": "Escritorio virtual para los agentes",
+    "install": "Instalar y continuar",
+    "installed": "Se instaló {{name}}.",
+    "permission": "El sistema puede pedirte permiso para instalar con {{manager}}.",
+    "manual": "Instálalo desde el sistema.",
+    "checkFailed": "No pudimos comprobar los programas de este {{device}}.",
+    "failed": "Sigue sin estar disponible. Vuelve a intentarlo o instálalo más tarde.",
+    "wait": "Si continúas ahora, solo se completará la instalación en curso.",
+    "leave": "Continuar sin esperar"
   },
   "tools": {
     "accessHelp": "Elige con los interruptores qué pueden usar los agentes. Instalar no cambia los permisos.",
@@ -1280,20 +1302,10 @@
     "requests": "Solicitudes de acceso",
     "bringAllToFront": "Traer todo al frente",
     "help": "Ayuda",
+    "contactUs": "Contáctanos",
+    "helpCenter": "Centro de ayuda",
+    "sendFeedback": "Enviar feedback",
+    "whatsNew": "Novedades",
     "downloaded": "Descarga completa"
-  },
-  "programs": {
-    "title": "¿Qué instalamos para tus agentes?",
-    "lead": "También puedes instalar estos programas más tarde en Carpetas y herramientas.",
-    "tools": "Herramientas de desarrollo",
-    "desktop": "Escritorio virtual para los agentes",
-    "install": "Instalar y continuar",
-    "permission": "El sistema puede pedirte permiso para instalar con {{manager}}.",
-    "manual": "Instálalo desde el sistema.",
-    "checkFailed": "No pudimos comprobar los programas de este {{device}}.",
-    "failed": "Sigue sin estar disponible. Vuelve a intentarlo o instálalo más tarde.",
-    "wait": "Si continúas ahora, solo se completará la instalación en curso.",
-    "leave": "Continuar sin esperar",
-    "installed": "Se instaló {{name}}."
   }
 }

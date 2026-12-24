@@ -57,15 +57,15 @@ function cloudAt(x: number, y: number, w: number, h: number) {
   return 0;
 }
 
-/** Stars and a moon that go as the day comes, clouds that come with it. `quiet`: the top share kept plain (words). */
-function paintOver(f: SkyFrame, day: number, quiet: number) {
+/** Stars and a moon that go as the day comes, clouds that come with it. */
+function paintOver(f: SkyFrame, day: number) {
   const { buf, w, h, tones } = f;
   const cloud = tones[tones.length - 1] ?? STAR;
   const night = 1 - day;
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const v = y / h;
-      if (v >= quiet && v < 0.62 && hash(x, y) < 0.008 * night) buf[y * w + x] = STAR;
+      if (v < 0.62 && hash(x, y) < 0.008 * night) buf[y * w + x] = STAR;
       if (day > 0.3) {
         const c = cloudAt(x, y, w, h);
         if (c !== 0 && bayer(x, y) < (day - 0.3) * (c === 1 ? 4 : 0.8)) buf[y * w + x] = cloud;
@@ -73,7 +73,7 @@ function paintOver(f: SkyFrame, day: number, quiet: number) {
     }
   if (night < 0.25) return;
   const mx = Math.round(w * 0.8);
-  const my = Math.round(h * (quiet > 0 ? 0.3 : 0.16) + day * 10);
+  const my = Math.round(h * 0.16 + day * 10);
   const dot = (x: number, y: number, color: number) => {
     if (x >= 0 && x < w && y >= 0 && y < h) buf[y * w + x] = color;
   };
@@ -103,7 +103,7 @@ export const teamTones = (day: number, surface: string) =>
 export const teamGround = (day: number): "dark" | undefined => (day < 0.5 ? "dark" : undefined);
 
 /** The sky's options at `day` (0 night, 1 day), drawn by the shared sky engine. */
-export function teamSky(day: number, quiet = 0): SkyOptions {
+export function teamSky(day: number): SkyOptions {
   return {
     pixel: 4,
     surface: "--raised",
@@ -114,6 +114,6 @@ export function teamSky(day: number, quiet = 0): SkyOptions {
       const sun = day * 0.2 * Math.exp(-(((u - 0.5) * 1.5) ** 2 + ((v - 1.05) * 2.4) ** 2));
       return Math.min(1, Math.max(0, v ** 0.9 * 0.9 + 0.05 * Math.sin(u * 5.2 + v * 3) + sun));
     },
-    after: (f) => paintOver(f, day, quiet),
+    after: (f) => paintOver(f, day),
   };
 }

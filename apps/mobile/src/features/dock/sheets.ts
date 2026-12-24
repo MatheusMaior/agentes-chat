@@ -25,8 +25,12 @@ let docked = 0;
 let under: Conversation | null = null;
 /** What waits for the sheets to be gone (`afterSheets`). */
 let waiting: (() => void)[] = [];
-/** How each sheet up closes itself, the latest last (`leaveSectionSheet`). */
-const closers: (() => void)[] = [];
+/**
+ * How each sheet up is left, the latest last (`leaveSectionSheet`): it asks about what in it isn't saved, and runs `go`,
+ * with what closes it, only once nothing holds it.
+ */
+type LeaveSheet = (go: (close: () => void) => void) => void;
+const leavers: LeaveSheet[] = [];
 
 /** A held count, given back by the returned function (once, however often it is called). */
 function hold(change: (by: number) => void): () => void {
@@ -40,11 +44,11 @@ function hold(change: (by: number) => void): () => void {
 }
 
 /**
- * A section sheet's stack is mounted (its layout's effect: the returned function lets go). `close`: how it closes
- * itself, for a link that leaves it (`leaveSectionSheet`).
+ * A section sheet's stack is mounted (its layout's effect: the returned function lets go). `leave`: how a link leaves
+ * it (`leaveSectionSheet`).
  */
-export function holdSectionSheet(close: () => void = () => {}): () => void {
-  closers.push(close);
+export function holdSectionSheet(leave: LeaveSheet = (go) => go(() => {})): () => void {
+  leavers.push(leave);
   const release = hold((by) => {
     sheets = Math.max(0, sheets + by);
     if (sheets > 0) return;
@@ -53,15 +57,18 @@ export function holdSectionSheet(close: () => void = () => {}): () => void {
     for (const next of run) next();
   });
   return () => {
-    const at = closers.lastIndexOf(close);
-    if (at >= 0) closers.splice(at, 1);
+    const at = leavers.lastIndexOf(leave);
+    if (at >= 0) leavers.splice(at, 1);
     release();
   };
 }
 
-/** The section sheet up closes (the latest, were there more): a link from it leaves it. */
-export function leaveSectionSheet() {
-  closers[closers.length - 1]?.();
+/**
+ * A link leaves the section sheet up (the latest, were there more), now or never: where the person stays to save
+ * something, `go` is dropped, or the link would open by itself whenever they close the sheet.
+ */
+export function leaveSectionSheet(go: Parameters<LeaveSheet>[0]) {
+  leavers.at(-1)?.(go);
 }
 
 /** A tab root carries the toolbar (its docked form's effect: the returned function lets go). */

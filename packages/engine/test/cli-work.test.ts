@@ -245,6 +245,18 @@ describe("which steps are work", () => {
     expect([...CLI_PLAN_TOOLS]).toEqual(["todowrite", "todo_write"]);
   });
 
+  test("a run's own calls are found by their own index, without reading its other steps", async () => {
+    f = await setup();
+    const plan = await f.db.transaction(async (tx) => {
+      for (const off of ["enable_seqscan", "enable_indexscan"]) await tx.execute(sql.raw(`set local ${off} = off`));
+      return rowsOf(
+        await tx.execute(sql`explain select s.id from agent_run_steps s
+          where s.run_id = ${crypto.randomUUID()}::uuid and ${cliWorkSql("s")}`),
+      );
+    });
+    expect(JSON.stringify(plan)).toContain("agent_run_steps_cli_tool_run_idx");
+  });
+
   test("runCliWork: a run's newest lines of work, oldest first, at most `limit`", async () => {
     f = await setup();
     const run = await runAt(new Date());

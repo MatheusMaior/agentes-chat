@@ -114,7 +114,7 @@ export type FixPlan =
   | { kind: "autostart" }
   /** The system's prompt; once it was answered no, the app's page in System Settings › Notifications. */
   | { kind: "notifications" }
-  | { kind: "privacy"; pane: "screen" | "disk" }
+  | { kind: "privacy"; pane: "screen" | "disk" | "accessibility" }
   | { kind: "autoUpdate" }
   | { kind: "restart" }
   | { kind: "layer"; route: LayerRoute };
@@ -167,6 +167,7 @@ export function hereState(local: LocalServerStatus): { key: string; tone: Tone; 
     case "updating":
       return { key: "desktop.server.updating", tone: "muted", busy: true };
     case "failing":
+    case "foreign":
       // Warn, as This Mac's settings say it: one colour for the same state in both places.
       return { key: "desktop.server.failing", tone: "warn", busy: false };
     default:

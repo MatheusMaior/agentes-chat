@@ -32,7 +32,7 @@ import {
   previewMeta,
   readableBody,
 } from "./message-preview";
-import { quietNoticeSql } from "./notices";
+import { agentAnswerNoticeSql, quietNoticeSql } from "./notices";
 import { clearChannelNotifications, notificationSnippet } from "./notifications";
 import {
   can,
@@ -177,15 +177,18 @@ export async function channelRoleIds(
 ): Promise<string[]> {
   const wanted = [...new Set(roleIds ?? [])];
   if (wanted.length === 0) return [];
-  if (visibility === "public") throw new ValidationError("Only a private channel is limited to roles");
-  if (wanted.length > CHANNEL_ROLES_MAX) throw new ValidationError(`At most ${CHANNEL_ROLES_MAX} roles`);
+  if (visibility === "public")
+    throw new ValidationError("Only a private channel is limited to roles", "channel.roles_private");
+  if (wanted.length > CHANNEL_ROLES_MAX)
+    throw new ValidationError(`At most ${CHANNEL_ROLES_MAX} roles`, "channel.roles_max", { max: CHANNEL_ROLES_MAX });
   const known = await db
     .select({ id: schema.orgRoles.id })
     .from(schema.orgRoles)
     .where(
       and(eq(schema.orgRoles.orgId, orgId), eq(schema.orgRoles.kind, "custom"), inArray(schema.orgRoles.id, wanted)),
     );
-  if (known.length !== wanted.length) throw new ValidationError("Every role must be one of the workspace's");
+  if (known.length !== wanted.length)
+    throw new ValidationError("Every role must be one of the workspace's", "channel.roles_unknown");
   return wanted;
 }
 
@@ -368,7 +371,7 @@ export interface ChannelListItem {
    * `MAX_CHANNEL_UNREAD`; 0 when I'm not a member.
    */
   unreadCount: number;
-  /** Of those, the ones that mention me (the sidebar's number, even while muted). */
+  /** Of those, the ones for me: they mention me, or reply in a thread I follow (the red number, even while muted). */
   mentionCount: number;
   /** Where the unread starts: when I last read it (or joined); null when I'm not a member. */
   lastReadAt: Date | null;
@@ -484,7 +487,7 @@ export async function listChannels(db: Database, userId: string, orgId: string):
         where cm.id is not null and m.org_id = ${orgId}::uuid and m.channel_id = c.id
           and m.thread_id is null and m.deleted_at is null
           and not (m.author_type = 'person' and m.meta->'routine' is not null)
-          and not ${quietNoticeSql(sql`m.meta`)}
+          and not ${quietNoticeSql(sql`m.meta`)} and not ${agentAnswerNoticeSql(sql`m.meta`)}
           -- An agent's sticker or GIF after its own reply (ADR 0091) is part of that reply: the reply is the preview.
           and m.meta->>'mediaAfter' is null
         order by m.created_at desc, m.id desc
@@ -495,9 +498,11 @@ export async function listChannels(db: Database, userId: string, orgId: string):
       left join lateral (
         select
           (select count(*)::int from (select 1 from ${schema.messages} u where ${unread} limit ${MAX_CHANNEL_UNREAD}) x) as n,
-          -- Mentions apart, capped on their own: a busy channel's first 100 unread may not hold the one that names me.
+          -- What is for me (the red count) apart, capped on its own: a busy channel's first 100 unread may not hold
+          -- it. A mention of me, or a reply the unread let in (only from a thread I follow or one that names me).
           (select count(*)::int from (select 1 from ${schema.messages} u
-            where ${unread} and ${userId} = any(u.mentioned_user_ids) limit ${MAX_CHANNEL_UNREAD}) y) as m
+            where ${unread} and (${userId} = any(u.mentioned_user_ids) or u.thread_id is not null)
+            limit ${MAX_CHANNEL_UNREAD}) y) as m
       ) un on true
       left join lateral (
         select

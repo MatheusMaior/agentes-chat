@@ -139,7 +139,16 @@ test("rows from before the stored words are found the same, before and after the
   if (!org) throw new Error("no org");
   index = await createPostgresSearchResolver(db).forOrg(org.id);
   expect(await all()).toEqual(stored);
-  expect(await backfillFoldedSearch(db, 2, 0)).toBe(3);
+  // Its first batch comes back empty, as when another process filled those rows first: the others are still filled.
+  let taken = true;
+  const raced = new Proxy(db, {
+    get(target, key) {
+      if (key !== "execute" || !taken) return Reflect.get(target, key);
+      taken = false;
+      return async () => ({ rows: [] });
+    },
+  });
+  expect(await backfillFoldedSearch(raced, 2, 0)).toBe(3);
   expect(rowsOf(await db.execute(sql`select bool_and(${t.foldTsv} = ${foldedTsv}) as same from ${t}`))).toEqual([
     { same: true },
   ]);

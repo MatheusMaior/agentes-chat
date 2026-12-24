@@ -31,6 +31,11 @@ const PLACES = {
     path: "/settings/notifications",
     names: [SETTINGS, "settings.section.account", "settings.section.notifications"],
   },
+  /** The outside apps linked to the person's account (a chat app, a social network): a tab of Your account. */
+  linked_accounts: {
+    path: "/settings/links",
+    names: [SETTINGS, "settings.section.account", "settings.section.links"],
+  },
   invites: { path: "/settings/invites", names: [SETTINGS, "settings.section.invites"] },
   devices: { path: "/settings/devices", names: [SETTINGS, "settings.section.devices"] },
   /** A tab of the workspace's page (self-hosted only). */

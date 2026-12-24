@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A custom widget's main button: the ink's plate, a look's own colour from the code. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+  <solid android:color="@color/home_widget_ink" />
+  <corners android:radius="11dp" />
+</shape>

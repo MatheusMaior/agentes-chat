@@ -83,7 +83,8 @@ goes on one agent, runs on that agent's computer, and asks only for what the per
    connection and routine. Deleting the agent (ADR 0082) removes each of its plugins the same way, before its
    tombstone.
 10. **In the store.** Plugins sit in the store's categories (Messaging and App stores are new) and every entry says
-    what it is beside its name, in words with an icon: "Plugin" or "MCP". A plugin's page opens with what to know
+    what it is beside its name, with an icon and a label. The labels are "Plugin", "MCP" and, for apps that run
+    on a paired machine, ["Computer"](0320-connected-coding.md). A plugin's page opens with what to know
     first when the recipe has a notice (not the service's own app; the person's account pays for the use), says what
     the person will need, and installs on the agent its footer picks.
     The flow shows the agent at work with the service's mark and the steps as bars until the person's part comes.
@@ -140,3 +141,31 @@ in to the person's own account.
 5. **In the store.** HeyGen sits in Marketing, with no notice. Done says in one line who the agent makes videos as.
 
 Not in this version: HeyGen's MCP server, until HeyGen lists this server's sign-in. An API key. Windows computers.
+
+## Addendum 2026-12-19 — finding a plugin by service or program
+
+A plugin belongs to an agent. A program is one way a plugin works, so a search for a service must find it even
+when there is no tool named after the service. The prompt and `find_tools` use the same readiness rule. A program
+must be ready on the agent's current computer. A plugin with no program can work wherever the agent works.
+An unrelated executable with the same name is insufficient evidence of an installation.
+
+For its own ready program the agent gets the configured path and how to call it. For other agents, `find_tools`
+uses the agents the caller can reach and `find_agent` uses its existing audience. A match gives the service and
+agent names only. Neither lookup reads another agent's signed-in account or keys. Finding a plugin grants
+nothing. The agent respects the person's requested method and explains a missing feature before offering a
+different result.
+
+## Addendum of 2026-12-20: HeyGen's voices
+
+HeyGen's recipe taught its videos only. An agent asked for a narration or a voice alone could read that as something
+HeyGen doesn't do and propose another voice service, even where the team makes its voices on HeyGen. The pinned
+0.13.0 also speaks text in the account's voices (`heygen model audio tts create`, an audio file's address in its
+answer). The recipe's words now say so:
+
+1. **Voices are HeyGen's too.** The agent makes speech without a video with that command, in a voice
+   `heygen model audio voices list` gives (the account's own; `--type public` lists HeyGen's), and delivers the audio
+   as a file, as it does a video.
+2. **The team picks its service.** An installed plugin tells the agent how to use it. The team's explicit choice
+   of a provider still applies.
+3. **It still asks.** Speech spends the account's credits: `tts create` is a `create`, which asks a person first like
+   every other command that makes something (§4 of the 2026-12-14 addendum).

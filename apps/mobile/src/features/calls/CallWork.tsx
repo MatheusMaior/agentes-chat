@@ -1,4 +1,5 @@
 import {
+  keys,
   type LiveRoom,
   nextFrame,
   useArtifact,
@@ -9,6 +10,7 @@ import {
 import { stageAgentPeer } from "@agenteschat/client/lib/call-room";
 import type { Peer } from "@agenteschat/live/awareness";
 import { indexOf, sheetLocale } from "@agenteschat/live/spreadsheet";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -46,11 +48,18 @@ export function CallWorkView({ work, onFile }: { work: CallWork; onFile?: () => 
   const { colors } = useTheme();
   const orgId = useOrgId();
   const dir = useDirectory();
+  const qc = useQueryClient();
   const title = useArtifact(orgId, work.fileId).data?.title ?? "";
   const live = useLiveDoc(work.fileId, { kind: work.kind });
   const peers = useLivePeers(live.room);
   const agent = stageAgentPeer(peers, work.agentId);
   const name = dir.anyAgent(work.agentId)?.name ?? "";
+  // Closed for good: the file can't be read here any more. Its contents go now, and asking for it again tells the
+  // stage, which goes back to the tiles.
+  const closed = live.status === "closed";
+  useEffect(() => {
+    if (closed) void qc.invalidateQueries({ queryKey: keys.artifact(orgId, work.fileId) });
+  }, [closed, qc, orgId, work.fileId]);
   const open = () => {
     if (agent) setFollowing(work.fileId, agent.clientId);
     onFile?.();
@@ -68,7 +77,7 @@ export function CallWorkView({ work, onFile }: { work: CallWork; onFile?: () => 
         </Text>
         <Button size="sm" variant="secondary" label={t("call.work.open")} onPress={open} />
       </View>
-      {work.kind === "spreadsheet" && live.room && live.loaded ? (
+      {work.kind === "spreadsheet" && live.room && live.loaded && !closed ? (
         <CallSheet room={live.room} agent={agent} name={name} />
       ) : (
         <View style={styles.body}>

@@ -152,7 +152,7 @@ export const done = (d: HTMLElement, name = "Concluído") => clicked(within(d).g
 
 /*
  * The Conta field of "Quem pensa": one list of every way the agent can think (the accounts in their groups, its
- * computer's own sign-in, the keys), "Adicionar conta" and "Gerenciar contas" at its foot. Picking switches at once;
+ * computer's own sign-in, the keys), "Adicionar IA" and "Gerenciar contas" at its foot. Picking switches at once;
  * the notes under the field say what happened, with "Desfazer".
  */
 
@@ -210,10 +210,19 @@ export async function pickAccount(d: HTMLElement, which: string | RegExp | ((o: 
   await clicked(option);
 }
 
-/** "Adicionar conta" at the foot of the Conta list: the dialog's own screen of AIs. */
-export async function addAccount(d: HTMLElement) {
+/** "Adicionar IA" at the foot of the Conta list: the one flow, in the agent's dialog's place. */
+export async function addAi(d: HTMLElement) {
   await openAccounts(d);
-  await clicked(screen().getByRole("button", { name: /^Adicionar conta/ }));
+  await clicked(screen().getByRole("button", { name: /^Adicionar IA.*Claude, ChatGPT/ }));
+  return screen().getByRole("dialog", { name: "Adicionar IA" });
+}
+
+/** IA e uso's "Adicionar IA" on its API key's step: the dialog, which stays the same one to its end. */
+export async function addKey() {
+  await clicked(screen().getByRole("button", { name: "Adicionar IA" }));
+  const add = screen().getByRole("dialog", { name: "Adicionar IA" });
+  await clicked(within(add).getByRole("button", { name: /^Chave de API/ }));
+  return add;
 }
 
 /** The notes the first screen shows (what a switch did, why it can't think now…), in order. */

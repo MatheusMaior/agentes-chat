@@ -20,6 +20,10 @@ const theme = require("../plugins/with-android-theme") as {
   withThemeItems: (styles: StylesXml) => StylesXml;
   withNavigationContrast: (activity: string) => string;
 };
+const noLocationService = require("../plugins/with-android-no-location-service") as {
+  SERVICES: string[];
+  withoutLocationServices: (manifest: ManifestXml) => ManifestXml;
+};
 const preconnect = require("../plugins/with-native-preconnect") as {
   IOS_KEY: string;
   ANDROID_META_NAME: string;
@@ -30,6 +34,10 @@ type Property = { type: "property"; key: string; value: string } | { type: "comm
 /** An Android styles.xml as the config plugins read it (xml2js). */
 type StyleGroup = { $: { name: string; parent?: string }; item?: { $: { name: string }; _: string }[] };
 type StylesXml = { resources: { style?: StyleGroup[] } };
+/** An AndroidManifest.xml as the config plugins read it (xml2js), only what the location plugin touches. */
+type ManifestXml = {
+  manifest: { $: Record<string, string>; application?: { service?: { $: Record<string, string> }[] }[] };
+};
 
 const ROOT = join(import.meta.dir, "..");
 const plugins = (config({ config: {} } as never).plugins ?? []) as (string | [string, unknown])[];
@@ -96,20 +104,43 @@ describe("Android resource shrinking", () => {
   });
 });
 
-describe("Android's own controls in the app's ink", () => {
-  test("the theme's accent is the ink in both themes, and the navigation bar's strip is off", () => {
-    // The palette's ink (src/ui/palette.ts), never the template's teal.
-    expect(theme.INK).toEqual({ light: "#000000", dark: "#efefec" });
-    const items = Object.fromEntries(theme.THEME_ITEMS.map((i) => [i.name, i]));
-    expect(items.colorAccent?.value).toBe("@color/appInk");
-    expect(items.colorControlActivated?.value).toBe("@color/appInk");
-    expect(items["android:enforceNavigationBarContrast"]).toEqual({
-      name: "android:enforceNavigationBarContrast",
-      value: "false",
-      targetApi: "29",
+describe("Android without a location service", () => {
+  test("removes expo-location's two services from the merged manifest, keeping the app's own", () => {
+    const manifest = noLocationService.withoutLocationServices({
+      manifest: {
+        $: { "xmlns:android": "http://schemas.android.com/apk/res/android" },
+        application: [
+          {
+            service: [
+              { $: { "android:name": "chat.agentes.callservice.CallService" } },
+              { $: { "android:name": noLocationService.SERVICES[0] ?? "", "android:exported": "false" } },
+            ],
+          },
+        ],
+      },
     });
+    expect(manifest.manifest.$["xmlns:tools"]).toBe("http://schemas.android.com/tools");
+    expect(manifest.manifest.application?.[0]?.service).toEqual([
+      { $: { "android:name": "chat.agentes.callservice.CallService" } },
+      { $: { "android:name": "expo.modules.location.services.LocationTaskService", "tools:node": "remove" } },
+      {
+        $: {
+          "android:name": "expo.modules.location.next.locationForegroundService.LocationForegroundService",
+          "tools:node": "remove",
+        },
+      },
+    ]);
   });
 
+  test("keeps location in use only: no background location, no location service permission", () => {
+    const android = config({ config: {} } as never).android as { blockedPermissions: string[] };
+    expect(android.blockedPermissions).toContain("android.permission.ACCESS_BACKGROUND_LOCATION");
+    expect(android.blockedPermissions).toContain("android.permission.FOREGROUND_SERVICE_LOCATION");
+    expect(pluginNames).toContain("./plugins/with-android-no-location-service");
+  });
+});
+
+describe("Android's own controls in the app's ink", () => {
   test("a transparent navigation bar uses the DayNight theme for the contrast of the system buttons", () => {
     const template: StylesXml = {
       resources: { style: [{ $: { name: "AppTheme", parent: "Theme.AppCompat.DayNight.NoActionBar" }, item: [] }] },

@@ -51,11 +51,13 @@ export const OPEN_SECONDS = 60;
  * the load wait, counts from the last change, so on a page that didn't
  * navigate it returns at once. A navigation cuts the first wait short (its
  * document goes away), and the second one starts fresh on the new document.
+ * A page that never goes quiet (a clock, an animation) takes the first wait's
+ * whole time, and the ones after it on the same document don't wait again.
  * `lateMs`: after a click nothing may change at first (a submit the server
  * answers later): the wait gives the page that long for its first change.
  */
 const settleScript = (fromStart: boolean, lateMs = 0) =>
-  `(() => { const key = Symbol.for("agentes.settle"); let s = window[key]; const fresh = !s; if (!s) { s = { last: performance.now() }; new MutationObserver(() => { s.last = performance.now(); }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true }); window[key] = s; } const start = performance.now(); const from = ${fromStart} || fresh; return new Promise((resolve) => { const tick = () => { const now = performance.now(); const quiet = now - (from ? Math.max(s.last, start) : s.last); const changed = s.last > start; const ready = quiet >= 120 && (changed || now - start >= ${lateMs}); if (ready || now - start >= 2000) resolve(true); else setTimeout(tick, Math.max(16, 120 - quiet)); }; tick(); }); })()`;
+  `(() => { const key = Symbol.for("agentes.settle"); let s = window[key]; const fresh = !s; if (!s) { s = { last: performance.now() }; new MutationObserver(() => { s.last = performance.now(); }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true }); window[key] = s; } if (!${fromStart} && s.busy) return true; const start = performance.now(); const from = ${fromStart} || fresh; return new Promise((resolve) => { const tick = () => { const now = performance.now(); const quiet = now - (from ? Math.max(s.last, start) : s.last); const changed = s.last > start; const ready = quiet >= 120 && (changed || now - start >= ${lateMs}); if (ready || now - start >= 2000) { s.busy = !ready; resolve(true); } else setTimeout(tick, Math.max(16, 120 - quiet)); }; tick(); }); })()`;
 const b64 = (js: string) => Buffer.from(js, "utf8").toString("base64");
 
 const settle: BrowserBatchCommand = {
@@ -159,8 +161,16 @@ export function actionCommands(
       return [{ command: "open", args: [action.url], timeoutSeconds: OPEN_SECONDS }];
     case "back":
       return [c("back")];
-    case "press":
-      return [c("press", action.key)];
+    case "press": {
+      const again: BrowserBatchCommand[] = [
+        { command: "wait", args: [String(action.intervalMs ?? 0)], timeoutSeconds: 5 },
+        { command: "press", args: [action.key], timeoutSeconds: 5 },
+      ];
+      return [
+        c("press", action.key),
+        ...Array.from({ length: (action.count ?? 1) - 1 }, () => (action.intervalMs ? again : again.slice(1))).flat(),
+      ];
+    }
     case "scroll": {
       if (!("at" in action)) return [c("scroll", action.direction, String(action.pixels))];
       // `scroll` moves the window: a list that scrolls inside the page (a chat list) moves only under the wheel.

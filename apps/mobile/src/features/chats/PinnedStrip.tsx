@@ -144,7 +144,7 @@ const PinnedFace = memo(function PinnedFace({
     facts.status,
     facts.label,
     unread ? t("mobile.chats.unreadLabel", { count: r.unread }) : null,
-    facts.mention ? t("shell.unreadMentions", { count: facts.badge }) : null,
+    facts.mention && r.kind === "channel" ? t("shell.unreadForYou", { count: facts.badge }) : null,
   ]
     .filter(Boolean)
     .join(", ");

@@ -76,6 +76,7 @@ export function PickList<O extends PickRow>({
                 <GroupedRow
                   key={o.value}
                   label={o.label}
+                  labelLines={0}
                   {...(o.description ? { status: o.description, subLines: o.subLines ?? 2 } : {})}
                   {...(o.below ? { belowText: o.below } : {})}
                   {...(o.hint ? { hint: { name: t("common.about", { label: o.label }), text: o.hint } } : {})}

@@ -2,10 +2,7 @@ import type { ApiClient, Issue } from "@agenteschat/client";
 import { ADA_ID, type FakeState, LODI_ID, NOW, ORG_ID, seedDm, withRightHand } from "../../test/fake-api";
 import { lineOf } from "./open-page";
 
-/**
- * Made-up task titles for a reply's buttons to the pages it sent on the outside chat, in the web's stories and the
- * phone's pictures.
- */
+/** Made-up task titles for a reply's buttons to the pages it sent on the outside chat. */
 export const VIEW_TASK_TITLE = {
   long: "Move the billing emails to the new template and check every language before Friday's release",
   // Past what a button shows on a phone, with a path no space breaks.

@@ -3,7 +3,7 @@ import { ApiError, useAuthConfig, useConfirmDevice, useDenyDevice, useMachineDev
 import { workspaceLabel, workspaceNotes } from "@agenteschat/client/lib/deletion";
 import { joinLends, lendsInternet, shareInternetHint } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { computerKind, formatUserCode, locationText } from "@agenteschat/client/lib/machines";
+import { computerShape, formatUserCode, locationText } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
   Alert,
@@ -263,7 +263,7 @@ export function ConnectPage({ code }: { code: string }) {
           {/* As a computer's row in the list: its face and name on one line, the facts under them at full width. */}
           <div className="connect-page__computer ac-mediarow">
             <span className="machine-row__pic ac-mediarow__face">
-              <ComputerPortrait kind={computerKind(request.os)} state="online" />
+              <ComputerPortrait kind={computerShape(request)} state="online" />
             </span>
             <span className="ac-mediarow__head">
               <b className="machine-row__name">{request.name}</b>

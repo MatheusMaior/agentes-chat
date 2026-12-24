@@ -11,7 +11,7 @@ import {
   useRunApprovalNow,
 } from "@agenteschat/client";
 import { approveAllByAgent } from "@agenteschat/client/lib/approval-card";
-import { aheadPhase } from "@agenteschat/client/lib/approval-kind";
+import { aheadPhase, approvalAction } from "@agenteschat/client/lib/approval-kind";
 import {
   type ApprovalChangeKind,
   type ApprovalWarning,
@@ -58,22 +58,6 @@ import { approvalRisk, approvalTable, approveAlwaysToast } from "./logic";
  * as chips, and its one warning. Nothing counts down on an approval. The chat's card and the request's screen draw
  * the same pieces.
  */
-
-const TRAIT_ICON = {
-  production: "globe",
-  irreversible: "x",
-  reversible: "undo",
-  external: "send",
-  unsent: "archive",
-  deletable: "undo",
-} as const;
-
-/**
- * A trait's words. What leaves a personal workspace (ADR 0159) leaves its person's workspace, not a company: the one
- * trait with a personal sibling.
- */
-export const traitKey = (trait: keyof typeof TRAIT_ICON, personal: boolean) =>
-  trait === "external" && personal ? "mobile.approval.trait.externalPersonal" : `mobile.approval.trait.${trait}`;
 
 /**
  * The action in words, as the web says it: an email's ("Salvar um rascunho de resposta para…"), a tool run by
@@ -206,6 +190,22 @@ export function useApproveAlwaysWith(onApproved?: (ids: string[]) => void) {
 }
 
 /**
+ * The words of a request's two buttons: a switch the agent asks to have turned on (`request_permission`) is Allow and
+ * Not now, as on the web.
+ */
+export function decisionLabels(t: TFunction, a: Approval, high: boolean) {
+  if (a.tool === "request_permission") return { label: t("approval.allow"), refuseLabel: t("approval.notNow") };
+  return {
+    label: high
+      ? t("mobile.approval.hold")
+      : approvalAction(a) === "draft"
+        ? t("approval.approve.draft")
+        : t("mobile.approval.approve"),
+    refuseLabel: t("mobile.approval.refuse"),
+  };
+}
+
+/**
  * "Recusar" from a card or the request's sheet: the system's alert asks once, with the reason as an optional
  * field and Recusar in red; Cancelar leaves everything as it was (no mode of the sheet). Where the platform's
  * alerts take no text (Android), the request's sheet opens on its refusing step instead. A firm tap when it goes
@@ -236,6 +236,8 @@ export function useRefuseApproval(a: Approval, onRefused?: () => void) {
       },
     );
   const refuse = () => {
+    // A switch it asked to have turned on is left off at once: Not now has nothing to explain.
+    if (a.tool === "request_permission") return send("");
     if (Platform.OS !== "ios") {
       router.push(`/approval/${a.id}?mode=refuse`);
       return;
@@ -320,7 +322,7 @@ export function ApprovalMark({
 export function useApprovalWhere(a: Approval, title = ""): { card: string | null; marked: boolean; target: string } {
   const { t } = useTranslation();
   const source = useApprovalSource(a);
-  if (a.tool === "request_public_link") {
+  if (a.tool === "request_public_link" || (a.tool === "request_permission" && a.status === "pending")) {
     const detail = approvalDetail(a, { t, title });
     return { card: detail, marked: false, target: detail };
   }

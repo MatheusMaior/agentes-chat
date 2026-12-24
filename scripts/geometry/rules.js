@@ -149,7 +149,7 @@
   };
   /**
    * What the eye reads as the content of a box: its words, its icons, and anything with a surface of its own (a key cap,
-   * a count). An icon stands in the kit's square, so it counts as that, except a ✕ whose plate shows only on hover: that
+   * a count, a face's gradient). An icon stands in the kit's square, so it counts as that, except a ✕ whose plate shows only on hover: that
    * one counts as what it draws.
    */
   const contentRect = (box) => {
@@ -178,6 +178,8 @@
         tag === "img" ||
         tag === "canvas" ||
         !node.childNodes.length ||
+        // A person's face is its gradient plate (`background-image`), not the initials centred in it.
+        style(node).backgroundImage !== "none" ||
         (hasSurface(style(node)) && !node.matches("[class*='remove']"))
       ) {
         rects.push(node.getBoundingClientRect());
@@ -358,7 +360,7 @@
    * the moment, so the probe joins its line instead of becoming an item of its own. With `end`, the line it ends on,
    * by a probe before its last letter.
    */
-  const capsAt = (text, also, end = false) => {
+  const probeAt = (text, also, end = false) => {
     const at = text.data.search(end ? /\S\s*$/ : /\S/);
     if (at < 0) return null;
     const host = layoutParent(text);
@@ -382,6 +384,32 @@
       wrap.remove();
     }
     return caps;
+  };
+  /** What sets where a letter's box stands on its baseline, and its capitals' height. */
+  const TYPE = ["font-family", "font-size", "font-weight", "font-style", "font-stretch", "font-size-adjust"];
+  const capsOfType = new Map();
+  /**
+   * `probeAt`'s answer. A letter's box stands on the baseline as every letter's of its type and height does, so one
+   * probe a type tells them all by their boxes: each probe lays the whole page out again. Not while a font is loading,
+   * when the words are drawn in another's (the set's own `status` says loading for a while after it has them all).
+   */
+  const capsAt = (text, end = false) => {
+    const at = text.data.search(end ? /\S\s*$/ : /\S/);
+    if (at < 0) return null;
+    const letter = document.createRange();
+    letter.setStart(text, at);
+    letter.setEnd(text, at + 1);
+    const box = letter.getClientRects()[0];
+    if (!box || [...document.fonts].some((f) => f.status === "loading")) return probeAt(text, null, end);
+    const s = style(text.parentElement);
+    const type = [...TYPE.map((p) => s.getPropertyValue(p)), box.height.toFixed(2)].join("|");
+    let caps = capsOfType.get(type);
+    if (!caps) {
+      const { base, mid, top } = probeAt(text, null, end);
+      caps = { base: base - box.top, mid: mid - box.top, top: top - box.top };
+      capsOfType.set(type, caps);
+    }
+    return { base: box.top + caps.base, mid: box.top + caps.mid, top: box.top + caps.top };
   };
   /** The capitals' middle of the line an inline box sits on, by a probe right after it, in its parent's type. */
   const capsAfter = (el) => {
@@ -630,6 +658,67 @@
     return found;
   };
   /**
+   * How far past its box each side of `n` a ring may reach before a box cuts it for good, nearest box first. A side on
+   * the window's edge, or with more to scroll to, cuts nothing: a scroller moves the control off that edge, so no box
+   * around it cuts the ring there either (a page's column inside the window's).
+   */
+  const roomOf = (n) => {
+    const a = n.getBoundingClientRect();
+    const scrolls = { top: false, bottom: false, left: false, right: false };
+    return clipsOf(n).map(({ box, edges: e, x, y, more }) => {
+      for (const side of Object.keys(scrolls)) scrolls[side] ||= more[side];
+      const sides = [
+        ["top", y && e.top > 0.5, a.top - e.top],
+        ["bottom", y && e.bottom < innerHeight - 0.5, e.bottom - a.bottom],
+        ["left", x && e.left > 0.5, a.left - e.left],
+        ["right", x && e.right < innerWidth - 0.5, e.right - a.right],
+      ];
+      return { box, room: sides.filter(([side, clips, px]) => clips && !scrolls[side] && px >= -0.5) };
+    });
+  };
+  /** More than any ring reaches past its box (the kit's, 6px at most; `focusring` throws on a longer one). */
+  const RING_ROOM = 8;
+  /** The looks `focusring` has focused a control of in this tab, at each width (a sheet may draw another ring there). */
+  const looked = new Set();
+  /**
+   * The boxes a focus inside them can draw a ring on, read from the sheets: a rule with `:focus-within`, or with a focus
+   * in its `:has()`, that sets an outline or a shadow on the box, or on it or a box around it a custom property some ring
+   * is drawn with. Each is read as if every box had the focus, its `:not(…focus…)` as true: it takes in too much at most.
+   */
+  const focusRules = new WeakMap();
+  const NOT = /:not\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)/g;
+  const readFocusRules = (list, found) => {
+    for (const r of list) {
+      const inner = r.styleSheet ?? r;
+      if (inner.cssRules) readFocusRules(inner.cssRules, found);
+      if (!(r instanceof CSSStyleRule)) continue;
+      const sets = r.style.cssText;
+      for (const [ring] of sets.matchAll(/(?<=^|; )(outline|box-shadow|--)[^;]*/g))
+        for (const [name] of ring.matchAll(/(?<=var\()--[\w-]+/g)) found.drawnWith.add(name);
+      if (!/:focus-within|:has\(.*:focus/s.test(r.selectorText)) continue;
+      // In a rule nested in another, `&` stands for that one: read as any box.
+      const box = r.selectorText.includes("&")
+        ? "*"
+        : r.selectorText
+            .replace(NOT, (m) => (m.includes(":focus") ? ":where(*)" : m))
+            .replace(/:focus(-within|-visible)?/g, ":where(*)");
+      if (/(^|; )(outline|box-shadow|all\b)/.test(sets)) found.rings.push(box);
+      for (const [name] of sets.matchAll(/(?<=^|; )--[\w-]+/g)) found.names.push([name, box]);
+    }
+    return found;
+  };
+  const ringHosts = () => {
+    const read = [...document.styleSheets].map((sheet) => {
+      if (!focusRules.has(sheet))
+        focusRules.set(sheet, readFocusRules(sheet.cssRules, { rings: [], names: [], drawnWith: new Set() }));
+      return focusRules.get(sheet);
+    });
+    const rings = `:is(${read.flatMap((f) => f.rings).join(",")})`;
+    const names = read.flatMap((f) => f.names).filter(([name]) => read.some((f) => f.drawnWith.has(name)));
+    const around = `:is(${names.map(([, box]) => box).join(",")})`;
+    return (p) => p.matches(rings) || p.closest(around) !== null;
+  };
+  /**
    * The pointer, read from the sheets: a page can't hover or press a box itself. Each rule that holds `:hover` or
    * `:active` is copied once, right after itself, with a class in its place (a class weighs what a pseudo-class does),
    * so a box given the class, with the boxes around it, looks as under the pointer or held down.
@@ -667,6 +756,9 @@
     };
     for (const sheet of document.styleSheets) visit(sheet);
   };
+
+  /** The selectors `cardbleed` looks for, by the sheet they are in. */
+  const cardPadParts = new WeakMap();
 
   const rules = {
     edge(out) {
@@ -1234,9 +1326,9 @@
         }
       }
     },
-    /** A bubble's status fits its body. Its hover clock fits the row even before it fades in. */
+    /** A bubble's status and the time in it fit their box. Its hover clock fits the row even before it fades in. */
     stampout(out) {
-      for (const stamp of document.querySelectorAll(".ac-msg__stamp, .ac-msg__bubble-time")) {
+      for (const stamp of document.querySelectorAll(".ac-msg__stamp, .ac-msg__bubble-time, .ac-msg__in-time")) {
         const s = stamp.getBoundingClientRect();
         if (!s.width || !s.height) continue;
         const b = stamp.parentElement.getBoundingClientRect();
@@ -1252,9 +1344,9 @@
           });
       }
     },
-    /** Even when revealed on hover, the clock in the opposite margin must clear the words. */
+    /** The time in a bubble, and the clock in the opposite margin even when revealed on hover, clear the words. */
     stampover(out) {
-      for (const stamp of document.querySelectorAll(".ac-msg__stamp, .ac-msg__bubble-time")) {
+      for (const stamp of document.querySelectorAll(".ac-msg__stamp, .ac-msg__bubble-time, .ac-msg__in-time")) {
         if (style(stamp).position !== "absolute") continue;
         const s = stamp.getBoundingClientRect();
         if (!s.width || !s.height) continue;
@@ -1319,16 +1411,21 @@
       }
     },
     /**
-     * A badge on a face never hangs past the foot of its conversation's row: a long list's rows contain their paint
-     * (`content-visibility: auto`), which cuts what leaves a row's box, as it cut a bubble face's badge under the last
-     * bubble. A row skipped before its first frame has nothing laid out in it yet: nothing a person sees.
+     * A face beside a bubble and its badge never leave their conversation's row, at its foot or over its top: a long
+     * list's rows contain their paint (`content-visibility: auto`), which cuts what leaves a row's box, as it cut a
+     * face's badge under the last bubble and its top while the name alone was the row. A row skipped before its first
+     * frame has nothing laid out in it yet: nothing a person sees.
      */
     rowbadge(out) {
-      for (const badge of document.querySelectorAll(".channel__messages > .ac-msg .ac-avatar__badge")) {
-        if (!seen(badge) || !badge.checkVisibility({ contentVisibilityAuto: true })) continue;
-        const row = badge.closest(".channel__messages > .ac-msg");
-        const px = badge.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom;
-        if (px > 0.5) out.push({ rule: "rowbadge", node: badge, el: sig(badge), box: sig(row), px: +px.toFixed(1) });
+      for (const part of document.querySelectorAll(
+        ".channel__messages > .ac-msg :is(.ac-avatar__badge, .ac-msg__bubble-face)",
+      )) {
+        if (!seen(part) || !part.checkVisibility({ contentVisibilityAuto: true })) continue;
+        const row = part.closest(".channel__messages > .ac-msg");
+        const p = part.getBoundingClientRect();
+        const r = row.getBoundingClientRect();
+        const px = Math.max(p.bottom - r.bottom, r.top - p.top);
+        if (px > 0.5) out.push({ rule: "rowbadge", node: part, el: sig(part), box: sig(row), px: +px.toFixed(1) });
       }
     },
     /**
@@ -1604,7 +1701,7 @@
         );
         const gap = el.getBoundingClientRect().left - end;
         if (gap < -0.5 || gap > 16.5) continue;
-        const a = capsAt(before, null, true);
+        const a = capsAt(before, true);
         const b = capsAt(own);
         if (!a || !b) continue;
         const px = b.base - a.base;
@@ -1651,7 +1748,8 @@
         // A row that wrapped puts its words under the lead, not beside it: no line to share.
         const first = textRects(text)[0];
         if (!first || Math.min(first.bottom, box.bottom) <= Math.max(first.top, box.top)) continue;
-        const caps = capsAt(text, () => mark.getBoundingClientRect());
+        if (Math.abs((box.top + box.bottom) / 2 - (capsAt(text)?.mid ?? 0)) <= 1) continue;
+        const caps = probeAt(text, () => mark.getBoundingClientRect());
         // The probe moved the lead (a line that fit exactly and wrapped): this layout can't be measured this way.
         if (!caps || Math.abs(caps.beside.top - box.top) > 0.5) continue;
         const px = (box.top + box.bottom) / 2 - caps.mid;
@@ -1702,7 +1800,8 @@
           for (let n = walker.nextNode(); n; n = walker.nextNode())
             if (n.textContent.trim() && !glyph.contains(n) && seen(n.parentElement)) lines.push(...textRects(n));
           if (lineCount(lines) === 1 && lines.some((t) => sameLine(t, box))) {
-            caps = capsAt(before, () => glyph.getBoundingClientRect());
+            if (Math.abs((box.top + box.bottom) / 2 - (capsAt(before)?.mid ?? 0)) <= 1) continue;
+            caps = probeAt(before, () => glyph.getBoundingClientRect());
             // As for a lead: the probe moved the glyph, so this layout can't be measured this way.
             if (caps && Math.abs(caps.beside.top - box.top) > 0.5) continue;
           }
@@ -1849,8 +1948,9 @@
       }
     },
     /**
-     * A ring (an inset shadow, an outline, a border on both sides of a corner) whose corner meets the rounded inside
-     * corner of the box clipping it is rounded as much, or the clip cuts it there. A row filled at rest (selected,
+     * A ring (an inset shadow, an outline, a border on both sides of a corner, a masked line like an agent's aura) whose
+     * corner meets the rounded inside corner of the box clipping it is rounded exactly as much: less and the clip cuts
+     * it there, more and it curves off the corner, leaving what the box shows past it. A row filled at rest (selected,
      * current) inside a rounded box, clear of its edges, has rounded corners of its own.
      */
     corner(out) {
@@ -1863,7 +1963,10 @@
       for (const el of document.body.querySelectorAll("*")) {
         if (!seen(el) || el.closest("svg")) continue;
         const s = style(el);
-        const ringed = s.boxShadow.includes("inset") || (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0);
+        const ringed =
+          s.boxShadow.includes("inset") ||
+          (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) ||
+          (s.maskImage !== "none" && /exclude|xor/.test(s.maskComposite || s.webkitMaskComposite || ""));
         const lined = (side) => parseFloat(s[`border${side}Width`]) > 0 && s[`border${side}Style`] !== "none";
         const rung = CORNERS.filter(([, v, h]) => ringed || (lined(v) && lined(h)));
         const clip = rung.length ? clipperOf(el) : null;
@@ -1882,7 +1985,7 @@
             const want = parseFloat(cs[`border${name}Radius`]) - parseFloat(cs[`border${v}Width`]);
             if (!(want > 0.5) || Math.abs(at[v] - edge[v]) > 1 || Math.abs(at[h] - edge[h]) > 1) continue;
             const own = parseFloat(s[`border${name}Radius`]);
-            if (own < want - 0.5)
+            if (Math.abs(own - want) > 0.5)
               out.push({ rule: "corner", node: el, el: sig(el), box: sig(clip), side: name, px: own, want });
           }
         }
@@ -1976,7 +2079,6 @@
      * by its plate, as the kit puts one at a row's edge: its icon and words then stand on the side.
      */
     pagetop(out) {
-      const want = { Top: lengthOf("--page-top"), Left: lengthOf("--page-x") };
       const roots = [
         ...document.querySelectorAll(".shell__main > .page:not(.agp),.settings,.wiki__center,.cal-page__header"),
       ].map((root) => [root, ["Top", "Left"]]);
@@ -1985,6 +2087,8 @@
         if (nav && seen(nav) && body.getBoundingClientRect().top < nav.getBoundingClientRect().bottom)
           roots.push([body, ["Top"]]);
       }
+      if (!roots.length) return;
+      const want = { Top: lengthOf("--page-top"), Left: lengthOf("--page-x") };
       for (const [root, sides] of roots) {
         if (!seen(root)) continue;
         const line = firstLine(root);
@@ -2480,7 +2584,9 @@
     },
     /**
      * A call tile's camera or sky (a canvas, a video) is the tile's size: a canvas drawn for another shape (a square on
-     * a narrow stage) that sizes its box by its own pixels keeps that shape in a wider tile, its picture cropped.
+     * a narrow stage) that sizes its box by its own pixels keeps that shape in a wider tile, its picture cropped. An
+     * agent's screen keeps its own shape and covers the tile: smaller than it, it leaves dark bars. The stage's main
+     * tile gives a shared screen its whole shape, whatever the name under it, and room to be seen over tall captions.
      */
     tilefill(out) {
       for (const box of document.querySelectorAll(".ac-call-tile__video, .ac-call-tile__backdrop")) {
@@ -2490,6 +2596,65 @@
           const r = el.getBoundingClientRect();
           if (Math.abs(r.width - b.width) > 1 || Math.abs(r.height - b.height) > 1)
             out.push({ rule: "tilefill", node: el, el: sig(el), box: sig(box), px: +(r.height - b.height).toFixed(1) });
+        }
+      }
+      for (const box of document.querySelectorAll(".call-agent-screen")) {
+        const el = box.querySelector(".dsk-screen");
+        if (!el || !seen(el)) continue;
+        const b = box.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        const px = Math.min(r.width - b.width, r.height - b.height);
+        if (px < -1) out.push({ rule: "tilefill", node: el, el: sig(el), box: sig(box), px: +px.toFixed(1) });
+      }
+      for (const slot of document.querySelectorAll(".call-tile-slot[data-main][data-sharing]")) {
+        const box = slot.querySelector(".ac-call-tile__video");
+        const shape = Number.parseFloat(slot.style.getPropertyValue("--screen-shape"));
+        if (!box || !shape || !seen(slot)) continue;
+        const r = box.getBoundingClientRect();
+        const px = Math.min(r.height - r.width / shape, r.height - 48);
+        if (px < -2) out.push({ rule: "tilefill", node: slot, el: sig(slot), box: sig(box), px: +px.toFixed(1) });
+      }
+    },
+    /**
+     * Rule 30: what scrolls inside a column whose thumb is clear (`scroll-column` in layout.css) has a clear one too. The
+     * color doesn't inherit there, so a box in neither list of names (layout.css, the kit's components.css) shows its
+     * thumb while the column hides its own.
+     */
+    scrollthumb(out) {
+      const thumb = (el) => style(el).getPropertyValue("--scroll-thumb");
+      const columns = [...document.querySelectorAll("body *")].filter(
+        (el) => style(el).containerName.split(" ").includes("scroll-column") && thumb(el) === "transparent",
+      );
+      const scrolls = (s) =>
+        s.scrollbarWidth !== "none" && [s.overflowX, s.overflowY].some((o) => o === "auto" || o === "scroll");
+      const found = new Map();
+      for (const column of columns)
+        for (const el of column.querySelectorAll("*"))
+          if (scrolls(style(el)) && thumb(el) !== "transparent") found.set(el, column);
+      for (const [el, column] of found) out.push({ rule: "scrollthumb", node: el, el: sig(el), box: sig(column) });
+    },
+    /**
+     * A call's tiles stand in rows centred in their box within 1 px, the last one too: fewer tiles than the row above
+     * them stand under its middle, never under its start.
+     */
+    tilerow(out) {
+      for (const box of document.querySelectorAll(".call-grid[data-fit], .call-mini__tiles")) {
+        if (!seen(box)) continue;
+        const b = box.getBoundingClientRect();
+        const rows = new Map();
+        for (const tile of box.children) {
+          const r = tile.getBoundingClientRect();
+          const row = rows.get(Math.round(r.top)) ?? { left: r.left, right: r.right, tile };
+          rows.set(Math.round(r.top), {
+            ...row,
+            left: Math.min(row.left, r.left),
+            right: Math.max(row.right, r.right),
+          });
+        }
+        for (const { left, right, tile } of rows.values()) {
+          const px = (left + right) / 2 - (b.left + box.clientLeft + box.clientWidth / 2);
+          if (Math.abs(px) > 1)
+            out.push({ rule: "tilerow", node: tile, el: sig(tile), box: sig(box), px: +px.toFixed(1) });
         }
       }
     },
@@ -2521,6 +2686,16 @@
      * action: it stays beside its title. The fix is the kit's `.ac-actline`, which puts the actions under the words.
      */
     squeeze(out) {
+      // A docked request is itself one button. Its "View" still has to yield to the action's words, even if
+      // only one word would wrap. The control check below deliberately skips words inside buttons.
+      for (const row of document.querySelectorAll(".rq-stub")) {
+        const what = row.querySelector(".rq-stub__what");
+        const view = row.querySelector(".rq-stub__where");
+        if (!what || !view || !seen(what)) continue;
+        const lines = lineCount(textRects(what));
+        if (lines > 1 && sameLine(what.getBoundingClientRect(), view.getBoundingClientRect()))
+          out.push({ rule: "squeeze", node: what, el: sig(what), box: sig(row), lines, text: words(what) });
+      }
       const ACT =
         "button,[role=button],a.ac-btn,a[class*='btn'],select,[role=switch],[role=combobox],[role=menuitem],[role=tab],input[type=checkbox],input[type=radio]";
       // A close, and the ⋯ the kit keeps beside it (`.ac-details__close`), stay beside the title by design.
@@ -2865,6 +3040,20 @@
       }
     },
     /**
+     * An ⓘ follows its label's last word (`.ac-hintline`), never a line of its own under the label: a label a page's
+     * sheet makes a block or a flex box takes the line's whole width and leaves the ⓘ alone under it.
+     */
+    hintalone(out) {
+      for (const hint of document.querySelectorAll(".ac-hintline > .ac-hint")) {
+        const line = hint.parentElement;
+        const label = line.firstElementChild;
+        if (label === hint || !seen(hint) || !seen(label)) continue;
+        const h = hint.getBoundingClientRect();
+        if ((h.top + h.bottom) / 2 > label.getBoundingClientRect().bottom)
+          out.push({ rule: "hintalone", node: hint, el: sig(label), box: sig(line), text: words(label) });
+      }
+    },
+    /**
      * The working line's own controls (the globe, Ver, the stop) end it at its end from the first frame: one beside
      * words that grow nothing would jump to the end once the time comes in before it.
      */
@@ -3019,7 +3208,7 @@
      * stops at that box's edge, which shows.
      */
     bleed(out) {
-      const room = lengthOf("--page-x");
+      let room = null;
       for (const strip of document.querySelectorAll(".shell__main *")) {
         const s = style(strip);
         if (!/^(auto|scroll)$/.test(s.overflowX) || strip.scrollWidth <= strip.clientWidth + 1) continue;
@@ -3036,6 +3225,7 @@
         const box = edges(frame);
         const r = strip.getBoundingClientRect();
         const short = { left: r.left - box.left, right: box.right - r.right };
+        room ??= lengthOf("--page-x");
         const sides = ["left", "right"].filter(
           (side) => Math.abs(box[side] - area[side]) <= 0.5 && short[side] > 0.5 && short[side] <= room + 0.5,
         );
@@ -3393,6 +3583,38 @@
       }
     },
     /**
+     * The docked column's header ends where the conversation's header beside it does, within 0.5px, so the lines under
+     * the two meet, before any script has measured either. Loading, what a conversation's header holds never makes it
+     * taller than a header's own least height, within 1px, or its line moves as the conversation comes.
+     */
+    headmeet(out) {
+      for (const head of document.querySelectorAll(".channel__skeleton > .channel__header:not(.thread-head)")) {
+        const px = seen(head) ? head.getBoundingClientRect().height - (parseFloat(style(head).minHeight) || 0) : 0;
+        if (px > 1) out.push({ rule: "headmeet", node: head, el: sig(head), px: +px.toFixed(1) });
+      }
+      for (const head of document.querySelectorAll(".shell__pages > .members-side > .side-col__head")) {
+        const pages = head.closest(".shell__pages");
+        const page = [...pages.querySelectorAll(":scope > .shell__main > .channel__header")].find(seen);
+        if (!page || !seen(head)) continue;
+        const px = head.getBoundingClientRect().bottom - page.getBoundingClientRect().bottom;
+        if (Math.abs(px) > 0.5)
+          out.push({ rule: "headmeet", node: head, el: sig(head), box: sig(page), px: +px.toFixed(1) });
+      }
+    },
+    /**
+     * Over a phone's whole screen, the least height of the details' header is a page's header there (56), or the height it
+     * sets for itself (`--side-head-h`). Words that wrap may still grow it. Phone widths only (`PHONE_ONLY` in check.ts).
+     */
+    sidehead(out) {
+      if (innerWidth >= 640) return;
+      for (const head of document.querySelectorAll(".side-col__head")) {
+        if (!seen(head)) continue;
+        const own = parseFloat(style(head).getPropertyValue("--side-head-h")) || 56;
+        const px = parseFloat(style(head).minHeight) - own;
+        if (px) out.push({ rule: "sidehead", node: head, el: sig(head), px: +px.toFixed(1) });
+      }
+    },
+    /**
      * Rule 8: an icon button in a header (a `header`, the sidebar's top, a dialog's or a details' head) shows its plate
      * under the pointer and held down, and a toggle (`aria-pressed`) keeps it while on: each looked at off and on,
      * whichever the screen caught. A plate is a painted box, or a painted `::before` or `::after` over the whole box (a
@@ -3486,22 +3708,24 @@
      * dialog's body sets `--card-pad`: anywhere else the reach is lost and the part sits off its box's padding.
      */
     cardbleed(out) {
-      const selectors = [];
-      const walk = (list) => {
+      const walk = (list, selectors) => {
         for (const r of list) {
-          if (r.cssRules && !(r instanceof CSSStyleRule)) walk(r.cssRules);
+          if (r.cssRules && !(r instanceof CSSStyleRule)) walk(r.cssRules, selectors);
           else if (r instanceof CSSStyleRule) {
             const t = r.style.cssText;
             if (/(margin|inset|left|right)[^;]*-1\s*\*\s*var\(--card-pad/.test(t)) selectors.push(r.selectorText);
-            if (r.cssRules?.length) walk(r.cssRules);
+            if (r.cssRules?.length) walk(r.cssRules, selectors);
           }
         }
+        return selectors;
       };
-      for (const sheet of document.styleSheets) {
+      // Each sheet read once: the app's holds thousands of rules, the same ones on every screen.
+      const selectors = [...document.styleSheets].flatMap((sheet) => {
         try {
-          walk(sheet.cssRules);
+          if (!cardPadParts.has(sheet)) cardPadParts.set(sheet, walk(sheet.cssRules, []));
         } catch {}
-      }
+        return cardPadParts.get(sheet) ?? [];
+      });
       const HOST = ".ac-card,.ac-dialog__body,.ac-details__body,[style*='--card-pad']";
       for (const sel of selectors) {
         let found;
@@ -3815,10 +4039,33 @@
       document.activeElement?.blur?.();
       const PSEUDO = ["::before", "::after"];
       // What a person can't reach is out: a box hidden from assistive tech (a decoration, the page behind a modal).
-      const controls = [...document.body.querySelectorAll(FOCUSABLE)].filter(
+      const reachable = [...document.body.querySelectorAll(FOCUSABLE)].filter(
         (el) =>
-          seen(el) && !el.closest("svg, [aria-hidden='true']") && el.checkVisibility({ contentVisibilityAuto: true }),
+          seen(el) &&
+          !el.matches(":disabled") &&
+          !el.closest("svg, [aria-hidden='true'], [inert]") &&
+          el.checkVisibility({ contentVisibilityAuto: true }),
       );
+      // Only what a ring could reach an edge from takes the focus, each focus costing the page a style recalculation: a
+      // control near an edge itself, or in a box near one that a focus inside it can draw a ring on. And the first
+      // control of each look wherever it stands, so a ring longer than `RING_ROOM` stops the check even where no such
+      // control is near an edge. A control that reaches an edge only once focused is seen on that first one alone.
+      const near = new Map();
+      const isNear = (n) => {
+        if (!near.has(n)) {
+          const px = roomOf(n).flatMap(({ room }) => room.map(([, , left]) => left));
+          near.set(n, Math.min(...px) < RING_ROOM);
+        }
+        return near.get(n);
+      };
+      const isHost = ringHosts();
+      const inHost = (p) => p && p !== document.body && ((isNear(p) && isHost(p)) || inHost(p.parentElement));
+      const controls = reachable.filter((el) => {
+        const look = `${innerWidth} ${sig(el)}`;
+        const first = !looked.has(look);
+        looked.add(look);
+        return first || isNear(el) || inHost(el.parentElement);
+      });
       // Each box's rings at rest, with nothing focused: a ring the focus draws is one that differs from it.
       const rest = new Map();
       for (const el of controls)
@@ -3852,27 +4099,11 @@
             if (ringLook(s) !== at) add(el, s);
           }
           for (const [n, reach] of rings) {
-            if (!Object.values(reach).some((v) => v > 0.5)) continue;
-            const a = n.getBoundingClientRect();
-            // A scroller with more to scroll to on a side moves the control off that edge, so no box around it cuts
-            // the ring there for good either (a page's column inside the window's).
-            const scrolls = { top: false, bottom: false, left: false, right: false };
-            for (const { box, edges: e, x, y, more } of clipsOf(n)) {
-              for (const side of Object.keys(scrolls)) scrolls[side] ||= more[side];
-              const cuts = [
-                ["top", y && e.top > 0.5 && !scrolls.top && a.top >= e.top - 0.5, e.top - a.top + reach.top],
-                [
-                  "bottom",
-                  y && e.bottom < innerHeight - 0.5 && !scrolls.bottom && a.bottom <= e.bottom + 0.5,
-                  a.bottom + reach.bottom - e.bottom,
-                ],
-                ["left", x && e.left > 0.5 && !scrolls.left && a.left >= e.left - 0.5, e.left - a.left + reach.left],
-                [
-                  "right",
-                  x && e.right < innerWidth - 0.5 && !scrolls.right && a.right <= e.right + 0.5,
-                  a.right + reach.right - e.right,
-                ],
-              ].filter(([, on, px]) => on && px > 0.5);
+            const longest = Math.max(...Object.values(reach));
+            if (longest > RING_ROOM) throw new Error(`${sig(n)} has a ${longest}px focus ring: raise RING_ROOM to it`);
+            if (longest <= 0.5) continue;
+            for (const { box, room } of roomOf(n)) {
+              const cuts = room.map(([side, , px]) => [side, reach[side] - px]).filter(([, px]) => px > 0.5);
               if (!cuts.length) continue;
               out.push({
                 rule: "focusring",
@@ -3880,7 +4111,7 @@
                 el: sig(n),
                 box: sig(box),
                 side: cuts.map(([side]) => side).join(" "),
-                px: +Math.max(...cuts.map(([, , px]) => px)).toFixed(1),
+                px: +Math.max(...cuts.map(([, px]) => px)).toFixed(1),
                 text: words(el),
               });
               break;
@@ -3895,17 +4126,20 @@
   };
 
   /**
-   * With everything rendered: a box skipped by `content-visibility: auto` (a conversation's rows) has its placeholder
-   * size in one layout and its own in another, which no CSS order explains.
-   */
-  /**
    * A picture's own size (an image, a video, a canvas) waits on its file decoding, so the two tabs can catch it at
    * different moments: it is never a tie between two sheets, and `cascadeorder` leaves it out.
    */
   const LOADED = "img,image,video,canvas,iframe,object,embed";
   const orderValue = (el, s, p) =>
     (p === "width" || p === "height") && el.matches(LOADED) ? "" : s.getPropertyValue(p);
+  /**
+   * With everything rendered: a box skipped by `content-visibility: auto` (a conversation's rows) has its placeholder
+   * size in one layout and its own in another, which no CSS order explains. Left as it is where nothing is skipped: the
+   * pin restyles the whole page, on and off.
+   */
   const rendered = (measure) => {
+    if ([...document.body.querySelectorAll("*")].every((el) => style(el).contentVisibility === "visible"))
+      return measure();
     const pin = document.createElement("style");
     pin.textContent = "*{content-visibility:visible!important}";
     document.head.append(pin);
@@ -3933,11 +4167,12 @@
       }
       await document.fonts.ready;
     },
-    detect() {
+    /** What the rules find, or the rules named. */
+    detect(names = Object.keys(rules)) {
       stackToolbars();
       seenOf = new Map();
       const out = [];
-      for (const rule of Object.values(rules)) rule(out);
+      for (const name of names) rules[name](out);
       return out.map(({ node, ...f }) => (kitOnly(f.el) && kitOnly(f.box) && node ? { ...f, at: placeOf(node) } : f));
     },
     /**

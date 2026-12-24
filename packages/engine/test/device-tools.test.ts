@@ -831,6 +831,8 @@ describe("waiting for a device", () => {
     expect((await cardOf()).reason).toBe("asked");
     const [request] = await f.db.select().from(schema.deviceAccessRequests);
     expect(request).toMatchObject({ requesterUserId: f.owner.id, phoneId: w.phone.id, runId: run.id });
+    // The card carries the request its owner answers right there, in one click, and names who that is.
+    expect(await cardOf()).toMatchObject({ requestId: request?.id, device: { ownerUserId: w.sam.id } });
     // The phone being free answers nothing: the wait is for its owner.
     expect(
       await resumePhoneWaits({ db: f.db }, { id: w.mac.machineId, orgId: f.org.id }, [{ ...w.phone, holder: null }]),
@@ -844,6 +846,23 @@ describe("waiting for a device", () => {
     const [done] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
     expect(done?.status).toBe("done");
     expect((await cardOf()).state).toBe("allowed");
+  });
+
+  test("the owner's Allow on the card (once, for this work) lets the run go on by itself", async () => {
+    const w = await world({ reply: waitingReply as never });
+    const run = await runOf("@dev record the pixel");
+    const { requestId } = (await cardOf()) as { requestId: string };
+    // Nobody but its owner answers it.
+    await expect(decideDeviceAccess({ db: f.db }, f.owner.id, f.org.id, requestId, "once")).rejects.toThrow();
+    const decided = await decideDeviceAccess({ db: f.db }, w.sam.id, f.org.id, requestId, "once");
+    expect(await afterDeviceAccessDecided({ db: f.db }, f.org.id, decided, "Sam")).toBe(true);
+    await drainOutbox(f.db, f.handlers);
+    const [done] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
+    expect(done?.status).toBe("done");
+    expect((await cardOf()).state).toBe("allowed");
+    // Once: the phone's own rule stays as it was.
+    const [phone] = await f.db.select().from(schema.machinePhones).where(eq(schema.machinePhones.id, w.phone.id));
+    expect(phone?.audienceUserIds ?? []).not.toContain(f.owner.id);
   });
 
   test("from a confidential thread the owner is asked with none of the run's note: not in the request, not in their notification", async () => {

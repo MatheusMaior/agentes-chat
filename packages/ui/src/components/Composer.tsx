@@ -1372,6 +1372,8 @@ export function Composer({
                   icon={rec.phase === "rec" && !rec.hold ? "pause" : "mic"}
                   className="ac-composer__mic"
                   data-on={rec.phase === "rec" || rec.phase === "paused" || undefined}
+                  data-starting={rec.phase === "starting" || undefined}
+                  aria-busy={rec.phase === "starting" || undefined}
                   aria-label={micLabel}
                   title={micLabel}
                   {...rec.micProps}

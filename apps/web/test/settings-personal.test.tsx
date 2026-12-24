@@ -117,8 +117,8 @@ describe("a personal workspace's settings list", () => {
   test("the old address of AI accounts opens AI and usage, where the accounts and the keys are", async () => {
     await go(personal(), "settings/keys");
     expect(marked()).toBe("IA e uso");
-    expect(screen().getByRole("region", { name: "Contas" })).toBeTruthy();
-    expect(screen().getByRole("region", { name: "Chaves de API" })).toBeTruthy();
+    const accounts = screen().getByRole("region", { name: "Contas" });
+    expect(accounts.textContent).toContain("Chave de API");
     // Connectors and Skills are sections of their own: not on this page.
     expect(screen().queryByRole("heading", { level: 2, name: "Aplicativos" })).toBeNull();
     expect(screen().queryByRole("heading", { level: 2, name: "Skills" })).toBeNull();

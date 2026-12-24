@@ -2,7 +2,6 @@ import { LONG_MESSAGE, shownWhole } from "@agenteschat/client/lib/message-length
 import { Icon } from "@agenteschat/ui";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useChannelActions } from "@/components/channel-actions";
 import { useOrg } from "@/components/org-context";
 import { useOverflows } from "@/hooks/useOverflows";
 import { useReveal } from "@/hooks/useReveal";
@@ -28,7 +27,6 @@ export function ClippedBody({
   children: (className: string, lead?: string) => ReactNode;
 }) {
   const { t } = useTranslation();
-  const actions = useChannelActions();
   const fullMessages = useOrg().org.chatPrefs?.fullMessages === true;
   const foot = useRef<HTMLDivElement>(null);
   const words = useRef<HTMLElement | null>(null);
@@ -54,7 +52,6 @@ export function ClippedBody({
             className="ac-link msg-clip__more"
             onClick={() => {
               reveal();
-              actions?.letGo?.();
               shownWhole.add(id);
               setOpen(true);
             }}

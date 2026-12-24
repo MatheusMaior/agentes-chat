@@ -2,7 +2,7 @@ import type { BrainSpeed } from "@agenteschat/client";
 import { SPEEDS } from "@agenteschat/client/lib/brain-advanced";
 import { autoContextLine, contextSize, isContextLimit } from "@agenteschat/client/lib/context-limits";
 import { AUTO } from "@agenteschat/client/lib/providers";
-import { cx, Icon, InfoHint, prefersReducedMotion, Radio, RadioGroup, Segmented, Switch } from "@agenteschat/ui";
+import { Icon, InfoHint, prefersReducedMotion, Radio, RadioGroup, Segmented, Switch } from "@agenteschat/ui";
 import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -13,8 +13,6 @@ import { useTranslation } from "react-i18next";
  */
 export function BrainLine({
   label,
-  mark,
-  inner = false,
   value,
   lead,
   onOpen,
@@ -25,10 +23,6 @@ export function BrainLine({
   disabled = false,
 }: {
   label: string;
-  /** Before the name: what the line stands for (an AI's mark in "Add account"). */
-  mark?: ReactNode;
-  /** Under a line that folds open: its name starts past that line's mark. */
-  inner?: boolean;
   /** Said at the line's end, before its chevron; none for a line that only leads somewhere. */
   value?: ReactNode;
   lead?: ReactNode;
@@ -45,16 +39,7 @@ export function BrainLine({
 }) {
   const body = (
     <>
-      {mark ? (
-        <span className="bd-line__k bd-line__k--mark">
-          <span className="bd-line__mark" aria-hidden="true">
-            {mark}
-          </span>
-          <span>{label}</span>
-        </span>
-      ) : (
-        <span className="bd-line__k">{label}</span>
-      )}
+      <span className="bd-line__k">{label}</span>
       <span className="bd-line__v">
         {lead}
         <span className="bd-line__text">{value}</span>
@@ -65,7 +50,7 @@ export function BrainLine({
   return (
     <button
       type="button"
-      className={cx("bd-line", inner && "bd-line--inner")}
+      className="bd-line"
       disabled={disabled}
       onClick={onOpen}
       {...(folds

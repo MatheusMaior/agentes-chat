@@ -7,6 +7,8 @@ type ClientVitalsDay = schema.ClientVitalsDay;
 
 const ms = z.number().min(0).max(600_000);
 const count = z.number().int().min(0).max(100_000);
+/** Timings of something that happens many times between two reports (a conversation opened), as they came. */
+const samples = z.array(ms).max(50);
 
 /**
  * One start of an app, step by step, so two builds can be compared: when its code began to run, its first frame,
@@ -58,6 +60,19 @@ export const ClientVitalsReport = z
       .optional()
       .openapi({ description: "Reads (GETs) in the 10 s after it came back to the front." }),
     reconnects: count.optional().openapi({ description: "Its realtime socket's reconnects since the last report." }),
+    chatOpenMs: samples.optional().openapi({
+      description: "Each conversation opened since the last report: from the click or tap to its messages drawn.",
+    }),
+    chatOpenFetchMs: samples
+      .optional()
+      .openapi({ description: "The same, for the opens that waited for the server (nothing kept to draw first)." }),
+    historyPageMs: samples
+      .optional()
+      .openapi({ description: "Each older page of a conversation read since the last report: asked to landed." }),
+    mediaFirstPaintMs: samples.optional().openapi({
+      description:
+        "Each picture or video in a conversation shown since the last report: its request to its first frame.",
+    }),
     startup: ClientStartup.optional().openapi({
       description:
         "Its last start, step by step (once per start). Summed up per platform, build and cold or warm start, and written to the server's log once a minute.",
@@ -148,19 +163,21 @@ export function createClientVitals(random = Math.random) {
       today.reports++;
       dayChanged = true;
       for (const measure of MEASURES) {
-        const value = report[measure];
-        if (value === undefined) continue;
-        const values = bucket.values[measure] ?? [];
-        bucket.values[measure] = values;
-        if (values.length < KEPT) values.push(value);
-        // Reservoir sampling: every value of the day has the same chance to be in the sample, however many came.
-        const kept = today.values[measure] ?? { n: 0, sample: [] };
-        today.values[measure] = kept;
-        kept.n++;
-        if (kept.sample.length < DAY_KEPT) kept.sample.push(value);
-        else {
-          const at = Math.floor(random() * kept.n);
-          if (at < DAY_KEPT) kept.sample[at] = value;
+        const said = report[measure];
+        if (said === undefined) continue;
+        for (const value of typeof said === "number" ? [said] : said) {
+          const values = bucket.values[measure] ?? [];
+          bucket.values[measure] = values;
+          if (values.length < KEPT) values.push(value);
+          // Reservoir sampling: every value of the day has the same chance to be in the sample, however many came.
+          const kept = today.values[measure] ?? { n: 0, sample: [] };
+          today.values[measure] = kept;
+          kept.n++;
+          if (kept.sample.length < DAY_KEPT) kept.sample.push(value);
+          else {
+            const at = Math.floor(random() * kept.n);
+            if (at < DAY_KEPT) kept.sample[at] = value;
+          }
         }
       }
     },

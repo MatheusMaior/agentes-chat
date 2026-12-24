@@ -67,6 +67,11 @@ export interface PairedBrowser {
   workspace: string;
   orgId: string;
   agents: BrowserAgent[];
+  /**
+   * Its owner made its code in the desktop app: they are signed in there and maybe not on the web, so the extension
+   * opens that app. Absent otherwise, and from a server older than this.
+   */
+  desktopApp?: boolean;
 }
 
 export const BROWSER_DEVICE_PATH = "/api/browser-devices";

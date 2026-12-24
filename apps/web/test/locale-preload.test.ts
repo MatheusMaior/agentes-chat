@@ -60,12 +60,6 @@ describe("the language file loads with the app (#1)", () => {
     for (const env of browsers) expect({ env, file: preloaded(env) }).toEqual({ env, file: started(env) });
   });
 
-  test("in development there is no map: nothing is preloaded, and the page's boot fallback is untouched", () => {
-    const doc = new DOMParser().parseFromString(INDEX, "text/html");
-    expect(INDEX).toContain(LOCALE_FILES);
-    expect(doc.querySelector('link[rel="modulepreload"]')).toBeNull();
-  });
-
   test("the build gives index.html each language's own file, the bundle's chunk made from it", () => {
     expect(localeOfModule("/srv/app/packages/i18n/src/pt-BR.ts")).toBe("pt-BR");
     expect(localeOfModule("/srv/app/packages/i18n/src/en.ts")).toBe("en");

@@ -1,0 +1,41 @@
+name: Ubuntu packages
+description: >-
+  Installs Ubuntu packages, kept in Actions' cache by main once downloaded. Ubuntu's mirror takes 10 seconds as a rule,
+  and over 100 in one run of ten, up to 13 minutes (2026-12-22).
+inputs:
+  packages:
+    description: What `apt-get install` is given, its options too
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: echo "key=apt-$ImageOS-$ImageVersion-$(sha256sum <<<"$PACKAGES" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+    - id: kept
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/apt-packages
+        key: ${{ steps.key.outputs.key }}
+    # The kept files are for this very version of the runner's image, so nothing is missing from them, and dpkg, unlike
+    # apt, never looks for them on the mirror. Were something missing, all are downloaded as if none had been kept.
+    - shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+        KEPT: ${{ steps.kept.outputs.cache-hit }}
+      run: |
+        # shellcheck disable=SC2086 # PACKAGES is a list
+        if [ "$KEPT" = true ] && sudo dpkg -i ~/apt-packages/*.deb > /dev/null; then exit 0; fi
+        sudo apt-get update -qq
+        mkdir -p ~/apt-packages/partial
+        # shellcheck disable=SC2086
+        sudo apt-get install -y -qq --fix-broken -o Dir::Cache::archives="$HOME/apt-packages" -o APT::Keep-Downloaded-Packages=true $PACKAGES > /dev/null
+        sudo rm -rf ~/apt-packages/partial ~/apt-packages/lock
+        sudo chown -R "$USER" ~/apt-packages
+    - if: github.ref == 'refs/heads/main' && steps.kept.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/apt-packages
+        key: ${{ steps.key.outputs.key }}

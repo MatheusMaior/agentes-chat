@@ -13,6 +13,7 @@ import {
   insertMessage,
   type JobHandler,
   listMessages,
+  moveToBackground,
   postPersonMessage,
   processOutbox,
   RESUME_MAX_AGE_MS,
@@ -555,6 +556,32 @@ describe("server restarts", () => {
     });
     await drainOutbox(f.db, f.handlers);
     expect(f.provider.calls).toHaveLength(1);
+  });
+
+  test("a lost background worker leaves one failure at home and never publishes its unfinished draft", async () => {
+    const { run } = await interruptedRun();
+    const job = await moveToBackground({ db: f.db, pubsub: f.pubsub }, run.id, {
+      how: "agent",
+      title: "A campanha",
+      say: "Vou preparar a campanha.",
+    });
+    if (!job) throw new Error("no work");
+    await orphan(run.id);
+    await f.db
+      .update(schema.agentRuns)
+      .set({
+        heartbeatAt: new Date(Date.now() - RESUME_MAX_AGE_MS - 60_000),
+        transcript: sql`${schema.agentRuns.transcript} || '{"workDraft":"An unfinished report"}'::jsonb`,
+      })
+      .where(eq(schema.agentRuns.id, run.id));
+    expect((await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).failed).toEqual([run.id]);
+    const timeline = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
+    const ends = timeline.filter((m) => m.meta?.workEnd || m.meta?.interrupted);
+    expect(ends).toHaveLength(1);
+    expect(ends[0]?.threadId).toBeNull();
+    expect(ends[0]?.meta?.workEnd).toMatchObject({ id: job.work.id, status: "failed" });
+    expect(ends[0]?.body).not.toContain("An unfinished report");
+    expect(await f.db.select().from(schema.threads)).toHaveLength(0);
   });
 
   test("an orphan cut while it wrote again a reply held for its wording posts that reply with the notice", async () => {

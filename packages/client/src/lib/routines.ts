@@ -1,5 +1,41 @@
+import type { TFunction } from "i18next";
 import type { AgentMailbox, Routine, RoutineHookOutcome, ScopeGrant } from "../api/types";
 import { clockHour, dateFormat } from "./format";
+
+/** A row keeps a short title. In Details, show the chosen name in full, unless it repeats the instructions. */
+export function routineTitle(
+  r: Pick<Routine, "name" | "prompt"> & Partial<Pick<Routine, "widget">>,
+  view: "row" | "details" = "row",
+): string {
+  if (r.widget?.title) return r.widget.title;
+  const name = r.name.trim();
+  const full = view === "details" && r.prompt !== null;
+  if (name !== (r.prompt ?? "").trim() && (full || name.length <= 80)) return name;
+  const first = (name.split("\n")[0] ?? name).trim();
+  if (first.length <= 60) return first;
+  const cut = first.slice(0, 60);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 40)).trimEnd()}…`;
+}
+
+/** Both editors put one-off reminders under the schedule, and only offer connected mail sources. */
+export type RoutineTriggerKind = Exclude<Routine["trigger"]["type"], "once">;
+
+export function routineTriggerOptions(t: TFunction, mail: boolean, millionSend: boolean) {
+  const kinds: RoutineTriggerKind[] = ["schedule", "event"];
+  if (mail) kinds.push("email");
+  if (millionSend) kinds.push("connector");
+  kinds.push("webhook");
+  return kinds.map((value) => ({
+    value,
+    label:
+      value === "webhook"
+        ? t("routines.webhook.when")
+        : value === "connector"
+          ? t("mail.routine.whenMillionSend")
+          : t(`routines.form.start.${value}`),
+    description: t(`routines.form.example.${value}`),
+  }));
+}
 
 /** A plain reminder the agent posted (`meta.reminder`): shown as the agent's message with a "Reminder" label. */
 export const isReminderMessage = (meta: Record<string, unknown> | undefined) => meta?.reminder === true;

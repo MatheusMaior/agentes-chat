@@ -96,7 +96,7 @@ export interface AgentWorkers {
    * `task` doesn't live on that session, so it hears only of the worker's own end.
    */
   hold(agentId: string, dropped: (err: RunnerError) => void, task?: boolean): () => void;
-  reclaimBrains(spare?: string): Promise<boolean>;
+  reclaimBrains(spare?: string, count?: number): Promise<boolean>;
 }
 
 export interface AccountBrainsOptions {
@@ -114,6 +114,7 @@ export interface AccountBrainsOptions {
   recheck: () => Promise<void>;
   idleMs?: number;
   maxProcesses?: number;
+  onParked?: (pids: number[]) => void;
   log?: (line: string) => void;
   /** Tests. */
   stores?: string;
@@ -135,6 +136,7 @@ export class AccountBrains {
       ...(o.idleMs !== undefined ? { idleMs: o.idleMs } : {}),
       ...(o.maxProcesses !== undefined ? { maxProcesses: o.maxProcesses } : {}),
       ...(o.deltaMs !== undefined ? { deltaMs: o.deltaMs } : {}),
+      ...(o.onParked ? { onParked: o.onParked } : {}),
       ...(o.log ? { log: o.log } : {}),
     });
   }
@@ -188,11 +190,18 @@ export class AccountBrains {
     return this.brains.warm(key);
   }
 
-  /** The computer is short of memory: an idle CLI closes, here or a worker's, the waiting turn's own (`spare`) last. */
-  async reclaim(spare: string) {
-    const idle = this.brains.idleCandidate(spare);
-    if (idle && !idle.spare && (await this.brains.reclaimIdle(spare))) return true;
-    return (await this.o.workers.reclaimBrains(spare)) || this.brains.reclaimIdle(spare);
+  /**
+   * The computer is short of memory: idle CLIs close, `count` at once at most, those here before the workers', the waiting
+   * turn's own (`spare`) last.
+   */
+  async reclaim(spare: string, count = 1) {
+    const here: Promise<boolean>[] = [];
+    // `reclaimIdle` takes its CLI out before it waits for the exit, so the next look finds another.
+    while (here.length < count && this.brains.idleCandidate(spare)?.spare === false)
+      here.push(this.brains.reclaimIdle(spare));
+    const left = count - here.length;
+    const closed = await Promise.all([...here, ...(left > 0 ? [this.o.workers.reclaimBrains(spare, left)] : [])]);
+    return closed.includes(true) || this.brains.reclaimIdle(spare);
   }
 
   /** One turn. A worker that goes away under it fails it as `dropped`, so the server resumes it as any agent's turn. */

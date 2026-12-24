@@ -7,7 +7,7 @@ import { type PanGestureConfig, usePanGesture } from "react-native-gesture-handl
 import { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { useScreenReaderOn } from "@/lib/screen-reader";
-import { haptics } from "@/ui";
+import { haptics, holdFree } from "@/ui";
 import { useRowLook } from "../look";
 import { useRowDirectory, useRowMeId } from "../row-data";
 import { useLatest } from "../screen/hooks";
@@ -116,7 +116,8 @@ export function useMessageHold({ context, mine }: { context: MessageActionsConte
   const on = !reader;
   const config = useMemo(
     (): PanGestureConfig => ({
-      enabled: on,
+      // A finger on a control's own hold inside the row (hold to approve) turns it off until it lifts.
+      enabled: on ? holdFree : false,
       activateAfterLongPress: HOLD_DELAY,
       maxPointers: 1,
       onActivate: (e) => {

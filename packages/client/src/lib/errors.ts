@@ -4,7 +4,7 @@ import type { AuthConfig, OrgStanding } from "../api/types";
 import { widgetWaitOf, widgetWaitText } from "../dashboards/lib";
 import { refusalText } from "./audience";
 import { billingHoldOf } from "./billing";
-import { MAX_UPLOAD_MB } from "./files";
+import { formatBytes, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from "./files";
 import { joinNames, lowerFirst } from "./format";
 import { agentGrammar } from "./grammar";
 import { limitRefusalText } from "./limits";
@@ -61,6 +61,8 @@ const KNOWN = {
   // Calls with agents (ADR 0298).
   "call.ended": "errors.call.ended",
   "call.unavailable": "errors.call.unavailable",
+  // A phone app too old to join calls (its version, `joinsCalls` on the server).
+  "app.update_required": "errors.call.updateApp",
   "call.agent_not_here": "errors.call.agentNotHere",
   "call.agent_not_member": "errors.call.agentNotMember",
   "call.agent_not_in_call": "errors.said.gone",
@@ -81,6 +83,25 @@ const KNOWN = {
   "recording.storage_unsupported": "errors.call.recording.storageUnsupported",
   "recording.storage_full": "errors.call.recording.storageFull",
   "recording.off": "errors.call.recording.off",
+  // Sending Lodi to an outside meeting, again from its card; `meeting.ended`: someone else stopped it meanwhile.
+  "meeting.forbidden": "errors.meeting.forbidden",
+  "meeting.off": "errors.meeting.off",
+  "meeting.platform_off": "errors.meeting.platformOff",
+  "meeting.already_there": "errors.meeting.alreadyThere",
+  "meeting.other_workspace": "errors.meeting.otherWorkspace",
+  "meeting.not_from_here": "errors.meeting.notFromHere",
+  "meeting.busy": "errors.meeting.busy",
+  "meeting.workspace_full": "errors.meeting.workspaceFull",
+  "meeting.call_live": "errors.meeting.callLive",
+  "meeting.daily_limit": "errors.meeting.dailyLimit",
+  "meeting.voice_capped": "errors.meeting.voiceCapped",
+  "meeting.link_gone": "errors.meeting.linkGone",
+  "meeting.not_sender": "errors.meeting.notSender",
+  "meeting.ask_long": "callMeeting.askLong",
+  "meeting.ask_gone": "errors.said.changed",
+  "meeting.not_found": "errors.said.gone",
+  "meeting.ended": "errors.said.changed",
+  "meeting.invite_changed": "errors.said.changed",
   // A plan's sign-in on a page opened from the outside chat, with no computer to sign in on.
   "view.no_computer": "aiAccounts.connect.noComputer",
   // Linking an outside chat surface (ADR 0187). The lines name no surface: the server's errors carry no name.
@@ -117,6 +138,7 @@ const KNOWN = {
   "agent.handle_taken": "newAgent.errors.handleTaken",
   "agent.right_hand_permanent": "errors.rightHand.permanent",
   "agent.right_hand_computer": "errors.rightHand.computer",
+  "agent.right_hand_name": "errors.rightHand.name",
   "agent.not_owner": "errors.agent.ownerOrAdmin",
   "usage_queue.cancel_forbidden": "errors.agent.ownerOrAdmin",
   "agent.details_hidden": "errors.agent.detailsHidden",
@@ -223,6 +245,7 @@ const KNOWN = {
   "brain.invalid_model": "errors.brain.invalidModel",
   "brain.invalid_effort": "errors.brain.invalidEffort",
   "brain.invalid": "errors.brain.invalid",
+  "brain.workspace_no_ai": "errors.brain.workspaceNoAi",
   "machine.pairing_invalid": "errors.machine.pairingInvalid",
   "machine.pairing_off": "errors.machine.pairingOff",
   "machine.target_offline": "errors.machine.targetOffline",
@@ -336,6 +359,7 @@ const KNOWN = {
   "mission.unavailable": "errors.mission.unavailable",
   "mission.machine_changed": "errors.mission.machineChanged",
   "run.not_continuable": "errors.run.notContinuable",
+  "work.cannot_move": "work.moveFailed",
   "run.agent_busy": "errors.run.agentBusy",
   "run.continue_forbidden": "errors.run.continueForbidden",
   "run.cancel_forbidden": "errors.run.cancelForbidden",
@@ -566,6 +590,10 @@ const KNOWN = {
   "widget.prompt_required": "dashboards.errors.promptRequired",
   "widget.not_tested": "dashboards.errors.notTested",
   "widget.needs_ai": "dashboards.errors.needsAi",
+  // Looks and a custom widget's presses (ADR 0324).
+  "widget.invalid_look": "dashboards.errors.invalidLook",
+  "widget.press_invalid": "dashboards.errors.pressInvalid",
+  "widget.press_not_ready": "dashboards.errors.pressNotReady",
   // Worded with its wait by `knownErrorText` (`widgetWaitText`); this line only names its family.
   "widget.waiting": "widgets.wait.planUnknown",
   // The Vault (ADR 0144): what a person typed, who may see or use an item, an import, a card's "Save to the Vault".
@@ -766,6 +794,12 @@ const KNOWN = {
   "url.https_required": "errors.said.checkAddress",
   "url.internal": "errors.said.privateNetwork",
   "url.invalid": "errors.said.checkAddress",
+  "maestri.invalid_code": "coding.maestriInvalidCode",
+  "maestri.untrusted": "coding.maestriUntrusted",
+  "maestri.read_only": "coding.maestriReadOnly",
+  "maestri.unsupported": "coding.maestriUnsupported",
+  "maestri.unavailable": "coding.maestriUnavailable",
+  "maestri.failed": "coding.maestriFailed",
   "url.not_found": "errors.said.hostNotFound",
   "database.too_long": "errors.said.tooLong",
   "right_hand_approvals.guidance": "errors.said.tooLong",
@@ -802,11 +836,19 @@ const KNOWN = {
   "browser_profile.tool_off": "browser.profiles.toolOff",
   "browser_profile.unavailable": "browser.profiles.notOpened",
   "channel.delete_name": "errors.said.deleteName",
+  "channel.dm_fixed": "errors.said.dmFixed",
   "channel.general": "errors.said.generalKept",
+  "channel.general_rename": "errors.said.generalRename",
   "channel.general_stays": "errors.said.generalStays",
   "channel.lead_channel_only": "errors.said.leadChannelOnly",
   "channel.lead_not_member": "errors.said.leadNotMember",
   "channel.name_invalid": "errors.said.groupNameInvalid",
+  "channel.overrides_max": "errors.said.overridesMax",
+  "channel.permission_both": "errors.said.permissionBoth",
+  "channel.person_unknown": "errors.said.personUnknown",
+  "channel.roles_max": "errors.said.rolesMax",
+  "channel.roles_private": "errors.said.rolesPrivate",
+  "channel.roles_unknown": "errors.said.rolesUnknown",
   "connector.mcp_status": "errors.said.mcpUnreachable",
   "connector.mcp_unreachable": "errors.said.mcpUnreachable",
   "connector.not_approved": "errors.said.notApproved",
@@ -831,6 +873,12 @@ const KNOWN = {
   "feedback.files_gone": "errors.feedback.filesGone",
   "feedback.files_pending": "errors.feedback.filesPending",
   "upload.sha_mismatch": "errors.said.sendAgain",
+  "upload.closed": "errors.said.sendAgain",
+  "upload.finishing": "errors.said.sendAgain",
+  "upload.incomplete": "errors.said.sendAgain",
+  "upload.no_such_part": "errors.said.sendAgain",
+  "upload.part_size": "errors.said.sendAgain",
+  "upload.too_many": "errors.said.tooManyUploads",
   gif_key_env: "errors.said.serverKey",
   jev_key_env: "errors.said.serverKey",
   "oauth.link_expired": "oauthReturn.expired",
@@ -1197,6 +1245,12 @@ export function knownErrorText(t: TFunction, error: unknown, locale = "en"): str
     const name = typeof error.params?.agentName === "string" ? error.params.agentName : "";
     return wait ? widgetWaitText(t, locale, wait, name) : t("widgets.wait.planUnknown", { name });
   }
+  // The server's limit, in the unit it reads best in ("10 GB").
+  if (error.code === "artifact.file_too_large") {
+    const maxMb = error.params?.maxMb;
+    const max = typeof maxMb === "number" ? maxMb * 1024 * 1024 : MAX_UPLOAD_BYTES;
+    return t("errors.artifact.fileTooLarge", { max: formatBytes(locale, max) });
+  }
   // Own keys only: a code from an address (`/login?error=toString`) names no line of Object's.
   const key = Object.hasOwn(KNOWN, error.code) ? KNOWN[error.code as keyof typeof KNOWN] : undefined;
   if (key) return t(key, { max: MAX_UPLOAD_MB, ...error.params });
@@ -1525,16 +1579,30 @@ const CHANGE_MODEL_FAILURES = new Set([
 ]);
 
 /**
+ * A plan sign-in its provider refused (a Gemini, ChatGPT or Claude plan on a computer): the provider's own page and
+ * another account fix it, never an API key.
+ */
+export const PLAN_NO_ACCESS = "run.provider_plan_no_access";
+
+/** The provider's page a refused plan sign-in names (`params.link`, only the provider's own sites), else null. */
+export const planLinkOf = (failure: { code?: string | null; params?: Record<string, unknown> } | undefined) => {
+  const link = failure?.code === PLAN_NO_ACCESS ? failure.params?.link : undefined;
+  return typeof link === "string" && link.startsWith("https://") ? link : null;
+};
+
+/**
  * The one thing to do about a failed run, by its code, for someone who can: another key (`keys`: who manages them),
- * another model or another account (the agent's owner or who manages agents). Null when nothing fixes it or it's
- * someone else's to do.
+ * another model, another account or fewer tools (the agent's owner or who manages agents). Null when nothing fixes it
+ * or it's someone else's to do.
  */
 export function failedRunFix(
   code: string | null | undefined,
   who: { keys: boolean; admin: boolean; owner: boolean },
-): "useKey" | "changeModel" | "changeAccount" | null {
+): "useKey" | "changeModel" | "changeAccount" | "chooseTools" | null {
   if (CHANGE_MODEL_FAILURES.has(code ?? "")) return who.admin || who.owner ? "changeModel" : null;
-  if (code === "run.account_missing" || code === "run.plan_not_shared")
+  // Its AI refused even the tools left after the rest moved behind tool search: fewer connectors or tools fix it.
+  if (code === "run.provider_too_many_tools") return who.admin || who.owner ? "chooseTools" : null;
+  if (code === "run.account_missing" || code === "run.plan_not_shared" || code === PLAN_NO_ACCESS)
     return who.admin || who.owner ? "changeAccount" : null;
   return code && KEY_FAILURES.has(code) && who.keys ? "useKey" : null;
 }
@@ -1576,7 +1644,13 @@ export function runFailureLine(
   const refusal = restrictionLine(t, failure.code, failure.params);
   if (refusal) return t("channel.runRefused", { agent, reason: refusal });
   if (failure.code === "run.computer_busy") return t("channel.runBusy", { agent });
-  const why = runErrorText(t, failure.code, failure.params);
+  // A refused plan's words carry the provider's link, which goes on its own button: the line says the short reason.
+  const say = t as unknown as (key: string, options: Record<string, unknown>) => string;
+  const short =
+    failure.code === PLAN_NO_ACCESS
+      ? say("receipts.why.provider_plan_no_access", { ...failure.params, defaultValue: "" })
+      : "";
+  const why = short || runErrorText(t, failure.code, failure.params);
   return why ? t("channel.runFailed", { agent, reason: lowerFirst(why.replace(/\.$/, ""), locale) }) : null;
 }
 

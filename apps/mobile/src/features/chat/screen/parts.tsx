@@ -15,7 +15,8 @@ import { KeyboardGestureArea } from "react-native-keyboard-controller";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { markChatOpening, PERF_BENCH } from "@/lib/perf-bench";
 import { useAppActive } from "@/lib/useAppActive";
-import { Composer, type ComposerProps, Count, Icon, PressScale, useTheme } from "@/ui";
+import { Composer, type ComposerProps, Count, Icon, liquidHere, PressScale, useTheme } from "@/ui";
+import { composerGlass } from "@/ui/field-surface";
 import { usePane } from "@/ui/pane";
 import { useDirectory } from "../../shared/hooks";
 import { useVoiceComposer } from "../../voice/useVoiceComposer";
@@ -129,12 +130,14 @@ export const ChatComposer = memo(function ChatComposer({
 }) {
   // Measuring builds only (`perf-bench`): the field's voice is timed apart from the rest of the dock.
   if (PERF_BENCH) markChatOpening("composer");
+  const glass = composerGlass(liquidHere, useTheme());
   const voice = useVoiceComposer({
     orgId,
     channelId,
     threadId,
     agentId,
     accent: composer.accent,
+    glass,
     replyTo,
     authorId,
     enabled: voiceOn,
@@ -144,7 +147,7 @@ export const ChatComposer = memo(function ChatComposer({
     onRecording,
   });
   if (PERF_BENCH) markChatOpening("voice");
-  return <Composer {...composer} voice={voice} />;
+  return <Composer {...composer} voice={voice} liquid />;
 });
 
 const ANDROID = Platform.OS === "android";

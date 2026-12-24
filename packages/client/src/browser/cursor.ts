@@ -34,7 +34,7 @@ export const AGENT_ARROW = [
 /**
  * What the arrow shows beside its head while a gesture goes on, drawn as the arrow is (`-` a faint body pixel): a text
  * caret while it types, two chevrons in the way a page scrolls (drawn scrolling down), a spinner while it waits, an
- * arrow on its way to a page.
+ * arrow on its way to a page, a shield with a tick while an automatic verification solves.
  */
 export const CURSOR_MARKS = {
   caret: [
@@ -90,6 +90,20 @@ export const CURSOR_MARKS = {
     ".....XoX....",
     ".....XX.....",
   ],
+  shield: [
+    "XXXXXXXXXXX",
+    "XoooooooooX",
+    "XoooooooXoX",
+    "XooooooXooX",
+    "XoXoooXoooX",
+    "XooXoXooooX",
+    ".XooXooooX.",
+    ".XoooooooX.",
+    "..XoooooX..",
+    "...XoooX...",
+    "....XoX....",
+    ".....X.....",
+  ],
 } as const;
 export type CursorMarkKind = keyof typeof CURSOR_MARKS;
 
@@ -100,7 +114,7 @@ export const pixelCells = (rows: readonly string[]) =>
   ) as { x: number; y: number; kind: "edge" | "body" | "faint" }[];
 
 /** The words the bubble says for a gesture under way, under `browser.cursor` in every language. */
-export type CursorWords = "click" | "double" | "type" | "scroll" | "drag" | "wait" | "open";
+export type CursorWords = "click" | "double" | "type" | "scroll" | "drag" | "wait" | "open" | "solve";
 
 /**
  * How the cursor looks for one gesture (`act`): rings a press leaves (two for a double click), the arrow held down
@@ -128,9 +142,18 @@ const LOOKS: Record<BrowserPointer["act"], CursorLook> = {
   drag: { presses: 0, held: true, mark: null, turn: 0, words: "drag" },
   wait: { presses: 0, held: false, mark: "spin", turn: 0, words: "wait" },
   open: { presses: 0, held: false, mark: "open", turn: 0, words: "open" },
+  solve: { presses: 0, held: false, mark: "shield", turn: 0, words: "solve" },
 };
 
 export const cursorLook = (act: BrowserPointer["act"]): CursorLook => LOOKS[act];
+
+/**
+ * Whether the cursor shows an automatic verification solving (`solve`'s look, never dimmed): since `since`
+ * (`captchaSolvingSince`), on the widget the computer pointed it at, or where it rested before (an older computer
+ * points nowhere). A gesture after that start is the agent at work again.
+ */
+export const cursorSolves = (p: Pick<CountedPointer, "act" | "at">, since: number | null) =>
+  since !== null && (p.act === "solve" || p.at <= since);
 
 /** After this long with no gesture the cursor rests where it was, dimmed; the next one brings it back to full strength. */
 export const CURSOR_IDLE_MS = 4000;

@@ -18,11 +18,4 @@ describe("tabbed and filtered lists", () => {
       const src = await Bun.file(new URL(`../src/${file}`, import.meta.url).pathname).text();
       expect(src).toContain(`<Refreshing busy={${busy}} label={t("common.loading")}>`);
     });
-
-  test("the kit's Refreshing waits as the web's does, then dims and shows a bar read out as loading", async () => {
-    const src = await Bun.file(new URL("../src/ui/Skeleton.tsx", import.meta.url).pathname).text();
-    expect(src).toContain("const REFRESH_DELAY_MS = 150;");
-    expect(src).toMatch(/const to = shown \? 0\.5 : 1;/);
-    expect(src).toContain('accessibilityRole="progressbar"');
-  });
 });

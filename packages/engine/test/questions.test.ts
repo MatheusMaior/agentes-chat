@@ -8,15 +8,18 @@ import {
   ConflictError,
   cancelRun,
   createAgent,
+  createChannel,
   dismissQuestion,
   drainOutbox,
   expireQuestions,
   insertMessage,
   listMessages,
+  markThreadConfidential,
   openDm,
   postPersonMessage,
   ValidationError,
 } from "../src";
+import { notifyQuestion } from "../src/notification-producers";
 import { listNotifications } from "../src/notifications";
 import { resolveStaleQuestionNotifications } from "../src/questions";
 import { addMember, type Fixture, setup } from "./fixtures";
@@ -295,6 +298,93 @@ describe("ask_user", () => {
       explanation.trim(),
       "Posso começar a preencher o Play Console?",
     ]);
+  });
+
+  /** `@dev` answers with `said`, then asks whether it may publish; `ask` adds a question before the reply. */
+  const askAfter = (said: string, ask?: string) =>
+    setup({
+      askUser: true,
+      reply: (req) => {
+        if (lastText(req).includes("tool_result")) return { chunks: ["Ok."] };
+        const asking = (question: string) => ({
+          name: "ask_user",
+          input: { why: "Publicar a versão nova muda o app de todo mundo: a pessoa decide quando.", question },
+        });
+        return {
+          chunks: [said],
+          toolUses: [...(ask ? [asking(ask)] : []), asking("Posso publicar a versão nova?")],
+        };
+      },
+    });
+  const waitingAsk = async (userId: string) =>
+    (await listNotifications({ db: f.db, pubsub: f.pubsub }, userId, f.org.id, { filter: "waiting" })).items.find(
+      (n) => n.kind === "agent_question",
+    );
+
+  test("the inbox entry carries the message the question refers to, lines kept", async () => {
+    const plan = "**Plano de lançamento:**\n\n1. Revisar o changelog.\n2. Gerar o build.\n3. Avisar o suporte.";
+    f = await askAfter(plan);
+    await post("@dev o que você faria?");
+    await drainOutbox(f.db, f.handlers);
+    expect((await waitingAsk(f.owner.id))?.latest).toMatchObject({
+      text: "Posso publicar a versão nova?",
+      context: plan,
+    });
+  });
+
+  test("a long message is cut whole at an emoji, and the question still reaches the inbox", async () => {
+    // An emoji across the cut: half of it is text Postgres refuses in jsonb.
+    const plan = `${"a".repeat(1498)}🚀${"b".repeat(40)}`;
+    f = await askAfter(plan);
+    await post("@dev o que você faria?");
+    await drainOutbox(f.db, f.handlers);
+    const context = (await waitingAsk(f.owner.id))?.latest.context ?? "";
+    expect(context.length).toBeLessThanOrEqual(1500);
+    expect(context.endsWith("…")).toBe(true);
+    expect(() => encodeURIComponent(context)).not.toThrow();
+  });
+
+  test("the copied message leaves the inbox when its thread becomes confidential", async () => {
+    f = await askAfter("O plano é publicar hoje à noite.");
+    const root = await post("lançamento");
+    await post("@dev o que você faria?", root.id);
+    await drainOutbox(f.db, f.handlers);
+    expect((await waitingAsk(f.owner.id))?.latest.context).toBe("O plano é publicar hoje à noite.");
+    await f.db.transaction((tx) =>
+      markThreadConfidential(tx, { orgId: f.org.id, channelId: f.general.id, rootId: root.id }),
+    );
+    expect((await waitingAsk(f.owner.id))?.latest.context).toBeUndefined();
+  });
+
+  test("an owner who doesn't read the private channel gets the question without the message before it", async () => {
+    f = await askAfter("Os números do trimestre estão abaixo do esperado.");
+    const caio = await addMember(f.db, f.org.id, "member", "caio");
+    const board = await createChannel(f.db, f.owner.id, f.org.id, { name: "board", visibility: "private" });
+    await addChannelMember(f.db, f.owner.id, f.org.id, board.id, { agentId: f.agent.id });
+    await post("@dev o que você faria?", undefined, board.id);
+    await drainOutbox(f.db, f.handlers);
+    expect((await waitingAsk(f.owner.id))?.latest.context).toBe("Os números do trimestre estão abaixo do esperado.");
+    // Nobody behind the run (a routine's work): the agent's owner is asked, and they aren't in the channel.
+    const [q] = await questions();
+    if (!q) throw new Error("no question");
+    await f.db.update(schema.agents).set({ ownerUserId: caio.id }).where(eq(schema.agents.id, f.agent.id));
+    await f.db.update(schema.agentRuns).set({ background: true });
+    await notifyQuestion({ db: f.db, pubsub: f.pubsub }, q);
+    const theirs = await waitingAsk(caio.id);
+    expect(theirs?.latest).toMatchObject({ text: "Posso publicar a versão nova?" });
+    expect(theirs?.latest.context).toBeUndefined();
+  });
+
+  test("a second question in a row refers to the message before both, not to the first question", async () => {
+    f = await askAfter("O plano é publicar hoje à noite.", "Já revisou o changelog?");
+    await post("@dev o que você faria?");
+    await drainOutbox(f.db, f.handlers);
+    const asked = (
+      await listNotifications({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { filter: "waiting" })
+    ).items
+      .filter((n) => n.kind === "agent_question")
+      .map((n) => n.latest.context);
+    expect(asked).toEqual(["O plano é publicar hoje à noite.", "O plano é publicar hoje à noite."]);
   });
 
   test("a why longer than a card shows is refused, never cut", async () => {

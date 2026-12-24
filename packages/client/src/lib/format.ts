@@ -1,6 +1,8 @@
-import { dayMonthOrder, formatMoneyUsd } from "@agenteschat/i18n/format";
+import { clockHour, dayMonthOrder, formatMoneyUsd, uses12h } from "@agenteschat/i18n/format";
 import { type AppLocale, appLocale } from "@agenteschat/i18n/locale";
 import type { TFunction } from "i18next";
+
+export { clockHour, uses12h };
 
 /**
  * Machine numbers, precise and spelled out (design README: "sonnet 5.5 ·
@@ -83,28 +85,6 @@ export function formatTokensShort(t: TFunction, locale: string, value: number) {
   return formatInt(locale, value);
 }
 
-const twelveHour = new Map<string, boolean>();
-
-/** Whether the locale writes 12-hour times ("1 PM") rather than 24-hour ("13:00"). Asked twice per time drawn: kept. */
-export function uses12h(locale: string) {
-  let found = twelveHour.get(locale);
-  if (found === undefined) {
-    try {
-      found = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hour12 === true;
-    } catch {
-      found = false;
-    }
-    twelveHour.set(locale, found);
-  }
-  return found;
-}
-
-/**
- * The `hour` option for a clock time: "8:39 PM" in 12-hour locales (no leading zero), "08:39" / "20:39" in 24-hour
- * ones. Not plain "numeric" everywhere: some ICU builds then drop the 24-hour zero too ("8:39").
- */
-export const clockHour = (locale: string): "numeric" | "2-digit" => (uses12h(locale) ? "numeric" : "2-digit");
-
 /** The options that put a time in `timeZone`, or none for this device's clock. */
 const inZone = (timeZone?: string) => (timeZone ? { timeZone } : {});
 
@@ -118,20 +98,6 @@ export function formatWallTime(locale: string, hhmm: string) {
   return dateFormat(locale, { hour: clockHour(locale), minute: "2-digit", timeZone: "UTC" }).format(
     Date.UTC(2000, 0, 1, h, m),
   );
-}
-
-/**
- * The clock alone, without its day period: "8:39" for "8:39 PM", "1:32" for "오후 1:32", "10:42" in 24-hour
- * locales. For a column too narrow for "PM" on the same line (a grouped message's gutter, under a turn whose header
- * says the whole time).
- */
-export function formatClock(locale: string, iso: string) {
-  const parts = dateFormat(locale, { hour: clockHour(locale), minute: "2-digit" }).formatToParts(new Date(iso));
-  const digits = parts.flatMap((p, i) => (p.type === "hour" || p.type === "minute" ? [i] : []));
-  return parts
-    .slice(digits[0], (digits.at(-1) ?? parts.length - 1) + 1)
-    .map((p) => p.value)
-    .join("");
 }
 
 /** "14:05" today, "24 out 14:05" another day (a pause's end, when a computer went offline). */

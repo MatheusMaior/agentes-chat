@@ -5,7 +5,16 @@ setupDom();
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ComposerFile, ComposerFiles } from "../src/components/ComposerFile";
-import { cutRoom, cutShape, factsLine, fileType, headParts, nameShape, splitName } from "../src/file-name";
+import {
+  addressParts,
+  cutRoom,
+  cutShape,
+  factsLine,
+  fileType,
+  headParts,
+  nameShape,
+  splitName,
+} from "../src/file-name";
 
 afterEach(() => cleanup());
 
@@ -247,4 +256,15 @@ test("ComposerFiles slides to its end when files are added to it, never for its 
     if (own) Object.defineProperty(HTMLElement.prototype, "scrollTo", own);
     else delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
   }
+});
+
+test("an address gives way in its middle: a host keeps its last two labels, an email its domain, words end-cut", () => {
+  expect(addressParts("build-box.tail0abc.ts.net")).toEqual({ head: "build-box.tail0abc.", tail: "ts.net" });
+  expect(addressParts("ana.souza@example.com")).toEqual({ head: "ana.souza", tail: "@example.com" });
+  expect(addressParts("agents.some-very-long-company-name.example")).toEqual({
+    head: "agents.some-very-long-company-name",
+    tail: ".example",
+  });
+  expect(addressParts("Este computador")).toEqual({ head: "Este computador", tail: "" });
+  expect(addressParts("box")).toEqual({ head: "box", tail: "" });
 });

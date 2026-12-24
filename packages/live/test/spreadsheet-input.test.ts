@@ -35,6 +35,8 @@ describe("parseInput", () => {
     expect(en("1,234,567")).toEqual({ v: 1234567, nf: "#,##0" });
     expect(en("1.5e3")).toEqual({ v: 1500, nf: "0.00E+00" });
     expect(en("(100)")).toEqual({ v: -100 });
+    expect(en("(-100)")).toEqual({ v: -100 });
+    expect(en("(-$10)")).toEqual({ v: -10, nf: "$#,##0.00" });
     expect(en("  12  ")).toEqual({ v: 12 });
     expect(en("1,5")).toEqual({ v: "1,5" });
     expect(en("12,34")).toEqual({ v: "12,34" });
@@ -44,6 +46,7 @@ describe("parseInput", () => {
     expect(pt("1.234,5")).toEqual({ v: 1234.5, nf: "#,##0.00" });
     expect(pt("1234,5")).toEqual({ v: 1234.5 });
     expect(pt("-0,25")).toEqual({ v: -0.25 });
+    expect(pt("(R$ -10,00)")).toEqual({ v: -10, nf: '"R$" #,##0.00' });
     expect(pt("1.234")).toEqual({ v: 1234, nf: "#,##0" });
     expect(pt("1,5e3")).toEqual({ v: 1500, nf: "0.00E+00" });
     expect(pt("1.5")).toEqual({ v: "1.5" });

@@ -7,10 +7,10 @@ import { createIsland, type OnScreen, raisesIsland, settledBy } from "@agentesch
  */
 export const island = createIsland();
 
-/** The conversations on screen (a channel, a DM, a thread beside it): nothing shows for them. */
+/** The places on screen (a channel, a DM, a thread beside it, IA e uso): nothing shows for them. */
 const screens = new Set<OnScreen>();
 
-/** This conversation is on screen until the returned release. */
+/** This place is on screen until the returned release. */
 export function holdOnScreen(screen: OnScreen): () => void {
   screens.add(screen);
   return () => {

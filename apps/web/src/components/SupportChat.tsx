@@ -11,10 +11,11 @@ import {
   widgetToken,
 } from "@agenteschat/client/lib/support-chat";
 import { Button, type ButtonProps, CloseButton, EmptyState, PixelSpinner } from "@agenteschat/ui";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useEscClose } from "@/hooks/useEscClose";
-import { inDesktopApp } from "@/lib/desktop";
+import { desktopFramesSupportChat, inDesktopApp, thisMac } from "@/lib/desktop";
 import { appVersionText } from "@/lib/error-reports";
 import { useOpenParam } from "@/lib/open-param";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
@@ -25,20 +26,21 @@ import { SupportLine } from "./Standing";
 
 /**
  * The support chat where this server has one (`AuthConfig.supportChat`), open while the address says `?support=chat`.
- * Not in the desktop app, whose page frames nothing from another site.
+ * In the desktop app only where it frames the chat (`desktopFramesSupportChat`): an older one opens nothing framed
+ * from another site.
  */
 export function useSupportChat() {
   const chat = useAuthConfig().data?.supportChat ?? null;
   const [open, setOpen] = useOpenParam("support");
   return {
-    chat: inDesktopApp() ? null : chat,
+    chat: inDesktopApp() && !desktopFramesSupportChat() ? null : chat,
     open: open === "chat",
     show: (on: boolean) => setOpen(on ? "chat" : null),
   };
 }
 
 /**
- * "Chat with us" as a button beside words that send the person to us, opening the chat; `onOpen` first (a dialog it
+ * "Contact us" as a button beside words that send the person to us, opening the chat; `onOpen` first (a dialog it
  * sits in closes). Where there is no chat here, how else to reach us.
  */
 export function SupportChatButton({
@@ -76,14 +78,23 @@ export function SupportChatHost() {
 function SupportChatPanel({ chat, onClose }: { chat: SupportChat; onClose: () => void }) {
   const { t } = useTranslation();
   const identity = useSupportChatIdentity();
+  // The desktop app lets the chat's frame load once its server named it there; a browser needs nothing.
+  const framing = useQuery({
+    queryKey: ["desktop-support-chat", chat.url],
+    queryFn: thisMac.supportChat,
+    enabled: inDesktopApp(),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
   const [attempt, setAttempt] = useState(0);
   const [stuck, setStuck] = useState(false);
   useEscClose(onClose);
-  const failed = stuck || identity.isError;
+  const failed = stuck || identity.isError || framing.isError;
   const retry = () => {
     setStuck(false);
     setAttempt((n) => n + 1);
     if (identity.isError) void identity.refetch();
+    if (framing.isError) void framing.refetch();
   };
   return (
     <SidePanel className="support-chat-panel" label={t("supportChat.open")} onClose={onClose}>
@@ -101,6 +112,10 @@ function SupportChatPanel({ chat, onClose }: { chat: SupportChat; onClose: () =>
           title={t("supportChat.failed")}
           actions={<Button onClick={retry}>{t("common.retry")}</Button>}
         />
+      ) : inDesktopApp() && !framing.isSuccess ? (
+        <div className="support-chat">
+          <PixelSpinner size={24} label={t("supportChat.open")} />
+        </div>
       ) : (
         <ChatFrame
           key={attempt}

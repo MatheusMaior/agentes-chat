@@ -1,7 +1,9 @@
+// The phone's typecheck reaches this file through the web screens its pictures draw: it names Vite's `?worker` itself.
+/// <reference types="vite/client" />
 import type { CallBackground } from "@agenteschat/client/lib/call-backgrounds";
-import { CALL_ART_PIXEL } from "@agenteschat/ui/sky/call-art";
-import { BackgroundProcessor, type BackgroundProcessorWrapper } from "#segmenter";
-import { CALL_ART_H, CALL_ART_W, paintCallArtOn } from "../lib/call-art-paint";
+import { ProcessorWrapper } from "#segmenter";
+import type { FromCutout, ToCutout } from "./cutout.worker";
+import CutoutWorker from "./cutout.worker?worker";
 
 /** A background's cut-out couldn't start on this device (its runtime or model didn't load, or no WebGL). */
 export class BackgroundError extends Error {
@@ -38,53 +40,101 @@ export function warmBackgrounds() {
     });
 }
 
-const arts = new Map<string, Promise<string>>();
-
-/** One of the product's pictures as an image address at the camera's size, painted once per page. */
-export function artUrl(background: Extract<CallBackground, { kind: "art" }>): Promise<string> {
-  let url = arts.get(background.id);
-  if (!url) {
-    url = new Promise<string>((resolve, reject) => {
-      const sky = document.createElement("canvas");
-      const out = document.createElement("canvas");
-      out.width = CALL_ART_W * CALL_ART_PIXEL;
-      out.height = CALL_ART_H * CALL_ART_PIXEL;
-      const ctx = out.getContext("2d");
-      if (!ctx || !paintCallArtOn(sky, background.id)) return reject(new Error("no canvas"));
-      // Scaled up in whole squares, never smoothed: the pixel world stays pixels.
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(sky, 0, 0, out.width, out.height);
-      out.toBlob((blob) => (blob ? resolve(URL.createObjectURL(blob)) : reject(new Error("no picture"))), "image/png");
-    });
-    arts.set(background.id, url);
-    url.catch(() => arts.delete(background.id));
-  }
-  return url;
-}
-
 /** A camera track that holds its own cut-out (livekit-client's local video track). */
 export interface CameraTrack {
   getProcessor(): unknown;
-  setProcessor(processor: BackgroundProcessorWrapper): Promise<void>;
+  setProcessor(processor: CutoutProcessor): Promise<void>;
   stopProcessor(): Promise<void>;
 }
 
-const modeOf = async (background: Exclude<CallBackground, { kind: "off" }>) =>
-  background.kind === "blur"
-    ? ({ mode: "background-blur", blurRadius: background.radius } as const)
-    : ({ mode: "virtual-background", imagePath: await artUrl(background) } as const);
+type Shown = Exclude<CallBackground, { kind: "off" }>;
+type Look = { background: Shown };
+
+/**
+ * The page's end of the cut-out's worker (`cutout.worker.ts`), as the processor's transformer: it hands each camera
+ * frame over and puts what comes back in its place. One frame at a time: the camera's frames that come while one is
+ * being drawn are dropped, so a slow device shows fewer pictures and the page stays free.
+ */
+class WorkerCutout {
+  transformer?: TransformStream<VideoFrame, VideoFrame>;
+  private worker: Worker | null = null;
+  private drawn: ((frame: VideoFrame | null) => void) | null = null;
+  private settled: { resolve(): void; reject(error: Error): void } | null = null;
+
+  constructor(private background: Shown) {}
+
+  async init() {
+    this.transformer = new TransformStream({ transform: (frame, controller) => this.transform(frame, controller) });
+    // A camera restarted on another device keeps the worker, its model loaded.
+    if (this.worker) return;
+    const worker = new CutoutWorker();
+    this.worker = worker;
+    worker.onmessage = ({ data }: MessageEvent<FromCutout>) => {
+      if (data.type === "frame") this.drawn?.(data.frame);
+      else if (data.type === "failed") this.settled?.reject(new Error(data.reason));
+      else this.settled?.resolve();
+    };
+    worker.onerror = (event) => {
+      this.settled?.reject(new Error(event.message || "the worker didn't start"));
+      this.drawn?.(null);
+    };
+    await this.ask({ type: "start", background: this.background, runtime: SEGMENTER_FILES, model: MODEL_URL });
+  }
+
+  async update({ background }: Look) {
+    this.background = background;
+    if (this.worker) await this.ask({ type: "background", background });
+  }
+
+  async transform(frame: VideoFrame, controller: TransformStreamDefaultController<VideoFrame>) {
+    if (!this.worker || this.drawn) return frame.close();
+    const drawing = new Promise<VideoFrame | null>((resolve) => {
+      this.drawn = resolve;
+    });
+    this.send({ type: "frame", frame }, [frame]);
+    const drawn = await drawing;
+    this.drawn = null;
+    if (drawn) controller.enqueue(drawn);
+  }
+
+  async restart() {
+    await this.init();
+  }
+
+  async destroy({ willProcessorRestart } = { willProcessorRestart: false }) {
+    if (willProcessorRestart) return;
+    this.worker?.terminate();
+    this.worker = null;
+    this.drawn?.(null);
+    this.settled?.reject(new Error("stopped"));
+  }
+
+  private send(message: ToCutout, transfer: Transferable[] = []) {
+    this.worker?.postMessage(message, transfer);
+  }
+
+  /** What the worker answers once it is done: ready, or the new background shown. */
+  private async ask(message: ToCutout) {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        this.settled = { resolve, reject };
+        this.send(message);
+      });
+    } finally {
+      this.settled = null;
+    }
+  }
+}
+
+type CutoutProcessor = ProcessorWrapper<Look, WorkerCutout>;
 
 /** A cut-out putting `background` behind the person; its start failing (runtime, model, WebGL) is a `BackgroundError`. */
-export async function processorFor(
-  background: Exclude<CallBackground, { kind: "off" }>,
-): Promise<BackgroundProcessorWrapper> {
-  const processor = BackgroundProcessor({
-    ...(await modeOf(background)),
-    assetPaths: { tasksVisionFileSet: SEGMENTER_FILES, modelAssetPath: MODEL_URL },
-  });
+export function processorFor(background: Shown): CutoutProcessor {
+  const processor = new ProcessorWrapper<Look, WorkerCutout>(new WorkerCutout(background), "call-background");
   const init = processor.init.bind(processor);
   processor.init = (options) =>
-    init(options).catch((error) => {
+    init(options).catch(async (error) => {
+      await processor.transformer.destroy({ willProcessorRestart: false });
       throw new BackgroundError(error);
     });
   return processor;
@@ -92,13 +142,13 @@ export async function processorFor(
 
 /** Puts `background` behind the person on this camera track, switching in place when one is on already. */
 export async function applyBackground(track: CameraTrack, background: CallBackground): Promise<void> {
-  const current = track.getProcessor() as BackgroundProcessorWrapper | undefined;
+  const current = track.getProcessor() as CutoutProcessor | undefined;
   if (background.kind === "off") {
     if (current) await track.stopProcessor();
     return;
   }
-  if (current) return current.switchTo(await modeOf(background));
-  await track.setProcessor(await processorFor(background));
+  if (current) return current.updateTransformerOptions({ background });
+  await track.setProcessor(processorFor(background));
 }
 
 /** How long a new cut-out gets to draw its first picture before the camera stays plain. */
@@ -108,7 +158,9 @@ const FIRST_FRAME_MS = 8_000;
 export interface Cutout {
   /** The camera with `background` behind the person, already drawing. */
   track: MediaStreamTrack;
-  switchTo(background: Exclude<CallBackground, { kind: "off" }>): Promise<void>;
+  /** What it draws behind the person now. */
+  readonly kind: "blur" | "art";
+  switchTo(background: Shown): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -117,13 +169,8 @@ export interface Cutout {
  * or black frame: the segmenter loads and the first frame draws while the plain camera keeps going out. Any failure
  * is a `BackgroundError`.
  */
-export async function startCutout(
-  camera: MediaStreamTrack,
-  background: Exclude<CallBackground, { kind: "off" }>,
-): Promise<Cutout> {
-  const processor = await processorFor(background).catch((error) => {
-    throw error instanceof BackgroundError ? error : new BackgroundError(error);
-  });
+export async function startCutout(camera: MediaStreamTrack, background: Shown): Promise<Cutout> {
+  const processor = processorFor(background);
   // The processor reads the camera through this element.
   const source = document.createElement("video");
   const stop = async () => {
@@ -139,7 +186,12 @@ export async function startCutout(
     const track = processor.processedTrack;
     if (!track) throw new BackgroundError(new Error("no processed track"));
     await firstFrame(track);
-    return { track, stop, switchTo: async (next) => processor.switchTo(await modeOf(next)) };
+    return {
+      track,
+      kind: background.kind,
+      stop,
+      switchTo: (next) => processor.updateTransformerOptions({ background: next }),
+    };
   } catch (error) {
     await stop().catch(() => {});
     throw error instanceof BackgroundError ? error : new BackgroundError(error);

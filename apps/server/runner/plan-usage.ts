@@ -116,17 +116,25 @@ export function withRateLimit(prev: PlanUsage | undefined, info: unknown, now = 
       read.set(windowKey(at), planWindow(at, usedOf(reading), w.resetsAt));
   }
   if (read.size === 0 && limited === Boolean(prev?.limited)) return null;
-  // A window this event didn't name keeps the time it was read: a week Claude restarted early must look old, not fresh.
-  const windows = (prev?.windows ?? [])
-    .filter((w) => !read.has(windowKey(w)))
-    .map((w) => (prev && !w.at && prev.at < iso(now) ? { ...w, at: prev.at } : w));
-  windows.push(...read.values());
+  const windows = keptWindows(prev, [...read.values()], now);
   return {
     windows: windows.slice(-PLAN_USAGE_LIMITS.windows),
     ...(limited ? { limited: true } : {}),
     source: "turn",
     at: iso(now),
   };
+}
+
+/**
+ * A turn's reading over what was known: `read` replaces its windows, and a window it didn't name keeps the time it
+ * was read (a week the provider restarted early must look old, not fresh).
+ */
+function keptWindows(prev: PlanUsage | undefined, read: PlanWindow[], now: number): PlanWindow[] {
+  const named = new Set(read.map(windowKey));
+  const kept = (prev?.windows ?? [])
+    .filter((w) => !named.has(windowKey(w)))
+    .map((w) => (prev && !w.at && prev.at < iso(now) ? { ...w, at: prev.at } : w));
+  return [...kept, ...read];
 }
 
 /** When a reading was read, as of its oldest window (a turn that named only some windows leaves the others older); 0: none. */
@@ -203,11 +211,17 @@ function codexCredits(
   };
 }
 
+/** The bucket `account/rateLimits/read`'s single-bucket `rateLimits` mirrors: the plan's own limits. */
+const CODEX_PLAN_LIMIT = "codex";
+
 /**
  * Codex's `rateLimits` (`account/rateLimits/read`, `account/rateLimits/updated`):
  * `primary` and `secondary` windows, told apart by their length (300 minutes,
  * 10080), else primary is the 5 hours and secondary the week; and the plan's
- * credits (`codexCredits`, over the last reading's, `prev`).
+ * credits (`codexCredits`, over the last reading's, `prev`). A turn's update is
+ * sparse and per bucket (`limitId`, Codex 0.169's `AccountRateLimitsUpdatedNotification`):
+ * one of another bucket (a model with limits of its own) says nothing of the
+ * plan's windows, and a window the update leaves out keeps its last reading.
  */
 export function codexUsage(
   rateLimits: unknown,
@@ -216,6 +230,9 @@ export function codexUsage(
   prev?: PlanUsage,
 ): PlanUsage | null {
   if (!isObj(rateLimits)) return null;
+  // ponytail: another bucket's windows are dropped; show them as their model's own once people ask for them.
+  const otherBucket = typeof rateLimits.limitId === "string" && rateLimits.limitId !== CODEX_PLAN_LIMIT;
+  if (otherBucket && source === "turn") return null;
   const windows: PlanWindow[] = [];
   const add = (w: unknown, fallback: PlanWindowKind) => {
     const used = isObj(w) ? finite(w.usedPercent) : undefined;
@@ -231,8 +248,8 @@ export function codexUsage(
   };
   add(rateLimits.primary, "five_hour");
   add(rateLimits.secondary, "seven_day");
-  const usage = snapshot(windows, source, now);
-  const full = windows.some((w) => w.usedPercent >= 100);
+  const usage = snapshot(source === "turn" && windows.length ? keptWindows(prev, windows, now) : windows, source, now);
+  const full = (usage?.windows ?? []).some((w) => w.usedPercent >= 100);
   const credits = codexCredits(rateLimits, source, full, prev?.credits);
   return usage && credits ? { ...usage, credits } : usage;
 }
@@ -566,4 +583,87 @@ export function resetFromWords(text: string, now = Date.now()): string | undefin
   for (const m of rel[1].matchAll(/(\d+)\s*([dhms])/gi))
     ms += Number(m[1]) * (DURATION_UNIT[(m[2] ?? "").toLowerCase()] ?? 0);
   return ms > 0 ? iso(now + ms) : undefined;
+}
+
+/** A name without the panel's info glyphs (ⓘ), bullets and trailing punctuation. */
+const agyName = (s: string) => s.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N})]+$/gu, "");
+/** A limit line of Antigravity's report: which window, and what comes before its words (Argon's own name). */
+const agyLimit = (line: string) => {
+  const m = /five[- ]hour|weekly|seven[- ]day/i.exec(line);
+  if (!m) return null;
+  return {
+    which: /^five/i.test(m[0]) ? ("five_hour" as const) : ("seven_day" as const),
+    prefix: agyName(line.slice(0, m.index)),
+  };
+};
+
+/**
+ * The Antigravity CLI's `/usage` report (ADR 0143), printed in print mode: per model group ("Gemini Models", "Claude
+ * and GPT models", "Gemini 4 Argon"), its five-hour and weekly limits, with when each refreshes. Gemini's group
+ * ("Gemini Models", wherever the CLI lists it; else the first group) holds the plan's windows; every other group's
+ * come as `other` named `<group> · 5h|7d`: a model group's own quota, which binds only that group's models
+ * (`planBinding`), never the whole account (`planState`).
+ *
+ * Two shapes: the CLI's (1.5.6, read 2026-11-14), one tab-separated row per quota (`Gemini Models\tWeekly Limit
+ * Remaining\t98%\t2026-11-21T21:48:50Z`, the percent `disabled` where the plan has none, its reset an ISO time); and
+ * the docs' panel (antigravity.google/docs/models' View Usage panel), the group on a line of its own above its quotas
+ * (a group starts at any short line without a % that limit lines follow, whatever its words), a reset in words.
+ * Every percentage is what is left, whether or not the line says "Remaining" (Argon's "Weekly Limit\t99%"); only a
+ * line or a row that says "used" counts up. A reset at the epoch's zero time (a quota not started) is none.
+ */
+export function antigravityUsage(text: string, source: PlanUsage["source"], now = Date.now()): PlanUsage | null {
+  const lines = text
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: the CLI's colors
+    .replace(/\u001b\[[0-9;]*m/g, "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const read: { where: string; which: "five_hour" | "seven_day"; used: number; at: string | undefined }[] = [];
+  let group = "";
+  const add = (where: string, which: "five_hour" | "seven_day", used: number, at: string | undefined) =>
+    read.push({ where, which, used, at });
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    const cells = line.split("\t").map((c) => c.trim());
+    const row = cells.length >= 3 ? agyLimit(cells[1] ?? "") : null;
+    if (row) {
+      // The CLI's row: a quota that's `disabled` (no number) is no window.
+      const shown = /^(\d{1,3}(?:\.\d+)?)\s*%$/.exec(cells[2] ?? "");
+      const at = cells[3] ? resetIso(cells[3]) : undefined;
+      const used = /\bused\b/i.test(cells[1] ?? "");
+      if (shown?.[1]) add(cells[0] ?? "", row.which, used ? Number(shown[1]) : 100 - Number(shown[1]), at);
+      continue;
+    }
+    // The docs' panel.
+    const limit = agyLimit(line);
+    if (!limit) {
+      const header = !/%|\b(?:resets?|refresh)/i.test(line) && line.length <= 60;
+      if (header && agyLimit(lines[i + 1] ?? "")) group = agyName(line);
+      continue;
+    }
+    if (limit.prefix) group = limit.prefix;
+    const j = /%/.test(line) ? i : i + 1;
+    const shown = lines[j] ?? "";
+    const pct = /(\d{1,3}(?:\.\d+)?)\s*%/.exec(shown);
+    if (!pct?.[1]) continue;
+    const used = /\bused\b/i.test(`${line} ${shown}`) ? Number(pct[1]) : 100 - Number(pct[1]);
+    const after = lines[j + 1] ?? "";
+    add(
+      group,
+      limit.which,
+      used,
+      resetFromWords(`${line} ${shown} ${agyLimit(after) || /%/.test(after) ? "" : after}`, now),
+    );
+  }
+  const plan = read.find((r) => /^gemini models?$/i.test(r.where))?.where ?? read[0]?.where;
+  const windows = read.map(
+    ({ where, which, used, at }): PlanWindow => ({
+      ...(where !== plan && where
+        ? { kind: "other" as const, label: label(`${where} · ${which === "five_hour" ? "5h" : "7d"}`) }
+        : { kind: which }),
+      usedPercent: percent(used),
+      ...(at ? { resetsAt: at } : {}),
+    }),
+  );
+  return snapshot(windows, source, now);
 }

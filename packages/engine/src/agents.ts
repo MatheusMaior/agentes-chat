@@ -51,6 +51,7 @@ import { type AutonomySettings, autonomySettings, chosenAutonomy } from "./auton
 import { isComputerBrain } from "./brains/types";
 import { resolveBudgetPaused } from "./budget-paused-rows";
 import { caches } from "./cache";
+import { activeService } from "./connectors/transport";
 import { hasLearnedSection, moveLearnedSections } from "./context/learned-sections";
 import { modelInfoFor, usableCredentialRow } from "./credentials";
 import { ConflictError, ForbiddenError, isUniqueViolation, NotFoundError, ValidationError } from "./errors";
@@ -59,7 +60,13 @@ import type { CommandApproval } from "./missions";
 import { recordOperatorEvent } from "./operator-events";
 import { can, getMembership, type Membership, requireActiveMembership, requirePermission } from "./organizations";
 import { productEvent } from "./product-events";
-import { isRightHand, RIGHT_HAND_EDITABLE, refuseRightHand, rightHandPermanent } from "./right-hand";
+import {
+  isRightHand,
+  RIGHT_HAND_EDITABLE,
+  refuseRightHand,
+  rightHandNameFixed,
+  rightHandPermanent,
+} from "./right-hand";
 import { newSetup, type SetupExtras, setupOf } from "./setup-checklist";
 import { APPROVALS_LEVELS, type ApprovalsLevel } from "./tools/run-policy";
 import {
@@ -350,7 +357,15 @@ export async function createAgent(
    * `via`: the agent whose card it was created from (the audit's "via"). `asksAlways`: it asks a person before every
    * tool call, whoever creates it: asking more is never wider, so this needs no `manage_agents` (an import's own level).
    */
-  options: { remember?: boolean; via?: string; pubsub?: PubSub; asksAlways?: boolean; fromPackage?: boolean } = {},
+  options: {
+    remember?: boolean;
+    via?: string;
+    pubsub?: PubSub;
+    asksAlways?: boolean;
+    fromPackage?: boolean;
+    /** None of the team's apps: the right hand creating it for a person (ADR 0139 §2: never an agent with apps). */
+    noApps?: boolean;
+  } = {},
 ): Promise<Agent> {
   const membership = await requirePermission(db, actorId, orgId, "create_agents");
   const { autonomy, audienceMode, audience, editors, appearance, setup, approvalsLevel, ...fields } = input;
@@ -404,10 +419,13 @@ export async function createAgent(
   const brainAuto = isAutoModel(values.model) ? { brainModel: AUTO_MODEL, brainEffort: AUTO_MODEL } : {};
   // One still being prepared gives itself to the agents with none when it is ready.
   const home = await workspaceHomeId(db, orgId);
-  // A personal workspace's agent starts with broad access (ADR 0159 §3a): every app connected there and its
-  // calendar. Only from someone who may give access, so a family member's own agent starts as a team's does.
-  // Sensitive tools still ask a person on every call; mail, databases and the computer keep their own switches.
-  const broad = !options.fromPackage && personal && can(membership, "manage_agents");
+  // A new agent starts with every app the team connected, as each agent already there got it when it was connected
+  // (`grantInitialAccess`): without them its first use of each would be a "Turn on" card. Only from someone who may
+  // give access (ADR 0085 §5): a member's agent starts with their own connections alone. A personal workspace's also
+  // gets its calendar (ADR 0159 §3a). Sensitive tools still ask a person on every call; mail, databases and the
+  // computer keep their own switches.
+  const givesApps = !options.fromPackage && !options.noApps && can(membership, "manage_agents");
+  const broad = givesApps && personal;
   let agent: Agent;
   try {
     // One transaction: a value refused on the way (a role of its audience that isn't the workspace's) makes no agent.
@@ -465,23 +483,17 @@ export async function createAgent(
             ["context", "memory", "issues", "drive", "skills", "wiki"].includes(scope.split(":")[0] ?? ""),
         ).map((scope) => ({ connectionId: null, scope })),
       );
-      if (broad) {
+      if (givesApps) {
         const apps = await tx
           .select({ id: connectorConnections.id })
           .from(connectorConnections)
-          .where(
-            and(
-              eq(connectorConnections.orgId, orgId),
-              isNull(connectorConnections.revokedAt),
-              isNull(connectorConnections.ownerUserId),
-            ),
-          );
+          .where(and(activeService(orgId), isNull(connectorConnections.ownerUserId)));
         await grantScopes(
           tx,
           orgId,
           made.id,
           [
-            ...PERSONAL_AGENT_SCOPES.map((scope) => ({ connectionId: null, scope })),
+            ...(broad ? PERSONAL_AGENT_SCOPES : []).map((scope) => ({ connectionId: null, scope })),
             ...apps.map((c) => ({ connectionId: c.id, scope: CONNECTOR_ALL })),
           ],
           actorId,
@@ -492,13 +504,7 @@ export async function createAgent(
         const own = await tx
           .select({ id: connectorConnections.id })
           .from(connectorConnections)
-          .where(
-            and(
-              eq(connectorConnections.orgId, orgId),
-              isNull(connectorConnections.revokedAt),
-              eq(connectorConnections.ownerUserId, made.ownerUserId),
-            ),
-          );
+          .where(and(activeService(orgId), eq(connectorConnections.ownerUserId, made.ownerUserId)));
         if (own.length > 0)
           await grantScopes(
             tx,
@@ -610,12 +616,21 @@ export async function handOver(
   await repointApprovals(deps, before.orgId, [before.id], owner);
 }
 
-/** The right hand's role, owner and the rest are the product's (ADR 0137): only `RIGHT_HAND_EDITABLE` changes. */
-function refuseRightHandFields(agent: Pick<Agent, "builtin">, patch: Partial<AgentInput>) {
+/**
+ * The right hand's role, owner and the rest are the product's (ADR 0137): only `RIGHT_HAND_EDITABLE` changes. Its name
+ * and handle sent as they are change nothing, so a form that sends every field still saves.
+ */
+function refuseRightHandFields(agent: Pick<Agent, "builtin" | "name" | "handle">, patch: Partial<AgentInput>) {
+  if (!isRightHand(agent)) return;
+  if (
+    (patch.name !== undefined && patch.name !== agent.name) ||
+    (patch.handle !== undefined && patch.handle !== agent.handle)
+  )
+    throw rightHandNameFixed();
   const fixed = Object.keys(patch).filter(
-    (k) => patch[k as keyof AgentInput] !== undefined && !RIGHT_HAND_EDITABLE.has(k),
+    (k) => patch[k as keyof AgentInput] !== undefined && k !== "name" && k !== "handle" && !RIGHT_HAND_EDITABLE.has(k),
   );
-  if (fixed.length > 0 && isRightHand(agent)) throw rightHandPermanent(`changed this way (${fixed.join(", ")})`);
+  if (fixed.length > 0) throw rightHandPermanent(`changed this way (${fixed.join(", ")})`);
 }
 
 /** What an agent's owner may change besides who manages it: its API model, among the keys the workspace connected. */
@@ -657,6 +672,8 @@ async function agentToUpdate(db: Executor, orgId: string, agentId: string) {
       id: agents.id,
       orgId: agents.orgId,
       builtin: agents.builtin,
+      name: agents.name,
+      handle: agents.handle,
       model: agents.model,
       credentialId: agents.credentialId,
       autonomyBrakes: agents.autonomyBrakes,

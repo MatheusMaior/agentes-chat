@@ -192,15 +192,6 @@
     "onlyOwnerRole": "Decydować mogą tylko osoby z rolą {{role}} albo administrator.",
     "onlyAdmins": "Decyzję może podjąć tylko administrator.",
     "notFound": "Ta prośba już nie istnieje albo nie masz do niej dostępu.",
-    "trait": {
-      "production": "Dla wszystkich, na produkcji",
-      "irreversible": "Nie da się cofnąć",
-      "reversible": "Można cofnąć",
-      "external": "Wychodzi poza firmę",
-      "externalPersonal": "Wychodzi poza twoją przestrzeń roboczą",
-      "unsent": "Nic nie zostanie wysłane",
-      "deletable": "Można usunąć"
-    },
     "status": {
       "approved": "Już zatwierdzone.",
       "refused": "Już odrzucone.",
@@ -430,8 +421,6 @@
     "stopped": {
       "by": "{{name}} zatrzymał(a) tutaj",
       "plain": "Zatrzymano tutaj",
-      "limit": "Osiągnięto limit kroków",
-      "stuck": "Zatrzymano, bo praca utknęła",
       "continue": "Kontynuuj",
       "failed": "Nie udało się kontynuować. Spróbuj ponownie."
     },
@@ -1156,6 +1145,10 @@
       "plan_model_dropped_few": "{{model}} zniknął z {{plan}}. {{names}} na razie używa {{runs}}",
       "plan_model_dropped_many": "{{model}} zniknął z {{plan}}. {{names}} na razie używa {{runs}}",
       "plan_model_dropped_other": "{{model}} zniknął z {{plan}}. {{names}} na razie używa {{runs}}",
+      "audience_narrowed_one": "Teraz tylko ty możesz rozmawiać z {{names}}: plan innej osoby został odłączony",
+      "audience_narrowed_few": "Teraz tylko ty możesz rozmawiać z {{names}}: plan innej osoby został odłączony",
+      "audience_narrowed_many": "Teraz tylko ty możesz rozmawiać z {{names}}: plan innej osoby został odłączony",
+      "audience_narrowed_other": "Teraz tylko ty możesz rozmawiać z {{names}}: plan innej osoby został odłączony",
       "computer_disk_full_one": "Dysk komputera jest prawie pełny",
       "computer_disk_full_few": "Dyski komputerów są prawie pełne",
       "computer_disk_full_many": "Dyski komputerów są prawie pełne",
@@ -1268,9 +1261,11 @@
       "apps": "aplikacje AI, MCP",
       "computers": "urządzenia, maszyny, komputer, telefon",
       "storage": "pliki, S3, przechowywanie",
+      "captcha": "captcha, weryfikacja, przeglądarka, HTTPS, limit",
       "import": "eksport, import, migracja",
       "audit": "dziennik, historia",
-      "captcha": "captcha, weryfikacja, przeglądarka, HTTPS, limit"
+      "contact": "pomoc, wsparcie, kontakt, pytanie, czat",
+      "feedback": "błąd, problem, pomysł, sugestia, zgłoś"
     }
   },
   "homeLayout": {
@@ -1341,6 +1336,9 @@
     "edit": "Edytuj",
     "status": "Status",
     "workspace": "Przestrzeń robocza",
+    "help": "Pomoc",
+    "helpCenter": "Centrum pomocy",
+    "whatsNew": "Co nowego",
     "workspaceMore_one": "Jeszcze {{count}}",
     "workspaceMore_few": "Jeszcze {{count}}",
     "workspaceMore_many": "Jeszcze {{count}}",
@@ -2529,7 +2527,6 @@
     "dontRunTitle": "Nie uruchamiać tej prośby?",
     "dontRunText": "Zostanie anulowana i nie uruchomi się, gdy limit wróci.",
     "change": "Zmień",
-    "how": "Jak połączyć",
     "whose": "Czyj klucz",
     "meanwhile": "W międzyczasie agenci mogą myśleć za pomocą klucza API.",
     "failed": "Nie udało się zapisać tego klucza. Sprawdź, czy jest poprawny, i spróbuj ponownie.",
@@ -2546,13 +2543,7 @@
     "audience": "Komu odpowiada",
     "audience_female": "Komu odpowiada",
     "another": "Inne AI",
-    "question": "Jak {{name}} będzie myśleć?",
-    "questionAny": "Jak agenci będą myśleć?",
-    "planRow": "Mój plan AI",
-    "planRowSub": "Logowanie na komputerze agenta, bez klucza",
-    "keyRow": "Klucz",
-    "keyRowSub": "Płacisz za użycie, bezpośrednio dostawcy",
-    "stepOf": "{{step}} z {{total}}",
+    "whoUses": "Kto używa tego AI?",
     "useOn": "Użyj dla {{name}}",
     "useOn_female": "Użyj dla {{name}}"
   },
@@ -2598,7 +2589,7 @@
       "toolsHowOwner": "Dotknij narzędzia, żeby je włączyć lub wyłączyć.",
       "agents": "Agenci",
       "seeScreen": "Zobacz ekran",
-      "specs": "{{cpus}} CPU · {{memoryGb}} GB · dysk {{diskGb}} GB",
+      "specs": "{{cpus}} CPU · {{memoryGb}} GB · {{storage}} miejsca",
       "folders": "Foldery",
       "toolsOn_one": "{{count}} włączone",
       "toolsOn_few": "{{count}} włączone",
@@ -2626,7 +2617,7 @@
       "browserOnly": "Tylko {{sites}}",
       "browserHelping": "Osoba ma kontrolę",
       "version": "Wersja",
-      "disk": "Dysk"
+      "disk": "Miejsce na dane"
     },
     "import": {
       "preparing": "Przygotowywanie pliku…",
@@ -3078,7 +3069,10 @@
       "share1": "Zespół",
       "share2": "Osobisty",
       "share3": "Firma",
-      "share4": "Darmowy"
+      "share4": "Darmowy",
+      "customUnit": "dni",
+      "customCaption": "Rekord: {record} dni",
+      "customButton": "Wyzeruj"
     },
     "formatAuto": "{{name}} wybiera najlepszą",
     "newWidget": {
@@ -3507,8 +3501,6 @@
     }
   },
   "aiHub": {
-    "accounts": "Konta",
-    "accountsHint": "Wszystkie plany i klucze API tego workspace'u, niezależnie od tego, kto je połączył. Stuknij konto, aby zobaczyć jego limity i kto może go używać.",
     "order": "Kolejność użycia",
     "orderSub": "Po osiągnięciu limitu agenci przechodzą na następne konto.",
     "skipped": "pominięte",
@@ -3571,7 +3563,9 @@
     "on": "Włączone",
     "codeText": "Wyślij wiadomość, która się tam otworzy, a potem wróć tutaj.",
     "openFailed": "Nie udało się otworzyć {{surface}} na tym telefonie. Zamiast tego wyślij tam kod poniżej.",
-    "orType": "Albo wyślij tam ten kod"
+    "orType": "Albo wyślij tam ten kod",
+    "appCodeText": "Zaloguj się przez {{surface}} na stronie, która się otworzy, a potem wróć tutaj.",
+    "appOpenFailed": "Nie udało się otworzyć strony na tym telefonie. Spróbuj ponownie albo połącz z komputera."
   },
   "arrival": {
     "ai": {
@@ -3634,6 +3628,12 @@
     "liveHere_few": "Trwa tu rozmowa z {{count}} osobami",
     "liveHere_many": "Trwa tu rozmowa z {{count}} osobami",
     "liveHere_other": "Trwa tu rozmowa z {{count}} osoby",
+    "liveIn_one": "Trwa rozmowa z {{count}} osobą",
+    "liveIn_few": "Trwa rozmowa z {{count}} osobami",
+    "liveIn_many": "Trwa rozmowa z {{count}} osobami",
+    "liveIn_other": "Trwa rozmowa z {{count}} osoby",
+    "inElsewhere": "Jesteś w tej rozmowie na innym urządzeniu",
+    "inElsewhereHome": "Jesteś w rozmowie na innym urządzeniu",
     "minimize": "Zminimalizuj rozmowę",
     "openChat": "Otwórz czat",
     "mute": "Wycisz",
@@ -3660,6 +3660,7 @@
     "connecting": "Łączenie",
     "reconnecting": "Ponowne łączenie",
     "micBlocked": "Twój mikrofon jest zablokowany, więc nikt cię nie słyszy. Zezwól na niego w Ustawieniach.",
+    "micTroubleBody": "Sprawdź, czy nic go nie zasłania i czy nie jest wyciszony na słuchawkach, a potem spróbuj ponownie.",
     "openSettings": "Otwórz Ustawienia",
     "cameraBlocked": "Twoja kamera jest zablokowana. Zezwól na nią w Ustawieniach, aby ją włączyć.",
     "stillHereTitle": "Nadal tu jesteś?",
@@ -3689,6 +3690,7 @@
     "channelDescription": "Ktoś do ciebie dzwoni",
     "recap": {
       "title": "Podsumowanie rozmowy",
+      "outside": "Spotkanie zewnętrzne",
       "meta_one": "{{count}} minuta · {{people}} w rozmowie",
       "meta_few": "{{count}} minuty · {{people}} w rozmowie",
       "meta_many": "{{count}} minut · {{people}} w rozmowie",
@@ -3752,6 +3754,46 @@
         "upload": "Nie udało się zapisać wideo w Drive.",
         "disk": "Na serwerze nagrań zabrakło miejsca, więc ta rozmowa nie ma wideo.",
         "storage": "Magazyn plików workspace’u odrzucił wideo. Administrator może to sprawdzić w Ustawienia › Magazyn."
+      }
+    },
+    "meeting": {
+      "starting": "Lodi jest w drodze",
+      "waiting": "Lodi prosi o dołączenie. Gospodarz musi wpuścić Lodi.",
+      "admit": {
+        "meet": "W Meet otwórz listę osób. W części z możliwymi zagrożeniami naciśnij ⋮ obok Lodi AI, a potem zezwól na wejście.",
+        "teams": "W Teams otwórz listę osób i wpuść Lodi AI. Sprawdź też część z możliwymi zagrożeniami."
+      },
+      "in": "Lodi jest na spotkaniu",
+      "sees": {
+        "file": "Spotkanie widzi „{{title}}”",
+        "someFile": "Spotkanie widzi plik",
+        "screen": "Spotkanie widzi ekran: {{name}}",
+        "someScreen": "Spotkanie widzi ekran agenta"
+      },
+      "stopShowing": "Przestań pokazywać",
+      "again": "Poproś ponownie",
+      "otherLink": "Wyślij inny link",
+      "sameLink": "Wyślij link ponownie",
+      "copySetting": "Skopiuj nazwę ustawienia",
+      "otherWorks": "Link do {{place}} działa.",
+      "ended": {
+        "not_admitted": "Nikt nie wpuścił Lodi",
+        "refused_by_host": "Gospodarz odmówił",
+        "refused_by_platform": "{{place}} odrzucił Lodi, zanim gospodarz cokolwiek zobaczył",
+        "sign_in_needed": "To spotkanie wpuszcza tylko zalogowane osoby, więc Lodi nie może dołączyć",
+        "check_needed": "To spotkanie wymagało sprawdzenia, które może przejść tylko człowiek, więc Lodi wyszedł",
+        "bots_blocked": "Ta firma nie wpuszcza gości AI. Jej administrator Teams może to zmienić.",
+        "removed": "Lodi został usunięty ze spotkania",
+        "meeting_ended": "Spotkanie się skończyło",
+        "asked_to_leave": "Poproszono Lodi o wyjście",
+        "alone": "Wszyscy wyszli, więc Lodi też",
+        "quiet": "Przez 15 minut nikt nic nie mówił, więc Lodi wyszedł",
+        "time_limit": "Lodi wyszedł po 3 godzinach",
+        "lost": "Lodi stracił połączenie",
+        "page_changed": "Lodi nie mógł wejść do {{place}}. Zajmujemy się tym.",
+        "left": "Lodi opuścił spotkanie",
+        "canceled": "Lodi przestał prosić o dołączenie",
+        "other": "Lodi nie jest już na spotkaniu"
       }
     },
     "voice": {

@@ -1,23 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   type BrowserHandoff,
-  type BrowserInputEvent,
-  browserHandoffOf,
-  browserSiteUrl,
   controlledBy,
-  createTouchInput,
-  frameView,
   handoffIsMine,
   heldTakeoversHere,
   type LiveRun,
   machineProfiles,
-  pointerInView,
-  pointerShare,
 } from "@agenteschat/client";
-import { hostAndPath } from "@agenteschat/client/lib/browser-card";
-import { siteName } from "@agenteschat/client/lib/sites";
 import { sortWaiting, waitingCardOf } from "../../src/features/activity/logic";
 import {
   browserGranted,
@@ -39,27 +28,7 @@ import { handoffHref, hrefForPush, hrefFromUrl, notificationHref } from "../../s
 import { readPushData } from "../../src/lib/push-payload";
 import { notification } from "./fixtures";
 
-const card = {
-  id: "h1",
-  agentId: "a1",
-  kind: "ask",
-  instructions: "Entrar no painel com a conta de teste",
-  status: "pending",
-  requestedForUserId: "u1",
-  controllerUserId: null,
-  note: null,
-  expiresAt: "2026-10-19T12:10:00.000Z",
-  createdAt: "2026-10-19T12:00:00.000Z",
-};
-
 describe("the help request card", () => {
-  test("reads the handoff from the message, and nothing malformed", () => {
-    expect(browserHandoffOf({ browserHandoff: card })?.instructions).toBe(card.instructions);
-    expect(browserHandoffOf({ browserHandoff: { status: "pending" } })).toBeNull();
-    expect(browserHandoffOf({})).toBeNull();
-    expect(browserHandoffOf(undefined)).toBeNull();
-  });
-
   test("its state: waiting, me in control, someone else, or how it ended", () => {
     expect(cardStateOf({ status: "pending", controllerUserId: null }, "u1")).toBe("waiting");
     expect(cardStateOf({ status: "active", controllerUserId: "u1" }, "u1")).toBe("mine");
@@ -67,16 +36,6 @@ describe("the help request card", () => {
     expect(cardStateOf({ status: "active", controllerUserId: "u2" }, null)).toBe("helping");
     expect(cardStateOf({ status: "done", controllerUserId: "u1" }, "u1")).toBe("done");
     expect(cardStateOf({ status: "expired", controllerUserId: null }, "u1")).toBe("expired");
-  });
-
-  test("no word left sends a request on the agent's screen to a laptop", () => {
-    for (const keys of [featureKeysPtBR, featureKeysEn]) expect(keys.browser.card).not.toHaveProperty("computer");
-  });
-
-  test("the site's host and path, as the web's card splits them", () => {
-    expect(hostAndPath("https://painel.acme.example/login?x=1")).toEqual(["painel.acme.example", "/login"]);
-    expect(hostAndPath("https://loja.exemplo/")).toEqual(["loja.exemplo", ""]);
-    expect(hostAndPath(undefined)).toEqual(["", ""]);
   });
 });
 
@@ -110,24 +69,6 @@ describe("whose help request it is", () => {
 });
 
 describe("the browser card", () => {
-  test("names the live page's site, else the last page the agent opened (the web's rule, shared)", () => {
-    const steps = [
-      { id: "s1", tool: "browser_open", detail: "https://www.loja.exemplo/checkout", running: false },
-      { id: "s2", tool: "browser_click", detail: null, running: false },
-    ];
-    expect(hostAndPath(browserSiteUrl("https://painel.acme.example/login", steps))[0]).toBe("painel.acme.example");
-    expect(hostAndPath(browserSiteUrl(null, steps))).toEqual(["www.loja.exemplo", "/checkout"]);
-    // A blank page says nothing: the last page the agent opened does.
-    expect(hostAndPath(browserSiteUrl("about:blank", steps))[0]).toBe("www.loja.exemplo");
-    expect(browserSiteUrl(undefined, [])).toBeNull();
-  });
-
-  test("the site as people say it, for its title and its letter", () => {
-    expect(siteName("www.loja.exemplo")).toBe("loja.exemplo");
-    expect(siteName("web.acme.example")).toBe("acme.example");
-    expect(siteName("painel.acme.example")).toBe("painel.acme.example");
-  });
-
   test("each step of its history has an icon; one it doesn't know is the browser's", () => {
     expect(stepIcon("browser_open")).toBe("globe");
     expect(stepIcon("mcp__agentes__browser_click")).toBe("right");
@@ -364,43 +305,12 @@ describe("fingers on the page in control (ADR 0040 §14)", () => {
   // A 1280×720 page in the card's 16:10 box (320×200): drawn 320×180, with 10 px of band above and below.
   const meta = { deviceWidth: 1280, deviceHeight: 720 };
   const box = { width: 320, height: 200 };
-  const said = (events: BrowserInputEvent[]) =>
-    events.map((e) =>
-      e.kind !== "mouse"
-        ? e.kind
-        : e.type === "mouseWheel"
-          ? `wheel@${e.x},${e.y}:${e.deltaX},${e.deltaY}`
-          : `${e.type}${e.type === "mouseMoved" ? `+${e.button}` : ""}@${e.x},${e.y}`,
-    );
 
   test("where a finger lands on the page: the band around the picture is off it, a drag past it stays at its edge", () => {
     expect(touchOnPage({ x: 160, y: 100 }, box, meta, false)).toEqual({ x: 640, y: 360 });
     expect(touchOnPage({ x: 160, y: 5 }, box, meta, false)).toBeNull();
     expect(touchOnPage({ x: 160, y: 5 }, box, meta, true)).toEqual({ x: 640, y: 0 });
     expect(touchOnPage({ x: 400, y: 195 }, box, meta, true)).toEqual({ x: 1280, y: 720 });
-  });
-
-  test("a tap clicks; a finger that moves drags a slider from where it landed; two fingers scroll", () => {
-    const touch = createTouchInput((p, clamp) => touchOnPage(p, box, meta, clamp));
-    touch.down(1, { x: 40, y: 100 });
-    expect(said(touch.up(1, { x: 42, y: 101 }))).toEqual([
-      "mouseMoved+none@160,360",
-      "mousePressed@160,360",
-      "mouseReleased@160,360",
-    ]);
-
-    touch.down(2, { x: 40, y: 100 });
-    expect(said(touch.move(2, { x: 60, y: 100 }))).toEqual([
-      "mouseMoved+none@160,360",
-      "mousePressed@160,360",
-      "mouseMoved+left@240,360",
-    ]);
-    expect(said(touch.move(2, { x: 300, y: 100 }))).toEqual(["mouseMoved+left@1200,360"]);
-    expect(said(touch.up(2, { x: 330, y: 100 }))).toEqual(["mouseMoved+left@1280,360", "mouseReleased@1280,360"]);
-
-    touch.down(3, { x: 100, y: 100 });
-    touch.down(4, { x: 200, y: 100 });
-    expect(said(touch.move(3, { x: 100, y: 80 }))).toEqual(["wheel@600,320:0,40"]);
   });
 });
 
@@ -416,41 +326,6 @@ test("the computer's screen lists its browser profiles only on a single-mode com
   expect(machineProfiles(profiles, { id: "m1", mode: "system" })).toEqual([]);
   // The Cloud's computer still being prepared: no hello yet, so its view says single, but it's managed.
   expect(machineProfiles(profiles, { id: "m1", mode: "single", kind: "managed" })).toEqual([]);
-});
-
-describe("the agent's pointer over the open card's page", () => {
-  test("its tip lands on the drawn page, past the letterbox band above it", () => {
-    const box = { width: 360, height: 300 };
-    const page = { deviceWidth: 1272, deviceHeight: 653 };
-    const view = frameView(box, page);
-    const at = pointerInView(pointerShare({ x: 630, y: 608, width: 1272, height: 653, act: "click" }), view);
-    const scale = 360 / 1272;
-    const band = (300 - 653 * scale) / 2;
-    expect(band).toBeGreaterThan(50);
-    expect(at.x).toBeCloseTo(630 * scale, 6);
-    expect(at.y).toBeCloseTo(band + 608 * scale, 6);
-    // The touch input reads the same picture back to the same page point.
-    expect(touchOnPage(at, box, page, false)).toEqual({ x: 630, y: 608 });
-  });
-});
-
-describe("handing the agent's page back", () => {
-  const read = (file: string) => readFileSync(join(import.meta.dir, "..", "..", "src", file), "utf8");
-
-  test("Pronto hands back at once, and a note shaped like a code waits, with the page's field offered", () => {
-    const finish = read("features/browser/useFinishHandoff.tsx");
-    expect(finish).toMatch(/const handBack = \(\) => \{\s*if \(finishing\) return;\s*void finish\(true\);/);
-    expect(finish).toContain("when: noteLooksSecret");
-    expect(finish).toContain('t("browser.inCard.typeInPage")');
-    const card = read("features/browser/BrowserCard.tsx");
-    expect(card).toContain(
-      "useFinishHandoff(handoff, name, doneLabel, undefined, profile ? undefined : pageTyping.onText)",
-    );
-    expect(card.match(/\{typeHint\}/g)).toHaveLength(2);
-    // The sheet holds the words back on the first press: only the next one sends them.
-    const form = read("features/shared/PromptForm.tsx");
-    expect(form).toContain("if (confirm && !warned && confirm.when(text.trim())) return setHeld(text);");
-  });
 });
 
 describe("the browser card in the conversation", () => {

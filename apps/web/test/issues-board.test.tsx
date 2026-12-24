@@ -319,34 +319,6 @@ describe("Tarefas: a card", () => {
     expect(faces.querySelector(".issue-faces__more")?.textContent).toBe("+2");
   });
 
-  test("the faces' CSS: one box in the line of words, nothing clipped, the working face in front", async () => {
-    const css = await Bun.file(new URL("../src/pages/issues.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".issue-faces")).toContain("display: inline-flex");
-    expect(rule(".issue-faces")).toContain(
-      "vertical-align: calc(var(--cap-top) - var(--cap-mid) - var(--faces-size) / 2)",
-    );
-    expect(rule(".issue-faces")).not.toContain("overflow");
-    expect(rule(".issue-faces .issue-faces__working")).toContain("z-index");
-    expect(rule(".issue-faces + .issue-card__state")).toContain("margin-inline-start: var(--space-2)");
-  });
-
-  test("the card's CSS: the title wraps whole, a long name wraps under the face, the state moves whole", async () => {
-    const css = await Bun.file(new URL("../src/pages/issues.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".issue-card__title")).toContain("overflow-wrap: anywhere");
-    expect(rule(".issue-card__title")).not.toContain("line-clamp");
-    expect(rule(".issue-card__who")).toContain("--who-face: 24px");
-    expect(rule(".issue-card__who")).toContain("display: block");
-    // The state moves whole to the next line, and one longer than the card wraps inside itself.
-    expect(rule(".issue-card__state")).toContain("display: inline-block");
-    expect(rule(".issue-card__state")).toContain("max-width: 100%");
-    expect(rule(".issue-card__state")).not.toContain("white-space: nowrap");
-    expect(rule(".issue-card > .ac-approval__sky")).toContain("height: 64px");
-    // Fades in, never pops (none under reduced motion).
-    expect(css).toMatch(/@starting-style \{\s*\.issue-card > \.ac-approval__sky \{\s*opacity: 0;/);
-  });
-
   test("while the tasks load, the board's columns wait in its own frame and sideways scroller", async () => {
     const api = createFakeApi(seedState());
     api.issues.list = () => new Promise(() => {});

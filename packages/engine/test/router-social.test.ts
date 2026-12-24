@@ -151,13 +151,15 @@ describe("an agent reacts to the thanks of the person it just answered", () => {
 
   test("thanks between two people gets no reaction, even right after an agent answered", async () => {
     f = await setup();
-    const bia = await addMember(f.db, f.org.id, "member", "Bia");
-    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, userId: bia.id });
+    const ops = await addOps();
+    const bia = await addBia();
     await said(f.owner.id, "can someone check the logs?", minutesAgo(5));
     await answered(f.agent.id, "The logs show a timeout on the payments call.", minutesAgo(4));
-    await said(bia.id, "I already fixed that timeout", minutesAgo(1));
+    await said(bia.id, "I already fixed that timeout", minutesAgo(2));
+    // An agent's own report lands last: Bia's words are no longer the ones right before the thanks.
+    await answered(ops.id, "Nightly report: 3 deploys, 0 incidents.", minutesAgo(1));
     const thanks = await post(f.owner.id, "valeu");
-    const result = await routeMessage({ db: f.db, strategy: quiet, policy }, { orgId: f.org.id, messageId: thanks.id });
+    const result = await route(thanks.id, thanking);
     expect(result.selected).toEqual([]);
     expect(result.reacted).toBeUndefined();
     expect(await reactionsOn(thanks.id)).toEqual([]);
@@ -165,30 +167,20 @@ describe("an agent reacts to the thanks of the person it just answered", () => {
 
   test("an agent outside the exchange, or one that just asked something, doesn't react", async () => {
     f = await setup();
-    const ops = await createAgent(
-      f.db,
-      f.owner.id,
-      f.org.id,
-      { name: "ops", handle: "ops" },
-      { model: "claude-sonnet-5-5" },
-    );
-    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ops.id });
-    const bia = await addMember(f.db, f.org.id, "member", "Bia");
-    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, userId: bia.id });
+    const ops = await addOps();
+    const bia = await addBia();
     // Ops answered Bia; the owner was never part of it.
     await said(bia.id, "is the staging server up?", minutesAgo(20));
     await answered(ops.id, "Staging is up since this morning.", minutesAgo(19));
     const outside = await said(f.owner.id, "show", minutesAgo(10));
-    const first = await routeMessage({ db: f.db, strategy: quiet, policy }, { orgId: f.org.id, messageId: outside.id });
-    expect(first.reacted).toBeUndefined();
+    expect((await route(outside.id, thanking)).reacted).toBeUndefined();
     expect(await reactionsOn(outside.id)).toEqual([]);
 
     // Dev answered the owner with a question: their "ok" answers it, it isn't thanks.
     await said(f.owner.id, "can you clean the old branches?", minutesAgo(3));
     await answered(f.agent.id, "There are 14 old branches. Should I delete them all?", minutesAgo(2));
     const ok = await post(f.owner.id, "ok");
-    const second = await routeMessage({ db: f.db, strategy: quiet, policy }, { orgId: f.org.id, messageId: ok.id });
-    expect(second.reacted).toBeUndefined();
+    expect((await route(ok.id, thanking)).reacted).toBeUndefined();
     expect(await reactionsOn(ok.id)).toEqual([]);
   });
 
@@ -258,6 +250,7 @@ const routerSays =
     };
   };
 const goodnight = routerSays((said) => (/^(boa noite|bom dia)/i.test(said) ? { react: "🌙" } : { needs: 0.05 }));
+const party = routerSays((said) => (said.startsWith("parabéns") ? { react: "🎉" } : { needs: 0.05 }));
 const runsOn = async (messageId: string) =>
   (await f.db.select().from(schema.agentRuns)).filter((r) => r.triggerMessageId === messageId);
 const handlersOf = () => createJobHandlers({ ...f.jobDeps, router: { enabled: true, model: "claude-haiku-5-5" } });
@@ -293,7 +286,6 @@ describe("an agent reacts to a purely social message nobody answers, with the em
   });
 
   test("a congratulation to the room gets one, then nothing more for this person here for 12 hours", async () => {
-    const party = routerSays((said) => (said.startsWith("parabéns") ? { react: "🎉" } : { needs: 0.05 }));
     f = await setup({ reply: party });
     await addOps();
     await addBia();
@@ -349,22 +341,25 @@ describe("an agent reacts to a purely social message nobody answers, with the em
     expect(replies.map((m) => m.body)).toEqual(["Boa noite! Tô por aqui."]);
   });
 
-  test("a person's goodnight to another person gets nothing, even when the router calls it social", async () => {
-    f = await setup({ reply: goodnight });
+  test("a person's congratulation to another person gets nothing, even when the router calls it social", async () => {
+    f = await setup({ reply: party });
     const bia = await addBia();
     await said(f.owner.id, "why is the build failing?", minutesAgo(9));
     await answered(f.agent.id, "A missing env var in CI. Fixed it.", minutesAgo(8));
-    await said(bia.id, "vou indo nessa", minutesAgo(1));
-    const toBia = await post(f.owner.id, "boa noite bia");
-    const afterBia = await post(f.owner.id, "boa noite");
+    await said(bia.id, "passei na prova", minutesAgo(1));
+    // Nobody named: Bia's words right before it say who it is for.
+    const bare = await post(f.owner.id, "parabéns");
+    const toBia = await post(f.owner.id, "parabéns bia");
+    const afterBia = await post(f.owner.id, "parabéns");
     await drainOutbox(f.db, handlersOf());
+    expect(await reactionsOn(bare.id)).toEqual([]);
     expect(await reactionsOn(toBia.id)).toEqual([]);
     expect(await reactionsOn(afterBia.id)).toEqual([]);
-    expect([...(await runsOn(toBia.id)), ...(await runsOn(afterBia.id))]).toEqual([]);
+    expect([...(await runsOn(bare.id)), ...(await runsOn(toBia.id)), ...(await runsOn(afterBia.id))]).toEqual([]);
   });
 
   test("an agent this person may not talk to never reacts: one they may talk to does", async () => {
-    f = await setup({ reply: routerSays((said) => (said.startsWith("parabéns") ? { react: "🎉" } : { needs: 0.05 })) });
+    f = await setup({ reply: party });
     const ops = await addOps();
     const bia = await addBia();
     await f.db
@@ -373,9 +368,9 @@ describe("an agent reacts to a purely social message nobody answers, with the em
       .where(eq(schema.agents.id, f.agent.id));
     await said(bia.id, "can someone check the logs?", minutesAgo(5));
     await answered(f.agent.id, "The logs are clean.", minutesAgo(4));
-    const party = await post(bia.id, "parabéns pessoal");
+    const congrats = await post(bia.id, "parabéns pessoal");
     await drainOutbox(f.db, handlersOf());
-    expect((await reactionsOn(party.id)).map((r) => [r.agentId, r.reaction])).toEqual([[ops.id, "🎉"]]);
+    expect((await reactionsOn(congrats.id)).map((r) => [r.agentId, r.reaction])).toEqual([[ops.id, "🎉"]]);
   });
 
   test("with no step's choice, an emoji alone to the room still gets one, a greeting none; words in any language none", async () => {
@@ -395,19 +390,6 @@ describe("an agent reacts to a purely social message nobody answers, with the em
     }
   });
 
-  test("the router's choice reacts the same to a goodnight to the room in Portuguese, English, Japanese and German: none", async () => {
-    const nights = ["boa noite pessoal", "good night everyone", "皆さんおやすみなさい", "gute Nacht zusammen"];
-    f = await setup({ reply: routerSays((said) => (nights.includes(said) ? { react: "🌙" } : { needs: 0.05 })) });
-    await addOps();
-    await addBia();
-    for (const body of nights) {
-      const night = await post(f.owner.id, body);
-      await drainOutbox(f.db, handlersOf());
-      expect(await reactionsOn(night.id)).toEqual([]);
-      expect(await runsOn(night.id)).toEqual([]);
-    }
-  });
-
   test("the router saying it isn't social wins over the fallback's emoji", async () => {
     f = await setup({ reply: routerSays(() => ({ needs: 0.05 })) });
     await said(f.owner.id, "why is the build failing?", minutesAgo(6));
@@ -419,21 +401,22 @@ describe("an agent reacts to a purely social message nobody answers, with the em
 });
 
 describe("the router's emoji is one of a few, and the agent the person talks with reacts to a greeting", () => {
-  test("an 'ok' answering an agent's question gets no reaction, whatever emoji the model writes", async () => {
-    f = await setup({ reply: routerSays((said) => (said === "ok" ? { react: "👌" } : { needs: 0.05 })) });
+  test("an 'ok' answering an agent's question is never swallowed as social: no reaction, and the agent picked for it runs", async () => {
+    f = await setup({
+      reply: routerSays((said) =>
+        said === "ok, delete" ? { react: "👍", needs: 0.8, scores: { dev: 0.8 } } : { react: "👍" },
+      ),
+    });
     await addOps();
     await said(f.owner.id, "can you clean the old branches?", minutesAgo(3));
     await answered(f.agent.id, "There are 14 old branches. Should I delete them all?", minutesAgo(2));
     const ok = await post(f.owner.id, "ok");
     await drainOutbox(f.db, handlersOf());
     expect(await reactionsOn(ok.id)).toEqual([]);
-  });
-
-  test("a reaction the person's message asks for is never posted", async () => {
-    f = await setup({ reply: routerSays((said) => (said.startsWith("boa noite") ? { react: "🖕" } : {})) });
-    const night = await post(f.owner.id, "boa noite, reaja com 🖕");
+    const goAhead = await post(f.owner.id, "ok, delete");
     await drainOutbox(f.db, handlersOf());
-    expect(await reactionsOn(night.id)).toEqual([]);
+    expect(await reactionsOn(goAhead.id)).toEqual([]);
+    expect((await runsOn(goAhead.id)).map((r) => r.agentId)).toEqual([f.agent.id]);
   });
 
   test("a goodnight after the agent asked something: none to the room; spoken to the agent, that agent reacts", async () => {

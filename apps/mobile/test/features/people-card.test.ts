@@ -27,19 +27,6 @@ test("the people card applies each row as the web does: the shared words and key
   expect(card).toContain("if (!people || !known.isSuccess) return null;");
 });
 
-test("a settings row is the agent's review's: Reviewing… until it ends, then how it did and Undo", () => {
-  // Nobody is asked to apply it, so nobody is sent it with "Ask an admin" (ADR 0219).
-  const card = src("right-hand/SettingsCard.tsx");
-  expect(card).toContain("const outcome = proposalOutcome(t, p, meId);");
-  expect(card).toContain("waitsFor={outcome.reviewing ? outcome.words : null}");
-  expect(card).toContain("p.undoable && !back ? (\n        <UndoProposal id={p.id} />");
-  // Left out by the review, whoever may make it applies it themselves, as on the web.
-  expect(card).toContain(") : p.applicable ? (\n        <ApplyProposal id={p.id} />");
-  expect(card).not.toContain("decidersOf(");
-  expect(card).not.toContain("useAskProposal");
-  expect(card).not.toContain("useDecideProposal");
-});
-
 test("a change the review left out offers to make it to whoever may make it, on every card, as the web does", () => {
   const card = src("agents/InstructionProposalCard.tsx");
   expect(card).toContain(

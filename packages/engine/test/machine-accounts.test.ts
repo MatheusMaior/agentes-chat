@@ -314,7 +314,7 @@ function connectedRunner(hub: MachineHub, token: string) {
   };
 }
 
-test("hello.accounts: new accounts are added as the pairer's, known ones refreshed, missing ones removed (their agents released)", async () => {
+test("hello.accounts: new accounts are added as the pairer's, known ones refreshed, missing ones kept a while, then removed (their agents released)", async () => {
   f = await setup();
   const hub = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-a" });
   hubs.push(hub);
@@ -339,12 +339,25 @@ test("hello.accounts: new accounts are added as the pairer's, known ones refresh
     .where(eq(schema.agents.id, f.agent.id));
   expect((await listMachineAccounts({ db: f.db }, f.org.id, machineId, f.owner.id))[0]?.usedBy).toEqual(["Dev"]);
   await renameMachineAccount({ db: f.db }, f.owner.id, f.org.id, machineId, CODEX_ID, "Pessoal");
-  await runner.hello([{ id: CODEX_ID, kind: "codex", loggedIn: true, email: "ana@example.com", plan: "plus" }]);
+  const codex: RunnerAccountInfo = {
+    id: CODEX_ID,
+    kind: "codex",
+    loggedIn: true,
+    email: "ana@example.com",
+    plan: "plus",
+  };
+  await runner.hello([codex]);
   rows = await accountRows(machineId);
-  // The name people gave it stays; what the CLI says is refreshed.
-  expect(rows.map((r) => [r.id, r.label, r.email, r.plan, r.status])).toEqual([
-    [CODEX_ID, "Pessoal", "ana@example.com", "plus", "active"],
+  // The name people gave it stays; what the CLI says is refreshed. A hello that leaves Claude out may come from a
+  // runner still starting: it waits (`ACCOUNT_MISSING_GRACE_MS`), and its agent keeps it.
+  expect(rows.map((r) => [r.id, r.label, r.email, r.plan, r.status, r.missingSince instanceof Date])).toEqual([
+    [CLAUDE_ID, "Claude", "ana@example.com", "max", "active", true],
+    [CODEX_ID, "Pessoal", "ana@example.com", "plus", "active", false],
   ]);
+  expect((await agentRow()).brainAccountId).toBe(CLAUDE_ID);
+  // The runner's next list still without it: gone, and its agent released.
+  await runner.changed([codex]);
+  expect((await accountRows(machineId)).map((r) => r.id)).toEqual([CODEX_ID]);
   expect((await agentRow()).brainAccountId).toBeNull();
 
   // A runner that says nothing about accounts (an older one) changes nothing.
@@ -1875,7 +1888,7 @@ test("an OpenCode Go reading keeps the models at their own limits, and a refusal
   expect((await accountRow(CLAUDE_ID))?.usage?.limited).toBe(true);
 });
 
-test("a Gemini plan's usage an older runner still reports is never stored: Google's guidance keeps it unread", async () => {
+test("a Gemini plan's usage its runner reads is stored like any plan's", async () => {
   f = await setup();
   const hub = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-a" });
   hubs.push(hub);
@@ -1887,7 +1900,8 @@ test("a Gemini plan's usage an older runner still reports is never stored: Googl
   await runner.changed([{ ...gemini, usage: usage(100, "2030-01-01T10:05:00.000Z") }]);
   const row = await accountRow(GEMINI_ID);
   expect(row?.status).toBe("active");
-  expect(row?.usage).toBeNull();
+  expect(row?.usage?.windows).toEqual(usage(100, "2030-01-01T10:05:00.000Z").windows);
+  expect(row?.usage?.at).toBe("2030-01-01T10:05:00.000Z");
 });
 
 test("the computer's own sign-ins' usage: by brain, kept across hello, in the agent's brain view", async () => {
@@ -1923,9 +1937,10 @@ test("refreshing usage: the caller's own accounts, and their computers' own sign
   await addAccount(machineId, GEMINI_ID, "antigravity", { label: "Gemini" });
   const live = fakeHub(machineId, () => ({ accounts: [] }), { protocol: PLAN_USAGE_PROTOCOL });
   await refreshAiAccounts(live.deps, f.owner.id, f.org.id);
-  // The person who connected it: their account and the computer's own sign-ins. Never a Gemini plan's, whose usage
-  // isn't read.
-  expect(live.calls).toEqual([{ op: "account", action: "list", fresh: [CLAUDE_ID, "own:claude_code", "own:codex"] }]);
+  // The person who connected it: their accounts (a Gemini plan's too) and the computer's own Claude and Codex sign-ins.
+  expect(live.calls).toEqual([
+    { op: "account", action: "list", fresh: [CLAUDE_ID, GEMINI_ID, "own:claude_code", "own:codex"] },
+  ]);
   await refreshAiAccounts(live.deps, member.id, f.org.id);
   expect(live.calls.at(-1)).toEqual({ op: "account", action: "list", fresh: [CODEX_ID] });
   // Nothing goes to a runner that doesn't know usage, nor to one that's offline.
@@ -1937,6 +1952,22 @@ test("refreshing usage: the caller's own accounts, and their computers' own sign
   // Only members ask.
   const stranger = await addUser(f.db, "zed");
   expect(await refreshAiAccounts(live.deps, stranger.id, f.org.id).catch((e) => e)).toBeInstanceOf(ForbiddenError);
+});
+
+test("a sign-in that ends has its account's limits read at once, on a runner that knows usage", async () => {
+  f = await setup();
+  const account = () => ({ loggedIn: true, email: "ana@example.com", plan: "max" });
+  const asked = async (protocol: number) => {
+    const { machineId } = await ownedMachine(protocol);
+    const runner = signingRunner(machineId, account, { protocol });
+    const { login, status } = await signIn(runner, f.owner.id, machineId);
+    expect(status.state).toBe("done");
+    await settle();
+    return { id: login.loginId, lists: runner.calls.filter((c) => c.action === "list") };
+  };
+  const live = await asked(PLAN_USAGE_PROTOCOL);
+  expect(live.lists).toEqual([{ op: "account", action: "list", fresh: [live.id] }]);
+  expect((await asked(PLAN_USAGE_PROTOCOL - 1)).lists).toEqual([]);
 });
 
 test("a Grok sign-in is asked for all agents only from protocol 67 (issue #319)", async () => {
@@ -2805,7 +2836,7 @@ test("a name is the automatic one only as the server gives it; any other is its 
   expect(isDefaultAccountLabel("claude_code", "ana@acme.com")).toBe(false);
 });
 
-test("an account that signs out has its people looked at once, at once; signing in again dates it", async () => {
+test("an account that signs out has its people told at once; signing in again dates it and takes the notice away at once", async () => {
   f = await setup();
   const { machineId } = await ownedMachine();
   await addAccount(machineId, CLAUDE_ID, "claude_code");
@@ -2822,5 +2853,8 @@ test("an account that signs out has its people looked at once, at once; signing 
   expect((await accountRow(CLAUDE_ID))?.signedInAt).toBeNull();
   await report(true);
   expect((await accountRow(CLAUDE_ID))?.signedInAt).toBeInstanceOf(Date);
-  expect(await looks()).toBe(1);
+  expect(await looks()).toBe(2);
+  // Still signed in: nothing to look at.
+  await report(true);
+  expect(await looks()).toBe(2);
 });

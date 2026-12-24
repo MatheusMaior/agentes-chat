@@ -44,8 +44,7 @@ export async function tellChannelLead(
   if (!run) return null;
   const error = run.error ?? "";
   if (error === PERSON_LIMIT || error === "agent_archived" || standingErrorDetail(error)) return null;
-  const reply = run.replyMessageId ? await getMessage(db, orgId, run.replyMessageId) : null;
-  if (continuableEnd(run, reply)) return null;
+  if (continuableEnd(run)) return null;
   const [channel] = await db
     .select({ name: channels.name, topic: channels.topic, leadAgentId: channels.leadAgentId })
     .from(channels)

@@ -1,3 +1,5 @@
+import { httpsUrl } from "./guards";
+
 /** `message.meta.via` (ADR 0119, server-made): the person sent it through a connected AI app. */
 export interface AppVia {
   name: string;
@@ -20,15 +22,22 @@ export interface SurfaceVia {
   linkId: string | null;
   /** Someone else's words the person passed on. */
   forwarded: boolean;
+  /** The person's own post there, when the surface gave its address (ADR 0322): the "via" line opens it. */
+  url: string | null;
 }
 
 /** The outside chat surface a person's message came through, or null; read-only, the server writes it. */
 export function surfaceVia(meta: Record<string, unknown> | null | undefined): SurfaceVia | null {
   const via = meta?.via;
   if (!via || typeof via !== "object") return null;
-  const { kind, surface, linkId, forwarded } = via as Record<string, unknown>;
+  const { kind, surface, linkId, forwarded, url } = via as Record<string, unknown>;
   if (kind !== "surface" || typeof surface !== "string" || !surface.trim()) return null;
-  return { surface: surface.trim(), linkId: typeof linkId === "string" ? linkId : null, forwarded: forwarded === true };
+  return {
+    surface: surface.trim(),
+    linkId: typeof linkId === "string" ? linkId : null,
+    forwarded: forwarded === true,
+    url: httpsUrl(url) ?? null,
+  };
 }
 
 /**

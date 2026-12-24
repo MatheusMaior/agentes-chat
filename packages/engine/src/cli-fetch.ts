@@ -11,8 +11,8 @@ import {
 import { and, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
 import { NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent } from "./events";
-import type { MachineCaller } from "./machine-hub";
-import { getMachine, MachineOfflineError, publishMachineUpdated } from "./machines";
+import { type MachineCaller, requireAwakeForPerson } from "./machine-hub";
+import { getMachine, publishMachineUpdated } from "./machines";
 import { requirePermission } from "./organizations";
 import { replyThreadOf } from "./runs";
 
@@ -143,8 +143,7 @@ export async function retryCliFetch(
       name: machine.name,
     });
   }
-  const status = await deps.hub.status(machine.id);
-  if (!status?.online) throw new MachineOfflineError(machine.name, machine.kind);
+  await requireAwakeForPerson(deps.hub, machine);
   const reply: { fetch?: unknown } = await deps.hub.call(machine.id, { op: "cli.fetch", cli });
   const fetch = parseCliFetchState(reply?.fetch);
   if (fetch) await storeCliFetch(deps, machine.id, cli, fetch);

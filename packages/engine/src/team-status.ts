@@ -10,7 +10,7 @@ import { oneLine } from "./mail/text";
 import { appPageLink } from "./message-links";
 import { getMembership } from "./organizations";
 import { personBehindCall } from "./requester";
-import { isRightHand, readsAlone, rightHandReader } from "./right-hand";
+import { isRightHandId, readsAlone, rightHandReader } from "./right-hand";
 import { loadTeam } from "./team";
 import type { ToolDefinition, ToolSource } from "./tools/types";
 import { cleanOutside } from "./untrusted";
@@ -310,9 +310,8 @@ export function createTeamStatusToolSource(): ToolSource {
   return {
     name: "team-status",
     tools: async (ctx) => {
-      const [row] = await ctx.db.select({ builtin: agents.builtin }).from(agents).where(eq(agents.id, ctx.agentId));
       // A personal workspace (ADR 0159): the person's agents, not a team. Only words: a read that fails keeps a team's.
-      if (isRightHand(row)) {
+      if (await isRightHandId(ctx.db, ctx.orgId, ctx.agentId)) {
         return [(await isPersonalWorkspace(ctx.db, ctx.orgId).catch(() => false)) ? personalTool : tool];
       }
       const team = await loadTeam(ctx.db as Database, ctx.orgId);

@@ -71,6 +71,7 @@ const NONE: OrgLimits = {
   connectorUsdPerMonth: null,
   biggerComputer: null,
   biggerDisk: null,
+  mcpCallsPer10Min: null,
 };
 const limit = (over: Partial<OrgLimits>) => setOrgLimits(f.db, f.org.id, { ...NONE, ...over });
 const owner = () => ({ type: "person" as const, userId: f.owner.id });
@@ -112,6 +113,7 @@ describe("limits", () => {
       connectorUsdPerMonth: 1.25,
       biggerComputer: { cpus: 16, memoryGb: 32 },
       biggerDisk: { gb: 1000 },
+      mcpCallsPer10Min: 1000,
     });
     expect(set).toEqual({
       members: 10,
@@ -123,6 +125,7 @@ describe("limits", () => {
       connectorUsdPerMonth: 1.25,
       biggerComputer: { cpus: 16, memoryGb: 32 },
       biggerDisk: { gb: 1000 },
+      mcpCallsPer10Min: 1000,
       updatedAt: expect.any(Date),
     });
     const [row] = await f.db
@@ -144,6 +147,7 @@ describe("limits", () => {
       connectorUsdPerMonth: 1.25,
       biggerComputer: { cpus: 16, memoryGb: 32 },
       biggerDisk: { gb: 1000 },
+      mcpCallsPer10Min: 1000,
     });
     expect(again?.updatedAt).toEqual(new Date("2026-01-01T00:00:00Z"));
     expect((await orgLimitsView(f.db, f.owner.id, f.org.id)).biggerComputer).toEqual({ cpus: 16, memoryGb: 32 });

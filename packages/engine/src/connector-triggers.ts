@@ -4,6 +4,7 @@ import { type ConnectorDeps, connectionHeaders, noteRefusedSignIn } from "./conn
 import { customScope } from "./connectors/custom";
 import { connectOverHttp, type McpConnect, type McpSession } from "./connectors/mcp";
 import { presetForServer } from "./connectors/presets";
+import { activeService } from "./connectors/transport";
 import { ValidationError } from "./errors";
 import { isEmailAddress, matchesAddressRules, normalizeAddressRule } from "./mail/text";
 import { creatorMayUse } from "./personal-use";
@@ -190,13 +191,7 @@ export async function checkConnectorTrigger(
   const [connection] = await db
     .select()
     .from(connectorConnections)
-    .where(
-      and(
-        eq(connectorConnections.id, input.connectionId),
-        eq(connectorConnections.orgId, orgId),
-        isNull(connectorConnections.revokedAt),
-      ),
-    );
+    .where(and(eq(connectorConnections.id, input.connectionId), activeService(orgId)));
   if (!connection || presetForServer(connection.serverUrl)?.id !== EVENTS[input.event].preset) {
     throw new ValidationError("Pick a connected service", "routine.connector_not_found");
   }
@@ -255,7 +250,13 @@ async function withSession<T>(deps: ConnectorTriggerDeps, connectionId: string, 
   const [connection] = await deps.db
     .select()
     .from(connectorConnections)
-    .where(and(eq(connectorConnections.id, connectionId), isNull(connectorConnections.revokedAt)));
+    .where(
+      and(
+        eq(connectorConnections.id, connectionId),
+        isNull(connectorConnections.revokedAt),
+        isNull(connectorConnections.machineId),
+      ),
+    );
   if (!connection) throw new Error("connection_gone");
   try {
     const session = await (deps.connect ?? connectOverHttp)(connection, await connectionHeaders(deps, connection));

@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "bun"]
+  },
+  "include": ["test/**/*.ts", "test/**/*.tsx", "expo-env.d.ts"]
+}

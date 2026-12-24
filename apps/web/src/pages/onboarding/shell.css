@@ -132,13 +132,14 @@ html:not([data-pointer]) .onbw__me:focus-visible {
   animation-delay: calc(var(--i) * 0.12s + 0.2s);
 }
 .onbw__cast .team-scene__trail,
-.onbw__cast .connect-scene__marks {
+.onbw__cast .onbw__marks {
   align-self: center;
 }
-.onbw__cast .connect-scene__marks {
+.onbw__cast .onbw__marks {
   display: flex;
+  flex: none;
 }
-.onbw__cast .connect-scene__marks > .team-scene__mark {
+.onbw__cast .onbw__marks > .team-scene__mark {
   width: 40px;
   height: 40px;
   animation: none;
@@ -146,7 +147,7 @@ html:not([data-pointer]) .onbw__me:focus-visible {
     0 0 0 1px var(--line),
     0 6px 18px -8px rgb(0 0 0 / 0.35);
 }
-.onbw__cast .connect-scene__marks > .team-scene__mark + .team-scene__mark {
+.onbw__cast .onbw__marks > .team-scene__mark + .team-scene__mark {
   margin-inline-start: calc(-1 * var(--space-2));
 }
 /* On the page's own ground the trail and its walk take the ink, not the sky's white. */

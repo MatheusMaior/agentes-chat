@@ -6,17 +6,14 @@ import {
   continueRun,
   type createFakeJudge,
   createJevJudge,
-  createJobHandlers,
   createLlmJudge,
   drainOutbox,
   noteStep,
   postPersonMessage,
-  progressing,
   STUCK_END_REPLY_NOTE,
   STUCK_NOTE,
   type StuckState,
   type ToolSource,
-  WRAP_UP_REPLY_NOTE,
   withJudgeFallback,
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
@@ -100,7 +97,7 @@ function taskTools(): ToolSource {
 const deploy = { chunks: [], toolUses: [{ name: "deploy", input: { env: "prod" } }] };
 
 describe("a run that goes in circles", () => {
-  test("repeating one failing call: one note, then it is told to stop, then it ends saying it got stuck, with Continuar", async () => {
+  test("repeating one failing call: one note, then it is told to stop, then it ends saying it got stuck, with no button", async () => {
     f = await setup({
       toolSources: [taskTools()],
       judge: (kind) => (kind === "stuck_run" ? 0.9 : undefined),
@@ -117,22 +114,19 @@ describe("a run that goes in circles", () => {
     expect(run).toMatchObject({ status: "done", error: null, turns: 8 });
     const posted = await agentMessages(run?.id ?? "");
     expect(posted.map((m) => [m.body, m.meta.bodyCode, m.meta.stepLimit])).toEqual([
-      ["I got stuck and stopped before finishing.", "stuck", { stuck: true }],
+      ["I got stuck and stopped before finishing.", "stuck", undefined],
     ]);
     expect(await verdicts(run?.id ?? "")).toEqual([
       { sign: "same_call", stuck: true, by: "fake", action: "note" },
       { sign: "same_call", stuck: true, by: "fake", action: "end" },
     ]);
-    // Continuar picks up from there, once. Its trigger is that line: the judge still reads what the person asked.
-    const { runId } = await continueRun(deps(), f.owner.id, f.org.id, run?.id ?? "");
-    const [line] = await agentMessages(run?.id ?? "");
-    expect(line?.meta.stepLimit).toMatchObject({ stuck: true, continuedRunId: runId });
-    await drainOutbox(f.db, f.handlers);
-    const asked = stuckChecks().filter((c) => c.runId === runId);
-    expect(asked.map((c) => c.state.request)).toEqual(["@dev faz o deploy", "@dev faz o deploy"]);
+    // A plain line: no Continuar goes on from it, the person's next message picks the work up.
+    await expect(continueRun(deps(), f.owner.id, f.org.id, run?.id ?? "")).rejects.toMatchObject({
+      code: "run.not_continuable",
+    });
   });
 
-  test("told to stop, it says what it did, what it tried and what is left: that reply carries Continuar", async () => {
+  test("told to stop, it says what it did, what it tried and what is left: that reply is its plain answer", async () => {
     const said = "Tentei o deploy 6 vezes e a permissão foi negada em todas. Falta alguém liberar o deploy para mim.";
     f = await setup({
       toolSources: [taskTools()],
@@ -146,7 +140,7 @@ describe("a run that goes in circles", () => {
     const [run] = await runs();
     expect(run).toMatchObject({ status: "done", turns: 7 });
     const posted = await agentMessages(run?.id ?? "");
-    expect(posted.map((m) => [m.body, m.meta.stepLimit])).toEqual([[said, { stuck: true }]]);
+    expect(posted.map((m) => [m.body, m.meta.stepLimit])).toEqual([[said, undefined]]);
     expect(run?.replyMessageId).toBe(posted[0]?.id ?? "");
   });
 
@@ -196,7 +190,8 @@ describe("a run that goes in circles", () => {
       { sign: "same_call", stuck: true, by: "structural", action: "end" },
     ]);
     const [line] = await agentMessages(run?.id ?? "");
-    expect(line?.meta).toMatchObject({ bodyCode: "stuck", stepLimit: { stuck: true } });
+    expect(line?.meta.bodyCode).toBe("stuck");
+    expect(line?.meta.stepLimit).toBeUndefined();
   });
 });
 
@@ -250,27 +245,6 @@ describe("a run that keeps going", () => {
       steps: [running, running, running],
     });
     expect(Object.keys(checks[0]?.questions ?? {})).toEqual(["stuck"]);
-  });
-
-  test("the backstop still ends a run that never repeats, its browser steps counted like any other", async () => {
-    f = await setup({
-      toolSources: [taskTools()],
-      judge: (kind) => (kind === "stuck_run" ? 0.9 : undefined),
-      reply: (_req, n) => ({
-        chunks: [],
-        toolUses: [{ name: "browser_open", input: { url: `https://${word(n)}.example` } }],
-      }),
-    });
-    await ask("@dev posta nos sites");
-    await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, maxToolTurns: 6 }));
-
-    expect(requests()).toHaveLength(6);
-    expect(requests().findIndex((r) => lastText(r).includes(WRAP_UP_REPLY_NOTE))).toBe(4);
-    const [run] = await runs();
-    expect(run).toMatchObject({ status: "done", turns: 6 });
-    const posted = await agentMessages(run?.id ?? "");
-    expect(posted.map((m) => [m.meta.bodyCode, m.meta.stepLimit])).toEqual([["step_limit", {}]]);
-    expect(stuckChecks()).toEqual([]);
   });
 
   test("a tool result with an emoji across its 300th unit: the step is kept without half of it, and the run answers", async () => {
@@ -392,40 +366,5 @@ describe("what counts as repetition", () => {
   test("after a verdict, only new steps count", () => {
     const same = page("Page one");
     expect(signs([same, same, same, same, same, same], 3)).toEqual([null, null, "same_call", null, null, "same_call"]);
-  });
-});
-
-describe("what counts as still getting somewhere, at the limit of steps", () => {
-  type Call = { name: string; input: unknown; content: string; isError?: boolean };
-  const after = (steps: (Call | Call[])[]) =>
-    steps.reduce<StuckState | undefined>(
-      (state, step, i) =>
-        noteStep(
-          state,
-          i + 1,
-          [step].flat().map((c) => ({ ...c, isError: c.isError === true })),
-        ).state,
-      undefined,
-    );
-  const open = (url: string, isError = false): Call => ({
-    name: "open",
-    input: { url },
-    content: `Page ${url}`,
-    isError,
-  });
-  const pages = (urls: string) => [...urls].map((u) => open(u));
-
-  test("a full window whose latest steps brought something new", () => {
-    expect(progressing(after(pages("abcdefgh")))).toBe(true);
-    // One new page among the latest three is enough: going back to a page is normal.
-    expect(progressing(after(pages("abcdefaf")))).toBe(true);
-  });
-
-  test("not with fewer steps than a full window, nor when the latest three only repeat or fail", () => {
-    expect(progressing(after(pages("abcdefg")))).toBe(false);
-    expect(progressing(after(pages("abcdeaba")))).toBe(false);
-    expect(progressing(after([...pages("abcde"), open("x", true), open("y", true), open("z", true)]))).toBe(false);
-    // What is new came only from calls that failed, beside a page read before.
-    expect(progressing(after([...pages("abcde"), ...[..."xyz"].map((u) => [open("a"), open(u, true)])]))).toBe(false);
   });
 });

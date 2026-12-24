@@ -55,7 +55,7 @@ async function twoTopLevel(options: { redo?: boolean } = {}) {
     reply: (req, call) => {
       if (call === 1) return { chunks: ["Primeiro orçamento pronto."], toolUses: [quote("Ana Lima")] };
       if (call === 2) return { chunks: ["Segundo orçamento pronto."], toolUses: [quote("Bia Souza")] };
-      if (options.redo && JSON.stringify(req).includes("nobody needs to approve it any more"))
+      if (options.redo && JSON.stringify(req.messages.at(-1)).includes("nobody needs to approve it any more"))
         return { chunks: ["De novo."], toolUses: [quote("Ana Lima")] };
       return { chunks: ["Feito."] };
     },
@@ -142,7 +142,7 @@ test("set to never ask: its waiting requests are canceled and its runs call them
   expect((await row(second.id))?.status).toBe("canceled");
   await drainOutbox(f.db, f.handlers);
   // Each run read why and asked again; at "never" the call ran with no new card.
-  expect(sent).toContain("Ana Lima");
+  expect(sent).toEqual(["Ana Lima", "Ana Lima"]);
   const pending = (await f.db.select().from(schema.approvals)).filter((a) => a.status === "pending");
   expect(pending).toEqual([]);
 });

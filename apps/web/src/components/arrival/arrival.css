@@ -1,6 +1,6 @@
 /*
- * What a person meets right after the onboarding (ADR 0160): Connect an AI with the team on its stage, and the
- * feedback form (the welcome wizard has its own sheets). One pixel sky for them, with the workspace's own agents on it.
+ * The narrow dialogs under the pixel sky, with the workspace's own agents on it (ADR 0160): connecting and adding an
+ * AI, and the feedback form (the welcome wizard has its own sheets).
  */
 
 /* ---------- the team on its sky ---------- */
@@ -27,10 +27,6 @@
   justify-content: center;
   gap: 14px;
 }
-.team-scene--tall .team-scene__row {
-  flex-direction: column-reverse;
-  gap: 16px;
-}
 .team-scene__cast {
   display: flex;
   align-items: flex-end;
@@ -48,14 +44,6 @@
 .team-scene .team-scene__agent[data-lead] .ac-avatar {
   width: 56px;
   height: 56px;
-}
-.team-scene--tall .team-scene__agent .ac-avatar {
-  width: 52px;
-  height: 52px;
-}
-.team-scene--tall .team-scene__agent[data-lead] .ac-avatar {
-  width: 72px;
-  height: 72px;
 }
 /* Up: each one hops once, one after the other. */
 .team-scene__cast[data-awake] .team-scene__agent {
@@ -97,9 +85,6 @@
 .team-scene__trail {
   display: flex;
   gap: 5px;
-}
-.team-scene--tall .team-scene__trail {
-  flex-direction: column-reverse;
 }
 .team-scene__trail i {
   width: 6px;
@@ -159,46 +144,6 @@
   color: inherit;
 }
 
-/* ---------- the band over Conectar uma IA: the team, their computer, the AIs ---------- */
-.team-scene.connect-scene {
-  height: 132px;
-  border-radius: var(--radius-lg);
-}
-.connect-scene .team-scene__row {
-  gap: var(--space-3);
-}
-.connect-scene .ac-computer {
-  flex: none;
-}
-.connect-scene__marks {
-  display: flex;
-  flex: none;
-}
-.connect-scene__marks > .team-scene__mark {
-  width: 36px;
-  height: 36px;
-  animation: none;
-}
-/* Each plate over the one before by less than the room around its mark: no mark is covered. */
-.connect-scene__marks > .team-scene__mark + .team-scene__mark {
-  margin-inline-start: calc(-1 * var(--space-2));
-}
-/* A phone: two faces and three pixels a trail, so nothing is cut at the band's edges. */
-@media (max-width: 520px) {
-  .connect-scene .team-scene__row {
-    gap: var(--space-2);
-  }
-  .connect-scene .team-scene__agent:nth-child(3),
-  .connect-scene .team-scene__trail i:nth-child(n + 4) {
-    display: none;
-  }
-}
-@media (max-width: 359px) {
-  .connect-scene .team-scene__trail {
-    display: none;
-  }
-}
-
 /* ---------- the dialogs ---------- */
 .ac-dialog.arrival {
   overflow: hidden;
@@ -243,54 +188,14 @@
   line-height: 18px;
 }
 
-/* ---------- Connect an AI, with the team on its stage ---------- */
-/* As tall as its column of choices: the stage beside it takes that height. */
-.ac-dialog.arrival-connect {
-  display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
-}
-.arrival-stage {
-  position: relative;
-  min-height: 0;
-}
-.arrival-stage__cap {
-  position: absolute;
-  inset: 22px 22px auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: #fff;
-  pointer-events: none;
-}
-.arrival-stage__cap b {
-  font-size: 19px;
-  font-weight: 650;
-  line-height: 25px;
-  text-wrap: balance;
-}
-.arrival-stage__cap span {
-  font-size: 14px;
-  line-height: 20px;
-  opacity: 0.86;
-  text-wrap: pretty;
-}
-.arrival-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-.arrival-main > .ac-dialog__body {
-  flex: 1 1 auto;
-}
 .arrival-main__steps {
   display: flex;
   flex-direction: column;
   gap: var(--form-gap);
 }
-/* From a conversation (ADR 0160, addendum): every screen is the sky with who wakes, the title, one thing in the middle
-   (the accounts, the choices, or one instruction) and a footer that is always the same: a note on one line at its
-   start, the secondary action and the main one at its end, as tall as each other. */
+/* Connecting and adding an AI (ADR 0160, addendum): every screen is the sky with who wakes, the title, one thing in the
+   middle (the accounts, the choices, or one instruction) and a footer that is always the same: a note on one line at
+   its start, the secondary action and the main one at its end, as tall as each other. */
 .arrival-chat .arrival-hero {
   height: 132px;
 }
@@ -563,15 +468,19 @@
   background: var(--attention);
   color: #fff;
 }
-/* Whom they answer, over a hairline under who woke: the icon on the first line, the way to change it in the words. */
+/* Whom they answer: the icon on the first line, the way to change it in the words. Over "Quem usa?" it stands on its
+   own; under who woke it has a hairline. */
 .ai-aud {
   align-self: stretch;
-  margin: 14px 0 0;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
+  margin: 0;
   color: var(--ink-muted);
   font-size: 14px;
   line-height: 20px;
+}
+.ai-turn > :not(.ac-visually-hidden) ~ .ai-aud {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
 }
 .ai-aud > .ac-icon {
   color: var(--faint);
@@ -892,9 +801,6 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   box-shadow: none;
   border-radius: 0;
 }
-.arrival-chat .ai-panel > .ac-card__foot {
-  padding-block: 12px 0;
-}
 .arrival-chat .ai-panel .setup-line.ac-iconline > .ac-icon:first-child {
   display: none;
 }
@@ -904,30 +810,6 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   font-weight: 600;
   line-height: 24px;
 }
-@media (max-width: 760px) {
-  .ac-dialog.arrival-connect {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 150px minmax(0, 1fr);
-  }
-  .arrival-stage__cap {
-    display: none;
-  }
-  .arrival-connect .team-scene--tall .team-scene__row {
-    flex-direction: row;
-  }
-  .arrival-connect .team-scene--tall .team-scene__trail {
-    flex-direction: row;
-  }
-  .arrival-connect .team-scene--tall .team-scene__agent .ac-avatar {
-    width: 42px;
-    height: 42px;
-  }
-  .arrival-connect .team-scene--tall .team-scene__agent[data-lead] .ac-avatar {
-    width: 56px;
-    height: 56px;
-  }
-}
-
 /* ---------- feedback ---------- */
 .arrival-feedback .arrival-hero {
   height: 132px;

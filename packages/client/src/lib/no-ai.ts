@@ -1,5 +1,6 @@
 import { CLI_UPDATE_COMMAND } from "@agenteschat/providers/cli-floors";
 import type { TFunction } from "i18next";
+import type { ApiClient } from "../api/client";
 import type {
   Agent,
   AgentBrain,
@@ -20,7 +21,7 @@ import { answersOthers, audienceOf, managesAgent } from "./audience";
 import { type BillingHold, billingHoldOf } from "./billing";
 import { type SetupView, setupPending } from "./computer";
 import { maintenanceNamed, maintenanceOf } from "./computer-maintenance";
-import { firstName } from "./format";
+import { firstName, joinNames } from "./format";
 import { brainTool, CLI_GIT_MISSING, CLI_HOME_ONLY, osName } from "./machines";
 import { can } from "./permissions";
 import { CODING_PLANS, isPlanId, loginPerAgent, PLAN_IDS, type PlanId } from "./plans";
@@ -323,12 +324,47 @@ export const mayConnectAi = (
 ) => (!!meId && isRightHand(agent)) || maySetAgentAi(agent, meId, org);
 
 /**
+ * Whether this person has an AI to add, whoever for: the workspace's key, a plan for an agent they have or may make, or
+ * their own for the right hand. Nobody else is shown a way in that leads nowhere.
+ */
+export const hasAiToAdd = (
+  org: Parameters<typeof can>[0],
+  meId: string | null | undefined,
+  agents: readonly ConnectingAgent[],
+) =>
+  can(org, "manage_credentials") ||
+  can(org, "create_agents") ||
+  agents.some((a) => ownsAgentMe(a, meId) || (!!meId && isRightHand(a)));
+
+/**
  * Whom Connect signs a plan in for, of the agents it was opened for: the person's own, the right hand (everyone's, ADR
  * 0137 §11) and one they manage, with a plan of their own lent to it. Someone else's agent they don't manage gets who
  * connects it instead (`noAiLockedLine`).
  */
 export const connectsPlanFor = (agent: ConnectingAgent | null | undefined, meId: string | null | undefined) =>
   !!agent && (ownsAgentMe(agent, meId) || isRightHand(agent) || managesAgent(agent));
+
+/**
+ * What opens when an AI is asked for (ADR 0061, addendum of 2026-12-21): `connect`, for agents that wait for one, so
+ * nothing asks who uses it; `add`, "Adicionar IA", which asks; `key`, the same on the workspace's key alone, for someone
+ * else's agent whose plan isn't this person's to connect; `locked`, who sets that agent's AI.
+ */
+export type ConnectWay = "connect" | "add" | "key" | "locked";
+
+/**
+ * Which way it opens: `adds` when it was asked for as an add, whoever waits; `one` the one agent it was asked for;
+ * `waits` whether, asked for a team or for nobody, one of the person's agents has no AI.
+ */
+export function connectWay(
+  ask: { adds: boolean; one?: ConnectingAgent | undefined; waits: boolean },
+  meId: string | null | undefined,
+  org: Parameters<typeof can>[0],
+): ConnectWay {
+  if (ask.adds) return "add";
+  if (!ask.one) return ask.waits ? "connect" : "add";
+  if (connectsPlanFor(ask.one, meId)) return "connect";
+  return maySetAgentAi(ask.one, meId, org) ? "key" : "locked";
+}
 
 /**
  * The way out of a plan line for this person: their own plan when the workspace's doesn't serve them, or when a key
@@ -440,6 +476,15 @@ export const PLAN_CHOICES: readonly PlanChoice[] = [
 ];
 /** The plans whose marks stand on the scene over "Conectar uma IA": the three most used. */
 export const SCENE_PLANS = ["claude", "chatgpt", "gemini"] as const satisfies readonly PlanChoice[];
+/**
+ * Which AI, web and phone (ADR 0160): the two plans most people have, the others behind a row of their own, and
+ * OpenCode's free models last, as the way in without a plan.
+ */
+export const FIRST_PLANS: readonly PlanChoice[] = ["claude", "chatgpt"];
+export const FREE_PLAN: PlanChoice = "zen";
+export const OTHER_PLANS: readonly PlanChoice[] = PLAN_CHOICES.filter(
+  (c) => !FIRST_PLANS.includes(c) && c !== FREE_PLAN,
+);
 /** The account a plan signs in as: ChatGPT's through Codex, Cursor's and OpenCode's through their CLIs; the rest through Claude Code. */
 export const kindOf = (choice: PlanChoice): MachineAccountKind =>
   choice === "chatgpt" ||
@@ -489,15 +534,6 @@ export function devicePlanName(t: TFunction, view: AiAccounts | undefined, machi
   const choice = planOfAccount({ kind: a.kind, provider: "provider" in a ? a.provider : null });
   return [planLabel(t, choice), planWordOf(a.plan)].filter(Boolean).join(" ");
 }
-/**
- * The plans named alone: Claude and ChatGPT go by their maker's name, and which of their plans works needs no line
- * (where they are offered, the step asks for the AI the person already pays for). The coding plans keep their tiers,
- * which are what tells them apart.
- */
-const NAMED_ALONE: ReadonlySet<PlanChoice> = new Set(["claude", "chatgpt"]);
-/** A plan's line in the lists and under its panel's name: its tiers, or null for one named alone (`NAMED_ALONE`). */
-export const planTiers = (t: TFunction, choice: PlanChoice): string | null =>
-  NAMED_ALONE.has(choice) ? null : t(`connectAi.plan.${choice}.tiers`);
 /** A plan's name in its panel, as its maker sells it: "Your Claude plan", "GLM Coding Plan"… */
 export const planTitle = (t: TFunction, choice: PlanChoice) =>
   isPlanId(choice) ? CODING_PLANS[choice].name : t(`connectAi.plan.${choice}.title`);
@@ -593,6 +629,18 @@ const withSystem = (gate: PlanGate, os: string | undefined): PlanGate =>
  */
 export const planOffSystem = (t: TFunction, gate: PlanGate) =>
   gate.state === "unsupported" && gate.reason === "system" && gate.os ? osName(t, gate.os) : null;
+
+/** Under the other plans' row: those of them that don't run on the computer's system; undefined when they all do. */
+export function othersOffSystem(t: TFunction, offSystem: (choice: PlanChoice) => string | null) {
+  const off = OTHER_PLANS.filter((c) => offSystem(c) !== null);
+  const [first] = off;
+  if (!first) return undefined;
+  const names = joinNames(
+    off.map((c) => planLabel(t, c)),
+    t,
+  );
+  return t("connectAi.offSystemSome", { count: off.length, names, system: offSystem(first) });
+}
 
 /**
  * The gate, first match wins. `brain` is the chosen agent's view (undefined while it loads); `computer` is that
@@ -696,26 +744,60 @@ export function planGateWithoutAgent({
 }
 
 /**
- * The person's account of this plan that can think for one more agent (signed in, and free or made for all of their
- * agents), as "Quem pensa" offers it: what a plan connected with no agent yet left them.
- */
-export const freePlanAccount = <
-  A extends Pick<MachineAccount, "kind" | "provider" | "mine" | "status" | "shared" | "usedBy">,
->(
-  accounts: readonly A[] | undefined,
-  choice: PlanChoice,
-) =>
-  accounts?.find(
-    (a) =>
-      a.mine && a.status === "active" && (a.shared === true || a.usedBy.length === 0) && planOfAccount(a) === choice,
-  );
-
-/**
  * The computer's own sign-in can think for the agent with this plan (`ownSignInReady`): Claude's or ChatGPT's, never
  * a coding plan's, which signs in with its key.
  */
 export const ownSignInFor = (choice: PlanChoice, brain: AgentBrain | undefined, computer: AiComputer | undefined) =>
   !isPlanId(choice) && ownSignInReady(brain, computer, kindOf(choice));
+
+/** A computer the viewer connected whose own Claude Code or Codex sign-in can think for their agent there. */
+export interface OwnSignInElsewhere {
+  machineId: string;
+  name: string;
+  kind: "claude_code" | "codex";
+}
+
+/**
+ * The one-click way out of "no AI" on a self-hosted server (`thinkOnOwnSignIn`): a computer the viewer connected,
+ * online, whose Claude Code or Codex is signed in on its own (`AiComputer.own`, which only whoever connected it sees).
+ * New agents live on the server's own computer, where usually no CLI is signed in, and a computer's own sign-in thinks
+ * only for its pairer's agents on that computer: so only for the agent's owner. Not on the Cloud, where agents live on
+ * the workspace's computer only (`mayBeHome`). Not for the right hand: the server refuses to move it, and each
+ * person's own computer's sign-in already thinks for them there (`thinkingAgent`). `kind` (the plan the card asked
+ * for) goes first.
+ */
+export function ownSignInElsewhere({
+  agent,
+  meId,
+  computers,
+  edition,
+  kind,
+}: {
+  agent: Pick<Agent, "ownerUserId" | "builtin"> | undefined;
+  meId: string | null | undefined;
+  computers: readonly AiComputer[] | undefined;
+  edition: Edition | null;
+  kind?: MachineAccountKind | null;
+}): OwnSignInElsewhere | null {
+  if (edition !== "selfhost" || !meId || agent?.ownerUserId !== meId || isRightHand(agent)) return null;
+  const kinds = kind === "codex" ? (["codex", "claude_code"] as const) : (["claude_code", "codex"] as const);
+  for (const k of kinds) {
+    const c = computers?.find((c) => c.mine && c.online && c.brains[k] && c.own?.[k] !== undefined);
+    if (c) return { machineId: c.machineId, name: c.name, kind: k };
+  }
+  return null;
+}
+
+/** The agent onto that computer's own sign-in (`ownSignInElsewhere`): its computer first, then who thinks. */
+export async function thinkOnOwnSignIn(
+  api: Pick<ApiClient, "sandbox" | "agents">,
+  orgId: string,
+  agentId: string,
+  to: Pick<OwnSignInElsewhere, "machineId" | "kind">,
+) {
+  await api.sandbox.setTarget(orgId, agentId, to.machineId);
+  return api.agents.setBrain(orgId, agentId, { brain: to.kind, account: null });
+}
 
 /** A plan tile reads dimmed when its plan can't sign in there at all (it still opens its panel, which says why). */
 export const gateDims = (gate: PlanGate) =>
@@ -748,11 +830,41 @@ export const hostConnecting = (
   gate: PlanGate,
   machine: Pick<Machine, "kind" | "lastSeenAt" | "createdAt"> | null | undefined,
   now = Date.now(),
-) =>
-  gate.state === "offline" &&
-  machine?.kind === "host" &&
-  machine.lastSeenAt === null &&
-  now - Date.parse(machine.createdAt) < HOST_CONNECT_WAIT_MS;
+) => gate.state === "offline" && hostJoining(machine, now);
+
+const hostJoining = (machine: Pick<Machine, "kind" | "lastSeenAt" | "createdAt"> | null | undefined, now: number) =>
+  machine?.kind === "host" && machine.lastSeenAt === null && now - Date.parse(machine.createdAt) < HOST_CONNECT_WAIT_MS;
+
+/**
+ * A self-hosted agent with no computer, as its plan's panel reads it: on a computer of the workspace the person may
+ * give it (`brain.machines`) and add accounts to, an online one first, then the server's own still connecting
+ * (`hostConnecting`, before its token reaches the runner, while the agent has none), then an offline one. Saving the
+ * account moves the agent there (`setAgentBrain`). Anything else is returned as it is.
+ */
+export function withHomeComputer(
+  brain: AgentBrain | undefined,
+  computers: readonly AiComputer[] | undefined,
+  machines: readonly Pick<Machine, "id" | "kind" | "lastSeenAt" | "createdAt">[] | undefined,
+  edition: Edition | null,
+  now = Date.now(),
+): AgentBrain | undefined {
+  if (!brain || brain.computer || edition !== "selfhost") return brain;
+  const addable = (id: string) => computers?.some((c) => c.machineId === id && c.canAdd) === true;
+  const joining = (id: string) =>
+    hostJoining(
+      machines?.find((m) => m.id === id),
+      now,
+    );
+  const home =
+    brain.machines.find((m) => m.online && addable(m.machineId)) ??
+    brain.machines.find((m) => joining(m.machineId)) ??
+    brain.machines.find((m) => addable(m.machineId));
+  if (!home) return brain;
+  const { options, ...computer } = home;
+  // Whoever reads an agent's brain view manages or owns it, so an account they may add there is one for it.
+  const supported = addable(home.machineId);
+  return { ...brain, computer, options, accountsSupported: supported, canManageAccounts: supported };
+}
 
 /** The Cloud's line per reason a plan can't sign in on the workspace's computer (`aiAccounts.connect.needsCloud.*`). */
 const CLOUD_REASON = {
@@ -906,7 +1018,7 @@ export const planHoldPhoneLine = (t: TFunction, mayPay: boolean, lead: keyof typ
   });
 
 /** The longest a plan's panel shows its sign-in loading while the agent's view is asked again (`catchUp`). */
-export const CATCH_UP_MS = 8000;
+const CATCH_UP_MS = 8000;
 
 /**
  * The workspace's computer said ready while the agent's view from before has none (`behindComputer`): the reads asked
@@ -927,32 +1039,6 @@ export const behindComputer = (s: {
 /** The option a message asked for (Jev, a card); null for `any` and `task`. */
 export const choiceOfIntent = (intent: ConnectIntent | undefined): AiChoice | null =>
   intent === "claude" || intent === "chatgpt" ? intent : intent === "api_key" ? "key" : null;
-
-/**
- * The option chosen when the picker opens: what was asked for; the API key for someone who owns no agent but may
- * add keys, or where Claude can't sign in at all (no computer); else the plan the agent it's for thinks
- * with (`plan`, `agentPlan`), else Claude. Null while Claude's gate, which decides it, still loads: the picker waits
- * for it rather than open on a plan and flip to the key once it comes.
- */
-export function defaultChoice({
-  intent,
-  ownsAgents,
-  mayAddKey,
-  claudeGate,
-  plan,
-}: {
-  intent?: ConnectIntent;
-  ownsAgents: boolean;
-  mayAddKey: boolean;
-  claudeGate: PlanGate;
-  plan?: PlanChoice | null;
-}): AiChoice | null {
-  const asked = choiceOfIntent(intent);
-  if (asked) return asked;
-  if (!ownsAgents && mayAddKey) return "key";
-  if (claudeGate.state === "loading") return null;
-  return claudeGate.state === "missing" ? "key" : (plan ?? "claude");
-}
 
 /** "For which agent": the one asked for, else the first with no AI, else the first. */
 export const firstAgent = <A extends { id: string }>(

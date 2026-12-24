@@ -21,6 +21,7 @@ import { useColors } from "./hooks";
 import { SheetTitle } from "./PromptForm";
 import { ActionList } from "./parts";
 import { sectionsOf } from "./picker-sections";
+import { setSheetUp } from "./sheet-up";
 
 /**
  * What leads an option: a person's photo (or initial), an agent's living face, an icon's tile, a mark of the caller's
@@ -39,6 +40,8 @@ export interface PickOption {
   sub?: string | undefined;
   /** Lines `sub` may take when it is a sentence that must be read whole (0: as many as it takes); one when left out. */
   subLines?: number | undefined;
+  /** The same for the label: a name told from the next one by its end (an AI account's). */
+  labelLines?: number | undefined;
   leading?: PickLeading | undefined;
   /** Red, for the action menus that come here ("Apagar conta"). */
   destructive?: boolean | undefined;
@@ -194,6 +197,8 @@ export function PickerHost() {
     };
   }, []);
 
+  useEffect(() => setSheetUp(open), [open]);
+
   const finish = (key: string | null) => {
     const pending = current.current;
     if (!pending) return;
@@ -305,6 +310,7 @@ export function PickerHost() {
                         : {})}
                     {...(o.sub ? { sub: o.sub } : {})}
                     {...(o.subLines !== undefined ? { subLines: o.subLines } : {})}
+                    {...(o.labelLines !== undefined ? { labelLines: o.labelLines } : {})}
                     {...(o.value ? { value: o.value } : {})}
                     {...(o.depth && !typed ? { depth: o.depth, labelLines: 0 } : {})}
                     {...(lead?.kind === "icon" ? { icon: lead.name } : {})}

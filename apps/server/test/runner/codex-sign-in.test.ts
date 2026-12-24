@@ -110,6 +110,20 @@ test.if(posix)("readCodexAccount lists Codex's own models in the same session, h
   });
   expect(parseCodexModels(null)).toEqual([]);
   expect(parseCodexModels({ data: [{ displayName: "no id" }, { model: "gpt-9" }] })).toEqual([{ id: "gpt-9" }]);
+  // The levels each model takes, as Codex's app-server lists them.
+  expect(
+    parseCodexModels({
+      data: [
+        {
+          model: "gpt-9",
+          supportedReasoningEfforts: [
+            { reasoningEffort: "low", description: "Fast" },
+            { reasoningEffort: "high", description: "Deep" },
+          ],
+        },
+      ],
+    }),
+  ).toEqual([{ id: "gpt-9", efforts: ["low", "high"] }]);
 });
 
 test("detection: the computer's own Codex says how it is signed in, only when asked", async () => {

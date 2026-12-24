@@ -313,28 +313,6 @@ export interface CodeSuggestionDecision {
   userId: string;
 }
 
-/** "Abrir sessão": the card says it is opening at once; the session comes back (the apps open it). */
-export const useOpenCodeSuggestion = (orgId: string) => {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (d: CodeSuggestionDecision) => api.code.openSuggestion(orgId, d.messageId),
-    onMutate: (d) =>
-      cacheCodeSuggestion(qc, orgId, d.channelId, d.messageId, { ...d.suggestion, status: "opening", by: d.userId }),
-    onSuccess: (session, d) => {
-      cacheCodeSession(qc, orgId, session);
-      cacheCodeSuggestion(qc, orgId, d.channelId, d.messageId, {
-        ...d.suggestion,
-        status: "opened",
-        sessionId: session.id,
-        by: d.userId,
-        at: new Date().toISOString(),
-      });
-    },
-    onError: (_error, d) => cacheCodeSuggestion(qc, orgId, d.channelId, d.messageId, d.suggestion),
-  });
-};
-
 /** "Fazer aqui": the card says it at once; the agent goes on in the conversation. */
 export const useKeepCodeSuggestionHere = (orgId: string) => {
   const api = useApi();

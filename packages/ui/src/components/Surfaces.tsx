@@ -2,6 +2,7 @@ import {
   type ButtonHTMLAttributes,
   type CSSProperties,
   type HTMLAttributes,
+  type ReactElement,
   type ReactNode,
   type Ref,
   useEffect,
@@ -42,8 +43,8 @@ export function CardHeader({
   hint,
 }: {
   icon?: IconName;
-  /** A provider's official logo (`ProviderLogo` id) in place of the icon. */
-  mark?: string;
+  /** An official logo in place of the icon: a provider's (`ProviderLogo` id), or a service's own mark. */
+  mark?: string | ReactElement;
   title: ReactNode;
   subtitle?: ReactNode;
   action?: ReactNode;
@@ -57,7 +58,11 @@ export function CardHeader({
       <div className={cx("ac-card__lead", (icon || mark) && "ac-iconline")}>
         {(icon || mark) && (
           <span className="ac-card__key" aria-hidden="true">
-            {mark ? <ProviderLogo id={mark} size="xs" /> : icon && <Icon name={icon} size={16} />}
+            {typeof mark === "string" ? (
+              <ProviderLogo id={mark} size="xs" />
+            ) : (
+              (mark ?? (icon && <Icon name={icon} size={16} />))
+            )}
           </span>
         )}
         <div className="ac-card__heading">

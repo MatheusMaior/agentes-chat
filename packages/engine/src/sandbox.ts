@@ -141,10 +141,11 @@ export async function codeRunning(
   orgId: string,
   agentId: string,
   granted?: Set<string>,
+  settingsOf = () => getSandboxSettings(db, orgId),
 ): Promise<{ refused: "grant" | "off" } | { refused: null; approvals: boolean }> {
   const keys = granted ?? (await grantedScopeKeys(db, orgId, agentId));
   if (!isAllowed(toolAccess(keys, RUN_CODE_TOOL))) return { refused: "grant" };
-  const settings = await getSandboxSettings(db, orgId);
+  const settings = await settingsOf();
   return settings.enabled ? { refused: null, approvals: settings.requireApproval } : { refused: "off" };
 }
 
@@ -237,7 +238,14 @@ async function withTargetComputer<T>(
   deps: SandboxDeps,
   ctx: ToolContext,
   asked: string,
-  agent: { handle: string; name: string; machineId?: string | null } | null,
+  agent: {
+    id?: string;
+    orgId: string;
+    handle: string;
+    name: string;
+    machineId: string | null;
+    builtin?: string | null;
+  } | null,
   fn: (computer: ComputerHandle) => Promise<T>,
   options: { allowPaused?: boolean; label?: string },
 ): Promise<T> {
@@ -261,7 +269,7 @@ async function withTargetComputer<T>(
         machineId: computer.id,
         handle: agent?.handle ?? "agent",
         ...(agent?.name ? { name: agent.name } : {}),
-        device: computer.id !== agent?.machineId,
+        device: computer.id !== (await toolMachineId(deps.db, agent, ctx)),
       },
       async (handle) => {
         entered = true;

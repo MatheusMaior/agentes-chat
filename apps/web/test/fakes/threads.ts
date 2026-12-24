@@ -3,7 +3,7 @@
  * list of `ThreadInfo` per organization, empty unless a test creates one.
  * Lists are not logged (channels read them on every open); changes are.
  */
-import type { ApiClient, ThreadFilters, ThreadInfo } from "@agenteschat/client";
+import type { ApiClient, ThreadAfterReturn, ThreadFilters, ThreadFollow, ThreadInfo } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
 import { clone, type MockContext, mockId, perOrg } from "./context";
 
@@ -13,8 +13,12 @@ export function createFakeThreads(
 ): ApiClient["threads"] & {
   /** `chat.post` with `openThread`: the thread's row says when (made here when it had none). */
   openByReply(orgId: string, threadId: string, at: string): Promise<void>;
+  /** Recount open requests after moving a job. Earlier replies and named threads survive. */
+  syncWorkThread(orgId: string, threadId: string, inThread: boolean): Promise<ThreadAfterReturn | undefined>;
   /** The server closing a thread when the run that answered there ends with nothing waiting: by nobody. */
   closeByItself(orgId: string, threadId: string): Promise<void>;
+  /** `threadFollows.follow` / `unfollow`: my choice on a thread. */
+  setFollowing(orgId: string, threadId: string, following: boolean): Promise<ThreadFollow>;
 } {
   const store = perOrg(async () => [] as ThreadInfo[]);
   const find = async (orgId: string, threadId: string) => {
@@ -28,6 +32,7 @@ export function createFakeThreads(
     const root = all.find((m) => m.id === rootId && !m.threadId);
     if (!root) return null;
     const channel = (await ctx.lookup.channels(orgId)).find((c) => c.id === root.channelId);
+    const dm = (await ctx.lookup.dms?.(orgId))?.some((entry) => entry.channelId === root.channelId);
     const replies = all.filter((m) => m.threadId === rootId);
     const last = replies.at(-1);
     const people = [root, ...replies].map((m) => m.author);
@@ -36,7 +41,7 @@ export function createFakeThreads(
       channelId: root.channelId,
       channelName: channel?.name ?? "",
       // A task's conversation (ADR 0145), and a live file's (ADR 0199): its own channel, never listed.
-      channelKind: root.meta?.taskConversation ? "task" : root.meta?.fileConversation ? "file" : "channel",
+      channelKind: root.meta?.taskConversation ? "task" : root.meta?.fileConversation ? "file" : dm ? "dm" : "channel",
       title: null,
       rootText: root.body,
       rootAuthor: root.author,
@@ -98,6 +103,26 @@ export function createFakeThreads(
       }
       const view = await fromMessage(orgId, threadId);
       if (view) all.push({ ...view, openedByReplyAt: at });
+    },
+    setFollowing: async (orgId, threadId, following) => {
+      log(following ? "threadFollows.follow" : "threadFollows.unfollow", orgId, threadId);
+      const thread = await find(orgId, threadId);
+      thread.following = following;
+      return { threadId, channelId: thread.channelId, following };
+    },
+    syncWorkThread: async (orgId, threadId, inThread) => {
+      const view = await fromMessage(orgId, threadId);
+      if (!view) return;
+      const all = await store(orgId);
+      const kept = all.find((t) => t.id === threadId);
+      if (!inThread && !view.replyCount && !kept?.title && !kept?.context && !kept?.mission) {
+        if (kept) all.splice(all.indexOf(kept), 1);
+        return null;
+      } else if (kept) {
+        const { replyCount, lastActivityAt, lastMessage, participants } = view;
+        Object.assign(kept, { replyCount, lastActivityAt, lastMessage, participants });
+      } else all.push(view);
+      if (!inThread) return { replyCount: view.replyCount, idle: !kept?.working && !kept?.needsYou && !kept?.wait };
     },
     closeByItself: async (orgId, threadId) => {
       const thread = await find(orgId, threadId);

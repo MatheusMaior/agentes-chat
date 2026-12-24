@@ -371,11 +371,6 @@ function draw() {
         .formatToParts(now)
         .find((p) => p.type === "timeZoneName")?.value;
   el("date").textContent = `${part({ weekday: "long", month: "long", day: "numeric" }).format(now)} · ${city || "UTC"}`;
-  el("ip").hidden = !data.egress?.ip;
-  el("address").textContent = data.egress?.ip || "";
-  el("hint").textContent = words.hint || "";
-  el("flag").hidden = !data.flag;
-  if (data.flag) el("flag").src = data.flag;
   fitBubble();
   fitName();
   drawSky(now);
@@ -402,10 +397,10 @@ function tick() {
   if (!document.hidden) next = setTimeout(tick, 30000 - (Date.now() % 30000));
 }
 addEventListener("resize", draw);
-// A hidden tab does nothing. Coming back, it loads the file again: the runner rewrites it when the agent's details change.
+// A hidden tab does nothing. Coming back, it is drawn for the time it is now.
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) clearTimeout(next);
-  else location.reload();
+  else tick();
 });
 // The fonts are in the page but load on first use: the words are measured in them, not in a fallback.
 Promise.allSettled([...document.fonts].map((f) => f.load())).then(tick);

@@ -18,6 +18,21 @@ services:
     # Docker gives a container 64 MB of /dev/shm, where Postgres keeps its statistics and parallel queries' memory;
     # past that, any statement can fail with "could not resize shared memory segment". A ceiling, not an allocation.
     shm_size: 1gb
+    # Continuous backups (backup service, BACKUP_MODE=pitr): with POSTGRES_ARCHIVE_MODE=on in .env, Postgres
+    # copies each WAL segment into the walspool volume, at least once a minute, and the backup service pushes
+    # it to the bucket. Off by default: with nothing emptying the spool it would fill the disk. Changing it
+    # restarts Postgres once (docker compose up -d). The spool is created for Postgres's uid before it starts.
+    entrypoint: [sh, -c, 'mkdir -p /wal-spool && chown postgres:postgres /wal-spool && chmod 700 /wal-spool && exec docker-entrypoint.sh "$$@"', docker-entrypoint.sh]
+    command:
+      - postgres
+      - -c
+      - "archive_mode=${POSTGRES_ARCHIVE_MODE:-off}"
+      - -c
+      - archive_library=basic_archive
+      - -c
+      - basic_archive.archive_directory=/wal-spool
+      - -c
+      - archive_timeout=60
     environment:
       POSTGRES_USER: agentes
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
@@ -25,6 +40,7 @@ services:
     volumes:
       # Postgres 18 images keep their data in /var/lib/postgresql/18/docker, under this mount.
       - pgdata:/var/lib/postgresql
+      - walspool:/wal-spool
     restart: unless-stopped
     healthcheck:
       # Over TCP: on first start the init server listens only on the Unix socket, then restarts.
@@ -34,11 +50,13 @@ services:
       retries: 10
 
   backup:
-    # A pg_dump a day (or every BACKUP_INTERVAL_HOURS) to an S3-compatible bucket, and the restore:
-    # SELF_HOSTING.md, Backups. On with backup in COMPOSE_PROFILES and S3_BACKUP_BUCKET with the S3_*
-    # credentials in .env.
+    # A pg_dump a day (or every BACKUP_INTERVAL_HOURS, or at the UTC hours of BACKUP_HOURS), or continuous
+    # backups (BACKUP_MODE=pitr), to an S3-compatible bucket, and the restore: SELF_HOSTING.md, Backups. On with
+    # backup in COMPOSE_PROFILES and S3_BACKUP_BUCKET with the S3_* credentials in .env.
     image: "${AGENTES_BACKUP_IMAGE:-ghcr.io/agentes-chat/backup:latest}"
     profiles: ["backup"]
+    # The postgres service's uid (pgvector's Debian image): a base backup reads its data directory.
+    user: "999:999"
     # Its own variables only, not the whole .env: it has no use for the app's secrets.
     environment:
       DATABASE_URL: "postgres://agentes:${POSTGRES_PASSWORD}@postgres:5432/agentes"
@@ -50,13 +68,26 @@ services:
       S3_BACKUP_BUCKET: "${S3_BACKUP_BUCKET:-}"
       BACKUP_RETENTION_DAYS: "${BACKUP_RETENTION_DAYS:-}"
       BACKUP_INTERVAL_HOURS: "${BACKUP_INTERVAL_HOURS:-}"
+      BACKUP_HOURS: "${BACKUP_HOURS:-}"
       BACKUP_AGE_RECIPIENT: "${BACKUP_AGE_RECIPIENT:-}"
       BACKUP_PART_SIZE: "${BACKUP_PART_SIZE:-}"
+      BACKUP_MODE: "${BACKUP_MODE:-}"
+      BACKUP_BASE_HOUR: "${BACKUP_BASE_HOUR:-}"
+      BACKUP_DISK_RATE_LIMIT: "${BACKUP_DISK_RATE_LIMIT:-}"
+      BACKUP_PGP_PUBLIC_KEY: "${BACKUP_PGP_PUBLIC_KEY:-}"
+    volumes:
+      # Read-only: a base backup only reads it. A restore runs with BACKUP_PGDATA_MODE=rw.
+      - "pgdata:/var/lib/postgresql:${BACKUP_PGDATA_MODE:-ro}"
+      - walspool:/wal-spool
     depends_on:
       postgres:
         condition: service_healthy
     restart: unless-stopped
     init: true
+    # Postgres first when both want the disk or the processor.
+    cpu_shares: 256
+    blkio_config:
+      weight: 100
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -115,6 +146,8 @@ services:
     networks: [speech]
     # What it may take from the machine the app and Postgres share. Over the memory, it restarts rather than swaps.
     cpus: "${SPEECH_CPUS:-4}"
+    # The app and Postgres go first while the machine is full; with room, it takes all of its cpus.
+    cpu_shares: 256
     mem_limit: "${SPEECH_MEMORY:-4g}"
     memswap_limit: "${SPEECH_MEMORY:-4g}"
     restart: unless-stopped
@@ -452,6 +485,7 @@ networks:
 
 volumes:
   pgdata:
+  walspool:
   files:
   speech-local:
   embeddings-models:

@@ -14,6 +14,10 @@ import {
   browserFrameDataUrl,
   browserSiteUrl,
   browserSteps,
+  type CaptchaPlace,
+  captchaEndUnheard,
+  captchaPhaseKey,
+  captchaSolvingSince,
   controlledBy,
   copiesSelection,
   createTouchInput,
@@ -25,6 +29,7 @@ import {
   isOpenHandoff,
   keyboardEvents,
   keyEvents,
+  liveDrawsBrowser,
   modifiersOf,
   pagePoint,
   pasteEvents,
@@ -42,6 +47,7 @@ import {
   useBrowserScreen,
   useBrowserStuck,
   useCancelCaptcha,
+  useCaptchaFor,
   useMachines,
   wheelEvent,
 } from "@agenteschat/client";
@@ -58,6 +64,7 @@ import { useSeat } from "@agenteschat/client/lib/seat-context";
 import { isBlankPage, siteName } from "@agenteschat/client/lib/sites";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
+  type AgentColor,
   agentGradient,
   Button,
   Chip,
@@ -230,10 +237,12 @@ export function RunBrowserCard({ run, name }: { run: LiveRun; name: string }) {
 function RunScreenLine({ run, panel }: { run: LiveRun; panel: { show: () => void } }) {
   const { t } = useTranslation();
   const last = browserSteps(run.work).at(-1);
+  const captcha = useRunCaptcha({ runId: run.runId, agentId: run.agentId });
   const started = last !== undefined;
   useEffect(() => {
     if (started) panel.show();
   }, [started, panel]);
+  if (captcha) return <ScreenLine icon="shield" text={t(captchaPhaseKey(captcha))} onShow={panel.show} />;
   if (!last) return null;
   return <ScreenLine icon={iconOf(last.tool)} text={stepText(t, last)} detail={last.detail} onShow={panel.show} />;
 }
@@ -249,7 +258,9 @@ function RunBrowser({ run, name }: { run: LiveRun; name: string }) {
   const ask = !run.provisional && (ended || steps.length === 0);
   const open = useAgentBrowserHandoff(org.id, run.agentId, ask, HELD_STALE_MS);
   const held = isHeldTakeover(open.data, run.runId);
-  if (ended ? !(held && controlledBy(open.data, me.user.id)) : steps.length === 0 && !held) return null;
+  // Back from its verification with no browser step yet: the card stays to say how it ended.
+  const captcha = useRunCaptcha({ runId: run.runId, agentId: run.agentId });
+  if (ended ? !(held && controlledBy(open.data, me.user.id)) : steps.length === 0 && !held && !captcha) return null;
   return (
     <BrowserCard
       agentId={run.agentId}
@@ -293,10 +304,40 @@ export function HeldBrowserCard({
 }) {
   const panel = useContext(ScreenPanelContext);
   const held = useHeldTakeover(agentId, runId, enabled);
+  const captcha = useHeldCaptcha(agentId, runId);
   const { t } = useTranslation();
-  if (!held) return null;
-  if (panel) return <ScreenLine icon="computer" text={t("codeSessions.screenLine.held")} onShow={panel.show} />;
+  if (!held && !captcha) return null;
+  if (panel)
+    return held ? (
+      <ScreenLine icon="computer" text={t("codeSessions.screenLine.held")} onShow={panel.show} />
+    ) : (
+      <ScreenLine icon="shield" text={t(captchaPhaseKey(captcha ?? { phase: "solving" }))} onShow={panel.show} />
+    );
   return <BrowserCard agentId={agentId} name={name} runId={runId} handoff={held} />;
+}
+
+/**
+ * The run's automatic verification while the run has no live block here: the run waits on it, and its card stays in
+ * the conversation until it ends, then says how (`HeldBrowserCard`).
+ */
+export function useHeldCaptcha(agentId: string, runId: string): CaptchaPlace | null {
+  const captcha = useCaptchaFor({ runId, agentId });
+  // Its live block takes the card only once it draws one (`liveDrawsBrowser`).
+  const liveDraws = useStreams((s) => {
+    const live = s.runs[runId];
+    return Boolean(live && liveDrawsBrowser(live.work, captcha));
+  });
+  return liveDraws ? null : captcha;
+}
+
+/**
+ * The attempt a card shows (`useCaptchaFor`), but never "solving" for a run back at browser work here: a run resumes
+ * only once its attempt ended (a fallback starts while it still waits), so that end went unheard (a reconnect).
+ */
+export function useRunCaptcha(at: { runId?: string | null; agentId: string }): CaptchaPlace | null {
+  const captcha = useCaptchaFor(at);
+  const resumed = useStreams((s) => Boolean(captcha && captchaEndUnheard(s.runs[captcha.runId]?.work, captcha)));
+  return resumed ? null : captcha;
 }
 
 /** The agent's open take over bound to this run, while the run has no live block here (`HeldBrowserCard`). */
@@ -477,7 +518,9 @@ export function BrowserCard({
   const mayDrive = canTakeOver && (profile ? profile.canDrive : given !== null || control.data !== false);
   const actions = useBrowserHandoffMutations(org.id);
   const cancelCaptcha = useCancelCaptcha(org.id);
-  const captchaStep = steps.findLast((step) => step.tool === "browser_solve" && step.running && step.captchaAttemptId);
+  // The dialog's card has no run: the agent's latest attempt.
+  const captcha = useRunCaptcha({ runId, agentId });
+  const solving = captchaSolvingSince(captcha);
   const cancelAttempt = async (attemptId: string) => {
     try {
       const result = await cancelCaptcha.mutateAsync(attemptId);
@@ -1124,11 +1167,18 @@ export function BrowserCard({
     closed,
     stuck,
     reconnecting,
-    starting: starting || (!lastStep && !pic && !shows),
+    // Solving runs on a page the agent has open, even before its frame shows here.
+    starting: captcha?.phase !== "solving" && (starting || (!lastStep && !pic && !shows)),
     ask,
     host,
     profile: profile ? { machineName: profile.machine?.name ?? null } : null,
-    now: lastStep ? lowerFirst(stepText(t, lastStep), i18n.language) : null,
+    // While its verification runs the run makes no steps: the card's line says it is solving.
+    now:
+      captcha?.phase === "solving"
+        ? t(captchaPhaseKey(captcha))
+        : lastStep
+          ? lowerFirst(stepText(t, lastStep), i18n.language)
+          : null,
   });
   const live_ = working && !blocker && !closed && !stuck;
   // The dialog's sub-line: the same, but live and watching is what the dialog knows (a request, a hold). Over a cover
@@ -1513,7 +1563,9 @@ export function BrowserCard({
               {inControl && <textarea ref={pasteRef} className="brw-paste" tabIndex={-1} aria-hidden="true" />}
               <LivePicture frame={frame} alt={t("browser.live.page", g)} imgRef={imgRef} />
               {/* Nobody in control: the agent works, and its cursor shows where (ADR 0040 §7.2). */}
-              {!controller && <AgentCursor agentId={agentId} name={name} color={color} pointer={live.pointer} />}
+              {!controller && (
+                <AgentCursor agentId={agentId} name={name} color={color} pointer={live.pointer} solving={solving} />
+              )}
               {mark && <span key={mark.key} className="brw-mark" style={{ left: mark.x, top: mark.y }} />}
               {(sliding || scrolling) && (
                 <span className="brw-ac__capture" role="status" data-esc-layer="">
@@ -1565,32 +1617,19 @@ export function BrowserCard({
             </span>
           )}
         </div>
-        {captchaStep?.captchaAttemptId && (
-          <div className="brw-log">
-            <div className="ac-iconline" role="status">
-              <Icon name="shield" size={14} />
-              <span>{t("browser.watch.captchaPending")}</span>
-            </div>
-            <div className="brw-captcha__actions">
-              <Button
-                size="sm"
-                variant="ghost"
-                loading={cancelCaptcha.isPending}
-                disabled={cancelCaptcha.isPending}
-                onClick={() => {
-                  const attemptId = captchaStep.captchaAttemptId;
-                  if (attemptId) void cancelAttempt(attemptId);
-                }}
-              >
-                {t("common.cancel")}
-              </Button>
-              {mayDrive && (
-                <Button size="sm" variant="ghost" disabled={actions.takeover.isPending} onClick={takeover}>
-                  {t("browser.watch.takeover")}
-                </Button>
-              )}
-            </div>
-          </div>
+        {captcha && (
+          <CaptchaStatus
+            captcha={captcha}
+            color={color}
+            cancelling={cancelCaptcha.isPending}
+            // While a person drives, the page is theirs: no actions (as on the phone).
+            {...(!inControl && !otherInControl
+              ? {
+                  onCancel: () => void cancelAttempt(captcha.attemptId),
+                  ...(mayDrive ? { onTakeover: takeover, takingOver: actions.takeover.isPending } : {}),
+                }
+              : {})}
+          />
         )}
         {showLog && (
           <ol className="brw-log">
@@ -1792,6 +1831,74 @@ function FacesList({ agentIds }: { agentIds: string[] }) {
         );
       })}
     </>
+  );
+}
+
+const CAPTCHA_TONE = { passed: "ok", needs_person: "muted", cancelled: "muted", failed: "warn" } as const;
+const CAPTCHA_ICON = {
+  passed: "check",
+  needs_person: "person",
+  cancelled: "close",
+  failed: "alert",
+} as const satisfies Record<Exclude<CaptchaPlace["phase"], "solving">, IconName>;
+
+/**
+ * An agent's automatic verification under its page: solving (with Cancel and Take over), then how it ended. Read from
+ * the server's events, never from the run's steps (the run waits meanwhile).
+ */
+export function CaptchaStatus({
+  captcha,
+  color,
+  cancelling = false,
+  onCancel,
+  onTakeover,
+  takingOver = false,
+}: {
+  captcha: Pick<CaptchaPlace, "phase" | "sent">;
+  color: AgentColor;
+  cancelling?: boolean;
+  onCancel?: () => void;
+  onTakeover?: () => void;
+  takingOver?: boolean;
+}) {
+  const { t } = useTranslation();
+  const solving = captcha.phase === "solving";
+  return (
+    <div className="brw-captcha" data-phase={captcha.phase}>
+      <div
+        className={solving ? "ac-iconline brw-captcha__line is-now" : "ac-iconline brw-captcha__line"}
+        role="status"
+        aria-live="polite"
+      >
+        {captcha.phase === "solving" ? (
+          <PixelSpinner size={14} color={color} />
+        ) : (
+          <Icon name={CAPTCHA_ICON[captcha.phase]} size={14} tone={CAPTCHA_TONE[captcha.phase]} />
+        )}
+        <span>{t(captchaPhaseKey(captcha))}</span>
+      </div>
+      {/* Once its form went there is nothing left to cancel or take: the site's answer comes by itself. */}
+      {solving && !captcha.sent && (onCancel || onTakeover) && (
+        <div className="brw-captcha__actions">
+          {onCancel && (
+            <Button
+              size="sm"
+              variant="ghost"
+              loading={cancelling}
+              disabled={cancelling || takingOver}
+              onClick={onCancel}
+            >
+              {t("common.cancel")}
+            </Button>
+          )}
+          {onTakeover && (
+            <Button size="sm" variant="ghost" disabled={takingOver || cancelling} onClick={onTakeover}>
+              {t("browser.watch.takeover")}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

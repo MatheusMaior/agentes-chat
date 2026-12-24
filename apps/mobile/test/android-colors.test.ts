@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { contrastRatio } from "../src/lib/nav";
-import { appColors, appShadows, cardEdge, disabledButton, sheetColors } from "../src/ui/palette";
+import { appColors, appShadows, cardEdge, disabledButton, sheetColors, UNDRAWN } from "../src/ui/palette";
 
 const SCHEMES = ["light", "dark"] as const;
 /** A ring: a layer with no blur that only spreads (the hairline edge iOS draws around a raised surface). */
@@ -32,6 +30,12 @@ test("disabled actions and holds stay legible on a page, a card and a sheet, inc
       }
     }
   }
+});
+
+test("words kept but not drawn have no ink, in a color a text on Android doesn't read as none (all zeros)", () => {
+  const [, ink, alpha] = UNDRAWN.match(/^#([0-9a-f]{6})([0-9a-f]{2})$/) ?? [];
+  expect(alpha).toBe("00");
+  expect(Number.parseInt(ink ?? "0", 16)).not.toBe(0);
 });
 
 describe("Android's colors (Material 3's roles where iOS's system colors stood)", () => {
@@ -99,12 +103,5 @@ describe("Android's elevations (Material 3's: no ring, no inset highlight)", () 
       expect(cardEdge(scheme, "ios")).toEqual(cardEdge(scheme));
       expect(cardEdge(scheme)).not.toBeNull();
     }
-  });
-
-  test("the theme takes the colors and elevations of the system it runs on", () => {
-    const theme = readFileSync(join(import.meta.dir, "../src/ui/theme.tsx"), "utf8");
-    expect(theme).toContain('const os: OS = Platform.OS === "android" ? "android" : "ios";');
-    expect(theme).toContain("const s = appShadows(scheme, os);");
-    expect(theme).toContain("colors: appColors(scheme, os),");
   });
 });

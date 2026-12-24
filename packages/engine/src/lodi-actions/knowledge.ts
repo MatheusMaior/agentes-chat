@@ -9,14 +9,14 @@ import {
   updateCalendarEvent,
 } from "../calendar";
 import { deleteDashboard, removeWidget } from "../dashboards/service";
-import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, NotFoundError } from "../errors";
 import { deleteIssue } from "../issue-deletion";
 import { findVisible } from "../issues";
 import { setSkillAutoUpdate } from "../skill-updates";
 import { deleteSkill, restoreSkill, setSkillLocked } from "../skills";
 import { deleteWikiPages, moveWikiPage, renameWikiPage, restoreWikiPages } from "../wiki";
 import type { ActionDeps, ActionDone, WorkspaceAction } from "../workspace-actions";
-import { fromTo, idRef, obj, oneNamed, pickOf, same, serviceOf, str, words } from "./shared";
+import { AlreadySoError, fromTo, idRef, obj, oneNamed, pickOf, same, serviceOf, str, words } from "./shared";
 
 const { artifacts, calendarEvents, dashboardWidgets, dashboards, issues, skills, wikiPages } = schema;
 
@@ -275,7 +275,7 @@ const skillAdminAction: WorkspaceAction = {
     const op = SKILL_OPS.find((o) => o === input.op) ?? "lock";
     const [s] = await deps.db.select().from(skills).where(eq(skills.id, id));
     if (!s) throw new NotFoundError("The skill is gone", "action.target_gone");
-    if (skillState(s, op)) throw new ValidationError(`${s.name} already is like that`);
+    if (skillState(s, op)) throw new AlreadySoError(`${s.name} already is like that`);
     await skillOp(deps, actorId, orgId, id, op);
     return { target: { type: "skill", id, title: s.name }, words: { name: s.name, variant: op }, after: { op } };
   },
@@ -472,7 +472,7 @@ const calendarEventAction: WorkspaceAction = {
     await updateCalendarEvent(calendarDeps(deps), actorId, orgId, event.id, patch as CalendarEventPatch);
     const now = await eventRow(deps, orgId, event.id);
     const after = now ? pickOf(eventSnapshot(now), patch) : patch;
-    if (same(before, after)) throw new ValidationError(`${event.title} already is like that`);
+    if (same(before, after)) throw new AlreadySoError(`${event.title} already is like that`);
     return { target, words: words({ title: event.title, variant: op }), before, after };
   },
   async revert(deps, actorId, a, direction, changedSince) {

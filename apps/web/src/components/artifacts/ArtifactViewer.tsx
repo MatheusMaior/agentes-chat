@@ -34,6 +34,7 @@ import { flushSync } from "react-dom";
 import { Trans, useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
 import { MenuEntries } from "@/components/DesktopMenus";
+import { UploadProgress } from "@/components/drive/DriveUploads";
 import { ViewerCommentsButton } from "@/components/live/media/ViewerBits";
 import { ViewerComments } from "@/components/live/media/ViewerComments";
 import { FilePanelContext, openLivePage } from "@/components/live/open";
@@ -117,10 +118,12 @@ export function ArtifactViewer({
     toast.show(t("artifacts.saved", { version: saved.version }));
     onVersion(undefined);
   });
+  const [uploadHidden, setUploadHidden] = useState(false);
   const downloads = useArtifactDownload();
   const picker = useFilePicker({
     label: t("files.uploadVersion"),
     onFiles: (files) => {
+      setUploadHidden(false);
       if (a) void uploader.upload(files.slice(0, 1), { artifactId: a.id });
     },
   });
@@ -489,6 +492,14 @@ export function ArtifactViewer({
         {remover.dialog}
         {fileEntries.dialog}
         {picker.input}
+        {uploader.queue.length > 0 && !(uploadHidden && uploader.busy) && (
+          <UploadProgress
+            queue={uploader.queue}
+            onHide={() => (uploader.busy ? setUploadHidden(true) : uploader.dismiss())}
+            onCancel={uploader.cancel}
+            onRetry={uploader.retry}
+          />
+        )}
         {over && (
           <Suspense fallback={null}>
             <FilePanel key={over.place.fileId} place={over.place} over={over.box} onClose={() => setOver(null)} />

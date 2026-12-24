@@ -55,7 +55,13 @@ export function FrameView({
   enabled: boolean;
   onInput: (events: BrowserInputEvent[]) => void;
   /** The agent's cursor over its page (null `pointer`: none, as while someone is in control). */
-  cursor?: { agentId: string; name: string; color: string | undefined; pointer: CountedPointer | null };
+  cursor?: {
+    agentId: string;
+    name: string;
+    color: string | undefined;
+    pointer: CountedPointer | null;
+    solving?: number | null;
+  };
   /** The radius of the box that clips the picture: its hairline, over the picture and under the cursor. */
   edge?: number;
 }) {
@@ -201,6 +207,7 @@ export function TypeBar({
     const copied = await Clipboard.getStringAsync().catch(() => "");
     if (copied) onText(copied);
   };
+  const asks = secret ? t("mobile.browser.live.typeMarkedSecret") : t("mobile.browser.live.typeMarked");
   const tool = (on: boolean) => [styles.tool, { backgroundColor: on ? c.sunken : "transparent" }];
   // The keycaps press as the agent's screen's do (`PressScale`, its haptic included).
   const cap = [styles.keyCap, { backgroundColor: c.sunken }];
@@ -266,7 +273,8 @@ export function TypeBar({
             if (e.nativeEvent.key === "Backspace" && keyPastDraft(draft.current, "Backspace")) onKey("Backspace");
           }}
           autoFocus={autoFocus}
-          placeholder={secret ? t("mobile.browser.live.typeMarkedSecret") : t("mobile.browser.live.typeMarked")}
+          placeholder={asks}
+          accessibilityLabel={asks}
           placeholderTextColor={c.faint}
           style={[fieldText("body"), styles.input, { color: c.ink }]}
           secureTextEntry={secret}

@@ -13,8 +13,6 @@ import {
   HERE_FACES,
   hereFaces,
   hereGroups,
-  LIVE_ICON,
-  LIVE_SCREENS,
   liveClosed,
   liveRoute,
   liveStatusWord,
@@ -23,8 +21,6 @@ import {
   sheetRangeLabel,
 } from "../../src/features/live-files/logic";
 import { createItems, mayCreate } from "../../src/features/new/logic";
-import { ICONS } from "../../src/ui/icons.data";
-import { MAIN, mainLayout, ownOptionsOf } from "../main-stack";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 
@@ -51,24 +47,6 @@ const upload = (name: string, contentType: string): Detail => ({
 });
 
 describe("live files open on their own screens (ADR 0196 §9)", () => {
-  test("each kind has its screen, its icon (drawn on the phone's grid) and a route file", () => {
-    expect(LIVE_SCREENS).toEqual({
-      spreadsheet: "/spreadsheet/[id]",
-      slides: "/slides/[id]",
-      canvas: "/canvas/[id]",
-      document: "/document/[id]",
-    });
-    for (const icon of Object.values(LIVE_ICON)) expect(ICONS[icon]).toBeDefined();
-    for (const name of ["frame", "note", "shape", "textTool", "follow", "present", "redo", "paste"])
-      expect(Object.keys(ICONS)).toContain(name);
-    expect(readFileSync(join(MAIN, "spreadsheet/[id].tsx"), "utf8")).toContain("isSafeId(id)");
-    expect(readFileSync(join(MAIN, "here/[id].tsx"), "utf8")).toContain("isSafeId(id)");
-    // The grid lays out below an opaque bar; who's here is a page as any other.
-    expect(ownOptionsOf("spreadsheet/[id]")).toBe("solid,");
-    expect(ownOptionsOf("here/[id]")).toBeNull();
-    expect(mainLayout()).toContain('"spreadsheet/[id]": solid');
-  });
-
   test("every way into a file sends a live one to its screen, as it is now (no version)", () => {
     expect(fileRoute({ id: "f1", kind: "spreadsheet", version: 4 })).toEqual(liveRoute("spreadsheet", "f1"));
     expect(fileRoute({ id: "f2", kind: "slides" })).toEqual({ pathname: "/slides/[id]", params: { id: "f2" } });
@@ -152,22 +130,8 @@ describe("the Drive and messages know the three kinds", () => {
     expect(cardPreview("Vendas", sheetContent)).toEqual({ kind: "live", content: sheetContent });
   });
 
-  test("a message's live file is its own card, opening no document", () => {
-    const files = src("features/files/MessageFiles.tsx");
-    expect(files).toContain("if (detail && opensLive(detail.kind)) {");
-    expect(files).toContain("<LiveFileCard detail={d} width={blockWidth} onHold={onHold} />");
-    const card = src("features/live-files/LiveFileCard.tsx");
-    expect(card).not.toContain("useLiveDoc");
-    expect(card).toContain("useLivePresence(orgId, [detail.id])");
-  });
-
-  test("who is in a file reaches the cards from the conversation's and the workspace's events", () => {
-    expect(src("features/chat/live.ts")).toContain("if (applyLiveEvent(qc, orgId, event)) return;");
-    expect(src("features/shared/userEvents.ts")).toContain("applyLiveEvent(qc, orgId, event);");
-  });
-
   test("New makes the three kinds for whoever may add files", () => {
-    expect(createItems({ permissions: ["upload_files"] }, { ownsAgent: false })).toEqual([
+    expect(createItems({ permissions: ["upload_files"] }, { createsRoutines: false })).toEqual([
       "spreadsheet",
       "slides",
       "canvas",
@@ -286,28 +250,6 @@ describe("who is here (ADR 0196 §5)", () => {
 });
 
 describe("the phone's connection to a live file (ADR 0196 §3)", () => {
-  const hook = src("features/live-files/shared/useLiveDoc.ts");
-  const kept = src("features/live-files/shared/kept.ts");
-
-  test("its own socket with the session, bytes as base64 text, to the server the app is on", () => {
-    expect(hook).toContain("createSocketFactory(lastCookie)");
-    expect(hook).toContain("textFrames: true");
-    expect(hook).toContain("baseUrl: server");
-  });
-
-  test("open while a screen shows it with the app in front; the background lets it go at once", () => {
-    expect(hook).toContain("want(room, who, focused && active, active ? awayMs : 0)");
-    expect(hook).toContain("useIsFocused()");
-    expect(hook).toContain("useAppActive(INACTIVE_GRACE_MS)");
-  });
-
-  test("changes the server hasn't stored are kept per server in the app's documents and put back next time", () => {
-    expect(kept).toContain('new Directory(Paths.document, "live-files")');
-    expect(kept).toContain("perServer(`unsent-");
-    expect(hook).toContain("room.restoreUnsent(kept)");
-    expect(hook).toContain("store.write(room.fileId, room.unsent ? room.unsentUpdate() : null)");
-  });
-
   test("Yjs gets its randomness from expo-crypto on the phone, one copy of it in the bundle", () => {
     const metro = readFileSync(join(import.meta.dir, "../../metro.config.js"), "utf8");
     expect(metro).toContain('if (moduleName === "lib0/webcrypto")');

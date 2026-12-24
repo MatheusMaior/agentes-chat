@@ -1,7 +1,7 @@
 import type { AgentSection, AgentTab, BrainLink } from "@agenteschat/client/lib/agent-edit";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { CloseButton } from "@agenteschat/ui";
-import { useEffect, useEffectEvent, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorState, LoadingPage } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
@@ -36,7 +36,8 @@ function useAgentPage() {
 /**
  * The agent's page in the side panel (`SidePanel`), wider than a thread. Its ×, the scrim, Esc (`useEscClose`) and its
  * opener again (`closeRequest`, a new number each time) close it, asking first when something is unsaved. Its tab is
- * the URL's (`useAgentPanel`): a tab picked inside goes to `onTab`.
+ * the URL's (`useAgentPanel`): a tab picked inside goes to `onTab`. `frame`: the page in a column of its own instead
+ * (beside a call, whose mute and leave stay in reach), with what asks to close it.
  */
 export function AgentPanel({
   agentId,
@@ -45,6 +46,7 @@ export function AgentPanel({
   closeRequest: asked,
   onTab,
   onClose,
+  frame,
 }: {
   agentId: string;
   tab?: AgentTab;
@@ -53,6 +55,7 @@ export function AgentPanel({
   closeRequest?: number;
   onTab: (tab: AgentTab) => void;
   onClose: () => void;
+  frame?: (page: ReactNode, close: () => void) => ReactNode;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -76,6 +79,23 @@ export function AgentPanel({
   useEffect(() => {
     if (asked) requestAgain();
   }, [asked]);
+  const page = AgentPage ? (
+    <AgentPage
+      agentId={agentId}
+      tab={shown}
+      section={picked.tab === shown ? picked.section : undefined}
+      {...(brainAt ? { brainAt } : { item })}
+      onNavigate={(next, section) => {
+        setPicked({ tab: next, section });
+        if (next !== shown) onTab(next);
+      }}
+      onClose={onClose}
+      closeRequest={closeRequest}
+    />
+  ) : (
+    <div className="page page--full">{failed ? <ErrorState onRetry={retry} /> : <LoadingPage rows={6} />}</div>
+  );
+  if (frame) return frame(page, request);
   return (
     <SidePanel
       inAddress
@@ -84,24 +104,7 @@ export function AgentPanel({
       onClose={request}
     >
       <CloseButton className="agp-glass thread-panel__close" onClick={request} />
-      <div className="thread-panel__page">
-        {AgentPage ? (
-          <AgentPage
-            agentId={agentId}
-            tab={shown}
-            section={picked.tab === shown ? picked.section : undefined}
-            {...(brainAt ? { brainAt } : { item })}
-            onNavigate={(next, section) => {
-              setPicked({ tab: next, section });
-              if (next !== shown) onTab(next);
-            }}
-            onClose={onClose}
-            closeRequest={closeRequest}
-          />
-        ) : (
-          <div className="page page--full">{failed ? <ErrorState onRetry={retry} /> : <LoadingPage rows={6} />}</div>
-        )}
-      </div>
+      <div className="thread-panel__page">{page}</div>
     </SidePanel>
   );
 }

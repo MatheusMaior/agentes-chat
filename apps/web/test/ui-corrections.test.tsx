@@ -9,12 +9,13 @@ import { markedPieces, markFaced, markInk } from "@agenteschat/client/lib/activi
 import { mentionsHandle } from "@agenteschat/client/lib/markdown";
 import { apiProviderOf } from "@agenteschat/client/lib/providers";
 import { splitAtNames, wordIndex } from "@agenteschat/client/lib/text";
-import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { Button, PixelSpinner } from "@agenteschat/ui";
+import { applyStyles, hover, styleOf } from "@agenteschat/ui/testing";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { ActorWho, withAgentFace, withAgentFaces } from "@/components/AgentAvatar";
-import { SidebarHorizon } from "@/components/Sky";
 import { boldNames } from "@/components/WorkingLine";
-import { atRule, declarations, topLevel } from "./built-css";
+import { appCss } from "./app-css";
+import { declarations, topLevel } from "./built-css";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState, withChatPrefs } from "./fake-api";
 import { renderApp, renderPage, screen, settle } from "./render";
 
@@ -64,34 +65,6 @@ describe("a message that mentions me", () => {
     expect(mentionsHandle("@walterx", "walter")).toBe(false);
   });
 
-  test("the row's tint (no bar on its edge) and the chip's shape", async () => {
-    const css = await sheet("packages/ui/src/styles/components.css", "apps/web/src/layout.css");
-    const me = ".channel__messages .ac-msg--mentions-me";
-    expect(value(css, me, "box-shadow")).toBeUndefined();
-    expect(value(css, me, "background")).toContain("var(--attention) 9%");
-    // Its plate reaches half a turn over and under the words (the row's own block, paid back by the list), and on a
-    // narrow screen it stands 6 off the edges while its words keep their place, as a long-pressed row's plate does.
-    const plate = '.channel__messages > .ac-msg--mentions-me:not([data-look="bubbles"])';
-    expect(value(css, plate, "--msg-block")).toBe("calc(var(--msg-turn-gap) / 2)");
-    // Grouped, or over a grouped row, only a part gap separates them: the plate takes half of it, never into the other.
-    const tight = `${plate}:is(.ac-msg--grouped, :has(+ .ac-msg--grouped))`;
-    expect(value(css, tight, "--msg-block")).toBe("calc(var(--msg-part-gap) / 2)");
-    const narrow = atRule(
-      await Bun.file(join(ROOT, "apps/web/src/responsive.css")).text(),
-      "@media (max-width: 760px)",
-    );
-    const inset =
-      '.channel__messages > .ac-msg:is(.ac-msg--mentions-me, [data-menu-open="true"]):not([data-look="bubbles"])';
-    expect(value(narrow, inset, "margin-inline")).toBe("6px");
-    expect(value(narrow, inset, "--msg-inline")).toBe("6px");
-    expect(value(narrow, ".channel__messages .ac-msg", "--msg-inline")).toBe("12px");
-    expect(value(css, ".ac-mention", "padding")).toBe("0 4px");
-    expect(value(css, ".ac-mention", "border-radius")).toBe("var(--radius-sm)");
-    expect(value(css, ".ac-mention--me", "color")).toBe("var(--attention)");
-    expect(value(css, ".ac-mention--agent", "background")).toBe("var(--mention-bg)");
-    expect(value(css, '[data-theme="dark"] .ac-mention--agent', "color")).toBe("var(--mention-ink-dark)");
-  });
-
   test("only a mention of me tints a row: my own, one row like anyone's, gets no plate even under the pointer", async () => {
     const state = withChatPrefs(seedState(), { channelStyle: "left" });
     state.messages.push({
@@ -109,20 +82,16 @@ describe("a message that mentions me", () => {
     const mine = row("m-mine");
     expect(mine.classList.contains("ac-msg--mentions-me")).toBe(false);
     expect(mine.dataset.own).toBe("true");
-    const css = await sheet("packages/ui/src/styles/components.css", "apps/web/src/layout.css");
-    expect(value(css, ".ac-msg[data-own]:hover", "background")).toBe("none");
-    expect(value(css, '.ac-msg[data-own][data-menu-open="true"]', "background")).toBe("none");
-    // In bubbles the bubble carries it, past the plain bubble's own color (as specific, and later in the file).
-    expect(value(css, '.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__text', "background")).toBe(
-      "var(--msg-bubble)",
-    );
-    expect(
-      value(css, '.ac-msg--mentions-me[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__text', "background"),
-    ).toContain("--attention");
-    // The just-landed plate is gone; a linked message still fades.
-    const layout = await Bun.file(join(ROOT, "apps/web/src/layout.css")).text();
-    expect(layout).not.toContain("ac-msg--fresh");
-    expect(layout).toContain("msg-focus 2.4s");
+    const unstyle = applyStyles(await appCss());
+    const plateUnder = (id: string) => {
+      const leave = hover(row(id));
+      const plate = styleOf(row(id), "background");
+      leave();
+      return plate;
+    };
+    expect(plateUnder("m-mine")).toMatch(/^none/);
+    expect(plateUnder("m-1")).not.toMatch(/^none/);
+    unstyle();
   });
 });
 
@@ -297,21 +266,6 @@ describe("official provider logos", () => {
 });
 
 describe("agent faces in a line of text", () => {
-  test(".ac-who: a face at the text's size (or `--who-face`), centred on the capitals", async () => {
-    const css = await sheet("packages/ui/src/styles/components.css");
-    const face = ".ac-who > .ac-avatar";
-    expect(value(css, face, "font-size")).toBe("inherit");
-    expect(value(css, face, "width")).toBe("var(--who-face, 1.15em)");
-    expect(value(css, face, "height")).toBe("var(--who-face, 1.15em)");
-    // Its middle on the capitals' middle, whatever its size.
-    expect(value(css, face, "vertical-align")).toBe(
-      "calc(var(--cap-top) - var(--cap-mid) - var(--who-face, 1.15em) / 2)",
-    );
-    expect(value(css, ".ac-who", "white-space")).toBe("nowrap");
-    // A long name wraps between its words, its first word staying with the face.
-    expect(value(css, ".ac-who > b", "white-space")).toBe("normal");
-  });
-
   test(".ac-who: a person's letters out of the flow, so the face's bottom is its baseline as an agent's canvas is", async () => {
     const css = await sheet("packages/ui/src/styles/components.css");
     expect(value(css, ".ac-who > .ac-avatar > :is(img, .ac-avatar__initials)", "position")).toBe("absolute");
@@ -365,53 +319,6 @@ describe("agent faces in a line of text", () => {
     const line = document.querySelector("p") as HTMLElement;
     expect(line.firstChild?.textContent).toBe("Maximizando a janela · ");
     expect(line.querySelector(".ac-who b")?.textContent).toBe("Max");
-  });
-});
-
-describe("the agent page's cards and the chat's", () => {
-  test("agent cards: 12px above and below, the head pulled into the padding", async () => {
-    const css = await sheet("apps/web/src/layout.css");
-    expect(value(css, ".agp-card.ac-card", "--agp-card-py")).toBe("12px");
-    // Through the kit's own room above and below, which a card's rows reach past.
-    expect(value(css, ".agp-card.ac-card", "--card-py")).toBe("var(--agp-card-py)");
-    // Only a head with a button (32px) reaches into the padding; a title alone (22px) stays 12px in, and so does a
-    // title with a quiet line under it, which sits at the head's top.
-    expect(declarations(css, ".agp-card>.ac-card__head:first-child")).toEqual([]);
-    expect(
-      value(
-        css,
-        ".agp-card>.ac-card__head:first-child:not(:has(.ac-card__sub)):has(.ac-card__action :is(.ac-btn, .ac-seg))",
-        "margin-block",
-      ),
-    ).toBe("calc(var(--action-clear) - var(--agp-card-py)) calc(-1 * var(--space-1))");
-    // The foot reaches the card's bottom edge (12px), not past it (--card-pad is 16px).
-    expect(value(css, ".agp-card>.ac-card__foot", "margin-bottom")).toBe("-12px");
-  });
-
-  test("the cards beside them use the same 12px", async () => {
-    const css = await sheet("apps/web/src/pages/approvals.css", "apps/web/src/components/computer/computer.css");
-    expect(value(css, ".ap-waiters", "padding")).toBe("12px 16px");
-    expect(value(css, ".cmp-entry__row", "padding")).toBe("12px 14px");
-  });
-
-  test("the computer card's words centred on its icon; the take-control head's icon on its two lines", async () => {
-    const css = await sheet("apps/web/src/components/computer/computer.css");
-    expect(value(css, ".cmp-entry__row", "align-items")).toBe("center");
-    expect(declarations(css, ".cmp-entry__row>.ac-computer")).toEqual([]);
-    const lead = ".cmp-dialog .ac-dialog__lead:has(+ .ac-actline > .ac-dialog__titles)";
-    expect(value(css, lead, "align-self")).toBe("center");
-    expect(value(css, lead, "translate")).toBe("none");
-  });
-
-  test("the working bar's faces open the pill as far in as the globe at its end", async () => {
-    const css = await sheet("apps/web/src/layout.css");
-    expect(
-      value(
-        css,
-        '.ac-typing[data-active="true"]:has(> .ac-typing__avatars):not(:has(> .ac-typing__dots, > .ac-pixspin))',
-        "padding-left",
-      ),
-    ).toBe("7px");
   });
 });
 
@@ -557,65 +464,69 @@ describe("agent faces in more lines", () => {
   });
 });
 
-describe("the sidebar's sky", () => {
-  test("no pixel agents drift behind the account row, however many agents work", async () => {
-    type Drawn = ReactElement<{ children: ReactElement<{ options: { sprites?: number } }> }>;
-    const seen: { drawn?: Drawn } = {};
-    function Probe() {
-      seen.drawn = SidebarHorizon({ working: 3, total: 3 }) as Drawn;
-      return seen.drawn;
+describe("what is written on a dark or agent-colored surface", () => {
+  const dress = async () => applyStyles(await appCss("components/browser/browser.css"));
+  const WHITE = /^(#fff|white|rgba\(255, 255, 255, [\d.]+\))$/;
+
+  test("a ghost button keeps white ink at rest, under the pointer, held down, pressed and disabled, in both themes", async () => {
+    const unstyle = await dress();
+    for (const theme of ["light", "dark"]) {
+      render(
+        <div data-theme={theme} className="ac-on-dark">
+          <Button variant="ghost">Assumir</Button>
+          <Button variant="ghost" aria-pressed="true">
+            Fixado
+          </Button>
+          <Button variant="ghost" disabled>
+            Parar
+          </Button>
+        </div>,
+      );
+      const [ghost, pressed, disabled] = screen().getAllByRole("button") as [HTMLElement, HTMLElement, HTMLElement];
+      const ink = () => styleOf(ghost, "color");
+      const inks = [ink(), styleOf(pressed, "color"), styleOf(disabled, "color")];
+      const plates = [styleOf(pressed, "background")];
+      const leave = hover(ghost);
+      inks.push(ink());
+      plates.push(styleOf(ghost, "background"));
+      ghost.setAttribute("data-pointer-down", "");
+      inks.push(ink());
+      plates.push(styleOf(ghost, "background"));
+      leave();
+      for (const said of [...inks, ...plates]) expect(said).toMatch(WHITE);
+      cleanup();
     }
-    await renderPage(<Probe />, { api: createFakeApi(seedState()) });
-    expect(seen.drawn?.props.children.props.options.sprites).toBe(0);
-  });
-});
-
-describe("ghost buttons on a dark or agent-colored surface", () => {
-  test("their own white ink, a light plate on hover and press, never the page's ink", async () => {
-    const css = await sheet("packages/ui/src/styles/tokens.css", "packages/ui/src/styles/components.css");
-    expect(value(css, ".ac-on-dark .ac-btn--ghost", "color")).toBe("var(--on-dark-soft)");
-    expect(value(css, ".ac-on-dark .ac-btn--ghost:hover", "color")).toBe("var(--on-dark)");
-    expect(value(css, ".ac-on-dark .ac-btn--ghost:hover", "background")).toBe("var(--on-dark-plate)");
-    expect(value(css, '.ac-on-dark .ac-btn--ghost[aria-pressed="true"]', "color")).toBe("var(--on-dark)");
-    expect(value(css, ".ac-on-dark .ac-btn--ghost:active:not(:disabled)", "background")).toBe(
-      "var(--on-dark-plate-strong)",
-    );
-    expect(value(css, ".ac-on-dark .ac-btn--ghost:disabled", "color")).toBe("var(--on-dark-faint)");
-    expect(value(css, ".ac-on-dark .ac-btn--ghost.ac-btn--glyph:hover::before", "background")).toBe(
-      "var(--on-dark-plate)",
-    );
-    // The same in both themes: defined once, outside the light and dark blocks.
-    expect(value(css, "[data-theme]", "--on-dark")).toBe("#fff");
-    expect(value(css, "[data-theme]", "--on-dark-plate")).toBe("rgba(255, 255, 255, 0.16)");
-  });
-
-  test("the browser frame's top is such a surface; its toolbar over the page opens on the page alone", async () => {
-    const css = await sheet("apps/web/src/components/browser/browser.css");
-    expect(declarations(css, ".brw-mf:hover .brw-mf__over")).toEqual([]);
-    expect(value(css, ".brw-mf .brw-ac__stage:hover .brw-mf__over", "opacity")).toBe("1");
-    expect(value(css, ".brw-mf__now:hover .brw-mf__hist", "opacity")).toBe("1");
-    expect(value(css, ".brw-stopask", "padding-left")).toBe("var(--space-3)");
+    unstyle();
   });
 
   test("an agent's face and name in the frame's live line keep the line's white, not the page's ink or a silhouette", async () => {
-    const ui = await sheet("packages/ui/src/styles/components.css");
-    expect(value(ui, ".ac-on-dark .ac-who > b", "color")).toBe("inherit");
-    const css = await sheet("apps/web/src/components/browser/browser.css");
-    // Only the pixel spinner is whitened: the face's own canvas keeps its colors.
-    expect(declarations(css, ".brw-mf__top canvas")).toEqual([]);
-    expect(value(css, ".brw-mf__top .ac-pixspin", "filter")).toBe("brightness(0) invert(1)");
-    expect(value(css, ".brw-mf__hist .ac-pixspin", "filter")).toBe("none");
-  });
-
-  test("the steps list and the toolbar never open together: held open, the toolbar wins; on touch, a tapped chip wins", async () => {
-    const css = await sheet("apps/web/src/components/browser/browser.css");
-    const held = ".brw-mf:has(.brw-mf__over.is-pinned, .brw-mf__over:focus-within) .brw-mf__hist";
-    expect(value(css, held, "visibility")).toBe("hidden");
-    expect(value(css, held, "opacity")).toBe("0");
-    const raw = await Bun.file(join(ROOT, "apps/web/src/components/browser/browser.css")).text();
-    const touch = atRule(raw, "@media (hover: none)");
-    const tapped = ".brw-mf:has(.brw-mf__now:hover > .brw-mf__hist) .brw-mf__over:not(.is-pinned)";
-    expect(value(touch, tapped, "visibility")).toBe("hidden");
-    expect(value(touch, tapped, "opacity")).toBe("0");
+    const unstyle = await dress();
+    const { container } = await renderPage(
+      <div className="brw-mf" data-theme="light">
+        <div className="brw-mf__top ac-on-dark">
+          <span className="brw-mf__now">
+            <span>{withAgentFace("Ada abriu o site", "Ada", ADA_ID)}</span>
+            <span className="brw-mf__hist" role="tooltip">
+              <ol>
+                <li className="ac-iconline is-now">
+                  <PixelSpinner size={14} />
+                  <span>Abrindo o site</span>
+                </li>
+              </ol>
+            </span>
+          </span>
+        </div>
+      </div>,
+      { api: createFakeApi(), org: true },
+    );
+    const name = container.querySelector(".ac-who > b") as HTMLElement;
+    expect(styleOf(name, "color")).toMatch(WHITE);
+    // Neither the face's canvas nor the spinner in the steps' list, on the page's own ground, is turned white.
+    const whitened = (el: Element | null) => /invert/.test(styleOf(el as Element, "filter"));
+    expect(whitened(container.querySelector(".ac-pixspin"))).toBe(false);
+    for (let el: Element | null = container.querySelector(".ac-who .ac-avatar"); el; el = el.parentElement)
+      expect(whitened(el)).toBe(false);
+    for (const el of container.querySelectorAll(".ac-who *")) expect(whitened(el)).toBe(false);
+    unstyle();
   });
 });

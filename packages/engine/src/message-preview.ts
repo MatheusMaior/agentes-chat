@@ -94,6 +94,8 @@ export interface PreviewMeta {
   voice?: { durationMs: number };
   /** An integration app's message (ADR 0251): the line names the app, which no directory lists. */
   app?: { name: string };
+  /** A plain reminder (`meta.reminder`): the apps lead its words with their own "Reminder" label, not the server's. */
+  reminder?: true;
 }
 
 /**
@@ -120,6 +122,7 @@ export function previewMeta(meta: Record<string, unknown> | null | undefined): P
   if (voice && !voice.text) out.voice = { durationMs: voice.durationMs };
   const app = appAuthorOf(meta);
   if (app) out.app = { name: app.name };
+  if (meta.reminder === true) out.reminder = true;
   if (meta.bodyParams && typeof meta.bodyParams === "object") {
     out.bodyParams = meta.bodyParams as Record<string, unknown>;
   }

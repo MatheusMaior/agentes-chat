@@ -12,17 +12,29 @@ import {
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { maySetAgentAi, noAiLockedLine, planKeyIntent } from "@agenteschat/client/lib/no-ai";
 import { isEveryone, sortRoles } from "@agenteschat/client/lib/roles";
+import { createWidgetModes, widgetModeKey } from "@agenteschat/client/lib/widget-mode";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { usePlace } from "@/lib/server";
+import { readValueSync, STORED, writeValueSync } from "@/lib/storage";
 import { useOrg } from "@/providers/org";
-import { BRAIN_LIST, opensAgentBrain } from "../ai/brain-flow";
-import { openAgentBrain, openConnectAi } from "../ai/NoAiCard";
+import { openConnectAi } from "../ai/NoAiCard";
 import { usePlanHold } from "../ai/parts";
 import { useDirectory, useMeId, useNow, useOrgId, useOwnerRoles } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { ownerNameIn } from "../shared/owner";
 import { HOME } from "./logic";
+
+const modes = createWidgetModes(
+  () => readValueSync(STORED.colorfulWidgets),
+  (value) => writeValueSync(STORED.colorfulWidgets, value),
+);
+
+/** A personal choice on this device, wherever the widget appears on a board. */
+export function useWidgetMode(widgetId: string) {
+  return modes.useMode(widgetModeKey(useMeId() ?? "", useOrgId(), widgetId, usePlace()));
+}
 
 /** An agent's name and color by id (one that left the team keeps its look on what it made). */
 export function useAgentLook(agentId: string | null | undefined): { name: string; color: AgentColorName } {
@@ -90,10 +102,9 @@ export function useWidgetWords() {
 
 /**
  * What a widget waiting for an AI offers this person (its screen, its card's footer, New widget's test), as the web's:
- * its agent's own "Thinks with" to whoever may change that agent's AI (`opensAgentBrain`), Connect to whoever else may
- * set it (for the right hand the workspace's, which a build falls back to when the AI of whoever made the widget can't
- * think; on a plan that can't take it, `reason` a plan line, a key: `planKeyIntent`), else who can. Nothing on a
- * billing hold: an AI comes after the plan.
+ * Connect to whoever may set its agent's AI (for the right hand the workspace's, which a build falls back to when the
+ * AI of whoever made the widget can't think; on a plan that can't take it, `reason` a plan line, a key:
+ * `planKeyIntent`), else who can. Nothing on a billing hold: an AI comes after the plan.
  */
 export function useWidgetAiWay(
   agentId: string | null | undefined,
@@ -107,8 +118,6 @@ export function useWidgetAiWay(
   const hold = usePlanHold(orgId, org);
   const agent = agentId ? dir.agentById.get(agentId) : undefined;
   if (!agent || hold) return null;
-  // Its agent's own "Thinks with" for who may change its AI (never the right hand: its own settings), else Connect.
-  if (opensAgentBrain(agent, meId, dir.memberById)) return { connect: () => openAgentBrain(agent.id, BRAIN_LIST) };
   if (maySetAgentAi(agent, meId, org))
     return { connect: () => openConnectAi({ agentId: agent.id, ...planKeyIntent(agent, reason) }) };
   return { locked: noAiLockedLine(t, agent, ownerNameIn(agent, dir.memberById, roles)) };

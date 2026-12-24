@@ -1,58 +1,120 @@
-import type { ArtifactDetail } from "@agenteschat/client";
-import { useUploadFile } from "@agenteschat/client";
-import { fitsUpload, MAX_UPLOAD_MB } from "@agenteschat/client/lib/files";
+import { type ArtifactDetail, useMaxFileBytes, useUploadFile } from "@agenteschat/client";
+import { errorCode, errorText } from "@agenteschat/client/lib/errors";
+import { byPercent, fitsUpload, formatBytes, goesInParts } from "@agenteschat/client/lib/files";
 import { Button, type ButtonProps } from "@agenteschat/ui";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useUploadFailed } from "@/components/Limits";
 import { useOrg } from "@/components/org-context";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { useToast } from "@/lib/toast";
 
-/** One file of an upload batch, for the progress toast. */
+/** One file of the Drive's uploads, for their card (`UploadProgress`). */
 export interface UploadItem {
+  id: number;
   name: string;
   status: "waiting" | "sending" | "done" | "failed";
+  /** The share sent so far, 0 to 1, once the upload reports it. */
+  progress?: number | undefined;
+  /** Why it failed, in the person's words. */
+  why?: string;
+}
+
+type UploadTarget = { artifactId: string } | { folderId: string | null };
+interface Job extends UploadItem {
+  file: File;
+  target?: UploadTarget | undefined;
 }
 
 /**
- * Sends files to the Drive one at a time: the 256 MB limit is checked here
- * first (a translated message, nothing sent), then the server checks again.
- * `artifactId`: a new version of that file instead of a new file. `queue`:
- * the batch being sent, file by file (empty once it's over).
+ * Sends files to the Drive one at a time: the server's limit is checked here first (a translated message, nothing
+ * sent), then the server checks again. `artifactId`: a new version of that file instead of a new file. `queue`: the
+ * files being sent, empty once all went; the ones that failed stay in it, to `retry` or `dismiss`. A large one tried
+ * again goes on from what arrived.
  */
 export function useDriveUpload(onUploaded?: (saved: ArtifactDetail, file: File) => void) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
   const failed = useUploadFailed();
+  const maxBytes = useMaxFileBytes();
   const mutation = useUploadFile(org.id);
-  const [current, setCurrent] = useState<string | null>(null);
-  const [queue, setQueue] = useState<UploadItem[]>([]);
-  const mark = (i: number, status: UploadItem["status"]) =>
-    setQueue((q) => q.map((item, j) => (j === i ? { ...item, status } : item)));
-  const upload = async (files: File[], target?: { artifactId: string } | { folderId: string | null }) => {
-    setQueue(files.map((f) => ({ name: f.name, status: "waiting" })));
-    for (const [i, file] of files.entries()) {
-      if (!fitsUpload(file)) {
-        toast.show(t("files.tooLarge", { name: file.name, max: MAX_UPLOAD_MB }), "error");
-        mark(i, "failed");
-        continue;
-      }
-      setCurrent(file.name);
-      mark(i, "sending");
+  const jobs = useRef<Job[]>([]);
+  const running = useRef<AbortController | null>(null);
+  const nextId = useRef(0);
+  // The card says what failed while its screen is open; past it, a toast does.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+  const [queue, setQueue] = useState<Job[]>([]);
+  const busy = queue.some((f) => f.status === "waiting" || f.status === "sending");
+  // A large file takes a while, and closing the page stops it: ask first.
+  useLeaveGuard(busy && queue.some((f) => f.status !== "done" && f.status !== "failed" && goesInParts(f.file)));
+
+  const change = (next: Job[]) => {
+    jobs.current = next;
+    setQueue(next);
+  };
+  const mark = (id: number, patch: Partial<UploadItem>) =>
+    change(jobs.current.map((f) => (f.id === id ? { ...f, ...patch } : f)));
+
+  const run = async () => {
+    if (running.current) return;
+    const first = () => jobs.current.find((f) => f.status === "waiting");
+    for (let next = first(); next; next = first()) {
+      const { id, file, target } = next;
+      const stop = new AbortController();
+      running.current = stop;
+      mark(id, { status: "sending" });
       try {
-        const saved = await mutation.mutateAsync({ file, ...target });
-        mark(i, "done");
+        const onProgress = byPercent((progress) => mark(id, { progress }));
+        const saved = await mutation.mutateAsync({ file, ...target, upload: { signal: stop.signal, onProgress } });
+        mark(id, { status: "done" });
         onUploaded?.(saved, file);
       } catch (error) {
-        mark(i, "failed");
-        failed(error);
+        if (!stop.signal.aborted) {
+          mark(id, { status: "failed", progress: undefined, why: errorText(t, error, i18n.language) });
+          // A full storage has its ways out in the toast.
+          if (!shown.current || errorCode(error) === "storage.full") failed(error);
+        }
       }
     }
-    setCurrent(null);
-    setQueue([]);
+    running.current = null;
+    // What went leaves; what failed stays until it is tried again or dismissed.
+    change(jobs.current.filter((f) => f.status === "failed"));
   };
-  return { upload, busy: current !== null, current, queue };
+
+  const upload = async (files: File[], target?: UploadTarget) => {
+    const fits = files.filter((file) => {
+      if (fitsUpload(file, maxBytes)) return true;
+      toast.show(t("files.tooLarge", { name: file.name, max: formatBytes(i18n.language, maxBytes) }), "error");
+      return false;
+    });
+    const added = fits.map((file): Job => ({ id: nextId.current++, name: file.name, status: "waiting", file, target }));
+    change([...jobs.current, ...added]);
+    await run();
+  };
+  return {
+    upload,
+    busy,
+    queue: queue as UploadItem[],
+    retry: (id: number) => {
+      mark(id, { status: "waiting" });
+      void run();
+    },
+    /** One file stops going up, or a failed one leaves the card. */
+    cancel: (id: number) => {
+      const job = jobs.current.find((f) => f.id === id);
+      if (job?.status === "sending") running.current?.abort();
+      change(jobs.current.filter((f) => f.id !== id));
+    },
+    /** The failed ones leave the card. */
+    dismiss: () => change(jobs.current.filter((f) => f.status !== "failed")),
+  };
 }
 
 /**

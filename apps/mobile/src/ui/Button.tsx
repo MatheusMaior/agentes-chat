@@ -3,10 +3,10 @@ import { ActivityIndicator, Text as RNText, StyleSheet, type TextStyle, View } f
 import { DecisionKeys } from "./Decision";
 import { Icon, type IconName } from "./Icon";
 import { PressScale } from "./PressScale";
-import { disabledButton, withAlpha } from "./palette";
+import { disabledButton, UNDRAWN, withAlpha } from "./palette";
 import { controlRadius, RADIUS } from "./radius";
-import { TOUCH } from "./rhythm";
-import { os, systemText } from "./Text";
+import { SPACE, TOUCH } from "./rhythm";
+import { EVEN_LINES, os, systemText } from "./Text";
 import { type Theme, useTheme } from "./theme";
 import { CHROME_MAX_SCALE, type OS, type TypeStyle, type Weight, weights } from "./type-scale";
 
@@ -38,12 +38,14 @@ export interface ButtonProps {
   expanded?: boolean;
   /** What a screen reader hears after the label: the state the label is too short to say. */
   hint?: string;
-  /** The label wraps instead of being cut: it carries a name the server sets, of any length. */
+  /** The label wraps instead of being cut: it carries a name of any length. One line keeps the button's own height. */
   wrap?: boolean;
   /** A destructive action said as words (`text`): in the danger color, as the system's destructive buttons. */
   danger?: boolean;
   /** A notification's primary action can use its agent's accessible action tone under white text. */
   tint?: string | undefined;
+  /** The words' color on `tint` where white doesn't read on it (a widget's ground's main button, ADR 0324). */
+  tintInk?: string | undefined;
   /** A quiet action said as words (`ghost`, `text`), in the muted color: a request's Decline beside its main one. */
   muted?: boolean;
 }
@@ -142,6 +144,10 @@ export function buttonLabel(s: ButtonMetrics): TextStyle {
   return s.tracking === undefined ? style : { ...style, letterSpacing: s.tracking };
 }
 
+/** What wrapped words keep above and below them: 8, or what one line of them has in the button's own height. */
+const wrapPad = (s: ButtonMetrics, words: TextStyle) =>
+  Math.min(SPACE[2], (s.height - (words.lineHeight ?? s.height)) / 2);
+
 /**
  * Primary's look: the ink, solid, with the page's color for its words (no gradient, edge lines or shadow: a phone's
  * button is a fill a finger presses). A gradient pair of the same ink for what draws it as one (`HoldButton`).
@@ -190,6 +196,7 @@ export function Button({
   wrap = false,
   danger = false,
   tint,
+  tintInk,
   muted = false,
 }: ButtonProps) {
   const theme = useTheme();
@@ -208,7 +215,7 @@ export function Button({
       : colors.faint
     : primary
       ? tint
-        ? TINT_TEXT
+        ? (tintInk ?? TINT_TEXT)
         : look.text
       : key
         ? colors.ink
@@ -222,7 +229,8 @@ export function Button({
   const pullBack = ANDROID && variant === "text";
   const sides = variant === "text" ? (pullBack ? TEXT_PAD : 0) : s.padding;
   const stretch = wide || Boolean(decision && (primary || key));
-  const labelColor = loading ? "transparent" : textColor;
+  const labelColor = loading ? UNDRAWN : textColor;
+  const words = buttonLabel(s);
   return (
     <PressScale
       onPress={onPress}
@@ -254,9 +262,10 @@ export function Button({
       >
         {leading ? leading(labelColor) : null}
         <RNText
+          {...(wrap ? EVEN_LINES : null)}
           numberOfLines={wrap ? 0 : 1}
           maxFontSizeMultiplier={CHROME_MAX_SCALE}
-          style={[buttonLabel(s), { color: labelColor }, wrap ? styles.wrap : null]}
+          style={[words, { color: labelColor }, wrap ? [styles.wrap, { paddingVertical: wrapPad(s, words) }] : null]}
         >
           {label}
         </RNText>
@@ -286,7 +295,7 @@ const styles = StyleSheet.create({
     gap: 8,
     overflow: "hidden",
   },
-  wrap: { flexShrink: 1, textAlign: "center", paddingVertical: 8 },
+  wrap: { flexShrink: 1, textAlign: "center" },
   turned: { transform: [{ rotate: "180deg" }] },
   spinner: { alignItems: "center", justifyContent: "center" },
 });

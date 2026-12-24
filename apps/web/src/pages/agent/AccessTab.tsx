@@ -130,7 +130,7 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
         extra={
           note || changed ? (
             <>
-              {note && <span>{note}</span>}
+              {note && <span className="muted">{note}</span>}
               {changed && <WasLine changeKey={key} />}
             </>
           ) : undefined

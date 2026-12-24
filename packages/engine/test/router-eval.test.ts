@@ -5,14 +5,14 @@ import { createJevRouterStrategy, SPOKEN_TO } from "../src";
 // The router eval's cases and harness, with a fake Jev (no network). The eval itself is manual:
 // `bun run eval:router`.
 
-test("every case is well formed: known agents, no @mention, and each language asks the four ways", () => {
+test("every case is well formed: known agents, no agent @mentioned, and each language asks the four ways", () => {
   const handles = new Set(TEAM.map((a) => a.handle));
   const ids = new Set<string>();
   for (const c of ROUTER_CASES) {
     expect(ids.has(c.id), c.id).toBe(false);
     ids.add(c.id);
     for (const h of c.answers) expect(handles.has(h), `${c.id}: ${h}`).toBe(true);
-    expect(c.message, c.id).not.toContain("@");
+    expect(c.message.replaceAll("@walter", ""), c.id).not.toContain("@");
     if (c.replyTo !== undefined) expect(c.before?.[c.replyTo], c.id).toBeDefined();
     if (c.thread || c.pause !== undefined) expect(c.before?.length, c.id).toBeGreaterThan(0);
   }
@@ -135,6 +135,45 @@ test("the harness: the default cases pass on a Jev that gives every agent too li
     for (const c of ROUTER_CASES.filter((r) => r.kind === "default")) {
       const r = await evaluation.run(c, low(c.id === "pt-default-ack" ? 0.1 : 0.3));
       expect(r.picked, c.id).toEqual(c.answers);
+    }
+  } finally {
+    await evaluation.close();
+  }
+});
+
+test("the harness: a message that @mentions Walter goes to the agent it hands work to, and to none it only talks about", async () => {
+  // Every agent the message names over its bar, and some need: only who the step hears it speak to decides.
+  const hearing = (to: string) =>
+    createJevRouterStrategy({
+      key: "k",
+      recordUsage: async () => {},
+      fetch: (async (_url: string, init: RequestInit) => {
+        const { state, questions } = JSON.parse(String(init.body)) as {
+          state: { latest_message: { text: string } };
+          questions: Record<string, { instructions: { agent?: { name: string } } }>;
+        };
+        const text = state.latest_message.text;
+        const answers: Record<string, unknown> = {
+          needs_agent: { noul: 0.7 },
+          for_everyone: { noul: 0.1 },
+          addressee: { choice: to, probabilities: { [to]: 0.9 }, confidence: 0.9 },
+        };
+        for (const [id, q] of Object.entries(questions))
+          if (id.startsWith("agent_"))
+            answers[id] = { noul: text.includes(q.instructions.agent?.name ?? "") ? 0.7 : 0.1 };
+        return Response.json({ answers });
+      }) as unknown as typeof fetch,
+    });
+  const evaluation = await routerEval();
+  try {
+    for (const id of [
+      "pt-direct-and-person",
+      "en-direct-and-person",
+      "pt-person-mention-about-agent",
+      "pt-person-mention-question",
+    ]) {
+      const c = ROUTER_CASES.find((r) => r.id === id) as RouterCase;
+      expect((await evaluation.run(c, hearing(c.answers[0] ?? "none"))).picked, id).toEqual(c.answers);
     }
   } finally {
     await evaluation.close();

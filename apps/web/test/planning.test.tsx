@@ -10,8 +10,7 @@ import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { mondayOf } from "@/pages/CalendarPage";
 import { splitCriteria } from "@/pages/IssuesPage";
 import { pinClockInDescribe } from "./clock";
-import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
-import { nextCronRun, parseSchedulePhrase } from "./fakes/planning";
+import { ADA_ID, ATLAS_ID, createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -598,8 +597,9 @@ describe("Issue detail", () => {
     expect(screen().getByText("Salvo")).toBeTruthy();
 
     await click(screen().getByRole("button", { name: "Editar a descrição" }));
+    // The visual editor (contenteditable): its words are written in place, as typing would.
     const description = screen().getByRole("textbox", { name: "Descrição" });
-    await type(description, "Mandar a confirmação 24 h antes da consulta.");
+    description.innerHTML = "<p>Mandar a confirmação 24 h antes da consulta.</p>";
     await act(async () => fireEvent.blur(description));
     await settle(4);
     expect((await api.issues.get(ORG_ID, 131)).description).toBe("Mandar a confirmação 24 h antes da consulta.");
@@ -864,7 +864,7 @@ describe("Rotinas", () => {
     const weekly = screen().getByRole("article", { name: "Resumo da semana" });
     // Two lines: its name, then when it runs and the next run. Where it delivers and its runs are in its details.
     expect(weekly.textContent).not.toContain("entrega em #eng");
-    expect(weekly.textContent).toContain("Toda semana, seg, às 09:00");
+    expect(weekly.textContent).toContain("Toda segunda às 09:00");
     // When it runs next: "Roda agora" in the minute it is due (Mondays at 12:00 UTC), else its time.
     expect(weekly.textContent).toMatch(/Próxima|Roda agora/);
     // No money on the rows.
@@ -970,7 +970,7 @@ describe("Rotinas", () => {
     await click(screen().getByRole("button", { name: "Nova rotina" }));
     const dialog = screen().getByRole("dialog", { name: "Nova rotina" });
     await settle(4);
-    expect(dialog.textContent).toContain("Toda semana, seg, às 09:00");
+    expect(dialog.textContent).toContain("Toda segunda às 09:00");
     // The zone has its own select, so the person can change it.
     expect(within(dialog).getByRole("combobox", { name: "Fuso horário" }).textContent).toContain(
       "Horário de Brasília · UTC−3",
@@ -1018,14 +1018,14 @@ describe("Rotinas", () => {
     await settle(4);
     expect((within(dialog).getByLabelText("O que fazer") as HTMLTextAreaElement).value).toContain("Resuma a semana");
     expect((within(dialog).getByLabelText("Nome (opcional)") as HTMLInputElement).value).toBe("Fechamento da semana");
-    expect(dialog.textContent).toContain("Toda semana, sex, às 17:00");
+    expect(dialog.textContent).toContain("Toda sexta às 17:00");
     expect(within(dialog).getByRole("radio", { name: "Toda vez" }).getAttribute("aria-checked")).toBe("true");
     expect(select.textContent).toContain("Fechamento da semana");
     await type(within(dialog).getByLabelText("Nome (opcional)"), "Sexta da equipe");
     await click(within(dialog).getByRole("button", { name: "Criar rotina" }));
     await settle(5);
     const card = screen().getByRole("article", { name: "Sexta da equipe" });
-    expect(card.textContent).toContain("Toda semana, sex, às 17:00");
+    expect(card.textContent).toContain("Toda sexta às 17:00");
     const made = (await api.routines.list(ORG_ID)).find((r) => r.name === "Sexta da equipe");
     expect(made?.report).toBe("always");
   });
@@ -1052,11 +1052,13 @@ describe("Rotinas", () => {
     expect(dialog.textContent).not.toContain("Precisa deste app");
     expect(dialog.textContent).toContain("De segunda a sexta, às 09:00");
     await pick(within(dialog).getByRole("combobox", { name: "Começar de um modelo" }), /Organizar tarefas novas/);
-    expect(within(dialog).getByRole("radio", { name: "Evento" }).getAttribute("aria-checked")).toBe("true");
+    expect(within(dialog).getByRole("combobox", { name: "Quando" }).textContent).toContain(
+      "Quando um evento acontecer",
+    );
     expect(within(dialog).getByRole("combobox", { name: "Evento" }).textContent).toContain("Tarefa criada no agentes");
     // A mailbox is the email trigger's own: the workspace has none, so its note and its link say what to do.
     await pick(within(dialog).getByRole("combobox", { name: "Começar de um modelo" }), /Preparar respostas de email/);
-    expect(within(dialog).getByRole("radio", { name: "Email" }).getAttribute("aria-checked")).toBe("true");
+    expect(within(dialog).getByRole("combobox", { name: "Quando" }).textContent).toContain("Quando chegar um email");
     expect(dialog.textContent).toContain("Conecte uma caixa de email primeiro.");
     expect(within(dialog).getByRole("button", { name: "Criar rotina" }).hasAttribute("disabled")).toBe(true);
   });
@@ -1159,7 +1161,7 @@ describe("Rotinas", () => {
     await go("routines");
     await click(screen().getByRole("button", { name: "Nova rotina" }));
     const dialog = screen().getByRole("dialog", { name: "Nova rotina" });
-    await click(within(dialog).getByRole("radio", { name: "Evento" }));
+    await pick(within(dialog).getByRole("combobox", { name: "Quando" }), /^Quando um evento acontecer/);
     // Where events come from: the Event field's ⓘ, which also describes the select.
     const about = within(dialog).getByRole("button", { name: "Sobre Evento" });
     expect(document.getElementById(about.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
@@ -1249,31 +1251,6 @@ describe("sidebar", () => {
 });
 
 describe("planning helpers", () => {
-  test("the mock's schedule table and next runs", () => {
-    expect(parseSchedulePhrase("toda segunda às 9h")).toMatchObject({ ok: true, cron: "0 9 * * 1" });
-    expect(parseSchedulePhrase("dias úteis às 18h")).toMatchObject({ ok: true, cron: "0 18 * * 1-5" });
-    expect(parseSchedulePhrase("dia 1 às 8h")).toMatchObject({ ok: true, cron: "0 8 1 * *" });
-    expect(parseSchedulePhrase("")).toMatchObject({ ok: false });
-    expect(parseSchedulePhrase("quando der")).toMatchObject({ ok: false });
-    const wed = new Date(2026, 9, 14, 12, 0);
-    expect(nextCronRun("0 9 * * 1", wed)?.toDateString()).toBe(new Date(2026, 9, 19).toDateString());
-    expect(nextCronRun("0 18 * * 1-5", wed)?.getHours()).toBe(18);
-  });
-
-  test("the mock's routine runs next when its rule's next runs say, in the routine's own zone", async () => {
-    const api = createFakeApi(seedState());
-    const rule = { freq: "weekly", byWeekday: ["MO"], times: ["09:00"], timezone: "Asia/Tokyo" } as const;
-    const routine = await api.routines.create(ORG_ID, {
-      name: "Backups",
-      agentId: ADA_ID,
-      prompt: "Confira os backups.",
-      target: { type: "channel", channelId: ENG_ID },
-      trigger: { type: "schedule", rule },
-    } as never);
-    const info = await api.routines.describeRule(ORG_ID, rule as never);
-    expect(routine.nextRunAt).toBe(info.ok ? (info.nextRuns[0] ?? "") : "");
-  });
-
   test("criteria come from list lines", () => {
     expect(splitCriteria("Contexto.\n- um\n* dois\n[ ] três")).toEqual({
       description: "Contexto.",

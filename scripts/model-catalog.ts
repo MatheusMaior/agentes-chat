@@ -5,8 +5,8 @@
  * model is new when no catalog row of its provider has its id and OpenRouter listed it after the newest one that does
  * (60 days back for a provider with none listed). Each new row is put after its provider's last one, with the prices
  * and window the list gives and nothing else (no tier, no `recommended`): a person checks it on the provider's own
- * page before merging. Prints a summary for the pull request; with nothing new it leaves the file as it is. The
- * `model-catalog` workflow runs it daily and opens one draft pull request with the change, never merged by itself.
+ * page before merging. Prints a summary; with nothing new it leaves the file as it is. The `model-catalog` workflow runs
+ * it weekly and puts the summary in one issue; a person runs it locally to add the rows.
  *
  *   bun scripts/model-catalog.ts
  */
@@ -44,8 +44,19 @@ export interface NewModel {
 
 const same = (id: string) => id.toLowerCase().replaceAll(".", "-");
 
-/** The provider's API id: Anthropic writes versions with dashes (`claude-opus-5-5`), the rest as OpenRouter does. */
-const apiId = (provider: ProviderId, name: string) => (provider === "anthropic" ? name.replaceAll(".", "-") : name);
+/**
+ * The provider's API id: Anthropic writes versions with dashes (`claude-opus-5-5`), MiniMax capitalizes each word
+ * (`minimax-m3.1-flash` → `MiniMax-M3.1-Flash`), the rest as OpenRouter does.
+ */
+const apiId = (provider: ProviderId, name: string) =>
+  provider === "anthropic"
+    ? name.replaceAll(".", "-")
+    : provider === "minimax"
+      ? name
+          .split("-")
+          .map((w) => (w === "minimax" ? "MiniMax" : w.charAt(0).toUpperCase() + w.slice(1)))
+          .join("-")
+      : name;
 
 export function newModels(
   body: unknown,
@@ -144,17 +155,13 @@ export function insertRows(source: string, models: readonly NewModel[]): string 
 
 const usd = (nano: number) => `$${+(nano / 1000).toFixed(4)}`;
 
-/** The pull request's summary: one line a model. */
+/** The issue's summary: one line a model. */
 export function summary(models: readonly NewModel[]): string {
   return [
-    "New models on OpenRouter's public list (`bun scripts/model-catalog.ts`), added with its prices and windows.",
-    "Check each against the provider's own model and pricing pages, set `tier`, `recommended`, `efforts` and the",
-    "rest by hand, then mark this ready. A model not to carry goes in `IGNORED` in the script: closing this pull",
-    "request does not stop its rows from coming back once anything else is new.",
-    "",
-    "Edits pushed here are kept: once this branch has a commit of anyone but the bot, or is marked ready, the daily",
-    "run only comments with what it finds. CI does not start on the bot's pushes: close and reopen this pull request",
-    "(or push a commit) to run the checks before merging.",
+    "New models on OpenRouter's public list that the catalog lacks (`bun scripts/model-catalog.ts`). A workspace's own",
+    "key already lists them live, priced by estimate. To carry one: run the script locally, check each row against the",
+    "provider's own model and pricing pages, set `tier`, `recommended`, `efforts` and the rest by hand, and open a pull",
+    "request. A model not to carry goes in `IGNORED` in the script. This issue closes itself once nothing is new.",
     "",
     "| Provider | Id | Name | Input / output per MTok | Window | OpenRouter id |",
     "| --- | --- | --- | --- | --- | --- |",

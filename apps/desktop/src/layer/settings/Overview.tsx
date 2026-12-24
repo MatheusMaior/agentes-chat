@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useStore } from "../../app";
 import { macStateOf } from "../../control/tray";
+import { useThisComputerShape } from "../../ui/bits";
 import { hintFor } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
 import { AlwaysOn } from "./AlwaysOn";
@@ -18,6 +19,7 @@ export function Overview({ ctx }: { ctx: SettingsContext }) {
   const { t } = useTranslation();
   const store = useStore();
   const host = useHost();
+  const shape = useThisComputerShape();
   const toast = useToast();
   const { homes, essentials, offers } = ctx;
   const empty = offers !== null && !homes.length && !offers.length;
@@ -70,7 +72,7 @@ export function Overview({ ctx }: { ctx: SettingsContext }) {
   return (
     <>
       <div className="dk-sx__head" ref={head}>
-        <ComputerPortrait className="dk-sx__portrait" kind={host.platform} state={macStateOf(homes)} size={96} />
+        <ComputerPortrait className="dk-sx__portrait" kind={shape} state={macStateOf(homes)} size={96} />
         <div className="dk-sx__headtext">
           {renaming ? (
             <form

@@ -197,7 +197,7 @@ test("the next wake lands there too: an answer to its question comes back at the
   expect((await agentPosts()).at(-1)).toMatchObject({ body: "Começando pela loja 2.", threadId: null });
 });
 
-test("a run at the channel's top level has nothing to move there", async () => {
+test("a run at the channel's top level has nothing to move there: its post is its reply", async () => {
   f = await setup({
     chatTools: true,
     reply: (req) => (called(req, "post_message") ? { chunks: ["Certo."] } : moveCall("general", "Sigo aqui.")),
@@ -205,9 +205,11 @@ test("a run at the channel's top level has nothing to move there", async () => {
   await say("@dev continue aqui");
   await drainOutbox(f.db, f.handlers);
   const [result] = await toolContents();
-  expect(result).toMatchObject({ isError: true });
-  expect(result?.content).toContain("this conversation");
-  expect((await agentPosts()).map((m) => m.body)).toEqual(["Certo."]);
+  expect(result).toMatchObject({ isError: false });
+  expect(result?.content).toContain("Posted here as your reply.");
+  const posts = await agentPosts();
+  expect(posts.map((m) => m.body)).toEqual(["Sigo aqui.", "Certo."]);
+  expect(posts.some((m) => m.meta.movedOn)).toBe(false);
   const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, f.agent.id));
   expect(run?.threadRootId).toBe(run?.triggerMessageId as string);
 });
@@ -255,14 +257,17 @@ test("a brain that moves inside its turn: its first words after the move don't b
   expect(typing.map((e) => e.threadId)).toEqual([null]);
 });
 
-test("in a mission's thread: told once it stays, never sent back and forth between `move_here` and not", async () => {
-  // The mission's main session thinks on its computer: it posts here, then answers once told it stays.
+test("in a mission's thread: `move_here` is refused and nothing leaves it; a post without it isn't sent back to `move_here`", async () => {
   const mainSession: Brain = {
     kind: "claude_code",
     async *run(_turn, io) {
-      const input = { channel: "general", text: "Oi." };
-      const executed = await io.executeTool({ id: "p1", name: "post_message", input });
-      yield { type: "tool_call", id: "p1", name: "post_message", input, executed };
+      for (const input of [
+        { channel: "general", text: "Vou para lá.", move_here: true },
+        { channel: "general", text: "Oi." },
+      ]) {
+        const executed = await io.executeTool({ id: input.text, name: "post_message", input });
+        yield { type: "tool_call", id: input.text, name: "post_message", input, executed };
+      }
       yield { type: "done", text: "Sigo aqui." };
     },
   };
@@ -286,5 +291,10 @@ test("in a mission's thread: told once it stays, never sent back and forth betwe
   });
   await say("@dev continue fora dessa thread", root.id);
   await drainOutbox(f.db, f.handlers);
-  expect((await toolContents()).at(-1)?.content).not.toContain("`move_here`");
+  const [moved, posted] = (await toolContents()).slice(-2);
+  expect(moved?.isError).toBe(true);
+  expect(posted?.content).not.toContain("`move_here`");
+  const posts = await agentPosts();
+  expect(posts.map((m) => m.body)).not.toContain("Vou para lá.");
+  expect(posts.find((m) => m.body === "Sigo aqui.")?.threadId).toBe(root.id);
 });

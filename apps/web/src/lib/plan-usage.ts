@@ -19,7 +19,6 @@ export {
   ownPlanLines,
   partedUsage,
   planMeterText,
-  servesTerms,
   servesText,
   shareCells,
   splitUsage,

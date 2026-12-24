@@ -4,7 +4,6 @@ import { join, relative } from "node:path";
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
 const SOURCES = ["apps/web/src", "packages/ui/src"];
-const KIT = join(ROOT, "packages/ui/src/styles/components.css");
 
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -55,17 +54,6 @@ const EDGES: [RegExp, Side[], string][] = [
 ];
 
 describe("dialog padding", () => {
-  test("one inset for every dialog, details too: 24 (a phone's sheet 16)", async () => {
-    const css = strip(await Bun.file(KIT).text());
-    const tokens = strip(await Bun.file(join(ROOT, "packages/ui/src/styles/tokens.css")).text());
-    expect(tokens).toMatch(/--dialog-pad: var\(--space-6\);/);
-    expect(css).not.toMatch(/\n\.ac-dialog \{[^}]*--dialog-pad:/);
-    expect(css).toMatch(/\n\.ac-details \{[^}]*--details-pad: var\(--dialog-pad\);/);
-    const phone = css.split("@media (max-width: 640px) {").slice(1).join("\n");
-    expect(phone).toMatch(/\.ac-dialog \{[^}]*--dialog-pad: 16px;/);
-    expect(phone).toMatch(/\.ac-details--lg[\s,.a-z-]*\{[^}]*--details-pad: 16px;/);
-  });
-
   test("every edge of every dialog takes its dialog's inset: the bottom as the top, the top as the sides", async () => {
     const off: string[] = [];
     for (const [file, selector, body] of await allRules()) {

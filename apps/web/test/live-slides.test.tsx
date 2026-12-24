@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { pastListEdge } from "@agenteschat/ui/testing";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -469,5 +470,36 @@ describe("drawn slides", () => {
     expect(screen().getByLabelText("Apresentação com 2 slides")).toBeTruthy();
     expect(screen().getByText("Slide 1")).toBeTruthy();
     expect(screen().getByText("Slide 2 · oculto")).toBeTruthy();
+  });
+
+  test.each([
+    [400, 1],
+    [800, 0],
+  ])("an uploaded deck's slide %i px below what is on screen: %i drawn", async (away, drawn) => {
+    const edge = pastListEdge(away);
+    try {
+      await renderPage(
+        <div style={{ overflowY: "auto" }}>
+          <DeckView
+            deck={{
+              w: 1280,
+              h: 720,
+              slides: [
+                {
+                  elements: [
+                    { type: "text", x: 80, y: 80, w: 800, h: 120, role: "title", text: [{ runs: [{ text: "Acme" }] }] },
+                  ],
+                },
+              ],
+              media: {},
+            }}
+          />
+        </div>,
+        { api: createFakeApi(seedState()), org: true },
+      );
+      expect(screen().queryAllByText("Acme")).toHaveLength(drawn);
+    } finally {
+      edge.undo();
+    }
   });
 });

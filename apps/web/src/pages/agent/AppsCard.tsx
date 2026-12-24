@@ -10,7 +10,6 @@ import {
   DialogBody,
   DialogFooter,
   EmptyState,
-  Icon,
   Locked,
   LogoMark,
   Menu,
@@ -24,6 +23,7 @@ import {
   LevelRow,
   levelText,
   NoConnectors,
+  PersonalTag,
   ResourceIcon,
   resourceName,
   toolLabel,
@@ -170,17 +170,6 @@ export function AppsCard() {
       )}
       <BuiltinsDialog open={natives} onClose={() => setNatives(false)} builtins={builtins} quick={quick} />
     </Card>
-  );
-}
-
-/** "Pessoal" under a personal app's name: it works only when its person asks. */
-function PersonalTag() {
-  const { t } = useTranslation();
-  return (
-    <span className="level-row__owner ac-iconline">
-      <Icon name="lock" size={14} />
-      <span>{t("vault.tab.personal")}</span>
-    </span>
   );
 }
 

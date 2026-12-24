@@ -77,6 +77,13 @@ const SLOW_STAGES = ["context", "pre_turn", "init", "first_byte", "reply"] as co
 const EVIDENCE_LINES = 60;
 const EVIDENCE_LINE = 300;
 
+/** What made a turn start a process (`BrainTurnTimings.changed`), in words the code writes; null when not said. */
+const changedOf = (v: unknown) =>
+  (Array.isArray(v) ? v : [])
+    .filter((k) => typeof k === "string" && /^[A-Za-z]\w{0,63}$/.test(k))
+    .slice(0, 20)
+    .join(",") || null;
+
 /** A turn's trace as stored (`TurnTrace`), each field checked; null when it isn't one. */
 function turnOf(t: unknown) {
   if (!isJsonObject(t)) return null;
@@ -98,7 +105,7 @@ function turnOf(t: unknown) {
     firstEventMs: msOf(t.firstEventMs),
     firstTextMs: msOf(t.firstTextMs),
     tools: tools ? { count: msOf(tools.count) ?? 0, ms: msOf(tools.ms) ?? 0, maxMs: msOf(tools.maxMs) ?? 0 } : null,
-    runner: r ? { warm: r.warm as boolean, cold: coldOf(r), ...turnMeasures(r) } : null,
+    runner: r ? { warm: r.warm as boolean, cold: coldOf(r), changed: changedOf(r.changed), ...turnMeasures(r) } : null,
     evidence: (r && Array.isArray(r.evidence) ? r.evidence : [])
       .filter((l: unknown): l is string => typeof l === "string")
       .slice(0, EVIDENCE_LINES)
@@ -125,9 +132,9 @@ type ClaimTurn = NonNullable<ReturnType<typeof turnOf>>;
 
 /**
  * A claim as one waterfall, from its start: each stage after the one before it (its steps inside it), and each turn's
- * marks where its trace put them (`turn#1.pre_turn`, `turn#1.init`, `turn#1.first_token`, `turn#1.first_text`); a mark
+ * marks where its trace put them (`turn#1.pre_turn`, `turn#1.before`, `turn#1.init`, `turn#1.first_token`, `turn#1.first_text`); a mark
  * is a span of 0 ms. A runner's measures count from when its computer began the turn, taken here to be the end of the
- * work before it.
+ * work before it and of the computer's wait to start it (`beforeMs`).
  */
 export function claimWaterfall(stages: readonly ClaimStage[], turns: readonly ClaimTurn[]) {
   const spans: { span: string; startMs: number; ms: number }[] = [];
@@ -151,7 +158,9 @@ export function claimWaterfall(stages: readonly ClaimStage[], turns: readonly Cl
     const at = origin + t.atMs;
     spans.push({ span: name, startMs: at, ms: t.ms });
     if (pre > 0) spans.push({ span: `${name}.pre_turn`, startMs: at, ms: pre });
-    const ready = at + pre;
+    const before = t.runner?.beforeMs ?? t.runner?.roomMs ?? 0;
+    if (before > 0) spans.push({ span: `${name}.before`, startMs: at + pre, ms: before });
+    const ready = at + pre + before;
     if (t.runner?.initMs != null) spans.push({ span: `${name}.init`, startMs: ready, ms: t.runner.initMs });
     // `firstRequestMs` where the runner's measures have it.
     const measured = t.runner as Partial<Record<string, number | null>> | null;

@@ -7,7 +7,8 @@
   `packages/client/src/lib/app-icons.ts` (`APP_ICONS`); phone `apps/mobile/plugins/with-app-icons.js`,
   `apps/mobile/modules/app-icon`, `src/features/me/app-icon.ts`, `app-icon-names.ts`, `AppIconPage.tsx`; web `src/lib/app-icon.ts`, `src/lib/agent-app-icon.ts`, `components/AppIconPicker.tsx`,
   `AccountSettings.tsx`; desktop
-  `src-tauri/src/app_icon.rs`, `this_mac` `appIcon` (`main_window.rs`); tests `packages/ui/test/app-icons.test.ts`,
+  `src-tauri/src/app_icon.rs`, `this_mac` `appIcon` (`main_window.rs`), Dock tile plug-in `src-tauri/dock-tile/`
+  (`scripts/dock-tile.sh`); tests `packages/ui/test/app-icons.test.ts`,
   `apps/mobile/test/app-icons.test.ts`, `apps/web/test/app-icon.test.ts`
 
 ## Context
@@ -54,12 +55,24 @@ Comparing directions, more than one was liked, which raised the question of lett
      (`.AppIcon<Id>`, only the shipped one on in the manifest), each with its own adaptive icon; the module turns the
      picked alias on and then the others off, so the launcher always has one. Launchers redraw in their own time and
      some close the app while they do; the screen says the first.
-   - **Desktop app**: macOS shows the bundle's icon wherever the app isn't running (Finder, Launchpad, the Dock of
-     a closed app), and changing the bundle would break its signature. So the pick is the Dock's icon while the app
-     runs (`NSApplication.applicationIconImage`), and the windows' (the taskbar's) on Windows and Linux, shown again
-     at launch, when the Dock tile comes back and when a window is made. The app keeps it (`app-icon.json` in its
-     config folder), so every server's pages see the same; the site asks it through `this_mac` `appIcon` (an id
-     from the app's own list, or none to read the kept one), offered as `appIcon` in `window.__agentesDesktop`.
+   - **Desktop app**: macOS shows the bundle's icon in Finder and Launchpad, and changing the bundle would break its
+     signature. So the pick is the Dock's icon while the app runs (`NSApplication.applicationIconImage`), and the
+     windows' (the taskbar's) on Windows and Linux, shown again at launch, when the Dock tile comes back and when a
+     window is made. The app keeps it (`app-icon.json` in its config folder), so every server's pages see the same;
+     the site asks it through `this_mac` `appIcon` (an id from the app's own list, or none to read the kept one),
+     offered as `appIcon` in `window.__agentesDesktop`.
+     The Dock of a closed app shows it too, through a Dock tile plug-in (`src-tauri/dock-tile/DockTile.m`,
+     `Contents/PlugIns/DockTile.plugin`, named by `NSDockTilePlugIn` in the Info.plist), which the Dock loads in a
+     process of its own: the app keeps the Dock's picture (`app-icon-dock.png` beside the choice, none for the bundle's
+     icon), written again whenever the icon is shown, and posts the distributed notification `<bundle id>.dockTile` when
+     it changed; the plug-in finds the folder from its app's bundle id and reads the picture when loaded and on each
+     notification. One picture for every pick, so the plug-in carries no icons and no list of ids.
+     `apps/desktop/scripts/dock-tile.sh` builds it (universal) and signs it with the app's identity before the build,
+     since Tauri signs the app around it but not inside it (Developer ID with the hardened runtime, our own certificate,
+     or ad-hoc); `tauri.native.conf.json` puts it in the bundle, so a macOS build with that config needs the script run
+     first (the bundler stops at the missing file), and one without it has no plug-in and keeps the bundle's icon when
+     closed. The Dock reads the plug-in when it first shows the app; one already in the Dock before an update may need
+     the Dock restarted.
    - **Browser**: the tab's icon, kept in the browser's storage. The home screen icon a phone makes from the site
      (`apple-touch-icon`) stays the shipped one.
 

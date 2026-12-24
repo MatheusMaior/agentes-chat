@@ -116,7 +116,7 @@ test("its owner follows the workspace's owner", async () => {
   expect((await rightHandOf(f.org.id))[0]?.ownerUserId).toBe(second.id);
 });
 
-test("it can't be archived, deleted or given another role; its name, instructions, model and budget can change", async () => {
+test("it can't be archived, deleted, renamed or given another role; its instructions, model and budget can change", async () => {
   f = await setup({ rightHand: true });
   const [lodi] = await rightHandOf(f.org.id);
   if (!lodi) throw new Error("no right hand");
@@ -140,11 +140,16 @@ test("it can't be archived, deleted or given another role; its name, instruction
   await expect(updateAgent(f.db, f.owner.id, f.org.id, lodi.id, { ownerUserId: null })).rejects.toMatchObject(
     permanent,
   );
-  const renamed = await updateAgent(f.db, f.owner.id, f.org.id, lodi.id, {
-    name: "Nina",
+  // Its name and @ are fixed; sent as they are (a form that sends every field), they change nothing and pass.
+  const fixedName = { code: "agent.right_hand_name" };
+  await expect(updateAgent(f.db, f.owner.id, f.org.id, lodi.id, { name: "Nina" })).rejects.toMatchObject(fixedName);
+  await expect(updateAgent(f.db, f.owner.id, f.org.id, lodi.id, { handle: "nina" })).rejects.toMatchObject(fixedName);
+  const saved = await updateAgent(f.db, f.owner.id, f.org.id, lodi.id, {
+    name: lodi.name,
+    handle: lodi.handle,
     monthlyBudgetNanoUsd: 5_000_000_000,
   });
-  expect(renamed).toMatchObject({ name: "Nina", monthlyBudgetNanoUsd: 5_000_000_000, archivedAt: null });
+  expect(saved).toMatchObject({ name: "Lodi", handle: "lodi", monthlyBudgetNanoUsd: 5_000_000_000, archivedAt: null });
   // Exported marked, so an import lands what it brings on the other workspace's own (exports.test.ts).
   expect((await exportBundle(f.db, f.owner.id, f.org.id)).agents.map((a) => [a.handle, a.builtin])).toEqual([
     ["lodi", "right_hand"],
@@ -156,9 +161,11 @@ test("it holds every built-in scope an agent can be given, a computer's as rows 
   f = await setup({ rightHand: true });
   const [lodi] = await rightHandOf(f.org.id);
   if (!lodi) throw new Error("no right hand");
-  // A new built-in scope joins its list, or this fails: only a computer's stay out, which are rows. CAPTCHA is explicit too.
+  // A new built-in scope joins its list, or this fails: only a computer's stay out, which are rows.
   expect([...RIGHT_HAND_GRANTS].sort()).toEqual(
-    [...Object.keys(BUILTIN_SCOPES).filter((scope) => !NOT_IN_ALL.has(scope)), "captcha:solve"].sort(),
+    Object.keys(BUILTIN_SCOPES)
+      .filter((scope) => !NOT_IN_ALL.has(scope))
+      .sort(),
   );
   const connectionId = crypto.randomUUID();
   await f.db.insert(schema.agentScopes).values([

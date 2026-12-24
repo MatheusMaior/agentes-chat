@@ -5,7 +5,7 @@ import {
   type OnePasswordSdk,
   type OnePasswordSourceOptions,
 } from "../src/vault/onepassword";
-import { type VaultConnection, VaultSourceError } from "../src/vault/source";
+import { listingOf, type VaultConnection, VaultSourceError } from "../src/vault/source";
 import { createFakeOnePassword, FAKE_OP_TOKEN, type FakeOpItem } from "./fixtures/vault-fakes";
 
 const SECRETS = {
@@ -209,7 +209,7 @@ describe("1Password source: connect", () => {
 describe("1Password source: list", () => {
   test("logins and API credentials, metadata only", async () => {
     const { source, connection } = await setup();
-    const items = await source.list(connection);
+    const items = listingOf(await source.list(connection)).items;
     expect(items).toEqual([
       {
         ref: ID.admin,
@@ -262,7 +262,7 @@ describe("1Password source: list", () => {
     if (!mail) throw new Error("fixture");
     mail.updatedAt = "2026-11-02T09:00:00.000Z";
     mail.username = "robots@acme.example";
-    const items = await source.list(connection);
+    const items = listingOf(await source.list(connection)).items;
     expect(fake.calls.getAll).toEqual([[ID.admin, ID.mail], [ID.mail]]);
     expect(items.find((i) => i.ref === ID.mail)?.username).toBe("robots@acme.example");
 
@@ -294,7 +294,7 @@ describe("1Password source: list", () => {
         },
       };
     };
-    const refs = (await source.list(connection)).map((i) => i.ref);
+    const refs = listingOf(await source.list(connection)).items.map((i) => i.ref);
     expect(refs).toEqual([ID.admin, ID.openai, ID.stripe]);
   });
 
@@ -332,7 +332,7 @@ describe("1Password source: list", () => {
     }
 
     fake.state.failOn = null;
-    expect(await source.list(connection)).toHaveLength(4);
+    expect(listingOf(await source.list(connection)).items).toHaveLength(4);
   });
 
   test("a call that never answers times out", async () => {
@@ -404,7 +404,7 @@ describe("1Password source: writing", () => {
     });
     expect(JSON.stringify(created)).not.toContain(NEW.password);
     const ref = created?.ref ?? "";
-    expect((await source.list(connection)).map((i) => i.ref)).toContain(ref);
+    expect(listingOf(await source.list(connection)).items.map((i) => i.ref)).toContain(ref);
     expect(await source.reveal(connection, ref, "password")).toBe(NEW.password);
   });
 

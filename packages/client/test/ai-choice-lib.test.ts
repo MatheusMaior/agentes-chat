@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import type { TFunction } from "i18next";
+import { resources } from "@agenteschat/i18n";
+import i18next, { type TFunction } from "i18next";
 import { currentOf } from "../src/api/ai-hub";
 import type { AccountAudience, AiHub, AiHubAccount, AiHubKey, BrainOption, Model } from "../src/api/types";
 import { nextAccounts } from "../src/lib/ai-accounts";
 import {
   type AiChoiceContext,
+  accountFacts,
+  accountShortInLine,
+  accountShortName,
   aiChoiceBrainInput,
   aiChoiceEfforts,
   aiChoiceModels,
@@ -160,6 +164,34 @@ describe("aiChoiceRows: one list for every picker", () => {
 
   test("an older server without the hub: no rows, nothing breaks", () => {
     expect(aiChoiceRows(null, ctx())).toEqual([]);
+  });
+});
+
+describe("an account's two lines", () => {
+  test("its plan and whose it is; the maker first on its own page, and where the name says nothing", () => {
+    const words = i18next.createInstance();
+    void words.init({ lng: "pt-BR", resources, initAsync: false, interpolation: { escapeValue: false } });
+    const pt = words.t;
+    const lines = (a: AiHubAccount, maker?: boolean) => [accountShortName(pt, a), accountFacts(pt, a, maker)];
+    const theirs = account("w1", { label: "Trabalho", named: true, ownerName: "Walter Silva" });
+    expect(lines(theirs)).toEqual(["Trabalho", "Max · de Walter"]);
+    expect(lines(theirs, true)).toEqual(["Trabalho", "Claude · Max · de Walter"]);
+    const mine = account("a1", { label: "Claude 2", named: false, mine: true, email: "ana@example.com" });
+    expect(lines(mine)).toEqual(["ana@example.com", "Max"]);
+    // ChatGPT's sign-in never says an email: two unnamed accounts are told apart by their maker, in words.
+    const unnamed = account("a2", { label: "ChatGPT", named: false, mine: true, kind: "codex", plan: "plus" });
+    expect(lines(unnamed)).toEqual(["Conta sem nome", "ChatGPT · Plus"]);
+    // Inside a sentence it goes by its maker: "11 agentes agora pensam com ChatGPT".
+    expect([unnamed, mine, theirs].map((a) => accountShortInLine(pt, a))).toEqual([
+      "ChatGPT",
+      "ana@example.com",
+      "Trabalho",
+    ]);
+    // In the order of use its group's heading says the maker.
+    expect(lines(unnamed, false)).toEqual(["Conta sem nome", "Plus"]);
+    // A coding plan by its own name, not by the program it runs on.
+    const coding = account("a3", { label: "Z.ai", mine: true, provider: "zai", keyHint: "AbCd", plan: null });
+    expect(lines(coding, true)[1]).toBe("Z.ai");
   });
 });
 

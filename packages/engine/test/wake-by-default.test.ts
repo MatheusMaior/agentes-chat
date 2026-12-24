@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { asc, eq, schema } from "@agenteschat/db";
+import { asc, eq, inArray, schema } from "@agenteschat/db";
 import { type ModelRequest, systemText } from "@agenteschat/providers";
 import {
   addChannelMember,
@@ -120,8 +120,22 @@ describe("an agent's @mention wakes the other agent only when it plainly asks it
       );
     await drainOutbox(f.db, f.handlers);
 
-    const woken = (await runsOf()).filter((r) => r.agentId === qa.id).map((r) => r.triggerMessageId);
-    expect(written.map((m) => woken.includes(m.id))).toEqual([true, true, false, false, false, false, false, false]);
+    // What reached QA: what started one of its runs, or what its turn at work read (one turn for one asker's calls).
+    const qaRuns = (await runsOf()).filter((r) => r.agentId === qa.id);
+    const read = await f.db
+      .select({ data: schema.agentRunSteps.data })
+      .from(schema.agentRunSteps)
+      .where(
+        inArray(
+          schema.agentRunSteps.runId,
+          qaRuns.map((r) => r.id),
+        ),
+      );
+    const reached = new Set([
+      ...qaRuns.map((r) => r.triggerMessageId),
+      ...read.flatMap((s) => (Array.isArray(s.data.steeredMessageIds) ? (s.data.steeredMessageIds as string[]) : [])),
+    ]);
+    expect(written.map((m) => reached.has(m.id))).toEqual([true, true, false, false, false, false, false, false]);
     const decisions = await f.db.select().from(schema.routingDecisions);
     const handover = decisions.find((d) => d.messageId === written[1]?.id);
     expect(handover).toMatchObject({ strategy: "mention-fake", selectedAgentIds: [qa.id] });

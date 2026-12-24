@@ -85,10 +85,12 @@ export function atRule(css: string, block: string) {
   return out;
 }
 
-/** A selector as the minifier writes it: spaces and quotes out, `::before` as `:before`. */
+/** A selector as the minifier writes it: spaces and quotes out (never a descendant's), `::before` as `:before`. */
 const normal = (selector: string) =>
   selector
-    .replace(/\s*([>+~,()])\s*/g, "$1")
+    .replace(/\s*([>+~,])\s*/g, "$1")
+    .replace(/\(\s+/g, "(")
+    .replace(/\s+\)/g, ")")
     .replace(/="([^"]*)"/g, "=$1")
     .replace(/::(before|after)\b/g, ":$1")
     .replace(/\s+/g, " ")

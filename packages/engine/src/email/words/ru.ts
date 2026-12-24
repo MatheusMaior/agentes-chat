@@ -9,6 +9,11 @@ import type { EmailWords } from "./index";
 export const words: EmailWords = {
   sentBy: (host) => (host ? atHost("Отправлено сервером agentes.chat", "на", host) : "Отправлено agentes.chat."),
   fallback: "Кнопка не работает? Скопируйте этот адрес в браузер:",
+  help: {
+    replyOrApp: ["Есть вопросы? Ответьте на это письмо или нажмите ", { b: "Связаться с нами" }, " в приложении."],
+    app: ["Есть вопросы? Нажмите ", { b: "Связаться с нами" }, " в приложении."],
+    write: (email) => ["Есть вопросы? Напишите на ", { mail: email }, "."],
+  },
   role: { owner: "владелец", member: "участник" },
   anAgent: "Агент",
   someone: "Кто-то",

@@ -114,7 +114,7 @@ export function WebhookCard({ routine: r, runs }: { routine: Routine; runs: Rout
   return (
     <>
       <GroupedHeader>{t("routines.webhook.address")}</GroupedHeader>
-      <CommandBlock command={data.url} copiedTitle={t("routines.webhook.copied")} />
+      <CommandBlock command={data.url} copiedTitle={t("routines.webhook.copied")} sensitive />
       <GroupedFooter>
         {t("common.joinSentences", { a: t("routines.webhook.addressHelp"), b: t(hookAccessKey(r)) })}
       </GroupedFooter>
@@ -228,8 +228,8 @@ export function WebhookCard({ routine: r, runs }: { routine: Routine; runs: Rout
           data.methods,
         )}
         copiedTitle={t("routines.webhook.exampleCopied")}
-        // The example carries the secret itself while it is shown.
-        sensitive={Boolean(data.signed && secret)}
+        // The example carries the address, which starts the agent, and the signing secret while it is shown.
+        sensitive
       />
       <View style={styles.gap} />
       <GroupedList>

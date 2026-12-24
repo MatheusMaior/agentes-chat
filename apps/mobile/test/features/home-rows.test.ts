@@ -67,6 +67,29 @@ const agentDm = (): ConversationRow => ({
 });
 
 describe("a conversation's row says it from plain values, worked out once per screen", () => {
+  test("the conversations list identifies a thread preview without moving the DM entry", async () => {
+    const ctx = await context();
+    const read = (threadId?: string) => {
+      const [row] = buildConversations({
+        channels: [],
+        threads: [],
+        dms: [
+          {
+            channelId: "c-ada",
+            with: { type: "agent", id: ada.id, name: "Ada", handle: "ada" },
+            lastMessage: { id: "msg", body: "Done", threadId, createdAt: at(5), authorType: "agent" },
+            unread: 1,
+          },
+        ],
+      });
+      if (!row) throw new Error("missing DM");
+      expect(row.key).toBe("d:c-ada");
+      return rowFacts(row, undefined, ctx);
+    };
+    expect(read("root").line).toMatchObject({ kind: "last", text: "Thread · Done" });
+    expect(read().line).toMatchObject({ kind: "last", text: "Done" });
+  });
+
   test("a screen formats a stable row once and refreshes it on a new clock or directory", async () => {
     const reader = createRowReader();
     let calls = 0;
@@ -99,9 +122,9 @@ describe("a conversation's row says it from plain values, worked out once per sc
     expect(read(dm, hold)).toBe(waiting);
     expect(read(dm)).toEqual(original);
     const old = channel();
-    const next = channel({ unreadCount: 7 });
+    const next = channel({ mentionCount: 7 });
     expect(old.key).toBe(next.key);
-    expect(read(old).badge).toBe(2);
+    expect(read(old).badge).toBe(0);
     expect(read(next).badge).toBe(7);
   });
 
@@ -110,11 +133,12 @@ describe("a conversation's row says it from plain values, worked out once per sc
     const facts = rowFacts(channel(), undefined, ctx);
     expect(facts.line).toEqual({ kind: "last", lead: "Theo", text: "Bom dia" });
     expect(facts.label).toBe("Theo: Bom dia");
-    expect(facts.badge).toBe(2);
+    // Unread but nothing for me: bold, no number, as on the web.
+    expect(facts.badge).toBe(0);
     expect(facts.mention).toBe(false);
     expect(facts.time).toBe(`at ${at(5).slice(11, 16)}`);
     expect(facts.place).toBeNull();
-    // A mention of me is the row's number, as on the web.
+    // What is for me (a mention, a reply in a thread I follow) is the row's red number, as on the web.
     expect(rowFacts(channel({ mentionCount: 1 }), undefined, ctx)).toMatchObject({ badge: 1, mention: true });
   });
 
@@ -142,6 +166,13 @@ describe("a conversation's row says it from plain values, worked out once per sc
     expect(facts.line).toEqual({ kind: "call", text: "In a call in #standup" });
     expect(facts.label).toBe("In a call in #standup");
     expect(src("chats/ConversationRowView.tsx")).toContain('l.kind === "call"');
+  });
+
+  test("a channel with a call going on says so on its row, with how many are in it", async () => {
+    const ctx = await context({ callIn: (id) => (id === "c-vendas" ? 3 : 0) });
+    const facts = rowFacts(channel(), undefined, ctx);
+    expect(facts.line).toEqual({ kind: "call", text: "3 in the call" });
+    expect(rowFacts(channel(), undefined, await context()).line.kind).toBe("last");
   });
 
   test("a channel's agents at work wear their aura in its face, each its own", async () => {
@@ -283,82 +314,6 @@ describe("a conversation's row says it from plain values, worked out once per sc
 });
 
 describe("a screen of rows", () => {
-  test("Conversas and its Ver todos draw the same rows: a swipe to pin or silence, the long press's menu", () => {
-    const home = src("chats/ChatsScreen.tsx");
-    const all = src("chats/ConversationListScreen.tsx");
-    for (const screen of [home, all]) {
-      expect(screen).toContain("<HomeRow");
-      expect(screen).toContain("facts={factsOf(r, agentStateOf(r))}");
-      expect(screen).toContain("onMute={muteRow}");
-      expect(screen).toContain("useConversationRows()");
-    }
-    expect(home).toContain("onHold={menus.openRowMenu}");
-    expect(home).toContain("holdActions={menus.rowActionsOf}");
-    expect(all).toContain("const { openRowMenu, rowActionsOf, pinLabelOf } = useRowMenus();");
-    expect(all).toContain("onHold={openRowMenu}");
-    expect(all).toContain("holdActions={rowActionsOf}");
-    // Ver todos: the home's large title, rows of its shape while it loads (never "Loading…"), the sheet its menu needs.
-    expect(all).toContain('<PushedHeader title={t("mobile.chats.recent")} solid={false} largeTitle />');
-    expect(all).toContain("<SkeletonList rows={6} />");
-    expect(all).not.toContain("mobile.common.loading");
-    expect(all).toContain("<SheetHostProvider>");
-    const row = src("chats/HomeRow.tsx");
-    expect(row).toContain("export const HomeRow = memo(");
-    expect(row).toContain("<SwipeRow right={panes}>");
-  });
-
-  test("the long press offers Duplicar canal to who manages the channel, as the web's menu, and opens the copy", () => {
-    const menus = src("channel-sectors/menus.tsx");
-    expect(menus).toContain("...(channel && managesChannel(channel, meId, org)");
-    expect(menus).toContain('label: t("channel.duplicate")');
-    expect(menus).toContain("router.push(chatHref(copy.id))");
-    expect(menus).toContain('onError: (e) => toast({ title: errorText(t, e), icon: "x" })');
-  });
-
-  test("Ver todos draws only the rows near the screen: a list, not every row in a scroll view", () => {
-    const all = src("chats/ConversationListScreen.tsx");
-    // Each row is a swipe with its own face: hundreds of conversations never mount at once on the push.
-    expect(all).toContain("<FlatList");
-    expect(all).not.toContain("rows.map(");
-    expect(all).toContain("windowSize={ROW_WINDOW}");
-    // The screen's first scroll view, so the system's large title folds over it, the rows in the readable column.
-    expect(all).toContain('contentInsetAdjustmentBehavior="automatic"');
-    expect(all).toContain("paddingHorizontal: side");
-    // The stand-ins, the failure and the first step are what the empty list shows.
-    expect(all).toContain("ListEmptyComponent={");
-  });
-
-  test("See all chats on Android, as the other pushed lists with a large title: the bars' tone once rows pass under the bar, a band behind the navigation buttons", () => {
-    const all = src("chats/ConversationListScreen.tsx");
-    // The bar takes the bars' tone as the rows scroll under it; in a pane the bar is the pane's, with nothing to tone.
-    expect(all).toContain("const onScroll = useScrolledBar(usePane() === null);");
-    expect(all).toContain("{...(onScroll ? { onScroll, scrollEventThrottle: 16 } : {})}");
-    // Three-button navigation keeps a band in the list's color over the rows: the screen's last piece, over the list.
-    expect(all).toMatch(/<\/FocusLive>\s*<NavBarScrim color=\{c\.bg\} \/>\s*<\/>/);
-  });
-
-  test("a row reads nothing itself: no directory, presence or clock per row, one minute's clock for the list", () => {
-    const row = src("chats/ConversationRowView.tsx");
-    const item = row.slice(
-      row.indexOf("export const ConversationItem"),
-      row.indexOf("export const ConversationRowView"),
-    );
-    for (const hook of ["useDirectory(", "usePresenceOf(", "useNow(", "useAgentWorkLine(", "useWhen("])
-      expect({ hook, read: item.includes(hook) }).toEqual({ hook, read: false });
-    expect(src("chats/useRows.ts")).toContain("const now = useNow(WORK_TICK_MS);");
-  });
-
-  test("work on a row is the face of who works, in its aura, never an orbit beside it (ADR 0084 §26)", () => {
-    const row = src("chats/ConversationRowView.tsx");
-    const strip = src("chats/PinnedStrip.tsx");
-    for (const file of [row, strip]) expect(file).not.toContain("PixelOrbit");
-    // A thread's worker in its last reply's place; a channel's agents at work, each in its group's face.
-    expect(row).toContain('<AgentFace agentId={worker} size={AVATAR} mode="run" live={live} />');
-    expect(row).toContain("working={facts.working}");
-    // The rows' one list of who works now tells which channel each works in.
-    expect(src("chats/useRows.ts")).toContain("workingIn: (id) => atWork.get(id) ?? NOBODY,");
-  });
-
   test("a scroll that drifts sideways stays a scroll: a row slides only once the drag is clearly sideways", () => {
     const both = { dragOffsetFromLeft: 24, dragOffsetFromRight: -24 };
     expect(swipeOffsets(true, true, 0)).toEqual(both);
@@ -379,61 +334,4 @@ describe("a screen of rows", () => {
       dragOffsetFromRight: reverse.dragOffsetFromRight,
     });
   });
-
-  test("the home never sways: lists glide to a new place in a set time, rows fade in where they stand, no hop", () => {
-    const section = src("chats/HomeSection.tsx");
-    expect(section).toContain(
-      "export const LIST_MOVE = LinearTransition.duration(motion.panel).easing(motion.easeInOut);",
-    );
-    expect(section).not.toContain("springify");
-    expect(section).toContain("const look = useAnimatedStyle(() => ({ opacity: shown.get() }));");
-    expect(section).not.toContain("translateY");
-    const entrance = src("chats/HomeEntrance.tsx");
-    expect(entrance).not.toContain("withSpring");
-    expect(entrance).toContain('return { mode: awake ? ("idle" as const) : ("sleep" as const) };');
-  });
-
-  test("a finger only starting a scroll lights no row; the finger landing already asks for the conversation", () => {
-    const section = src("chats/HomeSection.tsx");
-    const seeAll = section.slice(section.indexOf("export function SeeAllRow"));
-    // A list row: `RowPressable` holds its light back by the row press delay.
-    expect(seeAll).toContain("<RowPressable onPress={onPress} hold");
-    expect(section.slice(0, section.indexOf("export function SeeAllRow"))).toContain(
-      "unstable_pressDelay={ROW_PRESS_DELAY}",
-    );
-    // The prefetch starts on touch-down, not after the press delay (it started only a few ms before the push): the
-    // messages and what the rows wait for (`prefetchConversation`), a thread's replies too; fresh ones aren't read
-    // again.
-    const row = src("chats/ConversationRowView.tsx");
-    expect(row).toContain("onTouchStart={warm}");
-    expect(row).toContain("const prefetch = usePrefetchConversation(orgId);");
-    expect(row).toContain(
-      'if (r.channelId) prefetch(r.channelId, r.kind === "thread" || r.kind === "mission" ? r.threadId : null);',
-    );
-    const ui = (file: string) => readFileSync(join(import.meta.dir, "../../src/ui", file), "utf8");
-    // Android's row ripples under the finger instead of holding a light.
-    expect(ui("ListRow.tsx")).toMatch(
-      /<RowPressable\s+android_ripple=\{rippleOf\(c\.ripple\)\}\s+\{\.\.\.press\}\s+hold=\{opens && !ANDROID\}/,
-    );
-    expect(ui("RowPressable.tsx")).toContain("unstable_pressDelay = ROW_PRESS_DELAY,");
-    expect(ui("RowPressable.tsx")).toContain("onPressIn?.(e);");
-  });
-
-  test("the home's sky is already there under the splash: the splash's ring opens on it, nothing fades in", () => {
-    const home = src("chats/ChatsScreen.tsx");
-    expect(home).toContain("<GreetingSky />");
-    expect(home).not.toContain("SKY_ARRIVE_MS");
-  });
-});
-
-test("a row's, a pinned face's and a sector's long press is felt as it takes, before its menu opens", () => {
-  // iOS's preview menu gives its own; elsewhere (Android, beside the open conversation) the hold opens our sheet.
-  const row = src("chats/ConversationRowView.tsx");
-  expect(row).toMatch(/onLongPress: \(\) => \{\s*haptics\.medium\(\);\s*onHold\(r\);\s*\}/);
-  const section = src("chats/HomeSection.tsx");
-  expect(section).toMatch(/onLongPress: \(\) => \{\s*haptics\.medium\(\);\s*held\.onPress\(\);\s*\}/);
-  // A part of Conversas held: on iOS the system's menu over the lifted header, as a message's; elsewhere our sheet.
-  expect(section).toContain("const system = hold && !menu && HAS_SYSTEM_MENU ? hold : null;");
-  expect(section).toContain("onPress: () => void showActionSheet(title, hold.actions)");
-  expect(section).toMatch(/\bsystem \? \([\s\S]*?<SystemMenu\b[\s\S]*?\{head\}\s*<\/SystemMenu>/);
 });

@@ -30,7 +30,8 @@ export function pointerStep(
   const rest = pointerAtRest(p, now);
   const to = pointerShare(p);
   const tip = pointerInView(to, view);
-  const look = cursorLook(p.act);
+  // A solve point alone is a plain point: its look shows only while its attempt solves (`AgentPointer`'s `solving`).
+  const look = cursorLook(p.act === "solve" ? "move" : p.act);
   return {
     ...look,
     presses: rest ? 0 : look.presses,

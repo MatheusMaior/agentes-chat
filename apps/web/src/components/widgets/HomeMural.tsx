@@ -168,6 +168,7 @@ export function HomeMural({
           tiles={tiles}
           homeTiles={{ boardId: own.id, tiles: own.tiles }}
           onOpen={(id) => setWidgetId(id)}
+          openId={widgetId}
         />
       ) : (
         <WidgetBoard
@@ -176,9 +177,15 @@ export function HomeMural({
           arranging={arranging && ownEditable}
           tiles={tiles}
           onOpen={(id) => setWidgetId(id)}
+          openId={widgetId}
         />
       )}
-      <WidgetPanel orgId={orgId} widgetId={widgetId} onClose={() => setWidgetId(null)} />
+      <WidgetPanel
+        orgId={orgId}
+        widgetId={widgetId}
+        onClose={() => setWidgetId(null)}
+        onArrange={(chosen ?? own).widgets.some((w) => w.id === widgetId) ? () => mural.setArranging(true) : undefined}
+      />
       <NewWidgetDialog
         orgId={orgId}
         open={addingTo !== undefined}

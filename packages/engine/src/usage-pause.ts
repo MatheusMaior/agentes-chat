@@ -1,5 +1,7 @@
 import type { PlanUsage, PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, inArray, or, type SQL, schema, sql } from "@agenteschat/db";
+import { serverText } from "@agenteschat/i18n";
+import type { AppLocale } from "@agenteschat/i18n/locale";
 import { OWN_SIGN_IN } from "@agenteschat/providers/plans";
 import { extraUsageLeft, PLAN_PAUSE, planBinding, planState } from "@agenteschat/ui/plan-state";
 import { ACCESS_COLUMNS, type AgentAccessFields, managesRoutinesOf, OWNER_COLUMNS, REACH_COLUMNS } from "./audience";
@@ -35,7 +37,7 @@ export const RESUME_AFTER_MS = 30_000;
 export const RESUME_GAP_MS = 60_000;
 /**
  * A wait parked again this soon after its last park was woken into the same limit (`steady`): no wake for this long
- * after that park, only its own timer.
+ * after that park, only its own timer. It stays so each time a wake finds the limit still there.
  */
 export const REPARK_STEADY_MS = 10 * 60_000;
 /** A plan still silent about its reset after this long: the agent's owner hears it once. */
@@ -581,6 +583,64 @@ export const USAGE_WINDOW_WORDS: Record<string, string> = {
   seven_day_sonnet: "of its Sonnet week",
   monthly: "of its month",
 };
+
+/**
+ * The words a note's stored body uses in place of a code that names when the limit resets: the apps say the time in
+ * the reader's zone by the note's `bodyCode`, while the stored body (read back by agents, the apps' tools and as the
+ * apps' fallback) has no reader's zone to say it in.
+ */
+const WHENLESS: Record<string, string> = {
+  plan_limit_cut: "plan_limit_cut_unknown",
+  plan_limit_wait: "plan_limit_wait_unknown",
+  plan_limit_wait_reset: "plan_limit_wait_unknown",
+  plan_limit_all_wait: "plan_limit_all_wait_unknown",
+  plan_model_limit_wait: "plan_model_limit_wait_unknown",
+};
+
+/** A budget's renewal (the first of a month, UTC) as `chat.usageWhen.date` says it. */
+export const renewalWhen = (locale: AppLocale, at: string | undefined) =>
+  at
+    ? serverText(locale, "chat.usageWhen.date", {
+        date: new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(at)),
+      })
+    : "";
+
+/**
+ * The stored body of a note the server writes as the agent about its plan's or budget's limit, in the language of the
+ * person it serves (`lineLocale`): `code` is its `bodyCode`, `vars` its `bodyParams`.
+ */
+export function usageNoteBody(
+  locale: AppLocale,
+  code: string,
+  vars: Record<string, string>,
+  w: { resetsAt?: string; creditsEnded?: boolean } = {},
+) {
+  const said = serverText(locale, `chat.body.${WHENLESS[code] ?? code}`, {
+    ...vars,
+    when: renewalWhen(locale, w.resetsAt),
+  });
+  return w.creditsEnded ? `${said} ${serverText(locale, "chat.body.usage_credits_ended", vars)}` : said;
+}
+
+/** The stored body of long work's card paused near a limit (ADR 0118), as `usageNoteBody`'s. */
+export function usagePauseBody(
+  locale: AppLocale,
+  pause: { source: "plan" | "budget"; used: number; window?: string },
+  w: { agent: string; plan: string; resetsAt?: string; creditsEnded?: boolean },
+) {
+  const percent = String(pause.used);
+  if (pause.source === "budget")
+    return `${serverText(locale, "chat.body.usage_paused_budget", { agent: w.agent, percent })}. ${serverText(locale, "usageCard.lineBudget", { when: renewalWhen(locale, w.resetsAt) })}`;
+  const window = pause.window ? serverText(locale, `usageCard.window.${pause.window}`) : "";
+  const title = serverText(locale, "chat.body.usage_paused", {
+    agent: w.agent,
+    plan: w.plan,
+    percent,
+    window: window.startsWith("usageCard.") ? "" : window,
+  }).trim();
+  const line = serverText(locale, "usageCard.lineUnknown");
+  return `${title}. ${line}${w.creditsEnded ? ` ${serverText(locale, "chat.body.usage_credits_ended", { plan: w.plan })}` : ""}`;
+}
 
 /**
  * What a computer brain reads in "# This turn" from 90% of its plan (ADR 0118). `granted`: a person let this work go
@@ -1366,6 +1426,69 @@ export async function wakeAgentUsageWaits(
     woken.push(r.id);
   }
   return woken;
+}
+
+/**
+ * The agent has room on a sign-in (`room`, a plan's `usageWaitKey`): a turn just went through there, or the stored
+ * readings say so (`officeOf`). Its runs parked on another sign-in's limit go on now, in line order, 60 s apart, instead
+ * of sleeping until that one resets: each claim moves to the account with room (`nextAccountPlan`), and one with
+ * nothing to go on with parks again. Not the right hand (its plans are each person's), an agent pinned to its account
+ * (it waits for that one), one model's limit, nor a wait that parked again right after a wake (`steady`).
+ * `skipWork`: not a work's runs (ADR 0121). Routines' long work is woken too: its claim moves only under the pause line
+ * and answers the routine's creator only on a plan that answers them, else it parks again (`steady`).
+ */
+export async function wakeLimitWaitsElsewhere(
+  db: Executor,
+  orgId: string,
+  agentId: string,
+  room: string,
+  options: { now?: number; skipWork?: boolean } = {},
+): Promise<string[]> {
+  const { agentRuns, agents } = schema;
+  const now = options.now ?? Date.now();
+  const found = await db
+    .select({
+      id: agentRuns.id,
+      waitId: sql<string | null>`${runState}->'waitingForBrain'->>'waitId'`,
+      until: sql<string | null>`${runState}->'waitingForBrain'->>'until'`,
+      background: agentRuns.background,
+      workId: agentRuns.workId,
+      since: waitSinceSql,
+      createdAt: agentRuns.createdAt,
+    })
+    .from(agentRuns)
+    .innerJoin(agents, eq(agents.id, agentRuns.agentId))
+    .where(
+      and(
+        eq(agentRuns.orgId, orgId),
+        eq(agentRuns.agentId, agentId),
+        eq(agentRuns.status, "waiting_input"),
+        sql`${runState}->'waitingForBrain'->>'code' = 'plan_limit'`,
+        sql`not (${runState}->'waitingForBrain' ? 'scope')`,
+        sql`${runState}->'waitingForBrain'->>'waitKey' is distinct from ${room}`,
+        sql`(not (${runState}->'waitingForBrain' ? 'steady')
+          or coalesce((${runState}->'usageWait'->>'parkedAt')::bigint, 0) < ${now - REPARK_STEADY_MS})`,
+        eq(agents.brainAccountPinned, false),
+        sql`${agents.builtin} is distinct from ${RIGHT_HAND}`,
+        ...(options.skipWork ? [sql`${agentRuns.workId} is null`] : []),
+      ),
+    )
+    .limit(100);
+  const due = found
+    .filter((r) => r.waitId && !(Date.parse(r.until ?? "") <= now + RESUME_GAP_MS))
+    .map((r) => ({ ...r, since: Number(r.since) }))
+    .sort(inLineOrder);
+  for (const [i, r] of due.entries()) {
+    await enqueue(db, {
+      orgId,
+      kind: "agent_run.execute",
+      payload: { runId: r.id, wait: r.waitId },
+      dedupeKey: `agent_run.execute:${r.id}:elsewhere:${r.waitId}`,
+      runAt: new Date(now + i * RESUME_GAP_MS),
+      maxAttempts: 4,
+    });
+  }
+  return due.map((r) => r.id);
 }
 
 /**

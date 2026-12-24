@@ -12,14 +12,34 @@ export type MdBlock =
   | { type: "heading"; level: number; text: string }
   | { type: "paragraph"; text: string }
   | { type: "code"; lang: string; text: string }
-  /** `start`: an ordered list's first number when it isn't 1 ("3. c" goes on as 3). */
-  | { type: "list"; ordered: boolean; start?: number; items: string[] }
+  /**
+   * `start`: an ordered list's first number when it isn't 1 ("3. c" goes on as 3). `nest`, only when an item is
+   * indented under another: each item's depth (0 at the list's own) and whether its own marker is a number.
+   */
+  | { type: "list"; ordered: boolean; start?: number; items: string[]; nest?: ListNest[] }
   | { type: "quote"; text: string; lines: string[] }
   | { type: "embed"; target: string }
   | { type: "rule" }
   | { type: "table"; header: string[]; rows: string[][]; align: TableAlign[] }
   /** Collapsed until opened (`detailsAt`): `body` is Markdown of its own. */
   | { type: "details"; summary: string; body: string };
+
+/** Where a list item sits in a nested list (`nest` on a list block). */
+export type ListNest = { level: number; ordered: boolean };
+
+/** A line's indent in columns, a tab as four. */
+export const indentOf = (line: string) => (/^[ \t]*/.exec(line)?.[0] ?? "").replace(/\t/g, "    ").length;
+
+/**
+ * A list item's depth from its indent, given the indents of the levels open above it (`open`, updated in place): two
+ * columns past its parent's nest it, as "- " and "1. " are wide; less goes back to the level it reaches.
+ */
+export function nestLevel(indent: number, open: number[]): number {
+  while (open.length > 1 && indent < (open[open.length - 1] as number)) open.pop();
+  const top = open[open.length - 1];
+  if (top === undefined || indent >= top + 2) open.push(indent);
+  return open.length - 1;
+}
 
 /** A column's alignment: from the separator (`:---`, `:---:`, `---:`), else right when every cell is a number. */
 export type TableAlign = "left" | "center" | "right";
@@ -136,8 +156,11 @@ export function detailsAt(
   return done(lines.length);
 }
 
-/** A block and the source lines it came from (`[first, end)`), for an editor that keeps untouched blocks as written. */
-export type MdRangedBlock = MdBlock & { range: [number, number] };
+/**
+ * A block and the source lines it came from (`[first, end)`), for an editor that keeps untouched blocks as written; a
+ * list's also the line each item starts on (`itemLines`).
+ */
+export type MdRangedBlock = MdBlock & { range: [number, number]; itemLines?: number[] };
 
 /** `details`: `<details>` blocks become `details` (`detailsAt`) instead of text; off for editors that keep the source. */
 type ParseOptions = { breaks?: boolean; details?: boolean };
@@ -150,8 +173,8 @@ export function parseMarkdown(source: string, options: ParseOptions & { ranges?:
   let i = 0;
   let start = 0;
   // Each block is pushed once its lines are read (`i` is past them).
-  const push = (b: MdBlock) => {
-    const ranged: MdRangedBlock = { ...b, range: [start, i] };
+  const push = (b: MdBlock, itemLines?: number[]) => {
+    const ranged: MdRangedBlock = { ...b, range: [start, i], ...(itemLines && { itemLines }) };
     out.push(options.ranges ? ranged : b);
   };
   while (i < lines.length) {
@@ -212,12 +235,20 @@ export function parseMarkdown(source: string, options: ParseOptions & { ranges?:
     if (item) {
       const ordered = /\d/.test(item[1] as string);
       const items: string[] = [];
+      const nest: ListNest[] = [];
+      const itemLines: number[] = [];
+      const open: number[] = [];
+      // An item indented under another nests, whatever its marker; one at the list's own depth goes on only as its kind.
+      const nests = (l: string) => open.length > 0 && indentOf(l) >= (open[0] as number) + 2;
       while (i < lines.length) {
-        const m = (lines[i] as string).match(LIST);
-        if (m && /\d/.test(m[1] as string) === ordered) {
+        const l = lines[i] as string;
+        const m = l.match(LIST);
+        if (m && (nests(l) || /\d/.test(m[1] as string) === ordered)) {
+          nest.push({ level: nestLevel(indentOf(l), open), ordered: /\d/.test(m[1] as string) });
+          itemLines.push(i);
           items.push(m[2] ?? "");
           i++;
-        } else if (items.length && /^\s{2,}\S/.test(lines[i] as string)) {
+        } else if (items.length && /^\s{2,}\S/.test(l)) {
           items[items.length - 1] += `${join}${(lines[i++] as string).trim()}`;
         } else if (!(lines[i] as string).trim()) {
           // A loose list: blank lines between its items (or before an item's indented detail) keep it one list,
@@ -228,13 +259,22 @@ export function parseMarkdown(source: string, options: ParseOptions & { ranges?:
           const l = lines[next] ?? "";
           const after = l.match(LIST);
           const detail = /^\s{2,}\S/.test(l) && !/^\s*(```|>)/.test(l) && !tableAt(lines, next);
-          const goesOn = after ? /\d/.test(after[1] as string) === ordered : detail;
+          const goesOn = after ? nests(l) || /\d/.test(after[1] as string) === ordered : detail;
           if (!goesOn) break;
           i = next;
         } else break;
       }
       const first = ordered ? Number.parseInt(item[1] as string, 10) : 1;
-      push({ type: "list", ordered, ...(first !== 1 && { start: first }), items });
+      push(
+        {
+          type: "list",
+          ordered,
+          ...(first !== 1 && { start: first }),
+          items,
+          ...(nest.some((n) => n.level > 0) && { nest }),
+        },
+        itemLines,
+      );
       continue;
     }
     const para: string[] = [];
@@ -255,6 +295,22 @@ export function parseMarkdown(source: string, options: ParseOptions & { ranges?:
       i++;
     }
     push({ type: "paragraph", text: para.join(join) });
+  }
+  return out;
+}
+
+/** A list item that is a task: its box (" " open, "x" done) and its words. */
+export const TASK_ITEM = /^\[( |x|X)\]\s+([\s\S]*)$/;
+
+/**
+ * The source line of each task box ("- [ ] …") the text draws, in the order it draws them: the ones in its lists, not
+ * those inside a `<details>` (drawn by a text of their own). The line is what ticks it (`toggleTask` in the wiki's lib).
+ */
+export function taskLines(source: string): number[] {
+  const out: number[] = [];
+  for (const b of parseMarkdown(source, { ranges: true, details: true })) {
+    if (b.type !== "list") continue;
+    for (const [j, item] of b.items.entries()) if (TASK_ITEM.test(item)) out.push(b.itemLines?.[j] ?? -1);
   }
   return out;
 }

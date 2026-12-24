@@ -1218,7 +1218,7 @@ describe("what the team's paths never name nor hand out", () => {
     expect(byWalter.personal).toEqual(["Walter Linear", `connector:${mine.id}`]);
     expect(byWalter.choices.join()).not.toContain(mine.id);
     expect((await resolveApps(f.db, f.org.id, ["Walter Linear"], f.owner.id)).personal).toEqual([]);
-    expect(await pendingConnectors(f.db, f.org.id, new Set())).toEqual([]);
+    expect(await pendingConnectors(f.db, f.org.id, new Set(), { agentId: ops.id })).toEqual([]);
     const missing = await missingPermissions({ db: f.db, orgId: f.org.id, agentId: ops.id });
     expect(missing.map((m) => m.connectionId)).not.toContain(mine.id);
     // propose_agent tells the agent what it may name; an unknown channel makes it say all of it.

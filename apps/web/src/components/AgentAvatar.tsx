@@ -75,6 +75,16 @@ export function AgentWho({
   );
 }
 
+/** A person named in a line of text outside the workspace's directory (a toast): their photo or initials, their name. */
+export function PersonWho({ name, image }: { name: string; image?: string | null }) {
+  return (
+    <span className="ac-who" ref={markLead}>
+      <Avatar kind="person" name={name} imageUrl={image} size="xs" />
+      <b>{name}</b>
+    </span>
+  );
+}
+
 /**
  * Anyone named in a line of text: an agent's face or a person's, at the text's size, then their name (`.ac-who`).
  * `faceOnly` where the words after it say who, or say what it is (a calendar item's title after its owner's face).

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { ProviderLogo, ProviderStack } from "../src/components/ProviderLogo";
 
 const row = { display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" } as const;
-const sizes = ["xs", "chip", "sm", "tile"] as const;
+const sizes = ["xs", "chip", "sm", "md", "tile"] as const;
 
 const meta = {
   title: "Kit/Identity/ProviderLogo",
@@ -16,6 +16,15 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Tile: Story = {};
+export const CodingApps: Story = {
+  render: () => (
+    <div style={row}>
+      <ProviderLogo id="t3" size="md" label="T3 Code" />
+      <ProviderLogo id="orca" size="md" label="Orca" />
+      <ProviderLogo id="maestri" size="md" label="Maestri" />
+    </div>
+  ),
+};
 export const Labelled: Story = { args: { label: "Claude" } };
 export const Off: Story = { args: { off: true } };
 export const Sizes: Story = {

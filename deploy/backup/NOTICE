@@ -1,0 +1,14 @@
+The backup image of agentes.chat (AGPL-3.0-only, the repository's LICENSE) holds this program, unchanged,
+built from its source release:
+
+WAL-G v3.0.11, continuous archiving and point-in-time recovery for PostgreSQL
+  https://github.com/wal-g/wal-g
+  Copyright 2017 Citus Data Inc.
+  License: Apache License, Version 2.0, https://www.apache.org/licenses/LICENSE-2.0
+  The binary also holds the Go modules it depends on, each under its own license (MIT, BSD, Apache-2.0,
+  and MPL-2.0 for hashicorp/go-cleanhttp and hashicorp/go-retryablehttp, whose source is at
+  https://github.com/hashicorp). Each module's license files are in this image under
+  /usr/share/doc/agentes-backup/wal-g/<module path>/.
+
+The image's base is the official postgres Alpine image (PostgreSQL License), with Alpine's rclone (MIT),
+age (BSD-3-Clause) and jq (MIT) packages.

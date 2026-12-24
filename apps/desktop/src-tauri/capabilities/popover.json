@@ -41,6 +41,7 @@
     "allow-local-server-sync",
     "allow-screen-access",
     "allow-disk-access",
+    "allow-accessibility-access",
     "allow-network-ask",
     "allow-privacy-open",
     "allow-update-install"

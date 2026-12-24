@@ -61,8 +61,8 @@ export const openAgentEdit = (id: string) => router.push({ pathname: "/agent-edi
  * "Editar agente", as the web's Configurações › Identidade and Instruções: name, its @ (Menções, which follows a
  * new name until typed), role, look and instructions for who manages it; role and instructions for who edits it (its
  * owner and its "Quem pode editar", ADR 0085 addendum of 2026-11-17); the look for the agent's own person (the
- * server's rules). One Salvar. The team's right hand (ADR 0137) is its name, @, look and instructions: it is never
- * archived or deleted. A settings page (the bar's Salvar,
+ * server's rules). One Salvar. The team's right hand (ADR 0137) is its look and instructions, its name and @ read
+ * only: it is never archived or deleted. A settings page (the bar's Salvar,
  * its spinner while it saves, the page locked under it), in the same groups, headers and fields as "Create agent".
  */
 export function AgentEditScreen({ id }: { id: string }) {
@@ -81,7 +81,8 @@ export function AgentEditScreen({ id }: { id: string }) {
   // Its owner, or one who holds the role that answers for it (ADR 0085, addendum of 2026-11-21).
   const owns = useOwnsAgent();
   const owner = owns(agent);
-  const fields = editableFields({ admin, editor: editsAgent(agent), owner });
+  // The right hand's name and @ are read where their fields would be.
+  const fields = editableFields({ admin, editor: editsAgent(agent), owner, rightHand });
   const onPlan = engineOfBrain(agent?.brain?.kind) !== "agent";
   const { personal, others } = usePersonalView();
   const saved = useMemo<AgentDraft | null>(
@@ -236,8 +237,7 @@ export function AgentEditScreen({ id }: { id: string }) {
               value={draft.handle}
               onChangeText={(v) => set("handle", cleanHandle(v))}
               label={t("agent.handleLabel")}
-              // The right hand has no field after its @.
-              next={!rightHand}
+              next
             />
           </GroupedList>
           {handleIssue ? (
@@ -245,6 +245,12 @@ export function AgentEditScreen({ id }: { id: string }) {
               <ErrorLine text={handleIssue} />
             </View>
           ) : null}
+        </>
+      ) : rightHand ? (
+        <>
+          {readOnly(t("agent.nameLabel"), agent.name)}
+          {readOnly(t("agent.handleLabel"), `@${agent.handle}`)}
+          <GroupedFooter>{t("rightHand.settings.nameHelp", agentGrammar(agent.name))}</GroupedFooter>
         </>
       ) : (
         readOnly(t("agent.nameLabel"), agent.name)

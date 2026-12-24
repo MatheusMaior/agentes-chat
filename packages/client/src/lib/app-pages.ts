@@ -37,7 +37,7 @@ export const APP_PAGES = {
   members: { web: "/settings/members", phone: "/me/members", may: null, label: "settings.section.members" },
   roles: { web: "/settings/roles", phone: "/settings/roles", may: "manage_roles", label: "settings.section.roles" },
   audit: { web: "/settings/audit", phone: "/settings/audit", may: "view_audit", label: "settings.section.audit" },
-  usage: { web: "/settings/usage", phone: "/usage", may: null, label: "settings.section.usage" },
+  usage: { web: "/settings/usage?tab=usage", phone: "/usage", may: null, label: "settings.section.usage" },
   computers: {
     web: "/settings/computers",
     phone: "/settings/computers",
@@ -63,6 +63,12 @@ export const APP_PAGES = {
     phone: "/me/notifications",
     may: null,
     label: "settings.section.notifications",
+  },
+  linked_accounts: {
+    web: "/settings/links",
+    phone: "/me/linked-accounts",
+    may: null,
+    label: "settings.section.links",
   },
   right_hand: {
     web: "/settings/right_hand",

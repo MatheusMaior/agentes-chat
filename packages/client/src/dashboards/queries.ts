@@ -1,3 +1,5 @@
+import { pressCustom } from "@agenteschat/ui/widgets/custom";
+import { widgetLookOf } from "@agenteschat/ui/widgets/look";
 import { sizeToLayout } from "@agenteschat/ui/widgets/spec";
 import { type Query, type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -11,6 +13,7 @@ import type {
   ConfirmWidgetInput,
   CreateDashboardInput,
   CreateWidgetInput,
+  CustomPress,
   Dashboard,
   DashboardLayoutInput,
   DashboardList,
@@ -474,6 +477,7 @@ export function useUpdateWidget(orgId: string) {
         ...(patch.schedule !== undefined ? { schedule: patch.schedule } : {}),
         ...(patch.alert !== undefined ? { alert: patch.alert } : {}),
         ...(patch.size !== undefined ? { layout: { ...w.layout, ...sizeToLayout(patch.size) } } : {}),
+        ...(patch.look !== undefined ? { look: widgetLookOf(patch.look) } : {}),
         ...(patch.dashboardId !== undefined ? { dashboardId: patch.dashboardId } : {}),
       });
       return [
@@ -543,6 +547,38 @@ export function useWidgetLacksAi(orgId: string, widget: Widget | null | undefine
   const stopped = Boolean(widget && widgetStoppedForAi(widget));
   const status = useAiStatusSince(orgId, stopped);
   return Boolean(widget && (widgetNeedsAi(widget) || (stopped && !widgetAiReady(widget, status))));
+}
+
+/**
+ * A custom widget's button or tick (ADR 0324 §5). What it changes shows at once by the widget's own rule
+ * (`pressCustom`), but a pick, whose name the server draws; the answer replaces it, a refusal puts it back.
+ */
+export function usePressWidget(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: ({ widgetId, press }: { widgetId: string; press: CustomPress }) =>
+      api.dashboards.pressWidget(orgId, widgetId, press),
+    ...optimistic(qc, ({ widgetId, press }: { widgetId: string; press: CustomPress }) => {
+      const change = (w: Widget): Widget => {
+        if (w.spec?.kind !== "custom") return w;
+        const button = "button" in press ? w.spec.buttons?.[press.button] : undefined;
+        if (button && "pick" in button.action) return w;
+        const out = pressCustom(w.spec, press);
+        return out.ok ? { ...w, spec: out.spec } : w;
+      };
+      return [
+        ...widgetBoardEdits(orgId, widgetId, change),
+        edit<WidgetDetail>(keys.widget(orgId, widgetId), (detail) => ({ ...detail, ...change(detail) })),
+      ];
+    }),
+    onSuccess: (widget) => {
+      cacheWidget(qc, orgId, widget);
+      // Its history now has the press.
+      void qc.invalidateQueries({ queryKey: keys.widget(orgId, widget.id) });
+    },
+  });
 }
 
 /** "Ask for a change" (the widget panel's composer). */

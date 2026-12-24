@@ -1,19 +1,35 @@
 import type { ArtifactRef } from "@agenteschat/client";
 import { useArtifact } from "@agenteschat/client";
 import { filesShown, messageAlbum } from "@agenteschat/client/lib/artifacts";
-import { extensionOf, fileIcon, formatBytes, hasThumbnail } from "@agenteschat/client/lib/files";
-import { Button, Dialog, DialogBody, Icon, ListRow, Stack } from "@agenteschat/ui";
+import {
+  extensionOf,
+  fileIcon,
+  formatBytes,
+  hasThumbnail,
+  previewKind,
+  previewKindOfName,
+} from "@agenteschat/client/lib/files";
+import { Dialog, DialogBody, Icon, ListRow, Stack } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { ArtifactCard } from "@/components/artifacts/ArtifactCard";
-import { ImageSet, useArtifactViewer, useMaybeArtifactViewer } from "@/components/artifacts/viewer-context";
+import { MoreFilesRow } from "@/components/artifacts/FileRow";
+import { ImageSet, useArtifactViewer } from "@/components/artifacts/viewer-context";
 import { ChatCommentsLine } from "@/components/live/media/ViewerBits";
 import { useFileTalk } from "@/components/live/talk";
 import { useOrg } from "@/components/org-context";
 import { albumKind, albumMedia } from "./album";
 
-/** Mount only the visible previews. Photos and videos share an album. File names stay readable below it. */
+/** A sound plays where it is: before the files, so their list is one. */
+const isSound = (ref: ArtifactRef) =>
+  !ref.deleted &&
+  (ref.contentType ? previewKind(ref.contentType) : previewKindOfName(ref.name || ref.title || "")) === "audio";
+
+/**
+ * A message's pictures and videos (an album from two on), then its files as one list. Only what shows is mounted: the
+ * album's last tile and the list's last row open one list of all of them.
+ */
 export function MessageFileCards({
   refs: all,
   caption,
@@ -26,61 +42,43 @@ export function MessageFileCards({
   // In a file's own comments, never the file again: it is open beside them, at its newest version.
   const openHere = useFileTalk()?.artifactId;
   const refs = openHere ? all.filter((r) => r.id !== openHere) : all;
-  const viewer = useMaybeArtifactViewer();
   if (refs.length === 0) return null;
   const available = refs.filter((r) => !r.deleted);
   const album = messageAlbum(available, albumMedia);
-  const rows = album ? [...album.rows, ...refs.filter((r) => r.deleted)] : [];
-  const shown = album ? [...album.tiles, ...rows] : refs.slice(0, filesShown(refs.length));
-  const hidden = album ? album.moreFiles : refs.length - shown.length;
-  const openRest = () => {
-    if (album) return setListing(true);
-    const first = refs.slice(shown.length).find((r) => !r.deleted);
-    if (first)
-      viewer?.open(
-        first.id,
-        undefined,
-        available.map(({ id }) => ({ id })),
-      );
-  };
+  const media = album ? album.tiles : available.filter(albumMedia);
+  const rest = album
+    ? [...album.rows, ...refs.filter((r) => r.deleted)]
+    : [...refs.filter(isSound), ...refs.filter((r) => !isSound(r) && !media.includes(r))];
+  const files = album ? rest : rest.slice(0, filesShown(rest.length));
+  const hidden = album ? album.moreFiles : rest.length - files.length;
   const title = t("artifacts.files", { count: available.length });
   const overflow = album?.moreMedia
-    ? { count: album.moreMedia, label: t("artifacts.open", { title }), open: openRest }
+    ? { count: album.moreMedia, label: t("artifacts.open", { title }), open: () => setListing(true) }
     : undefined;
   return (
     <>
       <ImageSet refs={refs}>
-        {album && (
-          <div className="artifact-cards" data-caption={caption} data-album={album.tiles.length}>
-            {album.tiles.map((r, i) => (
+        {media.length > 0 && (
+          <div className="artifact-cards" data-caption={caption} data-album={album ? media.length : undefined}>
+            {media.map((r, i) => (
               <ArtifactCard
                 key={r.id}
                 artifact={r}
-                album
-                overflow={i === album.tiles.length - 1 ? overflow : undefined}
+                album={!!album}
+                alone={!album}
+                overflow={i === media.length - 1 ? overflow : undefined}
               />
             ))}
           </div>
         )}
-        {(!album || rows.length > 0) && (
-          <div
-            className="artifact-cards"
-            data-caption={album ? undefined : caption}
-            data-documents={album ? true : undefined}
-          >
-            {(album ? rows : shown).map((r) => (
+        {(files.length > 0 || hidden > 0) && (
+          <div className="artifact-cards" data-documents={album ? true : undefined}>
+            {files.map((r) => (
               <ArtifactCard key={r.id} artifact={r} alone={refs.length === 1} compact={!!album} />
             ))}
-            {hidden > 0 &&
-              (album ? (
-                <Button variant="quiet" onClick={openRest} block>
-                  {t("artifacts.moreFiles", { count: hidden })}
-                </Button>
-              ) : (
-                <Button variant="bare" className="artifact-tile artifact-tile--more" onClick={openRest}>
-                  {t("artifacts.moreFiles", { count: hidden })}
-                </Button>
-              ))}
+            {hidden > 0 && (
+              <MoreFilesRow label={t("artifacts.moreFiles", { count: hidden })} onClick={() => setListing(true)} />
+            )}
           </div>
         )}
         {listing && (
@@ -89,7 +87,7 @@ export function MessageFileCards({
           </Dialog>
         )}
       </ImageSet>
-      {shown.map((r) => (r.deleted ? null : <ChatCommentsLine key={r.id} artifactId={r.id} />))}
+      {[...media, ...files].map((r) => (r.deleted ? null : <ChatCommentsLine key={r.id} artifactId={r.id} />))}
     </>
   );
 }

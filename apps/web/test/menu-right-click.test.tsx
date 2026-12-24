@@ -11,6 +11,7 @@ import { renderApp, screen, settle } from "./render";
 const win = () => window as { __agentesDesktop?: unknown; __TAURI_INTERNALS__?: unknown };
 afterEach(() => {
   cleanup();
+  window.getSelection()?.removeAllRanges();
   setMenuLook("ours");
   delete win().__agentesDesktop;
   delete win().__TAURI_INTERNALS__;
@@ -35,6 +36,11 @@ describe("a right click inside an open menu, in the desktop app", () => {
     await renderApp(`/org/${ORG_ID}`, { api: createFakeApi(seedState()) });
     await settle(8);
     const row = within(await openAccountMenu()).getAllByRole("menuitem")[0] as HTMLElement;
+    // Words selected in it: the right click's Copy (empty space has no menu in the app).
+    const words = document.createRange();
+    words.setStartBefore(row);
+    words.setEndAfter(row);
+    window.getSelection()?.addRange(words);
     await act(async () => fireEvent.contextMenu(row, { clientX: 10, clientY: 10 }));
     await settle(2);
     expect(document.querySelectorAll(".ac-menu--at")).toHaveLength(1);

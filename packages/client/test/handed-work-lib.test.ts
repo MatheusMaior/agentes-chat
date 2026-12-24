@@ -3,7 +3,7 @@ import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import { withHandedWork } from "../src/api/queries";
 import type { Message, WorkView } from "../src/api/types";
-import { handedLine, handedReportsShown, handedRows } from "../src/lib/long-work";
+import { handedLine, handedReportsShown, handedRows, questionWorkTitle } from "../src/lib/long-work";
 
 const NOW = new Date("2026-11-15T21:20:00Z");
 const ago = (min: number) => new Date(NOW.getTime() - min * 60_000).toISOString();
@@ -159,4 +159,52 @@ describe("failed hand-offs, said once (handedRows, handedReportsShown)", () => {
     const shown = handedReportsShown([reply, end("end-a"), end("end-b", "run.provider_overloaded"), end("other")]);
     expect([...shown]).toEqual(["end-a"]);
   });
+});
+
+test("a question out of view names only the matching live job in the loaded conversation", () => {
+  const ask = { id: "q", kind: "question", agentId: "atlas" };
+  const question = { text: "Which version?", messageId: "card" };
+  const task = work({
+    how: "agent",
+    handedBy: null,
+    state: "waiting_input",
+    question,
+    title: "October\n  sales report",
+  });
+  const place = { channelId: task.channelId, threadId: null };
+  const card = { ...place, id: "card", meta: { questionId: "q" } };
+  const anchor = { ...place, id: task.anchorMessageId, longWork: task };
+  const later = {
+    ...place,
+    id: "other",
+    longWork: work({
+      ...task,
+      id: "w-2",
+      anchorMessageId: "other",
+      title: "New task",
+      question: { ...question, messageId: "other-card" },
+    }),
+  };
+  const title = (over: Partial<WorkView>) =>
+    questionWorkTitle([later, { ...anchor, longWork: { ...task, ...over } }, card], ask);
+  expect(title({})).toBe("October sales report");
+  expect(title({ title: "  " })).toBeNull();
+  expect(title({ agentId: "someone-else" })).toBeNull();
+  expect(title({ threadId: "legacy" })).toBeNull();
+  expect(title({ status: "done" })).toBeNull();
+  expect(title({ question: null })).toBeNull();
+  expect(title({ question: { ...question, messageId: "other-card" } })).toBeNull();
+  expect(questionWorkTitle([later, card], ask)).toBeNull();
+  expect(questionWorkTitle([anchor], ask)).toBeNull();
+  expect(questionWorkTitle([anchor, card], { ...ask, kind: "secret" })).toBeNull();
+  expect(questionWorkTitle([anchor, { ...card, meta: { ...card.meta, confidential: true } }], ask)).toBeNull();
+  expect(questionWorkTitle([{ ...anchor, meta: { confidential: true } }, card], ask)).toBeNull();
+  const threadId = "thread";
+  const inThread = [
+    { ...anchor, threadId, longWork: { ...task, threadId, homeThreadId: threadId } },
+    { ...card, threadId },
+  ];
+  expect(questionWorkTitle(inThread, ask, threadId)).toBe("October sales report");
+  expect(questionWorkTitle(inThread, ask, null)).toBeNull();
+  expect(questionWorkTitle(inThread, ask, "other-thread")).toBeNull();
 });

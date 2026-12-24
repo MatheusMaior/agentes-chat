@@ -569,6 +569,9 @@ test("OpenMausBot's team export goes in as the YAML it is, URLs and globs whole"
     "  - name: Priya",
     "rooms:",
     "  - name: rehearsal",
+    "routines:",
+    "  - name: Weekly triage",
+    "    bot: Priya",
     "",
   ].join("\n");
   const restore = fakeOpenMausBot(
@@ -579,7 +582,7 @@ test("OpenMausBot's team export goes in as the YAML it is, URLs and globs whole"
     const run = io(home);
     expect(await migrate({ from: "openmausbot", out: home, json: true, noFiles: false }, run.io)).toBe(0);
     const done = JSON.parse(run.out.join(""));
-    expect(done.counts).toMatchObject({ agents: 2, channels: 1, skills: 1 });
+    expect(done.counts).toMatchObject({ agents: 2, channels: 1, routines: 1, skills: 1 });
     const zip = unzip(path.join(home, "agentes-chat-import-openmausbot.zip"));
     expect([...zip.keys()].sort()).toEqual(["openmausbot/skills/report/SKILL.md", "openmausbot/team.yaml"]);
     expect(new TextDecoder().decode(zip.get("openmausbot/team.yaml"))).toBe(team);

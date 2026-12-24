@@ -11,6 +11,7 @@ import {
   openingDivider,
   openingRowSize,
   type Row,
+  threadPageLoading,
   unreadKey,
 } from "../../src/features/chat/screen/rows";
 import { message, translator } from "./fixtures";
@@ -51,6 +52,19 @@ const row = (i: number) => ({
   key: String(i),
   message: message({ id: String(i), body: `**row ${i}**` }),
   grouped: false,
+});
+
+test("opening a moved question waits for the reply even when the cached root reports zero replies", () => {
+  const root = { id: "root" };
+  const read = { data: [root], isLoading: false, isFetching: true, isPlaceholderData: false };
+  expect(threadPageLoading(read, 0, "question")).toBe(true);
+  expect(threadPageLoading(read, undefined, "question")).toBe(true);
+  expect(threadPageLoading(read, 0, null)).toBe(false);
+  expect(threadPageLoading(read, 0, root.id)).toBe(false);
+  expect(threadPageLoading({ ...read, isFetching: false }, 0, "gone")).toBe(false);
+  expect(threadPageLoading({ ...read, data: [root, { id: "question" }] }, 1, "question")).toBe(false);
+  expect(threadPageLoading({ ...read, isPlaceholderData: true }, 1, null)).toBe(true);
+  expect(threadPageLoading({ ...read, isPlaceholderData: true }, 0, null)).toBe(false);
 });
 
 describe("opening directly on the unread line", () => {

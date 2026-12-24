@@ -93,7 +93,7 @@ const viewOf = (row: CoverRow, userId: string, active: boolean): CoverView => ({
   active,
 });
 
-/** Who covers me, and whom I cover (Configurações › Você › Aprovações). */
+/** Who covers me, and whom I cover (Configurações › Avançado › Aprovações). */
 export async function getMyCovers(db: Database, userId: string, orgId: string, now = new Date()): Promise<MyCovers> {
   await requirePermission(db, userId, orgId, "read");
   const [mine, theirs] = await Promise.all([

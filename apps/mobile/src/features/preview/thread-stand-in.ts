@@ -21,8 +21,16 @@ export const PREVIEW_HELPER_ROW: Agent = {
   appearance: { color: "blue", eyes: "round" },
 };
 
-/** So many minutes before the screen opened. */
-const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+/** Keep the three-minute exchange in one five-minute interval so midnight never splits the agent's bubbles. */
+export function previewThreadTimes(now: number) {
+  const minute = 60_000;
+  const slot = 5 * minute;
+  const start = Math.floor((now - 52 * minute) / slot) * slot;
+  const at = (offset: number) => new Date(start + offset * minute).toISOString();
+  return { question: at(0), background: at(1), answer: at(2), handed: at(3) };
+}
+
+const times = previewThreadTimes(Date.now());
 
 /** The thread's title: its first message's words, long enough to reach the bar's buttons on any phone. */
 export const PREVIEW_THREAD_TITLE =
@@ -48,7 +56,7 @@ export const PREVIEW_THREAD_QUESTION: Message = {
   body: "@ada fecha o relatório de vendas da semana com os gráficos novos",
   mentionedAgentIds: [PREVIEW_AGENT_ROW.id],
   agentRunId: null,
-  createdAt: ago(52),
+  createdAt: times.question,
 };
 
 /** The agent's answer in the thread: two paragraphs, an address among the words. */
@@ -60,7 +68,7 @@ export const PREVIEW_THREAD_ANSWER: Message = {
   body: ANSWER,
   mentionedAgentIds: [],
   agentRunId: "preview-run",
-  createdAt: ago(50),
+  createdAt: times.answer,
 };
 
 /** Both jobs belong to this thread. The first finished one minute after the agent started it. */
@@ -82,7 +90,7 @@ export const PREVIEW_THREAD_BACKGROUND: Message = {
   ...PREVIEW_THREAD_ANSWER,
   id: "preview-thread-background",
   body: "Vou conferir os números e te aviso aqui.",
-  createdAt: ago(51),
+  createdAt: times.background,
   longWork: {
     ...threadJob,
     id: "preview-background",
@@ -94,7 +102,7 @@ export const PREVIEW_THREAD_BACKGROUND: Message = {
     anchorMessageId: "preview-thread-background",
     runId: "preview-run",
     requestedByUserId: PREVIEW_ME,
-    startedAt: ago(51),
+    startedAt: times.background,
     finishedAt: PREVIEW_THREAD_ANSWER.createdAt,
     resultMessageId: PREVIEW_THREAD_ANSWER.id,
   },
@@ -112,7 +120,7 @@ export const PREVIEW_THREAD_HANDED: WorkView = {
   anchorMessageId: PREVIEW_THREAD_ANSWER.id,
   runId: "preview-helper-run",
   requestedByUserId: null,
-  startedAt: ago(49),
+  startedAt: times.handed,
   finishedAt: null,
   resultMessageId: null,
   handedBy: { agentId: PREVIEW_AGENT_ROW.id, consultationId: "preview-talk" },

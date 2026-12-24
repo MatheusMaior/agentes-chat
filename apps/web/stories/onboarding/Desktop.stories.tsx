@@ -64,6 +64,17 @@ export const BackLinkMissing: StoryObj = {
   parameters: { covers: { route: "/desktop/back" } },
 };
 
+/** The browser extension opens a conversation in the app: the way there by hand, and the same page in this browser. */
+export const BackFromExtension: StoryObj = {
+  ...screen(
+    `/desktop/back#${encodeURIComponent(
+      `agenteschat://desktop/signed-in?${new URLSearchParams({ server: window.location.origin, org: "0197f0a2-5b1c-7c3e-9a10-2f4b6c8d0e12" })}`,
+    )}`,
+    { state: signedOut },
+  ),
+  parameters: { covers: { route: "/desktop/back" } },
+};
+
 /** The one-time code from another device. */
 export const HandoverNoToken: StoryObj = {
   ...screen("/desktop/handover", { state: signedOut }),

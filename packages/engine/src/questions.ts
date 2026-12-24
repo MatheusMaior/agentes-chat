@@ -104,7 +104,7 @@ export function createAskUserToolSource(deps: ResourcefulDeps = {}): ToolSource 
   const tool: ToolDefinition = {
     name: ASK_USER_TOOL,
     description:
-      "Ask the person one short question and wait for the answer, only when you can't go on without it: the request is still ambiguous after you looked with your tools, or a decision is really theirs. Never to approve an action whose own card asks: call it. Never a status note or an offer of optional extra work: those go in your reply, nobody waits on them. A way to do what was asked is never optional: do it, handing the person their step with its own request. Don't ask before what you can just do and undo: issues, memories, routines, a form you fill and save before submitting. Not for a choice you can recommend (a fix, a style, an approach): go on with it and say which you chose. `question` is the question alone, at most 300 characters: anything longer goes in your text before the call, posted above the card. Asking to approve a text you wrote (a message, a post, an email): the text goes in `question` itself when it fits (Can I post this in #sales? «…»), else whole in your text before the call; never a card that only says «this text». The card shows the question, its choices and your `why`: never write any of them in your text too; after calling, write nothing else and end your turn. Offer 2 to 4 short choices when the answer is one of a few options.",
+      "Ask the person one short question and wait for the answer, only when you can't go on without it: the request is still ambiguous after you looked with your tools, or a decision is really theirs. Never to approve an action whose own card asks: call it. Never a status note or an offer of optional extra work: those go in your reply, nobody waits on them. A way to do what was asked is never optional: do it, handing the person their step with its own request. Don't ask before what you can just do and undo: issues, memories, routines, a form you fill and save before submitting. Not for a choice you can recommend (a fix, a style, an approach): go on with it and say which you chose. `question` is the question alone, at most 300 characters: anything longer goes in your text before the call, posted above the card. Asking to approve or review what you made (a plan, a text, a file): it goes in `question` itself when it fits (Can I post this in #sales? «…»), else whole in your text before the call, a file sent first; never a card that only names or sums it up. The card shows the question, its choices and your `why`: never write any of them in your text too; after calling, write nothing else and end your turn. Offer 2 to 4 short choices when the answer is one of a few options.",
     scope: "",
     inputSchema: {
       type: "object",
@@ -401,7 +401,12 @@ export async function afterReplyAnswered(deps: { db: Database; pubsub?: PubSub }
 }
 
 /** The agent withdraws its own open question (`withdraw_request`): the card closes and a run waiting on it goes on. */
-export async function withdrawQuestion(deps: { db: Database; pubsub?: PubSub }, agentId: string, questionId: string) {
+export async function withdrawQuestion(
+  deps: { db: Database; pubsub?: PubSub },
+  agentId: string,
+  questionId: string,
+  onWithdraw?: (tx: Executor) => Promise<void>,
+) {
   const withdrawn = await deps.db.transaction(async (tx) => {
     const [row] = await tx
       .update(agentQuestions)
@@ -411,6 +416,7 @@ export async function withdrawQuestion(deps: { db: Database; pubsub?: PubSub }, 
       )
       .returning();
     if (!row) return null;
+    await onWithdraw?.(tx);
     await syncQuestionMessage(tx, row, { ...questionView(row), withdrawn: true });
     await enqueue(tx, resumeJob(row));
     return row;

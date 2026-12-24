@@ -1067,6 +1067,9 @@
   "here.stepState.warn": {
     "value": "needs your attention"
   },
+  "here.fail.computer": {
+    "value": "This {{device}} couldn't connect to agentes.chat."
+  },
   "here.fail.start": {
     "value": "agentes.chat didn't start on this {{device}}."
   },
@@ -1111,6 +1114,15 @@
   },
   "here.copyDetails": {
     "value": "Copy details"
+  },
+  "here.foreign": {
+    "value": "{{folder}} holds a database another app made. agentes.chat leaves it as it is."
+  },
+  "here.newDatabase": {
+    "value": "Start with a new database"
+  },
+  "here.help": {
+    "value": "Need help? <report>Send a report</report> or <issues>ask on GitHub</issues>."
   },
   "here.slow": {
     "value": "Taking a little longer than expected"
@@ -1580,6 +1592,9 @@
   "pair.done": {
     "value": "Connected to {{org}}"
   },
+  "pair.already": {
+    "value": "This {{device}} is already connected to {{org}}"
+  },
   "pair.doneLead": {
     "value": "Its agents can work on this {{device}} now."
   },
@@ -1644,7 +1659,13 @@
     "value": "The agents' own browser"
   },
   "sheets.ready.browserDesc": {
-    "value": "Without your logins and passwords."
+    "value": "Without your logins and passwords. Connect your own Chrome in Devices for them to use when you ask."
+  },
+  "sheets.ready.apps": {
+    "value": "Your apps, when no browser can"
+  },
+  "sheets.ready.appsDesc": {
+    "value": "Agents use them through the system's accessibility, never your mouse or keyboard."
   },
   "sheets.ready.code": {
     "value": "Commands and coding tools"
@@ -1677,7 +1698,7 @@
     "value": "Get it ready"
   },
   "sheets.prepare.title": {
-    "value": "macOS asks three things, once"
+    "value": "macOS asks four things, once"
   },
   "sheets.prepare.notifications": {
     "value": "Notifications"
@@ -1690,6 +1711,9 @@
   },
   "sheets.prepare.diskDesc": {
     "value": "To open the folders you allow without macOS asking again."
+  },
+  "sheets.prepare.accessibilityDesc": {
+    "value": "So agents can use your apps without your mouse or keyboard."
   },
   "sheets.prepare.waitList": {
     "value": "In the System Settings that opened, turn on agentes.chat in the list."
@@ -1720,6 +1744,9 @@
   },
   "prepare.diskDesc": {
     "value": "Lets agents open your files without macOS asking for each folder."
+  },
+  "prepare.accessibility": {
+    "value": "Accessibility"
   },
   "prepare.notifications": {
     "value": "Notifications"
@@ -1804,6 +1831,42 @@
   },
   "essentials.notify.awake.body": {
     "value": "Restart agentes.chat here so it stays awake for your phone and team."
+  },
+  "programs.title": {
+    "value": "What should we install for your agents?"
+  },
+  "programs.lead": {
+    "value": "You can also install these later in Folders and tools."
+  },
+  "programs.tools": {
+    "value": "Developer tools"
+  },
+  "programs.desktop": {
+    "value": "Virtual desktop for agents"
+  },
+  "programs.install": {
+    "value": "Install and continue"
+  },
+  "programs.installed": {
+    "value": "Installed {{name}}."
+  },
+  "programs.permission": {
+    "value": "Your system may ask for permission to install with {{manager}}."
+  },
+  "programs.manual": {
+    "value": "Install this through your system."
+  },
+  "programs.checkFailed": {
+    "value": "We couldn't check the programs on this {{device}}."
+  },
+  "programs.failed": {
+    "value": "This program is still unavailable. Try again or install it later."
+  },
+  "programs.wait": {
+    "value": "If you continue now, only the current installation will finish."
+  },
+  "programs.leave": {
+    "value": "Continue without waiting"
   },
   "tools.accessHelp": {
     "value": "Use the switches to choose what agents can use. Installing a tool doesn't change permissions."
@@ -3299,46 +3362,19 @@
   "menu.help": {
     "value": "Help"
   },
+  "menu.contactUs": {
+    "value": "Contact us"
+  },
+  "menu.helpCenter": {
+    "value": "Help center"
+  },
+  "menu.sendFeedback": {
+    "value": "Send feedback"
+  },
+  "menu.whatsNew": {
+    "value": "What's new"
+  },
   "menu.downloaded": {
     "value": "Download complete"
-  },
-  "programs.title": {
-    "value": "What should we install for your agents?"
-  },
-  "programs.lead": {
-    "value": "You can also install these later in Folders and tools."
-  },
-  "programs.tools": {
-    "value": "Developer tools"
-  },
-  "programs.desktop": {
-    "value": "Virtual desktop for agents"
-  },
-  "programs.install": {
-    "value": "Install and continue"
-  },
-  "programs.permission": {
-    "value": "Your system may ask for permission to install with {{manager}}."
-  },
-  "programs.manual": {
-    "value": "Install this through your system."
-  },
-  "programs.checkFailed": {
-    "value": "We couldn't check the programs on this {{device}}."
-  },
-  "programs.failed": {
-    "value": "This program is still unavailable. Try again or install it later."
-  },
-  "programs.wait": {
-    "value": "If you continue now, only the current installation will finish."
-  },
-  "programs.leave": {
-    "value": "Continue without waiting"
-  },
-  "here.fail.computer": {
-    "value": "This {{device}} couldn't connect to agentes.chat."
-  },
-  "programs.installed": {
-    "value": "Installed {{name}}."
   }
 }

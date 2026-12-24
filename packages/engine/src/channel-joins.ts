@@ -1,4 +1,4 @@
-import type { PubSub } from "@agenteschat/adapters";
+import { holdEvents, type PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, gte, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { planBinding } from "@agenteschat/ui/plan-state";
 import { type AiStatusDeps, agentAiStates } from "./ai-status";
@@ -150,53 +150,63 @@ export async function announceJoins(deps: JoinsDeps, orgId: string, channelId: s
     .where(and(eq(channels.orgId, orgId), eq(channels.id, channelId)));
   if (channel?.kind !== "channel" || channel.archivedAt) return;
   const since = new Date(Date.now() - 2 * 60_000);
-  const [rows, said] = await Promise.all([
-    db
-      .select({
-        founder: sql<boolean>`${channelMembers.userId} = ${channels.createdByUserId}
+  const events = holdEvents(deps.pubsub);
+  const { members, rows } = await db.transaction(async (tx) => {
+    // Joins a moment apart can be two jobs (`noteJoined`), run at once: the second reads what the first's line named.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`channel-joined:${channelId}`}))`);
+    const [rows, said] = await Promise.all([
+      tx
+        .select({
+          founder: sql<boolean>`${channelMembers.userId} = ${channels.createdByUserId}
           and ${channelMembers.createdAt} <= ${channels.createdAt} + interval '1 second'`,
-        userId: channelMembers.userId,
-        agentId: channelMembers.agentId,
-        builtin: schema.agents.builtin,
-        createdAt: channelMembers.createdAt,
-      })
-      .from(channelMembers)
-      .innerJoin(channels, eq(channels.id, channelMembers.channelId))
-      .leftJoin(schema.agents, eq(schema.agents.id, channelMembers.agentId))
-      .where(
-        and(
-          eq(channelMembers.orgId, orgId),
-          eq(channelMembers.channelId, channelId),
-          gte(channelMembers.createdAt, since),
-          isNull(schema.agents.archivedAt),
+          userId: channelMembers.userId,
+          agentId: channelMembers.agentId,
+          builtin: schema.agents.builtin,
+          createdAt: channelMembers.createdAt,
+        })
+        .from(channelMembers)
+        .innerJoin(channels, eq(channels.id, channelMembers.channelId))
+        .leftJoin(schema.agents, eq(schema.agents.id, channelMembers.agentId))
+        .where(
+          and(
+            eq(channelMembers.orgId, orgId),
+            eq(channelMembers.channelId, channelId),
+            gte(channelMembers.createdAt, since),
+            isNull(schema.agents.archivedAt),
+          ),
+        )
+        .orderBy(channelMembers.createdAt),
+      tx
+        .select({ meta: messages.meta })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.orgId, orgId),
+            eq(messages.channelId, channelId),
+            gte(messages.createdAt, new Date(since.getTime() - 60_000)),
+            sql`${messages.meta}->'notice'->>'kind' = 'joined'`,
+          ),
         ),
-      )
-      .orderBy(channelMembers.createdAt),
-    db
-      .select({ meta: messages.meta })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.orgId, orgId),
-          eq(messages.channelId, channelId),
-          gte(messages.createdAt, new Date(since.getTime() - 60_000)),
-          sql`${messages.meta}->'notice'->>'kind' = 'joined'`,
+    ]);
+    const named = new Set(
+      said.flatMap((m) =>
+        String((m.meta as { notice?: { refs?: { members?: unknown } } } | null)?.notice?.refs?.members ?? "").split(
+          ",",
         ),
       ),
-  ]);
-  const named = new Set(
-    said.flatMap((m) =>
-      String((m.meta as { notice?: { refs?: { members?: unknown } } } | null)?.notice?.refs?.members ?? "").split(","),
-    ),
-  );
-  const members: Member[] = rows.flatMap((r): Member[] => {
-    if (r.agentId && !isRightHand(r)) return named.has(`agent:${r.agentId}`) ? [] : [{ type: "agent", id: r.agentId }];
-    // Who made the channel is in it from the start: making it is not joining it.
-    if (r.userId && !r.founder) return named.has(`person:${r.userId}`) ? [] : [{ type: "person", id: r.userId }];
-    return [];
+    );
+    const members: Member[] = rows.flatMap((r): Member[] => {
+      if (r.agentId && !isRightHand(r))
+        return named.has(`agent:${r.agentId}`) ? [] : [{ type: "agent", id: r.agentId }];
+      // Who made the channel is in it from the start: making it is not joining it.
+      if (r.userId && !r.founder) return named.has(`person:${r.userId}`) ? [] : [{ type: "person", id: r.userId }];
+      return [];
+    });
+    await writeLine({ db: tx, pubsub: events.pubsub }, orgId, channelId, "joined", members, byUserId);
+    return { members, rows };
   });
+  await events.flush();
   if (members.length === 0) return;
-  await writeLine(deps, orgId, channelId, "joined", members, byUserId);
   // A welcome for one agent alone: none when another one joined within the minute (a team, a bulk add).
   const [only] = members;
   const lately = rows.filter((r) => r.agentId && !isRightHand(r) && r.createdAt.getTime() > Date.now() - 60_000);

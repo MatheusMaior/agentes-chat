@@ -7,6 +7,7 @@ import { applyUnreadEvent } from "../src/api/queries";
 import type { SurfaceLink, SurfaceLinks } from "../src/api/types";
 import { ApiError } from "../src/index";
 import { errorText } from "../src/lib/errors";
+import { outsideQuotesOf, postAuthorUrl } from "../src/lib/reply";
 import { type RightHandSentence, rightHandName, rightHandSays } from "../src/lib/right-hand";
 import {
   CODE_TTL_MS,
@@ -14,7 +15,9 @@ import {
   linkConfirmReady,
   linkDigits,
   newlyLinked,
+  surfaceReturnLine,
   surfaceRowOf,
+  surfacesOf,
   surfaceViaName,
   surfaceWorkspaceChoice,
   surfaceWorkspacesOf,
@@ -49,12 +52,22 @@ describe("a message that came through the outside chat surface", () => {
       surface: "example chat",
       linkId: "l1",
       forwarded: false,
+      url: null,
     });
     expect(surfaceVia({ via: { kind: "surface", surface: "example chat", linkId: "l1", forwarded: true } })).toEqual({
       surface: "example chat",
       linkId: "l1",
       forwarded: true,
+      url: null,
     });
+  });
+
+  test("keeps the person's own post's address when it is a web one", () => {
+    const via = (url: unknown) => surfaceVia({ via: { kind: "surface", surface: "social", linkId: "l1", url } })?.url;
+    expect(via("https://social.example.com/walter/status/1001")).toBe("https://social.example.com/walter/status/1001");
+    expect(via("javascript:alert(1)")).toBeNull();
+    expect(via("http://social.example.com/a/status/1")).toBeNull();
+    expect(via(7)).toBeNull();
   });
 
   test("anything else is no surface mark, and the app reader ignores it", () => {
@@ -126,10 +139,11 @@ test("a link confirmed on another device is one active link more than when the c
   expect(newlyLinked(undefined, [])).toBeNull();
 });
 
-test("a via mark's surface name: the server's when it matches the id, else the id capitalized", () => {
+test("a via mark's surface name: the server's for that id, whatever it reads, else the id capitalized", () => {
   expect(surfaceViaName("example chat", "Example Chat")).toBe("Example Chat");
-  expect(surfaceViaName("otherchat", "Example Chat")).toBe("Otherchat");
+  expect(surfaceViaName("social", "\u{1D54F}")).toBe("\u{1D54F}");
   expect(surfaceViaName("otherchat", undefined)).toBe("Otherchat");
+  expect(surfaceViaName("otherchat", " ")).toBe("Otherchat");
 });
 
 test("the right hand's name, null while the agents load or when there is none", () => {
@@ -214,4 +228,74 @@ test("a link asked for from the surface waits for both digits its chat shows; on
   expect(linkConfirmReady({ asked: false }, "")).toBe(true);
   // A server from before it says nothing of how the link was made.
   expect(linkConfirmReady({}, "")).toBe(true);
+});
+
+test("every surface of the answer, an older server's one as the chat's (ADR 0322)", () => {
+  const pending = link({ id: "p2", status: "pending" });
+  const answer: SurfaceLinks = {
+    surfaces: [
+      { id: "example chat", name: "Example Chat", reply: "chat", allowed: true, links: [], workspaces: [] },
+      { id: "example social", name: "Example Social", reply: "app", allowed: true, links: [pending], workspaces: [] },
+    ],
+    surface: { name: "Example Chat" },
+    allowed: true,
+    links: [],
+  };
+  const [chat, social] = surfacesOf(answer);
+  expect(chat).toMatchObject({ id: "example chat", reply: "chat", surface: { name: "Example Chat" } });
+  expect(surfaceRowOf(social, NOW)).toMatchObject({ kind: "pending", surface: "Example Social" });
+  expect(surfacesOf({ surface: { name: "Example Chat" }, allowed: true, links: [] })).toEqual([
+    { id: "example chat", reply: "chat", surface: { name: "Example Chat" }, allowed: true, links: [] },
+  ]);
+  expect(surfacesOf({ surface: null, allowed: false, links: [] })).toEqual([]);
+});
+
+test("the posts a message from a surface replied to or quoted read as quote lines with nothing to open", () => {
+  expect(
+    outsideQuotesOf({
+      outsideContext: [{ kind: "quoted", author: "@someone_else", text: "Our launch is on Friday." }, { text: 1 }],
+    }),
+  ).toEqual([
+    {
+      messageId: "",
+      threadId: null,
+      author: { type: "app", id: null },
+      authorName: "someone_else",
+      excerpt: "Our launch is on Friday.",
+    },
+  ]);
+  expect(outsideQuotesOf(undefined)).toEqual([]);
+});
+
+test("an outside post opens on its surface, and its author's profile is read off the post's own address", () => {
+  const [post, other, odd] = outsideQuotesOf({
+    outsideContext: [
+      { kind: "quoted", author: "@Someone_Else", text: "a", url: "https://social.example.com/someone_else/status/9" },
+      { kind: "quoted", author: "@bea", text: "b", url: "https://toots.example.com/@bea/112" },
+      { kind: "quoted", author: "@cy", text: "c", url: "https://social.example.com/i/web/status/9" },
+    ],
+  });
+  expect([post?.url, post?.authorUrl]).toEqual([
+    "https://social.example.com/someone_else/status/9",
+    "https://social.example.com/someone_else",
+  ]);
+  expect(other?.authorUrl).toBe("https://toots.example.com/@bea");
+  // An address that doesn't name the author: the post opens, the handle stays words.
+  expect([odd?.url, odd?.authorUrl]).toEqual(["https://social.example.com/i/web/status/9", undefined]);
+  const [bad] = outsideQuotesOf({ outsideContext: [{ kind: "quoted", author: "@x", text: "d", url: "data:x" }] });
+  expect([bad?.url, bad?.authorUrl]).toEqual([undefined, undefined]);
+  const [plain] = outsideQuotesOf({
+    outsideContext: [{ kind: "quoted", author: "@x", text: "e", url: "http://social.example.com/x/status/1" }],
+  });
+  expect([plain?.url, plain?.authorUrl]).toEqual([undefined, undefined]);
+  expect(postAuthorUrl("not a url", "@x")).toBeNull();
+  expect(postAuthorUrl("https://social.example.com/", "@")).toBeNull();
+});
+
+test("back from a surface's sign-in page: a confirm no longer waiting reads as expired, once the list is loaded", () => {
+  expect(surfaceReturnLine("pending", true, true)).toBeUndefined();
+  expect(surfaceReturnLine("pending", true, false)).toBe("expired");
+  expect(surfaceReturnLine("pending", false, false)).toBeUndefined();
+  expect(surfaceReturnLine("denied", true, false)).toBe("denied");
+  expect(surfaceReturnLine(undefined, true, false)).toBeUndefined();
 });

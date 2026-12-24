@@ -154,13 +154,29 @@ export interface SurfaceDeliveryView {
 
 /**
  * Whether the run is a surface turn: the latest person message it read (its trigger, or one steered into it while it
- * worked) came through the bridge. That message, its author and its link; null otherwise.
+ * worked) came through the bridge from the surface replies are read on (`surfaceOn`). That message, its author and its
+ * link; null otherwise, a message from a surface whose replies stay in the app (ADR 0322) included: the person last
+ * wrote there, so the answer is the app's.
  */
 export async function surfaceOfRun(
   db: Executor,
   orgId: string,
   runId: string,
 ): Promise<{ userId: string; messageId: string; linkId: string } | null> {
+  const turn = await viaOfRun(db, orgId, runId);
+  if (!turn || turn.surface !== surfaceOn()?.id) return null;
+  return { userId: turn.userId, messageId: turn.messageId, linkId: turn.linkId };
+}
+
+/**
+ * The latest person message the run read (its trigger, or one steered into it while it worked) when it came through
+ * any surface's bridge: that message, its author, its link and its surface; null otherwise.
+ */
+export async function viaOfRun(
+  db: Executor,
+  orgId: string,
+  runId: string,
+): Promise<{ userId: string; messageId: string; linkId: string; surface: string } | null> {
   const [run] = await db
     .select({ channelId: agentRuns.channelId, createdAt: agentRuns.createdAt, triggerId: agentRuns.triggerMessageId })
     .from(agentRuns)
@@ -189,14 +205,18 @@ export async function surfaceOfRun(
   const latest = [trigger, steered]
     .filter((m) => m !== undefined)
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
-  const via = latest?.meta.via as { kind?: unknown; linkId?: unknown } | undefined;
+  const via = latest?.meta.via as { kind?: unknown; linkId?: unknown; surface?: unknown } | undefined;
   if (!latest?.userId || via?.kind !== "surface" || typeof via.linkId !== "string") return null;
-  return { userId: latest.userId, messageId: latest.id, linkId: via.linkId };
+  // A mark written without its surface is the chat surface's, the only one a server had before ADR 0322.
+  const surface = typeof via.surface === "string" ? via.surface : surfaceOn()?.id;
+  if (!surface) return null;
+  return { userId: latest.userId, messageId: latest.id, linkId: via.linkId, surface };
 }
 
 /**
  * Whether the DM was on the surface when `posted` (a message in it) was posted: the latest message a person had
- * written in it by then came through the bridge, within `SURFACE_WINDOW_MS` before. That person and the link they
+ * written in it by then came through the bridge of the surface replies are read on (`surfaceOn`), within
+ * `SURFACE_WINDOW_MS` before. One from a surface whose replies stay in the app (ADR 0322) puts the DM in the app. That person and the link they
  * wrote on; null otherwise. Told from `posted` and never from the clock, so a job that runs late decides as one that
  * ran at once: what the person wrote after `posted` moves nothing. Only a person's own DM with the right hand ever
  * holds such a message (`postFromSurface`), so another DM or a channel is never on the surface.
@@ -222,8 +242,9 @@ export async function surfaceConversation(
     )
     .orderBy(desc(messages.createdAt))
     .limit(1);
-  const via = latest?.meta.via as { kind?: unknown; linkId?: unknown } | undefined;
+  const via = latest?.meta.via as { kind?: unknown; linkId?: unknown; surface?: unknown } | undefined;
   if (!latest?.userId || via?.kind !== "surface" || typeof via.linkId !== "string") return null;
+  if ((typeof via.surface === "string" ? via.surface : surfaceOn()?.id) !== surfaceOn()?.id) return null;
   return { userId: latest.userId, linkId: via.linkId };
 }
 
@@ -400,6 +421,23 @@ export const tellSurfaceConnected = (
   name: string,
 ) => tellOnActiveLink(deps, orgId, link, "surfaceConnected", { name });
 
+/**
+ * What changed in an outside meeting, for who sent Lodi there from the surface: it shows no card, so the right hand says
+ * it there. Nothing while their conversation is in the app. `outside`: the line quotes someone in the meeting.
+ */
+export async function tellSurfaceMeeting(
+  deps: { db: Database; pubsub?: PubSub },
+  at: { orgId: string; channelId: string; userId: string },
+  line: (locale: AppLocale) => string,
+  outside = false,
+): Promise<void> {
+  const on = surfaceOn() ? await surfaceConversationNow(deps.db, at.orgId, at.channelId) : null;
+  if (on?.userId !== at.userId) return;
+  const said = line(await personLocale(deps.db, on.userId));
+  const meta = outside ? { readOutside: true } : undefined;
+  await tellOnActiveLink(deps, at.orgId, { id: on.linkId, userId: on.userId }, "surfaceMeeting", { line: said }, meta);
+}
+
 /** A line of the right hand on the surface, while the link it is for is still active. */
 async function tellOnActiveLink(
   deps: { db: Database; pubsub?: PubSub },
@@ -407,13 +445,14 @@ async function tellOnActiveLink(
   link: { id: string; userId: string },
   bodyCode: string,
   bodyParams: Record<string, string>,
+  meta?: Record<string, unknown>,
 ): Promise<void> {
   const [active] = await deps.db
     .select({ id: surfaceLinks.id })
     .from(surfaceLinks)
     .where(and(eq(surfaceLinks.id, link.id), eq(surfaceLinks.userId, link.userId), eq(surfaceLinks.status, "active")));
   if (!active || !surfaceOn()) return;
-  await tellOnSurface(deps, orgId, link, { bodyCode, bodyParams, push: false });
+  await tellOnSurface(deps, orgId, link, { bodyCode, bodyParams, ...(meta ? { meta } : {}), push: false });
 }
 
 /** A line of the right hand on the surface that answers no message (`insertReply` with no `inReplyTo`). */
@@ -665,7 +704,8 @@ export async function listSurfaceDeliveries(
   } = {},
 ): Promise<SurfaceDeliveryView[]> {
   const { db } = deps;
-  if (!surfaceOn()) return [];
+  const surface = surfaceOn();
+  if (!surface) return [];
   const rows = await db
     .select({ row: surfaceDeliveries, link: surfaceLinks })
     .from(surfaceDeliveries)
@@ -673,6 +713,8 @@ export async function listSurfaceDeliveries(
     .where(
       and(
         isNull(surfaceDeliveries.takenAt),
+        // Only this surface's: a row whose link ended falls back to the app here.
+        or(isNull(surfaceLinks.id), eq(surfaceLinks.surface, surface.id)),
         gt(surfaceDeliveries.createdAt, openSince()),
         options.nudges ? undefined : ne(surfaceDeliveries.kind, "nudge"),
         // Reactions too: an older service would read one as a reply and send the person's own words back.

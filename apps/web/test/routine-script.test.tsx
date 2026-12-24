@@ -5,8 +5,10 @@ setupDom();
 
 import type { ApiClient, Routine, RoutineRun, RoutineScript } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { scripted } from "../stories/work/routine-script";
 import { ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { FAKE_ROUTINE_SCRIPT, FAKE_ROUTINE_SCRIPT_TOOLS, routineRun } from "./fakes/planning";
+import { shownText } from "./hint";
 import { renderApp, screen, settle } from "./render";
 
 /** ADR 0317: a routine's script on its page, its code, the way back to its agent, and what it did on each run. */
@@ -111,14 +113,50 @@ async function open(r: Routine, runs: RoutineRun[] = [], fails?: Error) {
 
 const section = (panel: HTMLElement) => within(panel).getByRole("region", { name: "Hábito" });
 
+const showRuns = async (panel: HTMLElement) => {
+  await act(async () => fireEvent.mouseDown(within(panel).getByRole("tab", { name: /^Execuções/ }), { button: 0 }));
+  await settle(3);
+  return section(panel);
+};
+
+const openActions = async (box: HTMLElement) => {
+  const trigger = within(box).getByRole("button", { name: "Mais opções" });
+  trigger.focus();
+  await act(async () => {
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.keyUp(trigger, { key: "Enter" });
+  });
+  await settle(2);
+  return within(screen().getByRole("menu"));
+};
+
 describe("a routine's script on its page", () => {
+  test("the example keeps its habit across a rename and remembers turning it off", async () => {
+    const api = createFakeApi(seedState());
+    scripted()(api);
+    const current = async () => (await api.routines.list(ORG_ID)).find((r) => r.scriptable);
+    const sample = await current();
+    if (!sample?.script) throw new Error("Missing example habit");
+    await api.routines.update(ORG_ID, sample.id, { name: "Erros recentes" });
+    expect(await current()).toMatchObject({ name: "Erros recentes", script: sample.script, scriptsAllowed: true });
+    await api.routines.update(ORG_ID, sample.id, { scriptsAllowed: false });
+    expect(await current()).toMatchObject({ script: null, scriptsAllowed: false });
+    await api.routines.update(ORG_ID, sample.id, { scriptsAllowed: true });
+    expect(await current()).toMatchObject({ script: null, scriptsAllowed: true });
+  });
+
   test("active: since when, what it did alone and handed over; its code; back to the agent, asked once", async () => {
     const { calls, panel } = await open(routine());
     const box = section(panel);
-    expect(box.textContent).toContain("Virou hábito");
-    expect(box.textContent).toMatch(/Desde .+, concluiu 12 e passou 1 para Atlas/);
+    expect(shownText(box)).toContain("Ativo desde");
+    expect(shownText(box)).not.toContain("Virou hábito");
+    expect(shownText(box)).not.toContain("concluiu 12");
+    expect(within(box).queryByRole("button")).toBeNull();
+    const record = await showRuns(panel);
+    expect(shownText(record)).toMatch(/Desde .+, concluiu 12 e passou 1 para Atlas/);
+    expect(within(record).queryByRole("switch")).toBeNull();
 
-    await click(within(box).getByRole("button", { name: "Ver o código" }));
+    await click((await openActions(record)).getByRole("menuitem", { name: "Ver o código" }));
     await settle(4);
     const code = screen().getByRole("dialog", { name: "Hábito de “Erros do Sentry”" });
     expect(code.textContent).toContain("Avisa os erros novos do Sentry do dia.");
@@ -127,7 +165,7 @@ describe("a routine's script on its page", () => {
     await click(within(code).getByRole("button", { name: "Fechar" }));
     await settle(2);
 
-    await click(within(section(panel)).getByRole("button", { name: "Voltar ao agente" }));
+    await click((await openActions(section(panel))).getByRole("menuitem", { name: "Voltar ao agente" }));
     await settle(2);
     const ask = screen().getByRole("dialog", { name: "Devolver “Erros do Sentry” ao agente?" });
     expect(ask.textContent).toContain("Atlas volta a fazer todas as execuções, com IA, e não cria hábito por 30 dias.");
@@ -139,7 +177,7 @@ describe("a routine's script on its page", () => {
     expect(after.textContent).toContain("De volta com Atlas");
     expect(after.textContent).toContain("Alguém devolveu a rotina ao agente");
     // Back with its agent: nothing more to send back.
-    expect(within(after).queryByRole("button", { name: "Voltar ao agente" })).toBeNull();
+    expect(within(after).queryByRole("button")).toBeNull();
   });
 
   test("tested beside the agent: how many runs matched, and Parar o teste for who manages it", async () => {
@@ -148,8 +186,10 @@ describe("a routine's script on its page", () => {
     );
     const box = section(panel);
     expect(box.textContent).toContain("Testando um hábito");
-    expect(box.textContent).toContain("O hábito deu o mesmo resultado que Atlas em 1 de 3 execuções");
-    await click(within(box).getByRole("button", { name: "Parar o teste" }));
+    expect(shownText(box)).not.toContain("1 de 3 execuções");
+    const record = await showRuns(panel);
+    expect(shownText(record)).toContain("O hábito deu o mesmo resultado que Atlas em 1 de 3 execuções");
+    await click((await openActions(record)).getByRole("menuitem", { name: "Parar o teste" }));
     await settle(2);
     const ask = screen().getByRole("dialog", { name: "Parar o teste do hábito de “Erros do Sentry”?" });
     await click(within(ask).getByRole("button", { name: "Parar o teste" }));
@@ -161,7 +201,8 @@ describe("a routine's script on its page", () => {
   // The words are the app's for every failed write (its query client's), not this dialog's own.
   test("a way back that fails says so, and the habit stays as it was", async () => {
     const { calls, panel } = await open(routine(), [], new Error("connection reset"));
-    await click(within(section(panel)).getByRole("button", { name: "Voltar ao agente" }));
+    await showRuns(panel);
+    await click((await openActions(section(panel))).getByRole("menuitem", { name: "Voltar ao agente" }));
     await settle(2);
     const ask = screen().getByRole("dialog", { name: "Devolver “Erros do Sentry” ao agente?" });
     await click(within(ask).getByRole("button", { name: "Voltar ao agente" }));
@@ -173,23 +214,20 @@ describe("a routine's script on its page", () => {
     const still = screen().getByRole("dialog", { name: "Devolver “Erros do Sentry” ao agente?" });
     await click(within(still).getByRole("button", { name: "Cancelar" }));
     await settle(2);
-    expect(section(screen().getByRole("dialog", { name: "Erros do Sentry" })).textContent).toContain("Virou hábito");
+    expect(shownText(section(screen().getByRole("dialog", { name: "Erros do Sentry" })))).toContain("concluiu 12");
   });
 
   test("who reads the routine but may not change it sees the code, never the way back; who can't read it, neither", async () => {
     const reader = await open(routine({ canManage: false }));
-    expect(within(section(reader.panel)).getByRole("button", { name: "Ver o código" })).toBeTruthy();
-    expect(within(section(reader.panel)).queryByRole("button", { name: "Voltar ao agente" })).toBeNull();
+    expect(within(reader.panel).queryByRole("switch", { name: "Pode virar hábito" })).toBeNull();
+    const actions = await openActions(await showRuns(reader.panel));
+    expect(actions.getByRole("menuitem", { name: "Ver o código" })).toBeTruthy();
+    expect(actions.queryByRole("menuitem", { name: "Voltar ao agente" })).toBeNull();
     cleanup();
     const outsider = await open(routine({ canManage: false, script: script({ summary: null }) }));
-    const box = section(outsider.panel);
+    const box = await showRuns(outsider.panel);
     expect(box.textContent).toContain("Virou hábito");
-    // Only its ⓘ: no code to read, no way back.
-    expect(
-      within(box)
-        .getAllByRole("button")
-        .map((b) => b.getAttribute("aria-label")),
-    ).toEqual(["Sobre Hábito"]);
+    expect(within(box).queryByRole("button")).toBeNull();
   });
 
   test("a routine no habit fits, without one, has no section", async () => {
@@ -203,7 +241,23 @@ describe("Pode virar hábito", () => {
     const { panel } = await open(routine({ scriptsAllowed: false, script: null }));
     const box = section(panel);
     expect(within(box).getByRole("switch", { name: "Pode virar hábito" }).getAttribute("aria-checked")).toBe("false");
-    expect(box.textContent).toContain("Quando o trabalho se repete do mesmo jeito, Atlas pode escrever um código");
+    expect(shownText(box)).toContain("Deixe Atlas automatizar tarefas repetitivas.");
+    expect(shownText(box)).not.toContain("Quando o trabalho se repete");
+    expect(within(box).queryByRole("button")).toBeNull();
+  });
+
+  test("the switch is the only action, and reading the history leaves it unchanged", async () => {
+    const { calls, panel } = await open(routine());
+    await showRuns(panel);
+    await act(async () => fireEvent.mouseDown(within(panel).getByRole("tab", { name: "Detalhes" }), { button: 0 }));
+    await settle(3);
+    const box = section(panel);
+    expect(shownText(box)).toContain("Ativo desde");
+    expect(shownText(box)).not.toContain("concluiu 12");
+    expect(within(box).queryByRole("button")).toBeNull();
+    expect(within(box).getAllByRole("switch")).toHaveLength(1);
+    expect(within(box).getByRole("switch", { name: "Pode virar hábito" }).getAttribute("aria-checked")).toBe("true");
+    expect(calls).toEqual([]);
   });
 
   test("turned off: its habit stops at once and its agent does every run; on again, it may make one", async () => {
@@ -212,8 +266,8 @@ describe("Pode virar hábito", () => {
     await settle(6);
     expect(calls).toEqual(['update:rt-sentry:{"scriptsAllowed":false}']);
     const off = section(screen().getByRole("dialog", { name: "Erros do Sentry" }));
-    expect(off.textContent).not.toContain("Virou hábito");
-    expect(within(off).queryByRole("button", { name: "Voltar ao agente" })).toBeNull();
+    expect(off.textContent).not.toContain("Ativo desde");
+    expect(within(off).queryByRole("button")).toBeNull();
     const toggle = within(off).getByRole("switch", { name: "Pode virar hábito" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
 

@@ -88,6 +88,14 @@
   color: var(--faint);
   overflow-wrap: anywhere;
 }
+/* Undo and "Ask me next time" on a receipt: muted words in its line, ink on hover, as a change line's Undo. */
+.ag-rc__by .ag-rc__act {
+  color: var(--muted);
+  text-decoration: none;
+}
+.ag-rc__by .ag-rc__act:hover {
+  color: var(--ink);
+}
 /* On a screen with no hover, a row's changes listed whole in a popover (the kit's rows), each sentence opening its own
    thing, with a chevron where it does. As wide as its words want, up to what the window leaves. */
 .ac-popover.ag-rcpop-card {

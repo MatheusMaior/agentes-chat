@@ -342,6 +342,7 @@ export async function runRoutineScript(
         calls,
         choices: choices(),
         ms,
+        readFailed: failure?.readFailed,
         state: ran?.readSource && outcome !== "error" ? ran.state : null,
         ...(data && outcome === "report" ? { data } : {}),
         ...(ran?.ending.kind === "report" && outcome === "report" ? { message: ran.ending.message } : {}),

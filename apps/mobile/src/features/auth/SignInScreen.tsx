@@ -7,7 +7,7 @@ import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } 
 import { useTranslation } from "react-i18next";
 import { BackHandler, Keyboard, Platform, StyleSheet, type TextInput, useWindowDimensions, View } from "react-native";
 import { KeyboardAwareScrollView, useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
-import Animated, { Easing, FadeIn, FadeInUp, useAnimatedStyle } from "react-native-reanimated";
+import Animated, { Easing, FadeInUp, useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PixelOrbit } from "@/agent/PixelOrbit";
 import { useLaunched } from "@/features/launch/launched";
@@ -64,11 +64,13 @@ const TEAM_MIDDLE = 40;
 /** The drawing fades out from this far over the sky's edge down to its foot. */
 const FADE_OVER = 24;
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
-/** A stage coming in where the one before was: up a few points into place, as the team rises onto the sky. */
+/**
+ * A stage coming in where the one before was: up a few points into place, as the team rises onto the sky. With reduced
+ * motion it is simply there.
+ */
 const STAGE_IN = FadeInUp.duration(260)
   .easing(EASE_OUT)
   .withInitialValues({ opacity: 0, transform: [{ translateY: 8 }] });
-const STAGE_IN_REDUCED = FadeIn.duration(150);
 
 /**
  * Sign in and sign up on one screen (`sign-in-stages.ts`): the team standing on a tall sky, what agentes.chat is in two
@@ -321,11 +323,7 @@ export function SignInScreen({
             </Animated.View>
           </View>
         </View>
-        <Animated.View
-          key={`${stage}-${mode}`}
-          entering={reducedMotion ? STAGE_IN_REDUCED : STAGE_IN}
-          style={styles.body}
-        >
+        <Animated.View key={`${stage}-${mode}`} entering={reducedMotion ? undefined : STAGE_IN} style={styles.body}>
           {stage === "cover" && words ? (
             <>
               <StageWords title={t(words.title)} lead={purpose ?? (words.lead && t(words.lead))} />

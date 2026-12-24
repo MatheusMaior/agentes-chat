@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { type CodingTask, type ConversationCodingTask, openConversationThreads } from "../src/code/coding";
 import type { Message, ThreadInfo } from "../src/index";
 import {
   excludedRuns,
@@ -70,6 +71,45 @@ const thread = (over: Partial<ThreadInfo> = {}): ThreadInfo => ({
   canManage: true,
   createdAt: at(40),
   ...over,
+});
+
+test("open conversations prioritize questions, keep the current thread title and collapse shared tasks", () => {
+  const native = [
+    thread({ id: "regular", lastActivityAt: at(55) }),
+    thread({ id: "done", lastActivityAt: at(54) }),
+    thread({ id: "shared", title: "New title" }),
+    thread({ id: "hidden", state: "archived" }),
+    thread({ id: "closed", state: "closed" }),
+    thread({ id: "elsewhere", channelId: "other" }),
+  ];
+  const task: ConversationCodingTask = {
+    id: "first",
+    threadId: "shared",
+    threadState: "open",
+    title: "Old title",
+    state: "working",
+    agentId: "ada",
+  };
+  const rows = openConversationThreads(
+    native,
+    [
+      task,
+      { ...task, id: "question", state: "waiting", waitingFor: "answer" },
+      { ...task, id: "next", state: "completed" },
+      { ...task, id: "older", threadId: "off-page" },
+      { ...task, id: "archived", threadId: "hidden" },
+      { ...task, id: "closed", threadId: "closed" },
+      { ...task, id: "other", threadId: "elsewhere" },
+      { ...task, id: "done", threadId: "done", state: "completed" },
+      { ...task, id: "gone", threadId: "old", threadState: "closed" },
+      { ...task, id: "missing", threadId: null },
+    ],
+    "c",
+  );
+  expect(rows.map((row) => row.id)).toEqual(["shared", "off-page", "regular", "done"]);
+  expect(rows[0]?.task?.id).toBe("question");
+  expect(rows[0]?.thread?.title).toBe("New title");
+  expect(rows[2]?.task).toBeUndefined();
 });
 
 describe("suggestRange (Criar thread a partir daqui)", () => {
@@ -232,6 +272,41 @@ describe("where a thread opens", () => {
 });
 
 describe("a thread's work, as the task manager lists it", () => {
+  const task: ConversationCodingTask = { id: "code", agentId: "ada", threadId: "root", state: "working" };
+  const stopApi = (result: CodingTask["state"] = "stopped") => {
+    const stopped: string[] = [];
+    const api: Parameters<typeof stopThreadWork>[0] = {
+      agents: {
+        activeRuns: async () => [],
+        cancelRun: async (_, id) => {
+          stopped.push(id);
+        },
+      },
+      code: {
+        conversationTasks: async () => [task],
+        act: async (org, id, { action }) => {
+          stopped.push([org, action, id].join("/"));
+          return {
+            id,
+            threadId: "root",
+            state: result,
+            provider: "t3",
+            title: "Checkout",
+            project: "Shop",
+            text: null,
+            url: null,
+            prUrl: null,
+            prState: null,
+            ci: null,
+            canControl: true,
+            updatedAt: at(42),
+          };
+        },
+      },
+    };
+    return { api, stopped };
+  };
+
   test("stopping the thread leaves a channel run on the same root alone", async () => {
     const stopped: string[] = [];
     const active = {
@@ -241,12 +316,15 @@ describe("a thread's work, as the task manager lists it", () => {
       triggerMessageId: "root",
       status: "running",
     } as const;
-    await stopThreadWork(
+    const done = await stopThreadWork(
       {
+        code: { ...stopApi().api.code, conversationTasks: async () => [] },
         agents: {
           activeRuns: async () => [
             { ...active, runId: "channel", replyInThread: false },
             { ...active, runId: "under-root", replyInThread: true },
+            { ...active, runId: "under-root", replyInThread: true },
+            { ...active, runId: "elsewhere", channelId: "other" },
             { ...active, runId: "inside", triggerMessageId: "reply", replyInThread: false },
           ],
           cancelRun: async (_org, id) => {
@@ -257,7 +335,65 @@ describe("a thread's work, as the task manager lists it", () => {
       "org",
       [thread({ working: true })],
     );
+    expect(done).toBe(true);
     expect(stopped).toEqual(["under-root", "inside"]);
+  });
+
+  test("a stop reads each selected channel once and stops only its selected coding sessions, once each", async () => {
+    const { api, stopped } = stopApi();
+    const read: string[] = [];
+    api.code.conversationTasks = async (_, channel) => {
+      read.push(channel);
+      return channel === "c"
+        ? [
+            task,
+            task,
+            { ...task, id: "question", state: "waiting" },
+            { ...task, id: "another", threadId: "other" },
+            { ...task, id: "done", state: "completed" },
+            { ...task, id: "unbound", threadId: null },
+          ]
+        : [{ ...task, id: "unrelated" }];
+    };
+    const root = thread({ working: true });
+    expect(await stopThreadWork(api, "org", [root, root, thread({ id: "other", channelId: "d", wait: "input" })])).toBe(
+      true,
+    );
+    expect(read).toEqual(["c", "d"]);
+    expect(stopped).toEqual(["org/stop/code", "org/stop/question"]);
+  });
+
+  test("only a confirmed end lets the close proceed, including an answer that raced the stop", async () => {
+    const selected = [thread({ wait: "approval" })];
+    for (const state of ["starting", "working", "disconnected", "waiting", "completed", "failed", "stopped"] as const) {
+      const { api } = stopApi(state);
+      expect(await stopThreadWork(api, "org", selected)).toBe(["completed", "failed", "stopped"].includes(state));
+    }
+    const { api, stopped } = stopApi();
+    api.code.conversationTasks = async () => [{ ...task, state: "starting" }];
+    expect(await stopThreadWork(api, "org", selected)).toBe(false);
+    expect(stopped).toEqual([]);
+  });
+
+  test("a failed lookup, denied stop or unconfirmed agent cancellation prevents closing", async () => {
+    const selected = [thread({ working: true })];
+    const { api } = stopApi();
+    const denied = async () => {
+      throw new Error("refused");
+    };
+    api.code.act = denied;
+    expect(await stopThreadWork(api, "org", selected)).toBe(false);
+    api.code.conversationTasks = denied;
+    expect(await stopThreadWork(api, "org", selected)).toBe(false);
+    api.code.conversationTasks = async () => [];
+    api.agents.activeRuns = async () => [
+      { runId: "run", agentId: "ada", channelId: "c", threadId: "root", status: "running" },
+    ];
+    api.agents.cancelRun = denied;
+    expect(await stopThreadWork(api, "org", selected)).toBe(false);
+    api.agents.activeRuns = async () => null;
+    expect(await stopThreadWork(api, "org", selected)).toBe(false);
+    expect(await stopThreadWork(api, "org", [thread()])).toBe(true);
   });
 
   test("a run at it or one waiting (approval, answer, computer, line) is work that closing asks about", () => {

@@ -1,5 +1,5 @@
-import { afterEach, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { eq, schema, sql } from "@agenteschat/db";
 import { type ModelRequest, systemText } from "@agenteschat/providers";
 import { noteLimitFor, type WidgetHeight, type WidgetSpec } from "@agenteschat/ui/widgets/spec";
 import {
@@ -19,6 +19,8 @@ import {
   listRoutineRuns,
   listRoutines,
   namedTools,
+  operatorRoutines,
+  operatorRunTrace,
   PROMOTE_AFTER,
   PROPOSE_SCRIPT_TOOL,
   queueRoutineRun,
@@ -34,7 +36,17 @@ import {
   updateWidget,
 } from "../src";
 import { scriptWork } from "../src/routine-scripts/guards";
-import { NUMBER_TOLERANCE, ownUpdate, widgetDataDiff, widgetFingerprint } from "../src/routine-scripts/widget";
+import { scriptRepair } from "../src/routine-scripts/repair";
+import { SCRIPT_LIMITS, setScriptSliceMs } from "../src/routine-scripts/sandbox";
+import {
+  NUMBER_TOLERANCE,
+  notesApart,
+  ownUpdate,
+  widgetDataDiff,
+  widgetFingerprint,
+  widgetMismatch,
+} from "../src/routine-scripts/widget";
+import { addRunStep } from "../src/runs";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { notificationsOf, routineRow, routineRunRow } from "./routine-fixtures";
 
@@ -79,12 +91,19 @@ interface Plan {
   recipe?: boolean;
 }
 
+// The slice is wall time a loaded runner's pause can trip; routine-script-sandbox.test.ts tests it.
+beforeAll(() => setScriptSliceMs(SCRIPT_LIMITS.wallMs));
+afterAll(() => setScriptSliceMs());
+
 let f: Fixture;
 let plan: Plan = {};
+/** What the judge answers when asked whether two notes say the same (default: no). */
+let judged: number | undefined;
 afterEach(async () => {
   await f?.close();
   f = undefined as unknown as Fixture;
   plan = {};
+  judged = undefined;
 });
 
 const isWidget = (req: ModelRequest) => (req.tools ?? []).some((t) => t.name === "update_widget");
@@ -100,6 +119,11 @@ const lastTools = () =>
   widgetCalls()
     .at(-1)
     ?.request.tools?.map((t) => t.name) ?? [];
+
+async function scriptCodes(runId: string | null) {
+  const trace = await operatorRunTrace(f.db, runId ?? "", { limit: 100, secret: "fake-operator-secret" });
+  return trace?.steps.map((s) => s.code).filter((code) => code?.startsWith("script."));
+}
 
 type Kind = "rank" | "kpi" | "text";
 
@@ -137,6 +161,7 @@ async function widgetWith(kind: Kind = "rank", extra: { alert?: boolean; allowed
   };
   f = await setup({
     routineScripts: true,
+    judge: (kind, id) => (kind === "routine_script_report" && id === "same" ? judged : undefined),
     toolSources: [
       createWebToolSource({
         resolveHost: async () => ["93.184.216.34"],
@@ -299,6 +324,7 @@ test("asked once its update is done, the agent's script must give that update's 
   expect(told).toContain("unidades");
   expect(told).toContain("(2 left in this run)");
   expect(told).toContain("Trial: It gave the same data as your update.");
+  expect(await scriptCodes(first.run.agentRunId)).toEqual(["script.trial.differs"]);
   expect(await s.script()).toMatchObject({
     status: "shadow",
     agentId: f.agent.id,
@@ -417,6 +443,209 @@ test("an active widget script hands its agent the update it can't make, the read
   expect(lastRead()).toContain("so it was retired and the widget is yours again");
   expect(await s.script()).toMatchObject({ status: "retired", retiredReason: "failing" });
 });
+
+test("one failed read in shadow leaves the cursor and proof alone, and a recovered source can still promote", async () => {
+  const s = await widgetWith();
+  await s.write();
+  expect((await s.fire()).run.script).toMatchObject({ mode: "shadow", verdict: "agreed" });
+  const before = await s.script();
+  s.shop.fail = true;
+  const missed = await s.fire();
+  expect(missed.run.script).toMatchObject({ mode: "shadow", outcome: "error", code: "script.tool" });
+  expect(missed.run.script).not.toHaveProperty("verdict");
+  expect(await scriptCodes(missed.run.agentRunId)).toEqual(["script.shadow.tool"]);
+  expect(missed.updates).toHaveLength(1);
+  expect(missed.updates[0]?.agentRunId).toBe(missed.run.agentRunId);
+  expect(lastRead()).not.toContain(ASKED);
+  expect(await s.script()).toMatchObject({
+    status: "shadow",
+    agreements: 1,
+    failuresInRow: 1,
+    state: before?.state,
+    lastRunAt: before?.lastRunAt,
+  });
+  s.shop.fail = false;
+  for (let i = 1; i < PROMOTE_AFTER; i++) {
+    expect((await s.script())?.status).toBe("shadow");
+    expect((await s.fire()).run.script).toMatchObject({ mode: "shadow", verdict: "agreed" });
+  }
+  expect(await s.script()).toMatchObject({ status: "active", agreements: PROMOTE_AFTER, failuresInRow: 0 });
+  const active = await s.fire();
+  expect(active.turns).toBe(0);
+  expect(active.updates).toHaveLength(1);
+}, 30_000);
+
+test("failed reads in shadow stop at the consecutive failure limit, with only the agent updating", async () => {
+  const s = await widgetWith();
+  await s.write();
+  s.shop.fail = true;
+  for (let i = 0; i < RETIRE_AFTER_FAILURES; i++) {
+    const failed = await s.fire();
+    expect(failed.run.script).toMatchObject({ mode: "shadow", outcome: "error", code: "script.tool" });
+    expect(failed.updates).toHaveLength(1);
+    expect(failed.updates[0]?.agentRunId).toBe(failed.run.agentRunId);
+    expect(lastRead()).not.toContain(ASKED);
+  }
+  expect(await s.script()).toMatchObject({ status: "retired", retiredReason: "failing", agreements: 0 });
+  expect((await s.fire()).run.script).toBeNull();
+  s.shop.fail = false;
+  await aDayLater();
+  await s.write();
+  expect(lastRead()).toContain("a source read failed");
+  expect(await s.script()).toMatchObject({ status: "shadow", agreements: 0, failuresInRow: 0 });
+}, 30_000);
+
+/** Move the invitation, the script versions and their proofs back together without changing the scheduler clock. */
+async function aDayLater() {
+  const ago = sql`interval '25 hours'`;
+  await f.db.update(schema.routines).set({ scriptAskedAt: sql`${schema.routines.scriptAskedAt} - ${ago}` });
+  await f.db.update(routineScripts).set({
+    createdAt: sql`${routineScripts.createdAt} - ${ago}`,
+    retiredAt: sql`${routineScripts.retiredAt} - ${ago}`,
+  });
+  await f.db.update(schema.routineRuns).set({ createdAt: sql`${schema.routineRuns.createdAt} - ${ago}` });
+}
+
+test("one repair after a shadow mismatch uses a fresh trial and starts the proof over", async () => {
+  const s = await widgetWith();
+  await s.write();
+  await s.fire();
+  const version = await s.script();
+  plan = { note: "Líder do dia" };
+  const failed = await s.fire();
+  expect(failed.run.script).toMatchObject({ mode: "shadow", verdict: "disagreed", mismatch: "widget_note" });
+  expect(await scriptCodes(failed.run.agentRunId)).toEqual(["script.shadow.widget_note"]);
+  const listed = await operatorRoutines(f.db, f.org.id, { limit: 10 });
+  expect(listed?.routines.find((r) => r.id === s.routineId)?.script).toMatchObject({
+    status: "retired",
+    agreements: 1,
+    lastAttemptRunId: failed.run.agentRunId,
+    retiredReason: "disagreed",
+  });
+  expect(await s.script()).toMatchObject({ status: "retired", retiredReason: "disagreed" });
+  expect((await s.fire()).turns).toBe(3);
+  await aDayLater();
+  plan.answer = [SCRIPT.replace('unit: "vendas"', 'unit: "vendas", note: "Líder do dia"')];
+  const repair = await s.fire();
+  expect(lastRead()).toContain(ASKED);
+  expect(lastRead()).toContain("the widget note");
+  expect(repair.updates).toHaveLength(1);
+  expect(repair.updates[0]?.agentRunId).toBe(repair.run.agentRunId);
+  expect((await s.script())?.id).not.toBe(version?.id);
+  expect(await s.script()).toMatchObject({ status: "shadow", sourceRunId: repair.run.agentRunId, agreements: 0 });
+  plan.answer = [];
+  for (let i = 0; i < PROMOTE_AFTER; i++) {
+    const proving = await s.fire();
+    expect(proving.run.script).toMatchObject({ mode: "shadow", verdict: "agreed" });
+    expect(proving.updates).toHaveLength(1);
+    expect(lastRead()).not.toContain(ASKED);
+  }
+  const active = await s.fire();
+  expect(active.turns).toBe(0);
+  expect(active.view.spec).toMatchObject({ note: plan.note });
+  expect(await scriptCodes(active.run.agentRunId)).toEqual(["script.active.report"]);
+}, 30_000);
+
+test("a pre-upgrade disagreement gets one offer even if the agent declines it", async () => {
+  const s = await widgetWith();
+  await s.write();
+  plan.note = "Nota da primeira avaliação";
+  const { run } = await s.fire();
+  await f.db
+    .update(schema.routineRuns)
+    .set({ script: sql`${schema.routineRuns.script} - 'mismatch'` })
+    .where(eq(schema.routineRuns.id, run.id));
+  await aDayLater();
+  const refused = await s.fire();
+  expect(lastRead()).toContain(ASKED);
+  expect(lastRead()).toContain("the data differed");
+  expect(lastRead()).not.toContain("the widget note differed");
+  expect((await routineRunRow(f, run.id)).script).toMatchObject({ repairRunId: refused.run.agentRunId });
+  const history = await listRoutineRuns(f.db, f.owner.id, f.org.id, s.routineId);
+  expect(history.find((r) => r.id === run.id)?.script).toEqual({
+    mode: "shadow",
+    outcome: "report",
+    verdict: "disagreed",
+  });
+  await aDayLater();
+  expect((await s.fire()).turns).toBe(3);
+  expect(lastTools()).not.toContain(PROPOSE_SCRIPT_TOOL);
+}, 30_000);
+
+test("a failed replacement cannot start a cycle of early repairs", async () => {
+  const s = await widgetWith();
+  await s.write();
+  plan.note = "Nota de hoje";
+  await s.fire();
+  await aDayLater();
+  plan.answer = [OTHER_UNIT, SCRIPT.replace('unit: "vendas"', 'unit: "vendas", note: "Nota de hoje"')];
+  const repaired = await s.fire();
+  expect(await s.script()).toMatchObject({ status: "shadow", sourceRunId: repaired.run.agentRunId });
+  plan = {};
+  expect((await s.fire()).run.script).toMatchObject({ mismatch: "widget_note", verdict: "disagreed" });
+  await aDayLater();
+  expect((await s.fire()).turns).toBe(3);
+  expect(lastTools()).not.toContain(PROPOSE_SCRIPT_TOOL);
+  expect(await f.db.select().from(routineScripts)).toHaveLength(2);
+}, 30_000);
+
+test("invalid widget data retire immediately, and turning habits off blocks the later repair", async () => {
+  const s = await widgetWith();
+  // A new data shape the script didn't expect, after the successful trial.
+  plan.answer = [SCRIPT.replace("value: v.total", 'value: v.total < 0 ? "n/a" : v.total')];
+  await s.fire();
+  plan = {};
+  s.shop.sales.push({ produto: "Novo", total: -1 });
+  const failed = await s.fire();
+  expect(failed.run.script).toMatchObject({ mode: "shadow", outcome: "error", code: "script.data" });
+  expect(failed.updates).toHaveLength(1);
+  expect(await s.script()).toMatchObject({ status: "retired", retiredReason: "failing", failuresInRow: 1 });
+  await aDayLater();
+  await updateRoutine(s.deps, f.owner.id, f.org.id, s.routineId, { scriptsAllowed: false });
+  await s.fire();
+  expect(lastTools()).not.toContain(PROPOSE_SCRIPT_TOOL);
+  expect(lastRead()).not.toContain(ASKED);
+  expect((await routineRunRow(f, failed.run.id)).script).not.toHaveProperty("repairRunId");
+}, 30_000);
+
+test("only one firing can reserve a repair, for the same widget, agent and organization", async () => {
+  const s = await widgetWith();
+  await s.write();
+  plan.note = "Uma nota";
+  const { run } = await s.fire();
+  await aDayLater();
+  const routine = await routineRow(f, s.routineId);
+  const fingerprint = (await s.script())?.widgetFingerprint ?? "";
+  const now = new Date();
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  const offer = (id: string) => scriptRepair(f.db, routine, fingerprint, id, now, "offer");
+  expect(await scriptRepair(f.db, routine, "changed", first, now, "offer")).toBeNull();
+  expect(
+    await scriptRepair(f.db, { ...routine, agentId: crypto.randomUUID() }, fingerprint, first, now, "offer"),
+  ).toBeNull();
+  expect(
+    await scriptRepair(f.db, { ...routine, orgId: crypto.randomUUID() }, fingerprint, first, now, "offer"),
+  ).toBeNull();
+  expect(await scriptRepair(f.db, routine, fingerprint, first, now, "ask")).toBeNull();
+  if (!run.script) throw new Error("no proof");
+  const proof = run.script;
+  const setProof = (line: schema.RoutineRunScript) =>
+    f.db.update(schema.routineRuns).set({ script: line }).where(eq(schema.routineRuns.id, run.id));
+  // The agent acted on that update: no script mends it.
+  await setProof({ ...proof, mismatch: "agent_action" });
+  await addRunStep(f.db, { orgId: f.org.id, id: run.agentRunId ?? "" }, "tool_call", { name: "create_issue" });
+  expect(await offer(first)).toBeNull();
+  await setProof({ ...proof, mode: "recheck" });
+  expect(await offer(first)).toBeNull();
+  await setProof(proof);
+  const results = await Promise.all([offer(first), offer(second)]);
+  expect(results.filter(Boolean)).toHaveLength(1);
+  const winner = results[0] ? first : second;
+  expect((await routineRunRow(f, run.id)).script?.repairRunId).toBe(winner);
+  expect(await scriptRepair(f.db, routine, fingerprint, winner, now, "ask")).toContain("the widget note");
+  expect(await offer(crypto.randomUUID())).toBeNull();
+}, 30_000);
 
 test("in shadow an update whose data differ from the agent's retires the script, and the question waits", async () => {
   const s = await widgetWith();
@@ -634,6 +863,19 @@ test("data agree when their words and numbers do, whatever the spacing, case or 
     "up: true vs false",
   ]);
   expect(widgetDataDiff({ kind: "kpi" }, { kind: "line" })).toEqual(['kind: "kpi" vs "line"']);
+  expect(widgetMismatch(mine, mine)).toBeUndefined();
+  expect(widgetMismatch(mine, { ...mine, note: undefined })).toBe("widget_note");
+  expect(widgetMismatch(mine, { ...mine, unit: "units" })).toBe("widget_text");
+  expect(widgetMismatch(mine, { ...mine, rows: [] })).toBe("widget_structure");
+  expect(widgetMismatch(mine, { ...mine, rows: [{ label: "Max", value: 31 }] })).toBe("widget_number");
+  // The gravest first, and a text that differs in its numbers alone moved as they did.
+  expect(widgetMismatch(mine, { ...mine, rows: [{ label: "Max", value: 31 }], unit: "units" })).toBe("widget_text");
+  expect(widgetMismatch({ ...mine, note: "30 hoje" }, { ...mine, note: "31 hoje" })).toBe("widget_number");
+  // Two notes are weighed only when nothing else sets the updates apart.
+  expect(notesApart(mine, { ...mine, note: "Neste dia" })).toEqual({ mine: "Hoje", theirs: "Neste dia" });
+  expect(notesApart(mine, { ...mine, note: "Neste dia", unit: "units" })).toBeNull();
+  expect(notesApart(mine, { ...mine, note: undefined })).toBeNull();
+  expect(notesApart(mine, mine)).toBeNull();
 });
 
 test("a lost acknowledgment after a widget commit cannot replay the update or call the agent", async () => {
@@ -797,4 +1039,81 @@ test("bulk reassignment retires a widget habit and lets the new agent propose it
   expect(await routineRow(f, s.routineId)).toMatchObject({ agentId: other.id, scriptAskedAt: null });
   expect((await s.fire()).run.script).toBeNull();
   expect(lastRead()).toContain(ASKED);
+}, 30_000);
+
+test("a note that says the same in other words agrees, in the trial and beside the agent; one that doesn't, no", async () => {
+  const s = await widgetWith();
+  const noted = SCRIPT.replace('unit: "vendas"', 'unit: "vendas", note: "Max vende mais"');
+  judged = 0.9;
+  plan = { note: "O Max lidera as vendas", answer: [noted] };
+  await s.fire();
+  expect(await s.script()).toMatchObject({ status: "shadow" });
+  plan = { note: "O Max está na frente" };
+  expect((await s.fire()).run.script).toMatchObject({ mode: "shadow", verdict: "agreed" });
+  expect(await s.script()).toMatchObject({ agreements: 1 });
+  judged = 0.1;
+  plan = { note: "O Mini parou de vender" };
+  expect((await s.fire()).run.script).toMatchObject({ verdict: "disagreed", mismatch: "widget_note" });
+  expect(await s.script()).toMatchObject({ status: "retired", retiredReason: "disagreed" });
+}, 30_000);
+
+test("a number that moved between the two reads starts the proof over; one that differs three times ends it", async () => {
+  const s = await widgetWith();
+  await s.write();
+  await s.fire();
+  expect(await s.script()).toMatchObject({ status: "shadow", agreements: 1 });
+  /** A sale comes in between the script's read and its agent's. */
+  const selling = () => {
+    let reads = 0;
+    s.shop.during = async () => {
+      if (++reads === 2) s.shop.sales = s.shop.sales.map((v) => ({ ...v, total: v.total + 1 }));
+    };
+  };
+  selling();
+  const moved = await s.fire();
+  expect(moved.run.script).toMatchObject({ mode: "shadow", verdict: "disagreed", mismatch: "widget_number" });
+  expect(moved.updates).toHaveLength(1);
+  expect(await s.script()).toMatchObject({ status: "shadow", agreements: 0, failuresInRow: 1 });
+  s.shop.during = undefined;
+  await s.fire();
+  expect(await s.script()).toMatchObject({ status: "shadow", agreements: 1, failuresInRow: 0 });
+  for (let i = 1; i <= RETIRE_AFTER_FAILURES; i++) {
+    selling();
+    await s.fire();
+  }
+  expect(await s.script()).toMatchObject({ status: "retired", retiredReason: "disagreed" });
+}, 60_000);
+
+test("a script the older rule retired without comparing it is asked for again, a replacement or not", async () => {
+  const s = await widgetWith();
+  await s.write();
+  // As production left it: retired for a command of its agent's computer, a version before it retired days ago too.
+  const { run } = await s.fire();
+  const script = await s.script();
+  if (!run.script || !script) throw new Error("no proof");
+  await f.db.insert(routineScripts).values({
+    ...script,
+    id: crypto.randomUUID(),
+    status: "retired",
+    retiredReason: "failing",
+    retiredAt: new Date(script.createdAt.getTime() - DAY),
+    createdAt: new Date(script.createdAt.getTime() - 2 * DAY),
+  });
+  await f.db
+    .update(routineScripts)
+    .set({ status: "retired", retiredReason: "disagreed", retiredAt: new Date(), agreements: 0 })
+    .where(eq(routineScripts.id, script.id));
+  await f.db
+    .update(schema.routineRuns)
+    .set({ script: { ...run.script, verdict: "disagreed", mismatch: "agent_action" } })
+    .where(eq(schema.routineRuns.id, run.id));
+  await addRunStep(f.db, { orgId: f.org.id, id: run.agentRunId ?? "" }, "context", {
+    cliTool: { name: "Bash", verb: "run" },
+  });
+  await aDayLater();
+  plan = { answer: [SCRIPT] };
+  await s.fire();
+  expect(lastRead()).toContain(ASKED);
+  expect(lastRead()).toContain("its result was never compared with yours");
+  expect(await s.script()).toMatchObject({ status: "shadow", agreements: 0 });
 }, 30_000);

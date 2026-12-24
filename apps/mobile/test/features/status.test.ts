@@ -3,6 +3,7 @@ import type { AgentPresence, AgentStatus } from "@agenteschat/client";
 import { agentPresenceShown, agentWhyKey, STATUS_SUGGESTIONS, statusEndNote } from "@agenteschat/client/lib/presence";
 import {
   availabilityOf,
+  dmAgentLine,
   draftOf,
   inputOf,
   isSuggestion,
@@ -10,6 +11,7 @@ import {
   personLine,
   STATUS_EMOJIS,
   untilOf,
+  wordsOf,
 } from "../../src/features/status/logic";
 import { translator } from "./fixtures";
 
@@ -81,6 +83,53 @@ describe("the Status screen's draft (ADR 0084)", () => {
 });
 
 describe("how a status reads in a row, a pill and a profile", () => {
+  test("a DM names the waiting task once, and keeps other people's or multiple waits distinct", async () => {
+    const t = await translator("pt-BR");
+    const status = {
+      by: "auto",
+      text: null,
+      kind: "work",
+      subject: "A capa",
+      emoji: null,
+      until: null,
+      wait: "answer",
+    } as const;
+    const line = { icon: null, text: "Aguardando uma resposta" };
+    const face = "Aguardando você";
+    expect(wordsOf(dmAgentLine(t, "waiting", face, line, status))).toBe("Aguardando você · A capa");
+    expect(dmAgentLine(t, "waiting", face, line, { ...status, wait: "approval", subject: null })).toBe(face);
+    expect(wordsOf(dmAgentLine(t, "working", "Trabalhando", line, status))).toContain(line.text);
+    expect(wordsOf(dmAgentLine(t, "waiting", face, line, { ...status, count: 2 }))).toContain(line.text);
+  });
+
+  test("a live DM work gets room for its name after the working badge", async () => {
+    const t = await translator("pt-BR");
+    const job = { by: "auto", text: null, kind: "work", subject: "Os créditos", emoji: null, until: null } as const;
+    const line = { icon: "bolt", text: "Trabalhando há 1 min: Os créditos" } as const;
+    const show = (status: typeof job | null) => dmAgentLine(t, "working", "Trabalhando", line, status);
+    expect(show(job)).toEqual({ lead: "Trabalhando · ", icon: "bolt", text: "Os créditos" });
+    expect(dmAgentLine(t, "working", "Trabalhando", line, { ...job, subject: null })).toBe("Trabalhando");
+    expect(wordsOf(dmAgentLine(t, "working", "Trabalhando", line, { ...job, count: 2 }))).toContain(line.text);
+    expect(wordsOf(dmAgentLine(t, "working", "Trabalhando", line, { ...job, wait: "computer" }))).toContain(line.text);
+    const custom = { ...line, text: "Conferindo o áudio" };
+    expect(wordsOf(dmAgentLine(t, "working", "Trabalhando", custom, { ...job, text: custom.text }))).toContain(
+      custom.text,
+    );
+    expect(wordsOf(show(null))).toContain(line.text);
+  });
+
+  test("two private jobs in a narrow DM show the count without a second sentence", async () => {
+    const t = await translator("pt-BR");
+    const jobs = { by: "auto", kind: "work", count: 2, text: null, subject: null, emoji: null, until: null } as const;
+    const line = { icon: "bolt", text: "Em 2 trabalhos em segundo plano" } as const;
+    expect(wordsOf(dmAgentLine(t, "waiting", "Esperando você", line, jobs))).toBe("Esperando você · 2 tarefas");
+    expect(wordsOf(dmAgentLine(t, "working", "Trabalhando", line, jobs))).toBe("Trabalhando · 2 tarefas");
+    const named = { ...line, text: "Conferindo as imagens" };
+    expect(wordsOf(dmAgentLine(t, "working", "Trabalhando", named, { ...jobs, text: named.text }))).toContain(
+      named.text,
+    );
+  });
+
   test("the line under a status: with no end, only its owner reads Até você mudar", async () => {
     const t = await translator("pt-BR");
     expect(statusEndNote(t, "pt-BR", null, true)).toBe("Até você mudar");

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type net from "node:net";
 import path from "node:path";
-import { type AgentScope, STREAM_CLOSE } from "@agenteschat/adapters/machine-protocol";
+import { type AgentScope, STREAM_CLOSE, STREAM_LIMITS } from "@agenteschat/adapters/machine-protocol";
 import { connectVnc, openDesktopStream, serveNone, vncAuthResponse } from "../../runner/rfb";
 import {
   desktopOn,
@@ -142,7 +142,7 @@ test("a watcher: RFB 3.8 with security None, its ClientInit passed on as shared,
   const { desktops, holds } = desktopOn(x.socketPath);
   const data = memoryDataSocket();
   await openDesktopStream(desktops, dev, "watch", async () => data.socket);
-  expect(holds).toEqual({ taken: 1, released: 0 });
+  expect(holds).toEqual({ taken: 1, released: 0, as: [undefined] });
   const init = await viewerHandshake(data, 0);
   expect(init.readUInt16BE(0)).toBe(1280);
   expect(init.readUInt16BE(2)).toBe(800);
@@ -179,7 +179,7 @@ test("the server's switch, in place: the old login goes with nothing more of it 
   const x = await fakeXvnc();
   const { desktops, holds } = desktopOn(x.socketPath);
   const data = memoryDataSocket();
-  await openDesktopStream(desktops, dev, "watch", async () => data.socket);
+  await openDesktopStream(desktops, dev, "watch", async () => data.socket, undefined, true);
   await viewerHandshake(data);
   const pointer = Uint8Array.of(5, 0, 0, 100, 0, 120);
   data.send(pointer);
@@ -215,7 +215,8 @@ test("the server's switch, in place: the old login goes with nothing more of it 
   await waitFor(() => (x.logins[2]?.got.length ?? 0) >= 6);
   expect(x.desktop.pointer).toEqual([100, 120]);
   expect(data.closed).toBeNull();
-  expect(holds).toEqual({ taken: 1, released: 0 });
+  // Still one viewer, held as what it does now: a call's tile, but not while its person is in control.
+  expect(holds).toEqual({ taken: 3, released: 2, as: ["call", "control", "call"] });
 });
 
 test("a switch the computer can't take now (control on a paused computer) closes the stream with 1011: the viewer opens it again", async () => {
@@ -302,7 +303,9 @@ test("refused: a desktop that isn't running, one with as many viewers as it take
     await errorCode(() => openDesktopStream(off.desktops, dev, "watch", async () => memoryDataSocket().socket)),
   ).toBe("desktop_off");
   const on = desktopOn(x.socketPath);
-  for (let i = 0; i < 4; i++) await openDesktopStream(on.desktops, dev, "watch", async () => memoryDataSocket().socket);
+  for (let i = 0; i < STREAM_LIMITS.viewersPerDesktop; i++) {
+    await openDesktopStream(on.desktops, dev, "watch", async () => memoryDataSocket().socket);
+  }
   expect(
     await errorCode(() => openDesktopStream(on.desktops, dev, "watch", async () => memoryDataSocket().socket)),
   ).toBe("too_many_streams");
@@ -312,7 +315,7 @@ test("refused: a desktop that isn't running, one with as many viewers as it take
     throw new Error("no data socket");
   });
   await expect(failing).rejects.toThrow("no data socket");
-  expect(lone.holds).toEqual({ taken: 1, released: 1 });
+  expect(lone.holds).toEqual({ taken: 1, released: 1, as: ["control"] });
   const last = x.logins.at(-1)?.socket as net.Socket;
   await waitFor(() => last.destroyed);
 });

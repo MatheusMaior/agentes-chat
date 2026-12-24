@@ -1,0 +1,45 @@
+.coding-entry {
+  /* The app tile has its own size, independent of the surrounding message's avatar. */
+  --name-face: var(--space-6);
+  max-width: min(100%, var(--msg-card-w));
+  overflow-wrap: anywhere;
+}
+
+.thread-line.coding-thread-line {
+  gap: var(--space-1);
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--ink2);
+  font-weight: 550;
+}
+/* The pressed and hover backgrounds start at the bubble's edge. Keep the app mark
+   aligned with the words inside the bubble, including when the label wraps. */
+[data-look="bubbles"] .coding-thread-line {
+  margin-inline-start: 0;
+  padding-inline: var(--bubble-x);
+  min-height: var(--control-h-sm);
+  border-radius: var(--control-r-sm);
+}
+.coding-thread-line > :first-child {
+  margin-inline-end: var(--space-1);
+}
+.coding-entry__link[data-tone="attention"] {
+  color: var(--attention);
+}
+.coding-entry__link[data-tone="danger"] {
+  color: var(--danger);
+}
+.coding-thread-line svg,
+.coding-forwarded svg {
+  flex: none;
+}
+.coding-forwarded {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-block-end: var(--space-1);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--muted);
+}

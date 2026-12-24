@@ -1,4 +1,5 @@
 import type { PeopleUsage, PersonUsage, UsageOutlook, UsageOverview } from "@agenteschat/client";
+import { keys } from "@agenteschat/client";
 import {
   capitalize,
   formatMonth,
@@ -12,6 +13,33 @@ import { burnValue, type OverviewDay } from "@agenteschat/client/lib/usage-overv
 import { colorTones } from "@agenteschat/ui/sky/chart";
 import type { TFunction } from "i18next";
 import { type AgentColor, isSafeId } from "../shared/logic";
+
+/** IA e uso's tabs, as the web's: the AIs there are, what each agent thinks with, how much was used, and by whom. */
+export type AiUsageTab = "accounts" | "agents" | "usage" | "people";
+
+/** The tab `/usage` opens on by its `view`: how much was used, unless it names the agents or the people. */
+export const usageTabOf = (view: string | undefined): AiUsageTab =>
+  view === "agents" || view === "people" ? view : "usage";
+
+/** What a pull on a tab reads again: its queries' keys, each with every query under it. */
+export function tabKeys(tab: AiUsageTab, orgId: string, meId: string) {
+  switch (tab) {
+    case "accounts":
+      return [
+        keys.aiAccounts(orgId),
+        keys.credentials(orgId),
+        keys.planUsage(orgId),
+        keys.agents(orgId),
+        keys.settings(orgId),
+      ];
+    case "agents":
+      return [keys.agents(orgId), keys.aiAccounts(orgId), keys.credentials(orgId)];
+    case "usage":
+      return [keys.planUsage(orgId), keys.composioUsage(orgId), keys.usageReport(orgId)];
+    case "people":
+      return [keys.peopleUsage(orgId), keys.personUsage(orgId, meId)];
+  }
+}
 
 /** Give figures their own line when the chart's period picker also needs a line of its own. */
 export const compactUsage = (width: number, fontScale: number) => width < 360 * fontScale;

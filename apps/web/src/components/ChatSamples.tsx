@@ -1,6 +1,8 @@
 import type { ChatStyle, ChatTextSize } from "@agenteschat/client/lib/chat-look";
+import { formatTime } from "@agenteschat/client/lib/format";
 import { type AgentColor, Avatar, cx, Message, MessageText } from "@agenteschat/ui";
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import "./chat-samples.css";
@@ -16,7 +18,6 @@ export const SAMPLE_AGENT = { color: "green" as AgentColor, name: "Ada" };
 export interface SampleLine {
   who: "me" | "agent";
   text: string;
-  time: string;
   /** Its place in its author's run. */
   run?: "solo" | "start" | "mid" | "end";
 }
@@ -30,7 +31,10 @@ export function SampleRows({
   children?: (line: SampleLine, row: ReactNode) => ReactNode;
 }) {
   const { me } = useOrg();
-  return lines.map((line) => {
+  const { i18n } = useTranslation();
+  return lines.map((line, i) => {
+    // A minute apart from 2:30 PM, in the reader's clock as the conversation writes it.
+    const time = formatTime(i18n.language, new Date(2026, 0, 5, 14, 30 + i).toISOString());
     const agent = line.who === "agent";
     const run = line.run ?? "solo";
     const row = (
@@ -48,7 +52,8 @@ export function SampleRows({
           )
         }
         author={agent ? SAMPLE_AGENT.name : me.user.name}
-        time={line.time}
+        time={time}
+        timeText={time}
       >
         <MessageText>
           <div className="md md--message">

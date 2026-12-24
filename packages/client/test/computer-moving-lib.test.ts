@@ -116,16 +116,20 @@ test("a restart says so with about when it is back, everywhere it would say offl
   expect(maintenanceShort(t, restart)).toBe("Restarting");
   expect(maintenanceLine(t, restart, NOW)).toBe("Restarting… back in about 2 min");
   expect(maintenanceNamed(t, restart, "Acme's computer", NOW)).toBe("Acme's computer: Restarting… back in about 2 min");
-  expect(maintenanceDetails(t, "en", restart, NOW)).toEqual([
-    "It stopped answering, so we restarted it automatically.",
-    "Since 2:06 PM",
-    "Expected back around 2:12 PM",
-    "Messages to its agents wait and go on by themselves when it's back.",
+  expect(maintenanceDetails(t, restart, NOW)).toEqual([
+    "The computer stopped answering and is restarting, agents wait and go on by themselves when it's back",
+    "ETA: 2 min",
   ]);
+  expect(maintenanceDetails(t, { ...restart, kind: "updating", detail: null }, NOW)).toEqual([
+    "The computer is currently updating, agents wait and go on by themselves when it's back",
+    "ETA: 2 min",
+  ]);
+  // No estimate: no ETA line.
+  expect(maintenanceDetails(t, { ...restart, eta: null }, NOW)).toHaveLength(1);
   // Past its time: never a time already gone.
   const late = new Date("2026-11-20T14:15:00.000Z");
   expect(maintenanceLine(t, restart, late)).toBe("Restarting… taking a little longer than expected");
-  expect(maintenanceDetails(t, "en", restart, late)).not.toContain("Expected back around 2:12 PM");
+  expect(maintenanceDetails(t, restart, late).at(-1)).toBe("Taking a little longer than expected");
 
   const s = { kind: "moving", since: restart.since, maintenance: restart } as const;
   expect(statusPill(t, s)).toBe("Restarting");
@@ -150,9 +154,14 @@ test("a move's copy while it works: it may be slower, never away; other kinds an
   expect(statusSentence(t, "en", { kind: "ready" }, { now: NOW, maintenance: copying })).toBe(
     "Copying to a new server… it may be slower for about 40 min",
   );
-  expect(maintenanceDetails(t, "en", copying, NOW).at(-1)).toBe("Its agents keep working meanwhile.");
+  expect(maintenanceDetails(t, copying, NOW)).toEqual([
+    "The computer is currently being copied to a new server, agents keep working meanwhile",
+    "ETA: 40 min",
+  ]);
   // Gone mid-copy: its tip says a move, never "while it works".
-  expect(maintenanceDetails(t, "en", { ...copying, away: true }, NOW)[0]).toBe("We're moving it to a new server.");
+  expect(maintenanceDetails(t, { ...copying, away: true }, NOW)[0]).toBe(
+    "The computer is currently moving to a new server, agents wait and go on by themselves when it's back",
+  );
   for (const [kind, short] of [
     ["updating", "Updating"],
     ["converting", "Upgrading disk"],
@@ -178,10 +187,10 @@ test("any computer just gone reads reconnecting, back by itself, never offline",
   const s = { kind: "moving", since: m.since, maintenance: m } as const;
   expect(statusPill(t, s)).toBe("Reconnecting");
   expect(statusSentence(t, "en", s, { now })).toBe("Reconnecting… back in about 1 min");
-  expect(maintenanceDetails(t, "en", m, now)[0]).toBe("Its connection dropped for a moment. It comes back by itself.");
-  expect(maintenanceDetails(t, "en", m, now).at(-1)).toBe(
-    "Messages to its agents wait and go on by themselves when it's back.",
-  );
+  expect(maintenanceDetails(t, m, now)).toEqual([
+    "The computer is currently reconnecting, agents wait and go on by themselves when it's back",
+    "ETA: 1 min",
+  ]);
   expect(maintenanceNamed(t, m, "Sam's MacBook", now)).toBe("Sam's MacBook: Reconnecting… back in about 1 min");
   expect(entryState({ ...facts(false), machine: { ...away, maintenance: m } })).toMatchObject({ kind: "moving" });
   // The agent's computer picker: its word, not "paused" (the dimmed portrait's state) nor "offline".

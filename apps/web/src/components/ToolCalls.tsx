@@ -30,6 +30,7 @@ import {
   savedOneLine,
   type ToolItem,
   type ToolLine,
+  type ToolsCapped,
   toolApps,
   toolCalls,
   toolItemsLive,
@@ -37,6 +38,7 @@ import {
   toolLineHint,
   toolNow,
   toolPhrase,
+  toolsCappedLine,
   toolWhy,
   type Work,
   workApps,
@@ -55,6 +57,7 @@ import {
   type ToolBlockItem,
   type ToolBlockLine,
 } from "@agenteschat/ui";
+import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -346,9 +349,43 @@ export function LiveTools({
   );
 }
 
-/** The agent's own MCP servers the run left out, a note each. */
-const leftOutNotes = (t: TFunction, work: Work): ToolBlockItem[] =>
-  work.leftOut.map((l) => ({ kind: "note", key: `left-out-${l.name}`, node: leftOutLine(t, l) }));
+/** The agent's own MCP servers the run left out, a note each; then its tools cut to what its AI takes, if they were. */
+const leftOutNotes = (t: TFunction, work: Work, agentId?: string): ToolBlockItem[] => [
+  ...work.leftOut.map((l): ToolBlockItem => ({ kind: "note", key: `left-out-${l.name}`, node: leftOutLine(t, l) })),
+  ...(work.toolsCapped
+    ? [
+        {
+          kind: "note" as const,
+          key: "tools-capped",
+          node: <ToolsCappedNote capped={work.toolsCapped} agentId={agentId} />,
+        },
+      ]
+    : []),
+];
+
+/** Why the agent looked tools up (`toolsCappedLine`), and where its tools are chosen. */
+function ToolsCappedNote({ capped, agentId }: { capped: ToolsCapped; agentId?: string }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  return (
+    <span>
+      {toolsCappedLine(t, capped)}
+      {agentId && (
+        <>
+          {" "}
+          <Link
+            className="ac-link"
+            to="/org/$orgId/agents/$agentId"
+            params={{ orgId: org.id, agentId }}
+            search={{ tab: "access" }}
+          >
+            {t("chat.work.toolsCapped.choose")}
+          </Link>
+        </>
+      )}
+    </span>
+  );
+}
 
 /**
  * A task's steps in the task manager's panel (ADR 0128): the same block and lines as a reply's, open, from the task's
@@ -380,7 +417,7 @@ export function TaskStepsBlock({
   const toolItems = useBlockItems(items);
   const blockItems = [...leftOutNotes(t, work), ...toolItems];
   const calls = toolCalls(items);
-  if (calls === 0 && work.leftOut.length === 0) return null;
+  if (calls === 0 && work.leftOut.length === 0 && !work.toolsCapped) return null;
   const now = toolNow(items);
   const total = items.reduce((n, i) => n + (i.kind === "call" ? (i.line.ms ?? 0) : 0), 0);
   const head =
@@ -453,7 +490,7 @@ export function SavedTools({
   // It went on with another account, or left out some of its agent's own MCP servers: said here, never in the chat.
   const blockItems: ToolBlockItem[] = [
     ...(switched ? [{ kind: "note" as const, key: "account", node: <AccountSwitchLine move={switched} /> }] : []),
-    ...(work ? leftOutNotes(t, work) : []),
+    ...(work ? leftOutNotes(t, work, run.data?.run?.agentId) : []),
     ...toolItems,
   ];
   // Nothing more to show than the message does: no tools (lookups and reactions aren't counted), or only the ones

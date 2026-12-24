@@ -1,3 +1,4 @@
+import { maintenanceOf } from "@agenteschat/client/lib/computer-maintenance";
 import { outageKey } from "@agenteschat/client/lib/outages";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -26,7 +27,9 @@ export const openSwitchComputer = (machineId: string) => router.push(`/switch-co
 export function OutageNotices() {
   const { outages, data } = useMachineOutages();
   const { dismissed, dismiss } = useDismissedOutages(outages, Boolean(data));
-  const shown = outages.filter((o) => !dismissed.includes(outageKey(o)));
+  // Work we do on a computer (an update, a restart, a move) has no notice, as on the web: it comes back by itself, and
+  // its agents' rows and held tasks already say they wait for it.
+  const shown = outages.filter((o) => !maintenanceOf(o) && !dismissed.includes(outageKey(o)));
   if (shown.length === 0) return null;
   return (
     <View style={styles.list}>

@@ -16,9 +16,21 @@ import {
   type WidgetKind,
   type WidgetSpec,
 } from "@agenteschat/client";
-import type { AgentColorName } from "@agenteschat/ui/agent/engine";
+import type { AgentColorName, SkyPair } from "@agenteschat/ui/agent/engine";
 import { chartAreaTones, chartInk } from "@agenteschat/ui/sky/chart";
 import { bayerAt, parseColor } from "@agenteschat/ui/sky/math";
+import type { CustomAction, CustomButton, CustomWidgetSpec } from "@agenteschat/ui/widgets/custom";
+import {
+  figurePieces,
+  type GroundTones,
+  groundTones,
+  isDarkGround,
+  restTone,
+  WIDGET_GROUNDS,
+  type WidgetGround,
+  type WidgetLook,
+  type WidgetVoice,
+} from "@agenteschat/ui/widgets/look";
 import {
   defaultSize,
   type ExampleWords,
@@ -75,10 +87,16 @@ export function dashboardWaitingCard(
  * A widget's two tones from its agent's color, the same as the web's widgets and the chat's charts: the clean stroke
  * in the deep tone (its light one on a dark page) and the dither fill in the area's near tone.
  */
-export function widgetTones(color: string, dark: boolean): { stroke: string; fill: string } {
-  const c = color as AgentColorName;
+export function widgetTones(color: WidgetTone | string, dark: boolean): { stroke: string; fill: string } {
+  const c = color as WidgetTone;
   return { stroke: chartInk(c, dark), fill: chartAreaTones(c, dark)[0] };
 }
+
+/**
+ * A widget's tone: its agent's color, or the pair a look gives its charts, drawn as is (ADR 0324: its ground's accent
+ * once lit, the tone it keeps at rest on a board).
+ */
+export type WidgetTone = AgentColorName | SkyPair;
 
 /** Points per dither cell in a widget's fill: the 1px Bayer tile, as the web's (ADR 0135 §22). */
 export const WIDGET_CELL = 1;
@@ -375,6 +393,12 @@ export function exampleWordsOf(say: (key: string) => string): ExampleWords {
     statusSlow: say("mobile.dashboards.example.statusSlow"),
     funnel: [1, 2, 3, 4].map((i) => say(`mobile.dashboards.example.funnel${i}`)) as [string, string, string, string],
     share: [1, 2, 3, 4].map((i) => say(`mobile.dashboards.example.share${i}`)) as [string, string, string, string],
+    // The custom kind's count: its unit, its caption (`{record}` is the spec's own, filled by the card) and its button.
+    custom: [
+      say("mobile.dashboards.example.customUnit"),
+      say("mobile.dashboards.example.customCaption"),
+      say("mobile.dashboards.example.customButton"),
+    ],
   };
 }
 
@@ -621,6 +645,33 @@ export function mixHex(a: string, b: string, share: number): string {
     .join("")}`;
 }
 
+/** A refresh notice takes the agent's line. A new run or failure supersedes an older missed run. */
+export function widgetHasNotice(widget: Pick<Widget, "status" | "lastRun">, waits: boolean): boolean {
+  return waits || (widget.status === "ok" && Boolean(widget.lastRun));
+}
+
+/** Keep the agent by the board title. A refresh notice still needs room below the trend for its reason. */
+export function widgetAgentLayout({
+  showAgent,
+  byTitle,
+  hasLook,
+  waiting,
+  speaking,
+}: {
+  showAgent: boolean;
+  byTitle: boolean;
+  hasLook: boolean;
+  waiting: boolean;
+  speaking: boolean;
+}) {
+  const anchored = showAgent && byTitle;
+  return {
+    anchored,
+    rests: showAgent && !speaking && (waiting || (!anchored && !hasLook)),
+    trendLast: !showAgent || speaking || (anchored && !waiting),
+  };
+}
+
 /**
  * The series a card draws edge to edge along its bottom: a number's trend, a line on the home's strip (`compact`: its
  * last value and note stand above it), or a line with no note on a board (no axis to keep inside the padding). Null
@@ -708,4 +759,124 @@ export function agentsMatching<T extends { name: string; role?: string | null }>
   const q = foldWords(query);
   if (!q) return [...agents];
   return agents.filter((a) => foldWords(a.name).includes(q) || foldWords(a.role ?? "").includes(q));
+}
+
+// ── A widget's look (ADR 0324) ───────────────────────────────────────────────
+
+/**
+ * What a look gives the card now (ADR 0324 §3), as the web's card reads it: its ground's tones in the reader's theme,
+ * whether what is drawn on it draws as on a dark card, and its charts' tone, the ground's accent once lit and the tone
+ * it keeps on the standard card at rest.
+ */
+export function lookShade(
+  look: WidgetLook,
+  lit: boolean,
+  dark: boolean,
+): { tones: GroundTones; dark: boolean; chart: SkyPair } {
+  const tones = groundTones(look.ground, dark);
+  const chart = lit ? tones.accent : restTone(look.ground, dark);
+  return { tones, dark: lit ? isDarkGround(look.ground, dark) : dark, chart: [chart, chart] };
+}
+
+/**
+ * The app's colors on a lit ground (ADR 0324 §1), as the web's lit card remaps the kit's: the ground under everything,
+ * its ink and muted words, its lines, its plates, the status pair, and its main button's fill and words (`go`).
+ */
+export function lookColors<C extends object>(base: C, t: GroundTones): C {
+  return {
+    ...base,
+    bg: t.ground,
+    raised: t.ground,
+    raised2: t.ground,
+    surface: t.ground,
+    surfaceRaised: t.ground,
+    ink: t.ink,
+    ink2: t.ink,
+    muted: t.muted,
+    faint: t.muted,
+    inkMuted: t.muted,
+    label2: t.muted,
+    label3: t.muted,
+    line: t.line,
+    line2: t.line,
+    lineStrong: t.line,
+    separator: t.line,
+    outline: t.line,
+    plate: t.plate,
+    plateSoft: t.plate,
+    sunken: t.plate,
+    surfaceSunken: t.plate,
+    // Secondary actions share the speech bubble’s tint.
+    tonal: mixHex(t.ink, t.ground, 0.11),
+    chip: t.plate,
+    ok: t.good,
+    success: t.good,
+    warn: t.bad,
+    danger: t.bad,
+    action: t.go,
+    onAction: t.goInk,
+  };
+}
+
+/**
+ * A large number in the dots voice: Doto's own comma reads as a cross at its weight, so every separator is its round
+ * dot, as the web draws them (`figurePieces`); a screen reader still hears the number as written.
+ */
+export const dotsFigure = (text: string): string =>
+  figurePieces(text)
+    .map((piece) => (piece.sep ? "." : piece.text))
+    .join("");
+
+/** A look as the picker offers it: Standard (no look of its own) or a ground. */
+export type LookChoice = WidgetGround | "standard";
+
+/**
+ * The look picker's choices in rows of `columns` (ADR 0324 §1): Standard first, then the grounds, the last row filled
+ * with empty places so its swatches keep the others' width.
+ */
+export function lookChoices(columns: number): (LookChoice | null)[][] {
+  const all: LookChoice[] = ["standard", ...WIDGET_GROUNDS];
+  const rows: (LookChoice | null)[][] = [];
+  for (let i = 0; i < all.length; i += columns) {
+    const row: (LookChoice | null)[] = all.slice(i, i + columns);
+    while (row.length < columns) row.push(null);
+    rows.push(row);
+  }
+  return rows;
+}
+
+/**
+ * The picker's names of the types not taken step back to a quieter ink, but Doto's dots are sparse at a label's size:
+ * the dots name not taken stays in full ink, so its dots weigh what the other names' solid strokes do. The chosen one
+ * and a turned-off row keep the row's own colours.
+ */
+export const voiceNameInFullInk = (voice: WidgetVoice, chosen: WidgetVoice, disabled: boolean): boolean =>
+  voice === "dots" && voice !== chosen && !disabled;
+
+/** Whether a custom widget draws its warning tape along its card's foot (ADR 0324 §4). */
+export const hasTape = (spec: WidgetSpec | null | undefined): boolean =>
+  spec?.kind === "custom" && spec.parts.some((part) => part.type === "tape");
+
+/**
+ * A custom widget's buttons this person can carry out here, each with its place in the widget's own list (what a press
+ * names): one they can't (`can` says no) isn't drawn (ADR 0324 §5).
+ */
+export function shownButtons(
+  spec: CustomWidgetSpec,
+  can?: (action: CustomAction) => boolean,
+): { button: CustomButton; index: number }[] {
+  return (spec.buttons ?? [])
+    .map((button, index) => ({ button, index }))
+    .filter(({ button }) => can?.(button.action) !== false);
+}
+
+/** A tape's stripes, 7 wide every 14 and slanting as the web's, as SVG path data over a `width` × `height` band. */
+export function tapeStripes(width: number, height: number): string {
+  if (width <= 0 || height <= 0) return "";
+  const ink = 7 * Math.SQRT2;
+  const period = 14 * Math.SQRT2;
+  const d: string[] = [];
+  for (let x = -height; x < width; x += period)
+    d.push(`M${n2(x)} ${height}L${n2(x + ink)} ${height}L${n2(x + ink + height)} 0L${n2(x + height)} 0Z`);
+  return d.join("");
 }

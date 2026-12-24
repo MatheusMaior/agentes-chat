@@ -1,5 +1,6 @@
 import type { AuthConfig, StartChoice } from "@agenteschat/client";
 import { startPlace } from "@agenteschat/client/lib/home";
+import { tooLongToSend } from "@agenteschat/client/lib/message-length";
 
 /**
  * Você's work rows, account form, photo uploads and workspace navigation.
@@ -193,3 +194,43 @@ export function workspacesBeyond(
 
 /** Affiliates shows only where the server has a referral service (ADR 0192). */
 export const offersReferrals = (server: AuthConfig | undefined) => Boolean(server?.referralsUrl);
+
+/** A row of Você's Help, in its order. */
+export type HelpRow = "contact" | "docs" | "feedback" | "news";
+
+/** Help on Você: Contact us and Send feedback only where the server has a support chat and takes feedback. */
+export const helpRows = (server: AuthConfig | undefined): HelpRow[] => [
+  ...(server?.supportChat ? (["contact"] as const) : []),
+  "docs",
+  ...(server?.feedback ? (["feedback"] as const) : []),
+  "news",
+];
+
+/**
+ * What a feedback from the phone tells whoever reads the email, as the web's form does (`deviceFacts`): labels in plain
+ * English, never shown on screen, empty values left out.
+ */
+export function phoneFeedbackFacts(phone: {
+  app: string;
+  os: string;
+  language: string;
+  theme: string;
+  zone: string;
+}): [string, string][] {
+  const facts: [string, string][] = [
+    ["App", phone.app],
+    ["System", phone.os],
+    ["Language", phone.language],
+    ["Theme", phone.theme],
+    ["Time zone", phone.zone],
+    ["Local time", new Date().toISOString()],
+  ];
+  return facts.filter(([, v]) => v !== "");
+}
+
+/** As the server takes a feedback (`FEEDBACK_MAX` in packages/engine/src/feedback.ts). */
+export const FEEDBACK_MAX = 4000;
+
+/** The feedback form sends only words within the limit, and never again while one is on its way. */
+export const feedbackReady = (text: string, sending: boolean) =>
+  text.trim() !== "" && !tooLongToSend(text, FEEDBACK_MAX) && !sending;

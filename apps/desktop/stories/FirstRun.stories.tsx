@@ -102,6 +102,9 @@ export const SettingUp: StoryObj = first("setup", "&hold=start", { ...stepped, c
 export const SetupFailed: StoryObj = first("setup", "&fail=database", stepped);
 export const ComputerFailed: StoryObj = first("setup", "&fail=computer", { play: () => quiet(5000) });
 
+/** Another app's database in the data folder: Quit, or a new database in the app's own folder. */
+export const SetupForeign: StoryObj = first("setup", "&fail=foreign", stepped);
+
 /** The phone's code, once the server here is reached. */
 export const Done: StoryObj = desktopWindow(
   `window=app&scenario=here&reach=1&first=done&${routeAt({ screen: "firstRun" })}`,

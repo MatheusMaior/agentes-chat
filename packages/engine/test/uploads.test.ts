@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { FILE_PULL_PROTOCOL, MAX_INLINE_FILE_BYTES } from "@agenteschat/adapters";
+import { FILE_PULL_PROTOCOL, MAX_INLINE_FILE_BYTES, PUSH_PARTS_PROTOCOL } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
+import { UPLOAD_PART_BYTES } from "@agenteschat/tokens/files";
 import {
   ARTIFACT_LIMITS,
   type ArtifactActor,
@@ -13,6 +14,7 @@ import {
   completeUpload,
   createArtifact,
   createFileArtifact,
+  createMachineSandboxProvider,
   createUpload,
   deleteArtifact,
   drainOutbox,
@@ -463,6 +465,27 @@ describe("upload_file", () => {
     expect(missing).toMatchObject({ isError: true });
     const failed = (await f.db.select().from(schema.artifactUploads)).find((u) => u.path === "docs/nope.pdf");
     expect(failed).toMatchObject({ status: "failed" });
+  });
+
+  test("a computer whose runner knows no parts gets the old limit and one request; an updated one the server's", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+    const hub = f.machineHub;
+    if (!hub) throw new Error("no hub");
+    const push = async (protocol?: number) => {
+      const { paired, runner } = await connectedComputer(f, { push: async () => {}, protocol });
+      runner.files.set("a.bin", PNG);
+      const agent = { id: f.agent.id, handle: f.agent.handle, name: f.agent.name };
+      await createMachineSandboxProvider(hub, agent).pushFile?.(paired.machineId, "a.bin", {
+        url: "http://localhost:3000/api/machines/uploads/1",
+        uploadId: crypto.randomUUID(),
+        maxBytes: 10 * 1024 ** 3,
+      });
+      return runner.sent.find((s) => s.type === "request" && s.op === "push") as Record<string, unknown>;
+    };
+    const old = await push(PUSH_PARTS_PROTOCOL - 1);
+    expect(old.maxBytes).toBe(ARTIFACT_LIMITS.fileBytes);
+    expect(old).not.toHaveProperty("partSize");
+    expect(await push()).toMatchObject({ maxBytes: 10 * 1024 ** 3, partSize: UPLOAD_PART_BYTES });
   });
 
   test("an upload that landed before the link dropped (its answer lost) returns the file, never failed", async () => {

@@ -843,8 +843,13 @@ export function DrivePage({
         )}
       </div>
 
-      {uploader.queue.length > 0 && !uploadsHidden && (
-        <UploadProgress queue={uploader.queue} onHide={() => setUploadsHidden(true)} />
+      {uploader.queue.length > 0 && !(uploadsHidden && uploader.busy) && (
+        <UploadProgress
+          queue={uploader.queue}
+          onHide={() => (uploader.busy ? setUploadsHidden(true) : uploader.dismiss())}
+          onCancel={uploader.cancel}
+          onRetry={uploader.retry}
+        />
       )}
     </div>
   );

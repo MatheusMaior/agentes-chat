@@ -291,10 +291,23 @@ export interface RoutineRunScript {
   ms: number;
   /**
    * A shadow or recheck firing, once its routine run ended: whether the script's ending matched the agent's (silence
-   * against silence, a report against a report that says the same; a widget's data against the agent's update). Unset
-   * for an escalation, a failure, an agent that didn't finish, or two reports nobody could tell apart or alike.
+   * against silence, a report against a report that says the same; a widget's data against the agent's update; an
+   * escalation against a firing that needed the agent, ADR 0330). Unset for an escalation nothing shows was needed, a
+   * failure, an agent that didn't finish or used its computer in ways nobody can follow, or two reports nobody could
+   * tell apart or alike.
    */
   verdict?: "agreed" | "disagreed";
+  /** What disagreed, without a field path, a value, the report or any other content. Absent on older runs. */
+  mismatch?:
+    | "widget_note"
+    | "widget_number"
+    | "widget_text"
+    | "widget_structure"
+    | "agent_action"
+    | "delivery"
+    | "report";
+  /** The one scheduled agent run offered an early repair of this failed shadow proof. */
+  repairRunId?: string;
   /** Until the firing closes, its proposed cursor and the cursor it was computed from. Never sent to clients. */
   pending?: { previous: string | null; readAt: string; state: Record<string, unknown> };
   /** An inconclusive proof is settled once too. */
@@ -395,7 +408,7 @@ export const routineScripts = pgTable(
     status: text().notNull().default("shadow"),
     /** Confirmed agreements with the agent while in shadow. */
     agreements: integer().notNull().default(0),
-    /** Consecutive failures or inconclusive comparisons. An execution error in shadow retires it at once. */
+    /** Consecutive failures or inconclusive comparisons, including failed reads in shadow. */
     failuresInRow: integer().notNull().default(0),
     /** While active: firings it finished alone, and firings it handed to the agent. */
     finished: integer().notNull().default(0),

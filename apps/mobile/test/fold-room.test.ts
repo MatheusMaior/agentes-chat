@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { viewerToolbar } from "../src/features/files/logic";
 import {
   activeWindowFold,
@@ -16,9 +14,6 @@ import {
   toastInsets,
   windowFoldOf,
 } from "../src/ui/fold-room";
-
-const ROOT = join(import.meta.dir, "..");
-const src = (file: string) => readFileSync(join(ROOT, file), "utf8");
 
 /** The inner display folded like a book: a window 960 wide, the curve 40 wide in its middle. */
 const WIDTH = 960;
@@ -128,101 +123,5 @@ describe("a toast and the fold (ADR 0212)", () => {
     expect(toastInsets(WIDTH, { x: 0, width: 40 })).toEqual({ left: 12, right: 12 });
     expect(toastInsets(WIDTH, { x: 960, width: 40 })).toEqual({ left: 12, right: 12 });
     expect(toastInsets(WIDTH, { x: 700, width: 40 })).toEqual({ left: 12, right: 272 });
-  });
-});
-
-describe("the fold in the app (ADR 0212)", () => {
-  test("DuoProvider's root view gives the window's fold, kept when a report changed only the size class", () => {
-    const pane = src("src/ui/TwoPane.tsx");
-    expect(pane).toContain("const FoldContext = createContext<WindowFold>(NO_FOLD);");
-    expect(pane).toContain("export function useWindowFold(): WindowFold {\n  return useContext(FoldContext);\n}");
-    expect(pane).toContain("setWide(event.nativeEvent.wide);");
-    expect(pane).toContain("const next = windowFoldOf(event.nativeEvent.fold);");
-    expect(pane).toContain("setWindowFold((was) => (sameWindowFold(was, next) ? was : next));");
-    expect(pane).toContain("<FoldContext.Provider value={windowFold}>{children}</FoldContext.Provider>");
-    // With no module there is no view and no report: the context stays `NO_FOLD`.
-    expect(pane).toContain("const [windowFold, setWindowFold] = useState<WindowFold>(NO_FOLD);");
-  });
-
-  test("a control floating over a screen moves only for an active fold, and never inside two panes", () => {
-    const pane = src("src/ui/TwoPane.tsx");
-    expect(pane).toContain("const pane = usePane();");
-    expect(pane).toContain("const inTwoPane = useContext(InTwoPaneContext);");
-    expect(pane).toContain("const fold = pane || inTwoPane ? null : activeWindowFold(windowFold);");
-    expect(pane).toContain("return useMemo(() => foldRoom(width, fold), [width, fold]);");
-    // TwoPane marks its row, panes and all, whatever wraps their screens.
-    expect(pane).toContain("return <InTwoPaneContext.Provider value>{row}</InTwoPaneContext.Provider>;");
-    const kit = src("src/ui/index.ts");
-    expect(kit).toContain('export { DuoProvider, TwoPane, useFoldRoom, useWide, useWindowFold } from "./TwoPane";');
-    for (const name of ["besideFold", "insetPastFold", "padPastFold", "sidesPastFold"]) expect(kit).toContain(name);
-  });
-
-  test("the toast's layer takes its sides from the window's active fold, the motion unchanged", () => {
-    const toast = src("src/ui/Toast.tsx");
-    expect(toast).toContain("const sides = toastInsets(width, activeWindowFold(useWindowFold()));");
-    expect(toast).toMatch(
-      /style=\{\[styles\.layer, \{ top: insets\.top \+ 6, left: sides\.left, right: sides\.right \}\]\}/,
-    );
-    expect(toast).toContain('layer: { position: "absolute", alignItems: "center" },');
-    // It still drops from the top and leaves the way it came: only its sides moved.
-    expect(toast).toContain("transform: [{ translateY: y.get() }]");
-  });
-
-  test("what floats over a whole screen keeps clear of the fold, each the least it can", () => {
-    const uses: [string, string[]][] = [
-      // What comes and goes: the middle of the half past the fold.
-      [
-        "src/features/island/NoticeIsland.tsx",
-        ["const room = camera ? null : foldRoom;", "room && { left: room.left, right: room.right }"],
-      ],
-      ["src/features/chat/DatePill.tsx", ["room && { left: room.left, right: room.right }"]],
-      ["src/features/chat/ChannelWelcome.tsx", ["room && insetPastFold(room, 16)"]],
-      // A control centered on the screen: beside the fold.
-      ["src/features/live-files/slides/Island.tsx", ["room && besideFold(room)"]],
-      ["src/features/computer/EdgeDock.tsx", ["room && besideFold(room)"]],
-      [
-        "src/features/live-files/canvas/CanvasScreen.tsx",
-        [
-          "const beside = foldSide ? besideFold(foldSide) : null;",
-          "[styles.dockAt, { bottom: lineRoom }, beside]",
-          "[styles.dockAt, { bottom: lineRoom + DOCK_H + 8 }, beside]",
-        ],
-      ],
-      [
-        "src/features/live-files/slides/ShowScreen.tsx",
-        [
-          "const bottomSides = sidesPastFold(insets, useFoldRoom());",
-          "paddingLeft: Math.max(bottomSides.left, slideSide) + 12",
-          "paddingRight: Math.max(bottomSides.right, slideSide) + 12",
-        ],
-      ],
-      ["src/features/wiki/WikiBulk.tsx", ["foldSide && padPastFold(foldSide, 16)"]],
-      ["src/features/wiki/WikiScreen.tsx", ["foldSide && padPastFold(foldSide, 16)"]],
-      ["src/features/wiki/WikiMap.tsx", ["foldSide && insetPastFold(foldSide, 0)"]],
-      ["src/features/dashboards/WidgetScreen.tsx", ["foldSide && padPastFold(foldSide, 12)"]],
-      ["src/features/ai/AgentAiScreen.tsx", ["foldSide && insetPastFold(foldSide, SCREEN_X)"]],
-      [
-        "src/features/chat/screen/ChatDock.tsx",
-        [
-          '<View pointerEvents="box-none" style={[styles.overDock, room && padPastFold(room, 0)]}>',
-          "room && padPastFold(room, DOCK_SIDE)",
-        ],
-      ],
-    ];
-    for (const [file, snippets] of uses) {
-      const source = src(file);
-      expect(source).toContain("useFoldRoom()");
-      for (const snippet of snippets) expect(source).toContain(snippet);
-    }
-  });
-
-  test("the conversation's picker keeps its rest padding on the UI thread, the fold's room around it", () => {
-    const dock = src("src/features/chat/screen/ChatDock.tsx");
-    const wrap = dock.indexOf(
-      '<View pointerEvents="box-none" style={[styles.overDock, room && padPastFold(room, 0)]}>',
-    );
-    expect(dock.indexOf("<Animated.View style={[styles.float, floatRest]}", wrap)).toBeGreaterThan(wrap);
-    // The box's background stays across the screen: it fills the box whatever its padding (`DockBox`).
-    expect(dock).toContain('<View pointerEvents="none" style={[StyleSheet.absoluteFill, lead && styles.groundLead]}>');
   });
 });

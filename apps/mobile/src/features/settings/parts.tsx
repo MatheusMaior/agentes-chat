@@ -1,5 +1,4 @@
 import { formatTimeLeft } from "@agenteschat/client/lib/actions";
-import { usePreventRemove } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -33,6 +32,7 @@ import { NavBarScrim, useScrolledBar } from "@/ui/navigation";
 import { usePane, useReadableSide } from "@/ui/pane";
 import { ToastKeyboardLift } from "@/ui/Toast";
 import { Note } from "../ai/parts";
+import { useHoldScreen } from "../shared/hold-screen";
 import { useColors, useNow, usePullRefresh } from "../shared/hooks";
 import { showActionSheet } from "../shared/PickerSheet";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
@@ -249,10 +249,10 @@ function CompactPage({
 }
 
 /**
- * Leaving a form with changes not saved asks first (back, the edge swipe, a replace), as editing an agent does: the
- * changes go only when the person says so. In a split's detail pane (ADR 0212) another row of the list replacing the
- * form asks the same (`useSplitGuard`). Returns `leave`, which a finished save calls before it goes on, so it isn't
- * asked about what it just saved.
+ * Leaving a form with changes not saved asks first (back, the edge swipe, a replace, a flick on its section's sheet),
+ * as editing an agent does: the changes go only when the person says so. In a split's detail pane (ADR 0212) another
+ * row of the list replacing the form asks the same (`useSplitGuard`). Returns `leave`, which a finished save calls
+ * before it goes on, so it isn't asked about what it just saved.
  */
 export function useUnsavedGuard(dirty: boolean): () => void {
   const { t } = useTranslation();
@@ -262,7 +262,7 @@ export function useUnsavedGuard(dirty: boolean): () => void {
       { text: t("mobile.agentEdit.keepEditing"), style: "cancel" },
       { text: t("mobile.agentEdit.discard"), style: "destructive", onPress: repeat },
     ]);
-  usePreventRemove(dirty, ({ repeat }) => {
+  useHoldScreen(dirty, ({ repeat }) => {
     if (leaving.current) return repeat();
     ask(repeat);
   });

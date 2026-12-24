@@ -140,10 +140,16 @@ const EXECUTOR_FIELDS: Readonly<Record<string, "string" | "boolean">> = {
   session_id: "string",
 };
 
+/** A Composio action's slug (`INSTAGRAM_CREATE_POST`), never one of its meta tools: run only through the executor. */
+export const isComposioSlug = (name: string) =>
+  name.length <= 128 && COMPOSIO_SLUG.test(name) && !name.startsWith("COMPOSIO_");
+
 /**
  * The action slugs one call of Composio's executor runs (each once), or null when its input isn't the
  * documented shape: then nothing is guessed, and the call asks a person like any other. A slug of another
- * meta tool (`COMPOSIO_…`, the workbench above all) never counts as one of its actions.
+ * meta tool (`COMPOSIO_…`, the workbench above all) never counts as one of its actions. An item's `account`
+ * picks which of the person's accounts in that app runs it (Composio's multi-account mode, by an id or an alias):
+ * it changes who acts, never what, and stays in the exact call a person approves.
  */
 export function composioActions(input: Record<string, unknown>): string[] | null {
   for (const [key, value] of Object.entries(input)) {
@@ -156,10 +162,11 @@ export function composioActions(input: Record<string, unknown>): string[] | null
   const slugs: string[] = [];
   for (const item of tools) {
     if (!isPlainObject(item)) return null;
-    const { tool_slug: slug, arguments: args, ...rest } = item;
+    const { tool_slug: slug, arguments: args, account, ...rest } = item;
     if (Object.keys(rest).length > 0 || (args !== undefined && !isPlainObject(args))) return null;
-    if (typeof slug !== "string" || slug.length > 128 || !COMPOSIO_SLUG.test(slug) || slug.startsWith("COMPOSIO_"))
+    if (account !== undefined && (typeof account !== "string" || account.length === 0 || account.length > 128))
       return null;
+    if (typeof slug !== "string" || !isComposioSlug(slug)) return null;
     slugs.push(slug);
   }
   return [...new Set(slugs)];

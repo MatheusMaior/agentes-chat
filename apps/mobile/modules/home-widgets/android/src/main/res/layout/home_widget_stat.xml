@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The plate supplies both dimensions. The label stays within its edges, and the value remains native text. -->
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/home_widget_stat"
+  android:layout_width="wrap_content"
+  android:layout_height="wrap_content">
+  <TextView
+    android:id="@+id/home_widget_stat_label"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_alignStart="@+id/home_widget_stat_plate"
+    android:layout_alignEnd="@+id/home_widget_stat_plate"
+    android:paddingStart="@dimen/home_widget_stat_inset"
+    android:paddingBottom="5dp"
+    android:includeFontPadding="false"
+    android:textSize="@dimen/home_widget_stat_text"
+    android:ellipsize="end"
+    android:maxLines="1" />
+  <ImageView
+    android:id="@+id/home_widget_stat_plate"
+    android:layout_below="@id/home_widget_stat_label"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:importantForAccessibility="no" />
+  <TextView
+    android:id="@+id/home_widget_stat_value"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_alignStart="@id/home_widget_stat_plate"
+    android:layout_alignEnd="@id/home_widget_stat_plate"
+    android:layout_alignTop="@id/home_widget_stat_plate"
+    android:layout_alignBottom="@id/home_widget_stat_plate"
+    android:gravity="center"
+    android:includeFontPadding="false"
+    android:fontFamily="sans-serif"
+    android:textStyle="bold"
+    android:maxLines="1" />
+</RelativeLayout>

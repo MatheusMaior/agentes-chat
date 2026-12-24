@@ -1,5 +1,6 @@
 import type { Approval, Message, ReplyRef } from "../api/types";
 import type { LiveRun } from "../realtime/streams";
+import { choiceAnsweredBelow } from "./choices";
 import { messageMediaOf } from "./media";
 import {
   answeredNotices,
@@ -23,9 +24,16 @@ type Timed = { createdAt: string; id: string; local?: Message["local"] };
  */
 const sending = (m: Timed) => (m.local === "pending" ? 1 : 0);
 
-const byTime = (a: Timed, b: Timed) =>
+export const byTime = (a: Timed, b: Timed) =>
   sending(a) - sending(b) ||
   (a.createdAt === b.createdAt ? a.id.localeCompare(b.id) : a.createdAt < b.createdAt ? -1 : 1);
+
+/**
+ * When a message stands in the conversation, for its day and its group: its own time or, on its way, no earlier than
+ * the row above it (`above`, that row's time), since it stands under it whatever its own clock says (`byTime`).
+ */
+export const placedAt = (m: Pick<Timed, "createdAt" | "local">, above: string) =>
+  m.local === "pending" && m.createdAt < above ? above : m.createdAt;
 
 /**
  * How far before its post a message's `createdAt` can be (replies were once placed where their streamed words first
@@ -108,6 +116,7 @@ export type TimelineItem =
       grouped: boolean;
       /** A reply shown away from the message it answers (others came in between): that message, quoted. */
       context?: ReplyRef;
+      answeredChoiceId?: string;
     }
   | { kind: "approval"; key: string; approval: Approval }
   | { kind: "run"; key: string; run: LiveRun };
@@ -162,6 +171,7 @@ export function buildTimeline(messages: Message[], approvals: Approval[], runs: 
 
   const out: TimelineItem[] = [];
   let lastDay = "";
+  let lastAt = "";
   let prev: Message | null = null;
   const byId = new Map(messages.map((m) => [m.id, m]));
   // Routine reports an agent's message already answers: they fold into it.
@@ -176,14 +186,23 @@ export function buildTimeline(messages: Message[], approvals: Approval[], runs: 
     isRoutineCall(m) || isAnsweredNotice(m, answered) || isAgentOnlyNotice(m.meta) || settled.has(m.id);
   for (const entry of entries) {
     if (entry.item.kind === "message" && unshown(entry.item.message)) continue;
-    const day = dayKey(entry.at);
+    const before = lastAt;
+    lastAt = entry.item.kind === "message" ? placedAt(entry.item.message, before) : entry.at;
+    const day = dayKey(lastAt);
     if (day !== lastDay) {
-      out.push({ kind: "day", key: `day-${day}`, iso: entry.at });
+      out.push({ kind: "day", key: `day-${day}`, iso: lastAt });
       lastDay = day;
       prev = null;
     }
     if (entry.item.kind === "message") {
       const m = entry.item.message;
+      if (m.meta?.choiceReply) {
+        const above = out.at(-1);
+        if (above?.kind === "message") {
+          const id = choiceAnsweredBelow(above.message, m);
+          if (id) above.answeredChoiceId = id;
+        }
+      }
       // A routine's answer (or an automatic line: a notice) always shows its own header, and nothing groups under it.
       const routine = Boolean(routineReplyOf(m)) || isEventLine(m.meta);
       const prevRoutine = Boolean(prev && (routineReplyOf(prev) || isEventLine(prev.meta)));
@@ -213,7 +232,7 @@ export function buildTimeline(messages: Message[], approvals: Approval[], runs: 
           !routine &&
           !prevRoutine &&
           !isTalkerReply(m.meta) &&
-          groupsWith(prev, m.author, m.createdAt) &&
+          groupsWith(prev && { author: prev.author, createdAt: before }, m.author, lastAt) &&
           sameByline(prev?.meta, m.meta),
         ...(context ? { context } : {}),
       });

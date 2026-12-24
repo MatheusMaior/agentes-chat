@@ -14,6 +14,7 @@
 - Failed jobs, and done ones still in the outbox, keep their content 30 days: then the daily tick clears their `payload` and `last_error` (`clearOldOutboxPayloads`). The row stays, so its `dedupe_key` still refuses a second enqueue.
 - Workers run inside the server process (`apps/server/src/workers.ts`): the outbox every second, and at once when a transaction commits a job due now (the `outbox_wake` trigger NOTIFYs every replica, migration `outbox_wake`; a post also calls `wake()`), message partition maintenance daily. Safe on several replicas.
 - Job kinds today: `message.posted` (dispatch @mentions) and `agent_run.execute`.
+- **Rolling versions (2026-12-19).** A process claims only the kinds it has a handler for (`ClaimOptions.kinds`, filled from the handler map by `processOutbox` and the pump), in the claim's query, before it takes a lease. While an older and a newer version share the database during a deploy, a job of a kind only the newer one knows stays `pending`, its attempts unspent, until a newer process claims it; the older one never fails it as "no handler". The same filter keeps the older one from counting that job as waiting in a lane (`tune`'s oldest due job), so it doesn't grow a lane or raise a slow-lane alarm for work it can't run. What other processes are running still counts against a workspace's cap. `runJob` still fails a job with no handler as permanent, should one be claimed anyway (`claimJobs` without `kinds` claims every kind). A kind no version handles any more stays `pending` and is never claimed.
 
 ## Consequences
 

@@ -38,6 +38,8 @@ export interface StoredEndpoint {
     prices?: { input: number; output: number; cacheRead: number; cacheWrite: number };
     /** The last test call: answered and called a tool, answered without calling it, or failed. */
     check?: "ok" | "no_tools" | "failed";
+    /** The admin's "Reads images": tools' pictures go to it. Absent: as the endpoint's list says. */
+    images?: boolean;
   }[];
 }
 
@@ -54,6 +56,11 @@ export interface StoredModelList {
     maxOutputTokens?: number;
     efforts?: string[];
     reasoningContent?: true;
+    /** The list said whether it reads pictures. */
+    images?: boolean;
+    leastThinking?: "off";
+    structuredOutput?: false;
+    line?: string;
   }[];
 }
 
@@ -114,6 +121,18 @@ export const modelOutputLimits = pgTable(
   },
   (t) => [primaryKey({ columns: [t.credentialId, t.model] }), index().on(t.orgId)],
 );
+
+/**
+ * Models newer than the catalog whose prices two public price lists agreed on (`MODEL_FEEDS`), as `ModelInfo` rows
+ * from `@agenteschat/providers`: installation-wide, so every process prices them alike and a restart knows them at
+ * once. A list that later drops a model leaves its agreed price; one that gives another price, with no two agreeing,
+ * deletes the row (`refreshLearnedModels`).
+ */
+export const learnedModels = pgTable("learned_models", {
+  model: text().primaryKey(),
+  info: jsonb().$type<Record<string, unknown>>().notNull(),
+  agreedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
 
 /**
  * A named group of the workspace's agents, shared by everyone in it (ADR 0083): the sidebar's sections. Shown as a

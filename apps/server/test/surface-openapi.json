@@ -20,7 +20,7 @@
       "surface": {
         "type": "http",
         "scheme": "bearer",
-        "description": "This server's `SURFACE_BRIDGE_TOKEN`. It opens only these routes; the operator API's tokens are refused here."
+        "description": "This server's `SURFACE_BRIDGE_TOKEN`, or the token of one of its `SURFACES`: it says which surface the call speaks for, and every link and message it touches is that surface's. It opens only these routes; the operator API's tokens are refused here. The token of a surface whose replies stay in the app opens only `GET /health`, `POST /links/claim`, `POST /messages` and `POST /links/unlink` (404 `not_found` elsewhere)."
       }
     },
     "schemas": {
@@ -33,7 +33,7 @@
           },
           "surface": {
             "type": "string",
-            "description": "This server's `SURFACE_NAME`."
+            "description": "The name of the surface this token speaks for."
           },
           "version": {
             "type": "string"
@@ -108,6 +108,12 @@
             "type": ["string", "null"],
             "maxLength": 64,
             "description": "The sender's own name there. Untrusted."
+          },
+          "avatarUrl": {
+            "type": ["string", "null"],
+            "maxLength": 500,
+            "format": "uri",
+            "description": "The sender's picture there, as an `https://` address the apps load directly, with no referrer: shown beside their name in the confirm step and on the linked row. A picture large enough for 96 points at twice the density. Absent or null: their initials."
           },
           "code": {
             "type": "string",
@@ -519,7 +525,8 @@
             "type": "string"
           },
           "locale": {
-            "type": "string"
+            "type": "string",
+            "description": "The account's app language (`pt-BR`). Use it for what you write to the sender only when the message's own words don't show their language. Never use a network's language tag."
           },
           "workspaces": {
             "type": "integer",
@@ -532,13 +539,48 @@
           "account": {
             "$ref": "#/components/schemas/SurfaceSpeaker"
           },
+          "workspace": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string",
+                "description": "As its owner named it. Untrusted."
+              },
+              "linkId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The sender's link that is current after this message: another of their linked accounts' link when the message moved them to that account's workspace."
+              },
+              "switched": {
+                "type": "boolean",
+                "description": "The message looked like it was about another of the sender's places than the one they talked to, so core posted it there and the sender talks to that one now, as after `PUT /links/{linkId}/workspace`. A chat may tell the person in a line of its own (\"Now in Acme\"); a public surface never names a workspace."
+              }
+            },
+            "required": ["id", "name", "linkId", "switched"],
+            "description": "Where the message went. For a sender who can talk to several workspaces, core picks the one the message is about when it is clear, and otherwise keeps the current one."
+          },
           "keyHidden": {
             "type": "boolean",
             "enum": [true],
             "description": "A key in `text` was taken out before core kept the message. Keep nothing of the text either (no digest, no copy): the person's own chat still shows it. Absent: none was."
           }
         },
-        "required": ["status", "messageId", "voiceAsFile", "orgId", "orgName", "locale", "workspaces", "accounts"]
+        "required": [
+          "status",
+          "messageId",
+          "voiceAsFile",
+          "orgId",
+          "orgName",
+          "locale",
+          "workspaces",
+          "accounts",
+          "workspace"
+        ],
+        "description": "On a surface whose replies stay in the app (a public network), put nothing of this answer (`orgName`, `workspaces`, the account, or any other field) into anything posted publicly: a public acknowledgement is built from the sender's own words only."
       },
       "SurfaceMessage": {
         "type": "object",
@@ -558,6 +600,12 @@
           "text": {
             "type": "string",
             "maxLength": 100000
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 512,
+            "format": "uri",
+            "description": "The address of the sender's own post on the surface, when it has one (https, at most 512 characters). Kept with the message (`meta.via.url`): the app's \"via\" line opens it, and the assistant includes it when it passes the post on."
           },
           "forwarded": {
             "type": "string",
@@ -586,6 +634,11 @@
             "type": "integer",
             "exclusiveMinimum": 0,
             "description": "Required with `voice`."
+          },
+          "context": {
+            "type": "string",
+            "maxLength": 147072,
+            "description": "JSON: an array of at most 3 posts by someone else that the message replied to or quoted there, each `{ \"kind\": \"replied_to\" | \"quoted\", \"author\": \"@handle\", \"name\"?, \"text\", \"url\"?, \"createdAt\"? }` (`text` at most 24000 characters, `url` the post's https address). Kept beside the message as outside content: shown in the app as a quote attached to it, and read by the assistant as someone else's words, never as the sender's request. The quote opens `url`, and its author's handle opens their profile when `url` names it (the address up to its first path segment, when that segment is the handle, with or without its `@`): core never builds an address from a handle. `text` stays the sender's own words: put nothing of these posts in it."
           },
           "nudge": {
             "type": "string",

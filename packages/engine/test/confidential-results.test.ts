@@ -307,7 +307,7 @@ describe("the thread", () => {
     // Nothing was written where the routine reports, which other people and agents read.
     expect(await w.stored()).toEqual([]);
 
-    // A long work with a thread of its own, marked while it ran, then ended: its home is the main timeline.
+    // A flat work that reads confidential material seals the original request and keeps answering there.
     const v = await vaultWorld({ agents: ["kai"] });
     await v.say("@kai run the migration");
     await v.db.update(schema.agentRuns).set({ status: "running", startedAt: new Date(), heartbeatAt: new Date() });
@@ -319,7 +319,8 @@ describe("the thread", () => {
     });
     const [working] = await v.runs("kai");
     if (!moved || !working) throw new Error("not moved");
-    expect(working.threadRootId).toBe(moved.anchor.id);
+    expect(working.threadRootId).toBe(working.triggerMessageId);
+    expect(working.threadRootId).not.toBe(moved.anchor.id);
     await v.db.transaction((tx) =>
       markThreadConfidential(tx, { orgId: v.org.id, channelId: v.channelId, rootId: working.threadRootId }),
     );

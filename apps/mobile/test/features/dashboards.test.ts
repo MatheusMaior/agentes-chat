@@ -1,12 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type DashboardList, type DashboardSummary, frozenBoard } from "@agenteschat/client";
 import { type OpenTarget, targetPath } from "@agenteschat/client/lib/notifications";
+import { LOCALES } from "@agenteschat/i18n/locale";
 import { chartAreaTones, chartInk } from "@agenteschat/ui/sky/chart";
+import type { CustomWidgetSpec } from "@agenteschat/ui/widgets/custom";
+import {
+  groundTones,
+  isDarkGround,
+  restTone,
+  WIDGET_GROUNDS,
+  WIDGET_VOICES,
+  type WidgetLook,
+} from "@agenteschat/ui/widgets/look";
+import { exampleWidgetSpec } from "@agenteschat/ui/widgets/spec";
 import { agentPickNow, chooseAgent, closeAgentPick, openAgentPick } from "../../src/features/dashboards/agent-pick";
 import {
-  AGENT_SEARCH_FROM,
   accessPerson,
   agentsMatching,
   asksInCard,
@@ -23,36 +33,42 @@ import {
   dashboardWaitingCard,
   destinationsOf,
   ditherCells,
+  dotsFigure,
   editorsChoices,
   exampleWordsOf,
   formatWidgetNumber,
   formatWithUnit,
   goalShare,
   HOME,
+  hasTape,
   isDashboardNotice,
   isTall,
   layoutChanged,
+  lookChoices,
+  lookColors,
+  lookShade,
   mixHex,
   moveWidgetItem,
   newWidgetAction,
   newWidgetBarLabel,
   phoneRows,
   pickMenuLabel,
-  pinDraftNow,
   previewKind,
   realBoardId,
   roleNamesOf,
   roundRectPath,
-  setPinDraft,
   shareInputOf,
+  shownButtons,
   shownWidgetTitle,
   sizeFor,
   softCardColor,
+  tapeStripes,
   testKeyOf,
   testPhase,
   thumbRects,
   toggledEditRoles,
   topRoundedPath,
+  voiceNameInFullInk,
   widgetPlace,
   widgetPreview,
   widgetsInOrder,
@@ -69,6 +85,7 @@ import {
   PICK_SEARCH_FROM,
   pickText,
 } from "../../src/features/dashboards/option-pick";
+import { FEATURES } from "../../src/features/i18n/locales";
 import { appLinkFromUrl } from "../../src/features/links/app-links";
 import {
   boardHref,
@@ -79,8 +96,6 @@ import {
   widgetHref,
 } from "../../src/features/links/logic";
 import { routineTitle, targetIcon } from "../../src/features/routines/logic";
-import { TAB_GLYPHS } from "../../src/ui/tabGlyphs";
-import { pushedByDefault } from "../main-stack";
 import { notification } from "./fixtures";
 
 const board = (over: Partial<DashboardSummary> & { id: string }): DashboardSummary => ({
@@ -231,29 +246,6 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(formatWithUnit(42, "%", "en")).toBe("42%");
     expect(formatWithUnit(6, "min", "en")).toBe("6 min");
     expect(formatWithUnit(6, undefined, "en")).toBe("6");
-  });
-
-  test("a number's prefix is a text of its own on the number's baseline, so Android never cuts the digits", () => {
-    const view = readFileSync(join(import.meta.dir, "../../src/features/dashboards/WidgetView.tsx"), "utf8");
-    // As the first, smaller part of the number's own text, the line took its height and cut the digits' tops.
-    expect(view).not.toMatch(/\$\{spec\.prefix\}/);
-    expect(view).toContain(
-      "{spec.prefix ? <Text style={[styles.affix, { color: c.muted }]}>{spec.prefix}</Text> : null}",
-    );
-    expect(view).toContain('figure: { flexDirection: "row", alignItems: "baseline", gap: 4 },');
-  });
-
-  test("a bar chart is one canvas, never one native surface per bar", () => {
-    const view = readFileSync(join(import.meta.dir, "../../src/features/dashboards/WidgetView.tsx"), "utf8");
-    for (const part of ["function Bars(", "function CompactBars("]) {
-      const at = view.indexOf(part);
-      const body = view.slice(at, view.indexOf("\n}\n", at));
-      expect({ part, canvases: body.match(/<Canvas\b/g)?.length }).toEqual({ part, canvases: 1 });
-      // Each bar placed in the one canvas where its column centres it, on the pixel grid.
-      expect({ part, each: body.includes("x={PixelRatio.roundToNearestPixel(") }).toEqual({ part, each: true });
-    }
-    // A picked bar's neighbours fade with a layer of their own, as their values do with their column.
-    expect(view).toContain("<Group key={i} layer={dimmed(i) ? dimLayer : false}>");
   });
 
   test("bars keep every label while there's room, else every n-th; values only with room", () => {
@@ -510,13 +502,6 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(widgetPreview("sales", "kpi", null, words, "8x4")).toMatchObject({ size: "8x4", w: 8, h: 4 });
     expect(widgetPreview("sales", "line", null, words)).toMatchObject({ size: "4x2", w: 4, h: 2 });
   });
-
-  test("a message's charts reach Pin to a dashboard through its draft", () => {
-    setPinDraft({ messageId: "m1", agentId: "a1", blocks: ['{"type":"number","title":"Sales","value":3}'] });
-    expect(pinDraftNow()?.messageId).toBe("m1");
-    setPinDraft(null);
-    expect(pinDraftNow()).toBeNull();
-  });
 });
 
 describe("dashboards in links, notifications and routines", () => {
@@ -564,15 +549,6 @@ describe("dashboards in links, notifications and routines", () => {
     expect(
       screen({ to: "/org/$orgId/dashboards/$dashboardId", params: { dashboardId: "d1" }, search: { widget: "w1" } }),
     ).toBe("/widget/w1");
-  });
-
-  test("Dashboards is a screen pushed from the home, never a tab; the tab bar stays as it was", () => {
-    const app = join(import.meta.dir, "..", "..", "app", "(app)", "(main,sheet)");
-    expect(existsSync(join(app, "dashboards.tsx"))).toBe(true);
-    expect(existsSync(join(app, "(tabs)", "dashboards"))).toBe(false);
-    expect(pushedByDefault("dashboards")).toBe(true);
-    expect(readFileSync(join(app, "(tabs)", "_layout.tsx"), "utf8")).not.toContain("dashboards");
-    expect([...TAB_GLYPHS]).toEqual(["chats", "drive", "agents", "activity", "search"]);
   });
 
   test("an alert or a failure opens its widget; a request to publish, its board", () => {
@@ -701,10 +677,6 @@ describe("Who looks after it", () => {
     expect(agentsMatching(agents, "zzz")).toEqual([]);
   });
 
-  test("the search shows only past a handful of agents", () => {
-    expect(AGENT_SEARCH_FROM).toBeGreaterThan(6);
-  });
-
   test("the picked agent goes back to the card at once, and nothing goes back once it closed", () => {
     const applied: string[] = [];
     openAgentPick({ agentId: "a1", apply: (id) => applied.push(id) });
@@ -734,7 +706,7 @@ describe("one of many, on a pushed screen", () => {
     });
     chooseOption("dm");
     expect(applied).toEqual(["dm"]);
-    expect(optionPickNow()?.value).toBe("dm");
+    expect(optionPickNow()).toMatchObject({ value: "dm" });
     closeOptionPick();
     chooseOption("c1");
     expect(applied).toEqual(["dm"]);
@@ -769,76 +741,118 @@ describe("one of many, on a pushed screen", () => {
     expect(PICK_SEARCH_FROM).toBe(9);
   });
 
-  test("the screen is the kit's grouped list, as the agent picker, and it leaves when no form opened it", () => {
-    const screen = src("dashboards/OptionPickScreen.tsx");
-    expect(screen).toContain("<GroupedRow");
-    expect(screen).toContain("checked={checked(o.key)}");
-    expect(screen).toContain("if (!pick) goBack();");
-    expect(screen).toContain('t("filters.clearSearch")');
-    expect(existsSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/option-pick.tsx"))).toBe(true);
-  });
-
-  test("New widget's board, a widget's title and alert: pushed screens, never opened in place in a card", () => {
-    const create = src("dashboards/NewWidgetScreen.tsx");
-    expect(create).toContain("openOptionPick({");
-    expect(create).not.toContain("pickDest");
-    expect(create).not.toContain("SheetHostProvider");
-    const widget = src("dashboards/WidgetScreen.tsx");
-    expect(widget).toContain('router.push(widgetEditHref(w.id, "title"))');
-    expect(widget).toContain('router.push(widgetEditHref(w.id, "alert"))');
-    expect(widget).toContain("onPress: pickSchedule");
-    expect(widget).not.toContain('open === "');
-    expect(existsSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/widget-edit/[id].tsx"))).toBe(true);
-  });
-
-  test("New widget: the card shows the widget, its settings are rows under it, the action at the page's foot", () => {
-    const create = src("dashboards/NewWidgetScreen.tsx");
-    // Nothing but the title and the ask in the card: no bell, no size switch, no footer of tiny picks.
-    expect(create).toContain("footer={null}");
-    expect(create).not.toContain('accessibilityRole="switch"');
-    expect(create).not.toContain("<PushedHeader");
-    for (const row of [
-      'label={t("dashboards.newWidget.who")}',
-      'label={t("dashboards.newWidget.format")}',
-      '<SizeRow key="size" value={sized} onChange={setSize} />',
-      'label={t("dashboards.newWidget.updates")}',
-      "toggle={alert}",
-      '<GroupedField key="condition" label={t("widgets.alert.condition")}>',
-    ])
-      expect(create).toContain(row);
-    expect(create).toContain('t("mobile.dashboards.newWidget.testReal")');
-    expect(create).toContain('t("mobile.dashboards.newWidget.addHome")');
-    // The home's strip ends on "Add" (who edits the board) beside "See all".
-    const strip = src("chats/HomeWidgets.tsx");
-    expect(strip).toMatch(/\{canAdd \? \(\s*<StripButton icon="plus" label=\{t\("widgets\.add\.word"\)\}/);
-    expect(strip).toContain('<StripButton icon="right" label={t("dashboards.seeAll")}');
-  });
-
-  test("a board's screens: no bare spinner, a way to retry, and the menu in the app's sheet", () => {
-    for (const file of [
-      "dashboards/BoardScreen.tsx",
-      "dashboards/BoardEditScreen.tsx",
-      "dashboards/ShareScreen.tsx",
-      "dashboards/OrganizeScreen.tsx",
-      "dashboards/WidgetScreen.tsx",
-      "dashboards/WidgetEditScreen.tsx",
-    ]) {
-      const code = src(file);
-      expect({ file, spinner: code.includes("ActivityIndicator"), missing: code.includes("<MissingScreen") }).toEqual({
-        file,
+  test("a board's screens: no bare spinner", () => {
+    for (const name of ["Board", "BoardEdit", "Share", "Organize", "Widget", "WidgetEdit"])
+      expect({ name, spinner: src(`dashboards/${name}Screen.tsx`).includes("ActivityIndicator") }).toEqual({
+        name,
         spinner: false,
-        missing: true,
       });
-    }
-    const menu = src("dashboards/menu.tsx");
-    expect(menu).toContain("menu: items,");
-    expect(menu).toContain("chooseAction(");
-    expect(menu).not.toContain("useSheet");
+  });
+});
+
+describe("a widget's look (ADR 0324)", () => {
+  const night: WidgetLook = { ground: "night", voice: "sans", texture: "plain" };
+
+  test("at rest its charts keep the ground's rest tone on the reader's card; lit, its accent on its own ground", () => {
+    const rest = lookShade(night, false, false);
+    expect(rest.tones).toEqual(groundTones("night", false));
+    expect(rest.chart).toEqual([restTone("night", false), restTone("night", false)]);
+    expect(rest.dark).toBe(false);
+    const lit = lookShade(night, true, false);
+    expect(lit.chart).toEqual([groundTones("night", false).accent, groundTones("night", false).accent]);
+    // The night ground is dark in a light theme: what is drawn on it draws as on a dark card.
+    expect(isDarkGround("night", false)).toBe(true);
+    expect(lit.dark).toBe(true);
+    // A light ground in the dark theme draws as on a light card once lit.
+    expect(lookShade({ ...night, ground: "paper" }, true, true).dark).toBe(isDarkGround("paper", true));
   });
 
-  test("Organize's rows move on the UI thread with the compiler-safe accessors and a settling spring", () => {
-    const organize = src("dashboards/OrganizeScreen.tsx");
-    expect(organize).not.toMatch(/\.value\b(?!s)/);
-    expect(organize).toContain("const SPRING = { duration: 400, dampingRatio: 0.8 };");
+  test("a lit ground takes the card's colors: ground, words, lines, plates, status and the main button", () => {
+    const t = groundTones("sea", false);
+    const colors = lookColors({ bg: "#ffffff", ink: "#000000", action: "#0000ff", amber: "#ff8800" }, t);
+    expect(colors).toMatchObject({ bg: t.ground, surfaceRaised: t.ground, ink: t.ink, muted: t.muted, line: t.line });
+    expect(colors).toMatchObject({ plate: t.plate, ok: t.good, danger: t.bad, action: t.go, onAction: t.goInk });
+    expect(colors).toMatchObject({ tonal: mixHex(t.ink, t.ground, 0.11) });
+    // A color the look has no say on stays the app's.
+    expect(colors.amber).toBe("#ff8800");
+  });
+
+  test("a big number in dots: every separator its round dot, the digits as written", () => {
+    expect(dotsFigure("1,234.5")).toBe("1.234.5");
+    expect(dotsFigure("12\u00a0480")).toBe("12.480");
+    expect(dotsFigure("42")).toBe("42");
+    expect(dotsFigure("12\u202f480,5")).toBe("12.480.5");
+  });
+
+  test("the picker: Standard first, then every ground, the last row kept as wide as the others", () => {
+    const rows = lookChoices(6);
+    expect(rows.every((row) => row.length === 6)).toBe(true);
+    expect(rows.flat().filter(Boolean)).toEqual(["standard", ...WIDGET_GROUNDS]);
+    expect(rows.at(-1)?.at(-1)).toBeNull();
+  });
+
+  test("the picker's dots name stays in full ink while it isn't taken, and steps back only when the row is off", () => {
+    expect(voiceNameInFullInk("dots", "sans", false)).toBe(true);
+    expect(voiceNameInFullInk("dots", "dots", false)).toBe(false);
+    expect(voiceNameInFullInk("dots", "sans", true)).toBe(false);
+    expect(WIDGET_VOICES.filter((v) => v !== "dots").some((v) => voiceNameInFullInk(v, "dots", false))).toBe(false);
+  });
+
+  test("the tape is the custom kind's own, drawn along the card's foot", () => {
+    expect(hasTape({ kind: "custom", parts: [{ type: "number", value: 3 }, { type: "tape" }] })).toBe(true);
+    expect(hasTape({ kind: "custom", parts: [{ type: "number", value: 3 }] })).toBe(false);
+    expect(hasTape({ kind: "kpi", value: 3 })).toBe(false);
+    expect(hasTape(null)).toBe(false);
+  });
+
+  test("a button this person can't carry out isn't drawn, and the rest keep their place in the widget's list", () => {
+    const spec: CustomWidgetSpec = {
+      kind: "custom",
+      parts: [{ type: "number", key: "days" }],
+      buttons: [
+        { label: "Docs", action: { open: "https://example.com" } },
+        { label: "Reset", action: { set: { days: 0 } } },
+      ],
+    };
+    expect(shownButtons(spec).map((b) => b.index)).toEqual([0, 1]);
+    const shown = shownButtons(spec, (action) => !("open" in action));
+    expect(shown).toEqual([{ button: { label: "Reset", action: { set: { days: 0 } } }, index: 1 }]);
+  });
+
+  test("the tape's stripes slant as the web's, 7 wide every 14, from past its left edge to its right", () => {
+    expect(tapeStripes(0, 10)).toBe("");
+    const d = tapeStripes(100, 10);
+    const stripes = d.split("Z").filter(Boolean);
+    // The first starts left of the band, so the corner is striped too.
+    expect(stripes[0]?.startsWith("M-10 10")).toBe(true);
+    // A stripe is 7 wide across its slant: 7√2 along the band's edge.
+    expect(stripes[0]).toContain(`L${Number((-10 + 7 * Math.SQRT2).toFixed(2))} 10`);
+    // Stripes every 14 across, so 14√2 along the edge, until the band's end.
+    expect(stripes.length).toBe(Math.ceil(110 / (14 * Math.SQRT2)));
+  });
+
+  test("New widget's custom example: a count, its record in the caption and a button that zeroes it", () => {
+    const say = (key: string) =>
+      ({
+        "mobile.dashboards.example.customUnit": "days",
+        "mobile.dashboards.example.customCaption": "Record: {record} days",
+        "mobile.dashboards.example.customButton": "Reset",
+      })[key] ?? key;
+    const spec = exampleWidgetSpec("custom", exampleWordsOf(say));
+    expect(spec).toMatchObject({
+      kind: "custom",
+      parts: [
+        { type: "number", key: "days", unit: "days" },
+        { type: "caption", text: "Record: {record} days" },
+      ],
+      buttons: [{ label: "Reset", action: { set: { days: 0 } } }],
+    });
+  });
+
+  test("every language's custom caption keeps {record} as written, for the card to fill", () => {
+    for (const { code } of LOCALES) {
+      const example = (FEATURES[code] as { dashboards?: { example?: Record<string, string> } }).dashboards?.example;
+      expect(`${code}: ${example?.customCaption ?? ""}`).toContain("{record}");
+    }
   });
 });

@@ -93,7 +93,9 @@ test("wrong, used and expired codes answer the same", async () => {
   await f.db
     .update(schema.verifications)
     .set({ expiresAt: new Date(Date.now() - 1000) })
-    .where(eq(schema.verifications.value, JSON.stringify({ userId: f.owner.id, orgId: f.org.id })));
+    .where(
+      eq(schema.verifications.value, JSON.stringify({ userId: f.owner.id, orgId: f.org.id, surface: "example chat" })),
+    );
   for (const code of [used, expired, "AAAA-AAAA", "nonsense!"]) {
     expect(await errorOf(claim(code, "sender-other"))).toBe("surface.code_gone");
   }

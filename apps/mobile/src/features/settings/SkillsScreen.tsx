@@ -97,6 +97,7 @@ import { useConnectNow } from "../connectors/connect";
 import { AgentFace } from "../shared/Face";
 import { FirstUse, LoadFailed, NoResults } from "../shared/FirstUse";
 import { useColors, useDirectory, useErrorToast } from "../shared/hooks";
+import { useKeptText } from "../shared/kept-text";
 import { goBack, successHaptic } from "../shared/parts";
 import { SheetHostProvider } from "../shared/SheetHost";
 import { TextArea } from "../shared/TextArea";
@@ -334,7 +335,7 @@ export function SkillScreen({ id }: { id: string }) {
   const [base, setBase] = useState<VersionedText | null>(null);
   const [meanwhile, setMeanwhile] = useState<{ before: VersionedText; after: VersionedText } | null>(null);
   const dirty = Boolean(s && draft && (draft.description !== s.description || draft.body !== s.body));
-  const leave = useUnsavedGuard(dirty);
+  useUnsavedGuard(dirty);
   // From Lodi's proposal ("Editar antes") too: what is typed on top is a typed save, so `words` is left behind.
   const edit = (from?: VersionedText) => {
     if (!s) return;
@@ -380,10 +381,7 @@ export function SkillScreen({ id }: { id: string }) {
     save(
       skillTextOn(draft),
       t("skills.saved", { name: s.name }),
-      () => {
-        leave();
-        stopEditing();
-      },
+      stopEditing,
       // The typed text stays, moved onto the new version beside what changed, so saving again works.
       (fresh) => {
         if (base) setMeanwhile({ before: base, after: fresh });
@@ -645,7 +643,7 @@ function AskLodi({
   const propose = useProposeSkillChange(orgId, s.id);
   const lodiName = rightHandOf(useDirectory().agents)?.name ?? RIGHT_HAND_DEFAULT.name;
   const grammar = agentGrammar(lodiName);
-  const [ask, setAsk] = useState("");
+  const { text: ask, write: setAsk } = useKeptText(`skill-ask:${s.id}`);
   const [error, setError] = useState<string | null>(null);
   const [proposal, setProposal] = useState<(VersionedText & { words: string }) | null>(null);
   const send = () => {
@@ -1187,6 +1185,7 @@ function InstallSkill({
   const stop = useRef<AbortController | null>(null);
   useEffect(() => () => stop.current?.abort(), []);
   const [form, setForm] = useState({ name: "", description: "", body: "" });
+  const leave = useUnsavedGuard(Object.values(form).some((text) => text.trim() !== ""));
   const [error, setError] = useState<string | null>(null);
   const [choices, setChoices] = useState<SkillChoice[] | null>(null);
   const [skipped, setSkipped] = useState<SkillSkipped[]>([]);
@@ -1218,11 +1217,22 @@ function InstallSkill({
         ? t("skills.zipSending", { percent: formatPercent(i18n.language, sending * 100) })
         : t("skills.installStep.saving");
 
+  // Installed, the screen leaves without asking, whatever was left in "Write": the skill is in.
   const done = (skill: unknown) => {
     const s = skill as SkillDetail;
+    leave();
     successHaptic();
     toast({ title: t("skills.installed", { name: s.name }), icon: "check" });
     router.replace(`/settings/skills/${s.id}`);
+  };
+  /** The ones picked of a link's or a .zip's: one opens its page, several go back to the list. */
+  const donePicked = (installed: unknown) => {
+    const list = installed as SkillDetail[];
+    if (list.length === 1) return done(list[0]);
+    leave();
+    successHaptic();
+    toast({ title: t("skills.installedMany", { count: list.length }), icon: "check" });
+    goBack();
   };
   const onError = (e: unknown) => setError(errorText(t, e));
   const togglePick = (paths: string[], on: boolean) => setPicked(pickSkills(picked, paths, on));
@@ -1371,16 +1381,9 @@ function InstallSkill({
         return;
       }
       const paths = choices.map((c) => c.path).filter((p) => picked.has(p));
-      const onSuccess = (installed: unknown) => {
-        const list = installed as SkillDetail[];
-        if (list.length === 1) return done(list[0]);
-        successHaptic();
-        toast({ title: t("skills.installedMany", { count: list.length }), icon: "check" });
-        goBack();
-      };
       action.mutate(
         { type: "importPicked", url: url.trim(), paths, forAgentId: sendFor(url), ...mine },
-        { onSuccess, onError },
+        { onSuccess: donePicked, onError },
       );
       return;
     }
@@ -1403,13 +1406,7 @@ function InstallSkill({
           ...mine,
         },
         {
-          onSuccess: (installed) => {
-            const list = installed as SkillDetail[];
-            if (list.length === 1) return done(list[0]);
-            successHaptic();
-            toast({ title: t("skills.installedMany", { count: list.length }), icon: "check" });
-            goBack();
-          },
+          onSuccess: donePicked,
           onError,
         },
       );
@@ -1462,7 +1459,10 @@ function InstallSkill({
         type: "create",
         input: { name: form.name.trim(), description: form.description.trim(), body: form.body, ...mine },
       },
-      { onSuccess: done, onError },
+      {
+        onSuccess: done,
+        onError,
+      },
     );
   };
 

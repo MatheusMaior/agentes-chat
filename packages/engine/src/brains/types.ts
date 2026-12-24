@@ -193,6 +193,8 @@ export interface BrainTurn {
   contextTokens?: number;
   /** Computer brains: a person waits on this turn (the line's first rank); the runner holds a slot for one. */
   personWaiting?: boolean;
+  /** Computer brains: work asked for in a live call the agent is in; its computer puts it first while the turn runs. */
+  inCall?: boolean;
   /**
    * Computer brains: this turn only answers a routine's question about its script, its firing's work done (ADR 0317
    * §1). It gets our tools and nothing else, so its shell can't act outside the firing's record either: the gateway

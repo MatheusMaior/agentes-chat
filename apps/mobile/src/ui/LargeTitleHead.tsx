@@ -10,7 +10,7 @@ import Animated, {
 import { useCoverScroll, useScrollFade } from "./cover";
 import { SCREEN_X } from "./rhythm";
 import { os, Text } from "./Text";
-import { motion } from "./theme";
+import { motion, useReducedMotion } from "./theme";
 import { titleFold, titleSnap } from "./title-snap";
 
 /** The title coming back after a search fades in; folding away for one, it leaves upward, a little faster. */
@@ -79,11 +79,12 @@ export function LargeTitleHead({
   collapsed?: boolean;
   tight?: boolean;
 }) {
+  const reduced = useReducedMotion();
   const fade = useScrollFade(y, 0, FOLD.gone);
   return (
     <LayoutAnimationConfig skipEntering>
       {collapsed ? null : (
-        <Animated.View entering={TITLE_IN} exiting={TITLE_OUT}>
+        <Animated.View entering={reduced ? undefined : TITLE_IN} exiting={reduced ? undefined : TITLE_OUT}>
           <Animated.View style={[styles.head, tight ? styles.tight : null, fade]}>
             <Text variant={ANDROID ? "display2" : "display"} accessibilityRole="header" numberOfLines={1}>
               {title}

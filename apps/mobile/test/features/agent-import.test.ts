@@ -38,7 +38,16 @@ const bundle = (over: Partial<MigrationBundle> = {}): MigrationBundle => ({
   ],
   skills: [],
   channels: [],
-  routines: [{ key: "daily", name: "Resumo", agent: "otto", channel: null, schedule: "0 9 * * *", prompt: "x" }],
+  routines: [
+    {
+      key: "daily",
+      name: "Resumo",
+      agent: "otto",
+      channel: null,
+      trigger: { cron: "0 9 * * *", timezone: null },
+      prompt: "x",
+    },
+  ],
   notes: [],
   todo: [],
   leftOut: [],
