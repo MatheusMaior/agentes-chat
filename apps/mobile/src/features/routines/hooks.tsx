@@ -9,7 +9,7 @@ import {
 import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
 import { addDays, sameDay } from "@agenteschat/client/lib/calendar";
 import { knownErrorText } from "@agenteschat/client/lib/errors";
-import { formatTime, relativeTime, toYmd, upperFirst, whenAt } from "@agenteschat/client/lib/format";
+import { formatTime, relativeTime, upperFirst, whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
   atWorkWords,
@@ -30,18 +30,8 @@ import { widgetHref } from "../links/logic";
 import { chooseAction } from "../settings/parts";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { copyText, errorHaptic, successHaptic } from "../shared/parts";
-import {
-  everyMinutes,
-  isInbox,
-  isRunning,
-  nextLine,
-  RUN_SLOTS,
-  routineTitle,
-  runCaption,
-  toastParts,
-  zoneOf,
-} from "./logic";
-import { fromApiRule, nextLabel, ruleSentence } from "./rule";
+import { isInbox, isRunning, nextLine, RUN_SLOTS, routineTitle, runCaption, toastParts, zoneOf } from "./logic";
+import { nextLabel, scheduleSentence } from "./rule";
 
 /** Rotinas' words and actions, shared by the list, a routine's screen and the form. */
 
@@ -67,7 +57,10 @@ export function useMyZone(fallback = "UTC"): string {
   return (meId ? dir.memberById.get(meId)?.timezone : null) || browserTimezone() || fallback;
 }
 
-/** "Quando" in words, in the routine's zone (named when it isn't the phone's, the zone next runs are drawn in). */
+/**
+ * "Quando" in words, in the routine's zone (named when it isn't the phone's, the zone next runs are drawn in). A cron no
+ * words fit comes between backticks: drawn with `CodeWords`.
+ */
 export function useWhenText() {
   const { t, i18n } = useTranslation();
   const orgId = useOrgId();
@@ -91,13 +84,7 @@ export function useWhenText() {
       const zoneNote = routineZoneNote(zone, i18n.language);
       if (r.trigger.type === "once")
         return t("routines.once", { ...onceParts(i18n.language, r.trigger.at, zone), zone: zoneNote });
-      const every = everyMinutes(r.trigger.cron);
-      const sentence = r.trigger.rule
-        ? ruleSentence(t, i18n.language, fromApiRule(r.trigger.rule, toYmd(new Date())), new Date(), false)
-        : every
-          ? t("recurrence.s.minutely", { count: every })
-          : r.trigger.description;
-      return `${sentence}${zoneNote}`;
+      return `${scheduleSentence(t, i18n.language, r.trigger, new Date(), false)}${zoneNote}`;
     },
     [t, i18n.language, mailboxes.data],
   );

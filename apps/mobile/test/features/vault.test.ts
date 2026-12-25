@@ -534,7 +534,7 @@ describe("the request card and the screens", () => {
   });
 
   test("every Vault screen is a route of the app, and the org event refreshes the Vault's queries", () => {
-    const app = join(import.meta.dir, "..", "..", "app", "(app)", "(main,sheet)");
+    const app = join(import.meta.dir, "..", "..", "app", "(app)", "(main)");
     const hrefs = [
       vaultHref.list,
       vaultHref.item("i1"),

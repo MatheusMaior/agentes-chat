@@ -5,6 +5,7 @@ import { CheckboxPill, Field, Input, Segmented } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AddressList } from "@/components/AddressList";
+import { ErrorState } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 
 /**
@@ -83,7 +84,7 @@ export function DatabaseRulesPanel({
           {tables.isLoading ? (
             <span className="small muted">{t("database.rule.tablesLoading")}</span>
           ) : tables.isError ? (
-            <span className="small muted">{t("database.rule.tablesError")}</span>
+            <ErrorState message={t("database.rule.tablesError")} onRetry={() => void tables.refetch()} />
           ) : (
             <div className="newag__pills">
               {(tables.data ?? []).map((table) => {

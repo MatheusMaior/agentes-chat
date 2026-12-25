@@ -84,7 +84,7 @@ export function waitingAway(
       // Show a link, never the other timeline's question by the input. A DM and its threads
       // share a channel id, so testing only that id would also leave a return to the DM unnamed.
       ...(!here && { question: "" }),
-      ...((origin !== channelId || (!root && (!here || approval))) && { fromChannel: channel }),
+      ...((origin !== channelId || (!root && !here)) && { fromChannel: channel }),
       ...(root && root !== threadId && { fromThread: root }),
       ...(approval?.canDecide && approval.messageId === messageId && { review: approval }),
     });

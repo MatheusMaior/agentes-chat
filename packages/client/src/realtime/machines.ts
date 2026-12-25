@@ -544,6 +544,8 @@ export function applyWorkspaceEvent(qc: QueryClient, orgId: string, event: { typ
     // What they wait on: "Aprovar sempre" follows an agent's level and owner now (`approveAlwaysOff`, ADR 0273
     // addendum of 2026-12-16), changed in another tab or by someone else.
     readList(qc, `${orgId}:approvals`, { queryKey: keys.approvals(orgId) });
+    // Their own addresses: a new handle or a switch flipped elsewhere.
+    readList(qc, `${orgId}:email`, { queryKey: keys.email(orgId) });
     return true;
   }
   if (event.type === "channels.changed") {

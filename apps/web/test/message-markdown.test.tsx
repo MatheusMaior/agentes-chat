@@ -23,6 +23,43 @@ const body = (text: string, resolve?: (h: string) => string | null) =>
   render(<MessageBody body={text} resolveMention={resolve} />).container;
 
 describe("message Markdown", () => {
+  test("two-space bullets and nested numbered lists stay inside their parent items", () => {
+    const el = body(
+      [
+        "- **Backend**",
+        "  - two generation architectures",
+        "    3. [the plan](https://example.com)",
+        "    4. the tests",
+        "  - deployment",
+        "- Frontend",
+        "  7. follow-up",
+      ].join("\n"),
+    );
+    const top = el.querySelector(".md > ul");
+    expect(top?.children).toHaveLength(2);
+    const backend = top?.firstElementChild;
+    expect(backend?.querySelector(":scope > strong")?.textContent).toBe("Backend");
+    const architectures = backend?.querySelector(":scope > ul > li");
+    expect(architectures?.firstChild?.textContent).toBe("two generation architectures");
+    const ordered = architectures?.querySelector<HTMLElement>(":scope > ol");
+    expect(ordered?.getAttribute("start")).toBe("3");
+    expect(ordered?.style.getPropertyValue("counter-reset")).toBe("md-ol 2");
+    expect(ordered?.children).toHaveLength(2);
+    expect(ordered?.querySelector("a")?.getAttribute("href")).toBe("https://example.com");
+    expect(top?.lastElementChild?.querySelector("ol li:last-child")?.textContent).toBe("follow-up");
+  });
+
+  test("nested tasks keep their own checkbox state and render unsafe markup as text", () => {
+    const el = body("- [x] Parent\n  - [ ] child <img src=x>\n  - [bad](javascript:alert(1))");
+    const parent = el.querySelector(".md > ul > li");
+    const child = parent?.querySelector(":scope > ul > li");
+    expect(parent?.hasAttribute("data-done")).toBe(true);
+    expect(child?.hasAttribute("data-done")).toBe(false);
+    expect(child?.querySelector(".md__task-box")?.getAttribute("aria-label")).toBe("○");
+    expect(child?.textContent).toContain("<img src=x>");
+    expect(el.querySelector("a, img")).toBeNull();
+  });
+
   test("long code in a message scrolls inside its card, where the kit keeps a bare block from scrolling up and down", async () => {
     const line = "const total = items.length;";
     const text = `\`\`\`ts\n${`${line}\n`.repeat(60)}\`\`\``;

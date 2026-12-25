@@ -35,7 +35,7 @@ import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useCallPresence } from "../calls/queries";
 import { useDirectory, useMeId, useNow, useOrgId } from "../shared/hooks";
-import { dmAgentLine, personLine, type StatusWords } from "./logic";
+import { agentHeaderLine, dmAgentLine, personLine, type StatusWords } from "./logic";
 
 /**
  * Who is how (ADR 0084): people's presence and line (`GET …/people`) and agents' (`GET …/agent-status`, an agent
@@ -258,31 +258,35 @@ export function useMyPerson(): Person | undefined {
 }
 
 /**
- * The quiet line of a DM's pill (ADR 0084): an agent's presence and what it does (its line, else `doing` from its
- * live run, else `rest`: its role); a person's line with when it clears, else their presence. Undefined while
- * their presence is unknown (`rest` then, for an agent).
+ * What a DM's header says of who is on the other side (ADR 0084). `line`, under the name: an agent's as
+ * `agentHeaderLine` says, a person's own line with when it clears. `said`, for a screen reader, everything their face
+ * shows too: their presence, what the agent does (`doing`, from its live run) or its role (`rest`).
  */
-export function useDmStatusLine(
+export function useDmLine(
   who: { type: string; id: string } | null,
   doing: string | null | undefined,
   rest: string | undefined,
-): StatusWords | undefined {
+): { line?: StatusWords | undefined; said?: StatusWords | undefined } {
   const { t, i18n } = useTranslation();
   const of = usePresenceOf();
-  if (!who) return undefined;
+  if (!who) return {};
   if (who.type === "agent") {
     const a = of.agent(who.id);
-    if (!a) return doing ?? rest;
+    if (!a) return { said: doing ?? rest };
     // Its run here is at work before the list's next read says so.
     const presence = doing ? agentPresenceShown(a.status, true, true) : a.presence;
     const face = agentFaceWord(t, presence);
-    // Its line after our icon (never an emoji), else what it does now or its role.
-    if (a.line) return dmAgentLine(t, presence, face, a.line, a.status?.status);
-    return [face, doing ?? rest].filter(Boolean).join(" · ");
+    return {
+      line: agentHeaderLine(t, { presence, line: a.line, status: a.status }),
+      said: a.line
+        ? dmAgentLine(t, presence, face, a.line, a.status?.status)
+        : [face, doing ?? rest].filter(Boolean).join(" · "),
+    };
   }
   const p = of.person(who.id);
-  if (!p) return undefined;
-  return p.status ? personLine(t, i18n.language || "en", p.status) : t(`presence.${p.presence}`);
+  if (!p) return {};
+  const line = p.status ? personLine(t, i18n.language || "en", p.status) : undefined;
+  return { line, said: line ?? t(`presence.${p.presence}`) };
 }
 
 export interface AgentProfileStatus {

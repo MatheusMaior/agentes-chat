@@ -393,7 +393,13 @@ test("an endpoint-only workspace summarizes original results on the agent's mode
     toolSources: [reader(6000)],
     reply: (req) => {
       if (summary(req))
-        return { chunks: [JSON.stringify(req.messages).includes(key) ? "Known total 27183" : "Total missing"] };
+        return {
+          chunks: [
+            [key, "Known total 27183"].some((had) => JSON.stringify(req.messages).includes(had))
+              ? "Known total 27183"
+              : "Total missing",
+          ],
+        };
       const i = n++;
       return i < 16 ? { chunks: [], toolUses: [{ name: "read_report", input: { n: i } }] } : { chunks: ["Done."] };
     },
@@ -404,10 +410,13 @@ test("an endpoint-only workspace summarizes original results on the agent's mode
   });
   await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, contextWindowTokens: 40_000, maxOutputTokens: 1000 }));
   const calls = f.provider.calls.filter((c) => summary(c.request));
-  expect(calls).toHaveLength(1);
-  expect(calls[0]?.request.model).toBe(agent.model);
-  expect(calls[0]?.request.tools).toBeUndefined();
-  expect(calls[0]?.endpoint?.baseURL).toBe("https://gateway.example.com/v1");
+  // How many there are moves with the prompt's size.
+  expect(calls.length).toBeGreaterThan(0);
+  for (const call of calls) {
+    expect(call.request.model).toBe(agent.model);
+    expect(call.request.tools).toBeUndefined();
+    expect(call.endpoint?.baseURL).toBe("https://gateway.example.com/v1");
+  }
   expect(JSON.stringify(f.provider.calls.filter((c) => !summary(c.request)).at(-1)?.request.messages)).toContain(
     "Known total 27183",
   );

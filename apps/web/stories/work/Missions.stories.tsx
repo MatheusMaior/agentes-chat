@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
+import { fakeMachinesOf } from "../../test/fake-api";
 import { ATLAS_ID, ENG_ID, ORG_ID, screen } from "../app";
 import { MISSION_THREAD, missionMessages, startMission } from "./mission";
 
@@ -60,10 +61,21 @@ export const NewMissionDialog: StoryObj = screen(list, {
   },
 });
 
-/** The mission's thread: its header with the plan strip, what runs and the sessions, and the thread under it. */
+/** The mission's thread: its header, the title over one line that says how it goes, and the thread under it. */
 export const MissionThread: StoryObj = screen(thread, {
   state: missionMessages,
   prepare: (api) => startMission(api),
+});
+
+/** The project couldn't be prepared: the line says so, and its ⓘ, open here, why. */
+export const SetupFailed: StoryObj = screen(thread, {
+  state: missionMessages,
+  prepare: (api) =>
+    startMission(api, { worktreeState: "failed", worktreeError: "bun install\nerror: lockfile had changes" }),
+  play: async () => {
+    await click("button", "About Mobile app");
+    expect(await page().findByRole("tooltip")).toBeVisible();
+  },
 });
 
 export const HeaderMenu: StoryObj = screen(thread, {
@@ -98,6 +110,16 @@ export const HandOverDialog: StoryObj = screen(thread, {
   },
 });
 
+/** Not lending the computer: the line under the switch says the mission waits for the next owner's. */
+export const HandOverWithoutTheComputer: StoryObj = screen(thread, {
+  state: missionMessages,
+  prepare: (api) => startMission(api),
+  play: async (context) => {
+    await HandOverDialog.play?.(context);
+    await userEvent.click(await page().findByRole("switch", { name: /^Keep using/ }));
+  },
+});
+
 export const CloseDialog: StoryObj = screen(thread, {
   state: missionMessages,
   prepare: (api) => startMission(api),
@@ -118,12 +140,13 @@ export const SettingsDialog: StoryObj = screen(thread, {
   },
 });
 
-/** "3 sessions ›": one running, one done, one failed. */
+/** Sessions, in the header's ⋯: one running, one done, one failed. */
 export const SessionsDialog: StoryObj = screen(thread, {
   state: missionMessages,
   prepare: (api) => startMission(api),
   play: async () => {
-    await click("button", "3 sessions");
+    await click("button", "More mission actions");
+    await click("menuitem", /^Sessions/);
     await shows("dialog");
   },
 });
@@ -148,18 +171,36 @@ export const BlockedCommandsDialog: StoryObj = screen(thread, {
   },
 });
 
-/** Handed over with no computer: its new owner picks one of theirs from a menu (none connected here). */
+const withoutComputer = async (api: Parameters<typeof startMission>[0]) => {
+  await startMission(api, { machine: null, needsComputer: true, runningTasks: 0 });
+  // Nothing runs without a computer: only the sessions that ended before.
+  const ended = (await api.missions.threadTasks(ORG_ID, MISSION_THREAD)).filter((x) => x.status !== "running");
+  api.missions.threadTasks = async () => structuredClone(ended);
+};
+
+/** Handed over with no computer: its new owner picks one of theirs from a menu. */
 export const PickComputerMenu: StoryObj = screen(thread, {
   state: missionMessages,
   prepare: async (api) => {
-    await startMission(api, { machine: null, needsComputer: true, runningTasks: 0 });
-    // Nothing runs without a computer: only the sessions that ended before.
-    const ended = (await api.missions.threadTasks(ORG_ID, MISSION_THREAD)).filter((x) => x.status !== "running");
-    api.missions.threadTasks = async () => structuredClone(ended);
+    fakeMachinesOf.get(api)?.pair({ name: "iMac" });
+    await withoutComputer(api);
   },
   play: async () => {
     await click("button", "Pick a computer");
     await shows("menu");
+  },
+});
+
+/** Handed over with no computer, and its new owner has none: the button connects one. */
+export const NoComputerToPick: StoryObj = screen(thread, { state: missionMessages, prepare: withoutComputer });
+
+/** The same, connecting one right there. */
+export const ConnectComputerDialog: StoryObj = screen(thread, {
+  state: missionMessages,
+  prepare: withoutComputer,
+  play: async () => {
+    await click("button", "Connect a computer");
+    await shows("dialog");
   },
 });
 

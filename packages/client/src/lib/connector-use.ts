@@ -87,7 +87,7 @@ export function namesAndMore(names: readonly string[], said = NAMES_SAID) {
 }
 
 /** How many apps an agent's line names before "and N more". */
-export const APPS_SAID = 3;
+export const APPS_SAID = 2;
 
 /** An app's name that fits any line keeps to one ("Google Drive"); a longer one may wrap at its spaces. */
 const unbroken = (name: string) => (name.length <= 24 ? name.replaceAll(" ", "\u00a0") : name);
@@ -98,7 +98,10 @@ const unbroken = (name: string) => (name.length <= 24 ? name.replaceAll(" ", "\u
  */
 export function appsInUseText(t: TFunction, used: readonly string[], total: number) {
   if (used.length === 0) return t("access.uses.none");
-  const said = namesAndMore(used, APPS_SAID);
+  const said =
+    used.length > APPS_SAID
+      ? { names: used.slice(0, APPS_SAID), more: used.length - APPS_SAID }
+      : { names: used, more: 0 };
   if (said.more > 0 && used.length >= total) return t("access.uses.all", { count: total });
   const names = said.names.map(unbroken).join(", ");
   return said.more > 0 ? t("access.uses.more", { names, count: said.more }) : names;

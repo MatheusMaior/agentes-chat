@@ -1,8 +1,10 @@
-import { type DeviceJoinRequest, useMe } from "@agenteschat/client";
+import { type ComputerDevice, codingApps, type DeviceJoinRequest, useMachines, useMe } from "@agenteschat/client";
+import { ORCA_SITE, type OrcaSetup, orcaNeedText, orcaSetup } from "@agenteschat/client/lib/coding-store";
 import { LINK_POLL_MS, linkPhase, myComputersHere, newComputerOf } from "@agenteschat/client/lib/devices";
 import { isHandheld, platformOf } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import { appPairsWith, pairLink, plainHttpServer } from "@agenteschat/client/lib/server";
+import { compareVersions } from "@agenteschat/client/lib/versions";
 import {
   Button,
   Dialog,
@@ -25,15 +27,17 @@ import { HelpLink } from "@/components/HelpLink";
 import { DownloadWithGuide } from "@/components/install/guide";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
-import { ThisMacButton, useAgentsHere } from "@/components/ThisMac";
-import { inDesktopApp } from "@/lib/desktop";
+import { OpenThisMacButton, ThisMacButton, useAgentsHere, useThisMac } from "@/components/ThisMac";
+import { desktopVersion, inDesktopApp } from "@/lib/desktop";
 import { publicOrigin } from "@/lib/public-origin";
 import { BrowserFlow } from "./BrowserDevice";
 import { AndroidFlow, IphoneFlow } from "./ConnectPhone";
 import { Joined, JoinRequestForm } from "./dialogs";
 import { FlowFooter, type FlowProps } from "./flow";
+import { DevicePortrait } from "./parts";
 import { useConnectLink, useDevices, useLinkState } from "./queries";
 import { ComputerShareSwitch } from "./ShareSwitch";
+import { MachineToolButton, useToolOneClick } from "./ToolOneClick";
 
 export type ConnectStep = "choose" | "this" | "server" | "computer" | "link" | "android" | "iphone" | "browser";
 /** Which flow the dialog opens on, and the computer a phone flow starts with. */
@@ -42,6 +46,8 @@ export interface ConnectStart {
   hostId?: string | null;
   /** A service that needs a computer can supply its prerequisites and skip unrelated device types. */
   computerSetup?: string;
+  /** Connecting Orca: a computer already connected shows what it still needs, and the dialog ends once Orca is there. */
+  orca?: boolean;
 }
 
 /**
@@ -55,12 +61,28 @@ export function ConnectDialog({ start, onClose }: { start: ConnectStart | null; 
   // Another computer whose system has no app build: its one line, on that system's tab.
   const [lineShell, setLineShell] = useState<"unix" | "windows" | undefined>(undefined);
   useEffect(() => {
-    if (start) setStep(start.step);
+    if (!start) return;
+    setStep(start.step);
+    setOther(false);
   }, [start]);
   const computerSetup = start?.computerSetup;
+  const orca = useOrcaSetup(!!start?.orca);
+  // Orca on another computer than the ones connected.
+  const [other, setOther] = useState(false);
+  const choosing = step === "choose";
+  const orcaReady = choosing && orca.ready !== undefined;
+  const orcaSteps = choosing && !orcaReady && !other && orca.waiting.length > 0;
   const fromChooser = start?.step === "choose";
   const back = fromChooser ? () => setStep("choose") : undefined;
-  const flowProps = { onClose, onBack: back, setTitle };
+  // A computer just connected for Orca goes back to what it still needs there.
+  const onDone =
+    start?.orca && fromChooser
+      ? () => {
+          setOther(false);
+          setStep("choose");
+        }
+      : onClose;
+  const flowProps = { onClose, onDone, onBack: back, setTitle };
   const toLine = (shell?: "unix" | "windows") => {
     setLineShell(shell);
     setStep("link");
@@ -70,17 +92,25 @@ export function ConnectDialog({ start, onClose }: { start: ConnectStart | null; 
       open={start !== null}
       onOpenChange={(o) => !o && onClose()}
       title={
-        step === "choose"
-          ? t(computerSetup ? "devices.connectComputer" : "devices.connect")
-          : (title ?? t("devices.connect"))
+        orcaReady
+          ? t("coding.orcaReady")
+          : orcaSteps
+            ? t("connectors.connectName", { name: codingApps.orca.label })
+            : choosing
+              ? t(computerSetup ? "devices.connectComputer" : "devices.connect")
+              : (title ?? t("devices.connect"))
       }
-      description={step === "choose" ? computerSetup : undefined}
+      description={choosing && !orcaReady && !orcaSteps ? computerSetup : undefined}
       leading={step === "choose" ? undefined : <FlowMark step={step} />}
       closeLabel={t("common.close")}
     >
       {start !== null &&
-        (step === "choose" ? (
-          <Chooser onPick={setStep} onClose={onClose} computersOnly={!!computerSetup} />
+        (orcaReady ? (
+          <OrcaReady name={orca.ready?.name ?? ""} onClose={onClose} />
+        ) : orcaSteps ? (
+          <OrcaSteps waiting={orca.waiting} onOther={() => setOther(true)} onClose={onClose} />
+        ) : choosing ? (
+          <Chooser onPick={setStep} onClose={onClose} computersOnly={!!computerSetup} orca={!!start.orca} />
         ) : step === "this" ? (
           <LinkFlow
             key={step}
@@ -103,6 +133,128 @@ export function ConnectDialog({ start, onClose }: { start: ConnectStart | null; 
           <IphoneFlow {...flowProps} hostId={start.hostId ?? null} onConnectComputer={() => setStep("choose")} />
         ))}
     </Dialog>
+  );
+}
+
+/**
+ * Connecting Orca, live: the computers that still need something, and the one that became ready since the dialog opened
+ * (one that already was is no news: the person is here to connect another).
+ */
+function useOrcaSetup(on: boolean): { waiting: OrcaSetup["waiting"]; ready: ComputerDevice | undefined } {
+  const { org, me } = useOrg();
+  const devices = useDevices(org.id, on && LINK_POLL_MS, on).data?.devices;
+  const here = useThisMac(org.id).data?.machineId;
+  const { waiting, ready } = orcaSetup((on && devices) || [], me.user.id, here);
+  const before = useRef<Set<string> | null>(null);
+  if (!on) before.current = null;
+  else if (!before.current && devices) before.current = new Set(ready.map((d) => d.id));
+  return { waiting, ready: ready.find((d) => before.current && !before.current.has(d.id)) };
+}
+
+function OrcaReady({ name, onClose }: { name: string; onClose: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <DialogBody>
+        <p className="ac-iconline" role="status">
+          <Icon name="check" size={14} />
+          <span>{t("devices.computer.connected", { name })}</span>
+        </p>
+        <p className="muted">{t("coding.storeAfter")}</p>
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="primary" onClick={onClose}>
+          {t("devices.done")}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+/** The first desktop app whose runner finds Orca inside `Orca.app`, before it is registered in Orca's settings. */
+const FINDS_ORCA = "0.9.22";
+
+/**
+ * Connecting Orca with a computer already connected: what it still needs, one click each, and it ends by itself. The
+ * computer the person is on stands alone; without one, all of theirs. No folder is asked for: Orca has its own projects.
+ */
+function OrcaSteps({
+  waiting,
+  onOther,
+  onClose,
+}: {
+  waiting: OrcaSetup["waiting"];
+  onOther: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const here = useThisMac(org.id).data?.machineId;
+  const mine = waiting.filter((row) => row.device.id === here);
+  return (
+    <>
+      <DialogBody>
+        <div className="ac-optlist">
+          {(mine.length > 0 ? mine : waiting).map((row) => (
+            <OrcaRow key={row.device.id} here={row.device.id === here} {...row} />
+          ))}
+        </div>
+      </DialogBody>
+      <DialogFooter
+        note={
+          <Button variant="link" onClick={onOther}>
+            {t("devices.computer.title")}
+          </Button>
+        }
+      >
+        <Button onClick={onClose}>{t("common.cancel")}</Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+function OrcaRow({ device, need, here }: OrcaSetup["waiting"][number] & { here: boolean }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const machine = useMachines(org.id).data?.find((m) => m.id === device.id);
+  const oneClick = useToolOneClick(machine);
+  const version = here ? desktopVersion() : null;
+  // This app can't see an Orca that is there: updating it is the only step.
+  const behind = need === "app" && version !== null && compareVersions(version, FINDS_ORCA) < 0;
+  return (
+    <div className="ac-optrow ac-optrow--lead dv-need">
+      <span className="ac-optrow__lead">
+        <DevicePortrait device={device} />
+      </span>
+      <span className="ac-optrow__text">
+        <span className="ac-optrow__title">{device.name}</span>
+        <span className="ac-optrow__desc" role="status">
+          {behind ? t("coding.orcaNeed.update") : orcaNeedText(t, { device, need })}
+        </span>
+        <span className="dv-need__act">
+          {need === "commands" ? (
+            // In the app on that very computer its Folders and tools turn commands on at any app version.
+            here && oneClick?.kind !== "allow" ? (
+              <OpenThisMacButton section="folders" focus="tools">
+                {t("machines.thisMac.openTools")}
+              </OpenThisMacButton>
+            ) : (
+              machine && <MachineToolButton machine={machine} tool="commands" label={t("coding.orcaAllow")} />
+            )
+          ) : behind ? (
+            <OpenThisMacButton section="overview" focus="updates">
+              {t("machines.thisMac.update")}
+            </OpenThisMacButton>
+          ) : need === "app" && device.os === "darwin" ? (
+            <Button asChild size="sm" variant="primary" icon="download">
+              <a href={ORCA_SITE} target="_blank" rel="noopener noreferrer">
+                {t("coding.orcaGet")}
+              </a>
+            </Button>
+          ) : null}
+        </span>
+      </span>
+    </div>
   );
 }
 
@@ -133,16 +285,22 @@ function Chooser({
   onPick,
   onClose,
   computersOnly,
+  orca,
 }: {
   onPick: (step: ConnectStep) => void;
   onClose: () => void;
   computersOnly: boolean;
+  orca: boolean;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const platform = platformOf(navigator.userAgent);
   const agentsHere = useAgentsHere();
   const supportsBrowsers = useDevices(org.id).data?.browsers !== undefined;
+  const here = useThisMac(org.id).data;
+  // Connecting Orca, this computer is no choice once connected (it had its own step), nor a Windows PC, where Orca can't
+  // be used.
+  const thisRow = inDesktopApp() && agentsHere && !(orca && (here || platform === "windows"));
   const option = (step: ConnectStep, mark: ReactNode, title: string, line: ReactNode): OptionLinkItem => ({
     value: step,
     leading: mark,
@@ -167,14 +325,28 @@ function Chooser({
         <section aria-labelledby="dv-ch-computers">
           <GroupHeading level={3} id="dv-ch-computers" title={t("devices.choose.computers")} />
           <div className="ac-optlist">
-            {inDesktopApp() && agentsHere && (
+            {thisRow && (
               <div className="ac-optrow ac-optrow--lead dv-wide">
                 <span className="ac-optrow__lead">{thisMark}</span>
                 <span className="ac-optrow__text">
                   <span className="ac-optrow__title">{t(thisLabel(platform))}</span>
-                  <span className="ac-optrow__desc">{t("devices.choose.thisLine")}</span>
+                  <span className="ac-optrow__desc">
+                    {t(here ? "devices.choose.thisConnected" : "devices.choose.thisLine")}
+                  </span>
                 </span>
-                <ThisMacButton orgId={org.id} canPair={can(org, "pair_computers")} />
+                {here?.machineId ? (
+                  <Button asChild size="sm">
+                    <Link
+                      to="/org/$orgId/settings/devices/$deviceId"
+                      params={{ orgId: org.id, deviceId: here.machineId }}
+                      onClick={onClose}
+                    >
+                      {t("devices.link.openPage")}
+                    </Link>
+                  </Button>
+                ) : (
+                  <ThisMacButton orgId={org.id} canPair={can(org, "pair_computers")} />
+                )}
               </div>
             )}
             <OptionLinks
@@ -293,6 +465,7 @@ function useMyComputers(orgId: string, everyMs?: number) {
  */
 function ComputerFlow({
   onClose,
+  onDone = onClose,
   onBack,
   setTitle,
   onLine,
@@ -355,7 +528,7 @@ function ComputerFlow({
         }
       >
         {found ? (
-          <Button variant="primary" onClick={onClose}>
+          <Button variant="primary" onClick={onDone}>
             {t("devices.done")}
           </Button>
         ) : undefined}
@@ -367,7 +540,7 @@ function ComputerFlow({
 /**
  * A connect link, which works once for 10 minutes: one line to paste in a computer's terminal, or (`viaApp`, this
  * computer from a browser) the desktop app here opening it, which asks the person first. Either way the computer only
- * asks to join: it shows up here, live, with its name and address, for Let it join or Deny, then as connected. The app
+ * asks to join: it shows up here, live, with its name and address, for Let it join or Refuse, then as connected. The app
  * may also connect this computer on its own (opened by hand and signed in), which ends the wait just the same.
  */
 function LinkFlow({
@@ -377,6 +550,7 @@ function LinkFlow({
   onLine,
   onServer,
   onClose,
+  onDone = onClose,
   onBack,
   setTitle,
 }: FlowProps & {
@@ -408,13 +582,14 @@ function LinkFlow({
     else setTitle(t(kind === "server" ? "devices.link.serverTitle" : "devices.link.computerTitle"));
   }, [connected, phase, request, kind, viaApp, org.name, setTitle, t]);
 
-  if (joined) return <Joined joined={joined} server={kind === "server"} onClose={onClose} />;
+  if (joined) return <Joined joined={joined} server={kind === "server"} onClose={onClose} onDone={onDone} />;
   if (onItsOwn)
     return (
       <Joined
         joined={{ machineId: onItsOwn.id, name: onItsOwn.name, request: { ...onItsOwn, ip: "", location: null } }}
         server={false}
         onClose={onClose}
+        onDone={onDone}
       />
     );
   if (phase === "asking" && request)

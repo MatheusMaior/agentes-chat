@@ -21,7 +21,7 @@ const src = (path: string) => readFileSync(join(import.meta.dir, "../src", path)
 
 describe("a sheet's close is the system's bar button, wherever the bar is drawn", () => {
   test("the bar button as the system draws it in a sheet: a 44 circle 16 from the top and side, a 17 large symbol", () => {
-    // Measured in the Simulator (iPhone 17, iOS 26.5 and 27.2) on a section sheet's close and a pushed screen's back,
+    // Measured in the Simulator (iPhone 17, iOS 26.5 and 27.2) on a native bar's close in a sheet and a pushed screen's back,
     // the native bar's: the xmark's strokes as wide as a medium symbol's, the back's chevron as a semibold one's.
     expect(BAR_BUTTON).toEqual({
       size: 44,
@@ -40,13 +40,10 @@ describe("a sheet's close is the system's bar button, wherever the bar is drawn"
     // The same symbols as the native bar's close and back.
     expect(SF_SYMBOLS.x?.sf).toBe("xmark");
     expect(SF_SYMBOLS.back?.sf).toBe("chevron.left");
-    expect(src("features/dock/SectionSheet.tsx")).toContain(
-      '{ icon: "x", sf: "xmark", label: t("mobile.common.close")',
-    );
   });
 
   test("before iOS 26 the bar as the system drew it in a sheet: 56 tall from the edge, the xmark regular from the 16", () => {
-    // Measured in the Simulator (iPhone 16, iOS 18.6) on a section sheet's close: 17 by 17, strokes 1.62 wide, its
+    // Measured in the Simulator (iPhone 16, iOS 18.6) on a native bar's close in a sheet: 17 by 17, strokes 1.62 wide, its
     // middle 28 under the sheet's top edge; ours (the leading edge at the bar's 16) stood at the same 27.2 from the side.
     expect(BAR_BEFORE_26).toEqual({ row: 56, symbol: { size: 17, scale: "large", weight: "regular" } });
     expect(SHEET_BAR_OF.before26).toEqual({ height: BAR_BEFORE_26.row, top: 0 });
@@ -80,7 +77,7 @@ describe("a sheet's close is the system's bar button, wherever the bar is drawn"
   });
 
   test("a bar's symbol color where SwiftUI's differs, as measured on each system: light's lift, 26.0's dark", () => {
-    // The middle of the xmark's strokes on a section sheet's close: 26 in light mode on iOS 26.0 to 26.5, 14 on 27.2;
+    // The middle of the xmark's strokes on a native bar's close: 26 in light mode on iOS 26.0 to 26.5, 14 on 27.2;
     // in dark mode 244 on 26.0, where SwiftUI's own is pure white (on 26.1 and later the two are the same).
     expect(BAR_SYMBOL_INK).toEqual({ "26 light": "#1a1919", "27 light": "#0e0e0e", "26.0 dark": "#f4f4f3" });
     for (const version of ["26.0", "26.1", "26.2", "26.4", "26.5", "26.5.1"]) {

@@ -1,6 +1,6 @@
 import type { ArtifactCapture, ArtifactRef } from "@agenteschat/client";
 import { Icon, type IconName, ToolLink } from "@agenteschat/ui";
-import { createContext } from "react";
+import { createContext, useContext } from "react";
 import { useTranslation } from "react-i18next";
 
 /** A phone's recording or screenshot an agent took (ADR 0215 §18): the file, with its capture read by `captureOf`. */
@@ -17,6 +17,8 @@ export interface SessionPanel {
   show(): void;
   showPhone(phoneId: string): void;
   openMedia(ref: PhoneMediaRef): void;
+  /** The person asked to see a screen: where the panel is a tab of its own (a narrow window), that tab opens. */
+  front(): void;
 }
 
 /**
@@ -42,6 +44,7 @@ export function ScreenLine({
   onShow: () => void;
 }) {
   const { t } = useTranslation();
+  const panel = useContext(ScreenPanelContext);
   const d = detail?.trim();
   const split = d && text.length > d.length && text.endsWith(d);
   return (
@@ -55,7 +58,10 @@ export function ScreenLine({
       target={split ? d : null}
       action={t("codeSessions.screenLine.show")}
       // The link hands its click to `onClick`: the panel's functions take no event.
-      onClick={() => onShow()}
+      onClick={() => {
+        onShow();
+        panel?.front();
+      }}
     />
   );
 }

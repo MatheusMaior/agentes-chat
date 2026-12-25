@@ -31,8 +31,10 @@ export interface FakeInbox {
 const DEFAULT_PREFS: NoticePrefs = {
   categories: [
     { id: "waiting", on: true },
+    { id: "waitingEmail", on: true },
     { id: "replies", on: true },
     { id: "mentions", on: true },
+    { id: "agentMentions", on: true },
     { id: "threads", on: false },
     { id: "tasks", on: false },
     { id: "routines", on: true },

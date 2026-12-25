@@ -68,7 +68,7 @@ test("what the right hand found: the problem itself as the headline, in the read
   });
   await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
   await settle(8);
-  const waiting = screen().getByRole("region", { name: "Precisa da sua atenção" });
+  const waiting = screen().getByRole("region", { name: "Esperando você" });
   const row = (id: string) => document.querySelector(`.ib-list [data-n="${id}"]`) as HTMLElement;
   /** A click on a row opens it beside the list (ADR 0218). */
   const open = async (id: string) => {

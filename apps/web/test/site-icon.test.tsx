@@ -3,7 +3,12 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
+import { readFileSync } from "node:fs";
+// @ts-expect-error @babel/core ships no types
+import { transformSync } from "@babel/core";
 import { act, cleanup, render } from "@testing-library/react";
+import { reactCompilerPreset } from "@vitejs/plugin-react";
+import { plugin } from "bun";
 import { SiteIcon } from "@/components/browser/SiteIcon";
 
 // The public suffix list, which the tile loads apart from the first screen.
@@ -72,4 +77,30 @@ test("an icon that failed before React put it on the page: the fallback all the 
   const { container } = render(<SiteIcon host="news.example.co.uk" fallback={<i className="globe" />} />);
   expect(container.querySelector("img")).toBeNull();
   expect(container.querySelector(".globe")).not.toBeNull();
+});
+
+test("as built: a site whose icon isn't there yet stops asking, then asks again", async () => {
+  jest.useFakeTimers();
+  // The React Compiler (vite.config.ts) once kept the first answer for good: an empty tile, never a letter nor an icon.
+  const path = new URL("../../../packages/client/src/lib/site-icons.ts", import.meta.url).pathname;
+  const compiled: string = transformSync(readFileSync(path, "utf8"), {
+    filename: path,
+    babelrc: false,
+    configFile: false,
+    parserOpts: { plugins: ["typescript"] },
+    presets: [reactCompilerPreset().preset],
+  }).code;
+  const contents = compiled.replace(/from "(react[^"]*)"/g, (_, from) => `from "${require.resolve(from)}"`);
+  plugin({ name: "as built", setup: (b) => void b.module("site-icons-as-built", () => ({ contents, loader: "ts" })) });
+  const name = "site-icons-as-built";
+  const { useSiteIconRetry }: typeof import("@agenteschat/client/lib/site-icons") = await import(name);
+  function Tile() {
+    const { waiting, missed } = useSiteIconRetry("example.edu");
+    return waiting ? <i>letter</i> : <button type="button" onClick={missed} />;
+  }
+  const { container } = render(<Tile />);
+  await act(() => void container.querySelector("button")?.click());
+  expect(container.textContent).toBe("letter");
+  await wait(2_000);
+  expect(container.querySelector("button")).not.toBeNull();
 });

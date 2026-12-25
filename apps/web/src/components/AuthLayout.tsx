@@ -1,9 +1,12 @@
 import { type HostLook, useAuthConfig } from "@agenteschat/client";
 import { DOCS_SITE } from "@agenteschat/i18n/docs";
-import { Logo } from "@agenteschat/ui";
+import { type AgentState, Button, type Expression, Logo } from "@agenteschat/ui";
 import { hasLightInk } from "@agenteschat/ui/org-logo";
+import { Link } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
 import { type ReactNode, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { AuthHorizon } from "@/components/Sky";
 import { useWorkspaceAccent } from "@/lib/theme";
 import { LanguageSelect } from "./LanguageSelect";
@@ -12,7 +15,8 @@ import "./auth.css";
 /**
  * Sign in, sign up and new password: one calm question at a time in a narrow
  * column, the logo on top, the language beside it (signed out: the next sign-in sends it) and the sky's horizon at
- * the bottom. `languages={false}` for a signed-in screen in that look, already in the person's language.
+ * the bottom. `languages={false}` for a signed-in screen in that look, already in the person's language, or one with a
+ * language control of its own (`corner`).
  */
 export function AuthShell({
   children,
@@ -57,10 +61,10 @@ export function AuthFrame({
       <span className="auth__logo" ref={logo}>
         {host ? <HostLockup host={host} /> : <Logo size={24} />}
       </span>
-      {languages && (
+      {(languages || corner) && (
         <span className="auth__lang" ref={lang}>
           {corner}
-          <LanguageSelect signedIn={false} align="end" />
+          {languages && <LanguageSelect signedIn={false} align="end" />}
         </span>
       )}
       <main className="auth__col" ref={col}>
@@ -97,12 +101,48 @@ function HostLockup({ host }: { host: HostLook }) {
   );
 }
 
-/** Centered card of the invitation and onboarding pages. */
-export function CenteredLayout({ narrow, children }: { narrow?: boolean; children: ReactNode }) {
+/** The page speaking: agentes.chat's face, then one title and one line under it, coming in again as the title changes. */
+export function AuthSays({
+  title,
+  lead,
+  mark,
+  state,
+  expression,
+  id,
+  children,
+}: {
+  title: ReactNode;
+  lead?: ReactNode;
+  /** The official mark of the app the page is about, before the title. */
+  mark?: ReactNode;
+  state?: AgentState;
+  expression?: Expression;
+  /** What makes it a new thing said, when the title alone doesn't. */
+  id?: string;
+  /** What the question is about, in the bubble under the words. */
+  children?: ReactNode;
+}) {
   return (
-    <div className="center">
-      <Logo size={24} />
-      <main className={narrow ? "center__card center__card--narrow" : "center__card"}>{children}</main>
-    </div>
+    <header className="auth__ask">
+      <AgentAvatar name="agentes.chat" size="lg" state={state} expression={expression} />
+      <div className="auth__bubble" key={id ?? String(title)} aria-live="polite">
+        <h1 className={mark ? "auth__title ac-iconline" : "auth__title"}>
+          {mark}
+          {title}
+        </h1>
+        {lead && <p className="auth__lead">{lead}</p>}
+        {children}
+      </div>
+    </header>
+  );
+}
+
+/** The way on from a page that ended, with nothing left to do on it. `t`: the page's own language, when it has one. */
+export function OpenAgentesButton({ t: pageT }: { t?: TFunction }) {
+  const { t } = useTranslation();
+  return (
+    <Button asChild variant="primary" size="lg" block>
+      <Link to="/">{(pageT ?? t)("linkErrors.action.open")}</Link>
+    </Button>
   );
 }

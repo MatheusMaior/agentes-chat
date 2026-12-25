@@ -3,6 +3,7 @@ import { useAgentGroups, useApprovals, useProposeChannelMove, useRoutines } from
 import { ownerValueOf, ownsAgentAs, roleOfOwnerValue } from "@agenteschat/client/lib/agent-owner";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { RIGHT_HAND_DEFAULT } from "@agenteschat/client/lib/right-hand";
 import {
   mapColumns,
   mayReportTo,
@@ -11,7 +12,7 @@ import {
   supervisors,
 } from "@agenteschat/client/lib/team-views";
 import { excerpt } from "@agenteschat/client/lib/text";
-import { Button, EmptyState, Icon, InfoHint, RoleMark } from "@agenteschat/ui";
+import { Button, codeAndBold, EmptyState, Icon, InfoHint, RoleMark } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type DragEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -231,7 +232,7 @@ export function TeamMap({ team }: { team: Team }) {
       {
         onError: (e) => toast.show(errorText(t, e), "error"),
         onSuccess: (r) =>
-          toast.show(t("team.map.proposed", { name: look.lodi?.name ?? "" }), "success", {
+          toast.show(t("team.map.proposed", { name: look.lodi?.name ?? RIGHT_HAND_DEFAULT.name }), "success", {
             label: t("team.map.open"),
             run: () =>
               void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId: r.rightHandId } }),
@@ -444,10 +445,12 @@ export function TeamMap({ team }: { team: Team }) {
           </Link>
         )}
       </div>
-      <p className="team-map__hint muted">
-        <Icon name="arrowRight" size={14} />
-        {t("team.map.hint", { name: look.lodi?.name ?? "" })}
-      </p>
+      {look.lodi && (
+        <p className="team-map__hint ac-iconline muted">
+          <Icon name="arrowRight" size={14} />
+          <span>{t("team.map.hint", { name: look.lodi.name })}</span>
+        </p>
+      )}
     </section>
   );
 }
@@ -508,7 +511,7 @@ function MapCard({
               <Icon name="routines" size={14} />
               {/* Its name, then when it runs, as a department's card says them. */}
               <span>
-                {r.name} · {when(r)}
+                {r.name} · {codeAndBold(when(r))}
               </span>
             </li>
           ))}

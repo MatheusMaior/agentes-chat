@@ -1,4 +1,4 @@
-import { type AgentScope, DESKTOP_PROTOCOL, type PubSub } from "@agenteschat/adapters";
+import { type AgentScope, DESKTOP_PROTOCOL, machineRpcTopic, type PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, gte, inArray, schema, sql } from "@agenteschat/db";
 import { announceAgentStatus } from "./agent-status";
 import { publishApproval } from "./approvals";
@@ -16,7 +16,7 @@ import { cancelOrgTasks, type TaskCall } from "./machine-tasks";
 import { insertMessage, type Message, messageView } from "./messages";
 import { resolveQuestionNotifications } from "./notification-producers";
 import { can, type Membership, requireActiveMembership } from "./organizations";
-import { enqueue, jobsOfRun } from "./outbox";
+import { enqueue, jobsOfRun, type OutboxPump, releaseJobs } from "./outbox";
 import { type AgentQuestionRow, publishQuestion, syncQuestionMessage } from "./questions";
 import { lineLocale } from "./requester";
 import { isRightHandId } from "./right-hand";
@@ -38,7 +38,8 @@ import { cancelSecretRequests, publishSecret, type SecretRequestRow, syncSecretM
 import { standingErrorDetail } from "./standing";
 import { endWork } from "./works";
 
-const { agentRuns, agents, approvals, agentQuestions, outbox, messages, channels, machines, users } = schema;
+const { agentRuns, agents, approvals, agentQuestions, outbox, messages, channels, machineRpc, machines, users } =
+  schema;
 
 /** Cross-instance: the worker running the run aborts it (LISTEN/NOTIFY with the Postgres pub/sub). */
 export const RUN_CANCEL_TOPIC = "system:run-cancel";
@@ -59,12 +60,53 @@ export function unregisterRunAbort(runId: string, controller: AbortController) {
   missedInterrupts.delete(runId);
 }
 
-/** Aborts the run if it executes here. */
+/** Tool calls served here for a run's computer brain (Claude Code, Codex), by run: canceling the run stops them too. */
+const calls = new Map<string, Set<AbortController>>();
+
+/**
+ * One such call, with the signal it stops by when a person cancels its run, wherever that run executes. A shutdown never
+ * aborts it: the command it waits for goes on, and the next process reads its end (`leftCommand` in machine-hub.ts).
+ */
+export async function withCallSignal<T>(runId: string, call: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const mine = calls.get(runId) ?? new Set();
+  calls.set(runId, mine.add(controller));
+  try {
+    return await call(controller.signal);
+  } finally {
+    mine.delete(controller);
+    if (mine.size === 0 && calls.get(runId) === mine) calls.delete(runId);
+  }
+}
+
+/** Aborts the run if it executes here, and its computer brain's tool calls served here. */
 export function abortLocalRun(runId: string) {
+  for (const call of calls.get(runId) ?? []) call.abort(new Error("run canceled"));
   const controller = active.get(runId);
   if (!controller) return false;
   controller.abort(new Error("run canceled"));
   return true;
+}
+
+/**
+ * Ends the run's turn on its computer through the process holding the socket, which still waits for it: with its worker
+ * gone (a restart) and no other on it yet, nobody would hear `RUN_CANCEL_TOPIC`, and the turn would work on.
+ */
+async function cancelTurnThere(deps: { db: Database; pubsub: PubSub }, orgId: string, runId: string) {
+  const asked = await deps.db
+    .select({ rpcId: machineRpc.id, replica: machines.connectedReplica })
+    .from(machineRpc)
+    .innerJoin(machines, eq(machines.id, machineRpc.machineId))
+    .where(
+      and(
+        eq(machineRpc.orgId, orgId),
+        eq(machineRpc.status, "running"),
+        sql`${machineRpc.request}->>'op' = 'brain.turn'`,
+        sql`${machineRpc.request}->>'runId' = ${runId}`,
+      ),
+    );
+  for (const { rpcId, replica } of asked)
+    if (replica) await deps.pubsub.publish(machineRpcTopic(replica), { type: "machine.rpc.cancel", rpcId });
 }
 
 /** Abort reason when the server shuts down: the run is checkpointed and resumed elsewhere, not canceled. */
@@ -99,6 +141,24 @@ export async function drainLocalRuns(ms: number, options: { graceMs?: number } =
   const grace = Date.now() + (options.graceMs ?? 5_000);
   while (active.size > 0 && Date.now() < grace) await Bun.sleep(50);
   return interrupted;
+}
+
+/** How long a stopping worker waits, after its runs let go, for their jobs to be written back to the queue. */
+export const HAND_BACK_MS = 2_000;
+
+/**
+ * A stopping worker's jobs: waits for them to finish, until `until` settles, then hands the rest back to the queue, due
+ * at once for the next instance (`releaseJobs`). Returns how many went back.
+ *
+ * A run stops executing here (`drainLocalRuns`) a few statements before its job is back in the queue. The database
+ * closes after this, so those jobs get up to `HAND_BACK_MS` more: one cut there stays claimed, and its run waits for
+ * the stale-run sweep. A run still executing isn't waited for: the sweep decides on it.
+ */
+export async function drainJobs(db: Database, pump: OutboxPump, workerId: string, until: Promise<unknown>) {
+  await Promise.race([pump.idle(), until]);
+  const deadline = Date.now() + HAND_BACK_MS;
+  while (pump.runs().some((runId) => !executesHere(runId)) && Date.now() < deadline) await Bun.sleep(10);
+  return releaseJobs(db, workerId);
 }
 
 /** Cross-instance: "stop and send" (`steer: "now"`) cuts the run's current model call short; the run goes on. */
@@ -484,6 +544,8 @@ export async function stopRun(
   // The worker running it (here or on another instance) aborts and posts what was written (`stopCanceled`).
   abortLocalRun(run.id);
   if (deps.pubsub) await deps.pubsub.publish(RUN_CANCEL_TOPIC, { type: "run.cancel", runId: run.id }).catch(() => {});
+  if (deps.pubsub && previous === "running")
+    await cancelTurnThere({ db, pubsub: deps.pubsub }, orgId, run.id).catch(() => {});
   // Waiting on its plan or budget: its note or card says it won't run when the limit is back.
   const wait = (run.transcript as { waitingForBrain?: { code?: string; waitKey?: string } } | null)?.waitingForBrain;
   let joined: string[] = [];

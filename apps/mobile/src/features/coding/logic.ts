@@ -4,7 +4,6 @@ import {
   type CodeSession,
   type CodingProvider,
   type CodingTarget,
-  type CodingTask,
   codingAppLabel,
   codingApps,
   codingIndicator,
@@ -15,11 +14,8 @@ import {
   type OpenConversationThread,
   readyCodingApps,
 } from "@agenteschat/client";
-import { formatInt } from "@agenteschat/client/lib/format";
 import { threadMessageCount, threadTitle } from "@agenteschat/client/lib/threads";
 import type { TFunction } from "i18next";
-import type { IconName } from "@/ui";
-import type { AppColors } from "@/ui/palette";
 import { chatHref } from "../links/logic";
 
 export { type CodingRoot, codingRequest, codingRoot, codingStatus } from "@agenteschat/client";
@@ -44,37 +40,6 @@ export function codingResume(settings: AgentCoding, draft: CodingTarget): Coding
   if (targets.some((target) => target.id === draft.connectionId)) return draft;
   const connectionId = draft.connectionId ? null : defaultCodingConnection(settings, draft.provider);
   return { provider: draft.provider, connectionId, projectId: null };
-}
-
-const STATUS_ICONS = {
-  starting: "clock",
-  working: "code",
-  answer: "comment",
-  approval: "shield",
-  app: "out",
-  completed: "checkc",
-  failed: "x",
-  stopped: "stop",
-  disconnected: "plug",
-  prOpen: "gitPull",
-  prMerged: "checks",
-  prClosed: "gitPull",
-  ciPending: "clock",
-  ciFailed: "x",
-} as const satisfies Record<ReturnType<typeof codingIndicator>["kind"], IconName>;
-
-const STATUS_COLOR = {
-  active: "info",
-  attention: "amberInk",
-  danger: "danger",
-  muted: "muted",
-  success: "ok",
-} as const satisfies Record<ReturnType<typeof codingIndicator>["tone"], keyof AppColors>;
-
-/** The legacy task details disclosure retains its status icon. */
-function codingSignal(task: Parameters<typeof codingIndicator>[0], readOnly: boolean) {
-  const status = codingIndicator(task, readOnly);
-  return { ...status, icon: STATUS_ICONS[status.kind], color: STATUS_COLOR[status.tone] };
 }
 
 /** A conversation list is informational. Only the full task establishes who can answer. */
@@ -102,46 +67,28 @@ export function openThreadLine(t: TFunction, { thread, task }: OpenConversationT
   return { label, sub, attention: !!thread?.needsYou, provider: null };
 }
 
-/** Answer and open lead to the same thread. In an existing discussion the message only opens its own details. */
-export function codingEntry(
-  task: Parameters<typeof codingIndicator>[0] | undefined,
-  opensThread: boolean,
-  readOnly: boolean,
-  replyCount?: number,
-) {
-  const signal = task ? codingSignal(task, readOnly) : null;
-  const canAnswer = signal?.kind === "answer" && task?.text?.trim() && task.canControl && !readOnly;
-  return {
-    action: !opensThread ? "coding.details" : canAnswer ? "question.answer" : "coding.openThread",
-    signal,
-    replies: opensThread && replyCount && replyCount > 0 ? replyCount : undefined,
-  } as const;
+/** A coding app's session on a screen of its own (ADR 0320): its work, its talk and what changed. */
+export interface SessionOpen {
+  /** Straight to what changed. */
+  review?: boolean;
+  /** Straight to this step (its position). */
+  at?: number | undefined;
+  /** To look at only: the conversation it is in takes no more messages. */
+  readOnly?: boolean;
+  /** The thread it was started from. */
+  thread?: { channelId: string; rootId: string } | null;
 }
-
-/** A connected task keeps the provider's full branch. Missing counts and a measured zero are distinct. */
-export function codingContext(
-  task: Pick<CodingTask, "branch" | "changes" | "provider" | "targetLabel">,
-  locale: string,
-) {
-  const name = task.targetLabel?.trim();
-  const machine = codingApps[task.provider]?.target === "computer";
-  return {
-    target: name
-      ? ({
-          name,
-          label: machine ? "coding.computer" : "devices.facts.connection",
-          icon: machine ? "laptop" : "cloud",
-        } as const)
-      : null,
-    branch: task.branch?.trim() || null,
-    changes: task.changes
-      ? {
-          added: `+${formatInt(locale, task.changes.additions)}`,
-          removed: `−${formatInt(locale, task.changes.deletions)}`,
-        }
-      : null,
-  };
+export function codingSessionHref(id: string, { review, at, readOnly, thread }: SessionOpen = {}) {
+  const query = [
+    review ? "review=1" : "",
+    at === undefined ? "" : `at=${at}`,
+    readOnly ? "still=1" : "",
+    thread ? `channel=${thread.channelId}&thread=${thread.rootId}` : "",
+  ].filter(Boolean);
+  return `/session/${id}${query.length ? `?${query.join("&")}` : ""}` as const;
 }
+export const codingChangeHref = (id: string, path: string, readOnly: boolean) =>
+  `/session/${id}/file?path=${encodeURIComponent(path)}${readOnly ? "&still=1" : ""}` as const;
 
 /*
  * Code sessions on the phone (ADR 0215): the web's Code page as pushed screens. The list, a new session, its

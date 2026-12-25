@@ -197,6 +197,20 @@ export function holdSkies(hold = true) {
 
 export const skiesHeld = () => held || away;
 
+/**
+ * Whether the app asked for stillness (`holdSkies`), whoever looks: every other canvas that moves on its own (agents,
+ * stickers, portraits) stands still then too, each of their frames costing the same repaint in software.
+ */
+export const motionHeld = () => held;
+
+/** Calls `cb` when the skies are held or let go, or nobody looks any more; returns the unsubscribe. */
+export function onMotionHeld(cb: () => void): () => void {
+  onHold.add(cb);
+  return () => {
+    onHold.delete(cb);
+  };
+}
+
 /** Whether a sky stands still now: every one while held or nobody looks; one that signals only out of sight. */
 const heldNow = (signal: boolean) => (signal ? held || hidden : held || away);
 

@@ -51,6 +51,26 @@
       }
     },
     {
+      "includes": ["apps/mobile/src/**", "apps/mobile/app/**", "!apps/mobile/src/ui/RefreshControl.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "react-native": {
+                    "importNames": ["RefreshControl"],
+                    "message": "Take the kit's RefreshControl (@/ui): Android's own is a white disc in both themes."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["apps/web/public/brands/*.svg"],
       "linter": {
         "rules": {

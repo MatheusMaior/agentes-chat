@@ -1,3 +1,4 @@
+import { useToolInput } from "@agenteschat/adapters/call-time";
 import type { MissingConnector } from "../connectors/listing";
 import { cutText } from "../format";
 import { oneLine } from "../mail/text";
@@ -179,37 +180,6 @@ function unknownTool(
   if (near.length === 1) return `${head}${end} The exact name is ${near[0]}${via(near[0] as string)}.`;
   if (near.length > 1) return `${head}${end} Exact names close to it: ${near.join(", ")}.`;
   return within ? `${head} Find the exact name with ${find}.` : head;
-}
-
-/** The keys a `use_tool` call names its tool by: ours first, then how models spell it when they guess. */
-const TOOL_KEYS = ["tool", "ToolName", "toolName", "tool_name", "name"] as const;
-/** The keys a `use_tool` call gives the tool's input by, the same way. */
-const ARGUMENT_KEYS = ["arguments", "Arguments", "args", "input", "parameters"] as const;
-
-const objectOf = (value: unknown): Record<string, unknown> | null => {
-  if (typeof value === "string" && value.trim().startsWith("{")) {
-    try {
-      return objectOf(JSON.parse(value));
-    } catch {
-      return null;
-    }
-  }
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
-};
-
-/**
- * The tool a `use_tool` call names and its input. Models don't all spell the schema's keys (`{"ToolName": …,
- * "Arguments": {…}}`), nor give the input as an object (a JSON string of one): read as the call meant it, never as a
- * tool named "".
- */
-export function useToolInput(input: Record<string, unknown>): { named: string; args: Record<string, unknown> } {
-  const key = TOOL_KEYS.find((k) => typeof input[k] === "string" && (input[k] as string).trim());
-  const named = key ? (input[key] as string).trim() : "";
-  for (const k of ARGUMENT_KEYS) {
-    const args = objectOf(input[k]);
-    if (args) return { named, args };
-  }
-  return { named, args: {} };
 }
 
 /**
@@ -411,6 +381,7 @@ export function toolGroupKey(tool: Pick<ToolDefinition, "scope" | "connectionId"
   if (tool.name && RARE_TOOLS.has(tool.name)) return RARE_GROUP;
   if (tool.name && DASHBOARD_TOOLS.has(tool.name) && !tool.connectionId) return DASHBOARD_GROUP;
   if (tool.name && LIVE_FILE_TOOLS.has(tool.name) && !tool.connectionId) return LIVE_FILES_GROUP;
+  if (tool.name && OWN_MAIL_TOOLS.has(tool.name) && !tool.connectionId) return OWN_MAIL_GROUP;
   const prefix = tool.scope.split(":")[0] ?? "";
   return prefix.startsWith("custom") ? `custom:${tool.connectionId ?? prefix}` : prefix;
 }
@@ -476,6 +447,13 @@ export const DASHBOARD_TOOLS: ReadonlySet<string> = new Set([
 const DASHBOARD_GROUP = "dashboards";
 
 /**
+ * The agent's own address (ADR 0333): built-in for every agent (no scope), so all but what answers an email loads when
+ * a run needs it. Reading a thread and replying stay with the conversation's tools: an email's run does both.
+ */
+export const OWN_MAIL_TOOLS: ReadonlySet<string> = new Set(["mail_own_search", "mail_own_attachment", "mail_own_send"]);
+const OWN_MAIL_GROUP = "own_mail";
+
+/**
  * Live files (ADR 0196 §6, ADR 0197): spreadsheets, presentations and canvases, and images onto a canvas. Under the
  * Drive's scopes, in a group of their own, so a run about a spreadsheet loads these and not every Drive tool (and the
  * other way round).
@@ -518,6 +496,7 @@ const GROUP_LABELS: Record<string, string> = {
   [RARE_GROUP]:
     "More of the conversation (reading a channel or a message by its link, stickers, your status, reply style, threads, a channel's agents and its lead, the agents' directory, your usage, instruction changes, your own settings, the agents' line on commits, feedback on this app)",
   drive: "Files (Drive)",
+  [OWN_MAIL_GROUP]: "Your own email address (search its emails, sign-up codes sent to it, write an email, attachments)",
   [DASHBOARD_GROUP]: "Dashboards and widgets (numbers and charts kept up to date, boards to share)",
   [LIVE_FILES_GROUP]: "Live spreadsheets, slides, canvases and documents, and pictures in them",
   issues: "Issues",

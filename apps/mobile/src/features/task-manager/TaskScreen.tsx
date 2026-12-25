@@ -38,8 +38,14 @@ import { os } from "@/ui/Text";
 import { useFontScale } from "@/ui/text-scale";
 import { leadBox } from "@/ui/type-scale";
 import { ApprovalDecision, useApprovalEntries } from "../approvals/ApprovalDecision";
-import { approvalAction, approvalRisk } from "../approvals/logic";
-import { ApprovalMark, approvalHeadline, useApprovalWhere, useApproveNow, useRefuseApproval } from "../approvals/parts";
+import {
+  ApprovalMark,
+  approvalHeadline,
+  decisionLabels,
+  useApprovalWhere,
+  useApproveNow,
+  useRefuseApproval,
+} from "../approvals/parts";
 import { WHERE_MARK, WhereLine } from "../chat/asks";
 import { chatHref } from "../links/logic";
 import { useOpenQueue } from "../queue/QueueSheet";
@@ -387,7 +393,7 @@ export function WhoRow({ agentId, working, state }: { agentId: string; working: 
  */
 function AskOk({ approval: a, name }: { approval: Approval; name: string }) {
   const { t, i18n } = useTranslation();
-  const { approve, pending } = useApproveNow(a);
+  const { approve, pending, high } = useApproveNow(a);
   const { refuse, pending: refusing } = useRefuseApproval(a);
   const more = useApprovalEntries(a, name, () => approve(true));
   const title = approvalHeadline(t, a, i18n.language);
@@ -411,15 +417,8 @@ function AskOk({ approval: a, name }: { approval: Approval; name: string }) {
           ) : null}
           <View style={styles.decide}>
             <ApprovalDecision
-              high={approvalRisk(a) === "high"}
-              label={
-                approvalRisk(a) === "high"
-                  ? t("mobile.approval.hold")
-                  : approvalAction(a) === "draft"
-                    ? t("approval.approve.draft")
-                    : t("mobile.approval.approve")
-              }
-              refuseLabel={t("mobile.approval.refuse")}
+              high={high}
+              {...decisionLabels(t, a, high)}
               onApprove={() => approve()}
               onRefuse={refuse}
               disabled={pending || refusing}

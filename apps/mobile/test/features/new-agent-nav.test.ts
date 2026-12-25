@@ -63,14 +63,18 @@ describe("Criar agente is real navigation: the list, its AI and apps, its card, 
   });
 
   test("finishing leaves the flow's screens at once, down to its first one, never a flow under it", () => {
-    expect(flowDepth(["(tabs)", "chat/[channelId]", "new-agent/index", "new-agent/setup", "new-agent/card"])).toBe(3);
-    expect(flowDepth(["(tabs)", "chat/[channelId]", "new-agent/index", "new-agent/card"])).toBe(2);
+    const up = (...names: string[]) => ({ index: names.length - 1, routes: names.map((name) => ({ name })) });
+    expect(flowDepth(up("(tabs)", "chat/[channelId]", "new-agent/index", "new-agent/setup", "new-agent/card"))).toBe(3);
+    expect(flowDepth(up("(tabs)", "chat/[channelId]", "new-agent/index", "new-agent/card"))).toBe(2);
     // A card opened by its address is the flow's first screen.
-    expect(flowDepth(["(tabs)", "chat/[channelId]", "new-agent/index"])).toBe(1);
+    expect(flowDepth(up("(tabs)", "chat/[channelId]", "new-agent/index"))).toBe(1);
     // The import from Configurações › Importar e exportar: only its own two screens.
-    expect(flowDepth(["(tabs)", "me/index", "new-agent/import", "new-agent/import-preview"])).toBe(2);
-    expect(flowDepth(["(tabs)", "new-agent/index", "new-agent/card", "new-agent/index", "new-agent/card"])).toBe(2);
-    expect(flowDepth(["(tabs)", "agent/[id]"])).toBe(0);
+    expect(flowDepth(up("(tabs)", "me/index", "new-agent/import", "new-agent/import-preview"))).toBe(2);
+    expect(flowDepth(up("(tabs)", "new-agent/index", "new-agent/card", "new-agent/index", "new-agent/card"))).toBe(2);
+    expect(flowDepth(up("(tabs)", "agent/[id]"))).toBe(0);
+    // A widget peeked at before the flow began: its screen, made ready for a tap, still waits after the card.
+    const { index, routes } = up("(tabs)", "new-agent/index", "new-agent/card");
+    expect(flowDepth({ index, routes: [...routes, { name: "widget/[id]" }] })).toBe(2);
   });
 });
 

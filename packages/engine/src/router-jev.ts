@@ -3,6 +3,7 @@ import { cutText } from "./format";
 import { callJev, DEFAULT_JEV_ROUTER_MODEL, type JevKeySource, JevOffError } from "./jev-key";
 import {
   asksAddressee,
+  GO_AHEAD,
   ROUTER_MESSAGE_CHARS,
   RouterChainEnd,
   RouterSkip,
@@ -115,7 +116,7 @@ export function createJevRouterStrategy(options: {
       const questions: Record<string, unknown> = {
         needs_agent: {
           type: "noul",
-          instructions: `Should any AI agent reply to \`latest_message\`? ${whoFor()} ${input.personal ? PERSONAL_CHAT : TEAM_CHAT}: an agent should reply only when the message speaks to an agent (by @, by name or by its role), asks the agents or anyone something an agent can help with ("does anyone know…", "alguém sabe…"), speaks to the agents as a group, or continues a conversation with an agent. Also yes when the person insists or complains that nobody answered ("alô???", "ninguém vai responder?", a greeting again after nobody answered the first): they want an agent's reply. Otherwise, when unsure, no.`,
+          instructions: `Should any AI agent reply to \`latest_message\`? ${whoFor()} ${input.personal ? PERSONAL_CHAT : TEAM_CHAT}: an agent should reply only when the message speaks to an agent (by @, by name or by its role), asks the agents or anyone something an agent can help with ("does anyone know…", "alguém sabe…"), speaks to the agents as a group, or continues a conversation with an agent. Also yes when the person insists or complains that nobody answered ("alô???", "ninguém vai responder?", a greeting again after nobody answered the first): they want an agent's reply. ${GO_AHEAD} Otherwise, when unsure, no.`,
           criteria: {
             true: "The message is for an agent or needs an agent's answer, or the person insists that nobody answered.",
             false: "People talking to each other, or unclear; no agent should interrupt.",
@@ -186,7 +187,7 @@ export function createJevRouterStrategy(options: {
       if (input.authorUserId !== null) {
         questions.social = {
           type: "choice",
-          instructions: `Is \`latest_message\` purely social, needing no real answer, and which emoji fits it as a reaction? ${whoFor()} \`${NONE}\` when it asks or says anything that needs an answer, or the person wants an actual reply: they insist, or complain that nobody answered ("alô???", "ninguém vai responder?", a greeting again after nobody answered the first).`,
+          instructions: `Is \`latest_message\` purely social, needing no real answer, and which emoji fits it as a reaction? ${whoFor()} \`${NONE}\` when it asks or says anything that needs an answer, or the person wants an actual reply: they insist, or complain that nobody answered ("alô???", "ninguém vai responder?", a greeting again after nobody answered the first). ${GO_AHEAD}`,
           criteria: { ...SOCIAL_REACTIONS, [NONE]: "Needs a real answer, or isn't social." },
         };
       }

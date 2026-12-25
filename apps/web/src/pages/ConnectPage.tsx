@@ -8,11 +8,10 @@ import { can } from "@agenteschat/client/lib/permissions";
 import {
   Alert,
   Button,
-  Card,
   ComputerPortrait,
-  EmptyState,
   FactLine,
   Field,
+  FormStack,
   Input,
   Locked,
   Select,
@@ -20,11 +19,10 @@ import {
   Switch,
 } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CenteredLayout } from "@/components/AuthLayout";
+import { AuthSays, AuthShell, OpenAgentesButton } from "@/components/AuthLayout";
 import { useDevices, useUpdateComputer } from "@/components/devices/queries";
-import { LoadingLine } from "@/components/Loading";
 import { osOf } from "@/components/machine-bits";
 
 /** A code the server no longer knows: expired, used, denied or never made. */
@@ -102,183 +100,120 @@ export function ConnectPage({ code }: { code: string }) {
     if (isGoneCode(err)) setExpired(true);
     else setError(errorText(t, err));
   };
-  // The way on from a card that asks nothing: what to do is on the computer, or with an admin. Its lone next step, so
-  // the primary look, as "See the computer" once connected.
-  const home = (
-    <Button asChild variant="primary">
-      <Link to="/">{t("connect.home")}</Link>
-    </Button>
-  );
-
-  if (!code) {
-    return (
-      <CenteredLayout narrow>
-        <Card padded as="div" className="connect-page">
-          <EmptyState icon="computer" title={t("connect.missingTitle")} actions={home}>
-            {t("connect.missingText")}
-          </EmptyState>
-        </Card>
-      </CenteredLayout>
-    );
-  }
+  if (!code) return <Ended title={t("connect.missingTitle")} lead={t("connect.missingText")} />;
 
   if (outcome?.kind === "confirmed") {
     return (
-      <CenteredLayout narrow>
-        <Card padded as="div" className="connect-page">
-          <EmptyState
-            sky
-            title={outcome.reconnected ? t("connect.reconnectDoneTitle") : t("connect.doneTitle")}
-            actions={
-              <Button asChild variant="primary">
-                <Link
-                  to="/org/$orgId/settings/devices/$deviceId"
-                  params={{ orgId: outcome.orgId, deviceId: outcome.machine.id }}
-                >
-                  {t("connect.openComputer")}
-                </Link>
-              </Button>
-            }
+      <Ended
+        happy
+        title={outcome.reconnected ? t("connect.reconnectDoneTitle") : t("connect.doneTitle")}
+        lead={
+          outcome.reconnected
+            ? t("connect.reconnectDoneText", { name: outcome.machine.name, org: outcome.orgName })
+            : t("connect.doneLine", { name: outcome.machine.name, org: outcome.orgName })
+        }
+      >
+        <Button asChild variant="primary" size="lg" block>
+          <Link
+            to="/org/$orgId/settings/devices/$deviceId"
+            params={{ orgId: outcome.orgId, deviceId: outcome.machine.id }}
           >
-            <span role="status">
-              {outcome.reconnected
-                ? t("connect.reconnectDoneText", { name: outcome.machine.name, org: outcome.orgName })
-                : t("connect.doneLine", { name: outcome.machine.name, org: outcome.orgName })}
-            </span>
-          </EmptyState>
-        </Card>
-      </CenteredLayout>
+            {t("connect.openComputer")}
+          </Link>
+        </Button>
+      </Ended>
     );
   }
 
-  if (outcome?.kind === "denied") {
-    return (
-      <CenteredLayout narrow>
-        <Card padded as="div" className="connect-page">
-          <EmptyState icon="block" title={t("connect.deniedTitle")} actions={home}>
-            {t("connect.denied")}
-          </EmptyState>
-        </Card>
-      </CenteredLayout>
-    );
-  }
+  if (outcome?.kind === "denied") return <Ended title={t("connect.deniedTitle")} lead={t("connect.denied")} />;
 
-  if (expired || (device.isError && isGoneCode(device.error))) {
-    return (
-      <CenteredLayout narrow>
-        <Card padded as="div" className="connect-page">
-          <EmptyState icon="waiting" title={t("connect.expiredTitle")} actions={home}>
-            {t("connect.expired")}
-          </EmptyState>
-        </Card>
-      </CenteredLayout>
-    );
-  }
+  if (expired || (device.isError && isGoneCode(device.error)))
+    return <Ended title={t("connect.expiredTitle")} lead={t("connect.expired")} />;
 
   if (device.isError) {
     return (
-      <CenteredLayout narrow>
-        <Card padded as="div" className="connect-page">
-          <Alert>{errorText(t, device.error)}</Alert>
-          <Button onClick={() => void device.refetch()}>{t("common.retry")}</Button>
-        </Card>
-      </CenteredLayout>
+      <Ended title={errorText(t, device.error)}>
+        <Button variant="primary" size="lg" block loading={device.isFetching} onClick={() => void device.refetch()}>
+          {t("common.retry")}
+        </Button>
+      </Ended>
     );
   }
 
   if (device.isPending || me.isPending || !request) {
     return (
-      <CenteredLayout narrow>
-        <Card padded as="div" aria-busy="true">
-          <span className="small muted">{t("connect.loading")}</span>
-          <LoadingLine width={240} />
-        </Card>
-      </CenteredLayout>
+      <AuthShell>
+        <div className="auth__form" aria-busy="true">
+          <AuthSays title={t("connect.loading")} state="writing" />
+        </div>
+      </AuthShell>
     );
   }
 
   // Nowhere to connect it: that is the page, not a line under a form nobody can send.
-  if (!reconnect && orgs.length === 0) {
-    return (
-      <CenteredLayout narrow>
-        <Card padded as="div" className="connect-page">
-          <EmptyState icon="computer" title={t("connect.noOrgsTitle")} actions={home}>
-            {t("connect.noOrgsAsk")}
-          </EmptyState>
-        </Card>
-      </CenteredLayout>
-    );
-  }
+  if (!reconnect && orgs.length === 0) return <Ended title={t("connect.noOrgsTitle")} lead={t("connect.noOrgsAsk")} />;
 
   const place = locationText(request.approxLocation);
   const org = orgs.find((o) => o.id === orgId);
   const notes = workspaceNotes(t, i18n.language, me.data?.organizations ?? []);
   const busy = confirm.isPending || deny.isPending;
   return (
-    <CenteredLayout narrow>
-      <Card padded as="div" className="connect-page">
-        <form
-          className="ac-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!org || busy) return;
-            setError(null);
-            const clean = reconnect ? "" : name.trim();
-            confirm.mutate(
-              { orgId: org.id, userCode: code, ...(clean ? { name: clean } : {}) },
-              {
-                onSuccess: (machine) => {
-                  // A new computer's switch, said either way: on, it starts installing the CLIs their agents need
-                  // there. A reconnected one keeps what its owner chose.
-                  if (!reconnect)
-                    spill.mutate({
-                      id: machine.id,
-                      spill: { own: help },
-                      ...(lends && lend !== lendDefault ? { shareInternet: lend } : {}),
-                    });
-                  setOutcome({
-                    kind: "confirmed",
-                    machine,
-                    orgId: org.id,
-                    orgName: org.name,
-                    reconnected: !!reconnect && machine.id === reconnect.machineId,
+    <AuthShell>
+      <form
+        className="auth__form connect-page"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!org || busy) return;
+          setError(null);
+          const clean = reconnect ? "" : name.trim();
+          confirm.mutate(
+            { orgId: org.id, userCode: code, ...(clean ? { name: clean } : {}) },
+            {
+              onSuccess: (machine) => {
+                // A new computer's switch, said either way: on, it starts installing the CLIs their agents need
+                // there. A reconnected one keeps what its owner chose.
+                if (!reconnect)
+                  spill.mutate({
+                    id: machine.id,
+                    spill: { own: help },
+                    ...(lends && lend !== lendDefault ? { shareInternet: lend } : {}),
                   });
-                },
-                onError: fail,
+                setOutcome({
+                  kind: "confirmed",
+                  machine,
+                  orgId: org.id,
+                  orgName: org.name,
+                  reconnected: !!reconnect && machine.id === reconnect.machineId,
+                });
               },
-            );
-          }}
+              onError: fail,
+            },
+          );
+        }}
+      >
+        <AuthSays
+          title={reconnect ? t("connect.reconnectTitle", { name: reconnect.name }) : t("connect.title")}
+          lead={reconnect ? t("connect.reconnectLead", { org: reconnect.orgName }) : t("connect.lead")}
         >
-          <div className="stack-4">
-            <h1 className="page-title">
-              {reconnect ? t("connect.reconnectTitle", { name: reconnect.name }) : t("connect.title")}
-            </h1>
-            <span className="small muted">
-              {reconnect ? t("connect.reconnectLead", { org: reconnect.orgName }) : t("connect.lead")}
-            </span>
+          <div className="connect-page__computer">
+            <ComputerPortrait kind={computerShape(request)} state="online" />
+            <b className="machine-row__name">{request.name}</b>
+            <FactLine
+              facts={[
+                {
+                  key: "os",
+                  icon: "computer",
+                  text: `${t(`machines.os.${osOf(request.os)}`)} · ${request.hostname}`,
+                },
+                ...(place ? [{ key: "place", icon: "pin", text: t("connect.near", { place }) }] : []),
+              ]}
+            />
           </div>
-          <p className="connect-page__code" role="img" aria-label={`${t("connect.code")}: ${code}`}>
-            {formatUserCode(code)}
-          </p>
-          {/* As a computer's row in the list: its face and name on one line, the facts under them at full width. */}
-          <div className="connect-page__computer ac-mediarow">
-            <span className="machine-row__pic ac-mediarow__face">
-              <ComputerPortrait kind={computerShape(request)} state="online" />
-            </span>
-            <span className="ac-mediarow__head">
-              <b className="machine-row__name">{request.name}</b>
-            </span>
-            <span className="ac-mediarow__body">
-              <FactLine
-                facts={[
-                  {
-                    key: "os",
-                    icon: "computer",
-                    text: `${t(`machines.os.${osOf(request.os)}`)} · ${request.hostname}`,
-                  },
-                  ...(place ? [{ key: "place", icon: "pin", text: t("connect.near", { place }) }] : []),
-                ]}
-              />
+        </AuthSays>
+        <div className="auth__step">
+          <div className="auth__code">
+            <span className="auth__codeValue" role="img" aria-label={`${t("connect.code")}: ${code}`}>
+              {formatUserCode(code)}
             </span>
           </div>
           {/* One runner connection serves one workspace: confirming it in another takes it from the one it is in. */}
@@ -288,56 +223,78 @@ export function ConnectPage({ code }: { code: string }) {
             </Alert>
           )}
           {!reconnect && (
-            <Locked when={busy}>
-              {/* One workspace is no choice: the title already names where it goes. */}
-              {orgs.length > 1 && (
-                <Field label={t("connect.org")} id="connect-org">
-                  <Select
-                    value={orgId}
-                    onValueChange={setOrgId}
-                    options={orgs.map((o) => ({ value: o.id, label: workspaceLabel(o.name, notes.get(o.id)) }))}
-                  />
+            <FormStack>
+              <Locked when={busy}>
+                {/* One workspace is no choice: the title already names where it goes. */}
+                {orgs.length > 1 && (
+                  <Field label={t("connect.org")} id="connect-org">
+                    <Select
+                      value={orgId}
+                      onValueChange={setOrgId}
+                      options={orgs.map((o) => ({ value: o.id, label: workspaceLabel(o.name, notes.get(o.id)) }))}
+                    />
+                  </Field>
+                )}
+                <Field label={t("machines.name")} id="connect-name">
+                  <Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
                 </Field>
-              )}
-              <Field label={t("machines.name")} id="connect-name">
-                <Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
-              </Field>
-              <SettingRow id="connect-spill" title={t("devices.spillOwn")} hint={t("devices.spillOwnHint")}>
-                <Switch checked={help} onCheckedChange={setHelp} />
-              </SettingRow>
-              {lends && (
-                <SettingRow
-                  id="connect-internet"
-                  title={t("devices.shareInternet")}
-                  hint={shareInternetHint(t, auth.data)}
-                >
-                  <Switch checked={lend} onCheckedChange={setLend} />
+                <SettingRow id="connect-spill" title={t("devices.helpUse")} hint={t("devices.spillOwnHint")}>
+                  <Switch checked={help} onCheckedChange={setHelp} />
                 </SettingRow>
-              )}
-            </Locked>
+                {lends && (
+                  <SettingRow
+                    id="connect-internet"
+                    title={t("devices.shareInternet")}
+                    hint={shareInternetHint(t, auth.data)}
+                  >
+                    <Switch checked={lend} onCheckedChange={setLend} />
+                  </SettingRow>
+                )}
+              </Locked>
+            </FormStack>
           )}
           {error && <Alert>{error}</Alert>}
           {/* Pairing can be phished from afar: one quiet line before the buttons, as the consent page's. */}
           <p className="connect-page__note small muted">{t("connect.warning")}</p>
-          <div className="connect-page__actions">
-            <Button
-              type="button"
-              variant="ghost"
-              loading={deny.isPending}
-              disabled={busy}
-              onClick={() => {
-                setError(null);
-                deny.mutate(code, { onSuccess: () => setOutcome({ kind: "denied" }), onError: fail });
-              }}
-            >
-              {t("connect.deny")}
-            </Button>
-            <Button type="submit" variant="primary" loading={confirm.isPending} disabled={busy || !org}>
-              {reconnect ? t("connect.reconnectConfirm") : t("connect.confirm")}
-            </Button>
-          </div>
-        </form>
-      </Card>
-    </CenteredLayout>
+          <Button type="submit" variant="primary" size="lg" block loading={confirm.isPending} disabled={busy || !org}>
+            {reconnect ? t("connect.reconnectConfirm") : t("connect.confirm")}
+          </Button>
+          <Button
+            variant="link"
+            className="auth__quiet"
+            loading={deny.isPending}
+            disabled={busy}
+            onClick={() => {
+              setError(null);
+              deny.mutate(code, { onSuccess: () => setOutcome({ kind: "denied" }), onError: fail });
+            }}
+          >
+            {t("auth.desktop.confirmNo")}
+          </Button>
+        </div>
+      </form>
+    </AuthShell>
+  );
+}
+
+/** Nothing left to confirm: what happened, and one way on (the app itself, unless the page gives its own). */
+function Ended({
+  title,
+  lead,
+  happy,
+  children,
+}: {
+  title: string;
+  lead?: string;
+  happy?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <AuthShell>
+      <div className="auth__form connect-page">
+        <AuthSays title={title} lead={lead} expression={happy ? "happy" : undefined} />
+        <div className="auth__step">{children ?? <OpenAgentesButton />}</div>
+      </div>
+    </AuthShell>
   );
 }

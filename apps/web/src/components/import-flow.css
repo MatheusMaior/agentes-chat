@@ -349,7 +349,9 @@ label.imp-row__text {
   color: var(--ink2);
   font-size: var(--text-sm);
 }
-.imp-row[data-off] .imp-row__title,
+.imp-row[data-off] .imp-row__title {
+  color: var(--muted);
+}
 .imp-row[data-off] .imp-row__lead {
   opacity: 0.55;
 }

@@ -54,7 +54,7 @@ on:
       tours:
         description: "With `screens`: the preview links to walk, separated by spaces (what follows agenteschat://)"
         type: string
-        default: "preview?tour=toolbar&v=toolbar preview/kit preview/kit?header=menu preview/sheet"
+        default: "preview?tour=bar preview/kit preview/kit?header=menu"
       devices:
         description: "With `screens`: the Simulator devices, separated by commas (a name, or the start of one)"
         type: string

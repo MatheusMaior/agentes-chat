@@ -120,7 +120,10 @@ function stepOf(tool: ToolDefinition, input: Record<string, unknown>, page: stri
   if (!act) {
     if (tool.connectionId) return undefined;
     if (tool.name === WEB_SEARCH_TOOL) return "Searching the web";
-    const site = tool.name === WEB_FETCH_TOOL && hostIn(input.url);
+    if (tool.name !== WEB_FETCH_TOOL) return undefined;
+    const pages = Array.isArray(input.urls) ? input.urls : [];
+    if (pages.length > 1) return `Reading ${pages.length} web pages`;
+    const site = hostIn(input.url ?? pages[0]);
     return site ? `Reading a page in ${site}` : undefined;
   }
   if (act.kind === "connector") return `${act.text}: ${tool.name.replace(/[_-]+/g, " ").trim()}`;

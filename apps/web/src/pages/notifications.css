@@ -1010,13 +1010,11 @@ html:not([data-pointer]) .nt-fails .nt-rep:focus-visible {
     max-width: 100%;
   }
 }
-/* Mark all as read is one small icon: beside the title, on a phone too, where page buttons take a row of their own. The
-   filter ends the count's line under it, so the two controls share one end edge. */
-.ib-head .ac-pagehead__actions {
-  flex-basis: auto;
-}
+/* Mark all as read ends the title's row and the filter the count's line under it: one end edge. */
 .ib-filter {
   flex: none;
+  /* The plate's own air: any more sends it under the count on a phone. */
+  padding-inline: var(--ghost-plate);
   color: var(--muted);
 }
 .ib-readall {
@@ -1116,6 +1114,11 @@ html:not([data-pointer]) .ib-row:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Why something failed is the row's meaning: it reads on. */
+.ib-row.is-failed .ib-row__sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .ib-row__end {
   font-size: var(--text-sm);

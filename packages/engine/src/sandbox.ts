@@ -17,12 +17,20 @@ import { managesAgent, ownsAgent } from "./audience";
 import { recordAudit } from "./audit";
 import { caches } from "./cache";
 import type { WorkspaceComputer } from "./context";
-import { checkDeviceUse, noteDeviceInUse, pickDevice, seenAgo, waitHint, workspaceDevices } from "./device-resolve";
+import {
+  checkDeviceUse,
+  deviceOwner,
+  noteDeviceInUse,
+  pickDevice,
+  seenAgo,
+  waitHint,
+  workspaceDevices,
+} from "./device-resolve";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { cutText, cutTextEnd } from "./format";
 import { codeCommitAuthor } from "./git/person-account";
 import { computerBackSoon, type MachineCaller } from "./machine-hub";
-import { createMachineSandboxProvider } from "./machine-provider";
+import { createMachineSandboxProvider, type DeviceOwner } from "./machine-provider";
 import { computerPreparing } from "./machine-provisioning";
 import {
   type ComputerTarget,
@@ -269,7 +277,7 @@ async function withTargetComputer<T>(
         machineId: computer.id,
         handle: agent?.handle ?? "agent",
         ...(agent?.name ? { name: agent.name } : {}),
-        device: computer.id !== (await toolMachineId(deps.db, agent, ctx)),
+        device: await deviceOwner(ctx, computer),
       },
       async (handle) => {
         entered = true;
@@ -316,7 +324,7 @@ async function withMachine<T>(
 export async function withConnectedMachine<T>(
   hub: MachineCaller,
   ctx: ScopeContext & Pick<ToolContext, "signal">,
-  { machineId, device }: { machineId: string; handle?: string; name?: string; device?: boolean },
+  { machineId, device }: { machineId: string; handle?: string; name?: string; device?: DeviceOwner },
   fn: (computer: ComputerHandle) => Promise<T>,
   options: { allowPaused?: boolean } = {},
 ): Promise<T> {

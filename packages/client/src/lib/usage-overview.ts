@@ -19,6 +19,7 @@ import {
   formatTime,
   formatUsd,
   joinNames,
+  keepWhole,
   numberFormat,
   upcomingAt,
 } from "./format";
@@ -767,7 +768,7 @@ export function limitState(
   const { state, until, paid } = planState(usage, now.getTime());
   const alert =
     state === "limited" ? text.limited(until) : paid ? text.paid(paid) : state === "almost" ? text.almost : null;
-  const words = [alert, shown.age].filter(Boolean).join(" · ");
+  const words = [alert, shown.age && keepWhole(shown.age)].filter(Boolean).join(" · ");
   return words ? { text: words, level: shown.level } : null;
 }
 

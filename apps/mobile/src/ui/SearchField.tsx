@@ -10,9 +10,9 @@ import {
   type TextInputProps,
   View,
 } from "react-native";
-import { KeyboardController } from "react-native-keyboard-controller";
 import Animated, { FadeInRight, FadeOutRight, LinearTransition } from "react-native-reanimated";
-import { searchBarSurface } from "./field-surface";
+import { searchBarSurface, searchHint } from "./field-surface";
+import { focusField } from "./focus-field";
 import { Icon, type IconName } from "./Icon";
 import { controlRadius } from "./radius";
 import { TOUCH } from "./rhythm";
@@ -33,15 +33,9 @@ const CANCEL_OUT = FadeOutRight.duration(motion.base).easing(motion.easeOut);
 const ANDROID = Platform.OS === "android";
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-/** Android Back can hide the keyboard without blurring the field. In that case TextInput.focus() does nothing. */
-export function focusSearchField(field: TextInputInstance | null) {
-  if (ANDROID && field?.isFocused() && !Keyboard.isVisible()) KeyboardController.setFocusTo("current");
-  else field?.focus();
-}
-
 /**
  * Android's field is Material 3's search bar (SearchBarTokens): 56 tall with the kit's corners, its 24dp icons 16 from its
- * ends, the words 16 after the leading icon in BodyLarge (16/24, 0.5 of tracking). The icon buttons in it (back and
+ * ends, the words 16 after the leading icon in BodyLarge (16/24). The icon buttons in it (back and
  * clear) are 24dp glyphs whose target grows to Material's 48 (12 each way), with a 40dp ripple. Its fill is the tonal
  * step (`tonal`): Material's container-high, one step off whatever it sits on, a page, the grouped gray or a sheet (the
  * bars' own tone is the grouped gray's and the sheets', and the bar vanished there).
@@ -102,7 +96,7 @@ export function SearchField({
   const [focused, setFocused] = useState(false);
   const hint = placeholder ?? t("mobile.search.placeholder");
   const cancelShown = Boolean(onCancel) && searchCancelVisible({ focused, value, showCancel });
-  const focus = () => focusSearchField(input.current);
+  const focus = () => focusField(input.current);
   const clear = () => {
     onChangeText("");
     focus();
@@ -130,7 +124,7 @@ export function SearchField({
         onBlur?.(e);
       }}
       placeholder={hint}
-      placeholderTextColor={ANDROID ? colors.muted : colors.faint}
+      placeholderTextColor={searchHint(colors, ANDROID ? "android" : "ios")}
       returnKeyType="search"
       autoCorrect={false}
       style={
@@ -138,7 +132,6 @@ export function SearchField({
           ? {
               flex: 1,
               fontSize: systemText("body").fontSize,
-              letterSpacing: 0.5,
               color: colors.ink,
               paddingVertical: 8,
               paddingHorizontal: 0,

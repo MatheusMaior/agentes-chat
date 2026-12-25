@@ -117,28 +117,6 @@ export function useAskControl(offer: boolean, take?: (() => void) | false) {
   return { asking: open, cancel, stage };
 }
 
-/** Take control on the picture of an agent that is idle; while it works the button is in the head. */
-export function TakeOnPicture({
-  label,
-  title,
-  pending,
-  onTake,
-}: {
-  label: string;
-  /** Why it is the browser alone, when it is. */
-  title?: string | undefined;
-  pending: boolean;
-  onTake: () => void;
-}) {
-  return (
-    <span className="cmp-over">
-      <Button variant="primary" icon="person" title={title} loading={pending} onClick={onTake}>
-        {label}
-      </Button>
-    </span>
-  );
-}
-
 /** The question's buttons: take control (when this person may), and Cancelar under it (Fechar when it only says so). */
 export function AskActions({ take, onCancel }: { take?: ReactNode; onCancel: () => void }) {
   const { t } = useTranslation();
@@ -161,8 +139,8 @@ export interface OtherWay {
 }
 
 /**
- * Pronto or Devolver, under the screen or the page for as long as the person is in control: one click hands back.
- * "Deixar um recado" opens a word to the agent, which it reads as the person's own, in the title's place. It is never
+ * Devolver, under the screen or the page for as long as the person is in control: one click hands back.
+ * "Deixar um recado" opens a word to the agent, which it reads as the person's own, before the buttons. It is never
  * open from the start: an open box under the page read as the place to type a code or a password. Only that link and
  * a click in the note take the keys: a press anywhere else in the bar leaves them on the screen or the page, where
  * Enter stays the page's. Open, it is one line that grows as it wraps (`.brw-ac__note`). Enter hands back as in the
@@ -170,8 +148,7 @@ export interface OtherWay {
  * keys back where they were. A note shaped like a code or a password (`noteLooksSecret`) isn't sent at once: the bar
  * says so and offers to type it in the page (`onTypeInPage`), or to send it anyway. In the full screen's dock (ADR
  * 0058 §19) the bar is its buttons alone, among the dock's and of their height: the dock's line already says who is in
- * control and who asked, so no title; "Deixar um recado" a button with a plate, as every way there, and the note a
- * field of one line.
+ * control and who asked; its ways have plates, as every way there, and the note is a field of one line.
  */
 export function HandBackFoot({
   title,
@@ -186,7 +163,8 @@ export function HandBackFoot({
   onBack,
   other,
 }: {
-  title: string;
+  /** What a shared profile's hand back does; an agent's own says it on the button alone. */
+  title?: string | undefined;
   label: string;
   grammar: { name: string; context?: string };
   /** Absent: no note (a shared profile goes back to its agents, not to one). */
@@ -276,15 +254,10 @@ export function HandBackFoot({
               />
             )
           ) : (
-            !docked && (
-              // Its words together: the title and the note's link on one line, wrapping together.
+            !docked &&
+            title && (
               <span className="brw-ac__say">
                 <b>{title}</b>
-                {note !== undefined && (
-                  <button type="button" className="ac-link ac-link--muted brw-ac__add" onClick={openNote}>
-                    {t("browser.inCard.addNote")}
-                  </button>
-                )}
               </span>
             )
           )}
@@ -301,8 +274,8 @@ export function HandBackFoot({
             </span>
           ) : (
             <span className="brw-ac__ways ac-tail">
-              {docked && note !== undefined && !noted && (
-                <Button size="sm" icon="comment" onClick={openNote}>
+              {note !== undefined && !noted && (
+                <Button size="sm" variant={docked ? "default" : "ghost"} icon="comment" onClick={openNote}>
                   {t("browser.inCard.addNote")}
                 </Button>
               )}

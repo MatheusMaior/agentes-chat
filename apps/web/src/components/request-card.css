@@ -157,7 +157,6 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-left: auto;
   font-size: var(--text-xs);
   font-weight: 600;
   color: var(--warn);
@@ -616,11 +615,13 @@ html:not([data-pointer]) .rq__more:focus-visible {
   font-size: var(--text-sm);
   color: var(--faint);
 }
+/* What is filled in stands on the buttons' edges, 8 from the card's, with their corners. */
 .rq__field {
+  --control-r-md: var(--radius-md);
   display: flex;
   flex-direction: column;
   gap: var(--field-gap);
-  margin-top: 12px;
+  margin: var(--space-3) calc(var(--space-2) - var(--rq-x)) 0;
 }
 .rq__field .ac-input {
   width: 100%;
@@ -636,34 +637,38 @@ html:not([data-pointer]) .rq__more:focus-visible {
   font-size: var(--text-sm);
   color: var(--danger);
 }
-/* The decision, last, always in the same place on every kind: the kit's 32 buttons at their words' width from the
-   card's left, with no hairline over them. Its end (a question's Skip) ends the buttons' line, or starts its own under
-   them at their edge (`.ac-tailrow`). */
+/*
+ * The decision, last, the same on every card (ADR 0273): the kit's small buttons, the main one the card's one strong
+ * button and last (on the right, as a dialog ends), the others plates of its well (`RequestFoot`), 8 apart and 8 from
+ * the card's edges, so their corners are the card's less those 8. They keep their words' width at the card's end; on a
+ * phone's width they are halves of it. When two don't fit on one line each takes a row of its own, the main one on
+ * top, as a phone's alert stacks its buttons: never a label broken over two lines beside one that isn't.
+ */
 .rq__foot {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  row-gap: 8px;
-  margin: 14px 0 0;
+  flex-flow: row-reverse wrap;
+  align-items: stretch;
+  gap: var(--space-2);
+  margin: var(--space-3) calc(var(--space-2) - var(--rq-x)) calc(var(--space-2) - var(--rq-y));
+}
+.rq__foot::after {
+  content: none;
+}
+.rq__foot > * {
+  min-width: fit-content;
+}
+/* In a conversation the decision stands as far under the words as the title line stands from the top. */
+.rq--titled .rq__foot {
+  margin-top: var(--rq-y);
 }
 /* A card that is only its buttons (an Open card with no reason): the card's own padding above them, as below. */
-.rq > .ac-approval__sky + .rq__foot {
-  margin-top: 0;
-}
-/* The kit's 32; an agent asking a person keeps the tinted and quiet buttons' own 30 (`ButtonTint`). One that wraps a
-   name (`wrap`) grows from the kit's 32 instead. */
-.rq:not(.rq--ask) .rq__foot > .ac-btn:not(.ac-btn--wrap) {
-  height: 32px;
+.rq > .rq__foot:first-child,
+.rq > .ac-locked:first-child > .rq__foot:first-child {
+  margin-top: calc(var(--space-2) - var(--rq-y));
 }
 .rq--headed > .rq__more + .ac-locked > .rq__foot,
 .rq--headed > .rq__more + .rq__form > .ac-locked > .rq__foot {
   margin-top: 8px;
-}
-/* A ghost that leads the footer shows only its words: they start on the card's words' edge, its plate reaching out
-   by `--ghost-plate` (as `.ac-acts` places a ghost at a row's end), so it stays 8 from the card's edge. */
-.rq__foot > .ac-btn--ghost:first-child {
-  margin-inline-start: calc(-1 * var(--ghost-plate));
-  padding-inline-start: var(--ghost-plate);
 }
 /* On touch every button keeps its 32 plate, its target grown to 44 above and below it (the kit's small button's). */
 @media (pointer: coarse) {
@@ -676,75 +681,26 @@ html:not([data-pointer]) .rq__more:focus-visible {
     inset: calc((var(--control-h-sm) - var(--touch-target)) / 2) 0;
   }
 }
-/* A request's ⋯ (`ApprovalMore`): its trigger alone, as tall as the buttons beside it, never a half of their row. */
+/* A request's ⋯ (`ApprovalMore`): its trigger alone, as tall as the buttons beside it. */
 .ap-more {
   display: flex;
 }
-.rq--ask .rq__foot > .ap-more {
-  flex: none;
-}
-/* Beside it the two decisions share what is left, halves still, until one's words no longer fit. */
-.rq--ask .rq__foot:has(> .ap-more) > :not(.ap-more) {
-  flex-basis: 0;
-}
-/* Its buttons 8 apart, a ghost too: it keeps its own padding instead of reaching into the gap. An item's buttons are
-   a kit `.ac-acts`, spaced by it. */
-.rq__foot {
-  column-gap: var(--space-2);
-}
-/*
- * The decision of an agent asking a person (ADR 0273, addenda of 2026-12-14): the kit's small buttons, the main one the
- * card's one strong button and last (on the right, as a dialog ends), the others plates of its well, 8 apart and 8
- * from the card's edges, so their corners are the card's less those 8. In Bolhas, and on a phone's width, they are
- * halves of the bubble or the card; in a white card on a wider screen they keep their words' width at its end (the
- * second round). Nothing springs between them. When a button's words don't fit on one line in half the width, each
- * takes a row of its own, the main one on top, as a phone's alert stacks its buttons: never a label broken over two
- * lines beside one that isn't.
- */
-.rq--ask .rq__foot {
-  flex-direction: row-reverse;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: var(--space-2);
-  margin: var(--space-3) calc(var(--space-2) - var(--rq-x)) calc(var(--space-2) - var(--rq-y));
-}
-.rq--ask .rq__foot::after {
-  content: none;
-}
-.rq--ask .rq__foot > *,
-.rq--ask .rq__end > * {
-  flex: 1 1 calc(50% - var(--space-1));
-  min-width: fit-content;
-}
-/* In a conversation the decision stands as far under the words as the title line stands from the top. */
-.rq--titled.rq--ask .rq__foot {
-  margin-top: var(--rq-y);
-}
-@media (min-width: 641px) {
-  .rq--titled:not(.rq--bubble).rq--ask :is(.rq__foot, .rq__end) > * {
+@media (max-width: 640px) {
+  .rq__foot > * {
+    flex: 1 1 calc(50% - var(--space-1));
+  }
+  /* The ⋯ and what puts the card away (a question's Skip) are never a half: the two decisions share what is left. */
+  .rq__foot > :is(.ap-more, .ac-more, .rq__end) {
     flex: none;
   }
-}
-/* In the inbox a time can follow the only action. It needs no half-button column. */
-@media (max-width: 640px) {
-  .rq--ask .rq__foot > .rq__end:not(:has(button, a, input)) {
-    flex-basis: 100%;
+  .rq__foot:has(> :is(.ap-more, .ac-more)) > :not(.ap-more, .ac-more) {
+    flex-basis: 0;
+  }
+  /* In the inbox a time can follow the only action: on a line of its own, at its end. */
+  .rq__foot > .rq__end:not(:has(button, a, input)) {
+    flex: 1 1 100%;
     justify-content: flex-end;
   }
-}
-/* What ends the decision (a question's Skip) is one more of its buttons, as wide as the others. */
-.rq--ask .rq__end {
-  display: flex;
-  gap: var(--space-2);
-}
-/* A question's choices are wells of the card, 8 from its edges as its buttons are (ADR 0273, addendum of 2026-12-14),
-   and what is filled in sits there too, with the buttons' corners. */
-.rq--ask .rq__choices {
-  margin-inline: calc(var(--space-2) - var(--rq-x));
-}
-.rq--ask .rq__field {
-  --control-r-md: var(--radius-md);
-  margin-inline: calc(var(--space-2) - var(--rq-x));
 }
 /* What an agent asks with no title of its own (a question, the browser it needs you in): its words are the title. */
 .rq__lead--title {
@@ -752,36 +708,16 @@ html:not([data-pointer]) .rq__more:focus-visible {
   line-height: 22px;
   font-weight: 600;
 }
-/* On a phone a lone button with nothing else to press takes the footer's width (rule 23), the time left under it at
-   the end. One main button beside ghosts (Depois, or a waiting card's Lembrar depois and Concluído after it) grows into
-   their row and they keep their place there; two main buttons keep their widths. An agent asking a person has its own
-   halves (`.rq--ask` above). */
-@media (max-width: 640px) {
-  .rq:not(.rq--ask) .rq__foot:not(:has(> .ac-btn ~ .ac-btn)):not(:has(.ac-btn--ghost)) > .ac-btn {
-    flex: 1 1 100%;
-  }
-  .rq:not(.rq--ask)
-    .rq__foot:has(.ac-btn--ghost):not(:has(> .ac-btn:not(.ac-btn--ghost) ~ .ac-btn:not(.ac-btn--ghost)))
-    > .ac-btn:not(.ac-btn--ghost) {
-    flex: 1 1 auto;
-  }
-  /* That button takes the room the time left's spring would: the time left still ends its line. */
-  .rq:not(.rq--ask)
-  .rq__foot:has(.ac-btn--ghost):has(> .ac-btn:not(.ac-btn--ghost)):not(
-    :has(> .ac-btn:not(.ac-btn--ghost) ~ .ac-btn:not(.ac-btn--ghost))
-  )::after {
-    flex-grow: 0;
-  }
-}
 /*
  * A question's choices: a list in the card's body, one a line, its number key on the left (1 to 9 answer while the
- * focus is in the list), "Other answer" its last line. Whole sentences wrap inside their line.
+ * focus is in the list), "Other answer" its last line. Whole sentences wrap inside their line. Wells of the card, 8 from
+ * its edges as its buttons are.
  */
 .rq__choices {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  margin: 12px 0 0;
+  margin: var(--space-3) calc(var(--space-2) - var(--rq-x)) 0;
   padding: 0;
   list-style: none;
 }
@@ -835,6 +771,45 @@ html:not([data-pointer]) .rq__choice:focus-visible {
   color: var(--muted);
   white-space: pre-line;
 }
+/* An answer whose own line holds links: the plate is the line's, the button reaches over all of it but the links. */
+.rq__choice-linked {
+  position: relative;
+  border-radius: var(--control-r-sm);
+  background: var(--sunken);
+  transition: background-color 0.12s;
+}
+.rq__choice-linked:has(> .rq__choice:enabled):hover {
+  background: color-mix(in srgb, var(--ink) 6%, var(--sunken));
+}
+.rq__choice-linked > .rq__choice,
+.rq__choice-linked > .rq__choice:hover:not(:disabled) {
+  min-height: 0;
+  padding-bottom: 0;
+  background: transparent;
+}
+.rq__choice-linked > .rq__choice::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+html:not([data-pointer]) .rq__choice-linked > .rq__choice:focus-visible {
+  box-shadow: none;
+}
+html:not([data-pointer]) .rq__choice-linked > .rq__choice:focus-visible::after {
+  box-shadow: var(--focus-ring);
+}
+/* In line with the answer's words, past its key and the gap after it, and as close under them as any other answer's
+   line: the key is 2 taller than their line. */
+.rq__choice-linked > .rq__choice-detail {
+  translate: 0 -2px;
+  padding: 0 12px 8px 44px;
+  overflow-wrap: anywhere;
+}
+.rq__choice-linked > .rq__choice-detail :is(a, button) {
+  position: relative;
+  z-index: 1;
+}
 .rq__key {
   flex: none;
   display: inline-grid;
@@ -868,10 +843,6 @@ html:not([data-pointer]) .rq__choice:focus-visible {
   background: var(--ink);
   box-shadow: none;
   color: var(--raised);
-}
-.rq__foot > .ap-refuse {
-  flex: 1 1 100%;
-  margin: 0;
 }
 .rq__end {
   display: inline-flex;
@@ -1511,8 +1482,10 @@ html:not([data-pointer]) .rq__receipt:focus-visible {
 .rq__setting dd .ac-icon {
   color: var(--muted);
 }
-/* Sent to whoever decides: where the decision would be, quiet. */
+/* Sent to whoever decides: where the decision would be, quiet. It starts where the card's words do. */
 .rq__sent {
+  flex: 1 1 100%;
+  margin-inline: calc(var(--rq-x) - var(--space-2));
   font-size: var(--text-sm);
   color: var(--muted);
 }

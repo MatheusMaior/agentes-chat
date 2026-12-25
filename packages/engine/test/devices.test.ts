@@ -363,6 +363,61 @@ test("who can use it: the owner sets it; an admin renames, marks it the workspac
   ).rejects.toMatchObject({ code: "machine.managed" });
 });
 
+test("a device's description: whoever connected it or an admin writes it, on one line and within its limit", async () => {
+  f = await setup();
+  const sam = await addMember(f.db, f.org.id, "admin", "sam");
+  const rui = await addMember(f.db, f.org.id, "member", "rui");
+  const lia = await addMember(f.db, f.org.id, "member", "lia");
+  const laptop = await pair(rui.id, "Rui's laptop");
+
+  expect((await updateComputerDevice(deps(), rui.id, f.org.id, laptop, {})).description).toBe("");
+  expect(
+    await updateComputerDevice(deps(), rui.id, f.org.id, laptop, {
+      description: "  Build box for the\niOS app.\tDon't restart  ",
+    }),
+  ).toMatchObject({ description: "Build box for the iOS app. Don't restart" });
+  expect((await machineRow(laptop)).description).toBe("Build box for the iOS app. Don't restart");
+  // An admin edits it too, as they rename it; someone else's member can't.
+  expect(
+    (await updateComputerDevice(deps(), sam.id, f.org.id, laptop, { description: "Staging server" })).description,
+  ).toBe("Staging server");
+  await expect(
+    updateComputerDevice(deps(), lia.id, f.org.id, laptop, { description: "Mine now" }),
+  ).rejects.toMatchObject({ code: "device.forbidden" });
+  await expect(
+    updateComputerDevice(deps(), rui.id, f.org.id, laptop, { description: "x".repeat(281) }),
+  ).rejects.toMatchObject({ code: "device.description_too_long" });
+  expect((await machineRow(laptop)).description).toBe("Staging server");
+  // Everyone in the workspace reads it in the list.
+  const listed = await listDevices(f.db, f.org.id, lia.id);
+  expect(listed.devices.find((d) => d.id === laptop)?.description).toBe("Staging server");
+  // Empty clears it.
+  expect((await updateComputerDevice(deps(), rui.id, f.org.id, laptop, { description: " " })).description).toBe("");
+
+  const [phone] = await sync(laptop, [pixel]);
+  const phoneId = phone?.id as string;
+  expect(
+    (
+      await updatePhoneDevice(deps(), rui.id, f.org.id, phoneId, {
+        description: "QA phone, logged in as the test user",
+      })
+    ).description,
+  ).toBe("QA phone, logged in as the test user");
+  expect((await updatePhoneDevice(deps(), sam.id, f.org.id, phoneId, { description: "QA phone" })).description).toBe(
+    "QA phone",
+  );
+  await expect(updatePhoneDevice(deps(), lia.id, f.org.id, phoneId, { description: "x" })).rejects.toMatchObject({
+    code: "device.forbidden",
+  });
+  await expect(
+    updatePhoneDevice(deps(), rui.id, f.org.id, phoneId, { description: "x".repeat(281) }),
+  ).rejects.toMatchObject({ code: "device.description_too_long" });
+  expect((await phoneRowsOf("android"))?.description).toBe("QA phone");
+  // Its host reporting it again keeps it.
+  await sync(laptop, [pixel]);
+  expect((await phoneRowsOf("android"))?.description).toBe("QA phone");
+});
+
 test("help when the team's computer is full or away: on by default; only the owner turns it on, an admin only off", async () => {
   f = await setup();
   const sam = await addMember(f.db, f.org.id, "admin", "sam");

@@ -392,7 +392,7 @@ fn ensure_layer(app: &AppHandle) -> Result<tauri::Webview, String> {
         .add_child(builder, LogicalPosition::new(0.0, 0.0), LogicalSize::new(0.0, 0.0))
         .map_err(|e| e.to_string())?;
     let layer = app.get_webview(LABEL).ok_or("no layer")?;
-    let _ = layer.hide();
+    main_window::set_shown(&layer, false);
     Ok(layer)
 }
 
@@ -455,14 +455,15 @@ fn reveal(app: &AppHandle, seq: u64) {
     if let Some(Ok(size)) = app.get_window(main_window::LABEL).map(|w| main_window::window_points(&w)) {
         let _ = layer.set_size(size);
     }
-    let _ = layer.show();
+    main_window::set_shown(&layer, true);
     crate::title_bar::tell(app);
     if let Some(site) = app.get_webview(main_window::LABEL) {
         if hides_site(mode, cfg!(target_os = "linux"), cfg!(target_os = "macos"), site_there(app)) {
-            let _ = site.hide();
+            main_window::set_shown(&site, false);
+            crate::cover::there_unseen(app, false);
         } else if cfg!(target_os = "macos") {
             // A sheet after a full route: the site shows through the scrim again.
-            let _ = site.show();
+            main_window::set_shown(&site, true);
         }
     }
     // Named after what fills it (the Dock's list, the Window menu), never a second "agentes.chat".
@@ -495,12 +496,12 @@ pub fn hide(app: &AppHandle) {
     };
     crate::prepare::closed(app, &route);
     if let Some(layer) = app.get_webview(LABEL) {
-        let _ = layer.hide();
+        main_window::set_shown(&layer, false);
         let _ = layer.set_size(LogicalSize::new(0.0, 0.0));
     }
     #[cfg(not(target_os = "windows"))]
     if let Some(site) = app.get_webview(main_window::LABEL) {
-        let _ = site.show();
+        main_window::set_shown(&site, true);
     }
     if let Some(window) = app.get_window(main_window::LABEL) {
         let _ = window.set_title(main_window::window_title(title.as_deref().unwrap_or_default()));
@@ -632,7 +633,7 @@ pub fn layer_hide(app: AppHandle, webview: tauri::Webview, after_site_paints: Op
     // A hidden web view doesn't paint: a site hidden under a full layer (macOS, `hides_site`) comes back under it now.
     #[cfg(target_os = "macos")]
     if let Some(site) = app.get_webview(main_window::LABEL) {
-        let _ = site.show();
+        main_window::set_shown(&site, true);
     }
     std::thread::spawn(move || {
         std::thread::sleep(SITE_PAINT_WAIT);

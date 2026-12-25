@@ -201,7 +201,7 @@ export function PeoplePicker({
       />
       <ScrollArea className="people-picker__results" role="region" aria-label={searchLabel}>
         {rows.length === 0 ? (
-          <p className="small muted">{emptyText(query)}</p>
+          <p className="small muted">{query.trim() ? emptyText(query) : t("aiHub.detail.nobody")}</p>
         ) : (
           <MemberPickerRows rows={rows} selected={selected} onToggle={toggle} />
         )}

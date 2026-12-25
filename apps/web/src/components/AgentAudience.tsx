@@ -1,5 +1,6 @@
-import type { AgentAudience, AudienceMode } from "@agenteschat/client";
-import { useAgents, useAiStatus, useRoles } from "@agenteschat/client";
+import type { Agent, AgentAudience, AudienceMode } from "@agenteschat/client";
+import { useAgents, useAiStatus, useRoles, useWorkspaceApprovalsLevel } from "@agenteschat/client";
+import { actsAloneLine, approvalsLevelOf, sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
 import {
   agentsReach,
   audienceModeKey,
@@ -12,7 +13,7 @@ import {
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { aiStateOf, onlyOwnerReplies } from "@agenteschat/client/lib/no-ai";
 import { rolePicksInSight } from "@agenteschat/client/lib/personal-view";
-import { isEveryone, sortRoles } from "@agenteschat/client/lib/roles";
+import { isEveryone, PEOPLE_SEARCH_FROM, sortRoles } from "@agenteschat/client/lib/roles";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   Avatar,
@@ -24,8 +25,6 @@ import {
   InfoHint,
   OptionList,
   PickerHeading,
-  RadioCard,
-  RadioGroup,
   RoleMark,
   ScrollArea,
   SearchField,
@@ -76,7 +75,7 @@ export function OnlyYouNote({ orgId, viewerId }: { orgId: string; viewerId: stri
  * The three choices (Todos do workspace / Só algumas pessoas ou cargos / Só o
  * responsável), with the roles and people picker under the second, and whether other agents may consult it for
  * the rest (ADR 0085 addendum).
- * `compact`: a segmented control and one line about the choice ("Criar agente").
+ * The choices are the kit's rows everywhere (the agent's page, its dialogs, the new agent, its setup, Lodi).
  * A personal workspace says them plainly, people before roles, and offers roles only when one is worth picking
  * (`rolePicksInSight`) unless `everyRole` (ADR 0159); the choices themselves are the same.
  */
@@ -87,10 +86,9 @@ export function AudienceChoice({
   ownerRoleId = null,
   agentName,
   idPrefix,
-  compact,
-  layout = "cards",
   onPlan = false,
   everyRole = false,
+  agent,
 }: {
   value: AgentAudience;
   onChange: (next: AgentAudience) => void;
@@ -99,17 +97,17 @@ export function AudienceChoice({
   ownerRoleId?: string | null;
   agentName: string;
   idPrefix: string;
-  compact?: boolean;
-  /** Compact's choices as cards (default) or as rows. */
-  layout?: "cards" | "rows";
   /** It thinks with a person's plan (ADR 0059 §5). */
   onPlan?: boolean;
   /** Every role to pick, in a personal workspace too (the agent page's own "Who can talk"). */
   everyRole?: boolean;
+  /** The agent once it exists, for its approvals level; one being made follows the workspace's. */
+  agent?: Pick<Agent, "approvalsLevel" | "approvalsLevelOwn">;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
+  const workspaceLevel = useWorkspaceApprovalsLevel(org.id);
   const g = agentGrammar(agentName);
   const owner = ownerUserId ? dir.memberById.get(ownerUserId) : undefined;
   const ownerRole = ownerRoleId ? dir.roleName(ownerRoleId) : undefined;
@@ -127,44 +125,22 @@ export function AudienceChoice({
       : t(audienceModeTextKey(org, mode), g);
   return (
     <div className="stack-4" style={{ gap: 12 }}>
-      {compact ? (
-        <OptionList
-          aria-label={t("audience.title", g)}
-          layout={layout}
-          value={value.mode}
-          onValueChange={(mode) => onChange({ ...value, mode })}
-          options={MODES.map((mode) => ({
-            value: mode,
-            leading: (
-              <span className="audience-card__icon">
-                <Icon name={AUDIENCE_ICON[mode]} size={20} />
-              </span>
-            ),
-            title: modeTitle(mode),
-            description: modeText(mode),
-          }))}
-        />
-      ) : (
-        <RadioGroup
-          value={value.mode}
-          onValueChange={(mode) => onChange({ ...value, mode: mode as AudienceMode })}
-          aria-label={t("audience.title", g)}
-          className="stack-4"
-          style={{ gap: 8 }}
-        >
-          {MODES.map((mode) => (
-            <RadioCard
-              key={mode}
-              value={mode}
-              id={`${idPrefix}-${mode}`}
-              checked={value.mode === mode}
-              disabled={mode === "owner" && !ownerUserId && !ownerRoleId}
-              title={modeTitle(mode)}
-              description={modeText(mode)}
-            />
-          ))}
-        </RadioGroup>
-      )}
+      <OptionList
+        aria-label={t("audience.title", g)}
+        value={value.mode}
+        onValueChange={(mode) => onChange({ ...value, mode })}
+        options={MODES.map((mode) => ({
+          value: mode,
+          leading: (
+            <span className="audience-card__icon">
+              <Icon name={AUDIENCE_ICON[mode]} size={20} />
+            </span>
+          ),
+          title: modeTitle(mode),
+          description: modeText(mode),
+          disabled: mode === "owner" && !ownerUserId && !ownerRoleId,
+        }))}
+      />
       {value.mode === "people" && (
         <AudiencePeoplePicker
           value={value}
@@ -187,7 +163,12 @@ export function AudienceChoice({
           title={t("audience.consultable", g)}
           hint={{
             name: t("common.about", { label: t("audience.consultable", g) }),
-            text: t("audience.consultableHint", g),
+            text: sensitiveAsks(agent ? approvalsLevelOf(agent) : workspaceLevel)
+              ? t("audience.consultableHint", g)
+              : t("common.joinSentences", {
+                  a: t("audience.consultableHintAlone", g),
+                  b: actsAloneLine(t, { name: agentName, approvalsLevelOwn: agent?.approvalsLevelOwn }),
+                }),
           }}
           htmlFor={`${idPrefix}-consultable`}
         >
@@ -223,7 +204,7 @@ export function EditorsChoice({
   ownerRoleId = null,
   agentName,
   idPrefix,
-  layout = "cards",
+  note = false,
 }: {
   value: EditorsValue;
   onChange: (next: EditorsValue) => void;
@@ -232,8 +213,8 @@ export function EditorsChoice({
   ownerRoleId?: string | null;
   agentName: string;
   idPrefix: string;
-  /** The choices as cards (default) or as rows (a dialog). */
-  layout?: "cards" | "rows";
+  /** Says what editing covers under the choice (a dialog), for a card that hasn't it behind its title's ⓘ. */
+  note?: boolean;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -253,7 +234,6 @@ export function EditorsChoice({
     <div className="stack-4" style={{ gap: 12 }}>
       <OptionList
         aria-label={t("editors.title", g)}
-        layout={layout}
         value={value.mode}
         onValueChange={(mode) => onChange({ ...value, mode })}
         options={EDITORS_MODES.map((mode) => ({
@@ -287,8 +267,7 @@ export function EditorsChoice({
           everyRole
         />
       )}
-      {/* What editing covers: a dialog says it under the choice; the Settings card has it behind its title's ⓘ. */}
-      {layout === "rows" && <span className="small muted">{t("editors.note", g)}</span>}
+      {note && <span className="small muted">{t("editors.note", g)}</span>}
     </div>
   );
 }
@@ -401,7 +380,8 @@ export function AudiencePeoplePicker({
           </span>
         )
       )}
-      {(picked.size > 0 || pickedRoles.size > 0) && (
+      {/* Who is picked, on top only where the list is too long to see its own checks at a glance. */}
+      {candidates.length + roleCandidates.length > PEOPLE_SEARCH_FROM && (picked.size > 0 || pickedRoles.size > 0) && (
         <TokenList label={t("audience.picked")}>
           {roleCandidates
             .filter((r) => pickedRoles.has(r.id))
@@ -443,7 +423,7 @@ export function AudiencePeoplePicker({
       {/* A list taller than its room fades at the edge it goes on past, so a row cut there reads as more to scroll. */}
       <ScrollArea className="people-picker__results" role="region" aria-label={searchLabel}>
         {rows.length === 0 && roleRows.length === 0 ? (
-          <p className="small muted">{t("common.noMatch", { q: query.trim() })}</p>
+          <p className="small muted">{q ? t("common.noMatch", { q: query.trim() }) : t("aiHub.detail.nobody")}</p>
         ) : (
           <>
             {roleRows.length > 0 && !personal && roleGroup}

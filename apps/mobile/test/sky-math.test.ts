@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { AGENT_GRADIENTS, mixHex } from "@agenteschat/ui/agent/engine";
 import { FORMING_LOOP_S, formingField } from "@agenteschat/ui/sky/forming";
 import { ripplesField } from "@agenteschat/ui/sky/ripples";
+import { workspaceTones } from "@agenteschat/ui/sky/workspace";
 import {
   COMPUTER_SPRITES,
   computerSpriteAt,
   computerSpriteBlinks,
+  darkClouds,
   type Field,
   fromSurface,
   fuseField,
@@ -120,6 +122,15 @@ test("a picture forming out of the sky: from the bottom-left, deeper at the bott
   expect(src).toContain("float p = mod(t, 8.0) / 6.0;");
   expect(src).toContain("float deep = 0.16 + 0.44 * v;");
   expect(src).toContain("hash2(floor(u * 50.0), floor(v * 50.0)) * 0.16");
+});
+
+test("on the black ground a cloud is lighter than the sky around it, its top the lightest", () => {
+  const light = (color: string) => rgba(color).reduce((sum, c, i) => sum + c * ([0.2126, 0.7152, 0.0722][i] ?? 0), 0);
+  const tones = workspaceTones("day", "#000000");
+  const deepest = tones[tones.length - 1] ?? "";
+  const clouds = darkClouds(deepest);
+  for (const tone of tones) expect(light(clouds.dim)).toBeGreaterThan(light(tone));
+  expect(light(clouds.bright)).toBeGreaterThan(light(clouds.dim));
 });
 
 test("the computer's sky: its agents rise past the top and start again, at the sides, on whole cells", () => {

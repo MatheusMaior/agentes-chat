@@ -17,6 +17,7 @@ import { modelInfo } from "@agenteschat/providers";
 import { parseFileLink, parseMessageLink } from "@agenteschat/tokens/message-links";
 import { z } from "zod";
 import { UUID } from "./authority";
+import { CHANNEL_NAME_PATTERN } from "./channels";
 import { decodeCursor } from "./cursor";
 import { ValidationError } from "./errors";
 import { machineOnline } from "./machines";
@@ -720,8 +721,8 @@ async function matchesOf(
     ]);
     return { form: "task_number", matches: [...tasks, ...named] };
   }
-  if (/^#[\w-]{1,80}$/.test(ref)) {
-    const name = ref.slice(1).toLowerCase();
+  const name = ref.startsWith("#") ? ref.slice(1).toLowerCase().normalize("NFC") : "";
+  if (CHANNEL_NAME_PATTERN.test(name)) {
     const where = and(eq(channels.orgId, inOrg()), eq(channels.kind, "channel"), eq(channels.name, name));
     return { form: "channel_name", matches: await findChannels(db, where) };
   }

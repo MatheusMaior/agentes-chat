@@ -8,7 +8,7 @@ import { CLOUD_SERVER } from "@agenteschat/client/lib/server";
 import type { Platform } from "./platform";
 
 /** `restarting`: it stopped by itself and starts again in a moment (nobody has to start it). */
-/** `foreign`: another app's or build's database is in its folder (it migrated it): it won't start there. */
+/** `foreign`: another app's data, or a database another build migrated, is in its folder: it won't start there. */
 export type LocalPhase = "off" | "starting" | "updating" | "running" | "stopped" | "restarting" | "failing" | "foreign";
 
 export interface LocalServerStatus {
@@ -21,6 +21,8 @@ export interface LocalServerStatus {
   /** Its owner's account exists. */
   owner: boolean;
   phase: LocalPhase;
+  /** `foreign` over data another app left that this build may read: the person can choose to use it. */
+  keepable: boolean;
   /** Its loopback address (a terminal install's too). */
   url: string | null;
   /** The address the main window on this computer opens: the app's own server's loopback one (ADR 0265 §5). */
@@ -236,6 +238,7 @@ export const NO_SERVER: LocalServerStatus = {
   run: false,
   owner: false,
   phase: "off",
+  keepable: false,
   url: null,
   localUrl: null,
   publicUrl: null,

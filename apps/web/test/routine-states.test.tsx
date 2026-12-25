@@ -13,11 +13,18 @@ import type { TFunction } from "i18next";
 import { createI18n } from "@/i18n";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, type FakeState, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
 import { routineRun } from "./fakes/planning";
+import { pick } from "./new-agent-flow";
 import { openRoutine, renderApp, routineRow, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
 const click = (el: Element) => act(async () => fireEvent.click(el));
+/** The list's order menu, opened from the keyboard as Radix menus open in a test. */
+const pickOrder = async (name: string) => {
+  const trigger = screen().getByRole("button", { name: /^Ordenar por/ });
+  await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
+  await click(screen().getByRole("menuitem", { name }));
+};
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 const rule = { freq: "daily" as const, times: ["09:00"], timezone: "America/Sao_Paulo" };
@@ -304,8 +311,21 @@ describe("Rotinas: each routine's state, with its one-tap fix", () => {
           description: "Every 30 minutes",
         },
       }),
+      routine({
+        id: "rt-cron",
+        name: "Backup",
+        trigger: {
+          type: "schedule",
+          cron: "*/10 */3 * * *",
+          timezone: "America/Sao_Paulo",
+          description: "cron */10 */3 * * * (Brasília time)",
+        },
+      }),
     ]);
     expect(routineRow("Avaliações").textContent).toContain("A cada 30 minutos");
+    // One no words fit stays as typed, as code.
+    expect(routineRow("Backup").querySelector("code")?.textContent).toBe("*/10 */3 * * *");
+    expect(routineRow("Backup").textContent).not.toContain("Brasília time");
     expect(routineRow("Avaliações").textContent).not.toContain("Every");
     // The last run's line is in the details, out of the list's rows.
     const panel = await openRoutine("Issues da Ada");
@@ -656,6 +676,20 @@ describe("Rotinas: every code in the person's words", () => {
   });
 });
 
+test("the list by what used the plan most this week, the count in the next run's place", async () => {
+  const used = (id: string, name: string, tokens: number) =>
+    routine({ id, name, usage: { runs: 1, tokens, costNanoUsd: 0, billedTo: "plan" } });
+  const paused = { ...used("d", "Zeta", 0), active: false, state: "paused" as const };
+  await open([used("a", "Alfa", 0), used("b", "Beta", 1_200), used("c", "Gama", 90_000), paused]);
+  const names = () => [...document.querySelectorAll(".routine-row__name > span")].map((el) => el.textContent);
+  expect(names()).toEqual(["Alfa", "Beta", "Gama", "Zeta"]);
+  await pickOrder("Mais usadas na semana");
+  expect(names()).toEqual(["Gama", "Beta", "Alfa", "Zeta"]);
+  expect(routineRow("Gama").querySelector(".routine-row__next")?.textContent).toContain("tokens");
+  expect(routineRow("Alfa").querySelector(".routine-row__next")?.textContent).toBe("");
+  expect(routineRow("Zeta").querySelector(".routine-row__next")?.textContent).toBe("Pausada");
+});
+
 describe("Rotinas: the form's two plain questions", () => {
   test("no routines: what they give, and the one Nova rotina in the middle of the page", async () => {
     await open([]);
@@ -676,9 +710,8 @@ describe("Rotinas: the form's two plain questions", () => {
     await settle(4);
     const dialog = screen().getByRole("dialog", { name: "Nova rotina" });
     // The default: only when there's news. Every routine does what its agent can: nothing to choose there.
-    expect(within(dialog).getByRole("radio", { name: "Só quando tiver novidade" }).getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    const when = within(dialog).getByRole("combobox", { name: "Quando posta" });
+    expect(when.textContent).toBe("Só quando tiver novidade");
     expect(within(dialog).queryByRole("radio", { name: "Só olhar e contar" })).toBeNull();
     expect(within(dialog).queryByRole("radio", { name: "Pode agir" })).toBeNull();
     // What each answer means is one ⓘ beside the question; no line under it.
@@ -686,7 +719,7 @@ describe("Rotinas: the form's two plain questions", () => {
     expect(document.getElementById(posts.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
       "Posta depois de toda execução, mesmo quando nada mudou, ou só quando encontra algo novo.",
     );
-    await click(within(dialog).getByRole("radio", { name: "Toda vez" }));
+    await pick(when, /^Toda vez/);
     expect(posts.closest(".ac-field")?.querySelectorAll(".ac-field__example")).toHaveLength(0);
     await act(async () =>
       fireEvent.change(within(dialog).getByLabelText("O que fazer"), { target: { value: "Revise os PRs abertos." } }),

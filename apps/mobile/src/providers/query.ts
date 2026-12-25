@@ -1,5 +1,6 @@
 import { catchUpWorkspace, notifyOncePerFrame } from "@agenteschat/client";
-import { busyRetryDelay, retryBusy } from "@agenteschat/client/lib/busy-retry";
+import { askNow } from "@agenteschat/client/lib/ask-now";
+import { busyRetryDelay, retryBusy, serverBusy } from "@agenteschat/client/lib/busy-retry";
 import { LiveQueryClient } from "@agenteschat/client/lib/live-query-client";
 import { focusManager, notifyManager, onlineManager, type QueryClient } from "@tanstack/react-query";
 import * as Network from "expo-network";
@@ -39,10 +40,33 @@ export function createQueryClient() {
  * phone keeps under the one on top, and every tab it opened, stays mounted, so reading all that is mounted again was
  * 20 to 40 requests at each return. Now everything is marked, read when it is shown next; what every screen shares
  * comes in one read, and the open conversations, `me` and the inbox now. A read already on its way, a query's own
- * on the app's return, is joined rather than asked for again.
+ * on the app's return, is joined rather than asked for again, unless all it does is wait for its next try (`askAgain`).
  */
 export function catchUpQueries(queryClient: QueryClient, full: boolean) {
+  askAgain(queryClient);
   return catchUpWorkspace(queryClient, full);
+}
+
+/**
+ * Asks now for every read whose last try failed: its next one may be half a minute away (`busyRetryDelay`), and what
+ * kept the server from answering is over. Not one the server itself told when to come back.
+ */
+function askAgain(queryClient: QueryClient) {
+  const waiting = queryClient.getQueryCache().findAll({
+    fetchStatus: "fetching",
+    predicate: ({ state }) => state.fetchFailureCount > 0 && !serverBusy(state.fetchFailureReason),
+  });
+  void askNow(queryClient, ...waiting.map((query) => query.queryKey));
+}
+
+/**
+ * Back on a network, what waits for its next try is asked now (`askAgain`); what had given up is TanStack's own to read
+ * again (`refetchOnReconnect`). Returns the unsubscribe.
+ */
+export function askOnNetwork(queryClient: QueryClient): () => void {
+  return onlineManager.subscribe((online) => {
+    if (online) askAgain(queryClient);
+  });
 }
 
 /**

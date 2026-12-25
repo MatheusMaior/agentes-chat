@@ -8,7 +8,7 @@ import { useState } from "react";
 import { Composer, emojiQuery } from "../src/components/Composer";
 import { ComposerFile } from "../src/components/ComposerFile";
 import { pasteLink } from "../src/format";
-import { pastedFiles, transferFiles } from "../src/transfer";
+import { folderFiles, MAX_FOLDER_FILES, pastedFiles, takeDrop, transferFiles } from "../src/transfer";
 
 afterEach(() => cleanup());
 
@@ -201,4 +201,43 @@ test("a file uploading shows the share sent as a bar where its facts go, once it
   expect(screen.getByRole("progressbar", { name: "enviando…" }).getAttribute("aria-valuenow")).toBe("42");
   rerender(<ComposerFile name="relatorio.pdf" status="done" progress={1} removeLabel="Remover" onRemove={() => {}} />);
   expect(screen.queryByRole("progressbar")).toBeNull();
+});
+
+/** A folder as a drop's entries list it: in batches, an empty one at the end. */
+const entry = (name: string, inside?: FileSystemEntry[], at = ""): FileSystemEntry =>
+  ({
+    name,
+    fullPath: `${at}/${name}`,
+    isFile: !inside,
+    isDirectory: Boolean(inside),
+    file: (ok: (f: File) => void) => ok(new File(["x"], name)),
+    createReader: () => {
+      const batches = [inside?.slice(0, 1) ?? [], inside?.slice(1) ?? [], []];
+      return { readEntries: (ok: (e: FileSystemEntry[]) => void) => ok(batches.shift() ?? []) };
+    },
+  }) as unknown as FileSystemEntry;
+const folderDrop = (...entries: FileSystemEntry[]) => ({
+  ...transfer({ files: [new File([], "folder")] }),
+  items: entries.map((e) => ({ kind: "file", getAsFile: () => null, webkitGetAsEntry: () => e })),
+});
+
+test("a dropped folder gives the files inside it, the system's left out; plain files stay as they came", async () => {
+  const got: [string[], string | undefined][] = [];
+  const take = async (data: Parameters<typeof takeDrop>[0]) => {
+    takeDrop(data, (files, folder) => got.push([files.map((f) => f.name), folder]));
+    await new Promise((done) => setTimeout(done, 5));
+    return got.pop();
+  };
+  const nested = entry("notes", [entry(".DS_Store"), entry("may.md"), entry("old", [entry("april.md")])]);
+  expect(await take(folderDrop(nested, entry("read.txt")))).toEqual([["may.md", "april.md", "read.txt"], "read"]);
+  expect(await take(folderDrop(entry("empty", [entry("Thumbs.db")])))).toEqual([[], "read"]);
+  const locked = { ...entry("locked.txt"), file: (_ok: unknown, no: (e: Error) => void) => no(new Error("denied")) };
+  expect(await take(folderDrop(entry("part", [entry("a.txt"), locked])))).toEqual([[], "unread"]);
+  const many = entry(
+    "many",
+    Array.from({ length: MAX_FOLDER_FILES + 50 }, (_, i) => entry(`${i}.txt`)),
+  );
+  expect((await take(folderDrop(many)))?.[0]).toHaveLength(MAX_FOLDER_FILES + 1);
+  expect(await take(transfer({ files: [png("a.png")] }))).toEqual([["a.png"], undefined]);
+  expect(folderFiles(transfer({ files: [png()] }))).toBeNull();
 });

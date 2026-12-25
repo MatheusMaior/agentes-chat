@@ -267,6 +267,8 @@ describe("call media through the forwarding unit (web)", () => {
       activity: "listening",
       voice: "on",
     });
+    // Who is there is known before their sound arrives, by more than the join's own wait on a busy machine.
+    await until(() => document.querySelectorAll("audio").length === 2);
     expect(document.querySelectorAll("audio").length).toBe(2);
     media.disconnect();
     await settle();

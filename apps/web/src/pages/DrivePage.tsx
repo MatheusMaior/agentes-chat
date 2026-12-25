@@ -23,11 +23,13 @@ import {
   Button,
   Checkbox,
   cx,
+  type DroppedFolder,
   EmptyState,
   GroupHeading,
   HintLine,
   Icon,
   Kbd,
+  MAX_FOLDER_FILES,
   MenuItem,
   MoreMenu,
   PageHeader,
@@ -63,7 +65,7 @@ import { NewFileMenu } from "@/components/live/NewFile";
 import { cachedKind, openLivePage } from "@/components/live/open";
 import { COMPACT_QUERY } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
-import { useFileDrop } from "@/hooks/useFileDrop";
+import { useFileDrop, useFolderRefused } from "@/hooks/useFileDrop";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { copyText, type MenuEntry } from "@/lib/context-menu";
 import { entityMenu } from "@/lib/entity-menu";
@@ -135,9 +137,12 @@ export function DrivePage({
   const [sort, setSort] = useState<DriveSort>("recent");
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [selectedFolders, setSelectedFolders] = useState<Set<string>>(() => new Set());
+  /** "Select" in the ⋯: the checkboxes show and a tap picks, before anything is picked (a touch screen has no hover). */
+  const [selecting, setSelecting] = useState(false);
   const clearSelection = () => {
     setSelected(new Set());
     setSelectedFolders(new Set());
+    setSelecting(false);
   };
   const anchor = useRef<string | null>(null);
   const [uploadsHidden, setUploadsHidden] = useState(false);
@@ -173,7 +178,9 @@ export function DrivePage({
       run: () => viewer.open(saved.id),
     }),
   );
-  const upload = (files: File[]) => {
+  const folderRefused = useFolderRefused();
+  const upload = (files: File[], folderDropped?: DroppedFolder) => {
+    if (folderRefused(folderDropped, files.length, MAX_FOLDER_FILES)) return;
     setUploadsHidden(false);
     void uploader.upload(files, { folderId: folder });
   };
@@ -266,6 +273,7 @@ export function DrivePage({
   const picked = shown.filter((a) => selected.has(a.id));
   const pickedFolders = subfolders.filter((f) => selectedFolders.has(f.id));
   const pickedCount = picked.length + pickedFolders.length;
+  const picking = selecting || pickedCount > 0;
   const shownCount = shown.length + subfolders.length;
   // Who is in the live files shown, asked once for the page (their cards show the faces).
   const liveIds = shown.filter((a) => isLiveFileKind(a.kind)).map((a) => a.id);
@@ -294,7 +302,7 @@ export function DrivePage({
       setSelected((s) => new Set([...s, ...range]));
       return;
     }
-    if (e.metaKey || e.ctrlKey || pickedCount > 0) {
+    if (e.metaKey || e.ctrlKey || picking) {
       toggle(a);
       return;
     }
@@ -316,13 +324,13 @@ export function DrivePage({
       return next;
     });
   const pickFolder = (f: DriveFolder, e: MouseEvent) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || pickedCount > 0) toggleFolder(f);
+    if (e.metaKey || e.ctrlKey || e.shiftKey || picking) toggleFolder(f);
     else openFolder(f.id);
   };
 
   // "/" searches, ⌘A selects what's shown, Esc clears the selection.
-  const keys = useRef({ shownCount, pickedCount, trashOpen, selectAll, clearSelection });
-  keys.current = { shownCount, pickedCount, trashOpen, selectAll, clearSelection };
+  const keys = useRef({ shownCount, picking, trashOpen, selectAll, clearSelection });
+  keys.current = { shownCount, picking, trashOpen, selectAll, clearSelection };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = keys.current;
@@ -331,7 +339,7 @@ export function DrivePage({
       if (e.key === "Escape") {
         if (typingInField(active)) return;
         // The viewer closes itself on Esc; here Esc clears the selection.
-        if (s.pickedCount > 0) s.clearSelection();
+        if (s.picking) s.clearSelection();
         return;
       }
       if (typingInField(active) || e.altKey) return;
@@ -506,6 +514,10 @@ export function DrivePage({
     count: counts.get(k) ?? 0,
   }));
 
+  // Back goes one folder up, and out of the trash or a first folder to the Drive's own page.
+  const parent = trail.at(-2);
+  const backLabel = trashOpen || !parent ? t("artifacts.backToDrive") : t("common.back");
+
   return (
     <div className={cx("page drive drive-drop", drop.over && "drive-drop--over")} {...drop.props} {...pageMenu}>
       {drop.over && <DropOverlay />}
@@ -525,27 +537,16 @@ export function DrivePage({
             ) : undefined
           }
           lead={
-            trashOpen ? (
+            trashOpen || here ? (
               <Button
                 variant="ghost"
                 iconOnly
                 icon="chevronLeft"
-                aria-label={t("artifacts.backToDrive")}
-                title={t("artifacts.backToDrive")}
-                onClick={() => setTrashOpen(false)}
+                aria-label={backLabel}
+                title={backLabel}
+                onClick={() => (trashOpen ? setTrashOpen(false) : openFolder(parent?.id ?? null))}
               />
-            ) : (
-              here && (
-                <Button
-                  variant="ghost"
-                  iconOnly
-                  icon="chevronLeft"
-                  aria-label={t("drive.up")}
-                  title={t("drive.up")}
-                  onClick={() => openFolder(here.parentId)}
-                />
-              )
-            )
+            ) : undefined
           }
           actions={
             !trashOpen && (
@@ -565,6 +566,11 @@ export function DrivePage({
                   </>
                 )}
                 <MoreMenu plain>
+                  {shownCount > 0 && (
+                    <MenuItem icon="check" onSelect={() => setSelecting(true)}>
+                      {t("threads.pickShort")}
+                    </MenuItem>
+                  )}
                   <MenuItem
                     icon="trash"
                     onSelect={() => {
@@ -730,7 +736,7 @@ export function DrivePage({
               {subfolders.length > 0 && view === "grid" && (
                 <section className="drive-group" aria-label={t("drive.folders")}>
                   <GroupHeading className="drive-group__head" title={t("drive.folders")} count={subfolders.length} />
-                  <div className={cx("drive-folders", pickedCount > 0 && "drive--selecting")}>
+                  <div className={cx("drive-folders", picking && "drive--selecting")}>
                     {subfolders.map((f) => (
                       <FolderCard key={f.id} {...folderProps(f)} />
                     ))}
@@ -739,7 +745,7 @@ export function DrivePage({
               )}
               <LivePresenceScope ids={liveIds}>
                 {rows.length > 0 && view === "grid" && (
-                  <div className={cx("ac-groups", pickedCount > 0 && "drive--selecting")}>
+                  <div className={cx("ac-groups", picking && "drive--selecting")}>
                     {sections.map((s) => (
                       <section key={s.key || "all"} className="drive-group">
                         {sectionHead(s)}
@@ -753,7 +759,7 @@ export function DrivePage({
                   </div>
                 )}
                 {(rows.length > 0 || subfolders.length > 0) && view === "list" && (
-                  <div className={cx("drive-table", pickedCount > 0 && "drive--selecting")}>
+                  <div className={cx("drive-table", picking && "drive--selecting")}>
                     <div className="drive-table__head">
                       <Checkbox
                         className="drive-check"
@@ -805,37 +811,41 @@ export function DrivePage({
               </div>
             )}
 
-            {pickedCount > 0 && (
+            {picking && (
               <BulkBar
                 label={t("drive.selection")}
                 count={t("drive.selected", { count: pickedCount })}
                 selectAll={{
                   label: t("drive.selectAll", { count: shownCount }),
-                  checked: pickedCount < shownCount ? "indeterminate" : true,
+                  checked: pickedCount === 0 ? false : pickedCount < shownCount ? "indeterminate" : true,
                   onToggle: pickedCount < shownCount ? selectAll : clearSelection,
                 }}
                 clear={{ label: t("drive.clearSelection"), onClear: clearSelection }}
                 container={workArea()}
               >
                 {picked.length > 0 && (
-                  <>
-                    <Button size="sm" variant="ghost" icon="download" onClick={() => void downloadPicked()}>
-                      {t("artifacts.download")}
-                    </Button>
-                    <Button size="sm" variant="ghost" icon="link" onClick={() => void copyLinks()}>
-                      {t("drive.copyLinks")}
-                    </Button>
-                  </>
-                )}
-                {uploads && (
-                  <Button size="sm" variant="ghost" icon="move" onClick={moveSelection}>
-                    {t("drive.move")}
+                  <Button size="sm" variant="ghost" icon="download" onClick={() => void downloadPicked()}>
+                    {t("artifacts.download")}
                   </Button>
                 )}
                 {canDeleteSelection && (
                   <Button size="sm" variant="ghost" icon="trash" className="ac-btn--danger" onClick={deleteSelection}>
                     {deletableFolders.length > 0 ? t("drive.delete") : t("drive.moveToTrash")}
                   </Button>
+                )}
+                {pickedCount > 0 && (uploads || picked.length > 0) && (
+                  <MoreMenu>
+                    {uploads && (
+                      <MenuItem icon="move" onSelect={moveSelection}>
+                        {t("drive.moveToMenu")}
+                      </MenuItem>
+                    )}
+                    {picked.length > 0 && (
+                      <MenuItem icon="link" onSelect={() => void copyLinks()}>
+                        {t("drive.copyLinks")}
+                      </MenuItem>
+                    )}
+                  </MoreMenu>
                 )}
               </BulkBar>
             )}

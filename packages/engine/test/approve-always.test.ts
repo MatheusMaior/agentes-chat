@@ -1131,7 +1131,9 @@ describe("why Aprovar sempre is off", () => {
   });
   const person: RunAuthority = { kind: "person", personId: "00000000-0000-4000-8000-0000000000a1" };
   const app: RunAuthority = { kind: "unattended", personId: null, reason: "app", appId: "app-1" };
+  const routine: RunAuthority = { kind: "routine", personId: null, brief: null };
   const mail = tool({ name: "mail_send", scope: "mail:send" });
+  const trash = tool({ name: "mail_trash", scope: "mail:delete" });
   const asking = tool({ name: "request_approval", scope: "", connectionId: null });
   // A push to a branch, kept by the branch it names.
   const push = tool({
@@ -1148,7 +1150,9 @@ describe("why Aprovar sempre is off", () => {
       ["always asks, a mailbox too", mail, {}, person, "always", "level"],
       ["a mailbox's action", mail, {}, person, "risky", "mail"],
       ["an integration app fed the run", tool(), {}, app, "risky", "outside"],
-      ["a mailbox's action an app fed", mail, {}, app, "risky", "mail"],
+      ["a mailbox's action an app fed", mail, {}, app, "risky", "outside"],
+      ["a mailbox's action in a routine, which no setting frees", mail, {}, routine, "risky", "once"],
+      ["an email's deletion, which always asks", trash, {}, person, "risky", "once"],
       ["nobody behind it", tool(), {}, null, "risky", "once"],
       ["an agent that never asks", tool(), {}, person, "never", "once"],
       ["asked on purpose", asking, {}, person, "risky", "asked"],

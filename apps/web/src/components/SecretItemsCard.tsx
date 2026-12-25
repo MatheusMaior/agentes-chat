@@ -14,7 +14,7 @@ import {
   secretValueProblem,
   siteHost,
 } from "@agenteschat/client/lib/secret-requests";
-import { secretEndedAt } from "@agenteschat/client/lib/secret-words";
+import { secretAsksAgain, secretEndedAt } from "@agenteschat/client/lib/secret-words";
 import { Button, Input } from "@agenteschat/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -22,9 +22,24 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useLive, useLiveStore } from "@/realtime/context";
+import { AskAgentButton } from "./ApprovalAsk";
 import { SiteIcon } from "./browser/SiteIcon";
 import { useOrg } from "./org-context";
 import { type RequestAnswer, RequestCard, RequestChoices, useExpired } from "./RequestCard";
+import { SecretInput } from "./SecretInput";
+
+/** On a request that ran out of time: a message to the agent, where it asked, to open it again. */
+export function AskSecretAgain({ request, title }: { request: SecretRequest; title: string }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const agent = useDirectory(org.id).agentById.get(request.agentId);
+  if (!agent) return null;
+  return (
+    <AskAgentButton request={request} icon="repeat" body={t("secret.againBody", { handle: agent.handle, title })}>
+      {t("approvals.again")}
+    </AskAgentButton>
+  );
+}
 
 /**
  * An agent asks for several logins and keys at once (`request_secret` with `items`): one card that walks the person
@@ -134,6 +149,7 @@ export function SecretItemsCard({ request, runId = null }: { request: SecretRequ
         refused: current.status === "declined",
         text: secretItemsOutcome(t, current, mine, person, agentName),
         time: ended ? whenAt(t, i18n.language, ended) : undefined,
+        action: secretAsksAgain(current, mine) ? <AskSecretAgain request={current} title={label} /> : undefined,
       };
   const host = item?.kind === "login" && item.site ? siteHost(item.site) : null;
   const itemLabel = item ? secretItemLabel(item) : label;
@@ -207,15 +223,12 @@ export function SecretItemsCard({ request, runId = null }: { request: SecretRequ
                       data-1p-ignore
                     />
                   )}
-                  <Input
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
+                  <SecretInput
                     value={value}
                     placeholder={t(item.kind === "login" ? "vault.field.password" : "secret.items.keyPlaceholder")}
                     aria-label={itemLabel}
                     invalid={Boolean(error)}
-                    onChange={(e) => setValue(e.target.value)}
+                    onValue={setValue}
                     data-1p-ignore
                   />
                 </div>

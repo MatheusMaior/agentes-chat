@@ -14,7 +14,7 @@ import { capitalize, nextLabel, whenAt } from "@agenteschat/client/lib/format";
 import { plainLine } from "@agenteschat/client/lib/markdown";
 import { LinearGradient } from "expo-linear-gradient";
 import type { TFunction } from "i18next";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, View } from "react-native";
 import {
@@ -46,11 +46,9 @@ import { useColors, useDirectory, useMeId, useNow, useOrgId, useOwnerRoles } fro
 import { useKeptText } from "../shared/kept-text";
 import { genderOf } from "../shared/logic";
 import { approvalOwnerOf, ownerNameIn } from "../shared/owner";
-import { successHaptic } from "../shared/parts";
 import { TextArea } from "../shared/TextArea";
 import { ApprovalDecision } from "./ApprovalDecision";
 import {
-  approvalAction,
   approvalRisk,
   approveAlwaysLabel,
   approveAlwaysOffered,
@@ -64,6 +62,8 @@ import {
   ApprovalPreview,
   ApprovalWarningLine,
   approvalHeadline,
+  decisionHaptic,
+  decisionLabels,
   hasApprovalPreview,
   promptRefusal,
   useApprovalWhere,
@@ -221,41 +221,50 @@ function Request({
   // What led to it: the message its run answers, to open in its conversation.
   const trigger = useApprovalTrigger(orgId, a.id, Boolean(a.runId)).data;
 
+  // The sheet can be closed before the answer comes: it still says how the decision went, and closes nothing else.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   /** `withAlways`: "Always approve", this one and the agent's next ones of its kind; `why`: a refusal's reason. */
-  const done = (decision: "approve" | "refuse", withAlways = false, why = reason) =>
-    decide.mutate(
-      {
-        id: a.id,
-        decision,
-        ...(withAlways ? { always: true } : {}),
-        ...(decision === "refuse" && why.trim() ? { reason: why.trim() } : {}),
+  const done = (decision: "approve" | "refuse", withAlways = false, why = reason) => {
+    decisionHaptic(decision);
+    const answer = {
+      id: a.id,
+      decision,
+      ...(withAlways ? { always: true } : {}),
+      ...(decision === "refuse" && why.trim() ? { reason: why.trim() } : {}),
+    };
+    decide.mutateAsync(answer).then(
+      () => {
+        forget();
+        toast({
+          ...(withAlways
+            ? approveAlwaysToast(t, name, alwaysRoutineName(t, a))
+            : {
+                title: decision === "approve" ? t("mobile.approval.approved") : t("mobile.approval.refused"),
+                subtitle:
+                  decision === "approve"
+                    ? runAt
+                      ? t("mobile.approval.approvedAhead", { when: runAt })
+                      : t(`mobile.approval.approvedSub${g}`, { name })
+                    : t(`mobile.approval.refusedSub${g}`, { name }),
+              }),
+          agentId: a.agentId,
+        });
+        if (open.current) onClose();
       },
-      {
-        onSuccess: () => {
-          forget();
-          successHaptic();
-          toast({
-            ...(withAlways
-              ? approveAlwaysToast(t, name, alwaysRoutineName(t, a))
-              : {
-                  title: decision === "approve" ? t("mobile.approval.approved") : t("mobile.approval.refused"),
-                  subtitle:
-                    decision === "approve"
-                      ? runAt
-                        ? t("mobile.approval.approvedAhead", { when: runAt })
-                        : t(`mobile.approval.approvedSub${g}`, { name })
-                      : t(`mobile.approval.refusedSub${g}`, { name }),
-                }),
-            agentId: a.agentId,
-          });
-          onClose();
-        },
-        onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }),
-      },
+      () => toast({ title: t("mobile.app.failed"), icon: "x" }),
     );
+  };
 
-  // Refuse: the system's alert where it takes the reason (iOS), else the field in the sheet.
+  // Refuse: the system's alert where it takes the reason (iOS), else the field in the sheet. A switch the agent asks to
+  // have turned on is left off at once, as on its card: "Not now" has nothing to explain.
   const askRefusal = () => {
+    if (a.tool === "request_permission") return done("refuse");
     if (Platform.OS === "ios") promptRefusal(t, name, (why) => done("refuse", false, why));
     else onRefusing(true);
   };
@@ -387,14 +396,7 @@ function Request({
             <ApprovalDecision
               size="md"
               high={high}
-              label={
-                high
-                  ? t("mobile.approval.hold")
-                  : approvalAction(a) === "draft"
-                    ? t("approval.approve.draft")
-                    : t("mobile.approval.approve")
-              }
-              refuseLabel={t("mobile.approval.refuse")}
+              {...decisionLabels(t, a, high)}
               onApprove={() => done("approve", always)}
               onRefuse={askRefusal}
               disabled={decide.isPending}

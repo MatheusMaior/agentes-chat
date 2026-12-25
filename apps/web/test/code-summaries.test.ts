@@ -52,6 +52,7 @@ const phone = (statusOf: PhoneDevice["status"]): PhoneDevice => ({
   id: "p1",
   platform: "android",
   phoneKind: "emulator",
+  description: "",
   name: "Test phone",
   model: "Pixel",
   osVersion: "15",

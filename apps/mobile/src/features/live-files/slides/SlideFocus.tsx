@@ -21,11 +21,20 @@ import {
 } from "@agenteschat/live/slides";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import PagerView from "react-native-pager-view";
 import type * as Y from "yjs";
-import { type HeaderMenuItem, type IconName, SCREEN_X, Text, useReducedMotion, useTheme, useToast } from "@/ui";
+import {
+  type HeaderMenuItem,
+  type IconName,
+  Pressable,
+  SCREEN_X,
+  Text,
+  useReducedMotion,
+  useTheme,
+  useToast,
+} from "@/ui";
 import { goBack, router } from "@/ui/navigation";
 import { Face } from "../../shared/Face";
 import { errorHaptic } from "../../shared/parts";

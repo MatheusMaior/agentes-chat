@@ -34,18 +34,20 @@ import { WAVE_SECONDS } from "@agenteschat/ui/agent/stickers";
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { StickerCanvas } from "@/agent/StickerCanvas";
 import { useOrg } from "@/providers/org";
 import {
   AgentAvatar,
   Button,
+  CodeWords,
   FADE_OUT,
   Icon,
   LineIcon,
   MEDIA_ROW,
   MediaRow,
+  Pressable,
   RISE_IN,
   Sheet,
   SheetBar,
@@ -295,7 +297,7 @@ export function TeamRows({
               <LineIcon name="clock" size={15} color={c.muted} variant="small" />
               <Text variant="small" style={styles.fill}>
                 <Text variant="small" style={styles.bold}>
-                  {proposedRoutineWhen(t, i18n.language, routine)}
+                  <CodeWords text={proposedRoutineWhen(t, i18n.language, routine)} />
                 </Text>{" "}
                 ·{" "}
                 {agent
@@ -719,7 +721,7 @@ export function TeamMapSheet({ plan, open, onClose }: { plan: TeamPlan; open: bo
                   <View key={r.name} style={styles.line}>
                     <LineIcon name="clock" size={14} color={c.muted} variant="footnote" />
                     <Text variant="footnote" tone="muted" style={styles.fill}>
-                      {proposedRoutineWhen(t, i18n.language, r)}
+                      <CodeWords text={proposedRoutineWhen(t, i18n.language, r)} />
                     </Text>
                   </View>
                 ))}

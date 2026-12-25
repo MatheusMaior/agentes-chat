@@ -151,14 +151,14 @@ describe("IA e uso: budget only where the workspace uses the API", () => {
     expect(regions()).toEqual([]);
   });
 
-  test("on plans alone with no key: only the accounts, and the first key is added from Adicionar IA", async () => {
+  test("on plans alone with no key: only the accounts, and the first key is added from Conectar uma IA", async () => {
     const state = onPlans();
     state.credentials = [];
     await go("settings/usage?tab=accounts", state);
     expect(screen().getByRole("region", { name: "Contas" })).toBeTruthy();
     expect(aiRows().filter((r) => rowSub(r)?.startsWith("Chave de API"))).toHaveLength(0);
     expect(regions()).toEqual([]);
-    await click(screen().getByRole("button", { name: "Adicionar IA" }));
+    await click(screen().getByRole("button", { name: "Conectar uma IA" }));
     expect(within(screen().getByRole("dialog")).getByRole("button", { name: "Chave de API" })).toBeTruthy();
   });
 
@@ -345,6 +345,12 @@ describe("IA e uso › Contas: the order of use at a limit (ADR 0041 §6)", () =
     expect(boxes[1]?.querySelectorAll("button.plan-row__place")).toHaveLength(0);
     // Its automatic name ("ChatGPT Plus") says nothing: the row goes by its email.
     expect(boxes[1]?.querySelector(".plan-row__title")?.textContent).toBe("acct_x@example.com");
+  });
+
+  test("one account of each AI: nothing to put in order, so no row that opens on nothing", async () => {
+    await go("settings/usage?tab=accounts", onPlans(), [ORDER[0], ORDER[3]] as AiAccounts["accounts"]);
+    const limit = screen().getByRole("region", { name: "Quando uma conta chega no limite" });
+    expect(within(limit).queryByRole("button", { name: /^Ordem de uso/ })).toBeNull();
   });
 
   test("an account a run never moves to keeps its row in the order with no number, starting where the others do", async () => {

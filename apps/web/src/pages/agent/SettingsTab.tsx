@@ -33,6 +33,7 @@ import {
 } from "@agenteschat/ui";
 import { type CSSProperties, type ReactNode, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { useCalls } from "@/calls/CallProvider";
 import { CameraCard } from "@/calls/CameraCard";
 import { VoiceCallsCard } from "@/calls/VoiceCallsCard";
 import { AudienceChoice, EditorsChoice } from "@/components/AgentAudience";
@@ -57,9 +58,9 @@ import { ReportsList, ReportsToField } from "@/components/team/ReportsTo";
 import { useComputerEdition } from "@/components/WorkspaceComputer";
 import { useDirectory } from "@/hooks/useDirectory";
 import {
-  ADVANCED_SECTIONS,
   AGENT_SECTIONS,
   type AgentSection,
+  agentSectionKey,
   type Field as EditField,
   FIELD_PLACE,
   ownsOrManages,
@@ -77,7 +78,9 @@ const SECTION_ICON: Record<AgentSection, IconName> = {
   owner: "members",
   audience: "message",
   editors: "edit",
+  brakes: "shield",
   channels: "channel",
+  calls: "volume",
   computer: "computer",
   danger: "archiveBox",
 };
@@ -206,34 +209,20 @@ function IdentityCard() {
   );
 }
 
-/** Who it reports to (ADR 0148 addendum) and who reports to it: applied at once with Desfazer, never in the save bar. */
-function ReportsTo() {
-  const { agent } = useAgentEdit();
-  return (
-    <>
-      <ReportsToField agentId={agent.id} id="agp-reports-to" />
-      <ReportsList agentId={agent.id} name={agent.name} />
-    </>
-  );
-}
-
 /**
- * Configurações: identity and look, who thinks (and the API's model and key), budget, owner, audience, channels, computer.
- * In a personal workspace (ADR 0159 §3) it comes in two parts: `basic` (its name, look and budget, the Settings tab) and
- * `advanced` (the rest, with who it reports to and its brakes, in the Advanced tab).
+ * Configurações: one section on the screen at a time, the one chosen in the list beside it (over it on a narrow page).
+ * An unsaved change marks its section in the list and stays in the draft while another one shows.
  */
 export function SettingsTab({
   section,
   onSection,
   onArchive,
   onDelete,
-  part = "all",
 }: {
   section: AgentSection | undefined;
   onSection: (sec: AgentSection) => void;
   onArchive: () => void;
   onDelete: () => void;
-  part?: "all" | "basic" | "advanced";
 }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
@@ -242,16 +231,19 @@ export function SettingsTab({
   const admin = viewer === "admin";
   const groups = useAgentGroups(org.id).data ?? [];
   const inGroup = groupOf(groups, agent.id);
-  // "Quem pensa" lives in the sentence under the name now (its dialog saves at once). Nobody edits how the right hand
-  // works (ADR 0137): it has no "Quem pode editar".
+  const calls = useCalls()?.available;
+  // "Quem pensa" is a dialog of the Overview (it saves at once). Nobody edits how the right hand works (ADR 0137): it
+  // has no "Quem pode editar".
   const sections = AGENT_SECTIONS.filter(
     (s) =>
       s !== "brain" &&
       (s !== "danger" || admin) &&
       (s !== "editors" || !isRightHand(agent)) &&
-      (part === "all" || ADVANCED_SECTIONS.includes(s) === (part === "advanced")),
+      (s !== "calls" || calls),
   );
-  const has = (s: AgentSection) => sections.includes(s);
+  // An address with no section, or one this person doesn't have, opens on the first.
+  const current = section && sections.includes(section) ? section : sections[0];
+  const has = (s: AgentSection) => s === current;
   const visibleChannels = useVisibleChannels().list;
   // Where I may put it or take it out (the channels' ⓘ says so when some aren't).
   const placeable = visibleChannels.filter((c) => addsAgentsTo(c, me.user.id, org));
@@ -259,37 +251,35 @@ export function SettingsTab({
   // On a narrow page the list is a strip that slides, as the workspace settings' is: the current section in its middle,
   // a fade at the side with more.
   const strip = useRef<HTMLElement>(null);
-  useCentreCurrent(strip, section ?? "");
+  useCentreCurrent(strip, current ?? "");
   const more = useScrollSides(strip);
   return (
     <>
       <ReadOnlyNote />
-      <div className="agp-cfg" data-part={part === "basic" ? "basic" : undefined}>
-        {part !== "basic" && (
-          <nav ref={strip} className="agp-subnav" data-more={more} aria-label={t("agentPage.settings.sections")}>
-            {sections.map((s) => {
-              const n = changes.filter((c) => FIELD_PLACE[c.field].sec === s).length;
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  className="agp-subnav__item"
-                  aria-current={(section ?? sections[0]) === s ? "true" : undefined}
-                  onClick={() => onSection(s)}
-                >
-                  <Icon name={SECTION_ICON[s]} size={14} />
-                  {s === "computer" ? t("agentPage.settings.computer") : t(`agentPage.settings.${s}`)}
-                  {n > 0 && (
-                    <span className="agp-tag agp-tag--dot">
-                      <Icon name="edit" size={14} />
-                      <span className="ac-visually-hidden">{t("agentPage.changesCount", { count: n })}</span>
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        )}
+      <div className="agp-cfg">
+        <nav ref={strip} className="agp-subnav" data-more={more} aria-label={t("agentPage.settings.sections")}>
+          {sections.map((s) => {
+            const n = changes.filter((c) => FIELD_PLACE[c.field].sec === s).length;
+            return (
+              <button
+                key={s}
+                type="button"
+                className="agp-subnav__item ac-iconline"
+                aria-current={has(s) ? "true" : undefined}
+                onClick={() => onSection(s)}
+              >
+                <Icon name={SECTION_ICON[s]} size={14} />
+                {t(agentSectionKey(s))}
+                {n > 0 && (
+                  <span className="agp-tag agp-tag--dot">
+                    <Icon name="edit" size={14} />
+                    <span className="ac-visually-hidden">{t("agentPage.changesCount", { count: n })}</span>
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
         <div className="agp-col agp-col--cfg">
           {has("identity") && (
             <Section
@@ -352,9 +342,9 @@ export function SettingsTab({
                     </div>
                   )
                 )}
-                {/* Responde a (ADR 0148 addendum): applied at once with Desfazer, never part of the save bar. In a
-                    personal workspace it is in Advanced, with its owner. */}
-                {part === "all" && <ReportsTo />}
+                {/* Responde a (ADR 0148 addendum): applied at once with Desfazer, never part of the save bar. */}
+                <ReportsToField agentId={agent.id} id="agp-reports-to" />
+                <ReportsList agentId={agent.id} name={agent.name} />
               </div>
               {can("look") ? (
                 <>
@@ -384,7 +374,6 @@ export function SettingsTab({
           {has("owner") && (
             <Section id="owner" title={t("newAgent.owner")} fields={["owner"]}>
               <OwnerEditor />
-              {part === "advanced" && <ReportsTo />}
             </Section>
           )}
 
@@ -405,7 +394,7 @@ export function SettingsTab({
             </Section>
           )}
 
-          {part !== "basic" && <BrakesCard />}
+          {has("brakes") && <BrakesCard />}
 
           {has("channels") && (
             <Section
@@ -425,10 +414,10 @@ export function SettingsTab({
             </Section>
           )}
 
-          {part !== "basic" && <VoiceCallsCard agent={agent} editable={can("look")} />}
-          {part !== "basic" && <CameraCard agent={agent} editable={can("look")} />}
+          {has("calls") && <VoiceCallsCard agent={agent} editable={can("look")} />}
+          {has("calls") && <CameraCard agent={agent} editable={can("look")} />}
           {has("computer") && (
-            <Section id="computer" title={t("computer.title", g)} fields={["machine"]}>
+            <Section id="computer" title={t("agentPage.settings.computer")} fields={["machine"]}>
               {!ownsOrManages(viewer) ? (
                 <p className="small muted">
                   {t("agentPage.computer.hidden", { owner: ownerLabel ?? t("roles.adminLower") })}
@@ -507,48 +496,50 @@ export function BudgetEditor() {
   const month = formatMonth(locale, new Date());
   return (
     <>
-      <div className="agp-spent">
-        <div className="agp-spent__top">
-          {admin && spent !== undefined && limit !== undefined ? (
-            <>
-              <b>{formatUsd(locale, spent)}</b>
-              <span className="small muted">
-                {saved.budget === null
-                  ? t("agentPage.settings.spentOfDefault", { month, amount: usd(t, locale, limit) })
-                  : t("agentPage.settings.spentOf", { month, amount: usd(t, locale, limit) })}
-              </span>
-            </>
-          ) : (
-            <>
-              <b>{formatPercent(locale, used)}</b>
-              <span className="small muted">
-                {detail.data?.monthlyBudgetUsd === null
-                  ? t("agentPage.settings.usedDefault", { month })
-                  : t("agentPage.settings.used", { month })}
-              </span>
-            </>
+      {detail.data && (
+        <div className="agp-spent">
+          <div className="agp-spent__top">
+            {admin && spent !== undefined && limit !== undefined ? (
+              <>
+                <b>{formatUsd(locale, spent)}</b>
+                <span className="small muted">
+                  {saved.budget === null
+                    ? t("agentPage.settings.spentOfDefault", { month, amount: usd(t, locale, limit) })
+                    : t("agentPage.settings.spentOf", { month, amount: usd(t, locale, limit) })}
+                </span>
+              </>
+            ) : (
+              <>
+                <b>{formatPercent(locale, used)}</b>
+                <span className="small muted">
+                  {detail.data.monthlyBudgetUsd === null
+                    ? t("agentPage.settings.usedDefault", { month })
+                    : t("agentPage.settings.used", { month })}
+                </span>
+              </>
+            )}
+          </div>
+          <Meter value={Math.min(100, used)} max={100} label={t("agent.budgetUsed")} marks={[80]} />
+          {modelUnpriced(models.data?.models, agent.model) && (
+            <SettingNote icon="info">{t("endpoint.budgetUnpriced")}</SettingNote>
           )}
+          {/* Each icon on its words' capitals (`.ac-iconline`), however the line wraps. */}
+          <ul className="agp-spent__stats">
+            <li className="ac-iconline">
+              <Icon name="bolt" size={14} />
+              {t("agent.runsCount", { count: detail.data.runsThisMonth })}
+            </li>
+            <li className="ac-iconline">
+              <Icon name="coin" size={14} />
+              {t("agent.tokensCount", { tokens: formatTokensShort(t, locale, detail.data.tokensThisMonth) })}
+            </li>
+            <li className="ac-iconline">
+              <Icon name="bell" size={14} />
+              {t("agentPage.settings.budgetAlert", { who: ownerLabel ?? t("agentPage.settings.theAdmins") })}
+            </li>
+          </ul>
         </div>
-        <Meter value={Math.min(100, used)} max={100} label={t("agent.budgetUsed")} marks={[80]} />
-        {modelUnpriced(models.data?.models, agent.model) && (
-          <SettingNote icon="info">{t("endpoint.budgetUnpriced")}</SettingNote>
-        )}
-        {/* Each icon on its words' capitals (`.ac-iconline`), however the line wraps. */}
-        <ul className="agp-spent__stats">
-          <li className="ac-iconline">
-            <Icon name="bolt" size={14} />
-            {t("agent.runsCount", { count: detail.data?.runsThisMonth ?? 0 })}
-          </li>
-          <li className="ac-iconline">
-            <Icon name="coin" size={14} />
-            {t("agent.tokensCount", { tokens: formatTokensShort(t, locale, detail.data?.tokensThisMonth ?? 0) })}
-          </li>
-          <li className="ac-iconline">
-            <Icon name="bell" size={14} />
-            {t("agentPage.settings.budgetAlert", { who: ownerLabel ?? t("agentPage.settings.theAdmins") })}
-          </li>
-        </ul>
-      </div>
+      )}
       {can("budget") && draft.budget !== undefined && saved.budget !== undefined ? (
         <div className="agp-field">
           <span className="newag__label">{t("agentPage.settings.limit")}</span>
@@ -624,8 +615,7 @@ export function OwnerEditor() {
 }
 
 /** Who can talk to it. */
-/** `layout`: the choices as cards (the Settings tab) or as rows (a dialog, where three cards leave one alone). */
-export function AudienceEditor({ layout = "cards" }: { layout?: "cards" | "rows" } = {}) {
+export function AudienceEditor() {
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
@@ -640,13 +630,12 @@ export function AudienceEditor({ layout = "cards" }: { layout?: "cards" | "rows"
       {can("audience") ? (
         <>
           <AudienceChoice
-            compact
-            layout={layout}
             value={draft.audience}
             onChange={chooseAudience}
             ownerUserId={ownerUserId}
             ownerRoleId={ownerRoleId}
             agentName={agent.name}
+            agent={agent}
             idPrefix="agp-audience"
             onPlan={onPlan}
             everyRole
@@ -675,9 +664,9 @@ export function AudienceEditor({ layout = "cards" }: { layout?: "cards" | "rows"
 
 /**
  * Who edits how it works ("Quem pode editar", ADR 0085 addendum of 2026-11-17): its owner and who manages it change
- * it; everyone else reads it. `layout`: as `AudienceEditor`'s.
+ * it; everyone else reads it. What editing covers is its card's ⓘ, or the dialog's own line (`note`).
  */
-export function EditorsEditor({ layout = "cards" }: { layout?: "cards" | "rows" } = {}) {
+export function EditorsEditor({ note }: { note?: boolean }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
@@ -686,13 +675,13 @@ export function EditorsEditor({ layout = "cards" }: { layout?: "cards" | "rows" 
   return can("editors") ? (
     <>
       <EditorsChoice
-        layout={layout}
         value={draft.editors}
         onChange={(next) => set("editors", next)}
         ownerUserId={ownerUserId}
         ownerRoleId={ownerRoleId}
         agentName={agent.name}
         idPrefix="agp-editors"
+        note={note}
       />
       <WasLine changeKey="editors" />
     </>
@@ -701,7 +690,7 @@ export function EditorsEditor({ layout = "cards" }: { layout?: "cards" | "rows" 
       <span className="agp-chips">
         <Chip icon="edit">{editorsSummary(t, agent, (id) => dir.memberById.get(id)?.name, dir.roleName)}</Chip>
       </span>
-      {layout === "rows" && <span className="small muted">{t("editors.note", g)}</span>}
+      {note && <span className="small muted">{t("editors.note", g)}</span>}
     </>
   );
 }

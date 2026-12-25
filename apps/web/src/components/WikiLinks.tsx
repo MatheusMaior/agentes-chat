@@ -4,6 +4,7 @@ import { resolveWikiLink, splitSection } from "@agenteschat/client/lib/wiki";
 import { movesByKeys, Popover, useHoverCard } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { ErrorState } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { headingId, Markdown, type WikiLinkRenderer } from "@/lib/markdown";
 
@@ -28,6 +29,7 @@ function PreviewCard({ slug }: { slug: string }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const page = useWikiPage(org.id, slug);
+  if (page.isError && !page.data) return <ErrorState error={page.error} onRetry={() => void page.refetch()} />;
   if (!page.data) return <p className="small muted">{t("common.loading")}</p>;
   return (
     <div className="wiki-preview">

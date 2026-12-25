@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Channel, DirectMessage } from "@agenteschat/client";
 import { agentStarters, buildConversations, pinnedRows, recentRows } from "../../src/features/chats/logic";
-import { faceMark } from "../../src/features/chats/rowFacts";
+import { faceMark, type RowTone } from "../../src/features/chats/rowFacts";
 import { at, thread } from "./fixtures";
 
 const channel = (id: string, minutesAgo: number): Channel => ({
@@ -89,21 +89,14 @@ describe("Recentes", () => {
 });
 
 describe("a face's mark stands for its row's second line", () => {
-  const state = (over: { mark?: "wait" | "clock" | null; amber?: boolean }) => ({
-    kind: "state" as const,
-    mark: over.mark ?? null,
-    word: "w",
-    strong: false,
-    em: true,
-    amber: over.amber ?? false,
-    rest: "",
-  });
+  const state = (tone: RowTone, clock = false) => ({ kind: "state" as const, clock, word: "w", tone, rest: "" });
 
-  test("at work none (its face wears its aura), waiting on you the amber square, a wait elsewhere the clock", () => {
+  test("at work none (its face wears its aura), waiting on you the square, a wait elsewhere the clock", () => {
     expect(faceMark({ kind: "doing", text: "Writing the report" })).toBeNull();
-    expect(faceMark(state({}))).toBeNull();
-    expect(faceMark(state({ amber: true }))).toBe("wait");
-    expect(faceMark(state({ mark: "clock" }))).toBe("clock");
+    expect(faceMark(state("on"))).toBeNull();
+    expect(faceMark(state("you"))).toBe("wait");
+    expect(faceMark({ kind: "wait", lead: "Needs your OK:", text: "merge PR #131" })).toBe("wait");
+    expect(faceMark(state("quiet", true))).toBe("clock");
     expect(faceMark({ kind: "away", text: "Waiting for the laptop" })).toBe("clock");
     expect(faceMark({ kind: "last", lead: "", text: "Done" })).toBeNull();
   });

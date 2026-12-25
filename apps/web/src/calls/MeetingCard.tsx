@@ -22,7 +22,6 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { messagePath } from "@agenteschat/client/lib/message-links";
 import { can } from "@agenteschat/client/lib/permissions";
 import { Button, Card, CardHeader, Notice, PixelSpinner, useNow } from "@agenteschat/ui";
-import { meetingAskTakesYes } from "@agenteschat/ui/meeting-link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type CSSProperties, lazy, Suspense, useState } from "react";
@@ -31,6 +30,7 @@ import { BillingLinkButton } from "@/components/BillingLinkButton";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { useChannelActions } from "@/components/channel-actions";
 import { useBillingAccess } from "@/components/Limits";
+import { MeetingGoogleOffer } from "@/components/MeetingGoogle";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { TYPED_VALUES } from "@/i18n";
@@ -42,7 +42,7 @@ import { useIsDm, useOpenCall } from "./conversation";
 
 const AgentScreen = lazy(() => import("./AgentScreen"));
 
-type Act = "leave" | "again" | "stop" | "do" | "notNow";
+type Act = "leave" | "again" | "stop";
 
 /**
  * Lodi in a meeting held elsewhere, in the conversation it was sent from: on the way, asking to be let in (and where
@@ -100,6 +100,10 @@ export function MeetingCard({
           {t(card.platform === "meet" ? "callMeeting.admitMeet" : "callMeeting.admitTeams")}
         </p>
       )}
+      {card.platform === "teams" && card.state !== "ended" && (
+        <p className="call-meeting__how">{t("callMeeting.teamsUnknown")}</p>
+      )}
+      <MeetingGoogleOffer card={card} />
       {card.state === "in" && card.shown && <Shown key={card.shown.id} shown={card.shown} />}
       <Ways org={org} me={me.user.id} message={message} card={card} />
     </Card>
@@ -175,25 +179,23 @@ function Ways({
   const later = said?.some((m) => m.createdAt > message.createdAt && callMeetingOf(m.meta));
   const act = useMutation({
     // Where it was pressed: a refusal said in one state is no word on the next.
-    mutationFn: ({ what, ask }: { what: Act; state: CallMeetingCard["state"]; ask?: string }) =>
-      ask
-        ? api.calls.decideMeetingAsk(org.id, card.meetingId, ask, what === "do")
-        : what === "leave"
-          ? api.calls.leaveMeeting(org.id, card.meetingId)
-          : what === "again"
-            ? api.calls.meetingAgain(org.id, card.meetingId)
-            : api.calls.showInMeeting(org.id, card.meetingId, null),
+    mutationFn: ({ what }: { what: Act; state: CallMeetingCard["state"] }) =>
+      what === "leave"
+        ? api.calls.leaveMeeting(org.id, card.meetingId)
+        : what === "again"
+          ? api.calls.meetingAgain(org.id, card.meetingId)
+          : api.calls.showInMeeting(org.id, card.meetingId, null),
     onSuccess: (next) => {
       // Asked again is a meeting of its own, with a card of its own.
       if (next.meetingId === card.meetingId)
         cacheCallMeeting(qc, org.id, { channelId: message.channelId, messageId: message.id, meeting: next });
     },
   });
-  const press = (what: Act, ask?: string) => ({
+  const press = (what: Act) => ({
     size: "sm" as const,
-    loading: act.isPending && act.variables.what === what && act.variables.ask === ask,
+    loading: act.isPending && act.variables.what === what,
     disabled: act.isPending,
-    onClick: () => act.mutate({ what, state: card.state, ...(ask ? { ask } : {}) }),
+    onClick: () => act.mutate({ what, state: card.state }),
   });
   const way = meetingWay(card, { me, now, recap: Boolean(recap && actions?.jumpTo) });
   const asked = act.isSuccess && act.variables.what === "again";
@@ -221,28 +223,8 @@ function Ways({
       </Button>
     ) : null;
   const showing = writes && card.state === "in" && card.shown;
-  const decides = writes && card.byUserId === me;
   return (
     <>
-      {card.state === "in" &&
-        card.asks.map((ask) => (
-          <div key={ask.id} className="call-meeting__ask">
-            <p>{t("callMeeting.asked", { words: ask.text })}</p>
-            {decides && !meetingAskTakesYes(ask.text) && (
-              <p className="call-meeting__how">{t("callMeeting.askLong")}</p>
-            )}
-            {decides && (
-              <div className="ac-acts">
-                {meetingAskTakesYes(ask.text) && (
-                  <Button variant="primary" {...press("do", ask.id)}>
-                    {t("callMeeting.doIt")}
-                  </Button>
-                )}
-                <Button {...press("notNow", ask.id)}>{t("callMeeting.notNow")}</Button>
-              </div>
-            )}
-          </div>
-        ))}
       {act.isError && act.variables.state === card.state && (
         <Notice tone="warn" icon="alert" action={<WayOut error={act.error} channelId={message.channelId} />}>
           {errorText(t, act.error)}

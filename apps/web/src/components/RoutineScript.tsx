@@ -10,6 +10,7 @@ import {
   runScriptLine,
   scriptChoices,
 } from "@agenteschat/client/lib/routine-script";
+import { toolWords } from "@agenteschat/client/lib/work";
 import {
   Button,
   DetailsSection,
@@ -132,7 +133,7 @@ function ScriptCode({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const code = useRoutineScript(org.id, r.id, open);
   return (
@@ -153,7 +154,11 @@ function ScriptCode({
           code.data && (
             <div className="routine-script__code">
               {code.data.tools.length > 0 && (
-                <p className="small muted">{t("routines.script.reads", { tools: code.data.tools.join(", ") })}</p>
+                <p className="small muted">
+                  {t("routines.script.reads", {
+                    tools: code.data.tools.map((tool) => toolWords(t, tool, i18n.language)).join(", "),
+                  })}
+                </p>
               )}
               <CommandBlock command={code.data.code} copied={t("common.copied")} />
             </div>

@@ -46,6 +46,7 @@ describe("message body", () => {
       { type: "codeblock", text: "const a = 1;" },
       { type: "text", text: "\ndepois" },
     ]);
+    expect(tokenizeBody("@João viu")).toEqual([{ type: "text", text: "@João viu" }]);
     expect(tokenizeBody("<b>não é html</b>")).toEqual([{ type: "text", text: "<b>não é html</b>" }]);
   });
 });

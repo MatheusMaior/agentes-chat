@@ -59,8 +59,13 @@ test("the cover only draws and checks the server while shown, with one set of lo
 
     hide(true);
     expect(active()).toEqual([0, 0, 0]);
+    // Made hidden at login and opened much later: the page gets its whole wait before anything asks why it isn't there.
+    page.frames(60_000);
     hide(false);
     expect(active()).toEqual([1, 2, 1]);
+    for (const run of timers.values()) run();
+    await Bun.sleep(0);
+    expect(fetch.mock.calls.filter(([url]) => String(url).endsWith("/api/health"))).toEqual([]);
     // A health check in progress when the site paints cannot change what a later opening shows.
     page.frames(3100);
     for (const run of timers.values()) run();

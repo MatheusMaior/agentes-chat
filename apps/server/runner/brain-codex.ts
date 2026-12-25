@@ -5,6 +5,7 @@ import { readdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { splitInstructions, withRestOfInstructions } from "@agenteschat/adapters/argument-limit";
 import { type CommandProfile, shellWords } from "@agenteschat/adapters/command-policy";
 import {
   type AgentScope,
@@ -34,16 +35,18 @@ import { CODEX_EXEC_NO_ANALYTICS, CODEX_ROUTE_OFF } from "./brain-route";
 import {
   type CodexWindowsSandbox,
   codexLaunch,
+  codexSandboxUnsure,
   codexStdinPrompt,
   codexWindowsConfig,
   WINDOWS_SANDBOX_MESSAGE,
   windowsCodexSandbox,
+  windowsSandboxUnsureMessage,
 } from "./codex-windows";
 import { ConsoleDecoder } from "./console-text";
 import { RunnerError } from "./errors";
 import { killTree } from "./exec";
 import { cachedCodexVersion, codexRefusal, envValue } from "./executors";
-import { CODEX_MCP_ENV, CODEX_MCP_SERVER, codexWritableRoots } from "./mcp";
+import { CLI_TOOL_TIMEOUT_MS, CODEX_MCP_ENV, CODEX_MCP_SERVER, codexWritableRoots } from "./mcp";
 import { isInside, resolveForAgent } from "./paths";
 import type { Spawn } from "./scope-gate";
 import { agentSecrets } from "./secrets";
@@ -60,7 +63,9 @@ import { turnZoneEnv } from "./turn-zone";
  *   --sandbox <workspace-write | read-only> -c developer_instructions=<system>
  *   <MCP bridge -c …> [-m <model>] -o <last.txt> -`, the prompt on stdin. Next
  *   turns: the same options without the instructions (the thread keeps them),
- *   then `resume <thread_id> -`.
+ *   then `resume <thread_id> -`. Linux refuses an argument of 128 KiB or more
+ *   (`E2BIG`), so what doesn't fit of longer instructions leads the thread's
+ *   first prompt, on stdin (`splitInstructions`): nothing is cut.
  * - ADR 0053 §3: the turn's permission profile is its sandbox, never with the
  *   network: `plan` is read-only, `work` writes in its folders. `exec` can't
  *   ask for approvals (it forces approval_policy=never), so whatever the
@@ -88,8 +93,8 @@ import { turnZoneEnv } from "./turn-zone";
  *   the env (`env_vars`, or `bearer_token_env_var` for an HTTP bridge), never argv.
  * - ADR 0041: a turn with an `account` runs with `CODEX_HOME` set to that
  *   account's folder (missing: `account_missing`, never another account); its
- *   threads are remembered per account. `effort` is `-c model_reasoning_effort`
- *   (`xhigh` and `max` are `high`).
+ *   threads are remembered per account. `effort` is `-c model_reasoning_effort`,
+ *   as the server sends it: one the model takes (`listedCodexEffort`).
  * - Windows (`codex-windows.ts`): the native `codex.exe`, started directly; a
  *   `plan` or `work` turn only where a sandbox holds its commands (MXC, else
  *   Codex's own `unelevated`; neither: `windows_sandbox`), with it named in
@@ -448,21 +453,6 @@ export function reasoningNotes(parts: unknown[], clean: (text: string) => string
   });
 }
 
-/** Codex's `model_reasoning_effort` for a brain effort. */
-export function codexEffort(effort: BrainEffort): "low" | "medium" | "high" | "xhigh" | "max" {
-  return effort === "low" || effort === "medium" || effort === "high" || effort === "xhigh" || effort === "max"
-    ? effort
-    : "high";
-}
-
-export const CODEX_INLINE_INSTRUCTIONS_MAX_BYTES = 48 * 1024;
-
-export function codexNeedsStdinInstructions(instructions?: string, windows?: boolean): boolean {
-  if (windows) return true;
-  const trimmed = typeof instructions === "string" ? instructions.trim() : "";
-  return trimmed.length > 0 && Buffer.byteLength(JSON.stringify(trimmed), "utf8") > CODEX_INLINE_INSTRUCTIONS_MAX_BYTES;
-}
-
 /**
  * Our session id → Codex thread id, kept across runner restarts (written
  * whole, then renamed). A session in an account folder is keyed
@@ -573,7 +563,7 @@ export function codexBridgeOverrides(input: { runId: string; command?: string[];
     ...where,
     `${key}.default_tools_approval_mode="approve"`,
     `${key}.startup_timeout_sec=60`,
-    `${key}.tool_timeout_sec=300`,
+    `${key}.tool_timeout_sec=${CLI_TOOL_TIMEOUT_MS / 1000}`,
     `${key}.required=true`,
   ];
 }
@@ -615,9 +605,7 @@ export function codexTurnArgs(input: {
   windows?: boolean;
   windowsSandbox?: CodexWindowsSandbox;
 }): string[] {
-  const instructions = codexNeedsStdinInstructions(input.instructions, input.windows)
-    ? undefined
-    : input.instructions?.trim();
+  const instructions = input.windows ? undefined : input.instructions?.trim();
   const sandbox = input.chat ? "read-only" : codexSandbox(input.profile ?? "work");
   return [
     "exec",
@@ -650,9 +638,7 @@ export function codexTurnArgs(input: {
         ]
       : []),
     ...(input.chat ? [] : ["-c", CODEX_LIVE_SEARCH]),
-    ...(isBrainEffort(input.effort)
-      ? ["-c", `model_reasoning_effort=${JSON.stringify(codexEffort(input.effort))}`]
-      : []),
+    ...(isBrainEffort(input.effort) ? ["-c", `model_reasoning_effort=${JSON.stringify(input.effort)}`] : []),
     ...(input.speed === "fast" ? CODEX_FAST_CONFIG : CODEX_STANDARD_CONFIG).flatMap((c) => ["-c", c]),
     ...codexContextOverride(input.contextTokens),
     ...(input.model ? ["-m", input.model] : []),
@@ -767,13 +753,21 @@ export function codexCommandCall(
  * A search with Codex's own web search (exec's `web_search`, app-server's `webSearch`), as an executed `tool_call`
  * named as Claude Code's: the run counts what it read as outside content (`HARNESS_OUTSIDE`, ADR 0117).
  */
-export const codexWebSearchCall = (id: string, query: string): CodexBrainEvent => ({
-  type: "tool_call",
-  id,
-  name: "WebSearch",
-  input: { query },
-  executed: { content: "" },
-});
+export function codexWebSearchCall(
+  item: { id: string; query?: unknown; action?: unknown },
+  clean: (text: string) => string,
+): CodexBrainEvent {
+  // The same item says a page it opened, or looked for words in (`open_page`, `find_in_page`; app-server's `openPage`).
+  const text = (v: unknown) => clean(typeof v === "string" ? v : "");
+  const url = text((item.action as { url?: unknown } | null | undefined)?.url);
+  return {
+    type: "tool_call",
+    id: item.id,
+    name: url ? "WebFetch" : "WebSearch",
+    input: url ? { url } : { query: text(item.query) },
+    executed: { content: "" },
+  };
+}
 
 /** Files Codex changed (exec's `file_change`, app-server's `fileChange`), as an executed `tool_call`. */
 export function codexFileChangeCall(item: {
@@ -933,7 +927,7 @@ export class CodexEventMapper {
             return [codexFileChangeCall({ id, changes, failed: item.status === "failed" })];
           }
           case "web_search":
-            return [codexWebSearchCall(id, this.clean(str(item.query)))];
+            return [codexWebSearchCall({ ...item, id }, (t) => this.clean(t))];
           default:
             return [];
         }
@@ -1091,11 +1085,7 @@ export async function runCodexTurn(input: CodexTurnInput, opts: CodexTurnOptions
           : Promise.resolve(null));
     const sandbox = await check(version).catch(() => null);
     if (sandbox === null) {
-      return fail(
-        "codex_failed",
-        "Couldn't check whether Windows can isolate Codex's commands on this computer.",
-        true,
-      );
+      return fail("codex_failed", windowsSandboxUnsureMessage(codexSandboxUnsure(version, opts.bin)), true);
     }
     if (sandbox === "none") return fail("windows_sandbox", WINDOWS_SANDBOX_MESSAGE);
     turnInput = { ...input, windowsSandbox: sandbox };
@@ -1146,12 +1136,14 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   const lastFile = path.join(opts.workDir, "last.txt");
   rmSync(lastFile, { force: true });
   const system = codexInstructions(input.system, input.chat, input.mcp.tools);
+  // Windows takes none of them on the command line, a resumed thread has them.
+  const { head, rest } = windows || thread ? { head: system, rest: "" } : splitInstructions(system);
   const args = codexTurnArgs({
     cwd: input.cwd,
     lastFile,
     runId: input.runId,
     ...(input.model ? { model: input.model } : {}),
-    instructions: system,
+    instructions: head,
     ...(thread ? { thread } : {}),
     ...(input.spoken
       ? { ephemeral: true, images: input.spoken.pictures }
@@ -1238,8 +1230,8 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   const fresh = thread ? undefined : input.promptFresh;
   if (fresh) opts.emit({ type: "session_fresh" });
   const prompt = fresh ?? input.prompt;
-  // Windows or >48 KB instructions (Linux MAX_ARG_STRLEN E2BIG guard): a new thread's instructions lead its first prompt on stdin.
-  child.stdin?.end(codexNeedsStdinInstructions(system, windows) && !thread ? codexStdinPrompt(system, prompt) : prompt);
+  // Windows: a new thread's instructions lead its first prompt (`codexTurnArgs` leaves them off the command line).
+  child.stdin?.end(windows && !thread ? codexStdinPrompt(system, prompt) : withRestOfInstructions(rest, prompt));
 
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   const abort = () => {

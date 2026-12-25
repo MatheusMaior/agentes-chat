@@ -158,7 +158,10 @@ describe("deleting an account", () => {
   test("workspaces only they are in close and go later, not now: their work stops, their AI accounts leave the computers, and the feed says the account asked", async () => {
     f = await setup();
     enableOperatorEvents();
-    await f.db.insert(schema.organizationSettings).values({ orgId: f.org.id, timezone: "America/Sao_Paulo" });
+    await f.db
+      .update(schema.organizationSettings)
+      .set({ timezone: "America/Sao_Paulo" })
+      .where(eq(schema.organizationSettings.orgId, f.org.id));
     const machineId = await computer(f.owner.id, "mac");
     await aiAccount(machineId, f.owner.id);
     const { organization: two } = await createOrganization(f.db, f.owner.id, { name: "Two" });

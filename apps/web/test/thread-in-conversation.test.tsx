@@ -52,7 +52,7 @@ describe("a thread's link", () => {
     const r = await renderApp(`/org/${ORG_ID}/threads/m-1`, { api: createFakeApi(state) });
     await settle(10);
     expect(r.router.state.location.pathname).toBe(`/org/${ORG_ID}/threads/m-1`);
-    expect(screen().queryByText("Este canal não existe ou não está mais disponível.")).toBeNull();
+    expect(screen().queryByText("Canal não encontrado")).toBeNull();
   });
 
   test("a thread that isn't there keeps its page, which says so", async () => {

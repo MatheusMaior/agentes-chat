@@ -1305,20 +1305,13 @@ export const relayDone = (
   end: { connectionId: string; outcome: ConnectOutcome } | { error: string },
 ) => publishPersonEvent(deps.pubsub, userId, { type: "connector.relay.done", pendingId, ...end });
 
-/**
- * OAuth callback: checks state (exists, unused, not expired, same person),
- * exchanges the code with the PKCE verifier, and stores the tokens sealed.
- */
-export async function completeOAuth(
-  deps: ConnectorDeps,
-  user: { id: string },
-  input: { state: string; code: string },
-): Promise<{ connection: ConnectorConnection; returnTo: string; outcome: ConnectOutcome }> {
+/** The one use of an authorization's state, by who started it and before it runs out. */
+export async function claimOAuthState(deps: Pick<ConnectorDeps, "db" | "now">, user: { id: string }, state: string) {
   const at = deps.now?.() ?? new Date();
   const [row] = await deps.db
     .select()
     .from(oauthStates)
-    .where(eq(oauthStates.stateHash, sha256(input.state)));
+    .where(eq(oauthStates.stateHash, sha256(state)));
   if (row?.usedAt) throw new ConflictError("This authorization link was already used", "oauth.link_used");
   if (!row || row.expiresAt <= at)
     throw new ConflictError("This authorization link is invalid or expired", "oauth.link_expired");
@@ -1330,6 +1323,20 @@ export async function completeOAuth(
     .where(and(eq(oauthStates.id, row.id), isNull(oauthStates.usedAt)))
     .returning({ id: oauthStates.id });
   if (claimed.length === 0) throw new ConflictError("This authorization link was already used", "oauth.link_used");
+  return row;
+}
+
+/**
+ * OAuth callback: checks state (exists, unused, not expired, same person),
+ * exchanges the code with the PKCE verifier, and stores the tokens sealed.
+ */
+export async function completeOAuth(
+  deps: ConnectorDeps,
+  user: { id: string },
+  input: { state: string; code: string },
+): Promise<{ connection: ConnectorConnection; returnTo: string; outcome: ConnectOutcome }> {
+  const at = deps.now?.() ?? new Date();
+  const row = await claimOAuthState(deps, user, input.state);
   // Still an admin (a member, for their own connection), in a workspace not being deleted? Both can change during the
   // round trip.
   await requireChangePermission(deps.db, user.id, row.orgId, row.personal ? "read" : "manage_connectors");

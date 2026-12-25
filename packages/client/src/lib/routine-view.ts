@@ -83,6 +83,7 @@ export const RUN_CODES = [
   "previous_running",
   "previous_waiting",
   "waiting_computer",
+  "waiting_ai",
   "waiting_plan",
   "waiting_budget",
   "superseded",
@@ -145,6 +146,7 @@ export function runOutcome(
 ): Words {
   if (run.status === "waiting") {
     if (run.code === "waiting_computer") return { key: "routines.outcome.waitingComputer", values: {} };
+    if (run.code === "waiting_ai") return { key: "routines.outcome.waitingAi", values: {} };
     if (run.code === "waiting_plan") return { key: "routines.outcome.waitingPlan", values: {} };
     if (run.code === "waiting_budget") return { key: "routines.outcome.waitingBudget", values: {} };
     return { key: run.approvalId ? "routines.outcome.waitingApproval" : "routines.outcome.waiting", values: {} };
@@ -166,6 +168,13 @@ export function runOutcome(
   // A provider's failure by its cause, in the words the conversation uses for it.
   if (run.code.startsWith("provider_") && run.codeParams?.provider)
     return { key: `agentPage.activity.errors.${run.code}`, values: run.codeParams, fallback };
+  // The AI program on the computer the same way: which one, and what it said.
+  if (run.code === "cli_failed" && run.codeParams?.brain && run.codeParams.error)
+    return {
+      key: `agentPage.activity.errors.${run.codeParams.error}`,
+      values: run.codeParams,
+      fallback: `routines.code.${run.code}`,
+    };
   if ((RUN_CODES as readonly string[]).includes(run.code))
     return { key: `routines.code.${run.code}`, values: { ...(run.codeParams ?? {}) }, fallback };
   return { key: fallback, values: {} };
@@ -356,7 +365,8 @@ const PAUSED_REASONS = [
  * The state chip: "Ativa", "Pausada: o agente saiu do canal" (`routines.pausedReason.<reason>`), "Falhando
  * (3 seguidas)", "Esperando o MacBook do Walter desde 09:12", "Esperando alguém", "Rodando". `since` is
  * said by the page (`whenAt`), so it comes in as a word. The computer goes by its name only where that tells
- * it apart (`namesComputer`, from `namesComputers`): else "Esperando o computador desde 09:12".
+ * it apart (`namesComputer`, from `namesComputers`): else "Esperando o computador desde 09:12". A computer that is there
+ * but can't run the agent's AI is not what it waits for: the chip says that instead, as the run's row does.
  */
 export function routineStateWords(
   r: Pick<Routine, "state" | "active" | "pausedReason" | "failuresInRow" | "waitingFor" | "trigger" | "usagePause">,
@@ -367,6 +377,7 @@ export function routineStateWords(
     case "running":
       return { key: "routines.state.running", values: {}, icon: "spinner", tone: "neutral" };
     case "waiting_computer": {
+      if (r.waitingFor?.ai) return { key: "routines.outcome.waitingAi", values: {}, icon: "computer", tone: "waiting" };
       const machine = namesComputer ? r.waitingFor?.machineName : "";
       if (machine)
         return {
@@ -451,6 +462,13 @@ export function healthWords(h: Routine["health"]): Words[] | null {
 export const whereItRuns = (brain: Routine["brain"], namesComputer: boolean): string | null =>
   namesComputer ? brain.machineName : null;
 
+/** The orders of Rotinas' list. */
+export const ROUTINE_ORDERS = ["next", "used"] as const;
+export type RoutineOrder = (typeof ROUTINE_ORDERS)[number];
+
+/** Most tokens this week first (the plan's and the API's alike); equal use keeps the order they came in. */
+export const byWeekUse = (a: Pick<Routine, "usage">, b: Pick<Routine, "usage">) => b.usage.tokens - a.usage.tokens;
+
 /**
  * Its usage this week, in plain words ("14 execuções · 120 mil tokens do plano · US$ 0,42 na API"): the
  * runs, then tokens for a plan (Claude Code, Codex) and the cost for the API, both when mixed. People who
@@ -529,7 +547,8 @@ const CRON_DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
 /**
  * A simple cron (minute hour day month weekday: numbers, lists, an hour step) as the rule the server would keep for it
- * (`cronToRule` in packages/engine/src/rrule.ts), to say it in words before it exists; null when it doesn't map.
+ * (`cronToRule` in packages/engine/src/rrule.ts), to say it in words before it exists; null when it doesn't map, or names
+ * only dates no year has (February 30).
  */
 export function cronRule(cron: string, timezone: string): ApiRule | null {
   const parts = cron.trim().split(/\s+/);
@@ -561,7 +580,9 @@ export function cronRule(cron: string, timezone: string): ApiRule | null {
   if (mon !== "*") {
     const months = list(mon);
     const monthDays = list(dom);
-    return months && monthDays && !byWeekday
+    // 2024: a year with a February 29.
+    const real = months?.some((m) => monthDays?.some((d) => d <= new Date(2024, m, 0).getDate()));
+    return months && monthDays && real && !byWeekday
       ? { freq: "yearly", byMonth: months, byMonthDay: monthDays, times, timezone }
       : null;
   }

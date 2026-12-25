@@ -141,7 +141,7 @@ export function RemoveDeviceDialog({
 
 /**
  * A computer that ran a connect link, asking to join: its name, system, address and rough place, then its name, and
- * Let it join or Deny. Who can use it comes after it joined (`ShareSwitch`), starting from the link's kind.
+ * Let it join or Refuse. Who can use it comes after it joined (`ShareSwitch`), starting from the link's kind.
  */
 export function JoinRequestForm({
   request,
@@ -261,11 +261,13 @@ export function Joined({
   joined,
   server,
   onClose,
+  onDone = onClose,
 }: {
   /** `request`: what it says about itself, from its request to join or its own row. */
   joined: { machineId: string; name: string; request: Parameters<typeof joinFacts>[1] };
   server: boolean;
   onClose: () => void;
+  onDone?: () => void;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -306,7 +308,7 @@ export function Joined({
           </Link>
         }
       >
-        <Button variant="primary" onClick={onClose}>
+        <Button variant="primary" onClick={onDone}>
           {t("devices.done")}
         </Button>
       </DialogFooter>

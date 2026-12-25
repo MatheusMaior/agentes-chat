@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentAccess, AppNotification, Member, Proposal, WorkingRun } from "@agenteschat/client";
+import type { AgentAccess, AppNotification, Member, Proposal, SearchHit, WorkingRun } from "@agenteschat/client";
 import { briefCounts, inboxBrief } from "@agenteschat/client/lib/inbox-brief";
 import { inboxFilterKey, isHistoryFilter } from "@agenteschat/client/lib/notifications";
 import { resources } from "@agenteschat/i18n";
@@ -31,14 +31,15 @@ import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
 import { notificationHref, waitingHref } from "../../src/features/links/logic";
 import {
-  filterResults,
   fold,
+  type HitResults,
+  hitResults,
   isEmpty,
   localResults,
   localSearchIndex,
   matches,
-  searchCounts,
-  searchResults,
+  nameRank,
+  type Talk,
 } from "../../src/features/search/logic";
 import { withMobileKeys } from "../../src/i18n/merge";
 import { agent, mission, notification, translator } from "./fixtures";
@@ -86,7 +87,7 @@ describe("Atividade", () => {
     const old = notification({ id: "legacy", kind: "proposal_waiting", waiting: true });
     const { waiting, days } = activitySections([...items, old], "all", NOW);
     const brief = inboxBrief(waiting, days, 3, false);
-    expect(briefCounts(t, brief)).toBe("2 pendências · 1 atualização");
+    expect(briefCounts(t, brief)).toBe("2 coisas esperando você · 1 atualização");
     expect(brief.updates.map((n) => n.id)).toEqual(["today"]);
     expect(brief.first?.id).toBe("question");
     const question = notification({
@@ -117,7 +118,7 @@ describe("Atividade", () => {
     expect(waitingHref({ ...ask, id: "bad/path" })).toBe("/chat/c1");
     const request = notification({ id: "n1", kind: "approval", waiting: true, source: { approvalId: "ap1" } });
     expect(waitingHref(request)).toBe("/approval/ap1");
-    for (const route of ["(main,sheet)/question/[id].tsx", "approval/[id].tsx"])
+    for (const route of ["(main)/question/[id].tsx", "approval/[id].tsx"])
       expect({ route, there: existsSync(join(import.meta.dir, "../../app/(app)", route)) }).toEqual({
         route,
         there: true,
@@ -448,150 +449,150 @@ describe("Busca", () => {
     expect(matches("", "x")).toBe(true);
   });
 
-  test("the same directory answers each keystroke, with the first eight names and only distinct conversations", () => {
-    const people = ["Aa", "Z", "Y", "X", "W", "V", "U", "T", "S", "R", "B", "B"].map<Member>((name, i) => ({
-      name: `${name} Íris`,
-      handle: `m${i}`,
-      userId: String(i),
-      email: `m${i}@example.com`,
-      image: null,
-      role: "member",
-      joinedAt: "",
-      timezone: "UTC",
-    }));
-    const index = localSearchIndex({
-      actionLabels: { newConversation: "Conversa", newTask: "Tarefa", newAgent: "Agente" },
-      people: people.values(),
-      meId: "0",
-      agents: Array.from({ length: 10 }, (_, i) => agent({ id: String(i), name: `Íris ${i}` })),
-      opensDm: (a) => a.id !== "1",
-      channels: [],
-      dms: (["person", "agent"] as const).flatMap((type) =>
-        ["1", "2", "10"].map((id) => ({
-          channelId: `${type}-${id}`,
-          with: { type, id, name: "Íris", handle: null },
-          lastMessage: null,
-          unread: 0,
-        })),
-      ),
-    });
-    const rows = localResults(" IRIS ", index);
-    expect(rows.people.map((p) => p.userId)).toEqual(["10", "11", "9", "8", "7", "6", "5", "4"]);
-    expect(rows.agents.map((a) => a.id)).toEqual(["0", "1", "2", "3", "4", "5", "6", "7"]);
-    expect(rows.dms.map((d) => d.channelId)).toEqual(["person-1", "person-2", "agent-1", "agent-10"]);
-    expect(localResults("M11", index).people).toEqual([people[11]]);
-    expect(localResults("m0", index).people).toEqual([]);
-    expect(localResults("íris", index)).toEqual(rows);
-  });
-
-  test("a miss scans past the first page, and changing the words searches every field again", () => {
-    const tail = agent({ id: "last", name: "Aurora", handle: "revisao", role: "Operações" });
-    const channel = {
-      id: "c",
-      name: "team",
-      topic: "Ações",
-      visibility: "public" as const,
-      isMember: true,
-      createdAt: "",
+  const actionLabels = { newConversation: "Nova conversa", newTask: "Pedir uma tarefa", newAgent: "Criar agente" };
+  /** What the words find among `talks`, the agents and the people, by the names their rows say. */
+  const find = (q: string, over: Partial<Parameters<typeof localSearchIndex>[0]> = {}, talks: Talk[] = []) => {
+    const found = localResults(q, localSearchIndex({ actionLabels, agents: [], ...over }), talks);
+    return {
+      ...found,
+      conversations: found.conversations.map(({ row, by }) => [row.kind === "channel" ? row.name : row.with.name, by]),
+      agents: found.agents.map((a) => a.id),
+      people: found.people.map((p) => p.userId),
     };
-    const directory = localSearchIndex({
-      actionLabels: { newConversation: "Conversa", newTask: "Tarefa", newAgent: "Agente" },
-      agents: [...Array.from({ length: 12 }, (_, i) => agent({ id: String(i), name: "Other" })), tail],
-      channels: [channel],
-      dms: [],
-    });
-    expect(localResults("other", directory).agents).toHaveLength(8);
-    expect(localResults("xyzq", directory).channels).toEqual([]);
-    expect(localResults("OPERACOES", directory).agents).toEqual([tail]);
-    expect(localResults("revisão", directory).agents).toEqual([tail]);
-    expect(localResults("acoes", directory).channels).toEqual([channel]);
-    expect(localResults("aurora revisao", directory).agents).toEqual([]);
+  };
+  const member = (userId: string, name: string, handle = `m${userId}`) =>
+    ({ userId, name, handle, email: `${handle}@example.com`, image: null, role: "member" }) as Member;
+  const channel = (name: string, topic = ""): Talk => ({
+    kind: "channel",
+    key: `c:${name}`,
+    channelId: name,
+    name,
+    topic,
+    groupId: null,
+    last: null,
+    at: null,
+    unread: 0,
+    mentions: 0,
+  });
+  const dm = (type: "agent" | "person", id: string, name: string, handle: string | null = null): Talk => ({
+    kind: "dm",
+    key: `d:${id}`,
+    channelId: `dm-${id}`,
+    with: { type, id, name, handle },
+    last: null,
+    at: null,
+    unread: 0,
+    working: false,
   });
 
-  test("actions, agents, conversations and only message hits", () => {
-    const r = searchResults("nova", {
-      actionLabels: { newConversation: "Nova conversa", newTask: "Pedir uma tarefa", newAgent: "Criar agente" },
-      agents: [agent({ id: "n", name: "Nina", role: "Dados" })],
-      channels: [{ id: "c", name: "nova-loja", topic: "", visibility: "public", isMember: true, createdAt: "" }],
-      dms: [],
-      hits: [
-        {
-          kind: "message",
-          sourceId: "m1",
-          channelIds: ["c"],
-          title: "",
-          snippet: "nova versão",
-          score: 1,
-          createdAt: "",
-        },
-        { kind: "issue", sourceId: "i1", channelIds: [], title: "Nova issue", snippet: "", score: 1, createdAt: "" },
-      ],
-    });
-    expect(r.actions).toEqual(["newConversation"]);
-    expect(r.agents).toEqual([]);
-    expect(r.channels.map((c) => c.id)).toEqual(["c"]);
-    expect(r.messages.map((h) => h.sourceId)).toEqual(["m1"]);
-    expect(r.files).toEqual([]);
-    expect(isEmpty(r)).toBe(false);
+  test("a name that starts with the words, then one with a word that does, then one that has them inside", () => {
+    expect(nameRank("entregas", "entr")).toBe(0);
+    expect(nameRank("time-de-entregas", "entr")).toBe(1);
+    expect(nameRank("bia.lopes", "lop")).toBe(1);
+    // Inside first, at a word's start later: the start counts.
+    expect(nameRank("reentrega entrega", "entr")).toBe(1);
+    expect(nameRank("reentrega", "entr")).toBe(2);
+    expect(nameRank("vendas", "entr")).toBeNull();
+    // One letter alone is in almost every name, except where a letter is a word.
+    expect(nameRank("bia lopes", "e")).toBeNull();
+    expect(nameRank("estoque", "e")).toBe(0);
+    expect(nameRank("bia estevam", "e")).toBe(1);
+    expect(nameRank("中東", "東")).toBe(2);
   });
 
-  test("files come from the search API too; chips count each group", () => {
-    const file = {
-      kind: "file" as const,
-      sourceId: "f1",
-      channelIds: [],
-      title: "Nova proposta.pdf",
-      snippet: "",
-      score: 1,
-      createdAt: "",
-    };
-    const r = searchResults("nova", {
-      actionLabels: { newConversation: "Nova conversa", newTask: "Pedir uma tarefa", newAgent: "Criar agente" },
-      agents: [agent({ id: "n", name: "Nova", role: "Dados" })],
-      channels: [],
-      dms: [],
-      hits: [file, { ...file, kind: "message", sourceId: "m1", channelIds: ["c"] }],
-    });
-    expect(r.files.map((h) => h.sourceId)).toEqual(["f1"]);
-    expect(searchCounts(r)).toEqual({ all: 3, chats: 1, team: 0, messages: 1, files: 1 });
-    const onlyFiles = filterResults(r, "files");
-    expect(onlyFiles.files).toHaveLength(1);
-    expect(onlyFiles.actions.length + onlyFiles.agents.length + onlyFiles.messages.length).toBe(0);
-    expect(filterResults(r, "chats").agents).toHaveLength(1);
-    expect(filterResults(r, "all")).toBe(r);
+  test("my conversations come first by name, then by what else they say of themselves, which their row says", () => {
+    const talks = [
+      channel("geral", "Avisos e entregas da semana"),
+      dm("agent", "ada", "Ada"),
+      channel("time-de-entregas"),
+      dm("person", "9", "Otto", "entrega"),
+      channel("entregas"),
+      channel("vendas"),
+    ];
+    const agents = [agent({ id: "ada", name: "Ada", role: "Entregas" })];
+    expect(find("entr", { agents }, talks).conversations).toEqual([
+      ["entregas", null],
+      ["time-de-entregas", null],
+      ["Ada", "Entregas"],
+      ["geral", "Avisos e entregas da semana"],
+      ["Otto", "@entrega"],
+    ]);
+    // Among equals, the lists' own order: the latest first.
+    expect(find("e", { agents }, talks).conversations.map(([name]) => name)).toEqual([
+      "entregas",
+      "time-de-entregas",
+      "Ada",
+      "geral",
+      "Otto",
+    ]);
+  });
+
+  test("an agent and a person whose conversation is there aren't listed again, unless the row opens something else", () => {
+    const agents = [
+      agent({ id: "1", name: "Íris Um" }),
+      agent({ id: "2", name: "Íris Dois" }),
+      agent({ id: "3", name: "Íris Três" }),
+    ];
+    const people = [member("0", "Íris Eu"), member("8", "Íris Prado"), member("9", "Íris Alves")];
+    const talks = [dm("agent", "1", "Íris Um"), dm("agent", "2", "Íris Dois"), dm("person", "8", "Íris Prado")];
+    const found = find("IRIS ", { agents, people, meId: "0", opensDm: (a) => a.id !== "2" }, talks);
+    expect(found.conversations.map(([name]) => name)).toEqual(["Íris Um", "Íris Dois", "Íris Prado"]);
+    // The second's row opens its page: I can't write to it.
+    expect(found.agents).toEqual(["2", "3"]);
+    expect(found.people).toEqual(["9"]);
+  });
+
+  test("eight rows of a group at most, the best of the whole directory, people by name", () => {
+    const people = Array.from({ length: 26 }, (_, i) => member(String(i), `Rui ${String.fromCharCode(90 - i)}`));
+    people.push(member("ana", "Ana Rui"), member("rui", "Rui"));
+    expect(find("rui", { people }).people).toEqual(["rui", "25", "24", "23", "22", "21", "20", "19"]);
+    const agents = [
+      ...Array.from({ length: 12 }, (_, i) => agent({ id: String(i), name: "Mara", role: "Revisão" })),
+      agent({ id: "last", name: "Revisora" }),
+    ];
+    expect(find("revis", { agents }).agents).toEqual(["last", "0", "1", "2", "3", "4", "5", "6"]);
+    expect(find("xyzq", { agents, people })).toMatchObject({ agents: [], people: [], conversations: [] });
+  });
+
+  test("changing the words searches every field again, whole words together", () => {
+    const agents = [agent({ id: "last", name: "Aurora", handle: "revisao", role: "Operações" })];
+    expect(find("OPERACOES", { agents }).agents).toEqual(["last"]);
+    expect(find("revisão", { agents }).agents).toEqual(["last"]);
+    expect(find("aurora revisao", { agents }).agents).toEqual([]);
+  });
+
+  test("an action answers only to the start of one of its words, never to a letter inside them", () => {
+    expect(find("nova").actions).toEqual(["newConversation"]);
+    expect(find("conv").actions).toEqual(["newConversation"]);
+    expect(find("ag").actions).toEqual(["newAgent"]);
+    expect(find("e").actions).toEqual([]);
+    expect(find("efa").actions).toEqual([]);
+    expect(find("").actions).toEqual(["newConversation", "newTask", "newAgent"]);
+  });
+
+  test("the server's hits: a message that opens a conversation, a file, a team's action where it happened (ADR 0064)", () => {
+    const hit = (kind: SearchHit["kind"], sourceId: string, channelIds: string[] = ["c"]) =>
+      ({ kind, sourceId, channelIds, title: "", snippet: "nova versão", score: 1, createdAt: "" }) as SearchHit;
+    const hits = [
+      hit("message", "m1"),
+      hit("message", "m2", []),
+      hit("issue", "i1"),
+      hit("file", "f1", []),
+      hit("action", "a1"),
+      hit("action", "a2", []),
+    ];
+    const ids = (r: HitResults) => [r.messages, r.files, r.team].map((group) => group.map((h) => h.sourceId));
+    expect(ids(hitResults("nova", hits))).toEqual([["m1"], ["f1"], ["a1"]]);
     // No words: no hits at all, whatever the API still holds.
-    expect(
-      searchResults("", {
-        actionLabels: { newConversation: "a", newTask: "b", newAgent: "c" },
-        agents: [],
-        channels: [],
-        dms: [],
-        hits: [file],
-      }).files,
-    ).toEqual([]);
+    expect(ids(hitResults(" ", hits))).toEqual([[], [], []]);
   });
 
-  test("the team's actions (ADR 0064): only those that open where they happened, with their own chip", () => {
-    const action = {
-      kind: "action" as const,
-      sourceId: "a1",
-      channelIds: ["c"],
-      title: "open_pull_request",
-      snippet: "GitHub · Nova tela de login",
-      score: 1,
-      createdAt: "",
-      author: { type: "agent" as const, id: "ada", name: "Ada" },
+  test("empty is every group with nothing", () => {
+    const none = {
+      ...localResults("xyzq", localSearchIndex({ actionLabels, agents: [] }), []),
+      ...hitResults("xyzq", []),
     };
-    const r = searchResults("nova", {
-      actionLabels: { newConversation: "x", newTask: "y", newAgent: "z" },
-      agents: [],
-      channels: [],
-      dms: [],
-      hits: [action, { ...action, sourceId: "a2", channelIds: [] }],
-    });
-    expect(r.team.map((h) => h.sourceId)).toEqual(["a1"]);
-    expect(searchCounts(r)).toMatchObject({ all: 1, team: 1 });
-    expect(filterResults(r, "team").team).toHaveLength(1);
-    expect(filterResults(r, "messages").team).toEqual([]);
+    expect(isEmpty(none)).toBe(true);
+    expect(isEmpty({ ...none, actions: ["newTask"] })).toBe(false);
   });
 });

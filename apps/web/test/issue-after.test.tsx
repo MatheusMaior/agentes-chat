@@ -54,8 +54,7 @@ describe('"Depois de": a task that waits on another', () => {
     await settle(5);
     expect((await api.issues.get(ORG_ID, next.number)).after).toBeNull();
     expect(document.querySelector('section[aria-label="Depois de uma tarefa"]')).toBeNull();
-    expect(document.querySelector('.issue-props [aria-label="Depois de uma tarefa"]')?.textContent).toContain(
-      "Depois de uma tarefa",
-    );
+    // With nothing to wait on its field leaves the strip.
+    expect(document.querySelector('.issue-props [aria-label="Depois de uma tarefa"]')).toBeNull();
   });
 });

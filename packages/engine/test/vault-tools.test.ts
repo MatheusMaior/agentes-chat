@@ -384,6 +384,26 @@ test("vault_list shows what is shared with the agent for the person behind the r
   expect(elsewhere.content).toContain("Nothing in the Vault matches that");
 });
 
+test("a team's key behind the person's own of the same name says so, in that person's run alone", async () => {
+  const v = await vaultSetup();
+  const team = await createVaultItem(v.vault, f.owner.id, f.org.id, {
+    kind: "key",
+    scope: "team",
+    title: "Acme API, new",
+    keyName: "ACME_API_KEY",
+    secret: "fake-rotated-value",
+    access: { everyone: true, roleIds: [], userIds: [], allAgents: true, agentIds: [] },
+  });
+  const line = async (userId: string) =>
+    (await v.call(await v.runFor(userId), "vault_list", { kind: "key" })).content
+      .split("\n")
+      .find((l) => l.includes(team.id));
+  expect(await line(f.owner.id)).toContain("not the one a command gets: ana's own key of this name goes first");
+  const his = await line(v.bruno.id);
+  expect(his).toContain("ACME_API_KEY (team");
+  expect(his).not.toContain("goes first");
+});
+
 test("reading a contact is recorded once per run", async () => {
   const v = await vaultSetup();
   const ana = await v.runFor(f.owner.id);

@@ -16,7 +16,7 @@ test("issues API: create, by number, patch, criteria, comments, activity, ask ag
 
   const created = await api("/issues", { json: { title: "Login quebra", criteria: ["Funciona no Safari"] } });
   expect(created.status).toBe(201);
-  const issue = (await created.json()) as { id: string; number: number; criteria: { id: string }[] };
+  const issue = (await created.json()) as { id: string; number: number; title: string; criteria: { id: string }[] };
   expect(issue.number).toBe(1);
   expect(await (await api("/issues/by-number/1")).json()).toMatchObject({ id: issue.id, title: "Login quebra" });
   expect(
@@ -80,7 +80,9 @@ test("issues API: create, by number, patch, criteria, comments, activity, ask ag
   expect(card.conversation).toMatchObject({ channelId: at.channelId, count: 4, working: true });
   expect(card.conversation.participants.map((p) => p.type)).toEqual(["person", "agent"]);
   // The agent's reply is unread for the task's creator, who follows its conversation, until they read the thread.
-  expect(await (await api("/unread-tasks")).json()).toEqual({ tasks: [{ issueId: issue.id, unread: 1, mentions: 0 }] });
+  expect(await (await api("/unread-tasks")).json()).toEqual({
+    tasks: [{ issueId: issue.id, number: issue.number, title: issue.title, unread: 1, mentions: 0 }],
+  });
   const readAllPath = `/api/app/organizations/${orgId}/unread-tasks/read`;
   expect((await browser(t)(readAllPath, { json: {} })).status).toBe(401);
   expect((await owner(readAllPath, { json: {}, origin: "https://evil.example" })).status).toBe(403);

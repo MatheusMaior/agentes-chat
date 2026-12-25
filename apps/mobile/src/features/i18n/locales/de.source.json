@@ -245,11 +245,20 @@
   "tabs.withCount": {
     "value": "{{label}}, {{count}}"
   },
-  "dock.goTo": {
-    "value": "Go to"
+  "menu.title": {
+    "value": "Menu"
   },
-  "dock.goToWaiting": {
-    "value": "{{label}}, {{waiting}}"
+  "menu.close": {
+    "value": "Close menu"
+  },
+  "menu.more": {
+    "value": "More"
+  },
+  "menu.allWorkspaces": {
+    "value": "See all"
+  },
+  "menu.unreadElsewhere": {
+    "value": "Unread in other workspaces"
   },
   "home.greeting.morning": {
     "value": "Good morning, {{name}}"
@@ -464,6 +473,9 @@
   "chats.favorites": {
     "value": "Favorites"
   },
+  "chats.firstWidget": {
+    "value": "Add your first widget"
+  },
   "chats.recent": {
     "value": "Recent"
   },
@@ -487,6 +499,9 @@
   },
   "chats.splitEmpty": {
     "value": "Your chats open here."
+  },
+  "chats.draft": {
+    "value": "Draft:"
   },
   "chats.wait.verb.approval": {
     "value": "needs your ok"
@@ -592,6 +607,39 @@
   },
   "chats.swipe.unmute": {
     "value": "Unmute"
+  },
+  "chats.swipe.favorite": {
+    "value": "Favorite"
+  },
+  "chats.swipe.read": {
+    "value": "Read"
+  },
+  "chats.swipe.unread": {
+    "value": "Unread"
+  },
+  "chats.swipe.restore": {
+    "value": "Restore"
+  },
+  "chats.mutedMark": {
+    "value": "muted"
+  },
+  "chats.filter.label": {
+    "value": "Which chats to show"
+  },
+  "chats.filter.all": {
+    "value": "All"
+  },
+  "chats.filter.unread": {
+    "value": "Unread"
+  },
+  "chats.filter.waiting": {
+    "value": "Waiting"
+  },
+  "chats.filter.noUnread": {
+    "value": "You're all caught up"
+  },
+  "chats.filter.noWaiting": {
+    "value": "Nothing is waiting on you"
   },
   "chats.first.title": {
     "value": "Start with your first agent"
@@ -861,15 +909,6 @@
   },
   "chat.headerMembers": {
     "value": "{{who}}. See who is here"
-  },
-  "chat.inPortrait": {
-    "value": "In the picture"
-  },
-  "chat.otherParticipants": {
-    "value": "Other participants ({{count}})"
-  },
-  "chat.seeParticipants": {
-    "value": "See all participants ({{count}})"
   },
   "chat.switchHint": {
     "value": "Hold to switch conversations"
@@ -2423,6 +2462,9 @@
       "other": "An AI app created things for you"
     }
   },
+  "activity.kind.unknown": {
+    "value": "Update the app to see this notification"
+  },
   "activity.markRead": {
     "value": "Mark as read"
   },
@@ -2555,6 +2597,9 @@
   "settingsSearch.workspace": {
     "value": "Workspace settings"
   },
+  "settingsSearch.words.email": {
+    "value": "address, domain, inbox, mail"
+  },
   "settingsSearch.words.status": {
     "value": "away, busy, presence, online"
   },
@@ -2671,6 +2716,9 @@
   },
   "homeLayout.fieldHint": {
     "value": "To talk to {{name}} under the title"
+  },
+  "homeLayout.favoritesHint": {
+    "value": "On a strip of faces, not at the top of the list"
   },
   "homeLayout.parts": {
     "value": "What shows"
@@ -3256,6 +3304,9 @@
   },
   "issues.list.doneToday": {
     "value": "Done today"
+  },
+  "issues.unreadElsewhere": {
+    "value": "Unread, not shown below"
   },
   "issues.filters": {
     "value": "Filter tasks"
@@ -3919,6 +3970,24 @@
   },
   "homeNow.rowWait.mission": {
     "value": "waits for your review"
+  },
+  "homeNow.waitLead.approval": {
+    "value": "Needs your OK:"
+  },
+  "homeNow.waitLead.question": {
+    "value": "Asks:"
+  },
+  "homeNow.waitLead.mission": {
+    "value": "Needs your review:"
+  },
+  "homeNow.waitLeadBy.approval": {
+    "value": "{{name}} needs your OK:"
+  },
+  "homeNow.waitLeadBy.question": {
+    "value": "{{name}} asks:"
+  },
+  "homeNow.waitLeadBy.mission": {
+    "value": "{{name}} needs your review:"
   },
   "homeNow.doingLabel": {
     "value": "working: {{what}}"
@@ -4856,13 +4925,13 @@
     "value": "Let it join"
   },
   "devices.join.deny": {
-    "value": "Deny"
+    "value": "Refuse"
   },
   "devices.join.joined": {
     "value": "{{name}} joined"
   },
   "devices.join.denied": {
-    "value": "{{name}} was denied"
+    "value": "{{name}} was refused"
   },
   "devices.connect.title": {
     "value": "Connect a device"
@@ -5268,9 +5337,6 @@
   },
   "connectors.seeAll": {
     "value": "See all"
-  },
-  "connectors.soon": {
-    "value": "Soon"
   },
   "connectors.adminsOnly": {
     "value": "Only an admin of {{org}} connects apps. Ask one of them."

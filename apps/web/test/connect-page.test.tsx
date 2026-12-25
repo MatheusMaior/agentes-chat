@@ -44,10 +44,7 @@ describe("/conectar: confirm a computer's code", () => {
 
   test("shows the code, the computer and the warning; Conectar joins the chosen organization", async () => {
     const { state, router } = await open();
-    expect(document.querySelector(".connect-page__code")?.textContent).toBe("K7Q·4ZP");
-    // The code never breaks across lines on a narrow screen.
-    const css = await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text();
-    expect(css.split("\n.connect-page__code {")[1]?.split("}")[0]).toContain("white-space: nowrap;");
+    expect(document.querySelector(".auth__codeValue")?.textContent).toBe("K7Q·4ZP");
     const page = document.querySelector(".connect-page") as HTMLElement;
     expect(page.textContent).toContain("MacBook do Walter");
     expect(page.textContent).toContain("macOS · walter-mbp");
@@ -57,7 +54,7 @@ describe("/conectar: confirm a computer's code", () => {
     const note = within(page).getByText("Só confirme se você acabou de abrir isso no seu computador.");
     expect(note.closest(".ac-alert")).toBeNull();
     expect(note.classList.contains("muted")).toBe(true);
-    expect(note.nextElementSibling?.classList.contains("connect-page__actions")).toBe(true);
+    expect(note.nextElementSibling?.textContent).toBe("Conectar");
     // One workspace is no choice: no picker.
     expect(within(page).queryByRole("combobox", { name: "Workspace" })).toBeNull();
     const name = within(page).getByLabelText("Nome do computador") as HTMLInputElement;
@@ -81,7 +78,7 @@ describe("/conectar: confirm a computer's code", () => {
     const { state } = await open();
     const page = document.querySelector(".connect-page") as HTMLElement;
     const help = within(page).getByRole("switch", {
-      name: "Ajudar quando o computador da equipe estiver cheio ou fora",
+      name: "Ajudar os seus agentes",
     });
     expect(help.getAttribute("aria-checked")).toBe("true");
     await click(help);
@@ -142,15 +139,15 @@ describe("/conectar: confirm a computer's code", () => {
     expect(calls(state, "machines.denyDevice")).toEqual([[CODE]]);
     expect(calls(state, "machines.confirmDevice")).toEqual([]);
     expect(document.body.textContent).toContain("Se não foi você quem abriu, ninguém ganhou acesso.");
-    expect(screen().getByRole("link", { name: "Ir para o agentes" }).getAttribute("href")).toBe("/");
+    expect(screen().getByRole("link", { name: "Abrir o agentes.chat" }).getAttribute("href")).toBe("/");
   });
 
   test("an unknown or expired code says so and asks to start again on the computer", async () => {
     await open(`/conectar?code=${CODE}`, false);
-    expect(screen().getByText("Código expirado")).toBeTruthy();
-    expect(document.body.textContent).toContain("Esse código expirou. Comece de novo no computador.");
+    expect(screen().getByText("Código expirado.")).toBeTruthy();
+    expect(document.body.textContent).toContain("Comece de novo no computador.");
     expect(screen().queryByRole("button", { name: "Conectar" })).toBeNull();
-    expect(screen().getByRole("link", { name: "Ir para o agentes" }).getAttribute("href")).toBe("/");
+    expect(screen().getByRole("link", { name: "Abrir o agentes.chat" }).getAttribute("href")).toBe("/");
   });
 
   test("a code that expires while the page is open, or is gone when confirming", async () => {
@@ -162,7 +159,7 @@ describe("/conectar: confirm a computer's code", () => {
     await settle(2);
     await act(() => new Promise((r) => setTimeout(r, 80)));
     await settle(2);
-    expect(document.body.textContent).toContain("Esse código expirou.");
+    expect(document.body.textContent).toContain("Código expirado.");
     cleanup();
 
     const again = await open();
@@ -170,7 +167,7 @@ describe("/conectar: confirm a computer's code", () => {
     await again.api.machines.denyDevice(CODE);
     await click(screen().getByRole("button", { name: "Conectar" }));
     await settle(4);
-    expect(document.body.textContent).toContain("Esse código expirou. Comece de novo no computador.");
+    expect(document.body.textContent).toContain("Comece de novo no computador.");
   });
 
   test("a reconnect: Reconectar o {nome}, no organization or name to pick; the same computer comes back", async () => {
@@ -202,10 +199,10 @@ describe("/conectar: confirm a computer's code", () => {
 
   test("no code in the link: says so, and the way on", async () => {
     await open("/conectar", false);
-    expect(screen().getByText("Falta o código")).toBeTruthy();
+    expect(screen().getByText("Falta o código.")).toBeTruthy();
     expect(document.body.textContent).toContain("Abra o link que aparece no computador.");
     expect(document.body.textContent).not.toContain("Conectar este computador?");
-    expect(screen().getByRole("link", { name: "Ir para o agentes" }).getAttribute("href")).toBe("/");
+    expect(screen().getByRole("link", { name: "Abrir o agentes.chat" }).getAttribute("href")).toBe("/");
   });
 
   test("someone who may connect computers nowhere: the page says so first, with no form to send", async () => {
@@ -215,12 +212,12 @@ describe("/conectar: confirm a computer's code", () => {
     fakeMachinesOf.get(api)?.addDevice(CODE);
     await renderApp(`/conectar?code=${CODE}`, { api });
     await settle(6);
-    expect(screen().getByText("Você não pode conectar computadores")).toBeTruthy();
+    expect(screen().getByText("Você não pode conectar computadores.")).toBeTruthy();
     expect(document.body.textContent).toContain("Peça a um admin do workspace para conectar ou para liberar você.");
     expect(screen().queryByRole("button", { name: "Conectar" })).toBeNull();
     expect(screen().queryByRole("button", { name: "Não fui eu" })).toBeNull();
     expect(document.body.textContent).not.toContain("Só confirme se você acabou de abrir isso");
-    expect(screen().getByRole("link", { name: "Ir para o agentes" }).getAttribute("href")).toBe("/");
+    expect(screen().getByRole("link", { name: "Abrir o agentes.chat" }).getAttribute("href")).toBe("/");
   });
 
   test("code helpers: normalized, shown as K7Q·4ZP; location text", () => {

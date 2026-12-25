@@ -43,6 +43,7 @@ describe("talksToAgent", () => {
     expect(talksToAgent(msg({ body: "  @theo achei." }), agentOf)).toBe(true);
     expect(talksToAgent(msg({ body: "Pedi pra @theo ver o código." }), agentOf)).toBe(false);
     expect(talksToAgent(msg({ body: "@iris aqui." }), agentOf)).toBe(false);
+    expect(talksToAgent(msg({ body: "@theoó aqui." }), agentOf)).toBe(false);
     expect(talksToAgent(msg({ body: "@walter pronto." }), agentOf)).toBe(false);
   });
 

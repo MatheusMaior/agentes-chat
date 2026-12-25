@@ -56,10 +56,14 @@ export interface BulkBarProps {
   children: ReactNode;
 }
 
-// The toolbar lives in a portal. Signal it only on mount and unmount so an unrelated message arriving
-// needn't invalidate the whole document through :root:has(). Two bars can overlap during a page change.
+/**
+ * On a bar at the screen's foot: toasts rise over it while it is mounted.
+ *
+ * The toolbar lives in a portal. Signal it only on mount and unmount so an unrelated message arriving
+ * needn't invalidate the whole document through :root:has(). Two bars can overlap during a page change.
+ */
 const bars = new WeakMap<Document, number>();
-function reserveRoom(bar: HTMLDivElement | null) {
+export function reserveRoom(bar: HTMLDivElement | null) {
   if (!bar) return;
   const doc = bar.ownerDocument;
   bars.set(doc, (bars.get(doc) ?? 0) + 1);

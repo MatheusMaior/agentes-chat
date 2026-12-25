@@ -104,7 +104,7 @@ function AccessRow({
       {readOnly ? (
         <span className="ac-mediarow__end ac-access__level">{options.find((o) => o.value === value)?.label}</span>
       ) : (
-        <span className="ac-mediarow__end ac-mediarow__end--wrap">
+        <span className="ac-mediarow__end">
           <Select
             size="sm"
             aria-label={label}
@@ -152,10 +152,11 @@ export function AccessDialog<L extends string = string>({
   return (
     <Dialog
       open
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => !o && !saving && onClose()}
       title={title}
       description={description}
       closeLabel={labels.close}
+      closeDisabled={saving}
     >
       <Locked when={Boolean(saving)}>
         <DialogBody className="ac-access">
@@ -224,7 +225,9 @@ export function AccessDialog<L extends string = string>({
           </Button>
         ) : (
           <>
-            <Button onClick={onClose}>{labels.cancel}</Button>
+            <Button disabled={saving} onClick={onClose}>
+              {labels.cancel}
+            </Button>
             <Button variant="primary" loading={saving} disabled={saving} onClick={onSave}>
               {labels.save}
             </Button>

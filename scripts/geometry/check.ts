@@ -297,9 +297,18 @@ export async function launch(bin: string, profile: string, touch = false, wholeF
     log += decoder.decode(value);
     url = log.match(/ws:\/\/\S+/)?.[0];
   }
-  // Kept draining: a full stderr pipe would block Chrome mid-run (Linux runners log to it freely).
+  // Kept draining: a full stderr pipe would block Chrome mid-run (Linux runners log to it freely). Its last 40 lines
+  // stay, for a hang to print, less those of the desktop's message bus, which a runner has not and Chrome keeps trying.
   void (async () => {
-    while (!(await reader.read()).done);
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      const lines = (log + decoder.decode(value, { stream: true })).split("\n");
+      log = lines
+        .filter((line) => !line.includes(":ERROR:dbus/"))
+        .slice(-41)
+        .join("\n");
+    }
   })();
   const ws = new WebSocket(url);
   await new Promise((ok, fail) => {
@@ -327,7 +336,7 @@ export async function launch(bin: string, profile: string, touch = false, wholeF
   /** A DevTools event, from any tab, with the tab's session (`shifts.ts` counts each tab's requests in flight). */
   const on = (method: string, fn: (params: Record<string, unknown>, sessionId?: string) => void) =>
     listeners.set(method, [...(listeners.get(method) ?? []), fn]);
-  return { send, on, close: (signal?: number) => chrome.kill(signal), exited: chrome.exited };
+  return { send, on, stderr: () => log.trim(), close: (signal?: number) => chrome.kill(signal), exited: chrome.exited };
 }
 
 type Send = Awaited<ReturnType<typeof launch>>["send"];
@@ -376,6 +385,7 @@ export const SELF_TESTED = [
   "pad",
   "clipped",
   "overlap",
+  "pressover",
   "wordwrap",
   "midword",
   "stub",

@@ -46,15 +46,16 @@ export function FileRow({
   const { text } = useRowLook();
   const present = useLivePresence(useOrgId(), liveId ? [liveId] : []).data?.[liveId ?? ""];
   const size = text && chatTitleOf(text);
+  const own = size ? { text: size, grown: true } : {};
   const label = [name, meta, useInItNow(present)].filter(Boolean).join(", ");
   const words = (
     <View style={styles.row}>
       {sending ? (
-        <LineIcon size={20} variant="cardTitle" text={size ?? undefined} mark>
+        <LineIcon size={20} variant="cardTitle" {...own} mark>
           <ActivityIndicator color={colors.muted} />
         </LineIcon>
       ) : (
-        <LineIcon name={icon} size={20} color={colors.muted} variant="cardTitle" text={size ?? undefined} />
+        <LineIcon name={icon} size={20} color={colors.muted} variant="cardTitle" {...own} />
       )}
       <View style={styles.words}>
         <Text

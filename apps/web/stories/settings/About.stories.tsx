@@ -8,5 +8,8 @@ const meta = {
 } satisfies Meta;
 export default meta;
 
-/** Settings › About, as the workspace's owner sees it. */
-export const About: StoryObj = { ...settingsScreen(`/org/${ORG_ID}/settings/about`), tags: ["long-text"] };
+/** Settings › About, which only a self-hosted server has, as the workspace's owner sees it. */
+export const About: StoryObj = {
+  ...settingsScreen(`/org/${ORG_ID}/settings/about`, { state: { edition: "selfhost" } }),
+  tags: ["long-text"],
+};

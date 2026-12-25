@@ -1192,6 +1192,33 @@ describe("runtime", () => {
     expect(results[2]).toMatchObject({ name: "read_skill_file", isError: true });
   });
 
+  test("a long skill and a long file are read to their end, page by page", async () => {
+    f = await setup({ skillTools: true });
+    const body = `# Guide\n${"Check the totals.\n".repeat(3000)}Last step: sign it.`;
+    const skill = await importSkillZip(
+      skillDeps(),
+      f.owner.id,
+      f.org.id,
+      zip({ "SKILL.md": SKILL_MD, "notes.md": body }),
+    );
+    await f.db.update(schema.skills).set({ body }).where(eq(schema.skills.id, skill.id));
+    await setAgentSkills(f.db, f.owner.id, f.org.id, f.agent.id, [{ skillId: skill.id, enabled: true }]);
+    const at = { channelId: f.general.id, threadRootId: null, triggerMessageId: null };
+    const ctx = { db: f.db, orgId: f.org.id, agentId: f.agent.id, runId: null, ...at } as unknown as ToolContext;
+    const tools = await createSkillToolSource(skillDeps()).tools(ctx);
+    const read = async (name: string, input: Record<string, unknown>) =>
+      (await tools.find((t) => t.name === name)?.execute({ name: skill.name, ...input }, ctx))?.content ?? "";
+    for (const [name, input] of [
+      ["load_skill", {}],
+      ["read_skill_file", { path: "notes.md" }],
+    ] as const) {
+      const first = await read(name, input);
+      expect(first).not.toContain("Last step: sign it.");
+      const offset = Number(/call this again with offset (\d+)\]/.exec(first)?.[1]);
+      expect(await read(name, { ...input, offset })).toContain("Last step: sign it.");
+    }
+  });
+
   test("read_skill_file shows an image to a model brain; a PDF is described; files too large say so", async () => {
     const reads = [
       "references/diagram.png",

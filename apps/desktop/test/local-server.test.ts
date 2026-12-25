@@ -100,7 +100,7 @@ describe("setting it up", () => {
         "desktop.here.copyDetails",
         "desktop.here.serveFix",
         "desktop.first.run.checkAgain",
-        "desktop.first.run.correct",
+        "desktop.first.run.changeAddress",
         "desktop.first.run.continueLocal",
       ]) {
         expect({ key, ok: has(key) }).toEqual({ key, ok: true });

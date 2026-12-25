@@ -53,11 +53,11 @@ import {
 } from "@agenteschat/client/lib/right-hand";
 import type { AiSource } from "@agenteschat/client/lib/who-uses";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { AvatarStack, Button, Checkbox, DialogFooter, Icon, SettingNote } from "@agenteschat/ui";
+import { AvatarStack, Button, DialogFooter, Icon, SettingNote } from "@agenteschat/ui";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { AddAccountDialog } from "@/components/ai/AddAccountDialog";
@@ -80,6 +80,7 @@ import { ConnectResult, RefusedKey } from "@/components/ai/ConnectResult";
 import { EndpointForm } from "@/components/ai/EndpointForm";
 import { usePlanHold } from "@/components/ai/plan-hold";
 import { SignInAgain } from "@/components/ai/SignInAgain";
+import { AgentCheckList } from "@/components/ai/WhoUses";
 import { AudienceCard } from "@/components/arrival/AudienceCard";
 import { ConnectChoices } from "@/components/arrival/ConnectChoices";
 import { bestHave, ConnectHave, haveId } from "@/components/arrival/ConnectHave";
@@ -374,7 +375,6 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
   const [thinksWith, setThinksWith] = useState<MachineAccount | null>(null);
   // Outside the team: the agents that think with the plan now, which may not be every one it was for.
   const [woken, setWoken] = useState<string[]>([]);
-  const dom = useId();
   // Asked for on one AI (a new agent's plan, a card's "Sign in again"), it is for that agent alone.
   const [scope, setScope] = useState<"all" | "one" | undefined>(request.start && asked ? "one" : undefined);
   const several = chatSet.length >= 2;
@@ -743,9 +743,9 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
     const stepping = chosen && !connected && !finished && !failed;
     // A personal workspace has no team (ADR 0159): its agents, in its own words.
     const personal = isPersonal(org);
-    // What they think with: the account signed in, else the plan's name.
-    // "o seu {{plan}}": the name its owner gave it, else the plan's.
-    const plan = choice === "key" ? "" : thinksWith?.named === true ? thinksWith.label : planLabel(t, choice);
+    // What they think with: the account by the name its owner gave it, else the plan ("your Claude").
+    const named = thinksWith?.named === true ? thinksWith.label : null;
+    const plan = choice === "key" ? "" : (named ?? planLabel(t, choice));
     const screen = choosing
       ? "agents"
       : finished || thought
@@ -850,9 +850,8 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
         actsRef={stepping ? setFootAt : undefined}
         footer={
           choosing ? (
-            <DialogFooter
-              note={<FootNote>{t("connectAi.team.marked", { n: pickDraft.length, total: teamIds.length })}</FootNote>}
-            >
+            <DialogFooter>
+              <Button onClick={() => setDraftPick(null)}>{t("common.cancel")}</Button>
               <Button variant="primary" disabled={pickDraft.length === 0} onClick={applyPick}>
                 {t("connectAi.team.useThese", { count: pickDraft.length })}
               </Button>
@@ -895,34 +894,27 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
         }
       >
         {choosing ? (
-          // Long names whole, wrapping on their row; the list scrolls inside the dialog. Named as its title asks (whom
-          // it is for), not as the agents a plan already serves.
-          // biome-ignore lint/a11y/useSemanticElements: a list of checkboxes, not a native fieldset
-          <div className="arrival-picks" role="group" aria-label={t("connectAi.team.pickTitle")}>
-            {rowsOf(teamIds).map((a) => {
-              const on = pickDraft.includes(a.id);
-              return (
-                <label key={a.id} htmlFor={`${dom}-${a.id}`} className="arrival-pick ac-iconline" data-checked={on}>
-                  <Checkbox
-                    id={`${dom}-${a.id}`}
-                    checked={on}
-                    onCheckedChange={(next) =>
-                      setDraftPick((d) => (d === null ? d : next ? [...d, a.id] : d.filter((id) => id !== a.id)))
-                    }
-                  />
-                  <AgentAvatar name={a.name} initials={dir.agentInitials(a.id)} appearance={lookOf(a)} size="sm" />
-                  <span className="arrival-pick__name">{a.name}</span>
-                </label>
-              );
-            })}
-          </div>
+          <AgentCheckList
+            label={t("connectAi.team.pickTitle")}
+            rows={rowsOf(teamIds).map((agent) => ({ agent, checked: pickDraft.includes(agent.id) }))}
+            all={(rows) => ({ count: rows.filter((r) => r.checked).length, total: rows.length, free: true })}
+            onToggle={(id, on) => setDraftPick(on ? [...pickDraft, id] : pickDraft.filter((x) => x !== id))}
+            onAll={(rows, on) => {
+              const ids = rows.map((r) => r.agent.id);
+              setDraftPick([...pickDraft.filter((id) => !ids.includes(id)), ...(on ? ids : [])]);
+            }}
+          />
         ) : finished ? (
           <div className="ai-turn" role="status">
             {thinking.length > 0 && (
               <p className="ai-turn__title">
                 {thinking.length === 1
-                  ? t("connectAi.team.thinksOne", { ...agentGrammar(nameOf(thinking[0])), plan })
-                  : t("connectAi.team.thinksAll", { plan })}
+                  ? t(named ? "connectAi.result.thinks" : "connectAi.team.thinksOne", {
+                      ...agentGrammar(nameOf(thinking[0])),
+                      plan,
+                      label: plan,
+                    })
+                  : t(named ? "connectAi.result.thinksAll" : "connectAi.team.thinksAll", { plan, label: plan })}
               </p>
             )}
             {left.length > 0 && (
@@ -1093,7 +1085,7 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
               : adding && has
                 ? t("connectAi.chat.other")
                 : wide
-                  ? t("arrival.connect.title")
+                  ? t("connectAi.title.any")
                   : t("connectAi.titleFor", agentGrammar(asked.name));
     const mark = chosen ? choice : account ? planOfAccount(account) : selected?.kind === "key" ? "key" : undefined;
     // Someone else's plan: its owner hears of it and may take it back.

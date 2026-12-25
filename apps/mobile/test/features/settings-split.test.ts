@@ -12,7 +12,7 @@ import {
 } from "../../src/features/settings/split";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src/features", path), "utf8");
-const MAIN = join(import.meta.dir, "../../app/(app)/(main,sheet)");
+const MAIN = join(import.meta.dir, "../../app/(app)/(main)");
 
 /** A route's file for an address, an index's included (`/settings/roles` is `settings/roles/index.tsx`). */
 const routeFile = (href: string) =>

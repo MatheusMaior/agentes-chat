@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { eq, schema } from "@agenteschat/db";
 import { systemText, textOf } from "@agenteschat/providers";
 import type { ContextBlock } from "../src/context";
 import {
@@ -7,6 +8,7 @@ import {
   languageHold,
   languageNudge,
   NUDGE_LANGUAGE_LINE,
+  otherScriptNudge,
   type TurnEnd,
   withLanguageLine,
 } from "../src/continuation";
@@ -27,6 +29,9 @@ const PORTUGUESE =
   "Olhei os logs do deploy: a migração estourou o tempo porque o banco estava ocupado. Vou rodar de novo agora e te aviso aqui quando terminar.";
 const ASK =
   "@rui o deploy de ontem falhou de novo, você pode ver o que aconteceu e me dizer se já dá pra rodar outra vez?";
+const CHINESE = "我查看了部署日志：迁移超时了，因为数据库很忙。我现在重新运行，完成后会在这里告诉你。";
+const RUSSIAN =
+  "Я посмотрел логи: миграция не успела, база была занята. Запускаю ещё раз и напишу здесь, когда закончу.";
 /** The line a turn a person started works out for the fixture's people (app language pt-BR). */
 const PERSON_LINE = "The person's app language: pt-BR, Portuguese (Brazil).";
 
@@ -129,6 +134,47 @@ describe("a reply that slipped into English", () => {
     expect(await hold({ person: { id: w.people.bia?.id ?? "", text: "and?" } })).toBe("");
   });
 
+  test("in a script the person doesn't write in is held; asked for, quoted, or theirs in any way, it never is", async () => {
+    const w = await world({ agents: ["rui"], people: ["bia"] });
+    const hold = (reply: string, text = ASK, over: Partial<Parameters<typeof languageHold>[2]> = {}) =>
+      languageHold(
+        w.db,
+        { orgId: w.org.id, channelId: w.channelId },
+        { reply, request: text, person: { id: w.owner.id, text }, instructions: "Answer briefly.", ...over },
+      );
+    expect(await hold(CHINESE)).toBe(otherScriptNudge("pt"));
+    expect(await hold(RUSSIAN)).toBe(otherScriptNudge("pt"));
+    expect(await hold(CHINESE, "tudo certo?")).toBe(otherScriptNudge(null));
+    // Said in Portuguese, whatever it quotes or shows.
+    expect(await hold(`O aviso na tela diz "${CHINESE}".`)).toBe("");
+    expect(await hold(`Segue o texto:\n\`\`\`\n${CHINESE}\n\`\`\``)).toBe("");
+    expect(await hold(`O fornecedor é a 深圳市示例科技有限公司.`)).toBe("");
+    // Asked for: a translation, the language or its people by name, a text of theirs in it.
+    for (const asked of [
+      "traduz esse aviso pros nossos fornecedores",
+      "write the same note for the Chinese team",
+      "escribe un saludo en ruso para Olga",
+      "übersetze das bitte",
+      "o que quer dizer 迁移超时?",
+    ])
+      expect({ asked, held: await hold(asked.includes("ruso") ? RUSSIAN : CHINESE, asked) }).toEqual({
+        asked,
+        held: "",
+      });
+    // The agent writes in it by its instructions; nobody wrote words to tell by.
+    expect(await hold(CHINESE, ASK, { instructions: "You answer our customers in Mandarin." })).toBe("");
+    expect(await hold(CHINESE, "👍")).toBe("");
+    expect(await hold(CHINESE, ASK, { person: null })).toBe("");
+    // The person's app in that script: their short word in Latin letters says nothing.
+    await w.db.update(schema.users).set({ locale: "zh-Hans" }).where(eq(schema.users.id, w.owner.id));
+    expect(await hold(CHINESE, "ok")).toBe("");
+    await w.db.update(schema.users).set({ locale: "pt-BR" }).where(eq(schema.users.id, w.owner.id));
+    expect(await hold(CHINESE)).not.toBe("");
+    // Someone here writes in it: the reply may be for them.
+    await w.past("bia", "你好，部署好了吗？", 5);
+    expect(await hold(CHINESE)).toBe("");
+  });
+
   const turn = (over: Partial<TurnEnd> = {}): TurnEnd => ({
     state: { count: 0 },
     kind: "conversation",
@@ -182,6 +228,14 @@ describe("a run", () => {
     const told = lastReadBy(w, "rui").at(-1) ?? "";
     expect(told).toStartWith(languageNudge("pt", "people"));
     expect(told).toContain(`\n\n${PERSON_LINE}`);
+    expect(await nudges(w, "language")).toBe(1);
+  });
+
+  test("whose reply came in another script writes it again: only that one is posted", async () => {
+    const w = await world({ agents: ["rui"], script: { rui: [{ text: CHINESE }, { text: PORTUGUESE }] } });
+    await w.say(ASK);
+    await w.settle();
+    expect((await w.posts("rui")).map((p) => p.body)).toEqual([PORTUGUESE]);
     expect(await nudges(w, "language")).toBe(1);
   });
 

@@ -169,8 +169,9 @@ export interface ThreadInfo {
    */
   following: boolean;
   /**
-   * Replies I haven't read in a thread I follow (0 otherwise), at most `MAX_THREAD_UNREAD`: not mine, after my read
-   * of the thread (`markThreadRead`; reading its channel doesn't count, replies aren't shown there).
+   * Replies I haven't read in a thread I follow, else those that mention me (what its channel counts as for me), at
+   * most `MAX_THREAD_UNREAD`: not mine, after my read of the thread (`markThreadRead`; reading its channel doesn't
+   * count, replies aren't shown there).
    */
   unread: number;
   /** The thread's mission (ADR 0029), in short: details at `GET …/threads/{id}/mission`. */
@@ -1387,9 +1388,9 @@ async function queryThreads(
       )
       select l.*, l.needs_you_since is not null as needs_you, ${threadWorkRunsSql(orgId)} as work_runs,
         to_char(l.last_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at,
-        case when l.following then (select count(*)::int from (select 1 from ${messages} ur
-          where ${unreadReplySql(orgId, userId, sql`l.id`, sql`l.joined_at`)} limit ${MAX_THREAD_UNREAD}) x) else 0 end
-          as unread
+        (select count(*)::int from (select 1 from ${messages} ur
+          where ${unreadReplySql(orgId, userId, sql`l.id`, sql`l.joined_at`)}
+            and (l.following or ${userId} = any(ur.mentioned_user_ids)) limit ${MAX_THREAD_UNREAD}) x) as unread
       from listed l
       where ${stateFilter}
         ${agentFilter}
@@ -1662,12 +1663,14 @@ export const MAX_THREAD_UNREAD = 100;
  * Reply `ur` of thread `root` that this person hasn't read: not theirs, shown to people, not an agent's silent
  * sticker after its reply (ADR 0091) nor its answer to their own AI app (ADR 0071), and landed after their read of the thread, else their joining its channel
  * (`joinedAt`). Reading the channel doesn't count: its main timeline doesn't show replies. Messages moved in from the
- * channel ("Tirar do canal") aren't replies: they were read, or not, in the channel.
+ * channel ("Tirar do canal") aren't replies: they were read, or not, in the channel. Nor are a task's old comments
+ * (`moveComments`): they were read, or not, in the task, before its conversation existed.
  */
 function unreadReplySql(orgId: string, userId: string, root: SQL, joinedAt: SQL): SQL {
   return sql`ur.org_id = ${orgId}::uuid and ur.thread_id = ${root} and ur.deleted_at is null
     and (ur.author_user_id is null or ur.author_user_id <> ${userId})
     and ${threadActivitySql(sql`ur.meta`)} and not ${answersAppSql(sql`ur.meta`, userId)}
+    and ur.meta->>'movedFromIssue' is null
     and ${landedAfterSql({ createdAt: sql`ur.created_at`, id: sql`ur.id` }, sql`greatest(${joinedAt}, ${threadReadAtSql(orgId, userId, root)})`)}
     and not exists (select 1 from ${threads} mt where mt.org_id = ${orgId}::uuid and mt.root_message_id = ${root}
       and ur.id = any(mt.context_moved_message_ids))`;
@@ -1838,6 +1841,9 @@ export async function markAllThreadsRead(
 /** A task's conversation with something I haven't read (ADR 0145): replies, and of them the ones that mention me. */
 export interface UnreadTask {
   issueId: string;
+  /** What names it and opens it where the task itself isn't loaded (a board that hides it, one past its cap). */
+  number: number;
+  title: string;
   /** Replies I haven't read: every one in a conversation I follow, else only those that mention me. */
   unread: number;
   mentions: number;
@@ -1849,7 +1855,7 @@ export interface UnreadTask {
  * no joining to count from, and a mention counts until I read it there. Finished (`done`) and `canceled` tasks stay
  * out of the badge so closed work never keeps Tarefas lit up.
  */
-const unreadTaskConversationsSql = (orgId: string, userId: string) => sql`select i.id,
+const unreadTaskConversationsSql = (orgId: string, userId: string) => sql`select i.id, i.number, i.title,
     i.conversation_channel_id as channel_id, i.conversation_root_id as thread_id,
     f.following, u.n, u.m from ${schema.issues} i
   cross join lateral (select ${followsThreadSql(orgId, userId, sql`i.conversation_root_id`)} as following) f
@@ -1861,12 +1867,15 @@ const unreadTaskConversationsSql = (orgId: string, userId: string) => sql`select
   where i.org_id = ${orgId}::uuid and i.conversation_channel_id is not null and i.conversation_root_id is not null
     and i.status not in ('done', 'canceled')
     and (u.m > 0 or (f.following and u.n > 0))
-    and ${taskReaderSql(sql`i.conversation_channel_id`, sql`${userId}`)}`;
+    and ${taskReaderSql(sql`i.conversation_channel_id`, sql`${userId}`)}
+  order by i.updated_at desc, i.number desc`;
 
 export async function unreadTaskConversations(db: Database, userId: string, orgId: string): Promise<UnreadTask[]> {
   await requirePermission(db, userId, orgId, "read");
   return (await unreadTaskRows(db, userId, orgId)).map((r) => ({
     issueId: r.id,
+    number: Number(r.number),
+    title: r.title,
     unread: Number(r.following === true ? r.n : r.m),
     mentions: Number(r.m),
   }));
@@ -1875,6 +1884,8 @@ export async function unreadTaskConversations(db: Database, userId: string, orgI
 const unreadTaskRows = async (db: Database, userId: string, orgId: string) =>
   rowsOf<{
     id: string;
+    number: number | string;
+    title: string;
     channel_id: string;
     thread_id: string;
     following: boolean;

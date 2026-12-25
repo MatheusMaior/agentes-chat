@@ -296,18 +296,6 @@ html:not([data-pointer]) .brw-site button:focus-visible {
   filter: grayscale(1);
   opacity: 0.35;
 }
-/* Take control on the picture of an agent that is idle: the rest of the picture takes its own clicks. */
-.cmp-over {
-  position: absolute;
-  inset: auto 0 var(--space-6);
-  z-index: 4;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-}
-.cmp-over > * {
-  pointer-events: auto;
-}
 .brw-typer {
   flex: 1 1 320px;
   display: flex;
@@ -853,16 +841,7 @@ html:not([data-pointer]) .brw-ac__stage[tabindex]:focus-visible {
 .brw-ac__warn {
   color: var(--danger);
 }
-/* Handing back: "Deixar um recado" beside the row's title, quieter than its buttons. */
-.brw-ac__add {
-  font-size: var(--text-sm);
-}
-/* The title and the note's link one group, on one baseline, wrapping together before the buttons go under them. */
 .brw-ac__say {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: var(--space-2);
   min-width: 0;
 }
 /* The note takes the title's place, and a line of its own where the row is narrow: the buttons stay together, ending

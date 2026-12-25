@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import { Button, Icon, type IconName, Sky, Text } from "@/ui";
+import { StyleSheet, View } from "react-native";
+import { Button, Icon, type IconName, Pressable, Sky, Text } from "@/ui";
 import { AskButtons } from "../chat/asks";
 import { AgentFace } from "./Face";
 import { useColors, useDirectory } from "./hooks";

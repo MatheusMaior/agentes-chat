@@ -83,6 +83,7 @@ test("a seat in an outside meeting: a service without the route offers none, and
     token: "t",
     maxMs: 1000,
     hello: "Hi, I'm Lodi, an AI.",
+    people: true as const,
   };
   const older = service(() => new Response("no route", { status: 404 }));
   expect(await older.voice.startSeat("o", "c", seat)).toBe("off");
@@ -92,6 +93,13 @@ test("a seat in an outside meeting: a service without the route offers none, and
   const failed = await down.voice.startSeat("o", "c", seat).catch((e: unknown) => String(e));
   expect(failed).not.toContain("abc-defg-hij");
   expect(down.asked).toHaveLength(1);
+});
+
+test("a line for a meeting's chat: written, or why it wasn't", async () => {
+  const write = (status: number) =>
+    service(() => new Response("{}", { status })).voice.writeInMeeting("o", "c", "m1", "x");
+  expect([await write(202), await write(409), await write(404)]).toEqual(["written", "closed", "gone"]);
+  await expect(write(503)).rejects.toThrow();
 });
 
 test("a seat refused: each cause is told apart, and a refusal with none is a full house", async () => {
@@ -105,6 +113,7 @@ test("a seat refused: each cause is told apart, and a refusal with none is a ful
     token: "t",
     maxMs: 1000,
     hello: "Hi, I'm Lodi, an AI.",
+    people: true as const,
   };
   const said = (body: string) => service(() => new Response(body, { status: 409 })).voice.startSeat("o", "c", seat);
   for (const code of ["seats_busy", "workspace_busy", "capped", "already_there"]) {

@@ -39,7 +39,7 @@ export const isOfficePreview = (kind: PreviewKind | null | undefined): kind is O
  * media player straight from the download (in parts), never as a page; HTML as a
  * page, only in the isolated frame (no `allow-same-origin`, no network) an agent's
  * page runs in (ADR 0019); and Office files the server reads for the apps to draw
- * (ADR 0198). SVG and the rest are download-only.
+ * (ADR 0198). An SVG is none of them (`isSvgFile`); the rest are download-only.
  */
 const PREVIEW: Record<string, PreviewKind> = {
   "image/png": "image",
@@ -216,6 +216,10 @@ export const isCodeName = (name: string) => CODE_EXT.has(extensionOf(name));
 /** A Markdown file, by its name or its type: the viewers draw it as a document. */
 export const isMarkdownFile = (name: string, contentType = "") =>
   ["md", "markdown", "mdx"].includes(extensionOf(name)) || previewType(contentType) === "text/markdown";
+
+/** An SVG, by its name or its type: a picture that may carry scripts, so never a blob of the app's (`previewKind`). */
+export const isSvgFile = (name: string, contentType = "") =>
+  extensionOf(name) === "svg" || previewType(contentType) === "image/svg+xml";
 
 /** A JSON file, by its name or its type (`application/json`, `…+json`): the viewers show it formatted. */
 export const isJsonFile = (name: string, contentType = "") =>

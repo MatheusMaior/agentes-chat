@@ -9,9 +9,9 @@ import {
   type Placed,
   placeLabels,
 } from "@agenteschat/client/lib/wiki";
-import { WIKI_VIEWS, type WikiView, wikiViewOf } from "@agenteschat/client/lib/wiki-scene";
+import { WIKI_SCENES, type WikiSceneKind, type WikiView, wikiViewOf } from "@agenteschat/client/lib/wiki-scene";
 import { isZoomed, panBy, stepZoom, type ZoomView, zoomAt } from "@agenteschat/client/lib/zoom";
-import { appearanceStyle, Button, EmptyState, PageHeader, Segmented } from "@agenteschat/ui";
+import { appearanceStyle, Button, EmptyState, MenuItem, MoreMenu, PageHeader, Segmented } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -89,6 +89,9 @@ function GraphBody({
   const navigate = useNavigate();
   const shape: WikiView = mini ? "graph" : wikiViewOf(org.chatPrefs);
   const setPrefs = useSetChatPrefs(org.id);
+  // The one scene in sight beside the graph: the one drawn, else the last one drawn here; the others in the ⋯.
+  const [scene, setScene] = useState<WikiSceneKind>(shape === "graph" ? "brain" : shape);
+  const shown = shape === "graph" ? scene : shape;
   const graph = useWikiGraph(org.id, true, shape !== "graph");
   const [hover, setHover] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -277,14 +280,18 @@ function GraphBody({
     onOpen?.();
     void navigate({ to: "/org/$orgId/wiki/$slug", params: { orgId: org.id, slug } });
   };
+  const draw = (v: WikiView) => {
+    if (v !== "graph") setScene(v);
+    setPrefs.mutate({ wikiView: v });
+  };
   const views = mini ? null : (
     <>
       <Segmented
         size="sm"
         label={t("wiki.scene.views")}
         value={shape}
-        onValueChange={(v) => setPrefs.mutate({ wikiView: v })}
-        options={WIKI_VIEWS.map((v) => ({ value: v, label: t(`wiki.scene.${v}`) }))}
+        onValueChange={draw}
+        options={([shown, "graph"] as const).map((v) => ({ value: v, label: t(`wiki.scene.${v}`) }))}
       />
       <Button
         size="sm"
@@ -295,9 +302,22 @@ function GraphBody({
         aria-pressed={full}
         onClick={() => onFull?.(!full)}
       />
+      <MoreMenu label={t("wiki.scene.views")}>
+        {WIKI_SCENES.filter((v) => v !== shown).map((v) => (
+          <MenuItem key={v} icon="diagram" onSelect={() => draw(v)}>
+            {t(`wiki.scene.${v}`)}
+          </MenuItem>
+        ))}
+      </MoreMenu>
     </>
   );
-  const head = <PageHeader title={t("wiki.graph")} meta={full ? undefined : t("wiki.graphText")} actions={views} />;
+  const head = (
+    <PageHeader
+      title={t("wiki.graph")}
+      meta={full || shape !== "graph" ? undefined : t("wiki.graphText")}
+      actions={views}
+    />
+  );
   if (!mini && shape !== "graph")
     return (
       <section className="wiki-graph" aria-label={t("wiki.graph")}>

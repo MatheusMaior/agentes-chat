@@ -203,6 +203,7 @@ function AccessForm({
                 levelName={levelName}
                 rows={roleList.map((r) => ({
                   ...pick("roleIds", r.id),
+                  hint: t("channel.memberCount", { count: r.people }),
                   leading: <RoleMark color={r.color} icon={r.icon} size={24} />,
                 }))}
               />

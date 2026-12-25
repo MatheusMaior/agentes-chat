@@ -5,7 +5,18 @@ import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can as orgCan } from "@agenteschat/client/lib/permissions";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { Button, Card, EmptyState, Icon, Menu, MenuItem, SearchField, Segmented, Toolbar } from "@agenteschat/ui";
+import {
+  Button,
+  Card,
+  Disclosure,
+  EmptyState,
+  Icon,
+  Menu,
+  MenuItem,
+  SearchField,
+  Segmented,
+  Toolbar,
+} from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -19,7 +30,7 @@ import {
 } from "@/components/AccessLevels";
 import { AppStoreLink } from "@/components/app-store-context";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
-import { LoadingLine } from "@/components/Loading";
+import { ErrorState, LoadingLine } from "@/components/Loading";
 import { PersonalOf } from "@/components/OwnerScope";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -40,16 +51,16 @@ type AccessFilter = "all" | "on" | "ask";
 
 /**
  * Aplicativos: one level per connector and built-in area (the skills' own too). Saved with the save bar. What
- * the agent knows has a tab of its own (`SkillsTab`). In a personal workspace (ADR 0159 §3) it comes
- * in two parts: `basic` (its apps and mailboxes, the "Can use" tab) and `advanced` (built-in areas, databases and
- * rules, in the Advanced tab); what it knows is its Skills tab there too. Connections: the team's, then the
+ * the agent knows has a tab of its own (`SkillsTab`). In a personal workspace (ADR 0159 §3) its apps and mailboxes come
+ * first, and the built-in areas, databases and rules under one fold. Connections: the team's, then the
  * viewer's own personal ones; another person's personal one the agent holds shows, for who may take it off, with
  * only Desligar (ADR 0099 addendum).
  */
-export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced" }) {
+export function AccessTab() {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const { agent, g, viewer, draft, setLevel, can, changeOf, resources: every, accessState } = useAgentEdit();
+  const access = useAgentAccess(org.id, agent.id);
   // Every built-in area, the skills' own with them: the Skills tab has what the agent knows, not its access.
   const resources = every;
   // Other people's personal connections this agent holds, for who may take them off (`seesOthersOnAgent`).
@@ -74,7 +85,7 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
   // Its CLI's own shell and files go with "Run code", its files alone with "Files only" (ADR 0252 addendum).
   const shellNote = (r: AccessResource) =>
     r.kind === "builtin" ? runCodeNote(t, r.area, agent.brain?.kind, level(r)) : null;
-  const asksOf = (r: AccessResource) => asksAt(r, level(r)).map((x) => toolLabel(t, r, x));
+  const asksOf = (r: AccessResource) => asksAt(r, level(r), agent.approvalsLevel).map((x) => toolLabel(t, r, x));
   const needle = q.trim().toLowerCase();
   const shown = resources.filter((r) => {
     if (needle && !resourceName(t, r, items).toLowerCase().includes(needle)) return false;
@@ -169,14 +180,29 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
     for (const r of resources) if (r.kind === "connector" && !personalOf(r) && r.levels.includes(l)) setLevel(r.id, l);
   };
   // It holds the viewer's own connections too: not "da <org>" (a personal workspace's own words stay).
-  const connectorsTitle = isPersonal(org) ? t("agentPage.access.connectorsPersonal") : t("connectors.title");
+  const personal = isPersonal(org);
+  const connectorsTitle = personal ? t("agentPage.access.connectorsPersonal") : t("connectors.title");
   useFocusHome("ac-connectors-card", ["ac-connectors"]);
-  const basic = part !== "advanced";
-  const advanced = part !== "basic";
+  const tools = (
+    <>
+      <DatabaseAccessCard />
+      <Card as="section" className="agp-card" aria-labelledby="ac-builtin">
+        <CardHead id="ac-builtin" icon="agent" title={t("agentPage.access.builtin")} />
+        {builtins.length ? (
+          <ul className="level-list" aria-label={t("access.kind.builtin")}>
+            {builtins.map(row)}
+          </ul>
+        ) : (
+          empty
+        )}
+      </Card>
+      {!needle && filter === "all" && ownsOrManages(viewer) && <ToolServersCard agent={agent} />}
+    </>
+  );
   return (
     <>
-      {basic && <ReadOnlyNote field="levels" />}
-      {part === "all" && (
+      <ReadOnlyNote field="levels" />
+      {!personal && (
         <Toolbar
           size="sm"
           search={
@@ -213,77 +239,75 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
             </Card>
           ) : accessState === "unavailable" ? (
             <Card className="agp-card">
-              <span className="muted">{t("access.unavailable")}</span>
+              <ErrorState error={access.error} onRetry={() => void access.refetch()} />
             </Card>
           ) : (
             <>
-              {basic && (
-                <Card as="section" id="ac-connectors-card" className="agp-card" aria-labelledby="ac-connectors">
-                  <CardHead
-                    id="ac-connectors"
-                    icon="plug"
-                    title={connectorsTitle}
-                    hint={
-                      advanced
-                        ? { name: t("common.about", { label: connectorsTitle }), text: t("agentPage.access.fineTune") }
-                        : undefined
-                    }
-                    // Every connector at once: a quiet action ending on the rows' own edge.
-                    action={
-                      editable &&
-                      !noConnectors && (
-                        <Menu
-                          label={t("agentPage.access.setAll")}
-                          trigger={<Button variant="link">{t("agentPage.access.setAll")}</Button>}
-                        >
-                          {LEVELS.map((l) => (
-                            <MenuItem key={l} onSelect={() => allConnectors(l)}>
-                              {t(`access.level.${l}`)}
-                            </MenuItem>
-                          ))}
-                        </Menu>
-                      )
-                    }
-                  />
-                  {noConnectors ? (
-                    <NoConnectors look={lookOf(agent) ?? true} />
-                  ) : connectors.length + theirsShown.length ? (
-                    <ul className="level-list" aria-label={t("access.kind.connectors")}>
-                      {connectors.map(row)}
-                      <OthersPersonalRows agent={agent} rows={theirsShown} />
-                    </ul>
-                  ) : (
-                    empty
-                  )}
-                  {viewer === "admin" && !needle && !noConnectors && (
-                    <AppStoreLink className="newag__addrow ac-iconline">
-                      <Icon name="plug" />
-                      {t("connectors.add")}
-                    </AppStoreLink>
-                  )}
-                </Card>
+              <Card as="section" id="ac-connectors-card" className="agp-card" aria-labelledby="ac-connectors">
+                <CardHead
+                  id="ac-connectors"
+                  icon="plug"
+                  title={connectorsTitle}
+                  hint={
+                    !personal
+                      ? { name: t("common.about", { label: connectorsTitle }), text: t("agentPage.access.fineTune") }
+                      : undefined
+                  }
+                  // Every connector at once: a quiet action ending on the rows' own edge.
+                  action={
+                    editable &&
+                    !noConnectors && (
+                      <Menu
+                        label={t("agentPage.access.setAll")}
+                        trigger={<Button variant="link">{t("agentPage.access.setAll")}</Button>}
+                      >
+                        {LEVELS.map((l) => (
+                          <MenuItem key={l} onSelect={() => allConnectors(l)}>
+                            {t(`access.level.${l}`)}
+                          </MenuItem>
+                        ))}
+                      </Menu>
+                    )
+                  }
+                />
+                {noConnectors ? (
+                  <NoConnectors look={lookOf(agent) ?? true} />
+                ) : connectors.length + theirsShown.length ? (
+                  <ul className="level-list" aria-label={t("access.kind.connectors")}>
+                    {connectors.map(row)}
+                    <OthersPersonalRows agent={agent} rows={theirsShown} />
+                  </ul>
+                ) : (
+                  empty
+                )}
+                {viewer === "admin" && !needle && !noConnectors && (
+                  <AppStoreLink className="newag__addrow ac-iconline">
+                    <Icon name="plug" />
+                    {t("connectors.add")}
+                  </AppStoreLink>
+                )}
+              </Card>
+              <MailAccessCard />
+              {personal ? (
+                // Open on an unsaved change in there: the save bar leads to it.
+                <Disclosure
+                  summary={t("agentPage.advanced.tools")}
+                  defaultOpen={builtins.some((r) => changeOf(`levels:${r.id}`))}
+                >
+                  <div className="agp-col">
+                    {tools}
+                    <ApprovalRulesCard />
+                  </div>
+                </Disclosure>
+              ) : (
+                tools
               )}
-              {basic && <MailAccessCard />}
-              {advanced && <DatabaseAccessCard />}
-              {advanced && (
-                <Card as="section" className="agp-card" aria-labelledby="ac-builtin">
-                  <CardHead id="ac-builtin" icon="agent" title={t("agentPage.access.builtin")} />
-                  {builtins.length ? (
-                    <ul className="level-list" aria-label={t("access.kind.builtin")}>
-                      {builtins.map(row)}
-                    </ul>
-                  ) : (
-                    empty
-                  )}
-                </Card>
-              )}
-              {advanced && !needle && filter === "all" && ownsOrManages(viewer) && <ToolServersCard agent={agent} />}
             </>
           )}
         </div>
         <div className="agp-col">
-          {basic && <ApprovalsLevelCard />}
-          {advanced && <ApprovalRulesCard />}
+          <ApprovalsLevelCard />
+          {!personal && <ApprovalRulesCard />}
         </div>
       </div>
     </>

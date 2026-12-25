@@ -220,7 +220,7 @@ export function createApprovalRequestToolSource(): ToolSource {
           minLength: 1,
           maxLength: 2000,
           description:
-            "Exactly what you will do once approved (the query, the amount, the recipient): the approval covers that and nothing else.",
+            "Exactly what you will do once approved (the query, the amount, the recipient): the approval covers that and nothing else. To approve a text (a message, a post, a page), paste it whole, or a link to it when it doesn't fit: the approvers see only what is here.",
         },
         role: {
           type: "string",

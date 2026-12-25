@@ -1,5 +1,6 @@
 import { PERMISSION_TOOL, type PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, inArray, isNull, or, schema, sql } from "@agenteschat/db";
+import { localeInfo } from "@agenteschat/i18n/locale";
 import type { ModelMessage, SystemBlock } from "@agenteschat/providers";
 import { getAgentCached } from "./agents";
 import { unreachableWhy } from "./audience";
@@ -17,12 +18,13 @@ import {
   MISSION_ASK_NUDGE,
   type RunReturn,
 } from "./follow-through";
-import { cutText, cutTextEnd, writtenLanguage } from "./format";
+import { cutText, cutTextEnd, hasOtherScript, mostlyOtherScript, writtenLanguage } from "./format";
 import { type Judge, JudgeBudgetError, type JudgeQuestion } from "./judge";
 import { isSelfWake, type NoticeKind, selfWakeSql } from "./notices";
 import { notifyRunFailed } from "./notification-producers";
 import { isPlatformCapError } from "./platform-cap";
 import { ANSWER_NUDGE } from "./reply-policy";
+import { personLocale } from "./requester";
 import { isMailRoomKey } from "./routine-brief";
 import { deliverNoticeToRun } from "./run-resume";
 import type { AgentRun } from "./runs";
@@ -503,19 +505,73 @@ export function languageNudge(language: string, from: "people" | "instructions")
   return `Not posted yet: nobody has seen your reply above. It is in English, but ${theirs}: write it again whole in ${name}, with ids, code, names and quotes as they are. If they asked for English, or your instructions say to write in it, end your turn without any text and it is posted as it is.`;
 }
 
+/** What a run reads, once, when its reply is mostly in a script the person doesn't write in (`otherScriptHold`). */
+export const otherScriptNudge = (language: string | null) => {
+  const theirs = language ? (LANGUAGE_NAMES.of(language) ?? language) : null;
+  return `Not posted yet: nobody has seen your reply above. It is in a language the person doesn't write in here: write it again whole in ${theirs ?? "the language they write in"}, with ids, code, names and quotes as they are. If they asked for the language it is in, or a rule of theirs or your instructions say to write in it, end your turn without any text and it is posted as it is.`;
+};
+
+/**
+ * Words that may ask for a text in another script: a translation or a transcription, or a language, its people or its
+ * country, by the stems they share in the languages people write here.
+ */
+const ASKS_OTHER_SCRIPT =
+  /(?<!\p{L})(?:transl|tradu[cçtz]|übersetz|uebersetz|vertaal|t[łl]umacz|przet[łl]umacz|[çc]evir|terjemah|transcr|trascr|transkr|ocr|chin|cin[ae]s|çin|mandari|canton|kanton|jap|giapp|core[ai]|coré|kore|russ|rus[aoiyç]|rosyj|ukra|ucra|bulgar|búlgar|serb|sérv|cyril|cirill?|kyril|[aá]rab|persa|persia|persan|persisch|farsi|hebr|ibran|hind|bengal|urdu|gr[eè][cg]|gree[ck]|griech|yunan|thai|tail[aâ]n|kanji|hangul|pinyin)/iu;
+
+/**
+ * The nudge for a reply mostly in another script than Latin, to a person who writes only in Latin letters, "" for any
+ * other: nobody in the conversation wrote in another script lately, the person's app isn't in one, and neither what
+ * they wrote nor the agent's instructions name a translation or such a language.
+ * ponytail: only that way round, and only a turn a person started: a reply in Latin letters to someone who doesn't write
+ * in them may be a name or a code they asked for.
+ */
+async function otherScriptHold(
+  db: Database,
+  run: { orgId: string; channelId: string },
+  input: { reply: string; request: string; person: { id: string; text: string } | null; instructions: string },
+): Promise<string> {
+  const { person } = input;
+  if (!person || !mostlyOtherScript(input.reply)) return "";
+  const m = schema.messages;
+  const rows = await db
+    .select({ body: m.body, userId: m.authorUserId, meta: m.meta })
+    .from(m)
+    .where(
+      and(
+        eq(m.orgId, run.orgId),
+        eq(m.channelId, run.channelId),
+        eq(m.authorType, "person"),
+        isNull(m.deletedAt),
+        sql`${m.createdAt} > now() - interval '30 days'`,
+      ),
+    )
+    .orderBy(desc(m.createdAt))
+    .limit(20);
+  const said = [input.request, person.text, ...rows.map((r) => r.body)].join("\n");
+  if (hasOtherScript(said) || !/\p{L}/u.test(person.text)) return "";
+  if (ASKS_OTHER_SCRIPT.test(said) || hasOtherScript(input.instructions) || ASKS_OTHER_SCRIPT.test(input.instructions))
+    return "";
+  if (localeInfo(await personLocale(db, person.id)).script !== "latin") return "";
+  const theirs = rows.filter((r) => r.userId === person.id && !isConfidential(r.meta)).map((r) => r.body);
+  return otherScriptNudge(writtenLanguage(person.text) ?? writtenLanguage(theirs.join("\n")));
+}
+
 /**
  * The nudge for a reply that slipped into English (`languageNudge`), "" for one that didn't: it reads clearly as
  * English (`writtenLanguage`), and what people need reads clearly as another language. That is the person's own message
  * that started the run, else the latest messages people wrote in this conversation (only theirs on their turn), else,
  * when nobody wrote here yet, the agent's instructions. Never when the request names English.
- * ponytail: only a reply in English is checked, the slip that what a run reads (its prompt, nudges, most tool output)
- * makes; a reply in another language than the people's rests on the prompt.
+ * A reply in another script than the person's has its own check (`otherScriptHold`).
+ * ponytail: any other reply in another language than the people's rests on the prompt; English is the slip that what a
+ * run reads (its prompt, nudges, most tool output) makes.
  */
 export async function languageHold(
   db: Database,
   run: { orgId: string; channelId: string },
   input: { reply: string; request: string; person: { id: string; text: string } | null; instructions: string },
 ): Promise<string> {
+  const slipped = await otherScriptHold(db, run, input);
+  if (slipped) return slipped;
   if (writtenLanguage(input.reply) !== "en" || NAMES_ENGLISH.test(input.request)) return "";
   const own = input.person && writtenLanguage(input.person.text);
   if (own) return own === "en" ? "" : languageNudge(own, "people");
@@ -857,7 +913,7 @@ export function callLine(name: string, input: unknown, result?: { content: strin
     : [];
   const arg = ["query", "url", "command", "q", "prompt", "question", "message", "text", "path", "name"]
     .map((k) => i[k])
-    .concat(asked.join(" / "))
+    .concat(asked.join(" / "), Array.isArray(i.urls) ? i.urls.join(" ") : "")
     .find((v): v is string => typeof v === "string" && v.trim() !== "");
   const outcome = !result ? "" : ` → ${result.isError ? "failed: " : ""}${oneLineCut(result.content, 90) || "(empty)"}`;
   return `${name}${arg ? `(${oneLineCut(arg, 80)})` : ""}${outcome}`;
@@ -1282,7 +1338,8 @@ export async function reportRunFailure(
   deps: { db: Database; pubsub?: PubSub },
   run: AgentRun,
   reason: string,
-  cause?: { code?: string; plan?: string },
+  /** `posted`: how it ended is a message there already, which reaches the person behind the run on its own. */
+  cause?: { code?: string; plan?: string; posted?: boolean },
 ) {
   if (run.background || UNREPORTED.has(reason)) return;
   try {
@@ -1292,8 +1349,9 @@ export async function reportRunFailure(
     // A hand-off's run in the agents' DM: no person can open that DM, and its failure already reaches the asker
     // and the hand-off's line where the work came from (`onConsultedRunFinished`).
     if (isAgentOnlyDm(channel) && (await handedOffRun(deps.db, run))) return;
-    const person = accountablePerson(await runAuthority(deps.db, run));
-    await notifyRunFailed(deps, run, person, reason, cause);
+    const authority = await runAuthority(deps.db, run);
+    if (!cause?.posted || !authority.personId)
+      await notifyRunFailed(deps, run, accountablePerson(authority), reason, cause);
     if (isAgentOnlyDm(channel)) return;
     const [trigger] = await deps.db
       .select({ agentId: schema.messages.authorAgentId, runId: schema.messages.agentRunId })

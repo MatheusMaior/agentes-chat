@@ -29,6 +29,17 @@ const adaDeleted = () => {
   return state;
 };
 
+/** One of an archived agent's choices, behind its "…" (Radix opens it by keyboard here). */
+const archivedAction = async (card: HTMLElement, action: string) => {
+  const more = within(card).getByRole("button", { name: "Opções de New agent" });
+  await act(async () => {
+    fireEvent.keyDown(more, { key: "Enter" });
+    fireEvent.keyUp(more, { key: "Enter" });
+  });
+  await settle(2);
+  await click(screen().getByRole("menuitem", { name: action }));
+};
+
 describe("deleting an agent (ADR 0082)", () => {
   test("Zona de perigo: what goes and what stays, the name typed to confirm, then the workspace", async () => {
     const { state, router } = await go(`agents/${ADA_ID}?tab=settings&sec=danger`);
@@ -114,7 +125,10 @@ describe("deleting an agent (ADR 0082)", () => {
     await go("team", state);
     const card = screen().getByRole("heading", { name: "Arquivados" }).closest(".team-archived") as HTMLElement;
     expect(card.textContent).toContain("New agent");
-    await click(within(card).getByRole("button", { name: "Apagar o New agent" }));
+    // Closed at first, its count on its heading: who archived one sees it gone.
+    expect(card.querySelector("details")?.open).toBe(false);
+    expect(card.querySelector("summary")?.textContent).toBe("Arquivados1");
+    await archivedAction(card, "Apagar");
     const dialog = screen().getByRole("dialog", { name: "Apagar o New agent de vez?" });
     await type(within(dialog).getByRole("textbox", { name: "Digite New agent para confirmar" }), "new agent");
     await click(within(dialog).getByRole("button", { name: "Apagar" }));
@@ -128,7 +142,7 @@ describe("deleting an agent (ADR 0082)", () => {
     state.former = [{ id: "agent-old", name: "New agent", role: "", appearance: null, deleted: false }];
     await go("team", state);
     const card = screen().getByRole("heading", { name: "Arquivados" }).closest(".team-archived") as HTMLElement;
-    await click(within(card).getByRole("button", { name: "Restaurar o New agent" }));
+    await archivedAction(card, "Restaurar");
     await settle(6);
     expect(state.calls.find((c) => c.method === "agents.unarchive")?.args).toEqual([ORG_ID, "agent-old"]);
     expect(document.body.textContent).toContain("O New agent voltou para o time.");

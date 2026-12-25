@@ -12,6 +12,20 @@ import {
   moveAgentToGroup,
   updateAgentGroup,
 } from "../agent-groups";
+import {
+  AGENT_EMAIL_FILTERS,
+  AGENT_EMAIL_WRITERS,
+  type AgentEmailInput,
+  type AgentEmailItem,
+  type AgentEmailThread,
+  type AgentEmailWriters,
+  agentEmails,
+  EMAIL_WRITER_RULES_MAX,
+  getAgentEmail,
+  listAgentEmail,
+  readAgentEmailThread,
+  updateAgentEmail,
+} from "../agent-mail/views";
 import { createProposedAgent, denyAgentProposal } from "../agent-proposals";
 import { applyAgentSetup } from "../agent-setup";
 import {
@@ -33,10 +47,12 @@ import {
   audienceMailLoss,
   editorsOf,
   hidesAgentPage,
+  listsAgentTo,
   seesAgentDetails,
   setAgentAudience,
 } from "../audience";
 import { recordAudit } from "../audit";
+import { UUID } from "../authority";
 import { autonomySettings } from "../autonomy-settings";
 import { BRAIN_KINDS, getAgentBrain, setAgentBrain } from "../brain-settings";
 import { setAgentBrowserProfile } from "../browser/profiles";
@@ -74,7 +90,7 @@ import { TEAM_TEMPLATES, useTeamTemplate } from "../team-templates";
 import { canViewCost } from "../usage";
 import { cancelUsageQueue } from "../usage-queue";
 import type { AppPrincipal } from "./grants";
-import { type AppsToolDeps, AppToolError, cleanUntrusted, page, type RegisterTool } from "./tools";
+import { type AppsToolDeps, AppToolError, CONVERSATION_BUDGET, cleanUntrusted, page, type RegisterTool } from "./tools";
 import { appsUrls } from "./urls";
 import {
   AGENT_REF,
@@ -130,6 +146,9 @@ const SETTINGS = {
   editor_user_ids: list(text(200), 500).optional(),
   editor_role_ids: IDS.optional(),
   channel_ids: IDS.optional(),
+  email: z.boolean().optional(),
+  email_writers: z.enum(AGENT_EMAIL_WRITERS).optional(),
+  email_writer_list: list(text(320), EMAIL_WRITER_RULES_MAX).optional(),
 };
 /** What `update_agent` changes beyond `SETTINGS`, which `create_agent` takes too, so nothing needs a second call. */
 const EXTRAS = {
@@ -232,6 +251,11 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
       return s.id;
     });
   };
+  /** Whether its own address is on and who may write to it, in the caller's transaction. */
+  const setEmail = async (db: Database, agentId: string, args: EmailArgs) => {
+    const input = emailOf(args);
+    if (Object.keys(input).length > 0) await updateAgentEmail(db, p.userId, p.orgId, agentId, input);
+  };
   /** Its skills, learning on its own and brain, as its page sets them, in the caller's transaction. */
   const setExtras = async (
     db: Database,
@@ -265,11 +289,12 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
       scope: "read",
       title: "Read an agent's settings",
       description:
-        "An agent's settings as its page shows them to this person; instructions, with the instructions_version update_agent_instructions checks, to who sees its details. memory: true adds its memory.",
+        "An agent's settings as its page shows them to this person; instructions, with the instructions_version update_agent_instructions checks, to who sees its details. memory: true adds its memory. email: all, waiting, held or thread id.",
       input: z
         .object({
           agent: AGENT_REF,
           memory: z.boolean().optional(),
+          email: text(64, 1).optional(),
           limit: int(1, 50).optional(),
           cursor: text(200).optional(),
         })
@@ -288,25 +313,63 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
         canViewCost(deps.db, p.userId, p.orgId),
       ]);
       if (hidesAgentPage(a, p.userId, viewer)) throw new NotFoundError("Agent not found");
+      // Asked for by itself, and refused as its route refuses it.
+      const filter = AGENT_EMAIL_FILTERS.find((f) => f === args.email);
+      if (args.email !== undefined && !filter) {
+        if (!UUID.test(args.email)) throw new ValidationError("email is all, waiting, held or a thread's id");
+        const thread = await readAgentEmailThread(deps.db, p.userId, p.orgId, id, args.email);
+        return { id: a.id, name: a.name, ...emailThreadOut(thread, args.cursor, args.limit) };
+      }
+      if (filter) {
+        const { threads, counts, nextCursor, notice } = await listAgentEmail(deps.db, p.userId, p.orgId, id, {
+          filter,
+          limit: args.limit,
+          cursor: args.cursor,
+        });
+        return {
+          id: a.id,
+          name: a.name,
+          emails: threads.map(emailLineOut),
+          counts,
+          notice,
+          next_cursor: nextCursor,
+        };
+      }
       const details = seesAgentDetails(a, p.userId, viewer);
       const hub = deps.services?.cards.hub ?? undefined;
       // How it works: the parts the app's page hides from whoever doesn't see its details (`agentDetailsGate`).
       const ofDetails = <T>(read: () => Promise<T>) => (details ? orNull(read()) : null);
-      const [access, scopes, rules, brain, mail, skills, repos, merges, browser, groups, plugins, secrets] =
-        await Promise.all([
-          ofDetails(() => getAgentAccess(deps.db, p.userId, p.orgId, id)),
-          ofDetails(() => agentScopesFor(deps.db, p.userId, p.orgId, id)),
-          ofDetails(() => listApprovalRules(deps.db, p.userId, p.orgId, id)),
-          orNull(getAgentBrain({ db: deps.db }, p.userId, p.orgId, id, "mine")),
-          ofDetails(() => getAgentMail(deps.db, p.userId, p.orgId, id)),
-          ofDetails(() => agentSkillList(deps.db, p.userId, p.orgId, id)),
-          ofDetails(() => getAgentRepositories(deps.db, p.userId, p.orgId, id)),
-          ofDetails(() => getAgentMergeRepositories(deps.db, p.userId, p.orgId, id)),
-          ofDetails(() => getAgentBrowser(deps.db, hub, p.userId, p.orgId, id)),
-          orNull(listAgentGroups(deps.db, p.userId, p.orgId)),
-          ofDetails(() => listPlugins({ db: deps.db }, p.userId, p.orgId, id)),
-          ofDetails(() => listAgentSecrets(deps.db, p.userId, p.orgId, id)),
-        ]);
+      const [
+        access,
+        scopes,
+        rules,
+        brain,
+        mail,
+        skills,
+        repos,
+        merges,
+        browser,
+        groups,
+        plugins,
+        secrets,
+        email,
+        addresses,
+      ] = await Promise.all([
+        ofDetails(() => getAgentAccess(deps.db, p.userId, p.orgId, id)),
+        ofDetails(() => agentScopesFor(deps.db, p.userId, p.orgId, id)),
+        ofDetails(() => listApprovalRules(deps.db, p.userId, p.orgId, id)),
+        orNull(getAgentBrain({ db: deps.db }, p.userId, p.orgId, id, "mine")),
+        ofDetails(() => getAgentMail(deps.db, p.userId, p.orgId, id)),
+        ofDetails(() => agentSkillList(deps.db, p.userId, p.orgId, id)),
+        ofDetails(() => getAgentRepositories(deps.db, p.userId, p.orgId, id)),
+        ofDetails(() => getAgentMergeRepositories(deps.db, p.userId, p.orgId, id)),
+        ofDetails(() => getAgentBrowser(deps.db, hub, p.userId, p.orgId, id)),
+        orNull(listAgentGroups(deps.db, p.userId, p.orgId)),
+        ofDetails(() => listPlugins({ db: deps.db }, p.userId, p.orgId, id)),
+        ofDetails(() => listAgentSecrets(deps.db, p.userId, p.orgId, id)),
+        orNull(getAgentEmail(deps.db, p.userId, p.orgId, id)),
+        agentEmails(deps.db, p.orgId, id),
+      ]);
       const memory =
         args.memory && details
           ? page(
@@ -355,6 +418,16 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
         repositories: repos,
         merge_repositories: merges,
         mailboxes: mail,
+        email: email
+          ? {
+              address: email.address,
+              state: email.state,
+              writers: email.writers,
+              writer_list: email.writerRules,
+            }
+          : listsAgentTo(a, p.userId, viewer)
+            ? (addresses.get(a.id) ?? null)
+            : null,
         browser,
         plugins,
         secrets: secrets?.map((s) => ({ name: s.name })) ?? null,
@@ -427,6 +500,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
             ...settingsOf(brain ? { ...args, model: undefined } : args),
             ...(args.media_replies !== undefined ? { mediaReplies: args.media_replies } : {}),
             ...(args.brakes ? { autonomyBrakes: brakesOf(args.brakes) } : {}),
+            ...(args.email !== undefined ? { email: args.email } : {}),
             // Who talks to it is set in its insert: never answering everyone for a moment, as a second call would.
             ...(args.audience || args.audience_user_ids || args.audience_role_ids
               ? { audience: audienceOf(args, null) }
@@ -462,6 +536,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
             { pubsub: deps.pubsub },
           );
         await setExtras(db, made.id, args);
+        await setEmail(db, made.id, { ...args, email: undefined });
         return made;
       });
       if (brain) await publishAgentsChanged(deps.pubsub, p.orgId);
@@ -577,6 +652,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
         ...(skills.length ? ["skills"] : []),
         ...(args.learns_skills !== undefined ? ["learns_skills"] : []),
         ...(brain ? ["brain"] : []),
+        ...(Object.keys(emailOf(args)).length > 0 ? ["email"] : []),
       ];
       if (changed.length === 0) throw new ValidationError("Nothing to change: give one of the agent's settings.");
       // Letting more people talk to it takes away mailboxes others gave it: the app asks first, and so does this.
@@ -622,9 +698,10 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
             },
           );
         await setExtras(db, agent.id, args);
+        await setEmail(db, agent.id, args);
         return out;
       });
-      if (brain) await publishAgentsChanged(deps.pubsub, p.orgId);
+      if (brain || args.email !== undefined) await publishAgentsChanged(deps.pubsub, p.orgId);
       if (updated.machineId || brain) await publishMachineAgentsChanged(deps.pubsub, p.orgId);
       await updatedAudit(agent.id, changed);
       return { ...agentOut(updated, true), changed };
@@ -1112,6 +1189,69 @@ const settingsOf = (s: Settings) => ({
     ? { monthlyBudgetNanoUsd: s.monthly_budget_usd === null ? null : usdToNanoUsd(s.monthly_budget_usd) }
     : {}),
 });
+
+type EmailArgs = { email?: boolean; email_writers?: AgentEmailWriters; email_writer_list?: string[] };
+const emailOf = (s: EmailArgs): AgentEmailInput => ({
+  ...(s.email !== undefined ? { enabled: s.email } : {}),
+  ...(s.email_writers !== undefined ? { writers: s.email_writers } : {}),
+  ...(s.email_writer_list !== undefined ? { writerRules: s.email_writer_list } : {}),
+});
+
+/** What strangers wrote (names, subjects, texts, file names) is only ever inside `untrusted_text`. */
+const emailLineOut = ({ id, at, lastIsOurs, files, state, reason, ...t }: AgentEmailThread) => ({
+  id,
+  at,
+  last_is_ours: lastIsOurs,
+  files,
+  state,
+  reason,
+  untrusted_text: cleanUntrusted(
+    [`With: ${t.name ? `${t.name} <${t.address}>` : t.address}`, `Subject: ${t.subject}`, t.snippet].join("\n"),
+    1_000,
+  ).text,
+});
+/** One page of a conversation: its newest emails, as many as the answer's size holds; `next_cursor`: the ones before. */
+function emailThreadOut(
+  { id, subject, items }: Awaited<ReturnType<typeof readAgentEmailThread>>,
+  cursor: string | undefined,
+  limit: number | undefined,
+) {
+  const key = `email:${id}`;
+  const newest = [...items].reverse();
+  const asked = page(newest, cursor, limit, key).slice.map((i) => emailOut(i, subject));
+  // The newest one always fits: an email is cut shorter than the budget.
+  let fit = 0;
+  for (let left = CONVERSATION_BUDGET; fit < asked.length; fit++) {
+    left -= asked[fit]?.untrusted_text.length ?? 0;
+    if (left < 0) break;
+  }
+  const { next_cursor } = page(newest, cursor, fit || limit, key);
+  return { email_thread: { id, items: asked.slice(0, fit).reverse() }, next_cursor };
+}
+function emailOut(i: AgentEmailItem, subject: string) {
+  const { text, truncated } = cleanUntrusted(
+    [
+      `From: ${i.fromName ? `${i.fromName} <${i.fromAddress}>` : i.fromAddress}`,
+      `To: ${i.to.join(", ")}`,
+      ...(i.cc.length ? [`Cc: ${i.cc.join(", ")}`] : []),
+      `Subject: ${subject}`,
+      ...i.attachments.map((f) => `Attachment: ${f.name} (${f.size} bytes)`),
+      "",
+      i.text ?? "(held: not shown)",
+    ].join("\n"),
+    20_000,
+  );
+  return {
+    id: i.id,
+    direction: i.direction,
+    at: i.at,
+    state: i.state,
+    reason: i.reason,
+    sent_by: i.sentBy === null || i.sentBy === "itself" ? i.sentBy : i.sentBy.userId,
+    untrusted_text: text,
+    truncated,
+  };
+}
 
 const audienceOf = (
   s: {

@@ -25,18 +25,9 @@ import {
 import { useTranslation } from "react-i18next";
 import { Platform, type ScrollEvent, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { type AnyHref, withPath } from "@/features/dock/logic";
-import {
-  afterSheets,
-  leaveSectionSheet,
-  openSectionLink,
-  placeNow,
-  type SheetOpen,
-  sectionSheetUp,
-} from "@/features/dock/sheets";
-import { isStill, landsOnRoot, STILL_PARAM, withConversationUnder } from "@/features/links/landing";
-import { leaveHeldScreens } from "@/features/shared/hold-screen";
-import { androidStackProps, needsHeaderBlur, pushOnce } from "@/lib/nav";
+import { isStill, landsOnRoot, overTabs, STILL_PARAM, withConversationUnder } from "@/features/links/landing";
+import { goesTo } from "@/features/links/place-asked";
+import { androidStackProps, needsHeaderBlur, pushAnimation, pushOnce } from "@/lib/nav";
 import { withAlpha } from "./palette";
 import { useTheme } from "./theme";
 
@@ -61,66 +52,30 @@ export function barTitleStyle(color: string): NativeStackNavigationOptions["head
   return ANDROID ? { color, fontFamily: "sans-serif", fontWeight: "400", fontSize: 22 } : { color };
 }
 
-const push = pushOnce((...args: Parameters<typeof expoRouter.push>) => expoRouter.push(...args));
+/** One of the router's ways to a screen, which says so when the screen is a place (`onPlaceAsked`). */
+const going =
+  <A extends [href: Href, ...rest: unknown[]]>(go: (...args: A) => void) =>
+  (...args: A) => {
+    goesTo(args[0] as string | { pathname?: string });
+    go(...args);
+  };
 
-/** The ways to follow a link that the app places itself (`follow`). */
-type Follow = "push" | "navigate" | "replace" | "dismissTo";
-type FollowOptions = Parameters<typeof expoRouter.push>[1];
-
-/** A section's sheet opened in place of its hidden tab (`openSectionLink`), each push once per tap. */
-const sheetRouter: SheetOpen = {
-  push: (href) => push(href as Href),
-  navigate: (href) => expoRouter.navigate(href as Href),
-  dismissTo: (href) => expoRouter.dismissTo(href as Href),
+const WAYS = {
+  push: pushOnce(going((...args: Parameters<typeof expoRouter.push>) => expoRouter.push(...args))),
+  navigate: going((...args: Parameters<typeof expoRouter.navigate>) => expoRouter.navigate(...args)),
+  replace: going((...args: Parameters<typeof expoRouter.replace>) => expoRouter.replace(...args)),
+  dismissTo: going((...args: Parameters<typeof expoRouter.dismissTo>) => expoRouter.dismissTo(...args)),
 };
-
-/**
- * A link followed where it lives on this phone now (`placeNow`, the iPhone's toolbar and its section sheets,
- * `features/dock`): while a section sheet is up, a conversation (the app's main place, where the lightbox presents)
- * opens on the screens under it, named with their group, and the sheet closes as it opens (TrueSheet's navigator goes
- * back to its base route and hands it the screen), a link to the conversation in front there too; a tab's root closes
- * the sheet and is followed from the screens under it once the sheet is gone, and so is a conversation over another
- * one in front there (a thread of it included), pushed: in one action only TrueSheet's navigator gets the link's push,
- * and the conversation in front took the new one's params in its place; on the docked iPhone a section's tab root
- * opens its sheet, its tab being hidden; anything else as expo-router places it (inside a sheet, in the sheet's copy of
- * the screens). What closes the sheet asks first about what in it isn't saved (`leaveSectionSheet`).
- */
-function follow(how: Follow, href: Href, options?: FollowOptions) {
-  const place = placeNow(href as AnyHref);
-  if (place.kind === "sheet") return openSectionLink(href as AnyHref, place.section, how, sheetRouter);
-  if (place.kind === "leave") {
-    // A conversation is pushed whatever the link asked: any other way takes the place of the conversation in front (its
-    // route has no id of its own), and what the link would replace was in the sheet, gone with it.
-    const then = place.push ? "push" : how;
-    leaveSectionSheet((close) => {
-      afterSheets(() => FOLLOW[then](href, options));
-      close();
-    });
-    return;
-  }
-  const open = (to: Href) => (how === "push" ? push(to, options) : expoRouter[how](to, options));
-  if (place.kind === "base") leaveSectionSheet(() => open(withPath(href as AnyHref, place.path) as Href));
-  else open(href);
-}
-
-const FOLLOW: Record<Follow, (href: Href, options?: FollowOptions) => void> = {
-  push: (href, options) => follow("push", href, options),
-  navigate: (href, options) => follow("navigate", href, options),
-  replace: (href, options) => follow("replace", href, options),
-  dismissTo: (href, options) => follow("dismissTo", href, options),
-};
-
-const isFollow = (key: string | symbol): key is Follow =>
-  key === "push" || key === "navigate" || key === "replace" || key === "dismissTo";
 
 /**
  * The app's router: expo-router's, whose screens a quick double tap would push twice (its stack only folds a push of a
- * screen marked `singular`), pushing each screen once per tap (`pushOnce`), and following each link where it lives on
- * this phone (`follow`: the iPhone's section sheets). expo-router binds its methods after the first render, so each is
- * read when called. Every screen imports this one, never expo-router's.
+ * screen marked `singular`), pushing each screen once per tap (`pushOnce`) and saying when a place is asked for
+ * (`onPlaceAsked`). expo-router binds its methods after the first render, so each is read when called. Every screen
+ * imports this one, never expo-router's.
  */
 export const router: typeof expoRouter = new Proxy(expoRouter, {
-  get: (target, key, receiver) => (isFollow(key) ? FOLLOW[key] : Reflect.get(target, key, receiver)),
+  get: (target, key, receiver) =>
+    Object.hasOwn(WAYS, key) ? WAYS[key as keyof typeof WAYS] : Reflect.get(target, key, receiver),
 });
 
 /** A piece of the native header that changes with the screen (actions, a custom title). */
@@ -282,8 +237,7 @@ export function usePushedOptions(): NativeStackNavigationOptions {
       headerTitleStyle: barTitleStyle(colors.ink),
       headerTintColor: colors.ink,
       gestureEnabled: true,
-      // From the right on both platforms (Android's default rises from below); a cross-fade with less motion.
-      animation: reducedMotion ? "fade" : "slide_from_right",
+      animation: pushAnimation(Platform.OS, reducedMotion),
       contentStyle: { backgroundColor: colors.bg, ...side },
     }),
     [colors, backTitle, reducedMotion, side],
@@ -326,21 +280,6 @@ export function closeToHome(): boolean {
   }
 }
 
-/**
- * Runs `go`, which puts another workspace on screen, once what is open here may go: each screen with something not saved
- * asks first, and one that stays drops `go`, this workspace still on screen. A section's sheet is gone by then:
- * `closeToHome` waits for one still up, and would then close what `go` opened too.
- */
-export function leaveWorkspace(go: () => void) {
-  if (!sectionSheetUp()) return leaveHeldScreens(go);
-  leaveSectionSheet((close) =>
-    leaveHeldScreens(() => {
-      afterSheets(go);
-      close();
-    }),
-  );
-}
-
 /** `<Redirect>` for a screen with nothing to show: it lands (`landOn`) where it sends the person. */
 export function LandOn({ href }: { href: Href }) {
   useFocusEffect(useCallback(() => landOn(href), [href]));
@@ -366,6 +305,22 @@ export function useConversationUnder(channelId: string, threadId: string | null)
     // No `stale: false`: the navigator gives the new route its key and keeps the others as they are.
     navigation.dispatch({ type: "RESET", payload: { index: state.index + 1, routes } });
   }, [threadId]);
+}
+
+/**
+ * Whether the tabs are right under this screen, so its way back is a list's. Read as the screen opens: what stands under
+ * a pushed screen doesn't change while it is up. The navigator answers with the stack as it was until that first draw is
+ * on, so it is read again then: a screen pushed over the tabs is right from its first draw (`overTabs`), and one that
+ * took another's place is put right before it is seen.
+ */
+export function useOverTabs(): boolean {
+  const navigation = useNavigation();
+  const route = useRoute();
+  const read = () => overTabs(navigation.getState(), route.key);
+  const [over, setOver] = useState(read);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the screen opens
+  useLayoutEffect(() => setOver(read()), []);
+  return over;
 }
 
 /**

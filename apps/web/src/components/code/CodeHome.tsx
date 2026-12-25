@@ -1,5 +1,7 @@
 import { isLocalPlace, looksLikeRepo, useCodeSessions, useCodeStart, useCreateCodeSession } from "@agenteschat/client";
+import { managesAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { Button, cx, Icon, Popover, SearchField, Select } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -30,7 +32,7 @@ function saveLastPick(orgId: string, pick: { agentId: string; repo: string }) {
 }
 
 /**
- * The Code page's home (ADR 0215): the field in the middle of the agents' sky, the picked agent in cubes over its title
+ * The Code page's home (ADR 0215): the field in the middle of the agents' sky, the picked agent in cubes over its heading
  * (`CodeHomeAgent`). Writing and Enter opens a session with the picked agent in the picked
  * repository (the last ones used come back); the computer is the agent's own, so there is nothing else to choose.
  */
@@ -73,6 +75,9 @@ export function CodeHome() {
     field.current?.focus();
   });
   const pickedAgent = agentId ? dir.agentById.get(agentId) : undefined;
+  // With no agent that codes yet: the first one this person may give a computer, and whom the chat is with.
+  const settable = dir.agents.find((a) => managesAgent(a) && !isRightHand(a));
+  const chatWith = pickedAgent ?? settable ?? dir.agents[0];
   const pickAgent = (id: string) => {
     setAgentId(id);
     const agent = agents.find((a) => a.agentId === id);
@@ -107,26 +112,36 @@ export function CodeHome() {
       <form className={cx("code-mid", pickedAgent && "code-mid--agent", !loading && "is-in")} onSubmit={submit}>
         {pickedAgent && <CodeHomeAgent agent={pickedAgent} name={pickedAgent.name} area={home} />}
         <div className="code-mid__head">
-          <span className="code-title">
-            <span className="code-block code-block--add">
-              <span className="code-block__sig" aria-hidden="true">
-                +
-              </span>
-              <h2 className="code-mid__t code-mid__t--brand">{t("codeSessions.home.mode")}</h2>
-            </span>
-            {/* What the page was before: knocked off by the title as the home opens. Decoration only. */}
-            <span className="code-block code-block--del" aria-hidden="true">
-              <span className="code-block__sig">−</span>
-              <span className="code-mid__t code-mid__t--brand">{t("codeSessions.home.was")}</span>
-            </span>
-          </span>
+          <h2 className="code-mid__t">{t("coding.retiring")}</h2>
+          {chatWith && (
+            <Link
+              className="ac-link"
+              to="/org/$orgId/dm/agent/$agentId"
+              params={{ orgId: org.id, agentId: chatWith.id }}
+            >
+              {t("coding.chat")}
+            </Link>
+          )}
         </div>
         {loading ? (
           <LoadingLine />
         ) : start.isError ? (
           <ErrorState error={start.error} onRetry={() => void start.refetch()} />
         ) : !picked ? (
-          <p className="code-mid__none">{t("codeSessions.home.noAgents")}</p>
+          <div className="code-mid__none">
+            <p>{t("codeSessions.home.noAgents")}</p>
+            {settable && (
+              <Button size="sm" asChild>
+                <Link
+                  to="/org/$orgId/agents/$agentId"
+                  params={{ orgId: org.id, agentId: settable.id }}
+                  search={{ tab: "settings", sec: "computer" }}
+                >
+                  {t("agentComputer.choose")}
+                </Link>
+              </Button>
+            )}
+          </div>
         ) : (
           <div className="ac-composer code-start">
             <textarea
@@ -174,16 +189,6 @@ export function CodeHome() {
             {errorText(t, create.error)}
           </p>
         )}
-        <p className="code-mid__transition">
-          {t("coding.retiring")}{" "}
-          {picked ? (
-            <Link to="/org/$orgId/dm/agent/$agentId" params={{ orgId: org.id, agentId: picked.agentId }}>
-              {t("coding.chat")}
-            </Link>
-          ) : (
-            t("coding.chat")
-          )}
-        </p>
       </form>
     </div>
   );

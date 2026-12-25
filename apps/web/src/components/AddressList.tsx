@@ -118,6 +118,7 @@ export function AddressList({
           {values.map((v) => (
             <li key={v}>
               <Token
+                whole
                 removeLabel={t("common.removeName", { name: v })}
                 onRemove={() => !disabled && onChange(values.filter((x) => x !== v))}
               >

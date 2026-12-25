@@ -21,6 +21,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from ".
 import { publishMessageCreated } from "./events";
 import { cutText } from "./format";
 import type { Judge } from "./judge";
+import { snippetOf } from "./message-preview";
 import { insertMessage, type Message, messageView } from "./messages";
 import { requireActiveMembership } from "./organizations";
 import { enqueue } from "./outbox";
@@ -481,7 +482,7 @@ export function signatureOf(body: string): { key: string; title: string; alert: 
   if (!basis) return null;
   return {
     key: createHash("sha256").update(basis).digest("hex").slice(0, 32),
-    title: cutText(unmention(first || url || ""), 200),
+    title: snippetOf(unmention(first || url || ""), 200),
     alert: item || FAILURE_LINE.test(first),
   };
 }
@@ -646,7 +647,7 @@ async function brakeOne(
         kind,
         // A wake that is no alert is no try at an item: an alert about the same one never counts it.
         signature: kind === "wake" && !sig?.alert ? null : (sig?.key ?? null),
-        title: sig?.title ?? cutText(unmention(message.body), 200),
+        title: sig?.title ?? snippetOf(unmention(message.body), 200),
         channelId: at.channelId,
         messageId: message.id,
         runId: extra.runId ?? null,

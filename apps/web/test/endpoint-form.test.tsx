@@ -27,8 +27,8 @@ const SAVED = {
   revokedAt: null,
 };
 
-describe("Outro provedor in Adicionar IA", () => {
-  /** "Adicionar IA" › Chave de API, on "Outro provedor". */
+describe("Outro provedor in Conectar uma IA", () => {
+  /** "Conectar uma IA" › Chave de API, on "Outro provedor". */
   const openForm = async (state = seedState()) => {
     const api = createFakeApi(state);
     await renderApp(`/org/${ORG_ID}/settings/keys`, { api });

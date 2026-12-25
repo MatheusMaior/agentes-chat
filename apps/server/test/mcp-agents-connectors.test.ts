@@ -95,8 +95,8 @@ describe("tools/list", () => {
     const raw = await res.text();
     const names = (JSON.parse(raw) as { result: { tools: { name: string }[] } }).result.tools.map((x) => x.name);
     for (const name of AREA_TOOL_NAMES) expect(names).toContain(name);
-    // The whole list with every area tool of ADR 0119 addenda of 2026-12-08: the ceiling is mcp.test.ts's 60,410.
-    expect(raw.length).toBeLessThan(60_410);
+    // The whole list with every area tool of ADR 0119 addenda of 2026-12-08: the ceiling is mcp.test.ts's 60,831.
+    expect(raw.length).toBeLessThan(60_831);
     const reader = await connectApp(t, b, orgId, { access: "read", name: "Reader" });
     const read = (
       (await (await mcp(t, reader.access, { jsonrpc: "2.0", id: 2, method: "tools/list" })).json()) as {

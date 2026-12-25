@@ -1,16 +1,14 @@
+import { cutAtWord } from "@agenteschat/adapters/redact";
 import { plainLine } from "@agenteschat/ui/markdown";
-import { cutText } from "./format";
 import { appAuthorOf } from "./integrations/author";
 import { type MessageMedia, mediaOf } from "./media";
 
 /** Length of a channel's last-message preview (plain text). */
 export const CHANNEL_PREVIEW_LENGTH = 140;
 
-/** Plain text for a card or a preview (`plainLine`), at most `max` chars. `@mentions` stay. */
+/** Plain text for a card or a preview (`plainLine`), at most `max` chars, cut at a word with "…". `@mentions` stay. */
 export function snippetOf(text: string | null | undefined, max: number): string {
-  if (!text) return "";
-  const plain = plainLine(text, max);
-  return plain.length > max ? `${cutText(plain, max - 1).trimEnd()}…` : plain;
+  return text ? cutAtWord(plainLine(text, max), max) : "";
 }
 
 /** `meta.voice` of a message (ADR 0100): all the apps need to draw and play it. */

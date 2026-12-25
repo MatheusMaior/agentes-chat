@@ -8,17 +8,17 @@ const APP = join(import.meta.dir, "..", "app");
 describe("legacy routes", () => {
   test("the old Threads tab goes to its pushed list", () => {
     expect(LEGACY_REDIRECTS).toEqual([{ source: "/threads", destination: "/conversations/threads" }]);
-    expect(existsSync(join(APP, "(app)", "(main,sheet)", "conversations", "[kind].tsx"))).toBe(true);
+    expect(existsSync(join(APP, "(app)", "(main)", "conversations", "[kind].tsx"))).toBe(true);
   });
 
   test("Conversas is the app's `/` and no redirect shadows a real route", () => {
-    expect(existsSync(join(APP, "(app)", "(main,sheet)", "(tabs)", "(chats)", "index.tsx"))).toBe(true);
+    expect(existsSync(join(APP, "(app)", "(main)", "(tabs)", "(chats)", "index.tsx"))).toBe(true);
     for (const r of LEGACY_REDIRECTS) {
       const name = r.source.slice(1);
       expect(existsSync(join(APP, `${name}.tsx`))).toBe(false);
       expect(existsSync(join(APP, "(app)", `${name}.tsx`))).toBe(false);
-      expect(existsSync(join(APP, "(app)", "(main,sheet)", `${name}.tsx`))).toBe(false);
-      expect(existsSync(join(APP, "(app)", "(main,sheet)", "(tabs)", name))).toBe(false);
+      expect(existsSync(join(APP, "(app)", "(main)", `${name}.tsx`))).toBe(false);
+      expect(existsSync(join(APP, "(app)", "(main)", "(tabs)", name))).toBe(false);
     }
   });
 

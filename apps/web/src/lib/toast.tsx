@@ -74,6 +74,14 @@ export const TOAST_MS = 6000;
 let nextId = 1;
 /** A toast's exit (`--dur-fast`). */
 const LEAVE_MS = 140;
+/** The check is for what was done; a neutral toast only tells. */
+const TONE_ICON: Record<Toast["tone"], IconName> = {
+  success: "check",
+  info: "check",
+  warning: "alert",
+  error: "alert",
+  neutral: "info",
+};
 
 /** A tiny store so non-React code (the QueryClient) can raise toasts. */
 export function createToastStore() {
@@ -177,7 +185,7 @@ export function ToastProvider({
               role={toast.tone === "error" ? "alert" : "status"}
               data-leaving={toast.leaving || undefined}
             >
-              <Icon name={toast.icon ?? (toast.tone === "error" || toast.tone === "warning" ? "alert" : "check")} />
+              <Icon name={toast.icon ?? TONE_ICON[toast.tone]} />
               {/* Actions that don't fit beside the words go under them, the × stays beside the first line. */}
               <span className="ac-actline">
                 <span className="ac-toast__text">

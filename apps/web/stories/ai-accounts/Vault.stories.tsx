@@ -174,6 +174,14 @@ export const LongTitles: StoryObj = {
             keyName: "ACME_".concat("X".repeat(60)),
             keyHint: "9z8y",
           }),
+          item({
+            id: "vi-described",
+            kind: "key",
+            title: "Billing key",
+            keyName: "BILLING_KEY",
+            keyHint: "4w3x",
+            description: "The restricted key the billing page uses to read invoices and refunds",
+          }),
           ...Array.from({ length: 25 }, (_, n) =>
             item({
               id: `vi-${n}`,
@@ -193,8 +201,8 @@ const tab =
   (name: RegExp, shows: string): StoryObj["play"] =>
   async () => {
     const page = within(document.body);
-    const views = await page.findByRole("radiogroup", {}, { timeout: 5000 });
-    await userEvent.click(within(views).getByRole("radio", { name }));
+    const views = await page.findByRole("tablist", {}, { timeout: 5000 });
+    await userEvent.click(within(views).getByRole("tab", { name }));
     await page.findAllByText(shows, {}, { timeout: 5000 });
   };
 
@@ -280,4 +288,4 @@ export const ImportMenu: StoryObj = screen(PATH, {
 export const ImportPasswords: StoryObj = screen(PATH, { ...normal, play: fromImport("Import passwords") });
 
 /** Import keys from a .env file. */
-export const ImportKeys: StoryObj = screen(PATH, { ...normal, play: fromImport("Import .env") });
+export const ImportKeys: StoryObj = screen(PATH, { ...normal, play: fromImport("Import keys") });

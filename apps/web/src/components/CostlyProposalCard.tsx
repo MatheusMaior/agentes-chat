@@ -4,7 +4,7 @@ import { type CostlyProposalCard, mayDecideCostly, mayRememberCostly } from "@ag
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { EventPillAction, Locked } from "@agenteschat/ui";
+import { EventPillAction, Locked, MenuItem } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
@@ -73,10 +73,20 @@ export function CostlyProposalCardView({ card }: { message: Message; card: Costl
             <EventPillAction primary onClick={() => decide("go")}>
               {t("costlyCard.go")}
             </EventPillAction>
-            {remembers && <EventPillAction onClick={() => decide("always")}>{t("costlyCard.always")}</EventPillAction>}
             <EventPillAction onClick={() => decide("not_now")}>{t("costlyCard.notNow")}</EventPillAction>
-            {remembers && <EventPillAction onClick={() => decide("never")}>{t("costlyCard.never")}</EventPillAction>}
           </Locked>
+        ) : undefined
+      }
+      menu={
+        may && remembers ? (
+          <>
+            <MenuItem disabled={pending !== null} onSelect={() => decide("always")}>
+              {t("costlyCard.always")}
+            </MenuItem>
+            <MenuItem disabled={pending !== null} onSelect={() => decide("never")}>
+              {t("costlyCard.never")}
+            </MenuItem>
+          </>
         ) : undefined
       }
       below={

@@ -36,18 +36,16 @@ export const hubBlocks = (accounts: readonly AiHubAccount[], viewerId: string): 
   hubAccountsInOrder(accounts, viewerId).sort((x, y) => Number(leadLogin(y).mine) - Number(leadLogin(x).mine));
 
 /**
- * The button at the end of an AI's row: how many agents use it, else "Usar"; it opens "Quem usa?" on it. `usable`
+ * The button at the end of an AI's row: how many agents use it, else "Add agents"; it opens "Quem usa?" on it. `usable`
  * false: it can take no agent now (signed out, only its owner's), so with nobody on it there is nothing to open.
  */
 export function usesButton(
   t: TFunction,
   o: { name: string; count: number; usable: boolean },
 ): { label: string; said: string } | null {
-  if (o.count > 0) {
-    const label = t("aiFlow.agents", { count: o.count });
-    return { label, said: `${t("aiFlow.who", { name: o.name })} ${label}` };
-  }
-  return o.usable ? { label: t("aiFlow.use"), said: t("aiFlow.useIt", { name: o.name }) } : null;
+  if (o.count === 0 && !o.usable) return null;
+  const label = o.count > 0 ? t("aiFlow.agents", { count: o.count }) : t("aiFlow.addAgents");
+  return { label, said: `${t("aiFlow.who", { name: o.name })} ${label}` };
 }
 
 export interface HubNotes {
@@ -60,11 +58,19 @@ export interface HubNotes {
   full: { account: AiHubAccount; usage: PlanUsage; agentIds: string[]; free: AiHubAccount | null } | null;
 }
 
-/** What needs a press on an account some agent uses: the first signed out, the first at its limit. */
-export function hubNotes(blocks: readonly (readonly AiHubAccount[])[], now = Date.now()): HubNotes {
+/**
+ * What needs a press on an account some agent uses: the first signed out, the first at its limit. `only`: on that
+ * account alone (one of `blocks`), for its own row.
+ */
+export function hubNotes(
+  blocks: readonly (readonly AiHubAccount[])[],
+  now = Date.now(),
+  only?: readonly AiHubAccount[],
+): HubNotes {
   const views = blocks.map((logins) => {
     const usage = newestUsage(logins);
     return {
+      logins,
       account: leadLogin(logins),
       agentIds: accountAgentIds(logins),
       usage,
@@ -72,7 +78,7 @@ export function hubNotes(blocks: readonly (readonly AiHubAccount[])[], now = Dat
       again: logins.some(offersSignInAgain),
     };
   });
-  const used = views.filter((v) => v.agentIds.length > 0);
+  const used = views.filter((v) => v.agentIds.length > 0 && (!only || v.logins === only));
   const out = used.find((v) => v.account.mine && v.account.status !== "active" && v.again)?.account ?? null;
   const full = used.find((v) => v.account.status === "active" && v.plan?.state === "limited");
   if (!full?.usage) return { out, full: null };

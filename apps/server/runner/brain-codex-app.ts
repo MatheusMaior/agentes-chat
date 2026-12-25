@@ -30,7 +30,6 @@ import {
   codexBridgeOverrides,
   codexCommandCall,
   codexContextOverride,
-  codexEffort,
   codexFileChangeCall,
   codexProblem,
   codexSandbox,
@@ -672,7 +671,7 @@ export class CodexAppMapper {
       case "imageGeneration":
         return { events: codexImageEvents(item, id, this.opts.folder, (t) => this.clean(t)) };
       case "webSearch":
-        return { events: [codexWebSearchCall(id, this.clean(str(item.query)))] };
+        return { events: [codexWebSearchCall({ ...item, id }, (t) => this.clean(t))] };
       default:
         // Our bridge's calls (`mcpToolCall`) aren't repeated (the engine ran them); the rest isn't a tool call.
         return { events: [] };
@@ -1338,7 +1337,7 @@ export class CodexAppServers implements CodexAppRunner {
     });
     const overrides = {
       ...(input.model ? { model: input.model } : {}),
-      ...(isBrainEffort(input.effort) ? { effort: codexEffort(input.effort) } : {}),
+      ...(isBrainEffort(input.effort) ? { effort: input.effort } : {}),
       serviceTier: input.speed === "fast" ? "fast" : null,
     };
     return new Promise<AppOutcome>((resolve) => {

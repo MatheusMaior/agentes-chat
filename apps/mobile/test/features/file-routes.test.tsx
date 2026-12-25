@@ -14,7 +14,7 @@ mock.module("expo-router", () => ({ ...router, Stack: Object.assign(Stack, { Scr
 const { LIVE_SCREENS } = await import("../../src/features/live-files/logic");
 const kinds = Object.values(LIVE_SCREENS).map((path) => path.slice(1));
 const route = async (name: string) =>
-  (await import(join(import.meta.dir, "../../app/(app)/(main,sheet)", `${name}.tsx`))).default;
+  (await import(join(import.meta.dir, "../../app/(app)/(main)", `${name}.tsx`))).default;
 
 test.each([...kinds, "slides-show/[id]", "slide-text/[id]", "slide-layout/[id]", "here/[id]"])(
   "%s opened by a link whose id isn't one lands on the Drive: the id names a file on the phone and an address",

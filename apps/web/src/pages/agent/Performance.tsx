@@ -1,10 +1,10 @@
 import { QUALITY_MEASURES, type QualityMeasure, useAgentPerformance } from "@agenteschat/client";
 import { qualityValue } from "@agenteschat/client/lib/team-week";
-import { Card } from "@agenteschat/ui";
+import { Card, InfoHint } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
-import { CardHead, useAgentEdit } from "./context";
+import { useAgentEdit } from "./context";
 
 /**
  * Desempenho: its last seven days against its usual week (the four before), from stored data with no AI. The measure
@@ -27,16 +27,7 @@ export function PerformanceCard() {
       usual: qualityValue(t, locale, m, v),
     });
   return (
-    <Card as="section" className="agp-card" aria-labelledby="agent-performance">
-      <CardHead
-        id="agent-performance"
-        icon="chart"
-        title={t("agentPage.performance.title")}
-        hint={{
-          name: t("common.about", { label: t("agentPage.performance.title") }),
-          text: t("agentPage.performance.hint"),
-        }}
-      />
+    <Card as="section" className="agp-card" aria-label={t("agentPage.performance.title")}>
       {perf.isLoading ? (
         <LoadingList count={3} avatar={false} trailing />
       ) : !data ? (
@@ -45,7 +36,12 @@ export function PerformanceCard() {
         <p className="small muted">{t("agentPage.performance.empty")}</p>
       ) : (
         <>
-          <p className="agp-prose">{t("agentPage.performance.runs", { count: data.week.runs })}</p>
+          <p className="agp-prose ac-hintline">
+            <span>{t("agentPage.performance.runs", { count: data.week.runs })}</span>
+            <InfoHint name={t("common.about", { label: t("agentPage.performance.title") })}>
+              {t("agentPage.performance.hint")}
+            </InfoHint>
+          </p>
           <ul className="agp-list">
             {shown.map((m) => {
               const off = data.flag?.measure === m;

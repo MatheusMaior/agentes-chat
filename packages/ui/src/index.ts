@@ -111,7 +111,6 @@ export { AgentSticker, type AgentStickerProps } from "./components/AgentSticker"
 export { AppMark } from "./components/AppMark";
 export { ApprovalCard, type ApprovalCardProps, type ApprovalStatus } from "./components/ApprovalCard";
 export { AgentAura } from "./components/Aura";
-export { type AutonomyKind, AutonomyPixels, drawAutonomy } from "./components/AutonomyPixels";
 export {
   type AgentState,
   Avatar,
@@ -129,7 +128,7 @@ export {
   type BrainPortraitState,
 } from "./components/Brain";
 export { BulkBar, type BulkBarProps, useSelection } from "./components/BulkBar";
-export { Button, type ButtonProps, ButtonTint, type ButtonVariant, SwapLabel } from "./components/Button";
+export { BusyRow, Button, type ButtonProps, ButtonTint, type ButtonVariant, SwapLabel } from "./components/Button";
 export {
   CallControls,
   type CallControlsProps,
@@ -555,7 +554,7 @@ export { useScrollEdges } from "./hooks/useScrollEdges";
 export { type ScrollSides, useScrollSides } from "./hooks/useScrollSides";
 export { Icon, type IconName, type IconProps, iconNames, icons } from "./icons/Icon";
 export { arriveAfter, crossFade, glideHeight, MorphRoom, scrollMotion, useMorph } from "./motion";
-export { driveFolder, initialsOf, isIdHandle } from "./names";
+export { driveFolder, initialsOf, isIdHandle, mailLocalPart } from "./names";
 export {
   BGS as PERSON_BACKGROUNDS,
   CATALOG as PERSON_CATALOG,
@@ -670,7 +669,8 @@ export {
   zoneOptions,
 } from "./timezones";
 export { installTitleTips, TITLE_TIP_GRACE_MS, TITLE_TIP_ID, TITLE_TIP_OPEN_MS } from "./title-tips";
-export { dragsFiles, pastedFiles, transferFiles } from "./transfer";
+export type { DroppedFolder } from "./transfer";
+export { dragsFiles, folderFiles, MAX_FOLDER_FILES, pastedFiles, takeDrop, transferFiles } from "./transfer";
 export {
   ChartTip,
   type ChartTipAt,

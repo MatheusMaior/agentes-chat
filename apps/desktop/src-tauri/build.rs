@@ -62,6 +62,7 @@ const COMMANDS: &[&str] = &[
     "local_server_restore",
     "local_server_erase",
     "local_server_new_folder",
+    "local_server_keep_folder",
     "keep_running",
     "open_system_settings",
     "local_server_diagnostics",

@@ -15,6 +15,7 @@
     "./channel-refs": "./src/channel-refs.ts",
     "./data": "./src/data.ts",
     "./files": "./src/files.ts",
+    "./handle-end": "./src/handle-end.ts",
     "./look": "./src/look.ts",
     "./message-links": "./src/message-links.ts",
     "./names": "./src/names.ts",

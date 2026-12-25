@@ -101,7 +101,7 @@ async function open(
 
 async function connect(who: Who, accounts: AiAccounts["accounts"] = []) {
   const opened = await open(who, `/org/${ORG_ID}?connect=ai`, accounts);
-  // On a hold nothing connects, whoever waits: "Adicionar IA" says so. Else Connect, for whoever waits.
+  // On a hold nothing connects, whoever waits: "Conectar uma IA" says so. Else Connect, for whoever waits.
   return { ...opened, dialog: screen().getByRole("dialog", { name: /^(Conectar uma|Adicionar) IA/ }) };
 }
 
@@ -197,10 +197,10 @@ describe("a plan with no agentes.chat plan in force", () => {
       computer: null,
       machines: [],
     });
-    // Ada thinks already: it is Adicionar IA, for nobody in particular.
+    // Ada thinks already: it is Conectar uma IA, for nobody in particular.
     await renderApp(`/org/${ORG_ID}?connect=ai`, { api });
     await settle(8);
-    const dialog = screen().getByRole("dialog", { name: "Adicionar IA" });
+    const dialog = screen().getByRole("dialog", { name: "Conectar uma IA" });
     for (const choice of PLAN_CHOICES) {
       await pickCard(dialog, CARD[choice] ?? planLabel(i18next.t, choice));
       expect(within(dialog).getByRole("heading", { name: planTitle(i18next.t, choice) })).toBeTruthy();
@@ -336,19 +336,19 @@ describe("a key on a billing hold", () => {
     expect(screen().queryByRole("button", { name: "Adicionar chave" })).toBeNull();
   });
 
-  test("self-hosted keeps the form, one step into Adicionar IA", async () => {
+  test("self-hosted keeps the form, one step into Conectar uma IA", async () => {
     await open("selfhost", `/org/${ORG_ID}/settings/keys`);
     expect(document.body.textContent).not.toContain(CLOSED);
-    await click(screen().getByRole("button", { name: "Adicionar IA" }));
-    const dialog = screen().getByRole("dialog", { name: "Adicionar IA" });
+    await click(screen().getByRole("button", { name: "Conectar uma IA" }));
+    const dialog = screen().getByRole("dialog", { name: "Conectar uma IA" });
     expect(shownText(dialog)).not.toContain(WHY);
     await click(within(dialog).getByRole("button", { name: "Chave de API" }));
     expect(within(dialog).getByPlaceholderText(/^sk-ant-/)).toBeTruthy();
   });
 
-  test("Adicionar IA with nobody waiting for one: why and the plans page, no maker nor key to pick", async () => {
+  test("Conectar uma IA with nobody waiting for one: why and the plans page, no maker nor key to pick", async () => {
     await open("owner", `/org/${ORG_ID}?connect=ai`, [], false);
-    const dialog = screen().getByRole("dialog", { name: "Adicionar IA" });
+    const dialog = screen().getByRole("dialog", { name: "Conectar uma IA" });
     expect(shownText(dialog)).toContain(WHY);
     expect(buttonNamed(dialog, PAY)).not.toBeNull();
     for (const name of ["Claude", "Chave de API", "Voltar"]) expect(buttonNamed(dialog, name)).toBeNull();

@@ -1,13 +1,7 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { openingDockHeight, rememberDockHeight } from "../../src/features/chat/dock-height";
 import { placingEnd, REACH_LAST, REACH_SETTLED, reachOf } from "../../src/features/chat/screen/reach";
 import { followAtEnd, listRevealMs, scrollMotion } from "../../src/features/chat/scroll";
-import { chatScreenSource } from "./chat-screen-source";
-
-const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
-const chat = chatScreenSource();
 
 test("a conversation opens with the dock's room known before the list places its end", () => {
   // The height laid out last, or a one-line composer over the home indicator before any.
@@ -16,22 +10,24 @@ test("a conversation opens with the dock's room known before the list places its
   expect(openingDockHeight(89)).toBe(89);
   rememberDockHeight(121);
   expect(openingDockHeight(89)).toBe(121);
-  expect(chat).toContain(
-    "const boxHeight = useSharedValue(openingDockHeight(Math.max(insets.bottom, 10) + DOCK_LINE));",
-  );
-  expect(chat).toMatch(/boxHeight\.set\(height\);\s*rememberDockHeight\(height\);/);
+  // A request over the field is this conversation's own: the next one opens with the room of a dock that has none.
+  rememberDockHeight(286, 1, "asked");
+  expect(openingDockHeight(89)).toBe(121);
+  expect(openingDockHeight(89, false, "other")).toBe(121);
+  // Opened again it has that room from the start, and once nothing waits in it the room of any other.
+  expect(openingDockHeight(89, false, "asked")).toBe(286);
+  rememberDockHeight(121, 0, "asked");
+  expect(openingDockHeight(89, false, "asked")).toBe(121);
+  // Peeked at from the list there is no composer to leave room for, whatever was laid out last.
+  expect(openingDockHeight(89, true)).toBe(0);
   // The list's end starts there too, and the list is told as it mounts (the keyboard list's own report is a round trip
   // from the UI thread that landed after the list said it was placed: Legend List #586).
-  expect(src("features/chat/list-end.ts")).toContain("const end = useSharedValue(() => box.get());");
-  expect(chat).toMatch(/listRef\.current = list;\s*list\?\.reportContentInset\(\{ bottom: listEnd\.get\(\) \}\);/);
-  expect(chat).toContain("ref={attachList}");
 });
 
-test("placed messages are fully visible during a push and with reduced motion", () => {
-  expect(listRevealMs(scrollMotion(false), true)).toBe(0);
-  expect(listRevealMs(scrollMotion(false), false)).toBe(80);
-  expect(listRevealMs(scrollMotion(true), true)).toBe(0);
-  expect(listRevealMs(scrollMotion(true), false)).toBe(0);
+test("words in place before the page moves are there at once; later they come in softly, never with less motion", () => {
+  expect(listRevealMs(scrollMotion(false), 20)).toBe(0);
+  expect(listRevealMs(scrollMotion(false), 120)).toBeGreaterThan(0);
+  expect(listRevealMs(scrollMotion(true), 120)).toBe(0);
 });
 
 test("sending and following the end share the motion setting and never pull a reader out of history", () => {

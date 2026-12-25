@@ -21,7 +21,6 @@ import {
   type ServeProblem,
   type Tailnet,
 } from "../../control/local-server";
-import { viaSettings } from "../../control/permissions";
 import type { Platform } from "../../control/platform";
 import { AUTO_UPDATE_PREF } from "../../control/version";
 import { usePending, writePref } from "../../hooks";
@@ -258,15 +257,8 @@ export interface FixContext {
 }
 
 /** The words on an essential's fix button. */
-export function fixLabel(t: TFunction, fix: EssentialFix, mac: MacGrants | null, platform: Platform): string {
+export function fixLabel(t: TFunction, fix: EssentialFix, platform: Platform): string {
   switch (fix.kind) {
-    case "permission": {
-      const grant = mac?.grants?.[fix.permission] ?? "off";
-      if (fix.permission === "disk") return t("desktop.prepare.openSettings");
-      return viaSettings(fix.permission, grant)
-        ? t("desktop.settings.essentials.turnOnAgain")
-        : t("desktop.pair.allow");
-    }
     case "tailscaleHttps":
       return t("desktop.here.approveOpen");
     case "tailscaleStart":
@@ -344,7 +336,7 @@ export function FixButton({ fix, ctx, primary = false }: { fix: EssentialFix; ct
       loading={pending !== null || (reachFix && reach.reaching)}
       onClick={() => void run("fix", () => act().catch(failed))}
     >
-      {fixLabel(t, fix, mac, host.platform)}
+      {fixLabel(t, fix, host.platform)}
     </Button>
   );
 }

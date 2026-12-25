@@ -22,6 +22,9 @@ interface Picked {
 /** On a file a message carries whose words may be quoted (an interactive panel): its id, the quote's source. */
 export const QUOTE_FILE = "data-quote-file";
 
+/** On a message's row that holds nobody's words: nothing in it is quoted. */
+export const NO_QUOTE = "data-no-quote";
+
 const elementOf = (node: Node | null) => (node instanceof Element ? node : (node?.parentElement ?? null));
 
 /**
@@ -49,7 +52,8 @@ function pickedIn(scope: HTMLElement | null): Picked | null {
   const el = elementOf(node);
   const row = el?.closest<HTMLElement>("[data-message-id]");
   // This conversation's own list: a thread's panel beside it has its own.
-  if (!el || !row || row.closest(".channel__messages") !== scope || inTextField(el)) return null;
+  if (!el || !row || row.closest(".channel__messages") !== scope || inTextField(el) || row.hasAttribute(NO_QUOTE))
+    return null;
   const text = selection.toString().trim();
   const messageId = row.dataset.messageId;
   if (!text || !messageId) return null;

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { LOCALE_CODES } from "@agenteschat/i18n/locale";
-import { localizePlaces, place, placeName, placesNote, setPlacesUrl } from "../src";
+import { fileLink, localizePlaces, place, placeName, placesNote, setPlacesUrl } from "../src";
 
 /**
  * The app's places in what agents read (`places.ts`): named as the person's app shows them, with a link that opens
@@ -95,5 +95,45 @@ describe("no engine text spells a place by hand", () => {
   test("in the engine's sources", () => {
     const found = files.flatMap((f) => spelled(readFileSync(join(SRC, f), "utf8")).map((text) => `${f}: ${text}`));
     expect(found).toEqual([]);
+  });
+});
+
+describe("a link given to a person opens a page the web app has", () => {
+  const SRC = join(import.meta.dir, "..", "src");
+  const tree = readFileSync(join(import.meta.dir, "../../../apps/web/src/routeTree.gen.ts"), "utf8");
+  const routes = [...(/interface FileRoutesByTo \{([^}]*)\}/.exec(tree)?.[1] ?? "").matchAll(/'([^']+)'/g)].map(
+    (m) => new RegExp(`^${(m[1] ?? "").replace(/\$\w+/g, "[^/]+")}$`),
+  );
+  const opens = (path: string) => routes.some((r) => r.test(path.replace(/[?#].*$/, "")));
+
+  /** The app paths a source builds: after the workspace's address (`${base}`), the server's, or in `appPageLink`. */
+  const pathsIn = (code: string) => [
+    ...[...code.matchAll(/(?:\$\{base\}|appPageLink\([^,`"]+, ["`])(\/(?:\$\{[^{}`]*\}|[^`"$?])*)/g)].map(
+      (m) => `/org/x${m[1]}`,
+    ),
+    ...[...code.matchAll(/(?:\$\{issuer\}|\.issuer\})(\/(?:\$\{[^{}`]*\}|[^`"$?])*)/g)].map((m) => m[1] ?? ""),
+  ];
+  const filled = (path: string) => path.replace(/\$\{[^{}]*\}/g, "x");
+
+  test("the check sees one that doesn't", () => {
+    expect(routes.length).toBeGreaterThan(40);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a source line the check reads, not a template literal
+    expect(pathsIn("url: `${base}/tasks/${made.number}`").map(filled)).toEqual(["/org/x/tasks/x"]);
+    expect(opens("/org/x/tasks/x")).toBe(false);
+    expect(opens("/org/x/issues/x")).toBe(true);
+  });
+
+  test("in the tools outside assistants call, and wherever a page is linked", () => {
+    const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
+      .map((f) => f.replaceAll("\\", "/"))
+      .filter((f) => f.endsWith(".ts") && f !== "apps/urls.ts");
+    const found = files.flatMap((f) => {
+      const code = readFileSync(join(SRC, f), "utf8");
+      const links = f.startsWith("apps/") ? code : (code.match(/appPageLink\([^)]*\)/g)?.join("\n") ?? "");
+      return pathsIn(links).map((path) => ({ f, path: filled(path) }));
+    });
+    expect(found.length).toBeGreaterThan(15);
+    expect(found.filter((l) => !opens(l.path))).toEqual([]);
+    expect(opens(new URL(fileLink("x", "y")).pathname)).toBe(true);
   });
 });

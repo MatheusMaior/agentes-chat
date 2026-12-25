@@ -59,6 +59,7 @@ import {
   updateAgent,
   ValidationError,
 } from "../src";
+import { declineByAgent } from "../src/context/proposals";
 import { addMember, setup as baseSetup, type Fixture, queuedReviews } from "./fixtures";
 
 /** The fake judge hears these two lines (and only them) as trying to change permissions. */
@@ -2301,6 +2302,22 @@ describe("proposals for teammates (one card, a row per agent and kind of change)
       expect(notice?.text).toContain("Don't propose it again unless someone asks.");
       expect(notice?.text).not.toContain("accepted");
       expect(await woken()).toHaveLength(1);
+    });
+
+    test("what the review left out is told again once a person applies it, and only then", async () => {
+      f = await setup();
+      await proposeOnCard({ target: "my_instructions", change: "Sempre em português." });
+      const [row] = await rows();
+      if (!row) throw new Error("not proposed");
+      await declineByAgent({ db: f.db, pubsub: f.pubsub }, row, null, "Ninguém pediu isso.");
+      expect(await notices()).toHaveLength(1);
+      expect((await notices())[0]?.text).not.toContain("accepted");
+      await decide(row.id);
+      const told = await notices();
+      expect(told).toHaveLength(2);
+      expect(told.filter((n) => n.text.includes("accepted: your instructions: - Sempre em português."))).toHaveLength(
+        1,
+      );
     });
 
     test("a text a person adjusted is not quoted as it was proposed", async () => {

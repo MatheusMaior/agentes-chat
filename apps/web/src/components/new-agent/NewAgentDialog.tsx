@@ -35,6 +35,7 @@ import {
   agentTones,
   Button,
   ChipButton,
+  codeAndBold,
   cx,
   Dialog,
   DialogBody,
@@ -44,6 +45,7 @@ import {
   Icon,
   LimitLine,
   limitShown,
+  mailLocalPart,
   OptionList,
   overLimit,
   PixelSky,
@@ -51,6 +53,8 @@ import {
   playAgentReaction,
   prefersReducedMotion,
   randomAppearance,
+  SettingRow,
+  Switch,
   setGaze,
   spriteTone,
   Textarea,
@@ -106,6 +110,7 @@ import {
   takenHandles,
 } from "@/lib/new-agent";
 import { proposedRoutineWhen } from "@/lib/recurrence";
+import { softBreaks } from "@/lib/soft-breaks";
 import { useToast } from "@/lib/toast";
 import { AgentStage } from "./AgentStage";
 import { AppsPickerDialog } from "./AppsPicker";
@@ -168,6 +173,8 @@ export interface Draft {
   skills: string[] | null;
   /** How it works: its instructions, edited on the card. */
   instructions: string;
+  /** Whether it gets an email address that is on; unset, as the workspace has it for new agents. */
+  email?: boolean;
   /** A proposal's own lines: the channels it joins (ids), the asker's mailboxes at their levels, its routine kept. */
   channels?: string[];
   mail?: Record<string, CardLevel>;
@@ -694,6 +701,7 @@ export function NewAgentDialog({
           consultable: true,
         },
         appearance: draft.look,
+        ...(org.agentMail && draft.email !== undefined ? { email: draft.email } : {}),
         // Made from a proposal: its card is marked created (ADR 0081).
         ...(reviewing && review ? { proposal: review.messageId } : {}),
       });
@@ -1317,7 +1325,7 @@ export function NewAgentDialog({
         {draft.routine ? (
           <ChipButton className="nac__app" icon="routines" onClick={() => setRoutineOpen(true)}>
             {proposed.routine.name}
-            <span className="nac__level">{proposedRoutineWhen(t, i18n.language, proposed.routine)}</span>
+            <span className="nac__level">{codeAndBold(proposedRoutineWhen(t, i18n.language, proposed.routine))}</span>
           </ChipButton>
         ) : (
           <button type="button" className="ac-chip nac__add" onClick={() => update({ routine: true })}>
@@ -1419,6 +1427,24 @@ export function NewAgentDialog({
     </Field>
   );
   // Its role (Função, as on its page), one line that wraps when it is long, never cut.
+  const mail = org.agentMail;
+  const emailOn = draft.email ?? mail?.newAgents ?? false;
+  const emailRow = mail && (
+    <SettingRow
+      title={t("agentEmail.dialog.address")}
+      status={
+        emailOn && name && mail.suffix ? (
+          <span className="nac__email">{softBreaks(`${mailLocalPart(handle)}${mail.suffix}`, "@.")}</span>
+        ) : undefined
+      }
+    >
+      <Switch
+        checked={emailOn}
+        aria-label={t("agentEmail.dialog.address")}
+        onCheckedChange={(email) => update({ email })}
+      />
+    </SettingRow>
+  );
   const roleField = (
     <Field label={t("agent.roleLabel")}>
       <Textarea
@@ -1693,6 +1719,7 @@ export function NewAgentDialog({
                         {nameField}
                         {roleField}
                       </div>
+                      {emailRow}
                       {ideasLine}
                       {sel !== "zero" && whatField}
                       {similarLine}

@@ -281,6 +281,20 @@ test("past the limit a chart goes as text, and a block that isn't a chart is lef
   );
 });
 
+test("a block the apps show as a table of its data goes as its lines", async () => {
+  const odd = {
+    type: "radar",
+    title: "Orders",
+    labels: ["Mon", "Tue"],
+    series: [{ name: "Online", values: [3, null] }],
+  };
+  const read = async (body: string) => (await surfaceCharts({ id: crypto.randomUUID(), body }, "en", TEAL)).text;
+  expect(await read(fence(odd))).toBe("**Orders**\n\n- Mon · 3\n- Tue");
+  const two = { ...odd, series: [...odd.series, { name: "In store", values: ["about 5", 2] }] };
+  expect(await read(fence(two))).toBe("**Orders**\n\n- Mon · Online 3 · In store about 5\n- Tue · In store 2");
+  expect(await read(fence({ type: "number", title: "Rate", value: "6,7%" }))).toBe("**Rate**\n6,7%");
+});
+
 test("words in a script the fonts don't cover: no picture, the data as text; a mark with no glyph is only left out", async () => {
   const kana = { ...BARS, title: "うりあげ", labels: ["きた", "みなみ"] };
   expect(chartSvg(chart(kana), "ja", TEAL)).toBeNull();

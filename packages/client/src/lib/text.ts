@@ -1,14 +1,6 @@
 import { plainLines } from "./markdown";
 
-/** `Acme Saúde` → `acme-saude` (display only: the backend has no slug yet). */
-export const slugify = (value: string) =>
-  value
-    .trim()
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
+export { slugify } from "@agenteschat/tokens/names";
 
 /** `Íris B.` → `irisb`: an agent @handle (2–32 chars: a-z, 0-9, - or _; see HANDLE_PATTERN in the engine). */
 export function handleFrom(name: string) {
@@ -172,10 +164,14 @@ export const endSentence = (text: string) => (/[.!?…]$/.test(text) ? text : `$
 export const breaksAfterSlashes = (text: string) => text.replace(/(?<=.[\\/])(?=.)/g, "\u200B");
 
 /**
- * An address that wraps after its "@", never inside its domain unless it must: a zero-width space after the "@", for
- * text with no `<wbr>` (the phone's; the web's `softBreaks(email, "@")`).
+ * A domain or an address that wraps after its dots and its "@", never inside a word unless it must: a zero-width space
+ * after each, for text with no `<wbr>` (the phone's; the web's `softBreaks(text, "@.")`). Only to draw: what is copied
+ * has to be the plain one.
  */
-export const breaksAfterAt = (email: string) => email.replace(/@(?=.)/, "@\u200B");
+export const breaksAfterDots = (domain: string) => domain.replace(/[@.](?=\S)/g, "$&\u200B");
+
+/** `breaksAfterDots` for text that may hold an address or not (an account's name): with no "@" it stays as it is. */
+export const breaksAfterAt = (email: string) => (email.includes("@") ? breaksAfterDots(email) : email);
 
 /** `text` around the last `part` in it (a value put into a sentence): what comes before and after, or null. */
 export function around(text: string, part: string): [before: string, after: string] | null {
@@ -243,28 +239,35 @@ export { matchesName } from "@agenteschat/tokens/names";
 /** Text made safe inside HTML, as text or as an attribute value (quoted either way). */
 export const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** Controls, zero-width, bidi and tag characters: they change how text looks without being seen. */
+/** Controls, zero-width, bidi, filler, variation and tag characters: they change how text looks without being seen. */
 const INVISIBLE: readonly [from: number, to: number][] = [
   [0x0, 0x1f],
   [0x7f, 0x9f],
   [0xad, 0xad],
+  [0x34f, 0x34f],
   [0x61c, 0x61c],
-  [0x180e, 0x180e],
+  [0x115f, 0x1160],
+  [0x180b, 0x180f],
   [0x200b, 0x200f],
   [0x202a, 0x202e],
   [0x2060, 0x206f],
+  // A Braille cell with no dots and a Korean letter's empty place: letters to every rule, blank to the eye.
+  [0x2800, 0x2800],
+  [0x3164, 0x3164],
+  [0xfe00, 0xfe0f],
   [0xfeff, 0xfeff],
-  [0xe0000, 0xe007f],
+  [0xffa0, 0xffa0],
+  [0xe0000, 0xe0fff],
 ];
+
+const isInvisible = (c: string) => {
+  const code = c.codePointAt(0) ?? 0;
+  return INVISIBLE.some(([from, to]) => code >= from && code <= to);
+};
 
 /** Text with every invisible character written out as `\u{…}`, so an address can't pass for another. */
 export const visibleText = (text: string) =>
-  [...text]
-    .map((c) => {
-      const code = c.codePointAt(0) ?? 0;
-      return INVISIBLE.some(([from, to]) => code >= from && code <= to) ? `\\u{${code.toString(16)}}` : c;
-    })
-    .join("");
+  [...text].map((c) => (isInvisible(c) ? `\\u{${c.codePointAt(0)?.toString(16)}}` : c)).join("");
 
 /** Characters that only set a text's direction: they can make a value read in another order than it is sent in. */
 const DIRECTION = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
@@ -272,8 +275,12 @@ const DIRECTION = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 /** A value as it is sent, its direction characters written out (`visibleText`). Its line breaks stay. */
 export const sentText = (text: string) => text.replace(DIRECTION, visibleText);
 
-/** `sentText` on one line, for a title or a label: a line break in a value never starts a line of its own there. */
-export const sentLine = (text: string) => sentText(text).replace(/\s+/g, " ").trim();
+/**
+ * `sentText` on one line, for a title or a label: a line break in a value never starts a line of its own there. Empty
+ * for one with nothing to see in it. Other invisible characters stay: emoji and some scripts are written with them.
+ */
+export const sentLine = (text: string) =>
+  [...text].every((c) => isInvisible(c) || !c.trim()) ? "" : sentText(text).replace(/\s+/g, " ").trim();
 
 const oneSpaced = (text: string) => text.replace(/\s+/g, " ").trim();
 

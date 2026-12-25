@@ -1,7 +1,7 @@
 import { DatabaseError } from "@agenteschat/adapters";
 import { and, type Database, eq, gte, schema, sql } from "@agenteschat/db";
 import { sha256 } from "../crypto";
-import { cutText } from "../format";
+import { cutText, utcDayStart } from "../format";
 import type { CallCheck, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import {
   CATALOG_LIMITS,
@@ -25,7 +25,6 @@ const { dbQueries } = schema;
 export type DatabaseToolDeps = Omit<DatabaseDeps, "db">;
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
-const utcDayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 
 /**
  * Tool name slugs per connection (`pg_<slug>_query`): the label as `[a-z0-9]`,

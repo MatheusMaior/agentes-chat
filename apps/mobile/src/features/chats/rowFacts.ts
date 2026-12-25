@@ -1,8 +1,8 @@
+import type { Message } from "@agenteschat/client";
 import {
   threadWorkState,
   threadWorkTone,
   threadWorkWord,
-  type WorkTone,
   workForConversation,
   workLine,
   workTime,
@@ -17,7 +17,7 @@ import { agentIntro } from "../chat/intent";
 import type { Directory } from "../shared/hooks";
 import type { PresenceOf } from "../status/hooks";
 import { type ConversationRow, type LastLine, rowBadge, threadRowLines } from "./logic";
-import type { AgentRowState } from "./now";
+import type { RowState } from "./now";
 
 /**
  * What a conversation's row says, as plain values: worked out once per screen from what the screen reads (who everyone
@@ -47,34 +47,32 @@ export interface RowContext {
   inCall?: (agentId: string) => string | null;
   /** How many are in a channel's call now; 0 when none goes on there. */
   callIn?: (channelId: string) => number;
+  /** Whether I am in a channel: it has a row of its own in the list. */
+  joined?: (channelId: string) => boolean;
 }
 
 /**
- * The mark before the second line's words: the amber square for what waits on you, a clock. Work has none: the face
- * of who works wears its aura (ADR 0084 §26).
+ * How a state's word reads: `you`, what waits on you, in the ink and a step heavier; `on`, work going on, in the ink;
+ * `quiet`, a wait that isn't yours. No colour in a list of conversations (ADR 0084 §40): the words say it.
  */
-export type RowMark = "wait" | "clock" | null;
+export type RowTone = "you" | "on" | "quiet";
 
 /** The second line, by what it says. */
 export type RowLine =
-  /** A state in words (`word`, ink when `strong`, amber when it waits on you) and what follows it (` · 22 min`). */
-  | {
-      kind: "state";
-      mark: RowMark;
-      word: string;
-      strong: boolean;
-      em: boolean;
-      amber: boolean;
-      rest: string;
-      /** An agent's work: its word drawn as its status in this tone (`StatusWord`), `rest` its time. */
-      status?: WorkTone;
-    }
+  /** What waits on you there, in words: who asks and for what (`lead`: "Tito espera seu ok:"), then the thing itself. */
+  | { kind: "wait"; lead: string; text: string }
+  /** A state in words and what follows it (` · 22 min`); a clock before a wait that isn't yours. */
+  | { kind: "state"; clock: boolean; word: string; tone: RowTone; rest: string }
   /** Waiting for its offline computer: a clock and the words. */
   | { kind: "away"; text: string }
   /** What an agent is on. */
   | { kind: "doing"; text: string }
   /** In a call: the call's icon and the words. */
   | { kind: "call"; text: string }
+  /** Words I left in its field (`lead`: "Rascunho:"). */
+  | { kind: "draft"; lead: string; text: string }
+  /** My message that waits for the connection: a clock and the message. */
+  | { kind: "unsent"; text: string }
   /** The last message, with who said it (`lead`, empty in a DM's own words). */
   | { kind: "last"; lead: string; text: string };
 
@@ -104,11 +102,33 @@ export interface RowFacts {
   time: string | null;
 }
 
-/** One row's facts (`agent`: what an agent DM says instead of its last message, from `agentRowState`). */
-export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, ctx: RowContext): RowFacts {
+/**
+ * What an agent does for me, workspace-wide (ADR 0084 addendum), as its DM's row says it: whom it helps, where, what
+ * waits on me, how long. What it waits on me for in another conversation of the list is said on that conversation's
+ * row, not here too. Null: nothing, or not an agent's DM.
+ */
+function workInDm(r: ConversationRow, ctx: Pick<RowContext, "presence" | "joined">) {
+  if (r.kind !== "dm" || r.with.type !== "agent") return null;
+  const job = workForConversation(ctx.presence.agent(r.with.id)?.work, r.channelId);
+  return job?.state === "you" && job.channelId !== r.channelId && ctx.joined?.(job.channelId ?? "") ? null : job;
+}
+
+/**
+ * Whether something in a channel or a DM waits on me: what its row says as "Waiting for your ok" (`rowFacts`), read
+ * with none of the words, so a list can ask it of every conversation (`filterRows`).
+ */
+export const waitsOnMe = (
+  r: ConversationRow,
+  state: RowState | undefined,
+  ctx: Pick<RowContext, "presence" | "joined">,
+): boolean => state?.kind === "waiting" || workInDm(r, ctx)?.state === "you";
+
+/** One row's facts (`state`: what it says instead of its last message, from `indexRowStates`). */
+export function rowFacts(r: ConversationRow, state: RowState | undefined, ctx: RowContext): RowFacts {
   const { t, locale, now, dir, presence, org } = ctx;
   const agentDm = r.kind === "dm" && r.with.type === "agent";
-  const agentState = agentDm ? (agent ?? null) : null;
+  const agentState = agentDm ? (state ?? null) : null;
+  const waits = state?.kind === "waiting" ? state : null;
   // Presence and line (ADR 0084): the agent's from its work, the person's as they set it.
   const agentShown = r.kind === "dm" && agentDm ? presence.agent(r.with.id) : null;
   const personShown = r.kind === "dm" && !agentDm ? presence.person(r.with.id) : null;
@@ -118,17 +138,13 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
     : personShown
       ? t(`presence.${personShown.presence}`)
       : null;
-  // Its work for me, workspace-wide (ADR 0084 addendum): whom it helps, where, what waits on me, how long.
-  const work =
-    r.kind === "dm" && agentDm
-      ? workLine(
-          t,
-          locale,
-          workForConversation(agentShown?.work, r.channelId),
-          { agentName: (id) => dir.agentById.get(id)?.name, channelName: ctx.channelName, here: null },
-          now,
-        )
-      : null;
+  const work = workLine(
+    t,
+    locale,
+    workInDm(r, ctx),
+    { agentName: (id) => dir.agentById.get(id)?.name, channelName: ctx.channelName, here: null },
+    now,
+  );
   // In a call, that is what it does: said over its work, as the web's lists.
   // A channel with a call going on says so, with how many are in it: found from the list, not only from inside it.
   const inChannel = r.kind === "channel" ? (ctx.callIn?.(r.channelId) ?? 0) : 0;
@@ -180,7 +196,15 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
   // A thread's work, as the chip under its root says it: one state, and how long (ADR 0084 addendum).
   let line: RowLine;
   let label: string;
-  if (r.kind === "thread" && threadState) {
+  if (waits?.title && !(r.kind === "thread" && r.closed)) {
+    // In a DM the row is already the agent's: its name isn't said again.
+    const who = agentDm || !waits.agentId ? "" : dir.nameOf({ type: "agent", id: waits.agentId });
+    const lead = who
+      ? t(`mobile.homeNow.waitLeadBy.${waits.wait}`, { name: who })
+      : t(`mobile.homeNow.waitLead.${waits.wait}`);
+    label = `${lead} ${waits.title}`;
+    line = { kind: "wait", lead, text: waits.title };
+  } else if (r.kind === "thread" && threadState) {
     const word = threadWorkWord(t, threadState, { at: r.laterAt, locale, now });
     const tone = threadWorkTone(threadState);
     // A return says when it comes, never for how long.
@@ -189,57 +213,40 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
     if (tone === "working" && r.worker) atWork = [r.worker];
     line = {
       kind: "state",
-      mark: tone === "working" ? null : tone === "you" ? "wait" : "clock",
+      clock: tone === "neutral",
       word,
-      strong: tone === "working",
-      em: true,
-      amber: tone === "you",
+      tone: tone === "working" ? "on" : tone === "you" ? "you" : "quiet",
       rest: held ? ` · ${held}` : "",
     };
   } else if (lines?.state && lines.progress) {
     const progress = t("mobile.chats.missionProgress", lines.progress);
     const state = t(`mobile.chats.missionState.${lines.state}`);
-    // The state is words in the state's color (amber for what waits on you), no icon: at work, its agent's face wears
-    // its aura.
-    const lead = lines.state === "working" || lines.state === "waiting";
+    // No icon: at work, its agent's face wears its aura.
     label = `${state} · ${progress}`;
     line = {
       kind: "state",
-      mark: null,
+      clock: false,
       word: state,
-      strong: lead,
-      em: lead,
-      amber: lines.state === "waiting",
+      tone: lines.state === "waiting" ? "you" : lines.state === "working" ? "on" : "quiet",
       rest: ` · ${progress}`,
     };
   } else if (call) {
     label = call;
     line = { kind: "call", text: call };
   } else if (work) {
-    // The same line as the web's lists: the status in words (amber what waits on me, the ink otherwise), then its time.
+    // The same words as the web's lists: the status, then its time.
     label = [work.text, work.time].filter(Boolean).join(" · ");
     line = {
       kind: "state",
-      mark: null,
+      clock: false,
       word: work.text,
-      strong: work.tone === "working",
-      em: true,
-      amber: work.tone === "you",
-      rest: work.time ?? "",
-      status: work.tone,
+      tone: work.tone === "you" ? "you" : work.tone === "working" ? "on" : "quiet",
+      rest: work.time ? ` · ${work.time}` : "",
     };
-  } else if (agentState?.kind === "waiting") {
-    const verb = t(`mobile.homeNow.rowWait.${agentState.wait}`);
-    label = [verb, agentState.title].filter(Boolean).join(" · ");
-    line = {
-      kind: "state",
-      mark: null,
-      word: verb,
-      strong: false,
-      em: true,
-      amber: true,
-      rest: agentState.title ? ` · ${agentState.title}` : "",
-    };
+  } else if (waits) {
+    // Asked with no words of its own: only that it waits.
+    label = t(`mobile.homeNow.rowWait.${waits.wait}`);
+    line = { kind: "state", clock: false, word: label, tone: "you", rest: "" };
   } else if (agentState?.kind === "computer") {
     label = t("mobile.outage.rowWaiting", { computer: agentState.computer });
     line = { kind: "away", text: label };
@@ -286,33 +293,70 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
   };
 }
 
+/** My last message in a conversation (its threads apart) that waits for the connection; null when none does. */
+export const lastUnsent = <M extends Pick<Message, "channelId" | "threadId">>(
+  waiting: readonly M[],
+  { channelId, threadId }: { channelId: string; threadId: string | null },
+): M | null => waiting.findLast((m) => m.channelId === channelId && m.threadId === threadId) ?? null;
+
+/**
+ * A row's facts with what is only on this phone over its last message: my message there that waits for the connection
+ * (`unsent`, null when none does), else the words I left in its field (`draft`). What waits on me stays over a draft.
+ */
+export function withOwnWords(
+  facts: RowFacts,
+  { unsent, draft }: { unsent: string | null; draft: string },
+  t: TFunction,
+): RowFacts {
+  if (unsent !== null) {
+    const waits = t("mobile.chat.offlineWait");
+    return {
+      ...facts,
+      line: { kind: "unsent", text: unsent || waits },
+      label: [unsent, waits].filter(Boolean).join(". "),
+    };
+  }
+  const { line } = facts;
+  if (!draft || line.kind === "wait" || (line.kind === "state" && line.tone === "you")) return facts;
+  const lead = t("mobile.chats.draft");
+  const text = draft.replace(/\s+/g, " ").trim();
+  return { ...facts, line: { kind: "draft", lead, text }, label: `${lead} ${text}` };
+}
+
+/**
+ * What a line says, without what only ticks (how long something has gone on): when it changes, the line's words are new.
+ */
+export const lineWords = (line: RowLine): string =>
+  line.kind === "state" ? line.word : "lead" in line ? `${line.lead} ${line.text}` : line.text;
+
 /**
  * The mark a face on the pinned strip carries before its name, standing for its row's second line (the strip has no
- * room for the words): the amber square while it waits on you, a clock for a wait elsewhere (its offline computer, a
+ * room for the words): a small square while it waits on you, a clock for a wait elsewhere (its offline computer, a
  * return); none at work (the face wears its aura) or over a last message.
  */
-export function faceMark(line: RowLine): RowMark {
+export function faceMark(line: RowLine): "wait" | "clock" | null {
+  if (line.kind === "wait") return "wait";
   if (line.kind === "away") return "clock";
-  if (line.kind === "state") return line.amber ? "wait" : line.mark;
+  if (line.kind === "state") return line.tone === "you" ? "wait" : line.clock ? "clock" : null;
   return null;
 }
 
 /**
  * A screen can ask for the same conversation twice (pinned and recent), or redraw when a section folds.
- * Reuse the preview, time and accessibility words while the row, its agent and the screen's inputs hold.
+ * Reuse the preview, time and accessibility words while the row, its state and the screen's inputs hold.
  * A new clock tick, directory, language or presence gets a new reader. Only retain the token, never the
  * old directory. Entries can disappear with the row, including old search results.
  */
 export function createRowReader() {
-  const kept = new WeakMap<ConversationRow, { token: symbol; agent: AgentRowState | undefined; facts: RowFacts }>();
+  const kept = new WeakMap<ConversationRow, { token: symbol; state: RowState | undefined; facts: RowFacts }>();
   return (ctx: RowContext) => {
     const token = Symbol();
-    return (row: ConversationRow, agent?: AgentRowState) => {
+    return (row: ConversationRow, state?: RowState) => {
       const old = kept.get(row);
-      if (old?.token === token && old.agent === agent) return old.facts;
-      const next = rowFacts(row, agent, ctx);
+      if (old?.token === token && old.state === state) return old.facts;
+      const next = rowFacts(row, state, ctx);
       const facts = old && samePlain(old.facts, next) ? old.facts : next;
-      kept.set(row, { token, agent, facts });
+      kept.set(row, { token, state, facts });
       return facts;
     };
   };

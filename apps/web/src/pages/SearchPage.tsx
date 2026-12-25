@@ -2,17 +2,7 @@ import type { SearchHit } from "@agenteschat/client";
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { hitText } from "@agenteschat/client/lib/media";
 import { formatSearch, groupByChannel, SEARCH_SORTS } from "@agenteschat/client/lib/search-filters";
-import {
-  Button,
-  EmptyState,
-  GroupHeading,
-  List,
-  PageHeader,
-  Refreshing,
-  Select,
-  TabPanel,
-  Tabs,
-} from "@agenteschat/ui";
+import { Button, EmptyState, GroupHeading, List, PageHeader, Refreshing, Segmented, Select } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -137,7 +127,7 @@ export function SearchPage({ scope }: { scope?: string }) {
 
   return (
     <div className="page page--full">
-      <PageHeader title={t("searchPage.title")} meta={t("searchPage.subtitle")} />
+      <PageHeader title={t("searchPage.title")} />
       <SearchBox
         chips={chips}
         onChipsChange={setChips}
@@ -150,23 +140,20 @@ export function SearchPage({ scope }: { scope?: string }) {
         onPickRecent={ws.pickRecent}
         onClearRecent={() => ws.saveRecent([])}
       />
-      {filtered ? (
-        results
-      ) : (
-        <Tabs
+      {!filtered && (
+        <Segmented
           value={filter}
           onValueChange={setFilter}
           label={t("searchPage.filter")}
-          items={[
+          options={[
             { value: "all", label: t("searchPage.all") },
             { value: "action", label: t("searchPage.kinds.action") },
             { value: "message", label: t("searchPage.kinds.message") },
             { value: "context_item", label: t("searchPage.kinds.context_item") },
           ]}
-        >
-          <TabPanel value={filter}>{results}</TabPanel>
-        </Tabs>
+        />
       )}
+      {results}
     </div>
   );
 }

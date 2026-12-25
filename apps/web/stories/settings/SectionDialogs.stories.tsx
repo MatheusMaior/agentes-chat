@@ -105,11 +105,11 @@ const withClaude = (api: ApiClient) => {
   fakeAppsOf.get(api)?.connect({ name: "Claude", host: "claude.ai", brand: "claude", lastUsedAt: ago(15) });
 };
 
-/** AI apps › Connect an app: the apps to pick from. */
+/** AI apps › Connect an AI app: the apps to pick from. */
 export const ConnectAiApp: StoryObj = settingsScreen(settings("apps"), {
   play: async () => {
-    await press("Connect an app");
-    await dialogOpen("Connect an app");
+    await press("Connect an AI app");
+    await dialogOpen("Connect an AI app");
   },
 });
 
@@ -137,16 +137,16 @@ export const CreateToken: StoryObj = settingsScreen(settings("apps"), {
  */
 const publicUrl = () => rememberPublicUrl("https://agentes.example.com");
 
-/** Integrations › Connect an app: its name, colour, channels and webhook. */
+/** Integrations › Connect an integration: its name, colour, channels and webhook. */
 export const ConnectIntegration: StoryObj = settingsScreen(settings("integrations"), {
   prepare: publicUrl,
   play: async () => {
-    await press("Connect an app");
+    await press("Connect an integration");
     await dialogOpen();
   },
 });
 
-/** Integrations: an app's ⋯ (edit, new token, revoke, remove). */
+/** Integrations: an integration's ⋯ (edit, new token, revoke, remove). */
 export const IntegrationMenu: StoryObj = settingsScreen(settings("integrations"), {
   prepare: (api) => {
     publicUrl();

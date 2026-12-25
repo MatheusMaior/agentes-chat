@@ -1,10 +1,12 @@
 import type { Agent, LiveRun } from "@agenteschat/client";
 import {
-  ApiError,
   agentStateOfRun,
   BROWSER_TOOL_SCOPE,
+  desktopOffCall,
   isOpenHandoff,
   keys,
+  opensComputer,
+  refusesComputer,
   screenSteps,
   useAgentBrowserSettings,
   useApi,
@@ -59,8 +61,8 @@ export function useAgentComputer(
   const edition = computerEdition(setupQ.data);
   const setup = setupView(setupQ.data, setupQ.dataUpdatedAt);
   const desktopQ = useDesktopStatus(org.id, agent.id, { poll: options.poll, wake: options.wake, enabled });
-  const forbidden = desktopQ.error instanceof ApiError && desktopQ.error.status === 403;
-  const watches = desktopQ.isSuccess;
+  const forbidden = refusesComputer(desktopQ);
+  const watches = opensComputer(desktopQ);
   const machines = useMachines(org.id, enabled);
   const machine = machines.data?.find((m) => m.agents.some((a) => a.id === agent.id)) ?? null;
   const browserQ = useAgentBrowserSettings(org.id, agent.id, watches);
@@ -92,7 +94,7 @@ export function useAgentComputer(
   const shared = useSeat(agent.id) !== undefined;
   const ownRun = useScreenRun(agent.id);
   const run = shared ? undefined : ownRun;
-  const desktop = desktopQ.data ?? null;
+  const desktop = desktopOffCall(desktopQ.data);
   const browserOpen = handoffQ.data && isOpenHandoff(handoffQ.data) ? handoffQ.data : null;
   // The screen's own request or take over, or the browser's when its window is on the screen.
   const screenOpen = desktop?.handoff && isOpenHandoff(desktop.handoff) ? desktop.handoff : null;

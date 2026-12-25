@@ -104,7 +104,7 @@ test.if(posix)("readCodexAccount lists Codex's own models in the same session, h
     authMethod: "chatgpt",
     plan: "plus",
     models: [
-      { id: "gpt-9-nova", label: "GPT-9 Nova" },
+      { id: "gpt-9-nova", label: "GPT-9 Nova", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
       { id: "gpt-9-nova-mini", label: "GPT-9 Nova Mini" },
     ],
   });

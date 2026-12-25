@@ -2,8 +2,8 @@ import { afterEach, expect, mock, test } from "bun:test";
 import type { DesktopStatus } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
 import { useEffect } from "react";
-import { fakeBrowserOf } from "../../../web/test/fake-api";
-import { ADA_ID, asked, press, pressable, seedState, show, until, words } from "../render";
+import { fakeBrowserOf, fakeMachinesOf } from "../../../web/test/fake-api";
+import { ADA_ID, asked, ORG_ID, press, pressable, seedState, settle, show, until, words } from "../render";
 
 /** The stream's page, live from its first moment. */
 function ScreenPage({ onEvent }: { onEvent: (event: object) => void }) {
@@ -16,6 +16,9 @@ function ScreenPage({ onEvent }: { onEvent: (event: object) => void }) {
 }
 mock.module("../../src/features/computer/ScreenPage", () => ({ ScreenPage, reportStuck: () => {} }));
 const { ComputerScreen } = await import("../../src/features/computer/ComputerScreen");
+const { MachineScreen } = await import("../../src/features/settings/MachineScreen");
+/** A computer's page, its id known once the server is made. */
+const Page = ({ id }: { id: () => string }) => <MachineScreen machineId={id()} />;
 
 const LIVE: Partial<DesktopStatus> = { available: true, reason: null, running: true, canControl: true };
 const SHARED = "You're in control. Everyone in the call sees this screen.";
@@ -80,5 +83,46 @@ test("no taking over for who may not control it, nor of a control taken outside 
     });
     await until(() => expect(words()).toMatch(callId && !desktop.controlShared ? /João is in control/ : /Live/));
     expect(pressable("Take control")).toBeNull();
+  }
+});
+
+test("a computer seen only through a call has no page of its own: nothing to watch or take there", async () => {
+  await show(<ComputerScreen agentId={ADA_ID} callId="call-1" />, {
+    server: (api) => void fakeBrowserOf.get(api)?.desktops.set(ADA_ID, { ...LIVE, canControl: false, viaCall: true }),
+  });
+  await until(() => expect(words()).toContain("You can't see this computer."));
+  expect(pressable("Take control")).toBeNull();
+});
+
+test("who has the agent's browser alone keeps its page while the call shows them its screen", async () => {
+  const browser = { reason: "browser_only", canControl: false, controlRefusal: "role" as const, handoff: null };
+  for (const inCall of [false, true]) {
+    await show(<ComputerScreen agentId={ADA_ID} />, {
+      server: (api) => {
+        const id = fakeMachinesOf.get(api)?.pair({ name: "Studio" }).id ?? "";
+        void api.sandbox.setTarget(ORG_ID, ADA_ID, id);
+        api.browser.settings = async () => ({ available: true, reason: null }) as never;
+        fakeBrowserOf.get(api)?.desktops.set(ADA_ID, { ...browser, available: inCall, running: inCall });
+      },
+    });
+    await until(() => expect(words()).toContain("You're in the browser, not the whole computer"));
+  }
+});
+
+test("a computer's page offers no screen of an agent seen only through a call", async () => {
+  for (const viaCall of [undefined, true] as const) {
+    let id = "";
+    const state = seedState();
+    await show(<Page id={() => id} />, {
+      state,
+      server: (api) => {
+        id = fakeMachinesOf.get(api)?.pair({ name: "Studio" }).id ?? "";
+        void api.sandbox.setTarget(ORG_ID, ADA_ID, id);
+        fakeBrowserOf.get(api)?.desktops.set(ADA_ID, { ...LIVE, ...(viaCall ? { viaCall } : {}) });
+      },
+    });
+    await until(() => expect(words()).toContain("@ada"));
+    await settle(6);
+    expect(words().includes("View screen")).toBe(!viaCall);
   }
 });

@@ -33,6 +33,7 @@ import {
 import { type ConnectedItem, connectedItems, itemName } from "@agenteschat/client/lib/connected";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { defaultPolicy, toMailLevel } from "@agenteschat/client/lib/mail";
+import { plainInline } from "@agenteschat/client/lib/markdown";
 import {
   type CardLevel,
   cardLevelFor,
@@ -48,6 +49,7 @@ import {
 import { addsAgentsTo, can } from "@agenteschat/client/lib/permissions";
 import { modelChoices, usableModels } from "@agenteschat/client/lib/providers";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
+import { mailLocalPart } from "@agenteschat/tokens/names";
 import { useNavigation } from "expo-router";
 import { HeaderHeightContext } from "expo-router/react-navigation";
 import { Fragment, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -295,7 +297,7 @@ function changeCard(change: Partial<NewAgentDraft> | ((now: NewAgentDraft) => Pa
 function useLeaveFlow() {
   const navigation = useNavigation();
   return () => {
-    const depth = flowDepth(navigation.getState()?.routes.map((r) => r.name) ?? []);
+    const depth = flowDepth(navigation.getState());
     if (depth > 0) router.dismiss(depth);
   };
 }
@@ -547,6 +549,7 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
   const personal = isPersonal(org);
   // Giving a new agent apps is for who edits any agent: anyone else's starts without them (ADR 0085 §5).
   const managesAgents = can(org, "manage_agents");
+  const mail = org?.agentMail;
   const meId = useMeId();
   const dir = useDirectory();
   const create = useCreateAgent(orgId);
@@ -767,6 +770,7 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
         appearance: look,
         ...(from ? { proposal: from.messageId } : {}),
         ...(thinks.autonomy ? { autonomy: thinks.autonomy } : {}),
+        ...(mail && d.email !== null ? { email: d.email } : {}),
       });
       // It exists: leaving the flow from here on asks nothing.
       finishNewAgent();
@@ -1029,6 +1033,24 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
       placeholder={t("newAgentCard.rolePlaceholder")}
     />
   );
+  // Its own email address (ADR 0333), where the workspace gives agents one.
+  const hasEmail = d.email ?? mail?.newAgents ?? false;
+  const address = hasEmail && handle && mail?.suffix ? `${mailLocalPart(handle)}${mail.suffix}` : null;
+  const emailField = mail ? (
+    <>
+      <View style={styles.gap} />
+      <GroupedList>
+        <GroupedRow
+          icon="mail"
+          label={t("agentEmail.dialog.address")}
+          labelLines={2}
+          {...(address ? { sub: address, subLines: 0 } : {})}
+          toggle={hasEmail}
+          onPress={() => changeCard({ email: !hasEmail })}
+        />
+      </GroupedList>
+    </>
+  ) : null;
   // On the card's step a button brings the field in (`howShown`): what it does, in the bubble, already says the job.
   const how = !howShown({ part, asked: howAsked, instructions }) ? (
     <View style={styles.howAsk}>
@@ -1097,7 +1119,7 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
       <GroupedHeader>{t("newAgent.routine")}</GroupedHeader>
       <GroupedList>
         <GroupedRow
-          label={`${proposed.routine.name} · ${proposedRoutineWhen(t, i18n.language, proposed.routine)}`}
+          label={`${proposed.routine.name} · ${plainInline(proposedRoutineWhen(t, i18n.language, proposed.routine))}`}
           labelLines={2}
           toggle={withRoutine}
           onPress={() => changeCard((now) => ({ withRoutine: !now.withRoutine }))}
@@ -1146,6 +1168,7 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
         {bubble}
         {lookPart}
         {roleField}
+        {emailField}
         {how}
       </>
     ) : (
@@ -1153,6 +1176,7 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
         {bubble}
         {lookPart}
         {roleField}
+        {emailField}
         {uses}
         {how}
         {thinksPart}

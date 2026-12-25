@@ -771,6 +771,25 @@ test("the right hand's computer in a channel's recording is its shared one, neve
     // A member may open her own place and not the shared one: the film shows her neither.
     expect((await s.recorder(`/desktop/${lodi.id}`, token)).status).toBe(403);
     expect(await closedAs()).toBe(STREAM_CLOSE.forbidden);
+    // Shared in the call, everyone there sees it, and so does her film.
+    await s.voiceApi("/events", {
+      events: [
+        {
+          id: crypto.randomUUID(),
+          type: "media",
+          callId: s.callId,
+          identity: `a:${lodi.id}`,
+          micOn: true,
+          cameraOn: null,
+          screenOn: true,
+          at: new Date().toISOString(),
+        },
+      ],
+    });
+    const shared = await s.recorder(`/desktop/${lodi.id}`, token);
+    expect(shared.status).toBe(200);
+    expect(await shared.json()).toMatchObject({ viaCall: true, canControl: false, handoff: null });
+    expect(await closedAs()).toBe(STREAM_CLOSE.notFound);
     // In her own DM with it, which she alone reads, the screen is her own place.
     const dm = await s.ana(`/api/app/organizations/${s.orgId}/dms`, { json: { agentId: lodi.id } });
     const { channelId } = (await dm.json()) as { channelId: string };

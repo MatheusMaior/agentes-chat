@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { applyStyles, kitCss, styleOf } from "../testing";
+import { applyStyles, drawn, finger, kitCss, px, styleOf } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
@@ -230,5 +230,33 @@ describe("PageHeader metaActions", () => {
     expect(line.querySelector(".ac-pagehead__metaacts")?.textContent).toBe("Tudo");
     // Not twice: the line moved out of the title's block.
     expect(head.querySelectorAll(".ac-pagehead__meta")).toHaveLength(1);
+  });
+
+  test("under a finger the title's button and the one right under it never take each other's presses", async () => {
+    render(
+      <div style={{ padding: 16 }}>
+        <PageHeader
+          title="Caixa de entrada"
+          meta="3 não lidas"
+          actions={<Button size="sm" iconOnly icon="checks" aria-label="Marcar tudo como lido" />}
+          metaActions={<Button size="sm">Tudo</Button>}
+        />
+      </div>,
+    );
+    const undo = applyStyles(await kitCss(), { touch: true, width: 390 });
+    try {
+      const [above, below] = ["Marcar tudo como lido", "Tudo"].map((name) => {
+        const button = body().getByRole("button", { name });
+        const { height } = finger(button);
+        expect(height).toBe(44);
+        const past = (height - px(styleOf(button, "height"))) / 2;
+        const moved = px(styleOf(drawn(button, "after"), "translate").replace(/^0(px)? /, ""));
+        return { top: past - moved, bottom: past + moved };
+      });
+      // How far each target reaches past its button's plate, on the side the other one is.
+      expect([above?.bottom, below?.top]).toEqual([0, 0]);
+    } finally {
+      undo();
+    }
   });
 });

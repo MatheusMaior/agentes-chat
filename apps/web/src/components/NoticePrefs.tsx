@@ -1,10 +1,8 @@
 import { type NoticeCategory, useNoticePrefs, useSetNoticePref } from "@agenteschat/client";
-import { Button, Card, CardHeader, Chip, Icon, SettingRow, SettingRows, Switch } from "@agenteschat/ui";
-import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { Card, CardHeader, SettingRow, SettingRows, Switch } from "@agenteschat/ui";
+import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { LoadingLine } from "@/components/Loading";
-import { OpenOnPhoneDialog } from "@/components/OpenOnPhone";
+import { ErrorState, LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { OpenThisMacButton } from "@/components/ThisMac";
 import { useBrowserNotices } from "@/components/WebPush";
@@ -15,7 +13,7 @@ import { useToast } from "@/lib/toast";
 const PLAIN: ReadonlySet<NoticeCategory> = new Set(["waiting", "tasks", "reactions", "computers"]);
 
 /**
- * Configurações › Notificações (ADR 0071 §8): where notifications reach me (this browser, my phone, the Mac app),
+ * Configurações › Notificações (ADR 0071 §8): where notifications reach me (this browser, and the way to the apps),
  * then one switch per kind for this workspace. The inbox keeps everything; these choose what becomes a push or a
  * banner.
  */
@@ -27,7 +25,7 @@ export function NoticePrefsSection() {
   const set = useSetNoticePref(org.id);
   const browser = useBrowserNotices();
   const phones = prefs.data?.phones ?? 0;
-  const [phoneCode, setPhoneCode] = useState(false);
+  const navigate = useNavigate();
 
   return (
     <>
@@ -50,40 +48,25 @@ export function NoticePrefsSection() {
             </SettingRow>
           )}
           <SettingRow
-            id="notice-phone"
-            title={t("noticePrefs.phone")}
-            hint={t(phones > 0 ? "noticePrefs.phoneOn" : "noticePrefs.phoneOff")}
-          >
-            {prefs.data &&
-              (phones > 0 ? (
-                <Chip icon="check" tone="done">
-                  {t("noticePrefs.on")}
-                </Chip>
-              ) : (
-                <Button size="sm" icon="phone" aria-label={t("shell.openOnPhone")} onClick={() => setPhoneCode(true)}>
-                  {t("noticePrefs.phoneOpen")}
-                </Button>
-              ))}
-          </SettingRow>
-          <SettingRow id="notice-mac" title={t("noticePrefs.mac")} hint={t("noticePrefs.macHelp")}>
-            {!inDesktopApp() ? (
-              <Button asChild size="sm">
-                <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "download" }}>
-                  <Icon name="download" />
-                  {t("noticePrefs.macGet")}
-                </Link>
-              </Button>
-            ) : (
-              // In the app its notifications are the app's own choice, made in its settings.
-              desktopHasSettingsLayer() && (
-                <OpenThisMacButton section="app" focus="notifications">
-                  {t("settings.thisDevice.section.app")}
-                </OpenThisMacButton>
-              )
-            )}
-          </SettingRow>
+            id="notice-apps"
+            title={t("settings.section.download")}
+            status={phones > 0 && t("noticePrefs.phoneOn")}
+            onOpen={() =>
+              void navigate({
+                to: "/org/$orgId/settings/$section",
+                params: { orgId: org.id, section: "download" },
+              })
+            }
+          />
+          {/* In the app its notifications are the app's own choice, made in its settings. */}
+          {inDesktopApp() && desktopHasSettingsLayer() && (
+            <SettingRow id="notice-mac" title={t("noticePrefs.mac")} hint={t("noticePrefs.macHelp")}>
+              <OpenThisMacButton section="app" focus="notifications">
+                {t("settings.thisDevice.section.app")}
+              </OpenThisMacButton>
+            </SettingRow>
+          )}
         </SettingRows>
-        <OpenOnPhoneDialog open={phoneCode} onClose={() => setPhoneCode(false)} />
       </Card>
 
       <Card aria-labelledby="notice-what">
@@ -108,7 +91,7 @@ export function NoticePrefsSection() {
             ))}
           </SettingRows>
         ) : prefs.isError ? (
-          <p className="muted">{t("noticePrefs.loadFailed")}</p>
+          <ErrorState message={t("noticePrefs.loadFailed")} onRetry={() => void prefs.refetch()} />
         ) : (
           <LoadingLine width={320} />
         )}

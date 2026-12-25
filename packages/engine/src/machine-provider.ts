@@ -5,6 +5,7 @@ import {
   FILE_PULL_PROTOCOL,
   generateSecretKeyPair,
   MAX_INLINE_FILE_BYTES,
+  type MachineReplies,
   madePasswordAad,
   openSecret,
   PASSWORD_CLASSES,
@@ -32,6 +33,9 @@ export const MACHINE_PROVIDER_ID = "machine";
 
 const MB = (n: number) => `${Math.round(n / 1024 / 1024)} MB`;
 
+/** Whose computer the agent named (`computer`), when it isn't its own: the person's it works for, or someone else's. */
+export type DeviceOwner = "requester" | "other";
+
 /** The workspace's own computer has no owner to ask: what the agent can do instead of `request_folder_access`. */
 export const foldersFixedMessage = (name: string) =>
   `Nobody can allow folders on ${name}, the workspace's own computer: work in your folder, read from your home, or copy what you need into your folder with a command.`;
@@ -41,9 +45,9 @@ export const foldersFixedMessage = (name: string) =>
  * this agent may use on the machine, or the tool is off there. Points the
  * agent at `request_folder_access` for a folder, where someone can answer it
  * (`managed`: nobody can). On a `device`, a person's computer the agent
- * named, only that person can, on that computer: the tool is for the agent's
- * own computer alone. The command policy's own (`policyRefusal`) already
- * says where to go and stays as it is.
+ * named, only that person can, on that computer: the tool asks them only
+ * when they are who the agent works for (`ask`). The command policy's own
+ * (`policyRefusal`) already says where to go and stays as it is.
  */
 export function notAllowedMessage(
   name: string,
@@ -51,6 +55,7 @@ export function notAllowedMessage(
   path?: string,
   managed = false,
   device?: Pick<MachineStatus, "os" | "executors">,
+  ask = false,
 ) {
   if (policyRefusal(detail)) return detail;
   if (managed) {
@@ -60,6 +65,13 @@ export function notAllowedMessage(
       : `${(detail || "Not allowed on this computer").replace(/\.$/, "")}. Tell the people.`;
   }
   const absolute = path && /^(\/|~|[A-Za-z]:)/.test(path);
+  if (device && ask) {
+    return `${(detail || "Not allowed on this computer").replace(/ \(ask for it with request_folder_access\)|\.$/g, "")}. ${
+      absolute
+        ? `Ask the person for it with request_folder_access (path, a short reason and computer "${name}"), or work inside your own folder.`
+        : `On ${name}, only the person at it can allow folders or turn tools on: for a folder outside your own, ask with request_folder_access (with computer "${name}"); for a tool that is off, tell them.`
+    }`;
+  }
   if (device) {
     return `${(detail || "Not allowed on this computer").replace(/ \(ask for it with request_folder_access\)|\.$/g, "")}. ${
       absolute
@@ -81,7 +93,7 @@ export function notAllowedMessage(
 function explain(
   error: unknown,
   status: MachineStatus | null,
-  { path, device = false, tooLarge }: { path?: string; device?: boolean; tooLarge?: string } = {},
+  { path, device, tooLarge }: { path?: string; device?: DeviceOwner; tooLarge?: string } = {},
 ): Error {
   if (!(error instanceof MachineRequestError)) return error instanceof Error ? error : new Error(String(error));
   const said = (message: string) => new Error(message, { cause: error });
@@ -116,7 +128,16 @@ function explain(
       // The command policy's `never` (a push our git proxy refuses): callers read its code, as below.
       return policyRefusal(error.message)
         ? error
-        : said(notAllowedMessage(name, error.message, path, managed, device && status ? status : undefined));
+        : said(
+            notAllowedMessage(
+              name,
+              error.message,
+              path,
+              managed,
+              device && status ? status : undefined,
+              device === "requester",
+            ),
+          );
     case "paused":
       return said(
         `The owner paused the computer ${name}: nothing new can start there until they resume it. Tell the people.`,
@@ -173,13 +194,34 @@ export async function requestMadePassword(
   }
 }
 
+/** A computer's answer to `exec` as a command's result, with what it waits for its owner to allow. */
+export async function execResultOf(
+  hub: Pick<MachineCaller, "status">,
+  id: string,
+  r: MachineReplies["exec"],
+): Promise<ExecResult> {
+  const wait = r.permission ? permissionWaitText((await hub.status(id))?.name ?? "the computer", r.permission) : "";
+  return {
+    exitCode: r.exitCode,
+    stdout: r.stdout,
+    stderr: wait ? `${r.stderr.trimEnd()}\n${wait}` : r.stderr,
+    timedOut: r.timedOut,
+    ...(r.canceled ? { canceled: r.canceled } : {}),
+    ...(r.merge ? { merge: r.merge } : {}),
+  };
+}
+
 /**
  * Connected machines as a `SandboxProvider` (ADR 0025): the channel over the hub. A machine is on while its
  * runner is connected; people pair it, and we never create, start or stop it. Files travel base64 up to 5 MB;
  * past that the computer moves them itself over HTTP, to our upload URL (`push`) or from our file URL (`pull`).
  * Every request is for `agent`, which the runner keeps in its own folder of the workspace.
  */
-export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentScope, device = false): SandboxProvider {
+export function createMachineSandboxProvider(
+  hub: MachineCaller,
+  agent: AgentScope,
+  device?: DeviceOwner,
+): SandboxProvider {
   const guard = async <T>(id: string, fn: () => Promise<T>, path?: string, tooLarge?: string): Promise<T> => {
     try {
       return await fn();
@@ -214,17 +256,9 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
           ...(request.label ? { label: request.label } : {}),
           ...(request.maxOutputBytes ? { maxOutputBytes: request.maxOutputBytes } : {}),
         },
-        { signal: request.signal, onOutput },
+        { signal: request.signal, onOutput, ...(request.answers ? { answers: request.answers } : {}) },
       );
-      const wait = r.permission ? permissionWaitText((await hub.status(id))?.name ?? "the computer", r.permission) : "";
-      return {
-        exitCode: r.exitCode,
-        stdout: r.stdout,
-        stderr: wait ? `${r.stderr.trimEnd()}\n${wait}` : r.stderr,
-        timedOut: r.timedOut,
-        ...(r.canceled ? { canceled: r.canceled } : {}),
-        ...(r.merge ? { merge: r.merge } : {}),
-      };
+      return execResultOf(hub, id, r);
     });
   return {
     id: MACHINE_PROVIDER_ID,

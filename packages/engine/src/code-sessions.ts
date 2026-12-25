@@ -1015,6 +1015,8 @@ async function prepare(deps: CodeSessionDeps, sessionId: string): Promise<CodeSe
   let repoDir = row.repoDir;
   /** How that last went: whether the remote's newest code was fetched just now (`baseFromOf`). */
   let synced: GitSyncRepo["status"] | null = null;
+  /** Why the checkout isn't there, in the computer's words: the worktree's own refusal would only say it is missing. */
+  let cloneFailure: string | null = null;
   if (isLocalSession(row)) {
     const made = await ensureLocalProject(hub, machineId, row, scope, agent.name);
     if (made === "away") return row;
@@ -1029,6 +1031,7 @@ async function prepare(deps: CodeSessionDeps, sessionId: string): Promise<CodeSe
         );
         repoDir = sync.dir || row.repoDir;
         synced = sync.status;
+        if (sync.status === "failed" && !sync.head) cloneFailure = sync.message || "The repository couldn't be cloned.";
         if (sync.status !== "cloning") break;
       } catch (error) {
         if (error instanceof MachineOfflineError || error instanceof MachinePausedError) return row;
@@ -1072,7 +1075,11 @@ async function prepare(deps: CodeSessionDeps, sessionId: string): Promise<CodeSe
     )
       return row;
     const message = error instanceof Error ? error.message : String(error);
-    return failSession(deps, row, code === "not_git" ? "The repository's folder isn't a git repository." : message);
+    return failSession(
+      deps,
+      row,
+      cloneFailure ?? (code === "not_git" ? "The repository's folder isn't a git repository." : message),
+    );
   }
   const got = parseMissionWorktreeEnsured(reply);
   await ensureGitIdentity(hub, machineId, got?.path || row.worktreePath || codeWorktreePath(row.id), scope, agent.name);

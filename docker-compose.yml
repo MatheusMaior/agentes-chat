@@ -192,8 +192,8 @@ services:
     networks: [embeddings]
     # What it may take from the machine the app and Postgres share. Over the memory, it restarts rather than swaps.
     cpus: "${EMBEDDINGS_CPUS:-2}"
-    mem_limit: "${EMBEDDINGS_MEMORY:-3g}"
-    memswap_limit: "${EMBEDDINGS_MEMORY:-3g}"
+    mem_limit: "${EMBEDDINGS_MEMORY:-4g}"
+    memswap_limit: "${EMBEDDINGS_MEMORY:-4g}"
     restart: unless-stopped
     healthcheck:
       # 200 once the model is loaded; the first start downloads it first.

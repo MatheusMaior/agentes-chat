@@ -36,6 +36,14 @@ afterEach(() => {
 });
 
 const click = (el: Element) => act(async () => fireEvent.click(el));
+/** One item of the page header's ⋯. */
+const headPick = async (item: string) => {
+  const trigger = document.querySelector<HTMLElement>('.ac-pagehead__actions [aria-haspopup="menu"]');
+  trigger?.focus();
+  await act(async () => fireEvent.keyDown(trigger as HTMLElement, { key: "Enter" }));
+  await click(within(screen().getByRole("menu")).getByRole("menuitem", { name: item }));
+  await settle(2);
+};
 const ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 const soon = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
 
@@ -180,15 +188,6 @@ function busy() {
       updatedAt: ago(20),
     }),
     notification({
-      id: "n-read",
-      kind: "mention",
-      actors: [{ type: "user", id: "u-joao" }],
-      source: { channelId: ENG_ID },
-      latest: { text: "Já li essa" },
-      readAt: ago(1),
-      updatedAt: ago(30),
-    }),
-    notification({
       id: "n-finished",
       kind: "mission_finished",
       actors: [{ type: "agent", id: ADA_ID }],
@@ -232,37 +231,32 @@ describe("Início", () => {
       const tile = within(section(name));
       await click(tile.getByRole("button", { name, expanded: true }));
       expect(tile.queryByRole("list")).toBeNull();
-      expect(tile.getByRole("heading").textContent).toContain(name === waiting ? "4" : "1");
+      expect(tile.getByRole("heading").textContent).toContain(name === waiting ? "3" : "1");
       expect(tile.getByRole("button", { name, expanded: false })).toBeTruthy();
     }
     expect(within(section(working)).getByRole("link", { name: "Abrir no gerenciador" })).toBeTruthy();
-    await click(screen().getByRole("button", { name: "Organizar" }));
-    expect(rows(waiting)).toHaveLength(4);
+    await headPick("Organizar");
+    expect(rows(waiting)).toHaveLength(3);
     expect(rows(working)).toHaveLength(1);
     await click(screen().getByRole("button", { name: "Pronto" }));
     await click(within(section(waiting)).getByRole("button", { name: waiting, expanded: false }));
-    expect(rows(waiting)).toHaveLength(4);
+    expect(rows(waiting)).toHaveLength(3);
     expect(within(section(working)).queryByRole("list")).toBeNull();
     expect(state.calls.some((c) => c.method === "dashboards.saveLayout")).toBe(false);
   });
 
-  test("empty tiles explain what appears here and let me go straight to the composer", async () => {
+  test("an empty tile is its heading and one line", async () => {
     const state = seedState();
     state.notifications = [];
     await renderApp(`/org/${ORG_ID}/home`, { api: backend(state) });
     await settle(6);
-    expect(section("Esperando você").textContent).toContain("Pedidos de aprovação, perguntas e menções");
-    expect(within(section("Esperando você")).getByRole("link", { name: "Caixa de entrada" }).getAttribute("href")).toBe(
-      `/org/${ORG_ID}/notifications`,
-    );
-    const working = within(section("Trabalhando agora"));
-    expect(working.getByText("Nenhum agente trabalhando agora")).toBeTruthy();
-    expect(working.getByText("Quando um agente começar uma tarefa, ela aparece aqui.")).toBeTruthy();
-    await click(working.getByRole("button", { name: "Peça a um agente" }));
-    expect(document.activeElement).toBe(within(section("Peça a um agente")).getByRole("textbox"));
+    expect(within(section("Esperando você")).getByText("Tudo em dia")).toBeTruthy();
+    expect(within(section("Trabalhando agora")).getByText("Nenhum agente trabalhando agora")).toBeTruthy();
+    for (const name of ["Esperando você", "Trabalhando agora"])
+      expect(within(section(name)).queryByRole("list")).toBeNull();
   });
 
-  test("the empty message waits for an answer and does not invite a member without an agent to send", async () => {
+  test("the empty message waits for an answer", async () => {
     const api = backend(seedState({ agents: [] }));
     const runs = Promise.withResolvers<WorkingRun[]>();
     api.working = { list: () => runs.promise };
@@ -273,7 +267,6 @@ describe("Início", () => {
     await act(async () => runs.resolve([]));
     await settle(4);
     expect(working.getByText("Nenhum agente trabalhando agora")).toBeTruthy();
-    expect(working.queryByRole("button", { name: "Peça a um agente" })).toBeNull();
   });
 
   test("what waits on me first, then who works, what got done and what comes next", async () => {
@@ -282,7 +275,7 @@ describe("Início", () => {
     await settle(4);
     expect(screen().getByRole("heading", { level: 1 }).textContent).toMatch(/^(Bom dia|Boa tarde|Boa noite), Walter$/);
     expect(document.querySelector(".ac-pagehead__meta")?.textContent).toBe(
-      "4 coisas esperando você · 1 agente trabalhando",
+      "3 coisas esperando você · 1 agente trabalhando",
     );
     expect(
       within(screen().getByRole("navigation", { name: "Navegação do workspace" })).getByRole("link", {
@@ -290,9 +283,10 @@ describe("Início", () => {
       }),
     ).toBeTruthy();
 
-    // Each waiting thing: who and what, the exact request, and its one button. The read mention isn't here.
+    // Each waiting thing: who and what, the exact request, and its one button. A mention is news, not a request: it is
+    // in the inbox.
     const waiting = rows("Esperando você").map((r) => r.textContent ?? "");
-    expect(waiting).toHaveLength(4);
+    expect(waiting).toHaveLength(3);
     expect(waiting[0]).toContain("Atlas fez uma pergunta");
     expect(waiting[0]).toContain("Qual tom uso no e-mail?");
     expect(waiting[0]).toEndWith("Responder");
@@ -304,9 +298,7 @@ describe("Início", () => {
     expect(waiting[2]).toContain("Ada espera você numa missão");
     expect(waiting[2]).toContain("Landing nova");
     expect(waiting[2]).toContain("2 decisões");
-    expect(waiting[3]).toContain("João mencionou você");
-    expect(waiting[3]).toContain("@walter olha o deploy");
-    expect(screen().queryByText("Já li essa")).toBeNull();
+    expect(screen().queryByText(/@walter olha o deploy/)).toBeNull();
 
     // Ada works, with her own line, where and since when; Atlas waits on me, so he isn't working.
     const working = rows("Trabalhando agora");
@@ -486,7 +478,7 @@ describe("what opens when the app starts", () => {
     const link = await renderApp(`/org/${ORG_ID}?connect=ai`, { api: backend(email) });
     await settle();
     expect(link.router.state.location.pathname).toBe(`/org/${ORG_ID}/home`);
-    expect(screen().getByRole("dialog", { name: "Adicionar IA" })).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: "Conectar uma IA" })).toBeTruthy();
   });
 
   test("chosen in Settings › Account, not on Início, kept on the server for every device", async () => {

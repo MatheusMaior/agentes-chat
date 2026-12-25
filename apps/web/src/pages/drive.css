@@ -88,17 +88,18 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
   padding: 10px 6px 4px;
   min-width: 0;
 }
-/* A tile's name under its picture keeps one line, as a file grid's does (a narrow column would wrap it a few letters
-   a line); its row in the list view (`.drive-row__title`) says it whole. */
+/* A tile's name takes two lines at most, so a row of tiles stays even; its row in the list view
+   (`.drive-row__title`) says a longer one whole. */
 .drive-card__title {
-  display: block;
+  display: -webkit-box;
   width: 100%;
   font-weight: 600;
   font-size: var(--text-md);
   letter-spacing: -0.01em;
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .drive-card__meta {
   display: flex;
@@ -149,16 +150,16 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
     transform 0.2s var(--spring);
 }
 .drive-card:hover .drive-check,
-.drive-card:focus-within .drive-check,
+.drive-card:has(:focus-visible) .drive-check,
 .drive--selecting .drive-card .drive-check,
 .drive-card .drive-check[data-state="checked"] {
   opacity: 1;
   transform: none;
 }
+/* A touch screen has no hover to show it on: a tap on a card's corner opens the card until "Select" is on. */
 @media (hover: none) {
-  .drive-card .drive-check {
-    opacity: 1;
-    transform: none;
+  :is(.ac-groups, .drive-folders):not(.drive--selecting) .drive-check {
+    visibility: hidden;
   }
 }
 
@@ -291,7 +292,7 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.drive-row__where,
+.drive-row .drive-row__where,
 .drive-row__when {
   font-size: var(--text-sm);
   color: var(--muted);
@@ -353,51 +354,6 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
 .drive-dropzone__in span {
   max-width: 44ch;
   color: var(--muted);
-}
-
-/* Trash. */
-.drive-trash {
-  overflow: hidden;
-  border-radius: var(--radius-section);
-  background: var(--raised);
-  box-shadow: var(--e1), var(--top);
-}
-/* A MediaRow: the kind's tile, the title and what to do with it on one line (under them in a list under 480px), who
-   deleted it and when under them, whole. */
-.drive-trash {
-  container-type: inline-size;
-}
-.drive-trash__row {
-  padding: var(--row-py) 12px;
-  border-top: 1px solid var(--line);
-}
-.drive-trash__row:first-child {
-  border-top: 0;
-}
-.drive-trash__icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  background: var(--tray, var(--sunken));
-  color: var(--muted);
-}
-.drive-trash__title {
-  overflow-wrap: anywhere;
-}
-.drive-trash__meta {
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-sm);
-  color: var(--faint);
-}
-.drive-trash__meta > .ac-avatar {
-  flex: none;
-}
-.drive-trash__by {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -475,7 +431,8 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
 .drive-folder {
   position: relative;
   display: flex;
-  align-items: center;
+  /* A tile stretched to a taller neighbour keeps its name on the icon's line. */
+  align-items: flex-start;
   gap: var(--space-2);
   min-width: 0;
   min-height: var(--control-h-lg);
@@ -493,6 +450,10 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
   display: grid;
   flex: none;
   place-items: center;
+}
+/* On the name's first line, however many it takes: the same room as one line has in the tile. */
+.drive-folder > :is(.drive-folder__lead, .drive-folder__more) {
+  height: calc(var(--control-h-lg) - 2 * var(--space-1));
 }
 .drive-folder__lead > * {
   grid-area: 1 / 1;
@@ -516,16 +477,30 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
   background: var(--chosen-bg);
   box-shadow: var(--chosen-shadow);
 }
+/* As a file tile's name: two lines at most, whole in the list view. */
 .drive-folder__name {
+  display: -webkit-box;
   flex: 1;
+  /* A margin, not padding: a clamped name draws its next line in its own padding. */
+  margin-block: calc((var(--control-h-lg) - 2 * var(--space-1) - 22px) / 2);
   font-weight: 600;
   font-size: var(--text-md);
+  overflow: hidden;
   overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+@supports (top: 1lh) {
+  .drive-folder__name {
+    margin-block: calc((var(--control-h-lg) - 2 * var(--space-1) - 1lh) / 2);
+  }
 }
 .drive-folder__more {
   position: relative;
   z-index: 1;
+  display: flex;
   flex: none;
+  align-items: center;
 }
 .drive-folder--over,
 .drive-row--over {
@@ -574,19 +549,4 @@ html:not([data-pointer]) .drive-folder:has(.drive-hit:focus-visible) {
 .drive-crumbs__link--over {
   background: var(--chosen-bg);
   color: var(--ink);
-}
-.drive-crumbs__here {
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-/* A touch screen shows a card's checkbox at rest: it stands in a band of its own over the picture, never on what the
-   picture shows. */
-@media (hover: none) {
-  .drive-card {
-    padding-top: calc(var(--space-6) + 2 * var(--space-2));
-  }
-  .drive-card .drive-check {
-    top: calc(var(--space-2) + 3px);
-  }
 }

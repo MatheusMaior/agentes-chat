@@ -140,7 +140,8 @@ The same for Claude Code, Codex, Cursor, OpenCode, Grok Build and the Antigravit
 - **The runner.** The person's own copy runs when it is at the pinned version or newer. Otherwise, where the CLI is
   wanted (an account of it on the computer, the person's older copy, a turn or a sign-in asking), the runner fetches
   the pinned build itself, checks the hash (a mismatch is never used), unpacks it aside and moves it in whole under its
-  own home, and every call of that CLI's command runs it. The person's install is never touched. One fetch per CLI at
+  own home, and every call of that CLI's command runs it (Codex on Windows starts through `codexLaunch`, which takes the
+  same copy). The person's install is never touched. One fetch per CLI at
   a time; a failure waits 30 minutes unless someone asks again. Every process the runner starts runs with each CLI's
   self-update switched off (`CLI_NO_SELF_UPDATE`), so the version checked is the one that runs.
 - **System mode** (amended, protocol 88). Each agent is its own OS user, so a CLI is the computer's only when every

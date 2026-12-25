@@ -7,6 +7,7 @@ import {
   type Executor,
   eq,
   gt,
+  inArray,
   isNotNull,
   isNull,
   lt,
@@ -162,15 +163,30 @@ export function secretLabelOf(row: Pick<SecretRequestRow, "label" | "site" | "na
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
-/** What the model hears back once the request is closed. Never the value. */
-export function secretResult(row: SecretRequestRow | undefined): { content: string; isError?: boolean } {
+/** The names of the saved keys a request was answered with, by id: the person may pick one under another name. */
+export async function savedKeyNames(db: Executor, row: SecretRequestRow | undefined): Promise<Map<string, string>> {
+  const ids = [row?.vaultItemId, ...(row?.items ?? []).map((item) => item.itemId)].filter((id) => id != null);
+  if (!row || ids.length === 0) return new Map();
+  const { vaultItems } = schema;
+  const saved = await db
+    .select({ id: vaultItems.id, name: vaultItems.keyName })
+    .from(vaultItems)
+    .where(and(eq(vaultItems.orgId, row.orgId), inArray(vaultItems.id, ids)));
+  return new Map(saved.flatMap(({ id, name }) => (name ? [[id, name] as const] : [])));
+}
+
+/** What the model hears back once the request is closed (`keys`: `savedKeyNames`). Never the value. */
+export function secretResult(
+  row: SecretRequestRow | undefined,
+  keys: Map<string, string> = new Map(),
+): { content: string; isError?: boolean } {
   if (!row) return { content: "The secret request is gone.", isError: true };
-  if (row.items) return { content: severalResult(row, row.items) };
+  if (row.items) return { content: severalResult(row, row.items, keys) };
   if (row.vaultItemId)
     return {
       content: row.site
         ? `The person shared a login they keep in the Vault with you instead of typing it: ${row.vaultItemId}, for ${new URL(row.site).host}. Sign in with it now (a type_secret step, or browser_type_secret, with \`login\` set to that id); vault_list shows its username.`
-        : `The person shared the key ${row.name} they keep in the Vault with you instead of typing it: give it to a command through run_code's \`keys\`, by that name. It isn't in your commands' environment otherwise.`,
+        : `The person shared the key ${savedAs(row.name, row.vaultItemId, keys)} they keep in the Vault with you instead of typing it: give it to a command through run_code's \`keys\`, by that name. It isn't in your commands' environment otherwise.`,
     };
   if (row.status === "delivered" && row.removedAt)
     return {
@@ -226,8 +242,14 @@ export function secretResult(row: SecretRequestRow | undefined): { content: stri
   }
 }
 
+/** A saved key by its own name, said beside the one asked when they differ. */
+const savedAs = (asked: string, itemId: string, keys: Map<string, string>) => {
+  const name = keys.get(itemId) ?? asked;
+  return name === asked ? asked : `${name} (you asked for ${asked})`;
+};
+
 /** What the agent hears of a request for several items: each one's outcome, never a value. */
-function severalResult(row: SecretRequestRow, items: schema.SecretRequestItem[]) {
+function severalResult(row: SecretRequestRow, items: schema.SecretRequestItem[], keys: Map<string, string>) {
   const head =
     row.status === "delivered"
       ? "The person answered your request:"
@@ -236,17 +258,21 @@ function severalResult(row: SecretRequestRow, items: schema.SecretRequestItem[])
         : row.status === "expired"
           ? "Nobody finished it within 15 minutes:"
           : "The request closed:";
-  return severalItemsText(head, items);
+  return severalItemsText(head, items, keys);
 }
 
 /** Each item's outcome, one line each; what wasn't given is not asked for again. */
-export function severalItemsText(head: string, items: schema.SecretRequestItem[]) {
+export function severalItemsText(
+  head: string,
+  items: schema.SecretRequestItem[],
+  keys: Map<string, string> = new Map(),
+) {
   const lines = items.map((item) => {
     if (item.state === "skipped") return `- ${item.name}: skipped.`;
     if (!item.state || !item.itemId) return `- ${item.name}: not given.`;
     return item.kind === "login" && item.site
       ? `- ${item.name}: login ${item.itemId} for ${new URL(item.site).host}, in the Vault: sign in with \`login\` set to that id.`
-      : `- ${item.name}: a key in the Vault: give it to run_code's \`keys\` by that name.`;
+      : `- ${savedAs(item.name, item.itemId, keys)}: a key in the Vault: give it to run_code's \`keys\` by that name.`;
   });
   const missing = items.some((item) => item.state !== "saved" && item.state !== "shared");
   const tail = missing ? ["Don't ask again for what wasn't given: say what you can do without it."] : [];

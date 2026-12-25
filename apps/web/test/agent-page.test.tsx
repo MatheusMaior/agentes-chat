@@ -73,41 +73,31 @@ const updates = (state: ReturnType<typeof seedState>) =>
   state.calls.filter((c) => c.method === "agents.update").map((c) => c.args[2]);
 
 describe("agent page: tabs and the URL", () => {
-  test("the first tabs, Aplicativos among them, and More; the chosen one goes to ?tab=; a link opens a tab", async () => {
+  test("every tab in the bar, in one order; the chosen one goes to ?tab=; a link opens a tab", async () => {
     const { router } = await go();
     const tabs = screen().getByRole("tablist", { name: "Seções da Ada" });
     expect(
       within(tabs)
         .getAllByRole("tab")
         .map((t) => t.textContent),
-    ).toEqual(["Visão geral", "Aplicativos", "Instruções", "Skills", "Memória", "Atividade"]);
-    // The rest are in More; the one opened from there shows in the bar, and More keeps the others.
+    ).toEqual([
+      "Visão geral",
+      "Aplicativos",
+      "Instruções",
+      "Skills",
+      "Memória",
+      "Atividade",
+      "Arquivos",
+      "Uso",
+      "Configurações",
+    ]);
     await openTab(/^Uso/);
     expect(router.state.location.search).toMatchObject({ tab: "usage" });
-    expect(
-      within(screen().getByRole("tablist", { name: "Seções da Ada" }))
-        .getAllByRole("tab")
-        .map((t) => t.textContent),
-    ).toEqual(["Visão geral", "Aplicativos", "Instruções", "Skills", "Memória", "Atividade", "Uso"]);
-    await act(async () =>
-      fireEvent.pointerDown(
-        within(screen().getByRole("tablist", { name: "Seções da Ada" })).getByRole("button", { name: /^Mais/ }),
-        { button: 0, ctrlKey: false },
-      ),
-    );
-    await settle(2);
-    expect(
-      within(screen().getByRole("menu", { name: "Mais" }))
-        .getAllByRole("menuitem")
-        .map((m) => m.textContent),
-    ).toEqual(["Arquivos", "Configurações"]);
-    await act(async () => fireEvent.keyDown(screen().getByRole("menu", { name: "Mais" }), { key: "Escape" }));
-    await settle(2);
     expect(screen().getByRole("heading", { level: 1, name: "Ada" })).toBeTruthy();
     await openTab(/^Atividade/);
     expect(router.state.location.search).toMatchObject({ tab: "activity" });
     expect(screen().getByRole("searchbox", { name: "Buscar execuções" })).toBeTruthy();
-    // The month on top: runs per day in pixels, the numbers as its legend (from the server's counts).
+    // Under the runs, in the fold: runs per day in pixels, the numbers as its legend (from the server's counts).
     const month = screen().getByRole("region", { name: /^O mês de / });
     expect(within(month).getByRole("img", { name: /^142 execuções em / })).toBeTruthy();
     expect(month.querySelector("canvas.ac-month-runs")).toBeTruthy();
@@ -122,6 +112,16 @@ describe("agent page: tabs and the URL", () => {
     expect(screen().getByRole("article", { name: "Atualizar as instruções da Ada" })).toBeTruthy();
   });
 
+  test("Activity ends on what the agent did in the audit log, for who may read it", async () => {
+    const link = () => screen().queryByRole("link", { name: "Ver o que a Ada fez" });
+    await go("?tab=activity");
+    expect(link()?.getAttribute("href")).toBe(`/org/${ORG_ID}/settings/audit?agent=${ADA_ID}`);
+    cleanup();
+    await go("?tab=activity", asOwner());
+    expect(screen().getByRole("searchbox", { name: "Buscar execuções" })).toBeTruthy();
+    expect(link()).toBeNull();
+  });
+
   test("the cover with its actions; the face on its edge with the name and @ beside it; Como trabalha in the overview", async () => {
     await go();
     const hero = document.querySelector(".agp-hero") as HTMLElement;
@@ -130,7 +130,7 @@ describe("agent page: tabs and the URL", () => {
     expect(hero.textContent).not.toContain("Esperando aprovação");
     expect(hero.querySelector(".agp-face")).toBeTruthy();
     // How it works is a card of the overview, never under the name; its budget row says the money.
-    const work = screen().getByRole("region", { name: "Como trabalha" });
+    const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
     expect(hero.contains(work)).toBe(false);
     expect(work.closest(".agp-overview")).toBeTruthy();
     expect(hero.querySelector(".agp-idrow .agp-face + .agp-ident")).toBeTruthy();
@@ -149,27 +149,52 @@ describe("agent page: tabs and the URL", () => {
 });
 
 describe("agent page: Configurações", () => {
-  test("the first section is current until one is chosen; Arquivar is a plain button, only Apagar is red", async () => {
+  test("one section at a time, the first until one is chosen; Arquivar is a plain button, only Apagar is red", async () => {
     await go("?tab=settings");
     const nav = screen().getByRole("navigation", { name: "Seções das configurações" });
     const current = () =>
       within(nav)
         .getAllByRole("button")
         .filter((b) => b.getAttribute("aria-current") === "true");
+    const shown = () =>
+      [...document.querySelectorAll(".agp-col--cfg [id^='agp-sec-']")].map((x) => x.id.replace("agp-sec-", ""));
     expect(current().map((b) => b.textContent)).toEqual(["Identidade e jeito"]);
-    await click(within(nav).getByRole("button", { name: "Arquivar ou apagar" }));
-    expect(current().map((b) => b.textContent)).toEqual(["Arquivar ou apagar"]);
-    const danger = document.getElementById("agp-sec-danger") as HTMLElement;
-    expect(within(danger).getByRole("button", { name: "Arquivar" }).className).not.toContain("danger");
-    expect(within(danger).getByRole("button", { name: "Apagar" }).className).toContain("danger");
+    expect(shown()).toEqual(["identity"]);
     // The face beside its name and @handle only: who it reports to goes under them, the card's width.
     const id = document.getElementById("agp-sec-identity") as HTMLElement;
     expect(id.querySelector(".agp-id__fields")?.textContent).not.toContain("Responde a");
     expect(id.querySelector(".agp-id__more")?.textContent).toContain("Responde a");
+    await click(within(nav).getByRole("button", { name: "Arquivar ou apagar" }));
+    expect(current().map((b) => b.textContent)).toEqual(["Arquivar ou apagar"]);
+    expect(shown()).toEqual(["danger"]);
+    const danger = document.getElementById("agp-sec-danger") as HTMLElement;
+    expect(within(danger).getByRole("button", { name: "Arquivar" }).className).not.toContain("danger");
+    expect(within(danger).getByRole("button", { name: "Apagar" }).className).toContain("danger");
     // What editing covers is the card's ⓘ, not a paragraph under its choices.
+    await click(within(nav).getByRole("button", { name: "Quem pode editar" }));
     const editors = document.getElementById("agp-sec-editors") as HTMLElement;
     expect(hintText(editors, "Quem pode editar a Ada")).toContain("Editar é mudar as instruções");
     expect(editors.querySelector(".stack-4 > .small.muted")).toBeNull();
+    // What it may start by itself has a place in the list too.
+    await click(within(nav).getByRole("button", { name: "Trabalho que ninguém pediu" }));
+    expect(screen().getByRole("region", { name: "Trabalho que ninguém pediu" })).toBeTruthy();
+  });
+
+  test("a change waits while another section shows: the list marks it, the bar names it and Salvar goes to what stops it", async () => {
+    const { router } = await go("?tab=settings&sec=budget");
+    await type(screen().getByRole("textbox", { name: /^Orçamento mensal/ }), "55");
+    const nav = screen().getByRole("navigation", { name: "Seções das configurações" });
+    await click(within(nav).getByRole("button", { name: "Canais" }));
+    expect(within(nav).getByRole("button", { name: /^Orçamento.*1 alteração/ })).toBeTruthy();
+    expect(saveBar()?.querySelector(".agp-savebar__where")?.textContent).toBe("Orçamento");
+    await click(within(nav).getByRole("button", { name: /^Orçamento/ }));
+    const budget = screen().getByRole("textbox", { name: /^Orçamento mensal/ }) as HTMLInputElement;
+    expect(budget.value).toBe("55");
+    await type(budget, "0");
+    await click(within(nav).getByRole("button", { name: "Canais" }));
+    await click(within(saveBar() as HTMLElement).getByRole("button", { name: /^Salvar/ }));
+    expect(router.state.location.search).toMatchObject({ sec: "budget" });
+    expect(screen().getByRole("textbox", { name: /^Orçamento mensal/ })).toBeTruthy();
   });
 });
 
@@ -181,10 +206,10 @@ describe("agent page: what it does", () => {
     expect(does.querySelector(".ac-card__foot")).toBeNull();
     cleanup();
     await go("?tab=instructions");
-    const how = screen().getByRole("region", { name: "Como a Ada trabalha" });
-    expect(hintText(how, "Como a Ada trabalha")).toBe(CONTEXT_RULE);
-    // Under the field, only the character count; beside it, no note.
-    expect(how.querySelector(".newag__ta-meta")?.children).toHaveLength(1);
+    const how = screen().getByRole("region", { name: "O que a Ada faz" });
+    expect(hintText(how, "O que a Ada faz")).toBe(CONTEXT_RULE);
+    // Under the field, only the character count (and its words, for a screen reader); beside it, no note.
+    expect(how.querySelectorAll(".newag__ta-meta > :not(.ac-visually-hidden)")).toHaveLength(1);
     expect(document.querySelector(".newag__note")).toBeNull();
   });
 
@@ -204,7 +229,7 @@ describe("agent page: what it does", () => {
         `Docs: https://example.com/${"a".repeat(240)} · 日本語のメモ 🙂`,
       ].join("\n");
     await go("?tab=instructions", state);
-    const how = screen().getByRole("region", { name: "Como a Ada trabalha" });
+    const how = screen().getByRole("region", { name: "O que a Ada faz" });
     expect(within(how).queryByRole("textbox")).toBeNull();
     expect(how.textContent).not.toMatch(/##|\*\*|- Investiga/);
     expect([...how.querySelectorAll("strong")].map((b) => b.textContent)).toContain("sempre");
@@ -289,7 +314,10 @@ describe("agent page: its usage (ADR 0063)", () => {
     await go("?tab=usage");
     const month = screen().getByRole("region", { name: "Uso da Ada" });
     // The MacBook's own sign-in, the viewer's: the account their agents share, as the Connect cards name it.
-    expect(month.textContent).toContain("97% na conta que os seus agentes dividem e 2,6% pela API.");
+    expect([...month.querySelectorAll(".plan-legend__item")].map((x) => x.textContent)).toEqual([
+      "97% na conta que os seus agentes dividem",
+      "2,6% pela API",
+    ]);
     // Of Ada's $62 in the overview, $0.80 was paid separately by API key.
     expect(month.textContent).toContain("Pelo preço da API, seria ≈ US$\u00a061,20.");
     expect(within(month).getByRole("img", { name: /^Tokens por dia em / })).toBeTruthy();
@@ -349,7 +377,7 @@ describe("agent page: its usage (ADR 0063)", () => {
 describe("agent page: the budget on the overview", () => {
   test("the budget row of Como trabalha opens Orçamento in a dialog: Save saves it, Cancel puts it back", async () => {
     const { state } = await go("?tab=overview");
-    const work = screen().getByRole("region", { name: "Como trabalha" });
+    const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
     await click(within(work).getByRole("button", { name: /^Orçamento/ }));
     const dialog = screen().getByRole("dialog", { name: "Orçamento" });
     await type(within(dialog).getByRole("textbox", { name: /^Orçamento mensal/ }), "55,5");
@@ -367,11 +395,11 @@ describe("agent page: the budget on the overview", () => {
 
   test("Com quem's rows open their dialogs: who answers, who may talk, its channels", async () => {
     await go("?tab=overview");
-    const work = screen().getByRole("region", { name: "Como trabalha" });
-    const team = screen().getByRole("region", { name: "Com quem" });
-    // Its channels are names as written, under the row's title.
+    const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
+    const team = screen().getByRole("region", { name: "Com quem a Ada trabalha" });
+    // Its channels are names as written, at the row's end.
     const channels = within(team).getByRole("button", { name: /^Canais/ });
-    expect(channels.querySelector(".ac-setrow__status")?.textContent).toMatch(/^#/);
+    expect(channels.querySelector(".ac-setrow__value")?.textContent).toMatch(/^#/);
     for (const [row, title] of [
       [/^Responsável/, "Responsável"],
       [/^Quem pode falar/, "Quem pode falar com a Ada"],
@@ -392,7 +420,7 @@ describe("agent page: the budget on the overview", () => {
     const ada = state.agents.find((a) => a.id === ADA_ID);
     if (ada) ada.brain = { kind: "claude_code", model: "Sonnet" };
     await go("", state);
-    const work = screen().getByRole("region", { name: "Como trabalha" });
+    const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
     // The plan that pays for it in the title, the model as its value; nothing to pick.
     expect(work.textContent).toContain("Pensa com ClaudeSonnet");
     expect(within(work).queryByRole("combobox")).toBeNull();
@@ -517,7 +545,7 @@ describe("agent page: quick edits on the overview", () => {
 
   test("Perguntar antes de agir: a choice saves at once, Nunca's exception behind the ⓘ, and Desfazer", async () => {
     const { state } = await go();
-    const work = screen().getByRole("region", { name: "Como trabalha" });
+    const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
     const asks = () => within(work).getByRole("radiogroup", { name: "Perguntar antes de agir" });
     expect(chosen(asks())).toBe("Só o arriscado");
     expect(within(work).queryByRole("button", { name: "Sobre Perguntar antes de agir" })).toBeNull();
@@ -589,9 +617,9 @@ describe("agent page: quick edits on the overview", () => {
     for (const name of ["GitHub", ...names])
       expect(chosen(within(apps).getByRole("radiogroup", { name: `Nível em ${name}` }))).toBe("Ler e escrever");
     expect(screen().getByRole("region", { name: "O que a Ada Beatriz Albuquerque Nogueira faz" })).toBeTruthy();
-    expect(screen().getByRole("region", { name: "Com quem" }).textContent).toContain(
-      "João Pedro de Alcântara Figueiredo",
-    );
+    expect(
+      screen().getByRole("region", { name: "Com quem a Ada Beatriz Albuquerque Nogueira trabalha" }).textContent,
+    ).toContain("João Pedro de Alcântara Figueiredo");
   });
 
   test("a member reads every level: no choices, no Adicionar app, no Editar", async () => {
@@ -600,7 +628,7 @@ describe("agent page: quick edits on the overview", () => {
     expect(within(apps).queryByRole("radiogroup")).toBeNull();
     expect(within(apps).queryByRole("button", { name: "Adicionar app" })).toBeNull();
     expect(apps.textContent).toContain("Ler e escrever");
-    const work = screen().getByRole("region", { name: "Como trabalha" });
+    const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
     expect(within(work).queryByRole("radiogroup")).toBeNull();
     expect(work.textContent).toContain("Só o arriscado");
     const does = screen().getByRole("region", { name: "O que a Ada faz" });
@@ -637,7 +665,7 @@ describe("agent page: a plan's limits where the budget was (ADR 0063 §5)", () =
 
   test("on a plan: its account's tightest windows and one bar, and no budget while it spent nothing through the API", async () => {
     const { router } = await go("", onPlan(0));
-    const work = screen().getByRole("region", { name: "Como trabalha" });
+    const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
     expect(line(work)).toBe("Claude Team · semana 40% · 5h 12% usado");
     expect(within(work).getByRole("meter", { name: "Semana" }).getAttribute("aria-valuenow")).toBe("40");
     expect(work.textContent).not.toMatch(/orçamento|US\$/);
@@ -653,7 +681,7 @@ describe("agent page: a plan's limits where the budget was (ADR 0063 §5)", () =
 
   test("on a plan that also spent through the API: the plan's limits first, the budget after them", async () => {
     await go("", onPlan(12.3));
-    const work = screen().getByRole("region", { name: "Como trabalha" });
+    const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
     const text = work.textContent ?? "";
     expect(text.indexOf("Claude Team · semana 40%")).toBeGreaterThanOrEqual(0);
     expect(text.indexOf("Claude Team · semana 40%")).toBeLessThan(text.indexOf("US$\u00a012,30 de US$\u00a040"));
@@ -664,7 +692,7 @@ describe("agent page: a plan's limits where the budget was (ADR 0063 §5)", () =
 
   test("on the API: the budget as before, and no plan line", async () => {
     await go();
-    const work = screen().getByRole("region", { name: "Como trabalha" });
+    const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
     expect(work.querySelector(".ac-planmeter")).toBeNull();
     expect(work.textContent).toContain("US$\u00a012,30");
     expect(within(work).getByRole("button", { name: /^Orçamento/ })).toBeTruthy();
@@ -673,7 +701,7 @@ describe("agent page: a plan's limits where the budget was (ADR 0063 §5)", () =
 
   test("a plan whose windows aren't known yet shows nothing rather than 0%", async () => {
     await go("", onPlan(0, null));
-    const work = screen().getByRole("region", { name: "Como trabalha" });
+    const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
     expect(work.querySelector(".ac-planmeter")).toBeNull();
     expect(work.textContent).not.toMatch(/orçamento|US\$/);
     expect(within(work).queryByRole("button", { name: /^Uso/ })).toBeNull();
@@ -686,7 +714,9 @@ describe("agent page: a plan's limits where the budget was (ADR 0063 §5)", () =
       windows: [{ kind: "five_hour", usedPercent: 92, resetsAt: new Date(Date.now() + 90 * 60_000).toISOString() }],
     };
     await go("", onPlan(0, almost));
-    await click(within(screen().getByRole("region", { name: "Como trabalha" })).getByRole("button", { name: /^Uso/ }));
+    await click(
+      within(screen().getByRole("region", { name: "Como a Ada trabalha" })).getByRole("button", { name: /^Uso/ }),
+    );
     const card = screen().getByRole("dialog", { name: "Uso" });
     expect(line(card)).toBe("Claude Team · 5h 92% usado");
     expect(card.querySelector(".ac-planmeter__state")?.textContent).toMatch(
@@ -717,6 +747,7 @@ describe("agent page: who edits what", () => {
     expect(screen().queryByRole("group", { name: "Cor" })).toBeNull();
     expect(screen().queryByRole("combobox", { name: "Responsável" })).toBeNull();
     expect(document.body.textContent).toContain("Só admins mudam");
+    await click(screen().getByRole("button", { name: "Orçamento" }));
     expect(document.body.textContent).toContain("Só admins veem o gasto dos agentes e mudam o limite.");
     // The model says its cost as a tier, never in dollars.
     expect(document.body.textContent).not.toContain("US$");
@@ -731,7 +762,7 @@ describe("agent page: who edits what", () => {
     // The instructions' card says who changes them in its head: no note over the card says it again.
     await openTab(/^Instruções/);
     expect(document.querySelector(".agp-readonly")).toBeNull();
-    expect(screen().getByRole("region", { name: "Como a Ada trabalha" }).textContent).toContain("João");
+    expect(screen().getByRole("region", { name: "O que a Ada faz" }).textContent).toContain("João");
     expect(saveBar()).toBeNull();
   });
 
@@ -801,8 +832,8 @@ describe("agent page: inline editing and the save bar", () => {
     expect(within(card).getByRole("button", { name: "Desfazer: Instruções" })).toBeTruthy();
     expect(card.textContent).not.toContain("Alterado");
     const see = within(card).getByRole("button", { name: "Ver o que mudou" });
-    // On the count's line right under the box, above where the save bar floats.
-    expect(see.closest(".newag__ta-meta")).not.toBeNull();
+    // In the card's head, beside Desfazer: the save bar floats over whatever is low on the screen.
+    expect(see.closest(".ac-card__head")).not.toBeNull();
     await click(see);
     expect(within(card).getByRole("group", { name: "O que mudou nas instruções" }).textContent).toContain(
       "Abre PRs pequenos.",
@@ -819,7 +850,7 @@ describe("agent page: inline editing and the save bar", () => {
     const bar = saveBar() as HTMLElement;
     // A new name moves the @ too.
     expect(bar.textContent).toContain("3 alterações");
-    expect(bar.textContent).toContain("Nome, Menções e Instruções");
+    expect(bar.textContent).toContain("Identidade e jeito e Instruções");
     await click(within(bar).getByRole("button", { name: "Ver" }));
     const list = screen().getByRole("dialog", { name: "O que mudou" });
     expect(list.textContent).toContain("1 linha nova");
@@ -846,7 +877,10 @@ describe("agent page: inline editing and the save bar", () => {
       .find((r) => r.getAttribute("aria-checked") !== "true") as HTMLElement;
     await click(other);
     await openTab(/^Configurações/);
+    await click(screen().getByRole("button", { name: "Orçamento" }));
     await type(screen().getByRole("textbox", { name: /^Orçamento mensal/ }), "55,5");
+    const sections = within(screen().getByRole("navigation", { name: "Seções das configurações" }));
+    await click(sections.getByRole("button", { name: "Canais" }));
     await click(screen().getByRole("checkbox", { name: "#general" }));
     expect(saveBar()?.textContent).toContain("4 alterações");
     await click(within(saveBar() as HTMLElement).getByRole("button", { name: /^Salvar/ }));
@@ -1074,7 +1108,7 @@ describe("agent page: memory and proposals", () => {
   test("a change its review is weighing says so, with why and the change, and nothing to decide", async () => {
     const { state } = await go("?tab=memory");
     const card = screen().getByRole("article", { name: "Atualizar as instruções da Ada" });
-    expect(card.querySelector(".agp-mem__state")?.textContent).toBe("Avaliando…");
+    expect(card.querySelector(".agp-mem__state")?.textContent).toBe("A Ada está avaliando");
     expect(card.textContent).toContain("Por quê: O João corrigiu a Ada três vezes pelo mesmo motivo.");
     expect(card.querySelectorAll(".ac-diff__line--add").length).toBeGreaterThan(0);
     noDecision(card);
@@ -1088,7 +1122,7 @@ describe("agent page: memory and proposals", () => {
     prop.target = { type: "skill", agentId: prop.agentId, skillId: "sk-1", name: "relatorios" };
     await go("?tab=memory", state);
     const card = screen().getByRole("article", { name: "Corrigir a skill relatorios" });
-    expect(card.textContent).toContain("Avaliando…");
+    expect(card.textContent).toContain("está avaliando");
     noDecision(card);
   });
 
@@ -1345,8 +1379,11 @@ describe("agent page: activity", () => {
     await go("?tab=activity", state);
     const runs = screen().getByRole("region", { name: "Execuções" });
     expect(runs.textContent).toContain("@ada o login está devolvendo 401");
-    // New input, cached and output tokens per run (the 1.240 of the run, split).
-    expect(runs.textContent).toContain("1.140 entrada · 0 cache · 100 saída");
+    // New input, cached and output tokens per run (the 1.240 of the run, split), behind its ⓘ.
+    expect(runs.textContent).not.toContain("entrada ·");
+    expect(runs.textContent).toContain(
+      "1.140 tokens novos de entrada, 0 relidos do cache (mais baratos), 100 de saída",
+    );
     expect(within(runs).getByRole("region", { name: "Hoje" })).toBeTruthy();
     // Each day under the kit's list heading, the days 24 apart, as Auditoria's.
     expect(runs.querySelector(".ac-groups > section > .ac-grouphead")?.textContent).toBe("Hoje");
@@ -1425,7 +1462,7 @@ describe("the secrets on its computer", () => {
         },
       ],
     };
-    await go("?tab=settings", state);
+    await go("?tab=settings&sec=computer", state);
     const removed = () => state.calls.filter((c) => c.method === "secrets.remove");
     await click(screen().getByRole("button", { name: "Remover Chave de homologação" }));
     const asked = screen().getByRole("dialog", { name: "Remover Chave de homologação?" });

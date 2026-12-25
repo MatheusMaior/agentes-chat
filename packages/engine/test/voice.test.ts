@@ -141,6 +141,10 @@ describe("agents use the recording itself", () => {
     f = await setup();
     const { clipId, message } = await posted(voiceDeps([engine("faz um vídeo com a minha voz")]));
     expect(attachedLine({ meta: message?.meta ?? {} })).toContain(`voice clip ${clipId}`);
+    // Written by speech to text: the agent is told, and not of a take with no words heard.
+    expect(attachedLine({ meta: message?.meta ?? {} })).toContain("a name may be misheard");
+    const take = { clipId, durationMs: 4200, peaks: [] };
+    expect(attachedLine({ meta: { voice: { ...take, noWords: true } } })).not.toContain("misheard");
     expect(await f.db.select().from(schema.artifacts)).toEqual([]);
     const agent = agentIn(f.general.id);
     const file = await fileBytesOf(f.artifactDeps, agent, f.org.id, clipId);

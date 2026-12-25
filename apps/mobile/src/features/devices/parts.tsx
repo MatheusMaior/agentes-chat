@@ -1,6 +1,12 @@
 import type { ComputerDevice, DeviceStatus, PhoneDevice } from "@agenteschat/client";
 import { useRoles } from "@agenteschat/client";
-import { joinLends, permissionWaitLines } from "@agenteschat/client/lib/devices";
+import {
+  cleanDescription,
+  DEVICE_DESCRIPTION_MAX,
+  joinLends,
+  permissionWaitLines,
+  workFailedLines,
+} from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -103,7 +109,7 @@ export function useAudienceText() {
 
 /**
  * A computer that ran a connect link, waiting for the link's maker: "build-box wants to join Acme", its facts (system,
- * address, rough place) and Let it join / Deny. Answered here, it leaves the list by itself.
+ * address, rough place) and Let it join / Refuse. Answered here, it leaves the list by itself.
  */
 export function JoinRequestCard({ request: r }: { request: DeviceJoin }) {
   const { t } = useTranslation();
@@ -136,7 +142,7 @@ export function JoinInternetLine({ os }: { os: string }) {
   ) : null;
 }
 
-/** Let it join / Deny for a computer asking to join, on its card or on its notice in Atividade. */
+/** Let it join / Refuse for a computer asking to join, on its card or on its notice in Atividade. */
 export function JoinButtons({ request: r, onDone }: { request: DeviceJoin; onDone?: (joined: boolean) => void }) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -245,6 +251,64 @@ export function PhoneNameField({ phone }: { phone: Pick<PhoneDevice, "id" | "nam
   return <DeviceNameField name={name} onChange={setName} onEnd={save} disabled={rename.isPending} />;
 }
 
+/**
+ * What a device is for, in a few words: agents read it to pick the right one (as a description, never as
+ * instructions). Typed in place and saved when the keyboard closes, if it changed; read-only to who may not change it.
+ */
+export function DeviceDescriptionField({
+  description,
+  mayManage,
+  onSave,
+}: {
+  description: string;
+  mayManage: boolean;
+  onSave: (description: string, done: { onError: (err: unknown) => void }) => void;
+}) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const c = useColors();
+  const [text, setText] = useState(description);
+  const label = t("devices.description.title");
+  if (!mayManage)
+    return (
+      <GroupedField label={label} stacked>
+        <Text variant="callout" tone={description ? "ink" : "muted"}>
+          {description || t("devices.description.none")}
+        </Text>
+      </GroupedField>
+    );
+  const save = () => {
+    const clean = cleanDescription(text);
+    setText(clean);
+    if (clean === description) return;
+    onSave(clean, {
+      onError: (err) => {
+        setText(description);
+        toast({ title: errorText(t, err), icon: "x" });
+      },
+    });
+  };
+  return (
+    <GroupedField
+      label={label}
+      hint={{ name: t("common.about", { label }), text: t("devices.description.hint") }}
+      stacked
+    >
+      <TextInput
+        value={text}
+        onChangeText={setText}
+        onEndEditing={save}
+        maxLength={DEVICE_DESCRIPTION_MAX}
+        multiline
+        placeholder={t("devices.description.placeholder")}
+        placeholderTextColor={c.faint}
+        accessibilityLabel={label}
+        style={[fieldText("callout"), styles.input, { color: c.ink }]}
+      />
+    </GroupedField>
+  );
+}
+
 export function DeviceNameField({
   name,
   onChange,
@@ -293,6 +357,25 @@ const styles = StyleSheet.create({
   bold: { fontWeight: "600" },
   buttons: { marginTop: 12 },
 });
+
+/** Under an online computer's state: its agents that can't run anything there, what to do, and what it said. */
+export function WorkFailed({ device }: { device: ComputerDevice }) {
+  const { t } = useTranslation();
+  if (!device.workFailed) return null;
+  const words = workFailedLines(t, device.workFailed, device.name);
+  return (
+    <GroupedList>
+      <GroupedRow
+        icon="info"
+        label={words.title}
+        labelLines={0}
+        sub={words.said ? `${words.next} ${words.said}` : words.next}
+        subLines={0}
+        subTone="amber"
+      />
+    </GroupedList>
+  );
+}
 
 /**
  * The OS permissions a computer waits on, under its state: what and where, that it is allowed in the agentes.chat app

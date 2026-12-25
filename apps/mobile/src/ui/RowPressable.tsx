@@ -3,8 +3,11 @@ import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } 
 import { Platform, Pressable, type PressableProps, type StyleProp, StyleSheet, type ViewStyle } from "react-native";
 import Animated, { type CSSTransitionProperties, cubicBezier } from "react-native-reanimated";
 import { haptics } from "./haptics";
+import { heldTouch } from "./held-touch";
 import { ROW_PRESS_DELAY } from "./PressScale";
 import { rippleOf } from "./ripple";
+import { closeWaitingRows } from "./swipe-open";
+import { holdAfter, useTap } from "./tap";
 import { useTheme } from "./theme";
 
 /** Android presses a row with Material's ripple instead of the lit gray. */
@@ -56,7 +59,8 @@ export interface RowPressableProps extends Omit<PressableProps, "style" | "child
  * flashes it), goes out over 0.3 s when it lifts, and a quick tap still shows it lit, going out. On Android the system
  * draws Material's ripple from the finger instead (`rippleOf`, over the row's own fill), and nothing stays lit. No
  * haptic on a tap: the system's lists give none; a switch, a choice and a swipe give their own. A long press (a row's
- * menu) is felt as it takes, as the system's own hold is.
+ * menu) is felt as it takes, as the system's own hold is. While a row waits open on its swipe's keys, a tap on any row
+ * only closes it (`swipe-open`). A finger that moved the list opens nothing (`tap`).
  */
 export function RowPressable({
   style,
@@ -65,6 +69,7 @@ export function RowPressable({
   litColor,
   radius,
   children,
+  onTouchStart,
   onPressIn,
   onPressOut,
   onPress,
@@ -76,9 +81,17 @@ export function RowPressable({
   // The screen's own navigation, read without following its state (a row never redraws when the stack moves).
   const navigation = useContext(NavigationContext);
   const [lit, setLit] = useState(false);
+  const tap = useTap({ always: true });
   const held = useRef<Held>("no");
   const wait = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lights = light && !ANDROID;
+  const longPress = onLongPress
+    ? (e: Parameters<NonNullable<PressableProps["onLongPress"]>>[0]) => {
+        haptics.medium();
+        heldTouch.set(true);
+        onLongPress(e);
+      }
+    : undefined;
   const stopWaiting = useCallback(() => {
     if (wait.current) clearTimeout(wait.current);
     wait.current = null;
@@ -105,8 +118,12 @@ export function RowPressable({
       android_ripple={rippleOf(colors.ripple, radius === undefined ? {} : { foreground: true })}
       {...rest}
       style={ANDROID && radius !== undefined ? [style, { borderRadius: radius }, styles.clip] : style}
+      onTouchStart={(e) => {
+        tap.landed(e);
+        onTouchStart?.(e);
+      }}
       onPressIn={(e) => {
-        if (lights) setLit(true);
+        if (lights && !tap.slid(e)) setLit(true);
         onPressIn?.(e);
       }}
       onPressOut={(e) => {
@@ -118,17 +135,13 @@ export function RowPressable({
           });
         onPressOut?.(e);
       }}
-      {...(onLongPress
-        ? {
-            onLongPress: (e: Parameters<NonNullable<PressableProps["onLongPress"]>>[0]) => {
-              haptics.medium();
-              onLongPress(e);
-            },
-          }
-        : {})}
+      {...(longPress ? { onLongPress: longPress } : {})}
       {...(onPress
         ? {
             onPress: (e: Parameters<NonNullable<PressableProps["onPress"]>>[0]) => {
+              if (tap.slid(e)) return;
+              if (longPress && tap.rested(e) >= holdAfter({ ...rest, unstable_pressDelay })) return longPress(e);
+              if (closeWaitingRows()) return;
               if (hold && lights) {
                 held.current = "waiting";
                 setLit(true);

@@ -11,6 +11,7 @@ import { Button, Field, Icon, Input, SearchSelect, Spinner } from "@agenteschat/
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AskAdminButton } from "@/components/AdminAsk";
+import { AppOnlyRepos } from "@/components/AppOnlyRepos";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
@@ -183,6 +184,7 @@ function GitHubSteps(props: { url: string | null; secret: string | null; oneClic
             />
           )}
         </Field>
+        <AppOnlyRepos />
         {props.oneClick && (
           <div className="routine-hook__actions">
             <Button type="button" size="sm" variant="primary" disabled={!link} loading={action.isPending} onClick={add}>

@@ -95,7 +95,7 @@ describe("the wall", () => {
     );
     const pay = within(card()).getByRole("button", { name: PLANS });
     expect(pay.className).toContain("ac-btn--primary");
-    expect(pay.parentElement?.className).toBe("rq__foot");
+    expect(pay.parentElement?.classList.contains("rq__foot")).toBe(true);
     expect(within(card()).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
     expect(document.querySelector(".noai-banner")).toBeNull();
     await click(about, 2);
@@ -136,10 +136,10 @@ describe("the wall", () => {
     state.agents = state.agents.filter((a) => a.id === LODI_ID);
     state.messages.push(wall(LODI_ID));
     await open(state);
-    // One primary, the other a bare text button after it.
+    // One primary, the other a quieter button.
     expect([...card().querySelectorAll(".rq__foot > .ac-btn")].map((b) => [b.textContent, b.className])).toEqual([
       [PLANS, expect.stringContaining("ac-btn--primary")],
-      ["Ver modelos de time", expect.stringContaining("ac-btn--ghost")],
+      ["Ver modelos de time", expect.not.stringContaining("ac-btn--primary")],
     ]);
   });
 
@@ -167,7 +167,7 @@ describe("after the plan", () => {
       "Conecte uma IA e Ada responde aqui.",
     ]);
     await click(within(card()).getByRole("button", { name: "Conectar uma IA" }));
-    expect(screen().getByRole("dialog", { name: "Adicionar IA" })).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: "Conectar uma IA" })).toBeTruthy();
   });
 
   test("an AI connected from anywhere: opening the conversation starts the answer, once, with no click", async () => {
@@ -274,7 +274,7 @@ describe("what stays out of reach on a hold", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((i) => i.textContent),
-    ).toEqual(["Apagar"]);
+    ).toEqual(["Desconectar"]);
     expect(document.body.textContent).toContain("As chaves de API abrem com o plano do agentes.chat");
   });
 

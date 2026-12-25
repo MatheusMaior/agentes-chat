@@ -190,7 +190,7 @@ test("while the workspace is on hold nothing is added and no key replaced, only 
       state,
       server: (api) => fakeMachinesOf.get(api)?.setSetup({ state: "ready" }),
     });
-    expect(controls().includes("Add AI")).toBe(!held);
+    expect(controls().includes("Connect an AI")).toBe(!held);
     await press(/^Team key/);
     expect(controls()).toEqual(["Make default", ...(held ? [] : ["Replace the key"]), "Delete"]);
   }

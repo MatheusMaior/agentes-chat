@@ -1,6 +1,7 @@
 import { useWikiBulk, useWikiTrash, type WikiBulkFailed, type WikiBulkTarget } from "@agenteschat/client";
+import { purgeAtOf } from "@agenteschat/client/lib/drive";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { relativeTime } from "@agenteschat/client/lib/format";
+import { formatShortDate, relativeTime } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import { Button, Checkbox, Dialog, DialogBody, DialogFooter, EmptyState, Icon, PageHeader } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
@@ -9,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
+import { TrashList } from "@/components/TrashList";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
 
@@ -194,7 +196,6 @@ export function WikiTrash() {
   const toast = useToast();
   const trash = useWikiTrash(org.id);
   const bulk = useWikiBulk(org.id);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
   // Deleting for good always asks first: the chosen pages, or the whole trash.
   const [purging, setPurging] = useState<string[] | "all" | null>(null);
   const writes = can(org, "edit_wiki");
@@ -205,7 +206,6 @@ export function WikiTrash() {
       { type: "restore", ids },
       {
         onSuccess: (r) => {
-          setPicked(new Set());
           const done = r.count;
           toast.show(
             [done ? t("wiki.trash.restored", { count: done }) : "", failedLine(t, r.failed), keptLine(t, r.kept).trim()]
@@ -222,16 +222,14 @@ export function WikiTrash() {
       { type: "purge", ids },
       {
         onSuccess: (r) => {
-          setPicked(new Set());
           setPurging(null);
           toast.show(`${t("wiki.trash.purged", { count: r.count })}${keptLine(t, r.kept)}`);
         },
         onError: (e) => toast.show(errorText(t, e, i18n.language), "error"),
       },
     );
-  const all = pages.length > 0 && picked.size === pages.length;
   return (
-    <div className="wiki-home wiki-trash">
+    <div className="wiki-home">
       <PageHeader
         title={t("wiki.trash.title")}
         meta={t("wiki.trash.text")}
@@ -250,70 +248,22 @@ export function WikiTrash() {
       ) : pages.length === 0 ? (
         <EmptyState size="panel" icon="trash" title={t("wiki.trash.none")} />
       ) : (
-        <>
-          {writes && (
-            <div className="wiki-trash__bar ac-tailrow">
-              <Checkbox
-                checked={all ? true : picked.size > 0 ? "indeterminate" : false}
-                disabled={busy}
-                aria-label={t("wiki.bulk.selectAll")}
-                onCheckedChange={(on) => setPicked(on ? new Set(pages.map((p) => p.id)) : new Set())}
-              />
-              <span className="small muted">
-                {picked.size ? t("wiki.bulk.selected", { count: picked.size }) : t("wiki.bulk.selectAll")}
-              </span>
-              {/* What it does to the pages picked: nothing picked, nothing to offer (no "Restore 0"). */}
-              {picked.size > 0 && (
-                <span className="wiki-trash__acts ac-tail">
-                  <Button size="sm" icon="undo" disabled={busy} onClick={() => restore([...picked])}>
-                    {t("wiki.trash.restoreMany", { count: picked.size })}
-                  </Button>
-                  <Button size="sm" variant="danger" disabled={busy} onClick={() => setPurging([...picked])}>
-                    {t("drive.purge")}
-                  </Button>
-                </span>
-              )}
-            </div>
-          )}
-          <ul className="wiki-trash__list">
-            {pages.map((p) => (
-              <li key={p.id} className="wiki-trash__row">
-                {writes && (
-                  <Checkbox
-                    checked={picked.has(p.id)}
-                    disabled={busy}
-                    aria-label={p.title}
-                    onCheckedChange={(on) => {
-                      const next = new Set(picked);
-                      if (on) next.add(p.id);
-                      else next.delete(p.id);
-                      setPicked(next);
-                    }}
-                  />
-                )}
-                <Icon name="document" size={16} />
-                <span className="wiki-trash__t">
-                  <b>{p.title}</b>
-                  <small>
-                    {[
-                      p.folder || t("wiki.root"),
-                      p.deletedAt
-                        ? t("wiki.trash.deletedWhen", { when: relativeTime(t, i18n.language, p.deletedAt) })
-                        : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </small>
-                </span>
-                {writes && (
-                  <Button size="sm" disabled={busy} onClick={() => restore([p.id])}>
-                    {t("wiki.trash.restore")}
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </>
+        <TrashList
+          items={pages.map((p) => ({
+            id: p.id,
+            title: p.title,
+            icon: "document",
+            meta: [
+              p.folder || t("wiki.root"),
+              p.deletedAt ? t("wiki.trash.deletedWhen", { when: relativeTime(t, i18n.language, p.deletedAt) }) : "",
+              p.deletedAt ? t("drive.goneOn", { date: formatShortDate(i18n.language, purgeAtOf(p.deletedAt)) }) : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          }))}
+          busy={busy}
+          {...(writes ? { onRestore: restore, onPurge: setPurging } : {})}
+        />
       )}
       {purging && (
         <Dialog

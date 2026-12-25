@@ -4,6 +4,7 @@
  * the apps alike; a press that changes data is applied here too (`pressCustom`), so the server and its tests share
  * one rule.
  */
+import { CHANNEL_NAME } from "../channel-refs";
 
 /** A value of `data`: a number, a short text, a list of names, or a checklist. */
 export type CustomValue = number | string | string[] | CustomCheck[];
@@ -127,8 +128,6 @@ const KEY_RE = /^[a-z][a-z0-9_]{0,31}$/;
 const HANDLE_RE = /^@([a-z0-9][a-z0-9_-]{1,31})$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TEXT_KEY_RE = /\{([a-z][a-z0-9_]{0,31})\}/g;
-/** A channel's name as the server keeps it (the engine's `CHANNEL_NAME_PATTERN`). */
-const CHANNEL_RE = /^#([a-z0-9][a-z0-9_-]{0,79})$/;
 
 /** A `go` button's place: an agent's conversation (`@handle`), a channel (`#name`), a board, or a page of the app. */
 export function parseGoTarget(go: string): GoTarget | null {
@@ -136,8 +135,8 @@ export function parseGoTarget(go: string): GoTarget | null {
   if (t === "tasks" || t === "inbox" || t === "home") return { kind: t };
   const handle = HANDLE_RE.exec(t.toLowerCase());
   if (handle?.[1]) return { kind: "agent", handle: handle[1] };
-  const channel = CHANNEL_RE.exec(t.toLowerCase());
-  if (channel?.[1]) return { kind: "channel", name: channel[1] };
+  const channel = t.startsWith("#") ? t.slice(1).toLowerCase() : "";
+  if (CHANNEL_NAME.test(channel)) return { kind: "channel", name: channel };
   if (t.startsWith("board:") && UUID_RE.test(t.slice(6))) return { kind: "board", id: t.slice(6).toLowerCase() };
   return null;
 }

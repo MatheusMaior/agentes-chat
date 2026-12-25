@@ -313,7 +313,8 @@ async function assertAddressFree(db: Database, orgId: string, address: string, e
  */
 export function mailSlugs(accounts: { id: string; address: string }[]) {
   const out = new Map<string, string>();
-  const used = new Set<string>();
+  // `mail_own_…` are the tools of the agent's own address.
+  const used = new Set(["own"]);
   for (const a of accounts) {
     const local = a.address.split("@")[0] ?? "";
     const base =

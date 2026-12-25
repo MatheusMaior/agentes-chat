@@ -175,37 +175,21 @@
   gap: var(--space-6);
   transform: translate(-50%, -50%);
 }
+/* What a person should do now, small: the mode is going away, and where its work goes on. */
+.code-mid__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 var(--space-2);
+  font-size: var(--text-md);
+  line-height: 24px;
+}
 .code-mid__t {
   margin: 0;
   color: var(--ink);
-  font-size: var(--text-display);
-  line-height: 40px;
-  font-weight: 650;
-  letter-spacing: -0.025em;
-  text-align: center;
-  text-wrap: balance;
-}
-.code-mid__head {
-  display: flex;
-  justify-content: center;
-}
-.code-mid__transition {
-  margin: 0;
-  color: var(--muted);
-  text-align: center;
-  text-wrap: balance;
-  font-size: var(--text-sm);
-  line-height: 1.5;
-}
-.code-mid__transition a {
-  color: var(--ink2);
-  text-decoration: underline;
-  text-decoration-color: var(--faint);
-  text-underline-offset: 0.2em;
-}
-.code-mid__transition a:hover {
-  color: var(--ink);
-  text-decoration-color: currentColor;
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: 600;
 }
 .code-mid:not(.is-in) {
   align-items: center;
@@ -216,7 +200,7 @@
     --rise: 10px;
     animation: code-rise 520ms cubic-bezier(0.2, 0.8, 0.2, 1) 120ms both;
   }
-  .code-mid.is-in > :is(.code-start, .code-mid__none, .code-mid__transition) {
+  .code-mid.is-in > :is(.code-start, .code-mid__none) {
     --rise: 6px;
     animation: code-rise 460ms cubic-bezier(0.2, 0.8, 0.2, 1) 240ms both;
   }
@@ -226,177 +210,6 @@
     opacity: 0;
     transform: translateY(var(--rise, 8px));
   }
-}
-/* The title as a line of a diff, in the agent's own material (ADR 0215 §4): a block with a top and a side, each face
-   in two tones through a 4 px checker, as the agent's cubes are. As the home opens the line it replaces ("− Chat
-   mode") stands there, the title's block drops on it from above, lands with a squash and knocks it off; Beta comes in
-   last. With reduced motion the title's block is simply there. */
-.code-title {
-  position: relative;
-  display: inline-flex;
-  --blk-d: 9px;
-  --blk-px: 4px;
-  --add-a: #c9efd6;
-  --add-b: #d9f6e3;
-  --add-top-a: #e9fbef;
-  --add-top-b: #f6fff9;
-  --add-side-a: #7cc79a;
-  --add-side-b: #8fd3aa;
-  --add-ink: #151514;
-  --add-sig: #1a7f45;
-  --del-a: #f7ccc7;
-  --del-b: #fcdcd8;
-  --del-top-a: #fdeae7;
-  --del-top-b: #fff5f3;
-  --del-side-a: #d98980;
-  --del-side-b: #e39a92;
-  --del-ink: #b3261e;
-}
-[data-theme="dark"] .code-title {
-  --add-a: #17482c;
-  --add-b: #1c5535;
-  --add-top-a: #2a7a4c;
-  --add-top-b: #328a57;
-  --add-side-a: #0d2c1a;
-  --add-side-b: #113722;
-  --add-ink: #eef7f1;
-  --add-sig: #6fd69a;
-  --del-a: #4a1f1b;
-  --del-b: #582621;
-  --del-top-a: #7a3832;
-  --del-top-b: #88413a;
-  --del-side-a: #2c110e;
-  --del-side-b: #371612;
-  --del-ink: #f2a79f;
-}
-.code-block {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 14px 0 10px;
-  white-space: nowrap;
-  background: repeating-conic-gradient(var(--f-a) 0 25%, var(--f-b) 0 50%) 0 0 / var(--blk-px) var(--blk-px);
-}
-.code-block::before,
-.code-block::after {
-  content: "";
-  position: absolute;
-}
-.code-block::before {
-  left: 0;
-  right: 0;
-  bottom: 100%;
-  height: var(--blk-d);
-  transform-origin: bottom;
-  transform: skewX(-45deg);
-  background: repeating-conic-gradient(var(--t-a) 0 25%, var(--t-b) 0 50%) 0 0 / var(--blk-px) var(--blk-px);
-}
-.code-block::after {
-  top: 0;
-  bottom: 0;
-  left: 100%;
-  width: var(--blk-d);
-  transform-origin: left;
-  transform: skewY(-45deg);
-  background: repeating-conic-gradient(var(--s-a) 0 25%, var(--s-b) 0 50%) 0 0 / var(--blk-px) var(--blk-px);
-}
-.code-block--add {
-  --f-a: var(--add-a);
-  --f-b: var(--add-b);
-  --t-a: var(--add-top-a);
-  --t-b: var(--add-top-b);
-  --s-a: var(--add-side-a);
-  --s-b: var(--add-side-b);
-}
-.code-block--add .code-mid__t {
-  color: var(--add-ink);
-}
-.code-block--add .code-block__sig {
-  color: var(--add-sig);
-}
-.code-block--del {
-  --f-a: var(--del-a);
-  --f-b: var(--del-b);
-  --t-a: var(--del-top-a);
-  --t-b: var(--del-top-b);
-  --s-a: var(--del-side-a);
-  --s-b: var(--del-side-b);
-  position: absolute;
-  left: 50%;
-  top: 0;
-  transform: translateX(-50%);
-  /* Its own width: placed from the title's middle, it would otherwise be squeezed into half of it and wrap. */
-  width: max-content;
-  color: var(--del-ink);
-  display: none;
-}
-.code-block .code-mid__t {
-  white-space: nowrap;
-}
-.code-block--del .code-mid__t {
-  color: inherit;
-  text-decoration: line-through;
-  text-decoration-thickness: 2px;
-}
-.code-block__sig {
-  font-family: var(--font-mono);
-  font-variant-ligatures: none;
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 40px;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .code-block--del {
-    display: inline-flex;
-  }
-  .code-mid.is-in .code-block--add {
-    animation: code-drop 640ms 760ms both;
-  }
-  .code-mid.is-in .code-block--del {
-    animation: code-knock 640ms cubic-bezier(0.45, 0, 0.9, 0.55) 1110ms forwards;
-  }
-  .code-mid.is-in .code-mid__beta {
-    animation: code-rise 320ms ease 1500ms both;
-    --rise: 0px;
-  }
-}
-@keyframes code-drop {
-  0% {
-    opacity: 0;
-    transform: translateY(-280px);
-    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
-  }
-  8% {
-    opacity: 1;
-  }
-  58% {
-    transform: translateY(0) scale(1.05, 0.86);
-    animation-timing-function: ease-out;
-  }
-  76% {
-    transform: translateY(-12px) scale(0.98, 1.04);
-    animation-timing-function: ease-in;
-  }
-  100% {
-    transform: none;
-  }
-}
-@keyframes code-knock {
-  60% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-20%, 360px) rotate(26deg);
-  }
-}
-/* The title in the brand's face, in today's title box (40 tall), so the field stays where it is; the question under it. */
-.code-mid__t--brand {
-  font-family: var(--font-brand);
-  font-size: 31px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
 }
 /* With the agent over the title, the three (agent, title and field) stand in the middle of the sky: the agent takes
    about 150 over the title, so the form's middle sits that much under the home's. A window too short for them shows
@@ -435,6 +248,14 @@
   transform: translateX(-50%);
 }
 
+.code-mid__none {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+}
+.code-mid__none > p {
+  margin: 0;
+}
 .code-mid__none,
 .code-mid__error {
   margin: 0;
@@ -524,6 +345,10 @@
   line-height: 21px;
   text-wrap: balance;
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .code-head__r {
   flex: none;
@@ -1295,7 +1120,7 @@ html:not([data-pointer]) .code-tabs :is(.code-tabs__tab, .code-tabs__open):focus
     grid-row: 2;
     max-height: 30dvh;
   }
-  .code[data-home] :is(.code-row--new, .code-list__new) {
+  .code[data-home] .code-row--new {
     display: none;
   }
   .code-mid {
@@ -1311,21 +1136,40 @@ html:not([data-pointer]) .code-tabs :is(.code-tabs__tab, .code-tabs__open):focus
     min-width: 0;
     max-width: 100%;
   }
-  /* Stacked, the 8 of the gutter they lose stays between them. */
+  /* One column: the overview is one of the session's tabs, its pane under their row in place of the conversation. */
   .code-panes {
     flex-direction: column;
-    gap: var(--space-2);
   }
   .code-pane--talk {
     flex: 1 1 auto;
   }
+  /* Its header and tabs, over the overview they open: one card, square where the two meet. */
+  .code-panes[data-overview] > .code-pane--talk {
+    flex: none;
+    border-bottom: 0;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+  .code-panes[data-overview] > .code-ov {
+    border-top: 0;
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+  }
+  .code-panes:not([data-overview]) > .code-ov {
+    display: none;
+  }
   .code-gutter {
     display: none;
   }
-  /* Stacked, no tabs beside it to line up with: under about 12rem of room (a phone) who is in it goes under the title,
-     which then has the row's whole width instead of a column a few words wide. */
+  /* Stacked, no tabs beside it to line up with: the title shows whole, who is in it beside a short one and under a
+     longer one, never squeezing its words. */
   .code-head {
     flex-wrap: wrap;
+    padding-inline: var(--space-4);
+  }
+  .code-head__t {
+    flex-basis: auto;
+    -webkit-line-clamp: none;
   }
 }
 .code-group__where {

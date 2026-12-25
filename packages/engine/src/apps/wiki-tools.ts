@@ -91,7 +91,7 @@ async function authorNames(db: Database, orgId: string, authors: WikiAuthor[]) {
 }
 
 export function registerWikiTools(deps: AppsToolDeps, p: AppPrincipal, tool: RegisterTool) {
-  const base = `${appsUrls(deps.publicUrl).issuer}/org/${p.orgId}/wiki`;
+  const base = `${appsUrls(deps.publicUrl).issuer}/org/${p.orgId}`;
   const person: WikiActor = { type: "person", userId: p.userId };
   const wiki: WikiDeps = { db: deps.db, pubsub: deps.pubsub };
   const name = p.personName;
@@ -123,7 +123,7 @@ export function registerWikiTools(deps: AppsToolDeps, p: AppPrincipal, tool: Reg
     title: plain(s.title, WIKI_LIMITS.title),
     folder: plain(s.folder, WIKI_LIMITS.folder),
     version: s.version,
-    url: `${base}/${s.slug}`,
+    url: `${base}/wiki/${s.slug}`,
   });
 
   const withAuthor = (s: WikiPageSummary, names: Map<string, string>) => ({

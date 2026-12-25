@@ -323,6 +323,8 @@ export function planLine(usage: PlanMeterUsage, text: PlanMeterText, now = Date.
     top,
     stale,
     age,
+    /** For one line's end: the tightest window by its full name and how much of it is used; at the limit, until when. */
+    room: state === "limited" ? text.limited(until) : top ? `${text.window(top)} ${text.used(top.used)}` : null,
     line: join([
       // The word once, on the last: "semana 40% · 5h 12% usado".
       ...known.map((w, i) => `${text.short(w)} ${i < known.length - 1 ? `${w.used}%` : text.used(w.used)}`),

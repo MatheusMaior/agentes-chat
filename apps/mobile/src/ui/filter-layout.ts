@@ -5,6 +5,7 @@ export function revealFilter(
   viewport: number,
   margin: number,
 ): number | null {
+  "worklet";
   if (viewport <= 0 || box.width <= 0) return null;
   const start = Math.max(0, box.x - margin);
   const end = box.x + box.width + margin - viewport;

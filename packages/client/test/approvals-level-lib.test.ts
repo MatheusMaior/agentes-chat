@@ -5,14 +5,18 @@ import {
   APPROVALS_LEVELS,
   approvalsLevelLine,
   approvalsLevelOf,
+  askingCapability,
+  asksLine,
   auditUnasked,
   changesWhenAsks,
   followsWorkspace,
   levelsBefore,
   ownApprovalsCount,
+  sensitiveAsks,
   shownApprovalsLevel,
 } from "../src/lib/approvals-level";
 import { workspaceBudgetText } from "../src/lib/new-agent";
+import { pluginCapabilities } from "../src/lib/plugins";
 
 const i18n = i18next.createInstance();
 void i18n.init({ lng: "pt-BR", resources, initAsync: false, interpolation: { escapeValue: false } });
@@ -86,4 +90,33 @@ test("what Undo puts back: one agent's choice, or every own choice I manage with
   });
   expect(levelsBefore("risky", agents, "ada")).toEqual({ workspace: "risky", agents: [{ id: "ada", level: "never" }] });
   expect(levelsBefore("always", agents)).toEqual({ workspace: "always", agents: [{ id: "ada", level: "never" }] });
+});
+
+test("a line that promises asking holds below never; at never it says agents act alone and where that changes", () => {
+  const promise = "O que for sensível pede sua aprovação.";
+  expect(sensitiveAsks("risky")).toBe(true);
+  expect(sensitiveAsks("always")).toBe(true);
+  // An older server doesn't send the level: it asks for what is risky.
+  expect(sensitiveAsks(undefined)).toBe(true);
+  expect(sensitiveAsks("never")).toBe(false);
+  expect(asksLine(i18n.t, promise, "risky")).toBe(promise);
+  expect(asksLine(i18n.t, promise, "never")).toBe(
+    "Os agentes agem sem pedir sua aprovação. Mude isso em Configurações\u00a0›\u00a0Geral.",
+  );
+  // The agent concerned: Settings › General while it follows the workspace, its own page when it has its own level.
+  expect(asksLine(i18n.t, promise, "never", { name: "Ada", approvalsLevelOwn: false })).toBe(
+    "Ada age sem pedir sua aprovação. Mude isso em Configurações\u00a0›\u00a0Geral.",
+  );
+  expect(asksLine(i18n.t, promise, "never", { name: "Ada", approvalsLevelOwn: true })).toBe(
+    "Ada age sem pedir sua aprovação. Mude isso na página do agente.",
+  );
+  expect(askingCapability(i18n.t, promise, "risky")).toEqual({ text: promise, asks: true });
+  expect(askingCapability(i18n.t, promise, "never").asks).toBe(false);
+  // A plugin's "ask" line follows the workspace's level too.
+  const exists = (k: string) => i18n.exists(k);
+  expect(pluginCapabilities(i18n.t, exists, "whatsapp", "risky").at(-1)?.asks).toBe(true);
+  expect(pluginCapabilities(i18n.t, exists, "whatsapp", "never").at(-1)).toEqual({
+    text: "Os agentes agem sem pedir sua aprovação. Mude isso em Configurações\u00a0›\u00a0Geral.",
+    asks: false,
+  });
 });

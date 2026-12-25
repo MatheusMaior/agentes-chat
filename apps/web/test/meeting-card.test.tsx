@@ -28,7 +28,6 @@ const card = (patch: Partial<CallMeetingCard> = {}): CallMeetingCard => ({
   state: "starting",
   reason: null,
   shown: null,
-  asks: [],
   startedAt: ago(2),
   stateAt: ago(1),
   joinedAt: null,
@@ -232,6 +231,27 @@ describe("an outside meeting's card", () => {
     expect(document.querySelector(".call-recap")?.textContent).toContain("Reunião de fora");
   });
 
+  test("on Teams, until it ends, it says nobody can be told apart there and to ask here; on Meet it never does", async () => {
+    const line = "No Teams, o Lodi não consegue saber quem é quem. Melhor pedir aqui.";
+    const says = () => screen().queryAllByText(line).length;
+    for (const [c, times] of [
+      [card({ platform: "teams" }), 1],
+      [card({ platform: "teams", state: "waiting" }), 1],
+      [inside({ platform: "teams" }), 1],
+      [ended("meeting_ended", { platform: "teams" }), 0],
+      [card(), 0],
+      [inside(), 0],
+    ] as const) {
+      await open([c], (state) => {
+        state.meetingGoogle = { available: true, signsIn: false, email: null, offer: true };
+        if (state.me) state.me.user.id = "u-joao";
+      });
+      expect(says()).toBe(times);
+      if (c.platform === "teams") expect(screen().queryByRole("button", { name: "Conectar o Google" })).toBeNull();
+      cleanup();
+    }
+  });
+
   test("at its worst: a file's whole name and an agent's screen, each said in full", async () => {
     const title = `Planejamento ${"consolidado".repeat(9)} final revisado para a reunião de quinta.xlsx`;
     await open(
@@ -250,44 +270,80 @@ describe("an outside meeting's card", () => {
     expect(names(screenOf)).toEqual(["Parar de mostrar", "Sair"]);
   });
 
-  const ask = (id: string, text: string) => ({ id, text, at: ago(1) });
-
-  test("something asked there is quoted whole, and only its sender says do it or not now, once", async () => {
-    const short = "Quanto custa <b>o plano</b> {{words}}?";
-    const long = `Mostra ${"tudo ".repeat(40)}`.trim();
-    const meeting = inside({ asks: [ask("one", short), ask("two", long)] });
-    const { state, api, change } = await open([meeting], (s) => {
+  test("asks an older server still holds are not drawn: Lodi does what each may have, or says no, in the meeting", async () => {
+    const asks = [{ id: "one", text: "How many red chairs are left?", at: ago(1) }];
+    const meeting = { ...inside(), asks } as CallMeetingCard;
+    await open([meeting], (s) => {
       if (s.me) s.me.user.id = "u-joao";
     });
-    const quoted = () => [...only().querySelectorAll(".call-meeting__ask > p:first-child")].map((p) => p.textContent);
-    expect(quoted()).toEqual([`Alguém na reunião pediu: “${short}”`, `Alguém na reunião pediu: “${long}”`]);
-    // The long one has no yes: it says who writes what to do.
-    expect(names()).toEqual(["Fazer", "Agora não", "Agora não", "Sair"]);
-    expect(only().textContent).toContain("Escreva ao Lodi");
-
-    const answer = api.calls.decideMeetingAsk;
-    let go = () => {};
-    api.calls.decideMeetingAsk = async (...args) => {
-      await new Promise<void>((done) => {
-        go = done;
-      });
-      return answer(...args);
-    };
-    await press("Fazer");
-    const buttons = () => within(only()).getAllByRole("button") as HTMLButtonElement[];
-    expect(buttons().every((b) => b.disabled)).toBe(true);
-    go();
-    await settle(4);
-    expect(asked(state).at(-1)).toMatchObject({ method: "calls.decideMeetingAsk", args: ["meet-1", "one", true] });
-    expect(quoted()).toHaveLength(1);
-    await press("Agora não");
-    go();
-    await settle(4);
-    expect(asked(state).at(-1)).toMatchObject({ method: "calls.decideMeetingAsk", args: ["meet-1", "two", false] });
-
-    await change({ ...meeting, byUserId: "someone-else" });
-    expect(quoted()).toHaveLength(2);
+    expect(only().textContent).not.toContain("red chairs");
     expect(names()).toEqual(["Sair"]);
+  });
+
+  describe("who was there from outside", () => {
+    const recapped = (outsiders?: { name: string }[]) =>
+      message("m-recap", {
+        bodyCode: "call_recap",
+        callRecap: {
+          v: 1,
+          callId: "call-meet",
+          title: "Catalog",
+          outside: true,
+          startedAt: ago(30),
+          endedAt: ago(1),
+          state: "posted",
+          participants: [{ kind: "agent", id: ADA_ID, name: "Ada" }],
+          ...(outsiders ? { outsiders } : {}),
+        } as unknown as CallRecapCard,
+      });
+    const opened = async () => {
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Abrir o resumo" })));
+      await settle(4);
+      return screen().getByRole("dialog", { name: "Catalog" });
+    };
+    const long = "Wolfeschlegelsteinhausenbergerdorff".repeat(3).slice(0, 80);
+
+    test("the recap names them after the workspace's own; an older one, or a meeting of our own, says nothing", async () => {
+      await open([], (s) => s.messages.push(recapped([{ name: "R" }, { name: long }])));
+      expect((await opened()).textContent).toContain(`Também na reunião: R, ${long}`);
+      cleanup();
+      for (const none of [undefined, []]) {
+        await open([], (s) => s.messages.push(recapped(none)));
+        expect((await opened()).textContent).not.toContain("Também na reunião");
+        cleanup();
+      }
+      const forty = Array.from({ length: 40 }, (_, i) => ({ name: `Guest ${i}` }));
+      await open([], (s) => s.messages.push(recapped(forty)));
+      // Every name is there to read, never "and 38 more".
+      expect((await opened()).textContent).toMatch(/Guest 0, .*Guest 39/);
+    });
+
+    test("the transcript names who said each line there, and nobody when nobody is known", async () => {
+      await open([], (s) => {
+        s.messages.push(recapped([{ name: "Rui Prado" }]));
+        const at = (startMs: number) => ({
+          startMs,
+          endMs: startMs + 500,
+          lang: null,
+          speaker: "u:meet_1",
+          outside: true,
+        });
+        s.voiceCalls = fakeVoiceCalls({
+          transcripts: {
+            "call-meet": [
+              { ...at(0), name: "Rui Prado", text: "The dates look good." },
+              { ...at(600), name: "Bia Lemos", text: "I agree." },
+              { ...at(1200), text: "Who was that?" },
+            ] as never,
+          },
+        });
+      });
+      const tab = within(await opened()).getByRole("tab", { name: "Transcrição" });
+      await act(async () => fireEvent.mouseDown(tab, { button: 0 }));
+      await settle(8);
+      const said = [...document.querySelectorAll(".call-recap__line")].map((l) => l.textContent);
+      expect(said).toEqual(["0:00Rui PradoThe dates look good.", "0:00Bia LemosI agree.", "0:01AlguémWho was that?"]);
+    });
   });
 
   test("a refusal that has a way on leads there: what Lodi is busy with, or the plans for who pays", async () => {

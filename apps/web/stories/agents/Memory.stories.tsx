@@ -43,6 +43,15 @@ export const ActionsMenu: StoryObj = screen(memory(), {
   },
 });
 
+/** Two picked: the bar at the foot archives them together. */
+export const Picked: StoryObj = screen(memory(), {
+  play: async () => {
+    const boxes = await page().findAllByRole("checkbox", { name: /^Select / }, { timeout: 5000 });
+    for (const box of boxes.slice(0, 2)) await userEvent.click(box);
+    await expect(await page().findByRole("toolbar", { name: "Selection" })).toBeVisible();
+  },
+});
+
 /** Edit, from the ⋯: the text and where it came from. */
 export const Edit: StoryObj = screen(memory(), {
   play: async () => {

@@ -73,6 +73,7 @@ const phoneInUse = (api: ApiClient) => {
     platform: "android",
     phoneKind: "device",
     name: "Pixel 8",
+    description: "",
     model: "Pixel 8",
     osVersion: "16",
     hostMachineId: "m1",

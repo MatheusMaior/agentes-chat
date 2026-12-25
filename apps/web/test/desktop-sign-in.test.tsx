@@ -206,7 +206,7 @@ describe("in the Mac app's window", () => {
       expect(held).toHaveLength(1);
       await act(async () => held.shift()?.());
       await settle(3);
-      expect(heading()).toBe("O login expirou");
+      expect(heading()).toBe("O login expirou.");
       expect(document.querySelector(".auth__codeValue")).toBeNull();
       // Stopped asking: back in front, nothing is redeemed any more.
       const redeems = calls.filter((c) => c.method === "desktopRedeem").length;
@@ -297,7 +297,7 @@ describe("in the browser, for the app", () => {
     expect(heading()).toBe("O login não terminou.");
     // Its why ends in its own way on: no second one after it.
     expect(document.querySelector(".auth__lead")?.textContent).toBe(
-      "Essa conta não informou um email confirmado. Tente outro jeito de entrar.",
+      "Essa conta não informou um e-mail confirmado. Tente outro jeito de entrar.",
     );
   });
 

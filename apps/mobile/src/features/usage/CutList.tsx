@@ -14,18 +14,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import {
-  Button,
-  EmptyState,
-  ProviderLogo,
-  RowPressable,
-  SearchField,
-  SHEET_X,
-  Sheet,
-  SheetBar,
-  Text,
-  TOUCH,
-} from "@/ui";
+import { Button, ProviderLogo, RowPressable, SearchField, SHEET_X, Sheet, SheetBar, Text, TOUCH } from "@/ui";
 import { AgentFace } from "../shared/Face";
 import { NoResults } from "../shared/FirstUse";
 import { AccountRows, LimitLine, SourceLogo } from "./AccountRows";
@@ -260,10 +249,12 @@ function EveryCut({ view, cuts }: { view: UsageOverview; cuts: UsageCuts }) {
               <CutRow key={c.key} cut={c} by={cuts.by} money />
             ))}
           </View>
-        ) : query.trim() ? (
-          <NoResults title={t("filters.noResults")} label={t("filters.clearSearch")} onPress={() => setQuery("")} />
         ) : (
-          <EmptyState size="inline" title={t("filters.noResults")} />
+          <NoResults
+            title={t("common.noMatch", { q: query.trim() })}
+            label={t("filters.clearSearch")}
+            onPress={() => setQuery("")}
+          />
         )
       }
     </MoreSheet>

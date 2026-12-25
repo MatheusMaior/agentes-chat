@@ -10,7 +10,10 @@ import { useTheme } from "./theme";
  * The soft edges' blur: iOS only. The one switch for it: off, a conversation keeps only the wash under the bar, and the
  * field's box its own ground.
  */
-const nativeEdge = Platform.OS === "ios" ? requireOptionalNativeModule<{ hasDockEdge?: boolean }>("ChatEdge") : null;
+const nativeEdge =
+  Platform.OS === "ios"
+    ? requireOptionalNativeModule<{ hasDockEdge?: boolean; takesPastedImages?: boolean }>("ChatEdge")
+    : null;
 export const EDGE_BLUR = nativeEdge !== null;
 
 const Material = EDGE_BLUR
@@ -37,6 +40,17 @@ export const chatDockAnchor = DockAnchor ? (
 export const chatScrollAnchor = Anchor ? (
   <Anchor pointerEvents="none" collapsable={false} style={{ position: "absolute", width: 0, height: 0 }} />
 ) : null;
+
+/** A picture pasted in the field, written to a file of the app's. */
+export type PastedImage = { uri: string; name: string; type: string; size: number; width: number; height: number };
+
+/** Beside a text field on iOS, it takes the pictures pasted there; null on builds without it. */
+export const PasteAnchor = nativeEdge?.takesPastedImages
+  ? requireNativeView<ViewProps & { onPasteImage: (e: { nativeEvent: PastedImage }) => void }>(
+      "ChatEdge",
+      "ChatPasteAnchor",
+    )
+  : null;
 
 /**
  * Where a conversation goes under the floating bar or the field (`edge`): it blurs more and more toward the screen's

@@ -40,6 +40,8 @@ export function createFakeSkills(
   const assigned = new Map<string, Set<string>>();
   /** Names of skills removed here: a pick named like one replaces it, as the server says. */
   const removed = new Set<string>();
+  /** Puts a removed skill back where it stood, with who had it. */
+  const bin = new Map<string, () => void>();
   /** A waiting update a person chose, as it was: Desfazer makes it wait again. */
   const chosen = new Map<string, Pick<SkillDetail, "body" | "pendingUpdate" | "pending">>();
   /** "Agentes melhoram as skills sozinhos" per workspace (on unless saved off). */
@@ -485,7 +487,18 @@ export function createFakeSkills(
       const gone = list[i];
       if (gone) removed.add(gone.name);
       if (i >= 0) list.splice(i, 1);
-      for (const set of assigned.values()) set.delete(id);
+      const had = [...assigned.values()].filter((set) => set.delete(id));
+      if (gone)
+        bin.set(id, () => {
+          list.splice(i, 0, gone);
+          removed.delete(gone.name);
+          for (const set of had) set.add(id);
+        });
+    },
+    restore: async (orgId, id) => {
+      log("skills.restore", orgId, id);
+      bin.get(id)?.();
+      return clone(await find(orgId, id));
     },
     settings: async (orgId) => ({ agentsImprove: settingsOf.get(orgId) ?? true }),
     saveSettings: async (orgId, input) => {

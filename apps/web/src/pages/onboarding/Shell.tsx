@@ -4,6 +4,7 @@ import {
   type AgentAppearance,
   Avatar,
   Button,
+  type ButtonProps,
   ComputerPortrait,
   DialogBody,
   DialogFooter,
@@ -147,7 +148,7 @@ export function World({
  * The box: an optional header of its own (`cover`), the step's count or another line over the title (`eyebrow`), the
  * title (focused when the step changes, so it is read out), the lead, the answer, then the footer: `note` (else a way
  * out in words, `wayOut`, else the way back, `onBack`, labelled `backLabel` or "Back") and the step's buttons (`acts`).
- * On a phone `wayOut` goes under the buttons instead, as a sheet's second choice. A step that draws its own buttons
+ * On a phone, or beside a `note`, `wayOut` goes with the buttons instead, as a sheet's second choice. A step that draws its own buttons
  * passes neither: no footer. The box is never taller than the window: only the answer scrolls, inside it, while the
  * header, the title and the footer stay in view.
  */
@@ -217,9 +218,19 @@ export function Box({
       {children && <DialogBody className="onbx__body">{children}</DialogBody>}
       <DialogFooter className="onbx__foot" note={footNote}>
         {acts}
-        {phone && wayOut}
+        {(phone || note) && wayOut}
       </DialogFooter>
     </section>
+  );
+}
+
+/** A step's way out in words, the box's `wayOut`: "Not now", the one word for skipping in the onboarding, or its own. */
+export function WayOut({ children, ...rest }: ButtonProps) {
+  const { t } = useTranslation();
+  return (
+    <Button variant="ghost" className="onbx__back onbx__back--text" {...rest}>
+      {children ?? t("onboarding.hire.later")}
+    </Button>
   );
 }
 

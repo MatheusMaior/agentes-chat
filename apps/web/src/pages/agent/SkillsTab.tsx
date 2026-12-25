@@ -8,11 +8,11 @@ import {
   useSkills,
 } from "@agenteschat/client";
 import { relativeTime } from "@agenteschat/client/lib/format";
-import { Button, Card, EmptyState, GroupHeading, MenuItem, MoreMenu, Switch } from "@agenteschat/ui";
+import { Button, Card, EmptyState, GroupHeading, MenuItem, MoreMenu, SettingRow, Switch } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { LoadingList } from "@/components/Loading";
+import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { SkillMark, skillLine, skillTitle } from "@/components/skills/common";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -109,8 +109,8 @@ export function SkillsCard() {
       />
       {skills.isLoading ? (
         <LoadingList count={3} avatar={false} />
-      ) : skills.isError ? (
-        <span className="muted">{t("skills.unavailable")}</span>
+      ) : skills.isError && !skills.data ? (
+        <ErrorState error={skills.error} onRetry={() => void skills.refetch()} />
       ) : mine.length === 0 ? (
         <EmptyState
           size="panel"
@@ -182,18 +182,14 @@ export function SkillsCard() {
           </ul>
         </>
       )}
-      <div className="sk-agent__self">
+      <SettingRow title={t("skills.agentTab.learns", g)} hint={t("skills.agentTab.learnsHelp", g)}>
         <Switch
           id="sk-learns"
           checked={learns.data ?? true}
           disabled={!editable}
           onCheckedChange={(on) => setLearns.mutate(on)}
         />
-        <span>
-          <label htmlFor="sk-learns">{t("skills.agentTab.learns", g)}</label>
-          <small>{t("skills.agentTab.learnsHelp", g)}</small>
-        </span>
-      </div>
+      </SettingRow>
     </Card>
   );
 }

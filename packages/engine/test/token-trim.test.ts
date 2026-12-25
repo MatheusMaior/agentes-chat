@@ -529,7 +529,7 @@ test("B12: expand reopens a cut call from an earlier run of the same computer se
   expect((await expand(later))?.content).toBe(
     `Tool call read_log {"note":"xxxxxxxxxx","page":4}\n\nResult:\n${"linha 4 ".repeat(400)}`,
   );
-  expect(await expand(other)).toMatchObject({ isError: true, content: "Not found." });
+  expect((await expand(other))?.content).toStartWith("Nothing you can open here has that id");
   if (!first.runId) throw new Error("missing first run");
   const ids = new Set(["toolu_4"]);
   const messages = compactToolResults(original, ids, new Set(), ids);
@@ -539,10 +539,10 @@ test("B12: expand reopens a cut call from an earlier run of the same computer se
     .set({ transcript: { messages, savedTools } })
     .where(eq(schema.agentRuns.id, first.runId));
   expect((await expand(first))?.content).toContain("linha 4 ".repeat(400));
-  expect(await expand(later)).toMatchObject({ isError: true, content: "Not found." });
+  expect((await expand(later))?.content).toStartWith("Nothing you can open here has that id");
   // An evicted call must not tell the model to expand the same id again.
   await f.db.update(schema.agentRuns).set({ transcript: { messages } }).where(eq(schema.agentRuns.id, first.runId));
-  expect(await expand(first)).toMatchObject({ isError: true, content: "Not found." });
+  expect((await expand(first))?.content).toStartWith("Nothing you can open here has that id");
 });
 
 test("B10: while the person is still typing, the first call's prompt is pre-warmed: the same request with no output", async () => {

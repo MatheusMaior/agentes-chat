@@ -3,6 +3,7 @@ import { and, count, eq, inArray, isNull, or, schema, sql } from "@agenteschat/d
 import { isKnownProvider, PROVIDERS } from "@agenteschat/providers";
 import { ROUTINE_PROMPT_MAX } from "@agenteschat/tokens/routines";
 import { actWithUndo, recordAgentActions, WORKSPACE_ACTION_KIND } from "./agent-actions";
+import { agentMailFor } from "./agent-mail/addresses";
 import {
   AGENT_PROPOSAL_CARD,
   type AgentProposalCard,
@@ -26,8 +27,11 @@ import { listApprovals } from "./approvals";
 import { createChannel, listChannels, namesChannel, typedChannelName } from "./channels";
 import { findMember } from "./chat-tools";
 import { CONNECTOR_CATALOG } from "./connectors/catalog";
+import { activeConnections } from "./connectors/connections";
+import { isCustom } from "./connectors/custom";
 import { connectorListing, type ServerCatalog, signsInByOAuth } from "./connectors/listing";
-import type { ServerProbe } from "./connectors/oauth-mcp";
+import { type ServerProbe, serverKey } from "./connectors/oauth-mcp";
+import { isOwnGitAccount } from "./connectors/own-github";
 import { MCP_PRESETS, presetForServer } from "./connectors/presets";
 import { CONNECTOR_NAMES } from "./connectors/sites";
 import { cardPlace, NO_PERSON_READS } from "./consultations";
@@ -36,7 +40,7 @@ import { askedWords, proposeSettings } from "./context/proposals";
 import type { ContextDeps } from "./context/summaries";
 import { showRows } from "./context/tools";
 import { publishMessageCreated } from "./events";
-import { explainTools } from "./explain-tools";
+import { EXPLAIN_AGENT_TOOL, explainsEmail, explainTools } from "./explain-tools";
 import { agentNamed, editDistance, firstOf } from "./format";
 import { updateChannel } from "./management";
 import { insertMessage, messageView, parseMentionHandles } from "./messages";
@@ -69,6 +73,7 @@ import { SET_TEAM_WEEK_TOOL } from "./team-week";
 import { OFFER_CONNECT_APP_TOOL } from "./tools/connector-first";
 import { APPROVAL_TTL_MS } from "./tools/gateway";
 import { APPROVALS_LEVELS, type ApprovalsLevel } from "./tools/run-policy";
+import { ALL_TOOLS, grantedScopeKeys, grantKey } from "./tools/scopes";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 import { whyNoAnswerTool } from "./why-no-answer";
 import {
@@ -126,7 +131,7 @@ export const OPEN_PAGE_CARD = "action_open_page";
  * the phone).
  */
 export const APP_PAGES = {
-  billing: "Billing: the plan, payment method and invoices (Stripe's checkout and portal open from there)",
+  billing: "Billing: the plan, payment method, invoices and canceling (Stripe's checkout and portal open from there)",
   delete_workspace: "Deleting this workspace (owners): its email code, typed name and grace period",
   delete_account: "Deleting their whole account, not one workspace: it goes at once and for good after its email code",
   account: "Their profile, password and sign-in methods",
@@ -143,7 +148,7 @@ export const APP_PAGES = {
   storage: "File storage",
   notifications: "Their notifications",
   linked_accounts:
-    "Their accounts on outside apps linked to agentes.chat (a chat app, a social network): link, unlink, the workspace that answers there, the unread reminder",
+    "Their accounts on outside apps linked to agentes.chat (a chat app, a social network) and the Google account you know them by in Google Meet: link, unlink, the workspace that answers there, the unread reminder",
   right_hand: "Your own settings (name, AI, budget, who may use you)",
   import: "Importing agents",
   approvals: "Approvals, waiting and decided",
@@ -405,6 +410,45 @@ async function surfaceMailOrDatabase(ctx: ToolContext, where: "Email" | "Databas
   // A mailbox is its person's (ADR 0038); a database is the team's.
   const personal = connector !== "database";
   return surfaceConnectView(ctx, { kind: "connect", app: { connector, label, personal } });
+}
+
+/**
+ * What `offer_connect_app` answers for an app that is connected and working already, for the team or as the person's
+ * own: its card would show done with nothing to press, so the way out is said instead. Null when it isn't connected,
+ * or its sign-in stopped working (the card then signs it in again).
+ */
+async function connectedAlready(
+  ctx: ToolContext,
+  known: { id: string; label: string } | null,
+  url: string | null,
+  forUserId: string | null,
+): Promise<ToolOutput | null> {
+  const same = (c: { connector: string; serverUrl: string }) =>
+    known
+      ? c.connector === known.id || (isCustom(c) && presetForServer(c.serverUrl)?.id === known.id)
+      : url !== null && serverKey(c.serverUrl) === serverKey(url);
+  const working = (await activeConnections(ctx.db, ctx.orgId)).filter(
+    (c) =>
+      c.status !== "needs_reconnect" &&
+      (!c.ownerUserId || (c.ownerUserId === forUserId && !isOwnGitAccount(c))) &&
+      same(c),
+  );
+  if (working.length === 0) return null;
+  const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
+  // "All tools" never covers a person's own connection.
+  const on = (c: (typeof working)[number]) =>
+    (!c.ownerUserId && granted.has(grantKey(null, ALL_TOOLS))) || [...granted].some((k) => k.startsWith(`${c.id}|`));
+  const c = working.find(on) ?? working.find((x) => !x.ownerUserId) ?? working[0];
+  if (!c) return null;
+  const access = on(c)
+    ? "It is on for you: use its tools."
+    : c.ownerUserId
+      ? "It isn't on for you: the person gives it to you on your page, under Apps."
+      : `It isn't on for you: ask for it now with request_permission (connector:${c.id}).`;
+  return {
+    content: `No card was posted: ${known?.label ?? new URL(c.serverUrl).host} is already connected${c.ownerUserId ? " as the person's own" : ""}. ${access} Another account, or a new sign-in for this one, is made in ${place("connectors")}: when that is what they want, tell the person exactly this.`,
+    isError: true,
+  };
 }
 
 /** How long a Connect card waits for its server to say how it signs in. */
@@ -1173,7 +1217,9 @@ export function createSetupToolSource(deps: {
             known?.id !== "github" &&
             !!forUserId &&
             !!(await getMembership(ctx.db, forUserId, ctx.orgId));
+          const already = await connectedAlready(ctx, known, url, forUserId);
           if (!acts && !own) {
+            if (already) return already;
             return {
               content:
                 "Nothing was posted: connecting apps is for admins, and none of them can open this conversation. Tell the person an admin connects it, and offer to ask one (request_approval, or in a channel an admin reads).",
@@ -1190,6 +1236,7 @@ export function createSetupToolSource(deps: {
             const onSurface = await surfaceConnectView(ctx, { kind: "connect", app, byKey });
             if (onSurface) return onSurface;
           }
+          if (already) return already;
           const full = await cardsLeft(ctx, true);
           if (full) return full;
           // Who may connect it for the team, named on the card for whoever can't (they ask them from there).
@@ -1294,7 +1341,10 @@ export function createSetupToolSource(deps: {
     // out (it lives in its DM with the person). Only words and that one field: a read that fails keeps the team's.
     tools: async (ctx) => {
       const lodi = isRightHand(await getAgentCached(ctx.db, ctx.orgId, ctx.agentId));
-      const listed = lodi ? rightHand : others;
+      const email = lodi && agentMailFor(ctx.orgId) !== null;
+      const listed = lodi
+        ? rightHand.map((t) => (email && t.name === EXPLAIN_AGENT_TOOL ? explainsEmail(t) : t))
+        : others;
       if (!(await isPersonalWorkspace(ctx.db, ctx.orgId).catch(() => false))) return listed;
       return listed.map((t) => {
         const description =

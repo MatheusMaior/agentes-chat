@@ -8,7 +8,7 @@ import type { PageLayout, PageLayoutRequest, PageSnapshot } from "./page-layout"
  */
 
 /** Bumped on breaking changes; the server refuses runners older than `MIN_RUNNER_PROTOCOL`. */
-export const MACHINE_PROTOCOL_VERSION = 124;
+export const MACHINE_PROTOCOL_VERSION = 125;
 export const MIN_RUNNER_PROTOCOL = 1;
 /** From this protocol on, requests carry `agent` and each agent works in its own folder. */
 export const AGENT_FOLDERS_PROTOCOL = 2;
@@ -917,6 +917,32 @@ export function parsePermissionNeeds(v: unknown): PermissionNeed[] {
   }
   return out;
 }
+/** At most this many agents are told of, and an error is cut to `WORKER_ERROR_CHARS`. */
+export const WORKER_FAILURES_MAX = 200;
+export const WORKER_ERROR_CHARS = 300;
+
+/** System mode: an agent whose worker can't start on this computer, so nothing it runs there starts (ADR 0096). */
+export interface WorkerFailure {
+  agentId: string;
+  /** When it first failed, since it last worked (ISO). */
+  since: string;
+  /** What the start said, for whoever takes care of the computer. */
+  error: string;
+}
+
+/** `hello.workersFailed` and `workers.changed`: one per agent. */
+export function parseWorkerFailures(v: unknown): WorkerFailure[] {
+  if (!Array.isArray(v)) return [];
+  const out = new Map<string, WorkerFailure>();
+  for (const f of v.slice(0, WORKER_FAILURES_MAX)) {
+    if (!isObject(f) || !isString(f.agentId) || !f.agentId || f.agentId.length > 64 || out.has(f.agentId)) continue;
+    if (!isString(f.since) || Number.isNaN(Date.parse(f.since))) continue;
+    const error = isString(f.error) ? f.error.slice(0, WORKER_ERROR_CHARS) : "";
+    out.set(f.agentId, { agentId: f.agentId, since: f.since, error });
+  }
+  return [...out.values()];
+}
+
 /**
  * From this protocol on, `access.pick`: someone who manages the computer asks, from the apps, for a folder to be
  * allowed there. The agentes.chat app on that computer shows who asks, and the person there picks the folder in the
@@ -1129,6 +1155,11 @@ export const PUSH_PARTS_PROTOCOL = 123;
  * of its own that can use no tool. An older runner would run it as an ordinary turn, so the server never sends it one.
  */
 export const VOICE_BRAIN_PROTOCOL = 124;
+/**
+ * From this protocol on, the runner reads `voice.yields`. An older one would close a process that speaks for one that
+ * decides, so the server never asks it to decide.
+ */
+export const VOICE_YIELDS_PROTOCOL = 125;
 /** A form summary's bounds: its fields, its submit controls and one label, in characters. */
 export const CAPTCHA_FORM_LIMITS = { fields: 24, submits: 8, label: 120 } as const;
 /** The most UTF-8 bytes one serialized CAPTCHA challenge takes. */
@@ -1765,7 +1796,7 @@ export const USAGE_PROBE_KINDS: readonly AccountKind[] = ["claude_code", "codex"
 export const isAccountId = (v: unknown): v is string =>
   typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 
-/** How hard a computer brain thinks (Claude Code `--effort`; Codex maps `xhigh`/`max` to `high`). */
+/** How hard a computer brain thinks (Claude Code `--effort`, Codex `model_reasoning_effort`). */
 export type BrainEffort = "low" | "medium" | "high" | "xhigh" | "max";
 export const BRAIN_EFFORTS: readonly BrainEffort[] = ["low", "medium", "high", "xhigh", "max"];
 export const isBrainEffort = (v: unknown): v is BrainEffort =>
@@ -2354,7 +2385,8 @@ export const STREAM_LIMITS = {
   /** A viewer's frame, and how many bytes a second a viewer may send. */
   clientFrameMax: 1 << 20,
   clientBytesPerSecond: 512 << 10,
-  viewersPerDesktop: 12,
+  /** An agent's screen shared in a call is watched by everyone there. */
+  viewersPerDesktop: 50,
   viewersPerPhone: 4,
   /** A controlling person's moves go to the others at most this often, and so do their clicks. */
   personPointerMs: 50,
@@ -2376,6 +2408,8 @@ export const STREAM_LIMITS = {
   opensPerMinute: 30,
   /** The server checks this often that whoever has an open stream may still have it. */
   accessRecheckMs: 30_000,
+  /** The same for a desktop someone watches only while it is shared in a call: it closes this soon after that ends. */
+  callRecheckMs: 2_000,
   /** A terminal's size, inclusive. */
   cols: [20, 400],
   rows: [5, 200],
@@ -3076,7 +3110,10 @@ export interface CursorModelInfo {
    * at no cost (`cost_tier` "Free").
    */
   free?: boolean;
-  /** Devin (protocol 89): the levels its variants name (`DEVIN_LEVELS`), least thinking first. */
+  /**
+   * Devin (protocol 89): the levels its variants name (`DEVIN_LEVELS`), least thinking first. Codex: the efforts its
+   * `model/list` says the model takes (an older runner sends none: up to `high`).
+   */
   efforts?: string[];
   /** Devin: it has a faster variant (Fast mode, priority, Lightning) for Velocidade. */
   fast?: boolean;
@@ -3527,6 +3564,11 @@ export interface VoiceTurn {
   notes: string;
   /** What people show now, as base64; `name` says whose and what, and the CLI gets one only when it changed. */
   pictures?: { name: string; mediaType: "image/png" | "image/jpeg"; data: string }[];
+  /**
+   * `VOICE_YIELDS_PROTOCOL`: it says nothing out loud, so its process never takes the place of another of the agent's,
+   * and gives its own up first.
+   */
+  yields?: true;
 }
 
 /**
@@ -3776,7 +3818,7 @@ export type BrainWarmRequest = Pick<
   /** The run it warms for: the server signs its commits as the turn's (`agent.author`); the runner ignores it. */
   runId?: string;
   /** `VOICE_BRAIN_PROTOCOL`: opens the process that speaks for the agent in this call; `end`: closes it. */
-  voice?: { callId: string; system: string; end?: true };
+  voice?: { callId: string; system: string; yields?: true; end?: true };
 };
 
 /** `open`: the session has a CLI now; `started`: this request started it. */
@@ -4048,6 +4090,8 @@ export interface RunnerInfo {
   toolchains?: RunnerToolchains;
   /** `OS_PERMISSIONS_PROTOCOL`: the OS permissions its agents' work waits on now (absent: older runner). */
   permissions?: PermissionNeed[];
+  /** System mode: the agents whose worker can't start there now (absent: an older runner, or not system mode). */
+  workersFailed?: WorkerFailure[];
   /** Protocol 50: the methods a new Claude sign-in for all agents can use here (`claudeLoginMethodsOf`). */
   claudeLoginMethods?: AuthMethod[];
   /** Why this computer doesn't list `cli_login` for all agents though it was switched on (its self-check's answer). */
@@ -5096,6 +5140,8 @@ export type RunnerFrame =
    * ones that just ended because the person allowed them, so the agents that waited go on. An older runner omits it.
    */
   | { type: "permissions.changed"; permissions: PermissionNeed[]; allowed?: OsPermission[] }
+  /** What `hello.workersFailed` said changed (an agent's worker can't start, or works again), whole. An older server drops it. */
+  | { type: "workers.changed"; failed: WorkerFailure[] }
   /** `CLI_COPIES_PROTOCOL`: a fetch of `cli` moved on (throttled), ended or failed. An older server drops it. */
   | { type: "cli.fetch"; cli: FetchName; fetch: CliFetchState }
   /** `PHONES_PROTOCOL`: the phones it reaches changed (one came or went, a state or a holder changed), whole. */
@@ -5330,7 +5376,7 @@ const denialList = (v: unknown): TaskDenial[] => {
   return out;
 };
 
-/** A Devin model's levels, its fast variant and its window (protocol 89), checked; its variants never travel. */
+/** A model's levels (Devin, Codex), its fast variant and its window (Devin), checked; variants never travel. */
 function devinModelFields(m: Record<string, unknown>): Pick<CursorModelInfo, "efforts" | "fast" | "contextWindow"> {
   const efforts = Array.isArray(m.efforts)
     ? [...new Set(m.efforts.filter((e): e is string => isString(e) && /^[a-z]{1,12}$/.test(e)))].slice(0, 10)
@@ -5816,6 +5862,7 @@ export function parseRunnerFrame(raw: string): RunnerFrame | null {
         ...(Array.isArray(f.phones) ? { phones: parsePhones(f.phones) } : {}),
         ...(isObject(f.toolchains) ? { toolchains: parseToolchains(f.toolchains) } : {}),
         ...(Array.isArray(f.permissions) ? { permissions: parsePermissionNeeds(f.permissions) } : {}),
+        ...(Array.isArray(f.workersFailed) ? { workersFailed: parseWorkerFailures(f.workersFailed) } : {}),
         ...(isObject(f.holds) ? { holds: parseHolds(f.holds) } : {}),
       };
     }
@@ -5911,6 +5958,8 @@ export function parseRunnerFrame(raw: string): RunnerFrame | null {
       return isObject(f.toolchains) ? { type: "toolchains.changed", toolchains: parseToolchains(f.toolchains) } : null;
     case "browser.changed":
       return isObject(f.browser) ? { type: "browser.changed", browser: parseBrowserInfo(f.browser) } : null;
+    case "workers.changed":
+      return Array.isArray(f.failed) ? { type: "workers.changed", failed: parseWorkerFailures(f.failed) } : null;
     case "permissions.changed":
       return Array.isArray(f.permissions)
         ? {

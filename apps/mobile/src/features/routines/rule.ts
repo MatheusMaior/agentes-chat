@@ -1,6 +1,6 @@
 import type { ProposedRoutine } from "@agenteschat/client";
 import { clockHour, dateFormat, toYmd } from "@agenteschat/client/lib/format";
-import { fromApiRule, isBusiness, ruleSentence } from "@agenteschat/client/lib/recurrence";
+import { isBusiness, scheduleSentence } from "@agenteschat/client/lib/recurrence";
 import {
   BUSINESS_DAYS,
   nextOccurrences,
@@ -40,15 +40,15 @@ export function upcomingLabels(locale: string, rule: RecurrenceRule, from = new 
 /** A next run on this phone's clock: "seg 20 out, 09:00". */
 export { nextLabel } from "@agenteschat/client/lib/format";
 
-export { fromApiRule, onceRule, ruleSentence, toApiRule } from "@agenteschat/client/lib/recurrence";
+export { fromApiRule, onceRule, ruleSentence, scheduleSentence, toApiRule } from "@agenteschat/client/lib/recurrence";
 
 /** A one-off rule's instant, as the API takes it. */
 export const onceAt = (rule: RecurrenceRule) =>
   zonedInstant(rule.start, rule.times[0] ?? "09:00", rule.timezone).toISOString();
 
-/** When a proposed agent's routine runs, as the web says it; a schedule no rule holds, as the agent wrote it. */
+/** When a proposed agent's routine runs, as the web says it. */
 export const proposedRoutineWhen = (t: TFunction, locale: string, r: ProposedRoutine, now = new Date()) =>
-  r.rule ? ruleSentence(t, locale, fromApiRule(r.rule, toYmd(now)), now) : r.schedule;
+  scheduleSentence(t, locale, r, now);
 
 /**
  * The common "when"s the form offers as rows (Repetição, Dia, Horário), each picked from the system's list: the rule

@@ -18,7 +18,8 @@ import { useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { ArchiveAgentSheet } from "../agents/ArchiveAgentSheet";
 import { openAgentDelete } from "../agents/DeleteAgentScreen";
-import type { ConversationRow } from "../chats/logic";
+import { channelMembersHrefs } from "../chat/members";
+import { type ConversationRow, hasUnreadMark } from "../chats/logic";
 import { usePins } from "../chats/pins";
 import { chatHref } from "../links/logic";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
@@ -32,14 +33,16 @@ const NO_DMS: never[] = [];
 
 /** One of a row's long press actions: the app's sheet shows `icon`, iOS's own menu the SF Symbol `symbol`. */
 export interface RowAction {
-  key: "read" | "pin" | "mute" | "move" | "duplicate" | "archive" | "delete";
-  icon: "check" | "circle" | "star" | "mute" | "list" | "copy" | "archive" | "trash";
+  key: "read" | "pin" | "mute" | "members" | "move" | "duplicate" | "archive" | "delete";
+  icon: "read" | "unread" | "star" | "mute" | "sound" | "members" | "list" | "copy" | "archive" | "trash";
   symbol:
     | "checkmark.message"
     | "message.badge"
     | "star"
     | "star.slash"
     | "speaker.slash"
+    | "speaker.wave.2"
+    | "person.2"
     | "folder"
     | "plus.square.on.square"
     | "archivebox"
@@ -54,9 +57,10 @@ export interface RowAction {
  * The long press of a conversation on the home (its row, or its face on the strip of Favoritos), as a short sheet:
  * "Marcar como lida" while unread, "Marcar como não lida" once read when someone else wrote last, as the web's right
  * click; "Adicionar aos favoritos" or "Tirar dos favoritos" (a channel, an agent's or a person's DM), a channel's
- * "Mute" or "Unmute", a channel's "Mover para a seção", the person's own sections (ADR 0260), "Duplicar canal" for who
- * manages it, and an agent's "Arquivar agente" (with Desfazer) and "Apagar agente" for who manages it, never the right
- * hand, as the web's right click. The same actions fill iOS's own menu under the conversation's preview.
+ * "Mute" or "Unmute", who is in it ("Membros": its picture holds only four), its "Mover para a seção", the person's own
+ * sections (ADR 0260), "Duplicar canal" for who manages it, and an agent's "Arquivar agente" (with Desfazer) and "Apagar
+ * agente" for who manages it, never the right hand, as the web's right click. The same actions fill iOS's own menu under
+ * the conversation's preview.
  */
 export function useRowMenus() {
   const { t } = useTranslation();
@@ -88,8 +92,14 @@ export function useRowMenus() {
       return { kind: r.with.type === "agent" ? ("agents" as const) : ("people" as const), id: r.with.id };
     return null;
   };
+  // What a row can be marked as, by the server's own last line of it.
+  const markOf = (r: ConversationRow) => {
+    if (r.kind !== "channel" && r.kind !== "dm") return null;
+    const last = (r.kind === "dm" ? dmsById.get(r.channelId) : channelsById.get(r.channelId))?.lastMessage;
+    return readAction(hasUnreadMark(r), last, meId, r.kind === "channel" && r.muted === true);
+  };
   // What a row's long press offers: add it to Favoritos or take it off, mute a channel or move it to another
-  // section. Include mute for VoiceOver too: a swipe's hidden pane is not a separate focus stop.
+  // section. What the swipe's keys do is here too, for VoiceOver: a key under a closed row is not a focus stop.
   const rowActions = (r: ConversationRow): RowAction[] => {
     const channel = r.kind === "channel" ? channelsById.get(r.channelId) : undefined;
     // Who manages the agent takes it out of the team from here, as from its page; the right hand stays.
@@ -99,14 +109,13 @@ export function useRowMenus() {
     if (!pin) return [];
     const pinned = pins.isPinned(pin.kind, pin.id);
     const muted = r.kind === "channel" && r.muted === true;
-    const last = r.kind === "dm" ? dmsById.get(r.channelId)?.lastMessage : channel?.lastMessage;
-    const marks = readAction(r.unread, last, meId, muted);
+    const marks = markOf(r);
     const read: RowAction[] =
       marks === "read"
         ? [
             {
               key: "read",
-              icon: "check",
+              icon: "read",
               symbol: "checkmark.message",
               label: t("contextMenu.markRead"),
               run: () => markRead(r.channelId),
@@ -116,7 +125,7 @@ export function useRowMenus() {
           ? [
               {
                 key: "read",
-                icon: "circle",
+                icon: "unread",
                 symbol: "message.badge",
                 label: t("contextMenu.markUnread"),
                 run: () => markUnread(r.channelId),
@@ -136,15 +145,18 @@ export function useRowMenus() {
         ? [
             {
               key: "mute" as const,
-              icon: "mute" as const,
-              symbol: "speaker.slash" as const,
+              icon: muted ? ("sound" as const) : ("mute" as const),
+              symbol: muted ? ("speaker.wave.2" as const) : ("speaker.slash" as const),
               label: t(muted ? "mobile.chats.swipe.unmute" : "mobile.chats.swipe.mute"),
               run: () => muteChannel({ channelId: channel.id, muted: !muted }),
             },
-          ]
-        : []),
-      ...(channel
-        ? [
+            {
+              key: "members" as const,
+              icon: "members" as const,
+              symbol: "person.2" as const,
+              label: t("members.title"),
+              run: () => router.push(channelMembersHrefs.list(channel.id)),
+            },
             {
               key: "move" as const,
               icon: "list" as const,
@@ -226,13 +238,12 @@ export function useRowMenus() {
   latest.current = { rowMenu, rowActions };
   const openRowMenu = useCallback((r: ConversationRow) => latest.current.rowMenu(r), []);
   const rowActionsOf = useCallback((r: ConversationRow) => latest.current.rowActions(r), []);
-  // The swipe's words for a row: its menu's pin action's, without making the whole menu; null: none.
-  const pinLabelOf = (r: ConversationRow) => {
+  // What the swipe's keys say of a row, without making its whole menu; null: it can't be a favorite.
+  const favoriteOf = (r: ConversationRow) => {
     const pin = pinOf(r);
-    if (!pin) return null;
-    return pins.isPinned(pin.kind, pin.id) ? t("sidebarFavorites.remove") : t("sidebarFavorites.add");
+    return pin && pins.isPinned(pin.kind, pin.id);
   };
-  return { openRowMenu, rowActionsOf, pinLabelOf };
+  return { openRowMenu, rowActionsOf, favoriteOf, markOf };
 }
 
 /** Whether I may change this channel (its ⋯ sheet shows "reply in threads" then): who manages it, its creator. */

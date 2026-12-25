@@ -4,19 +4,22 @@ import { createContext, type ReactNode, useContext, useEffect, useState } from "
 import { useTranslation } from "react-i18next";
 import { Alert } from "react-native";
 import { lastCookie, readCookie } from "@/lib/auth";
+import { keepWhileActive } from "@/lib/keep-while-active";
 import { serverUrl } from "@/lib/server";
 import { createSocketFactory } from "@/lib/socket";
-import { keepWhileActive } from "@/lib/useAppActive";
 import { useOrgIdMaybe } from "./org";
 import { catchUpQueries } from "./query";
 
 export interface RealtimeState {
   /** The organization's WebSocket (null while signed out or without an organization; stopped in the background). */
   connection: RealtimeConnection | null;
+  /** The workspace that connection is of: the one before for a moment, as another comes on screen. */
+  orgId: string | null;
   status: ConnectionStatus;
 }
 
-const RealtimeContext = createContext<RealtimeState>({ connection: null, status: "idle" });
+const NONE: RealtimeState = { connection: null, orgId: null, status: "idle" };
+const RealtimeContext = createContext<RealtimeState>(NONE);
 
 /**
  * One WebSocket per organization (`/api/ws?orgId=`), with the session cookie and the app header on the upgrade. The
@@ -28,11 +31,11 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const orgId = useOrgIdMaybe();
   const queryClient = useQueryClient();
   const { i18n } = useTranslation();
-  const [state, setState] = useState<RealtimeState>({ connection: null, status: "idle" });
+  const [state, setState] = useState<RealtimeState>(NONE);
 
   useEffect(() => {
     if (!orgId) {
-      setState({ connection: null, status: "idle" });
+      setState(NONE);
       return;
     }
     const c = new RealtimeConnection({
@@ -43,7 +46,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       browserFrameSockets: false,
     });
     const offs = [
-      c.onStatus((status) => setState({ connection: c, status })),
+      c.onStatus((status) => setState({ connection: c, orgId, status })),
       // At once when the app comes back, spread over a few seconds after a drop (every phone of a restarted server
       // back at once doesn't read at once); only what is on screen after a brief gap.
       c.onCatchUp((full) => void catchUpQueries(queryClient, full)),
@@ -57,7 +60,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       }),
     ];
     const offActive = keepWhileActive(c, readCookie);
-    setState({ connection: c, status: c.status });
+    setState({ connection: c, orgId, status: c.status });
     return () => {
       offActive();
       for (const off of offs) off();

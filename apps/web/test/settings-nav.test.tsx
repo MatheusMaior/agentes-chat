@@ -55,7 +55,7 @@ describe("finding the settings", () => {
     expect(within(menu).queryByRole("group", { name: "Seus workspaces" })).toBeNull();
     expect(within(menu).getAllByRole("menuitem").map(itemName)).toEqual([
       "Convidar pessoas",
-      "Membros",
+      "Pessoas",
       "Aplicativos",
       "Agentes e acesso",
       "Skills",
@@ -177,7 +177,7 @@ describe("finding the settings", () => {
     if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
     await go("issues", state);
     const menu = await openMenu(screen().getByRole("button", { name: "Menu do workspace Acme" }));
-    expect(options(menu)).toEqual(["Membros", "Aplicativos", "Skills", "Configurações do workspace"]);
+    expect(options(menu)).toEqual(["Pessoas", "Aplicativos", "Skills", "Configurações do workspace"]);
   });
 
   test("no gear in a team's sidebar: Configurações is in my face's menu", async () => {
@@ -346,14 +346,16 @@ describe("finding the settings", () => {
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings`);
   });
 
-  test("Sua conta: Perfil and Fuso horário edit my handle and time zone", async () => {
+  test("Sua conta: the row with my name edits my handle and time zone", async () => {
     const { state } = await go("settings/account");
     const nav = screen().getByRole("navigation", { name: "Seções das configurações" });
     // Mine, in the "Você" group: my own face, not an icon.
     const link = within(nav).getByRole("link", { name: "Sua conta" });
     expect(link.querySelector(".ac-avatar")?.textContent).toBe("W");
     expect(link.querySelector(".ac-icon")).toBeNull();
-    await click(screen().getByRole("button", { name: /^Perfil/ }));
+    const row = screen().getByRole("button", { name: /^Walter/ });
+    expect(row.querySelector(".ac-setrow__value")?.textContent).toBe("@walter");
+    await click(row);
     await settle(2);
     const dialog = screen().getByRole("dialog", { name: "Seu perfil neste workspace" });
     await type(within(dialog).getByLabelText("Seu @"), "walt");
@@ -381,7 +383,7 @@ describe("finding the settings", () => {
     const me = state.members.find((m) => m.userId === state.me?.user.id);
     if (me) me.timezone = "Europe/Lisbon";
     await go("settings/account", state);
-    await click(screen().getByRole("button", { name: /^Perfil/ }));
+    await click(screen().getByRole("button", { name: /^Walter/ }));
     await settle(2);
     const dialog = screen().getByRole("dialog", { name: "Seu perfil neste workspace" });
     const zone = () => within(dialog).getByRole("combobox", { name: "Fuso horário" });
@@ -396,23 +398,6 @@ describe("finding the settings", () => {
     await settle(4);
     expect(state.calls.find((c) => c.method === "orgs.updateMe")?.args.at(-1)).toMatchObject({ timezone: null });
     (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
-  });
-
-  test("Fuso horário in Sua conta says my zone in words under its name, as the selector does, never its id", async () => {
-    for (const [zone, words] of [
-      ["Europe/Lisbon", "Lisboa"],
-      ["Asia/Kathmandu", "Horário do Nepal"],
-    ] as const) {
-      const state = seedState();
-      const me = state.members.find((m) => m.userId === state.me?.user.id);
-      if (me) me.timezone = zone;
-      await go("settings/account", state);
-      const item = screen().getByRole("button", { name: /^Fuso horário/ });
-      // On a line of its own, as Perfil's: a long name ("Los Angeles (Pacífico dos EUA)") has the row's width.
-      const line = item.querySelector(".ac-setrow__status")?.textContent;
-      expect({ zone, line }).toEqual({ zone, line: words });
-      cleanup();
-    }
   });
 });
 

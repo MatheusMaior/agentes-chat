@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useMemo } from "react";
 import { Platform, type StyleProp, StyleSheet, type TextStyle, View, type ViewStyle } from "react-native";
 import Animated, {
   type SharedValue,
@@ -8,6 +8,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { needsHeaderBlur } from "@/lib/nav";
 import { coverTransform, progress } from "@/lib/parallax";
+import { CoverContext } from "@/sky/clock";
 import { Glass } from "./Glass";
 import { Text, type TextVariant } from "./Text";
 import { useReducedMotion, useTheme } from "./theme";
@@ -39,7 +40,7 @@ export function useCoverScroll(rest = 0) {
 
 /**
  * The cover's art (the sky) inside the scrolling content: parallax and stretch from `y`. `style` places
- * it (usually absolute, filling the cover and reaching up behind the bar).
+ * it (usually absolute, filling the cover and reaching up behind the bar). Out of sight, a sky in it rests.
  */
 export function CoverParallax({
   y,
@@ -52,6 +53,7 @@ export function CoverParallax({
 }) {
   const reduced = useReducedMotion();
   const height = useSharedValue(0);
+  const place = useMemo(() => ({ y, height }), [y, height]);
   const animated = useAnimatedStyle(() => {
     if (reduced) return { transform: [{ translateY: 0 }, { scale: 1 }] };
     const t = coverTransform(y.value, height.value);
@@ -65,7 +67,7 @@ export function CoverParallax({
         height.value = e.nativeEvent.layout.height;
       }}
     >
-      {children}
+      <CoverContext.Provider value={place}>{children}</CoverContext.Provider>
     </Animated.View>
   );
 }
@@ -88,9 +90,9 @@ export const BAR_TITLE: { variant: TextVariant; style: TextStyle } = ANDROID
   ? { variant: "title2", style: { fontWeight: "400" } }
   : { variant: "body", style: { fontWeight: "600" } };
 
-/** The line under a bar's title: on Android Material 3's (Label Medium: 12/16, medium, +0.5), on iOS the caption. */
+/** The line under a bar's title: on Android Material 3's (Label Medium: 12/16, medium), on iOS the caption. */
 export const BAR_SUBTITLE: { variant: TextVariant; style: TextStyle | null } = ANDROID
-  ? { variant: "caption", style: { fontWeight: "500", letterSpacing: 0.5 } }
+  ? { variant: "caption", style: { fontWeight: "500" } }
   : { variant: "caption", style: null };
 
 /** A title for the native bar that fades in with the scroll (Início: once the greeting is gone). */

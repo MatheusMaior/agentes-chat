@@ -41,7 +41,7 @@ export const NewChannelRoles: StoryObj = {
     play: async () => {
       await newChannel();
       const dialog = within(await dialogOpen("Create channel"));
-      await userEvent.click(await dialog.findByRole("combobox", { name: /^Who can join/ }, { timeout: 5000 }));
+      await userEvent.click(await dialog.findByRole("combobox", { name: /^Who sees it/ }, { timeout: 5000 }));
       await userEvent.click(await page().findByRole("option", { name: /^Only some roles/ }, { timeout: 5000 }));
       await dialogOpen("Roles that see the channel");
     },

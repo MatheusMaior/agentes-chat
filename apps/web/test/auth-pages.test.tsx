@@ -281,7 +281,7 @@ describe("Entrar (e-mail primeiro)", () => {
     expect(router.state.location.search).toEqual({ tab: "settings", sec: "budget" });
   });
 
-  test("signed in from the ready email's Connect your AI: Início with Connect an AI open, the computer ready", async () => {
+  test("signed in from the ready email's Connect an AI: Início with Connect an AI open, the computer ready", async () => {
     const state = seedState({
       me: null,
       aiStatus: { any: false, agents: [{ agentId: ADA_ID, state: "no_ai" } as const] },
@@ -437,7 +437,7 @@ describe("Entrar (e-mail primeiro)", () => {
       const cloud = within(sheet).getByRole("radio", { name: /agentes\.chat Cloud/ });
       expect(cloud.getAttribute("aria-checked")).toBe("true");
       expect(cloud.textContent).toContain("Recomendado");
-      expect(cloud.textContent).toContain("Computador dos agentes sempre ligado");
+      expect(cloud.textContent).toContain("O computador dos agentes fica sempre ligado");
       // No radio dot: the chosen card's border says it.
       expect(sheet.querySelector(".ac-optrow__dot")).toBeNull();
       await act(async () => fireEvent.click(within(sheet).getByRole("radio", { name: /No seu servidor/ })));
@@ -621,7 +621,7 @@ describe("Entrar a caminho de algum lugar: a página diz para onde", () => {
     expect(screen().getByText("marina@acme.com.br")).toBeTruthy();
   });
 
-  test("an email invitation's: to join; the ready email's Connect your AI and Create an agent: to do that", async () => {
+  test("an email invitation's: to join; the ready email's Connect an AI and Create an agent: to do that", async () => {
     const { api } = authApi(ACCOUNT, { state: seedState({ me: null }) });
     await renderApp(at("/invite/valid"), { api, auth: createFakeAuth().auth });
     expect(lead()).toBe("Para entrar na Acme.");
@@ -909,8 +909,8 @@ describe("Acesso antecipado (o link do convite)", () => {
     expect(screen().getByText("O login foi cancelado.").closest('[role="status"]')).toBeTruthy();
     // Better Auth's own codes, by what the person can do; any other one too.
     for (const [code, says] of [
-      ["unable_to_link_account", "Este email já tem uma conta aqui. Entre do jeito que você entrou antes."],
-      ["email_not_found", "Essa conta não informou um email confirmado. Tente outro jeito de entrar."],
+      ["unable_to_link_account", "Este e-mail já tem uma conta aqui. Entre do jeito que você entrou antes."],
+      ["email_not_found", "Essa conta não informou um e-mail confirmado. Tente outro jeito de entrar."],
       ["state_mismatch", "Esse login demorou demais ou já foi usado. Tente de novo."],
       ["server_error", "Algo deu errado do nosso lado. Tente de novo em instantes."],
       ["something_new", "Não deu para entrar. Tente de novo."],
@@ -1339,7 +1339,7 @@ describe("Aceitar convite", () => {
     cleanup();
 
     await openInvite({ closed: true, invitedBy: null, agents: [] });
-    expect(heading()).toBe("Este link não funciona mais");
+    expect(heading()).toBe("Este link não funciona mais.");
     expect(lead()).toBe("Peça um novo a quem mandou.");
     expect(document.querySelector(".invite button, .invite input")).toBeNull();
     expect(screen().getByRole("link", { name: "Entrar" }).getAttribute("href")).toBe("/login");

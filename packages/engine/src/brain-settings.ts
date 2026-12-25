@@ -188,7 +188,10 @@ export interface BrainModelOption {
   inPlan?: boolean;
   /** OpenCode (ADR 0132): a model of OpenCode's free tier (no key, no cost). Devin (ADR 0253): one its plan serves at no cost. */
   free?: boolean;
-  /** Devin (ADR 0253): the effort levels its variants run at (absent: every level). */
+  /**
+   * The effort levels its CLI says it takes: Devin's variants (ADR 0253; absent: every level), Codex's list (ADR 0041;
+   * absent: up to high).
+   */
   efforts?: BrainEffort[];
   /** Devin: it has a faster variant, which Velocidade's "Rápida" runs. */
   fast?: boolean;
@@ -375,7 +378,7 @@ export const codexModels = (): BrainModelOption[] =>
  * - then each listed model none of those runs, by the CLI's name. Its older ones (`overflow`) only when it is
  *   `current`, the agent's own choice.
  *
- * A runner that lists none shows the reserve alone.
+ * A choice takes the effort levels its CLI lists for it. A runner that lists none shows the reserve alone.
  */
 export function withListed(
   reserve: readonly BrainModelOption[],

@@ -49,7 +49,7 @@ describe("renaming an agent on its page", () => {
     await type("Nome", "Claudio");
     expect(handleShown()).toBe("@claudio");
     expect(text()).toContain("As menções passam a ser por @claudio. @ada continua funcionando.");
-    expect(saveBar().textContent).toContain("Nome e Menções");
+    expect(saveBar().textContent).toContain("2 alteraçõesIdentidade e jeito");
     // The page's title and the @ under it follow the draft.
     expect(document.querySelector(".agp-handle")?.textContent).toBe("@claudio · Dev");
 
@@ -85,14 +85,18 @@ describe("renaming an agent on its page", () => {
 
     await type("Nome", "Atlas");
     expect(handleShown()).toBe("@atlas");
-    expect(text()).toContain("@atlas já é de outro agente ou pessoa. Que tal @atlas-2?");
+    expect(text()).toContain(
+      "@atlas já é de outro agente ou pessoa. Agentes arquivados ou renomeados continuam com o @ antigo. Que tal @atlas-2?",
+    );
     expect(text()).not.toContain("As menções passam a ser por @atlas.");
     for (const [taken, free] of [
       ["zeus", "zeus-2"],
       ["walter", "walter-2"],
     ]) {
       await type("Menções", taken as string);
-      expect(text()).toContain(`@${taken} já é de outro agente ou pessoa. Que tal @${free}?`);
+      expect(text()).toContain(
+        `@${taken} já é de outro agente ou pessoa. Agentes arquivados ou renomeados continuam com o @ antigo. Que tal @${free}?`,
+      );
     }
     await click(within(saveBar()).getByRole("button", { name: /^Salvar/ }));
     await settle(4);
@@ -132,7 +136,9 @@ describe("renaming an agent on its page", () => {
     await type("Nome", "Nina");
     await click(within(saveBar()).getByRole("button", { name: /^Salvar/ }));
     await settle(6);
-    expect(text()).toContain("@nina já é de outro agente ou pessoa. Que tal @nina-2?");
+    expect(text()).toContain(
+      "@nina já é de outro agente ou pessoa. Agentes arquivados ou renomeados continuam com o @ antigo. Que tal @nina-2?",
+    );
   });
 
   test("the draft: the @ follows a new name, a typed one, or the saved one kept", () => {

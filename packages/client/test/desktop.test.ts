@@ -355,6 +355,11 @@ describe("the browser card on the agent's screen (ADR 0058 §7)", () => {
     const preview = { preview: true };
     expect(desktopCloseState(4502, "desktop_off", preview)).toEqual({ state: "ended", retry: "never" });
     expect(desktopCloseState(4429, "preview_yield", preview)).toEqual({ state: "busy", retry: "never" });
+    // A call's tile has nothing else to show: it waits for a place.
+    const tile = { ...preview, tile: true };
+    expect(desktopCloseState(4429, "preview_yield", tile)).toEqual({ state: "busy", retry: "later" });
+    expect(desktopCloseState(4429, "too_many_streams", tile)).toMatchObject({ state: "busy", retry: "later" });
+    expect(desktopCloseState(4503, "offline", tile)).toEqual({ state: "offline", retry: "never" });
     expect(desktopCloseState(4409, "", preview)).toEqual({ state: "hidden", retry: "never" });
     expect(desktopCloseState(4503, "offline", preview)).toEqual({ state: "offline", retry: "never" });
     expect(desktopCloseState(4502, "machine_paused", preview)).toEqual({ state: "paused", retry: "never" });

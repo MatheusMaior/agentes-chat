@@ -47,11 +47,6 @@ export interface LiveEditorProps {
    * `key` for each click, so the same part shown twice moves there twice.
    */
   reveal?: LiveReveal | null;
-  /**
-   * The page's versions, for an editor that draws the file's meta line itself (a document's page, Wiki style, ADR
-   * 0200): "edited now" opens them. Sharing is the header's "Share" alone.
-   */
-  onVersions?(): void;
 }
 
 /** The page's address parameters an editor reads and writes. */

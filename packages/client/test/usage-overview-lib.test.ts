@@ -588,7 +588,8 @@ describe("every account, or one", () => {
       now,
     );
     expect(full?.level).toBe("limited");
-    expect(full?.text).toMatch(/^No limite até .+ · /);
+    // The reading's age wraps as one piece, never in the middle of its words.
+    expect(full?.text).toMatch(/^No limite até .+ · atualizado\u00a0[^ ]+$/);
     const older = usage(-0.5, { kind: "seven_day", usedPercent: 40, resetsAt: at(72), agents: [] });
     expect(limitState(pt, "pt-BR", source({ usage: older }), now)?.level).toBe("ok");
     expect(limitState(pt, "pt-BR", source({ usage: older }), now)?.text).not.toContain("40%");

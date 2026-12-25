@@ -1,11 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   type CodexWindowsSandbox,
   codexExeBehindShim,
   codexLaunch,
   codexSandboxReport,
+  codexSandboxUnsure,
   codexStdinPrompt,
   codexWindowsConfig,
   knownCodexSandbox,
@@ -13,7 +14,9 @@ import {
   sandboxCheckArgs,
   WINDOWS_SANDBOX_RETRY_MS,
   windowsCodexSandbox,
+  windowsSandboxUnsureMessage,
 } from "../../runner/codex-windows";
+import { setCliPick } from "../../runner/executors";
 import { removeDirs, tempDir, waitFor } from "./helpers";
 
 /**
@@ -23,6 +26,7 @@ import { removeDirs, tempDir, waitFor } from "./helpers";
 
 const dirs: string[] = [];
 afterEach(() => {
+  setCliPick("codex", undefined);
   delete process.env.FAKE_CODEX_LOG;
   delete process.env.FAKE_CODEX_SANDBOXES;
   removeDirs(dirs);
@@ -101,6 +105,25 @@ test("starting Codex on Windows: codex.exe as it is, npm's launcher as the exe b
   expect(codexLaunch(args, { platform: "linux", bin: "/opt/codex/codex" })).toEqual({ file: "/opt/codex/codex", args });
 });
 
+test("the runner's own copy of Codex starts on Windows too, where the person has none or an older one", () => {
+  const home = tempDir("codex-windows-copy-");
+  dirs.push(home);
+  const copy = path.join(home, "clis", "codex-0.172.0", "bin", "codex.exe");
+  mkdirSync(path.dirname(copy), { recursive: true });
+  writeFileSync(copy, "", { mode: 0o755 });
+  const win = { platform: "win32" as const, arch: "x64", pathList: PATH_WIN, pathExt: ".COM;.EXE;.BAT;.CMD" };
+  const args = ["app-server"];
+  const own = { file: `${OPENAI}\\codex.exe`, args, env: NO_CWD_LOOKUP };
+  setCliPick("codex", copy);
+  // The version was read from this copy, so the check and the turn start it: not on the PATH isn't "not installed".
+  expect(codexLaunch(args, { ...win, exists: () => false })).toEqual({ file: copy, args, env: NO_CWD_LOOKUP });
+  expect(codexLaunch(args, { ...win, exists: has(own.file) })).toEqual({ file: copy, args, env: NO_CWD_LOOKUP });
+  // A Codex named by its path is that one, and without a copy the person's own runs, as before.
+  expect(codexLaunch(args, { ...win, bin: own.file, exists: has(own.file) })).toEqual(own);
+  setCliPick("codex", undefined);
+  expect(codexLaunch(args, { ...win, exists: has(own.file) })).toEqual(own);
+});
+
 test("a plan or work turn's sandbox on Windows goes by name; a new thread's instructions lead its prompt on stdin", () => {
   expect(codexWindowsConfig("mxc")).toEqual(['windows.sandbox="mxc"']);
   expect(codexWindowsConfig("unelevated")).toEqual(['windows.sandbox="unelevated"']);
@@ -124,7 +147,7 @@ test("what holds Codex on Windows is Codex's own check: MXC first, else its own 
   const home = tempDir("codex-windows-");
   dirs.push(home);
   const ask = (bin: string, check: Check) =>
-    windowsCodexSandbox({ runnerHome: home, version: "codex-cli 0.170.0", bin, check, now: () => 0 });
+    windowsCodexSandbox({ runnerHome: home, version: "codex-cli 0.170.0", bin, check, now: () => 0, pauseMs: 0 });
 
   // MXC ran a command: never a weaker sandbox, and nothing else asked.
   const mxc = checkOf({ mxc: [true] });
@@ -145,17 +168,59 @@ test("what holds Codex on Windows is Codex's own check: MXC first, else its own 
   // Couldn't tell: MXC's check didn't end (never a weaker sandbox for that), or the fallback's didn't.
   const silent = checkOf({ mxc: [null] });
   expect(await ask("codex-silent", silent.check)).toBeNull();
-  expect(silent.calls.map((c) => c.sandbox)).toEqual(["mxc"]);
+  // Asked once more before giving up.
+  expect(silent.calls.map((c) => c.sandbox)).toEqual(["mxc", "mxc"]);
   const half = checkOf({ mxc: [false], unelevated: [null] });
   expect(await ask("codex-half", half.check)).toBeNull();
+  expect(half.calls.map((c) => c.sandbox)).toEqual(["mxc", "unelevated", "unelevated"]);
   expect(knownCodexSandbox("codex-cli 0.170.0", "codex-half")).toBeUndefined();
+
+  // The second try answers: that is the choice.
+  const slow = checkOf({ mxc: [null, false], unelevated: [null, true] });
+  expect(await ask("codex-slow", slow.check)).toBe("unelevated");
+  expect(slow.calls.map((c) => c.sandbox)).toEqual(["mxc", "mxc", "unelevated", "unelevated"]);
+});
+
+test("a check with no answer keeps why, for the turn to say, until one answers", async () => {
+  const home = tempDir("codex-windows-why-");
+  dirs.push(home);
+  const version = "codex-cli 0.170.0";
+  let answer: boolean | null = null;
+  const ask = () =>
+    windowsCodexSandbox({
+      runnerHome: home,
+      version,
+      bin: "codex-why",
+      pauseMs: 0,
+      check: async (_sandbox, o) => {
+        if (answer === null) o.unsure("Codex didn't start (EACCES).");
+        return answer;
+      },
+    });
+  expect(await ask()).toBeNull();
+  const why = codexSandboxUnsure(version, "codex-why");
+  expect(why).toBe("Codex didn't start (EACCES).");
+  expect(windowsSandboxUnsureMessage(why)).toBe(
+    "Couldn't check whether Windows can isolate Codex's commands on this computer. Codex didn't start (EACCES). Try again. If it keeps happening, restart that computer, or choose Claude or an API key for this agent.",
+  );
+  answer = true;
+  expect(await ask()).toBe("mxc");
+  expect(codexSandboxUnsure(version, "codex-why")).toBeUndefined();
 });
 
 test("the choice is kept per Codex: MXC while the runner runs, less for a while, no answer never", async () => {
   const home = tempDir("codex-windows-keep-");
   dirs.push(home);
   const ask = (bin: string, check: Check, at = 0, wait = false) =>
-    windowsCodexSandbox({ runnerHome: home, version: "codex-cli 0.170.0", bin, check, now: () => at, wait });
+    windowsCodexSandbox({
+      runnerHome: home,
+      version: "codex-cli 0.170.0",
+      bin,
+      check,
+      now: () => at,
+      wait,
+      pauseMs: 0,
+    });
 
   const mxc = checkOf({ mxc: [true] });
   expect(await ask("codex-keep-m", mxc.check)).toBe("mxc");
@@ -180,13 +245,13 @@ test("the choice is kept per Codex: MXC while the runner runs, less for a while,
   // Another version is another choice.
   expect(knownCodexSandbox("codex-cli 0.171.0", "codex-keep-a")).toBeUndefined();
 
-  const none = checkOf({ mxc: [null, false, true], unelevated: [false] });
+  const none = checkOf({ mxc: [null, null, false, true], unelevated: [false] });
   expect(await ask("codex-keep-b", none.check)).toBeNull();
   expect(await ask("codex-keep-b", none.check)).toBe("none");
   expect(await ask("codex-keep-b", none.check, WINDOWS_SANDBOX_RETRY_MS - 1)).toBe("none");
   // Windows may have been updated since.
   expect(await ask("codex-keep-b", none.check, WINDOWS_SANDBOX_RETRY_MS)).toBe("mxc");
-  expect(none.calls.map((c) => c.sandbox)).toEqual(["mxc", "mxc", "unelevated", "mxc"]);
+  expect(none.calls.map((c) => c.sandbox)).toEqual(["mxc", "mxc", "mxc", "unelevated", "mxc"]);
 
   // Asked twice at once (a turn and the computer's report): one check.
   const once = checkOf({ mxc: [true] });
@@ -233,9 +298,19 @@ test.if(posix)("Codex's check of a sandbox: its mark and a good end is a yes, it
   expect(await runSandboxCheck(runOf("mxc"), "unelevated", { cwd: home, env: env("mxc") })).toBe(false);
   // It didn't start: nobody knows yet.
   const nowhere = { file: path.join(home, "nowhere"), args: [] };
-  expect(await runSandboxCheck(nowhere, "mxc", { cwd: home, env: process.env })).toBeNull();
+  const why: string[] = [];
+  const unsure = (w: string) => void why.push(w);
+  expect(await runSandboxCheck(nowhere, "mxc", { cwd: home, env: process.env, unsure })).toBeNull();
   // A Codex older than the check refuses its command line: that says nothing about Windows.
-  expect(await runSandboxCheck(runOf("mxc"), "mxc", { cwd: home, env: env("old") })).toBeNull();
+  expect(await runSandboxCheck(runOf("mxc"), "mxc", { cwd: home, env: env("old"), unsure })).toBeNull();
+  // It never ended.
+  const hangs = { file: process.execPath, args: ["-e", "setInterval(() => {}, 1000)"] };
+  expect(await runSandboxCheck(hangs, "mxc", { cwd: home, env: process.env, timeoutMs: 300, unsure })).toBeNull();
+  expect(why).toEqual([
+    "Codex didn't start (ENOENT).",
+    expect.stringMatching(/^This Codex refused the check \(error: .+\): update Codex there\.$/),
+    "Codex didn't answer in 1 seconds.",
+  ]);
 });
 
 test("the computer's report says the choice once made, looks in the background where Codex may run, and says so", async () => {

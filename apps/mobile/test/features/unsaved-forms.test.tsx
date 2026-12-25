@@ -8,7 +8,6 @@ import {
   type VaultItemDetail,
 } from "@agenteschat/client";
 import { type ComponentType, useState } from "react";
-import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
 import { notification } from "../../../web/test/fakes/notifications";
 import {
   ADA_ID,
@@ -16,7 +15,6 @@ import {
   asked,
   ENG_ID,
   field,
-  flickSheet,
   ORG_ID,
   on,
   phone,
@@ -48,8 +46,6 @@ const { RenameMachineScreen } = await import("../../src/features/settings/Machin
 const { openTeamAdjust, TeamAdjustScreen } = await import("../../src/features/right-hand/TeamAdjustScreen");
 const { InstallSkillScreen, SkillScreen } = await import("../../src/features/settings/SkillsScreen");
 const { StorageScreen } = await import("../../src/features/settings/StorageScreen");
-const { SectionSheetStack } = await import("../../src/features/dock/SectionSheet");
-const { router } = await import("../../src/ui/navigation");
 const { SectorScreen } = await import("../../src/features/team/SectorScreen");
 const { VaultAccessScreen } = await import("../../src/features/vault/VaultAccessScreen");
 const { VaultConnectScreen } = await import("../../src/features/vault/VaultConnectScreen");
@@ -252,95 +248,6 @@ test.each(FORMS.filter((form) => form[3]))("%s: saved, it leaves and asks nothin
   expect(phone.back + phone.opened.length).toBe(1);
 });
 
-/** The section's sheet slides away, whoever closed it. */
-let sheetGone = async () => {};
-const inSection = (Screen: ComponentType) => () => {
-  const [up, setUp] = useState(true);
-  sheetGone = () => act(async () => setUp(false));
-  return up ? (
-    <SectionSheetStack screenOptions={() => ({})}>
-      <Screen />
-    </SectionSheetStack>
-  ) : null;
-};
-
-test("in a section's sheet, a flick with something not saved asks too, and only Discard lets the sheet go", async () => {
-  await open(inSection(NewIssueForm));
-  await type("Title", "Ship it");
-  await flickSheet();
-  expect(phone.back).toBe(0);
-  await press("Keep editing");
-  expect(phone.back).toBe(0);
-  await flickSheet();
-  await press("Discard");
-  expect(phone.back).toBe(1);
-});
-
-test("in a section's sheet, a flick asks nothing once what was typed is taken back or saved", async () => {
-  await open(inSection(NewIssueForm));
-  await type("Title", "Ship it");
-  await type("Title", "");
-  await flickSheet();
-  expect(phone.back).toBe(1);
-});
-
-const twoForms = () => (
-  <>
-    <NewIssueForm />
-    <EndpointForm orgId={ORG_ID} onDone={() => {}} />
-  </>
-);
-
-test("in a section's sheet, each screen with something not saved is asked about before it goes", async () => {
-  await open(inSection(twoForms));
-  await type("Title", "Ship it");
-  await type("Name", "Lab");
-  await flickSheet();
-  await press("Discard");
-  expect(phone.back).toBe(0);
-  await press("Discard");
-  expect(phone.back).toBe(1);
-});
-
-/** Where a link out of a section's sheet opens: a tab once the sheet is gone, a conversation as the sheet closes. */
-const LINKS = [
-  ["a tab", "/search", "/search"],
-  ["a conversation", `/chat/${ENG_ID}`, `/(main)/chat/${ENG_ID}`],
-] as const;
-const followLink = async (href: string) => {
-  await act(async () => router.navigate(href as never));
-};
-
-test.each(LINKS)(
-  "a link to %s out of a section's sheet asks about what isn't saved: declined, it never opens",
-  async (_, href, lands) => {
-    await open(inSection(NewIssueForm));
-    await type("Title", "Ship it");
-    await followLink(href);
-    await press("Keep editing");
-    expect([phone.opened, phone.back]).toEqual([[], 0]);
-    await type("Title", "");
-    await sheetGone();
-    expect(phone.opened).toEqual([]);
-
-    await open(inSection(NewIssueForm));
-    await type("Title", "Ship it");
-    await followLink(href);
-    expect(phone.opened).toEqual([]);
-    await press("Discard");
-    await sheetGone();
-    expect(phone.opened).toEqual([lands]);
-  },
-);
-
-test("a link to a tab out of a section's sheet with nothing to save closes the sheet and opens once it is gone", async () => {
-  await open(inSection(NewIssueForm));
-  await followLink("/search");
-  expect([phone.opened, phone.back]).toEqual([[], 1]);
-  await sheetGone();
-  expect(phone.opened).toEqual(["/search"]);
-});
-
 test("the files' own bucket: turned on, there is nothing left to discard", async () => {
   await open(StorageScreen);
   await press("Your own storage");
@@ -514,3 +421,15 @@ test.each(SHEETS)(
     expect(field(name).value).toBe("Someone's newer text");
   },
 );
+
+test("a memory's title is edited beside its text, and saving sends both", async () => {
+  const state = seedState();
+  const memory = { ...memoryOf("Old text"), summary: "Old title" };
+  state.memories = [memory];
+  const props = { agentId: ADA_ID, agentName: "Ada", g: "", source: "", onSee: undefined };
+  await show(<MemoryFix {...props} memory={memory} onDone={() => {}} />, { state });
+  expect(field("Title").value).toBe("Old title");
+  await type("Title", "New title");
+  await press("Save");
+  expect(asked(state, "memory.patch").at(-1)?.[2]).toEqual({ text: "Old text", title: "New title" });
+});

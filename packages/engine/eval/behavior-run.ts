@@ -380,6 +380,12 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
     const ownerName = conv.trigger.author !== "agent" ? conv.trigger.author : (personNames[0] ?? "Marina");
     const owner = await addPerson(db, ownerName);
     const { organization: org } = await createOrganization(db, owner.id, c.org);
+    // The cases expect sensitive actions to ask: the workspace asks for what is risky, not the new default `never`.
+    await db
+      .update(schema.organizationSettings)
+      .set({ approvalsLevel: "risky" })
+      .where(eq(schema.organizationSettings.orgId, org.id));
+    await db.update(schema.agents).set({ approvalsLevel: "risky" }).where(eq(schema.agents.orgId, org.id));
     const people = new Map([[ownerName, owner]]);
     for (const name of personNames.filter((n) => n !== ownerName)) {
       const p = await addPerson(db, name);

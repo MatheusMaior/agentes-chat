@@ -1,9 +1,19 @@
 import { afterEach, expect, test } from "bun:test";
 import { createFakeVoiceService, type FakeVoiceService, VoiceServiceError } from "@agenteschat/adapters";
 import { schema } from "@agenteschat/db";
-import { forgetVoiceConfig, listPushDevices } from "@agenteschat/engine";
+import { forgetVoiceConfig, listPushDevices, PHONE_CALLS_SINCE } from "@agenteschat/engine";
 import { CAMERA_SCENES } from "@agenteschat/ui/camera/catalog";
-import { type Browser, browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
+import {
+  type Browser,
+  browser,
+  createTestServer,
+  joinByInvitation,
+  listen,
+  ORIGIN,
+  seedOrg,
+  signUp,
+  type TestServer,
+} from "./harness";
 
 /** Calls over HTTP (ADR 0298): the gates, CSRF, rate limits, and nothing at all without a voice service. */
 
@@ -260,7 +270,7 @@ test("a phone app from before the forwarding unit's call client hears of no call
   await owner(available, {});
   expect(await registered()).toEqual(["0.1.29"]);
   await owner(available, phone("0.1.31"));
-  expect(await registered()).toEqual(["0.1.31"]);
+  expect(await registered()).toEqual([PHONE_CALLS_SINCE]);
 });
 
 test("CSRF: a write from another site is refused", async () => {
@@ -303,6 +313,54 @@ test("Invite rings only who may be in the conversation: someone outside the work
   expect((await owner(people, { json: { userId: "x".repeat(65) } })).status).toBe(400);
   // Nobody outside the workspace rings anyone in it.
   expect([403, 404]).toContain((await stranger(people, { json: { userId: "anyone" } })).status);
+});
+
+test("a call rings on the person's other workspace too, and what rings them is asked with no workspace", async () => {
+  const { server, owner, orgId } = await start();
+  const ana = await joinByInvitation(server, owner, orgId, "ana@example.com");
+  const { user } = (await (await ana("/api/auth/get-session")).json()) as { user: { id: string } };
+  const other = await seedOrg(ana);
+  const http = listen(server);
+  const frames: { type: string; event?: { type: string; ringId?: string; reason?: string } }[] = [];
+  const ws = new WebSocket(`ws://127.0.0.1:${http.port}/api/ws?orgId=${other.orgId}`, {
+    headers: { origin: ORIGIN, cookie: ana.cookie() },
+  } as unknown as string[]);
+  ws.onmessage = (e) => void frames.push(JSON.parse(String(e.data)));
+  const until = async (done: () => boolean) => {
+    for (let i = 0; !done() && i < 200; i++) await Bun.sleep(20);
+  };
+  const said = (type: string) => frames.flatMap((f) => (f.event?.type === type ? [f.event] : []));
+  await until(() => frames.some((f) => f.type === "ready"));
+
+  const ringing = async (ring?: string) => {
+    const res = await ana(`/api/app/calls/ringing${ring ? `?ring=${ring}` : ""}`);
+    expect(res.status).toBe(200);
+    return (await res.json()) as { rings: { ringId: string; orgId: string }[]; over: string | null };
+  };
+  expect(await ringing()).toEqual({ rings: [], over: null });
+  const dm = await owner(`/api/app/organizations/${orgId}/dms`, { json: { userId: user.id } });
+  const { channelId: dmId } = (await dm.json()) as { channelId: string };
+  const { call } = (await (await callIn(owner, orgId, dmId)).json()) as { call: { id: string } };
+  await until(() => said("call.ring").length > 0);
+  const [ring] = said("call.ring");
+  expect(ring).toMatchObject({ callId: call.id, orgId, orgName: "Acme", channelId: dmId, kind: "dm" });
+  expect(said("call.ringing")).toEqual([]);
+  const ringId = ring?.ringId as string;
+  const { type: _, ...drawn } = ring as Record<string, unknown>;
+  expect(await ringing(ringId)).toEqual({ rings: [drawn as never], over: null });
+
+  await owner(`/api/app/organizations/${orgId}/calls/${call.id}/leave`, { json: {} });
+  await until(() => said("call.ring_over").length > 0);
+  expect(said("call.ring_over")).toMatchObject([{ ringId, reason: "ended" }]);
+  expect(await ringing(ringId)).toEqual({ rings: [], over: "ended" });
+  ws.close();
+  void http.stop(true);
+
+  expect((await ana("/api/app/calls/ringing?ring=not-an-id")).status).toBe(400);
+  expect((await browser(server)("/api/app/calls/ringing")).status).toBe(401);
+  // Asked every second by a device as it rings: past what the calls' other reads allow, and using up none of it.
+  for (let i = 0; i < 125; i++) expect((await ana("/api/app/calls/ringing")).status).toBe(200);
+  expect((await ana(`/api/app/organizations/${orgId}/calls/live`)).status).toBe(200);
 });
 
 test("a voice service that doesn't answer is a 503 with its own code, never our paths", async () => {

@@ -1,16 +1,23 @@
 import { and, desc, eq, gt, isNull, or, schema } from "@agenteschat/db";
+import { AGENT_EMAIL_FILTERS, agentEmails, listAgentEmail, readAgentEmailThread } from "./agent-mail/views";
 import { agentsByHandle, getAgent } from "./agents";
 import { type AiStatusDeps, agentAiState } from "./ai-status";
 import { namesOf } from "./approvals";
 import { canTalkTo, seesAgentDetails, speakerFor } from "./audience";
+import { UUID } from "./authority";
 import { readableChannelIds } from "./channels";
+import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { cutText } from "./format";
 import { inStandby, machineOnline } from "./machines";
 import { getMembership } from "./organizations";
 import { personBehindCall } from "./requester";
+import { rightHandReader } from "./right-hand";
 import { ROUTINE_CODE_TEXT } from "./routine-state";
 import { listRoutineRuns, routineSeer } from "./routines";
 import { runErrorDetail } from "./runs";
-import type { ToolDefinition } from "./tools/types";
+import type { JsonSchema } from "./tools/json-schema";
+import type { ToolContext, ToolDefinition } from "./tools/types";
+import { untrustedBlock } from "./untrusted";
 import { agentBudgetState, budgetPercent, canViewCost, effectiveAgentBudget } from "./usage";
 import { aiWayOut } from "./why-no-answer";
 
@@ -47,7 +54,11 @@ const FIRING_WAY_OUT: Record<string, string> = {
   person_limit: "its creator's monthly limit was reached",
   computer_failed: "the agent's computer had a problem. Way out: offer_open_page computers",
   computer_timeout: "the agent's computer took too long to answer. Way out: offer_open_page computers",
+  cli_failed:
+    "the AI program on the agent's computer stopped with an error. Way out: run it again (offer_open_page routines); if it keeps failing, offer_open_page computers",
   waiting_computer: "it waited for the agent's computer. Way out: offer_open_page computers",
+  waiting_ai:
+    "the agent's AI couldn't run on its computer (signed out, turned off or out of date there). Way out: offer_open_page computers",
   stale: "the agent's computer came back too late. Way out: offer_open_page computers",
   waiting_plan: "it waited for the AI plan's limit to reset",
   waiting_plan_late: "the AI plan's limit reset too late",
@@ -327,11 +338,85 @@ export function explainTools(deps: { ai?: Pick<AiStatusDeps, "gateway" | "machin
       else lines.push("Last firings, newest first:");
       for (const f of firings.slice(0, FIRINGS)) {
         const why = firingWords(f.code);
-        lines.push(`- ${f.at}: ${f.status}${why ? `, ${why}` : ""}.`);
+        const said = f.codeParams?.detail ? ` It said: "${cutText(f.codeParams.detail, 160)}"` : "";
+        lines.push(`- ${f.at}: ${f.status}${why ? `, ${why}` : ""}.${said}`);
       }
       return { content: lines.join("\n") };
     },
   };
 
   return [explainAgent, explainRoutine];
+}
+
+/** One conversation's emails handed to the model, the newest whole first. */
+const EMAIL_CHARS = 20_000;
+
+/**
+ * `explain_agent` where agents have their own email (ADR 0333): it says the agent's address, and reads its email for
+ * the person behind the call, only where they alone read the answer (`rightHandReader`) and only what its page would
+ * show them (`listAgentEmail`).
+ */
+export function explainsEmail(tool: ToolDefinition): ToolDefinition {
+  return {
+    ...tool,
+    description: `${tool.description} With \`email\`, it reads the agent's own email instead, for who edits the agent, in their own chat with you.`,
+    inputSchema: {
+      ...tool.inputSchema,
+      properties: {
+        ...(tool.inputSchema.properties as JsonSchema),
+        email: {
+          type: "string",
+          minLength: 1,
+          maxLength: 64,
+          description: "`all`, `waiting` or `held` lists its email conversations; a conversation's id reads it.",
+        },
+      },
+    },
+    async execute(input, ctx) {
+      const asked = String(input.email ?? "").trim();
+      const named = (await agentsByHandle(ctx.db, ctx.orgId, [input.agent])).rows[0];
+      if (!asked) {
+        const said = await tool.execute(input, ctx);
+        const own = named && !said.isError ? (await agentEmails(ctx.db, ctx.orgId, named.id)).get(named.id) : null;
+        return own
+          ? { ...said, content: `${said.content}\nIts own email address: ${own.address} (${own.state}).` }
+          : said;
+      }
+      const reader = await rightHandReader(ctx);
+      if (!reader)
+        return { content: "An agent's email is read only for a person in their own chat with you.", isError: true };
+      if (!named) return { content: `No agent ${String(input.agent)} here.`, isError: true };
+      try {
+        return { content: await emailText(ctx, reader, named.id, asked), outside: true };
+      } catch (error) {
+        if (error instanceof ForbiddenError || error instanceof NotFoundError || error instanceof ValidationError)
+          return { content: error.message, isError: true };
+        throw error;
+      }
+    },
+  };
+}
+
+async function emailText(ctx: ToolContext, reader: string, agentId: string, asked: string): Promise<string> {
+  const who = (name: string | null, address: string) => (name ? `${name} <${address}>` : address);
+  const filter = AGENT_EMAIL_FILTERS.find((f) => f === asked);
+  if (filter) {
+    const { threads, counts } = await listAgentEmail(ctx.db, reader, ctx.orgId, agentId, { filter });
+    const lines = threads.map(
+      (t) =>
+        `- id ${t.id}, ${t.at}${t.state ? `, ${t.state}${t.reason ? ` (${t.reason})` : ""}` : ""}: ${who(t.name, t.address)}: ${t.subject}: ${t.lastIsOurs ? "(the agent) " : ""}${t.snippet}`,
+    );
+    return `Email conversations, the newest first (${counts.waiting} wait for an approval, ${counts.held} held unread):\n${
+      lines.length ? untrustedBlock("email", lines.join("\n"), EMAIL_CHARS) : "None."
+    }`;
+  }
+  if (!UUID.test(asked)) throw new ValidationError("`email` is all, waiting, held or a conversation's id.");
+  const { items } = await readAgentEmailThread(ctx.db, reader, ctx.orgId, agentId, asked);
+  const emails = items
+    .reverse()
+    .map(
+      (i) =>
+        `${i.at}, ${i.direction === "in" ? "received" : "from the agent"}, ${i.state}${i.reason ? ` (${i.reason})` : ""}\nFrom: ${who(i.fromName, i.fromAddress)}\nTo: ${i.to.join(", ")}\n\n${i.text ?? "(held: not shown)"}`,
+    );
+  return `The conversation, the newest email first:\n${untrustedBlock("email", emails.join("\n\n---\n\n"), EMAIL_CHARS)}`;
 }

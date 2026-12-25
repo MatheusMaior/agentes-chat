@@ -82,10 +82,10 @@ describe("Aplicativos: Equipe | Pessoal", () => {
     ).toBe("true");
     expect(section().textContent).toContain("Conecte suas próprias contas");
     // Every member adds on Personal; the team's side has no way in for them.
-    expect(within(section()).getAllByRole("button", { name: "Abrir a loja de apps" }).length).toBeGreaterThan(0);
+    expect(screen().getByRole("button", { name: "Abrir a loja de apps" })).toBeTruthy();
     await click(byAddress());
     // Only who manages connectors adds the team's: a member's is their own, with nothing to choose.
-    await click(within(flow()).getByRole("button", { name: "Configurações avançadas" }), 2);
+    await click(within(flow()).getByText("Configurações avançadas"), 2);
     expect(within(flow()).queryByRole("radiogroup", { name: "Para quem" })).toBeNull();
     await type(within(flow()).getByLabelText("Endereço do servidor MCP"), "https://mcp.example.com/mcp");
     await click(within(flow()).getByRole("button", { name: "Conectar" }), 6);
@@ -108,7 +108,7 @@ describe("Aplicativos: Equipe | Pessoal", () => {
     expect(within(section()).queryByRole("button", { name: "Conectar pelo endereço" })).toBeNull();
   });
 
-  test("who manages connectors opens on Equipe, connects for the team as before, and may choose Só eu in the advanced settings", async () => {
+  test("who manages connectors opens on Equipe, connects for the team as before, and may choose Pessoal in the advanced settings", async () => {
     const state = seedState({ connections: [] });
     const api = createFakeApi(state);
     await openConnectors(api);
@@ -119,7 +119,7 @@ describe("Aplicativos: Equipe | Pessoal", () => {
     ).toBe("true");
     const connect = async (forWhom?: string) => {
       await click(byAddress());
-      await click(within(flow()).getByRole("button", { name: "Configurações avançadas" }), 2);
+      await click(within(flow()).getByText("Configurações avançadas"), 2);
       const choice = within(flow()).getByRole("radiogroup", { name: "Para quem" });
       expect(within(choice).getByRole("radio", { name: "Equipe" }).getAttribute("aria-checked")).toBe("true");
       if (forWhom) await click(within(choice).getByRole("radio", { name: forWhom }), 2);
@@ -140,7 +140,7 @@ describe("Aplicativos: Equipe | Pessoal", () => {
     // The team's: nothing more is sent than before; it ends on who uses it.
     expect("personal" in (await connect())).toBe(false);
     await finishWho();
-    expect(await connect("Só eu")).toMatchObject({ personal: true });
+    expect(await connect("Pessoal")).toMatchObject({ personal: true });
   });
 
   test("others' personal connections: a quiet group for who manages connectors, with only Tirar de um agente and Remover", async () => {
@@ -206,7 +206,7 @@ describe("Aplicativos: Equipe | Pessoal", () => {
     });
     await openConnectors(api);
     await click(within(ownerTabs()).getByRole("radio", { name: /Pessoal/ }));
-    expect(screen().getByRole("img", { name: /^Só você abre estas conexões\./ })).toBeTruthy();
+    expect(screen().getByText(/^Só você abre estas conexões\./)).toBeTruthy();
     // Its page's ⋯ holds Move to team.
     await click(within(await rowMenu("Sentry")).getByRole("menuitem", { name: "Passar para a equipe" }));
     await click(
@@ -218,7 +218,7 @@ describe("Aplicativos: Equipe | Pessoal", () => {
     expect(state.calls.find((c) => c.method === "connectors.moveToTeam")?.args).toEqual([ORG_ID, "conn-sentry-mine"]);
   });
 
-  test("a mailbox is always its person's: Para quem shows Pessoal, locked, with why", async () => {
+  test("a mailbox is always its person's: one line says so, with nothing to choose", async () => {
     const state = seedState({ connections: [] });
     asMember(state);
     const api = createFakeApi(state);
@@ -228,9 +228,8 @@ describe("Aplicativos: Equipe | Pessoal", () => {
     await openConnectors(api);
     const store = await openStore();
     await pick(store, "iCloud");
-    const forWhom = within(flow()).getByRole("radiogroup", { name: "Para quem" });
-    expect(within(forWhom).getByRole("radio", { name: "Pessoal" }).getAttribute("aria-checked")).toBe("true");
-    expect(flow().textContent).toContain("Uma caixa de email é sempre de quem a conecta.");
+    expect(within(flow()).queryByRole("radiogroup", { name: "Para quem" })).toBeNull();
+    expect(flow().textContent).toContain("Uma caixa de e-mail é sempre de quem a conecta.");
   });
 });
 
@@ -242,7 +241,7 @@ describe("Aplicativos: the split covers the band and the list", () => {
     await personalServer(state, api, "u-walter", "https://notes.example.com/mcp", "Minhas notas");
     await openConnectors(api);
     expect(within(ownerTabs()).getByRole("radio", { name: /Pessoal/ }).textContent).toContain("1");
-    expect(screen().getByRole("img", { name: /^Só você abre estas conexões\./ })).toBeTruthy();
+    expect(screen().getByText(/^Só você abre estas conexões\./)).toBeTruthy();
     expect(section().textContent).not.toContain("Conecte suas próprias contas");
     // The tabs sit over the list they split.
     expect(
@@ -292,19 +291,19 @@ describe("Aplicativos: the split covers the band and the list", () => {
       },
     ];
     await openConnectors(api);
-    const box = screen().getByRole("region", { name: "Suas caixas de email" });
+    const box = screen().getByRole("region", { name: "Suas caixas de e-mail" });
     expect(box.textContent).toContain("Quando outra pessoa pede algo que precisa de aprovação, quem aprova é você.");
     expect(box.textContent).toContain("walter@example.com");
     // Not in the connections' list: nothing but a mailbox, so there's none.
     expect(connectedList()).toBeNull();
     // Nothing but a mailbox: the connections' note has nothing under it, so it isn't there.
-    const lock = () => screen().queryByRole("img", { name: /^Só você abre estas conexões\./ });
-    expect(lock()).toBeNull();
+    const note = () => screen().queryByText(/^Só você abre estas conexões\./);
+    expect(note()).toBeNull();
     cleanup();
     await personalServer(state, api, state.me?.user.id ?? "", "https://notes.example.com/mcp", "Minhas notas");
     await openConnectors(api);
-    // The note is a lock beside the tabs, its words on hover.
-    expect(lock()?.closest(".owner-tabs")).toBeTruthy();
+    // The note is one line under the switch, over the list.
+    expect(note()).toBeTruthy();
   });
 });
 

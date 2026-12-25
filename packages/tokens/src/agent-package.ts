@@ -1,3 +1,4 @@
+import { HANDLE_END } from "./handle-end";
 import type { AgentAppearance } from "./look";
 
 /** The app receives a small receipt on the message. Full package text is only read when reviewing the file. */
@@ -78,7 +79,7 @@ export interface PackageAgentEdit {
 
 /** Code and links, as the apps show them: an @ there stays as written. */
 const CODE_OR_LINK = /```[\s\S]*?(?:```|$)|`[^`\n]+`|\[[^\]]*\]\([^)\s]*\)|https?:\/\/\S+/;
-const MENTION = new RegExp(`${CODE_OR_LINK.source}|(^|[^\\w@./])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\\w@-])`, "g");
+const MENTION = new RegExp(`${CODE_OR_LINK.source}|(^|[^\\w@./])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})${HANDLE_END}`, "g");
 
 /**
  * A package's text with the @ of each agent whose handle changed (`renames`, package handle to new handle) moved to its

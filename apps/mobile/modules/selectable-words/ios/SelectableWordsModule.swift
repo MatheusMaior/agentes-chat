@@ -41,6 +41,7 @@ struct WordsParagraph: Decodable {
   let gap: Double
   let indent: Double
   let marker: String?
+  let markerIndent: Double?
   let hang: Bool?
   let line: String
 }
@@ -230,17 +231,18 @@ final class SelectableWordsView: ExpoView, UITextViewDelegate {
     for paragraph in content.paragraphs {
       guard let range = clamped(paragraph.start, paragraph.end, length, empty: true) else { continue }
       let line = paragraph.line == "heading" ? look.headingLine : paragraph.line == "code" ? look.codeLine : look.line
+      let markerIndent = paragraph.markerIndent ?? 0
       var indent = paragraph.indent
       if let marker = paragraph.marker {
         let width = Double((marker as NSString).size(withAttributes: [.font: body]).width)
-        indent = max(indent, (width + look.markerGap).rounded(.up))
+        indent = max(indent, markerIndent + (width + look.markerGap).rounded(.up))
       }
       let style = NSMutableParagraphStyle()
       style.minimumLineHeight = line
       style.maximumLineHeight = line
       style.paragraphSpacingBefore = paragraph.gap
       style.headIndent = indent
-      style.firstLineHeadIndent = paragraph.hang == true ? 0 : indent
+      style.firstLineHeadIndent = paragraph.hang == true ? markerIndent : indent
       if indent > 0 {
         style.tabStops = [NSTextTab(textAlignment: .natural, location: indent)]
         style.defaultTabInterval = indent

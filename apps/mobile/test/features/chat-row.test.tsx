@@ -1,18 +1,49 @@
-import { describe, expect, test } from "bun:test";
-import type { Message } from "@agenteschat/client";
+import { describe, expect, spyOn, test } from "bun:test";
+import type { ApiClient, Message, MessagePin } from "@agenteschat/client";
 import type { ChatPrefs } from "@agenteschat/client/lib/chat-look";
-import { act, fireEvent } from "../../../../packages/ui/node_modules/@testing-library/react";
+import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
 import { seedDm, withChatPrefs } from "../../../web/test/fake-api";
-import { above, drag, layOut, message, openChat, pansOf, pass, say } from "../chat";
-import { given, styleOf } from "../native";
-import { ADA_ID, controls, ENG_ID, type FakeState, on, phone, press, seedState, show, toPress, words } from "../render";
+import { above, drag, heldOnGlide, layOut, message, openChat, pansOf, pass, rest, say, withHold } from "../chat";
+import { canvases, chatList, given, holdsUnder, places, styleOf } from "../native";
+import {
+  ADA_ID,
+  controls,
+  ENG_ID,
+  type FakeState,
+  on,
+  phone,
+  press,
+  pressable,
+  seedState,
+  show,
+  toPress,
+  until,
+  words,
+} from "../render";
 
+const { BackHandler } = await import("react-native");
 const { HoldMenu } = await import("../../src/features/chat/hold/HoldMenu");
 const { SpecBlock } = await import("../../src/features/blocks/SpecBlock");
 const { UNDRAWN } = await import("../../src/ui/palette");
 
 const GIF = { media: { kind: "gif", provider: "giphy", id: "g1", title: "a cat waves", width: 200, height: 100 } };
 const VOICE = { voice: { clipId: "c1", durationMs: 3000, peaks: [0.1, 0.5] } };
+/** A server that pins a message, once `asked` lets it. */
+const pinning = (state: FakeState, asked?: () => Promise<void>) => (api: ApiClient) => {
+  const pins: MessagePin[] = [];
+  const pin = async (_orgId: string, channelId: string, messageId: string) => {
+    await asked?.();
+    const m = state.messages.find((x) => x.id === messageId) as Message;
+    m.pinned = true;
+    pins.push({ messageId, channelId, threadId: null, pinnedByUserId: null, pinnedAt: m.createdAt, message: m });
+    return pins[0] as MessagePin;
+  };
+  const unpin = async (_orgId: string, _channelId: string, messageId: string) => {
+    for (const m of state.messages) if (m.id === messageId) m.pinned = false;
+    pins.splice(0, pins.length, ...pins.filter((x) => x.messageId !== messageId));
+  };
+  api.pins = { list: async () => [...pins], pin, unpin };
+};
 const mine = (state: FakeState) => ({ type: "person" as const, id: state.me?.user.id ?? "" });
 const said = (text: string) => on().getAllByText(text)[0] as HTMLElement;
 
@@ -101,12 +132,19 @@ describe("the time of each message", () => {
     expect(slid(on().getAllByText("J").at(-1) as Element)).toBe(moved[0] as number);
   });
 
-  test.each(["left", "comfortable"] as const)("%s rows hold theirs: a pull is nobody's", async (channelStyle) => {
-    const { state, all } = talk({ channelStyle });
-    await openChat({ state });
-    expect(times()).toContain(all[0] as string);
-    expect(await drag(said("words of João"), -80)).toBeNull();
-  });
+  test.each(["left", "comfortable"] as const)(
+    "%s rows say a turn's by its name; a pull shows the ones said within it too",
+    async (channelStyle) => {
+      const { state, all } = talk({ channelStyle });
+      await openChat({ state });
+      expect(times()).toContain(all[0] as string);
+      expect(times()).not.toContain(all[1] as string);
+      const pull = await drag(said("words of João"), -80);
+      expect(new Set(times())).toEqual(new Set(all));
+      await pull?.lift();
+      expect(times()).not.toContain(all[1] as string);
+    },
+  );
 });
 
 describe("the mark of who read a message", () => {
@@ -124,12 +162,9 @@ describe("the mark of who read a message", () => {
       },
     });
     const mark = on().getByRole("button", { name: /Seen/ });
-    return {
-      mark,
-      time: on()
-        .getAllByText(timeOf(state.messages.at(-1) as Message))
-        .at(-1) as Element,
-    };
+    // The one at rest; where the words hold none, the one a pull shows.
+    const said = on().getAllByText(timeOf(state.messages.at(-1) as Message));
+    return { mark, time: (said.filter(seen).at(-1) ?? said.at(-1)) as Element };
   }
   const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
@@ -161,7 +196,7 @@ describe("the mark of who read a message", () => {
     const receipts = { seenBy: [ADA_ID], pickedBy: [ADA_ID], handled: [{ agentId: ADA_ID, status: "done" as const }] };
     state.messages = [message({ body: "words of João", receipts })];
     await openChat({ state });
-    const mark = toPress(/Ada/);
+    const mark = toPress("Ada answered");
     const at = [...above(mark)].find((el) => styleOf(el).position === "absolute") as Element;
     // The widest mark: a face, its gap, a small mark.
     expect(styleOf(at.parentElement as Element).paddingRight).toBeGreaterThanOrEqual(16 + 4 + 12);
@@ -243,6 +278,8 @@ describe("a finger on a message", () => {
 
   /** The row's own hold, which opens the message's menu. */
   const holdOf = (el: Element) => pansOf(el).find((pan) => pan.activateAfterLongPress);
+  /** The part of the menu this is in that asks for its size. */
+  const sized = (el: Element) => [...above(el)].find((at) => given.get(at)?.onLayout) as Element;
 
   test("held still opens the menu of that message; dragged on from there, it doesn't answer it too", async () => {
     const state = seedState();
@@ -253,11 +290,10 @@ describe("a finger on a message", () => {
       ["my words", "Replying to Walter", "right"],
     ] as const) {
       const hold = holdOf(said(body));
-      expect(await drag(said(body), 80, 0, { held: true })).toBeNull();
+      expect(await drag(said(body), 80, 0, { rested: 400 })).toBeNull();
       await act(async () => hold?.onActivate({ absoluteX: 0, absoluteY: 0 }));
       await pass();
-      const menu = [...above(toPress("Close"))].find((at) => given.get(at)?.onLayout) as Element;
-      await act(async () => layOut(menu, { width: 390, height: 844 }));
+      await act(async () => layOut(sized(toPress("Close")), { width: 390, height: 844 }));
       await pass();
       // It grows out of the message's own side.
       const grows = [...above(toPress("Reply"))].map((at) => styleOf(at).transformOrigin).find(Boolean);
@@ -265,26 +301,221 @@ describe("a finger on a message", () => {
       expect(controls().join()).toMatch(/Copy text/);
       await press("Reply");
       await pass();
-      expect(words()).toContain(whose);
+      expect(on().getByLabelText(new RegExp(`^${whose}`))).toBeTruthy();
       await press("Cancel reply");
     }
   });
 
-  test("on an approval's hold, the row's own waits: until it lifts, or the card leaves under it", async () => {
+  test("slid onto an action, the finger picks it as it lifts, not as a call coming in takes it away", async () => {
     const state = seedState();
-    const [merge] = state.approvals;
-    if (merge)
-      Object.assign(merge, { tool: "run_workflow", scope: "github:actions.run", title: "Run deploy workflow" });
-    await openChat({ state });
-    const own = holdOf(toPress("Hold to approve"));
+    state.messages = [message({ body: "words of João" })];
+    await openChat({ state, over: <HoldMenu /> });
+    const slide = async (over: { canceled?: boolean }) => {
+      const hold = holdOf(said("words of João"));
+      await act(async () => hold?.onActivate({ absoluteX: 0, absoluteY: 0 }));
+      await pass();
+      await act(async () => layOut(sized(toPress("Close")), { width: 390, height: 844 }));
+      await pass();
+      await act(async () => layOut(sized(toPress("Reply")), { width: 250, height: 44 }));
+      const { left = 0, top = 0 } = [...above(toPress("Reply"))].map(styleOf).find((at) => at.transformOrigin) ?? {};
+      const at = { absoluteX: Number(left) + 100, absoluteY: Number(top) + 20 };
+      await act(async () => {
+        hold?.onUpdate(at);
+        hold?.onDeactivate({ ...at, ...over });
+      });
+      await pass();
+    };
+    const replying = () => on().queryByLabelText(/^Replying to João/) !== null;
+    await slide({ canceled: true });
+    expect([replying(), controls().includes("Reply")]).toEqual([false, true]);
+    await press("Copy text");
+    await pass();
+    await slide({});
+    expect(replying()).toBe(true);
+  });
+
+  test("the message held is always in sight: its row goes from under its copy, and is back before that goes", async () => {
+    const state = seedState();
+    state.messages = [message({ body: "words of João" })];
+    const listens = spyOn(BackHandler, "addEventListener");
+    /** Android's Back, as the latest to listen answers it: whether it was its own. */
+    const back = () => act(async () => listens.mock.calls.at(-1)?.[1]({ type: "hardwareBackPress", timeStamp: 0 }));
+    await openChat({ state, over: <HoldMenu /> });
+    const row = said("words of João");
+    /** What is in sight of the row, of its copy, and whether the menu is there. */
+    const now = () => {
+      const menu = on().queryByLabelText("Close")?.closest("[data-gesture]")?.parentElement;
+      return [seen(row), [...(menu?.querySelectorAll("[data-canvas]") ?? [])].some(seen), menu !== undefined];
+    };
+    const { requestAnimationFrame } = globalThis;
+    const frames: (() => void)[] = [];
+    const frame = () => act(async () => frames.splice(0).forEach((draw) => void draw()));
+    globalThis.requestAnimationFrame = ((draw: () => void) => frames.push(draw)) as never;
+    canvases.wait();
+    try {
+      await act(async () => holdOf(row)?.onActivate({ absoluteX: 0, absoluteY: 0 }));
+      await pass();
+      // Its copy has nothing drawn yet.
+      await frame();
+      await frame();
+      expect(now()).toEqual([true, false, true]);
+      await act(async () => canvases.read());
+      await pass();
+      expect(now()).toEqual([true, true, true]);
+      await frame();
+      await frame();
+      expect(now()).toEqual([false, true, true]);
+      expect(await back()).toBe(true);
+      await pass();
+      // Never the words twice: the row may have moved from under its copy.
+      expect(now()).toEqual([true, false, true]);
+      // On its way out, a touch and Android's Back are already the conversation's.
+      expect(pressable("Close")).toBeNull();
+      expect(await back()).toBe(false);
+      await frame();
+      await frame();
+      expect(now()).toEqual([true, false, false]);
+    } finally {
+      canvases.read();
+      globalThis.requestAnimationFrame = requestAnimationFrame;
+      listens.mockRestore();
+    }
+  });
+
+  // As a reaction's pill comes in or leaves under its words on the way back, or a pin's line over them. The row's top and
+  // its height: before, while the list still makes room, and after. Then what shows of the message as it waits for that,
+  // from its ground's top to its foot.
+  test.each([
+    ["taller, at the end of the list", "Copy text", 0, [100, 44], [100, 86], [58, 86], [78, 114]],
+    ["shorter there, without its pill's room", "Copy text", 0, [100, 86], [100, 44], [142, 44], [162, 186]],
+    ["taller, farther up, where its top stays", "Copy text", 300, [100, 44], [100, 86], [100, 86], null],
+    ["taller, a message that came under it meanwhile", "Copy text", 0, [100, 44], [20, 86], [20, 86], null],
+    ["taller over its words, which stay", "Pin", 0, [100, 44], [100, 66], [78, 66], [120, 156]],
+  ] as const)(
+    "the message goes back where its row ends up, and that shows once there: %s",
+    async (_what, picked, gap, ...at) => {
+      const [before, meanwhile, after, waits] = at;
+      const state = seedState();
+      state.messages = [message({ body: "words of João" })];
+      await openChat({ state, server: pinning(state), over: <HoldMenu /> });
+      chatList.gap = gap;
+      const row = said("words of João");
+      /** On the way back, at each look at the row: whether that is in sight, and what shows of its copy. */
+      const looks: unknown[] = [];
+      let back = false;
+      const place = () => {
+        if (!back) return before;
+        const canvas = [...document.querySelectorAll("[data-canvas]")].at(-1) as Element;
+        let top = 0;
+        for (const el of above(canvas)) for (const move of styleOf(el).transform ?? []) top += move.translateY ?? 0;
+        looks.push([seen(row), top, top + Number(styleOf(canvas.parentElement as Element).height)]);
+        return looks.length === 1 ? before : looks.length < 6 ? meanwhile : after;
+      };
+      for (const el of above(row)) places.set(el, place);
+      await act(async () => holdOf(row)?.onActivate({ absoluteX: 0, absoluteY: 0 }));
+      await pass();
+      await act(async () => layOut(sized(toPress("Close")), { width: 390, height: 844 }));
+      await act(async () => layOut(sized(toPress("Reply")), { width: 250, height: 300 }));
+      await until(() => expect(seen(row)).toBe(false));
+      back = true;
+      await press(picked);
+      await until(() => expect(seen(row)).toBe(true));
+      expect(looks.slice(2)).toEqual(waits ? Array(4).fill([false, ...waits]) : []);
+    },
+  );
+
+  test.each([
+    ["Message pinned", true],
+    ["That didn't work", false],
+  ])("a pin's answer is said after the menu is gone: %s; its mark stays only with a yes", async (says, yes) => {
+    const state = seedState();
+    state.messages = [message({ body: "words of João" })];
+    let answer = () => {};
+    const asked = () =>
+      new Promise<void>((done, failed) => {
+        answer = () => (yes ? done() : failed(new Error("refused")));
+      });
+    await openChat({ state, server: pinning(state, asked), over: <HoldMenu /> });
+    const marked = () => on().queryAllByText("Pinned").length > 0;
+    await act(async () => holdOf(said("words of João"))?.onActivate({ absoluteX: 0, absoluteY: 0 }));
+    await pass();
+    await act(async () => layOut(sized(toPress("Close")), { width: 390, height: 844 }));
+    await pass();
+    await press("Pin");
+    await until(() => expect(on().queryByLabelText("Close")).toBeNull());
+    expect([marked(), words().includes(says)]).toEqual([true, false]);
+    await act(async () => answer());
+    await until(() => expect(words()).toContain(says));
+    expect(marked()).toBe(yes);
+  });
+
+  test("the pinned lines over the first message come and go once the menu is gone, never while the message lands", async () => {
+    const state = seedState();
+    state.messages = [message({ body: "words of João" })];
+    await openChat({ state, server: pinning(state), over: <HoldMenu /> });
+    /** Whether the menu is there, and the lines. */
+    const now = () => ["Close", "Pinned messages (1)"].map((name) => on().queryByLabelText(name) !== null);
+    const { requestAnimationFrame } = globalThis;
+    const frames: (() => void)[] = [];
+    for (const [pick, lines] of [
+      ["Pin", true],
+      ["Unpin", false],
+    ] as const) {
+      const row = on().getAllByText("words of João").at(-1) as HTMLElement;
+      await act(async () => holdOf(row)?.onActivate({ absoluteX: 0, absoluteY: 0 }));
+      await pass();
+      await act(async () => layOut(sized(toPress("Close")), { width: 390, height: 844 }));
+      await pass();
+      globalThis.requestAnimationFrame = ((draw: () => void) => frames.push(draw)) as never;
+      try {
+        await press(pick);
+        await pass();
+        expect(now()).toEqual([true, !lines]);
+      } finally {
+        globalThis.requestAnimationFrame = requestAnimationFrame;
+        await act(async () => frames.splice(0).forEach((draw) => void draw()));
+      }
+      await until(() => expect(now()).toEqual([false, lines]));
+    }
+  });
+
+  test("on an approval's hold, the row's own waits: as soon as the finger lands, until it lifts or the card leaves", async () => {
+    await openChat({ state: withHold(), over: <HoldMenu /> });
+    const button = toPress("Hold to approve");
+    const own = holdOf(button);
     const waits = () => own?.enabled.get() === false;
-    fireEvent.mouseDown(toPress("Hold to approve"));
-    expect(waits()).toBe(true);
-    fireEvent.mouseUp(toPress("Hold to approve"));
+    // Not even with the app too busy to hear of the press: it would open the message's menu over the hold.
+    const finger = await rest(button, 700);
+    expect([holdsUnder(button)[0] === finger.taker, waits()]).toEqual([true, true]);
+    // Nor when it is told its time is up all the same, as an iPhone's was, turned off with the finger down.
+    await act(async () => own?.onActivate({ absoluteX: 0, absoluteY: 0 }));
+    await pass();
+    expect(on().queryByLabelText("Close")).toBeNull();
+    await finger.lift();
     expect(waits()).toBe(false);
-    fireEvent.mouseDown(toPress("Hold to approve"));
+    await rest(button, 700);
     await openChat();
     expect(waits()).toBe(false);
+  });
+
+  test("a thumb that rolls aside as it holds an approval keeps it, and one that swipes from there answers", async () => {
+    await openChat({ state: withHold() });
+    const button = toPress("Hold to approve");
+    for (const [x, y] of [
+      [14, 5],
+      [-13, 6],
+    ] as const) {
+      expect(await drag(button, x, y)).not.toBeNull();
+      expect(await drag(button, x, y, { rested: 350 })).toBeNull();
+    }
+  });
+
+  test("a finger that lands on the conversation going by only stops it, and one about to stop answers", async () => {
+    const state = withHold();
+    await openChat({ state });
+    expect(await heldOnGlide(state, null)).toEqual({ lifted: false, approvals: 0 });
+    expect(await heldOnGlide(state, 200)).toEqual({ lifted: false, approvals: 0 });
+    expect(await heldOnGlide(state, 0.5)).toEqual({ lifted: true, approvals: 1 });
   });
 });
 

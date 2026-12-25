@@ -3,13 +3,12 @@ import {
   useArchivedChannels,
   useAuthConfig,
   useIssues,
+  useLinksShown,
   useMe,
   useOverview,
-  useSurfaceLinks,
 } from "@agenteschat/client";
 import { showsAbout } from "@agenteschat/client/lib/about";
 import { can } from "@agenteschat/client/lib/permissions";
-import { linksShown } from "@agenteschat/client/lib/surface-links";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { changelogUrl, docsUrl } from "@agenteschat/i18n/docs";
 import { appLocale, isAppLocale, localeInfo } from "@agenteschat/i18n/locale";
@@ -55,7 +54,6 @@ import { PageSplitScreen, type SplitPages, useLitPage, useOpenPage } from "../sh
 import { useMyPerson, usePresenceOf } from "../status/hooks";
 import { personLine } from "../status/logic";
 import { StatusScreen } from "../status/StatusScreen";
-import { YouSkyCover } from "../you-sky/YouSkyCover";
 import { AboutPage } from "./AboutPage";
 import { AccountPage } from "./AccountPage";
 import { AppearancePage } from "./AppearanceScreen";
@@ -90,7 +88,7 @@ const pushScreen = (href: string) => router.push(href as never);
 const EDIT_ICON = Platform.OS === "android";
 
 /**
- * Você's own pages as their routes draw them (`app/(app)/(main,sheet)/me/*`), so each can stand beside the list on a
+ * Você's own pages as their routes draw them (`app/(app)/(main)/me/*`), so each can stand beside the list on a
  * large screen (ADR 0212; `ME_PAGES` names them).
  */
 const ME_PAGE_VIEWS = {
@@ -196,7 +194,7 @@ function MePage() {
   const overview = useOverview(org.orgId).data;
   const archived = useArchivedChannels(org.orgId).data?.length ?? 0;
   const push = usePushSwitch().on;
-  const surfaceLinks = useSurfaceLinks().data;
+  const links = useLinksShown();
   const server = useAuthConfig().data;
   const about = showsAbout(server);
   const toast = useToast();
@@ -333,6 +331,7 @@ function MePage() {
           icon="archive"
           label={t("channel.archivedTitle")}
           value={String(archived)}
+          figure
           chevron
           onPress={() => open("/archived-channels")}
         />
@@ -498,7 +497,7 @@ function MePage() {
                 label={org.org.name}
                 sub={workspaceSub}
                 // What's unread in the other workspaces (ADR 0154).
-                {...(elsewhere > 0 ? { value: String(elsewhere) } : {})}
+                {...(elsewhere > 0 ? { value: String(elsewhere), figure: true } : {})}
                 chevron
                 onPress={() => open("/me/workspaces")}
               />
@@ -546,8 +545,8 @@ function MePage() {
               chevron
               onPress={() => open("/me/notifications")}
             />
-            {/* The outside apps linked to the account (ADR 0187, ADR 0322), for one some bridged surface lets link. */}
-            {linksShown(surfaceLinks) ? (
+            {/* The outside apps linked to the account and the Google account of their meetings, for who has either. */}
+            {links ? (
               <GroupedRow
                 key="links"
                 icon="link"
@@ -631,8 +630,6 @@ function MePage() {
       </Animated.ScrollView>
       {/* The bar takes the page's gray only once the sky has gone from under it: over the sky it stays clear. */}
       <CoverBarBackdrop y={y} from={band - headerHeight - 24} to={band - headerHeight} height={headerHeight} />
-      {/* Opened by the swipe on Chats: the sky that covered it lifts into the band above (ADR 0035). */}
-      <YouSkyCover band={band} room={PULL_ROOM} />
     </View>
   );
 }

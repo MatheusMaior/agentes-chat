@@ -16,8 +16,8 @@ export interface UploadItem {
   status: "waiting" | "sending" | "done" | "failed";
   /** The share sent so far, 0 to 1, once the upload reports it. */
   progress?: number | undefined;
-  /** Why it failed, in the person's words. */
-  why?: string;
+  /** Why it failed, in the person's words, when there is more to say than that it did. */
+  why?: string | undefined;
 }
 
 type UploadTarget = { artifactId: string } | { folderId: string | null };
@@ -77,7 +77,8 @@ export function useDriveUpload(onUploaded?: (saved: ArtifactDetail, file: File) 
         onUploaded?.(saved, file);
       } catch (error) {
         if (!stop.signal.aborted) {
-          mark(id, { status: "failed", progress: undefined, why: errorText(t, error, i18n.language) });
+          const why = errorText(t, error, i18n.language);
+          mark(id, { status: "failed", progress: undefined, why: why === t("common.ourSide") ? undefined : why });
           // A full storage has its ways out in the toast.
           if (!shown.current || errorCode(error) === "storage.full") failed(error);
         }

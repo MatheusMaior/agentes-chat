@@ -1,0 +1,49 @@
+.web-sites {
+  --site-line: 24px;
+  --icon-air: calc((var(--site-line) - 18px) / 2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-md);
+  line-height: var(--site-line);
+}
+.web-sites__site {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ink2);
+}
+/* The icon stands in the middle of the name's first line. */
+.web-sites__site > .brw-site-icon {
+  margin-block: var(--icon-air);
+}
+.web-sites__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.web-sites__site[data-state="failed"] {
+  color: var(--faint);
+}
+.web-sites__site[data-state="failed"] > .brw-site-icon {
+  opacity: 0.5;
+}
+.web-sites__more {
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .web-sites > li {
+    animation: ac-fade-in 200ms var(--out) both;
+  }
+}
+/* The row's line stays level with its face while the sites stand under it. */
+.working-tail:has(.web-sites) > .working-tail__body {
+  align-self: flex-start;
+}
+.working-tail:has(.web-sites) .working-tail__words {
+  min-height: var(--name-face);
+}

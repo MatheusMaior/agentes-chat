@@ -37,7 +37,12 @@ const tags = ["Approvals"];
 /** Where an approval asked while nobody watched comes from (ADR 0053 §8): a routine, or unattended work. */
 export const ApprovalOrigin = z.union([
   z.object({ kind: z.literal("routine"), routineId: z.string(), routineName: z.string() }),
-  z.object({ kind: z.literal("unattended") }),
+  z.object({
+    kind: z.literal("unattended"),
+    answersTo: z.string().optional().openapi({
+      description: "A read an outsider's email asked for: who gets the agent's answer, sent without asking again.",
+    }),
+  }),
 ]);
 
 /** The email a mail approval writes, as its card shows it. */

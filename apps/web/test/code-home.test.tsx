@@ -67,7 +67,7 @@ test("a person without a coding agent can still reach their open sessions", asyn
     services: { i18n },
   } = await showCode(api);
   expect(screen().getByText(i18n.t("codeSessions.home.noAgents"))).toBeTruthy();
-  expect(screen().queryByRole("link", { name: i18n.t("coding.chat") })).toBeNull();
+  expect(screen().getByRole("link", { name: i18n.t("coding.chat") })).toBeTruthy();
   expect(
     screen()
       .getByRole("link", { name: /Corrigir pagamento/ })

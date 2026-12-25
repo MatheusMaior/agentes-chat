@@ -29,6 +29,7 @@ import { HelpLink } from "@/components/HelpLink";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
+import { SettingsHeadActions } from "@/components/SettingsHead";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { publicOrigin } from "@/lib/public-origin";
 import { useToast } from "@/lib/toast";
@@ -51,7 +52,6 @@ export function IntegrationAppsSection() {
   const [editing, setEditing] = useState<IntegrationApp | "new" | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [shown, setShown] = useState<Shown[]>([]);
-  const addresses = integrationAddresses(publicOrigin());
   const show = (name: string, out: IntegrationAppSecrets) =>
     setShown([
       ...(out.token ? [{ kind: "token" as const, name, value: out.token }] : []),
@@ -60,45 +60,31 @@ export function IntegrationAppsSection() {
   const apps = list.data ?? [];
   return (
     <>
-      <Card aria-labelledby="integrations-api" className="apps-server">
-        <div className="apps-server__text">
-          <CardHeader
-            id="integrations-api"
-            title={t("integrations.api")}
-            hint={{ name: t("common.about", { label: t("integrations.api") }), text: t("integrations.apiHelp") }}
-          />
-        </div>
-        <div className="apps-server__address">
-          <CommandBlock command={addresses.api} copied={t("integrations.apiCopied")} />
-          <CommandBlock command={addresses.mcp} copied={t("integrations.apiCopied")} />
-        </div>
-        {apps.length > 0 && (
-          <Button className="apps-server__connect" variant="primary" icon="plus" onClick={() => setEditing("new")}>
-            {t("integrations.connect")}
-          </Button>
-        )}
+      <SettingsHeadActions>
+        <Button variant="primary" icon="plus" onClick={() => setEditing("new")}>
+          {t("integrations.connect")}
+        </Button>
+      </SettingsHeadActions>
+      <Card aria-labelledby="integrations-api">
+        <CardHeader
+          id="integrations-api"
+          title={t("integrations.api")}
+          hint={{ name: t("common.about", { label: t("integrations.api") }), text: t("integrations.apiHelp") }}
+        />
+        <CommandBlock command={integrationAddresses(publicOrigin()).api} copied={t("integrations.apiCopied")} />
       </Card>
       {list.isLoading ? (
         <LoadingList count={2} trailing />
       ) : list.isError && !list.data ? (
         <ErrorState error={list.error} onRetry={() => void list.refetch()} />
       ) : apps.length === 0 ? (
-        <EmptyState
-          size="panel"
-          agent={look}
-          title={t("integrations.emptyTitle")}
-          actions={
-            <Button variant="primary" icon="plus" onClick={() => setEditing("new")}>
-              {t("integrations.connect")}
-            </Button>
-          }
-        >
+        <EmptyState size="panel" agent={look} title={t("integrations.emptyTitle")}>
           {t("integrations.empty")}
         </EmptyState>
       ) : (
         <List aria-label={t("settings.section.integrations")}>
           {apps.map((app) => (
-            <div key={app.id} className="ac-list__row app-row ac-mediarow ac-mediarow--row">
+            <div key={app.id} className="ac-list__row ac-mediarow ac-mediarow--row ac-mediarow--control">
               <span className="ac-mediarow__face">
                 <AppMark color={app.color} name={app.name} size={24} />
               </span>
@@ -146,29 +132,27 @@ function RowMenu({
   const { t } = useTranslation();
   const label = t("integrations.actions", { name: app.name });
   return (
-    <span className="ac-captail ac-captop">
-      <MoreMenu label={label}>
-        <MenuItem icon="edit" onSelect={onEdit}>
-          {t("integrations.edit")}
+    <MoreMenu label={label}>
+      <MenuItem icon="edit" onSelect={onEdit}>
+        {t("integrations.edit")}
+      </MenuItem>
+      <MenuItem icon="key" onSelect={() => onConfirm("newToken")}>
+        {t("integrations.newToken")}
+      </MenuItem>
+      {app.webhookUrl && (
+        <MenuItem icon="refresh" onSelect={() => onConfirm("newSecret")}>
+          {t("integrations.newSecret")}
         </MenuItem>
-        <MenuItem icon="key" onSelect={() => onConfirm("newToken")}>
-          {t("integrations.newToken")}
+      )}
+      {app.tokenHint && (
+        <MenuItem icon="block" onSelect={() => onConfirm("revoke")}>
+          {t("integrations.revoke")}
         </MenuItem>
-        {app.webhookUrl && (
-          <MenuItem icon="refresh" onSelect={() => onConfirm("newSecret")}>
-            {t("integrations.newSecret")}
-          </MenuItem>
-        )}
-        {app.tokenHint && (
-          <MenuItem icon="block" danger onSelect={() => onConfirm("revoke")}>
-            {t("integrations.revoke")}
-          </MenuItem>
-        )}
-        <MenuItem icon="trash" danger onSelect={() => onConfirm("remove")}>
-          {t("integrations.remove")}
-        </MenuItem>
-      </MoreMenu>
-    </span>
+      )}
+      <MenuItem icon="trash" danger onSelect={() => onConfirm("remove")}>
+        {t("integrations.remove")}
+      </MenuItem>
+    </MoreMenu>
   );
 }
 

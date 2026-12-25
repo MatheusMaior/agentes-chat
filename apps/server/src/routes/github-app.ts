@@ -819,7 +819,7 @@ export function githubAppRoutes(deps: AppDeps) {
       tags,
       summary: "“This wasn't me”: unlink the GitHub account the email told about",
       description:
-        'Public, from the undo page the "linked" email links to (`/email-undo?kind=github&token=`), never from the link itself: mail scanners open links. Once, within 7 days: unlinks that GitHub account (the one the person had before comes back, unless another person has it now) and ends every session of the person. `unlinked` false when it was already unlinked; `login` names it. 404 `github_link.undo_gone` once used, run out or unknown. 10 tries per 10 minutes per IP address (429 `rate_limited`).',
+        'Public, from the undo page the "linked" email links to (`/email-undo?kind=github&token=`, or `kind=google` for a Google account connected for meetings), never from the link itself: mail scanners open links. Once, within 7 days: unlinks that GitHub account (the one the person had before comes back, unless another person has it now) and ends every session of the person. `unlinked` false when it was already unlinked; `login` names it. 404 `github_link.undo_gone` once used, run out or unknown. 10 tries per 10 minutes per IP address (429 `rate_limited`).',
       request: { body: body(z.object({ token: z.string().min(16).max(200) })) },
       responses: {
         ...errors,

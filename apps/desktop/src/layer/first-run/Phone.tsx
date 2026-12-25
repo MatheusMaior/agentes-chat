@@ -131,7 +131,7 @@ export function Phone({ onDone }: { onDone: () => void }) {
             )}
           </span>
           {/* Titles only: why Tailscale too waits behind its ⓘ. */}
-          <ol className="dk-first__numbered">
+          <ol className="dk-first__numbered ac-captop">
             <li>
               <b>{t("desktop.first.run.phone1")}</b>
             </li>

@@ -269,6 +269,7 @@ describe("inviting in a personal workspace", () => {
       "Pode",
       "Conversas",
       "Agentes",
+      "Recado no e-mail",
     ]);
     const can = within(dialog).getByRole("combobox", { name: "Pode" });
     expect(can.textContent).toBe("Usa os agentes");

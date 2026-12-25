@@ -21,7 +21,7 @@
 }
 .dv-status[data-status="offline"],
 .dv-status[data-status="paused"] {
-  color: var(--ink-muted);
+  color: var(--ink2);
 }
 /* On a computer's page a phone's pill carries its detail in a tip (`StatusTip`): a button when it opens the fix, else a
    stop for the keys. Only the pill shows, its ring round the pill. */
@@ -825,6 +825,18 @@ a.dv-row__detail {
 }
 .dv-wide > .ac-btn {
   flex: none;
+}
+/* A connected computer and what it still needs: its button under the words, from their edge. */
+.dv-need {
+  cursor: default;
+  align-items: flex-start;
+}
+.dv-need:active {
+  transform: none;
+}
+.dv-need__act:not(:empty) {
+  display: flex;
+  margin-top: var(--space-2);
 }
 .dv-option__logos {
   vertical-align: middle;

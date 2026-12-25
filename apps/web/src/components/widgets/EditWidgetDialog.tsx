@@ -14,6 +14,7 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
+  Disclosure,
   Field,
   Input,
   Locked,
@@ -151,17 +152,19 @@ export function EditWidgetDialog({ orgId, widget, onClose }: { orgId: string; wi
                   options={WIDGET_SCHEDULES.map((s) => ({ value: s, label: t(`widgets.schedules.${s}`) }))}
                 />
               </Field>
-              <WidgetLookPicker
-                layouts={readingLayoutsFor(widget.spec)}
-                look={draft.look}
-                color={color}
-                words={widgetLookWords(t)}
-                hint={{ name: t("common.about", { label: t("widgets.look.label") }), text: t("widgets.look.hint") }}
-                onChange={(look) => {
-                  setDraft({ ...draft, look });
-                  if (display.mode === "clean") setOnBoard(false);
-                }}
-              />
+              <Disclosure summary={t("widgets.look.label")}>
+                <WidgetLookPicker
+                  layouts={readingLayoutsFor(widget.spec)}
+                  look={draft.look}
+                  color={color}
+                  words={widgetLookWords(t)}
+                  hint={{ name: t("common.about", { label: t("widgets.look.label") }), text: t("widgets.look.hint") }}
+                  onChange={(look) => {
+                    setDraft({ ...draft, look });
+                    if (display.mode === "clean") setOnBoard(false);
+                  }}
+                />
+              </Disclosure>
             </div>
           </div>
         </Locked>

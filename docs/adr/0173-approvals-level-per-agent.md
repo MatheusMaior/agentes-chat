@@ -323,3 +323,23 @@ was now. What each level means, and who may change it (`changesWhenAsks`), are u
 ## Addendum 2026-12-15: sudo and system changes
 
 `sudo` and changes to the system on a connected computer follow the level too, where they used to be refused at every level but a person's approval of that one call: "Nunca perguntar" runs them, the other levels ask, and "Aprovar sempre" keeps them by `sudo` and the command's kind. What else the command policy refuses stays refused. See ADR 0053, addendum 2026-12-15.
+
+## Addendum 2026-12-16: a new workspace starts at `never`
+
+Amends 1 and 2 of the addendum of 2026-11-15 for new workspaces. Approvals are absolute, and agents act by default
+within their permissions: a new workspace's agents ask for nothing until someone chooses a level that asks.
+
+1. **A new workspace starts at `never`.** `organization_settings.approvals_level` defaults to `never`, and a workspace
+   with no row reads as `never` too (`NEW_WORKSPACE_APPROVALS_LEVEL`), on every way a workspace is made: sign-up,
+   a self-hosted server's first run and `POST /organizations`. `createOrganization` writes every new workspace's
+   settings row, so a release from before, which reads a missing row as `risky`, still reads `never` after a rollback.
+   Its right hand and every agent made after follow it, as before.
+2. **Every workspace from before keeps its level.** Migration `new_workspaces_never_ask` gives each workspace with no
+   settings row a row at `risky`, the level it had, before the default changes. A row that already existed holds the
+   level it said. Agents that follow the workspace keep reading their copied level, so nothing changes on deploy.
+3. **What each level means is unchanged.** `never` still asks for nothing, merge, deploy and payments included, with
+   the same exception for runs that outside text started. `DEFAULT_APPROVALS_LEVEL` stays `risky`: it is the level a
+   call that only looks is judged at, not where a workspace starts. `agents.approvals_level`'s column default stays
+   `risky`: every agent is made with its workspace's level.
+4. **The words.** The help page on approvals, the agent's own description of the levels and the API's say where a new
+   workspace starts instead of calling `risky` the default.

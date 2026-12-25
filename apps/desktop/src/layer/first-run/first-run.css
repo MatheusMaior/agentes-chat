@@ -123,6 +123,10 @@
 }
 .dk-flow[data-step="programs"] .dk-flow__body {
   overflow-y: auto;
+  /* Room for its controls' focus rings, which its scroll would cut at its edges. */
+  margin-inline: calc(-1 * var(--space-1));
+  margin-bottom: calc(-1 * var(--space-1));
+  padding: 0 var(--space-1) var(--space-1);
 }
 .dk-flow[data-step="programs"] :is(.dk-flow__foot, .dk-flow__acts) {
   flex-wrap: wrap;
@@ -210,6 +214,11 @@
   place-items: center;
   width: 20px;
   color: var(--muted);
+}
+/* Two lines beside it: on the first one's middle. */
+.dk-first__foundrow > .dk-first__glyph {
+  align-self: flex-start;
+  height: 20px;
 }
 .dk-first__rows {
   display: flex;
@@ -324,10 +333,9 @@ label.dk-first__pick {
   gap: var(--space-2);
   margin-top: var(--space-6);
 }
-/* Each sign-in's mark 16 in, in a 20 px slot, its words at 48: the rows' columns under them. */
+/* Each sign-in's mark 16 in, in a 20 px slot, on the button's own gap. */
 .dk-welcome .dk-welcome__provider {
   justify-content: flex-start;
-  gap: var(--space-3);
   padding-inline: var(--space-4);
 }
 .dk-welcome__mark {
@@ -412,7 +420,8 @@ label.dk-first__pick {
   margin: 0;
   gap: var(--space-3);
 }
-.dk-first__steps .dk-fr__stepname b {
+.dk-first__steps li {
+  font-size: var(--text-md);
   line-height: 20px;
 }
 .dk-first__steps .dk-fr__stepname small,
@@ -476,10 +485,15 @@ label.dk-first__pick {
   user-select: text;
 }
 
-/* Numbered steps (the phone's, the install's): the number's ring in the icon column, the words at 32. */
-.dk-first__numbered {
+/* Numbered steps (the phone's, the install's): the number's ring in the icon column, the words at 32. In the title's
+   type, which a title's ⓘ line takes too, so the ⓘ sits on its capitals. */
+:where(.dk-first__numbered) {
   margin: 0;
+}
+.dk-first__numbered {
   padding: 0;
+  font-size: var(--text-md);
+  line-height: 20px;
   list-style: none;
   counter-reset: dk-first-step;
   display: flex;
@@ -492,9 +506,6 @@ label.dk-first__pick {
   grid-template-columns: 20px minmax(0, 1fr);
   column-gap: var(--space-3);
   row-gap: var(--space-1);
-  /* The title's type, which a title's ⓘ line takes too, so the ⓘ sits on its capitals. */
-  font-size: var(--text-md);
-  line-height: 20px;
 }
 .dk-first__numbered li::before {
   content: counter(dk-first-step);

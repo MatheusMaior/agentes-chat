@@ -71,7 +71,7 @@ test("a prompt fits Windows' command line: the context loses its middle, the pro
   expect(promptMaxOn("win32")).toBe(WINDOWS_PROMPT_MAX);
   expect(promptMaxOn("linux")).toBe(CURSOR_PROMPT_MAX);
   const context = `${"a".repeat(20_000)}${"b".repeat(20_000)}`;
-  const out = cursorPrompt(context, "the question", true, WINDOWS_PROMPT_MAX);
+  const out = cursorPrompt(context, "the question", true, "win32");
   expect(out.length).toBeLessThanOrEqual(WINDOWS_PROMPT_MAX);
   expect(out.endsWith("the question")).toBe(true);
   expect(out.startsWith("a")).toBe(true);

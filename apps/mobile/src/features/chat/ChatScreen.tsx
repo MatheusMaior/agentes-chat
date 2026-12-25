@@ -1,11 +1,9 @@
-import { isMediaKind, type Message, useAiStatus, useApi, useCodeSession } from "@agenteschat/client";
+import { isMediaKind, keys, type Message, useAiStatus, useApi, useCodeSession } from "@agenteschat/client";
 import { dockRequestsOf } from "@agenteschat/client/lib/chat-look";
 import { questionWorkTitle, workIsOver, worksBelow } from "@agenteschat/client/lib/long-work";
 import { pinsIn } from "@agenteschat/client/lib/pins";
 import { CodeConversation } from "@agenteschat/client/lib/work-context";
-import type { LegendListRef } from "@legendapp/list/react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import { LinearGradient } from "expo-linear-gradient";
 import { HeaderHeightContext } from "expo-router/react-navigation";
 import {
   type ComponentRef,
@@ -30,7 +28,9 @@ import { holdOpenConversation } from "@/lib/push";
 import { hydrateSavedChat } from "@/lib/snapshot";
 import { useOrg } from "@/providers/org";
 import { usePush } from "@/providers/push";
-import { EmptyState, useToast } from "@/ui";
+import { EmptyState, TextCap, useToast } from "@/ui";
+import { BarFade } from "@/ui/BarFade";
+import { BAR_FADE, barFade } from "@/ui/bar-fade";
 import { COMPOSER_FIELD, createComposerFloat } from "@/ui/Composer";
 import { ChatEdgeScope, EdgeBlur } from "@/ui/EdgeBlur";
 import { usePane } from "@/ui/pane";
@@ -48,19 +48,22 @@ import { FirstUse } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId, useMyHandle, useOrgId, useWhen } from "../shared/hooks";
 import { FocusLive } from "../shared/parts";
 import { SheetHostProvider, useSheet } from "../shared/SheetHost";
+import { useUnanswered } from "../shared/unanswered";
 import { MAX_PENDING } from "./AttachmentStrip";
-import { AskStore } from "./ask-store";
+import { AskStore, DOCK_STAYS } from "./ask-store";
 import { AskProbes, AskStoreProvider, useAwayAsk } from "./asks";
 import { AttachPanel } from "./attach/AttachPanel";
 import { ChannelHello } from "./ChannelHello";
 import { ChatSkeleton } from "./ChatSkeleton";
 import { ChatWallpaper, WallpaperBand } from "./ChatWallpaper";
 import { takeComposerRequest, useComposerRequest } from "./composer-request";
-import { LIST_END_AIR, openingDockHeight, rememberDockHeight } from "./dock-height";
+import { LIST_END_AIR, openingDockHeight } from "./dock-height";
 import { FirstDay } from "./FirstDay";
 import { GroupCover, useGroupConversation } from "./GroupCover";
+import { PEEK_BAR } from "./HeaderPill";
+import { useStillWhileHeld } from "./hold/store";
 import { useListEnd } from "./list-end";
-import { replyTalkFile } from "./logic";
+import { CHAT_TEXT_MAX_SCALE, isPage, orderPins, PAGE_X, replyTalkFile } from "./logic";
 import { endsOnNoAiCard, noAiBanner } from "./no-ai-banner";
 import { placeKey, placeMessage, takeHandedPlace, useReadingPlace } from "./reading-place";
 import { ConversationRowData } from "./row-data";
@@ -68,34 +71,25 @@ import { ChatDock } from "./screen/ChatDock";
 import { ChatHeader, useChatTitle } from "./screen/ChatHeader";
 import { ChatList, useListPlacement } from "./screen/ChatList";
 import type { RowHands } from "./screen/ChatMessage";
-import { DOCK_SIDE, JUMP_END } from "./screen/constants";
-import { useLatest, useTurnEndTap } from "./screen/hooks";
+import { DOCK_REST, DOCK_SIDE, JUMP_END, UNDER_BAR_FADE } from "./screen/constants";
+import { createValueStore, useLatest, useTurnEndTap } from "./screen/hooks";
 import { useSettled } from "./screen/opening";
-import { ChannelGreeting, DockGestureArea, DockRoom, OpeningMark, ReadMark } from "./screen/parts";
+import { ChannelGreeting, DockGestureArea, DockRoom, NoAnswer, OpeningMark, overDock, ReadMark } from "./screen/parts";
 import { firstListFrame, initialListFrame } from "./screen/reach";
 import { threadPageLoading } from "./screen/rows";
 import { useChatData } from "./screen/useChatData";
 import { useChatRows, useRowReceipts } from "./screen/useChatRows";
 import { useChatSend } from "./screen/useChatSend";
 import { useConversationActions } from "./screen/useConversationActions";
+import { useDockFollow } from "./screen/useDockFollow";
 import { useFollowEnd } from "./screen/useFollowEnd";
 import { useKeepPlace } from "./screen/useKeepPlace";
-import { headerFade, LIST_TOP_GAP, nameDropOf } from "./screen/who-logic";
 import { HereReturns, type WorkLine } from "./screen/work-line";
-import { afterLayout } from "./scroll";
 import { ThreadLanding, useMarkThreadOpen } from "./thread-open";
-import { withOpacity } from "./turn";
 import { WorkingRunsContext } from "./WorkLine";
 
-/** How far from its end a list that follows it may rest (rounding) before it is taken there. */
-const END_SLACK = 2;
 /** The composer's safe-area padding hides behind the open keyboard; this much stays between them. */
 const KEYBOARD_GAP = 8;
-/**
- * At rest (no keyboard) the capsule floats this much narrower on each side, and opens to `DOCK_SIDE` with the keyboard,
- * frame by frame on its progress (so dragging the keyboard down closes it back too).
- */
-const DOCK_REST = 16;
 /** The composer's box over its field (`ChatDock`'s `composer`): part of the gap from the list's end to the field. */
 const DOCK_TOP = 6;
 /** The dock with a one-line field and nothing over it, above its bottom padding: the box's top and the field. */
@@ -172,14 +166,17 @@ export function ChatScreen({
         <SheetHostProvider>
           <FocusLive>
             <OpenHandoffProvider handoffId={handoffId ?? null}>
-              <Chat
-                sliding={sliding}
-                channelId={channelId}
-                threadId={threadId ?? null}
-                focusId={focusId ?? handed}
-                quietFocus={!focusId && handed !== null}
-                openAtEnd={openAtEnd}
-              />
+              {/* What stands among the messages (a day, a note, a card's words) grows no larger than they do. */}
+              <TextCap max={CHAT_TEXT_MAX_SCALE}>
+                <Chat
+                  sliding={sliding}
+                  channelId={channelId}
+                  threadId={threadId ?? null}
+                  focusId={focusId ?? handed}
+                  quietFocus={!focusId && handed !== null}
+                  openAtEnd={openAtEnd}
+                />
+              </TextCap>
             </OpenHandoffProvider>
           </FocusLive>
         </SheetHostProvider>
@@ -216,22 +213,19 @@ function Chat({
   const insets = useSafeAreaInsets();
   // Where the keyboard is, as the keyboard library says: the composer rides it, and nothing else writes it.
   const keyboardAt = useReanimatedKeyboardAnimation();
-  // The capsule at rest floats narrower and opens to the dock's sides with the keyboard (`DOCK_REST`); the picker over
-  // it and the way back to the latest messages (over its last button) move with it.
-  const restSide = useDerivedValue(() => DOCK_REST * (1 - keyboardAt.progress.get()));
+  // The capsule at rest floats narrower and opens to the dock's sides with the keyboard (`DOCK_REST`), and under a
+  // request's card, as wide as it (`AskDock`); the picker over it and the way back to the latest messages (over its last
+  // button) move with it.
+  const askOpen = useSharedValue(0);
+  const restSide = useDerivedValue(() => DOCK_REST * (1 - keyboardAt.progress.get()) * (1 - askOpen.get()));
   const capsuleRest = useAnimatedStyle(() => ({ marginHorizontal: restSide.get() }));
   const floatRest = useAnimatedStyle(() => ({ paddingHorizontal: DOCK_SIDE + restSide.get() }));
   const jumpRest = useAnimatedStyle(() => ({ marginRight: DOCK_SIDE + JUMP_END + restSide.get() }));
+  // The day's greeting is on the composer: whether it has anything to say, and until when, only it knows.
+  const [greeted] = useState(() => createValueStore(false));
   // The working line docked over the field: the field's sides, at rest narrower with it.
   const lineRest = useAnimatedStyle(() => ({ paddingHorizontal: DOCK_SIDE + restSide.get() }));
   const when = useWhen();
-  // The requests waiting here and which messages are on screen: the line above the composer says when one
-  // waits out of view (waiting beats working).
-  // They dock over the composer (`AskDock`), none ever out of view, unless the person keeps them in their messages.
-  const dockOn = dockRequestsOf(useOrg().org?.chatPrefs);
-  const asks = useMemo(() => new AskStore(dockOn), [dockOn]);
-  const outOfView = useAwayAsk(asks);
-
   const data = useChatData({ channelId, threadId, orgId, meId, api, dir });
   const {
     admin,
@@ -284,6 +278,15 @@ function Chat({
   } = data;
   // Measuring builds only: each part of the screen's first render (`perf-bench`).
   if (PERF_BENCH) markChatOpening("data");
+  // The requests waiting here and which messages are on screen: the line above the composer says when one
+  // waits out of view (waiting beats working).
+  // They dock over the composer (`AskDock`), none ever out of view, unless the person keeps them in their messages. An
+  // administrator reading a channel they aren't in has no composer, so nothing to dock over.
+  const dockOn = dockRequestsOf(useOrg().org?.chatPrefs) && member;
+  // One person's own: another account on this phone has its own requests in the same conversation.
+  const place = `${meId ?? ""}|${placeKey(channelId, threadId)}`;
+  const asks = useMemo(() => new AskStore(dockOn, DOCK_STAYS, place), [dockOn, place]);
+  const outOfView = useAwayAsk(asks);
   // The push has ended (or there was none, as in a peek): what the first frame doesn't show mounts from here.
   const settled = useSettled(peeking);
   useEffect(() => {
@@ -347,20 +350,18 @@ function Chat({
     focusId,
     openAtEnd,
     keyboardAt,
+    asks,
     awayAsk,
     rows,
     data,
   });
   const {
-    aimed,
     atEnd,
     band,
     dock,
     dragging,
     far,
-    gliding,
     isFresh,
-    listRef,
     movement,
     openedMessages,
     postedNow,
@@ -390,6 +391,7 @@ function Chat({
     channelAgents,
     composerAttachments,
     composerBanner,
+    composerQuote,
     composerMedia,
     helloAgent,
     longFromField,
@@ -536,7 +538,7 @@ function Chat({
     : dm
       ? // One line on the phone: the right hand's "nada muda sem você" doesn't fit beside its name.
         t("mobile.chat.messageTo", { name: dm.with.name })
-      : t("mobile.chat.messageIn", { channel: channel ? `#${channel.name}` : "" });
+      : t("mobile.chat.messageIn", { channel: channel?.name ?? "" });
   rowsRef.current = rows;
   // Where the person reads, for this conversation opened on the other display (ADR 0212); in a pane, kept as it leaves.
   useReadingPlace(placeKey(channelId, threadId), () => placeMessage(placeNow(), rowsRef.current), pane !== null);
@@ -544,7 +546,8 @@ function Chat({
   // A code session's plan stands where an open mission's card does (ADR 0215 §14).
   const codeSession = useCodeSession(orgId, codeId).data;
   const codePlan = codeSession?.plan?.items.length ? codeSession : null;
-  const hasPins = useMemo(() => pinsIn(pinsData ?? [], threadId).length > 0, [pinsData, threadId]);
+  // In a thread, the thread's; the latest pin first.
+  const pins = useStillWhileHeld(useMemo(() => pinsIn(orderPins(pinsData ?? []), threadId), [pinsData, threadId]));
 
   const { receiptId, receipt, markAt, receipts } = useRowReceipts({
     orgId,
@@ -567,7 +570,14 @@ function Chat({
         })
       : null;
   const connectInline = banner === null;
-  const loading = isThread ? threadPageLoading(threadMessages, thread.data?.replyCount, focusId) : top.isLoading;
+  const read = isThread ? threadMessages : top;
+  const waits = isThread ? threadPageLoading(threadMessages, thread.data?.replyCount, focusId) : top.isLoading;
+  // None of its messages come: said in their place, never that there are none.
+  const unanswered = useUnanswered(
+    readable ? [{ data: waits ? undefined : read.data, isError: read.isError, failureCount: read.failureCount }] : [],
+    placeKey(channelId, threadId),
+  );
+  const loading = waits || unanswered;
 
   // ── Asking for notifications where it makes sense ──
   // Right after an agent says it will take a while (a long work it is still on, ADR 0121), once, under that
@@ -636,84 +646,31 @@ function Chat({
   const composerRef = useRef<ComponentRef<typeof View>>(null);
   const [composerFloat] = useState(createComposerFloat);
   // The composer's box with the lines over it, as last laid out (the list's bottom inset and the wallpaper use it).
-  const boxHeight = useSharedValue(openingDockHeight(Math.max(insets.bottom, 10) + DOCK_LINE));
-  // Read while laying out the box: at the conversation's end and following it (not held where the person reads).
-  const followingEnd = useRef(true);
-  followingEnd.current = atEnd && !readHold;
+  const [openingDock] = useState(() => openingDockHeight(Math.max(insets.bottom, 10) + DOCK_LINE, peeking, place));
+  const boxHeight = useSharedValue(openingDock);
   // An agent's turn ending in front of the person, at the end: one light tap.
-  const followingNow = useCallback(() => followingEnd.current, []);
+  const followingNow = useLatest(() => atEnd && !readHold);
   useTurnEndTap(runs, list, focused && !peeking, followingNow);
-  // Whether the conversation follows its end right now. The screen's `atEnd` is false while the list is still on its
-  // way down to a message just sent; the list's own follow (`maintainScrollAtEnd`) is on then, and is what counts.
-  const followsEnd = useLatest(() => {
-    if (!focused || readHold || dragging.current) return false;
-    if (followingEnd.current) return true;
-    const state = listRef.current?.getState();
-    return !!state && (state.isFollowingEnd || state.isAtEnd);
-  });
-  const onComposerBoxLayout = (e: LayoutChangeEvent) => {
-    const height = e.nativeEvent.layout.height;
-    const before = dock.get();
-    const grew = before > 0 && height > before + 0.5;
-    boxHeight.set(height);
-    rememberDockHeight(height);
-    // Only what is drawn from it redraws (`DockHeight`); the waiting requests look again at their band's new bottom.
-    dock.set(height);
-    watchList();
-    // The dock grew under the conversation (a request out of view, the reply bar, a taller field) while it follows its
-    // end. The libraries cover only part of it: the keyboard's scroll view shifts the list by the grown inset only when
-    // it rests at its end, and with the keyboard up the list learns the new inset without following it. A message just
-    // sent is still scrolling down when the dock grows, so its last lines stayed under it.
-    // Two frames on, once the inset is in (the list's distance counts it), a list left short goes on to the end: one
-    // that the scroll view already shifted is at its end and isn't moved twice.
-    // While a send glides, the list's own follow takes the grown dock into the same motion.
-    if (grew && followsEnd() && !gliding.current)
-      afterLayout(
-        aimed,
-        () => {
-          if (dock.get() !== height || gliding.current || !followsEnd()) return;
-          const state = listRef.current?.getState();
-          if (state && state.distanceFromEnd > END_SLACK) void listRef.current?.scrollToEnd(movement);
-        },
-        2,
-      );
-  };
   const bottomPad = Math.max(insets.bottom, 10);
   // Only a floating header needs an inset in the list. The native Android header already laid the
   // entire screen out below it, including the wallpaper and pinned messages.
-  // Peeked at from the list (iOS's long press): no bar over it and no composer, so no room for either (no stack's
-  // header there to measure: read without `useHeaderHeight`, which throws where there is none).
+  // Peeked at from the list (iOS's long press): no bar and no composer, only its title at the top of the plate (no
+  // stack's header there to measure: read without `useHeaderHeight`, which throws where there is none).
   const barHeight = useContext(HeaderHeightContext) ?? 0;
-  // On iOS's own bar a DM's and a channel's name hangs under the bar (`NamePill`): the conversation starts below it.
-  const nameDrop =
-    Platform.OS === "ios" && !pane && !isThread && (dm || channel) ? nameDropOf(insets.top, barHeight, !dm) : 0;
-  const headerHeight = peeking || (OPAQUE_BAR && pane === null) ? 0 : barHeight + nameDrop;
-  const { band: topBand, hold: topHold } = headerFade(headerHeight, insets.top, isThread);
-  // Android: the bar's own band, exactly its height, the same over a background, a pinned card or the conversation.
+  const headerHeight = peeking ? PEEK_BAR : OPAQUE_BAR && pane === null ? 0 : barHeight;
+  const { band: topBand, hold: topHold } = barFade(headerHeight);
+  // Android: the bar's own band, exactly its height, in the page's color: the bar and the conversation are one ground,
+  // which its words fade into (`topEdge`). The same over a background or a pinned card.
   const barBand =
     OPAQUE_BAR && pane !== null ? (
-      <View pointerEvents="none" style={[styles.topFade, { height: headerHeight, backgroundColor: c.chrome }]} />
+      <View pointerEvents="none" style={[styles.topFade, { height: headerHeight, backgroundColor: c.bg }]} />
     ) : null;
   // In a pane whose foot stands above the window's (ADR 0212; Android's tabs end above their bar) the keyboard, rising
   // from the window's edge, covers that much less of the conversation.
   const lift = Math.max(0, bottomPad - KEYBOARD_GAP) + (pane?.below ?? 0);
   // The list ends where the composer starts: the dock's height plus whatever part of the keyboard the composer rides
   // over that the list's own keyboard room missed (a height iOS changed with no notification).
-  const {
-    end: listEnd,
-    dragStarted: keyboardDragStarted,
-    dragSettled: keyboardDragSettled,
-  } = useListEnd({ keyboard: keyboardAt, box: boxHeight, lift, freeze });
-  // The dock's room told to the list as it mounts (Legend List's own chat example, #586): the keyboard's list hears it
-  // only through a round trip from the UI thread, which can land after the list said it was placed at its end, and the
-  // conversation opened with its last message under the dock.
-  const attachList = useCallback(
-    (list: LegendListRef | null) => {
-      listRef.current = list;
-      list?.reportContentInset({ bottom: listEnd.get() });
-    },
-    [listRef, listEnd],
-  );
+  const listEnd = useListEnd({ keyboard: keyboardAt, box: boxHeight, lift, freeze });
   // Out of the channel, what was read of it before stays kept here and is no longer shown.
   const showList = readable && !loading && !(rows.length === 0 && runs.length === 0);
   // The list is mounted and has rows: what places it and listens to it starts with it (`listUp`).
@@ -729,14 +686,15 @@ function Chat({
   // composer only while there is no conversation to end with. At rest (the returns): the composer's edges, and a
   // turn's gap on both sides, above it from the last message, under it to the field; under it, the list's end air and
   // the composer's box give way to that gap.
+  const page = isPage(rowLook.style);
   const lineInList = useMemo(
     () => ({
-      paddingHorizontal: DOCK_SIDE,
+      paddingHorizontal: page ? PAGE_X : DOCK_SIDE,
       paddingTop: rhythm.turn,
       paddingBottom: 0,
-      marginBottom: rhythm.turn - LIST_END_AIR - DOCK_TOP,
+      marginBottom: page ? 0 : rhythm.turn - LIST_END_AIR - DOCK_TOP,
     }),
-    [rhythm.turn],
+    [page, rhythm.turn],
   );
   const listReturns = useMemo(
     () => <HereReturns channelId={channelId} threadId={threadId} onOpen={openReturns} style={lineInList} />,
@@ -745,9 +703,13 @@ function Chat({
   // Someone at work: the line docks over the field, as wide as it, its columns the field's (`WorkingLine`). A turn's
   // gap above it; under it, the list's end air and the box's top give way, so its own padding (8) is all between it
   // and the field. The box's soft edge starts at its top meanwhile (`DockBox`'s `lead`), so the line reads sharp.
+  // On a page it stands where its reply will, on the page's margin and with a message's room under it.
   const lineDocked = useMemo(
-    () => [{ paddingTop: rhythm.turn, marginBottom: -(LIST_END_AIR + DOCK_TOP) }, lineRest],
-    [rhythm.turn, lineRest],
+    () =>
+      page
+        ? { paddingTop: rhythm.turn, paddingHorizontal: PAGE_X }
+        : [{ paddingTop: rhythm.turn, marginBottom: -(LIST_END_AIR + DOCK_TOP) }, lineRest],
+    [page, rhythm.turn, lineRest],
   );
   // Long work whose card what came after pushed up (ADR 0121): the last line speaks for it, its "Ver" going there.
   const works = useMemo(
@@ -791,12 +753,14 @@ function Chat({
   const hasPin = pinned !== null || codePlan !== null;
   band.current = { top: hasPin ? 0 : headerHeight, lift };
   const listPad = useMemo(
-    () => (hasPin ? styles.listPad : [styles.listPad, { paddingTop: headerHeight + LIST_TOP_GAP }]),
+    () => (hasPin ? styles.listPad : [styles.listPad, { paddingTop: headerHeight + BAR_FADE }]),
     [hasPin, headerHeight],
   );
 
   const {
+    isPlaced,
     listFade,
+    listShown,
     listFrame,
     listScroll,
     onListReady,
@@ -811,28 +775,51 @@ function Chat({
     meId,
     asks,
     keyboardAt,
+    keyboardMoves: listEnd.keyboardMoves,
     settled,
     cachedSlide,
     hasPin,
     headerHeight,
     lift,
     showList: listShows,
+    empty: !loading && !showList,
     rowsRef,
     seekQuietly,
     rowData,
     follow,
     data,
   });
+  const {
+    attachList,
+    measure: measureDock,
+    onLayout: onDockLayout,
+  } = useDockFollow({
+    place,
+    opening: openingDock,
+    boxRef: composerRef,
+    boxHeight,
+    listEnd,
+    asks,
+    follow,
+    focused,
+    listShows,
+    isPlaced,
+    watchList,
+  });
   const openPinsHere = useLatest(openPins);
   const goToPinHere = useLatest(goToPin);
-  // The list draws this under its floating day. A thread keeps the page or wallpaper solid behind both
-  // lines of its title, including when Reduce Transparency disables the native blur.
+  // The list draws this under its floating day: the page or the wallpaper, whole behind the header and gone right under
+  // it, also with Reduce Transparency. Only a wallpaper is blurred, and not under a thread's two lines.
   const skeleton = loading || (showList && !placed && !cachedSlide);
   const edgeInList = readable && !loading && listUp && !skeleton;
   // A typing update leaves the native blur and wallpaper alone.
   const topEdge = useMemo(
     () =>
-      OPAQUE_BAR ? null : walled && wallSize ? (
+      OPAQUE_BAR ? (
+        walled ? null : (
+          <BarFade color={c.bg} bar={headerHeight} reach={UNDER_BAR_FADE} ownGround />
+        )
+      ) : walled && wallSize ? (
         <>
           {isThread ? null : (
             <EdgeBlur edge="top" color={c.bg} hold={topHold} wash={false} style={{ top: 0, height: topBand }} />
@@ -846,23 +833,20 @@ function Chat({
             solid={topHold}
           />
         </>
-      ) : isThread ? (
-        <LinearGradient
-          pointerEvents="none"
-          colors={[c.bg, c.bg, withOpacity(c.bg, 0)]}
-          locations={[0, topHold, 1]}
-          style={[styles.topFade, { height: topBand }]}
-        />
       ) : (
-        <EdgeBlur edge="top" color={c.bg} hold={topHold} style={{ top: 0, height: topBand }} />
+        <BarFade color={c.bg} bar={headerHeight} />
       ),
-    [walled, wallSize, isThread, topHold, topBand, c.bg, backdrop.wallpaper, backdrop.strength],
+    [walled, wallSize, isThread, headerHeight, topHold, topBand, c.bg, backdrop.wallpaper, backdrop.strength],
   );
   // Over the conversation, under the header: the soft edge (`topEdge`) while the list doesn't draw it. Not under a
   // pinned bar or card: the list already starts below them, and a header-tall edge there was a dark band over the first
-  // messages (the pinned bar's own hairline is the edge). On Android the bar is opaque instead: its own band, exactly
-  // its height, over a background too, and no edge under it.
-  const underBar = hasPin ? null : OPAQUE_BAR ? barBand : edgeInList ? null : topEdge;
+  // messages (the pinned bar's own hairline is the edge). On Android the bar is opaque: in a pane its band is ours.
+  const underBar = hasPin ? null : (
+    <>
+      {edgeInList ? null : topEdge}
+      {barBand}
+    </>
+  );
   // A channel greets its members once the list stands: a newcomer under the bar, the first of a day on the composer.
   const greets = channel && !dm && !isThread && member && showList && settled ? channel : null;
 
@@ -924,8 +908,6 @@ function Chat({
               runs={runs}
               lineBase={lineBase}
               consultData={consultData}
-              far={far}
-              unseen={unseen}
               focused={focused}
               peeking={peeking}
               searchPlace={searchPlace}
@@ -971,7 +953,6 @@ function Chat({
                       canReply={canReply}
                       flashId={flashId}
                       channelId={channelId}
-                      threadId={threadId}
                       orgId={orgId}
                       connectInline={connectInline}
                       hands={hands}
@@ -993,8 +974,8 @@ function Chat({
                       atStart={atStart}
                       startCover={startCover}
                       headerHeight={headerHeight}
-                      keyboardDragSettled={keyboardDragSettled}
-                      keyboardDragStarted={keyboardDragStarted}
+                      keyboardDragSettled={listEnd.dragSettled}
+                      keyboardDragStarted={listEnd.dragStarted}
                       dmAgent={dmAgent}
                       fetchOlder={fetchOlder}
                       loadingOlder={loadingOlder}
@@ -1009,7 +990,7 @@ function Chat({
                       releaseAtEnd={releaseAtEnd}
                       openPinsHere={openPinsHere}
                       goToPinHere={goToPinHere}
-                      hasPins={hasPins}
+                      pins={pins}
                       stickers={stickers}
                       placed={placed}
                       settled={settled}
@@ -1028,6 +1009,7 @@ function Chat({
                       timePull={timePull}
                       timePan={timePan}
                       attachList={attachList}
+                      listRef={follow.listRef}
                       listScroll={listScroll}
                       shownRows={shownRows}
                       readHold={readHold}
@@ -1039,7 +1021,8 @@ function Chat({
                       loadNewer={loadNewer}
                       onListScroll={onListScroll}
                       lift={lift}
-                      listEnd={listEnd}
+                      listEnd={listEnd.end}
+                      listFloor={listEnd.floor}
                       listPad={listPad}
                       hasPin={hasPin}
                       topEdge={edgeInList && !hasPin ? topEdge : null}
@@ -1050,16 +1033,8 @@ function Chat({
                     // the dock (its height read here alone).
                     <DockRoom dock={dock}>
                       {(dockHeight) => {
-                        // A DM's intro before its first message (the right hand's greeting, a new agent's checklist): below
-                        // the bar, above the box, its buttons answering the first tap while the keyboard is up, the
-                        // keyboard going with a drag and its last rows reachable above it.
-                        const introScroll = {
-                          contentContainerStyle: { paddingTop: headerHeight, paddingBottom: dockHeight },
-                          scrollIndicatorInsets: { top: headerHeight, bottom: dockHeight },
-                          keyboardShouldPersistTaps: "handled" as const,
-                          keyboardDismissMode: "interactive" as const,
-                          automaticallyAdjustKeyboardInsets: true,
-                        };
+                        // A DM's intro before its first message: the right hand's greeting, a new agent's checklist.
+                        const introScroll = overDock(headerHeight, dockHeight);
                         return (
                           <View style={StyleSheet.absoluteFill}>
                             {!readable ? (
@@ -1116,18 +1091,28 @@ function Chat({
                 </>
               )}
               {/* The messages on their way, or the list still placing itself at its end: their shape, never a blank screen. */}
-              {skeleton ? (
-                <DockRoom dock={dock}>
-                  {(dockHeight) => (
+              <DockRoom dock={dock}>
+                {(dockHeight) => (
+                  <>
                     <ChatSkeleton
+                      up={skeleton && !unanswered}
+                      drawing={!loading}
                       look={rowLook}
                       top={hasPin ? 0 : headerHeight}
                       bottom={dockHeight}
-                      sliding={Platform.OS === "ios" && !settled}
+                      shown={showList ? listShown : undefined}
                     />
-                  )}
-                </DockRoom>
-              ) : null}
+                    {unanswered ? (
+                      <NoAnswer
+                        read={threadId ? keys.thread(orgId, channelId, threadId) : keys.messages(orgId, channelId)}
+                        error={read.error}
+                        top={hasPin ? 0 : headerHeight}
+                        bottom={dockHeight}
+                      />
+                    ) : null}
+                  </>
+                )}
+              </DockRoom>
               {underBar}
               {greets ? (
                 // A newcomer's #general greets them under the bar, as the web's: it drops in, over the list, after the
@@ -1146,6 +1131,7 @@ function Chat({
                   lift={lift}
                   peekAgentId={peekAgentId}
                   showList={showList}
+                  placed={placed}
                   settled={settled}
                   pull={pull}
                   boxHeight={boxHeight}
@@ -1153,13 +1139,16 @@ function Chat({
                   atEnd={atEnd}
                   gap={gap}
                   readHold={readHold}
+                  rowLook={rowLook}
                   unseen={unseen}
                   jumpRest={jumpRest}
+                  askOpen={askOpen}
                   toEnd={toEnd}
                   floatRest={floatRest}
                   composerFloat={composerFloat}
                   composerRef={composerRef}
-                  onComposerBoxLayout={onComposerBoxLayout}
+                  onDockLayout={onDockLayout}
+                  measureDock={measureDock}
                   bottomPad={bottomPad}
                   walled={walled}
                   wallSize={wallSize}
@@ -1174,9 +1163,11 @@ function Chat({
                         messages={top.data}
                         touched={touched}
                         onRead={readFrom}
+                        onShown={greeted.set}
                       />
                     ) : null
                   }
+                  greeted={greeted}
                   banner={banner}
                   org={org}
                   notices={notices}
@@ -1206,6 +1197,7 @@ function Chat({
                   placeholder={placeholder}
                   sendFromField={sendFromField}
                   working={working}
+                  attachFromPanel={attachFromPanel}
                   plusFromField={plusFromField}
                   plusAnchor={plusAnchor}
                   composerMedia={composerMedia}
@@ -1224,6 +1216,7 @@ function Chat({
                       composerBanner
                     )
                   }
+                  composerQuote={composerQuote}
                   composerAttachments={composerAttachments}
                   pending={pending}
                   canAttach={canAttach}

@@ -1,5 +1,4 @@
 import type { Message } from "@agenteschat/client";
-import { textSizeOf } from "@agenteschat/client/lib/chat-look";
 import { isReminderMessage, reminderOf, reminderWords } from "@agenteschat/client/lib/routines";
 import { appAuthor } from "@agenteschat/client/lib/via";
 import { requireNativeView, requireOptionalNativeModule } from "expo";
@@ -13,14 +12,14 @@ import {
   View,
   type ViewProps,
 } from "react-native";
-import { useOrg } from "@/providers/org";
 import { SheetBar, Text } from "@/ui";
 import { AppMark } from "@/ui/AppMark";
 import { SPACE } from "@/ui/rhythm";
 import { useSavedWhen } from "../files/actions";
 import { Face } from "../shared/Face";
 import { useColors, useDirectory } from "../shared/hooks";
-import { CHAT_TEXT, CHAT_TEXT_MAX_SCALE, chatCodeOf } from "./logic";
+import { CHAT_TEXT_MAX_SCALE, type ChatText, chatCodeOf, chatHeadingOf, isPage } from "./logic";
+import type { RowLook } from "./look";
 import { rowWordsOf } from "./row-text";
 import { quotedPassage, selectableText, selectWordsOf } from "./select-words";
 
@@ -53,10 +52,13 @@ const MARK_GAP = 7;
  */
 export function SelectTextSheet({
   message,
+  look,
   onQuote,
   onClose,
 }: {
   message: Message;
+  /** The conversation's look: its words are set here as they are there. */
+  look: { style: RowLook["style"]; text: ChatText };
   onQuote: ((passage: string) => void) | undefined;
   onClose: () => void;
 }) {
@@ -87,7 +89,7 @@ export function SelectTextSheet({
         </View>
       </View>
       <View style={styles.words}>
-        <Words body={body} onQuote={onQuote} />
+        <Words body={body} look={look} onQuote={onQuote} />
       </View>
     </>
   );
@@ -103,24 +105,31 @@ const argb = (color: string) => {
  * The words in the system's text view, at the conversation's size (the person's Tamanho do texto, grown with the
  * system's text size up to `CHAT_TEXT_MAX_SCALE`), as tall as they are: the view says its height once it has a width.
  */
-function Words({ body, onQuote }: { body: string; onQuote: ((passage: string) => void) | undefined }) {
+function Words({
+  body,
+  look: { style, text: sized },
+  onQuote,
+}: {
+  body: string;
+  look: { style: RowLook["style"]; text: ChatText };
+  onQuote: ((passage: string) => void) | undefined;
+}) {
   const c = useColors();
   const { t } = useTranslation();
-  const { org } = useOrg();
   const { fontScale } = useWindowDimensions();
-  const sized = CHAT_TEXT[textSizeOf(org?.chatPrefs)];
   const [height, setHeight] = useState(0);
   const content = useMemo(() => {
     const k = Math.min(fontScale, CHAT_TEXT_MAX_SCALE);
     const code = chatCodeOf(sized);
+    const page = isPage(style);
+    const heading = chatHeadingOf(sized, page);
     return JSON.stringify({
-      ...selectWordsOf(body),
+      ...selectWordsOf(body, page),
       look: {
         size: sized.fontSize * k,
         line: sized.lineHeight * k,
-        // A heading as a conversation's (`MessageText`): two points over the words, on their line and one more.
-        headingSize: (sized.fontSize + 2) * k,
-        headingLine: (sized.lineHeight + 1) * k,
+        headingSize: heading.fontSize * k,
+        headingLine: heading.lineHeight * k,
         codeSize: code.fontSize * k,
         codeLine: code.lineHeight * k,
         markerGap: MARK_GAP,
@@ -131,7 +140,7 @@ function Words({ body, onQuote }: { body: string; onQuote: ((passage: string) =>
         plate: argb(c.plate),
       },
     });
-  }, [body, sized, fontScale, c]);
+  }, [body, style, sized, fontScale, c]);
   if (!WordsView)
     return (
       <Text variant="body" tone="ink2" selectable style={sized} maxFontSizeMultiplier={CHAT_TEXT_MAX_SCALE}>

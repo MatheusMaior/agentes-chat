@@ -120,7 +120,7 @@ describe("a help request opens the agent's browser in its card", () => {
     expect(within(ended).queryByRole("button")).toBeNull();
   }, 15_000);
 
-  test("Abrir aqui takes control in place: Pronto under the page, on touch the app's own text field, no page change", async () => {
+  test("Abrir aqui takes control in place: Devolver under the page, on touch the app's own text field, no page change", async () => {
     onTouch();
     const { state, handoff } = seedRequest();
     const api = createFakeApi(state);
@@ -150,24 +150,23 @@ describe("a help request opens the agent's browser in its card", () => {
     // The request is the frame's title, with nothing to end it in its top; the request above says who is helping.
     const top = card.querySelector(".brw-mf__top") as HTMLElement;
     expect(top.querySelector("b")?.textContent).toBe("Entrar no painel com a conta de teste");
-    expect(within(top).queryByRole("button", { name: "Pronto" })).toBeNull();
+    expect(within(top).queryByRole("button", { name: "Devolver" })).toBeNull();
     const field = within(card).getByRole("textbox", { name: "Texto para a página" }) as HTMLInputElement;
     // Nothing marked yet: the field says where to start, the line before it only its pointer.
-    expect(field.placeholder).toBe("Toque num campo da página e digite aqui");
+    expect(field.placeholder).toBe("Toque num campo");
     expect(card.querySelector(".brw-tfield__to")?.textContent).toBe("");
     // The address bar is always at the page's top, as a browser's own: nothing toggles it.
     expect(card.querySelector(".brw-go")?.nextElementSibling?.classList.contains("brw-ac__body")).toBe(true);
     expect(within(card).getByRole("textbox", { name: "Endereço do site" })).toBeTruthy();
     expect(within(card).queryByRole("button", { name: "Abrir um site" })).toBeNull();
-    // The bar under the field, always there: Desistir beside Pronto, the main one on the right, nothing to go back from.
+    // The bar under the field, always there: Desistir beside Devolver, the main one on the right, nothing to go back from.
     const row = card.querySelector(".brw-type + .brw-ac__back") as HTMLElement;
     expect(card.lastElementChild === row).toBe(true);
     expect([...row.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
       "Deixar um recado",
       "Desistir",
-      "Pronto",
+      "Devolver",
     ]);
-    expect(row.textContent).toContain("Devolver à Ada");
     expect(within(card).queryByRole("button", { name: "Não consegui" })).toBeNull();
     expect(waitingRequest().textContent).toContain("Você está ajudando");
 
@@ -271,7 +270,6 @@ describe("a help request opens the agent's browser in its card", () => {
     expect(within(bar).getByRole("button", { name: "Colar" }).getAttribute("title")).toBe(
       "Colar na página o que você copiou",
     );
-    expect(card.textContent).toContain("Devolver à Ada");
     expect(within(card).queryByRole("textbox", { name: "Recado para a Ada" })).toBeNull();
     expect(within(card).getByRole("button", { name: "Deixar um recado" })).toBeTruthy();
     expect(within(top).queryByRole("button", { name: "Devolver" })).toBeNull();
@@ -309,7 +307,6 @@ describe("a help request opens the agent's browser in its card", () => {
     const { state } = seedRequest();
     await renderPage(
       <HandBackFoot
-        title="Devolver à Ada"
         label="Devolver"
         grammar={{ name: "Ada", context: "female" }}
         note="Deixei aberto"

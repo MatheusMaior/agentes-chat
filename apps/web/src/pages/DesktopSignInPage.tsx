@@ -4,8 +4,7 @@ import { Button } from "@agenteschat/ui";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/auth/context";
-import { AgentAvatar } from "@/components/AgentAvatar";
-import { AuthShell } from "@/components/AuthLayout";
+import { AuthSays, AuthShell, OpenAgentesButton } from "@/components/AuthLayout";
 import { OpenAppButton, useBackToApp } from "@/components/BackToApp";
 import { APP_FRONT_LINK, BROWSER_SIGN_IN_PATH } from "@/lib/desktop";
 
@@ -108,36 +107,29 @@ export function DesktopSignInPage({
   return (
     <AuthShell>
       <div className="auth__form">
-        <header className="auth__ask">
-          <AgentAvatar
-            name="agentes.chat"
-            size="lg"
-            state={state === "opening" || working ? "writing" : undefined}
-            expression={state === "done" ? "happy" : undefined}
-          />
-          <div className="auth__bubble" key={state} aria-live="polite">
-            <h1 className="auth__title">{title}</h1>
-            {lead && <p className="auth__lead">{lead}</p>}
-          </div>
-        </header>
+        <AuthSays
+          id={state}
+          title={title}
+          lead={lead}
+          state={state === "opening" || working ? "writing" : undefined}
+          expression={state === "done" ? "happy" : undefined}
+        />
         {state === "confirm" && code && (
           <div className="auth__step">
             <div className="auth__code">
               <span className="auth__codeValue">{code}</span>
             </div>
-            <Button type="button" size="lg" block onClick={() => void confirm()} disabled={working}>
+            <Button variant="primary" size="lg" block loading={working} onClick={() => void confirm()}>
               {t("auth.desktop.confirmYes")}
             </Button>
-            <button type="button" className="auth__quiet" onClick={() => setState("expired")} disabled={working}>
+            <Button variant="link" className="auth__quiet" onClick={() => setState("expired")} disabled={working}>
               {t("auth.desktop.confirmNo")}
-            </button>
+            </Button>
           </div>
         )}
-        {/* Expired or refused: the way back to the app to try again. */}
-        {back && (state === "expired" || state === "refused") && (
-          <div className="auth__step">
-            <OpenAppButton link={APP_FRONT_LINK} />
-          </div>
+        {/* Expired or refused: back to the app to try again, or into this browser's own where the app takes no link. */}
+        {(state === "expired" || state === "refused") && (
+          <div className="auth__step">{back ? <OpenAppButton link={APP_FRONT_LINK} /> : <OpenAgentesButton />}</div>
         )}
       </div>
     </AuthShell>

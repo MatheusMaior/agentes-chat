@@ -10,8 +10,9 @@ import { useArtifactDownload } from "@/components/artifacts/ArtifactActions";
 import { useArtifactViewer } from "@/components/artifacts/viewer-context";
 import { DrivePreview } from "@/components/drive/DrivePreview";
 import { useOrg } from "@/components/org-context";
-import { type PendingFile, useComposerFiles } from "@/hooks/useComposerFiles";
+import { useComposerFiles } from "@/hooks/useComposerFiles";
 import { useFileDrop } from "@/hooks/useFileDrop";
+import type { PendingFile } from "@/lib/composer-files";
 import { useToast } from "@/lib/toast";
 
 /** A file of the task and where it came from ("Na criação · ontem às 17:40", "Comentário de Ana · …"). */

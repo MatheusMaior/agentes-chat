@@ -23,11 +23,13 @@
   flex-direction: column;
 }
 .home-board-picker {
-  max-width: min(32ch, 100%);
+  /* No percentage: the header would count the whole name and send the buttons under the title. */
+  max-width: 32ch;
 }
 @media (max-width: 760px) {
   .home-board-picker {
-    flex: 1 1 100%;
+    /* Most of the row's spare room: a dashboard's name needs it, "+ Widget" doesn't. */
+    flex: 3 1 6em;
     max-width: 100%;
   }
 }
@@ -37,6 +39,13 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+/* An empty tile's one line, under its title's words (past the fold's chevron). */
+.home-quiet {
+  margin: 0;
+  padding: 0 calc(var(--space-4) + var(--space-1)) var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--muted);
 }
 /* "Ver tudo" and "Ocultar": quiet, at the head's end. */
 .home-sec__more {
@@ -145,7 +154,8 @@ html:not([data-pointer]) :is(a, button).home-row:focus-visible {
 .wg--fixed .wg__head .home-sec__more {
   margin-right: 0;
   font-size: var(--text-sm);
-  line-height: 20px;
+  /* The title's first line, as tall as its fold button (`.wg__toggle`). */
+  line-height: var(--control-h-sm);
 }
 /* In a fixed tile the rows sit on its 20px inset, under its title. */
 .wg--fixed .home-row {

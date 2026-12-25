@@ -174,7 +174,7 @@ html:not([data-pointer]) .audit-row:focus-visible {
   padding: 11px 0;
   font-size: var(--text-base);
 }
-.audit-panel__facts > div + div {
+.audit-panel__facts > div:where(:not(:first-child)) {
   border-top: 1px solid var(--line);
 }
 .audit-panel__facts dt {
@@ -220,7 +220,7 @@ html:not([data-pointer]) .audit-row:focus-visible {
   padding: 10px 14px;
   font-size: var(--text-md);
 }
-.audit-kv > div + div {
+.audit-kv > div:where(:not(:first-child)) {
   border-top: 1px solid var(--line);
 }
 .audit-kv dt {

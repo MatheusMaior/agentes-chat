@@ -65,6 +65,9 @@ export function folderLabel(path: string): string {
 /** Where the server here keeps its backups (`backups/` in its folder `dir`), with the folder's own separator. */
 export const backupsFolder = (dir: string) => `${dir}${dir.includes("\\") ? "\\" : "/"}backups`;
 
+/** Where the server here writes its log (`logs/server.log` in its folder `dir`), with the folder's own separator. */
+export const logsFolder = (dir: string) => `${dir}${dir.includes("\\") ? "\\" : "/"}logs`;
+
 /** Today at 3:00 on this computer's clock, the nightly backup's time. */
 export function nightAt(): Date {
   const at = new Date();

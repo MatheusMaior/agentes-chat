@@ -6,8 +6,10 @@ import {
   useMailAction,
   useMailProviders,
   useMailSuggestedAddresses,
+  useWorkspaceApprovalsLevel,
 } from "@agenteschat/client";
 import { LEVELS, type Level } from "@agenteschat/client/lib/access-levels";
+import { asksLine, sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
 import { canTalk, managesAgent } from "@agenteschat/client/lib/audience";
 import { connectRoutineAgents } from "@agenteschat/client/lib/connect-routines";
 import { errorText, knownErrorText } from "@agenteschat/client/lib/errors";
@@ -48,6 +50,7 @@ import {
   Locked,
   Segmented,
   Select,
+  SettingNote,
   useUnsavedInDialog,
 } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -60,9 +63,8 @@ import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { offerTaken, RoutineOfferRow, useRoutineOffer, useStartRoutine } from "@/components/ConnectRoutine";
 import { useConnectHere } from "@/components/connect-here";
 import { FlowTitle } from "@/components/FlowTitle";
-import { LoadingList, useStepText } from "@/components/Loading";
+import { ErrorState, LoadingList, useStepText } from "@/components/Loading";
 import { MailRulesPanel } from "@/components/MailRules";
-import { ForWhom } from "@/components/OwnerScope";
 import { useOrg } from "@/components/org-context";
 import { SocialMark } from "@/components/SocialButtons";
 import { ToolLevelsView, ToolReview, type ToolReviewState } from "@/components/ToolReview";
@@ -153,13 +155,6 @@ export function MailConnectFlow({
       closeLabel={t("common.close")}
       className="cflow"
     >
-      <ol className="cflow__steps" aria-label={t("connectFlow.steps")}>
-        {([0, 1, 2, 3] as const).map((i) => (
-          <li key={i} data-on={i <= flow.step || undefined} aria-current={i === flow.step ? "step" : undefined}>
-            <span className="ac-visually-hidden">{i === 3 ? t("mail.rulesStep") : t(`connectFlow.step.${i}`)}</span>
-          </li>
-        ))}
-      </ol>
       {flow.step === 0 &&
         (flow.connected ? (
           <AddressesStep
@@ -242,42 +237,35 @@ function OAuthStep({ provider, onClose }: { provider: "gmail" | "outlook"; onClo
   );
 }
 
-/** "Para quem" on connecting a mailbox, where the workspace has more than one person: always its person's. */
+/** Whose a mailbox is, where the workspace has more than one person: always the one's who connects it. */
 function MailForWhom() {
   const { t } = useTranslation();
   const { org } = useOrg();
   const members = useDirectory(org.id).members.length;
   if (members <= 1) return null;
-  return (
-    <ForWhom
-      label={t("connectors.personal.forWhom")}
-      value="personal"
-      locked
-      note={t("connectors.personal.mailLocked")}
-      onValueChange={() => {}}
-    />
-  );
+  return <SettingNote icon="lock">{t("connectors.personal.mailLocked")}</SettingNote>;
 }
 
-/** "O que é uma senha de app?": what it is, three steps and the provider's page. */
+/** "O que é uma senha de app?", folded: what it is, three steps and the provider's page. */
 export function AppPasswordHelp({ url, name }: { url: string | null; name: string }) {
   const { t } = useTranslation();
   return (
-    <div className="mail-howto">
-      <b>{t("mail.whatIs")}</b>
-      <span className="small muted">{t("mail.whatIsText")}</span>
-      <ol className="mail-howto__steps small">
-        {(["1", "2", "3"] as const).map((n) => (
-          <li key={n}>{t(`mail.step.${n}`)}</li>
-        ))}
-      </ol>
-      {url && /^https:\/\//.test(url) && (
-        <a className="ac-link small mail-howto__link" href={url} target="_blank" rel="noreferrer noopener">
-          <Icon name="external" size={14} />
-          {t("mail.openPage", { name })}
-        </a>
-      )}
-    </div>
+    <Disclosure summary={t("mail.whatIs")} className="cflow__more">
+      <div className="mail-howto">
+        <span className="small muted">{t("mail.whatIsText")}</span>
+        <ol className="mail-howto__steps small">
+          {(["1", "2", "3"] as const).map((n) => (
+            <li key={n}>{t(`mail.step.${n}`)}</li>
+          ))}
+        </ol>
+        {url && /^https:\/\//.test(url) && (
+          <a className="ac-link small mail-howto__link" href={url} target="_blank" rel="noreferrer noopener">
+            <Icon name="external" size={14} />
+            {t("mail.openPage", { name })}
+          </a>
+        )}
+      </div>
+    </Disclosure>
   );
 }
 
@@ -736,6 +724,7 @@ function WhoStep({
   const qc = useQueryClient();
   const toast = useToast();
   const agents = useAgents(org.id);
+  const approvals = useWorkspaceApprovalsLevel(org.id);
   const list = agents.data ?? [];
   const current = (agentId: string) => fromMailLevel(account.agents.find((a) => a.agentId === agentId)?.level);
   const levelsFor = (a: Agent): Level[] => {
@@ -779,6 +768,8 @@ function WhoStep({
         <DialogBody className="cflow__body">
           {agents.isLoading ? (
             <LoadingList count={3} />
+          ) : agents.isError && !agents.data ? (
+            <ErrorState error={agents.error} onRetry={() => void agents.refetch()} />
           ) : list.length === 0 ? (
             <p className="muted">{t("connectFlow.noAgents")}</p>
           ) : (
@@ -827,8 +818,8 @@ function WhoStep({
             </>
           )}
           <p className="small muted cflow__asks ac-iconline">
-            <Icon name="lock" />
-            {t("connectFlow.asksCount", { count: MAIL_ACTIONS.approval.length })}
+            {sensitiveAsks(approvals) && <Icon name="lock" />}
+            {asksLine(t, t("connectFlow.asksCount", { count: MAIL_ACTIONS.approval.length }), approvals)}
           </p>
           <p className="small muted cflow__text">{t("mail.whoLead")}</p>
           {offersRoutine && <RoutineOfferRow offer={offer} waitsForAccess />}
@@ -955,6 +946,8 @@ function AgentRules({
   const { org } = useOrg();
   const saved = useAgentMail(org.id, agentId);
   if (saved.isLoading) return <LoadingList count={2} />;
+  // Never the default rules in place of its own: saved from there, they would replace them.
+  if (saved.isError && !saved.data) return <ErrorState error={saved.error} onRetry={() => void saved.refetch()} />;
   const mine = saved.data?.find((m) => m.accountId === account.id);
   const shown = policy ?? (mine ? { ...defaultPolicy(), ...mine.policy } : defaultPolicy());
   return (

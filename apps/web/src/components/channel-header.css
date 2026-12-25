@@ -14,13 +14,16 @@
     min-height: var(--chat-head-h);
   }
 }
-/* A channel's or a DM's name and the header's glyphs (`.channel__acts`) are an action line: the glyphs share the
-   name's row while the name keeps one line there, else they go under it as one group. Glyphs beside a name and its
-   line centre on them. */
+/* A DM's name and the header's glyphs (`.channel__acts`) are an action line: the glyphs share the name's row while the
+   name keeps one line there, else they go under it as one group. Glyphs beside a name and its line centre on them. A
+   channel's stay at the row's end, its name giving way. */
 .channel__line {
   flex: 1 1 0%;
   align-items: center;
   column-gap: var(--space-3);
+}
+.channel__line:has(> .channel__head-text) {
+  flex-wrap: nowrap;
 }
 /* The name, and the topic beside it only when it fits whole on the name's row. The name alone sets where the glyphs
    go: the topic never widens the line (`contain`), it takes the room the name leaves, and words that don't fit there
@@ -56,9 +59,20 @@
   text-align: start;
   cursor: pointer;
 }
+/* One line, two on a phone; a longer name is whole in its tip and in the channel's settings. */
 .channel__name-menu > span {
   min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
   overflow-wrap: anywhere;
+}
+/* On one line it is cut where the room ends, not at the last hyphen before it. */
+@media (min-width: 761px) {
+  .channel__name-menu > span {
+    word-break: break-all;
+  }
 }
 .channel__name-menu:hover,
 .channel__name-menu[aria-expanded="true"] {
@@ -98,14 +112,13 @@ html:not([data-pointer]) .channel__name-menu:focus-visible {
   height: 30px;
 }
 /* Its one line decides whether it fits (its size), and on the hidden line it takes the box's width, cut there instead
-   of running past the box's edge: that "…" never shows, only a topic that fits whole does. */
+   of running past the box's edge. */
 .channel__head-text .channel__topic > span {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   line-height: 30px;
   white-space: nowrap;
-  text-overflow: ellipsis;
   color: var(--muted);
 }
 /* The header's glyphs: 32 boxes 8 apart at every width, the last one's ink on the header's padding line. */
@@ -253,12 +266,13 @@ html:not([data-pointer]) .channel__icon.ac-btn:focus-visible {
   .channel__line {
     column-gap: var(--space-2);
   }
-  /* A channel's glyphs stay on the name's first row, as a phone's title bar keeps its buttons: a long name wraps in the
-     room they leave, never sending them to a row of their own under it. On the toggle's middle, as the name's first
-     line is. A DM keeps the action line: its face and name beside its glyphs would be left a letter a line. */
+  /* A channel's glyphs stay on the name's first row, as a phone's title bar keeps its buttons, on the toggle's
+     middle. */
   .channel__line:has(> .channel__head-text) {
-    flex-wrap: nowrap;
     align-items: flex-start;
+  }
+  .channel__name-menu > span {
+    -webkit-line-clamp: 2;
   }
   .channel__line > .channel__head-text + .channel__acts {
     margin-top: calc((var(--control-h-md) - var(--control-h-sm)) / 2);

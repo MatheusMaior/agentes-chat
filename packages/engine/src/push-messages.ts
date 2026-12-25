@@ -9,6 +9,7 @@
  * approved from the notification.
  */
 
+import { serverText } from "@agenteschat/i18n";
 import { type AppLocale, appLocale } from "@agenteschat/i18n/locale";
 import { pushStrings } from "./push/messages";
 
@@ -62,7 +63,10 @@ export interface PushTextInput {
   /** `usage_limit`: what happened (`latest.statusTo`) and the share of the limit used. */
   status?: string | null;
   percent?: number | null;
-  /** `widget_failed`: its coded reason (ADR 0135 §6); `agent_reported` sends the agent's words in `text`. */
+  /**
+   * `widget_failed`: its coded reason (ADR 0135 §6); `agent_reported` sends the agent's words in `text`.
+   * `routine_stalled`: `waiting_ai` when the agent's AI can't run on its computer.
+   */
   reason?: string | null;
   /** The workspace is personal (ADR 0159): the words for one person and their agents, where a team's would differ. */
   personal?: boolean;
@@ -148,6 +152,12 @@ function renderOne(locale: PushLocale, input: PushTextInput): { title: string; b
     case "routine_stalled": {
       // The computer's name (what the person calls it), else the routine's.
       const computer = input.computerIn?.(locale).trim() || text;
+      // The computer is there: the agent's AI can't run on it, in the words Rotinas uses.
+      if (input.reason === "waiting_ai")
+        return out(
+          serverText(locale, "routines.outcome.waitingAi"),
+          [input.routines && input.routines > 1 ? "" : what, computer].filter(Boolean).join(" · ") || s.openBody,
+        );
       if (input.routines && input.routines > 1)
         return out(s.routinesStalledTitle(input.routines), computer ? s.routinesStalledBody(computer) : s.openBody);
       return out(s.routineStalledTitle, computer ? s.routineStalledBody(computer) : what || s.openBody);

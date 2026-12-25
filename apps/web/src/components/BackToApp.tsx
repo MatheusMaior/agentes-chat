@@ -35,7 +35,7 @@ export function useBackToApp(link: string | null) {
 export function OpenAppButton({ link }: { link: string }) {
   const { t } = useTranslation();
   return (
-    <Button asChild size="lg" block>
+    <Button asChild variant="primary" size="lg" block>
       <a href={link}>{t("auth.desktop.openApp")}</a>
     </Button>
   );

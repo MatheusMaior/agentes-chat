@@ -1,8 +1,16 @@
 import { afterEach, expect, test } from "bun:test";
-import { ACCOUNTS_PROTOCOL, channelTopic, SHARED_LOGIN_OFF, SHARED_LOGIN_STARTING } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
+import {
+  ACCOUNTS_PROTOCOL,
+  channelTopic,
+  HELD_TURN_PROTOCOL,
+  machineRpcTopic,
+  SHARED_LOGIN_OFF,
+  SHARED_LOGIN_STARTING,
+} from "@agenteschat/adapters";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   addRunStep,
+  answerQuestion,
   type Brain,
   type BrainEvent,
   type ChannelEvent,
@@ -15,8 +23,10 @@ import {
   createAgent,
   createJobHandlers,
   createMissionEngine,
+  createOutboxPump,
   createRoutine,
   decideApproval,
+  drainJobs,
   drainLocalRuns,
   drainOutbox,
   enqueue,
@@ -34,6 +44,7 @@ import {
   OUTAGE_PARK,
   openAgentDm,
   postPersonMessage,
+  RUN_STALE_MS,
   recoverStaleRuns,
   resumeRunsWaitingForMachine,
   runErrorDetail,
@@ -56,6 +67,7 @@ import {
   timeline,
 } from "./engine-brains-fixtures";
 import { type Fixture, setup } from "./fixtures";
+import { until } from "./stream-fixtures";
 import { ALL_GITHUB_SCOPES, fakeGithub } from "./tool-fixtures";
 
 /**
@@ -696,6 +708,387 @@ test("a computer turn whose server died mid-turn is sent again as cut off, with 
   expect(seen[0]?.trigger).toContain("tem Go aí?");
   expect((await f.db.select().from(schema.agentRuns))[0]?.status).toBe("done");
   expect((await timeline(f)).at(-1)?.body).toBe("Tem Go 1.23.");
+});
+
+/**
+ * A computer brain's run whose worker was replaced mid-turn while the turn runs on there: its beat minutes old, the
+ * dead worker still holding the job, and the token the live turn calls our tools with. `calls`: minutes ago each began
+ * and, answered, ended.
+ */
+async function liveTurnWithNoWorker(
+  fx: Fixture,
+  machineId: string,
+  calls: { id: string; began: number; ended?: number }[],
+  machine: Partial<typeof schema.machines.$inferInsert> = {},
+) {
+  const [run] = await fx.db.select().from(schema.agentRuns);
+  if (!run) throw new Error("no run");
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+  await fx.db
+    .update(schema.machines)
+    .set({ online: true, lastSeenAt: new Date(), protocol: HELD_TURN_PROTOCOL, ...machine })
+    .where(eq(schema.machines.id, machineId));
+  await fx.db
+    .update(schema.agentRuns)
+    .set({
+      status: "running",
+      brain: "claude_code",
+      brainSessionId: Bun.randomUUIDv7(),
+      startedAt: ago(12),
+      heartbeatAt: ago(10),
+      transcript: { system: [], messages: [], postedUpTo: 0, postedCount: 0, deltaSeq: 0, turnPrompt: "the request" },
+    })
+    .where(eq(schema.agentRuns.id, run.id));
+  const token = await issueRunToolToken(fx.db, {
+    orgId: run.orgId,
+    agentId: run.agentId,
+    machineId,
+    runId: run.id,
+  });
+  for (const c of calls) {
+    await addRunStep(fx.db, run, "tool_call", { toolUseId: c.id, name: "run_code", input: {} });
+    if (c.ended !== undefined)
+      await addRunStep(fx.db, run, "tool_result", { toolUseId: c.id, name: "run_code", isError: false, content: "ok" });
+    const at = async (kind: "tool_call" | "tool_result", minutes: number) =>
+      fx.db
+        .update(schema.agentRunSteps)
+        .set({ createdAt: ago(minutes) })
+        .where(
+          and(
+            eq(schema.agentRunSteps.runId, run.id),
+            eq(schema.agentRunSteps.kind, kind),
+            sql`${schema.agentRunSteps.data}->>'toolUseId' = ${c.id}`,
+          ),
+        );
+    await at("tool_call", c.began);
+    if (c.ended !== undefined) await at("tool_result", c.ended);
+  }
+  await fx.db
+    .update(schema.outbox)
+    .set({ status: "processing", lockedUntil: new Date(Date.now() + 600_000), lockedBy: "dead" })
+    .where(eq(schema.outbox.kind, "agent_run.execute"));
+  return { run, token };
+}
+
+test("a live turn with a tool open longer than the sweep waits is taken over by the next worker, never ended", async () => {
+  f = await setup();
+  const machineId = await computerAgent(f);
+  let tokenHeld: boolean | undefined;
+  let live = "";
+  const { brain, seen } = scriptedComputerBrain(async function* () {
+    // The turn that never stopped goes on calling our tools with the token it began with.
+    tokenHeld = (await verifyRunToolToken(f.db, machineId, live)).ok;
+    yield { type: "done", text: "Build pronto." };
+  });
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  await post(f, "@dev roda o build");
+  const { run, token } = await liveTurnWithNoWorker(f, machineId, [{ id: "c-1", began: RUN_STALE_MS / 60_000 + 3 }]);
+  live = token;
+
+  const swept = await recoverStaleRuns({ db: f.db, pubsub: f.pubsub });
+  expect(swept).toMatchObject({ resumed: [run.id], failed: [] });
+  await drainOutbox(f.db, handlers);
+  expect(seen).toHaveLength(1);
+  expect(seen[0]?.reattach).toBe(true);
+  expect(tokenHeld).toBe(true);
+  const [row] = await f.db.select().from(schema.agentRuns);
+  expect(row?.status).toBe("done");
+  expect(row?.transcript).not.toHaveProperty("reattach");
+  expect(row?.transcript).not.toHaveProperty("interruptedTurn");
+  expect((await timeline(f)).at(-1)?.body).toBe("Build pronto.");
+});
+
+test("a live turn is taken over between its calls and with one just begun, its tokens kept", async () => {
+  for (const calls of [
+    [{ id: "c-1", began: 5, ended: 3 }],
+    // Always a call open at the sweep: it never waited for a gap.
+    [
+      { id: "c-1", began: 5, ended: 1 },
+      { id: "c-2", began: 0.5 },
+    ],
+  ]) {
+    f = await setup();
+    const machineId = await computerAgent(f);
+    const { brain, seen } = scriptedComputerBrain(() => [{ type: "done", text: "Pronto." }]);
+    const handlers = createJobHandlers({
+      ...f.jobDeps,
+      brains: { claude_code: () => brain },
+      machines: { status: async (id) => statusOf(id) },
+    });
+    await post(f, "@dev roda os testes");
+    const { run, token } = await liveTurnWithNoWorker(f, machineId, calls);
+    expect((await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).resumed).toEqual([run.id]);
+    expect((await verifyRunToolToken(f.db, machineId, token)).ok).toBe(true);
+    await drainOutbox(f.db, handlers);
+    expect(seen.map((t) => t.reattach)).toEqual([true]);
+    expect((await f.db.select().from(schema.agentRuns))[0]?.status).toBe("done");
+    await f.close();
+  }
+  f = await setup();
+});
+
+test("a worker replaced again and again takes the same live turn over each time, past what a cut turn may resume", async () => {
+  f = await setup();
+  const machineId = await computerAgent(f);
+  await post(f, "@dev roda o build");
+  const { run, token } = await liveTurnWithNoWorker(f, machineId, [{ id: "c-1", began: 9 }]);
+  for (let n = 0; n < 4; n++) {
+    expect(await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).toMatchObject({ resumed: [run.id], failed: [] });
+    // That worker died too, before the turn ended.
+    await f.db
+      .update(schema.agentRuns)
+      .set({ heartbeatAt: new Date(Date.now() - 5 * 60_000) })
+      .where(eq(schema.agentRuns.id, run.id));
+    await f.db
+      .update(schema.outbox)
+      .set({ status: "processing", lockedUntil: new Date(Date.now() + 600_000), lockedBy: "dead" })
+      .where(and(eq(schema.outbox.kind, "agent_run.execute"), eq(schema.outbox.status, "pending")));
+  }
+  expect((await verifyRunToolToken(f.db, machineId, token)).ok).toBe(true);
+});
+
+test("a turn its computer no longer runs goes by the rules of a cut one on the next sweep, and isn't asked again", async () => {
+  for (const [calls, ends] of [
+    [[{ id: "c-1", began: 5, ended: 4 }], "done"],
+    [[{ id: "c-1", began: 5 }], "failed"],
+  ] as const) {
+    f = await setup();
+    const machineId = await computerAgent(f);
+    const { brain, seen } = scriptedComputerBrain((_, turn) =>
+      turn.reattach
+        ? [{ type: "error", code: "turn_gone", message: "The turn stopped on the computer.", retryable: false }]
+        : [{ type: "done", text: "Refeito." }],
+    );
+    const handlers = createJobHandlers({
+      ...f.jobDeps,
+      brains: { claude_code: () => brain },
+      machines: { status: async (id) => statusOf(id) },
+    });
+    await post(f, "@dev roda o build");
+    const { run, token } = await liveTurnWithNoWorker(f, machineId, [...calls]);
+    expect((await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).resumed).toEqual([run.id]);
+    await drainOutbox(f.db, handlers);
+    let [row] = await f.db.select().from(schema.agentRuns);
+    expect(row?.status).toBe("running");
+    expect(row?.transcript).not.toHaveProperty("reattach");
+
+    const swept = await recoverStaleRuns({ db: f.db, pubsub: f.pubsub });
+    expect(swept).toMatchObject(
+      ends === "done" ? { resumed: [run.id], failed: [] } : { resumed: [], failed: [run.id] },
+    );
+    expect((await verifyRunToolToken(f.db, machineId, token)).ok).toBe(false);
+    await drainOutbox(f.db, handlers);
+    [row] = await f.db.select().from(schema.agentRuns);
+    expect(row?.status).toBe(ends);
+    if (ends === "done") {
+      expect(seen[1]?.reattach).toBeUndefined();
+      expect(seen[1]?.trigger).toContain("cut off because the server restarted");
+      expect(seen[1]?.trigger).toContain("the request");
+    } else expect(seen).toHaveLength(1);
+    await f.close();
+  }
+  f = await setup();
+});
+
+/**
+ * A computer brain's turn with a tool open when its server stops politely (a release): the brain leaves it running
+ * there (`turn_left`). `then`: what the next worker's ask for it gets. Returns after that stop, the job handed back.
+ */
+async function leftByAStoppingServer(fx: Fixture, then: BrainEvent[], after: BrainEvent[] = []) {
+  const machineId = await computerAgent(fx);
+  await fx.db
+    .update(schema.machines)
+    .set({ online: true, lastSeenAt: new Date(), protocol: HELD_TURN_PROTOCOL, connectedReplica: "web" })
+    .where(eq(schema.machines.id, machineId));
+  let token = "";
+  const { brain, seen } = scriptedComputerBrain(async function* (n, turn) {
+    if (n > 0) return yield* n === 1 ? then : after;
+    token = await issueRunToolToken(fx.db, {
+      orgId: turn.orgId,
+      agentId: turn.agentId,
+      machineId,
+      runId: turn.runId,
+    });
+    yield { type: "tool_call", id: "c-1", name: "run_code", input: { code: "make" } };
+    void drainLocalRuns(0, { graceMs: 0 });
+    yield { type: "error", code: "turn_left", message: "The turn goes on on the computer.", retryable: true };
+  });
+  const handlers = createJobHandlers({
+    ...fx.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  await post(fx, "@dev roda o build");
+  await drainOutbox(fx.db, handlers, { maxBatches: 1 });
+  const [run] = await fx.db.select().from(schema.agentRuns);
+  if (!run) throw new Error("no run");
+  // As the bridge records a call its turn still waits on.
+  await addRunStep(fx.db, run, "tool_call", { toolUseId: "c-1", name: "run_code", input: { code: "make" } });
+  await fx.db
+    .update(schema.agentRunSteps)
+    .set({ createdAt: new Date(Date.now() - 5 * 60_000) })
+    .where(and(eq(schema.agentRunSteps.runId, run.id), eq(schema.agentRunSteps.kind, "tool_call")));
+  return { run, machineId, token, seen, handlers };
+}
+
+test("a server stopping politely hands its computer turn back to be taken over: one turn, its tokens kept", async () => {
+  f = await setup();
+  const { run, machineId, token, seen, handlers } = await leftByAStoppingServer(f, [
+    { type: "done", text: "Build pronto." },
+  ]);
+  expect(run.status).toBe("running");
+  expect(run.transcript).toMatchObject({ reattach: { machineId, handedBack: true } });
+  expect((await verifyRunToolToken(f.db, machineId, token)).ok).toBe(true);
+  const jobs = (await f.db.select().from(schema.outbox)).filter((j) => j.kind === "agent_run.execute");
+  expect(jobs).toMatchObject([{ status: "pending" }]);
+
+  // The next worker's first claim, with no sweep in between.
+  await drainOutbox(f.db, handlers);
+  expect(seen.map((t) => t.reattach)).toEqual([undefined, true]);
+  const [row] = await f.db.select().from(schema.agentRuns);
+  expect(row?.status).toBe("done");
+  expect(row?.transcript).not.toHaveProperty("reattach");
+  expect((await timeline(f)).at(-1)?.body).toBe("Build pronto.");
+});
+
+test("a turn handed back by a stopping server and gone from its computer is sent again, told of the call left open", async () => {
+  f = await setup();
+  const { run, machineId, token, seen, handlers } = await leftByAStoppingServer(
+    f,
+    [{ type: "error", code: "turn_gone", message: "The turn stopped on the computer.", retryable: false }],
+    [{ type: "done", text: "Refeito." }],
+  );
+  await drainOutbox(f.db, handlers);
+  expect(seen.map((t) => t.reattach)).toEqual([undefined, true]);
+  // The very next sweep, not one a stale beat later.
+  expect(await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).toMatchObject({ resumed: [run.id], failed: [] });
+  expect((await verifyRunToolToken(f.db, machineId, token)).ok).toBe(false);
+  await drainOutbox(f.db, handlers);
+  expect(seen).toHaveLength(3);
+  expect(seen[2]?.reattach).toBeUndefined();
+  expect(seen[2]?.trigger).toContain("cut off because the server restarted");
+  expect(seen[2]?.trigger).toMatch(/with no result recorded: [^\n]*run_code/);
+  expect((await f.db.select().from(schema.agentRuns))[0]?.status).toBe("done");
+});
+
+test("a stopping worker ends only once the turns it left on their computers are back in the queue", async () => {
+  f = await setup();
+  await computerAgent(f);
+  const { brain, seen } = scriptedComputerBrain(async function* (_n, _turn, io) {
+    yield { type: "tool_started", id: "b-1", name: "Bash", input: { command: "sleep 600" } };
+    await new Promise<void>((r) => io.signal.addEventListener("abort", () => r(), { once: true }));
+    yield { type: "error", code: "turn_left", message: "The turn goes on on the computer.", retryable: true };
+  });
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  const pump = createOutboxPump(f.db, handlers, { workerId: "old" });
+  await post(f, "@dev roda o build");
+  await until(async () => {
+    await pump.pump();
+    return seen.length === 1;
+  });
+  // The database answers over a network: a run lets go here well before its job is written back.
+  const { $client: client } = f.db as unknown as { $client: { query(...args: unknown[]): Promise<unknown> } };
+  const query = client.query.bind(client);
+  client.query = async (...args) => {
+    await Bun.sleep(15);
+    return query(...args);
+  };
+  await drainJobs(f.db, pump, "old", drainLocalRuns(0));
+  client.query = query;
+  const jobs = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "agent_run.execute"));
+  expect(jobs.map((job) => job.status)).toEqual(["pending"]);
+  expect(pump.runs()).toEqual([]);
+  await pump.idle();
+});
+
+test("a turn a stopping server did end on its computer goes again as a cut one: what ran, and each call left open", async () => {
+  f = await setup();
+  await computerAgent(f);
+  const { brain, seen } = scriptedComputerBrain(async function* (n, turn) {
+    if (n === 2) return yield { type: "done", text: "Pronto." };
+    if (n === 1) {
+      void drainLocalRuns(0, { graceMs: 0 });
+      return yield { type: "error", code: "canceled", message: "The turn was canceled." };
+    }
+    const run = { id: turn.runId, orgId: turn.orgId };
+    await addRunStep(f.db, run, "tool_call", { toolUseId: "c-1", name: "check_env", input: {} });
+    const ok = { toolUseId: "c-1", name: "check_env", isError: false, content: "go 1.23" };
+    await addRunStep(f.db, run, "tool_result", ok);
+    await addRunStep(f.db, run, "tool_call", { toolUseId: "c-2", name: "run_code", input: { code: "make" } });
+    yield { type: "tool_started", id: "b-1", name: "Bash", input: { command: "sleep 600" } };
+    // A runner that can't hand a turn over: the stop's cancel ended it there.
+    void drainLocalRuns(0, { graceMs: 0 });
+    yield { type: "error", code: "canceled", message: "The turn was canceled." };
+  });
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  await post(f, "@dev roda o build");
+  for (let i = 0; i < 3; i++) await drainOutbox(f.db, handlers, { maxBatches: 1 });
+  expect(seen).toHaveLength(3);
+  const again = seen[1]?.trigger ?? "";
+  expect(again).toContain("cut off because the server restarted");
+  expect(again).toContain("do not repeat: check_env.");
+  expect(again).toContain("roda o build");
+  expect(again).toContain("with no result recorded: run_code, Bash.");
+  // Cut again before it did anything: told the same, once.
+  expect(seen[2]?.trigger).toBe(again);
+  expect((await f.db.select().from(schema.agentRuns))[0]?.status).toBe("done");
+});
+
+test("stopped by a person between the two workers, the turn left on the computer is canceled there", async () => {
+  f = await setup();
+  const { run, machineId } = await leftByAStoppingServer(f, []);
+  const [rpc] = await f.db
+    .insert(schema.machineRpc)
+    .values({
+      orgId: run.orgId,
+      machineId,
+      request: { op: "brain.turn", runId: run.id },
+      status: "running",
+    })
+    .returning();
+  const told: unknown[] = [];
+  f.pubsub.subscribe(machineRpcTopic("web"), (e) => told.push(e));
+  await cancelRun({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, run.id);
+  await until(() => told.length > 0);
+  expect(told).toEqual([{ type: "machine.rpc.cancel", rpcId: rpc?.id }]);
+});
+
+test("a computer just gone keeps its turn from the sweep while it may still hold it; one long gone doesn't", async () => {
+  f = await setup();
+  const machineId = await computerAgent(f);
+  await post(f, "@dev roda o build");
+  const { run } = await liveTurnWithNoWorker(f, machineId, [{ id: "c-1", began: 5 }], {
+    online: false,
+    lastSeenAt: new Date(Date.now() - 30_000),
+  });
+  expect(await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).toMatchObject({ resumed: [], failed: [] });
+  await f.db
+    .update(schema.machines)
+    .set({ lastSeenAt: new Date(Date.now() - 10 * 60_000) })
+    .where(eq(schema.machines.id, machineId));
+  expect(await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).toMatchObject({ resumed: [], failed: [run.id] });
+});
+
+test("an older runner, which can't hand a turn over, keeps the rules it had", async () => {
+  f = await setup();
+  const machineId = await computerAgent(f);
+  await post(f, "@dev roda o build");
+  const { run } = await liveTurnWithNoWorker(f, machineId, [{ id: "c-1", began: 5 }], {
+    protocol: HELD_TURN_PROTOCOL - 1,
+  });
+  expect(await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).toMatchObject({ resumed: [], failed: [run.id] });
 });
 
 test("a computer turn cut by a crash while it answered a decision is sent again with that decision, not the request", async () => {
@@ -2500,4 +2893,116 @@ test("two gated bridged calls in one turn both wait; a gated call for a run that
   const [third] = await f.db.select().from(schema.approvals).where(eq(schema.approvals.toolUseId, "m-3"));
   expect(third?.status).toBe("canceled");
   expect(gh.executed).toEqual([]);
+});
+
+/** A run whose first turn made `reads` calls that ran (`note_0`…) and then paused for a person: nobody decided yet. */
+async function pausedTurn(pause: "approval" | "question", reads = 1) {
+  const tools: ToolSource = {
+    name: "desk",
+    tools: async () => [
+      ...Array.from({ length: reads }, (_, i) => ({
+        name: `note_${i}`,
+        description: "Writes a note",
+        scope: "",
+        inputSchema: { type: "object", properties: {} },
+        execute: async () => ({ content: `note ${i} written` }),
+      })),
+      {
+        name: "send_report",
+        description: "Sends the report",
+        scope: "",
+        sensitive: true,
+        inputSchema: { type: "object", properties: {} },
+        describe: () => ({ title: "Send the report" }),
+        execute: async () => ({ content: "report sent" }),
+      },
+    ],
+  };
+  f = await setup({ toolSources: [tools], askUser: true });
+  const machineId = await computerAgent(f);
+  const why = "The report goes out to the whole team, so a person says yes first.";
+  const { brain, seen } = scriptedComputerBrain(async function* (n, turn) {
+    if (n === 0) {
+      const id = { orgId: turn.orgId, agentId: turn.agentId, runId: turn.runId, machineId };
+      for (let i = 0; i < reads; i++)
+        await executeToolForRun(f.jobDeps, id, { id: `n-${i}`, name: `note_${i}`, input: {} });
+      await executeToolForRun(
+        f.jobDeps,
+        id,
+        pause === "approval"
+          ? { id: "p-1", name: "send_report", input: { why } }
+          : { id: "p-1", name: "ask_user", input: { why, question: "Which day?", choices: ["Monday", "Friday"] } },
+      );
+    }
+    yield { type: "done", text: n === 0 ? "" : "Pronto." };
+  });
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  await post(f, "@dev write the notes and send the report");
+  await drainOutbox(f.db, handlers);
+  const run = async () => {
+    const [row] = await f.db.select().from(schema.agentRuns);
+    if (!row) throw new Error("no run");
+    return row;
+  };
+  expect((await run()).status).toBe(pause === "approval" ? "waiting_approval" : "waiting_input");
+  const decide = async () => {
+    if (pause === "approval") {
+      const [asked] = await f.db.select().from(schema.approvals);
+      await decideApproval(f.jobDeps, f.owner.id, f.org.id, asked?.id ?? "", { decision: "approve" });
+    } else {
+      const [asked] = await f.db.select().from(schema.agentQuestions);
+      await answerQuestion(f.jobDeps, f.owner.id, f.org.id, asked?.id ?? "", { choice: "Friday" });
+    }
+  };
+  /** The worker that took the run died without a word, and the next sweep finds it. */
+  const workerDies = async () => {
+    await f.db
+      .update(schema.outbox)
+      .set({ status: "processing", lockedBy: "dead", lockedUntil: new Date(Date.now() + 600_000) })
+      .where(eq(schema.outbox.status, "pending"));
+    const beat = new Date(Date.now() - 2 * RUN_STALE_MS);
+    await f.db.update(schema.agentRuns).set({ status: "running", heartbeatAt: beat, finishedAt: null });
+    expect((await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).resumed.length).toBe(1);
+  };
+  const executed = async () =>
+    ((await run()).transcript as { interruptedTurn?: { executed: string[] } } | null)?.interruptedTurn?.executed;
+  return { seen, handlers, decide, workerDies, executed };
+}
+
+for (const pause of ["approval", "question"] as const)
+  test(`a restart after a turn paused for a person (${pause}): the agent reads what that turn already did`, async () => {
+    const { seen, handlers, decide, workerDies } = await pausedTurn(pause);
+    await decide();
+    await workerDies();
+    await drainOutbox(f.db, handlers);
+    expect(seen.length).toBe(2);
+    const again = seen[1]?.trigger ?? "";
+    expect(again).toContain("write the notes and send the report");
+    expect(again).toContain("do not repeat: note_0.");
+    expect(again).toContain("- note_0: note 0 written");
+    expect(again).toContain(pause === "approval" ? "report sent" : "Friday");
+  });
+
+test("a restart after the turn that followed the pause ended: neither turn's work counts as the cut one's", async () => {
+  const { seen, handlers, decide, workerDies, executed } = await pausedTurn("approval");
+  await decide();
+  await drainOutbox(f.db, handlers);
+  expect(seen.length).toBe(2);
+  await workerDies();
+  expect(await executed()).toEqual([]);
+});
+
+test("a long turn before the pause: the resumed one reads its latest results, and the name of every call", async () => {
+  const { seen, handlers, decide, workerDies } = await pausedTurn("question", 10);
+  await decide();
+  await workerDies();
+  await drainOutbox(f.db, handlers);
+  const again = seen[1]?.trigger ?? "";
+  expect(again).toContain("note_0, note_1,");
+  expect(again).toContain("- note_9: note 9 written");
+  expect(again).not.toContain("- note_0: note 0 written");
 });

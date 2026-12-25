@@ -137,8 +137,7 @@ function AgentMediaRow({ agent }: { agent: Agent }) {
       title={
         // Face, name and role on one line, as the agents' lists show them: under the face the role hung off its edge.
         <>
-          {agent.name}
-          {agent.role && <span className="muted"> · {agent.role}</span>}
+          {agent.name} {agent.role && <span className="ac-mediarow__meta">{agent.role}</span>}
         </>
       }
     >

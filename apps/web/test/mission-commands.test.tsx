@@ -10,6 +10,7 @@ import { commandApprovalOptions } from "@/components/missions/MissionBits";
 import { AutoApprovedLine, groupAutoApproved } from "@/components/missions/MissionCards";
 import { BlockedCommands, MissionCommandCard, ruleText } from "@/components/missions/MissionCommandCard";
 import { createI18n } from "@/i18n";
+import { openMenu } from "./catalog";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { renderPage, screen, settle } from "./render";
 
@@ -70,13 +71,13 @@ describe("command approvals", () => {
     // A card in the message cards' one frame (their width, corners and face), not words loose under the message.
     expect(card.classList.contains("ac-msgcard")).toBe(true);
     expect(card.textContent).toContain("swift build -c release");
-    // What it covers is the button's tip: no line of its own under the buttons.
+    // What it covers is under its choice in the ⋯: no line of its own under the buttons.
     expect(card.textContent).not.toContain("Aprovar sempre libera");
-    expect(
-      within(card).getByRole("button", { name: "Aprovar sempre nesta missão" }).getAttribute("aria-description"),
-    ).toContain("Aprovar sempre libera swift build …");
-    expect(within(card).getByRole("button", { name: "Recusar" })).toBeTruthy();
-    await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Aprovar sempre nesta missão" })));
+    const always = within(await openMenu("Mais opções", card)).getByRole("menuitem", {
+      name: /^Aprovar sempre nesta missão/,
+    });
+    expect(always.textContent).toContain("Aprovar sempre libera swift build …");
+    await act(async () => fireEvent.click(always));
     await settle(6);
     expect(decided).toEqual(["always"]);
     expect(card.textContent).toContain("Liberado nesta missão");
@@ -101,12 +102,11 @@ describe("command approvals", () => {
     await settle(6);
     const card = screen().getByRole("region", { name: "Claude Code pede para rodar um comando" });
     expect(card.textContent).not.toContain("com quaisquer argumentos");
-    expect(
-      within(card).getByRole("button", { name: "Aprovar sempre para este agente" }).getAttribute("aria-description"),
-    ).toContain("libera gh issue create com quaisquer argumentos");
-    await act(async () =>
-      fireEvent.click(within(card).getByRole("button", { name: "Aprovar sempre para este agente" })),
-    );
+    const always = within(await openMenu("Mais opções", card)).getByRole("menuitem", {
+      name: /^Aprovar sempre para este agente/,
+    });
+    expect(always.textContent).toContain("libera gh issue create com quaisquer argumentos");
+    await act(async () => fireEvent.click(always));
     await settle(6);
     expect(decided).toEqual(["agent"]);
     expect(card.textContent).toContain("Liberado para este agente");
@@ -266,9 +266,9 @@ describe("command approvals", () => {
 
   test("Autonomia: the three options, from asking the most to asking nothing, in plain words", () => {
     expect(commandApprovalOptions(createI18n("pt-BR").t).map((o) => o.label)).toEqual([
-      "Pergunta sempre",
-      "Só o que é arriscado",
-      "Não pergunta",
+      "Sempre perguntar",
+      "Só o arriscado",
+      "Nunca perguntar",
     ]);
     expect(commandApprovalOptions(createI18n("en").t).map((o) => o.value)).toEqual([
       "always",

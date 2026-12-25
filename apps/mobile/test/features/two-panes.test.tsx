@@ -4,7 +4,7 @@ import { asked, field, ORG_ID, phone, press, pressable, seedState, show, type, w
 const { MeScreen } = await import("../../src/features/me/MeScreen");
 const { meSplit } = await import("../../src/features/me/split");
 const { StatusScreen } = await import("../../src/features/status/StatusScreen");
-const { default: SettingsRoute } = await import("../../app/(app)/(main,sheet)/settings/index");
+const { default: SettingsRoute } = await import("../../app/(app)/(main)/settings/index");
 
 const WIDE = 1100;
 

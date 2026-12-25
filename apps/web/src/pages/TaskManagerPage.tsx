@@ -54,7 +54,7 @@ import {
   Tip,
 } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
-import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, Fragment, type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -99,8 +99,10 @@ import "./task-manager.css";
  * an agent's card chosen gives the toolbar "Ver passos" and "Parar tarefa" / "Parar tudo de Dev".
  */
 
-/** The stop in a row's ⋯: its words, and, for one that asks first, its card under the ⋯ (`StopAllConfirm`). */
-type RowStop = { label: string; onSelect: () => void; confirm?: (trigger: ReactNode) => ReactNode };
+/** The stop in a row's ⋯. */
+type RowStop = { label: string; onSelect: () => void };
+/** A stop that asks first (`StopAllConfirm`). `told`: it goes on to the agents these ones asked. */
+type StopAsk = { agentId: string; runIds: string[]; helpers?: number; told: boolean };
 
 /**
  * `agent`: that agent's card chosen as the page opens (`?agent=`, from its tasks' panel in a DM); `task`: that task's
@@ -136,7 +138,7 @@ export function TaskManagerPage({
   const [shut, setShut] = useState<ReadonlySet<string>>(() => new Set());
   const [endedOpen, setEndedOpen] = useState(false);
   // Which "Parar tudo" confirmation is open: the toolbar's, or an agent row's (`row:<id>`).
-  const [confirm, setConfirm] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<StopAsk | null>(null);
   // The task whose steps are open in the panel ("Ver passos"); it stays open after the task ends.
   const [panel, setPanel] = useState<string | null>(openRun ?? null);
   useEffect(() => {
@@ -171,6 +173,8 @@ export function TaskManagerPage({
   const shown = all.filter(matches);
   const grouped = groupTasks(shown, stopping);
   const summary = agentSummary(all);
+  // What waits on the viewer is one of the causes, with its way out: the header only says it when it didn't fit there.
+  const unsaid = summary.waiting > 0 && !causes.some((cause) => cause.kind === "person");
   const hidden = view.data?.hidden;
 
   // The cards: who has tasks, in the table's order, then who worked in the last hour; the chosen one stays.
@@ -211,18 +215,8 @@ export function TaskManagerPage({
     });
   const stopOne = (task: ManagedTask) => stop([task.runId]);
   /** The stop of a task that asked other agents: it and they, after a confirmation. */
-  const stopChain = (task: ManagedTask, trigger: ReactNode, anchor = false) => (
-    <StopAllConfirm
-      anchor={anchor}
-      agentId={task.agentId}
-      runIds={[task.runId]}
-      helpers={task.helpers}
-      open={confirm === `chain:${task.runId}`}
-      onOpenChange={(open) => setConfirm(open ? `chain:${task.runId}` : null)}
-      onStop={(runIds, reason) => stop(runIds, reason, true)}
-      trigger={trigger}
-    />
-  );
+  const stopChain = (task: ManagedTask) =>
+    setConfirm({ agentId: task.agentId, runIds: [task.runId], helpers: task.helpers, told: true });
 
   const row = (task: ManagedTask, look: "grouped" | "flat" | "agent") => (
     <TaskRow
@@ -238,8 +232,7 @@ export function TaskManagerPage({
         task.helpers
           ? {
               label: t("taskManager.actions.stopAll"),
-              onSelect: () => setConfirm(`chain:${task.runId}`),
-              confirm: (trigger) => stopChain(task, trigger, true),
+              onSelect: () => stopChain(task),
             }
           : null
       }
@@ -259,13 +252,10 @@ export function TaskManagerPage({
   const barHelpers = helpersOf(all.filter((task) => barRunIds.includes(task.runId)));
   const stopTool =
     selTask?.canStop && !stopping.has(selTask.runId) && selTask.helpers ? (
-      stopChain(
-        selTask,
-        <Button size="sm" variant="ghost">
-          <PixelStop size={12} />
-          {t("taskManager.actions.stopAll")}
-        </Button>,
-      )
+      <Button size="sm" variant="ghost" onClick={() => stopChain(selTask)}>
+        <PixelStop size={12} />
+        {t("taskManager.actions.stopAll")}
+      </Button>
     ) : selTask?.canStop ? (
       // While its stop is on the way, the same button waits in place.
       <Button size="sm" variant="ghost" loading={stopping.has(selTask.runId)} onClick={() => stopOne(selTask)}>
@@ -273,20 +263,15 @@ export function TaskManagerPage({
         {t(selTask.helpers ? "taskManager.actions.stopAll" : "taskManager.actions.stopTask")}
       </Button>
     ) : !selTask && card && barRunIds.length > 0 ? (
-      <StopAllConfirm
-        agentId={card}
-        runIds={barRunIds}
-        helpers={barHelpers}
-        open={confirm === "bar"}
-        onOpenChange={(open) => setConfirm(open ? "bar" : null)}
-        onStop={(runIds, reason) => stop(runIds, reason, barHelpers > 0)}
-        trigger={
-          <Button size="sm" variant="ghost" wrap>
-            <PixelStop size={12} />
-            {t("taskManager.actions.stopAllOf", { name: nameOf(card) })}
-          </Button>
-        }
-      />
+      <Button
+        size="sm"
+        variant="ghost"
+        wrap
+        onClick={() => setConfirm({ agentId: card, runIds: barRunIds, helpers: barHelpers, told: barHelpers > 0 })}
+      >
+        <PixelStop size={12} />
+        {t("taskManager.actions.stopAllOf", { name: nameOf(card) })}
+      </Button>
     ) : null;
 
   const endedShown = (e: EndedTask) =>
@@ -367,21 +352,21 @@ export function TaskManagerPage({
         <PageHeader
           title={t("taskManager.title")}
           count={
-            (working > 0 || summary.waiting > 0) && (
-              <span className="tm-sum">
+            (working > 0 || unsaid) && (
+              <>
                 {working > 0 && (
-                  <span className="tm-sum__item">
+                  <span className="tm-sum">
                     <PixelSpinner size={14} />
                     {t("taskManager.working", { count: working })}
                   </span>
                 )}
-                {summary.waiting > 0 && (
-                  <span className="tm-sum__item tm-sum__item--wait">
+                {unsaid && (
+                  <span className="tm-sum tm-sum--wait">
                     <WaitMark />
                     {t("taskManager.waiting", { count: summary.waiting })}
                   </span>
                 )}
-              </span>
+              </>
             )
           }
           actions={
@@ -506,19 +491,13 @@ export function TaskManagerPage({
                             g.stoppable.length > 0
                               ? {
                                   label: t("taskManager.actions.stopAllOf", { name: nameOf(g.agentId) }),
-                                  onSelect: () => setConfirm(`row:${g.agentId}`),
-                                  confirm: (trigger) => (
-                                    <StopAllConfirm
-                                      anchor
-                                      agentId={g.agentId}
-                                      runIds={g.stoppable}
-                                      helpers={g.helpers}
-                                      open={confirm === `row:${g.agentId}`}
-                                      onOpenChange={(open) => setConfirm(open ? `row:${g.agentId}` : null)}
-                                      onStop={(runIds, reason) => stop(runIds, reason, g.helpers > 0)}
-                                      trigger={trigger}
-                                    />
-                                  ),
+                                  onSelect: () =>
+                                    setConfirm({
+                                      agentId: g.agentId,
+                                      runIds: g.stoppable,
+                                      helpers: g.helpers,
+                                      told: g.helpers > 0,
+                                    }),
                                 }
                               : null
                           }
@@ -546,18 +525,7 @@ export function TaskManagerPage({
                             g.stoppable.length > 0
                               ? {
                                   label: t("taskManager.actions.stopAllOf", { name: nameOf(g.agentId) }),
-                                  onSelect: () => setConfirm(`by:${g.agentId}`),
-                                  confirm: (trigger) => (
-                                    <StopAllConfirm
-                                      anchor
-                                      agentId={g.agentId}
-                                      runIds={g.stoppable}
-                                      open={confirm === `by:${g.agentId}`}
-                                      onOpenChange={(open) => setConfirm(open ? `by:${g.agentId}` : null)}
-                                      onStop={(runIds, reason) => stop(runIds, reason, true)}
-                                      trigger={trigger}
-                                    />
-                                  ),
+                                  onSelect: () => setConfirm({ agentId: g.agentId, runIds: g.stoppable, told: true }),
                                 }
                               : null
                           }
@@ -614,6 +582,13 @@ export function TaskManagerPage({
             />,
             document.querySelector(".shell") ?? document.body,
           )}
+        {confirm && (
+          <StopAllConfirm
+            {...confirm}
+            onClose={() => setConfirm(null)}
+            onStop={(reason) => stop(confirm.runIds, reason, confirm.told)}
+          />
+        )}
         {queueOf && (
           <QueueDialog
             machineId={queueOf}
@@ -834,6 +809,12 @@ function TaskRow({
         <RowName
           title={title}
           sub={sub}
+          state={
+            <>
+              {look === "flat" && <TaskMark task={task} besideFace />}
+              {status(task, stopping)[0]}
+            </>
+          }
           tip={[sub, ...status(task, stopping)].filter(Boolean)}
           aria-pressed={selected}
           onClick={onSelect}
@@ -841,8 +822,6 @@ function TaskRow({
       </span>
       <span className="tm-cell tm-cell--state">
         <TaskStateChip task={task} stopping={stopping} line />
-        {/* Its face leads the row: with no room for the columns, how it stands is this mark (at work, the face). */}
-        {look === "flat" && <TaskMark task={task} besideFace />}
       </span>
       <span className="tm-cell tm-cell--use">
         <UsingNow task={task} line />
@@ -873,40 +852,20 @@ function TaskRow({
 
 /**
  * A row's ⋯: its actions as a menu, named for screen readers by the row (`label`), its stop last in the danger tint.
- * A stop that asks first opens its card under the ⋯ once the menu has closed, so the focus lands in the card.
  */
 function RowMenu({ label, stop, children }: { label: string; stop?: RowStop | null; children?: ReactNode }) {
   const { t } = useTranslation();
-  const after = useRef<(() => void) | null>(null);
   const more = t("taskManager.actions.more");
-  const menu = (
-    <MoreMenu
-      label={`${more}: ${label}`}
-      title={more}
-      onClosed={() => {
-        after.current?.();
-        after.current = null;
-      }}
-    >
+  return (
+    <MoreMenu label={`${more}: ${label}`} title={more}>
       {children}
       {stop && (
-        <MenuItem
-          icon="stop"
-          danger
-          onSelect={
-            stop.confirm
-              ? () => {
-                  after.current = stop.onSelect;
-                }
-              : stop.onSelect
-          }
-        >
+        <MenuItem icon="stop" danger onSelect={stop.onSelect}>
           {stop.label}
         </MenuItem>
       )}
     </MoreMenu>
   );
-  return stop?.confirm ? stop.confirm(menu) : menu;
 }
 
 /** "Tempo": the task's time (`taskTime`), warming as its work goes on; a wait never warms, it isn't stuck. */
@@ -981,6 +940,12 @@ function AgentRow({
         </OpensAgent>
         <RowName
           title={name}
+          state={
+            <>
+              <TaskMark task={lead} besideFace />
+              {!working && group.waiting > 0 ? t("taskManager.waiting", { count: group.waiting }) : status(lead)[0]}
+            </>
+          }
           tip={[count, ...status(lead)]}
           aria-expanded={open}
           aria-label={t("taskManager.toggleAgent", { name })}
@@ -990,10 +955,7 @@ function AgentRow({
           {group.tasks.length}
         </CountChip>
       </span>
-      <span className="tm-cell tm-cell--state">
-        {state}
-        <TaskMark task={lead} besideFace />
-      </span>
+      <span className="tm-cell tm-cell--state">{state}</span>
       <span className="tm-cell tm-cell--use">
         <ProgramStack tasks={group.tasks} />
       </span>

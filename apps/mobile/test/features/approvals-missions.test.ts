@@ -201,7 +201,12 @@ describe("Aprovar sempre on the phone", () => {
     expect(approveAlwaysGroupEntries(pt, covering, "Ada", title).map((e) => e.label)).toEqual(["Aprovar sempre: g1"]);
     const mail = items.map((a) => ({ ...a, approveAlways: null, approveAlwaysOff: "mail" as const }));
     expect(approveAlwaysGroupEntries(pt, mail, "Ada", title)).toMatchObject([
-      { label: "Aprovar sempre", sub: "Ações de e-mail pedem o ok toda vez.", offered: false, approval: { id: "c1" } },
+      {
+        label: "Aprovar sempre",
+        sub: "E-mail pede o ok toda vez. Mude nas configurações da caixa, em Apps.",
+        offered: false,
+        approval: { id: "c1" },
+      },
     ]);
     expect(approveAlwaysGroupEntries(pt, [{ ...goal, canDecide: false }], "Ada", title)).toEqual([]);
   });
@@ -533,12 +538,13 @@ describe("hold to approve inside a message", () => {
     const hold = read("apps/mobile/src/ui/HoldButton.tsx");
     expect(hold).toContain('export const OWN_HOLD = "own-hold";');
     expect(hold).toContain("testID={OWN_HOLD}");
-    // The menu's view returns no menu before it cancels the press's touches.
+    // The menu's view returns no menu for such a hold, and gives a press's touches up only once the system has taken
+    // the press for the menu: given up when it asks for one, a tap a little slower than most opened nothing.
     const patch = read("patches/expo-router@58.0.23.patch");
     expect(patch).toContain('current.accessibilityIdentifier == "own-hold"');
-    expect(patch).toMatch(
-      /\+\s+if startsOnOwnHold\(interaction, at: location\) \{\n\+\s+return nil\n\+\s+\}\n\s+cancelReactNativeTouches\(\)/,
-    );
+    expect(patch).toMatch(/\+\s+if startsOnOwnHold\(interaction, at: location\) \{\n\+\s+return nil\n\+\s+\}/);
+    expect(patch).toMatch(/\n-\s+cancelReactNativeTouches\(\)\n/);
+    expect(patch).toMatch(/\+\s+isPressMenus = true\n\+\s+cancelReactNativeTouches\(\)/);
     expect(JSON.parse(read("package.json")).patchedDependencies["expo-router@58.0.23"]).toBe(
       "patches/expo-router@58.0.23.patch",
     );

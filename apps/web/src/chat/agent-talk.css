@@ -48,10 +48,10 @@ html:not([data-pointer]) .talk-line__open:focus-visible::after {
 .talk-line__arrows--working {
   color: var(--agent-tone, var(--ink2));
 }
-.talk-line__arrows--waiting {
+:is(.talk-line__arrows--waiting, .talk-line__state--waiting) {
   color: var(--warn);
 }
-.talk-line__arrows--failed {
+:is(.talk-line__arrows--failed, .talk-line__state--failed) {
   color: var(--danger);
 }
 /* At work they breathe: opacity and scale only, so nothing around them moves. Still under reduced motion. */

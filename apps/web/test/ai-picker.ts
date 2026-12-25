@@ -58,7 +58,7 @@ const startsWith = (name: string | RegExp) => (typeof name === "string" ? new Re
 
 /** "Quem pensa" as every place opens it, from the account's row in the overview's Como trabalha. */
 export async function whoThinks(name: string | RegExp = /^Quem pensa/) {
-  const work = screen().getByRole("region", { name: "Como trabalha" });
+  const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
   await clicked(within(work).getByRole("button", { name: /^Conta/ }));
   return screen().getByRole("dialog", { name });
 }
@@ -102,7 +102,7 @@ export interface BrainListRow {
   still: boolean;
   /** The label over its group ("Em uso", "Suas", "Chaves do workspace", a maker…); "" where there is none. */
   group: string;
-  /** Its plan's limit as drawn on the row ("40%"); null where nothing says. */
+  /** Its plan's limit as drawn on the row ("5 horas 40% usado"); null where nothing says. */
   room: string | null;
   /** Its maker's mark ("claude", "openai", "zai"…); null for a key's plain icon or a model's row. */
   mark: string | null;
@@ -120,7 +120,7 @@ export function brainRows(d: HTMLElement): BrainListRow[] {
       off: r.hasAttribute("data-disabled"),
       still: r.hasAttribute("data-still"),
       group: label?.textContent ?? "",
-      room: r.querySelector(".arrival-have__pct")?.textContent ?? null,
+      room: r.querySelector(".aa-room")?.textContent ?? null,
       mark: r.querySelector(".ac-brand")?.getAttribute("data-mark") ?? null,
     };
   });
@@ -155,7 +155,7 @@ export const done = (d: HTMLElement, name = "Concluído") => clicked(within(d).g
 
 /*
  * The Conta field of "Quem pensa": one list of every way the agent can think (the accounts in their groups, its
- * computer's own sign-in, the keys), "Adicionar IA" and "Gerenciar contas" at its foot. Picking switches at once;
+ * computer's own sign-in, the keys), "Conectar uma IA" and "Gerenciar contas" at its foot. Picking switches at once;
  * the notes under the field say what happened, with "Desfazer".
  */
 
@@ -213,17 +213,17 @@ export async function pickAccount(d: HTMLElement, which: string | RegExp | ((o: 
   await clicked(option);
 }
 
-/** "Adicionar IA" at the foot of the Conta list: the one flow, in the agent's dialog's place. */
+/** "Conectar uma IA" at the foot of the Conta list: the one flow, in the agent's dialog's place. */
 export async function addAi(d: HTMLElement) {
   await openAccounts(d);
-  await clicked(screen().getByRole("button", { name: /^Adicionar IA.*Claude, ChatGPT/ }));
-  return screen().getByRole("dialog", { name: "Adicionar IA" });
+  await clicked(screen().getByRole("button", { name: /^Conectar uma IA.*Claude, ChatGPT/ }));
+  return screen().getByRole("dialog", { name: "Conectar uma IA" });
 }
 
-/** IA e uso's "Adicionar IA" on its API key's step: the dialog, which stays the same one to its end. */
+/** IA e uso's "Conectar uma IA" on its API key's step: the dialog, which stays the same one to its end. */
 export async function addKey() {
-  await clicked(screen().getByRole("button", { name: "Adicionar IA" }));
-  const add = screen().getByRole("dialog", { name: "Adicionar IA" });
+  await clicked(screen().getByRole("button", { name: "Conectar uma IA" }));
+  const add = screen().getByRole("dialog", { name: "Conectar uma IA" });
   await clicked(within(add).getByRole("button", { name: /^Chave de API/ }));
   return add;
 }

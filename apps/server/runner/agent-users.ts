@@ -35,7 +35,7 @@ import {
   scopeOomPolicy,
   systemdBooted,
 } from "./service";
-import { joinShared, SHARED_BIN_ENV, SHARED_LINK, SHARED_ROOT, type SharedSpec } from "./shared-folder";
+import { joinShared, SHARED_BIN_ENV, SHARED_LINK, SHARED_ROOT, type SystemShared } from "./shared-folder";
 
 /**
  * System mode: every agent works as its own OS user, `ag-<first 8 of its id>`,
@@ -470,7 +470,7 @@ export class AgentUsers {
       run?: RunCommand;
       etc?: string;
       /** The computer's shared folder (ADR 0115), which every agent's user joins. */
-      shared?: Required<SharedSpec>;
+      shared?: SystemShared;
       log?: (line: string) => void;
     },
   ) {}

@@ -1,0 +1,228 @@
+/* What a session changed: files that open where they are, their code with a place to comment on each line. */
+.coding-files__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  min-height: var(--control-h-sm);
+  margin-bottom: var(--space-2);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 20px;
+}
+.coding-files__head > button {
+  margin-inline: auto calc(-1 * var(--space-2));
+}
+.coding-files__list {
+  isolation: isolate;
+  overflow: clip;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--card-shadow);
+}
+.coding-file + .coding-file > .coding-file__head,
+.coding-files__list > .coding-files__more {
+  box-shadow: inset 0 1px 0 var(--line);
+}
+/* The list clips at its rounded edge: a row's focus ring goes inside, round where the list is. */
+.coding-files__list > :first-child > .coding-file__head {
+  border-start-start-radius: var(--radius-lg);
+  border-start-end-radius: var(--radius-lg);
+}
+.coding-files__list > .coding-files__more,
+.coding-files__list > :last-child > .coding-file__head[aria-expanded="false"] {
+  border-end-start-radius: var(--radius-lg);
+  border-end-end-radius: var(--radius-lg);
+}
+html:not([data-pointer]) .coding-files__list :is(.coding-file__head, .coding-files__more):focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+.coding-file__head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  --file-line: 20px;
+  width: 100%;
+  min-height: var(--control-h-md);
+  padding: calc((var(--control-h-md) - var(--file-line)) / 2) var(--space-3);
+  background: var(--pane);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--file-line);
+  text-align: start;
+  white-space: normal;
+  cursor: pointer;
+}
+.coding-file__head:hover,
+.coding-files__more:hover {
+  background: color-mix(in srgb, var(--ink) 4%, var(--pane));
+}
+.coding-file__head > svg {
+  flex: none;
+  translate: 0 calc(var(--file-line) / 2 - var(--cap-mid) - 50%);
+}
+.coding-file__path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.coding-file__path > b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.coding-file__mark {
+  flex: none;
+}
+.coding-file__mark[data-mark="created"] {
+  color: var(--ok);
+}
+.coding-file__head > .line-counts {
+  margin-inline-start: auto;
+}
+.coding-files__more {
+  width: 100%;
+  min-height: var(--control-h-md);
+  padding-inline: calc(var(--space-3) + var(--space-4) + var(--space-2)) var(--space-3);
+  color: var(--ink2);
+  font-size: var(--text-sm);
+  font-weight: 550;
+  text-align: start;
+  cursor: pointer;
+}
+.coding-file__state {
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+}
+.coding-file__code {
+  --line-no: 44px;
+  padding-bottom: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-ligatures: none;
+  line-height: 22px;
+}
+.coding-line {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--line-no) minmax(0, 1fr);
+  padding-inline-end: var(--space-3);
+  direction: ltr;
+}
+.coding-line > code {
+  min-height: 22px;
+  padding: 0;
+  padding-inline-start: 2ch;
+  background: none;
+  font: inherit;
+  text-indent: -2ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.coding-line__no {
+  padding-inline-end: var(--space-3);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  user-select: none;
+}
+.coding-line[data-kind="add"] {
+  background: color-mix(in srgb, var(--ok) 11%, transparent);
+}
+.coding-line[data-kind="del"] {
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+}
+.coding-line[data-kind="add"] > .coding-line__no {
+  color: var(--ok);
+}
+.coding-line[data-kind="del"] > .coding-line__no {
+  color: var(--danger);
+}
+/* Its orange on an added line's green reads under 4.5:1 by itself. */
+.coding-line .code-tok--number {
+  color: color-mix(in srgb, var(--code-number) 80%, var(--ink));
+}
+.coding-line[data-on] {
+  box-shadow: inset 2px 0 0 var(--ink);
+}
+.coding-line--gap {
+  height: var(--space-3);
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+/* The whole line takes the press. Its + shows where the numbers end, so it never covers the code. */
+.coding-line__add {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  color: var(--pane);
+  opacity: 0;
+  cursor: pointer;
+}
+.coding-line__add > span {
+  position: absolute;
+  top: 0;
+  inset-inline-start: calc(var(--line-no) - var(--space-3));
+  display: grid;
+  place-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+}
+.coding-line__add:hover,
+.coding-line__add:focus-visible {
+  opacity: 1;
+}
+.coding-line:has(.coding-line__add:hover) {
+  background-image: linear-gradient(color-mix(in srgb, var(--ink) 5%, transparent) 0 0);
+}
+.coding-note {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) var(--space-3) var(--space-3) var(--line-no);
+  scroll-margin-block: 56px var(--space-4);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: 20px;
+}
+.coding-note p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.coding-note[data-sent] {
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  box-shadow: var(--card-shadow);
+}
+.coding-note__line,
+.coding-note__fate {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.coding-note__fate {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.coding-note__fate[data-done] {
+  color: var(--ok);
+}
+@media (max-width: 760px) {
+  .coding-file__code {
+    --line-no: 38px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .coding-file__code,
+  .coding-note {
+    animation: coding-up 200ms var(--out) both;
+  }
+}

@@ -80,13 +80,13 @@ describe("the detailed list (the default)", () => {
     expect(within(ada).getByText("2 mensagens não lidas").className).toBe("ac-visually-hidden");
   });
 
-  test("my own last message says so; a conversation with nothing yet says that; no lock for who talks to few", async () => {
+  test("my own last message says so; a conversation with nothing yet is its name alone; no lock for who talks to few", async () => {
     await go(team());
     const joao = within(nav()).getByRole("link", { name: /João/ });
     expect(joao.querySelector(".sidebar__preview")?.textContent).toBe("Você: Viu o orçamento?");
     expect(joao.querySelector(".sidebar__kind")).toBeNull();
     const atlas = agentRow(ATLAS_ID);
-    expect(atlas.querySelector(".sidebar__preview")?.textContent).toBe("Nenhuma mensagem ainda");
+    expect(atlas.querySelector(".sidebar__preview")).toBeNull();
     expect(atlas.querySelector(".sidebar__time")).toBeNull();
     expect(atlas.querySelector(".ac-icon")).toBeNull();
   });

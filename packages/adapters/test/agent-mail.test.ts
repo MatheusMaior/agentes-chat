@@ -60,7 +60,8 @@ describe("inboxes", () => {
 
   test("an address that has an inbox already keeps it; one that can't be read is tried later", async () => {
     const { ms, mail, inboxId } = await setup();
-    expect(await mail.createInbox({ address: ADA, fromNames: ["Ada"] })).toEqual({ inboxId });
+    expect(await mail.createInbox({ address: ADA, fromNames: ["Grace"] })).toEqual({ inboxId });
+    expect(ms.inboxes.get(inboxId)?.fromName).toBe("Grace");
     ms.next("GET /inboxes/", { status: 404, name: "not_found" });
     const taken = await failure(mail.createInbox({ address: ADA, fromNames: ["Ada"] }));
     expect([taken.code, taken.retryable]).toEqual(["address_taken", true]);
@@ -112,6 +113,83 @@ describe("inboxes", () => {
   });
 });
 
+describe("domains", () => {
+  const NAME = "example.org";
+
+  test("one goes where the server's own is, untracked, with the records its DNS needs", async () => {
+    const ms = createFakeMillionSend();
+    const added = await ms.mail.addDomain(NAME);
+    expect(ms.calls.at(-1)?.body).toEqual({
+      name: NAME,
+      region: "us-east-1",
+      open_tracking: false,
+      click_tracking: false,
+    });
+    expect(added).toMatchObject({ verified: false, receiving: false });
+    expect(added.records.map((r) => [r.purpose, r.type, r.name, r.priority, r.found])).toEqual([
+      ["sign", "TXT", "ms1._domainkey.example.org", null, false],
+      ["return", "MX", "send.example.org", 10, false],
+      ["return", "TXT", "send.example.org", null, false],
+      ["policy", "TXT", "_dmarc.example.org", null, false],
+    ]);
+    // Without the quotes a zone file puts around them.
+    expect(added.records[0]?.value).toMatch(/^v=DKIM1; .*[^"]$/);
+    expect(await ms.mail.findDomain(NAME)).toBe(added.id);
+    expect(await ms.mail.receivingMx()).toEqual({ host: ms.mxHost, priority: 10 });
+    // The server's own domain is asked about once.
+    expect(ms.calls.filter((c) => /^\/domains\/[^/]+$/.test(c.path))).toHaveLength(1);
+  });
+
+  test("verified from DNS, then receiving; its inboxes go with it", async () => {
+    const ms = createFakeMillionSend();
+    const { id, records } = await ms.mail.addDomain(NAME);
+    const inbox = () => ms.mail.createInbox({ address: `ada@${NAME}`, fromNames: ["Ada"] });
+    await expect(ms.mail.receiveOn(id)).rejects.toMatchObject({ retryable: false, code: "validation_error" });
+    await expect(inbox()).rejects.toMatchObject({ code: "validation_error" });
+    ms.publish(records.filter((r) => r.purpose !== "policy"));
+    expect(await ms.mail.verifyDomain(id)).toMatchObject({ verified: true, receiving: false });
+    await ms.mail.receiveOn(id);
+    const now = await ms.mail.verifyDomain(id);
+    expect(now?.receiving).toBe(true);
+    expect(now?.records.filter((r) => !r.found).map((r) => r.purpose)).toEqual(["policy", "receive"]);
+    await inbox();
+    // Its records gone, then given up.
+    const txt = new Map(ms.dns.txt);
+    ms.dns.txt.clear();
+    expect(await ms.mail.verifyDomain(id)).toMatchObject({ verified: false, failed: false, receiving: true });
+    for (const [name, value] of txt) ms.dns.txt.set(name, value);
+    Object.assign(ms.domains.get(id) ?? {}, { failed: true });
+    expect(await ms.mail.verifyDomain(id)).toMatchObject({ verified: false, failed: true });
+    await ms.mail.removeDomain(id);
+    expect([ms.inboxes.size, await ms.mail.findDomain(NAME)]).toEqual([0, null]);
+    await ms.mail.removeDomain(id);
+    expect(await ms.mail.verifyDomain(id)).toBeNull();
+  });
+
+  test("one that exists there, in this team or another, is said to exist and nothing else", async () => {
+    const ms = createFakeMillionSend();
+    await ms.mail.addDomain(NAME);
+    ms.elsewhere.add("example.edu");
+    for (const name of [NAME, "example.edu"])
+      await expect(ms.mail.addDomain(name)).rejects.toMatchObject({ code: "domain_exists", retryable: false });
+    expect(await ms.mail.findDomain("example.edu")).toBeNull();
+  });
+
+  test("found among more than a page of them", async () => {
+    const ms = createFakeMillionSend();
+    for (let n = 0; n < 120; n++) await ms.mail.addDomain(`d${n}.example.org`);
+    expect(await ms.mail.findDomain("d119.example.org")).toBeTruthy();
+    expect(ms.calls.filter((c) => c.path.startsWith("/domains?")).length).toBeGreaterThan(1);
+  });
+
+  test("a server's own domain that can't be read is asked about again", async () => {
+    const ms = createFakeMillionSend();
+    ms.next("GET /domains", "unreachable");
+    await expect(ms.mail.receivingMx()).rejects.toMatchObject({ retryable: true });
+    expect((await ms.mail.receivingMx()).host).toBe(ms.mxHost);
+  });
+});
+
 describe("receiving", () => {
   test("an email as this inbox got it, its sender's name decoded", async () => {
     const { ms, mail, inboxId } = await setup();
@@ -131,9 +209,11 @@ describe("receiving", () => {
     expect(got).toEqual({
       emailId,
       threadId,
+      copies: [],
       verdict: "clean",
       trust: "external",
       heldReason: null,
+      reasons: [],
       authentication: { spf: "pass", dkim: "pass", dmarc: "pass" },
       from: { address: "bia@example.com", name: "Bia Araújo" },
       soleFrom: true,
@@ -147,6 +227,12 @@ describe("receiving", () => {
       attachments: [{ id: expect.any(String), name: "a.pdf", size: 3, contentType: "application/pdf" }],
     });
     expect(ms.calls.at(-1)?.path).toBe(`/emails/receiving/${emailId}?html_format=cid`);
+  });
+
+  test("a control character inside an encoded name doesn't come out", async () => {
+    const { ms, mail, inboxId } = await setup();
+    const { emailId } = ms.deliver({ to: ADA, from: "=?utf-8?B?QQBC?= <bia@example.com>" });
+    expect((await mail.received(emailId, inboxId))?.from).toEqual({ address: "bia@example.com", name: "A B" });
   });
 
   test("two people in the From header are never one sender", async () => {
@@ -191,6 +277,13 @@ describe("receiving", () => {
     const { emailId } = ms.deliver({ to: [ADA, leo], from: "bia@example.com", verdicts: { [leo]: "quarantined" } });
     expect(await mail.received(emailId, inboxId)).toMatchObject({ verdict: "clean", text: "Hello there." });
     expect(await mail.received(emailId, other.inboxId)).toMatchObject({ verdict: "quarantined", text: null });
+    // The copy that is held is not one to read this email at; with one verdict each names the other.
+    expect((await mail.received(emailId, inboxId))?.copies).toEqual([]);
+    const both = ms.deliver({ to: [ADA, leo], from: "bia@example.com" });
+    const [ours, theirs] = await Promise.all(
+      [inboxId, other.inboxId].map((inbox) => mail.received(both.emailId, inbox)),
+    );
+    expect(ours?.copies).toEqual([{ inboxId: other.inboxId, threadId: theirs?.threadId ?? "" }]);
     // Gone, and another inbox's.
     expect(await mail.received(NONE, inboxId)).toBeNull();
     expect(await mail.received(emailId, NONE)).toBeNull();
@@ -200,7 +293,7 @@ describe("receiving", () => {
     const { ms, mail, inboxId } = await setup();
     const leo = "leo@acme.agents.example.com";
     const other = await mail.createInbox({ address: leo, fromNames: ["Leo"] });
-    const both = { to: [ADA, leo], from: "bia@example.com", heldReason: "phishing" };
+    const both = { to: [ADA, leo], from: "bia@example.com", heldReason: "phishing", reasons: ["credential_lure"] };
     const { emailId } = ms.deliver({
       ...both,
       trusts: { [ADA]: "known_thread", [leo]: "unauthenticated" },
@@ -211,6 +304,7 @@ describe("receiving", () => {
       verdict: "quarantined",
       trust: "unauthenticated",
       heldReason: "phishing",
+      reasons: ["credential_lure"],
     });
     const reply = ms.deliver({ ...both, trusts: { [ADA]: "unauthenticated", [leo]: "known_thread" } });
     expect((await mail.received(reply.emailId, other.inboxId))?.trust).toBe("known_thread");
@@ -558,13 +652,15 @@ describe("refusals", () => {
   });
 });
 
-test("an email's status is the last thing that happened to it", async () => {
+test("an email's status is the last thing that happened to it, and since when MillionSend has it", async () => {
   const { ms, mail, answer } = await setup();
   const sent = await mail.reply({ ...answer, text: "Hi", key: "k" });
   if (sent.state !== "sent") throw new Error("expected it sent");
-  expect(await mail.emailStatus(sent.emailId)).toBe("sent");
-  Object.assign(ms.sent[0] ?? {}, { lastEvent: "bounced" });
-  expect(await mail.emailStatus(sent.emailId)).toBe("bounced");
+  const takenAt = ms.sent[0]?.at.toISOString() ?? "";
+  for (const last of ["sent", "queued", "bounced"]) {
+    Object.assign(ms.sent[0] ?? {}, { lastEvent: last });
+    expect(await mail.emailStatus(sent.emailId)).toEqual({ last, takenAt });
+  }
   expect(await mail.emailStatus(NONE)).toBeNull();
 });
 

@@ -1,3 +1,4 @@
+import { isUnderDomain } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, isNull, schema, sql } from "@agenteschat/db";
 import { recordAudit } from "../audit";
 import { ConflictError, ValidationError } from "../errors";
@@ -57,7 +58,7 @@ export function captchaBlockedByOperator(origin: string, pageUrl: string): boole
   return managedCaptchaBlocklist.some((entry) => {
     if (entry.startsWith("https://")) return pageUrl.toLowerCase().startsWith(entry);
     const domain = entry.replace(/^\*\./, "");
-    return host === domain || host.endsWith(`.${domain}`);
+    return isUnderDomain(host, domain);
   });
 }
 export const CAPTCHA_DISCLOSURES = ["page_url", "sitekey", "action", "user_agent"] as const;
@@ -108,10 +109,7 @@ export function captchaDomainAllowed(origin: string, domains: string[]): boolean
   }
   if (domains.length === 0) return true;
   const host = url.hostname.toLowerCase();
-  return domains.some(
-    (domain) =>
-      host === domain.replace(/^\*\./, "") || (domain.startsWith("*.") && host.endsWith(`.${domain.slice(2)}`)),
-  );
+  return domains.some((domain) => (domain.startsWith("*.") ? isUnderDomain(host, domain.slice(2)) : host === domain));
 }
 
 export function captchaDisclosuresAllowed(required: string[], disclosed: string[]): boolean {

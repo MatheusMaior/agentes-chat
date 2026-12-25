@@ -1,15 +1,24 @@
 import { afterEach, expect, jest, mock, test } from "bun:test";
-import { keys, type Message, RealtimeConnection, type SocketLike } from "@agenteschat/client";
+import { keys, type Message, NetworkError, RealtimeConnection, type SocketLike } from "@agenteschat/client";
 import { focusManager, QueryObserver } from "@tanstack/react-query";
 import { app, resetAppState, to } from "./app-state";
 import { message } from "./features/fixtures";
 
+/** What hears the phone's network change. */
+const hears = new Set<(state: { isConnected: boolean }) => void>();
 mock.module("expo-network", () => ({
-  addNetworkStateListener: () => ({ remove: () => undefined }),
+  addNetworkStateListener: (listener: (state: { isConnected: boolean }) => void) => {
+    hears.add(listener);
+    return { remove: () => hears.delete(listener) };
+  },
   getNetworkStateAsync: async () => ({ isConnected: true }),
 }));
+const network = (isConnected: boolean) => {
+  for (const listener of hears) listener({ isConnected });
+};
 
-const { followAppActive, INACTIVE_GRACE_MS, keepWhileActive } = await import("../src/lib/useAppActive");
+const { followAppActive, INACTIVE_GRACE_MS } = await import("../src/lib/useAppActive");
+const { keepWhileActive } = await import("../src/lib/keep-while-active");
 const { bindFocusToAppState, catchUpQueries, createQueryClient } = await import("../src/providers/query");
 
 afterEach(() => {
@@ -98,6 +107,24 @@ test("the socket runs while the app is in front: kept through a glance away, sto
   expect(conn.calls).toHaveLength(6);
 });
 
+test("on another network the socket is checked at once, unless the app is behind another one or has no network", async () => {
+  const conn = fakeConnection();
+  const cookie = Promise.resolve();
+  const off = keepWhileActive(conn, () => cookie);
+  await cookie;
+  network(false);
+  expect(conn.calls).toEqual(["start"]);
+  network(true);
+  expect(conn.calls).toEqual(["start", "checkAlive"]);
+  to("background");
+  network(true);
+  expect(conn.calls).toEqual(["start", "checkAlive", "stop"]);
+  off();
+  to("active");
+  network(true);
+  expect(conn.calls).toHaveLength(3);
+});
+
 test("opened in the background (a notification's action), the socket waits for the app to come to the front", async () => {
   app.state = "background";
   const conn = fakeConnection();
@@ -174,6 +201,24 @@ test("coming back to the app reads nothing by itself: the socket's catch-up does
   answers.at(-1)?.();
   off();
   qc.unmount();
+});
+
+test("the server back, a read waiting for its next try is asked at once", async () => {
+  const qc = createQueryClient();
+  let out = true;
+  const read = jest.fn(async () => {
+    if (out) throw new NetworkError(new Error("no answer"));
+    return "read";
+  });
+  const observer = new QueryObserver(qc, { queryKey: ["org", "o1", "channels"], queryFn: read });
+  const off = observer.subscribe(() => {});
+  await until(() => observer.getCurrentResult().failureCount === 1);
+  out = false;
+  void catchUpQueries(qc, false);
+  await new Promise((r) => setTimeout(r, 30));
+  expect(observer.getCurrentResult().data).toBe("read");
+  off();
+  qc.clear();
 });
 
 /** A socket the test opens; it sends nowhere. */

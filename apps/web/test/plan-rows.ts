@@ -32,7 +32,7 @@ export const accountsTab = () => tab("Contas");
 /** "Ordem de uso" from its row on Contas ("Quando uma conta chega no limite"): its dialog. */
 export async function openOrder() {
   const limit = screen().getByRole("region", { name: "Quando uma conta chega no limite" });
-  await act(async () => fireEvent.click(within(limit).getByRole("button", { name: /^Passar para a próxima conta/ })));
+  await act(async () => fireEvent.click(within(limit).getByRole("button", { name: /^Ordem de uso/ })));
   await settle(4);
   return screen().getByRole("dialog", { name: "Ordem de uso" });
 }

@@ -384,3 +384,74 @@ existing approval rules. The hint for a one-time action does not apply.
 In a conversation the compact line pointing to the request above the composer keeps the action and its link
 together when they fit. When a live approval arrives before its message, the message takes over the same request.
 A slot belongs to that particular registration so a late detach cannot clear its replacement.
+
+## Addendum (2026-12-22): on the phone, one shape for a request and one card over the field
+
+On phones the card's decision had grown to three buttons in two rows of different widths (the main one on top, then
+the ⋯ and the other one), all small for the only thing the card asks. The requests over the message field were a dark
+sheet from side to side, with a bar of its own, that covered the conversation and could not be put away with a finger.
+Prototyped beside ChatGPT, Claude, Slack and the system's own alerts, filmed and approved, the phone reads:
+
+1. **Two buttons, always side by side.** The other choice, a key of the card, then the main action at the end, in ink:
+   44 tall with round ends, 8 from the card's edges and 8 apart. They are even halves while their words are short
+   (`evenHalves`: 13 letters, a Chinese, Japanese or Korean one counting as two). With longer words ("Segure para
+   aprovar") each is as wide as its words and the two share what is left. Each takes a line of its own only when both
+   don't fit one row at all (the largest text on a narrow phone). This replaces the sizes of §3 of the second round of
+   2026-12-14.
+2. **The card rounds with its buttons.** Its corner is theirs and the 8 between them (22 + 8 = 30, `REQUEST_RADIUS`),
+   its words 20 from its sides and 16 from its top (in Bubbles 14 and 12, the edge its bubbles' words share), and in a
+   run of bubbles the corner that joins its neighbour stays tight. A request's two buttons are the one place in the app
+   where a button is a capsule, since they are the conversation's one decision. Every other control keeps a corner of
+   30% of its height.
+3. **The ⋯ is at the end of the title's line**, on every card the person can decide, with the same entries, faint ones
+   included ("Aprovar sempre"), and the request's details last. This replaces its place in §1 of the addendum of
+   2026-12-16, which between two buttons made three. A touch on the card's words opens the details, so the chevron
+   that said so leaves where there is a ⋯.
+4. **The button says how it went.** The one pressed grows across the row and says it ("✓ Aprovado", "× Recusado") for
+   0.8 s, then the card's own line ("Aprovado por você · 16:25") takes its place with no change of height. No toast
+   repeats it, except for "Aprovar sempre", whose rule stays, and a failure. The touch is felt at the press, not when
+   the server answers. A decision that has to be held shakes its button once when the finger lifts too soon. The
+   result's check or cross is back before its line in the conversation too, on the words' edge, only the check in
+   color: this amends §6 of the second round of 2026-12-14.
+5. **Over the field a request is one floating card**, as wide as the field opens to, in the field's own material, 8
+   above it. It replaces the sheet of the addendum of 2026-12-18: no tray, no bar over a stack. In a room of several
+   agents the asking agent's face stands on its title's line. With more waiting, "1 de 2" is at that line's end and the
+   edge of the next card shows behind it, which comes forward once the first is answered. The answered one stays 0.9 s
+   to say how it went (`DOCK_STAYS`).
+6. **It can be put away.** Pulled down by its grabber (or by its words while nothing scrolls under the finger) it folds
+   to a round pill over the field with the agents' faces and the count, and a touch opens it again. Its words scroll
+   between the grabber and the decision, which stays in sight, up to 45% of what the keyboard leaves of the screen.
+7. **It follows the look of the conversation**: on a page the title is 17 on 23 and the quiet lines 15 on 21, in Bubbles
+   16 on 21 and 15 on 20, growing with the size the person picked.
+8. **Only the title's line gives up room.** What ends it (the ⋯, "1 de 2") stands on that line alone, and the lines under
+   it, where it acts and why, run the card's whole width.
+9. **A question reads the same way.** Its why stands right under it, as a request's does. Its choices are the answer, so
+   its last line holds what isn't one, both in quiet words: "Outra resposta" where the choices' words start and "Pular"
+   at the end. With no choices "Responder" is the main action and "Pular" the key beside it.
+10. **What a docked request leaves in the conversation is one quiet line**, what kind it is and what it asks with an
+    arrow down to it. Its icon, its two weights and its "Visualizar" made it louder than the message it is in.
+
+Web: the card there keeps the kit's small buttons with the ⋯ after them, and the dock over its composer. A pointer
+needs neither the size nor the gesture, and a small "Pular" is already quiet there.
+
+Code: phone `src/ui/button-sizes.ts` (`ask`, `evenHalves`), `ui/Decision.tsx` (`DecisionRow`, `useDecisionMade`),
+`ui/decision-context.ts`, `ui/HoldButton.tsx`, `ui/rhythm.ts` (`REQUEST_EDGES`), `features/shared/bubble-part.ts`
+(`REQUEST_RADIUS`, `requestCorners`), `features/chat/asks.tsx` (`AskCard`), `cards.tsx` (`WaitingGroup`,
+`DecidedGroup`), `AskDock.tsx`, `dock-motion.ts`, `ask-store.ts` (`DOCK_STAYS`), `features/approvals/ApprovalDecision.tsx`
+(`decisionMenu`), `parts.tsx` (`decisionHaptic`); tests `test/rhythm.test.ts`, `test/features/asks.test.ts`,
+`dock-motion.test.ts`, `approval-card-fold.test.ts`, `chat-bubble-cards.test.ts`, `chat-cards.test.ts`.
+
+## Addendum 2026-12-23: one width and one row of actions for every card in a conversation
+
+1. **One width.** A card in a message is at most `--msgcard-w` (tokens.css) wide, whatever it holds: requests,
+   proposals, packages, GitHub events, background work, missions. The dock over the composer keeps that width. Content
+   an agent made (a file, a chart, a table) keeps its own, `--msg-card-w`.
+2. **One row of actions.** `RequestFoot` holds the main action, one other, the rest behind the card's ⋯ and, last and
+   quiet, what puts the card away. The main one ends the row. The phone's cards say the same actions in the same order.
+3. **Two words for no.** "Refuse" answers a request for permission, "Not now" puts an offer away. "Skip" stays for a
+   question.
+4. **The name's line** reads the name, the time and then the tags, so the time keeps its place whatever tags a message
+   has.
+
+Code: `packages/ui` `styles/tokens.css`, `styles/components.css` (`.ac-msgcard`), `components/Message.tsx`; web
+`components/RequestCard.tsx` (`RequestFoot`), `request-card.css`, `request-dock.css`; phone `features/chat/asks.tsx`.

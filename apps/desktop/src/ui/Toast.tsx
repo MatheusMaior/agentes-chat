@@ -1,5 +1,6 @@
 import { Button, Icon, type IconName } from "@agenteschat/ui";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 /** The toast's one way forward ("Reopen now"): it closes the toast when pressed. */
 export interface ToastAction {
@@ -66,3 +67,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 export const useToast = () => useContext(ToastContext);
+
+/** For the `catch` of what a person pressed: the notice that it didn't work. */
+export function useFailed() {
+  const { t } = useTranslation();
+  const toast = useToast();
+  return () => toast(t("desktop.common.error"), "alert");
+}

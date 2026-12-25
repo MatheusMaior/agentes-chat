@@ -39,14 +39,14 @@ import { useToast } from "@/lib/toast";
 import { CliFetchLine } from "./CliFetchLine";
 
 /*
- * What can be done with an AI account in "Contas" (ADR 0059), as its detail's ⋯ menu: renaming it and disconnecting it
+ * What can be done with an AI account in "Contas" (ADR 0059), as the ⋯ of its row and its detail: renaming it and disconnecting it
  * (whoever manages it), signing in again and dropping copies (its owner). Its logins (one per agent) act as one.
  */
 
 type Row = AiAccountsView["accounts"][number];
 type Open = "rename" | "remove";
 
-/** The ⋯ of an account's detail; nothing when the viewer can do nothing with it. */
+/** An account's ⋯; nothing when the viewer can do nothing with it. */
 export function AccountMenu({
   logins,
   canManage,

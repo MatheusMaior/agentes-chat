@@ -8,7 +8,8 @@ export const BUSY_RETRIES = 6;
  */
 export const RESTART_RETRIES = 8;
 
-const busy = (error: unknown): error is ApiError =>
+/** The server turned the read away because it is overloaded: it says itself when to come back. */
+export const serverBusy = (error: unknown): error is ApiError =>
   error instanceof ApiError && error.status === 503 && error.code === "server_busy";
 
 // Only a proxy's own answer (no code of ours): our routes' 502 and 503 (a provider down, storage) say so at once.
@@ -23,7 +24,7 @@ const restarting = (error: unknown) =>
  */
 export const retryBusy =
   (otherwise: (failureCount: number, error: unknown) => boolean) => (failureCount: number, error: unknown) =>
-    busy(error)
+    serverBusy(error)
       ? failureCount < BUSY_RETRIES
       : restarting(error)
         ? failureCount < RESTART_RETRIES
@@ -31,4 +32,4 @@ export const retryBusy =
 
 /** A query's `retryDelay`: the server's `Retry-After` when it gave one, else React Query's own doubling. */
 export const busyRetryDelay = (failureCount: number, error: unknown) =>
-  busy(error) && error.retryAfterMs ? error.retryAfterMs : Math.min(1000 * 2 ** failureCount, 30_000);
+  serverBusy(error) && error.retryAfterMs ? error.retryAfterMs : Math.min(1000 * 2 ** failureCount, 30_000);

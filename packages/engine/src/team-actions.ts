@@ -539,17 +539,19 @@ export async function linkRunChecks(db: Executor, orgId: string, ids: string[], 
 // ── Search ────────────────────────────────────────────────────────────────
 
 registerDocumentBuilder("action", async (db, orgId, id) => {
-  const [a] = await db
-    .select()
+  const [row] = await db
+    .select({ a: teamActions, channel: { id: channels.id, deletedAt: channels.deletedAt } })
     .from(teamActions)
+    .innerJoin(channels, eq(channels.id, teamActions.channelId))
     .where(and(eq(teamActions.orgId, orgId), eq(teamActions.id, id)));
-  // No channel = nobody's to read (an empty list would mean the whole org).
-  if (!a?.channelId) return null;
+  // No channel, or a deleted one = nobody's to read (an empty list would mean the whole org).
+  if (!row || row.channel.deletedAt) return null;
+  const { a, channel } = row;
   return {
     orgId,
     kind: "action",
     sourceId: a.id,
-    channelIds: [a.channelId],
+    channelIds: [channel.id],
     title: a.tool,
     body: [a.summary, ...a.targets.map(shownTarget)].join("\n"),
     createdAt: a.createdAt,

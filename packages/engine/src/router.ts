@@ -34,7 +34,7 @@ import { addAgentReaction, isValidReaction, normalizeReaction } from "./context/
 import { loadLearnedModels } from "./credentials";
 import { createAgentRuns, requesterOf } from "./dispatch";
 import { type DecidedBy, MENTION_NEEDED } from "./events";
-import { cutText, hasQuestionMark, wordCount } from "./format";
+import { cutText, cutTextEnd, hasQuestionMark, wordCount } from "./format";
 import type { ModelGateway } from "./gateway";
 import { appAuthorOf } from "./integrations/author";
 import { PLATFORM_CAP } from "./limits";
@@ -379,6 +379,10 @@ const SOCIAL_REACTION_VALUES = [
 export const SPOKEN_TO =
   'A message speaks to the agent it asks to answer or to act (by @, by name or by its role), not to an agent it only names as someone to ask, involve or hand over to, or only talks about: "Mila, ask Omar for the sales numbers" speaks to Mila, and Mila asks Omar. A follow-up that names another agent only as someone to ask, involve or hand over to still speaks to the agent the person was just talking to: right after Omar spoke, "ask Mila if the PR is up" speaks to Omar. A message can hand work to an agent and tell a person something at once: "Omar, run the migration tonight. @Bia, review it tomorrow" speaks to Omar, who acts, though it @mentions Bia. An agent it only talks about is not spoken to: "Omar did this yesterday, @Bia what do you think?" speaks to Bia, to no agent.';
 
+/** When an ok is an answer, in every step's words (Jev's questions and `ROUTER_SYSTEM`). */
+export const GO_AHEAD =
+  'An ok, a yes or a thumbs up is a go-ahead, never social, when it answers what an agent in the conversation just proposed, offered or said it could do next, also with no question mark: after "I can send it now" or "Next I would delete the old copies", "ok" tells that agent to go on, and it should reply. After finished work or news that proposes nothing ("Done, it is live"), an ok or a thanks is social.';
+
 /** The router's rules; `personal`: a personal workspace's (ADR 0159), where people mostly talk to their agents. */
 const routerSystem = (personal: boolean) =>
   [
@@ -406,6 +410,7 @@ const routerSystem = (personal: boolean) =>
     `And \`for_everyone\`: the probability that the message speaks to all the agents and each one has its own answer. A question or task with one answer (a number, a report, a fix) is for one agent, even when several could do it: then it is low. Something they share (the workspace computer, a repo, ${personal ? "the month's spending" : "the team numbers"}) has one answer, even when the message says "our" or comes right after a question to each of them.`,
     "And `already_answered`: the probability that an agent in <history> already answered what <message> asks, so another agent's answer would just repeat it.",
     'And `social`: when <message> is purely social and needs no real answer (a greeting, good morning, good night, goodbye, thanks, an ok, cheers, congratulations), `react` true with the one emoji that fits it (🌙 good night or off to sleep, ☀️ good morning, 👋 hi or bye, 🎉 congratulations, 🙏 thanks, ❤️ affection, 👍 an ok); then needs_agent is low. Else `react` false and `emoji` "". When the person wants an actual reply (they ask, insist, or complain that nobody answered: "alô???", "ninguém vai responder?", a greeting again after nobody answered the first), `react` is false and needs_agent at least 0.5: an agent answers briefly.',
+    `- ${GO_AHEAD} Then \`react\` is false, and needs_agent and that agent's score are high.`,
     "Keep `reason` under 15 words.",
   ].join("\n");
 
@@ -2137,10 +2142,15 @@ async function continuedSoon(
   return next !== undefined && next.authorUserId === message.authorUserId && next.routable;
 }
 
-/** `lines` (oldest first) cut to `ROUTER_SLICE`: each to its share, the oldest dropped past `chars` in all. */
+/**
+ * `lines` (oldest first) cut to `ROUTER_SLICE`: each to its share, the oldest dropped past `chars` in all. A long one
+ * keeps its start and its end: what an agent asks or offers to do next closes its message.
+ */
 function sliced(first: RoutingLine | null, lines: RoutingLine[], chars = ROUTER_SLICE.chars): RoutingLine[] {
   const max = ROUTER_SLICE.charsPerMessage;
-  const cut = (l: RoutingLine) => (l.body.length > max ? { ...l, body: `${cutText(l.body, max - 1)}…` } : l);
+  const half = max / 2;
+  const cut = (l: RoutingLine) =>
+    l.body.length > max ? { ...l, body: `${cutText(l.body, half - 1)}…${cutTextEnd(l.body, half)}` } : l;
   const kept: RoutingLine[] = [];
   let total = 0;
   for (const l of lines.map(cut).reverse()) {

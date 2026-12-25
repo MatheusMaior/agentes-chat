@@ -10,7 +10,7 @@ import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useStreams } from "@/realtime/context";
-import { useCodeKey, withKey } from "./shortcuts";
+import { useCodeKey } from "./shortcuts";
 import "./code-state.css";
 
 /** The quiet mark of a session that waits on me (the requests' own mark). */
@@ -123,15 +123,6 @@ export function CodeList({ activeId }: { activeId: string | null }) {
     <aside className="code-list" aria-label={t("codeSessions.list.label")}>
       <div className="code-list__h">
         <span className="code-list__t">{t("codeSessions.title")}</span>
-        <Link
-          to="/org/$orgId/code"
-          params={{ orgId: org.id }}
-          className="ac-btn ac-btn--ghost ac-btn--sm ac-btn--icon code-list__new"
-          aria-label={t("codeSessions.list.new")}
-          title={withKey(t("codeSessions.list.new"), "newSession")}
-        >
-          <Icon name="plus" size={16} />
-        </Link>
       </div>
       <div className="code-list__scroll">
         <Link

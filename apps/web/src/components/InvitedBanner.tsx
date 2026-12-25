@@ -1,6 +1,7 @@
-import { Button, Icon } from "@agenteschat/ui";
+import { Button, CloseButton, Icon } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { useNoticeClosed } from "@/components/NoticeStack";
 import { useOrg } from "@/components/org-context";
 
 /**
@@ -12,7 +13,8 @@ export function InvitedBanner() {
   const navigate = useNavigate();
   const { me } = useOrg();
   const invitation = me.invitations?.[0];
-  if (!invitation) return null;
+  const notice = useNoticeClosed(`invited.${invitation?.token}`);
+  if (!invitation || notice.closed) return null;
   const org = invitation.orgName;
   const title = t("invite.invitedYouNoName", { org });
   return (
@@ -31,6 +33,7 @@ export function InvitedBanner() {
             {t("invite.enter", { org })}
           </Button>
         </span>
+        <CloseButton label={t("common.close")} className="outage__close" onClick={notice.close} />
       </div>
     </section>
   );

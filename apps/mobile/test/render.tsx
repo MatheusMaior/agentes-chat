@@ -20,6 +20,8 @@ import * as testing from "../../../packages/ui/node_modules/@testing-library/rea
 import { createFakeApi, createFakeHttpApi, type FakeState, ORG_ID, seedState } from "../../web/test/fake-api";
 import {
   back,
+  finger,
+  holdsUnder,
   phone,
   pullDown,
   resetPhone,
@@ -28,7 +30,6 @@ import {
   SystemAlerts,
   session,
   spokenActions,
-  tell,
 } from "./native";
 
 export {
@@ -48,6 +49,7 @@ setupDom();
 
 const { act, cleanup, configure, fireEvent, render, within } = testing;
 const { ApiProvider } = await import("@agenteschat/client");
+const { busyRetryDelay, retryBusy } = await import("@agenteschat/client/lib/busy-retry");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { I18nextProvider } = await import("react-i18next");
 const { setupI18n } = await import("../src/providers/i18n");
@@ -117,7 +119,8 @@ function InWorkspace({ children }: { children: ReactNode }) {
 /**
  * Draws `ui` for the person `state` has signed in (the seed's: an owner of "Acme"), on its fake server. `server` changes
  * what that one answers; `width`: the window's (`phone.width`), `fontScale`: the system's text size; `seed: false` leaves
- * out the content it makes up (files, tasks, wiki pages).
+ * out the content it makes up (files, tasks, wiki pages); `retries`: a read that fails is tried again as in the app,
+ * where without it it has failed for good.
  */
 export async function show(
   ui: ReactNode,
@@ -128,6 +131,7 @@ export async function show(
     width?: number;
     fontScale?: number;
     seed?: boolean;
+    retries?: boolean;
   } = {},
 ) {
   const { state = seedState(), server, params = {} } = options;
@@ -142,7 +146,13 @@ export async function show(
   if (options.fontScale) phone.fontScale = options.fontScale;
   session.user = state.me?.user ?? null;
   if (state.me) state.me.user = { locale: "en", localeAuto: false, ...state.me.user };
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // Back in the app, only what asks for it is read again, as in the app's own (`createQueryClient`).
+  const retry = options.retries ? retryBusy((count) => count < 1) : false;
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry, retryDelay: busyRetryDelay, refetchOnWindowFocus: false, networkMode: "always" },
+    },
+  });
   render(
     <ThemeProvider>
       <I18nextProvider i18n={i18n}>
@@ -196,9 +206,9 @@ export function pressable(name: string | RegExp, part = inFront()): HTMLElement 
   return found[0] && !isOff(found[0]) ? found[0] : null;
 }
 /** What can be pressed under this name, there to be pressed: none fails. */
-export function toPress(name: string | RegExp): HTMLElement {
-  const el = pressable(name);
-  if (!el) throw new Error(`nothing to press is named ${name}. On screen: ${controls().join(" | ")}`);
+export function toPress(name: string | RegExp, part = inFront()): HTMLElement {
+  const el = pressable(name, part);
+  if (!el) throw new Error(`nothing to press is named ${name}. On screen: ${controls(part).join(" | ")}`);
   return el;
 }
 /** Off, or in a part no finger reaches: folded away, or `pointerEvents="none"` (what `Locked` holds). */
@@ -209,20 +219,31 @@ const isOff = (el: HTMLElement) =>
 
 /**
  * Presses what has this name (or this element), as a finger does; one that is missing or off fails. `hold`: the finger
- * stays down for this long (ms), a long press.
+ * stays down for this long (ms), a long press. `rests`: it stays down this long on a phone too busy to hear it, which
+ * gets its landing and its lift at once. `slides`, `across`: it lifts this far down, or aside, from where it landed
+ * (points). The part's own long presses hear it land and leave; one that takes the finger is `rest`'s.
  */
-export async function press(target: string | RegExp | HTMLElement, { hold = 0 } = {}) {
+export async function press(
+  target: string | RegExp | HTMLElement,
+  { hold = 0, rests = 0, slides = 0, across = 0 } = {},
+) {
+  const lift = { clientX: across, clientY: slides };
   const el = typeof target === "string" || target instanceof RegExp ? toPress(target) : target;
   if (isOff(el)) throw new Error(`${target} is off. On screen: ${controls().join(" | ")}`);
+  const heard = holdsUnder(el);
+  const at = { x: 0, y: 0, absoluteX: 0, absoluteY: 0 };
   await act(async () => {
+    for (const one of heard) one.onBegin?.(at);
     fireEvent.touchStart(el);
     fireEvent.mouseDown(el);
   });
   if (hold) await act(() => new Promise((r) => setTimeout(r, hold)));
+  finger.time += hold || rests;
   await act(async () => {
     if (hold) fireEvent.contextMenu(el);
-    fireEvent.mouseUp(el);
-    if (!hold) fireEvent.click(el);
+    fireEvent.mouseUp(el, lift);
+    if (!hold) fireEvent.click(el, lift);
+    for (const one of heard) one.onFinalize?.({ ...at, canceled: hold < (one.minDuration ?? 500) });
   });
   await settle();
 }
@@ -230,12 +251,6 @@ export async function press(target: string | RegExp | HTMLElement, { hold = 0 } 
 /** Goes back as the edge's swipe does: a form with something not saved asks first (`phone.back` counts who left). */
 export async function swipeBack() {
   await act(async () => back());
-  await settle();
-}
-
-/** Flicks the section's sheet down: it goes (`phone.back`), or stays up and asks. */
-export async function flickSheet() {
-  await act(async () => (phone.flicks ? void phone.back++ : tell("sheetDismissAttempt")));
   await settle();
 }
 
@@ -251,10 +266,19 @@ export const controls = (part = inFront()) =>
     .sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1))
     .map((el) => `${el.getAttribute("aria-label") ?? el.textContent}${isOff(el) ? " (off)" : ""}`);
 
+/** The actions on the row with this name: on the part the finger presses, or on the whole row of that name around it. */
+function spokenOn(name: string) {
+  const part = pressable(name);
+  const said = part?.getAttribute("aria-label");
+  for (let el: HTMLElement | null = part; el; el = el.parentElement) {
+    const spoken = el === part || el.getAttribute("aria-label") === said ? spokenActions.get(el) : undefined;
+    if (spoken?.labels.length) return spoken;
+  }
+}
 /** What a screen reader offers on the row with this name: a row's "…" and its ×. */
-export const actionsOf = (name: string) => spokenActions.get(pressable(name) as HTMLElement)?.labels ?? [];
+export const actionsOf = (name: string) => spokenOn(name)?.labels ?? [];
 export async function pressAction(name: string, action: string) {
-  await act(async () => spokenActions.get(pressable(name) as HTMLElement)?.run(action));
+  await act(async () => spokenOn(name)?.run(action));
   await settle();
 }
 

@@ -1,8 +1,8 @@
 /**
  * Run here's progress (ADR 0311). Progress stays in the list. Decisions stay in the footer, including
  * Tailscale's HTTPS approval and recovery after the local server is already running. A failed step says where help
- * is. Another app's database in the data folder (`foreign`) is a choice: a new database in a folder of the app's own,
- * or Quit, that folder never touched.
+ * is. A database another build migrated in the data folder (`foreign`) is a choice: a new database in a folder of the
+ * app's own, or Quit, that folder never touched. Another app's data (`otherApp`) may also be used here.
  */
 import { Button, Icon, PixelSpinner, useNow } from "@agenteschat/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -36,8 +36,8 @@ export interface Setup {
   way: ReachWay | null;
   /** Set up already: access alone runs again (nothing to cancel). */
   reachOnly?: boolean;
-  /** Failed on another app's database in the data folder (`local_server_install`'s "foreign"). */
-  foreign?: boolean;
+  /** Failed on what the data folder holds, which isn't this app's (`local_server_install`'s "foreign", "otherApp"). */
+  foreign?: "foreign" | "otherApp";
 }
 
 export function HereSetup({
@@ -46,11 +46,12 @@ export function HereSetup({
   activeAt,
   end,
   reachOnly = false,
-  foreign = false,
+  foreign,
   port,
   dir,
   previouslyShared,
   onCancel,
+  onKeepData,
   onNewDatabase,
   onRetry,
   onContinue,
@@ -65,6 +66,8 @@ export function HereSetup({
   /** A failed change can leave the previous public address in place. */
   previouslyShared: boolean;
   onCancel: () => void;
+  /** "Use this data": set up again, on the data another app left. */
+  onKeepData: () => void;
   /** "Start with a new database": a folder of the app's own, set up from the start. */
   onNewDatabase: () => void;
   onRetry: () => void;
@@ -126,12 +129,12 @@ export function HereSetup({
         : "desktop.here.settingAlmost";
     quiet = (
       <>
-        <Button onClick={onContinue}>
+        <Button variant="link" onClick={onContinue}>
           {t(previouslyShared ? "desktop.first.run.open" : "desktop.first.run.continueLocal")}
         </Button>
         {wrong ? (
           <Button onClick={onRetryReach} icon="refresh">
-            {t("desktop.first.run.checkAgain")}
+            {t("desktop.common.retry")}
           </Button>
         ) : address ? (
           <Button onClick={onChangeAddress}>{t("desktop.first.run.changeAddress")}</Button>
@@ -140,7 +143,7 @@ export function HereSetup({
     );
     action = wrong ? (
       <Button variant="primary" autoFocus onClick={onChangeAddress}>
-        {t("desktop.first.run.correct")}
+        {t("desktop.first.run.changeAddress")}
       </Button>
     ) : (
       <Button variant="primary" icon="refresh" autoFocus onClick={onRetryReach}>
@@ -164,10 +167,10 @@ export function HereSetup({
       titleKey = "desktop.first.run.approve";
       quiet = (
         <>
-          {cancel}
-          <Button onClick={onSkipReach}>
+          <Button variant="link" onClick={onSkipReach}>
             {t(previouslyShared ? "desktop.here.approveStop" : "desktop.first.run.continueLocal")}
           </Button>
+          {cancel}
         </>
       );
       action = (
@@ -177,7 +180,12 @@ export function HereSetup({
       );
     } else if (end === "failed" && foreign) {
       titleKey = "desktop.here.settingFailed";
-      quiet = <Button onClick={() => void host.quit().catch(() => {})}>{t("desktop.tray.quit")}</Button>;
+      quiet =
+        foreign === "otherApp" ? (
+          <Button onClick={onKeepData}>{t("desktop.here.keepData")}</Button>
+        ) : (
+          <Button onClick={() => void host.quit().catch(() => {})}>{t("desktop.tray.quit")}</Button>
+        );
       action = (
         <Button variant="primary" autoFocus onClick={onNewDatabase}>
           {t("desktop.here.newDatabase")}
@@ -185,12 +193,6 @@ export function HereSetup({
       );
     } else if (end === "failed") {
       titleKey = "desktop.here.settingFailed";
-      quiet = (
-        <>
-          {cancel}
-          <CopyDetails size="md" />
-        </>
-      );
       action = (
         <Button variant="primary" icon="refresh" autoFocus onClick={onRetry}>
           {t("desktop.common.retry")}
@@ -208,87 +210,81 @@ export function HereSetup({
       quiet={quiet}
       action={action}
     >
-      {wrong && end === "done" ? (
-        <p className="dk-first__problem dk-honest" role="alert">
-          {t("desktop.first.run.wrongHelp")}
-        </p>
-      ) : (
-        <ol className="dk-fr__steps dk-first__steps" aria-live="polite">
-          {steps.map((step) => {
-            const state = step === failed ? "failed" : states[step];
-            // The steps as they come, never a list of the ones still ahead; ended on a problem, that problem alone.
-            if (state === "todo" || (state === "done" && (failed !== null || reachWarned))) return null;
-            const reachActive = step === "reach" && state === "active";
-            return (
-              <li key={step} className="ac-iconline" data-state={state}>
-                <span className="dk-fr__stepmark" aria-hidden="true">
-                  {state === "active" ? (
-                    <PixelSpinner size={16} color="sky" />
-                  ) : state === "done" ? (
-                    <Icon name="check" size={16} />
-                  ) : state === "failed" ? (
-                    <Icon name="close" size={16} />
-                  ) : (
-                    <Icon name="alert" size={16} />
+      <ol className="dk-fr__steps dk-first__steps" aria-live="polite">
+        {steps.map((step) => {
+          const state = step === failed ? "failed" : states[step];
+          // The steps as they come, never a list of the ones still ahead; ended on a problem, that problem alone.
+          if (state === "todo" || (state === "done" && (failed !== null || reachWarned))) return null;
+          const reachActive = step === "reach" && state === "active";
+          return (
+            <li key={step} className="ac-iconline" data-state={state}>
+              <span className="dk-fr__stepmark" aria-hidden="true">
+                {state === "active" ? (
+                  <PixelSpinner size={16} color="sky" />
+                ) : state === "done" ? (
+                  <Icon name="check" size={16} />
+                ) : state === "failed" ? (
+                  <Icon name="close" size={16} />
+                ) : (
+                  <Icon name="alert" size={16} />
+                )}
+              </span>
+              <span className="dk-fr__steptext">
+                <span className="dk-fr__stepname">
+                  <b className={state === "active" && !reachActive ? "dk-shimmer" : undefined}>
+                    {state === "warn" && step === "reach"
+                      ? t("desktop.first.run.everywhere")
+                      : approval && reachActive
+                        ? t("desktop.first.run.waitForApproval")
+                        : t(`desktop.here.step.${step}`)}
+                  </b>
+                  {/* The marks are drawn: screen readers hear the state as words. The time is silent. */}
+                  <span className="ac-visually-hidden">{t(`desktop.here.stepState.${state}`)}</span>
+                  {state === "active" && !reachActive && clock.time && (
+                    <span className="dk-fr__steptime" aria-hidden="true">
+                      {elapsedClock(now - activeAt)}
+                    </span>
                   )}
                 </span>
-                <span className="dk-fr__steptext">
-                  <span className="dk-fr__stepname">
-                    <b className={state === "active" && !reachActive ? "dk-shimmer" : undefined}>
-                      {state === "warn" && step === "reach"
-                        ? t("desktop.first.run.everywhere")
-                        : approval && reachActive
-                          ? t("desktop.first.run.waitForApproval")
-                          : t(`desktop.here.step.${step}`)}
-                    </b>
-                    {/* The marks are drawn: screen readers hear the state as words. The time is silent. */}
-                    <span className="ac-visually-hidden">{t(`desktop.here.stepState.${state}`)}</span>
-                    {state === "active" && !reachActive && clock.time && (
-                      <span className="dk-fr__steptime" aria-hidden="true">
-                        {elapsedClock(now - activeAt)}
-                      </span>
-                    )}
+                {/* Access waits on the person with no time limit: never slow. */}
+                {state === "active" && !reachActive && clock.slow && (
+                  <span className="dk-fr__stepline">
+                    {t("desktop.here.slow")} · <CopyDetails as="link" />
                   </span>
-                  {/* Access waits on the person with no time limit: never slow. */}
-                  {state === "active" && !reachActive && clock.slow && (
-                    <span className="dk-fr__stepline">
-                      {t("desktop.here.slow")} · <CopyDetails as="link" />
+                )}
+                {state === "failed" && (
+                  <>
+                    <span className="dk-honest">
+                      {foreign ? t(`desktop.here.${foreign}`, { folder: dir }) : t(FAIL_TEXT[step])}
                     </span>
-                  )}
-                  {state === "failed" && (
-                    <>
-                      <span className="dk-honest">
-                        {foreign ? t("desktop.here.foreign", { folder: dir }) : t(FAIL_TEXT[step])}
-                      </span>
-                      <HereHelp />
-                    </>
-                  )}
-                  {reachActive && approval && (
-                    <span className="dk-first__ask">
-                      <span>
-                        <Trans i18nKey="desktop.first.run.askLine" components={{ b: <b /> }} />
-                      </span>
-                      {openFailed && <span role="alert"> {t("desktop.first.run.tailscaleFailed")}</span>}
+                    <HereHelp />
+                  </>
+                )}
+                {reachActive && approval && (
+                  <span className="dk-first__ask">
+                    <span>
+                      <Trans i18nKey="desktop.first.run.askLine" components={{ b: <b /> }} />
                     </span>
-                  )}
-                  {reachActive && stage && stage.stage !== "approve" && stage.stage !== "done" && (
-                    <ReachProgress stage={stage} />
-                  )}
-                  {step === "reach" && reachProblem && !address && <ReachProblem problem={reachProblem} text="fail" />}
-                  {/* Why the address didn't lead here; its ways on are the footer's. */}
-                  {step === "reach" && address && end === "done" && (
-                    <span className="dk-first__ask">
-                      <span className="dk-honest" role="alert">
-                        {t(address.key, address.values)}
-                      </span>
+                    {openFailed && <span role="alert"> {t("desktop.first.run.tailscaleFailed")}</span>}
+                  </span>
+                )}
+                {reachActive && stage && stage.stage !== "approve" && stage.stage !== "done" && (
+                  <ReachProgress stage={stage} />
+                )}
+                {step === "reach" && reachProblem && !address && <ReachProblem problem={reachProblem} text="fail" />}
+                {/* Why the address didn't lead here; its ways on are the footer's. */}
+                {step === "reach" && address && end === "done" && (
+                  <span className="dk-first__ask">
+                    <span className="dk-honest" role="alert">
+                      {wrong ? t("desktop.first.run.wrongHelp") : t(address.key, address.values)}
                     </span>
-                  )}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-      )}
+                  </span>
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
     </Flow>
   );
 }

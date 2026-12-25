@@ -7,7 +7,8 @@
   (`listApprovals`'s `ids`); client `api/queries.ts` (`readBoot`, `useBoot`, `unlessBooting`, `seedBoot`,
   `catchUpWorkspace`, `keptLive`, `messagesQuery`, `conversationKept`, `seedCards`, `notifyOncePerFrame`), phone
   `providers/query.ts`; tests `apps/server/test/boot.test.ts`, `compress.test.ts`, `message-cards.test.ts`,
-  `packages/client/test/boot.test.ts`, `freshness.test.ts`
+  `packages/client/test/boot.test.ts`, `freshness.test.ts`; read ahead: `packages/client/src/api/read-ahead.ts`,
+  `readNews` in `api/queries.ts`, phone `app/(app)/_layout.tsx`, test `packages/client/test/read-ahead.test.ts`
 
 ## Context
 
@@ -52,9 +53,25 @@ changed, then one request per picture's details and per approval card. And no JS
   screens that must be current when they come back on top read on focus themselves.
 - A message changed in a conversation no screen kept open is read with the whole page when it opens, as before.
 
+## Addendum (2026-12-23): the phone reads what came before the tap
+
+- The phone loaded five conversations once, as the workspace opened. Something said after that in any of them left its
+  copy without the newest words, and a tap on its row slid in an empty page whose words came all at once, in the middle
+  of the slide. A pointer rests on a row before it clicks, which is when the web reads; a finger doesn't.
+- **The likeliest conversations stay ready** (`useReadAhead`): the twelve unread or latest ones. When a row names a
+  message its copy lacks, that conversation is read in an idle moment, with no list under the finger and no screen
+  sliding. Lines said in a row are one read, two reads go at once, and one conversation is read at most every eight
+  seconds, however much is said in it.
+- **It reads only what is new** (`readNews`), as an open conversation does on a return: the messages `after` its newest
+  one less a minute, added to the page kept here. That page stays marked, because an edit or a reaction on a message it
+  already had isn't among them: the opening shows it at once and reads it whole behind. A conversation with nothing kept,
+  or with more news than a page holds, is read whole. A copy on the device comes first and costs no read.
+- Its words are parsed ahead too, for the first five, so the tap finds them drawn.
+
 ## Amendment (2026-12-23): a list with nothing kept waits for the read too
 
 On a first visit nothing is kept, so every list was asked for on its own while the boot read brought it. Such a list's
 read now is its part of the boot read on its way (`bootFirst`), and it asks for itself only when that part, or the
-whole read, failed. A list that is read again because something changed asks at once, as before. The boot read leaves
+whole read, failed, or when the read left over three seconds ago: a server that doesn't answer is asked again the moment
+the person asks. A list that is read again because something changed asks at once, as before. The boot read leaves
 after what the page opening in the same turn asks for, so a conversation's messages go first.

@@ -1,8 +1,18 @@
 import { describe, expect, test } from "bun:test";
+import type { ApiRule } from "@agenteschat/client";
+import { loadStrings } from "@agenteschat/i18n/load";
+import { LOCALES } from "@agenteschat/i18n/locale";
 import { nextOccurrences, type RecurrenceRule } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
 import { createI18n } from "@/i18n";
-import { fromApiRule, recurrenceLabels, ruleSentence, toApiRule, upcomingLabels } from "@/lib/recurrence";
+import {
+  fromApiRule,
+  recurrenceLabels,
+  ruleSentence,
+  scheduleSentence,
+  toApiRule,
+  upcomingLabels,
+} from "@/lib/recurrence";
 
 const i18n = createI18n("pt-BR");
 const t = i18n.t.bind(i18n) as TFunction;
@@ -21,6 +31,54 @@ const local = (rule: RecurrenceRule, from = "2026-10-12T00:00:00-03:00", n = 3) 
       hourCycle: "h23",
     }).format(d),
   );
+
+describe("a schedule kept as a cron, in the reader's words", () => {
+  const said = (cron: string) => scheduleSentence(t, "pt-BR", { cron, timezone: SP }, new Date(), false);
+  test.each([
+    ["* * * * *", "A cada minuto"],
+    ["*/30 * * * *", "A cada 30 minutos"],
+    ["15,45 * * * *", "A cada hora, nos minutos 15 e 45"],
+    ["0 9-18 * * *", "A cada hora, 09:00 às 18:00"],
+    ["0 8-19/2 * * *", "A cada 2 horas, 08:00 às 18:00"],
+    ["*/15 9-18 * * 1,3", "A cada 15 minutos, seg e qua, 09:00 às 18:45"],
+    // As an import writes a cadence that started at 03:07.
+    ["7/15 * * * *", "A cada 15 minutos"],
+    ["7 3/2 * * *", "A cada 2 horas, a partir das 03:07"],
+    ["0 * * * 1,3", "A cada hora, seg e qua, a partir das 00:00"],
+    ["30 9 * * *", "Todos os dias, às 09:30"],
+    ["30 9 * * 1,3", "Toda semana, seg e qua, às 09:30"],
+    // No words fit these: as typed, as code.
+    ["*/10 */3 * * *", "`*/10 */3 * * *`"],
+    ["15,45 9 * * *", "`15,45 9 * * *`"],
+    ["15,45 9-18 1 * *", "`15,45 9-18 1 * *`"],
+    ["0-30 * * * *", "`0-30 * * * *`"],
+    // Nor these: a step that doesn't divide the hour or the day, or that runs once in it, isn't "every N".
+    ...[
+      "*/45 9-17 * * *",
+      "50/15 * * * *",
+      "*/90 * * * *",
+      "0,30 */5 * * *",
+      "0 5/5 * * *",
+      "0 23/2 * * *",
+      "0 9-10/5 * * *",
+    ].map((cron) => [cron, `\`${cron}\``]),
+    // Its own days, never today's.
+    ["0 10 30 12 *", "Todo ano em 30 de dezembro, às 10:00"],
+    ["0 9 1 1,7 *", "Todo ano em 1 de janeiro e 1 de julho, às 09:00"],
+    ["0 9 1,15 * *", "Todo mês nos dias 1 e 15, às 09:00"],
+    ["0 9 29 2 *", "Todo ano em 29 de fevereiro, às 09:00"],
+    // A date that never comes has no words.
+    ["0 9 30 2 *", "`0 9 30 2 *`"],
+  ])("%s", (cron = "", words = "") => {
+    expect(said(cron)).toBe(words);
+  });
+
+  test("with its zone's name in that language", () => {
+    expect(scheduleSentence(t, "pt-BR", { cron: "15,45 * * * *", timezone: SP })).toBe(
+      "A cada hora, nos minutos 15 e 45 (horário de Brasília)",
+    );
+  });
+});
 
 describe("next occurrences", () => {
   test("annual event previews include the year and all-day ones omit the midnight clock", () => {
@@ -165,6 +223,75 @@ describe("rule ⇄ sentence ⇄ API", () => {
       byMonth: [3],
       byMonthDay: [15],
     });
+  });
+
+  test("a yearly rule with no start keeps its days through the form", () => {
+    const yearly = (byMonth: number[], byMonthDay: number[]) =>
+      fromApiRule({ freq: "yearly", byMonth, byMonthDay, times: ["10:00"], timezone: SP }, "2026-12-24");
+    const one = yearly([12], [30]);
+    expect(one.start).toBe("2026-12-30");
+    expect(toApiRule({ ...one, times: ["11:00"] })).toMatchObject({ byMonth: [12], byMonthDay: [30] });
+    expect(yearly([1], [5]).start).toBe("2027-01-05");
+    expect(yearly([2], [29]).start).toBe("2028-02-29");
+    const two = yearly([1, 7], [1]);
+    expect(toApiRule({ ...two, times: ["11:00"] })).toMatchObject({ byMonth: [1, 7], byMonthDay: [1] });
+    expect(local(two, "2026-12-24T00:00:00-03:00")).toEqual([
+      "2027-01-01 10:00",
+      "2027-07-01 10:00",
+      "2028-01-01 10:00",
+    ]);
+  });
+
+  test("a yearly rule on a day of the week is said, and saved, as that day", () => {
+    const yearly = (days: Partial<ApiRule>) =>
+      fromApiRule({ freq: "yearly", byMonth: [5], times: ["10:00"], timezone: SP, ...days }, "2026-12-24");
+    const said = (days: Partial<ApiRule>) => ruleSentence(t, "pt-BR", yearly(days), now, false);
+    const second = yearly({ byWeekday: ["2TU"] });
+    expect(said({ byWeekday: ["2TU"] })).toBe("Todo ano em maio na 2ª terça-feira, às 10:00");
+    expect(recurrenceLabels(t, "pt-BR", second).yearlyOn).toBe("Todo ano em maio na 2ª terça-feira");
+    expect(local(second, "2026-12-24T00:00:00-03:00", 2)).toEqual(["2027-05-11 10:00", "2028-05-09 10:00"]);
+    // Only its time changed in the form.
+    const saved = toApiRule({ ...second, times: ["11:00"] });
+    expect(saved).toMatchObject({ byMonth: [5], byWeekday: ["2TU"], times: ["11:00"] });
+    expect(saved.byMonthDay).toBeUndefined();
+    expect(said({ byWeekday: ["-1FR"], byMonth: [1, 7], interval: 2 })).toBe(
+      "A cada 2 anos em janeiro e julho na última sexta-feira, às 10:00",
+    );
+    expect(said({ byWeekday: ["MO", "TU", "WE", "TH", "FR"], bySetPos: [-1], byMonth: [12] })).toBe(
+      "Todo ano em dezembro no último dia útil, às 10:00",
+    );
+    expect(said({ byWeekday: ["TU", "TH"] })).toBe("Todo ano em maio, ter e qui, às 10:00");
+    expect(said({ byWeekday: ["FR"], byMonthDay: [13] })).toBe("Todo ano em maio no dia 13, sex, às 10:00");
+    expect(toApiRule(yearly({ byWeekday: ["TU", "TH"] }))).toMatchObject({ byMonth: [5], byWeekday: ["TU", "TH"] });
+    // With no month it is its start's, as the server reads it.
+    expect(yearly({ byMonth: undefined, byWeekday: ["1MO"], start: "2026-03-01" })).toMatchObject({ byMonth: [3] });
+  });
+
+  test("a yearly rule on a day of the week reads in every language, with its month and day", async () => {
+    for (const { code } of LOCALES) {
+      const other = createI18n(code);
+      other.addResourceBundle(code, "translation", await loadStrings[code]());
+      await other.changeLanguage(code);
+      const to = other.t.bind(other) as TFunction;
+      const rule: ApiRule = { freq: "yearly", byMonth: [5], byWeekday: ["2TU"], times: ["10:00"], timezone: SP };
+      const words = ruleSentence(to, code, fromApiRule(rule, "2026-12-24"), now, false);
+      expect(words).toContain(new Intl.DateTimeFormat(code, { month: "long" }).format(new Date(2026, 4, 1)));
+      expect(words).toContain(to("recurrence.wd.TU.long"));
+      expect(words).not.toContain("{{");
+      expect(words).not.toContain("yearlyIn");
+    }
+  });
+
+  test("a position as the server keeps it, a list: the last business day, and several", () => {
+    const monthly = (days: Partial<ApiRule>) =>
+      fromApiRule({ freq: "monthly", times: ["09:00"], timezone: SP, ...days }, "2026-10-01");
+    const last = monthly({ byWeekday: ["MO", "TU", "WE", "TH", "FR"], bySetPos: [-1] });
+    expect(ruleSentence(t, "pt-BR", last, now, false)).toBe("Todo mês no último dia útil, às 09:00");
+    expect(last.bySetPos).toBe(-1);
+    expect(toApiRule(last)).toMatchObject({ byWeekday: ["MO", "TU", "WE", "TH", "FR"], bySetPos: -1 });
+    const two = monthly({ byWeekday: ["TU"], bySetPos: [1, 3] });
+    expect(ruleSentence(t, "pt-BR", two, now, false)).toBe("Todo mês na 1ª e 3ª terça-feira, às 09:00");
+    expect(toApiRule(two)).toMatchObject({ byWeekday: ["TU"], bySetPos: [1, 3] });
   });
 
   test("next occurrences are formatted in the rule's zone", () => {

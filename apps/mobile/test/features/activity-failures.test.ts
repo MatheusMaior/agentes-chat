@@ -14,7 +14,7 @@ test("agents that failed for one cause: one title saying how many and why, who t
     latest: { reason: "not_logged_in", plan: "Claude", failures: ["a1", "a2", "a3"].map(failure) },
   });
   expect(runFailedLines(t, grouped, (id) => NAMES[id] ?? "")).toEqual({
-    title: "3 agentes não conseguiram continuar: a conta do Claude foi desconectada",
+    title: "3 agentes não conseguiram continuar: a sessão da conta do Claude acabou",
     sub: "Ada, Atlas e mais 1",
   });
   const en = await translator("en");

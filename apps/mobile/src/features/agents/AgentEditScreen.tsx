@@ -1,4 +1,5 @@
 import { useUpdateAgent } from "@agenteschat/client";
+import { actsAloneLine, approvalsLevelOf, sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
 import {
   agentsReach,
   audienceModeKey,
@@ -240,6 +241,11 @@ export function AgentEditScreen({ id }: { id: string }) {
               next
             />
           </GroupedList>
+          {moved && !handleIssue && agent.email ? (
+            <GroupedFooter>
+              {t("agentEmail.addressStays", { ...agentGrammar(draft.name), address: agent.email.address })}
+            </GroupedFooter>
+          ) : null}
           {handleIssue ? (
             <View style={styles.foot}>
               <ErrorLine text={handleIssue} />
@@ -293,7 +299,12 @@ export function AgentEditScreen({ id }: { id: string }) {
                 labelLines={2}
                 hint={{
                   name: t("common.about", { label: t("audience.consultable", agentGrammar(agent.name)) }),
-                  text: t("audience.consultableHint", agentGrammar(agent.name)),
+                  text: sensitiveAsks(approvalsLevelOf(agent))
+                    ? t("audience.consultableHint", agentGrammar(agent.name))
+                    : t("common.joinSentences", {
+                        a: t("audience.consultableHintAlone", agentGrammar(agent.name)),
+                        b: actsAloneLine(t, agent),
+                      }),
                 }}
                 toggle={draft.audience.consultable !== false}
                 disabled={

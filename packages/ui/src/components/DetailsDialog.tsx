@@ -2,7 +2,7 @@ import { Dialog as RDialog } from "radix-ui";
 import { type MouseEvent, type ReactNode, useRef } from "react";
 import { cx } from "../cx";
 import { Icon } from "../icons/Icon";
-import { Button } from "./Button";
+import { BusyRow, Button } from "./Button";
 import { CountChip } from "./Chip";
 import { CloseButton } from "./CloseButton";
 import { DialogShell } from "./Dialog";
@@ -227,7 +227,11 @@ export function DetailsDialog({
         )}
       </div>
       <ScrollArea className="ac-details__body">{children}</ScrollArea>
-      {footer && <div className="ac-details__foot">{footer}</div>}
+      {footer && (
+        <BusyRow>
+          <div className="ac-details__foot">{footer}</div>
+        </BusyRow>
+      )}
     </>
   );
   return (

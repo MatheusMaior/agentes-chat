@@ -656,8 +656,10 @@ async function exercise(f: Fixture, tab: Tab, size: string, delay: ReturnType<ty
   const approval = (await rows(dm)).find((m) => m.meta.approvalId);
   assert(approval?.meta.replyTo);
   const approveButton = `[data-approve="${approval.meta.approvalId}"]`;
-  await shown("Ver pedido");
-  await click(".work-card button", "Ver pedido");
+  // The request is the very next message: the work's line offers no second way to it.
+  await wait("no approval request", async () => (await count(approveButton)) > 0);
+  await tab.settle();
+  assert.equal(await text("Ver pedido"), false);
   await assertSingle(approval.id);
   assert.deepEqual(f.executed, []);
   await flat();
@@ -1247,8 +1249,8 @@ async function exercise(f: Fixture, tab: Tab, size: string, delay: ReturnType<ty
     ),
     "work inside a deliberate thread has a name",
   );
-  await assertSingle(duration.id);
-  await click(".work-card button", "Ver pergunta");
+  // The question is the very next message: the work's line offers no second way to it.
+  assert.equal(await text("Ver pergunta"), false);
   await assertSingle(duration.id);
   await shot("12-thread");
   await setThreads(false);

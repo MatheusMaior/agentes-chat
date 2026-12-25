@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
-/* A personal workspace's agent page (ADR 0159 §3): a shorter bar, the hard parts in Advanced, every address working. */
+/* A personal workspace's agent page (ADR 0159 §3): a team's tabs and sections, what one person rarely needs under a fold. */
 
 afterEach(() => cleanup());
 
@@ -30,66 +30,61 @@ const tabNames = () =>
 const heading = (name: string | RegExp) => screen().queryByRole("heading", { name });
 
 describe("a personal workspace's agent page", () => {
-  test("its bar: what one person uses and Advanced, no More menu", async () => {
-    await go();
-    expect(tabNames()).toEqual(["Visão geral", "Instruções", "Skills", "Memória", "Pode usar", "Ajustes", "Avançado"]);
-    expect(within(bar()).queryByRole("button", { name: /^Mais/ })).toBeNull();
-  });
-
-  test("Settings keeps its name, look and budget; owner, channels and the danger zone are in Advanced", async () => {
+  test("its bar and its sections are a team's, by the same names", async () => {
     await go("?tab=settings");
-    expect(heading("Identidade e jeito")).not.toBeNull();
-    expect(heading("Orçamento")).not.toBeNull();
-    expect(heading("Responsável")).toBeNull();
-    expect(heading("Arquivar ou apagar")).toBeNull();
-    expect(screen().queryByRole("navigation", { name: "Seções das configurações" })).toBeNull();
-  });
-
-  test("an address to an advanced section opens Advanced on it; Activity, Files and Usage are a click away", async () => {
-    const { router } = await go("?tab=settings&sec=owner");
-    expect(within(bar()).getByRole("tab", { name: "Avançado" }).getAttribute("aria-selected")).toBe("true");
-    expect(heading("Responsável")).not.toBeNull();
-    expect(heading("Arquivar ou apagar")).not.toBeNull();
-    expect(heading("Nativos do agentes")).not.toBeNull();
-    expect(heading("Identidade e jeito")).toBeNull();
-    const links = screen().getByRole("navigation", { name: "Atividade, arquivos e uso" });
-    await act(async () => fireEvent.click(within(links).getByRole("button", { name: "Uso" })));
-    await settle(4);
-    expect(router.state.location.search).toMatchObject({ tab: "usage" });
-    // The tab opened from there joins the bar while open.
-    expect(tabNames()).toEqual([
+    const mine = tabNames();
+    const sections = () =>
+      within(screen().getByRole("navigation", { name: "Seções das configurações" }))
+        .getAllByRole("button")
+        .map((b) => b.textContent);
+    const mySections = sections();
+    expect(mine).toEqual([
       "Visão geral",
+      "Aplicativos",
       "Instruções",
       "Skills",
       "Memória",
-      "Pode usar",
-      "Ajustes",
-      "Avançado",
+      "Atividade",
+      "Arquivos",
       "Uso",
+      "Configurações",
     ]);
+    cleanup();
+    await go("?tab=settings", seedState());
+    expect(tabNames()).toEqual(mine);
+    expect(sections()).toEqual(mySections);
   });
 
-  test("Can use shows its apps; the built-in areas are in Advanced", async () => {
-    await go("?tab=access");
-    expect(heading("Os seus apps")).not.toBeNull();
-    expect(heading("Nativos do agentes")).toBeNull();
-    expect(heading(/sabe fazer/)).toBeNull();
-  });
-
-  test("what it knows is its Skills tab, as in a team's page, not under Advanced", async () => {
-    await go("?tab=skills");
-    expect(within(bar()).getByRole("tab", { name: "Skills" }).getAttribute("aria-selected")).toBe("true");
-    expect(heading(/sabe fazer/)).not.toBeNull();
+  test("an address to a section opens it alone, and the older Advanced address opens Settings", async () => {
+    await go("?tab=settings&sec=owner");
+    expect(heading("Responsável")).not.toBeNull();
+    expect(heading("Identidade e jeito")).toBeNull();
     cleanup();
     await go("?tab=advanced");
-    expect(heading("Nativos do agentes")).not.toBeNull();
-    expect(heading(/sabe fazer/)).toBeNull();
+    expect(within(bar()).getByRole("tab", { name: "Configurações" }).getAttribute("aria-selected")).toBe("true");
+    expect(heading("Identidade e jeito")).not.toBeNull();
   });
 
-  test("a team's page is as before: Advanced is Configurações there", async () => {
-    await go("?tab=advanced", seedState());
-    expect(within(bar()).queryByRole("tab", { name: "Avançado" })).toBeNull();
-    expect(heading("Responsável")).not.toBeNull();
-    expect(heading("Identidade e jeito")).not.toBeNull();
+  test("Apps shows its apps; the built-in areas and rules are under one fold, closed", async () => {
+    await go("?tab=access");
+    expect(heading("Os seus apps")).not.toBeNull();
+    const fold = screen().getByText("Ferramentas e regras").closest("details") as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    expect(fold.textContent).toContain("Nativos do agentes");
+    // A level changed in there and not saved: the fold is open when the tab comes back.
+    await act(async () =>
+      fireEvent.click(
+        within(within(fold).getByRole("radiogroup", { name: "Nível em Drive", hidden: true })).getByRole("radio", {
+          name: "Ler e escrever",
+          hidden: true,
+        }),
+      ),
+    );
+    for (const name of [/^Skills/, /^Aplicativos/]) {
+      await act(async () => fireEvent.mouseDown(within(bar()).getByRole("tab", { name }), { button: 0 }));
+      await settle(4);
+    }
+    const again = screen().getByText("Ferramentas e regras").closest("details") as HTMLDetailsElement;
+    expect(again.open).toBe(true);
   });
 });

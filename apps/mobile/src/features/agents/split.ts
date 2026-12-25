@@ -40,5 +40,5 @@ export function pushedAgentOf(
   return isSafeId(id) ? id : null;
 }
 
-/** The agent's page as the split pushes it when the device closes (`app/(app)/(main,sheet)/agent/[id].tsx`). */
+/** The agent's page as the split pushes it when the device closes (`app/(app)/(main)/agent/[id].tsx`). */
 export const agentHref = (id: string) => `/agent/${id}`;

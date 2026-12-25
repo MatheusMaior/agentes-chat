@@ -28,7 +28,9 @@
  * A page that never settles (`SETTLE_MAX_MS`), a step past its time (`STEP_MAX_MS`) or the whole check past its own
  * (`TOTAL_MAX_MS`) fails at once with where it was and what the page was still doing (`stuck`): requests unanswered or
  * coming, what kept changing, layout moving, ResizeObserver loops, endless animations, no frame drawn, a DevTools call
- * Chrome never answered. Each step's time is logged.
+ * Chrome never answered, the script it was in (interrupted: its call stack), the CPU each of Chrome's processes took,
+ * and whether Chrome draws a second tab and then this one again. A step past its time also prints the end of Chrome's
+ * own log. Each step's time is logged.
  *
  * Then a long channel is scrolled through, a wheel's worth a frame (`SCROLL`), up to its first message and back down:
  * what is on screen must move by the scroll alone, and older messages must be asked for early enough to be answered
@@ -40,6 +42,7 @@
  * keeps its end in view, and off its end keeps what is on screen, while the box grows and loses text.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { SourceMap, type SourceMapPayload } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { seed } from "../../apps/server/test/shifts-seed";
@@ -97,7 +100,7 @@ export function sizesAsked(args: string[]) {
  */
 export const MEASURE = String.raw`(() => {
   if (window.__shift) return;
-  const s = { entries: [], jumps: [], lastInput: -1e9, lastChange: performance.now() };
+  const s = { entries: [], jumps: [], lastInput: -1e9, lastChange: performance.now(), frames: 0, lastFrame: 0 };
   window.__shift = s;
   const input = () => { s.lastInput = performance.now(); };
   for (const t of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(t, input, { capture: true, passive: true });
@@ -223,6 +226,8 @@ export const MEASURE = String.raw`(() => {
       }
     };
   const frame = () => requestAnimationFrame(() => {
+    s.frames += 1;
+    s.lastFrame = performance.now();
     sampled = false;
     if (!document.documentElement) return frame();
     const ro = new NativeObserver(() => {
@@ -269,6 +274,8 @@ export const MEASURE = String.raw`(() => {
         moves,
         loops,
         frames,
+        before: s.frames + ' since the page opened' + (s.frames ? ', the last ' + ((performance.now() - s.lastFrame) / 1000).toFixed(1) + ' s ago' : ''),
+        visibility: document.visibilityState,
         animations: endless.map((a) => (a.animationName || a.id || 'animation') + ' on ' + label(a.effect.target)),
       });
     }, ms);
@@ -508,6 +515,19 @@ export async function openTab(
   await s("Page.enable");
   await s("Runtime.enable");
   await s("Network.enable");
+  /** The scripts' addresses, by id: a paused stack names only the id. */
+  const scripts = new Map<string, string>();
+  browser.on("Debugger.scriptParsed", (p, from) => {
+    if (from === sessionId && p.url) scripts.set(String(p.scriptId), String(p.url));
+  });
+  const debug = async () => {
+    await s("Debugger.enable");
+    // The check's own scripts have no address, and run every frame: a pause passes them by.
+    await s("Debugger.setBlackboxPatterns", { patterns: [], skipAnonymous: true });
+  };
+  // On from the start, though that could hide a hang that depends on timing: a page kept by a script takes
+  // `Debugger.enable` only once the script ends, so turned on in `stack` it read none (measured in CI, Chrome on Linux).
+  await debug();
   await s("Emulation.setDeviceMetricsOverride", {
     width: size.width,
     height: size.height,
@@ -602,6 +622,68 @@ export async function openTab(
     cut = [];
     step = { label, since: Date.now(), most };
   };
+  let paused: (frames: CallFrame[]) => void = () => {};
+  browser.on("Debugger.paused", (p, from) => {
+    if (from === sessionId) paused(p.callFrames as CallFrame[]);
+  });
+  /** The script the page is in, interrupted (a DevTools pause stops one that never ends too): its call stack. */
+  const stack = async () => {
+    const stopped = new Promise<CallFrame[]>((ok) => {
+      paused = ok;
+    });
+    s("Debugger.pause").catch(() => {});
+    const frames = await within(1000, stopped);
+    // Lets the page go on, or takes back a pause no script came to.
+    s("Debugger.disable")
+      .then(debug)
+      .catch(() => {});
+    if (!frames) return "no script of the page ran in 1 s";
+    const places = frames.slice(0, 12).map((f) => placeOf(f, scripts.get(f.location.scriptId)));
+    return `in the script ${(await Promise.all(places)).join(" < ")}`;
+  };
+  /** The CPU each of Chrome's processes took in 2 s: a busy page, a busy or missing GPU process, or all at rest. */
+  const cpu = async () => {
+    const read = async () => {
+      const { processInfo } = await send<{ processInfo: { type: string; id: number; cpuTime: number }[] }>(
+        "SystemInfo.getProcessInfo",
+      );
+      return processInfo.filter((p) => /^(browser|gpu|renderer)$/i.test(p.type));
+    };
+    const before = new Map((await read()).map((p) => [p.id, p.cpuTime]));
+    await Bun.sleep(2000);
+    const now = await read();
+    const spent = now
+      .map((p) => ({ type: p.type, s: p.cpuTime - (before.get(p.id) ?? 0) }))
+      // Chrome keeps a renderer or two at rest beside the page's.
+      .filter((p) => p.type !== "renderer" || p.s >= 0.005);
+    return `CPU in 2 s: ${spent.map((p) => `${p.type} ${p.s.toFixed(2)} s`).join(", ")}${spent.some((p) => p.type === "renderer") ? "" : ", every renderer at rest"}`;
+  };
+  /** Whether the page alone stopped drawing, or its browser: a second tab's frames, then this one's, brought back. */
+  const tabs = async () => {
+    const drew = async (session: string) => {
+      const said = await within(
+        2500,
+        send<{ result: { value: number } }>(
+          "Runtime.evaluate",
+          { expression: FRAMES, awaitPromise: true, returnByValue: true },
+          session,
+        )
+          .then((r) => `drew ${r.result.value} frames in 1 s`)
+          .catch((e: Error) => `couldn't say (${e.message})`),
+      );
+      return said ?? "didn't answer for 2.5 s";
+    };
+    const opened = await within(2000, send<{ targetId: string }>("Target.createTarget", { url: "about:blank" }));
+    let second = "didn't open in 2 s";
+    if (opened) {
+      const { targetId } = opened;
+      const to = await within(2000, send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true }));
+      second = to ? await drew(to.sessionId) : "didn't take DevTools in 2 s";
+      await within(1000, send("Target.closeTarget", { targetId }));
+    }
+    const front = await within(2000, s("Page.bringToFront"));
+    return `a second tab ${second}; this one, ${front ? "" : "not "}brought to the front, ${await drew(sessionId)}`;
+  };
   /** What the page is still doing: requests unanswered or coming, what changes, layout moving, loops, animations. */
   const stuck = async () => {
     const now = Date.now();
@@ -611,25 +693,34 @@ export async function openTab(
         .map((r) => `unanswered ${short(r.url)} (${r.type}, ${((now - r.at) / 1000).toFixed(1)} s)`),
       ...[...asked]
         .filter((c) => now - c.since > 2000)
-        .slice(0, 4)
+        .slice(-4)
         .map((c) => `Chrome didn't answer ${c.method} for ${((now - c.since) / 1000).toFixed(1)} s`),
     ];
     const lately = answered.filter((r) => now - r.at < 2000).map((r) => short(r.url));
     if (lately.length) out.push(`answered in the last 2 s: ${mostOf(lately)}`);
-    const page = await Promise.race([
-      run<Why>("window.__shift.why(2000)").catch((e: Error) => e.message),
-      Bun.sleep(4000).then(() => null),
+    const [page, busy] = await Promise.all([
+      within(
+        4000,
+        run<Why>("window.__shift.why(2000)").catch((e: Error) => e.message),
+      ),
+      within(
+        4000,
+        cpu().catch((e: Error) => `no CPU times (${e.message})`),
+      ),
     ]);
-    if (page === null) out.push("the page didn't answer for 4 s (a script that never ends)");
+    if (page === null) out.push("the page didn't answer for 4 s");
     else if (typeof page === "string") out.push(`the page couldn't say (${page})`);
     else {
       out.unshift(`on ${page.path}`);
       if (page.changes.length) out.push(`${page.changes.length} changes in 2 s: ${mostOf(page.changes)}`);
       if (page.moves) out.push(`layout moved ${page.moves} times in 2 s`);
       if (page.loops) out.push(`${page.loops} ResizeObserver loops in 2 s`);
-      if (!page.frames) out.push("no frame drawn in 2 s");
+      if (!page.frames) out.push(`no frame drawn in 2 s (${page.before}; the page is ${page.visibility})`);
       if (page.animations.length) out.push(`${page.animations.length} endless animations: ${mostOf(page.animations)}`);
     }
+    out.push(await stack(), busy ?? "Chrome's own process didn't answer for 4 s");
+    // Last: another tab over this one, and back, may be what makes it draw again.
+    out.push(await tabs().catch((e: Error) => `the tabs couldn't be compared (${e.message})`));
     return out.join("; ");
   };
   /** Until nothing changed and nothing loaded for `quietMs`; at `most`, the check fails with what kept it going. */
@@ -658,6 +749,8 @@ export async function openTab(
   });
   // Raced only once work starts (`guard`): a failure before that must not end the process unsaid.
   stalled.catch(() => {});
+  /** The watchdog's report is under way. */
+  let hung = false;
   const watchdog = setInterval(() => {
     const ran = Date.now() - step.since;
     const slowest = [...took]
@@ -672,10 +765,14 @@ export async function openTab(
           : null;
     if (!over) return;
     clearInterval(watchdog);
-    void stuck().then((why) => {
-      const error = new Error(`${where()}: ${over}: ${why}`);
+    hung = true;
+    const stuckAt = where();
+    const report = stuck().catch((e: Error) => `no report (${e.message})`);
+    void report.then((why) => {
+      const error = new Error(`${stuckAt}: ${over}: ${why}`);
       // Said at once: closing a tab that hangs could keep it from being said at all.
       console.error(error.message);
+      console.error(`The end of Chrome's own log:\n${browser.stderr() || "(empty)"}`);
       stall(error);
     });
   }, 1000);
@@ -737,6 +834,7 @@ export async function openTab(
     navigate: (url: string) => s("Page.navigate", { url }),
     run,
     settle,
+    stuck,
     shot,
     wheel,
     insertText,
@@ -745,8 +843,11 @@ export async function openTab(
     filming,
     take: () => run<Taken>("window.__shift.take()"),
     at,
-    /** `work`, failed by the watchdog when one of its steps runs past its time. */
-    guard: <T>(work: Promise<T>) => Promise.race([work, stalled]),
+    /**
+     * `work`, failed by the watchdog when one of its steps runs past its time, also where the report itself (a tab
+     * brought to the front) is what let the step end.
+     */
+    guard: <T>(work: Promise<T>) => Promise.race([work.finally(() => (hung ? stalled : undefined)), stalled]),
     close: () => {
       at("");
       clearInterval(watchdog);
@@ -762,8 +863,44 @@ interface Why {
   moves: number;
   loops: number;
   frames: number;
+  /** The frames drawn before, in words. */
+  before: string;
+  visibility: string;
   animations: string[];
 }
+
+/** A function of a paused script's call stack, as DevTools gives it: lines and columns from 0. */
+export interface CallFrame {
+  functionName: string;
+  location: { scriptId: string; lineNumber: number; columnNumber?: number };
+}
+
+/** "name (file:line)": in the source where the build kept its map beside the script, else where the script has it. */
+export async function placeOf({ functionName, location: { lineNumber, columnNumber = 0 } }: CallFrame, url?: string) {
+  const name = functionName || "(anonymous)";
+  if (!url) return `${name} (the check's own)`;
+  const source = await fetch(`${url}.map`, { signal: AbortSignal.timeout(2000) })
+    .then((r) => r.json())
+    .then((map) => new SourceMap(map as SourceMapPayload).findEntry(lineNumber, columnNumber))
+    .catch(() => null);
+  if (source && "originalSource" in source && source.originalSource)
+    return `${name} (${source.originalSource.replace(/^(\.\.\/)+/, "")}:${source.originalLine + 1})`;
+  // Not `new URL`: a script may name itself by something that isn't an address.
+  return `${name} (${basename(url.replace(/[?#].*/, ""))}:${lineNumber + 1}:${columnNumber + 1})`;
+}
+
+/** What `work` gives, or null once `ms` passed without it. */
+const within = <T>(ms: number, work: Promise<T>) => Promise.race([work, Bun.sleep(ms).then(() => null)]);
+
+/** The frames a page is given in 1 s: none where Chrome doesn't draw it. */
+const FRAMES = `new Promise((ok) => {
+  let frames = 0;
+  let id = requestAnimationFrame(function next() {
+    frames += 1;
+    id = requestAnimationFrame(next);
+  });
+  setTimeout(() => { cancelAnimationFrame(id); ok(frames); }, 1000);
+})`;
 
 /** "12× a, 3× b": the most frequent of `items`, at most three. */
 function mostOf(items: string[]) {
@@ -809,15 +946,20 @@ export const TWINS = [
 /** `shifts-fixture.html`'s cases for `settle`: a page that never settles must fail naming what kept changing. */
 export const SETTLE_TWINS = ["bad-settle--churn", "good-settle--churn"];
 
+/** `shifts-fixture.html`'s cases for `stuck`: a script that never ends is named, a page at rest is said to be. */
+export const STUCK_TWINS = ["bad-stuck--loop", "good-stuck--loop"];
+
 /**
  * The fixture's twins: each `bad-` case must score over the limit, each `good-` one stay under it; a `bad-` page that
- * never settles fails its settle naming what changed, a `good-` one settles. Then a page's request in flight is waited
- * on until its page is left.
+ * never settles fails its settle naming what changed, a `good-` one settles. A `bad-` page whose script never ends has
+ * its call stack and CPU said, a `good-` one nothing running, both that a second tab is drawn, and only the `good-` one
+ * that it is too. Then a page's request in flight is waited on until its page is left.
  */
 async function selfTest(browser: Browser) {
   const tab = await openTab(browser, SIZES[0], {});
   const wrong: string[] = [];
   try {
+    tab.at("shifts");
     for (const twin of TWINS) {
       await tab.navigate(`file://${join(HERE, "shifts-fixture.html")}?case=${twin}`);
       await tab.run("new Promise((ok) => setTimeout(ok, 900))");
@@ -825,6 +967,7 @@ async function selfTest(browser: Browser) {
       if (twin.startsWith("bad-") && total <= LIMIT) wrong.push(`missed ${twin} (${total.toFixed(4)})`);
       if (twin.startsWith("good-") && total > LIMIT) wrong.push(`flagged ${twin} (${total.toFixed(4)})`);
     }
+    tab.at("scrolls");
     for (const twin of SCROLL_TWINS) {
       await tab.navigate(`file://${join(HERE, "shifts-fixture.html")}?case=${twin}`);
       await tab.run("new Promise((ok) => setTimeout(ok, 300))");
@@ -833,6 +976,7 @@ async function selfTest(browser: Browser) {
       if (twin.startsWith("bad-") && !faults.length) wrong.push(`missed ${twin}`);
       if (twin.startsWith("good-") && faults.length) wrong.push(`flagged ${twin} (${faults.join(", ")})`);
     }
+    tab.at("settling");
     for (const twin of SETTLE_TWINS) {
       await tab.navigate(`file://${join(HERE, "shifts-fixture.html")}?case=${twin}`);
       const failed = await tab.settle(3000).then(
@@ -843,6 +987,25 @@ async function selfTest(browser: Browser) {
         wrong.push(`missed ${twin} (${failed || "settled"})`);
       if (twin.startsWith("good-") && failed) wrong.push(`flagged ${twin} (${failed})`);
     }
+    tab.at("a stuck page");
+    for (const twin of STUCK_TWINS) {
+      await tab.navigate(`file://${join(HERE, "shifts-fixture.html")}?case=${twin}`);
+      await Bun.sleep(600);
+      const said = await tab.stuck();
+      const busy =
+        /in the script spin \(shifts-fixture\.html:\d+:\d+\)/.test(said) &&
+        /renderer [12]\.\d+ s/.test(said) &&
+        /a second tab drew [1-9].* brought to the front, didn't answer/.test(said);
+      if (twin.startsWith("bad-") && !busy) wrong.push(`missed ${twin} (${said})`);
+      const rests =
+        said.includes("no script of the page ran") &&
+        /a second tab drew [1-9].* brought to the front, drew [1-9]/.test(said);
+      if (twin.startsWith("good-") && !rests) wrong.push(`flagged ${twin} (${said})`);
+      if (!browser.stderr()) wrong.push("Chrome's own log is empty");
+      // Its loop ends by itself: the next page waits for it.
+      await tab.run("0");
+    }
+    tab.at("a request in flight");
     // A request in flight keeps its page from settling, and is named; cut by a navigation, it keeps the next page no
     // longer. Served here: a file's page can't keep a request waiting.
     const slow = Bun.serve({
@@ -1013,12 +1176,12 @@ async function screens(
   );
   tab.at("connect-ai");
   await press(".ac-dialog .ac-close");
-  // Settings › AI and usage, then Add AI: the dialog opens with its choices whole, never one and then the others.
+  // Settings › AI and usage, then Connect an AI: the dialog opens with its choices whole, never one and then the others.
   await tab.navigate(`${app}/org/${ids.orgId}/settings/usage?tab=accounts`);
   await tab.settle();
-  await measure("connect-ai", () => press("button", "Adicionar IA"), shots);
+  await measure("connect-ai", () => press("button", "Conectar uma IA"), shots);
   if (!(await tab.run<boolean>("Boolean(document.querySelector('.ac-dialog'))")))
-    throw new Error("connect-ai: Add AI opened no dialog");
+    throw new Error("connect-ai: Connect an AI opened no dialog");
   tab.at("voice-page");
   await press(".ac-dialog .ac-close");
   // What turns voice into text, for the server's owner (the seed's person, its first): Settings › Voice opened cold,

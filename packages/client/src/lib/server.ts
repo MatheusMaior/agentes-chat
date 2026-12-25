@@ -278,6 +278,3 @@ export const HOSTING_POINTS = {
     ["hosting.own.off", "power"],
   ],
 } as const;
-
-/** The quiet line under the chosen card's points. */
-export const HOSTING_FOOT = { cloud: "hosting.cloud.price", own: "hosting.own.license" } as const;

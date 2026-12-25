@@ -241,7 +241,7 @@ export function unusedCopies<A extends MachineAccount>({ logins }: Pick<PlanAcco
 }
 
 /**
- * The logins a batch removal takes: the viewer's own of one kind, on every computer ("Remove all Grok logins", where
+ * The logins a batch removal takes: the viewer's own of one kind, on every computer ("Disconnect all Grok logins", where
  * connecting one for every agent left one per agent). Never another person's — the server refuses those anyway — and
  * never another program's or another kind's. Whoever it thinks for keeps nothing: removing a login is what disconnects
  * it from its agent too.
@@ -734,6 +734,14 @@ export function orderAccounts<A extends { id: string; sameAs?: string }>(logins:
 /** The accounts of an order of use (`orderAccounts`) that have a place in it: one of their logins a run may move to. */
 const placedAccounts = <A extends { id: string; sameAs?: string; movable?: boolean }>(logins: readonly A[]) =>
   orderAccounts(logins).filter((b) => b.some(runMayMoveTo));
+
+/** Why an account of an order of use has no place in it (`orderPlaces` null). */
+export const orderSkipText = (t: TFunction, a: Pick<MachineAccount, "status"> & { hold?: unknown }): string =>
+  t(`aiHub.order.${a.status !== "active" ? "signedOut" : a.hold ? "held" : "oneAgents"}`);
+
+/** Whether there is anything to order: two accounts of one AI on one computer. */
+export const hasOrder = (groups: readonly AccountOrderGroup[]): boolean =>
+  groups.some((g) => orderAccounts(g.accounts).length > 1);
 
 /** The login the server moves an account by (`moveAccountInOrder`): one of the account's logins that has a place. */
 export const orderMover = (logins: readonly { id: string; sameAs?: string; movable?: boolean }[], id: string) =>

@@ -2,6 +2,7 @@ import type { Message } from "@agenteschat/client";
 import { mentionsReader } from "@agenteschat/client/lib/everyone";
 import { joinNames } from "@agenteschat/client/lib/format";
 import { isMediaAfterReply } from "@agenteschat/client/lib/media";
+import { isMissedCall } from "@agenteschat/client/lib/notices";
 import type { TimelineItem } from "@agenteschat/client/lib/timeline";
 import type { TFunction } from "i18next";
 
@@ -9,8 +10,11 @@ import type { TFunction } from "i18next";
  * Scrolled up while things arrive: a "Novas" divider before the first unseen message, and the round button at the
  * top right counts them (in red when one mentions me); its label says who spoke ("2 novas · Marina e Ada ·
  * Theo escrevendo"). A click goes to the end; a catch-up while away lands on the divider when it is far. The sticker
- * or GIF an agent adds after its reply (ADR 0091) is never news of its own: it neither counts nor opens the divider.
+ * or GIF an agent adds after its reply (ADR 0091) is never news of its own, nor is a missed call's line: it neither
+ * counts nor opens the divider.
  */
+
+const isNews = (meta: Message["meta"]) => !isMediaAfterReply(meta) && !isMissedCall(meta);
 
 /** From `fromKey` to the end: how many someone else wrote, their authors in order, whether one @mentions me. */
 export function unseenOf(items: TimelineItem[], fromKey: string | null, meId: string, myHandle?: string) {
@@ -21,7 +25,7 @@ export function unseenOf(items: TimelineItem[], fromKey: string | null, meId: st
   const at = items.findIndex((i) => i.key === fromKey);
   if (at < 0) return { count, authors, mentionsMe };
   for (const item of items.slice(at)) {
-    if (item.kind !== "message" || isMediaAfterReply(item.message.meta)) continue;
+    if (item.kind !== "message" || !isNews(item.message.meta)) continue;
     const a = item.message.author;
     if (a.type === "person" && a.id === meId) continue;
     count++;
@@ -35,7 +39,7 @@ export function unseenOf(items: TimelineItem[], fromKey: string | null, meId: st
 export function firstNewKey(items: TimelineItem[], previousLastKey: string | undefined) {
   if (previousLastKey === undefined) return null;
   const at = items.findIndex((i) => i.key === previousLastKey);
-  const next = items.slice(at + 1).find((i) => i.kind === "message" && !isMediaAfterReply(i.message.meta));
+  const next = items.slice(at + 1).find((i) => i.kind === "message" && isNews(i.message.meta));
   return at < 0 ? null : (next?.key ?? null);
 }
 

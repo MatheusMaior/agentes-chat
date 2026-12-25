@@ -2,18 +2,33 @@ import { frozenBoard, homeDashboardPicker, useHomeBoard, useSetHomeDashboard, ty
 import { phoneSpan } from "@agenteschat/ui/widgets/spec";
 import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
-import { Button, EmptyState, Icon, type IconName, SideScroll, SkeletonList, Text, useTheme } from "@/ui";
+import {
+  Icon,
+  type IconName,
+  ListRow,
+  PAGE_X,
+  Pressable,
+  ROOMY_ROW,
+  SideScroll,
+  Text,
+  useFontScale,
+  usePulse,
+  useTheme,
+} from "@/ui";
 import { router } from "@/ui/navigation";
+import { SPACE } from "@/ui/rhythm";
 import { newWidgetHref } from "../dashboards/BoardScreen";
-import { HOME, widgetsInOrder } from "../dashboards/logic";
+import { HOME, stripCardHeight, widgetsInOrder } from "../dashboards/logic";
 import { useDefaultDashboardAction } from "../dashboards/menu";
 import { WidgetPeek } from "../dashboards/WidgetPeek";
 import { useFailed } from "../routines/hooks";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors } from "../shared/hooks";
 import { type PickOption, pickOne } from "../shared/PickerSheet";
+import { Tile } from "../shared/parts";
 import { CollapsibleSection, type SectionHold } from "./HomeSection";
 
 /** Between the cards: the lists' 12. */
@@ -39,8 +54,10 @@ function stripStops(widgets: readonly Widget[]): number[] {
 }
 
 /**
- * The home's widgets (ADR 0135 §15, §24): switch boards beside the title, or open the full list from the picker or
- * the end of the strip. Each widget takes one or two columns. Tapping one opens it.
+ * The home's widgets (ADR 0135 §15, §24): a strip of cards with no title, since each says what it is, that ends on what
+ * there is to do with them (add one, switch boards when there are several, see them all). Each widget takes one or two
+ * columns; tapping one opens it. A board with none yet is one row in the list's own shape, the way to the first one,
+ * and nothing at all for who can't add one.
  */
 export const HomeWidgets = memo(function HomeWidgets({
   collapsed,
@@ -67,6 +84,8 @@ export const HomeWidgets = memo(function HomeWidgets({
   const title = home.chosenId ? (board?.title ?? home.chosenTitle ?? "") : t("dashboards.home");
   const widgets: Widget[] = board ? widgetsInOrder(board.widgets) : [];
   const canAdd = Boolean(board?.canEdit);
+  // Boards besides My Home: there is one to switch to.
+  const several = (home.list?.dashboards.length ?? 0) > 0;
   const add = () => router.push(newWidgetHref(home.chosenId ?? HOME));
   const seeAll = () => router.push("/dashboards");
   const switchBoard = async () => {
@@ -86,22 +105,25 @@ export const HomeWidgets = memo(function HomeWidgets({
     if (key === "set-default") return workspaceDefault?.onPress();
     choose.mutate(key === HOME ? null : key, { onError: failed });
   };
-  // A section of Conversas like the others: its header hides the widgets (remembered on this phone) and shows them.
+  if (!home.error && !home.loading && widgets.length === 0 && !canAdd && !several) return null;
+  // Closed on this phone before, it keeps its title, which opens it again.
   return (
     <CollapsibleSection
       title={title}
+      roomy
+      bare
       collapsed={collapsed}
       onToggle={onToggle}
-      picker={home.list?.dashboards.length ? { label: t("dashboards.switch"), onPress: switchBoard } : undefined}
       {...(hold ? { hold: hold(title) } : {})}
     >
       {home.error ? (
         <LoadFailed size="inline" onRetry={() => void home.refetch()} />
       ) : home.loading ? (
-        <SkeletonList rows={1} />
+        <StripLoading />
       ) : widgets.length > 0 ? (
         <SideScroll
           key={board?.id}
+          accessibilityLabel={title}
           snapToOffsets={stripStops(widgets)}
           decelerationRate="fast"
           contentContainerStyle={styles.strip}
@@ -111,31 +133,60 @@ export const HomeWidgets = memo(function HomeWidgets({
               <WidgetPeek widget={w} canEdit={canAdd} board={where} compact />
             </View>
           ))}
-          {/* The strip ends on round buttons on no plate, their words under them: "Add" (who edits this board)
-              beside "See all". */}
+          {/* The strip ends on round buttons on no plate, their words under them: "Add" (who edits this board), the
+              other boards when there are some, "See all". */}
           <View style={styles.ends}>
             {canAdd ? (
               <StripButton icon="plus" label={t("widgets.add.word")} said={t("widgets.add.label")} onPress={add} />
             ) : null}
+            {several ? <StripButton icon="swap" label={t("dashboards.switch")} onPress={switchBoard} /> : null}
             <StripButton icon="right" label={t("dashboards.seeAll")} onPress={seeAll} />
           </View>
         </SideScroll>
       ) : (
-        <EmptyState
-          size="inline"
-          title={t("dashboards.empty.title")}
-          subtitle={t(canAdd ? "dashboards.empty.text" : "dashboards.empty.viewer")}
-          action={
-            <View style={styles.emptyActions}>
-              {canAdd && <Button variant="secondary" size="sm" wrap label={t("widgets.add.label")} onPress={add} />}
-              <Button variant="ghost" size="sm" wrap label={t("dashboards.seeAllBoards")} onPress={seeAll} />
-            </View>
-          }
+        <ListRow
+          roomy
+          leading={<ChartTile />}
+          title={canAdd ? t("dashboards.empty.title") : t("dashboards.switch")}
+          sub={canAdd ? t("mobile.chats.firstWidget") : title}
+          subLines={1}
+          chevron
+          opens={canAdd}
+          accessibilityRole="button"
+          onPress={canAdd ? add : switchBoard}
         />
       )}
     </CollapsibleSection>
   );
 });
+
+/** Where a conversation's row has a face: the chart of what will stand here. */
+function ChartTile() {
+  const c = useColors();
+  return (
+    <Tile size={ROOMY_ROW.avatar}>
+      <Icon name="chart" size={22} color={c.muted} />
+    </Tile>
+  );
+}
+
+/** The strip while its board loads: cards of its own size, so nothing under it moves when they land. */
+function StripLoading() {
+  const c = useColors();
+  const pulse = usePulse();
+  const height = stripCardHeight(useFontScale());
+  return (
+    <Animated.View
+      style={[styles.strip, styles.loading, pulse]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      {[0, 1, 2].map((i) => (
+        <View key={i} style={[styles.item, styles.bone, { height, backgroundColor: c.plate }]} />
+      ))}
+    </Animated.View>
+  );
+}
 
 /** A round button at the strip's end, its words under it; `said` is what VoiceOver reads when the words are short. */
 function StripButton({
@@ -166,7 +217,7 @@ function StripButton({
       >
         <Icon name={icon} size={20} color={c.ink2} />
       </View>
-      <Text variant="footnote" tone="muted" style={styles.medium} numberOfLines={1}>
+      <Text variant="footnote" tone="muted" style={styles.word} numberOfLines={2}>
         {label}
       </Text>
     </Pressable>
@@ -174,9 +225,11 @@ function StripButton({
 }
 
 const styles = StyleSheet.create({
-  medium: { fontWeight: "500" },
-  // Room above and below: the cards' hairline and shadow are never cut by the strip's edge.
-  strip: { paddingHorizontal: 16, gap: GAP, paddingTop: 4, paddingBottom: 6 },
+  word: { fontWeight: "500", textAlign: "center" },
+  // A step off what stands over it, with room above and below for the cards' hairline and shadow.
+  strip: { paddingHorizontal: PAGE_X, gap: GAP, paddingTop: SPACE[3], paddingBottom: SPACE[2] },
+  loading: { flexDirection: "row", overflow: "hidden" },
+  bone: { borderRadius: 20, borderBottomLeftRadius: 6 },
   // The end's buttons side by side, as one pair (each its own 84 of room).
   ends: { flexDirection: "row" },
   all: { width: 84, alignItems: "center", justifyContent: "center", gap: 8 },
@@ -184,5 +237,4 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
   item: { width: STRIP_WIDGET },
   wide: { width: STRIP_WIDE },
-  emptyActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 },
 });

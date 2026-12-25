@@ -8,18 +8,21 @@ import {
   codingRequest,
   codingStatus,
   codingTaskView,
+  sessionApp,
   useCachedMessages,
   useCodingTask,
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatTime } from "@agenteschat/client/lib/format";
-import { Button, Icon, Message, MessageText, ProviderLogo } from "@agenteschat/ui";
+import { Button, Icon, Message, MessageText } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { MessageBody } from "@/chat/MessageBody";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { CodingIndicator } from "./CodingIndicator";
+import { SessionLogo } from "./SessionLogo";
+import { useOpenCodingSession } from "./session-context";
 import "./coding-thread.css";
 
 /** The request remains the original person's message. Only show text already visible in this channel.
@@ -81,6 +84,26 @@ export function CodingSessionIdentity({ reference, readOnly }: { reference: Codi
   );
 }
 
+/** From its thread, the session opens over it: the steps, the changes, the merge. */
+export function CodingDetailsButton({ reference, readOnly }: { reference: CodingRoot; readOnly: boolean }) {
+  const { t } = useTranslation();
+  const open = useOpenCodingSession();
+  const label = t("coding.details");
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      iconOnly
+      icon="sidebar"
+      className="coding-details-toggle"
+      aria-haspopup="dialog"
+      onClick={() => open({ id: reference.id, readOnly })}
+      aria-label={label}
+      title={label}
+    />
+  );
+}
+
 /** A decision the app must handle, a broken connection or a review link can need attention.
  * The app may also report live progress between persisted messages. */
 export function CodingNextAction({
@@ -101,7 +124,7 @@ export function CodingNextAction({
   if (progress)
     return (
       <div className="coding-next" role="status">
-        <ProviderLogo id={data.provider} size="xs" />
+        <SessionLogo app={sessionApp(data)} />
         <span>{progress}</span>
       </div>
     );

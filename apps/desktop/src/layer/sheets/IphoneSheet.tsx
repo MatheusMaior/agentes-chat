@@ -88,7 +88,7 @@ export function IphoneSheet({ onClose }: { onClose: () => void }) {
     void store
       .request(homeId, { type: "iphone.download" })
       .then(setSetup)
-      .catch(() => {});
+      .catch((err: unknown) => toast(errorText(t, err), "alert"));
   };
   // The Mac's own work starts by itself, once: a failed download waits for Try again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `download` only reads `homeId`, already a dependency
@@ -107,7 +107,11 @@ export function IphoneSheet({ onClose }: { onClose: () => void }) {
   }, [onClose]);
 
   const open = (app: "xcode" | "appStore") => {
-    if (homeId) void store.request(homeId, { type: "iphone.open", app }).catch(() => {});
+    if (homeId)
+      void store
+        .request(homeId, { type: "iphone.open", app })
+        .then((r) => !r.opened && toast(t("desktop.common.error"), "alert"))
+        .catch((err: unknown) => toast(errorText(t, err), "alert"));
   };
   /** Developer Mode: whether Xcode opened from its causes (null: not asked), and a look at the iPhone under way. */
   const [xcodeOpened, setXcodeOpened] = useState<boolean | null>(null);

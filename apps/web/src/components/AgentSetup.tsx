@@ -1,4 +1,4 @@
-import type { Agent, AgentAudience, AgentSetupStep, AudienceMode } from "@agenteschat/client";
+import type { Agent, AgentAudience, AgentSetupStep } from "@agenteschat/client";
 import {
   keys,
   useAgentAccess,
@@ -14,7 +14,6 @@ import {
   useDms,
   useModels,
   usePlatformKey,
-  useRoles,
   useUpdateAgent,
   useWidenAudience,
 } from "@agenteschat/client";
@@ -28,25 +27,17 @@ import {
 } from "@agenteschat/client/lib/access-levels";
 import { channelsAfter, sameAudience } from "@agenteschat/client/lib/agent-edit";
 import { ownerPatchOf, ownerValueOf, ownsAgentAs, ownsAgentMe } from "@agenteschat/client/lib/agent-owner";
-import {
-  audienceModeKey,
-  audienceModeTextKey,
-  audienceOf,
-  audiencePatch,
-  editsAgent,
-  managesAgent,
-} from "@agenteschat/client/lib/audience";
+import { actsAloneLine, approvalsLevelOf, sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
+import { audienceOf, audiencePatch, editsAgent, managesAgent } from "@agenteschat/client/lib/audience";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatTime, joinNames, usdSign } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 import { addsAgentsTo, can } from "@agenteschat/client/lib/permissions";
-import { rolePicksInSight } from "@agenteschat/client/lib/personal-view";
 import { planOf } from "@agenteschat/client/lib/plans";
 import { AUTO, modelChoices } from "@agenteschat/client/lib/providers";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
-import { isEveryone, sortRoles } from "@agenteschat/client/lib/roles";
 import { connectorName } from "@agenteschat/client/lib/scopes";
 import {
   askedLine,
@@ -62,7 +53,6 @@ import {
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
   AffixInput,
-  Avatar,
   Button,
   Checkbox,
   CloseButton,
@@ -76,11 +66,7 @@ import {
   type IconName,
   Message,
   MessageText,
-  RoleMark,
-  Select,
   Textarea,
-  Token,
-  TokenList,
   useMorph,
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -95,6 +81,7 @@ import {
   useConnectedById,
   useSetLevels,
 } from "@/components/AccessLevels";
+import { AudienceChoice } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { ModelSelect, modelOptions, NO_OWNER, OwnerSelect } from "@/components/AgentFields";
 import { PlanReplies } from "@/components/ai/PlanReplies";
@@ -821,7 +808,11 @@ function AppsDialog({
     <>
       <StepDialog
         title={t("agentSetup.apps.title", g)}
-        description={t("agentSetup.apps.desc")}
+        description={
+          sensitiveAsks(approvalsLevelOf(agent))
+            ? t("agentSetup.apps.desc")
+            : t("common.joinSentences", { a: t("agentSetup.firstRun.apps.read"), b: actsAloneLine(t, agent) })
+        }
         wide
         ok={count ? t("agentSetup.apps.ok", { count }) : t("agentSetup.apps.okNone")}
         busy={busy}
@@ -857,7 +848,7 @@ function AppsDialog({
                   icon={<ResourceIcon resource={r} items={items} name={name} />}
                   name={name}
                   {...(personal ? { hint: t("connectors.personal.worksWhenAsked") } : {})}
-                  asks={asksAt(r, level(r)).map((x) => toolLabel(t, r, x))}
+                  asks={asksAt(r, level(r), agent.approvalsLevel).map((x) => toolLabel(t, r, x))}
                   levels={r.levels}
                   value={level(r)}
                   onChange={(l) => setLevelsDraft((d) => ({ ...d, [r.id]: l }))}
@@ -968,9 +959,7 @@ function WhereDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () =>
   );
 }
 
-const MODES: AudienceMode[] = ["everyone", "people", "owner"];
-
-/** "Quem fala com o Leo": who may talk to it (a dropdown), the people and roles picked, its owner (admins). */
+/** "Quem fala com o Leo": who may talk to it, the people and roles picked, its owner (admins). */
 function WhoDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => void; onSaved: () => void }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
@@ -978,7 +967,6 @@ function WhoDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
   const qc = useQueryClient();
   const toast = useToast();
   const dir = useDirectory(org.id);
-  const roles = useRoles(org.id);
   const update = useUpdateAgent(org.id, agent.id);
   const widen = useWidenAudience(org.id, agent.id);
   const asks = useWidenAsk(agent);
@@ -994,44 +982,19 @@ function WhoDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
   const [share, setShare] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const { ownerUserId: owner, ownerRoleId } = ownerPatchOf(ownerId, NO_OWNER);
-  const ownerName = owner ? dir.memberById.get(owner)?.name : undefined;
   const ownerRole = ownerRoleId ? dir.roleName(ownerRoleId) : undefined;
-  const pickedPeople = new Set(audience.userIds);
-  const pickedRoles = new Set(audience.roleIds ?? []);
-  // A personal workspace's family picks people first, and a role only when one is worth it (ADR 0159).
-  const personal = isPersonal(org);
-  const allRoles = roles.data?.roles ?? [];
-  const roleList = rolePicksInSight(org, allRoles, audience.roleIds ?? [])
-    ? sortRoles(allRoles.filter((r) => !isEveryone(r) && r.id !== ownerRoleId))
-    : [];
-  const people = dir.members.filter((m) => m.userId !== owner);
-  const modeText = (mode: AudienceMode) =>
-    mode === "owner"
-      ? ownerRole
-        ? t("audience.modeText.ownerRole", { ...g, role: ownerRole })
-        : ownerName
-          ? t("audience.modeText.owner", { ...g, owner: owner === me.user.id ? t("agentSetup.who.you") : ownerName })
-          : t("audience.modeText.noOwner")
-      : t(audienceModeTextKey(org, mode), g);
   const owned = Boolean(owner || ownerRoleId);
   const valid =
     audience.mode === "everyone" ||
-    (audience.mode === "owner" ? owned : pickedPeople.size > 0 || pickedRoles.size > 0 || owned);
+    owned ||
+    (audience.mode === "people" && audience.userIds.length + (audience.roleIds ?? []).length > 0);
   const shareOn = share ?? (brain ? !brain.onlyOwner : false);
-  const ownerIsMe = owner === me.user.id;
-  const picked = pickedPeople.size > 0 || pickedRoles.size > 0;
   const problem = valid
     ? undefined
     : audience.mode === "owner"
       ? t("audience.modeText.noOwner")
       : t("audience.pickSomeone");
   const planOwner = dir.memberById.get(agent.ownerUserId ?? "")?.name.split(" ")[0];
-  // "Você sempre pode, como responsável" under the people picked.
-  const always = ownerRole
-    ? t("audience.ownerRoleAlways", { role: ownerRole })
-    : ownerName
-      ? t("audience.ownerAlways", { name: ownerIsMe ? t("agentSetup.who.youCap") : ownerName })
-      : undefined;
   const save = async () => {
     setBusy(true);
     try {
@@ -1055,31 +1018,6 @@ function WhoDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
       setBusy(false);
     }
   };
-  const add = (value: string) => {
-    const [kind, id] = value.split(":");
-    if (!id) return;
-    if (kind === "role") setAudience((a) => ({ ...a, roleIds: [...(a.roleIds ?? []), id] }));
-    else setAudience((a) => ({ ...a, userIds: [...a.userIds, id] }));
-  };
-  const remove = (kind: "userIds" | "roleIds", id: string) =>
-    setAudience((a) => ({ ...a, [kind]: (a[kind] ?? []).filter((x) => x !== id) }));
-  const roleOptions = roleList
-    .filter((r) => !pickedRoles.has(r.id))
-    .map((r) => ({
-      value: `role:${r.id}`,
-      label: r.name,
-      group: t("audience.roles"),
-      leading: <RoleMark color={r.color} icon={r.icon} size={24} />,
-    }));
-  const peopleOptions = people
-    .filter((m) => !pickedPeople.has(m.userId))
-    .map((m) => ({
-      value: `person:${m.userId}`,
-      label: m.name,
-      group: roleList.length ? t("audience.people") : undefined,
-      leading: <Avatar kind="person" size="sm" name={m.name} imageUrl={m.image} />,
-    }));
-  const addOptions = personal ? [...peopleOptions, ...roleOptions] : [...roleOptions, ...peopleOptions];
   return (
     <StepDialog
       title={t("audience.title", g)}
@@ -1089,72 +1027,20 @@ function WhoDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
       onOk={() => void save()}
       onClose={onClose}
     >
-      <Field
-        label={t("audience.section")}
-        hint={
-          valid
-            ? { name: t("common.about", { label: t("audience.section") }), text: modeText(audience.mode) }
-            : undefined
-        }
-        error={problem}
-      >
-        <Select
-          value={audience.mode}
-          onValueChange={(mode) => setAudience((a) => ({ ...a, mode }))}
-          options={MODES.map((mode) => ({
-            value: mode,
-            label: t(audienceModeKey(org, mode)),
-            description: modeText(mode),
-          }))}
-        />
-      </Field>
-      {audience.mode === "people" && (
-        <Field
-          label={t("agentSetup.who.people")}
-          hint={{ name: t("common.about", { label: t("agentSetup.who.people") }), text: always }}
-        >
-          <div className="setup-dlg__people">
-            {(pickedPeople.size > 0 || pickedRoles.size > 0) && (
-              <TokenList label={t("audience.picked")}>
-                {roleList
-                  .filter((r) => pickedRoles.has(r.id))
-                  .map((r) => (
-                    <li key={r.id}>
-                      <Token
-                        leading={<RoleMark color={r.color} icon={r.icon} size={18} />}
-                        removeLabel={t("common.removeName", { name: r.name })}
-                        onRemove={() => remove("roleIds", r.id)}
-                      >
-                        {r.name}
-                      </Token>
-                    </li>
-                  ))}
-                {people
-                  .filter((m) => pickedPeople.has(m.userId))
-                  .map((m) => (
-                    <li key={m.userId}>
-                      <Token
-                        leading={<Avatar kind="person" size="xs" name={m.name} imageUrl={m.image} />}
-                        removeLabel={t("common.removeName", { name: m.name })}
-                        onRemove={() => remove("userIds", m.userId)}
-                      >
-                        {m.name}
-                      </Token>
-                    </li>
-                  ))}
-              </TokenList>
-            )}
-            {addOptions.length > 0 && (
-              <Select
-                value=""
-                aria-label={t("agentSetup.who.add")}
-                placeholder={picked ? t("agentSetup.who.addMore") : t("agentSetup.who.add")}
-                onValueChange={add}
-                options={addOptions}
-              />
-            )}
-          </div>
-        </Field>
+      <AudienceChoice
+        value={audience}
+        onChange={setAudience}
+        ownerUserId={owner}
+        ownerRoleId={ownerRoleId}
+        agentName={agent.name}
+        idPrefix="setup-audience"
+        onPlan={planKind !== null}
+      />
+      {problem && (
+        <span className="newag__err" role="alert">
+          <Icon name="info" size={14} />
+          {problem}
+        </span>
       )}
       {planKind && brain && audience.mode !== "owner" && (
         <PlanReplies

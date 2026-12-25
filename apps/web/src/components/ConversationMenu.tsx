@@ -1,11 +1,12 @@
 import type { Agent, Member } from "@agenteschat/client";
 import { Icon, Menu, MoreMenu } from "@agenteschat/ui";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type RefObject, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MenuEntries } from "@/components/DesktopMenus";
 import { useAgentMenu, usePersonMenu } from "@/components/entity-menus";
 import { colorOf } from "@/components/Sky";
 import { type WallpaperConversation, WallpaperDialog } from "@/components/WallpaperDialog";
+import { useHeaderSearch } from "@/hooks/useWorkspaceSearch";
 import type { MenuEntry } from "@/lib/context-menu";
 
 /** In a DM's own header, what would only lead back to it: its DM, a mention of the one already here. */
@@ -72,18 +73,33 @@ export function ConversationNameMenu({ build, children }: { build: () => MenuEnt
   );
 }
 
-/** A DM header's ⋯: the agent's or the person's own list, with "Conversation background" in it. */
+/** What a phone's header holds behind its ⋯: each button hands over how it opens, null while it has nothing to open. */
+export interface HeaderOpeners {
+  model: RefObject<(() => void) | null>;
+  computer: RefObject<(() => void) | null>;
+}
+
+/**
+ * A DM header's ⋯: the agent's or the person's own list, with "Conversation background" in it, after the header's own
+ * buttons where a phone has no room for them (`header`, `side`).
+ */
 export function DmMoreMenu({
   channelId,
   name,
   agent,
   person,
+  header,
+  side,
 }: {
   channelId: string;
   name: string;
   agent?: Agent;
   person?: Member;
+  header?: HeaderOpeners | undefined;
+  side?: { open: boolean; toggle: () => void } | null;
 }) {
+  const { t } = useTranslation();
+  const search = useHeaderSearch();
   const agentEntries = useAgentMenu();
   const personEntries = usePersonMenu();
   const wallpaper = useConversationWallpaperMenu({
@@ -93,8 +109,43 @@ export function DmMoreMenu({
     agentColor: agent ? colorOf(agent) : null,
   });
   const build = () => {
+    const model = header?.model.current;
+    const buttons: MenuEntry[] = header
+      ? [
+          {
+            kind: "item",
+            id: "search",
+            label: t("searchPage.label"),
+            icon: "search",
+            run: () => search?.field.current?.focus(),
+          },
+          ...(model
+            ? [
+                {
+                  kind: "item" as const,
+                  id: "model",
+                  label: t("brain.picker.open", { agent: name }),
+                  icon: "brainAgent" as const,
+                  run: model,
+                },
+              ]
+            : []),
+          ...(side
+            ? [
+                {
+                  kind: "item" as const,
+                  id: "details",
+                  label: t(side.open ? "agentSide.hide" : "agentSide.show"),
+                  icon: "sidebar" as const,
+                  run: side.toggle,
+                },
+              ]
+            : []),
+          { kind: "separator" },
+        ]
+      : [];
     const entries = agent
-      ? agentEntries(agent, [wallpaper.entry])
+      ? [...buttons, ...agentEntries(agent, [wallpaper.entry], header?.computer.current ?? undefined)]
       : person
         ? withEntry(personEntries(person), wallpaper.entry)
         : [wallpaper.entry];

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { orgTopic } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import {
   actionsFor,
@@ -204,7 +205,13 @@ describe("agents improve skills by themselves (ADR 0120, ADR 0020)", () => {
     const { skill } = await personSkill(f);
     const run = await personRun(f);
     await usedSkill(run);
+    const told: string[] = [];
+    f.pubsub.subscribe(orgTopic(f.org.id), (e) => {
+      if (e.type === "org.broadcast") told.push((e.event as { type: string }).type);
+    });
     await invoke(run, "update_skill", { name: "deploy", files: [{ path: "references/guide.md", content: "New." }] });
+    // A page open on the skill reads it again.
+    expect(told).toEqual(["agents.changed"]);
     const back = await undoSkillUpdate({ db: f.db, blobs: f.artifactDeps.blobs }, f.owner.id, f.org.id, skill.id);
     expect([back.version, back.body, back.lastUpdate]).toEqual([3, "# deploy\n1. Build.", null]);
     expect(await fileText(f, back, "references/guide.md")).toBe("Old guide.");

@@ -25,6 +25,13 @@ const FOLDS: Record<OS, TitleFold> = {
   android: { gone: 48, barFrom: 24, barTo: 48 },
 };
 
+/**
+ * Whether a tab's large title is the system's own: on iOS, unless it is drawn with the art behind it, or the screen is
+ * in a pane, which has no navigation bar to hold it (ADR 0212). Android's bar has none.
+ */
+export const systemHoldsTitle = (os: OS, { drawn, inPane }: { drawn: boolean; inPane: boolean }) =>
+  os === "ios" && !drawn && !inPane;
+
 /** The fold on `os`. */
 export const titleFold = (os: OS): TitleFold => FOLDS[os];
 

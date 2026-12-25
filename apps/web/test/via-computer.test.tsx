@@ -288,5 +288,5 @@ test("the tab it opened says how it ended, with Fechar", async () => {
   } finally {
     window.close = before;
   }
-  expect(screen().getByRole("link", { name: "Voltar ao agentes.chat" }).getAttribute("href")).toBe("/");
+  expect(screen().getByRole("link", { name: "Abrir o agentes.chat" }).getAttribute("href")).toBe("/");
 });

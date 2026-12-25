@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { userEvent, within } from "storybook/test";
 import { setSoundGroupOn, setSoundVolume } from "@/lib/sounds";
 import { withChatPrefs } from "../../test/fake-api";
 import { ORG_ID } from "../app";
@@ -40,6 +41,9 @@ export const SoundsChosen: StoryObj = {
   ...settingsScreen(`/org/${ORG_ID}/settings/appearance`, {
     play: async () => {
       await press("Loud", "radio");
+      await userEvent.click(
+        await within(document.body).findByText("Which sounds", { selector: "summary *" }, { timeout: 5000 }),
+      );
       await press("Mute and unmute", "switch");
     },
   }),

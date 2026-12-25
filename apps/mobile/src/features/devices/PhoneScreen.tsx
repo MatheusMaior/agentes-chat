@@ -11,11 +11,11 @@ import { RowBones } from "../roles/parts";
 import { confirmAction, Gap, SettingsPage } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useMeId } from "../shared/hooks";
-import { goBack } from "../shared/parts";
+import { goBack, successHaptic } from "../shared/parts";
 import { openThisPhone } from "./DevicesScreen";
 import { findDevice, phoneFacts } from "./logic";
 import { PhoneLive } from "./PhoneLive";
-import { DevicePortrait, PhoneNameField, StatusLine, useAudienceText } from "./parts";
+import { DeviceDescriptionField, DevicePortrait, PhoneNameField, StatusLine, useAudienceText } from "./parts";
 import { useDeviceMutation, useDevices } from "./queries";
 
 /**
@@ -34,6 +34,9 @@ export function PhoneScreen({ phoneId }: { phoneId: string }) {
   const forget = useDeviceMutation((api, orgId, id: string) => api.devices.forgetPhone(orgId, id));
   const power = useDeviceMutation((api, orgId, v: { id: string; on: boolean }) =>
     api.devices.powerPhone(orgId, v.id, v.on),
+  );
+  const describe = useDeviceMutation((api, orgId, description: string) =>
+    api.devices.updatePhone(orgId, phoneId, { description }),
   );
   const found = findDevice(list.data?.devices, phoneId);
   const p = found?.phone;
@@ -139,6 +142,14 @@ export function PhoneScreen({ phoneId }: { phoneId: string }) {
       <Gap />
       <GroupedList>
         <PhoneNameField key={p.name} phone={p} />
+        {p.mayManage || p.description ? (
+          <DeviceDescriptionField
+            key={p.description}
+            description={p.description}
+            mayManage={p.mayManage}
+            onSave={(description, done) => describe.mutate(description, { onSuccess: successHaptic, ...done })}
+          />
+        ) : null}
         <GroupedRow
           label={t("mobile.devices.audience.label")}
           value={audienceText(ruled.audience, ruled.ownerUserId, host)}

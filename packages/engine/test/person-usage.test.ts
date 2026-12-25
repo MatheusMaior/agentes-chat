@@ -210,6 +210,9 @@ test("at the limit the agent posts the card instead of answering, and a raise tu
   // The person hears it in percentages only.
   const told = rows.find((r) => r.userId === member.id);
   expect(told?.latest).toEqual({ statusTo: "raised", percent: 0 });
+  expect(renderPush("en", { kind: "usage_limit", waiting: false, actorName: "Ana", status: "refused" }).title).toBe(
+    "Ana refused your request for more usage",
+  );
 });
 
 test("admins see counts and cost of a DM, never its title; members see only their own, in percentages", async () => {

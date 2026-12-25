@@ -83,12 +83,12 @@ describe("route guards", () => {
     expect(router.state.location.search).toEqual({ tab: "settings", sec: "budget" });
   });
 
-  test("an email's Connect your AI: Início with the dialog open, and the address drops the request", async () => {
+  test("an email's Connect an AI: Início with the dialog open, and the address drops the request", async () => {
     const { router } = await renderApp(`/org/${ORG_ID}?connect=ai`, { api: createFakeApi() });
     await settle();
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/home`);
     // Nobody waits for one: it adds an AI.
-    expect(screen().getByRole("dialog", { name: "Adicionar IA" })).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: "Conectar uma IA" })).toBeTruthy();
     expect(router.state.location.search).toEqual({});
   });
 
@@ -108,8 +108,8 @@ describe("route guards", () => {
     await renderApp(`/org/${ORG_ID}/threads`, { api: createFakeApi() });
     await settle();
     expect(screen().getByRole("heading", { level: 1, name: "Threads" })).toBeTruthy();
-    expect(document.querySelector(".ac-pagehead__meta")?.textContent).toBe("Assuntos que saíram dos canais e das DMs.");
-    expect(screen().getByText("Cada assunto na sua própria conversa")).toBeTruthy();
+    expect(document.querySelector(".ac-pagehead__meta")).toBeNull();
+    expect(screen().getByText("Nenhuma thread ainda")).toBeTruthy();
     // Nothing to search or filter yet: the empty state alone under the tabs.
     expect(screen().queryByPlaceholderText("Buscar threads")).toBeNull();
     // All says it in its title alone; the other tabs only say they're empty and lead back to All.

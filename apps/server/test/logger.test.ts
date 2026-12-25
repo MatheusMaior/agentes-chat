@@ -48,6 +48,19 @@ describe("logger", () => {
     expect(written(out).map((line) => line.message)).toEqual(["w"]);
   });
 
+  test("a failed query's values are in no line, whatever they hold, and its stack keeps where it failed", () => {
+    const boom = new Error("Failed query: insert into t values ($1)\nparams: said 4821\n    at the end, by Bia");
+    const fields = { error: boom, stack: boom.stack };
+    createLogger("info").error("unhandled error", fields);
+    createLogger("info", undefined, "gcp").error("unhandled error", fields);
+    const lines = written(err);
+    expect(lines).toHaveLength(2);
+    expect(JSON.stringify(lines)).not.toMatch(/4821|Bia/);
+    for (const stack of [lines[0].stack, lines[1].stack, lines[1].stack_trace])
+      expect(stack).toContain("logger.test.ts");
+    expect(lines[0].error).toContain("insert into t");
+  });
+
   test("a gcp error goes to stderr and is reported", () => {
     const errors = createFakeErrorReporter();
     const boom = new Error("boom");

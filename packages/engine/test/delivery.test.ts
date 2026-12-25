@@ -3,6 +3,7 @@ import { eq, rowsOf, schema, sql } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import {
   addChannelMember,
+  addRunStep,
   cancelRun,
   createAgent,
   createAgentRuns,
@@ -183,7 +184,8 @@ describe("ending a run hands its unread messages on", () => {
     const more = await post("inclui setembro", { threadId: ask.id });
     const [first] = await runs();
     if (!first) throw new Error("no run");
-    // Its worker died mid-run (no transcript to resume from) and still holds the job.
+    // Its worker died in the middle of a tool (so it can't be resumed) and still holds the job.
+    await addRunStep(f.db, first, "tool_call", { toolUseId: "toolu_cut", name: "long_task", input: {} });
     await f.db
       .update(schema.agentRuns)
       .set({ status: "running", startedAt: new Date(Date.now() - 10 * 60_000), heartbeatAt: null })

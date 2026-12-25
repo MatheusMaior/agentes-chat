@@ -18,7 +18,7 @@ import { ControlError } from "../../control/client";
 import { type Home, orgName, pairedHomes } from "../../control/store";
 import { usePending } from "../../hooks";
 import { AgentFace, HelpLink, OrgTile } from "../../ui/bits";
-import { useToast } from "../../ui/Toast";
+import { useFailed, useToast } from "../../ui/Toast";
 import { baseName, listNames, shortPath } from "../../ui/time";
 
 /**
@@ -252,6 +252,7 @@ function FolderRow({
 export function AgentFolders() {
   const { t } = useTranslation();
   const host = useHost();
+  const failed = useFailed();
   const homes = pairedHomes(useSnapshot());
   return (
     <Section
@@ -269,7 +270,7 @@ export function AgentFolders() {
           status={h.status?.workspace && <span className="dk-path">{shortPath(h.status.workspace)}</span>}
         >
           {h.status?.workspace && (
-            <Button size="sm" onClick={() => void host.revealFolder(h.status?.workspace ?? "")}>
+            <Button size="sm" onClick={() => void host.revealFolder(h.status?.workspace ?? "").catch(failed)}>
               {t("desktop.common.open")}
             </Button>
           )}

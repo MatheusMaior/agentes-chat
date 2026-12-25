@@ -149,7 +149,8 @@ A sweep with no model call (`team-watch.ts`). It fixes what is safe and tells th
     when a retry was queued and sent when the retry fails too. A widget's routine is retried the same way and keeps
     its `widget_failed` row, which reaches no device and leaves with the good update.
   - A scheduled routine paused as `failing` whose last five failures were all outside it is resumed, from 30 minutes
-    to a day after the pause, once its agent can think now, with the right hand as actor in the audit log.
+    to a day after the pause, once its agent can think now, with the right hand as actor in the audit log. Not a
+    widget's: it has one later try of its own (ADR 0135 §6, addendum of 2026-12-24).
   - Both happen once between two good runs of the routine, so one that keeps failing is neither retried nor resumed
     in a loop. A failure held for a retry is told at the streak's next failure, whichever run that is, once. A person
     who presses "Rodar agora" while the retry waits gets their run now and the retry gives way to it. After a resume

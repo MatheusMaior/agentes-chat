@@ -709,6 +709,9 @@ html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
   align-items: center;
   gap: var(--space-2);
 }
+.call-strip__acts {
+  margin-inline-start: auto;
+}
 
 .call-clock {
   color: var(--muted);
@@ -788,14 +791,14 @@ html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
   gap: var(--space-2);
 }
 
-/* The microphone's warning over the foot of the faces, taking no height from them: the bar has no room for its words. */
+/* What went wrong over the foot of the faces, taking no height from them: the bar has no room for its words. */
 .call-mini__trouble {
   position: relative;
   z-index: var(--z-lifted);
   height: 0;
   margin-top: calc(-1 * var(--space-2));
 }
-.call-mini__trouble > p {
+.call-mini__trouble > :is(p, .call-drop-line) {
   position: absolute;
   inset-inline: var(--space-2);
   bottom: var(--space-2);
@@ -808,6 +811,9 @@ html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
   font-size: var(--text-sm);
   line-height: var(--space-4);
   text-align: center;
+}
+.call-mini__trouble > .call-drop-line {
+  justify-content: center;
 }
 
 /* The resize grip: the corner facing the page's middle, a short diagonal pair of lines on its edge. */
@@ -1119,19 +1125,13 @@ html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
   justify-content: space-between;
   gap: var(--space-3);
 }
-.call-meeting
-  :is(.call-meeting__state > p, .call-meeting__line, .call-meeting__how, .call-meeting__shown, .call-meeting__ask > p) {
+.call-meeting :is(.call-meeting__state > p, .call-meeting__line, .call-meeting__how, .call-meeting__shown) {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 .call-meeting__how {
   color: var(--ink2);
-}
-/* Something asked there, whole, with its own two answers: apart from what the meeting itself offers under it. */
-.call-meeting__ask {
-  display: grid;
-  gap: var(--space-2);
 }
 .call-meeting__screen {
   position: relative;
@@ -1160,6 +1160,7 @@ html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
   display: grid;
   place-items: center;
   width: min(320px, 100%);
+  margin-inline: auto;
   aspect-ratio: 16 / 9;
   border-radius: var(--radius-md);
   background: var(--sunken);
@@ -1185,6 +1186,7 @@ html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
 .call-recap__state {
   margin: 0;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .call-recap__recordings {
@@ -1239,7 +1241,7 @@ html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
 
 .call-recap__line {
   display: grid;
-  grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr);
+  grid-template-columns: auto fit-content(40%) minmax(0, 1fr);
   gap: var(--space-2);
   overflow-wrap: anywhere;
 }

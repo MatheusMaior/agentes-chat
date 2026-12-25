@@ -12,9 +12,6 @@ export type MeetingLink = {
 
 const LINK_MAX = 2000;
 
-/** Something asked in a meeting that one yes does: past this length nobody weighs it at a glance, and who decides writes what to do. */
-export const meetingAskTakesYes = (text: string) => text.length <= 200;
-
 /** `/lookup/` addresses are left out: a second name for a meeting, which nothing here could tell is the same one. */
 const MEET = /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}\/?$/i;
 const TEAMS = /^\/(?:l\/meetup-join|meet)\/[^/]+/i;

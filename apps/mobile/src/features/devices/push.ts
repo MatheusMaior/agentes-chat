@@ -5,7 +5,7 @@ import type { PushData } from "@/lib/push-payload";
 
 /**
  * The buttons of a device notification on the lock screen, by its kind (the push's category): Stop an agent on the
- * phone, Let it join / Deny a computer, Allow once / No for an agent asking. Each opens the app on the device, so
+ * phone, Let it join / Refuse a computer, Allow once / No for an agent asking. Each opens the app on the device, so
  * what happened is right there.
  */
 const ACTIONS: Record<string, readonly (readonly [id: string, key: string])[]> = {

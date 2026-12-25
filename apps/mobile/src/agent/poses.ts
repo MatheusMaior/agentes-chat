@@ -68,6 +68,15 @@ export function agentLayout(size: number, hasAccessory: boolean) {
 }
 
 /**
+ * How much wider and shorter a body is by a pose's `squash`, from its feet (the engine's `bodyFrame`): for a still that
+ * is moved, on the UI thread. Under zero it is stretched.
+ */
+export const pressed = (squash: number) => {
+  "worklet";
+  return { wide: 1 + 0.035 * squash, tall: 1 - 0.045 * squash };
+};
+
+/**
  * Inside a framed tile (the web's `drawFramed`): the agent stands centered,
  * feet near the bottom edge, smaller with an accessory so it has room above (at every size).
  */

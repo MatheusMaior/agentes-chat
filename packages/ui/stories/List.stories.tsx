@@ -118,6 +118,65 @@ export const ActionRows: Story = {
   ),
 };
 
+/** What is under a `MediaRowButton`'s name (an email's subject and state), and its time at the line's end. */
+export const ActionRowsWithBody: Story = {
+  name: "Action rows with a body",
+  render: () => (
+    <div style={{ display: "grid", gap: 2 }}>
+      <MediaRowButton
+        face={<Avatar name="Priya Nair" size="sm" />}
+        name="Priya Nair"
+        end={<small>Yesterday</small>}
+        onClick={fn()}
+      >
+        <span>Can we move the demo to Thursday?</span>
+        <Chip>Waiting for you</Chip>
+      </MediaRowButton>
+      <MediaRowButton
+        face={<Avatar name="Aleksandra" size="sm" />}
+        name="Aleksandra Wiśniewska-Kowalczyk Montgomery-Fitzgerald III"
+        end={<small>3:27 AM</small>}
+        onClick={fn()}
+      >
+        <span>A subject long enough to wrap onto another line under the face, never in a column beside it</span>
+      </MediaRowButton>
+    </div>
+  ),
+};
+
+/** Many rows: lines 4 apart, the address beside its name, and under it where the box is narrow (the second list). */
+export const ActionRowsDense: Story = {
+  name: "Dense action rows",
+  render: () => (
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 24 }}>
+      {[720, 320].map((width) => (
+        <div key={width} style={{ containerType: "inline-size", width, maxWidth: "100%" }}>
+          <MediaRowButton
+            className="ac-mediarow--row ac-mediarow--dense"
+            face={<Avatar name="Priya Nair" size="sm" />}
+            name="Priya Nair"
+            meta="priya@example.net"
+            end={<small>Yesterday</small>}
+            onClick={fn()}
+          >
+            <span>Can we move the demo to Thursday?</span>
+          </MediaRowButton>
+          <MediaRowButton
+            className="ac-mediarow--row ac-mediarow--dense"
+            face={<Avatar name="Aleksandra" size="sm" />}
+            name="Aleksandra Wiśniewska-Kowalczyk Montgomery-Fitzgerald III"
+            meta="bartholomew.fitzgerald@northwind-industries-holdings.example.com"
+            end={<small>3:27 AM</small>}
+            onClick={fn()}
+          >
+            <span>Quote for 40 desk chairs</span>
+          </MediaRowButton>
+        </div>
+      ))}
+    </div>
+  ),
+};
+
 /** `MediaRowButton` at rest: the soft plate comes under the pointer. */
 export const ActionRowsIdle: Story = {
   name: "Action rows at rest",

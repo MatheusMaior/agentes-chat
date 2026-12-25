@@ -1,21 +1,20 @@
 {
-  "apps/web/src/components/arrival/arrival.css": 10,
+  "apps/web/src/components/arrival/arrival.css": 9,
   "apps/web/src/components/arrival/welcome-wizard.css": 8,
   "apps/web/src/components/computer-queue.css": 2,
-  "apps/web/src/components/computer/computer.css": 14,
+  "apps/web/src/components/computer/computer.css": 10,
   "apps/web/src/components/devices/devices.css": 1,
   "apps/web/src/components/hosting.css": 1,
   "apps/web/src/components/invite/invite.css": 1,
   "apps/web/src/components/live/live.css": 1,
   "apps/web/src/components/new-agent/new-agent-card.css": 1,
   "apps/web/src/components/vault/vault.css": 5,
-  "apps/web/src/components/wiki/vault.css": 1,
   "apps/web/src/components/workspace-mode.css": 1,
   "apps/web/src/layout.css": 13,
-  "apps/web/src/pages/agent/brain/brain-dialog.css": 6,
+  "apps/web/src/pages/agent/brain/brain-dialog.css": 4,
   "apps/web/src/pages/calendar.css": 1,
   "apps/web/src/pages/issues.css": 2,
   "apps/web/src/pages/onboarding/area-step.css": 1,
   "apps/web/src/pages/onboarding/shell.css": 6,
-  "apps/web/src/pages/routines.css": 2
+  "apps/web/src/pages/routines.css": 1
 }

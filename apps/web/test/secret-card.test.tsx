@@ -121,6 +121,47 @@ describe("secret requests (ADR 0027)", () => {
     expect(done.hasAttribute("data-ask-id")).toBe(false);
   });
 
+  const PEM = "-----BEGIN FAKE KEY-----\nnot-a-real-key\n-----END FAKE KEY-----\n";
+  const opened = async (
+    asked: Awaited<ReturnType<typeof withRequest>>,
+    privateKey: string,
+    name: string,
+    target: SecretTarget,
+  ) => {
+    const box = asked.state.calls.find((c) => c.method === "secrets.deliver")?.args[2] as SecretBox;
+    return openSecret(privateKey, box, secretAad({ requestId: asked.secretRequest.id, orgId: ORG_ID, name, target }));
+  };
+
+  test("a file's value keeps its lines, hidden as it is typed", async () => {
+    const pair = await generateSecretKeyPair();
+    const target = { kind: "file" as const, path: "keys/deploy.pem" };
+    const asked = await withRequest("u-walter", pair.publicKey, target, "DEPLOY_KEY");
+    const card = screen().getByRole("group", { name: "Pedido de segredo de Ada" });
+    const box = card.querySelector("textarea.ac-input--masked") as HTMLTextAreaElement;
+    await type(box, PEM);
+    await click(within(card).getByRole("button", { name: "Enviar" }));
+    await afterSealing(() => expect(asked.state.calls.some((c) => c.method === "secrets.deliver")).toBe(true));
+    expect(await opened(asked, pair.privateKey, "DEPLOY_KEY", target)).toBe(PEM);
+    expect(document.querySelector("textarea.ac-input--masked")).toBeNull();
+    expect(document.body.innerHTML).not.toContain("not-a-real-key");
+  });
+
+  test("a paste of several lines keeps them; one line with a break after it stays a one-line password", async () => {
+    const pair = await generateSecretKeyPair();
+    const asked = await withRequest("u-walter", pair.publicKey);
+    const card = screen().getByRole("group", { name: "Pedido de segredo de Ada" });
+    const input = card.querySelector('input[type="password"]') as HTMLInputElement;
+    const paste = (text: string) => act(async () => fireEvent.paste(input, { clipboardData: { getData: () => text } }));
+    await paste("fake-token\n");
+    expect(card.querySelector("textarea")).toBeNull();
+    await paste(PEM.replaceAll("\n", "\r\n"));
+    expect((card.querySelector("textarea.ac-input--masked") as HTMLTextAreaElement).value).toBe(PEM);
+    expect(card.querySelector('input[type="password"]')).toBeNull();
+    await click(within(card).getByRole("button", { name: "Enviar" }));
+    await afterSealing(() => expect(asked.state.calls.some((c) => c.method === "secrets.deliver")).toBe(true));
+    expect(await opened(asked, pair.privateKey, "NPM_TOKEN", { kind: "env" })).toBe(PEM);
+  });
+
   test("a site's password: only the agent's browser types it, on its site, and it is sealed to that site", async () => {
     const pair = await generateSecretKeyPair();
     const site = { kind: "site" as const, site: "https://shop.example.com" };
@@ -153,11 +194,11 @@ describe("secret requests (ADR 0027)", () => {
     expect(card.hasAttribute("data-ask-mine")).toBe(false);
   });
 
-  test("Recusar closes it", async () => {
+  test("Agora não closes it", async () => {
     const pair = await generateSecretKeyPair();
     const { state } = await withRequest("u-walter", pair.publicKey);
     const card = screen().getByRole("group", { name: "Pedido de segredo de Ada" });
-    await click(within(card).getByRole("button", { name: "Recusar" }));
+    await click(within(card).getByRole("button", { name: "Agora não" }));
     await settle(4);
     expect(state.calls.some((c) => c.method === "secrets.decline")).toBe(true);
     const done = screen().getByRole("group", { name: "Pedido de segredo de Ada" });
@@ -311,7 +352,7 @@ describe("secret requests (ADR 0027)", () => {
     expect(done.textContent).toContain("A tarefa de Ada parou antes da resposta.");
     for (const gone of ["esperando você", "Vale até"]) expect(done.textContent).not.toContain(gone);
     expect(within(done).queryByRole("button", { name: "Enviar" })).toBeNull();
-    expect(within(done).queryByRole("button", { name: "Recusar" })).toBeNull();
+    expect(within(done).queryByRole("button", { name: "Agora não" })).toBeNull();
     expect(within(done).queryByLabelText(KEY_LABEL)).toBeNull();
   });
 
@@ -327,6 +368,23 @@ describe("secret requests (ADR 0027)", () => {
     const done = screen().getByRole("group", { name: "Pedido de segredo de Ada" });
     expect(done.textContent).toContain("Ada pediu de novo, num pedido mais novo.");
     expect(within(done).getByRole("button", { name: "Ver o pedido novo" })).not.toBeNull();
+  });
+
+  test("one that ran out of time: the person asked has the agent ask again, in a message where it asked", async () => {
+    const pair = await generateSecretKeyPair();
+    const { state } = await withRequest("u-walter", pair.publicKey, { kind: "env" }, "NPM_TOKEN", undefined, {
+      status: "expired",
+      publicKey: null,
+    });
+    const done = () => screen().getByRole("group", { name: "Pedido de segredo de Ada" });
+    await click(within(done()).getByRole("button", { name: "Pedir de novo" }));
+    await settle(4);
+    const sent = state.messages.at(-1);
+    expect(sent?.channelId).toBe(ENG_ID);
+    expect(sent?.body).toBe(`@ada “${KEY_LABEL}” expirou antes de eu responder. Peça de novo para mim.`);
+    cleanup();
+    await withRequest("u-joao", pair.publicKey, { kind: "env" }, "NPM_TOKEN", undefined, { status: "expired" });
+    expect(within(done()).queryByRole("button", { name: "Pedir de novo" })).toBeNull();
   });
 
   test("sending what already ended: a 409 turns the card into how it ended, and the typed value goes", async () => {

@@ -172,7 +172,7 @@ const isKeptDenial = (r: Pick<RequestRow, "status" | "decidedAt" | "createdAt" |
   (r.decidedAt ?? r.createdAt).getTime() > now.getTime() - JOIN_REQUEST_KEEP_DAYS * DAY_MS;
 
 const base = (publicUrl: string) => publicUrl.replace(/\/$/, "");
-/** Where an admin answers a request: Members, with it in view (`do` focuses Approve or opens Deny). */
+/** Where an admin answers a request: Members, with it in view (`do` focuses Approve or opens Refuse). */
 const answerUrl = (publicUrl: string, orgId: string, id: string, action: "approve" | "deny") =>
   `${base(publicUrl)}/org/${orgId}/settings/members?request=${id}&do=${action}`;
 

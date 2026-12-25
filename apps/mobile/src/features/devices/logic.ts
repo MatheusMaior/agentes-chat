@@ -38,6 +38,7 @@ export interface StatusView {
  * since a phone with no driver needs its maker's on Windows and udev rules on Linux.
  */
 export function reasonText(t: TFunction, reason: string | null | undefined, os?: string | null): string {
+  if (reason === "work_failed") return t("devices.reason.work_failed");
   const other = t("mobile.devices.reason.other");
   const key = reason === "no_driver" && os && computerKind(os) === "linux" ? "no_driverLinux" : reason;
   return key ? t(`mobile.devices.reason.${key}`, { defaultValue: other }) : other;

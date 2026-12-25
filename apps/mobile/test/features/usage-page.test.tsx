@@ -41,12 +41,12 @@ test("who may add an AI is offered one when the plan runs out, anyone else only 
   await open(usageRunsOut);
   expect(words()).toContain("Will run out");
   // The page's own, and the one beside the warning.
-  expect(controls().filter((c) => c === "Add AI")).toHaveLength(2);
+  expect(controls().filter((c) => c === "Connect an AI")).toHaveLength(2);
   await open((state) => {
     usageRunsOut(state);
     meWithRole(state, []);
   });
-  expect(controls()).not.toContain("Add AI");
+  expect(controls()).not.toContain("Connect an AI");
   await press("See details");
   // Its own view: its limits now, and nothing to share of one account.
   expect(words()).toContain("Limits now");

@@ -5,7 +5,7 @@ import { Image } from "expo-image";
 import { useIsFocused } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import { OverKeyboardView } from "react-native-keyboard-controller";
 import Animated, {
   type DerivedValue,
@@ -15,7 +15,7 @@ import Animated, {
   useAnimatedStyle,
   useDerivedValue,
 } from "react-native-reanimated";
-import { COMPOSER_FILE_RADIUS, haptics, Icon, PressScale, Text, useTheme } from "@/ui";
+import { COMPOSER_FILE_RADIUS, haptics, Icon, Pressable, PressScale, Text, useTheme } from "@/ui";
 import { CHROME_MAX_SCALE } from "@/ui/type-scale";
 import { MAX_PENDING, type PendingFile } from "../AttachmentStrip";
 import { CARD_H, CARD_W, picIn, picRadius } from "../attachment-size";

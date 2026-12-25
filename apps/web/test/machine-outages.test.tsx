@@ -182,6 +182,8 @@ describe("Trocar o computador", () => {
     await settle(2);
     const dialog = screen().getByRole("dialog", { name: "Trocar o computador" });
     const group = within(dialog).getByRole("radiogroup", { name: "Novo computador" });
+    // Cards, whose chosen one has its outline: the plain list marks it by a faint fill alone.
+    expect(group.classList.contains("ac-optlist--list")).toBe(false);
     const rows = within(group).getAllByRole("radio");
     const row = (name: string) => rows.find((r) => r.textContent?.includes(name)) as HTMLElement;
     expect(row("MacBook Pro do Walter").getAttribute("aria-checked")).toBe("true");

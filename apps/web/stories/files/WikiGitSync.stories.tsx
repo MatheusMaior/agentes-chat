@@ -46,11 +46,16 @@ const active: WikiGitSync = {
   conflicts: [],
 };
 
-function flow(sync: WikiGitSync | null, step?: "repositories" | "review" | "menu" | "disconnect" | "merge"): StoryObj {
+function flow(
+  sync: WikiGitSync | null,
+  step?: "app" | "repositories" | "review" | "menu" | "disconnect" | "merge",
+): StoryObj {
   return screen(`/org/${ORG_ID}/wiki`, {
     state: (state) => {
       state.gitSync = sync;
       state.gitConflict = conflict;
+      const github = state.connections.find((c) => c.connector === "github");
+      if (step === "app" && github) github.authType = "github_app";
       state.githubRepos = {
         connected: true,
         truncated: false,
@@ -91,6 +96,7 @@ function flow(sync: WikiGitSync | null, step?: "repositories" | "review" | "menu
           await userEvent.click(repos);
           await body.findByRole("option", { name: "acme/handbook" }, wait);
         }
+        if (step === "app") await dialog.findByRole("button", { name: t("githubApp.connectAccount") }, wait);
         return;
       }
       await dialog.findByRole("button", { name: t("wiki.gitSync.syncNow") }, wait);
@@ -116,6 +122,8 @@ function flow(sync: WikiGitSync | null, step?: "repositories" | "review" | "menu
 }
 export const Setup = flow(null);
 export const Repositories = flow(null, "repositories");
+/** GitHub through the app alone: why others are missing, and the way to an account that has them. */
+export const ThroughTheApp = flow(null, "app");
 export const ActiveSync = flow(active);
 export const Actions = flow(active, "menu");
 export const Paused = flow({ ...active, enabled: false });

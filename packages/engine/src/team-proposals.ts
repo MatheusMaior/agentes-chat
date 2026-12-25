@@ -300,7 +300,9 @@ export async function checkTeam(
     // None: it lives in its DM with the person (a personal workspace's template, ADR 0159).
     const channel = str(a.channel).replace(/^#/, "").toLowerCase();
     if (channel && (!CHANNEL_NAME_PATTERN.test(channel) || channel.startsWith("dm-"))) {
-      throw new ValidationError(`#${channel}: a channel name is lower-case letters, digits, - or _.`);
+      throw new ValidationError(
+        `#${channel}: a channel name is lower-case letters (Latin ones without accents), digits, - or _.`,
+      );
     }
     const routinesIn = list(a.routines);
     if (routinesIn.length > MAX_ROUTINES_PER_AGENT) {
@@ -904,7 +906,10 @@ export async function adjustTeamAgent(
   // Empty keeps it in its DM with the person, with no channel (ADR 0159).
   const channel = patch.channel !== undefined ? str(patch.channel).replace(/^#/, "").toLowerCase() : current.channel;
   if (channel && (!CHANNEL_NAME_PATTERN.test(channel) || channel.startsWith("dm-"))) {
-    throw new ValidationError("channel name: lower-case letters, digits, - or _ (max 80)", "channel.invalid_name");
+    throw new ValidationError(
+      "channel name: lower-case letters (Latin ones without accents), digits, - or _ (max 80)",
+      "channel.invalid_name",
+    );
   }
   const role = patch.role !== undefined ? str(patch.role).slice(0, 200) : current.role;
   const next: TeamAgent = {

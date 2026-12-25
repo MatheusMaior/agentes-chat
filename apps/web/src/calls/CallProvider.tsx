@@ -2,13 +2,10 @@ import {
   ApiError,
   applyCallEvent,
   type CallJoin,
-  type CallRinging,
   type CallView,
   callEndedIn,
   callKeys,
   callRemovedIn,
-  callRingEndedOf,
-  callRingingOf,
   useApi,
   useCallsAvailable,
   useChannelCall,
@@ -40,6 +37,7 @@ import {
   startReconnectSounds,
   startRejoin,
 } from "@agenteschat/client/lib/call-reconnect";
+import type { HeardRing } from "@agenteschat/client/lib/call-rings";
 import { HAND_SPEECH_MS, handComesDown, seatHeld, takenOut } from "@agenteschat/client/lib/call-room";
 import { callMediaReporter } from "@agenteschat/client/lib/call-roster";
 import { callSeats, whoDidNotPickUp } from "@agenteschat/client/lib/call-seat";
@@ -73,7 +71,6 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState,
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -97,6 +94,8 @@ import {
   webrtcMissing,
 } from "./media";
 import { useRecordingSignals } from "./recording";
+import { tellRing, useRingWindow } from "./ring-window";
+import { useRings } from "./ringing";
 import "./calls.css";
 
 export interface CallsValue {
@@ -135,10 +134,15 @@ export interface CallsValue {
   /** Try again after Couldn't reconnect: another round of rejoins, as long as the first. */
   reconnect(): void;
   clearEnded(): void;
-  /** A call ringing me now, if any. */
-  ringing: CallRinging | null;
+  /** A call ringing me now, if any, in whichever workspace of mine. */
+  ringing: HeardRing | null;
+  /** Stops it on this device alone: it goes on ringing on my others, and whoever calls hears nothing of it. */
+  silenceRing(): void;
   decline(): void;
-  answer(): Promise<void>;
+  /** Joins the call that rings; `open` shows its page, in its own workspace, once its conversation is known. */
+  answer(open: (orgId: string, channelId: string) => void): Promise<void>;
+  /** A ring by its notification: shown again, or why it is over. False when the server couldn't say. */
+  openRing(ringId: string): Promise<boolean>;
   /** Turns an agent's camera on or off for everyone in the call. */
   setAgentCamera(agentId: string, on: boolean): void;
   /** Shows a participant's camera or screen (from the room), or nothing yet. */
@@ -220,6 +224,10 @@ const problemOf = (error: unknown): CallProblem =>
         ? "service"
         : "connect";
 
+/** The server's word that a call is over, or that nothing of it is mine to see any more. */
+const isCallOver = (error: unknown) =>
+  error instanceof ApiError && (error.code === "call.ended" || error.code === "call.not_found");
+
 const ZERO = { current: 0 };
 /** Between calls: the idle call, with the microphone and the sound as this device keeps them. */
 const idleSnapshot = (audio: CallAudio): CallSnapshot => ({ ...CALL_IDLE_SNAPSHOT, audio, micOn: micLive(audio) });
@@ -268,7 +276,16 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
   const clientId = useMemo(tabId, []);
   const meId = useOrg().me.user.id;
   const me = `u:${meId}`;
-  const [ringing, setRinging] = useState<CallRinging | null>(null);
+  const {
+    ringing,
+    others: othersRing,
+    end: endRing,
+    open: openRing,
+  } = useRings(
+    orgId,
+    useCallback(() => store.get().callId, [store]),
+  );
+  useRingWindow(ringing?.since ?? null);
   const shown = useMemo(createShownCalls, []);
   const markShown = shown.mark;
 
@@ -392,7 +409,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         call ?? qc.getQueryData<CallView[]>(callKeys.live(callOrg ?? orgId))?.find((c) => c.id === callId) ?? null;
       const noAnswer = ended === "ended" ? whoDidNotPickUp(last, meId) : null;
       store.set({ ...idleSnapshot(audio), ...(ended ? { channelId, guest } : {}), ended, noAnswer });
-      void qc.invalidateQueries({ queryKey: callKeys.live(orgId) });
+      void qc.invalidateQueries({ queryKey: callKeys.live(callOrg ?? orgId) });
     },
     [meId, orgId, qc, store, videos],
   );
@@ -408,7 +425,9 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
   );
 
   const start = useCallback(
-    async (channelId: string, guestId?: string) => {
+    async (channelId: string, guestId?: string, rung?: Pick<HeardRing, "orgId" | "callId">) => {
+      // A call that rang me is where it rang from, whichever workspace is on screen.
+      const callOrg = rung?.orgId ?? orgId;
       const now = store.get();
       if (now.channelId === channelId && (now.callId || now.status === "connecting")) return;
       if (now.callId) leave();
@@ -417,35 +436,38 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       seatElsewhere.current = false;
       stopVoicePlayback();
       // Known before the server answers where it is listed: a call that ended meanwhile still never opens its conversation.
-      const listed = qc.getQueryData<CallView[]>(callKeys.live(orgId))?.find((c) => c.channelId === channelId);
+      const listed = qc.getQueryData<CallView[]>(callKeys.live(callOrg))?.find((c) => c.channelId === channelId);
       const guest = listed?.guest === true;
-      store.set({ ...idleSnapshot(now.audio), orgId, channelId, guest, status: "connecting" });
+      store.set({ ...idleSnapshot(now.audio), orgId: callOrg, channelId, guest, status: "connecting" });
       const signal = newDial();
       const early = webrtcMissing() ? undefined : openMicEarly(signal);
       try {
-        const { call, join } = await api.calls.start(orgId, channelId, clientId);
+        // A call that rang me is joined by its own id: once it is over, starting would call the caller back.
+        const { call, join } = rung
+          ? { join: await api.calls.token(callOrg, rung.callId), call: await api.calls.get(callOrg, rung.callId) }
+          : await api.calls.start(orgId, channelId, clientId);
         const held = seatHeld(call, me);
         if (!current()) {
           // Left (or moved to another call) while this one was starting. Joined again meanwhile, the seat is that
           // join's.
           const s = store.get();
           const again = s.channelId === channelId && (s.callId !== null || s.status === "connecting");
-          if (!held && !again) void api.calls.leave(orgId, call.id).catch(() => {});
+          if (!held && !again) void api.calls.leave(callOrg, call.id).catch(() => {});
           return;
         }
         seatElsewhere.current = held;
         // Who it calls shows with the answer, before the list is read again.
-        qc.setQueryData<CallView[]>(callKeys.live(orgId), (list) => [
+        qc.setQueryData<CallView[]>(callKeys.live(callOrg), (list) => [
           ...(list ?? []).filter((c) => c.id !== call.id),
           call,
         ]);
         // Over before its answer came (its agent refused at once), no word of it is left to come: the list says so.
-        void qc.invalidateQueries({ queryKey: callKeys.live(orgId) });
+        void qc.invalidateQueries({ queryKey: callKeys.live(callOrg) });
         store.set({ callId: call.id, kind: call.kind, guest: call.guest === true, startedAt: call.startedAt });
         idle.current = callIdleStart(Date.now());
         if (guestId)
           void api.calls
-            .invitePerson(orgId, call.id, guestId)
+            .invitePerson(callOrg, call.id, guestId)
             .catch((error) => toast.show(errorText(t, error), "error"));
         const handle = await connectMedia(join, call.id, signal, early);
         if (!current()) {
@@ -457,12 +479,17 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         videos.set(handle);
         mediaDown.current = false;
         store.set({ status: "connected" });
-        void qc.invalidateQueries({ queryKey: callKeys.live(orgId) });
+        void qc.invalidateQueries({ queryKey: callKeys.live(callOrg) });
         // As the person left it, in this call or before it (pressed while it connected too).
         const mic = store.get().micOn;
         await handle.setMic(mic).catch((error) => store.set({ micOn: false, problem: mic ? problemOf(error) : null }));
       } catch (error) {
         if (!current()) return;
+        if (rung && isCallOver(error)) {
+          // Wherever they are: a guest of that call has no conversation to say it in.
+          toast.show(t("call.ended.ended"), "info");
+          return finish(null);
+        }
         dial.current?.abort();
         media.current?.disconnect();
         media.current = null;
@@ -470,11 +497,15 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         // Started on the server but never connected here: leave it, or it rings and holds a seat for nobody. A seat my
         // other device holds stays with it.
         const started = store.get().callId;
-        if (started && !seatElsewhere.current) void api.calls.leave(orgId, started).catch(() => {});
-        store.set({ status: "idle", callId: null, problem: problemOf(error) });
+        if (started && !seatElsewhere.current) void api.calls.leave(callOrg, started).catch(() => {});
+        const problem = problemOf(error);
+        // The server's no to this person: its reason, never their connection.
+        const refused = problem === "connect" && error instanceof ApiError && error.status === 403;
+        if (refused) toast.show(errorText(t, error), "error");
+        store.set({ status: "idle", callId: null, problem: refused ? null : problem });
       }
     },
-    [api, clientId, connectMedia, leave, me, newDial, orgId, qc, store, t, toast, videos],
+    [api, clientId, connectMedia, finish, leave, me, newDial, orgId, qc, store, t, toast, videos],
   );
 
   // A recording of the call started or stopped: the toast, the sound and the mark.
@@ -733,7 +764,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
     });
   }, [callChannel, callId, connection, finish, store]);
 
-  // Calls ringing me, and the workspace's id-free `calls.changed` for the sidebar's rosters.
+  // My call's own events, and the workspace's id-free `calls.changed` for the sidebar's rosters.
   useEffect(() => {
     if (!connection) return;
     return connection.onUserEvent((event) => {
@@ -742,22 +773,8 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       const mine = store.get().callId;
       if (mine && callEndedIn(event, mine)) finish("ended", (event as { call?: CallView }).call);
       else if (mine && callRemovedIn(event, mine)) finish("removed");
-      const ring = callRingingOf(event);
-      if (ring && ring.callId !== store.get().callId) setRinging(ring);
-      const ended = callRingEndedOf(event);
-      if (ended) setRinging((r) => (r?.callId === ended ? null : r));
     });
   }, [callEvents, connection, finish, orgId, qc, store]);
-  useEffect(() => {
-    if (!ringing) return;
-    playSound("ring");
-    const timer = setInterval(() => playSound("ring"), RING_EVERY_MS);
-    const giveUp = setTimeout(() => setRinging(null), RING_GIVE_UP_MS);
-    return () => {
-      clearInterval(timer);
-      clearTimeout(giveUp);
-    };
-  }, [ringing]);
 
   const toggle = useCallback(
     (key: "micOn" | "cameraOn" | "screenOn", run: (m: CallMedia, on: boolean) => Promise<void>) => {
@@ -875,15 +892,30 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       reconnect: () => rejoin(Date.now()),
       clearEnded: () => store.set({ ended: null, problem: null, ...(store.get().callId ? {} : { channelId: null }) }),
       ringing,
+      openRing,
+      silenceRing: () => {
+        if (ringing) endRing(ringing);
+      },
       decline: () => {
         if (!ringing) return;
-        void api.calls.decline(orgId, ringing.callId).catch(() => {});
-        setRinging(null);
+        if (!othersRing) tellRing("declined");
+        void api.calls.decline(ringing.orgId, ringing.callId).catch(() => {});
+        endRing(ringing);
       },
-      answer: async () => {
+      answer: async (open) => {
         if (!ringing) return;
-        setRinging(null);
-        await start(ringing.channelId);
+        tellRing("answered");
+        endRing(ringing);
+        const rung = ringing;
+        try {
+          // A guest's ring from another workspace names no conversation: the call does.
+          const channelId = rung.channelId ?? (await api.calls.get(rung.orgId, rung.callId)).channelId;
+          open(rung.orgId, channelId);
+          await start(channelId, undefined, rung);
+        } catch (error) {
+          if (isCallOver(error)) toast.show(t("call.ended.ended"), "info");
+          else toast.show(errorText(t, error), "error");
+        }
       },
       setAgentCamera: (agentId, on) => void media.current?.setAgentCamera(agentId, on).catch(() => {}),
       attachVideo: videos.attach,
@@ -899,10 +931,12 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
     [
       api,
       available,
+      endRing,
       leave,
       markShown,
       me,
-      orgId,
+      openRing,
+      othersRing,
       rejoin,
       ringing,
       setAudio,

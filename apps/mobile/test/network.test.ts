@@ -1,4 +1,5 @@
 import { expect, jest, mock, test } from "bun:test";
+import { ApiError, NetworkError } from "@agenteschat/client";
 import { focusManager, MutationObserver, QueryObserver } from "@tanstack/react-query";
 import "./native";
 
@@ -13,7 +14,7 @@ mock.module("expo-network", () => ({
   },
   getNetworkStateAsync: async () => now,
 }));
-const { createQueryClient } = await import("../src/providers/query");
+const { askOnNetwork, createQueryClient } = await import("../src/providers/query");
 
 const soon = () => new Promise((r) => setTimeout(r, 30));
 
@@ -59,4 +60,35 @@ test("with no network a read or a change says at once that it failed; back on on
   unwatchStale();
   client.unmount();
   expect(left).toHaveBeenCalledTimes(1);
+});
+
+test("back on a network, a read waiting for its next try is asked at once, but not one a busy server said when to ask again", async () => {
+  now = { isConnected: false };
+  const client = createQueryClient();
+  client.mount();
+  const off = askOnNetwork(client);
+  await soon();
+  const read = jest.fn(async () => {
+    if (now.isConnected === false) throw new NetworkError(new Error("no network"));
+    return "read";
+  });
+  const list = new QueryObserver(client, { queryKey: ["unread"], queryFn: read });
+  const turned = jest.fn(async () => {
+    throw new ApiError(503, "server_busy", "busy", undefined, 60_000);
+  });
+  const watched = [
+    list.subscribe(() => {}),
+    new QueryObserver(client, { queryKey: ["busy"], queryFn: turned }).subscribe(() => {}),
+  ];
+  await soon();
+  expect(list.getCurrentResult()).toMatchObject({ status: "pending", failureCount: 1 });
+  now = { isConnected: true };
+  tell(now);
+  await soon();
+  expect(list.getCurrentResult().data).toBe("read");
+  expect(turned).toHaveBeenCalledTimes(1);
+  off();
+  for (const unwatch of watched) unwatch();
+  client.clear();
+  client.unmount();
 });

@@ -108,7 +108,7 @@ export function MenuEntries({ entries, onRun }: { entries: MenuEntry[] | (() => 
     if (e.kind === "separator") return <MenuSeparator key={key} />;
     if (e.kind === "header")
       return (
-        <MenuHeading key={key} plain={e.plain}>
+        <MenuHeading key={key} plain>
           {e.label}
         </MenuHeading>
       );

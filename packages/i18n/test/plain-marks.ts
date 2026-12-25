@@ -8,6 +8,9 @@ import { sourceFiles } from "./maker-words";
  */
 export const MARKS = /[;—]/;
 
+/** "email" as a word (never an id, a placeholder or an address): Portuguese spells it "e-mail". */
+export const EMAIL_WITHOUT_HYPHEN = /(?:^E|(?<![\w{./@:-])(?!^)[Ee])mails?(?![\w}@:/-]|\.[a-z])/;
+
 /** Code keeps its marks: `code` spans, help code blocks (`….blocks.N.code`) and HTML entities (`&amp;`). */
 const outsideCode = (text: string) => text.replace(/&#?\w+;/g, "").replace(/`[^`]*`/g, "");
 

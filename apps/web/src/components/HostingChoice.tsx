@@ -1,7 +1,6 @@
 import {
   CLOUD_SERVER,
   checkServer,
-  HOSTING_FOOT,
   HOSTING_POINTS,
   helpUrl,
   normalizeServer,
@@ -40,7 +39,7 @@ function Points({ hosting }: { hosting: Hosting }) {
           {t(key)}
         </span>
       ))}
-      <span className="hosting-points__foot">{t(HOSTING_FOOT[hosting])}</span>
+      {hosting === "cloud" && <span className="hosting-points__foot">{t("hosting.cloud.price")}</span>}
     </span>
   );
 }

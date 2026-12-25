@@ -93,7 +93,7 @@ const lodiChanged =
       said(
         "m-change",
         { type: "agent", id: LODI_ID },
-        // A card says the reply itself: only a reply with no card shows its words (`cardKeepsWords`).
+        // A card says the reply itself: only a reply with no card shows its words.
         card ? "" : "Done, Ada can edit the launch videos now.",
         1,
         {

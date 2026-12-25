@@ -157,7 +157,7 @@ describe("a routine's script on its page", () => {
     await settle(4);
     const code = screen().getByRole("dialog", { name: "Hábito de “Erros do Sentry”" });
     expect(code.textContent).toContain("Avisa os erros novos do Sentry do dia.");
-    expect(code.textContent).toContain("Lê: sentry_list_issues");
+    expect(code.textContent).toContain("Lê: listar issues");
     expect(code.textContent).toContain('tools.sentry_list_issues({ query: "is:unresolved age:-24h" })');
     await click(within(code).getByRole("button", { name: "Fechar" }));
     await settle(2);

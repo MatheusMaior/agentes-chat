@@ -261,7 +261,7 @@ describe("the agent's AI", () => {
       ["use", "team@example.com", "Team", null],
       ["also", "Claude Pessoal", "walter@acme.com.br · Max · Também usada por Atlas", null],
       ["also", "walt@gmail.com", "Plus · Também usada por Atlas", null],
-      ["again", "ada@acme.com", "Max · Desconectado, entre de novo", null],
+      ["again", "ada@acme.com", "Max · Sessão encerrada, entre de novo", null],
       ["key", "Claude da Acme", "Claude · termina em 7f2a", "Pago por uso. Conta no orçamento da Ada."],
     ]);
     expect(existingNotes(t, view, [])).toEqual([
@@ -520,10 +520,10 @@ describe("the agent's AI", () => {
     expect(setupWords(t, "pt-BR", glm, { now: { ...now, effort: "medium" } })).toBe("GLM-5.3 pelo GLM Coding");
     // Its Autonomia last, as on the web; one that changes only it can take it, and the toast says so.
     expect(setupWords(t, "pt-BR", { ...view, autonomy: "never" }, { now })).toBe(
-      "Opus pelo plano do Claude · Esforço alto · Autonomia: Não pergunta",
+      "Opus pelo plano do Claude · Esforço alto · Autonomia: Nunca perguntar",
     );
-    expect(t("agentPage.work.brain.copy.withAutonomyLine", { value: t("missions.commandApproval.never") })).toBe(
-      "Não pergunta, como neste agente. Desligado, cada um fica com a sua.",
+    expect(t("agentPage.work.brain.copy.withAutonomyLine", { value: t("approvalsLevel.never.title") })).toBe(
+      "Nunca perguntar, como neste agente. Desligado, cada um fica com a sua.",
     );
   });
 
@@ -565,8 +565,8 @@ describe("the agent's AI", () => {
     ).toEqual({
       title: "Usar os planos de João e Bia?",
       description: [
-        "As conversas com Ada e Atlas vão usar o plano do Claude de João e os limites dele. João vai receber um email avisando.",
-        "As conversas com Lia vão usar o plano do Claude de Bia e os limites dele. Bia vai receber um email avisando.",
+        "As conversas com Ada e Atlas vão usar o plano do Claude de João e os limites dele. João vai receber um e-mail avisando.",
+        "As conversas com Lia vão usar o plano do Claude de Bia e os limites dele. Bia vai receber um e-mail avisando.",
       ].join("\n"),
     });
     // Asked before anything saves: Cancelar returns before the one call.

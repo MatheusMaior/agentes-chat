@@ -18,6 +18,7 @@
     "allow-local-server-start",
     "allow-local-server-diagnostics",
     "allow-local-server-new-folder",
+    "allow-local-server-keep-folder",
     "allow-quit-app",
     "allow-problem-report-parts",
     "allow-problem-report-on",

@@ -43,9 +43,10 @@ export function RecapScreen({ callId }: { callId: string }) {
   const turns = transcriptParagraphs(
     transcriptShown(transcript.data?.items ?? [], { handUp: t("callRecap.handUp"), handDown: t("callRecap.handDown") }),
   );
-  const nameOf = (speaker: string) => {
-    const who = identityOf(speaker);
-    return who ? dir.nameOf({ type: who.kind, id: who.id }) : "";
+  const nameOf = (line: { speaker: string; name?: string }) => {
+    if (line.name) return line.name;
+    const who = identityOf(line.speaker);
+    return (who && dir.nameOf({ type: who.kind, id: who.id })) || (card.outside ? t("threads.someone") : "");
   };
   // The transcript to keep, made here from what the tab shows: text through the share sheet, or a CSV file.
   const shareText = () => void Share.share({ title, message: transcriptText(title, turns, nameOf) }).catch(() => {});
@@ -70,6 +71,11 @@ export function RecapScreen({ callId }: { callId: string }) {
             .join(" · ")}
         </Text>
         <RecapFaces card={card} ground={colors.bg} size={28} max={card.participants.length} />
+        {card.outsiders?.length ? (
+          <Text variant="footnote" tone="muted">
+            {t("callRecap.outsiders", { names: card.outsiders.map((p) => p.name).join(", ") })}
+          </Text>
+        ) : null}
         <Segmented
           items={[
             { key: "recap", label: t("mobile.phoneCall.recap.tabRecap") },
@@ -151,7 +157,7 @@ export function RecapScreen({ callId }: { callId: string }) {
             {turns.map((p) => (
               <View key={`${p.speaker}:${p.startMs}`} style={styles.paragraph}>
                 <Text variant="label">
-                  {nameOf(p.speaker)}
+                  {nameOf(p)}
                   <Text variant="footnote" tone="muted">{`  ${callClock(p.startMs)}`}</Text>
                 </Text>
                 <Text variant="body">{p.text}</Text>

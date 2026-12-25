@@ -16,6 +16,7 @@ export const AGENT_TABS = [
   "access",
   "skills",
   "memory",
+  "email",
   "files",
   "usage",
   "activity",
@@ -25,7 +26,10 @@ export const AGENT_TABS = [
 export type AgentTab = (typeof AGENT_TABS)[number];
 export const isAgentTab = (v: unknown): v is AgentTab => AGENT_TABS.includes(v as AgentTab);
 
-/** Configurações' sections, in order: "Quem pode editar" after "Quem pode falar" (ADR 0085 addendum of 2026-11-17). */
+/**
+ * Configurações' sections, in order, one on the screen at a time: "Quem pode editar" after "Quem pode falar" (ADR 0085
+ * addendum of 2026-11-17), then what it may start by itself (`brakes`, ADR 0131). `calls`: its voice and camera.
+ */
 export const AGENT_SECTIONS = [
   "identity",
   "brain",
@@ -33,17 +37,22 @@ export const AGENT_SECTIONS = [
   "owner",
   "audience",
   "editors",
+  "brakes",
   "channels",
+  "calls",
   "computer",
   "danger",
 ] as const;
 export type AgentSection = (typeof AGENT_SECTIONS)[number];
 export const isAgentSection = (v: unknown): v is AgentSection => AGENT_SECTIONS.includes(v as AgentSection);
+/** The words that name a section, in the page's list, its save bar and search. */
+export const agentSectionKey = (s: AgentSection) =>
+  s === "brakes" ? "brakes.title" : s === "calls" ? "agentPage.voice.title" : (`agentPage.settings.${s}` as const);
 
 /**
  * What a link to "Quem pensa" can ask for (ADR 0032 §5, addenda 2026-11-10 and 2026-12-21): `model` its first screen,
  * `switch` that screen with the account list open, `more` "Mais opções". `add` and `key` ask for an AI that isn't here
- * yet: the apps open "Adicionar IA" for the agent, on its choices or on the API key.
+ * yet: the apps open "Conectar uma IA" for the agent, on its choices or on the API key.
  */
 export const BRAIN_SCREENS = ["model", "more", "switch", "add", "key"] as const;
 export type BrainScreen = (typeof BRAIN_SCREENS)[number];
@@ -67,52 +76,21 @@ export const isBrainLink = (v: unknown): v is BrainLink => {
     : (screen === "key" || screen === "add") && /^[a-z0-9_-]{1,40}$/.test(ai);
 };
 
-/*
- * A personal workspace's agent page (ADR 0159 §3): the same page, simpler. Its bar keeps what one person uses
- * (Overview, Instructions, Skills, Memory, the apps it can use, its name and look) and an Advanced tab holds the rest:
- * who owns it and talks to it, its conversations, computer, brakes and danger zone, its built-in areas, databases and
- * rules, with Activity, Files and Usage a click away. Every tab and section keeps its address. Skills is a tab as in a
- * team's page: what the agent knows is something one person looks for, not a setting to dig for in Advanced.
- */
-
-/** The bar in a personal workspace; Activity, Files or Usage join it while open. */
-export const PERSONAL_AGENT_TABS = [
-  "overview",
-  "instructions",
-  "skills",
-  "memory",
-  "access",
-  "settings",
-  "advanced",
-] as const;
-
-/** Configurações' sections that a personal workspace shows in Advanced. */
-export const ADVANCED_SECTIONS: readonly AgentSection[] = [
-  "owner",
-  "audience",
-  "editors",
-  "channels",
-  "computer",
-  "danger",
-];
-
-/** The tab that shows for an address: a personal workspace's advanced sections in Advanced; a team's has no Advanced. */
-export function shownAgentTab(tab: AgentTab, sec: AgentSection | undefined, personal: boolean): AgentTab {
-  if (!personal) return tab === "advanced" ? "settings" : tab;
-  return tab === "settings" && sec && ADVANCED_SECTIONS.includes(sec) ? "advanced" : tab;
-}
+/** The tab that shows for an address: `advanced` is an older one, whose sections are in Configurações. */
+export const shownAgentTab = (tab: AgentTab): Exclude<AgentTab, "advanced"> => (tab === "advanced" ? "settings" : tab);
 
 /**
  * `?tab=settings&sec=brain` (unknown values are dropped; the old `sec=model` lands on "Quem pensa"), with `&brain=model`
  * (or `more`, `switch`, `add`, `key`, `key:<provider>`, `add:<plan>`: a `BrainLink`) opening "Who thinks" on that screen.
  * `?computer=1` opens the agent's computer; `?browser=1`, `?desktop=1` and `?terminal=1` are older links to it
- * (notifications, the Mac app's tray).
+ * (notifications, the Mac app's tray). `?tab=email&mail=` opens one email conversation.
  */
 export function agentSearch(search: Record<string, unknown>): {
   tab?: AgentTab;
   sec?: AgentSection;
   brain?: BrainLink;
   computer?: 1;
+  mail?: string;
 } {
   const sec = search.sec === "model" ? "brain" : search.sec;
   const on = (v: unknown) => v === 1 || v === "1" || v === true;
@@ -121,6 +99,9 @@ export function agentSearch(search: Record<string, unknown>): {
     sec: isAgentSection(sec) ? sec : undefined,
     ...(sec === "brain" && isBrainLink(search.brain) ? { brain: search.brain } : {}),
     ...([search.computer, search.browser, search.desktop, search.terminal].some(on) ? { computer: 1 as const } : {}),
+    ...(search.tab === "email" && typeof search.mail === "string" && /^[\w-]{1,64}$/.test(search.mail)
+      ? { mail: search.mail }
+      : {}),
   };
 }
 

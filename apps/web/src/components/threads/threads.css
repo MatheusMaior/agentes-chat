@@ -141,7 +141,7 @@ html:not([data-pointer]) .thread-marker__open:focus-visible {
   overflow-y: auto;
   list-style: none;
 }
-/* A MediaRow with its words beside the face or kind tile (32, `ac-mediarow--beside`): the name with its time or state at
+/* A MediaRow with its words beside the face (32, `ac-mediarow--beside`): the name with its time or state at
    its line's end, and under the name what it says, two lines at most, with a row's usual room on each side. */
 .thread-pop__row {
   width: 100%;
@@ -247,17 +247,6 @@ html:not([data-pointer]) .pins-pop__item:has(> .thread-pop__row:focus-visible) {
   padding: 8px 4px 2px;
   border-top: 1px solid var(--line);
 }
-.thread-kind {
-  width: 32px;
-  height: 32px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-item);
-  background: var(--tray, var(--sunken));
-  color: var(--ink2);
-}
 
 /* ── Thread view ───────────────────────────────────────────────────────── */
 .thread-head__text {
@@ -301,11 +290,6 @@ html:not([data-pointer]) .pins-pop__item:has(> .thread-pop__row:focus-visible) {
   margin: 0 var(--dialog-pad) var(--space-1);
   /* The kit's `max-width: 100%` leaves no room for the side margins, so a long row ran past the dialog's edge. */
   max-width: calc(100% - 2 * var(--dialog-pad));
-}
-/* The lock alone in the foot: a box as tall as its glyph, so the foot centres it on its buttons. As an `.ac-iconline`
-   lead it moved to a first line of words that it no longer has. */
-.consult-dialog__lock {
-  display: flex;
 }
 /* Over one exchange, the way to the rest of what the two agents said. */
 .consult-dialog__whole {

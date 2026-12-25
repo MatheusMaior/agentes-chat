@@ -1,4 +1,22 @@
+import { space } from "@agenteschat/tokens";
 import { MATERIAL_PANE_BAR, materialCentredTitle, paneCapsuleWidth, paneTitleRoom } from "@/ui/pane-bar";
+
+/**
+ * The glass pill a conversation's title is on iOS (`HeaderPill`): as tall as the bar's own buttons, its face or its
+ * members' tile 8 from the top, the foot and the end, the name 8 after it and 16 from the other end. `min`: a finger's
+ * room for a name of two letters.
+ */
+export const PILL = { height: 44, lead: 28, gap: space[2], end: space[4], min: 80 } as const;
+/** From the pill's edge to its lead, the same on three sides. */
+export const PILL_INSET = (PILL.height - PILL.lead) / 2;
+/** A small mark right after the name (a private channel's lock), and the room it takes with the gap before it. */
+export const NAME_MARK = { size: 14, gap: space[1] } as const;
+export const NAME_MARK_ROOM = NAME_MARK.size + NAME_MARK.gap;
+
+/** The pill's width past its words: its ends, its lead and the mark after its name. */
+export function pillChrome({ lead, mark }: { lead: boolean; mark: boolean }): number {
+  return (lead ? PILL_INSET + PILL.lead + PILL.gap : PILL.end) + (mark ? NAME_MARK_ROOM : 0) + PILL.end;
+}
 
 /**
  * iOS 26's bar as it lays out (measured on a device): 20 from each side, the back button 44 wide, the title 20 from what
@@ -15,6 +33,12 @@ export const PILL_MIN = 96;
  * bar's own layout never tips UIKit into laying the title by the back button.
  */
 const CENTRED_AIR = 2;
+
+/**
+ * How much wider than a button the system's back button is with a count beside its arrow ("3", "99+"): the capsule's
+ * own room before the figures and ten points for each of them (17-point type). Nothing without one.
+ */
+export const backGrows = (count: string | null) => (count ? 8 + 10 * count.length : 0);
 
 /**
  * How far a side of the bar holding `items` reaches in from its edge, to where a title may start: the bar's margin,
@@ -34,10 +58,11 @@ function sideReach(items: number, liquid: boolean): number {
  * conversation pill's slot when it must stand in the middle of the screen (`HeaderPill`'s `sides`). Every item more on
  * the wider side takes 120 points from it. Never clamped up to `PILL_MIN`: a slot wider than this is laid off centre,
  * so an item folds into "…" instead (`barLayout`). `screen` is the window's width less its side insets; `liquid`:
- * iOS 26's glass bar (`GLASS_BAR`), else iOS before it. Pure, so its numbers are tested.
+ * iOS 26's glass bar (`GLASS_BAR`), else iOS before it; `back`: how much wider than a button its count makes the back
+ * button (`backGrows`). Pure, so its numbers are tested.
  */
-export function centredRoom(screen: number, left: number, right: number, liquid = true): number {
-  const wider = Math.max(sideReach(left, liquid), sideReach(right, liquid));
+export function centredRoom(screen: number, left: number, right: number, liquid = true, back = 0): number {
+  const wider = Math.max(sideReach(left, liquid) + back, sideReach(right, liquid));
   return Math.max(0, screen - 2 * (wider + CENTRED_AIR));
 }
 

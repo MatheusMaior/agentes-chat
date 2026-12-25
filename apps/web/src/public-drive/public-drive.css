@@ -70,8 +70,11 @@
   border: 1px solid var(--line);
 }
 @media (max-width: 640px) {
+  /* The file's name on a line of its own, whole, its download under it. */
   .public-drive__header {
-    gap: var(--space-2);
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
   }
   .public-drive__brand {
     display: none;

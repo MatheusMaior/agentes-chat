@@ -6,15 +6,17 @@ import {
   deleteChannel,
   drainOutbox,
   ForbiddenError,
+  indexSource,
   listChannels,
   NotFoundError,
   pinMessage,
   postPersonMessage,
   purgeChannel,
+  reindexOrg,
   unarchiveChannel,
   ValidationError,
 } from "../src";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, indexedMeanwhile, setup } from "./fixtures";
 
 /** Deleting a channel for good: owners and admins, by its name, never #general; a tombstone, then the purge job. */
 
@@ -160,4 +162,89 @@ test("a private channel's tasks go with it, a public one's stay for everyone; it
   const [clip] = await f.db.select().from(schema.voiceClips).where(eq(schema.voiceClips.clientId, "clip-1"));
   expect(clip?.audioDeletedAt).not.toBeNull();
   expect(await (await blobs.forConfig(f.org.id, null)).get("voice/clip-1")).toBeNull();
+});
+
+for (const all of [false, true])
+  test(`purged while ${all ? "the workspace is" : "its message is"} indexed, search keeps nothing of it`, async () => {
+    f = await setup();
+    const room = await createChannel(f.db, f.owner.id, f.org.id, { name: "lancamento" });
+    const msg = await say(room.id, "Plano do lançamento");
+    await say(f.general.id, "Bom dia");
+    await drainOutbox(f.db, f.handlers);
+    const indexed = async () => (await f.db.select().from(schema.searchDocuments)).map((d) => d.body);
+    let purged = false;
+    const gateway = {
+      // Between the document built and the document stored.
+      embed: async () => {
+        if (!purged) {
+          purged = true;
+          await remove(room.id, "lancamento");
+          await purgeChannel({ db: f.db }, f.org.id, room.id);
+          expect(await indexed()).not.toContain("Plano do lançamento");
+        }
+        return null;
+      },
+    };
+    const deps = { ...f.context, gateway };
+    if (all) await reindexOrg(deps, f.org.id, { kinds: ["message"] });
+    else await indexSource(deps, { orgId: f.org.id, kind: "message", sourceId: msg.id });
+    expect(purged).toBe(true);
+    expect(await indexed()).toEqual(["Bom dia"]);
+  });
+
+test("a deleted channel's message isn't indexed while its purge waits", async () => {
+  f = await setup();
+  const room = await createChannel(f.db, f.owner.id, f.org.id, { name: "lancamento" });
+  const msg = await say(room.id, "Plano do lançamento");
+  await remove(room.id, "lancamento");
+  await indexSource(f.context, { orgId: f.org.id, kind: "message", sourceId: msg.id });
+  expect(await f.db.select().from(schema.searchDocuments)).toEqual([]);
+});
+
+test("a memory's document stored while the purge was open leaves search too", async () => {
+  f = await setup();
+  const room = await createChannel(f.db, f.owner.id, f.org.id, { name: "lancamento" });
+  const [memory] = await f.db
+    .insert(schema.contextItems)
+    .values({
+      orgId: f.org.id,
+      kind: "note",
+      scopeType: "agent",
+      scopeId: f.agent.id,
+      agentId: f.agent.id,
+      content: "O lançamento é dia 10.",
+      channelIds: [room.id],
+    })
+    .returning();
+  await say(f.general.id, "Bom dia");
+  await drainOutbox(f.db, f.handlers);
+  await remove(room.id, "lancamento");
+  // The queue isn't drained after this: its own purge job would take the document out and hide the fault.
+  await purgeChannel({ db: indexedMeanwhile(f, memory?.id ?? "", [room.id]) }, f.org.id, room.id);
+  expect((await f.db.select().from(schema.searchDocuments)).map((d) => d.body)).toEqual(["Bom dia"]);
+});
+
+test("rebuilding search leaves out what agents did outside from a deleted channel", async () => {
+  f = await setup();
+  const room = await createChannel(f.db, f.owner.id, f.org.id, { name: "lancamento" });
+  const did = (channelId: string, summary: string) => ({
+    orgId: f.org.id,
+    agentId: f.agent.id,
+    channelId,
+    source: "tool" as const,
+    tool: "send_email",
+    summary,
+    targets: [],
+  });
+  await f.db
+    .insert(schema.teamActions)
+    .values([did(room.id, "Convite do lançamento"), did(f.general.id, "Ata da reunião")]);
+  const found = async () => {
+    await reindexOrg(f.context, f.org.id, { kinds: ["action"] });
+    return (await f.db.select().from(schema.searchDocuments)).map((d) => d.body).sort();
+  };
+  expect(await found()).toEqual(["Ata da reunião", "Convite do lançamento"]);
+  await remove(room.id, "lancamento");
+  await drainOutbox(f.db, f.handlers);
+  expect(await found()).toEqual(["Ata da reunião"]);
 });

@@ -88,7 +88,7 @@ export function AttachmentStrip({
   onRemove,
   landing,
 }: {
-  files: PendingFile[];
+  files: readonly PendingFile[];
   /** A picker is still handing files over (iOS converting a video): a card with a spinner holds their place. */
   preparing?: boolean;
   onRemove: (id: string) => void;

@@ -1,11 +1,4 @@
-import {
-  CHAT_RHYTHM,
-  type ChatStyle,
-  type ChatTone,
-  chatLookOf,
-  facesShown,
-  textSizeOf,
-} from "@agenteschat/client/lib/chat-look";
+import { type ChatStyle, type ChatTone, facesShown, phoneLookOf, textSizeOf } from "@agenteschat/client/lib/chat-look";
 import {
   hasWallpaper,
   resolveWallpaper,
@@ -33,25 +26,29 @@ import {
   BUBBLES_END,
   bubbleFill,
   type CardPlace,
-  CHAT_TEXT,
   CHAT_TEXT_MAX_SCALE,
   COMPACT_FACE,
   COMPACT_GAP,
   cardMaterial,
   incomingFill,
+  isPage,
   MSG_INSET,
+  PAGE_MINE_LEFT,
+  PAGE_X,
   quietInset,
   ROW_BODY_INSET,
+  rhythmOf,
   rowBodyInset,
+  textOf,
 } from "./logic";
 import { useRowEnv } from "./row-env";
 import { wallpaperKey } from "./wallpaper-logic";
 
-/** How this conversation's rows are drawn (`chatLookOf`, as on the web's `MessageLook`). */
+/** How this conversation's rows are drawn (`phoneLookOf`, as on the web's `MessageLook`). */
 export interface RowLook {
   style: ChatStyle;
   tone: ChatTone;
-  /** My bubble in `bubbles`; null: the app's gray. */
+  /** My bubble in `bubbles`; null: the theme's (`bubble`). */
   fill: string | null;
   /** False where the name says nothing (a DM's two speakers). */
   names: boolean;
@@ -103,10 +100,6 @@ export function useChipLine(line: ChipLine | undefined): ChipLine {
   return line ?? chipLineOf(text, "body", undefined, textScale);
 }
 
-/** In a narrow bubble use the face's natural spacing for prose, including voice transcripts. */
-export const rowText = (style: ChatStyle, text: NonNullable<RowLook["text"]>) =>
-  style === "bubbles" && os === "android" ? { ...text, letterSpacing: 0 } : text;
-
 /**
  * The conversation's look. When I choose a color, it follows the agent in a DM and the workspace’s sky elsewhere.
  * `channelId`: the conversation, whose background (its own, or the one behind every conversation) lifts its bubbles.
@@ -114,8 +107,8 @@ export const rowText = (style: ChatStyle, text: NonNullable<RowLook["text"]>) =>
 export function useConversationLook(dm: boolean, agentColor?: AgentColorName, channelId?: string | null): RowLook {
   const { org } = useOrg();
   const { colors, scheme } = useTheme();
-  const { style, tone } = chatLookOf(org?.chatPrefs, dm);
-  const text = CHAT_TEXT[textSizeOf(org?.chatPrefs)];
+  const { style, tone } = phoneLookOf(org?.chatPrefs, dm);
+  const text = textOf(style, textSizeOf(org?.chatPrefs));
   const fill = bubbleFill(agentColor ?? "sky", tone, colors, scheme === "dark");
   const wallpaper = Boolean(channelId) && hasWallpaper(wallpaperFor(org?.chatPrefs, channelId));
   return useMemo(
@@ -126,7 +119,7 @@ export function useConversationLook(dm: boolean, agentColor?: AgentColorName, ch
       names: !dm,
       faces: facesShown(style, dm),
       wallpaper,
-      text: rowText(style, text),
+      text,
     }),
     [style, tone, fill, dm, text, wallpaper],
   );
@@ -143,7 +136,7 @@ export function useConversationWallpaper(
   agentColor?: AgentColorName,
 ): { wallpaper: Wallpaper; strength: number } {
   const { org } = useOrg();
-  const { style } = chatLookOf(org?.chatPrefs, dm);
+  const { style } = phoneLookOf(org?.chatPrefs, dm);
   const chosen = wallpaperFor(org?.chatPrefs, channelId);
   const own = dm ? wallpaperHueOf(agentColor) : null;
   const strength = wallpaperStrength(style === "bubbles");
@@ -153,7 +146,7 @@ export function useConversationWallpaper(
 }
 
 /** This conversation's rhythm: every row and line of its list takes its room from here. */
-export const useRhythm = () => CHAT_RHYTHM[useRowLook().style];
+export const useRhythm = () => rhythmOf(useRowLook().style);
 
 /**
  * What a row's measured size depends on besides its content, for the sizes kept across the list's unmounts
@@ -189,14 +182,14 @@ export function useKeptWidth(part: string): [number, (e: LayoutChangeEvent) => v
 
 /**
  * In a message's body, which sets what stands between its parts: the value is how far past that gap a card stands off
- * the words above it (`CHAT_RHYTHM`'s `card` past its `part`, 0 with no words). Null outside a body.
+ * the words above it (`rhythmOf`'s `card` past its `part`, 0 with no words). Null outside a body.
  */
 export const RowPartContext = createContext<number | null>(null);
 
 /** A part's own top, for where it also stands alone (a mission's screen): in a message's body the body sets it. */
 export const useOwnTop = (marginTop: number) => (useContext(RowPartContext) === null ? { marginTop } : undefined);
 
-/** `useOwnTop` for a card, the one thing in a body with room of its own: `CHAT_RHYTHM`'s `card` under words. */
+/** `useOwnTop` for a card, the one thing in a body with room of its own: `rhythmOf`'s `card` under words. */
 export const useCardTop = (marginTop = 0) => ({ marginTop: useContext(RowPartContext) ?? marginTop });
 
 /**
@@ -220,9 +213,9 @@ export function useCardPlace(): CardPlace {
 /**
  * The one frame of a card that shows in a message, spread last over the card's own (`cardMaterial`): in a conversation
  * of bubbles the bubbles' own material, someone else's bubble's gray with no hairline (and its light edge over a
- * background), so a turn reads as one stack of the same frames; in the other looks a white card with the cards' ring
- * (iOS's `e1`; on Android, whose elevations have no ring, a hairline), every corner round; outside a message (a
- * mission's screen, the inbox) the app's raised card with its shadow, at the card's own corners. `fill`: the color
+ * background), so a turn reads as one stack of the same frames; on a page a quiet tone with every corner round and no
+ * line around it (over a background, the same edge); outside a message (a mission's screen, the inbox) the app's
+ * raised card with its shadow, at the card's own corners. `fill`: the color
  * behind its content, for what fades into it or rings a face on it; `well`: what a part inside it stands on (a detail,
  * an option, a field, a tile); `bubble`: whether it is a bubble part.
  */
@@ -252,12 +245,7 @@ export function useMessageCardFrame(): {
     // The block's hairline in the edge's color: unset, it was drawn black (a request's "How it got here").
     const style =
       place === "lines"
-        ? {
-            backgroundColor: fill,
-            borderColor: colors.line2,
-            boxShadow: shadows.e1,
-            borderWidth: os === "android" ? StyleSheet.hairlineWidth : 0,
-          }
+        ? [{ backgroundColor: fill, borderColor: colors.line2, borderWidth: 0 }, lifted ? liftedEdge(scheme) : null]
         : { backgroundColor: fill, borderColor: colors.line2, boxShadow: `${shadows.e1}, ${shadows.top}` };
     return { style: [style, cardCorners], fill, well, bubble: false };
   }, [part, place, cardCorners, colors, scheme, lifted, shadows]);
@@ -269,12 +257,14 @@ export const useCardWell = () => useMessageCardFrame().well;
 /**
  * The frame of a table or code card in a message's words (`TableCard`, `CodeCard`): in a conversation of bubbles a
  * sheet in the page's color with a hairline, standing on the bubble (the sunken gray on the bubble's gray read as one
- * gray inside another, ADR 0259); in the other looks the sunken plate on the page.
+ * gray inside another, ADR 0259); in the other looks the message's own card on the page.
  */
 export function useWordsCard(): { fill: string; edge: string } {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   const bubbled = useRowLook().style === "bubbles";
-  return bubbled ? { fill: colors.bg, edge: colors.line2 } : { fill: colors.sunken, edge: colors.line };
+  return bubbled
+    ? { fill: colors.bg, edge: colors.line2 }
+    : { fill: cardMaterial("lines", colors, scheme).fill, edge: colors.line };
 }
 
 /**
@@ -298,14 +288,18 @@ export function useWordsSurface(): string {
 }
 
 /**
- * Where a plate standing on its own among the rows starts and ends (the agents' talk quoted with no reply here): in a
- * conversation of bubbles on the bubbles' own column, as wide as one, so it never stands a step in from them and past
- * their end; in the other looks at `start` (the words' column), with the room a bubble leaves at the end.
+ * Where a plate standing on its own among the rows starts and ends (the agents' talk quoted with no reply here): on the
+ * messages' own column, as wide as one, so it never stands a step in from them and past their end.
  */
-export function plateInset(look: RowLook, start: number): { paddingLeft: number; paddingRight: number } {
-  if (look.style !== "bubbles") return { paddingLeft: start, paddingRight: 48 };
+export function plateInset(look: RowLook): { paddingLeft: number; paddingRight: number } {
   const body = rowBodyInset(look);
   return { paddingLeft: body.left, paddingRight: body.right };
+}
+
+/** Whether what is drawn here stands in a conversation set as a page (`isPage`); never outside a conversation. */
+export function useIsPage(): boolean {
+  const { style, text } = useRowLook();
+  return text !== null && isPage(style);
 }
 
 /** `quietInset` in this conversation's look. */
@@ -323,6 +317,9 @@ export function liftedEdge(scheme: Scheme): ViewStyle | null {
 
 /** The rows' frames per style. */
 export const lookRows = StyleSheet.create({
+  // A page: the words between its margins, nothing beside them. Mine, a bubble on the right.
+  pageRow: { paddingHorizontal: PAGE_X },
+  myPage: { paddingLeft: PAGE_MINE_LEFT, paddingRight: PAGE_X },
   myBubbles: { paddingLeft: "15%", paddingRight: BUBBLES_EDGE },
   bubblesRow: { paddingLeft: BUBBLES_EDGE, paddingRight: BUBBLES_END },
   bubbleTurn: { paddingLeft: ROW_BODY_INSET.bubbles.left },

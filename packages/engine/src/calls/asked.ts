@@ -4,16 +4,15 @@ import { caches } from "../cache";
 import { callAskOf } from "../notices";
 import { guestHere, workChannels } from "./seats";
 
-const { agentRuns, callMeetings, callParticipants, calls, messages } = schema;
+const { agentRuns, callParticipants, calls, messages } = schema;
 
 type RunRef = { orgId: string; agentId: string; triggerMessageId: string };
 
 /**
  * The ask said out loud in a call that a run works on: its own trigger (`call_ask`), or the one its work began with
  * when another agent's reply woke it (`consult_reply`), in the same conversation. The second counts only
- * while the call hears the agent, and never in an outside meeting, whose people were promised only the answer to what
- * they asked. `askedAt`: when it was said. `meta`: the trigger's, when the caller has it: any other message costs no
- * read. `unheard`: also when the call no longer hears the agent.
+ * while the call hears the agent. `askedAt`: when it was said. `meta`: the trigger's, when the caller has it: any other
+ * message costs no read. `unheard`: also when the call no longer hears the agent.
  */
 export async function callAskBehind(
   db: Executor,
@@ -24,7 +23,7 @@ export async function callAskBehind(
   if (meta !== undefined && !callAskOf(meta) && !isReply(meta)) return null;
   const ask = await caches.callAsks.getOrLoad(`${run.orgId}:${run.triggerMessageId}`, () => follow(db, run));
   if (ask?.agentId !== run.agentId) return null;
-  if (ask.later && !options.unheard && !(await stillHeard(db, ask.callId, run.agentId))) return null;
+  if (ask.later && !options.unheard && !(await callHears(db, ask.callId, run.agentId))) return null;
   return { callId: ask.callId, personId: ask.personId, askedAt: ask.askedAt };
 }
 
@@ -65,12 +64,6 @@ async function follow(db: Executor, run: RunRef) {
   if (!root || !ask || !root.agentId || root.agentId !== trigger?.agentId || root.channelId !== trigger.channelId)
     return null;
   return { ...ask, agentId: root.agentId, askedAt: root.at, later };
-}
-
-async function stillHeard(db: Executor, callId: string, agentId: string) {
-  if (!(await callHears(db, callId, agentId))) return false;
-  const [meeting] = await db.select({ id: callMeetings.id }).from(callMeetings).where(eq(callMeetings.callId, callId));
-  return !meeting;
 }
 
 /** Whether the call can say an agent's answer now: it is live, and the agent is in it. */

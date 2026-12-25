@@ -40,7 +40,9 @@ export function useOpenCall() {
   const { org } = useOrg();
   const navigate = useNavigate();
   return useCallback(
-    (channelId: string) => void navigate({ to: "/org/$orgId/call/$channelId", params: { orgId: org.id, channelId } }),
+    /** `orgId`: the call's workspace, where it isn't the one on screen. */
+    (channelId: string, orgId: string = org.id) =>
+      void navigate({ to: "/org/$orgId/call/$channelId", params: { orgId, channelId } }),
     [navigate, org.id],
   );
 }

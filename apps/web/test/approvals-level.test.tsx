@@ -37,7 +37,7 @@ describe("Aprovações on an agent's page", () => {
     expect(options.map((o) => o.textContent)).toEqual([
       "Sempre perguntarPergunta antes de mudar qualquer coisa, aqui, no computador ou em um app.",
       "Só o arriscadoPergunta antes de enviar, pagar ou apagar de vez.",
-      "Nunca perguntarNão pergunta nada, nem em merge, deploy e pagamentos. Exceção: numa execução iniciada pelo webhook de uma rotina ou por um app integrado, não roda comandos no computador nem muda apps conectados além das ações da rotina, a menos que o webhook venha de um sistema nosso.",
+      "Nunca perguntarNão pergunta nada, nem em merge, deploy e pagamentos.",
     ]);
     expect(options.map((o) => o.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
     // Nothing to confirm with: no footer, only the choices and the way out.

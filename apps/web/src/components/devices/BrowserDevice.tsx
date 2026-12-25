@@ -321,7 +321,7 @@ export function BrowserFlow({ onClose, setTitle }: FlowProps) {
         <DialogFooter
           note={
             steps.length > 1 && (
-              <Button variant="ghost" icon="chevronLeft" onClick={() => setSteps(steps.slice(0, -1))}>
+              <Button variant="ghost" icon="chevronLeft" stops onClick={() => setSteps(steps.slice(0, -1))}>
                 {t("common.back")}
               </Button>
             )

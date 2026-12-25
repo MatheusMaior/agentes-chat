@@ -129,7 +129,7 @@ describe("computer down", () => {
     await noticeComputerDown(deps(HOUR), machineId);
     expect(await notices("computer_down")).toHaveLength(1);
     expect(await sent()).toEqual([]);
-    expect(noticeOn({}, "computer_down", false)).toBe(false);
+    expect(noticeOn({}, { kind: "computer_down", waiting: false })).toBe(false);
   });
 
   test("never for a computer in standby, one moving hosts, or a workspace on hold", async () => {
@@ -207,7 +207,7 @@ describe("computer back", () => {
     expect((await notices("computer_down")).every((n) => n.doneAt !== null)).toBe(true);
     // Inbox only: no email or push that it is back either.
     expect(await sent()).toEqual([]);
-    expect(noticeOn({}, "computer_back", false)).toBe(false);
+    expect(noticeOn({}, { kind: "computer_back", waiting: false })).toBe(false);
 
     // It goes again 10 minutes after the back: a new outage, told again after its own 10 minutes.
     const back3 = HOUR + 3 * MIN;

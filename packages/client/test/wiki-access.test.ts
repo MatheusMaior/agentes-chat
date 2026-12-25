@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   OPEN_WIKI_ACCESS,
+  sameWikiAccess,
   type WikiAccess,
   wikiAccessDraft,
   wikiAccessLimited,
@@ -13,6 +14,12 @@ import {
 const none = { roleIds: [], userIds: [] };
 
 describe("the wiki access form", () => {
+  test("a row taken back to nothing is no change; another level is", () => {
+    const draft = wikiAccessDraft(OPEN_WIKI_ACCESS);
+    expect(sameWikiAccess(draft, { ...draft, users: { u: "none" } })).toBe(true);
+    expect(sameWikiAccess(draft, { ...draft, users: { u: "edit" } })).toBe(false);
+  });
+
   test("every shape survives a trip through the form", () => {
     const shapes: WikiAccess[] = [
       OPEN_WIKI_ACCESS,

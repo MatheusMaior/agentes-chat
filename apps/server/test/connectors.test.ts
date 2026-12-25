@@ -177,12 +177,12 @@ test("connectors API: the phone app's OAuth hands the code back to the app, whic
   });
   expect(crossed.status).toBe(404);
 
-  // Refused at the provider: the app hears why.
+  // Refused at the provider: the app hears why, and of which sign-in.
   const refused = await start("app:connectors");
   const no = await systemBrowser(`/api/app/connectors/oauth/callback?state=${refused}&error=access_denied`, {
     origin: null,
   });
-  expect(no.headers.get("location")).toBe("agenteschat://connectors/oauth?error=access_denied");
+  expect(no.headers.get("location")).toBe(`agenteschat://connectors/oauth?error=access_denied&state=${refused}`);
 
   // Started in the desktop app's window: the browser hands it back to the app, with the organization, and the
   // window finishes with its own session, landing where it started.

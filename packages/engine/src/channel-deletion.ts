@@ -6,6 +6,7 @@ import {
   eq,
   inArray,
   isNull,
+  type SQL,
   schema,
   sql,
   untimedTransaction,
@@ -21,7 +22,7 @@ import { publishChannelsChanged, publishListChanged, publishOrgEvent } from "./e
 import { concludeMission, OPEN_MISSION_STATUSES } from "./missions";
 import { clearChannelNotifications } from "./notifications";
 import { requirePermission } from "./organizations";
-import { enqueue } from "./outbox";
+import { enqueueBatch } from "./outbox";
 import { deleteChannelRoutines } from "./routines";
 import { ACTIVE_RUN_STATUSES } from "./run-inbox";
 import { enqueueIndex } from "./search";
@@ -100,24 +101,31 @@ export async function deleteChannel(
 
 /** Inside the caller's transaction: nothing lists the channel from here on, and the purge is queued. False: already gone. */
 export async function markChannelDeleted(tx: Executor, orgId: string, channelId: string) {
-  const [gone] = await tx
+  return (await markChannelsDeleted(tx, and(eq(channels.orgId, orgId), eq(channels.id, channelId)) as SQL)) > 0;
+}
+
+/** `markChannelDeleted` for every channel that matches. Returns how many. */
+export async function markChannelsDeleted(tx: Executor, which: SQL): Promise<number> {
+  const gone = await tx
     .update(channels)
     .set({
       archivedAt: sql`coalesce(${channels.archivedAt}, now())`,
       deletedAt: new Date(),
-      name: deletedChannelName(channelId),
+      name: sql`${deletedChannelName("")}::text || ${channels.id}`,
       groupId: null,
     })
-    .where(and(eq(channels.id, channelId), isNull(channels.deletedAt)))
-    .returning({ id: channels.id });
-  if (!gone) return false;
-  await enqueue(tx, {
-    orgId,
-    kind: CHANNEL_DELETE_JOB,
-    payload: { channelId },
-    dedupeKey: `${CHANNEL_DELETE_JOB}:${channelId}`,
-  });
-  return true;
+    .where(and(which, isNull(channels.deletedAt)))
+    .returning({ id: channels.id, orgId: channels.orgId });
+  await enqueueBatch(
+    tx,
+    gone.map(({ id, orgId }) => ({
+      orgId,
+      kind: CHANNEL_DELETE_JOB,
+      payload: { channelId: id },
+      dedupeKey: `${CHANNEL_DELETE_JOB}:${id}`,
+    })),
+  );
+  return gone.length;
 }
 
 /** After `markChannelDeleted` commits: its routines go, its runs and missions stop, and clients drop it. */
@@ -177,7 +185,7 @@ export async function purgeChannel(
     .from(notifications)
     .where(and(eq(notifications.orgId, orgId), sql`${notifications.source}->>'channelId' = ${channelId}`));
   for (const { userId } of told) await clearChannelNotifications(deps, orgId, userId, channelId);
-  const inChannel = sql`${channelId}::uuid = any(${searchDocuments.channelIds})`;
+  const found = and(eq(searchDocuments.orgId, orgId), sql`${channelId}::uuid = any(${searchDocuments.channelIds})`);
   // ponytail: one transaction for the whole channel; page by `created_at` if a channel ever holds millions of messages.
   await untimedTransaction(db, async (tx) => {
     const ids = tx
@@ -194,7 +202,7 @@ export async function purgeChannel(
     await tx
       .delete(searchDocuments)
       .where(and(eq(searchDocuments.kind, "context_item"), inArray(searchDocuments.sourceId, memory)));
-    await tx.delete(searchDocuments).where(and(eq(searchDocuments.orgId, orgId), inChannel));
+    await tx.delete(searchDocuments).where(found);
     await tx
       .delete(contextItems)
       .where(and(eq(contextItems.orgId, orgId), sql`${channelId}::uuid = any(${contextItems.channelIds})`));
@@ -232,5 +240,7 @@ export async function purgeChannel(
       await tx.delete(table).where(and(eq(table.orgId, orgId), eq(table.channelId, channelId)));
     }
   });
+  // Again: a document stored while that transaction was open still saw its source there (`upsertWithEmbeddings`).
+  await untimedTransaction(db, (tx) => tx.delete(searchDocuments).where(found));
   if (deps.blobs) await dropChannelVoice({ db, blobs: deps.blobs }, orgId, channelId);
 }

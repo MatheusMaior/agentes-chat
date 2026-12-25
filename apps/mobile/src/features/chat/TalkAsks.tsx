@@ -3,14 +3,15 @@ import {
   type AppNotification,
   type Message,
   useAskToTalk,
+  useCallsAgentsHere,
   useDecideTalkAsk,
   useTalkAsks,
   useWidenAudience,
 } from "@agenteschat/client";
-import { audienceWith } from "@agenteschat/client/lib/audience";
+import { audienceWith, unavailableNotice } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
-import { lockedMentions, type TalkLine, talkLinesOf } from "@agenteschat/client/lib/talk-asks";
+import { lockedMentions, type TalkLine, talkLinesOf, talkRefusal } from "@agenteschat/client/lib/talk-asks";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
@@ -27,18 +28,20 @@ import { useRowDirectory, useRowMeId } from "./row-data";
 /**
  * "Pedir para falar" under a person's message, as on the web (`talkLinesOf`): to its author, why an agent it named stays
  * quiet and the way to ask; to whoever looks after that agent, the ask to decide in place. Nobody else sees a thing.
+ * `end`: under my own bubble, on the right.
  */
-export function TalkAskLines({ message }: { message: Message }) {
+export function TalkAskLines({ message, end = false }: { message: Message; end?: boolean }) {
   const orgId = useOrgId();
   const { org } = useOrg();
   const me = useRowMeId();
   const dir = useRowDirectory();
   const cardTop = useCardTop();
   const asks = useTalkAsks(orgId, message.channelId).data;
-  const lines = me ? talkLinesOf(message, me, dir.agentById, asks, can(org ?? undefined, "talk_to_agents")) : [];
+  const refusal = talkRefusal(can(org ?? undefined, "talk_to_agents"), useCallsAgentsHere(orgId, message.channelId));
+  const lines = me && org ? talkLinesOf(message, me, dir.agentById, asks, refusal) : [];
   if (lines.length === 0) return null;
   return (
-    <View style={[styles.list, cardTop]}>
+    <View style={[styles.list, cardTop, end && styles.end]}>
       {lines.map((line) => (
         <TalkRow key={`${line.kind}:${line.agentId}`} line={line} message={message} />
       ))}
@@ -67,13 +70,15 @@ function TalkRow({ line, message }: { line: TalkLine; message: Message }) {
       ? (share?.text ?? "")
       : line.kind === "decide"
         ? t("talkAsk.requestTitle", { person, name })
-        : line.kind === "locked"
-          ? t("talkAsk.locked", { name })
-          : line.kind === "denied"
-            ? t("talkAsk.denied", { name })
-            : line.ask.sentTo.length === 1
-              ? t("talkAsk.sent", { name, person: dir.memberById.get(line.ask.sentTo[0] ?? "")?.name ?? name })
-              : t("talkAsk.sentTeam", { name });
+        : line.kind === "refused"
+          ? unavailableNotice(t, line, agent, () => undefined)
+          : line.kind === "locked"
+            ? t("talkAsk.locked", { name })
+            : line.kind === "denied"
+              ? t("talkAsk.denied", { name })
+              : line.ask.sentTo.length === 1
+                ? t("talkAsk.sent", { name, person: dir.memberById.get(line.ask.sentTo[0] ?? "")?.name ?? name })
+                : t("talkAsk.sentTeam", { name });
   return (
     <View style={[styles.one, card.style]} accessibilityLiveRegion="polite">
       <View style={styles.head}>
@@ -240,6 +245,7 @@ function HintLine({ agent }: { agent: Agent }) {
 
 const styles = StyleSheet.create({
   list: { gap: 8 },
+  end: { alignSelf: "flex-end", alignItems: "flex-end" },
   // As the reach rows beside it (ReachLines.tsx): the icon on the words' first line, the actions under them.
   one: {
     alignSelf: "flex-start",

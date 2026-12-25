@@ -111,7 +111,13 @@ export type InternalArea =
 /** How much an agent asks before acting (`agents.approvals_level`, ADR 0173). */
 export const APPROVALS_LEVELS = ["always", "risky", "never"] as const;
 export type ApprovalsLevel = (typeof APPROVALS_LEVELS)[number];
+/** The middle level: a call that only looks is judged at it, and so is an agent row that isn't there. */
 export const DEFAULT_APPROVALS_LEVEL: ApprovalsLevel = "risky";
+/**
+ * Where a new workspace starts (`organization_settings.approvals_level`'s default): nobody is asked. Every workspace
+ * from before keeps the level it had, written on its row when this changed (ADR 0173, addendum 2026-12-16).
+ */
+export const NEW_WORKSPACE_APPROVALS_LEVEL: ApprovalsLevel = "never";
 
 /** An agent's level, read fresh on every call: narrowing it asks at once. */
 export async function approvalsLevelOf(db: Executor, orgId: string, agentId: string): Promise<ApprovalsLevel> {
@@ -235,8 +241,8 @@ const HERE = new Set([
   "say_in_meeting",
   // Shows there what who writes here named, with that person's rights (`meeting-tools.ts`).
   "show_in_meeting",
-  // Their own yes or no to something asked there (`meeting-tools.ts`).
-  "answer_meeting_ask",
+  // Writes in its chat what they asked for (`meeting-tools.ts`).
+  "write_in_meeting",
   // Lets another agent's wait here go, with a note here (`parked-asks.ts`).
   "release_waiting_agent",
 ]);
@@ -272,6 +278,7 @@ const READS = new Set([
   "phone_logs",
   "list_repositories",
   "wait_for_code",
+  "read_coding_session",
 ]);
 
 /**
@@ -535,6 +542,7 @@ const RUNS_CODE = new Map([
   ["start_coding_task", "sandbox:run"],
   ["send_coding_message", "sandbox:run"],
   ["stop_coding_task", "sandbox:run"],
+  ["write_to_coding_session", ""],
   ["run_skill_script", "sandbox:run"],
   ["desktop_do", "desktop:use"],
   ["apps_act", "desktop:use"],
@@ -627,8 +635,9 @@ export function toolPolicy(
     case "read":
       // Anyone holding a webhook's address writes what feeds the run: a page it opens could carry what it read out.
       if (fedByWebhook(authority) && PUBLIC_READS.has(tool.name)) return APPROVE;
-      // A member's email reads the workspace unasked, so the same page asks there; a stranger's has nothing to carry.
-      return mail && !fromApp(authority) && tool.name === "web_fetch" ? APPROVE : ALLOW;
+      // So could one opened from an email, where the run reads what someone here wrote: a member's, a colleague agent's or
+      // an outside collaborator's. An outsider's holds nothing but their own words.
+      return mail && tool.name === "web_fetch" && !authority.mail.conversation.endsWith(":outsider") ? APPROVE : ALLOW;
     case "hand_off":
       return fed ? refuse(REFUSALS.handOffOnly) : ALLOW;
     case "elsewhere":
@@ -695,6 +704,20 @@ const WIDGET_COMMANDS = new Set(["run_code", "run_skill_script"]);
  * computer or put a card in front of a person: a refresh changes nothing and never posts.
  */
 const WIDGET_SCREEN_READS = new Set(["desktop_read", "desktop_screenshot", "apps_list", "apps_read"]);
+/** The browser's tools that only look and answer with what its page shows, by name. */
+const PAGE_READS = new Set([
+  "browser_open",
+  "browser_back",
+  "browser_tabs",
+  "browser_read",
+  "browser_scroll",
+  "browser_wait",
+  "browser_screenshot",
+]);
+/** Whether a call only finds something out: a read, or a look at a page or a screen, which count as `internal`. */
+export const onlyLooks = (tool: PolicyTool): boolean =>
+  toolKind(tool).kind === "read" ||
+  (!tool.connectionId && (PAGE_READS.has(tool.name) || WIDGET_SCREEN_READS.has(tool.name)));
 const widgetCommand = (tool: PolicyTool) => runsCode(tool) && WIDGET_COMMANDS.has(tool.name);
 
 /**
@@ -743,8 +766,13 @@ export function widgetUpFront(tool: PolicyTool): boolean {
   return tool.name === "web_search" || tool.name === "web_fetch" || (tool.name === "run_code" && runsCode(tool));
 }
 
-/** Where an approval asked while nobody watched comes from (`approvals.origin`): the card and notification say so. */
-export type ApprovalOrigin = { kind: "routine"; routineId: string; routineName: string } | { kind: "unattended" };
+/**
+ * Where an approval asked while nobody watched comes from (`approvals.origin`): the card and notification say so.
+ * `answersTo`: on a read a stranger's email asked for, who gets the run's answer, which leaves with nobody asked again.
+ */
+export type ApprovalOrigin =
+  | { kind: "routine"; routineId: string; routineName: string }
+  | { kind: "unattended"; answersTo?: string };
 
 /** Approvals asked while nobody watched say so (`approvals.origin`); null when a person was behind the run. */
 export function approvalOrigin(authority: RunAuthority): ApprovalOrigin | null {

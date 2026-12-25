@@ -203,6 +203,21 @@ const LANGUAGE_OF = new Map(
   Object.entries(LANGUAGE_WORDS).flatMap(([language, words]) => words.split(" ").map((w) => [w, language] as const)),
 );
 
+/** Code and quoted lines, which say nothing of the language a text is written in. */
+const CODE_AND_QUOTES = /```[\s\S]*?```|`[^`\n]*`|^>.*$/gm;
+const QUOTED = /["“”„«»「『][^"“”„«»「『」』\n]*["“”«»」』]/g;
+const OTHER_LETTER = /(?!\p{Script=Latin})\p{L}/gu;
+
+/** Whether `text` holds a letter of any script but Latin. */
+export const hasOtherScript = (text: string) => text.search(OTHER_LETTER) >= 0;
+
+/** Whether `text` is mostly in another script than Latin (Chinese, Russian, Arabic…), what it quotes left out. */
+export function mostlyOtherScript(text: string): boolean {
+  const prose = text.replace(CODE_AND_QUOTES, " ").replace(QUOTED, " ");
+  const other = prose.match(OTHER_LETTER)?.length ?? 0;
+  return other >= 20 && other > 2 * (prose.match(/\p{Script=Latin}/gu)?.length ?? 0);
+}
+
 /**
  * The language `text` is clearly written in (a key of `LANGUAGE_WORDS`), by the words of its prose: code, quotes,
  * addresses, paths, mentions and dotted or snake_case names never count. Null when unclear: fewer than four counted
@@ -210,7 +225,7 @@ const LANGUAGE_OF = new Map(
  */
 export function writtenLanguage(text: string): string | null {
   const prose = text
-    .replace(/```[\s\S]*?```|`[^`\n]*`|^>.*$/gm, " ")
+    .replace(CODE_AND_QUOTES, " ")
     .split(/\s+/)
     .filter((w) => !/[@#/_]|\w[.:]\w/.test(w))
     .join(" ")
@@ -377,6 +392,9 @@ export function dayAndTime(at: Date, timeZone: string, locale: AppLocale) {
     ),
   };
 }
+
+/** The start of the UTC day `now` is in: daily limits count from it. */
+export const utcDayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 
 /** A `YYYY-MM-DD` day from 2000 to 2999 as the ms of its start in UTC, or null when it isn't a real day. */
 export function utcDayMs(day: string) {
@@ -624,4 +642,20 @@ export function parseNumber(written: string): number | null {
   }
   const value = Number(n);
   return Number.isFinite(value) ? value : null;
+}
+
+/** `text` in pieces of at most `max` as `sizeOf` counts, cut between lines: a line longer than that is a piece alone. */
+export function splitLines(text: string, max: number, sizeOf: (s: string) => number = (s) => s.length): string[] {
+  const pieces: string[][] = [[]];
+  let size = 0;
+  for (const line of text.split("\n")) {
+    const n = sizeOf(line) + 1;
+    if (size > 0 && size + n > max) {
+      pieces.push([]);
+      size = 0;
+    }
+    pieces.at(-1)?.push(line);
+    size += n;
+  }
+  return pieces.map((lines) => lines.join("\n"));
 }

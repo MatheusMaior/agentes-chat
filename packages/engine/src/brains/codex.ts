@@ -4,6 +4,7 @@ import {
   ANTIGRAVITY_WINDOWS_PROTOCOL,
   BRAIN_PROFILES_PROTOCOL,
   BRAIN_PROTOCOL,
+  type BrainEffort,
   type BrainTurnRequest,
   brainTopic,
   CLI_COPIES_PROTOCOL,
@@ -19,11 +20,15 @@ import {
   type PubSub,
   parseBrainEvent,
   STEER_PROTOCOL,
+  splitInstructions,
+  withRestOfInstructions,
 } from "@agenteschat/adapters";
+import { listedEffort } from "@agenteschat/providers/catalog";
 import { antigravityTakesEffort } from "@agenteschat/providers/plans";
+import { defaultBrainModel } from "../brain-settings";
 import { fetchesCli } from "../cli-fetch";
 import type { CodeSetup } from "../git/machine";
-import type { MachineCaller } from "../machine-hub";
+import { type MachineCaller, TurnLeftError } from "../machine-hub";
 import { MachineDroppedError, MachineOfflineError, MachinePausedError, pausedMessage } from "../machines";
 import { runnerUpdateWay } from "../runner-update";
 import {
@@ -33,8 +38,10 @@ import {
   callTurnThroughDrops,
   cliOutdated,
   contextFields,
+  earlierTurnsEnd,
   speedFields,
   steerOnMachine,
+  TurnGoneError,
 } from "./claude-code";
 import { noteModelRefusal, skipRefusedModel, withFailureCause } from "./failure-causes";
 import { inPhase } from "./phase";
@@ -78,6 +85,20 @@ import {
  * approvals and the network on: the turn fails with `runner_outdated` instead.
  */
 
+/**
+ * The effort a Codex turn asks for: the nearest its computer's Codex lists for the model, or for the default the
+ * picker shows when nobody picked one. A model it lists none for (an older runner, a name typed by hand) stops at high.
+ */
+export function listedCodexEffort(
+  effort: BrainEffort | undefined,
+  model: string | null | undefined,
+  listed: readonly { id: string; efforts?: string[] }[] = [],
+): BrainEffort | undefined {
+  const chosen = model ?? defaultBrainModel("codex");
+  const levels = listed.find((m) => m.id === chosen)?.efforts;
+  return effort && listedEffort(effort, levels?.length ? levels : ["low", "medium", "high"]);
+}
+
 /** `brain.turn` as the server sends it to the runner (the shared wire type, `machine-protocol.ts`). */
 export type { BrainTurnRequest };
 
@@ -91,7 +112,8 @@ export interface ComputerBrainLink {
     /** The computer's system (`hello.os`: `windows`, `darwin`, `linux`…). */
     os?: string;
     executors: {
-      codex?: { version: string };
+      /** `models`: what it lists, each with the efforts it takes. */
+      codex?: { version: string; models?: { id: string; efforts?: string[] }[] };
       claude?: { version: string };
       cursor?: { version: string };
       opencode?: { version: string };
@@ -122,11 +144,14 @@ export interface ComputerBrainLink {
       };
     } | null;
   } | null>;
-  /** Sends `brain.turn` and calls `onEvent` per `brain.event`; resolves on `brain.done`. */
+  /**
+   * Sends `brain.turn` and calls `onEvent` per `brain.event`; resolves on `brain.done`. `reattach`: the run's turn
+   * already runs there and is taken over (`BrainTurn.reattach`), else `TurnGoneError`.
+   */
   turn(
     machineId: string,
     request: BrainTurnRequest & { agent?: AgentScope },
-    options: { signal: AbortSignal; onEvent: (event: BrainEvent) => void },
+    options: { signal: AbortSignal; onEvent: (event: BrainEvent) => void; reattach?: boolean },
   ): Promise<void>;
   /**
    * Protocol 15: messages for the turn of `runId` in progress (`brain.steer`).
@@ -300,6 +325,22 @@ const DEVIN_CLI: CliBrainSpec = {
           retryable: true,
         },
 };
+
+/** The CLI never started: Linux refused its command line for an argument of 128 KiB or more. */
+const argumentTooLong = (event: BrainEvent) => event.type === "error" && /\bE2BIG\b/.test(event.message);
+
+/** The turn's texts with the instructions cut to one argument, and their end ahead of the prompt a new thread reads. */
+function fittingArgument(
+  system: string,
+  prompts: Pick<BrainTurnRequest, "prompt" | "promptFresh">,
+): Pick<BrainTurnRequest, "system" | "prompt" | "promptFresh"> {
+  const { head, rest } = splitInstructions(system);
+  const { prompt, promptFresh } = prompts;
+  return promptFresh === undefined
+    ? { system: head, prompt: withRestOfInstructions(rest, prompt) }
+    : { system: head, prompt, promptFresh: withRestOfInstructions(rest, promptFresh) };
+}
+
 export class CodexBrain implements Brain {
   readonly kind: "codex" | "cursor" | "opencode" | "grok" | "antigravity" | "devin";
 
@@ -310,15 +351,40 @@ export class CodexBrain implements Brain {
     this.kind = cli.kind;
   }
 
-  /** A model the sign-in refused lately is left out (the CLI's default instead), and a new refusal remembered. */
+  /**
+   * A model the sign-in refused lately is left out (the CLI's default instead), and a new refusal remembered.
+   *
+   * A Codex that couldn't start because its instructions were longer than Linux takes in one argument starts once more
+   * with the end of them in the prompt (`splitInstructions`): a runner that puts them all on `codex exec`'s command line
+   * would fail every message of that agent.
+   */
   async *run(turn: BrainTurn, io: BrainIO): AsyncIterable<BrainEvent> {
-    for await (const event of this.attempt(skipRefusedModel(this.kind, turn), io)) {
+    const asked = skipRefusedModel(this.kind, turn);
+    let began = false;
+    let fresh = false;
+    let refused = false;
+    for await (const event of this.attempt(asked, io)) {
+      // Read to its end, so the computer is done with this turn before the next.
+      if (this.kind === "codex" && !began && argumentTooLong(event)) refused = true;
+      else {
+        if (event.type === "session_fresh") fresh = true;
+        else began = true;
+        noteModelRefusal(this.kind, turn, event);
+        yield event;
+      }
+    }
+    if (!refused) return;
+    // A new turn, also when the one that failed was taken over from another server.
+    const { reattach: _, ...again } = asked;
+    for await (const event of this.attempt(again, io, true)) {
+      if (event.type === "session_fresh" && fresh) continue;
       noteModelRefusal(this.kind, turn, event);
       yield event;
     }
   }
 
-  private async *attempt(turn: BrainTurn, io: BrainIO): AsyncIterable<BrainEvent> {
+  /** `split`: what doesn't fit in one argument of the instructions leads the prompt a new thread reads. */
+  private async *attempt(turn: BrainTurn, io: BrainIO, split = false): AsyncIterable<BrainEvent> {
     const session = turn.session;
     const { name } = this.cli;
     if (!session) {
@@ -326,7 +392,8 @@ export class CodexBrain implements Brain {
       return;
     }
     const status = await this.deps.link.status(session.machineId);
-    if (!status?.online) {
+    // Dialing again after the server's own restart, a computer is waited for by the ask that takes its turn over.
+    if (!status || (!status.online && !turn.reattach)) {
       yield { type: "error", code: "machine_offline", message: "The computer is offline.", retryable: true };
       return;
     }
@@ -337,7 +404,8 @@ export class CodexBrain implements Brain {
     }
     const tools = status.access?.tools;
     const toolOn = tools && (this.kind === "codex" ? tools.codex : (tools[this.kind] ?? tools.codex));
-    if (tools ? toolOn !== true : !status.execAllowed) {
+    // A turn that already runs there (`reattach`) is only taken over: nothing about starting one can refuse it.
+    if (!turn.reattach && (tools ? toolOn !== true : !status.execAllowed)) {
       yield tools
         ? {
             type: "error",
@@ -386,25 +454,25 @@ export class CodexBrain implements Brain {
       return;
     }
     // Its runner fetches the pinned CLI itself (ADR 0228 §6): not there yet is no reason to refuse the turn.
-    const missing = fetchesCli(status, this.kind) ? null : this.cli.check(status.executors);
+    const missing = turn.reattach || fetchesCli(status, this.kind) ? null : this.cli.check(status.executors);
     if (missing) {
       yield missing;
       return;
     }
     // At a version agentes.chat holds back (`CLI_FLOORS`): it waits for an update there instead of failing there.
-    const old = cliOutdated(status, this.kind, name);
+    const old = turn.reattach ? null : cliOutdated(status, this.kind, name);
     if (old) {
       yield { type: "error", code: old.code, message: old.message, retryable: true };
       return;
     }
-    const account = accountUnavailable(status, turn.account, this.kind);
+    const account = turn.reattach ? null : accountUnavailable(status, turn.account, this.kind);
     if (account) {
       yield { type: "error", code: account.code, message: account.message, retryable: true };
       return;
     }
     // OpenCode with no account on a computer nobody connected: its free tier, never a key the computer holds.
     const freeTier = this.kind === "opencode" && !turn.account && status.pairedByUserId === null;
-    if (freeTier && turn.model && !turn.model.startsWith("opencode/")) {
+    if (freeTier && !turn.reattach && turn.model && !turn.model.startsWith("opencode/")) {
       yield {
         type: "error",
         code: "not_logged_in",
@@ -441,7 +509,10 @@ export class CodexBrain implements Brain {
     // An older runner never finds the agent's checkouts from a Codex turn: it stays in the agent's folder, and in
     // its session, instead of being refused there.
     const checkouts = status.protocol === undefined || status.protocol >= CODEX_FOLDER_PROTOCOL;
-    const prepared = checkouts && !chat ? (turn.code ?? this.deps.prepare?.(turn, io.signal))?.catch(() => null) : null;
+    const prepared =
+      checkouts && !chat && !turn.reattach
+        ? (turn.code ?? this.deps.prepare?.(turn, io.signal))?.catch(() => null)
+        : null;
     const [mcp, agent, code] = await Promise.all([
       this.deps.mcp(turn),
       this.deps.agent?.(turn),
@@ -449,21 +520,25 @@ export class CodexBrain implements Brain {
     ]);
     // A kept-alive Codex lists our tools once, as its thread opens: the runner starts it again when a name is new.
     const toolNames = turn.tools.map((t) => t.name).sort();
+    // An Antigravity model that takes no effort fails its turn when sent one (`antigravityTakesEffort`).
+    const effort =
+      this.kind === "codex"
+        ? listedCodexEffort(turn.effort, turn.model, status.executors.codex?.models)
+        : this.kind === "antigravity" && !antigravityTakesEffort(turn.model)
+          ? undefined
+          : turn.effort;
+    const system = systemWithConversation(turn, code?.prompt);
+    const prompts = promptFields(status.protocol, turn, code?.start);
     const request: BrainTurnRequest & { agent?: AgentScope } = {
       runId: turn.runId,
       kind: this.kind,
       session: { id: session.id, resume: session.resume },
       cwd: code?.cwd || session.cwd,
       ...(turn.model ? { model: turn.model } : {}),
-      system: systemWithConversation(turn, code?.prompt),
-      ...promptFields(status.protocol, turn, code?.start),
+      ...(split ? fittingArgument(system, prompts) : { system, ...prompts }),
       mcp: { ...mcp, tools: toolNames.join(" ") },
       ...(agent ? { agent } : {}),
-      // An Antigravity model that takes no effort fails its turn when sent one (`antigravityTakesEffort`).
-      ...accountFields(
-        status.protocol,
-        this.kind === "antigravity" && !antigravityTakesEffort(turn.model) ? { ...turn, effort: undefined } : turn,
-      ),
+      ...accountFields(status.protocol, { ...turn, effort }),
       ...contextFields(status.protocol, turn, this.kind),
       ...speedFields(status.protocol, turn),
       ...(permissions ? { permissions } : {}),
@@ -484,6 +559,7 @@ export class CodexBrain implements Brain {
       .turn(session.machineId, request, {
         signal: io.signal,
         onEvent: (event) => events.push(event),
+        ...(turn.reattach ? { reattach: true } : {}),
       })
       .catch((error: unknown) => {
         state.failure = error ?? new Error("agentes.chat on the computer failed");
@@ -522,8 +598,12 @@ export class CodexBrain implements Brain {
     }
     await sent;
     if (ended) return;
-    if (io.signal.aborted) {
+    if (state.failure instanceof TurnLeftError) {
+      yield { type: "error", code: "turn_left", message: state.failure.message, retryable: true };
+    } else if (io.signal.aborted) {
       yield { type: "error", code: "canceled", message: "The turn was canceled." };
+    } else if (state.failure instanceof TurnGoneError) {
+      yield { type: "error", code: "turn_gone", message: state.failure.message, retryable: false };
     } else if (state.failure instanceof MachineOfflineError) {
       // The computer dropped mid-turn: the engine waits for it and resumes the turn there.
       yield {
@@ -597,7 +677,7 @@ export class AntigravityBrain extends CodexBrain {
  * so the turn ends even if a published event is lost.
  */
 export function hubBrainLink(deps: {
-  hub: Pick<MachineCaller, "call" | "status" | "wake">;
+  hub: Pick<MachineCaller, "call" | "status" | "wake" | "savedTurn">;
   pubsub: PubSub;
   timeoutMs?: number;
   /** Tests: `HELD_TURN_WAIT_MS`. */
@@ -612,16 +692,18 @@ export function hubBrainLink(deps: {
       let streamEnded = false;
       let finalSeen = false;
       let wake: (() => void) | null = null;
+      const earlier = earlierTurnsEnd(options.signal);
       const off = deps.pubsub.subscribe(brainTopic(request.runId), (e) => {
         if (e.machineId !== machineId) return;
         if (e.type === "brain.done") {
+          if (earlier({ type: "brain.done" })) return;
           streamEnded = true;
           wake?.();
           return;
         }
         if (e.type !== "brain.event") return;
         const event = parseBrainEvent(e.event);
-        if (!event) return;
+        if (!event || earlier({ type: "brain.event", event })) return;
         if (event.type === "done" || event.type === "error") finalSeen = true;
         options.onEvent(withFailureCause(event as BrainEvent));
       });
@@ -630,6 +712,7 @@ export function hubBrainLink(deps: {
           signal: options.signal,
           ...(deps.timeoutMs ? { timeoutMs: deps.timeoutMs } : {}),
           ...(deps.heldTurnWaitMs !== undefined ? { waitMs: deps.heldTurnWaitMs } : {}),
+          ...(options.reattach ? { reattach: true } : {}),
         });
         if (!streamEnded) {
           await new Promise<void>((resolve) => {

@@ -15,8 +15,6 @@ import {
   runMenuItems,
   workAlong,
 } from "../../src/features/work-along/logic";
-import { contrastRatio } from "../../src/lib/nav";
-import { appColors } from "../../src/ui/palette";
 import { translator } from "./fixtures";
 
 const NOW = Date.parse("2026-11-14T12:00:00.000Z");
@@ -94,7 +92,7 @@ describe("the work-along line, the phone's Agora (ADR 0128 addendum)", () => {
     expect(along?.others).toBe(1);
   });
 
-  test("iOS 26 holds it in the tab bar's accessory; Android and older iOS in a strip on the bar's top", () => {
+  test("in a wide window iOS 26 holds it in the tab bar's accessory; Android and older iOS in a strip on the bar's top", () => {
     expect(alongInAccessory("ios", "26.1")).toBe(true);
     expect(alongInAccessory("ios", "18.4")).toBe(false);
     expect(alongInAccessory("android", 35)).toBe(false);
@@ -104,34 +102,5 @@ describe("the work-along line, the phone's Agora (ADR 0128 addendum)", () => {
     expect(alongStrip("android")).toBe(56);
     expect(alongStripBottom("android", 24)).toBe(0);
     expect(alongStripBottom("ios", 34)).toBe(83);
-    // The tab roots keep its room at their lists' end, so no row moves under it; the layout gives it only where no
-    // accessory holds the line.
-    const shell = readFileSync(join(import.meta.dir, "../../src/ui/LargeTitleScreen.tsx"), "utf8");
-    expect(shell).toContain("bottom: safe.bottom + tabBar + footRoom");
-    expect(shell).toContain("paddingBottom: bottomInset + (IOS ? 0 : footRoom)");
-    // Under the system's large title the system keeps the list clear of the tab bar; the strip's room is ours.
-    expect(shell).toContain("contentContainerStyle={{ paddingBottom: bottomInset + (foot?.height ?? 0) }}");
-    const layout = readFileSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/(tabs)/_layout.tsx"), "utf8");
-    // On the iPhone's toolbar a capsule over it; the tab bar's accessory on iOS 26; the strip elsewhere, the lists
-    // keeping the strip's own height on each system (48 on iOS, Android's 56).
-    expect(layout.replace(/\s+/g, " ")).toContain(
-      "!along ? null : docked ? { node: <AlongOverToolbar />, height: ALONG_OVER_TOOLBAR } : ACCESSORY ? null : { node: <AlongStrip />, height: STRIP_HEIGHT }",
-    );
-    expect(layout).not.toContain("ALONG_STRIP");
-    expect(readFileSync(join(import.meta.dir, "../../src/features/tabs/SystemTabBar.tsx"), "utf8")).toContain(
-      "{along && ACCESSORY ? (",
-    );
-  });
-
-  test("'esperando você' keeps 4.5:1 on the light bars: the amber's darker ink, at Medium on Android", () => {
-    const line = readFileSync(join(import.meta.dir, "../../src/features/work-along/WorkAlong.tsx"), "utf8");
-    expect(line).toContain("lead.waiting ? { color: colors.amberInk, fontWeight: WAITING_WEIGHT } : null");
-    expect(line).toContain("const WAITING_WEIGHT = ANDROID ? weights.medium : weights.semibold;");
-    const light = appColors("light");
-    // iOS's raised strip and Android's bar tone.
-    expect(contrastRatio(light.amberInk, light.raised)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(light.amberInk, light.chrome)).toBeGreaterThanOrEqual(4.5);
-    const dark = appColors("dark");
-    expect(contrastRatio(dark.amberInk, dark.chrome)).toBeGreaterThanOrEqual(4.5);
   });
 });

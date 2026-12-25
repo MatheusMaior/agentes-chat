@@ -194,6 +194,16 @@ test("a letter typed on the conversation goes into the box; Space, arrows and sh
   await key(document.body, { key: "é" });
   expect(document.activeElement).toBe(el);
 
+  // The open conversation's own row in the sidebar, clicked again; another row keeps its keys.
+  const row = (id: string) => document.querySelector(`.sidebar a[href$="/c/${id}"]`) as HTMLElement;
+  await act(async () => row(ENG_ID).focus());
+  await act(async () => fireEvent.click(row(ENG_ID)));
+  await key(row(ENG_ID), { key: "h" });
+  expect(document.activeElement).toBe(el);
+  row(GENERAL_ID).focus();
+  await key(row(GENERAL_ID), { key: "h" });
+  expect(document.activeElement).toBe(row(GENERAL_ID));
+
   // A side panel over the conversation (an agent's page) keeps its keys.
   await act(async () => requestAgentPanel(ADA_ID, "overview"));
   await settle(6);

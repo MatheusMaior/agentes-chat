@@ -188,6 +188,11 @@ pub fn due(age: Option<Duration>, shown: bool, open: bool) -> bool {
     age.is_none_or(|age| age + EVERY / 2 >= every)
 }
 
+/// Whether the server answers now (an error status is a proxy's word for one that is down).
+pub fn answers(site: &Url) -> bool {
+    site.join("/api/health").is_ok_and(|url| http_agent().get(url.as_str()).call().is_ok())
+}
+
 /// Persistent HTTP client shared across workspace polls so TLS configs and keep-alive sockets are reused.
 fn http_agent() -> &'static ureq::Agent {
     static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
@@ -200,7 +205,7 @@ const MAX_CACHED_LOGOS: usize = 64;
 /// The servers due now (`due`), or every one (`all`); new unread notifications on a server not open in the window
 /// are told.
 fn refresh(app: &AppHandle, all: bool) {
-    // The cookies are the main window's: before it was ever opened (started at login) there is nothing to read.
+    // The cookies are the main window's: with no window (no server chosen yet) there is nothing to read.
     let Some(page) = app.get_webview(main_window::LABEL) else { return };
     let open = page.url().ok().map(|u| u.origin().ascii_serialization());
     let shown = app

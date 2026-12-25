@@ -97,13 +97,11 @@ describe("setores on Equipe (ADR 0083, ADR 0148)", () => {
     expect(groupTitles()).toEqual(["Integrations", "Lumen | Gestão e Financeiro", "Sem setor"]);
     expect(group("Sem setor").agents()).toEqual(["Ada"]);
     expect(group("Integrations").agents()).toEqual(["Atlas"]);
-    // An empty setor says where its agents go, to whoever organizes them; one with no lead says so.
-    expect(group("Lumen | Gestão e Financeiro").root.textContent).toContain("Arraste agentes para cá");
-    // Its gap is a dot by its name, the words on hover.
-    expect(group("Integrations").root.textContent).not.toContain("Sem responsável");
-    expect(group("Integrations").root.querySelector(".team-sector-card__gap-dot")?.getAttribute("aria-label")).toBe(
-      "Sem responsável. Escolha quem cuida deste setor.",
-    );
+    // Only what is filled in has a row; the lead is set from the link by the name.
+    const labels = (title: string) => [...group(title).root.querySelectorAll("dt")].map((d) => d.textContent);
+    expect(labels("Lumen | Gestão e Financeiro")).toEqual([]);
+    expect(labels("Integrations")).not.toContain("Responsável");
+    expect(within(group("Integrations").root).getByRole("button", { name: "Definir responsável" })).toBeTruthy();
   });
 
   test("owners and admins create, edit, reorder and delete setores; deleting puts its agents back", async () => {
@@ -156,21 +154,22 @@ describe("setores on Equipe (ADR 0083, ADR 0148)", () => {
     expect(within(dialog).getByRole("combobox", { name: "Juntar com" }).textContent).toBe("Financeiro");
     await click(within(dialog).getByRole("button", { name: "Juntar" }));
     expect(calls(state, "agentGroups.merge")).toEqual([[TWIN, INTEGRATIONS]]);
-    expect(groupTitles()).toEqual(["Financeiro", "Sem setor"]);
+    expect(groupTitles()).toEqual(["Financeiro"]);
     expect(group("Financeiro").agents()).toEqual(["Atlas", "Ada"]);
     expect(view().querySelector(".team-sector-card__twin")).toBeNull();
   });
 
   test("the lead and the substitute are picked on the card", async () => {
     const { state } = await team(withGroups());
+    // Nobody yet: no row of either, a link for the lead and the "…" for the substitute bring theirs.
+    expect(screen().queryByRole("combobox")).toBeNull();
+    await click(within(view()).getByRole("button", { name: "Definir responsável" }));
     await pick("Responsável por Integrations", "João");
     expect(calls(state, "agentGroups.update").at(-1)).toEqual([INTEGRATIONS, { leadUserId: "u-joao" }]);
-    expect(
-      group("Integrations").root.querySelector(".team-sector-card__gap-dot")?.getAttribute("aria-label"),
-    ).toContain("Sem substituto.");
+    expect(within(view()).queryByRole("button", { name: "Definir responsável" })).toBeNull();
+    await click(within(await openMenu("Opções de Integrations")).getByRole("menuitem", { name: "Definir substituto" }));
     await pick("Substituto em Integrations", "Walter");
     expect(calls(state, "agentGroups.update").at(-1)).toEqual([INTEGRATIONS, { backupUserId: "u-walter" }]);
-    expect(group("Integrations").root.querySelector(".team-sector-card__gap-dot")).toBeNull();
   });
 
   test("an agent moves by dragging between cards, and from its row's menu in Lista", async () => {
@@ -241,7 +240,7 @@ describe("setores on Equipe (ADR 0083, ADR 0148)", () => {
     await act(async () => socket.push({ type: "event", scope: "org", event: { type: "agent.groups" } }));
     await settle(3);
     expect(group("Integrations").agents()).toEqual(["Ada", "Atlas"]);
-    expect(group("Sem setor").agents()).toEqual([]);
+    expect(groupTitles()).toEqual(["Integrations"]);
   });
 });
 
@@ -287,7 +286,7 @@ describe("the Group field on the agent's page", () => {
     await act(async () => fireEvent.keyDown(field, { key: "Enter" }));
     await click(screen().getByRole("option", { name: "Integrations" }));
     const bar = screen().getByRole("region", { name: "Alterações não salvas" });
-    expect(bar.textContent).toContain("Setor");
+    expect(bar.textContent).toContain("Identidade e jeito");
     await click(within(bar).getByRole("button", { name: /^Salvar/ }));
     await settle(4);
     expect(calls(state, "agentGroups.move")).toEqual([[ADA_ID, { groupId: INTEGRATIONS }]]);

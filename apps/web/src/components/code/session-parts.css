@@ -1,0 +1,61 @@
+.line-counts {
+  display: inline-flex;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.line-counts b {
+  font-weight: 550;
+}
+.line-counts [data-sign="add"] {
+  color: var(--ok);
+}
+.line-counts [data-sign="del"] {
+  color: var(--danger);
+}
+.session-place {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.session-place > :first-child {
+  flex: none;
+  align-self: flex-start;
+  height: 20px;
+}
+.session-place[data-peek] {
+  color: var(--ink);
+}
+.session-fact {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.session-fact > svg {
+  flex: none;
+}
+.session-fact[data-ci="passed"] > svg {
+  color: var(--ok);
+}
+.session-fact[data-ci="failed"] {
+  color: var(--danger);
+}
+.session-pr {
+  color: var(--ink2);
+  text-decoration: none;
+}
+.session-pr:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

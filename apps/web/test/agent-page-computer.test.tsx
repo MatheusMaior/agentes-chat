@@ -130,6 +130,26 @@ describe("the agent page's one entry: its status line", () => {
     expect(line(await entryOf({ machine: { paused: { until } } }))).toMatch(/^Pausado no Mac mini até \d\d:\d\d$/);
   });
 
+  test("a computer I see only through a call says nothing of its state and doesn't open, as one I may not watch", async () => {
+    const seen = (row: HTMLElement | null) => [line(row) !== null, !!row?.querySelector('[aria-label^="Abrir"]')];
+    const through = await entryOf({ desktop: { available: true, reason: null, running: true, viaCall: true } });
+    cleanup();
+    expect([seen(through), seen(await entryOf())]).toEqual([
+      [false, false],
+      [true, true],
+    ]);
+  });
+
+  test("who has the agent's browser alone keeps the entry while a call shows them its screen", async () => {
+    const browser = { available: false, reason: "browser_only", controlRefusal: "role" as const };
+    const before = line(await entryOf({ desktop: browser }));
+    cleanup();
+    const shown = await entryOf({
+      desktop: { ...browser, available: true, running: true, controllerUserId: "u-joao" },
+    });
+    expect(line(shown)).toBe(before);
+  });
+
   test("why nothing shows: uses neither, can't show; and no computer yet", async () => {
     const neither = { desktop: { available: false, reason: "no_desktop" } };
     const screens = { available: true, reason: null };
@@ -143,12 +163,17 @@ describe("the agent page's one entry: its status line", () => {
     cleanup();
     // No computer: for who may pick one, the row that picks it says so alone, never a second "Computador" row.
     const noComputer = { machine: null, desktop: { available: false, reason: "no_computer" } } as const;
-    expect(await entryOf(noComputer)).toBeNull();
-    expect(screen().getAllByText("Trabalha no")).toHaveLength(1);
-    expect(screen().queryAllByText("Computador")).toHaveLength(0);
+    expect(line(await entryOf(noComputer))).toBeNull();
+    expect(screen().getAllByText("Computador")).toHaveLength(1);
+    // It opens on what an agent goes without, not on what a computer is for.
+    await act(async () => fireEvent.click(computerRow() as HTMLElement));
+    await settle(4);
+    expect(screen().getByRole("dialog", { name: "Computador" }).textContent).toContain(
+      "Não roda programas nem guarda arquivos",
+    );
     cleanup();
     // It uses neither, with no computer either: still the one row.
-    expect(await entryOf({ ...neither, machine: null })).toBeNull();
+    expect(line(await entryOf({ ...neither, machine: null }))).toBeNull();
     cleanup();
     // Anyone else can't pick one: the line alone, nothing to press and nothing that opens.
     const row = await entryOf({ ...noComputer, role: "member" });

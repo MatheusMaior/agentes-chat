@@ -3,6 +3,7 @@ import type { AgentStatusLine, LiveRun, Message, WorkView } from "@agenteschat/c
 import {
   autoUpdateText,
   blockedText,
+  cutAnswer,
   inWorkThread,
   replyToWorkHere,
   visibleRequestIds,
@@ -462,6 +463,28 @@ describe("a finished work's anchor (ADR 0121, owner decisions)", () => {
     expect(
       workRequester({ ...report, meta: { ...report.meta, replyTo: { ...replyTo, deleted: true } } }, []),
     ).toBeNull();
+  });
+
+  test("a cut answer goes on once, only where the server says it can; who asked is whoever wrote last before it", () => {
+    const cut = { text: "", continuable: true };
+    expect(cutAnswer({ brainInterrupted: cut })).toEqual({ code: undefined, continuedRunId: null });
+    expect(cutAnswer({ interrupted: { ...cut, continuedRunId: "r2" } })?.continuedRunId).toBe("r2");
+    expect(cutAnswer({ brainInterrupted: { text: "" } })).toBeNull();
+    expect(cutAnswer({ brainInterrupted: cut, workEnd: { status: "failed" } })).toBeNull();
+    const at = (min: number, id: string, threadId: string | null = null) =>
+      ({
+        id,
+        channelId: "c",
+        threadId,
+        author: { type: "person", id },
+        createdAt: `2026-01-01T10:0${min}:00Z`,
+      }) as Message;
+    const report = (threadId: string | null) =>
+      ({ ...at(5, "x", threadId), author: { type: "agent", id: "ada" }, meta: { brainInterrupted: cut } }) as Message;
+    const loaded = [at(1, "ana"), at(3, "bia"), at(4, "caio", "ana"), at(6, "late")];
+    expect(workRequester(report(null), loaded)).toBe("bia");
+    expect(workRequester(report("ana"), loaded)).toBe("caio");
+    expect(workRequester(report("ana"), loaded.slice(0, 2))).toBe("ana");
   });
 
   test("Continuar only under the end of a work its AI provider failed, until it was continued", () => {

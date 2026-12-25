@@ -108,7 +108,7 @@ mock.module("../../src/features/lightbox/store", () => ({
 const { MessageFiles } = await import("../../src/features/files/MessageFiles");
 const { Lightbox } = await import("../../src/features/lightbox/Lightbox");
 const { LEAVE_WAIT_MS } = await import("../../src/features/lightbox/screen");
-const { default: MainStack } = await import("../../app/(app)/(main,sheet)/_layout");
+const { default: MainStack } = await import("../../app/(app)/(main)/_layout");
 
 /** The phone's clock, which stands still but for `waits`; a minute passes between tests. */
 const waits = (ms: number) => setSystemTime(Date.now() + ms);

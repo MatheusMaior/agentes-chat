@@ -63,7 +63,7 @@ describe("an account's lines", () => {
   test("the state line: signed out, at the limit, close to it, only its owner; nothing while fine", async () => {
     const t = await translator("pt-BR");
     expect(hubState(t, "pt-BR", account({ status: "signed_out" }), NOW)).toEqual({
-      text: "Desconectado",
+      text: "Sessão encerrada",
       tone: "amber",
     });
     // Claude put it on hold: said before its usage, which no turn can change now.
@@ -97,7 +97,7 @@ describe("an account's lines", () => {
     const t = await translator("pt-BR");
     const cannot = (useReason: "owner_only" | "not_allowed") => ({ ...account().rights, canUse: false, useReason });
     expect(hubStop(t, account())).toBeNull();
-    expect(hubStop(t, account({ status: "signed_out" }))).toEqual({ text: "Desconectado", tone: "amber" });
+    expect(hubStop(t, account({ status: "signed_out" }))).toEqual({ text: "Sessão encerrada", tone: "amber" });
     const hold = { at: NOW.toISOString(), appealUrl: null };
     expect(hubStop(t, account({ hold }))).toEqual({ text: "Em espera", tone: "danger" });
     expect(hubStop(t, account({ rights: cannot("owner_only") }))).toEqual({ text: "Só Walter usa", tone: "muted" });

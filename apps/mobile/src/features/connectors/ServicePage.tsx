@@ -1,4 +1,4 @@
-import type { ConnectorDef } from "@agenteschat/client";
+import { type ConnectorDef, useWorkspaceApprovalsLevel } from "@agenteschat/client";
 import { brandLook } from "@agenteschat/client/lib/brand-look";
 import { type ConnectedItem, personalAllowed } from "@agenteschat/client/lib/connected";
 import { availableMaestriComputers } from "@agenteschat/client/lib/maestri-pairing";
@@ -25,7 +25,7 @@ import { CoverBarBackdrop, CoverParallax, useCoverScroll } from "@/ui/cover";
 import { router } from "@/ui/navigation";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
-import { useDirectory } from "../shared/hooks";
+import { useDirectory, useOrgId } from "../shared/hooks";
 import { PushedHeader } from "../shared/parts";
 import { SheetHostProvider } from "../shared/SheetHost";
 import { BrandArt } from "./BrandArt";
@@ -87,7 +87,8 @@ function Page({ def, g }: { def: ConnectorDef | CodingTile; g: Gallery }) {
   const { t, i18n } = useTranslation();
   const words = useStoreWords();
   const existing = "provider" in def ? undefined : connectionOf(def, g.tabs.items);
-  const facts = storeDetails(t, (key) => i18n.exists(key), def, g.personal, !!existing);
+  const level = useWorkspaceApprovalsLevel(useOrgId());
+  const facts = storeDetails(t, (key) => i18n.exists(key), def, g.personal, !!existing, level);
   const several = "provider" in def && def.targets.length > 1 ? def : null;
   return (
     <ServiceLayout
@@ -245,7 +246,7 @@ function CatalogActions({ def, g, existing }: { def: ConnectorDef; g: Gallery; e
   if (!galleryTiles([def], tabs.items)[0]?.opens) {
     return (
       <Text variant="small" tone="muted" style={styles.center}>
-        {t("mobile.connectors.soon")}
+        {t("common.soon")}
       </Text>
     );
   }

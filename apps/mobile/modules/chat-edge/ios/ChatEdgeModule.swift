@@ -10,6 +10,12 @@ public class ChatEdgeModule: Module {
       return false
     }
 
+    Constant("takesPastedImages") { true }
+
+    View(ChatPasteAnchor.self) {
+      Events("onPasteImage")
+    }
+
     View(ChatEdgeView.self) {
       Prop("dark") { (view, dark: Bool) in
         view.overrideUserInterfaceStyle = dark ? .dark : .light
@@ -73,17 +79,29 @@ final class ChatEdgeView: ExpoView {
 
 /// Pair the list and the composer within one conversation, even when two chats share a window. Either
 /// can mount first. UIKit tracks the glass and controls inside the dock as it moves with the keyboard.
+///
+/// The edge is always the soft one. Left to choose, UIKit takes the hard one as soon as the dock holds words with no
+/// glass of their own (a waiting request's card): a flat band cut straight across the conversation at the dock's top.
 final class ChatEdgeScope: ExpoView {
   weak var list: UIScrollView? { didSet { updateEdge() } }
   weak var dock: ChatDockAnchor? { didSet { updateEdge() } }
   private var edge: UIInteraction?
+  /// The list whose bottom edge this scope made soft, until it gives it back: a scroll view goes to the next screen
+  /// with its edges as they were (see `ChatScrollAnchor`).
+  private weak var softened: UIScrollView?
 
   private func updateEdge() {
     if let edge {
       edge.view?.removeInteraction(edge)
       self.edge = nil
     }
-    guard #available(iOS 26.0, *), let list, let container = dock?.superview else { return }
+    guard #available(iOS 26.0, *) else { return }
+    let container = dock?.superview
+    let paired = container == nil ? nil : list
+    if let was = softened, was !== paired { was.bottomEdgeEffect.style = .automatic }
+    softened = paired
+    guard let list, let container else { return }
+    list.bottomEdgeEffect.style = .soft
     let interaction = UIScrollEdgeElementContainerInteraction()
     interaction.scrollView = list
     interaction.edge = .bottom

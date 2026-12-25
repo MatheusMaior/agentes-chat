@@ -1,5 +1,6 @@
-import { keys, useApi, useMailAccounts, useMailAction } from "@agenteschat/client";
+import { keys, useApi, useMailAccounts, useMailAction, useWorkspaceApprovalsLevel } from "@agenteschat/client";
 import type { Level } from "@agenteschat/client/lib/access-levels";
+import { asksLine } from "@agenteschat/client/lib/approvals-level";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { connectionActs } from "@agenteschat/client/lib/connected";
 import {
@@ -147,6 +148,7 @@ export function MailboxSheet({ accountId }: { accountId: string }) {
 function WhoUses({ accountId }: { accountId: string }) {
   const { t } = useTranslation();
   const dir = useDirectory();
+  const level = useWorkspaceApprovalsLevel(useOrgId());
   return (
     <View>
       <GroupedHeader>{t("mobile.connectors.whoTitle")}</GroupedHeader>
@@ -160,7 +162,7 @@ function WhoUses({ accountId }: { accountId: string }) {
           />
         ))}
       </GroupedList>
-      <GroupedFooter>{t("mobile.connectors.safe")}</GroupedFooter>
+      <GroupedFooter>{asksLine(t, t("mobile.connectors.safe"), level)}</GroupedFooter>
     </View>
   );
 }

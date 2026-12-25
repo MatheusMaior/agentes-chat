@@ -33,7 +33,8 @@ deliberate rise (a revert) through. `bun scripts/ui-counters.ts --base "$(git me
 - Loading `LoadingList`, `LoadingPage`, `LoadingConversation`, `LoadingCards`; failure `ErrorState` with its retry
   (`src/components/Loading.tsx`); empty the kit's `EmptyState`, never before the answer. [`test/loading.test.tsx`,
   `test/empty-states.test.tsx` for the screens they render; advisory elsewhere]
-- Pending: the form inside `<Locked when={pending}>`, the action a `Button loading`, a real Cancel outside the lock.
+- Pending: the form inside `<Locked when={pending}>`, the action a `Button loading` in the dialog's footer, which turns
+  its other buttons off (a Cancel that really stops the job says `stops`).
   [`test/pending-forms.test.tsx`, `test/pending-cards.test.tsx` for the forms and cards they render; advisory elsewhere]
 - Every word through `t()`, no literal JSX text, `aria-label`, `title`, `placeholder` or `alt`; a failure is
   `errorText(t, error)`, never `error.message`. [`test/i18n-guard.test.ts`] New keys in `packages/i18n/src/en.ts`,
@@ -47,6 +48,24 @@ deliberate rise (a revert) through. `bun scripts/ui-counters.ts --base "$(git me
   contrast run on every story, CI's `geometry-stories` job; that a story renders what its name says is checked by
   nothing]
 - Change the phone twin (`apps/mobile/src/features`) too, or say why with a `Phone:` line. [advisory]
+
+## One job, one way
+
+A person learns a job once. Before drawing a dialog, a picker or a card for a job in this list, open the one that
+exists; a job that isn't here gets its line when it gets its first dialog. [`test/one-way.test.ts` for the first six]
+
+| Job | The one way |
+| --- | --- |
+| Connect an AI, sign in again | `useConnectAi()`; the button says Connect an AI |
+| Choose who thinks for an agent | `useWhoThinks()`; the same dialog for one agent or several |
+| Create an agent, a channel | `useNewAgent()`; New channel in the sidebar and the command menu |
+| Connect an app, a mailbox, a database | `useAppStore()`, one shape: what it is, the steps, Advanced settings folded |
+| Connect a computer or a phone | `ConnectDialog`, over the page the person is on, never a trip to Settings |
+| Who sees a thing | `WhoSeesDialog`; `AccessDialog` where each person has a level |
+| Pick agents, pick people | `AgentCheckList`; `PeoplePicker` |
+| An agent asks for something in the chat | `RequestCard`; an offer or a note, `RequestNote`: the main button first, the quiet one after |
+| Ask before something that can't be undone | the kit's `Dialog size="sm"`, Cancel and a `danger` button named by its verb |
+| Say what happened | a toast with Undo where it can be undone, never a second question |
 
 `bun scripts/ui-check.ts <files>` prints what a change adds against these rules. To run it after each edit, put this in
 your own `.claude/settings.local.json`:

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, waitFor, within } from "storybook/test";
 import type { FakeState } from "../../test/fake-api";
-import { ADA_ID, ENG_ID, ORG_ID, screen, storyI18n } from "../app";
+import { ADA_ID, channelHears, ENG_ID, ORG_ID, screen, storyI18n } from "../app";
 import { albumConversation, coverNotes, report, tallPhotoConversation, views } from "./album";
 import { workConversation, workFurtherUp } from "./background-work";
 import { channelEvents } from "./events";
@@ -22,6 +22,7 @@ const meta = {
         "components/artifacts/FileRow.tsx",
         "components/BackgroundWork.tsx",
         "components/WaitingLine.tsx",
+        "components/WebSites.tsx",
         "pages/ApprovalsPage.tsx",
       ],
     },
@@ -40,6 +41,24 @@ export const Messages: StoryObj = {
   }),
   tags: ["mid-width"],
 };
+
+export const NestedLists: StoryObj = screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
+  state: (s) => {
+    const answer = s.messages.find((message) => message.id === "m-2");
+    if (answer) {
+      answer.body = [
+        "- Prepare the release",
+        "  - [x] Review the notes",
+        "    - [ ] Confirm details with the team",
+        "  8. Check the instructions for installing updates on a constrained network",
+        "  9. Sign off",
+        "- Share the release summary",
+        "  11. Send the link to the team",
+      ].join("\n");
+    }
+    return s;
+  },
+});
 
 /** Ada's DM shows both the action to review and the link back to the original request in #eng. */
 export const ThreadApproval: StoryObj = {
@@ -568,13 +587,13 @@ function checkTurn(ids: string[], count: number) {
     );
 }
 
-/** Standalone notices share the date divider's centre. Only a reply request needs a row of buttons. */
+/** What came from GitHub stands on the messages' edge, as wide as their cards. Only a reply request has a row of buttons. */
 function checkEvents() {
   checkTurn(["merge"], 2);
   const list = document.querySelector(".channel__messages");
   const events = list?.querySelectorAll<HTMLElement>(":scope > .cn-pill > .cn-github");
   if (!list || events?.length !== 3) throw new Error("Missing the GitHub comments or merge");
-  const centre = list.getBoundingClientRect().left + list.clientLeft + list.clientWidth / 2;
+  const edge = list.querySelector(".ac-msg__body")?.getBoundingClientRect().left ?? Number.NaN;
   let bottom: number | undefined;
   for (const event of events) {
     const frame = event.getBoundingClientRect();
@@ -583,7 +602,7 @@ function checkEvents() {
     if (!main) throw new Error("Missing the event summary");
     if (bottom !== undefined && frame.top - bottom < 8) throw new Error("The GitHub cards are too close");
     bottom = frame.bottom;
-    if (Math.abs(frame.left + frame.width / 2 - centre) > 1) throw new Error("Off-centre event");
+    if (!(Math.abs(frame.left - edge) <= 1)) throw new Error(`An event at ${frame.left}, the messages at ${edge}`);
     if (event.parentElement?.dataset.messageId === "pr-merged") {
       const show = buttons[0]?.getBoundingClientRect();
       if (!show || buttons.length !== 1 || show.width >= frame.width / 2)
@@ -594,8 +613,8 @@ function checkEvents() {
     } else {
       const actions = event.querySelector(".cn-github__actions")?.getBoundingClientRect();
       if (!actions || buttons.length !== 2) throw new Error("Missing the comment's actions");
-      if (actions.top < main.bottom || Math.abs(actions.left + actions.width / 2 - centre) > 1)
-        throw new Error("Off-centre or overlapping actions");
+      if (actions.top < main.bottom || Math.abs(actions.left - main.left) > 1)
+        throw new Error("The actions overlap the summary or leave its edge");
     }
     for (const button of buttons) {
       const box = button.getBoundingClientRect();
@@ -642,6 +661,38 @@ export const BackgroundWorkFurtherUp: StoryObj = {
       await expect(within(tail).getByRole("button", { name: storyI18n(context).t("run.strip.see") })).toBeVisible();
     },
   }),
+};
+
+/** More sites than the row names, one that didn't open and an address wider than a phone: what wraps and is counted. */
+const READ = [
+  "www.guide.example",
+  "blog.example",
+  "a-very-long-name-for-a-travel-magazine-that-nobody-shortened.example.com",
+  ...Array.from({ length: 12 }, (_, i) => `city${i + 1}.example`),
+];
+
+/** An agent reading the web: the sites it looked at stand under the row that says it works. */
+export const ReadingTheWeb: StoryObj = {
+  ...screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
+    play: async (context) => {
+      const run = { threadId: null, runId: "reads", agentId: ADA_ID };
+      const list = await waitFor(
+        () => {
+          channelHears(context, ENG_ID, { type: "agent.run", ...run, status: "running" });
+          channelHears(context, ENG_ID, { type: "agent.tool", ...run, tool: "web_fetch", toolUseId: "pages" });
+          const looks = READ.map((site, i) => ({ site, state: i === 1 ? "failed" : i < 9 ? "done" : "open" }));
+          channelHears(context, ENG_ID, { type: "agent.web", ...run, toolUseId: "pages", looks });
+          const shown = document.querySelector<HTMLElement>(".working-tail .web-sites");
+          if (!shown) throw new Error("Missing the sites it reads");
+          return shown;
+        },
+        { timeout: 5000 },
+      );
+      await expect(within(list).getByText("blog.example")).toBeVisible();
+      await expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+    },
+  }),
+  tags: ["narrow", "long-text"],
 };
 
 export const BackgroundWork: StoryObj = {

@@ -3,6 +3,7 @@ import {
   Button,
   Icon,
   type IconName,
+  InfoHint,
   Kbd,
   Menu,
   MenuItem,
@@ -702,18 +703,22 @@ export const WikiRichEditor = forwardRef<
         {tool("table", "table", t("wiki.rich.blocks.table"), kind === "table")}
         {tool("call", "quote", t("wiki.rich.blocks.callout"), kind === "call")}
         {tool("code", "codeBlock", t("wiki.editor.code"), kind === "code")}
+        <InfoHint name={t("common.about", { label: t("wiki.editor.toolbar") })} centred>
+          {t("wiki.rich.hint", { key: modKey() })}
+        </InfoHint>
+        {/* Its icon, as the tools beside it: the bar keeps one row. Over a selection the button has its words. */}
         {onAsk && (
-          <span className="wiki-bar__end">
-            <Button
-              size="sm"
-              variant="ghost"
-              icon="agent"
-              onMouseDown={keep}
-              onClick={() => onAsk(getSelection()?.toString().trim() ?? "")}
-            >
-              {t("wiki.ask.button")}
-            </Button>
-          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            iconOnly
+            icon="agent"
+            className="wiki-bar__end"
+            aria-label={t("wiki.ask.button")}
+            title={t("wiki.ask.button")}
+            onMouseDown={keep}
+            onClick={() => onAsk(getSelection()?.toString().trim() ?? "")}
+          />
         )}
       </div>
       <div className="wiki-page__body wiki-prose">

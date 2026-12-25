@@ -385,6 +385,15 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     timeZone: "America/Sao_Paulo",
     url: `${APP}/email-undo?kind=github&token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
   },
+  /** A Google account connected to be known by in meetings: "This wasn't me". */
+  "google_linked.en": {
+    kind: "google_linked",
+    locale: "en",
+    login: "ana@example.com",
+    at: "2026-12-03T14:05:00.000Z",
+    timeZone: "America/New_York",
+    url: `${APP}/email-undo?kind=google&token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+  },
   /** An outside chat surface linked: "Not you? Unlink it". */
   "surface_linked.en": {
     kind: "surface_linked",
@@ -408,14 +417,14 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     locale: "en",
     surface: "Example Chat",
     display: "12025550123",
-    url: APP,
+    url: `${APP}/org/${ORG}/settings/links`,
   },
   "surface_unlinked.pt-BR": {
     kind: "surface_unlinked",
     locale: "pt-BR",
     surface: "Example Chat",
     display: "5511900000001",
-    url: APP,
+    url: `${APP}/org/${ORG}/settings/links`,
   },
   /** A sender asked, from the surface, to link the account: the button opens the app's settings on the confirm step. */
   "surface_request.en": {

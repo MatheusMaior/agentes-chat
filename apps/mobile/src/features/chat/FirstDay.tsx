@@ -21,8 +21,9 @@ import { agentLook } from "../shared/logic";
 import { tapHaptic } from "../shared/parts";
 import { agentIntro, firstAskKind, firstAsks, isNewAgent } from "./intent";
 import { useKeyboardRoom } from "./keyboard-room";
-import { CHAT_TEXT_MAX_SCALE, chatNameOf, chatTimeOf, incomingFill, MSG_AVATAR, MSG_GAP, MSG_INSET } from "./logic";
-import { liftedEdge, lookRows, useConversationLook } from "./look";
+import { CHAT_TEXT_MAX_SCALE, incomingFill, PAGE_FACE } from "./logic";
+import { liftedEdge, lookRows, RowLookContext, useConversationLook } from "./look";
+import { PageHead, PageName } from "./PageHead";
 
 /** The agents whose first message already arrived while the app runs: it wakes and lands once, then just is. */
 const ARRIVED = new Set<string>();
@@ -86,8 +87,6 @@ export function FirstDay({
   const reduced = useReducedMotion();
   const look = useConversationLook(true, agentLook(agent).color, channelId);
   const text = look.text ?? undefined;
-  const nameSize = look.text ? chatNameOf(look.text) : undefined;
-  const timeSize = look.text ? chatTimeOf(look.text) : undefined;
   const bubbled = look.style === "bubbles";
 
   const kind = firstAskKind(agent);
@@ -165,47 +164,17 @@ export function FirstDay({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
       >
-        <View style={[styles.row, bubbled && lookRows.bubblesRow]}>
-          {!bubbled && (
-            <View style={styles.avatar}>
-              <AgentFace agentId={agent.id} size={MSG_AVATAR} mode={awake ? "idle" : "sleep"} />
-            </View>
-          )}
-          <View style={styles.body}>
+        <RowLookContext.Provider value={look}>
+          <View style={bubbled ? lookRows.bubblesRow : lookRows.pageRow}>
+            {/* Its face wakes over its words, as every message's stands; a DM whose sides say who spoke names nobody. */}
+            {look.faces ? (
+              <PageHead over face={<AgentFace agentId={agent.id} size={PAGE_FACE} mode={awake ? "idle" : "sleep"} />}>
+                <Animated.View style={wordsIn}>
+                  <PageName name={agent.name} time={t("mobile.chat.intent.now")} />
+                </Animated.View>
+              </PageHead>
+            ) : null}
             <Animated.View style={wordsIn}>
-              {/* Name, what it does and when, on the face's top line, as every message's. */}
-              {!bubbled && (
-                <View style={styles.who}>
-                  <Text
-                    variant="footnote"
-                    tone="ink2"
-                    style={[styles.name, nameSize]}
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={nameSize ? CHAT_TEXT_MAX_SCALE : undefined}
-                  >
-                    {agent.name}
-                  </Text>
-                  {agent.role ? (
-                    <Text
-                      variant="footnote"
-                      tone="faint"
-                      style={[styles.shrink, timeSize]}
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={timeSize ? CHAT_TEXT_MAX_SCALE : undefined}
-                    >
-                      {agent.role}
-                    </Text>
-                  ) : null}
-                  <Text
-                    variant="footnote"
-                    tone="faint"
-                    style={[styles.time, timeSize]}
-                    maxFontSizeMultiplier={timeSize ? CHAT_TEXT_MAX_SCALE : undefined}
-                  >
-                    {t("mobile.chat.intent.now")}
-                  </Text>
-                </View>
-              )}
               {bubbled ? (
                 <View
                   style={[
@@ -239,7 +208,7 @@ export function FirstDay({
               })}
             </View>
           </View>
-        </View>
+        </RowLookContext.Provider>
       </ScrollView>
     </Animated.View>
   );
@@ -249,15 +218,6 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   // The message sits at the bottom, over the composer, where a conversation's latest message is.
   content: { flexGrow: 1, justifyContent: "flex-end" },
-  // The chat's row: the face at the inset, the words on the chat's text column (MSG_TEXT).
-  row: { flexDirection: "row", gap: MSG_GAP, paddingLeft: MSG_INSET, paddingRight: 16 },
-  avatar: { width: MSG_AVATAR },
-  body: { flex: 1, minWidth: 0 },
-  // The name's line on the face's top: its first line and the face start together, as in MessageRow.
-  who: { flexDirection: "row", alignItems: "baseline", gap: 6, marginBottom: 2 },
-  name: { fontWeight: "600", fontSize: 14, lineHeight: 19, flexShrink: 0, maxWidth: "60%" },
-  shrink: { flexShrink: 1 },
-  time: { flexShrink: 0, fontVariant: ["tabular-nums"] },
   // Three starts under the words: tactile buttons on the 8 rhythm, wrapping as the words need.
-  starts: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 },
+  starts: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 16 },
 });

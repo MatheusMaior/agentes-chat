@@ -3,7 +3,7 @@ import { useDraftSkill, useSaveDraftedSkill } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { rightHandOf } from "@agenteschat/client/lib/right-hand";
+import { RIGHT_HAND_DEFAULT, rightHandOf } from "@agenteschat/client/lib/right-hand";
 import {
   Alert,
   Button,
@@ -16,7 +16,6 @@ import {
   Locked,
   Menu,
   MenuCheckboxItem,
-  Select,
   Textarea,
 } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
@@ -24,6 +23,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useConnectAi } from "@/components/connect-ai-context";
+import { ForWhom } from "@/components/OwnerScope";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { Markdown } from "@/lib/markdown";
@@ -66,7 +66,7 @@ export function TeachSkillDialog({
   const write = useDraftSkill(org.id);
   const save = useSaveDraftedSkill(org.id);
   const rightHand = rightHandOf(dir.agents);
-  const writer = rightHand?.name ?? t("skills.teach.writer");
+  const writer = rightHand?.name ?? RIGHT_HAND_DEFAULT.name;
   const [words, setWords] = useState("");
   const [who, setWho] = useState<string[]>(agentIds);
   const [personal, setPersonal] = useState(personalOnly);
@@ -251,16 +251,13 @@ export function TeachSkillDialog({
                   {whoPicker}
                 </Field>
                 {split && !personalOnly && (
-                  <Field label={t("skills.personal.forWhom")}>
-                    <Select
-                      value={personal ? "personal" : "team"}
-                      onValueChange={(v) => setPersonal(v === "personal")}
-                      options={[
-                        { value: "team", label: t("skills.teach.forTeam"), leading: <Icon name="members" size={16} /> },
-                        { value: "personal", label: t("skills.teach.forMe"), leading: <Icon name="lock" size={16} /> },
-                      ]}
-                    />
-                  </Field>
+                  <ForWhom
+                    label={t("skills.personal.forWhom")}
+                    value={personal ? "personal" : "team"}
+                    locked={false}
+                    note={t("skills.personal.teamLocked")}
+                    onValueChange={(v) => setPersonal(v === "personal")}
+                  />
                 )}
               </div>
             </>

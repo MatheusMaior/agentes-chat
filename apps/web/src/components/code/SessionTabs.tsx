@@ -36,6 +36,7 @@ import {
   captureTabId,
   isCaptureTab,
   isTerminalTab,
+  OVERVIEW_TAB,
   overviewTerminalKeep,
   TALK_TAB,
   terminalTabKeep,
@@ -93,10 +94,13 @@ function terminalNumber(keep: string, names: CodeSessionTabs["names"], listed: C
 export function SessionTabs({
   session,
   tabs,
+  overview,
   onNewConversation,
 }: {
   session: CodeSession;
   tabs: CodeSessionTabs;
+  /** The overview is a tab here, right after the main conversation: the window has no room for it beside the conversation. */
+  overview?: boolean;
   /** "+ Conversation". */
   onNewConversation?: () => void;
 }) {
@@ -165,6 +169,10 @@ export function SessionTabs({
   const closedTalks = conversations.filter((c) => c.n >= 2 && c.closed).sort((a, b) => b.n - a.n);
   for (const key of tabs.open) {
     row.push({ key, ...look(key), closable: true, dirty: tabs.dirty.has(key), work: null });
+  }
+  if (overview) {
+    const name = t("codeSessions.overview.title");
+    row.splice(1, 0, { key: OVERVIEW_TAB, name, icon: "sidebar", closable: false, dirty: false, work: null });
   }
   // A tab that isn't here any more (a conversation gone, a tab closed elsewhere): the main conversation is on screen.
   const active = row.some((x) => x.key === tabs.active) ? tabs.active : TALK_TAB;

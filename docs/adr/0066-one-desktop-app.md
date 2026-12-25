@@ -79,6 +79,16 @@ The desktop app began as a menu bar app that let agents use this Mac: its first 
 
 On the first start of an app that keeps a server list (no `servers.json` yet), Rust reads the homes before any runner starts: homes paired with agentes.chat stop and go (their agents' folders stay; one notification says where), homes of an own server keep running and their servers join the list (the first by organization name is the one open), and homes a terminal install's `agentes-runner host` keeps in `~/.agentes-runner/orgs/` (`managedBy: "host"`; there only when given that `--state`, since on a Mac its own default is `~/.agentes-runner/host`, ADR 0060 §3) are never started by the app. The menu bar app's "Server: … · Change" choice opens as the current server.
 
+### 9. Data another app left on this computer (addendum of 2026-12-24)
+
+`~/.agentes` and `~/.agentes-runner/orgs` have fixed names, and an app built on agentes.chat may use them too. Uninstalling it leaves both there. The app took an owner key in the first, and any signed-in home in the second, as its own: a person who had deleted the other app installed this one and got the other's workspaces, signed in as their owner, and its agents working on this computer. The check of the database's migrations doesn't tell the two apart while the other app's are the same as ours, or older.
+
+- **What the app makes carries its identifier** (`made-by`, in the server's folder and in each home it pairs).
+- **For a folder with no mark, its files tell** (`ownership.rs`): the page of the copy of the server that ran last, then the pages of the copies kept beside it, then the first line of `.env`. The kept copies are how data this app already opened before it had this rule is asked about, once, at its next start. Only a file that names another app makes a folder another app's; a folder that says nothing opens as before.
+- **Another app's folder is a choice**, at setup and at the start of an app already on it: use this data here, or start with a new database in the app's own folder. The cover asks it, and Settings › This computer › Server too: Linux draws no cover, so there the app opens on that page. Nothing in that folder is written before the choice, and starting new never touches it. Starting new also takes that server's addresses off the list, so a setup left halfway comes back to the first run. When the database's migrations aren't this build's, using it isn't offered. Used here, it never runs with the other app's copy of the server, and an update of it never goes back to that copy.
+- **A home with no mark runs once the app opens its server.** Homes paired through a link name servers the app may not open, so an app already in use marks the homes it has, once, at the first start with this rule.
+- **A new server, or one that moves off a taken port, takes a port no home left here names**, so another app's homes never point at it, nor does its pages' storage meet this app's.
+
 ## Consequences
 
 - The app is a client first: people on agentes.chat get the workspace without anything running on their computer, on three systems.

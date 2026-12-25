@@ -1,12 +1,15 @@
-import { type ApiClient, type CodingTask, codingAppLabel } from "@agenteschat/client";
+import { type ApiClient, type CodingProvider, type CodingTask, codingAppLabel } from "@agenteschat/client";
 import { en } from "@agenteschat/i18n/en";
 import { ADA_ID, type FakeState, fakeBrowserOf, fakeMachinesOf, NOW, ORG_ID, seedDm } from "../../test/fake-api";
 import { said } from "./said";
 
+/** One an agent started: only a mentioned session can be of any other app. */
+type Started = CodingTask & { provider: CodingProvider };
+
 /** A real thread root and its successive turns, with the same ids in the message and the sidebar. */
-export function codingConversation(over: Partial<CodingTask> = {}, parallel = false) {
+export function codingConversation(over: Partial<Started> = {}, parallel = false) {
   const question = "Should I include guest carts too?";
-  const task: CodingTask = {
+  const task: Started = {
     id: "cart",
     threadId: "coding",
     provider: "t3",
@@ -24,7 +27,7 @@ export function codingConversation(over: Partial<CodingTask> = {}, parallel = fa
     updatedAt: NOW.toISOString(),
     ...over,
   };
-  const receipts: CodingTask = {
+  const receipts: Started = {
     ...task,
     id: "receipts",
     threadId: "receipts-root",

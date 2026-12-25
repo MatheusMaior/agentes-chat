@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { barPointText, barSegments, chartShares, chartTable, formatChartValue, parseChart } from "../src/lib/chart";
+import {
+  barPointText,
+  barSegments,
+  chartData,
+  chartShares,
+  chartTable,
+  formatChartValue,
+  parseChart,
+} from "../src/lib/chart";
 
 const BAR = {
   type: "bar",
@@ -15,12 +23,11 @@ describe("parseChart", () => {
     expect(parseChart(JSON.stringify(BAR))).toEqual(BAR as never);
   });
 
-  test("anything off is not a chart (the block then shows as code)", () => {
+  test("what can't be drawn as written is not a chart", () => {
     const bad: unknown[] = [
       "not json",
       "[1,2]",
       { ...BAR, type: "radar" },
-      { ...BAR, title: "" },
       { ...BAR, series: [{ name: "Taxa", values: [15, 6.7] }] },
       { ...BAR, series: [{ name: "Taxa", values: [15, "6,7", 5] }] },
       { ...BAR, series: [] },
@@ -33,6 +40,30 @@ describe("parseChart", () => {
       { type: "number", title: "Taxa geral", labels: [], series: [] },
     ];
     for (const b of bad) expect(parseChart(typeof b === "string" ? b : JSON.stringify(b))).toBeNull();
+  });
+
+  test("numbers written as text are drawn when they read one way only", () => {
+    const values = (v: unknown[]) => parseChart(JSON.stringify({ ...BAR, series: [{ values: v }] }))?.series[0]?.values;
+    expect(values(["15", " 6.7", 5])).toEqual([15, 6.7, 5]);
+    for (const odd of ["1.500", "6,7", "15%", "007", "", null]) expect(values([15, odd, 5])).toBeUndefined();
+  });
+
+  test("with no title, its subtitle or its series' names lead it", () => {
+    const untitled = { ...BAR, title: undefined };
+    expect(parseChart(JSON.stringify(untitled))).toMatchObject({ title: "Compras ÷ exibições" });
+    expect(parseChart(JSON.stringify(untitled))?.subtitle).toBeUndefined();
+    expect(parseChart(JSON.stringify({ ...untitled, subtitle: "" }))?.title).toBe("Taxa");
+  });
+
+  test("a number is drawn whatever its labels hold", () => {
+    const odd = { type: "number", title: "Orders", value: "42", labels: [null], series: [{ values: [1, 2] }] };
+    expect(parseChart(JSON.stringify(odd))).toEqual({
+      type: "number",
+      title: "Orders",
+      value: 42,
+      labels: [],
+      series: [],
+    });
   });
 
   test("a number needs a value; its line under it is optional; kpi is an alias", () => {
@@ -48,6 +79,33 @@ describe("parseChart", () => {
       }),
     );
     expect(spec).toMatchObject({ type: "number", value: 5.1, delta: "+0,8 pp" });
+  });
+});
+
+describe("chartData", () => {
+  const data = (extra: Record<string, unknown>) =>
+    chartData(JSON.stringify({ ...BAR, ...extra }), "pt-BR", { item: "Item" });
+
+  test("a block that can't be drawn is a table of what it holds, nothing filled in", () => {
+    expect(data({ type: "radar", series: [{ name: "Taxa", values: [15, "6,7", null, 5] }] })).toEqual({
+      title: "Conversão por gatilho",
+      subtitle: "Compras ÷ exibições",
+      header: ["Item", "Taxa"],
+      rows: [
+        ["first_trip_soft", "15%"],
+        ["generic", "6,7"],
+        ["trip_limit", ""],
+        ["", "5%"],
+      ],
+    });
+    expect(data({ type: "number", value: "about 5" })?.rows).toEqual([["about 5"]]);
+  });
+
+  test("no values, or one a cell can't say: null, the code shows", () => {
+    expect(chartData("{not json", "en", { item: "Item" })).toBeNull();
+    expect(data({ series: [] })).toBeNull();
+    expect(data({ series: [1, 2, 3] })).toBeNull();
+    expect(data({ series: [{ name: "x", values: [{ x: 1 }, 2, 3] }] })).toBeNull();
   });
 });
 
@@ -75,8 +133,8 @@ describe("formatting and the table", () => {
     );
     if (!pie) throw new Error("expected a chart");
     expect(chartShares(pie)).toEqual([0.75, 0.25]);
-    expect(chartTable(pie, "pt-BR", { item: "Item", share: "Parte" })).toEqual({
-      header: ["Item", "Compras", "Parte"],
+    expect(chartTable(pie, "pt-BR", { share: "Parte" })).toEqual({
+      header: ["", "Compras", "Parte"],
       rows: [
         ["a", "3", "75%"],
         ["b", "1", "25%"],

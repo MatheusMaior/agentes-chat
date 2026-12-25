@@ -2,8 +2,7 @@ import { oauthReturnText } from "@agenteschat/client/lib/errors";
 import { Button } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar } from "@/components/AgentAvatar";
-import { AuthShell } from "@/components/AuthLayout";
+import { AuthSays, AuthShell, OpenAgentesButton } from "@/components/AuthLayout";
 
 /** How long Close waits for the tab to go before offering the way back instead. */
 const CLOSE_MS = 300;
@@ -23,20 +22,20 @@ export function ConnectedTabPage({ error }: { error?: string }) {
   return (
     <AuthShell>
       <div className="auth__form">
-        <header className="auth__ask">
-          <AgentAvatar name="agentes.chat" size="lg" expression={error ? undefined : "happy"} />
-          <div className="auth__bubble" aria-live="polite">
-            <h1 className="auth__title">{error ? oauthReturnText(t, error) : t("connectFlow.computer.tab.done")}</h1>
-            {error && <p className="auth__lead">{t("connectFlow.computer.tab.back")}</p>}
-          </div>
-        </header>
-        {stays ? (
-          <Button asChild>
-            <a href="/">{t("connectFlow.computer.tab.home")}</a>
-          </Button>
-        ) : (
-          <Button onClick={close}>{t("common.close")}</Button>
-        )}
+        <AuthSays
+          title={error ? oauthReturnText(t, error) : t("connectFlow.computer.tab.done")}
+          lead={error && t("connectFlow.computer.tab.back")}
+          expression={error ? undefined : "happy"}
+        />
+        <div className="auth__step">
+          {stays ? (
+            <OpenAgentesButton />
+          ) : (
+            <Button variant="primary" size="lg" block onClick={close}>
+              {t("common.close")}
+            </Button>
+          )}
+        </div>
       </div>
     </AuthShell>
   );

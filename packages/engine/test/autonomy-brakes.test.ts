@@ -831,6 +831,8 @@ describe("one item is worked once, noise waits for a digest, repeats stop (§4�
     f = await setup();
     const ada = await agentOf("Ada", "ada");
     expect(signatureOf("@bob pode revisar?")?.alert).toBe(false);
+    // Its title is posted for people to read: a long one is cut at a word, and says so.
+    expect(signatureOf(`TypeError: ${"undefined ".repeat(40)}`)?.title).toMatch(/ undefined…$/);
     expect(signatureOf("Relatório de vendas — 14h: https://dash.example.com")?.alert).toBe(false);
     expect(signatureOf("Novo erro https://sentry.example.com/issues/42/")?.alert).toBe(true);
     expect(signatureOf("TypeError: x is undefined")?.alert).toBe(true);

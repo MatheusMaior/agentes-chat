@@ -177,7 +177,8 @@ impl Runners {
         let Ok(root) = orgs_root(app) else { return };
         self.prepare(&root);
         let own = crate::local_server::answering_loopback(app);
-        let homes = app_homes(&root, own.as_deref());
+        let (opened, id) = (crate::servers::get(app).servers, &app.config().identifier);
+        let homes = app_homes(&root, own.as_deref(), &|dir, server| crate::ownership::own_home(dir, server, &opened, id));
         let gone: Vec<String> = {
             let map = self.lock();
             let running: Vec<(String, PathBuf)> = map.iter().map(|(id, r)| (id.clone(), r.dir.clone())).collect();
@@ -228,6 +229,7 @@ impl Runners {
         let dir = root.join(&id);
         make_private_dir(&root)?;
         make_private_dir(&dir)?;
+        crate::ownership::stamp(&dir, &app.config().identifier).map_err(|e| e.to_string())?;
         self.lock().insert(id.clone(), Runner::new(dir));
         self.spawn(app, &id)?;
         Ok(id)
@@ -549,10 +551,39 @@ fn handle_line(app: &AppHandle, home_id: &str, generation: u64, raw: &[u8], kind
     }
 }
 
-/// The homes on disk the app runs, by id: every signed-in home but the ones another program keeps
-/// (`managedBy: "host"`, a terminal install's `agentes-runner host` shares this folder), unless they are the
-/// server here's own (`own_server`, its loopback address).
-pub fn app_homes(root: &std::path::Path, own_server: Option<&str>) -> Vec<(String, PathBuf)> {
+/// In the app's config folder once `settle` ran.
+const SETTLED: &str = "computer-connections.json";
+
+/// Once, at the first start of an app that tells its own homes from another app's in the same folder: in an app
+/// already in use, the homes there keep running, so they get its stamp. In one that never opened a server, they are
+/// what something else left (another app, or an earlier install of this one), and wait for the person to open their
+/// server here (`ownership::own_home`).
+pub fn settle(app: &AppHandle) {
+    let Ok(config) = app.path().app_config_dir() else { return };
+    let done = config.join(SETTLED);
+    if done.exists() {
+        return;
+    }
+    if !crate::servers::get(app).servers.is_empty() {
+        let Ok(root) = orgs_root(app) else { return };
+        for (_, dir) in app_homes(&root, None, &|dir, _| crate::ownership::stamped(dir).is_none()) {
+            if let Err(err) = crate::ownership::stamp(&dir, &app.config().identifier) {
+                eprintln!("agentes: {} keeps no mark: {err}", dir.display());
+                return;
+            }
+        }
+    }
+    let _ = fs::create_dir_all(&config).and_then(|()| fs::write(&done, "{}\n"));
+}
+
+/// The homes on disk the app runs, by id: the signed-in ones that are its own (`own`, by a home's folder and server),
+/// and the server here's (`own_server`, its loopback address). Never the others another program keeps
+/// (`managedBy: "host"`, a terminal install's `agentes-runner host` shares this folder).
+pub fn app_homes(
+    root: &std::path::Path,
+    own_server: Option<&str>,
+    own: &dyn Fn(&std::path::Path, Option<&str>) -> bool,
+) -> Vec<(String, PathBuf)> {
     let Ok(entries) = fs::read_dir(root) else { return Vec::new() };
     let mut out = Vec::new();
     for entry in entries.flatten() {
@@ -562,8 +593,12 @@ pub fn app_homes(root: &std::path::Path, own_server: Option<&str>) -> Vec<(Strin
             continue;
         }
         let config = home_config(&entry.path());
-        let host = config.as_ref().is_some_and(|c| c.get("managedBy").and_then(|m| m.as_str()) == Some("host"));
-        if !host || config.as_ref().is_some_and(|c| crate::host_sync::is_host_home(c, own_server)) {
+        let text = |key: &str| config.as_ref().and_then(|c| c.get(key)).and_then(|v| v.as_str());
+        let runs = match text("managedBy") {
+            Some("host") => config.as_ref().is_some_and(|c| crate::host_sync::is_host_home(c, own_server)),
+            _ => own(&entry.path(), text("server")),
+        };
+        if runs {
             out.push((name, entry.path()));
         }
     }
@@ -580,9 +615,21 @@ pub fn host_homes(app: &AppHandle, server: &str) -> Vec<(String, PathBuf)> {
 }
 
 fn host_homes_in(root: &std::path::Path, server: &str) -> Vec<(String, PathBuf)> {
-    app_homes(root, Some(server))
-        .into_iter()
-        .filter(|(_, dir)| home_config(dir).is_some_and(|c| crate::host_sync::is_host_home(&c, Some(server))))
+    app_homes(root, Some(server), &|_, _| false)
+}
+
+/// The loopback ports the homes a server's own host wrote name, whichever app or install that server was.
+pub fn host_ports(app: &AppHandle) -> Vec<u16> {
+    orgs_root(app).map(|root| host_ports_in(&root)).unwrap_or_default()
+}
+
+fn host_ports_in(root: &std::path::Path) -> Vec<u16> {
+    let Ok(entries) = fs::read_dir(root) else { return Vec::new() };
+    entries
+        .flatten()
+        .filter_map(|e| home_config(&e.path()))
+        .filter(|c| c["managedBy"] == "host")
+        .filter_map(|c| c["server"].as_str()?.parse::<tauri::Url>().ok()?.port())
         .collect()
 }
 
@@ -621,7 +668,7 @@ fn paired_home(dir: &std::path::Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{app_homes, delivery, drop_unpaired, host_homes_in, no_longer_ours, Delivery, LineSplitter};
+    use super::{app_homes, delivery, drop_unpaired, host_homes_in, host_ports_in, no_longer_ours, Delivery, LineSplitter};
     use std::path::PathBuf;
 
     #[test]
@@ -656,9 +703,9 @@ mod tests {
     fn no_homes_no_runner_and_a_terminal_install_s_homes_left_alone() {
         let root = std::env::temp_dir().join(format!("agentes-homes-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        assert!(app_homes(&root, None).is_empty());
+        assert!(app_homes(&root, None, &|_, _| true).is_empty());
         std::fs::create_dir_all(&root).unwrap();
-        assert!(app_homes(&root, None).is_empty());
+        assert!(app_homes(&root, None, &|_, _| true).is_empty());
         for (id, config) in [
             ("a1b2c3d4", Some(r#"{"server":"https://agentes.tail1234.ts.net","token":"agm_x"}"#)),
             ("0e7c1d2a-0000-4000-8000-000000000001", Some(r#"{"server":"http://127.0.0.1:3000","managedBy":"host"}"#)),
@@ -669,16 +716,17 @@ mod tests {
                 std::fs::write(root.join(id).join("config.json"), c).unwrap();
             }
         }
-        let ids: Vec<String> = app_homes(&root, None).into_iter().map(|(id, _)| id).collect();
+        let ids: Vec<String> = app_homes(&root, None, &|_, _| true).into_iter().map(|(id, _)| id).collect();
         assert_eq!(ids, vec!["a1b2c3d4".to_string()]);
+        assert!(app_homes(&root, None, &|_, server| server != Some("https://agentes.tail1234.ts.net")).is_empty());
         assert!(root.join("deadbeef").exists(), "a pairing in progress keeps its home while runners run");
         drop_unpaired(&root);
         assert!(!root.join("deadbeef").exists(), "at start, an attempt that never paired goes");
         assert!(root.join("0e7c1d2a-0000-4000-8000-000000000001").exists());
         // The server the app runs here at another address: still a terminal install's home.
-        assert_eq!(app_homes(&root, Some("http://127.0.0.1:4310")).len(), 1);
+        assert_eq!(app_homes(&root, Some("http://127.0.0.1:4310"), &|_, _| true).len(), 1);
         // The server the app runs here: its host homes are the app's.
-        let ids: Vec<String> = app_homes(&root, Some("http://127.0.0.1:3000")).into_iter().map(|(id, _)| id).collect();
+        let ids: Vec<String> = app_homes(&root, Some("http://127.0.0.1:3000"), &|_, _| true).into_iter().map(|(id, _)| id).collect();
         assert_eq!(ids, vec!["0e7c1d2a-0000-4000-8000-000000000001".to_string(), "a1b2c3d4".to_string()]);
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -700,9 +748,9 @@ mod tests {
         }
         let running: Vec<(String, PathBuf)> =
             ["a1b2c3d4", host, "feedf00d"].iter().map(|id| (id.to_string(), root.join(id))).collect();
-        assert!(no_longer_ours(&running, &app_homes(&root, Some("http://127.0.0.1:4310"))).is_empty());
+        assert!(no_longer_ours(&running, &app_homes(&root, Some("http://127.0.0.1:4310"), &|_, _| true)).is_empty());
         // Stopped running here: its host home stops (and stays on disk); a pairing in progress goes on.
-        assert_eq!(no_longer_ours(&running, &app_homes(&root, None)), vec![host.to_string()]);
+        assert_eq!(no_longer_ours(&running, &app_homes(&root, None, &|_, _| true)), vec![host.to_string()]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -721,6 +769,9 @@ mod tests {
         }
         assert_eq!(host_homes_in(&root, "http://127.0.0.1:4310"), vec![(own.to_string(), root.join(own))]);
         assert!(host_homes_in(&root, "http://127.0.0.1:4311").is_empty());
+        let mut ports = host_ports_in(&root);
+        ports.sort();
+        assert_eq!(ports, vec![3000, 4310], "a new server here takes neither");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

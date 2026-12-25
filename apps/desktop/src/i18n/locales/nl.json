@@ -171,8 +171,10 @@
     "refusedBody": "Verbind opnieuw om terug te komen met dezelfde agents en rechten.",
     "reconnectMac": "Deze {{device}} opnieuw verbinden",
     "incompatibleTitle": "Installeer de app opnieuw",
-    "appTooOldLine": "Heeft een nieuwere versie van deze app nodig.",
-    "serverTooOldLine": "Heeft een update nodig om met deze app te werken.",
+    "appTooOldTitle": "Werk deze app bij om {{host}} te gebruiken",
+    "serverTooOldTitle": "{{host}} heeft een update nodig",
+    "appTooOldLine": "De server heeft een nieuwere versie van de app nodig.",
+    "serverTooOldLine": "Vraag wie deze server beheert om hem bij te werken.",
     "incompatibleBody": "Een deel van de app past niet bij de rest. Download de nieuwste versie op agentes.chat.",
     "requests": "Verzoeken",
     "wantsFolder": "{{agent}} wil een map gebruiken",
@@ -204,8 +206,6 @@
     "thisDevice": "Deze {{device}}",
     "settings": "Instellingen van deze {{device}}",
     "essential": {
-      "turnOn": "Aanzetten",
-      "turnOnAgain": "Weer aanzetten",
       "fix": "Oplossen",
       "launchAtLogin": {
         "title": "agentes.chat opent niet bij het inloggen",
@@ -299,17 +299,16 @@
       "tailscaleFailed": "Tailscale is onbereikbaar. Probeer het opnieuw of gebruik alleen dit apparaat.",
       "installOnly": "Alleen op deze {{device}} installeren",
       "startLocal": "Alleen op deze {{device}} starten",
-      "installShared": "Installeren en toegang geven",
-      "startShared": "Starten en toegang geven",
-      "enable": "Toegang geven",
+      "installShared": "Installeren en toegang aanzetten",
+      "startShared": "Starten en toegang aanzetten",
+      "enable": "Toegang aanzetten",
       "approve": "Schakel HTTPS in bij Tailscale",
       "waitForApproval": "Wachten op toestemming in Tailscale",
       "askLine": "Klik op de Tailscale-pagina die openging op <b>Enable</b>.",
       "continueLocal": "Alleen op deze {{device}}",
       "wrongServer": "Het adres leidt naar een andere server",
-      "wrongHelp": "agentes.chat draait al op deze {{device}}. Controleer waar je tunnel of proxy naartoe wijst voordat je toegang geeft.",
+      "wrongHelp": "agentes.chat draait al op deze {{device}}. Controleer waar je tunnel of proxy naartoe wijst voordat je toegang aanzet.",
       "changeAddress": "Het adres wijzigen",
-      "correct": "Adres corrigeren",
       "doneTitle": "Inloggen op je telefoon",
       "qrPrivate": "Met deze code log je in. Gebruik hem alleen op je eigen telefoon en deel hem niet.",
       "phone1": "Installeer de agentes.chat-app",
@@ -402,7 +401,7 @@
     "unreachableHere": "Niets reageert op {{host}} op deze {{device}}. Start agentes.chat hier en probeer het dan opnieuw.",
     "certificate": "Het certificaat van {{host}} is niet geldig. Neem contact op met wie de server beheert.",
     "notAgentes": "{{host}} is geen agentes.chat-server. Controleer het adres.",
-    "serverTooOld": "{{host}} heeft een update nodig om met deze app te werken.",
+    "serverTooOld": "{{host}} heeft een update nodig. Vraag het aan wie de server beheert.",
     "appTooOld": "Werk de app bij om {{host}} te gebruiken."
   },
   "here": {
@@ -412,7 +411,7 @@
     "nameNeeded": "Schrijf je naam.",
     "email": "Je e-mail",
     "emailNeeded": "Schrijf je e-mailadres, zoals ana@example.com.",
-    "reach": "Bereik het vanaf je telefoon en je teamgenoten",
+    "reach": "Toegang vanaf andere apparaten",
     "reachText": "Via Tailscale, een gratis privénetwerk voor je apparaten, of via een eigen adres: je telefoon en de mensen die je uitnodigt openen agentes.chat overal vandaan.",
     "reachStage": {
       "sharing": "Tailscale vragen om het te delen…",
@@ -432,7 +431,7 @@
       "start": "Server starten",
       "account": "Je account aanmaken",
       "computer": "Deze {{device}} met je agenten verbinden",
-      "reach": "Toegang vanaf andere apparaten inschakelen"
+      "reach": "Toegang vanaf andere apparaten wordt aangezet"
     },
     "stepState": {
       "active": "bezig",
@@ -460,6 +459,8 @@
     "operatorRun": "Geef die toestemming één keer, in de terminal:",
     "turnOn": "Aanzetten",
     "copyDetails": "Details kopiëren",
+    "otherApp": "{{folder}} bevat gegevens van een andere app. Gebruik ze in agentes.chat of begin met een nieuwe database.",
+    "keepData": "Deze gegevens gebruiken",
     "foreign": "{{folder}} bevat een database die een andere app heeft gemaakt. agentes.chat laat die zoals hij is.",
     "newDatabase": "Beginnen met een nieuwe database",
     "help": "Hulp nodig? <report>Stuur een rapport</report> of <issues>vraag het op GitHub</issues>.",
@@ -534,7 +535,7 @@
     "phoneOff": "Zet eerst de toegang aan.",
     "showQr": "QR-code tonen",
     "usageRestart": "Wijzigen herstart agentes.chat heel even.",
-    "jev": "Jev",
+    "jev": "Snel model (Jev)",
     "jevText": "Een snel model van TypeSafe dat kiest wie antwoordt, het geheugen netjes houdt en agents het scherm laat zien. Optioneel, met je eigen sleutel.",
     "reachFailed": "Toegang vanaf je apparaten is niet aangezet: {{reason}}.",
     "backup": "Nu een back-up maken",
@@ -543,8 +544,7 @@
     "revealFiles": "Tonen in Bestanden",
     "start": "Starten",
     "stop": "Stoppen",
-    "restart": "Herstarten",
-    "stopHere": "Hier niet meer draaien",
+    "restart": "agentes.chat herstarten",
     "stopHereTitle": "agentes.chat stoppen op deze {{device}}?",
     "stopHereBody": "Het stopt nu en start niet meer met de app. De gegevens blijven in {{path}}.",
     "stopHereConfirm": "Stoppen",
@@ -564,7 +564,6 @@
     "help": "Hulp",
     "gotIt": "Begrepen",
     "notHere": "Draait hier niet. De gegevens staan nog in {{path}}.",
-    "startHere": "Hier starten",
     "stoppedBanner": "agentes.chat is gestopt op deze {{device}}",
     "stoppedBody": "Niemand kan het gebruiken tot het weer start.",
     "failingBanner": "agentes.chat start niet op deze {{device}}",
@@ -620,7 +619,7 @@
     "body": "{{host}} vroeg erom. Agents krijgen opdrachten, de browser en de codetools hier. Mappen voeg je later toe in Instellingen.",
     "allow": "Toestaan",
     "notNow": "Niet nu",
-    "offerOnlyIf": "Alleen als je wilt dat deze {{device}} ook werk van de agents doet. Met Niet nu gebruik je {{org}} hier gewoon zoals altijd.",
+    "offerOnlyIf": "Optioneel. Je kunt {{org}} hier ook zonder gebruiken.",
     "canDo": "Wat agents hier kunnen doen",
     "linkTitle": "Deze {{device}} verbinden met {{org}}?",
     "connectTitle": "Deze {{device}} verbinden?",
@@ -815,7 +814,6 @@
   },
   "notch": {
     "label": "Agents in de notch",
-    "here": "Op deze {{device}}",
     "needs": "{{agent}} heeft je nodig",
     "inBrowser": "{{agent}} in de browser",
     "done": "{{agent}} is klaar",
@@ -897,6 +895,7 @@
       "wider": "Alleen ik betekent jij, en de agents die voor jou werken. Agents van anderen draaien hier als {{user}} en kunnen jouw bestanden lezen.",
       "phoneWho": "{{who}} mag hem gebruiken",
       "signedOut": "Log in de app in op {{server}} om te zien wie deze {{device}} mag gebruiken.",
+      "phonesSignedOut": "Log in de app in op {{server}} om de telefoons aan deze {{device}} te zien.",
       "unreachable": "{{server}} was niet bereikbaar. Controleer de verbinding en probeer het opnieuw.",
       "placeHere": "Op deze {{device}}",
       "placeCloud": "agentes.chat Cloud",
@@ -954,7 +953,8 @@
       "failedTitle": "Het account is niet toegevoegd",
       "failedExpired": "De tijd om in te loggen is op. Probeer het opnieuw.",
       "failedLogin": "Het inloggen is niet afgerond. Probeer het opnieuw.",
-      "failedError": "Inloggen starten lukt nu niet. Probeer het opnieuw."
+      "failedError": "Inloggen starten lukt nu niet. Probeer het opnieuw.",
+      "loadFailed": "De accounts konden niet worden geladen."
     },
     "updates": {
       "title": "Updates",
@@ -1053,6 +1053,7 @@
       "brainMaxDesc": "Hoeveel er open blijven in elke werkruimte. Meer ervan antwoorden sneller, maar gebruiken meer geheugen.",
       "brainIdle": "Een inactief gesprek sluiten na",
       "mixed": "Niet overal hetzelfde: {{values}}. Een wijziging hier geldt voor allemaal.",
+      "loadFailed": "Deze limieten konden niet worden geladen.",
       "folder": "Map van de agents",
       "folderDesc": "Eén map per werkruimte, met een map voor elke agent."
     }
@@ -1089,11 +1090,10 @@
       "optional": "Optionele instellingen",
       "active": "Ingeschakelde instellingen",
       "turnOn": "Aanzetten",
-      "turnOnAgain": "Weer aanzetten",
       "permissions": "macOS-toestemmingen",
       "permissionsOff": "Staat nog uit: {{names}}.",
       "launchAtLogin": "Opent als de {{device}} opstart",
-      "reach": "Overal bereikbaar",
+      "reach": "Toegang vanaf andere apparaten",
       "reachDown": "Tailscale is niet verbonden op deze {{device}}.",
       "reachApprove": "Tailscale wacht tot HTTPS aangezet wordt in je netwerk.",
       "reachAddress": "Je adres leidt nu niet hierheen.",
@@ -1117,7 +1117,7 @@
       "backupsOff": "Nachtelijke back-ups staan uit",
       "headLocal": "Draait, alleen op deze {{device}}",
       "headStuck": "Draait, maar niemand van buiten bereikt het",
-      "localLine": "Niemand van buiten bereikt het nog. Zet toegang aan om het op je telefoon, op een andere computer en met je team te gebruiken.",
+      "localLine": "Zet toegang aan om het op je telefoon, op een andere computer en met je team te gebruiken.",
       "wayTailscaleLine": "Via Tailscale, met een slotje: alleen apparaten in je netwerk bereiken het.",
       "wayAddressLine": "Via je eigen adres.",
       "failingLine": "Start het opnieuw. Als het blijft stoppen, staat in de logboeken waarom.",
@@ -1197,8 +1197,9 @@
     "progress": "iPhone instellen"
   },
   "cover": {
-    "offline": "Geen internetverbinding · we proberen het opnieuw…",
-    "unreachable": "{{host}} is niet bereikbaar · we proberen het opnieuw…",
+    "offline": "Geen internetverbinding",
+    "unreachable": "{{host}} is niet bereikbaar",
+    "trying": "We proberen het opnieuw…",
     "starting": "agentes.chat starten op deze {{device}}…",
     "migrating": "agentes.chat wordt bijgewerkt op deze {{device}}…",
     "stopped": "agentes.chat is gestopt op deze {{device}}",
@@ -1209,7 +1210,7 @@
     "retry": "Opnieuw proberen",
     "openTailscale": "Tailscale openen",
     "otherServer": "Een andere server gebruiken",
-    "stuck": "De pagina is niet geopend.",
+    "stuck": "De pagina is niet geopend",
     "notAppTitle": "{{host}} antwoordt niet als agentes.chat",
     "showAnyway": "Toch tonen",
     "copyFailed": "Kopiëren lukte niet",
@@ -1223,7 +1224,6 @@
     "privateMissing": "Tailscale staat nog niet op deze {{device}}.",
     "privateTray": "Tailscale staat uit op deze {{device}}. Zet het aan via het pictogram in de taakbalk.",
     "privateElsewhere": "Tailscale staat uit op deze {{device}}. Zet het aan.",
-    "useOther": "Een andere werkruimte gebruiken",
     "getTailscale": "Tailscale downloaden"
   },
   "report": {
@@ -1252,7 +1252,6 @@
   "menu": {
     "about": "Over agentes.chat",
     "updates": "Zoeken naar updates",
-    "prefs": "Voorkeuren van de app",
     "orgSettings": "Instellingen van de werkruimte",
     "services": "Voorzieningen",
     "hide": "agentes.chat verbergen",
@@ -1299,6 +1298,7 @@
     "helpCenter": "Helpcentrum",
     "sendFeedback": "Feedback sturen",
     "whatsNew": "Wat is er nieuw",
-    "downloaded": "Download voltooid"
+    "downloaded": "Download voltooid",
+    "downloadFailed": "Download mislukt"
   }
 }

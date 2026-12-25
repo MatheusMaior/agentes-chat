@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { firstListFrame, initialListFrame, whenIdle } from "../../src/features/chat/screen/reach";
+import { firstListFrame, initialListFrame, showsBar, whenIdle } from "../../src/features/chat/screen/reach";
 
 describe("a conversation opening", () => {
   test("iOS reuses the first real screen layout to measure the rows, once", () => {
@@ -11,6 +11,13 @@ describe("a conversation opening", () => {
     expect(open).toEqual({ listUp: true, size });
     expect(firstListFrame(open, { width: 932, height: 430 })).toBe(open);
     expect(firstListFrame(open, null)).toBe(open);
+  });
+
+  test("Android's scroll bar doesn't stand beside it: none until the push has ended or the first drag", () => {
+    expect(showsBar("android", 0)).toBe(false);
+    expect(showsBar("android", 1)).toBe(true);
+    // The iPhone's shows only as a person scrolls.
+    expect(showsBar("ios", 0)).toBe(true);
   });
 
   test("a missed layout and a list already mounted on Android keep the list's own measurement", () => {

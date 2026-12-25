@@ -1,18 +1,17 @@
 import { useSetChatPrefs } from "@agenteschat/client";
 import {
-  CHAT_RHYTHM,
   CHAT_STYLES,
   CHAT_TEXT_SIZES,
   type ChatPrefs,
   type ChatStyle,
   type ChatTextSize,
   type ChatTone,
-  chatLookOf,
   DEFAULT_TEXT_SIZE,
   dockRequestsOf,
   facesShown,
   mineOnRight,
   openAtOf,
+  phoneLookOf,
   textSizeOf,
 } from "@agenteschat/client/lib/chat-look";
 import {
@@ -51,19 +50,21 @@ import {
   BUBBLE_FACE_SIZE,
   bubbleFill,
   bubbleInk,
-  CHAT_TEXT,
   CHAT_TEXT_MAX_SCALE,
+  COMPACT_FACE,
   chatNameOf,
-  chatTimeOf,
   incomingFill,
-  MSG_AVATAR,
-  MSG_GAP,
-  MSG_INSET,
+  isPage,
+  PAGE_FACE,
+  rhythmOf,
+  rowGapOf,
+  textOf,
 } from "../chat/logic";
-import { liftedEdge, lookRows, RowLookContext, rowText, useRowLook } from "../chat/look";
+import { liftedEdge, lookRows, RowLookContext, useRowLook } from "../chat/look";
 import { MessageText } from "../chat/MessageText";
+import { PageHead, PageName } from "../chat/PageHead";
 import { wallpaperHrefs, wallpaperKey } from "../chat/wallpaper-logic";
-import { bubbleCorners } from "../shared/bubble-part";
+import { bubbleCorners, MY_BUBBLE_CORNERS } from "../shared/bubble-part";
 import { Face } from "../shared/Face";
 import { useColors, useDirectory, useMeId, useWhen } from "../shared/hooks";
 import { Page } from "./parts";
@@ -97,15 +98,16 @@ function PreviewRow({ line, first, dm, color }: { line: Line; first: boolean; dm
   // Over a background, as the conversation draws it (`MessageRow`): the other side lifted, both with its light edge.
   const lifted = look.wallpaper === true;
   const bubbleShadow = lifted ? liftedEdge(scheme) : null;
-  const text = look.text ?? CHAT_TEXT[DEFAULT_TEXT_SIZE];
-  const rhythm = CHAT_RHYTHM[style];
+  const text = look.text ?? textOf(style, DEFAULT_TEXT_SIZE);
+  const rhythm = rhythmOf(style);
+  const page = isPage(style);
   const name = line.mine ? dir.nameOf({ type: "person", id: meId }) : SAMPLE_NAME;
   const bubbled = style === "bubbles";
   const compact = style === "compact";
   const right = line.mine && mineOnRight(style);
   // As the conversation draws it: a DM whose sides say who spoke has no face.
   const faced = !right && facesShown(style, dm);
-  const top = first ? 0 : line.run === "end" ? rhythm.part : rhythm.turn;
+  const top = first ? 0 : rowGapOf(style, { grouped: line.run === "end", card: false, mine: right });
   const solid = bubbled && line.mine ? bubbleInk(tone, c) : undefined;
   const { fontScale } = useWindowDimensions();
   // A bubble's time after its words on their last line, as the conversation draws it (`MessageRow`'s `stampOf`).
@@ -121,20 +123,21 @@ function PreviewRow({ line, first, dm, color }: { line: Line; first: boolean; dm
   const stamp = bubbled ? (
     <View style={[styles.lift, { height: lift, marginTop: -lift }]}>
       <View style={styles.stamp}>
-        <Text variant="caption" tone="muted" style={solid ? [styles.stampInk, { color: solid }] : undefined}>
+        <Text variant="caption" tone="muted" style={solid ? { color: solid } : undefined}>
           {line.time}
         </Text>
       </View>
     </View>
   ) : null;
   const nameSize = chatNameOf(text, bubbled);
-  const timeSize = chatTimeOf(text);
   if (right)
     return (
-      <View style={[styles.me, bubbled && lookRows.myBubbles, { marginTop: top }]}>
+      <View style={[styles.me, bubbled ? lookRows.myBubbles : lookRows.myPage, { marginTop: top }]}>
         <View
           style={[
-            bubbled ? [lookRows.bubble, styles.bubbleEnd, bubbleCorners(line.run ?? "solo", true)] : styles.bubble,
+            bubbled
+              ? [lookRows.bubble, styles.bubbleEnd, bubbleCorners(line.run ?? "solo", true)]
+              : [styles.bubble, MY_BUBBLE_CORNERS],
             { backgroundColor: (bubbled && look.fill) || c.bubble },
             bubbleShadow,
           ]}
@@ -142,16 +145,9 @@ function PreviewRow({ line, first, dm, color }: { line: Line; first: boolean; dm
           {words}
           {stamp}
         </View>
-        {bubbled ? null : (
-          <View style={[styles.meTime, { marginTop: rhythm.part / 2 }]}>
-            <Text variant="caption" tone="faint">
-              {line.time}
-            </Text>
-          </View>
-        )}
       </View>
     );
-  const faceSize = compact ? 18 : bubbled ? BUBBLE_FACE_SIZE : MSG_AVATAR;
+  const faceSize = compact ? COMPACT_FACE : bubbled ? BUBBLE_FACE_SIZE : PAGE_FACE;
   const face = line.mine ? (
     <Face who={{ type: "person", id: meId }} size={faceSize} live={false} />
   ) : (
@@ -179,26 +175,25 @@ function PreviewRow({ line, first, dm, color }: { line: Line; first: boolean; dm
         </View>
       </View>
     );
+  if (page)
+    return (
+      <View style={[lookRows.pageRow, { marginTop: top }]}>
+        {faced ? (
+          <PageHead over face={face}>
+            <PageName name={name} time={line.time} />
+          </PageHead>
+        ) : null}
+        {words}
+      </View>
+    );
   return (
-    <View style={[styles.row, compact && lookRows.compactRow, { marginTop: top }]}>
-      {faced ? <View style={[styles.slot, compact && lookRows.compactSlot]}>{face}</View> : null}
+    <View style={[styles.row, lookRows.compactRow, { marginTop: top }]}>
+      {faced ? <View style={lookRows.compactSlot}>{face}</View> : null}
       <View style={styles.body}>
-        {compact ? (
-          <View style={styles.compactLine}>
-            {nameText}
-            {words}
-          </View>
-        ) : (
-          <>
-            <View style={styles.who}>
-              {nameText}
-              <Text variant="footnote" tone="faint" style={timeSize} maxFontSizeMultiplier={CHAT_TEXT_MAX_SCALE}>
-                {line.time}
-              </Text>
-            </View>
-            {words}
-          </>
-        )}
+        <View style={styles.compactLine}>
+          {nameText}
+          {words}
+        </View>
       </View>
     </View>
   );
@@ -235,7 +230,7 @@ export function ChatPreview({
   const fill = bubbleFill(dm ? color : "sky", tone, colors, scheme === "dark");
   const walled = bare || hasWallpaper(wallpaper);
   const faces = facesShown(style, dm);
-  const look = { style, tone, fill, names: !dm, faces, text: rowText(style, CHAT_TEXT[size]), wallpaper: walled };
+  const look = { style, tone, fill, names: !dm, faces, text: textOf(style, size), wallpaper: walled };
   const when = useWhen();
   // A minute apart from 2:30 PM, in the reader's clock as the conversation writes it.
   const at = (minute: number) => when.time(new Date(2026, 0, 5, 14, 30 + minute).toISOString());
@@ -300,29 +295,30 @@ function StyleGlyph({ style }: { style: ChatStyle }) {
   const pill = (width: `${number}%`, color: string) => (
     <View style={{ width, height: 9, borderRadius: 4.5, backgroundColor: color }} />
   );
-  const left = (words: `${number}%`) => (
-    <View style={glyph.row}>
-      {dot()}
-      <View style={glyph.lines}>
-        {bar("40%", ink, 2)}
-        {bar(words)}
+  // A page: the face and the name on a line, the words under them across the whole width.
+  const said = (last: `${number}%`) => (
+    <View style={glyph.lines}>
+      <View style={glyph.row}>
+        {dot(6)}
+        {bar("34%", ink, 2)}
       </View>
+      {bar("100%")}
+      {bar(last)}
     </View>
   );
   if (style === "comfortable")
     return (
       <View style={glyph.box}>
-        <View style={glyph.end}>{pill("46%", soft)}</View>
-        {left("72%")}
-        <View style={glyph.end}>{pill("34%", soft)}</View>
+        <View style={glyph.end}>{pill("46%", c.lineStrong)}</View>
+        {said("62%")}
+        <View style={glyph.end}>{pill("34%", c.lineStrong)}</View>
       </View>
     );
   if (style === "left")
     return (
       <View style={glyph.box}>
-        {left("58%")}
-        {left("74%")}
-        {left("44%")}
+        {said("58%")}
+        {said("74%")}
       </View>
     );
   if (style === "bubbles")
@@ -566,7 +562,7 @@ export function ChatLookPage() {
   const [kind, setKind] = useState<"channels" | "dms">("channels");
   const dm = kind === "dms";
   const prefs = org?.chatPrefs;
-  const { style, tone } = chatLookOf(prefs, dm);
+  const { style, tone } = phoneLookOf(prefs, dm);
   const textSize = textSizeOf(prefs);
   // While the slider moves the preview follows it; the size is saved when the thumb lands.
   const [sizeDraft, setSizeDraft] = useState<ChatTextSize | null>(null);
@@ -721,7 +717,7 @@ const glyph = StyleSheet.create({
   box: { flex: 1, justifyContent: "center", gap: 7, paddingHorizontal: 8 },
   tight: { gap: 5 },
   row: { flexDirection: "row", alignItems: "center", gap: 4 },
-  lines: { flex: 1, gap: 3 },
+  lines: { gap: 3 },
   end: { alignItems: "flex-end" },
 });
 
@@ -729,7 +725,6 @@ const styles = StyleSheet.create({
   // A bubble's time, as the conversation's (`MessageRow`'s `stamp`, `ClippedMessage`'s `lift`).
   lift: { justifyContent: "flex-end" },
   stamp: { flexDirection: "row", alignItems: "flex-end", alignSelf: "flex-end", gap: 4, marginLeft: 8 },
-  stampInk: { opacity: 0.75 },
   // Above the first group, as every page of Você's.
   gap: { height: 14 },
   switchGap: { height: 20 },
@@ -745,16 +740,14 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  row: { flexDirection: "row", gap: MSG_GAP, paddingLeft: MSG_INSET, paddingRight: 16 },
-  slot: { width: MSG_AVATAR, alignItems: "center", paddingTop: 2 },
+  row: { flexDirection: "row" },
   body: { flex: 1, minWidth: 0 },
-  who: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 8, marginBottom: 4 },
   name: { fontWeight: "600", flexShrink: 1 },
   compactLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 6 },
-  me: { paddingLeft: 64, paddingRight: 16, alignItems: "flex-end" },
-  bubble: { maxWidth: "100%", paddingVertical: 10, paddingHorizontal: 14, borderRadius: 20 },
+  me: { alignItems: "flex-end" },
+  // Mine on a page, as the conversation's (`MessageRow`).
+  bubble: { maxWidth: "100%", paddingVertical: 10, paddingHorizontal: 16 },
   bubbleEnd: { alignSelf: "flex-end" },
-  meTime: { flexDirection: "row", justifyContent: "flex-end", minHeight: 16 },
   // A grouped card, as `GroupedList`'s.
   card: { borderRadius: 14, overflow: "hidden" },
   choices: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 4 },

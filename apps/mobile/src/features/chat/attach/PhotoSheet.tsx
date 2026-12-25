@@ -2,7 +2,7 @@ import { Image } from "expo-image";
 import { AssetField, MediaType, Query, usePermissions } from "expo-media-library";
 import { memo, type RefObject, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FlatList, Pressable, StyleSheet, View } from "react-native";
+import { FlatList, StyleSheet, View } from "react-native";
 import Animated, {
   type SharedValue,
   useAnimatedStyle,
@@ -10,7 +10,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { Icon, PressScale, Text, useTheme } from "@/ui";
+import { Icon, Pressable, PressScale, Text, useTheme } from "@/ui";
 import { CHROME_MAX_SCALE } from "@/ui/type-scale";
 import { GRID, PANEL } from "./geometry";
 import { GlassButton, PanelGlass } from "./PanelGlass";

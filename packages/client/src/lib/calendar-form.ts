@@ -113,7 +113,7 @@ export function eventPreset(rule: RecurrenceRule): EventPreset | "custom" {
         ? "monthly"
         : "custom";
     case "yearly":
-      return "yearly";
+      return rule.byMonth?.length ? "custom" : "yearly";
     default:
       return "custom";
   }

@@ -21,7 +21,7 @@ We want a phone app with the same identity and behavior as the web. Today all cl
   - Subpath exports: `@agenteschat/client` (root: api, types, keys, queries, realtime) and `@agenteschat/client/lib/<name>` for each moved helper.
 - `@agenteschat/i18n` (`packages/i18n`): `ptBR`, `en`, `type Translations`, and `resources` (i18next shape, one namespace). It keeps the parity guard.
 - `@agenteschat/tokens` (`packages/tokens`): `light` and `dark` color maps with the CSS variable names in camelCase (`bg`, `raised`, `sunken`, `glass`, `line`, `line2`, `ink`, `ink2`, `muted`, `faint`, `agent`, `agent2`, `ok`, `warn`, `danger`, …), `shadows` (`e1`, `e2`, `e3` as layer lists `{ x, y, blur, spread, color }`), `radius`, `fonts` (`sans` Onest, `display` Funnel Display, `dot` Doto) and `motion` (bezier curves, spring). `packages/ui/src/styles/tokens.css` is the source of truth; the TS values are generated from it (`bun run tokens`).
-- The agent engine stays single. `@agenteschat/ui` exports `./agent/engine` (the existing `engine.js`) and the DOM-free sky math. The app draws through a small adapter from the engine's `Ctx2D` subset to React Native Skia. The sky and the fuse in the app are a Skia shader whose output a test compares against the shared math.
+- The agent engine stays single. `@agenteschat/ui` exports `./agent/engine` (the existing `engine.js`) and the DOM-free sky math. The app draws through a small adapter from the engine's `Ctx2D` subset to React Native Skia (on Android an agent is drawn by a view of ours since the addendum of 2026-12-23). The sky and the fuse in the app are a Skia shader whose output a test compares against the shared math.
 
 **3. App sessions without browser CSRF.**
 - The server adds Better Auth's Expo plugin (`@better-auth/expo`) and trusts the app scheme `agenteschat://`. The app signs in with `expoClient` (session in SecureStore, social sign-in through the system browser and a deep link back). A refusal there lands on the server's sign-in page in that browser, which says why (`onAPIError.errorURL`): the plugin keeps the browser's last address to itself, so the app learns nothing of it.
@@ -126,6 +126,8 @@ place it is one tap away from anywhere in the app, and Threads moves to You › 
 
 ## Addendum (2026-12-01): the iPhone's tabs are the system's bottom toolbar
 
+Replaced on 2026-12-22 by the bar at the foot of the tabs (the last addendum), on the iPhone and on Android alike.
+
 On an iPhone where the system has Liquid Glass (iOS 26 on) at compact width, the tab bar is hidden and each tab root
 has the system's own bottom toolbar instead: a round button for the section in view and the system's search field
 beside it. Everywhere else the system's tab bar stays as it was: Material's navigation bar on Android, UIKit's tab bar
@@ -165,6 +167,9 @@ before iOS 26, and the system's tab bar on a wide window (an iPad, an unfolded i
   gesture and spring) is gone: its strip was laid out by the app and broke on the phone.
 
 ## Addendum (2026-12-02): the toolbar's places open in sheets over Chats
+
+Replaced on 2026-12-22 by the bar at the foot of the tabs (the last addendum): the places are tabs, and
+the second copy of the app's screens went with the sheets.
 
 On the same iPhone (Liquid Glass, compact width) the toolbar's button no longer stands for the section in view: every
 place it lists opens in a sheet over Chats. This replaces the 2026-12-01 addendum's button (the section in view's
@@ -224,10 +229,6 @@ expo-router puts it.
     link. expo-router follows the URL itself, as a link from outside: it goes back down to a screen already open on
     its way (a tab's root opens under the sheet at once), and a conversation still takes the place of a conversation
     in front under the sheet, as it does with no sheet up.
-    With something not saved on screen, the app's router follows it after all: that one action would take the sheet, and
-    what was written in it, without a question. A notification or a link to another workspace or server asks first too
-    (`leaveWorkspace`): each screen with something not saved once, and the workspace changes only when all of them go.
-    A screen that is sending has nothing to ask: what was tapped opens once it went through (`useHoldWhileBusy`).
 - **Hidden tab roots.** Docked, the system's hidden tab bar still holds the five stacks, but the sections' tabs never
   show. A section's root that comes into focus all the same (a link opened before the app knew, a notification, a
   navigation that went around the app's router) lands on Chats and opens its sheet over it with the root's params,
@@ -246,6 +247,9 @@ expo-router puts it.
   Drive, Agents and Inbox sheets (`sheet.*`) where it used to switch tabs. It never opens Connectors' sheet.
 
 ## Addendum (2026-12-05): Members in the places, a menu that only closes, the work line closer
+
+Its first three points went with the iPhone's toolbar on 2026-12-22 (the last addendum). The conversation's round face
+and what Search finds stand.
 
 - **Members.** The places menu lists the workspace's members after Inbox, in the group with Connectors (a fifth
   section sheet, `section/members`, on the grouped gray as Connectors is); a personal workspace keeps its people in
@@ -269,9 +273,12 @@ expo-router puts it.
 - **Search finds people and agents.** With words typed, Busca lists the workspace's people (name or handle) and its
   agents first, each group with its count: a person opens the DM with them (made on the tap if there is none yet), an
   agent what its row in Agents opens (its DM where I may write to it, else its page). A DM with someone listed there
-  is not listed again under Conversas. The field says so ("Search people, agents, messages").
+  is not listed again under Conversas. The field says so ("Search people, agents, messages"). Since 2026-12-22 the
+  conversations lead (the last addendum).
 
 ## Addendum (2026-12-05): a swipe right on Chats opens You through the sky
+
+Replaced on 2026-12-22: that pull uncovers the menu under Conversas (the last addendum), and You opens from your photo.
 
 Opening You took a tap on the small mark in the bar. On a phone at compact width, Chats' root now also opens it with a
 swipe to the right, anywhere on the screen, and the mark's tap plays the same move. It is the app's one signature
@@ -312,11 +319,12 @@ gesture, so it carries nothing else around it (`features/you-sky`).
 
 Four of five crash reports on the Play Store (45 of 55 from November to December 6) were "The specified child already
 has a parent", from mounting a view's move (react-native-screens#5202). A popped screen holds its subtree in view
-transitions so that its content stays during the exit animation, and that starts on a `post` that runs before the frame
-mounting the transactions pulled just before the pop. expo-router dispatches `back()` one commit after the state update
-of the same press, so a press that changes a wrapper's `pointerEvents` or style (Fabric flattens or unflattens it, which
-moves its child) or reorders keyed children, then goes back, left the moved view held by its old parent. Upstream keeps
-it in Stack v4, so our react-native-screens patch handles it:
+transitions so that its content stays during the exit animation, and that started on a `post` that ran before the frame
+mounting the transactions pulled just before the pop (since 2026-12-22, right before that mount). expo-router
+dispatches `back()` one commit after the state update of the same press, so a press that changes a wrapper's
+`pointerEvents` or style (Fabric flattens or unflattens it, which moves its child) or reorders keyed children, then goes
+back, left the moved view held by its old parent. Upstream keeps it in Stack v4, so our react-native-screens patch
+handles it:
 
 - **Moves are known before they mount.** The screen removal listener, which already reads every pulled transaction,
   tells Java of each view a transaction removes and inserts again without deleting it (`PendingMoves`). The popped
@@ -369,3 +377,442 @@ A thread puts both its title and its context in the navigation bar. Starting the
 messages show through both lines. Keep the page color or wallpaper solid to the measured bottom of the thread bar,
 then fade across the eight points before the first row. This works with Reduce Transparency enabled. Conversations
 with portraits keep their longer blur through the name below the bar.
+
+## Addendum (2026-12-22): a black page and quiet cool grays
+
+The phone's dark theme was the web's: a warm charcoal page with warm gray cards. On a phone's screen it read as
+washed out, the page neither black nor a color, and the grays of cards, bubbles and controls sat too close to it to
+say which was which. The phone now has neutrals of its own, in both themes (`NATIVE_DARK` and `NATIVE_LIGHT` in
+`apps/mobile/src/ui/palette.ts`); the web and the desktop keep theirs.
+
+- Dark: a black page (`#000000`), as the system's own lists and messages, cards at `#18181b` and what stands on a card
+  at `#202024`. An OLED screen shows no gray frame around the app, and one step of tone is enough to see a card.
+- Light: a white page, cards at `#f5f5f7` with no line around them, words in `#26262b`.
+- Every gray leans slightly to blue, by the same amount in both themes. Words keep at least 4.5:1 on every ground they
+  stand on, faint ones included, and a control's edge 3:1 (`apps/mobile/test/palette.test.ts`).
+- My bubble in a conversation is the conversation's color mixed into the page (`myBubble`), not a color over it at an
+  opacity: it stays quiet in both themes and the words on it keep the page's ink.
+- On Android the conversation's bar is the page's color with a short fade under it, not a raised band: on a black page
+  a raised bar was the brightest thing on the screen. Other screens keep Material's bar.
+
+## Addendum (2026-12-22): a conversation's bar is one row
+
+On the iPhone a conversation had two rows on top: the picture in the bar and, on a pill of its own below it, the name
+with a member count or the step an agent was on. They said what the conversation says right under them, they took the
+room of two lines of it, and the name folded away and back as the list moved. The bar is now one row, the same in every
+conversation.
+
+- **The way back says what waits there.** Beside the back arrow stands how many other conversations have something new,
+  by the badge's own rule (`useUnreadElsewhere`), as WhatsApp and Messages do. It is the system's own back button with a
+  title, so the swipe back and the hold on it stay the system's. Only over the lists (`useOverTabs`): a thread goes back
+  to its conversation and a conversation opened from a profile goes back there. Android's arrow carries no words.
+- **The pill is a face and a name.** 44 tall as the bar's buttons, the face 28 and 8 from three of its edges, the name
+  semibold beside it. A channel shows its members' tile (ADR 0159) and no `#`, a private one a small lock after its
+  name. A tap opens who is in it or the profile, a hold the other conversations, as before. It stands in the middle of
+  the screen whatever the count beside the arrow (`centredRoom`).
+- **A second line only when it adds something**: a thread says where it is and a code session its state and branch. In a
+  DM it is ADR 0084's (addendum of 2026-12-22). A channel has none: its member count is in what a screen reader hears
+  and in the sheet the pill opens.
+- **The same words on Android**, in Material's bar: the face or the tile first, then the name.
+- **The page fades right under it.** With nothing under the bar any more, the page's color stays solid to the bar's foot
+  and fades over the 24 points before the first row (`BarFade`), in every conversation as in a thread (addendum of
+  2026-12-13). No blur goes with it but over a background: the system's material is a lighter gray than a black page and
+  showed as a band where the color went thin, and it was blurring a list that scrolls.
+- **What went away**: the agent that made a face when its picture was tapped, the name's pill that folded as the list
+  moved, the role and the count under the name.
+
+Web: its header is one row already, with the room for a role and a count beside the name.
+
+Code: `screen/ChatHeader.tsx`, `screen/pills.tsx`, `HeaderPill.tsx`, `pill-room.ts`, `screen/who-logic.ts`; tests
+`apps/mobile/test/pill-room.test.ts`, `conversation-bar.test.ts`, `features/chat-header-who.test.ts`,
+`stack-landing.test.ts`.
+
+## Addendum (2026-12-22): the field is one quiet shape
+
+The field was the busiest thing under a conversation: two gray discs, a circle in the agent's color, and a bar of its own
+above it for the message being answered. It is now one shape with one button in it.
+
+- **Glyphs alone.** The "+" and the stickers have no disc on either system. On iOS's glass they already had none, on a
+  solid field the gray ones read as stickers stuck on it.
+- **One filled button, in ink.** Send, stop and the mic are the same ink in every conversation. The agent's color on
+  send (addendum of 2026-12-09, "One capsule") made the button change its look from one conversation to the next, and
+  the color already stands on the agent's face at the top and in its working line right over the field.
+- **The answer is in the field.** What the message answers, or the part of a file it is about, is the field's own first
+  row (`Composer`'s `quote`): who, a line of their words, and a × over the send button. "Replying to" is what a screen
+  reader hears. Files waiting to go stand under it, then the words. A call going on or an agent that can't answer keeps
+  its line above the field (`banner`): that isn't part of the message.
+- **Its numbers.** 52 tall on both systems, buttons of 36 inside it on iOS and Material's 40 on Android, 24 from the
+  screen's sides at rest and 16 with the keyboard up. Its hint names a channel without the `#`, as the bar on top does.
+
+Web: its field is a bar across the page with its tools in sight, and keeps the line above it for a reply.
+
+Code: `src/ui/Composer.tsx`, `src/features/chat/QuoteLine.tsx` (`ComposerQuote`, `ReplyQuote`),
+`src/features/live-files/talk/AboutLine.tsx` (`LiveQuote`), `src/features/voice/useVoiceComposer.tsx`; tests
+`apps/mobile/test/composer-layout.test.ts`, `features/composer-capsule.test.ts`, `features/composer-glass.test.ts`.
+
+## Addendum (2026-12-22): what waits over the field is a pill
+
+A request further up the conversation, or one waiting somewhere else, was a band the width of the screen over the field,
+in a solid color that cut the message behind it, with a link at its end. The way back to the latest messages stood in the
+conversation above that band, and moved each time it came and went.
+
+- **A pill on the field's own edge** (`DockPill`): the agent's face, what it waits for and a chevron, as wide as its
+  words and as tall as a finger needs. It is made of what the field is made of (`useFieldSurface`): Liquid Glass on iOS
+  26, elsewhere the same fill and edge. The conversation goes on behind it.
+- **The way back is on its row**, over the field's last button, and never moves: it is as far over the field with a pill
+  as without one (`jumpRise`).
+- **More than one says so at its end** ("+2"), a second target that leads to the next. An agent still at work in the
+  same turn keeps its stop there.
+- **It leaves as it came**: it rises 6 points in, and fades before the dock closes over its place (`useLeaving`).
+- **No band under what else stands over the field** (no AI, an agent that can't answer, the first message's working
+  line): each has a surface of its own.
+- **The conversation goes soft under the dock, whatever stands in it.** iOS 26 picks a hard scroll edge as soon as the
+  dock holds words with no glass of their own (a waiting request's card): a flat band, cut straight across the screen at
+  the card's top. The list asks for the soft edge while it is paired with the dock, and has the system's again as it
+  leaves the screen (`ChatEdgeScope`).
+
+With the requests kept over the field (ADR 0273) there is no pill: the card is there.
+
+Web: its line over the composer is as wide as the composer, which is a bar there.
+
+Code: `src/features/chat/DockPill.tsx`, `asks.tsx`, `dock-height.ts`, `screen/ChatDock.tsx`, `src/ui/useFieldSurface.tsx`,
+`src/ui/useLeaving.ts`; tests `apps/mobile/test/features/chat-fades.test.ts`, `asks.test.ts`; the preview page
+`preview/kit/dock`.
+
+## Addendum (2026-12-22): Android's words are set closer than Material's
+
+Material 3 gives each of its roles a room between letters (0.5 at 16, 0.25 at 14, 0.4 and 0.5 at 12 and 11). A
+conversation's words are 17, a size Material never sets, so they had none, and the names, placeholders, times and quiet
+lines around them read as set in another, looser font. Android's scale keeps Material's sizes, lines and weights, and
+takes no room between letters but a hair (0.1) at 12 and under (`androidTracking` in `src/ui/type-scale.ts`). One rule
+for every text and no component with a tracking of its own; test `apps/mobile/test/type-scale.test.ts`.
+
+## Addendum (2026-12-22): Conversas' rows stand on a conversation's margins
+
+The list spoke louder than what it lists: a hairline under every row, names bold in one row and lighter in the next, an
+agent's role beside its name, a time in two grays, the count in the agent's color, the pin on the name's line, and a
+heading a step larger than the names over each group. What it needs to say is who, what last, and what is new.
+
+- **One edge with the conversation.** A row's sides are the page's 20 (`PAGE_X`, `src/ui/page.ts`), the face 50 and 14
+  from the words (`ROOMY_ROW`), so a conversation opens on the edge its row stood on. A row is 76 tall, 26 from one face
+  to the next: that air is what parts the rows, with no hairline. The other full-width lists (Agents, the Inbox, Wiki,
+  Tasks) lost theirs too, as Android's never had one: the iPhone's comes back only at the largest text, where a row's
+  words take many lines (`listRowAccessories`).
+- **Two lines, each with one job.** The name and the time; the last message, or what matters more (ADR 0084 §40), cut
+  where it runs out. The name has one weight and the time one gray, read or not. What is new is the preview in the ink
+  and its count, an ink pill (red for a mention). A pin and a muted channel are a small faint mark each.
+- **One color for what is new, in every list and bar.** The Inbox's unread dot, Android's tab badges and the counts on
+  its buttons were red, so a morning's messages read as a list of errors. They are in the ink too: red is left for a
+  mention and for what went wrong. The iPhone's tab bar (before iOS 26) keeps the system's red badge, which draws its
+  number in white whatever we ask.
+- **What left the row.** An agent's role: it is on its profile and still read aloud. Where kinds of results mix (Search)
+  the row keeps it, and the 40 face (`LIST_ROW`), as the other lists do.
+- **A group's name is a quiet word** over its rows (`CollapsibleSection`'s `roomy`), on their edge, its chevron right
+  after it. The loading rows, the notices over the list and Threads stand on the same edge.
+- **A row held on the iPhone shows its conversation on a plate.** The system gives what it shows there no edge of its
+  own, so a black page over the dimmed black list only cut the rows behind it. Peeked at, a conversation (an agent's
+  profile too) is one step lighter than what is behind it, as a sheet is (`PeekPlate`), and 440 tall: its last messages,
+  over the row's actions. As tall as the screen, a short one stood at the foot of an empty plate.
+
+Web: its sidebar is one line per conversation, a different list with its own density.
+
+Code: `src/ui/list-row.ts`, `ListRow.tsx`, `Count.tsx` (`inRow`), `PeekPlate.tsx`, `src/features/chats/HomeSection.tsx`;
+tests `apps/mobile/test/list-row.test.ts`, `features/home-rows.test.ts`.
+
+## Addendum (2026-12-22): three words over the list, and a list that grows
+
+Conversas opened on four headings (the board's name, "Favoritos", "Continuar de onde parou", "Recentes"), each with its
+chevron, before the first conversation. "Recentes" showed 24 rows and then a link to another screen with the rest, and
+there was no way to see only what is unread. Slack, WhatsApp and Telegram head their list with a filter instead of a
+name, and let it scroll.
+
+- **Words where the heading was.** Todas, Não lidas and Esperando (`ListFilters`, `filter.ts`) stand right over the
+  list, the kit's new `GlassTabs`: where the iPhone has Liquid Glass, in one capsule of it whose width they share. With
+  no glass (Android, an iPhone before iOS 26) a capsule was one more white box with a shadow over a list that floats
+  over nothing, so there they are flat on the page, each as wide as its word, the first one's plate on the list's edge.
+  A plate slides under the one in effect, its front edge ahead of the other. How many the last two hold stands after the
+  word in a faint round, so the words read first. A row counts as unread by its own badge's rule and as waiting by ADR
+  0084 §40's, so a number never disagrees with the rows under it. Nothing left is good news, said as that, with no
+  button: the words over it are the way back. On Android the system's back shows the whole list first.
+- **The list grows as it is read.** Twelve rows first (`LIST_FIRST`), twelve more each time its end comes within a
+  screen and a half (`onNearEnd` of `LargeTitleScreen`, read on the UI thread), up to 60. Only past those does a row
+  lead to the whole list, which is virtualised. "Recentes" isn't a part that opens and closes any more: it is the
+  screen.
+- **Strips say what they are.** The widgets and the favorites lost their titles. A part closed on this phone before
+  keeps its name, the way to open it. Personalizar Conversas still hides or moves each.
+- **The favorites lead the list, and their strip is a choice.** The strip of faces stood over rows that said the same
+  names again, and under the widgets, on a phone 360 by 780, it left room for one conversation. Off, as it starts, the
+  favorites come first by activity, then the ones never talked to, each with a small pin at its end. Personalizar
+  Conversas turns the strip on, and then every row is in its place by activity.
+- **"Continuar de onde parou" is off at first.** The unread and waiting words answer it better. A phone where someone
+  arranged Conversas keeps what they chose, here and for the strip.
+- **The right hand's field is the message field, slim.** It was 54 tall with a round face of 38, a shape nothing else on
+  the screen had. It is 44, as the search and the line of who works are, with the app's square face at 24 and its words
+  starting where the workspace's name does. It is made of what a conversation's field is: Liquid Glass on iOS 26, and
+  elsewhere the same fill, edge and shadow (`liftedSurface` in `src/ui/field-surface.ts`), which lift it off the sky.
+- **The ways to see the list** (Recentes, Seções, Setores) and Personalizar Conversas moved from the bar to a menu beside
+  those words (`useHomeViews`), a circle of the same glass as tall as their capsule, or a row's quiet button where there
+  is none: they change the list, so they stand by it, and the bar keeps to where I am.
+- **The same menu reads everything.** With two conversations unread or more it opens on "Marcar tudo como lido"
+  (`useReadAll`), as the web's Não lidas has it. The phone had it for threads only, and reading a list left behind for a
+  few days was one swipe per row.
+
+Web: its sidebar lists sections of its own (ADR 0260) and has Não lidas as a page, with the same "Marcar tudo como lido".
+
+Code: `src/ui/GlassTabs.tsx`, `src/ui/RowMenu.tsx` (`look: "float"`, `checked`), `src/features/chats/filter.ts`,
+`ListFilters.tsx`, `useHomeViews.ts`, `useReadAll.ts`, `ChatsScreen.tsx`; tests
+`apps/mobile/test/features/list-filters.test.ts`,
+`home-layout.test.ts`.
+
+## Addendum (2026-12-22): the workspaces and the places are a menu under Conversas
+
+Changing workspace took four steps: the small mark in the bar, Você, a row halfway down it, then the list. Nothing on
+the home said which workspace it was. What isn't a tab was in two different spots, a menu in the iPhone's toolbar and a
+group in Você on Android. And the one gesture Conversas had, a swipe right, opened a single screen. ChatGPT, Claude,
+Slack and Discord all keep what you switch between under the same pull from the left.
+
+- **One menu, under the home** (`features/menu`): the workspaces, the places of the one you are in, and you at the foot.
+  The home lies over it and slides off to the right. A strip of 78 stays in sight, the column its rows' faces stand in,
+  and a tap on it, a pull to the left or Android's back brings the home over again.
+- **Two doors**: a pull to the right anywhere on Conversas and a tap on the title, whose menu glyph stands first, at the
+  side the menu comes from. An arrow down after the name promised a list under it and opened a panel at the left.
+  Holding the title opens the workspaces as a sheet, which is also what a tap does in a wide window: there is no menu
+  there, and there the arrow is what the title carries.
+- **The pull.** The home is under the finger point for point, takes the screen's own corners over its first 20 points,
+  and gives a little past its place. What is in the menu follows it, each row a little behind the one above. Past 104
+  points letting go carries it through, said by one light tap (Android's segment tick) and by the mark of the workspace
+  you are in, which opens its eyes; back under 80 it no longer does, with a tick. A short flick goes through too. Let go,
+  it settles at the finger's own speed.
+- **What it yields to.** It takes 12 points to the right (16 on Android) with less than 8 up or down, so a scroll stays
+  the list's and a row keeps its left swipe. A shelf that scrolls sideways (the favorites, the widgets, the list's
+  words) keeps its drags, less the one to the right at its start, where it would only stretch: that one is the pull too
+  (`StartPull` in `src/ui`). On Android it never starts in the 32 points at the left edge, where the system's back
+  gesture lives. A row waiting open on its swipe is closed first, and a finger that held a row, whose menu is open by
+  then, moves nothing (`src/ui/held-touch.ts`). There is none in a pane, nor while the search is open.
+- **What it lists.** What the bar at the foot doesn't have, first what is opened the most: Tarefas, Conversas em
+  andamento, Calendário, Painéis, Aplicativos, Membros. Você's other work rows unfold under "Mais", so nothing is more
+  than a pull and a tap away, and each opens as an ordinary screen. A place says what it holds now in quiet words, and
+  has a count only for what calls for you.
+- **Conversas' bar says where you are.** The workspace's mark and name are its title, in the bar itself, with no large
+  title under it (`LargeTitleScreen`'s `barTitle`); it folds to the size of a bar's title as the list goes under it. A
+  personal workspace is your name alone. Your photo ends the bar of every tab and opens Você. On the iPhone the rows
+  dissolve under it as a conversation's do (`BarFade`, in over the first 16 points of scroll): iOS 26's own edge there is
+  a gray box on a black page and ends in a hairline that cut them.
+- **Something unread in another workspace is a dot over the menu's glyph**, in the ink: that is what leads to them. The
+  counts are asked once the launch is over and again, when they are old, as a finger comes near the menu.
+- **It costs the home nothing.** The tabs keep their elements while the menu opens and closes: only the panel draws, and
+  what moves is a transform on the UI thread. The panel is made half a second after the launch, hidden, and reads what
+  it shows from the first touch on Conversas, so the first pull has it there.
+- **Reduced motion**: no slide and no lag. The home and the menu trade places in a fade.
+
+Web: its sidebar is always in sight, with the workspaces at its head (ADR 0154) and the places in it.
+
+Code: `src/features/menu/*`, `src/features/shared/tabHeader.tsx`, `src/ui/LargeTitleScreen.tsx` (`barTitle`, `tail`);
+tests `apps/mobile/test/features/menu.test.ts`.
+
+## Addendum (2026-12-22): a swiped row stands off its keys
+
+A swiped row uncovered solid panes, the agents' color and a gray, each the height of the row: the loudest thing on the
+list, in colors that meant nothing. And what is done to a conversation the most, marking it read, wasn't there: it took
+a long press.
+
+- **The iPhone's keys** (`src/ui/SwipeKeys.tsx`). The row slides off round plates that stand on the page itself, 44 by
+  38 with a word under each, as iOS 26 draws its own lists' actions. Each comes in as the row uncovers it. The outermost
+  is in ink, the others quiet, and red is only for what destroys (forgetting a memory, taking a rule away).
+- **What a conversation offers** (`features/chats/row-keys.ts`): a channel's silence, the favorite, and at the edge read
+  or unread. They are the long press's own actions, so they do the same and say the same to a screen reader.
+- **A full swipe does the outermost.** Past 62% of the row's width its plate takes the whole way, felt as it does, and
+  letting go does it; back under the line there is a tick and it no longer does. A row with nothing to mark has no full
+  swipe and gives a little past its keys: a pull across it never does something else than on the row above.
+- **Any other touch closes an open row** and does nothing else: another row pressed or swiped, the list scrolled, the
+  screen pulled (`src/ui/swipe-open.ts`).
+- **Android keeps Material 3's swipe to act** (SwipeToDismissBox), one action, the favorite on every row, past its 56. The
+  way behind the row is quiet until letting go would do it, then takes the ink, with the system's segment tick.
+- **The drag is the row's after 12 points** (16 on Android) with less than 8 up or down, where it took 24 and any drift.
+  The row follows the finger on the UI thread from where it was caught, and never passes over its own place. The two
+  swipes inside a conversation, answering a message and its times, take the same points, where they took 20.
+- **A quick finger isn't left ahead.** The iPhone's gesture starts its own count over as it is taken, so what a quick
+  one had gone by then was lost: a pull of 90 moved the home by 23, and a swipe across a whole row never did its action.
+  Each drag of ours (a row, the menu, an answer, the times, the request over the field) now counts from where the finger
+  came down (`holdFrom` in `src/ui/swipe.ts`).
+- **At rest a row is itself and one gesture.** What stands behind is made when a finger moves it. The library's
+  swipeable drew its wrappers and its panes with every row of the list.
+
+Web: a conversation's row has its actions on hover and in the right click, which a finger doesn't have.
+
+Code: `src/ui/swipe.ts`, `swipe-open.ts`, `SwipeRow.tsx`, `SwipeKeys.tsx`, `SwipeBehind.tsx`,
+`src/features/chats/HomeRow.tsx`; tests `apps/mobile/test/swipe.test.ts`; the preview page `preview/kit/rows`.
+
+## Addendum (2026-12-22): one bar at the foot, the search over the places
+
+The two systems had two different bars. The iPhone's toolbar held a menu, the search and "New", and three of the four
+places opened in a sheet. Android's held the places with a word under each, and its search was a place of its own, far
+from the thumb once open. ChatGPT and Claude end their apps on the same two lines: the field you use the most, and the
+places under it as icons alone. Here that field is the search.
+
+- **One bar on every phone** (`features/tabs`). The search's field, on the page's 20 from the sides and 48 tall like a
+  conversation's, over four icons: Conversas, Drive, Agentes, Caixa. It replaces the iPhone's toolbar with its sheets,
+  UIKit's tab bar before iOS 26 and Material's bar on Android. A wide window (an iPad, an unfolded iPhone Duo) keeps the
+  system's own tab bar. Every place is a tab again, with a stack of its own and where it was left, and what opens from
+  the menu is an ordinary pushed screen. So every screen of the app has one route, where the sheets needed two, and
+  expo-router sorts half as many for each link.
+- **The field** is Liquid Glass on iOS 26, the rows passing behind its upper edge, and elsewhere the message field's own
+  fill, edge and shadow. At its end stands the face of who is at work, in the aura that says so (it opens that work, or
+  the task manager when there are several), then "+", the one mark in the ink. The "+" does what the place in front
+  makes: a file in the Drive, an agent in Agentes, the app's "New" in the others.
+- **The search opens where the thumb is.** A tap on the field opens it over whatever place is in front: the field rides
+  the keyboard point for point and the page comes in as it goes. The place under it is never drawn again, and is there
+  as it was when the search closes. The "+" turns into the one ×: it empties the words while they are being typed, and
+  closes the search otherwise. A link to the search opens it over Conversas.
+- **The conversations lead what it finds.** A letter used to bring three actions and every setting before anyone to talk
+  to, with four rows over the keyboard. Now come my conversations, on the home's own rows with what they say there (the
+  last message, or what waits on you), those whose name starts with the words before those with a word that does and
+  those that only hold them, and last the ones found by a topic, a role or a handle, which their row then says. Then the
+  agents and the people I have none with, the actions and the settings, which answer to the start of a word, and what
+  the server finds, the words looked for in the ink instead of on a plate of colour.
+- **The field never waits for what it finds.** The page follows it a beat behind: a letter shows first, those typed on
+  its heels come in before anything is drawn for it, and what stood there stays until the new results take its place.
+- **Every place's title is set as the workspace's name** on Conversas: bold on both systems. Android's large titles were
+  Material 3's regular, and side by side in one bar the places read as two apps.
+- **The places have no words**, and a dot in the ink instead of a count: how many is in the list a tap away, and a
+  screen reader hears the name with it ("Caixa, 3 esperando você"). The Inbox's icon is its tray. A plate says which one
+  is in front. It goes with a tap, stretching on its way, or under a finger that slides across them, with a tick at each
+  place. A tap on the one in front takes its list to the top.
+- **They step aside for a list being read**: 24 points down, back after 12 up, and always whole at the list's top. The
+  field comes down onto their line, so reading loses the least. A list that runs out and bounces leaves them aside, as
+  the system's own bar does. Never with Reduce Motion or a screen reader on.
+- **A place is on screen on the next frame**, as with the system's bar, which changes tabs without JavaScript. Ours asks
+  the tabs' native view first (`showTab`) and the navigation follows in a transition, which gives way to the next touch.
+  Sent as a link (`router.navigate`), the change went through a queue, a match against every route of the app and one
+  more render before the native side heard of it, and the plate got there up to half a second before the screen did. Our
+  patch of expo-router drops that last render where the system's bar is hidden.
+- **What isn't saved is asked about first.** With the places as tabs, a link takes a screen away only by taking it off
+  the stack, and the router holds one with something not saved until its person answers (`useHoldScreen`). A
+  notification or a link to another workspace or server takes them all, so each is asked, the one in front first, and
+  the workspace changes only when all of them go (`leaveHeldScreens`). A screen that is sending has nothing to ask: what
+  was tapped opens once it went through (`useHoldWhileBusy`).
+- **Changing tabs draws no screen again.** A tab's screen used to be drawn whole as it came to the front and once more
+  as it left. What follows the focus is now a leaf (`TabRoot`, `TitleFocus`), and the clocks ("2 min ago") beat together,
+  one timer for each pace, and don't read the time again for a glance at another tab (`beats.ts`).
+
+Web: its sidebar holds the places and the search is in its header, both always in sight.
+
+Code: `src/features/tabs/*`, `src/ui/tab-foot.ts`, `TabFoot.tsx`, `src/features/launch/tab-root.tsx`,
+`src/features/shared/beats.ts`; tests `apps/mobile/test/features/bottom-bar.test.ts`, `bar-control.test.ts`,
+`beats.test.ts`.
+
+## Addendum (2026-12-22): Android's way into a screen and out of it
+
+Leaving a conversation on Android, what was in it could be gone on the first frame, and only the bar with its arrow went
+on sliding over the list. The slide itself read as slow: half of its 400 ms went by before the screen was halfway in.
+
+- **What leaves is held before anything takes it out.** A popped screen keeps its views while it slides
+  (`Screen.startRemovalTransition`), and react-native-screens started that with a `post`. A frame already running mounts
+  what was pulled meanwhile before any posted work gets its turn, so a pop that landed in one (an agent's line moving, a
+  list settling) found the screen already empty. Our patch starts it in `willMountItems`, which React Native calls on
+  the main thread right before the mount: whatever the order, the views are held first. That mount can also carry a
+  transaction pulled before the pop, so the moves of the addendum of 2026-12-07 are still left out.
+- **Most of the way at once.** 350 ms in and 300 out on Material 3's standard easing: two thirds of the way at 100 ms,
+  where the old slide was at a seventh. Over the tabs, which stay where they are, the screen slides alone. Over another
+  screen, that one gives way by 30%, as on the iPhone, where both used to move the whole width. Less motion is still a
+  cross-fade (`pushAnimation`).
+- **No holes on a tab's way in and out.** A Skia canvas draws nothing until its surface is up, and Android takes the
+  surface away with every tab one leaves, so faces and the home's sky blinked out for a few frames both ways. Every
+  living face in a tile has its still under its canvas (`StaticAvatarView`), which covers it whole, and the home's sky
+  is no canvas any more (addendum of 2026-12-24).
+- **What fades in always arrives.** Reanimated 4.7.1 starts an entrance as the change is read, and Android can put the
+  view on screen only after that: on a busy or slow phone every frame of a 160 ms fade ran before its view existed, and
+  the view then stayed invisible for good (the Drive with its title and filters and nothing under them). 4.7.2 holds the
+  frames until the view is queued, so the app is on it ahead of the version Expo 58 names, with the same peers.
+- **A screen opens with what it has.** A list already read is there as its screen comes in, on both systems: only what
+  shows later, a list over its skeleton or a new section, plays its entrance (`LayoutAnimationConfig skipEntering` in
+  the page frames). It used to come in empty and fade the list in once it was already in place.
+
+Web: its conversations change in place.
+
+Code: `patches/react-native-screens`, `src/lib/nav.ts`, `src/agent/AgentAvatar.tsx`, `src/ui/LargeTitleScreen.tsx`,
+`src/features/shared/PushedLargeTitle.tsx`; tests `apps/mobile/test/nav.test.ts`.
+
+## Addendum (2026-12-23): Android draws its agents in the window's own pass, and a conversation is placed once
+
+A slow Android phone spent nearly all of its main thread on faces. Every living agent, aura and sky was a Skia canvas,
+and there each canvas is a surface of its own: every frame of every one costs the main thread a change of GL context
+and a buffer swap. The home with a few agents at work held sixteen. And a conversation was placed in steps: its list
+went to one end, then aimed again for each thing learned meanwhile, behind the skeleton or, on a slow phone, in sight.
+
+- **An agent's frame is one list of numbers** (`src/agent/drawing-numbers.ts`). The engine stays the only source, drawn
+  into the recorder it already had. A native view of ours paints the list on a thread of its own, into a picture that
+  shows with the rest of the window (`LiveAvatarView` in `modules/app-perf`). An outline is a layer wiped around it,
+  because before Android 11 a clipped path has a jagged edge. An agent's aura is a view of the same module (`AuraView`)
+  on the display's clock, which the app holds still with the faces at work. iOS keeps Skia, whose canvases are layers
+  there and cost no swap, and so do the widgets' charts and every sky but Conversas' (addendum of 2026-12-24) on both
+  systems.
+- **A sky on a canvas rests while something moves.** It only decorates, so it holds with the idle faces: while a list
+  moves, while a screen slides in and once it is scrolled out of sight.
+- **What it gave**, both versions in one run on GitHub's emulator (Android 15, 4 cores, no GPU): a frame of the list
+  under the finger went from 200 ms to about 115, 65% more of them in the same gesture, and what the app asks of the
+  main thread in each from about 80 ms to under 1. A conversation, with few living faces, costs what it did.
+- **What takes room is known before the list is placed**: the line over the new messages when their page is on the phone
+  (on Android too), the pill of a request sure to be out of view, and the request that waited over the field the last
+  time this conversation was open, with the room it took then. One decided meanwhile is gone before anything shows. A
+  scroll with nowhere to go ends at once, where it waited for an event that never comes (our patch of Legend List).
+- **A conversation's words are there before its screen slides**, or come in softly over it: ready within 50 ms of the
+  screen they show at once, later they take 160 ms to come in, slide or not. All at once in the middle of the slide they
+  read as the screen blinking. What was kept here shows without waiting more than 120 ms for what came since, which
+  comes in under the "Novas" line, and the shapes of a conversation not here stand only past 450 ms. What makes most
+  openings the first kind is ADR 0268's reading ahead.
+
+Web: its canvases are the browser's, and its conversations change in place.
+
+Code: `src/agent/{AgentAvatar.tsx,AuraFace.tsx,aura-layout.ts,native-still.ts}`, `src/lib/app-perf.ts`,
+`src/agent/clock.ts`, `src/sky/clock.ts`, `src/features/chat/{ask-store.ts,dock-height.ts}`,
+`src/features/chat/screen/{ChatList.tsx,rows.ts,useDockFollow.ts,useFollowEnd.ts}`, `src/features/chat/scroll.ts`,
+`patches/@legendapp%2Flist`; tests `apps/mobile/test/{drawing-numbers,aura-layout,clock}.test.ts`,
+`features/{asks,chat-prepare,chat-open-send}.test.ts`, `features/chat-reading.test.tsx`.
+
+## Addendum (2026-12-24): the app opens on its sky, and a pull brings the right hand
+
+The app opened on a game of hide and seek that took 1.7 s of its own before the home could be touched, over a page with
+nothing in common with it. Conversas' sky was one flat picture that a pull only stretched, under a circle of small
+faces. They are now one place: the sky the app opens on is the one that ends up behind the bar, and the agent on its
+cloud is the right hand.
+
+- **The sky is light, and it has depth** (`src/sky/pixel-sky.ts`). At rest it is a pale haze with two faint clouds, so
+  what stands over it leads. Its clouds are at three depths, which a pull and the scroll leave behind one another, and
+  more of them, over deeper tones, come from above the screen as the page is pulled. Under the list it folds to the bar,
+  where clouds go up far slower than the rows and melt with them.
+- **It costs the list nothing.** Each drawing is made once, a texel a cell, and the GPU draws it large
+  (`PixelPictureView` in `modules/app-perf`): a whole screen of sky keeps about 100 KB. The finger moves them as
+  transforms, and the clouds go by on a clock of the module's own, about ten steps a second. Nothing of it is a canvas,
+  which Android takes away with every tab one leaves.
+- **Opening** (`src/features/launch`) starts on the launch image to the pixel, which goes with no fade. The sky opens
+  cell by cell out of the agent and a cloud comes up under its feet, both by the system's own animations, since
+  JavaScript is busy with the first screen then. That first frame comes alone, with nothing but the first screen's read
+  asked for: the app's own screens, drawn with it, held the launch image still for 0.4 s more. Once the app is ready that sky folds up into the home's, each cloud
+  landing on the one it becomes, the page comes up after it, and the agent leaps into the right hand's field, taking its
+  look on the way.
+- **It keeps nobody waiting.** The least it takes is 0.42 s and 0.69 s to leave, and a touch reaches the home as soon as
+  it starts to. It waits 1.2 s at most for a home not drawn yet. Over any other screen (a conversation a notification
+  opened, signing in) the sky lifts off whole. Past 2.5 s one line says why it is still there, and with a server that
+  doesn't answer the sky goes up to make room for the reason and its button, which stay through every new try until the
+  app can open. The notice on Conversas does the same.
+- **Its way out is seen.** By the wall clock an iPhone spent all of it inside the one frame that puts the home on the
+  screen. It has a clock of its own on the UI thread (`foldTick`), which starts once two frames in a row came on time,
+  200 ms later at most, and which a long frame holds.
+- **A pull brings the right hand** (`src/features/chats/PullAgent.tsx`). It comes up from behind a cloud with its eyes
+  on the finger, is off in the wind for as long as the news take, the sky rushing by, and lands glad only when they
+  came. Its faces are thirteen stills drawn once, at free moments after the launch, and what moves is on the UI thread.
+  The other places keep the circle of faces.
+- **That pull is ours on both systems** (`src/ui/PullDown.tsx`). Android's own brings a disc down over a list that stays
+  where it is, with nothing behind it. The iPhone's, on a page that makes room for its bar by itself, asked for the news
+  only some 216 points down: an ordinary pull showed the agent and refreshed nothing. Both now take at 70 points, under
+  the finger on the iPhone and on letting go on Android, as each system's lists do, and the page waits 82 down.
+- **Reduced motion**: the launch image fades, the sky and the clouds stand still, and so does the agent.
+
+Web: its first load already has a sky of its own (`BootSplash`), and the browser is what reloads a page there.
+
+Code: `src/features/launch/{LaunchSplash.tsx,Opening.tsx,logic.ts,fold.ts}`, `src/sky/{pixel-sky.ts,PixelSky.tsx}`,
+`src/features/chats/{HomeSky.tsx,PullAgent.tsx,pull-agent.ts}`,
+`src/ui/{PullDown.tsx,pull-down.ts,pull-stage.ts,list-events.ts,LargeTitleScreen.tsx}`, `modules/app-perf`; tests
+`apps/mobile/test/pixel-sky.test.ts`, `pull-down.test.tsx`, `features/{launch,pull-agent,pull}.test.ts`,
+`features/launch-splash.test.tsx`.

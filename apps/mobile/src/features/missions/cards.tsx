@@ -15,7 +15,7 @@ import {
 import { plainInline } from "@agenteschat/client/lib/markdown";
 import { lastLines } from "@agenteschat/client/lib/missions";
 import { useTranslation } from "react-i18next";
-import { Pressable, Text as RNText, StyleSheet, View } from "react-native";
+import { Text as RNText, StyleSheet, View } from "react-native";
 import {
   Button,
   CHROME_MAX_SCALE,
@@ -26,6 +26,7 @@ import {
   LineIcon,
   MESSAGE_CARD_X,
   PlanTrack,
+  Pressable,
   Text,
   useTheme,
   useToast,

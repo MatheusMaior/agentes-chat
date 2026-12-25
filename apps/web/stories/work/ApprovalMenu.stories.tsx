@@ -37,14 +37,14 @@ const state = (s: FakeState) => {
   return s;
 };
 
-/** The ⋯ beside the open request's Refuse and Approve. */
+/** The open item's one ⋯: its request's entries, then the item's. */
 const openMore = async () => {
   const more = await waitFor(
     () => {
       // The inbox can show its summary first, then replace the whole reading pane with the linked approval.
-      const actions = document.querySelector<HTMLElement>(".ib-read .rqp__acts");
-      if (!actions) throw new Error("no request actions yet");
-      return within(actions).getByRole("button", { name: "More options" });
+      const top = document.querySelector<HTMLElement>(".ib-read:has(.rqp__acts) .ib-read__top");
+      if (!top) throw new Error("no request yet");
+      return within(top).getByRole("button", { name: "More options" });
     },
     { timeout: 5000 },
   );

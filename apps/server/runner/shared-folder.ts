@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { ALL_AGENTS, type RunnerAccess } from "@agenteschat/adapters/machine-protocol";
+import { readStoredConfig } from "./config";
+import { agentId8 } from "./paths";
 import { type RunCommand, runSync } from "./service";
 
 /**
@@ -34,17 +36,46 @@ export interface SharedSpec {
   group?: string;
 }
 
-/** On the server's own computer, each organization's runner's group: this and its `id8`. */
+export interface SystemShared extends Required<SharedSpec> {
+  old?: Required<SharedSpec>;
+}
+
+/** On the server's own computer, each organization's runner's group: this and its id. */
 const ORG_SHARED_GROUP = "agentes-sh-";
 
-/** System mode's folder and group; `id8` on the server's own computer (one per organization's runner). */
-export const systemShared = (id8?: string): Required<SharedSpec> =>
-  id8
-    ? { path: `${SHARED_ROOT}/shared-${id8}`, group: `${ORG_SHARED_GROUP}${id8}` }
+/** System mode's folder and group; `id` on the server's own computer (one per organization's runner: `orgShared`). */
+export const systemShared = (id?: string): Required<SharedSpec> =>
+  id
+    ? { path: `${SHARED_ROOT}/shared-${id}`, group: `${ORG_SHARED_GROUP}${id}` }
     : { path: SHARED_DIR, group: SHARED_GROUP };
 
-/** Whether a group is one organization's runner's on the server's own computer (`systemShared` with an `id8`). */
+/** Whether a group is one organization's runner's on the server's own computer (`systemShared` with an `id`). */
 export const isOrgSharedGroup = (name: string) => name.startsWith(ORG_SHARED_GROUP);
+
+/** What names an organization's home on the server's own computer, as `host.ts` reads them. */
+const ORG_HOME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * No other organization's runner here has `machineId`'s first 8. An organization's home that can't be read counts as
+ * one that might; a folder that is no organization's (a backup, `lost+found`) says nothing.
+ */
+function onlyOneWithId8(home: string, machineId: string): boolean {
+  const orgs = path.dirname(home);
+  try {
+    return readdirSync(orgs)
+      .filter((name) => ORG_HOME.test(name) && name !== path.basename(home))
+      .every((name) => agentId8(readStoredConfig(path.join(orgs, name))?.machineId) !== agentId8(machineId));
+  } catch {
+    return false;
+  }
+}
+
+export function orgShared(home: string, machineId: string, exists: (p: string) => boolean = existsSync): SystemShared {
+  const old = systemShared(agentId8(machineId));
+  const own = systemShared(machineId.slice(-12));
+  if (!exists(own.path) && exists(old.path) && onlyOneWithId8(home, machineId)) return old;
+  return { ...own, old };
+}
 
 const ACL = "g:%g:rwx,d:g:%g:rwX,d:m::rwX,d:o::-";
 
@@ -165,16 +196,29 @@ export function ensureSingleShared(workspaceReal: string): string {
   return dir;
 }
 
+export const UNLINK_OLD = 'if [ "$(readlink -- "$1")" = "$2" ]; then rm -- "$1"; fi';
+
 /**
  * An agent's user joins the shared folder (system mode, at its first request after the runner starts): the group,
  * for its next processes, and the link in its home, made as the agent itself (root never writes where the agent
- * may have put a link). A home that already has something by that name keeps it. Errors are the caller's to log.
+ * may have put a link). A home that already has something by that name keeps it, unless it is the link to the folder
+ * this runner had before (`old`), whose group the user leaves. Errors are the caller's to log.
  */
-export function joinShared(user: string, home: string, spec: Required<SharedSpec>, run: RunCommand = runSync) {
+export function joinShared(user: string, home: string, spec: SystemShared, run: RunCommand = runSync) {
   const problems: string[] = [];
+  const link = path.join(home, SHARED_LINK);
+  if (spec.old) {
+    const groups = run("id", ["-nG", user]);
+    if (groups.code !== 0) problems.push(`id failed (${groups.code}): ${groups.output.slice(0, 200)}`);
+    if (groups.output.split(/\s+/).includes(spec.old.group)) {
+      const left = run("gpasswd", ["-d", user, spec.old.group]);
+      if (left.code !== 0) problems.push(`gpasswd failed (${left.code}): ${left.output.slice(0, 200)}`);
+    }
+    run("/usr/sbin/runuser", ["-u", user, "--", "sh", "-c", UNLINK_OLD, "sh", link, spec.old.path]);
+  }
   const g = run("usermod", ["-aG", spec.group, user]);
   if (g.code !== 0) problems.push(`usermod failed (${g.code}): ${g.output.slice(0, 200)}`);
-  run("/usr/sbin/runuser", ["-u", user, "--", "ln", "-s", spec.path, path.join(home, SHARED_LINK)]);
+  run("/usr/sbin/runuser", ["-u", user, "--", "ln", "-s", spec.path, link]);
   return problems;
 }
 

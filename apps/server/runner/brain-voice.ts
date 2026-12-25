@@ -402,6 +402,8 @@ interface Seat {
   last: Promise<unknown>;
   lastUsed: number;
   idle?: ReturnType<typeof setTimeout>;
+  /** `VoiceTurn.yields`, as last asked. */
+  yields?: boolean;
   /** Its agent left the call: what still waits here opens nothing, unless it is an answer or its coming back. */
   ended?: boolean;
 }
@@ -422,6 +424,7 @@ export type VoiceBrainsOptions = Pick<
   "root" | "claudeCommand" | "accounts" | "spawn" | "idleMs" | "deltaMs" | "log"
 >;
 
+const noRoom = () => new RunnerError("no_slot", "This agent already speaks in as many calls as it can at once");
 const alive = (t: Talker | null): t is Talker => t !== null && !t.proc.exited;
 
 export class VoiceBrains implements RouteHolder {
@@ -456,6 +459,7 @@ export class VoiceBrains implements RouteHolder {
     const seat = this.seat(req, ctx);
     return this.queue(seat, async () => {
       seat.ended = false;
+      seat.yields = voice.yields === true;
       const before = seat.cur;
       const final = await this.speak(seat, voice, req, ctx);
       // Behind this answer, so the one after it finds a process open: this one is worn, or didn't stop when asked.
@@ -519,7 +523,8 @@ export class VoiceBrains implements RouteHolder {
         return { ...final, timings: { warm, ...(firstEventMs !== undefined ? { firstEventMs } : {}) } };
       }
       // Dead before a word: a new process answers, once. After one, people heard the start of an answer that is over.
-      if (out.spoke || again) return endedError(talker.proc, { secrets: { env: {}, redact: launch.redact, hold: 0 } });
+      if (this.seats.get(seat.key) === seat && (out.spoke || again))
+        return endedError(talker.proc, { secrets: { env: {}, redact: launch.redact, hold: 0 } });
       talker = this.open(seat, launch.sig);
       prompt = talker && voicePrompt(talker, voice);
     }
@@ -588,6 +593,7 @@ export class VoiceBrains implements RouteHolder {
         this.shut(seat);
         return none;
       }
+      seat.yields = voice.yields === true;
       const launch = await this.launch(voice.system, req, ctx);
       if ("type" in launch) return none;
       if (this.open(seat, launch.sig)) return { open: true, started: false };
@@ -671,13 +677,16 @@ export class VoiceBrains implements RouteHolder {
     return n;
   }
 
-  /** Room for one more process of the agent's: the call that spoke least recently gives its own up. */
+  /**
+   * Room for one more process of the agent's: one that `yields`, in the middle of a decision too, else the call that spoke
+   * least recently, gives its own up.
+   */
   private makeRoom(seat: Seat) {
     while (this.count(seat.agentId) >= VOICE_MAX_PROCESSES) {
-      let idle: Seat | undefined;
-      for (const s of this.seats.values())
-        if (s.agentId === seat.agentId && s.queued === 0 && (!idle || s.lastUsed < idle.lastUsed)) idle = s;
-      if (!idle) throw new RunnerError("no_slot", "This agent already speaks in as many calls as it can at once");
+      const [idle] = [...this.seats.values()]
+        .filter((s) => s !== seat && s.agentId === seat.agentId && (s.queued === 0 || s.yields) && !seat.yields)
+        .sort((a, b) => Number(b.yields ?? false) - Number(a.yields ?? false) || a.lastUsed - b.lastUsed);
+      if (!idle) throw noRoom();
       this.leave(idle);
     }
   }
@@ -720,6 +729,8 @@ export class VoiceBrains implements RouteHolder {
       writeFileSync(systemFile, voiceSystem(launch), { mode });
       writeFileSync(settingsFile, JSON.stringify(settings), { mode });
       if (this.closed) throw new RunnerError("dropped", "The runner is stopping.");
+      // It gave its place up (`makeRoom`) with work still waiting: nobody would find what opens here to close it.
+      if (this.seats.get(seat.key) !== seat) throw noRoom();
       const proc = new ClaudeProcess(
         launched?.command ?? this.o.claudeCommand ?? ["claude"],
         claudeBrainArgs({

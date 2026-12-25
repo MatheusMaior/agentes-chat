@@ -52,7 +52,9 @@ export function ComputerSignInPage() {
           <Text variant="callout" tone="danger" accessibilityLiveRegion="polite">
             {limited ?? t("openOnPhone.failed")}
           </Text>
-          {!limited && <Button variant="secondary" label={t("common.retry")} onPress={() => void code.refetch()} />}
+          {!limited && (
+            <Button variant="secondary" centered label={t("common.retry")} onPress={() => void code.refetch()} />
+          )}
         </View>
       ) : !data ? (
         <View style={styles.box}>

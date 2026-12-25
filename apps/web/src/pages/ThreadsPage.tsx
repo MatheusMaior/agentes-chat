@@ -180,7 +180,7 @@ export function ThreadsPage({ initialTab, initialChannel }: { initialTab?: Threa
       <div className="threads__main ac-bulkbar-room">
         <PageHeader
           title={missions ? t("missions.title") : t("threads.title")}
-          meta={missions ? t("missions.subtitle") : t("threads.subtitle")}
+          meta={missions ? t("missions.subtitle") : undefined}
           actions={
             (markAll || newMissionButton) && (
               <>

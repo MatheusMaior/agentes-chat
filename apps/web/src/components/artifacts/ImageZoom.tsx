@@ -33,7 +33,9 @@ import {
 import { useTranslation } from "react-i18next";
 import { type Mark, markOf } from "@/components/live/media/marks";
 import { useMatchMedia } from "@/hooks/useMatchMedia";
+import { canCopyImage, contextMenuHandler, copyImage, drawnPng } from "@/lib/context-menu";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
+import { useToast } from "@/lib/toast";
 
 const HOVER = "(hover: hover) and (pointer: fine)";
 /** A second click this soon after a click zoomed in is a double-click: it keeps the zoom instead of fitting back. */
@@ -84,6 +86,7 @@ export function ImageZoom({
   tools?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
+  const toast = useToast();
   const hintId = useId();
   const stageRef = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<Size | null>(null);
@@ -376,6 +379,19 @@ export function ImageZoom({
     setLensOn(!lensOn);
   };
 
+  // The browser's own menu on a picture copies it; the desktop app has none (`keepsSystemMenu`).
+  const onContextMenu = contextMenuHandler(() => {
+    const picture = imgRef.current;
+    if (!img || !picture || !canCopyImage()) return [];
+    const copy = () =>
+      copyImage(
+        drawnPng(picture, img.w, img.h),
+        () => toast.show(t("contextMenu.imageCopied")),
+        () => toast.show(t("contextMenu.copyImageFailed"), "error"),
+      );
+    return [{ kind: "item", id: "copy-image", label: t("contextMenu.copyImage"), icon: "image", run: copy }];
+  });
+
   const box = view && img ? { x: view.x, y: view.y, w: img.w * view.scale, h: img.h * view.scale } : null;
   const inBox =
     box &&
@@ -413,6 +429,7 @@ export function ImageZoom({
         onPointerUp={onPointerEnd}
         onPointerCancel={onPointerEnd}
         onPointerLeave={() => setPointer(null)}
+        onContextMenu={onContextMenu}
       >
         {src && (
           <img

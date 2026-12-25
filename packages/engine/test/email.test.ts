@@ -26,6 +26,7 @@ import {
   RIGHT_HAND_DEFAULTS,
   renderEmail,
   sendQueuedEmail,
+  setNoticePref,
 } from "../src";
 import { BREAK } from "../src/email/inert";
 import { ASSISTANT_LOOK } from "../src/email/layout";
@@ -153,6 +154,7 @@ describe("every email, in both languages", () => {
       email_change_link: true,
       email_changed: true,
       github_linked: true,
+      google_linked: true,
       surface_linked: true,
       surface_unlinked: true,
       surface_request: true,
@@ -214,9 +216,9 @@ describe("the look", () => {
     expect(html).toContain('<i style="mso-font-width:107%;mso-text-raise:187%" hidden>&emsp;</i>');
     expect(html).toContain('<i style="mso-font-width:107%" hidden>&emsp;&#8203;</i>');
     expect(html).toContain('<span style="mso-text-raise:93%;color:#fbfbfa">Approve</span>');
-    expect(html).toContain('<span style="mso-text-raise:93%">Deny</span>');
+    expect(html).toContain('<span style="mso-text-raise:93%">Refuse</span>');
     expect(html).not.toMatch(/<a [^>]*mso-line-height-rule:exactly/);
-    // Deny 16 px after the button, as the app spaces its actions, a quiet link in the text's ink, never an alarm's red.
+    // Refuse 16 px after the button, as the app spaces its actions, a quiet link in the text's ink, never an alarm's red.
     // Four spaces where the width is ignored.
     expect(html).toContain(
       '<span class="also-sp" style="display:inline-block;width:16px;font-size:15px;line-height:20px">&nbsp;&nbsp;&nbsp;&nbsp;</span><a class="ln also"',
@@ -469,7 +471,7 @@ describe("the look", () => {
   test("a closing line's last words move down together: no word alone on the last line, no e-mail split at its hyphen", () => {
     const code = EMAIL_SAMPLES["join_code.en"] as EmailTemplate;
     expect(renderEmail(code, art).html).toContain(
-      'ask, <span style="display:inline-block">ignore this email.</span></p>',
+      'you, <span style="display:inline-block">ignore this email.</span></p>',
     );
     expect(renderEmail({ ...code, locale: "pt-BR" }, art).html).toContain(
       'você, <span style="display:inline-block">ignore este e-mail.</span></p>',
@@ -488,7 +490,7 @@ describe("the look", () => {
   test("every text keeps its last two words together, in every email: none ends on a word alone", () => {
     const nobr = '<span style="display:inline-block">';
     const html = (id: string) => renderEmail(EMAIL_SAMPLES[id] as EmailTemplate, art).html;
-    expect(html("verify_email.pt-BR")).toContain(`pode ignorar ${nobr}este e-mail.</span></p>`);
+    expect(html("verify_email.pt-BR")).toContain(`ignore ${nobr}este e-mail.</span></p>`);
     expect(html("join_request.pt-BR")).toContain(`e pediu ${nobr}para entrar.</span></p>`);
     expect(html("join_code.en")).toContain(`Souza Bakery ${nobr}on agentes.chat.</span></p>`);
     // A name in bold moves down with its period, still bold.
@@ -516,7 +518,7 @@ describe("the look", () => {
       expect({ id, loose }).toEqual({ id, loose: [] });
     }
     expect(renderEmail(EMAIL_SAMPLES["verify_email.pt-BR"] as EmailTemplate, art).text).toContain(
-      "Se não foi você que se cadastrou, pode ignorar este e-mail.\n",
+      "Se não foi você, ignore este e-mail.\n",
     );
   });
 
@@ -550,25 +552,25 @@ describe("the computer ready email's button: its first step", () => {
   };
 
   test("connect the AI, give a first task, or create an agent first, from the workspace's URL of any job", () => {
-    expect(button(true, true)).toBe(`Connect your AI ${base.url}?connect=ai`);
+    expect(button(true, true)).toBe(`Connect an AI ${base.url}?connect=ai`);
     expect(button(false, true)).toBe(`Give a first task ${base.url}`);
     expect(button(true, false)).toBe(`Create an agent ${base.url}/agents/new`);
     expect(button(false, false)).toBe(`Create an agent ${base.url}/agents/new`);
-    expect(button(true, true, `${base.url}?connect=ai`)).toBe(`Connect your AI ${base.url}?connect=ai`);
-    expect(button(true, true, `${base.url}/`)).toBe(`Connect your AI ${base.url}?connect=ai`);
+    expect(button(true, true, `${base.url}?connect=ai`)).toBe(`Connect an AI ${base.url}?connect=ai`);
+    expect(button(true, true, `${base.url}/`)).toBe(`Connect an AI ${base.url}?connect=ai`);
   });
 
   test("the steps count only those shown, in both parts", () => {
     const steps = (t: Partial<typeof base>) => renderEmail({ ...base, ...t }, art).text;
     expect(steps({})).toContain(
-      "Next steps\n\n1. Connect your AI. Sign in with your Claude or ChatGPT plan, another AI's coding plan, or an API key. Your agents think with it.\n2. Give a first task.",
+      "Next steps\n\n1. Connect an AI. Sign in with your Claude or ChatGPT plan, another AI's coding plan, or an API key. Your agents think with it.\n2. Give a first task.",
     );
     expect(steps({ needsAi: false })).toContain("Next steps\n\n1. Give a first task.");
     expect(steps({ needsAi: false })).toContain("\n2. Watch them work.");
     expect(steps({ hasAgents: false })).toContain(
-      "\n1. Create an agent. It works on this computer from the start.\n2. Connect your AI.",
+      "\n1. Create an agent. It works on this computer from the start.\n2. Connect an AI.",
     );
-    expect(steps({ hasAgents: false, needsAi: false })).not.toContain("Connect your AI");
+    expect(steps({ hasAgents: false, needsAi: false })).not.toContain("Connect an AI");
     // Its size is the computer's page's to say: the email keeps to what to do next.
     expect(steps({})).not.toContain("CPUs");
     const html = renderEmail(base, art).html;
@@ -1091,6 +1093,12 @@ describe("outbox delivery", () => {
         template: { url: `https://x/org/${f.org.id}/approvals?open=${approval?.id}` },
       });
     }
+    // Turned off in this workspace: none, and turning it on again brings nothing back for that request.
+    await f.db.update(schema.approvals).set({ remindedAt: null });
+    await setNoticePref(f.db, f.org.id, f.owner.id, "waitingEmail", false);
+    expect(await queueApprovalDigests(f.db, "https://x", 4, later)).toBe(0);
+    await setNoticePref(f.db, f.org.id, f.owner.id, "waitingEmail", true);
+    expect(await queueApprovalDigests(f.db, "https://x", 4, later)).toBe(0);
   });
 
   test("invitation: what it gives, named, a list cut at five places; an owner's stays an owner's (ADR 0184)", () => {

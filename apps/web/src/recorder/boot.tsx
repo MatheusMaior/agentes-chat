@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { CallMediaContext, connectRoomMedia } from "@/calls/media";
 import { DEFAULT_LOCALE, loadI18n } from "@/i18n";
+import { oneAsk } from "@/lib/one-ask";
 import { recorderHandle } from "./handle";
 import { RecordingViewRoot, recorderApi, recorderQueryClient, seedRecorderSession } from "./RecordingView";
 
@@ -32,7 +33,6 @@ export async function showRecordingView(): Promise<never> {
   const queryClient = recorderQueryClient();
   const api = recorderApi(client);
   const view = createRoot(root);
-  let asking = false;
   // The people's and agents' names, faces and rooms go into the cache before the view draws them.
   const render = (s: RecorderSession) => {
     seedRecorderSession(queryClient, api, s);
@@ -46,17 +46,8 @@ export async function showRecordingView(): Promise<never> {
       </StrictMode>,
     );
   };
-  // Someone the directory doesn't know joined: their name and face, once per wave of newcomers.
-  function again() {
-    if (asking) return;
-    asking = true;
-    client
-      .session()
-      .then(render, () => {})
-      .finally(() => {
-        asking = false;
-      });
-  }
+  // Someone the directory doesn't know rings or joined: their name and face, once per wave of newcomers.
+  const again = oneAsk(() => client.session().then(render, () => {}));
   render(session);
   return new Promise<never>(() => {});
 }

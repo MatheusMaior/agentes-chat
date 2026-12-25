@@ -521,7 +521,7 @@ describe("Issue detail", () => {
     );
   });
 
-  test("at every width the fields are one strip under who made it, in the order Projeto, Coluna, Responsável, Prioridade, Prazo, Depois de, Quem vê", async () => {
+  test("at every width the fields are one strip under who made it, in the order Coluna, Responsável, Prioridade, Prazo; what is not set waits behind Adicionar", async () => {
     await go("issues/131");
     // No side column, however wide the window.
     expect(screen().queryByRole("complementary", { name: "Detalhes da tarefa" })).toBeNull();
@@ -532,14 +532,26 @@ describe("Issue detail", () => {
     expect(strip.previousElementSibling?.classList.contains("issue-details__head")).toBe(true);
     expect(strip.nextElementSibling?.querySelector('[role="tablist"]')).toBeTruthy();
     expect([...strip.querySelectorAll(".issue-prop")].map((p) => p.getAttribute("title"))).toEqual([
-      "Projeto",
       "Coluna",
       "Responsável",
       "Prioridade",
       "Prazo",
-      "Depois de uma tarefa",
-      "Quem vê",
     ]);
+    const add = within(strip).getByRole("button", { name: "Adicionar" });
+    await act(async () => fireEvent.keyDown(add, { key: "Enter" }));
+    await settle(2);
+    const menu = () => screen().getByRole("menu", { name: "Adicionar" });
+    expect(
+      within(menu())
+        .getAllByRole("menuitem")
+        .map((m) => m.textContent),
+    ).toEqual(["Projeto", "Depois de uma tarefa", "Quem vê"]);
+    // The field comes to the strip with its list already open.
+    await click(within(menu()).getByRole("menuitem", { name: "Depois de uma tarefa" }));
+    await settle(3);
+    expect(strip.querySelector('[aria-label="Depois de uma tarefa"]')).toBeTruthy();
+    expect(screen().getByRole("listbox", { name: "Depois de uma tarefa" })).toBeTruthy();
+    await act(async () => fireEvent.keyDown(document.activeElement as Element, { key: "Escape" }));
     // A face in Responsável, the stage's mark in Coluna, the priority's in Prioridade.
     expect(within(strip).getByRole("button", { name: "Responsável: João" }).querySelector(".ac-avatar")).toBeTruthy();
     expect(within(strip).getByRole("combobox", { name: "Coluna" }).querySelector(".ac-icon")).toBeTruthy();
@@ -848,10 +860,8 @@ describe("Issue detail", () => {
     };
     await go("issues/129", api);
     const lines = [...document.querySelectorAll(".issue-work__steps li")];
-    expect(lines.map((li) => li.children[1]?.textContent)).toEqual([
-      "Atualizou uma tarefa · #7",
-      "Atualizou uma tarefa",
-    ]);
+    // "Updated a task" on that very task says nothing: no line.
+    expect(lines.map((li) => li.children[1]?.textContent)).toEqual(["Atualizou uma tarefa · #7"]);
   });
 });
 
@@ -924,7 +934,7 @@ describe("Rotinas", () => {
     await click(screen().getByRole("button", { name: "Criar" }));
     const dialog = screen().getByRole("dialog", { name: "Nova rotina" });
     await settle(4);
-    expect(dialog.textContent).toContain("Toda segunda às 09:00");
+    expect((within(dialog).getByLabelText("Frequência") as HTMLInputElement).value).toBe("Toda segunda às 09:00");
     // The zone has its own select, so the person can change it.
     expect(within(dialog).getByRole("combobox", { name: "Fuso horário" }).textContent).toContain(
       "Horário de Brasília · UTC−3",
@@ -971,8 +981,8 @@ describe("Rotinas", () => {
     await settle(4);
     expect((within(dialog).getByLabelText("O que fazer") as HTMLTextAreaElement).value).toContain("Resuma a semana");
     expect((within(dialog).getByLabelText("Nome (opcional)") as HTMLInputElement).value).toBe("Fechamento da semana");
-    expect(dialog.textContent).toContain("Toda sexta às 17:00");
-    expect(within(dialog).getByRole("radio", { name: "Toda vez" }).getAttribute("aria-checked")).toBe("true");
+    expect((within(dialog).getByLabelText("Frequência") as HTMLInputElement).value).toBe("Toda sexta às 17:00");
+    expect(within(dialog).getByRole("combobox", { name: "Quando posta" }).textContent).toBe("Toda vez");
     expect(select.textContent).toContain("Fechamento da semana");
     await type(within(dialog).getByLabelText("Nome (opcional)"), "Sexta da equipe");
     await click(within(dialog).getByRole("button", { name: "Criar rotina" }));
@@ -989,7 +999,9 @@ describe("Rotinas", () => {
     await settle(4);
     await pick(within(dialog).getByRole("combobox", { name: "Começar de um modelo" }), /Vigiar erros novos/);
     expect(dialog.textContent).toContain("Precisa deste app: Sentry");
-    expect(dialog.textContent).toContain("A cada hora");
+    expect((within(dialog).getByLabelText("Frequência") as HTMLInputElement).value).toBe(
+      "A cada hora, a partir das 00:00",
+    );
     // The fake workspace has Sentry on neither list, so its page in the app store is one click away, over this page.
     const toStore = new URL(
       within(dialog).getByRole("link", { name: "Abrir a loja de apps" }).getAttribute("href") ?? "",
@@ -1002,16 +1014,18 @@ describe("Rotinas", () => {
     ]);
     await pick(within(dialog).getByRole("combobox", { name: "Começar de um modelo" }), /Resumo diário de um canal/);
     expect(dialog.textContent).not.toContain("Precisa deste app");
-    expect(dialog.textContent).toContain("De segunda a sexta, às 09:00");
+    expect((within(dialog).getByLabelText("Frequência") as HTMLInputElement).value).toBe(
+      "De segunda a sexta, às 09:00",
+    );
     await pick(within(dialog).getByRole("combobox", { name: "Começar de um modelo" }), /Organizar tarefas novas/);
     expect(within(dialog).getByRole("combobox", { name: "Quando" }).textContent).toContain(
       "Quando um evento acontecer",
     );
     expect(within(dialog).getByRole("combobox", { name: "Evento" }).textContent).toContain("Tarefa criada no agentes");
     // A mailbox is the email trigger's own: the workspace has none, so its note and its link say what to do.
-    await pick(within(dialog).getByRole("combobox", { name: "Começar de um modelo" }), /Preparar respostas de email/);
-    expect(within(dialog).getByRole("combobox", { name: "Quando" }).textContent).toContain("Quando chegar um email");
-    expect(dialog.textContent).toContain("Conecte uma caixa de email primeiro.");
+    await pick(within(dialog).getByRole("combobox", { name: "Começar de um modelo" }), /Preparar respostas de e-mail/);
+    expect(within(dialog).getByRole("combobox", { name: "Quando" }).textContent).toContain("Quando chegar um e-mail");
+    expect(dialog.textContent).toContain("Conecte uma caixa de e-mail primeiro.");
     expect(within(dialog).getByRole("button", { name: "Criar rotina" }).hasAttribute("disabled")).toBe(true);
   });
 

@@ -21,6 +21,7 @@ import {
   type,
   words,
 } from "../render";
+import { longWork } from "./fixtures";
 
 const { ChatScreen } = await import("../../src/features/chat/ChatScreen");
 const { RealtimeProvider } = await import("../../src/providers/realtime");
@@ -39,8 +40,11 @@ function watch(api: ApiClient) {
         };
   return asks;
 }
-/** How many times the conversation says an agent is thinking. */
-const thinking = () => words().split("thinking…").length - 1;
+/** How many times the conversation says an agent is thinking: a line on its way out no longer does. */
+const thinking = () =>
+  on()
+    .queryAllByText(/thinking…/i)
+    .filter((el) => ![...above(el)].some((at) => given.get(at)?.["aria-hidden"])).length;
 
 // First here: the phone keeps the session it read, and later sockets would find it read.
 test("the first socket waits for the session to be read, and carries it", async () => {
@@ -174,9 +178,11 @@ describe('an agent\'s "thinking…" under my message', () => {
     expect(thinking()).toBe(1);
     await say("hello there");
     expect(thinking()).toBe(1);
-    // That work over, nothing is left thinking about my message.
+    // That work over, nothing is left thinking about my message; a moment later not even its line, on its way out.
     await live(dm, ended(dm));
     expect(thinking()).toBe(0);
+    await pass(700);
+    expect(words()).not.toMatch(/thinking…/i);
 
     const later = withAda();
     const answer = hold(later.state);
@@ -275,7 +281,53 @@ test("an agent my message named that won't answer me: a line in my language, and
   expect(words()).not.toContain("As the server says it");
 });
 
-test("an agent at work: one line with its name, its step and the one stop; Send held stops it too", async () => {
+test("work in the background whose card is further up: the conversation still ends on who is at it", async () => {
+  const state = seedState();
+  const ada = { type: "agent", id: ADA_ID } as const;
+  const card = message({ id: "m-card", author: ada, body: "On it." });
+  card.longWork = longWork({ agentId: ADA_ID, channelId: ENG_ID, anchorMessageId: card.id });
+  state.messages.push(card);
+  await openChat({ state });
+  expect(on().queryByText("working…")).toBeNull();
+  state.messages.push(message({ body: "Thanks" }));
+  await openChat({ state });
+  expect(on().getByText("working…")).toBeTruthy();
+});
+
+test("kept from agents in this channel: said over the field when I send, then under my message, never twice", async () => {
+  const state = seedState();
+  const channel = state.channels.find((c) => c.id === ENG_ID);
+  if (channel) channel.can = { post: true, callAgents: false, manage: false };
+  await openChat({ state });
+  const mine = message({
+    author: { type: "person", id: "u-walter" },
+    body: "@ada look?",
+    mentionedAgentIds: [ADA_ID],
+  });
+  state.messages.push(mine);
+  await live(ENG_ID, { type: "message.created", channelId: ENG_ID, message: mine } as never);
+  await toMe({
+    type: "agent.unavailable",
+    agentId: ADA_ID,
+    channelId: ENG_ID,
+    threadId: null,
+    messageId: mine.id,
+    text: "As the server says it",
+    code: "channel.agents_denied",
+  } as never);
+  const said = () => words().split("You can't call agents in this channel").length - 1;
+  expect(said()).toBe(1);
+  const receipts = { seenBy: [], pickedBy: [], handled: [], blocked: [ADA_ID] };
+  state.messages.splice(-1, 1, { ...mine, receipts }, message({ body: "said meanwhile" }));
+  await moveTo({ app: "background" });
+  await moveTo({ app: "active" });
+  await connect(ENG_ID);
+  await pass(100);
+  expect(words()).toContain("said meanwhile");
+  expect(said()).toBe(1);
+});
+
+test("an agent at work: one line with its step and the one stop, its name where the bar doesn't say it; Send held stops it too", async () => {
   const state = seedState();
   const dm = seedDm(state, { type: "agent", id: ADA_ID });
   await openChat({ state, channelId: dm });
@@ -287,16 +339,21 @@ test("an agent at work: one line with its name, its step and the one stop; Send 
   await openChat({ state, channelId: dm });
   const stops = () => controls().filter((name) => name.startsWith("Stop"));
   expect(stops()).toEqual(["Stop · Ada"]);
-  // Short of room, the step gives way before the name, which keeps to one line and half of it.
-  const step = on().getByText("thinking…");
-  const line = [...above(step)].find((at) => at.textContent === "Adathinking…") as Element;
-  const name = on(line as HTMLElement).getByText("Ada");
-  expect([given.get(name)?.numberOfLines, styleOf(name).maxWidth]).toEqual([1, "50%"]);
-  expect(styleOf(name).flexShrink).toBeLessThan(styleOf(step.parentElement as Element).flexShrink);
+  expect(on().getByText("Thinking…")).toBeTruthy();
   await type(/^Message/, "this instead");
   expect(stops()).toEqual(["Stop · Ada"]);
   expect(hint()).toMatch(/hold/i);
   await press("Stop · Ada");
   await pass();
   expect(asked(state, "agents.cancelRun").map(([, run]) => run)).toEqual(["r-9"]);
+
+  state.activeRuns = { [ENG_ID]: [running(ENG_ID)] };
+  await openChat({ state });
+  // Short of room, the step gives way before the name, which keeps to one line and half of it.
+  const step = on().getByText("thinking…");
+  const line = [...above(step)].find((at) => at.textContent === "Adathinking…") as Element;
+  const name = on(line as HTMLElement).getByText("Ada");
+  expect([given.get(name)?.numberOfLines, styleOf(name).maxWidth]).toEqual([1, "50%"]);
+  const holder = [...above(step)].find((at) => styleOf(at).flexShrink !== undefined) as Element;
+  expect(styleOf(name).flexShrink).toBeLessThan(styleOf(holder).flexShrink);
 });

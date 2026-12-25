@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { AvatarBuilderDialog } from "@/components/AvatarBuilder";
 import { ProfilePhotoDialog } from "@/components/ProfilePhoto";
 import { useToast } from "@/lib/toast";
-import { Box, Photo, type ShellFace } from "./Shell";
+import { Box, Photo, type ShellFace, WayOut } from "./Shell";
 import { saveTeamPhoto } from "./team-photo";
 import "./celebrate-step.css";
 
@@ -143,16 +143,9 @@ export function TeamWelcome({
       title={title}
       lead={leadFor(t("onboarding.celebrate.you"))}
       wayOut={
-        <button
-          type="button"
-          className="onbx__back onbx__back--text"
-          onClick={download}
-          disabled={saving}
-          aria-busy={saving || undefined}
-        >
-          {saving ? <Spinner size={16} /> : <Icon name="download" size={16} />}
-          <span>{t(personal ? "onboarding.celebrate.downloadPersonal" : "onboarding.celebrate.download")}</span>
-        </button>
+        <WayOut icon="download" loading={saving} onClick={download}>
+          {t(personal ? "onboarding.celebrate.downloadPersonal" : "onboarding.celebrate.download")}
+        </WayOut>
       }
       acts={
         <Button variant="primary" kbd={["↵"]} data-enter="" loading={leaving} disabled={leaving} onClick={onNext}>

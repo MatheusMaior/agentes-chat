@@ -6,6 +6,7 @@ import {
   arrivesNow,
   bandAim,
   clampedOpeningEnd,
+  isFling,
   lastSeenKey,
   type Place,
   placeCorrection,
@@ -42,6 +43,14 @@ describe("a short conversation above the composer", () => {
   });
 });
 
+test("only a glide that starts as the finger leaves is the person's scroll", () => {
+  // Android tells of a glide the app starts as it tells of a fling: with no finger just gone, it is nobody's.
+  expect(isFling(1000, 1000)).toBe(true);
+  expect(isFling(1016, 1000)).toBe(true);
+  expect(isFling(1600, 1000)).toBe(false);
+  expect(isFling(1000, Number.NEGATIVE_INFINITY)).toBe(false);
+});
+
 describe("reading arrivals", () => {
   const m = message({ id: "1", body: "oi @ada" });
   const row = { key: "1", kind: "message" as const, grouped: false, message: m };
@@ -61,6 +70,7 @@ describe("reading arrivals", () => {
     const read = scrollRowReader("u3", "luna");
     expect(read(row)).toMatchObject({ mine: false, mentionsMe: false });
     expect(read({ ...row, message: { ...m, meta: { mediaAfter: "reply" } } }).silent).toBe(true);
+    expect(read({ ...row, message: { ...m, meta: { bodyCode: "call_missed" } } }).silent).toBe(true);
     expect(read({ ...row, message: { ...m, meta: { mentionsEveryone: true } } }).mentionsMe).toBe(true);
     expect(read({ key: "divider", kind: "unseen" })).toEqual({ key: "divider", kind: "other" });
   });

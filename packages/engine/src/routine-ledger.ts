@@ -97,6 +97,26 @@ export const OUTSIDE_RUN_ERRORS: ReadonlySet<string> = new Set([
   "run.interrupted",
 ]);
 
+/** Run errors (`runErrorDetail`'s codes) that stay until a person does something: a key, a plan, a model, a budget. */
+export const PERSON_RUN_ERRORS: ReadonlySet<string> = new Set([
+  "run.no_ai",
+  "run.missing_credential",
+  "run.credential_revoked",
+  "run.credential_unreadable",
+  "run.credential_wrong_provider",
+  "run.provider_account",
+  "run.provider_no_credit",
+  "run.provider_invalid_key",
+  "run.provider_no_access",
+  "run.provider_plan_no_access",
+  "run.provider_model_unavailable",
+  "run.model_unlisted",
+  "run.account_missing",
+  "run.plan_not_shared",
+  "run.budget_exceeded",
+  "run.person_limit",
+]);
+
 /**
  * Whether a failed routine run failed for a cause outside the routine: it never started (`lost`), or its agent run's
  * stored error is one of `OUTSIDE_RUN_ERRORS`. The routine run's own code is too coarse to tell (`provider_error` is

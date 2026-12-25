@@ -28,7 +28,6 @@ import {
   DialogFooter,
   DialogSearchList,
   Locked,
-  SettingNote,
   SettingRow,
   Switch,
 } from "@agenteschat/ui";
@@ -36,7 +35,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { LoadingLine } from "@/components/Loading";
+import { ErrorState, LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
@@ -207,7 +206,7 @@ export function UseOnAgentsDialog({
             {fields}
             {autonomyRow}
             {preview.isError ? (
-              <SettingNote icon="alert">{t("agentPage.work.failed")}</SettingNote>
+              <ErrorState error={preview.error} onRetry={() => void preview.refetch()} />
             ) : (
               stays.length > 0 && (
                 <ul className="aa-stays" aria-label={t("agentsBulk.stays")} aria-busy={stale || undefined}>
@@ -276,7 +275,9 @@ export function UseOnAgentsDialog({
             <LoadingLine width={220} />
           </div>
         ) : preview.isError ? (
-          <p className="ac-dialog__empty">{t("agentPage.work.failed")}</p>
+          <div className="ac-dialog__body">
+            <ErrorState error={preview.error} onRetry={() => void preview.refetch()} />
+          </div>
         ) : (
           <DialogSearchList
             query={q}

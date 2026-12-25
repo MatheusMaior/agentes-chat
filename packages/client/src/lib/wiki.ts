@@ -418,6 +418,17 @@ export function wikiAccessDraft(a: WikiAccess): WikiAccessDraft {
   };
 }
 
+const sameLevels = (a: Record<string, WikiLevel>, b: Record<string, WikiLevel>) =>
+  [...Object.keys(a), ...Object.keys(b)].every((id) => (a[id] ?? "none") === (b[id] ?? "none"));
+
+/** Whether two drafts give the same access: a row taken back to "none" is as one never added. */
+export const sameWikiAccess = (a: WikiAccessDraft, b: WikiAccessDraft) =>
+  a.people === b.people &&
+  a.agents === b.agents &&
+  sameLevels(a.roles, b.roles) &&
+  sameLevels(a.users, b.users) &&
+  sameLevels(a.agentRows, b.agentRows);
+
 const idsAt = (rows: Record<string, WikiLevel>, levels: WikiLevel[]) =>
   Object.keys(rows).filter((id) => levels.includes(rows[id] ?? "none"));
 

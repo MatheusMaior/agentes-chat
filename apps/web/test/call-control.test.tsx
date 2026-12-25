@@ -78,9 +78,9 @@ class ScreenSocket extends Emitter {
   close() {
     this.readyState = 3;
   }
-  drop(code: number) {
+  drop(code: number, reason = "") {
     this.readyState = 3;
-    this.emit("close", { code, reason: "" });
+    this.emit("close", { code, reason });
   }
 }
 
@@ -115,6 +115,7 @@ async function inCall({
   handoff,
   agent = ADA_ID,
   sharing = true,
+  refused = false,
 }: {
   desktop?: Partial<DesktopStatus>;
   by?: string | null;
@@ -122,6 +123,8 @@ async function inCall({
   handoff?: BrowserHandoff;
   agent?: string;
   sharing?: boolean;
+  /** The server refuses this person the agent's screen. */
+  refused?: boolean;
 } = {}) {
   const state = withRightHand(seedState());
   const eng = state.channels.find((c) => c.id === ENG_ID);
@@ -149,6 +152,7 @@ async function inCall({
   const fake = fakeBrowserOf.get(api);
   if (!fake) throw new Error("no fake browser");
   fake.desktops.set(agent, desktop);
+  if (refused) fake.forbidden.add(agent);
   if (handoff) fake.handoffs.set(handoff.id, handoff);
   const screens: ScreenSocket[] = [];
   const realtime = fakeSockets();
@@ -164,13 +168,13 @@ async function inCall({
   await connected();
   const socket = realtime.sockets.find((s) => s.url.includes("/api/ws")) ?? realtime.last();
   await act(async () => socket.open());
-  /** The call's row as the server sends it once control changed hands. */
-  const controlledBy = async (id: string | null) => {
+  /** The call's row as the server sends it once it changed for the agent. */
+  const changed = async (patch: { controlledBy?: string | null; screenOn?: boolean }) => {
     const call = state.voiceCalls?.live[0];
     if (!call) throw new Error("no call");
     const next = {
       ...call,
-      participants: call.participants.map((p) => (p.kind === "agent" ? { ...p, controlledBy: id } : p)),
+      participants: call.participants.map((p) => (p.kind === "agent" ? { ...p, ...patch } : p)),
     };
     state.voiceCalls?.live.splice(0, 1, next);
     await act(async () =>
@@ -182,6 +186,8 @@ async function inCall({
     );
     await settle(6);
   };
+  const controlledBy = (id: string | null) => changed({ controlledBy: id });
+  const shares = (screenOn: boolean) => changed({ screenOn });
   const points = async (at: object) => {
     await act(async () =>
       socket.push({
@@ -197,7 +203,7 @@ async function inCall({
       socket.push({ type: "event", scope: "user", event: { type: "agent.desktop.pointer", agentId: agent, pointer } }),
     );
   };
-  return { ...r, api, state, fake, screens, controlledBy, points, agentPoints };
+  return { ...r, api, state, fake, screens, controlledBy, shares, points, agentPoints };
 }
 
 const click = async (el: Element) => {
@@ -486,6 +492,54 @@ describe("control of an agent's computer in a call", () => {
     expect(tile().hasAttribute("data-sharing")).toBe(true);
     expect(offers("Assumir o controle")).toBe(false);
   });
+
+  test("a screen I see only through the call: asked again as the call says it is shared, watched with nothing to take, and the agent's face back at its end", async () => {
+    const THROUGH: Partial<DesktopStatus> = {
+      ...LIVE,
+      canControl: false,
+      controlRefusal: "not_allowed",
+      viaCall: true,
+    };
+    const t = await inCall({ refused: true });
+    // The app asked a moment before the share was written: the face, and no error.
+    expect(t.screens).toHaveLength(0);
+    expect(tile().hasAttribute("data-sharing")).toBe(false);
+    t.fake.forbidden.delete(ADA_ID);
+    t.fake.desktops.set(ADA_ID, THROUGH);
+    await t.shares(true);
+    await connected();
+    expect(t.screens.at(-1)?.url).toContain("preview=1&mode=watch");
+    expect(tile().hasAttribute("data-sharing")).toBe(true);
+    expect(tile().hasAttribute("data-main")).toBe(true);
+    expect(offers("Assumir o controle")).toBe(false);
+    await act(async () => void fireEvent.contextMenu(tile(), { clientX: 40, clientY: 60 }));
+    await settle(4);
+    expect(screen().queryByRole("menuitem", { name: "Assumir o controle" })).toBeNull();
+    await act(async () => void fireEvent.keyDown(document.body, { key: "Escape" }));
+    // The server closes it as the grant ends (here for the agent's confidential work): the face, with no error.
+    t.fake.desktops.set(ADA_ID, { ...THROUGH, available: false, reason: "busy_elsewhere", running: false });
+    await act(async () => t.screens.at(-1)?.drop(4403, "not_shown"));
+    await settle(8);
+    expect(tile().hasAttribute("data-sharing")).toBe(false);
+    expect(document.querySelector("[role=alert]")).toBeNull();
+  });
+
+  test("a screen as many watch as it takes: the agent's face, no error, and the tile tries again until there is a place", async () => {
+    const t = await inCall({ desktop: { ...LIVE, canControl: false, controlRefusal: "not_allowed", viaCall: true } });
+    expect(tile().hasAttribute("data-sharing")).toBe(true);
+    for (const reason of ["preview_yield", "too_many_streams"]) {
+      const opened = t.screens.length;
+      await act(async () => t.screens.at(-1)?.drop(4429, reason));
+      await settle(4);
+      expect(tile().hasAttribute("data-sharing")).toBe(false);
+      expect(tile().textContent).not.toContain("Abrindo a tela");
+      expect(document.querySelector("[role=alert]")).toBeNull();
+      await act(async () => new Promise((r) => setTimeout(r, 2300)));
+      expect(t.screens.length).toBe(opened + 1);
+    }
+    await connected();
+    expect(tile().hasAttribute("data-sharing")).toBe(true);
+  }, 15_000);
 
   test("a refusal says why, and the tile goes on watching", async () => {
     const t = await inCall();

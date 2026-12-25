@@ -8,16 +8,16 @@ import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { AuthShell } from "@/components/AuthLayout";
 import { DESKTOP_GITHUB_APP_STATE, DESKTOP_MAIL_STATE } from "@/lib/desktop";
-import { showNoticesIn } from "@/lib/return-notices";
+import { MEETING_GOOGLE, showNoticesIn } from "@/lib/return-notices";
 import { useToast } from "@/lib/toast";
 
 /**
  * In the app's window: a connector's sign-in that the browser handed back, finished with the window's session
  * (`POST …/connectors/oauth/complete`), then on to where it started with `?connected=…` (Conectores says it).
- * Refused at the provider or not finished: Conectores, with why. A mailbox's return (Composio) comes already
- * read by the server: Conectores with `?mail=connected|failed`, which opens "O que faz" for it. A GitHub App return
- * (installed, the server's app created) comes finished too: Conectores, saying how it went, with the app's state read
- * again.
+ * Refused at the provider or not finished: Conectores (Linked accounts for the meetings' Google account), with why. A
+ * mailbox's return (Composio) comes already read by the server: Conectores with `?mail=connected|failed`, which opens
+ * "O que faz" for it. A GitHub App return (installed, the server's app created) comes finished too: Conectores, saying
+ * how it went, with the app's state read again.
  */
 export function DesktopConnectorPage({
   org,
@@ -48,8 +48,9 @@ export function DesktopConnectorPage({
     // `reason`: why, as the callbacks say it (oauthReturnText), or the API's code (and what it names) when finishing
     // here failed.
     const fail = (reason: string, params?: Record<string, unknown>) => {
-      toast.show(oauthReturnText(t, reason, params), cancelledReturn(reason) ? "info" : "error");
-      go(org ? `/org/${encodeURIComponent(org)}/settings/connectors` : "/");
+      toast.show(oauthReturnText(t, reason, params), cancelledReturn(reason) ? "neutral" : "error");
+      const google = state === MEETING_GOOGLE || reason.startsWith("meeting_google.");
+      go(org ? `/org/${encodeURIComponent(org)}/settings/${google ? "links" : "connectors"}` : "/");
     };
     if (state === DESKTOP_MAIL_STATE) {
       if (org) {
@@ -78,8 +79,11 @@ export function DesktopConnectorPage({
       {
         onSuccess: (done) => {
           const to = safeRedirect(done.returnTo) ?? `/org/${encodeURIComponent(org)}/settings/connectors`;
-          const back = `connected=${encodeURIComponent(done.connector)}&outcome=${done.outcome}`;
-          go(`${to}${to.includes("?") ? "&" : "?"}${back}`);
+          const back = new URL(to, window.location.origin);
+          back.searchParams.set("connected", done.connector);
+          back.searchParams.set("outcome", done.outcome ?? "connected");
+          showNoticesIn(t, toast.show, back);
+          go(back.pathname + back.search + back.hash);
         },
         onError: (failed) =>
           fail(errorCode(failed) ?? "failed", failed instanceof ApiError ? failed.params : undefined),

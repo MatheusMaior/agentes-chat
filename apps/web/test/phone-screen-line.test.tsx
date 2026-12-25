@@ -33,7 +33,12 @@ const click = async (el: Element) => {
 
 /** A session panel whose calls the test reads. */
 function fakePanel() {
-  return { show: mock(() => {}), showPhone: mock((_phoneId: string) => {}), openMedia: mock((_ref: unknown) => {}) };
+  return {
+    show: mock(() => {}),
+    showPhone: mock((_phoneId: string) => {}),
+    openMedia: mock((_ref: unknown) => {}),
+    front: mock(() => {}),
+  };
 }
 
 type Call = Extract<LiveWork, { kind: "call" }>;

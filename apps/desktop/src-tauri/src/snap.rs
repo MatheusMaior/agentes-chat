@@ -59,6 +59,7 @@ pub fn attach(app: &AppHandle, parent: isize) {
                 match ask {
                     Ask::Pointer(pointer) => tell(&app, pointer),
                     Ask::Toggle => {
+                        crate::ring::taken(&app);
                         if let Some(window) = app.get_window(main_window::LABEL) {
                             let _ = title_bar::toggle_maximize(&window);
                         }

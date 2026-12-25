@@ -34,3 +34,9 @@ export function coverTransform(y: number, height: number, factor?: number): { tr
   // Scaling happens around the center: move up by half the growth so the bottom edge stays put.
   return { translateY: -pull / 2, scale };
 }
+
+/** Whether all of the cover has left by the top of the screen. */
+export function coverGone(y: number, height: number): boolean {
+  "worklet";
+  return height > 0 && y - coverTransform(y, height).translateY >= height;
+}

@@ -3,6 +3,7 @@ import {
   type ComponentRef,
   createContext,
   type ReactNode,
+  type RefObject,
   useCallback,
   useContext,
   useEffect,
@@ -10,186 +11,263 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated, {
   type AnimatedRef,
-  FadeIn,
-  FadeOut,
+  cubicBezier,
+  type SharedValue,
   useAnimatedReaction,
-  useScrollOffset,
+  useAnimatedStyle,
+  useSharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { Icon, Text, useReducedMotion } from "@/ui";
+import {
+  CHROME_MAX_SCALE,
+  FADE_IN,
+  Icon,
+  type ListSight,
+  motion,
+  PressScale,
+  TabFoot,
+  Text,
+  TOUCH,
+  useReducedMotion,
+} from "@/ui";
+import { SPACE, TOOL_H } from "@/ui/rhythm";
+import { OnGlass, Rises, useFieldGlass, useFieldSurface } from "@/ui/useFieldSurface";
+import { useLeaving } from "@/ui/useLeaving";
 import { useColors } from "../shared/hooks";
+import type { HomeLayout } from "./home-layout";
+import { goesTo, PAST, pastEdges, sightNow } from "./unread-hint";
 
-/** Conversas' rows with an unread or a mention mark, by key, and who to tell when one comes or goes. */
+type Edge = "above" | "below";
+type Spot = ComponentRef<typeof View>;
+/** The words over the list, which count what is unread in it: the hint at its foot waits for them to go. */
+export const WORDS = Symbol("words");
+/** What a box of Conversas is to the hint: an unread row, by its conversation's key, or those words. */
+export type Unread = string | typeof WORDS;
+
+/**
+ * Conversas' rows with an unread or a mention mark, by key, the words over them, and who to tell when one comes, goes
+ * or moves.
+ */
 interface UnreadRegistry {
   rows: Map<string, Spot>;
+  words: Spot | null;
   heard: Set<() => void>;
 }
 const Registry = createContext<UnreadRegistry | null>(null);
 
 export function UnreadRows({ children }: { children: ReactNode }) {
-  const [registry] = useState<UnreadRegistry>(() => ({ rows: new Map(), heard: new Set() }));
+  const [registry] = useState<UnreadRegistry>(() => ({ rows: new Map(), words: null, heard: new Set() }));
   return <Registry.Provider value={registry}>{children}</Registry.Provider>;
 }
 
-/** A row of the list, found by the hint while it carries an unread mark (`hasUnreadMark`). */
-export function UnreadSpot({ id, unread, children }: { id: string; unread: boolean; children: ReactNode }) {
+/**
+ * A box of the list for the hint to find: a row's while it carries an unread mark (`hasUnreadMark`), by its key, or the
+ * words' (`WORDS`). Null otherwise. `at`: its place in the list, so the hint looks again when it moves.
+ */
+export function useUnreadSpot(of: Unread | null, at: number): RefObject<Spot | null> {
   const registry = useContext(Registry);
   const ref = useRef<Spot>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a row that moved is told again, with nothing else new
   useEffect(() => {
     const view = ref.current;
-    if (!registry || !unread || !view) return;
-    registry.rows.set(id, view);
+    if (!registry || of === null || !view) return;
+    if (of === WORDS) registry.words = view;
+    else registry.rows.set(of, view);
     for (const tell of registry.heard) tell();
     return () => {
-      if (registry.rows.get(id) === view) registry.rows.delete(id);
+      if (of === WORDS) registry.words = null;
+      else if (registry.rows.get(of) === view) registry.rows.delete(of);
       for (const tell of registry.heard) tell();
     };
-  }, [registry, id, unread]);
-  return (
-    <View ref={ref} collapsable={false}>
-      {children}
-    </View>
-  );
+  }, [registry, of, at]);
+  return ref;
 }
 
-type Edge = "above" | "below";
-type Spot = ComponentRef<typeof View>;
-type RowAt = Span & { id: string };
-
-const placeOf = (view: Spot) =>
-  new Promise<{ top: number; height: number }>((done) =>
-    view.measureInWindow((_x, top, _w, height) => done({ top, height })),
-  );
-
 /**
- * "Não lidas ↓" over the list's foot while an unread conversation is wholly out of view below, "Não lidas ↑" under the
- * bar for one above, as the web's sidebar: a press scrolls the list to the closest one, a row's height in from the
- * edge; it opens nothing and counts nothing. `edges`: how much of the screen the bar and the tab bar cover.
+ * "Não lidas ↓" over the list's foot while an unread conversation is wholly out of sight below and the words that count
+ * them are gone (`WORDS`), "Não lidas ↑" under the bar for one above, as the web's sidebar: a press scrolls the
+ * list to the closest one, a row's height in from the edge; it opens nothing and counts nothing. The rows are placed
+ * when they change or the list's parts do (`parts`: in another order the same rows stand elsewhere, in as long a list),
+ * never while the list scrolls: then the UI thread only compares. `off`: a list of nothing but unread ones, which needs
+ * no telling.
  */
 export function UnreadHint({
   scroll,
-  edges,
+  sight,
+  parts,
+  off = false,
 }: {
   scroll: AnimatedRef<Animated.ScrollView>;
-  edges: { top: number; bottom: number };
+  sight: ListSight;
+  parts: HomeLayout;
+  off?: boolean;
 }) {
-  const { t } = useTranslation();
-  const c = useColors();
   const reduced = useReducedMotion();
   const registry = useContext(Registry);
-  const offset = useScrollOffset(scroll);
-  const box = useRef<Spot>(null);
-  const [shown, setShown] = useState({ above: false, below: false });
-  // One look at a time; asked again meanwhile, one more after it.
-  const asked = useRef(0);
-  const busy = useRef(false);
+  const lift = useContext(TabFoot)?.bar?.lift;
+  const { y, screen, content, top, bottom, lead } = sight;
+  const rows = useSharedValue<readonly Span[]>([]);
+  const words = useSharedValue<Span | null>(null);
+  const [past, setPast] = useState<number>(PAST.none);
 
-  const measure = useCallback(async () => {
-    const screen = box.current;
-    if (!registry || !screen) return null;
-    const at = await placeOf(screen);
-    const view = { top: at.top + edges.top, bottom: at.top + at.height - edges.bottom };
-    const placed = await Promise.all(
-      [...registry.rows].map(async ([id, row]): Promise<RowAt & { height: number }> => {
-        const p = await placeOf(row);
-        return { id, top: p.top, bottom: p.top + p.height, height: p.height };
-      }),
-    );
-    // A row a closed section folds away has no height.
-    const rows = placed.filter((r) => r.height > 0);
-    return { view, ...unreadOutOfView(rows, view) };
-  }, [registry, edges.top, edges.bottom]);
-
-  const check = useCallback(async () => {
-    asked.current++;
-    if (busy.current) return;
-    busy.current = true;
-    let seen = -1;
-    while (seen !== asked.current) {
-      seen = asked.current;
-      const found = await measure();
-      if (found) {
-        const above = found.above !== null;
-        const below = found.below !== null;
-        setShown((s) => (s.above === above && s.below === below ? s : { above, below }));
-      }
-    }
-    busy.current = false;
-  }, [measure]);
-
-  useEffect(() => {
-    if (!registry) return;
-    registry.heard.add(check);
-    void check();
-    return () => {
-      registry.heard.delete(check);
-    };
-  }, [registry, check]);
-  // Looked at again for every 16 points the list moves, not every frame.
-  useAnimatedReaction(
-    () => Math.round(offset.get() / 16),
-    (now, before) => {
-      if (now !== before) scheduleOnRN(check);
+  /** Where these stand now, in the points the list has gone (`y`). */
+  const place = useCallback(
+    (spots: Iterable<Spot>): Span[] => {
+      const inner = scroll.current?.getInnerViewRef();
+      if (!inner) return [];
+      const found: Span[] = [];
+      for (const spot of spots)
+        spot.measureLayout(inner, (_x, from, _width, height) => {
+          // A row a closed section folds away has no height.
+          if (height > 0) found.push({ top: from - lead, bottom: from - lead + height });
+        });
+      return found;
     },
+    [scroll, lead],
   );
 
-  const go = async (edge: Edge) => {
-    const found = await measure();
-    const row = found?.[edge];
-    if (!found || !row) return;
-    scroll.current?.scrollTo({ y: offset.get() + scrollToReveal(row, found.view), animated: !reduced });
+  // Many rows change at once: looked at together, once they all have.
+  const due = useRef(false);
+  const look = useCallback(() => {
+    if (due.current || !registry) return;
+    due.current = true;
+    queueMicrotask(() => {
+      due.current = false;
+      words.set((registry.words && place([registry.words])[0]) ?? null);
+      rows.set(place(registry.rows.values()));
+    });
+  }, [registry, place, rows, words]);
+  useEffect(() => {
+    if (!registry) return;
+    registry.heard.add(look);
+    return () => {
+      registry.heard.delete(look);
+    };
+  }, [registry, look]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the same rows stand elsewhere once the parts change places
+  useEffect(look, [look, parts]);
+  // Something over them opened or closed.
+  useAnimatedReaction(
+    () => content.get(),
+    (now, before) => {
+      if (now !== before) scheduleOnRN(look);
+    },
+    [look],
+  );
+  useAnimatedReaction(
+    () => pastEdges(rows.get(), words.get(), sightNow(y.get(), screen.get(), { top, bottom }, lift?.get() ?? 0)),
+    (now, before) => {
+      if (now !== before) scheduleOnRN(setPast, now);
+    },
+    [top, bottom, lift],
+  );
+
+  const go = (edge: Edge) => {
+    const from = y.get();
+    const now = sightNow(from, screen.get(), sight, lift?.get() ?? 0);
+    const row = unreadOutOfView(place(registry?.rows.values() ?? []), now)[edge];
+    if (!row) return;
+    const to = goesTo(from, scrollToReveal(row, now), screen.get(), content.get(), sight);
+    scroll.current?.scrollTo({ y: to, animated: !reduced });
   };
-  const hint = (edge: Edge) =>
-    shown[edge] ? (
-      <Animated.View
-        key={edge}
-        entering={reduced ? undefined : FadeIn.duration(150)}
-        exiting={reduced ? undefined : FadeOut.duration(150)}
-        style={[styles.place, edge === "below" ? { bottom: edges.bottom + GAP } : { top: edges.top + GAP }]}
-      >
-        <Pressable
-          onPress={() => void go(edge)}
-          accessibilityRole="button"
-          accessibilityLabel={t(edge === "below" ? "shell.unreadHintNext" : "shell.unreadHintPrevious")}
-          hitSlop={HIT}
-          style={styles.hint}
-        >
-          <Icon name={edge === "below" ? "down" : "up"} size={12} color={c.muted} />
-          <Text
-            variant="caption"
-            tone="muted"
-            style={[styles.words, { textShadowColor: c.bg }]}
-            maxFontSizeMultiplier={1.3}
-          >
-            {t("shell.unreadHint")}
-          </Text>
-        </Pressable>
-      </Animated.View>
-    ) : null;
+  const below = !off && (past & PAST.below) !== 0;
+  const above = !off && (past & PAST.above) !== 0;
   return (
-    <View ref={box} pointerEvents="box-none" style={StyleSheet.absoluteFill} collapsable={false}>
-      {hint("above")}
-      {hint("below")}
-    </View>
+    <>
+      <Hint edge="above" on={above} at={top} onPress={go} />
+      <Hint edge="below" on={below} at={bottom} lift={lift} onPress={go} />
+    </>
   );
 }
 
-/** Off the bar's and the tab bar's edge. */
-const GAP = 8;
-/** 24 tall: a finger's 44 around it. */
-const HIT = { top: 10, bottom: 10, left: 8, right: 8 };
+/** One edge's pill, in the middle, on the field's own surface; the one at the foot goes where the bar goes. */
+function Hint({
+  edge,
+  on,
+  at,
+  lift,
+  onPress,
+}: {
+  edge: Edge;
+  on: boolean;
+  at: number;
+  lift?: SharedValue<number> | undefined;
+  onPress: (edge: Edge) => void;
+}) {
+  const reduced = useReducedMotion();
+  const { shown, leaving } = useLeaving(on ? edge : null, reduced ? 0 : motion.fast);
+  const moved = useAnimatedStyle(() => ({ transform: [{ translateY: -(lift?.get() ?? 0) }] }), [lift]);
+  if (!shown) return null;
+  return (
+    <Animated.View
+      pointerEvents={leaving ? "none" : "box-none"}
+      style={[styles.place, edge === "below" ? { bottom: at + SPACE[2] } : { top: at + SPACE[2] }, moved]}
+    >
+      <Pill edge={edge} stays={!leaving} onPress={() => onPress(edge)} />
+    </Animated.View>
+  );
+}
+
+function Pill({ edge, stays, onPress }: { edge: Edge; stays: boolean; onPress: () => void }) {
+  const { t } = useTranslation();
+  const c = useColors();
+  const glass = useFieldGlass();
+  const { surface, back } = useFieldSurface(TOOL_H / 2, stays);
+  const words = (
+    <>
+      <Icon name={edge === "below" ? "down" : "up"} size={14} color={c.muted} />
+      <Text variant="footnote" style={styles.semibold} maxFontSizeMultiplier={CHROME_MAX_SCALE}>
+        {t("shell.unreadHint")}
+      </Text>
+    </>
+  );
+  return (
+    <Animated.View style={glass ? null : [LEAVE, { opacity: stays ? 1 : 0 }]}>
+      {/* The one at the top fades in where it stands: it would rise away from the list. */}
+      <Rises glass={glass} {...(edge === "above" ? { entering: FADE_IN, from: 0 } : {})}>
+        <PressScale
+          onPress={onPress}
+          haptic={false}
+          fill={false}
+          accessibilityRole="button"
+          accessibilityLabel={t(edge === "below" ? "shell.unreadHintNext" : "shell.unreadHintPrevious")}
+          hitSlop={(TOUCH - TOOL_H) / 2}
+          style={[styles.pill, surface]}
+          contentStyle={styles.main}
+        >
+          {back}
+          {glass ? (
+            <OnGlass on={stays} style={styles.line}>
+              {words}
+            </OnGlass>
+          ) : (
+            <View style={styles.line}>{words}</View>
+          )}
+        </PressScale>
+      </Rises>
+    </Animated.View>
+  );
+}
+
+const LEAVE = {
+  transitionProperty: "opacity" as const,
+  transitionDuration: motion.fast,
+  transitionTimingFunction: cubicBezier(0.23, 1, 0.32, 1),
+};
 
 const styles = StyleSheet.create({
   place: { position: "absolute", alignSelf: "center" },
-  hint: {
-    height: 24,
-    paddingHorizontal: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
+  pill: { height: TOOL_H, borderRadius: TOOL_H / 2, borderCurve: "continuous" },
+  main: {
+    height: TOOL_H,
+    borderRadius: TOOL_H / 2,
+    justifyContent: "center",
+    paddingLeft: SPACE[2],
+    paddingRight: SPACE[3],
   },
-  words: { fontWeight: "600", textShadowRadius: 6, textShadowOffset: { width: 0, height: 0 } },
+  line: { flexDirection: "row", alignItems: "center", gap: SPACE[1] },
+  semibold: { fontWeight: "600" },
 });

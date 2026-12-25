@@ -2,6 +2,20 @@ import { isIP } from "node:net";
 import { z } from "zod";
 import { parsePemKey, parseServiceAccount } from "./pem";
 
+/** The JSON key of a Google service account: its contents, or base64 of the file. */
+const ServiceAccountKey = z
+  .string()
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined) return value;
+    try {
+      return parseServiceAccount(value);
+    } catch (error) {
+      ctx.addIssue({ code: "custom", message: (error as Error).message });
+      return z.NEVER;
+    }
+  });
+
 /**
  * Every environment variable agentes.chat reads is declared here, exactly once.
  *
@@ -265,7 +279,7 @@ export const envVars = {
   OUTBOX_MAX_PER_WORKSPACE: {
     schema: z.coerce.number().int().min(1).optional(),
     description:
-      "At most this many jobs of one workspace at once in each lane (quick jobs, agents' runs, routines), across every process, while another workspace has jobs waiting or running in that lane: one workspace's burst can't take every slot before the others' jobs come in. A workspace alone in a lane takes every slot. Unset (default): a quarter of the lane's slots in each process, at least 2, growing with the slots.",
+      "At most this many jobs of one workspace at once in each lane (quick jobs, agents' runs, routines), across every process, while another workspace has jobs waiting or running in that lane: one workspace's burst can't take every slot before the others' jobs come in. A workspace alone in a lane takes every slot. Unset (default): a quarter of the lane's slots in each process, at least 2, growing with the slots; agents' runs may go past it into free slots, as long as each process keeps a quarter of them free for the other workspaces.",
     section: "Server",
   },
   SERVER_ROLE: {
@@ -756,6 +770,24 @@ export const envVars = {
     schema: z.coerce.number().int().min(100).max(60_000).default(1500),
     description:
       "How long a search waits for its query's vector before it goes on with words alone, in milliseconds. An agent's run searches its memory before it starts, so a run may start this much later. A model on a small CPU may need more.",
+    section: "Search",
+  },
+  EMBEDDINGS_FALLBACK_URL: {
+    schema: z.url().optional(),
+    description:
+      "With `EMBEDDINGS_PROVIDER=openai`, a second server of the same model, optional: a search's query goes to it when the first server fails or hasn't answered within half a second. Documents always get their vectors from the first. Cloudflare Workers AI: `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`. Check with `scripts/embeddings-compare.ts` that both give the same vectors before setting it.",
+    section: "Search",
+  },
+  EMBEDDINGS_FALLBACK_API_KEY: {
+    schema: z.string().optional(),
+    description: "The key the server at `EMBEDDINGS_FALLBACK_URL` asks for, sent as `Authorization: Bearer`.",
+    section: "Search",
+    secret: true,
+  },
+  EMBEDDINGS_FALLBACK_MODEL: {
+    schema: z.string().optional(),
+    description:
+      "What the server at `EMBEDDINGS_FALLBACK_URL` calls `EMBEDDING_MODEL`, when its name differs: `@cf/qwen/qwen3-embedding-0.6b` on Cloudflare Workers AI. Another model is refused at start, and search goes on with the first server alone.",
     section: "Search",
   },
   BRAVE_SEARCH_API_KEY: {
@@ -1273,6 +1305,17 @@ export const envVars = {
     section: "Email for agents",
     example: "7eeb9517-aed7-40d7-ad65-500be42ed147",
   },
+  AGENT_MAIL_OWN_DOMAIN_ORGS: {
+    schema: commaList(
+      (entry) => entry === "*" || z.uuid().safeParse(entry).success,
+      "must be workspace ids separated by commas, or *",
+      (entry) => entry.toLowerCase(),
+    ),
+    description:
+      "Which workspaces may put their agents' addresses on a domain of their own (`ada@example.com`): their ids, separated by commas, or `*` for every one. Unset (default): none. Each such domain is added to the MillionSend team of `AGENT_MAIL_API_KEY`, and counts toward what that team may have.",
+    section: "Email for agents",
+    example: "*",
+  },
   EMAIL_REPLY_TO: {
     schema: z.string().optional(),
     description: "Optional Reply-To address for transactional emails.",
@@ -1284,18 +1327,7 @@ export const envVars = {
     section: "Email",
   },
   FIREBASE_SERVICE_ACCOUNT: {
-    schema: z
-      .string()
-      .optional()
-      .transform((value, ctx) => {
-        if (value === undefined) return value;
-        try {
-          return parseServiceAccount(value);
-        } catch (error) {
-          ctx.addIssue({ code: "custom", message: (error as Error).message });
-          return z.NEVER;
-        }
-      }),
+    schema: ServiceAccountKey,
     description:
       "Android pushes straight to Firebase Cloud Messaging: the JSON key of a service account of the Firebase project the Android app is built with (Firebase console › Project settings › Service accounts), as the file's contents or base64 of the file. Only for a server that sends with its own Firebase project (`PUSH_SENDER`) or runs the push relay (`PUSH_RELAY_SERVE`); the app from the stores is reached through the relay.",
     section: "Push",
@@ -1623,7 +1655,7 @@ export const envVars = {
   VOICE_WHO_MODEL: {
     schema: z.enum(["reply", "router"]).optional(),
     description:
-      "Which model decides who answers each person's turn in a call (ADR 0298): `reply`, the calls' reply model (`VOICE_REPLY_*`, else the workspace's small model), or `router`, the router's fast judge. Each decision goes through the Model Gateway, recorded as router usage with the workspace and the agent. No answer in time means no agent answers that turn. Default: `reply`. `router` needs a calibrated router judge.",
+      "Which model decides who answers each person's turn in a call (ADR 0298), in the workspaces the voice service's `ownAiOrgs` leaves out: in the others the agents' own AI decides, never the server's. `reply`, the calls' reply model (`VOICE_REPLY_*`, else the workspace's small model), or `router`, the router's fast judge. Each decision goes through the Model Gateway, recorded as router usage with the workspace and the agent. No answer in time means no agent answers that turn. Default: `reply`. `router` needs a calibrated router judge.",
     section: "Chat",
     example: "reply",
   },
@@ -1638,20 +1670,26 @@ export const envVars = {
     example: "assistant@example.com",
   },
   MEETING_CALENDAR_KEY: {
-    schema: z
-      .string()
-      .optional()
-      .transform((value, ctx) => {
-        if (value === undefined) return value;
-        try {
-          return parseServiceAccount(value);
-        } catch (error) {
-          ctx.addIssue({ code: "custom", message: (error as Error).message });
-          return z.NEVER;
-        }
-      }),
+    schema: ServiceAccountKey,
     description:
       "The JSON key of a Google service account that may act as `MEETING_CALENDAR_ADDRESS` (domain-wide delegation, scope `https://www.googleapis.com/auth/calendar.events`), as the file's contents or base64 of the file. Only with `MEETING_CALENDAR_ADDRESS`.",
+    section: "Chat",
+    secret: true,
+  },
+  MEETING_GOOGLE_ADDRESS: {
+    schema: z
+      .email()
+      .transform((e) => e.toLowerCase())
+      .optional(),
+    description:
+      "The Google account the assistant is in Google Meet with (ADR 0298): as it, this server asks Google which Google account is behind each person of a meeting the assistant is in, and so recognises the members of the workspace there. Only on agentes.chat Cloud, the one that sends the assistant to outside meetings. Set together with `MEETING_GOOGLE_KEY`; needs `VOICE_SERVICE_URL`, and does nothing without `GOOGLE_CLIENT_ID`. Unset (default): nobody is recognised in a meeting.",
+    section: "Chat",
+    example: "assistant@example.com",
+  },
+  MEETING_GOOGLE_KEY: {
+    schema: ServiceAccountKey,
+    description:
+      "The JSON key of a Google service account that may act as `MEETING_GOOGLE_ADDRESS` (domain-wide delegation, scope `https://www.googleapis.com/auth/meetings.space.readonly`), as the file's contents or base64 of the file. Only with `MEETING_GOOGLE_ADDRESS`.",
     section: "Chat",
     secret: true,
   },

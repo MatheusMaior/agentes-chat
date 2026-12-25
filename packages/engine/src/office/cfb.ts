@@ -1,9 +1,9 @@
 import { officeUnreadable } from "./limits";
 
 /**
- * The Compound File Binary format (MS-CFB) that legacy Office files are stored in, read far enough to take one
- * stream out of the root storage (ADR 0198): a legacy workbook's `Workbook` stream, or the `EncryptedPackage` that
- * says an Office file is locked with a password. Every sector chain is followed at most once per sector, so a
+ * The Compound File Binary format (MS-CFB) that legacy Office files are stored in, read far enough to take the
+ * streams out of its root and of the storages in it (ADR 0198): a legacy workbook's `Workbook` stream, an Outlook
+ * message's properties, or the `EncryptedPackage` that says an Office file is locked with a password. Every sector chain is followed at most once per sector, so a
  * damaged or hostile file (chains that loop, sectors past the end, sizes past the file) is refused, never followed
  * forever.
  */
@@ -18,6 +18,9 @@ const STORAGE = 1;
 const STREAM = 2;
 const ROOT = 5;
 
+/** The names read of one storage, far more than any real one holds: many storages could share one endless list. */
+const STORAGE_NAMES_MAX = 10_000;
+
 interface DirEntry {
   name: string;
   type: number;
@@ -28,7 +31,7 @@ interface DirEntry {
   size: number;
 }
 
-/** A compound file's root-level streams, read on demand. */
+/** A compound file's streams, read on demand. */
 export class CompoundFile {
   private readonly view: DataView;
   private readonly sectorSize: number;
@@ -36,6 +39,7 @@ export class CompoundFile {
   private readonly miniCutoff: number;
   private readonly fat: Uint32Array;
   private readonly entries: DirEntry[];
+  private readonly children = new Map<DirEntry, Map<string, DirEntry>>();
   private miniFat: Uint32Array | null = null;
   private miniStream: Uint8Array | null = null;
 
@@ -153,34 +157,52 @@ export class CompoundFile {
     return out;
   }
 
-  /** The root storage's direct children (its tree of siblings, each visited once). */
-  private rootChildren(): DirEntry[] {
-    const out: DirEntry[] = [];
+  /** A storage's direct children by name in capitals, as the format compares names (its tree, each visited once). */
+  private childrenOf(storage: DirEntry | undefined): Map<string, DirEntry> {
+    if (!storage) return new Map();
+    const cached = this.children.get(storage);
+    if (cached) return cached;
+    const out = new Map<string, DirEntry>();
     const seen = new Set<number>();
-    const stack = [this.entries[0]?.child ?? NO_STREAM];
-    while (stack.length > 0) {
+    const stack = [storage.child];
+    while (stack.length > 0 && seen.size < STORAGE_NAMES_MAX) {
       const id = stack.pop() as number;
       if (id === NO_STREAM || id >= this.entries.length || seen.has(id)) continue;
       seen.add(id);
       const entry = this.entries[id] as DirEntry;
-      out.push(entry);
+      const name = entry.name.toUpperCase();
+      if ((entry.type === STREAM || entry.type === STORAGE) && !out.has(name)) out.set(name, entry);
       stack.push(entry.left, entry.right);
     }
+    this.children.set(storage, out);
     return out;
   }
 
-  /** Whether the root holds a stream or storage of this name (any case, as the format compares names). */
-  has(name: string): boolean {
-    const wanted = name.toUpperCase();
-    return this.rootChildren().some(
-      (e) => (e.type === STREAM || e.type === STORAGE) && e.name.toUpperCase() === wanted,
-    );
+  /** The names in the root, in capitals. */
+  names(): string[] {
+    return [...this.childrenOf(this.entries[0]).keys()];
   }
 
-  /** A root-level stream's bytes, or null when there is none of that name. */
-  stream(name: string): Uint8Array | null {
-    const wanted = name.toUpperCase();
-    const entry = this.rootChildren().find((e) => e.type === STREAM && e.name.toUpperCase() === wanted);
+  /** Whether the root holds a stream or storage of this name (any case). */
+  has(name: string): boolean {
+    return this.childrenOf(this.entries[0]).has(name.toUpperCase());
+  }
+
+  private streamEntry(name: string, storage?: string): DirEntry | null {
+    const root = this.childrenOf(this.entries[0]);
+    const within = storage === undefined ? root : this.childrenOf(root.get(storage.toUpperCase()));
+    const entry = within.get(name.toUpperCase());
+    return entry?.type === STREAM ? entry : null;
+  }
+
+  /** A stream's size, unread; null when there is none of that name. */
+  sizeOf(name: string, storage?: string): number | null {
+    return this.streamEntry(name, storage)?.size ?? null;
+  }
+
+  /** The bytes of a stream in the root, or in one of the root's storages; null when there is none of that name. */
+  stream(name: string, storage?: string): Uint8Array | null {
+    const entry = this.streamEntry(name, storage);
     if (!entry) return null;
     if (entry.size > this.bytes.byteLength) throw officeUnreadable("it is damaged");
     if (entry.size < this.miniCutoff) return this.readMini(entry.start, entry.size);

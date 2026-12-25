@@ -11,6 +11,8 @@
     "./runner-control": "./src/runner-control.ts",
     "./proxy-dial": "./src/proxy-dial.ts",
     "./command-policy": "./src/command-policy.ts",
+    "./call-time": "./src/call-time.ts",
+    "./argument-limit": "./src/argument-limit.ts",
     "./secret-box": "./src/secret-box.ts",
     "./redact": "./src/redact.ts",
     "./error-scrub": "./src/error-scrub.ts",

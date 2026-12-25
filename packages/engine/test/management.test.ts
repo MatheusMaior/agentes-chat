@@ -17,6 +17,7 @@ import {
   drainOutbox,
   ForbiddenError,
   inviteMany,
+  issueFromMessage,
   joinChannel,
   listAgentChannels,
   listInvitationsWithStatus,
@@ -24,6 +25,7 @@ import {
   listRuns,
   openDm,
   orgOverview,
+  personUsageDetail,
   postPersonMessage,
   removeChannelMember,
   resendInvitation,
@@ -150,6 +152,26 @@ describe("credentials", () => {
 });
 
 describe("agents, runs and usage", () => {
+  test("a long message on one line, in its run, its work and its task: no marks, cut at a word with …", async () => {
+    f = await setup({ reply: () => ({ chunks: ["ok"], usage: { inputTokens: 10, outputTokens: 1 } }) });
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const said = await postPersonMessage(deps, f.owner.id, f.org.id, f.general.id, {
+      body: `@dev **Launch**: ${"publishing ".repeat(40)}`,
+    });
+    await drainOutbox(f.db, f.handlers);
+    const [run] = await listRuns(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    const [work] = (await personUsageDetail(f.db, f.owner.id, f.org.id, f.owner.id)).recent;
+    const task = await issueFromMessage(deps, f.owner.id, f.org.id, said.id);
+    for (const [line, max] of [
+      [run?.what, 200],
+      [work?.kind === "work" ? work.title : null, 120],
+      [task.title, 120],
+    ] as const) {
+      expect(line).toMatch(/^(@dev )?Launch: (publishing )+publishing…$/);
+      expect(line?.length).toBeLessThanOrEqual(max);
+    }
+  });
+
   test("agent detail, channels, run history with cost, usage by kind, overview", async () => {
     f = await setup({ reply: () => ({ chunks: ["ok"], usage: { inputTokens: 1000, outputTokens: 100 } }) });
     await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {

@@ -11,8 +11,8 @@ import { LogoMark, useTheme } from "@/ui";
 /**
  * A workspace's face, as the web's `OrgMark`: its whole logo (a wordmark arrives uncropped) in the agent's shape
  * (rounded, the bottom-left corner cut closer), on a plate where the surface would hide its ink (`logoPlate`), else the
- * agent mark. The logo is cached in memory and on disk (its address changes with its content) and drawn with no fade,
- * as the bars and lists show it again and again.
+ * agent mark, as big as a logo would be. The logo is cached in memory and on disk (its address changes with its content)
+ * and drawn with no fade, as the bars and lists show it again and again.
  */
 export function OrgAvatar({
   logo,
@@ -36,7 +36,7 @@ export function OrgAvatar({
     const found = photoSource(logo, serverOf(on), appHeaders(cookie ?? ""));
     return found?.headers && cookie === undefined ? null : found;
   }, [logo, on, cookie]);
-  if (!source) return <LogoMark size={size} {...(accent !== undefined ? { sky: workspaceSky(accent) } : {})} />;
+  if (!source) return <LogoMark fill size={size} {...(accent !== undefined ? { sky: workspaceSky(accent) } : {})} />;
   const round = size * 0.3;
   return (
     <Image

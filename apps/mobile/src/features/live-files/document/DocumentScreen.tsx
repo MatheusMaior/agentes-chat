@@ -54,6 +54,7 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { RADIUS } from "@/ui/radius";
+import { openLink } from "../../links/open-link";
 import { Face } from "../../shared/Face";
 import { useDirectory } from "../../shared/hooks";
 import { pickOne, showActionSheet } from "../../shared/PickerSheet";
@@ -646,14 +647,18 @@ function runStyle(run: DocRun, link: string, code: string): TextStyle {
   };
 }
 
-/** A paragraph's words with their marks. */
-function Runs({ runs }: { runs: readonly DocRun[] }) {
+/** A paragraph's words with their marks; a link opens, and the rest of the block's words are typed in. */
+export function Runs({ runs }: { runs: readonly DocRun[] }) {
   const { colors: c } = useTheme();
   return (
     <>
       {runs.map((run, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: runs have no ids of their own; their place is their key
-        <RNText key={i} style={runStyle(run, c.agent, c.plate)}>
+        <RNText
+          // biome-ignore lint/suspicious/noArrayIndexKey: runs have no ids of their own; their place is their key
+          key={i}
+          style={runStyle(run, c.agent, c.plate)}
+          {...(run.link ? { accessibilityRole: "link" as const, onPress: () => openLink(run.link as string) } : {})}
+        >
           {run.text}
         </RNText>
       ))}

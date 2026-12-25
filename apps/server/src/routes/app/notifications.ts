@@ -11,6 +11,7 @@ import {
   NOTICE_CATEGORIES,
   NOTIFICATION_FILTERS,
   NOTIFICATION_KINDS,
+  type NoticePrefsView,
   noticePrefsView,
   notificationCounts,
   setNoticePref,
@@ -106,10 +107,10 @@ const Notification = z
       expiresAt: z.string().optional(),
       round: z.number().int().optional(),
       rounds: z.number().int().optional(),
-      reason: z
-        .string()
-        .optional()
-        .openapi({ description: "`routine_paused`: why it paused; `routine_failed`: its run's code (both coded)." }),
+      reason: z.string().optional().openapi({
+        description:
+          "`routine_paused`: why it paused; `routine_failed`: its run's code; `routine_stalled`: `waiting_ai` when the agent's AI can't run on its computer (all coded).",
+      }),
       detail: z.string().optional().openapi({
         description:
           "`widget_failed` with `missing_credential`: why its agent has no AI (`no_key`, `not_signed_in`, `plan_not_shared`…, coded).",
@@ -206,11 +207,18 @@ const TalkAsk = z
 
 const NoticeCategory = z.enum(NOTICE_CATEGORIES).openapi({
   description:
-    "`waiting` (approvals, questions, help in the browser, anything waiting on you), `replies` (an agent's answer to you), `mentions` (mentions and DMs), `threads`, `tasks`, `routines` (missions and routines that stopped or failed), `computers`, `reactions`.",
+    "`waiting` (approvals, questions, help in the browser, anything waiting on you), `waitingEmail` (the email about approvals still waiting, no device's), `replies` (an agent's answer to you), `mentions` (people's mentions and DMs), `agentMentions` (agents' mentions and DMs), `threads`, `tasks`, `routines` (missions and routines that stopped or failed), `computers`, `reactions`.",
 });
 const NoticePrefs = z.object({
   categories: z.array(z.object({ id: NoticeCategory, on: z.boolean() })),
   phones: z.number().int().openapi({ description: "Your phones that get pushes (the phone app)." }),
+});
+/** Categories an installed phone app from before them has no words for: its settings would show their key. */
+const NEWER_CATEGORIES: ReadonlySet<string> = new Set(["waitingEmail", "agentMentions"]);
+const AllQuery = z.object({
+  all: z.enum(["1"]).optional().openapi({
+    description: "`1`: every category. Without it (older apps), `waitingEmail` and `agentMentions` are left out.",
+  }),
 });
 
 /**
@@ -224,6 +232,13 @@ export function notificationRoutes(deps: AppDeps) {
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
   const nd = { db, pubsub: adapters.pubsub };
+  /** What this app shows: `waitingEmail` only where the server sends email. */
+  const shownPrefs = (view: NoticePrefsView, all: boolean): NoticePrefsView => ({
+    ...view,
+    categories: view.categories.filter(
+      ({ id }) => (all || !NEWER_CATEGORIES.has(id)) && (id !== "waitingEmail" || adapters.email.delivers === true),
+    ),
+  });
 
   app.openapi(
     createRoute({
@@ -370,12 +385,13 @@ export function notificationRoutes(deps: AppDeps) {
       summary: "What reaches my devices as a notification in this workspace",
       description:
         "Per category, on or off (ADR 0071 §8): pushes to the phone app and browsers, and the desktop app's banners. The inbox keeps everything either way.",
-      request: { params: OrgParams },
+      request: { params: OrgParams, query: AllQuery },
       responses: { 200: json(NoticePrefs), ...errors },
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
-      return c.json(await noticePrefsView(db, orgId, c.get("user").id), 200);
+      const view = await noticePrefsView(db, orgId, c.get("user").id);
+      return c.json(shownPrefs(view, c.req.valid("query").all === "1"), 200);
     },
   );
 
@@ -386,13 +402,21 @@ export function notificationRoutes(deps: AppDeps) {
       tags,
       security,
       summary: "Turn one category of notifications on or off for me in this workspace",
-      request: { params: OrgParams, body: body(z.object({ category: NoticeCategory, on: z.boolean() })) },
+      request: {
+        params: OrgParams,
+        query: AllQuery,
+        body: body(z.object({ category: NoticeCategory, on: z.boolean() })),
+      },
       responses: { 200: json(NoticePrefs), ...errors },
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
       const { category, on } = c.req.valid("json");
-      return c.json(await setNoticePref(db, orgId, c.get("user").id, category, on), 200);
+      const all = c.req.valid("query").all === "1";
+      const userId = c.get("user").id;
+      // An app that shows one switch for both means both: it has no other to quiet the agents'.
+      if (!all && category === "mentions") await setNoticePref(db, orgId, userId, "agentMentions", on);
+      return c.json(shownPrefs(await setNoticePref(db, orgId, userId, category, on), all), 200);
     },
   );
 

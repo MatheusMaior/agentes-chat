@@ -47,6 +47,7 @@ import {
   whenAt,
 } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { plainInline } from "@agenteschat/client/lib/markdown";
 import { can } from "@agenteschat/client/lib/permissions";
 import { providerLabel } from "@agenteschat/client/lib/providers";
 import { githubFilterOf, isGitHubPrEvent, sameGitHubFilter } from "@agenteschat/client/lib/routine-github";
@@ -67,6 +68,7 @@ import {
 import {
   atWorkWords,
   busyOnComputer,
+  byWeekUse,
   eventWebhook,
   hasFired,
   healthWords,
@@ -77,6 +79,7 @@ import {
   nextLine,
   pausedFix,
   type RoutineFix,
+  type RoutineOrder,
   type RunStatus,
   routineChannelOf,
   routineStateTime,
@@ -116,6 +119,7 @@ import {
   CheckboxPill,
   Chip,
   CloseButton,
+  codeAndBold,
   DetailsDialog,
   DetailsSection,
   Dialog,
@@ -138,7 +142,6 @@ import {
   type RecurrenceRule,
   RunMark,
   SavedNote,
-  Segmented,
   Select,
   SettingRow,
   Switch,
@@ -192,7 +195,15 @@ import { shortcutsFree } from "@/lib/keys";
 import { lookOf } from "@/lib/look";
 import { useOpenParam } from "@/lib/open-param";
 import { usePageTitle } from "@/lib/page-title";
-import { defaultRule, fromApiRule, recurrenceLabels, ruleSentence, toApiRule, upcomingLabels } from "@/lib/recurrence";
+import {
+  defaultRule,
+  fromApiRule,
+  recurrenceLabels,
+  ruleSentence,
+  scheduleSentence,
+  toApiRule,
+  upcomingLabels,
+} from "@/lib/recurrence";
 import { useToast } from "@/lib/toast";
 import "./issues.css";
 import "./calendar.css";
@@ -289,7 +300,10 @@ function useLook() {
   };
 }
 
-/** "Quando" in words, in the routine's zone (named when it isn't the device's, the zone next runs are drawn in). */
+/**
+ * "Quando" in words, in the routine's zone (named when it isn't the device's, the zone next runs are drawn in). A cron
+ * no words fit comes between backticks: drawn with `codeAndBold`.
+ */
 export function useWhen() {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
@@ -301,11 +315,7 @@ export function useWhen() {
     const zone = r.trigger.type === "event" ? "" : r.trigger.timezone || "UTC";
     const zoneNote = routineZoneNote(zone, i18n.language);
     if (r.trigger.type === "schedule")
-      return `${
-        r.trigger.rule
-          ? ruleSentence(t, i18n.language, fromApiRule(r.trigger.rule, toYmd(new Date())), new Date(), false)
-          : everyMinutes(t, r.trigger.cron) || r.trigger.description
-      }${zoneNote}`;
+      return `${scheduleSentence(t, i18n.language, r.trigger, new Date(), false)}${zoneNote}`;
     if (r.trigger.type === "once")
       return t("routines.once", { ...onceParts(i18n.language, r.trigger.at, zone), zone: zoneNote });
     return t(`routines.event.${r.trigger.event}`);
@@ -333,8 +343,10 @@ export function RoutinesPage() {
   const [openId, setOpenId] = useOpenParam();
   const [openTab, setOpenTab] = useState<"details" | "runs">("details");
   const [showDone, setShowDone] = useState(false);
+  const [order, setOrder] = useState<RoutineOrder>("next");
   const list = routines.data ?? [];
   const current = list.filter((r) => !isDoneOnce(r)).sort(byNextRun);
+  if (order === "used") current.sort(byWeekUse);
   const done = list.filter(isDoneOnce);
   const open = list.find((r) => r.id === openId) ?? null;
   // After the directory: who may create hangs on the agents they own.
@@ -360,6 +372,7 @@ export function RoutinesPage() {
           key={r.id}
           routine={r}
           now={now}
+          showUse={order === "used"}
           onOpen={(tab = "details") => {
             setOpenTab(tab);
             setOpenId(r.id);
@@ -371,6 +384,7 @@ export function RoutinesPage() {
   return (
     <div className="cal-page">
       <CalendarHeader
+        order={current.length > 1 ? { value: order, onChange: setOrder } : undefined}
         // The empty state takes over this button: one way in, in the middle of the page.
         create={mayCreate && !noRoutines ? { label: t("routines.new"), onPress: () => setCreating(true) } : undefined}
       />
@@ -448,12 +462,6 @@ function fixFor(r: Routine, agent: Agent | undefined): RoutineFix | null {
 }
 
 export { routineTitle };
-
-/** "A cada 30 minutos" for a routine every N minutes (kept as cron `*\/N * * * *`, no rule); "" otherwise. */
-function everyMinutes(t: TFunction, cron: string) {
-  const every = /^\*\/(\d+) \* \* \* \*$/.exec(cron.trim())?.[1] ?? (cron.trim() === "* * * * *" ? "1" : null);
-  return every ? t("recurrence.s.minutely", { count: Number(every) }) : "";
-}
 
 /** The runs as words, for the strip's label. */
 function useRunWords() {
@@ -770,10 +778,13 @@ function useRoutineMenu(r: Routine, onDeleted?: () => void) {
 function RoutineRow({
   routine: r,
   now,
+  showUse,
   onOpen,
 }: {
   routine: Routine;
   now: Date;
+  /** The week's tokens in the next run's place, a state (trouble, paused) still beside them: the list is in that order. */
+  showUse: boolean;
   onOpen: (tab?: "details" | "runs") => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -842,7 +853,7 @@ function RoutineRow({
           <span dir="auto">{menu.title}</span>
           <small dir="auto">{name}</small>
         </span>
-        <span className="routine-row__when">{when(r)}</span>
+        <span className="routine-row__when">{codeAndBold(when(r))}</span>
         <span className="routine-row__next">
           {trouble && (
             <Chip icon="alert" tone="waiting">
@@ -850,7 +861,14 @@ function RoutineRow({
             </Chip>
           )}
           {showState && <RoutineStateChip routine={r} />}
-          {!trouble && !showState && next}
+          {showUse
+            ? [
+                line.kind === "paused" && !trouble && !showState && next,
+                r.usage.tokens > 0 && t("chat.tokens", { value: formatTokensShort(t, i18n.language, r.usage.tokens) }),
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : !trouble && !showState && next}
         </span>
       </Button>
       {menu.dialog}
@@ -968,7 +986,7 @@ function RoutineDetails({
   const list = runs.data ?? r.recentRuns;
   const creator = r.createdByUserId ? actors.name({ type: "person", id: r.createdByUserId }) : null;
   const liveSwitch = r.canManage && !fired;
-  const liveLabel = t(r.active ? "routines.panel.state.live" : "routines.panel.state.paused");
+  const liveLabel = t(r.active ? "routines.state.active" : "routines.panel.state.paused");
   const liveHint = t(r.active ? "routines.panel.onAirLine" : "routines.panel.offAirLine");
   const showState = !liveSwitch || (r.state !== "active" && (r.state !== "paused" || Boolean(r.pausedReason)));
   // Its state chip already says paused or at work.
@@ -996,7 +1014,7 @@ function RoutineDetails({
                   checked={r.active}
                   disabled={action.isPending}
                   onCheckedChange={(on) => controls.setActive(on, flashSaved)}
-                  aria-label={t("routines.panel.state.live")}
+                  aria-label={t("routines.state.active")}
                   aria-describedby={`rt-live-hint-${r.id}`}
                 />
                 {liveLabel}
@@ -1544,16 +1562,16 @@ function RoutineFields({
               className="ac-select__trigger"
               id={whenId}
               aria-haspopup="dialog"
-              aria-label={`${t("routines.panel.when")}: ${schedule}`}
+              aria-label={`${t("routines.panel.when")}: ${plainInline(schedule)}`}
               disabled={action.isPending}
               onClick={() => setScheduling(true)}
             >
-              <span className="ac-select__value">{schedule}</span>
+              <span className="ac-select__value">{codeAndBold(schedule)}</span>
               <Icon name="chevronRight" size={16} tone="muted" />
             </Button>
           </div>
         ) : (
-          <span>{schedule}</span>
+          <span>{codeAndBold(schedule)}</span>
         )}
       </Field>
       <Field
@@ -1587,11 +1605,7 @@ function RoutineFields({
               onValueChange={(v) => {
                 if (v !== r.report) update({ report: v });
               }}
-              options={(["always", "when_new"] as const).map((v) => ({
-                value: v,
-                label: t(`routines.report.${v}`),
-                description: reportLine(v),
-              }))}
+              options={reportOptions(t)}
             />
           ) : (
             <span>{t(`routines.report.${r.report}`)}</span>
@@ -2334,6 +2348,9 @@ export function RoutineDialog({
   const { rule } = preview;
   const once = rule.freq === "once";
   const [pickerOpen, setPickerOpen] = useState(once);
+  // The field always says the schedule below it: the person's words, else the rule's own sentence.
+  const sentence = cron ? when(routine) : ruleSentence(t, i18n.language, rule, new Date(), false);
+  const said = phrase || phraseTyped || cron ? phrase : sentence;
   const unsaved = useEdited(open, [
     prompt,
     name,
@@ -2534,7 +2551,7 @@ export function RoutineDialog({
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={t(editing ? "routines.panel.when" : "routines.new")}
-      closeLabel={t("routines.form.cancel")}
+      closeLabel={t("common.close")}
       unsaved={unsaved}
     >
       <form
@@ -2580,7 +2597,7 @@ export function RoutineDialog({
                   />
                 </Field>
                 <div className="grid-fields">
-                  <Field label={t("routines.form.agent")} id="nr-agent">
+                  <Field label={t("routines.panel.who")} id="nr-agent">
                     <Select
                       wrap
                       value={agentId || undefined}
@@ -2593,7 +2610,7 @@ export function RoutineDialog({
                       }))}
                     />
                   </Field>
-                  <Field label={t("routines.form.target")} id="nr-target">
+                  <Field label={t("routines.panel.where")} id="nr-target">
                     <Select
                       wrap
                       value={target || undefined}
@@ -2640,7 +2657,7 @@ export function RoutineDialog({
                 ) : (
                   <Field label={t("routines.form.frequency")} id="nr-when" labelAside={adjust} error={preview.error}>
                     <Input
-                      value={phrase}
+                      value={said}
                       onChange={(e) => typePhrase(e.target.value)}
                       placeholder={t("recurrence.phrasePlaceholder")}
                       aria-busy={preview.pending || undefined}
@@ -2681,9 +2698,7 @@ export function RoutineDialog({
                   ) : (
                     preview.valid && (
                       <>
-                        <strong>
-                          {cron ? when(routine) : ruleSentence(t, i18n.language, rule, new Date(), false)}
-                        </strong>
+                        {(once || sentence !== said) && <strong>{codeAndBold(sentence)}</strong>}
                         {upcoming.length > 0 && (
                           <div className="routine-details__nexts">
                             <small>{t("routines.form.next")}</small>
@@ -2733,22 +2748,14 @@ export function RoutineDialog({
             {!editing && (
               <>
                 <Field
-                  label={t("routines.form.report")}
-                  group
+                  label={t("routines.panel.report")}
+                  id="nr-report"
                   hint={{
-                    name: t("common.about", { label: t("routines.form.report") }),
+                    name: t("common.about", { label: t("routines.panel.report") }),
                     text: t("routines.report.hint"),
                   }}
                 >
-                  <Segmented
-                    label={t("routines.form.report")}
-                    value={report}
-                    onValueChange={setReport}
-                    options={(["always", "when_new"] as const).map((v) => ({
-                      value: v,
-                      label: t(`routines.report.${v}`),
-                    }))}
-                  />
+                  <Select wrap value={report} onValueChange={setReport} options={reportOptions(t)} />
                 </Field>
                 <div className="ac-field">
                   <HintLine
@@ -2769,6 +2776,9 @@ export function RoutineDialog({
           </DialogBody>
         </Locked>
         <DialogFooter>
+          <Button disabled={action.isPending} onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
           <Button
             type="submit"
             variant="primary"
@@ -2802,6 +2812,14 @@ export function RoutineDialog({
     </Dialog>
   );
 }
+
+/** When a routine posts, each choice with what it means. */
+const reportOptions = (t: TFunction) =>
+  (["always", "when_new"] as const).map((v) => ({
+    value: v,
+    label: t(`routines.report.${v}`),
+    description: t(`routines.panel.reportHint.${v}`),
+  }));
 
 /** What a routine does in connected apps without asking (the job its creator set it up for), or that it asks for each. */
 function OwnActions({

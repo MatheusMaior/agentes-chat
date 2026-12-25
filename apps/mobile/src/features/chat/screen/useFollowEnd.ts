@@ -1,22 +1,24 @@
+import type { Message } from "@agenteschat/client";
 import { leapsToEnd } from "@agenteschat/client/lib/chat";
 import { opensAtLastRead } from "@agenteschat/client/lib/chat-look";
 import { useConversationWaits } from "@agenteschat/client/lib/conversation-waits";
+import { mentionsReader } from "@agenteschat/client/lib/everyone";
 import { visibleRequestIds } from "@agenteschat/client/lib/long-work";
 import { answerIds, shownWhole } from "@agenteschat/client/lib/message-length";
 import { lastPostedId } from "@agenteschat/client/lib/timeline";
 import { type ConversationWait, waitingOpen } from "@agenteschat/client/lib/waiting";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Platform } from "react-native";
 import type { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { useSharedValue } from "react-native-reanimated";
 import { useReducedMotion } from "@/ui";
 import { router } from "@/ui/navigation";
 import { notificationHref } from "../../links/logic";
+import { type AskStore, asksAtEnd } from "../ask-store";
 import type { useAwayAsk } from "../asks";
 import type { OpenedMessages } from "../ClippedMessage";
 import { composerLift, createDockHeight } from "../dock-height";
-import { timesOnPull } from "../logic";
+import { isPage } from "../logic";
 import {
   afterLayout,
   appendedKeys,
@@ -53,6 +55,7 @@ export function useFollowEnd({
   focusId,
   openAtEnd,
   keyboardAt,
+  asks,
   awayAsk,
   rows,
   data,
@@ -65,6 +68,7 @@ export function useFollowEnd({
   focusId: string | null;
   openAtEnd: boolean;
   keyboardAt: ReturnType<typeof useReanimatedKeyboardAnimation>;
+  asks: AskStore;
   awayAsk: ReturnType<typeof useAwayAsk>;
   rows: Row[];
   data: Pick<
@@ -75,11 +79,12 @@ export function useFollowEnd({
     | "focused"
     | "gap"
     | "isThread"
+    | "linkThreads"
     | "list"
     | "org"
     | "peeking"
-    | "rowLook"
     | "roster"
+    | "rowLook"
     | "thread"
     | "threadMessages"
     | "top"
@@ -87,7 +92,8 @@ export function useFollowEnd({
     | "unlisted"
   >;
 }) {
-  const { atWork, channel, dm, focused, gap, isThread, list, org, peeking, rowLook, top, toLatest, unlisted } = data;
+  const { atWork, channel, dm, focused, gap, isThread, linkThreads, list, org, peeking, rowLook } = data;
+  const { top, toLatest, unlisted } = data;
   const stillRows = useReducedMotion();
   const movement = scrollMotion(stillRows);
   // ── Following the end ──
@@ -106,7 +112,7 @@ export function useFollowEnd({
   }, []);
   // The room the list shows rows in: under the floating bar (a pinned card already holds that room) and over the dock
   // riding the keyboard. Its top and the keyboard's share are set as the screen draws (`band.current`, below), the
-  // dock's height as it lays out (`dock`, `onComposerBoxLayout`); it is read when the list is aimed, after that.
+  // dock's height as it lays out (`dock`, `useDockFollow`); it is read when the list is aimed, after that.
   const band = useRef({ top: 0, lift: 0 });
   const [dock] = useState(createDockHeight);
   const roomNow = useCallback(() => {
@@ -147,9 +153,7 @@ export function useFollowEnd({
   // If the phone already holds that message, include the line and stop following the end before mounting
   // the list. Otherwise useListPlacement can still place the line as a fresh page comes in.
   const [openingKey] = useState(() =>
-    Platform.OS === "ios" && focused && !peeking && !gap && openFrom && top.data?.length
-      ? unreadKey(rows, list, openFrom, meId)
-      : null,
+    focused && !peeking && !gap && openFrom && top.data?.length ? unreadKey(rows, list, openFrom, meId) : null,
   );
   // Held at the start of a long message someone else wrote (see "Reading from the top"), or where "Ver mais" opened
   // one: the list doesn't follow the end until the person gets there, sends, or takes the pill.
@@ -165,10 +169,12 @@ export function useFollowEnd({
   const [touched] = useState(() => createValueStore(false));
   const markTouched = useCallback(() => touched.set(true), [touched]);
   // The person is at the end of what they were reading (they scrolled there, or the list landed there): the list
-  // follows again, and the round button, with nothing below to go to, goes.
+  // follows again, and the round button, with nothing below to go to, goes. Says whether they are.
   const releaseAtEnd = useCallback(() => {
     const state = listRef.current?.getState();
-    if (state && state.distanceFromEnd <= READ_RELEASE_PX) setReadHold(false);
+    const there = Boolean(state && state.distanceFromEnd <= READ_RELEASE_PX);
+    if (there) setReadHold(false);
+    return there;
   }, []);
   const grows = useCallback(
     (open: boolean) => {
@@ -226,7 +232,31 @@ export function useFollowEnd({
         : { ...unseenBelow(scrollRows, seenKey, seenPostedId), working: writingKey ? writingKey.split(" ") : [] },
     [atEnd, scrollRows, seenKey, seenPostedId, writingKey],
   );
-  const { shownRows, setPlacedDivider } = useShownRows({ rows, unseen, focused, openingKey });
+  // On a page a routine's earlier reports of a day are a line each; in a thread every reply is its own.
+  const page = isPage(rowLook.style) && !isThread;
+  const reports = useMemo(
+    () => (page ? (m: Message) => linkThreads.has(m.id) || mentionsReader(m, myHandle) : null),
+    [page, linkThreads, myHandle],
+  );
+  const { shownRows, setPlacedDivider } = useShownRows({ rows, unseen, focused, openingKey, reports });
+  // The waiting requests in view once the list rests at its end, as far as it has measured what stands there.
+  const asksThere = useLatest(() => {
+    const now = asks.hasWaiting() ? roomNow() : null;
+    if (!now) return [];
+    const { state } = now;
+    const bottomAt = (index: number | undefined) => {
+      const top = index === undefined ? undefined : state.positionAtIndex(index);
+      const size = index === undefined ? undefined : state.sizeAtIndex(index);
+      return top === undefined || size === undefined ? null : top + size;
+    };
+    const end = bottomAt(shownRows.length - 1);
+    if (end === null) return [];
+    const bottomOf = (messageId: string) => {
+      const key = shownRows.find((r) => r.kind === "message" && r.message.id === messageId)?.key;
+      return key === undefined ? null : bottomAt(state.indexByKey(key));
+    };
+    return asksAtEnd(asks.waiting(), { bottomOf, end, room: now.height });
+  });
   // A long message someone else wrote, waiting to be measured and read from its top (see "Reading from the top").
   const toReadRef = useRef<string | null>(null);
   const toEnd = useCallback(() => {
@@ -238,7 +268,10 @@ export function useFollowEnd({
     toReadRef.current = null;
     setReadHold(false);
     setAtEnd(true);
-    if (movement.animated) setGlide((n) => n + 1);
+    if (movement.animated) {
+      setGlide((n) => n + 1);
+      asks.headFor(asksThere());
+    }
     afterLayout(aimed, () => {
       const list = listRef.current;
       const state = list?.getState();
@@ -254,7 +287,7 @@ export function useFollowEnd({
           });
       else void list?.scrollToEnd(movement);
     });
-  }, [letGo, gap, toLatest, movement]);
+  }, [letGo, gap, toLatest, movement, asks, asksThere]);
 
   // "Ver" on the requests' line: the list goes to the request and stays there. It stops following the end, as
   // when reading a long message from its top, so a reply streaming in doesn't pull it back down; reaching the end,
@@ -320,9 +353,9 @@ export function useFollowEnd({
   useEffect(() => {
     prevKeysRef.current = rowKeys;
   }, [rowKeys]);
-  // The way to the times in a conversation of bubbles (they hold none): a pull to the left (`swipe-time.tsx`).
+  // The way to every message's time, in every look: a pull to the left (`swipe-time.tsx`).
   const timePull = useSharedValue(0);
-  const timePan = useSwipeTimePan(timePull, timesOnPull(rowLook.style), stillRows);
+  const timePan = useSwipeTimePan(timePull, true, stillRows);
   const isFresh = useCallback(
     (key: string) => {
       const t0 = freshRef.current.get(key);

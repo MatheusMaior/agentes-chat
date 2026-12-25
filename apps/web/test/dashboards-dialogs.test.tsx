@@ -69,19 +69,6 @@ const withSales = (state: FakeState) => {
     timezone: "America/Sao_Paulo",
   });
 };
-/** "Who edits": its dropdown, opened from the keys. */
-const openEditors = async (dialog: HTMLElement) => {
-  const trigger = within(dialog).getByRole("button", { name: /^Quem edita/ });
-  trigger.focus();
-  await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
-  return screen().getByRole("menu");
-};
-const closeMenu = () => act(async () => fireEvent.keyDown(screen().getByRole("menu"), { key: "Escape" }));
-const editorsShown = (dialog: HTMLElement) =>
-  within(dialog)
-    .getByRole("button", { name: /^Quem edita/ })
-    .querySelector(".ac-select__value")?.textContent;
-
 describe("New dashboard (ADR 0135 §8, §10)", () => {
   const start = async (prepareState?: (state: FakeState) => void) => {
     const opened = await open(`/org/${ORG_ID}/dashboards`, undefined, prepareState);
@@ -90,24 +77,13 @@ describe("New dashboard (ADR 0135 §8, §10)", () => {
     return { ...opened, dialog: screen().getByRole("dialog", { name: "Novo painel" }) };
   };
 
-  test("a name, only for me by default: Create dashboard makes it empty and opens it", async () => {
+  test("a name alone: Create dashboard makes it empty, for me only, and opens it", async () => {
     const { state, router, dialog } = await start();
     const create = within(dialog).getByRole("button", { name: "Criar painel" }) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
-    expect(
-      within(dialog)
-        .getByRole("radio", { name: /^Só você/ })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
-    // No "How to start": an agent builds a dashboard when asked in a chat, as the line under the name says.
-    expect(dialog.textContent).not.toContain("Como começar");
-    expect(dialog.textContent).not.toContain("Pedir a um agente");
+    // Who sees it is its Share's to change.
+    expect(within(dialog).queryByRole("radiogroup")).toBeNull();
     expect(dialog.textContent).toContain("Você também pode pedir a um agente, numa conversa, que monte um.");
-    expect(editorsShown(dialog)).toBe("Só você e a administração");
-    // What whoever sees it sees, said where the audience is chosen (ADR 0135 §12).
-    expect(shownText(dialog)).toContain("Quem vê o painel vê estes dados.");
-    expect(shownText(dialog)).not.toContain("Quem vê o painel vê o que os agentes trouxeram");
-    expect(dialog.textContent).toContain("Quem vê o painel vê o que os agentes trouxeram");
     await type(within(dialog).getByLabelText("Nome"), "Metas do trimestre");
     await click(create);
     await settle(6);
@@ -122,66 +98,6 @@ describe("New dashboard (ADR 0135 §8, §10)", () => {
     expect(screen().getByRole("heading", { name: "Metas do trimestre", level: 1 })).toBeTruthy();
     expect(screen().getByText("“Metas do trimestre” criado")).toBeTruthy();
   });
-
-  test("for roles: each role with its people; who edits offers only the roles that see it", async () => {
-    const { state, dialog } = await start(withSales);
-    await type(within(dialog).getByLabelText("Nome"), "Diretoria");
-    await click(within(dialog).getByRole("radio", { name: /^Cargos/ }));
-    await settle(2);
-    const chips = within(dialog).getByRole("group", { name: "Cargos" });
-    const admin = within(chips).getByRole("button", { name: /^Admin/ });
-    expect(admin.getAttribute("aria-pressed")).toBe("false");
-    const create = within(dialog).getByRole("button", { name: "Criar painel" }) as HTMLButtonElement;
-    expect(create.disabled).toBe(true);
-    await click(admin);
-    expect(create.disabled).toBe(false);
-
-    // Whoever sees it, only you and admins, then the roles: Vendas doesn't see the board, so it can't edit it.
-    let menu = await openEditors(dialog);
-    const items = within(menu).getAllByRole("menuitemcheckbox");
-    expect(items.map((i) => i.textContent)).toEqual([
-      "Quem vê",
-      "Só você e a administração",
-      "Admin",
-      "VendasNão vê este painel",
-    ]);
-    expect(items[1]?.getAttribute("aria-checked")).toBe("true");
-    expect(items[3]?.getAttribute("aria-disabled")).toBe("true");
-    await click(within(menu).getByRole("menuitemcheckbox", { name: /^Admin/ }));
-    await closeMenu();
-    expect(editorsShown(dialog)).toBe("Admin");
-
-    // Admin leaves who sees: it leaves who edits too, back to you and admins.
-    await click(admin);
-    expect(editorsShown(dialog)).toBe("Só você e a administração");
-    await click(admin);
-    menu = await openEditors(dialog);
-    await click(within(menu).getByRole("menuitemcheckbox", { name: /^Admin/ }));
-    await closeMenu();
-    await click(create);
-    await settle(6);
-    expect(callOf(state, "dashboards.create")?.args[1]).toEqual({
-      title: "Diretoria",
-      audience: "roles",
-      roleIds: [ADMIN_ROLE_ID],
-      editPolicy: "roles",
-      editRoleIds: [ADMIN_ROLE_ID],
-    });
-  });
-
-  test("whoever sees it closes the menu and edits", async () => {
-    const { state, dialog } = await start();
-    await type(within(dialog).getByLabelText("Nome"), "Comercial");
-    await click(within(dialog).getByRole("radio", { name: /^Todo o workspace/ }));
-    const menu = await openEditors(dialog);
-    await click(within(menu).getByRole("menuitemcheckbox", { name: "Quem vê" }));
-    await settle(2);
-    expect(screen().queryByRole("menu")).toBeNull();
-    expect(editorsShown(dialog)).toBe("Quem vê");
-    await click(within(dialog).getByRole("button", { name: "Criar painel" }));
-    await settle(6);
-    expect(callOf(state, "dashboards.create")?.args[1]).toMatchObject({ editPolicy: "viewers", editRoleIds: [] });
-  });
 });
 
 describe("Share (ADR 0135 §8, §12)", () => {
@@ -190,27 +106,30 @@ describe("Share (ADR 0135 §8, §12)", () => {
     await click(screen().getByRole("button", { name: "Compartilhar" }));
     await settle(4);
     const dialog = screen().getByRole("dialog", { name: "Compartilhar “Metas”" });
-    const people = () => within(dialog).getByRole("list", { name: "Quem tem acesso" });
-    const row = (name: RegExp) =>
-      within(people())
-        .getAllByRole("listitem")
-        .find((li) => name.test(li.textContent ?? "")) as HTMLElement;
-    return { ...opened, dialog, row };
+    const level = (name: string) => within(dialog).getByRole("combobox", { name: `O que ${name} pode fazer` });
+    const save = async () => {
+      await click(within(dialog).getByRole("button", { name: "Salvar" }));
+      await settle(6);
+      return callOf(opened.state, "dashboards.share")?.args;
+    };
+    return { ...opened, dialog, level, save };
   };
+  const EVERYONE = "Todos no workspace";
 
-  test("who has access follows the choice on screen; Save sends it", async () => {
-    const { state, dialog, row } = await share();
-    expect(row(/Walter \(você\)/).textContent).toContain("Edita");
-    expect(row(/João/).textContent).toContain("Não vê");
-    await click(within(dialog).getByRole("radio", { name: /^Todo o workspace/ }));
-    await settle(2);
-    // João holds Admin: admins see every board but private ones, and edit what they see.
-    expect(row(/João/).textContent).toContain("Edita");
-    expect(row(/João/).textContent).toContain("Admin");
-    expect(row(/Lia/).textContent).toContain("Vê");
-    await click(within(dialog).getByRole("button", { name: "Salvar" }));
-    await settle(6);
-    expect(callOf(state, "dashboards.share")?.args).toEqual([
+  test("everyone's level is one row, as a file's; Save sends it", async () => {
+    const { dialog, level, save } = await share();
+    expect(dialog.textContent).toContain("Walter (você)");
+    expect(level(EVERYONE).textContent).toBe("Sem acesso");
+    // What whoever sees it sees, said where the audience is chosen (ADR 0135 §12).
+    expect(shownText(dialog)).toContain("Quem vê o painel vê estes dados.");
+    // Admins edit whatever board they see: said once it isn't its owner's alone, unless everyone edits.
+    const admins = "A administração também vê e edita.";
+    expect(dialog.textContent).not.toContain(admins);
+    await pick(level(EVERYONE), "Editar");
+    expect(dialog.textContent).not.toContain(admins);
+    await pick(level(EVERYONE), "Ver");
+    expect(dialog.textContent).toContain(admins);
+    expect(await save()).toEqual([
       ORG_ID,
       "dash-m",
       { audience: "workspace", roleIds: [], editPolicy: "owner", editRoleIds: [] },
@@ -219,22 +138,25 @@ describe("Share (ADR 0135 §8, §12)", () => {
     expect((document.querySelector(".db-meta") as HTMLElement).textContent).toContain("Todo o workspace");
   });
 
-  test("who edits by roles: their people edit, the dropdown names them, Save sends them", async () => {
-    const { state, dialog, row } = await share();
-    await click(within(dialog).getByRole("radio", { name: /^Todo o workspace/ }));
-    const menu = await openEditors(dialog);
-    await click(within(menu).getByRole("menuitemcheckbox", { name: "Vendas" }));
-    expect(screen().getByRole("menu")).toBeTruthy();
-    await click(within(menu).getByRole("menuitemcheckbox", { name: "Admin" }));
-    await closeMenu();
-    expect(editorsShown(dialog)).toBe("Admin e Vendas");
-    expect(row(/Lia/).textContent).toContain("Edita");
-    await click(within(dialog).getByRole("button", { name: "Salvar" }));
-    await settle(6);
-    expect(callOf(state, "dashboards.share")?.args).toEqual([
+  test("a role added over everyone who sees it edits; without everyone, it sees or edits", async () => {
+    const { dialog, level, save } = await share();
+    const add = () => within(dialog).getByRole("combobox", { name: "Adicionar um cargo" });
+    await pick(level(EVERYONE), "Ver");
+    await pick(add(), /Vendas/);
+    expect(level("Vendas").textContent).toBe("Editar");
+    await pick(level(EVERYONE), "Sem acesso");
+    await pick(add(), /Admin/);
+    await pick(level("Admin"), "Editar");
+    await pick(level("Vendas"), "Ver");
+    expect(await save()).toEqual([
       ORG_ID,
       "dash-m",
-      { audience: "workspace", roleIds: [], editPolicy: "roles", editRoleIds: [SALES_ROLE_ID, ADMIN_ROLE_ID] },
+      {
+        audience: "roles",
+        roleIds: [ADMIN_ROLE_ID, SALES_ROLE_ID],
+        editPolicy: "roles",
+        editRoleIds: [ADMIN_ROLE_ID],
+      },
     ]);
   });
 });
@@ -314,11 +236,9 @@ describe("New widget (ADR 0135 §3)", () => {
     // Nothing asked yet: nothing to test, and the other way to make one under the card.
     expect((button(dialog, "Testar") as HTMLButtonElement).disabled).toBe(true);
     expect(button(dialog, "Criar widget")).toBeNull();
-    expect(button(dialog, "Ou fixe um bloco que já veio no chat")).toBeTruthy();
+    expect(button(dialog, "Ou fixe um gráfico do chat")).toBeTruthy();
     // The title is written on the card; the agent names it on the test.
-    expect((within(card(dialog)).getByLabelText("Título") as HTMLInputElement).placeholder).toBe(
-      "Título · Ada sugere ao testar",
-    );
+    expect((within(card(dialog)).getByLabelText("Título") as HTMLInputElement).placeholder).toBe("Título (opcional)");
     // The small card has no room for the hint beside the face and the bell: the field's own name, whole.
     await pick(combo(dialog, "Tamanho"), /^2 × 2/);
     expect((within(card(dialog)).getByLabelText("Título") as HTMLInputElement).placeholder).toBe("Título");
@@ -770,15 +690,15 @@ describe("New widget (ADR 0135 §3)", () => {
         },
       ];
     });
-    await click(button(dialog, "Ou fixe um bloco que já veio no chat") as HTMLElement);
+    await click(button(dialog, "Ou fixe um gráfico do chat") as HTMLElement);
     await settle(4);
-    expect(within(dialog).getByRole("heading", { name: "Fixar um bloco do chat" })).toBeTruthy();
+    expect(within(dialog).getByRole("heading", { name: "Fixar um gráfico do chat" })).toBeTruthy();
     const pin = within(dialog).getByRole("button", { name: "Fixar" }) as HTMLButtonElement;
     expect(pin.disabled).toBe(true);
-    expect(dialog.textContent).toContain("Escolha um bloco que um agente já mandou:");
+    expect(dialog.textContent).toContain("Escolha um gráfico que um agente já mandou:");
     // No block picked, so nobody before the schedule: no separator opens the card's foot.
     expect(card(dialog).querySelector(".wg__foot .wg__dot")).toBeNull();
-    const block = segment(dialog, "Blocos que os agentes mandaram no chat", /Deploys da semana/);
+    const block = segment(dialog, "Gráficos que os agentes mandaram no chat", /Deploys da semana/);
     expect(block.textContent).toContain("Ada em #eng");
     await click(block);
     await settle(3);

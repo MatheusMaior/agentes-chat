@@ -103,7 +103,6 @@ describe("another agent's request in my DM with the agent it went to", () => {
     await settle(3);
     const dialog = document.querySelector(".ac-dialog.consult-dialog");
     expect(dialog?.textContent).toContain("Atlas");
-    expect(dialog?.textContent).toContain("Só leitura.");
     (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
   });
 

@@ -820,10 +820,10 @@ const styles = StyleSheet.create({
   },
   snackBeside: { paddingRight: 8 },
   snackText: { flex: 1, minWidth: 0, paddingVertical: 14 },
-  // Body Medium: 14/20 at the regular weight, 0.25 apart.
-  snackWords: { fontWeight: weights.regular, letterSpacing: 0.25 },
-  // A text button (40 tall, 12 at its sides, fully round), its word in Label Large: 14/20 medium, 0.1 apart.
+  // Body Medium: 14/20 at the regular weight.
+  snackWords: { fontWeight: weights.regular },
+  // A text button (40 tall, 12 at its sides, fully round), its word in Label Large: 14/20 medium.
   snackAction: { minHeight: 40, paddingHorizontal: 12, borderRadius: 20, justifyContent: "center" },
   snackPressed: { borderRadius: 20 },
-  snackActionWord: { fontWeight: weights.medium, letterSpacing: 0.1 },
+  snackActionWord: { fontWeight: weights.medium },
 });

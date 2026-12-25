@@ -33,16 +33,30 @@ export function InstructionsTab() {
             <CardHead
               id="in-title"
               icon="document"
-              title={t("agent.howWorks", g)}
+              title={t("agentPage.overview.does", g)}
               hint={{
-                name: t("common.about", { label: t("agent.howWorks", g) }),
+                name: t("common.about", { label: t("agentPage.overview.does", g) }),
                 text: t(modeKey(org, "agent.instructionsHelp"), { ...g, org: org.name }),
               }}
               changeKeys={["instructions"]}
               lock="instructions"
+              // In the head: the save bar that comes with a change sits over whatever is low on the screen.
+              action={
+                changed && (
+                  <Button size="sm" variant="ghost" aria-expanded={showDiff} onClick={() => setShowDiff((v) => !v)}>
+                    {t(showDiff ? "agentPage.instructions.hideDiff" : "agentPage.instructions.showDiff")}
+                  </Button>
+                )
+              }
             />
             {editable ? (
               <>
+                {changed && showDiff && (
+                  <ProseDiff
+                    label={t("agentPage.instructions.diff")}
+                    lines={diffLines(saved.instructions.split("\n"), draft.instructions.split("\n"))}
+                  />
+                )}
                 <Textarea
                   ref={area}
                   className="newag__textarea agp-instructions"
@@ -53,27 +67,14 @@ export function InstructionsTab() {
                   value={draft.instructions}
                   onChange={(e) => set("instructions", e.target.value)}
                 />
-                {/* "See what changed" on the count's line, right under the box: the save bar that comes with a change
-                    sits over whatever is lower on the screen. */}
-                <div className="newag__ta-meta" style={changed ? undefined : { justifyContent: "flex-end" }}>
-                  {changed && (
-                    <Button variant="link" aria-expanded={showDiff} onClick={() => setShowDiff((v) => !v)}>
-                      {showDiff ? t("agentPage.instructions.hideDiff") : t("agentPage.instructions.showDiff")}
-                    </Button>
-                  )}
-                  <span className="newag__count ac-num">
-                    <span aria-hidden="true">{draft.instructions.length}</span>
-                    <span className="ac-visually-hidden">
-                      {t("newAgent.characters", { count: draft.instructions.length })}
-                    </span>
+                <div className="newag__ta-meta" style={{ justifyContent: "flex-end" }}>
+                  <span className="newag__count ac-num" aria-hidden="true">
+                    {draft.instructions.length}
+                  </span>
+                  <span className="ac-visually-hidden">
+                    {t("newAgent.characters", { count: draft.instructions.length })}
                   </span>
                 </div>
-                {changed && showDiff && (
-                  <ProseDiff
-                    label={t("agentPage.instructions.diff")}
-                    lines={diffLines(saved.instructions.split("\n"), draft.instructions.split("\n"))}
-                  />
-                )}
                 <InstructionTips
                   helper={helper}
                   onAdd={(line) => {

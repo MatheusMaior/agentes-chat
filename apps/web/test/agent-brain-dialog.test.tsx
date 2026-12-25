@@ -97,6 +97,29 @@ describe("Quem pensa (its dialog)", () => {
     expect(brainCalls(state).at(-1)).toMatchObject({ brain: "claude_code" });
     expect(within(screen().getByRole("dialog")).getByRole("button", { name: "Desfazer" })).toBeTruthy();
   });
+  test("its program off or missing on its computer: the one dialog says which and holds the way out", async () => {
+    for (const [reason, said] of [
+      ["tool_off", "O Claude Code está desligado no MacBook."],
+      ["not_installed", "O Claude Code ainda não está no MacBook."],
+    ] as const) {
+      const state = seedState();
+      const api = createFakeApi(state);
+      const pairedBy = { id: "u-bia", name: "Bia Lima" };
+      fakeMachinesOf.get(api)?.pair({ id: "machine_1", name: "MacBook", os: "darwin", cliInstall: true, pairedBy });
+      await api.sandbox.setTarget(ORG_ID, ADA_ID, "machine_1");
+      const view = fakeAgentBrain(ADA_ID, { brain: "claude_code", effectiveModel: "sonnet" });
+      api.agents.brain = async () => ({
+        ...view,
+        computer: { machineId: "machine_1", name: "MacBook", online: true },
+        options: view.options.map((o) => (o.kind === "claude_code" ? { ...o, available: false, reason } : o)),
+      });
+      await open(state, api);
+      const d = await whoThinks();
+      expect(notes(d)).toContain(said);
+      expect(within(d).getByRole("button", { name: "Pedir a Bia" })).toBeTruthy();
+      cleanup();
+    }
+  });
   test("Claude: the agent moves to the MacBook first, then thinks there; the note says both, and whom it answers now", async () => {
     const { state } = await open();
     const d = await brainDialog();
@@ -234,7 +257,7 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
       // Nothing runs on the computer before the person goes on.
       expect(fakeMachinesOf.get(api)?.lastLogin()).toBeUndefined();
       // Where the account stays is the sign-in step's ⓘ.
-      expect(hintOf("A conta com o seu plano", block).text).toBe(
+      expect(hintOf("Entre com a conta que tem o seu plano", block).text).toBe(
         "Conta errada? Saia de lá e tente de novo. A conta fica só no MacBook. Você digita a senha na página do Claude.",
       );
       expect(shownText(block)).not.toContain("digita a senha");
@@ -768,7 +791,12 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     expect(
       // Besides the one in use (the MacBook's own sign-in, checked).
       Object.fromEntries(rows.filter((r) => r.group === "Suas contas" && !r.checked).map((r) => [r.title, r.end])),
-    ).toEqual({ Trabalho: "70%", Folga: "5%", Pessoal: "40%", Reserva: "90%" });
+    ).toEqual({
+      Trabalho: "5 horas 70% usado",
+      Folga: "5 horas 5% usado",
+      Pessoal: "5 horas 40% usado",
+      Reserva: "5 horas 90% usado",
+    });
     await act(async () =>
       fireEvent.change(screen().getByRole("combobox", { name: "Buscar por nome, IA, plano ou dono" }), {
         target: { value: "reserva" },

@@ -4,6 +4,7 @@
  * stands still: each sticker is drawn once, at its still frame, and again when what it shows changes.
  */
 import { onSight, outOfSight } from "../sight";
+import { motionHeld, onMotionHeld } from "../sky/engine";
 import { drawSticker, STICKER_STILL_T, type StickerLook, type StickerMood } from "./stickers";
 
 export interface LiveSticker {
@@ -37,7 +38,7 @@ const reduced = () => {
       else for (const s of stickers) drawLiveSticker(s, STICKER_STILL_T);
     });
   }
-  return motionQuery?.matches === true;
+  return motionHeld() || motionQuery?.matches === true;
 };
 
 /** The loop's clock, in seconds. */
@@ -123,6 +124,10 @@ function watchVisibility() {
     else start();
   };
   onSight(sync);
+  onMotionHeld(() => {
+    if (reduced()) for (const s of stickers) drawLiveSticker(s, STICKER_STILL_T);
+    else start();
+  });
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", sync);
 }
 

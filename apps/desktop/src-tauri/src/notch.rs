@@ -16,7 +16,7 @@ pub struct NotchInfo {
 }
 
 /// Runs `f` on the main thread (AppKit) and waits for it. Only from a command running off it (async).
-fn on_main<R: Send + 'static>(
+pub(crate) fn on_main<R: Send + 'static>(
     app: &AppHandle,
     f: impl FnOnce(&AppHandle) -> R + Send + 'static,
 ) -> Result<R, String> {

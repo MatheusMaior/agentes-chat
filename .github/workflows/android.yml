@@ -41,7 +41,7 @@ on:
       tours:
         description: "With `screens`: the preview links to walk, separated by spaces (what follows agenteschat://)"
         type: string
-        default: "preview?tour=system&v=app preview/kit"
+        default: "preview?tour=bar preview/kit"
       api:
         description: "With `screens`: the emulator's Android API level"
         type: string

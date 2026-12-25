@@ -266,6 +266,8 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
   // message a rule sent to its one candidate.
   routing: ["channelMembers.replyAloneHelp", "receipts.by.only_agent"],
   system: [
+    // Under a Mac's name in the list of computers (`orcaNeedText` checks its system).
+    "coding.orcaNeed.appMac",
     "wiki.import.howTo",
     "machines.download.step1",
     // The ask and the website's choice name the Mac with the PC and Linux words beside it.

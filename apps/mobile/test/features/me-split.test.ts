@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { ME_FALLBACK, ME_PAGES, meSplit } from "../../src/features/me/split";
 import { hrefOfRoute } from "../../src/features/shared/split-store";
 
-const MAIN = join(import.meta.dir, "../../app/(app)/(main,sheet)");
+const MAIN = join(import.meta.dir, "../../app/(app)/(main)");
 
 describe("Você in two panes (ADR 0212)", () => {
   test("its own pages, each a route of its own; Notificações while none is chosen, never pushed when it closes", () => {

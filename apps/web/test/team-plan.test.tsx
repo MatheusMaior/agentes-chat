@@ -165,7 +165,7 @@ describe("the team card", () => {
     // The connected apps each agent gets as it is made.
     expect(card.textContent).toContain("GitHub, Linear · consulta e muda");
     expect(card.textContent).toContain("eu conto aqui como foi a semana do time");
-    for (const name of ["Criar o time", "Ver como mapa", "Descartar", "Ajustar Iara", "Ajustar Ada"])
+    for (const name of ["Criar o time", "Ver como mapa", "Mais opções", "Ajustar Iara", "Ajustar Ada"])
       expect(within(card).getByRole("button", { name })).toBeTruthy();
     // Each agent a MediaRow: the face, the name and the role on one line, its channel and Ajustar at that line's end
     // (under the words in a narrow card), what it does under them at the row's width.
@@ -209,13 +209,14 @@ describe("the team card", () => {
     expect(calls(state, "chat.post")).toEqual([]);
   });
 
-  test("while the team is being made, Ajustar and Descartar are off and Ver como mapa stays to read", async () => {
+  test("while the team is being made, Ajustar and ⋯ are off and Ver como mapa stays to read", async () => {
     const state = lodiDm();
     const message = state.messages.find((m) => m.id === "m-team");
     (message?.meta?.actionCard as TeamProposalCard).state = "creating";
     await openDm(state);
     expect((button("Ajustar Iara") as HTMLButtonElement).disabled).toBe(true);
-    expect((button("Descartar") as HTMLButtonElement).disabled).toBe(true);
+    const card = screen().getByRole("group", { name: /time/i });
+    expect((within(card).getByRole("button", { name: "Mais opções" }) as HTMLButtonElement).disabled).toBe(true);
     const map = button("Ver como mapa") as HTMLButtonElement;
     expect(map.disabled || map.closest("fieldset[disabled]") !== null).toBe(false);
   });

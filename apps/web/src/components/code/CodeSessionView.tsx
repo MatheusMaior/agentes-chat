@@ -32,6 +32,7 @@ import {
   Popover,
   planLine,
   ResizeHandle,
+  useMatchMedia,
 } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useBlocker, useNavigate } from "@tanstack/react-router";
@@ -40,6 +41,7 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useActors } from "@/components/actors";
 import { ModelPickerButton } from "@/components/ai/ModelPicker";
+import { AppStoreLink } from "@/components/app-store-context";
 import { ScreenPanelContext } from "@/components/browser/screen-panel";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -57,6 +59,8 @@ import {
   captureTabId,
   isCaptureTab,
   isTerminalTab,
+  OVERVIEW_TAB,
+  STACKED,
   TALK_TAB,
   terminalTabKeep,
   useCodeLayout,
@@ -72,7 +76,8 @@ import { TerminalPane } from "./TerminalPane";
  * each phone capture; the ones off screen stay as they are (what was typed, a shell's output), and a conversation off
  * screen reads nothing as read. The gutter between the columns drags (double click puts it back). The screens are the
  * overview's: the conversations' browser, desktop and phone cards are a line that brings one into view
- * (`SessionPanel`), and it does so as the agent starts using one.
+ * (`SessionPanel`), and it does so as the agent starts using one. A narrow window has no room for two columns: there
+ * the overview is a tab, which a line's click opens and an agent at work never does.
  */
 export function CodeSessionView({ sessionId }: { sessionId: string }) {
   const { t } = useTranslation();
@@ -120,8 +125,13 @@ function SessionPage({ session: s }: { session: CodeSession }) {
     { key: TALK_TAB, rootId: s.rootId, n: 1 },
     ...others.map((c) => ({ key: conversationKey(c.rootId), rootId: c.rootId, n: c.n })),
   ];
+  const stacked = useMatchMedia(STACKED);
   const shown =
-    conversations.some((c) => c.key === tabs.active) || tabs.open.includes(tabs.active) ? tabs.active : TALK_TAB;
+    conversations.some((c) => c.key === tabs.active) ||
+    tabs.open.includes(tabs.active) ||
+    (stacked && tabs.active === OVERVIEW_TAB)
+      ? tabs.active
+      : TALK_TAB;
   // A conversation's pane mounts the first time it is shown, then stays, hidden, with what was typed in it.
   const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set([TALK_TAB]));
   if (isConversationKey(shown) && !visited.has(shown)) setVisited(new Set([...visited, shown]));
@@ -159,7 +169,7 @@ function SessionPage({ session: s }: { session: CodeSession }) {
   return (
     <div className="code-session" style={{ "--code-talk": `${layout.talk.size}px` } as CSSProperties}>
       <ScreenPanelContext.Provider value={panel}>
-        <div className="code-panes">
+        <div className="code-panes" data-overview={shown === OVERVIEW_TAB || undefined}>
           <section className="code-pane code-pane--talk" ref={talkPane}>
             <CodeHeader
               session={s}
@@ -169,7 +179,12 @@ function SessionPage({ session: s }: { session: CodeSession }) {
                 tabs.forget();
               }}
             />
-            <SessionTabs session={s} tabs={tabs} onNewConversation={s.conversations ? newConversation : undefined} />
+            <SessionTabs
+              session={s}
+              tabs={tabs}
+              overview={stacked}
+              onNewConversation={s.conversations ? newConversation : undefined}
+            />
             {s.worktree.state === "failed" && <FailedBar session={s} />}
             {conversations
               .filter((c) => visited.has(c.key))
@@ -554,7 +569,9 @@ function CodeHeader({
     });
   return (
     <header className="code-head">
-      <h1 className="code-head__t">{session.title}</h1>
+      <h1 className="code-head__t" title={session.title}>
+        {session.title}
+      </h1>
       <div className="code-head__r">
         <SessionPeople session={session} />
         <MoreMenu label={t("codeSessions.view.more")}>
@@ -599,6 +616,7 @@ function FailedBar({ session }: { session: CodeSession }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const retry = useRetryCodeSession(org.id, session.id);
+  const noAccess = session.worktree.errorCode === "github_access";
   return (
     <Notice
       tone="danger"
@@ -606,12 +624,19 @@ function FailedBar({ session }: { session: CodeSession }) {
       className="code-failed"
       title={t("codeSessions.view.failed")}
       action={
-        <Button size="sm" loading={retry.isPending} onClick={() => retry.mutate()}>
-          {t("codeSessions.view.retry")}
-        </Button>
+        <span className="ac-acts">
+          {noAccess && (
+            <Button size="sm" asChild>
+              <AppStoreLink>{t("mail.routine.openConnectors")}</AppStoreLink>
+            </Button>
+          )}
+          <Button size="sm" loading={retry.isPending} onClick={() => retry.mutate()}>
+            {t("codeSessions.view.retry")}
+          </Button>
+        </span>
       }
     >
-      {session.worktree.errorCode === "github_access" ? t("codeSessions.view.githubAccess") : session.worktree.error}
+      {noAccess ? t("codeSessions.view.githubAccess") : session.worktree.error}
     </Notice>
   );
 }

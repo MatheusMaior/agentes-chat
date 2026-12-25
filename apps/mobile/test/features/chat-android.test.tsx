@@ -5,9 +5,8 @@ import { audio, phone } from "../native";
 const { Platform } = await import("react-native");
 Object.assign(Platform, { OS: "android" });
 const { controls, on, press, seedState, words } = await import("../render");
-const { flickDown, letGo, message, openChat, pass, record, touchMic, voiceUploads, withVoice } = await import(
-  "../chat"
-);
+const { flickDown, heldOnGlide, letGo, message, openChat, pass, record, touchMic, voiceUploads, withHold, withVoice } =
+  await import("../chat");
 
 const sheets = () => on().queryAllByRole("dialog").length;
 
@@ -48,4 +47,12 @@ test("a touch that lifted leaves the recorder ready: the next hold records with 
   await letGo();
   expect(words()).not.toContain("Couldn't open the microphone");
   expect([sent.length, audio.log.filter((what) => what === "ready").length]).toEqual([1, 1]);
+});
+
+test("a finger that lands on the conversation going by only stops it, and one about to stop answers", async () => {
+  const state = withHold();
+  await openChat({ state });
+  expect(await heldOnGlide(state, null)).toEqual({ lifted: false, approvals: 0 });
+  expect(await heldOnGlide(state, 200)).toEqual({ lifted: false, approvals: 0 });
+  expect(await heldOnGlide(state, 0.5)).toEqual({ lifted: true, approvals: 1 });
 });

@@ -1,4 +1,4 @@
-import { deflateRawSync, inflateRawSync } from "node:zlib";
+import { constants, deflateRawSync, inflateRawSync } from "node:zlib";
 import { ValidationError } from "./errors";
 
 export interface ZipEntry {
@@ -67,15 +67,34 @@ export function listZip(buffer: Uint8Array): ZipListing[] {
   return files;
 }
 
-/** One file's bytes, inflated to exactly its declared size (so a zip bomb can't grow past what was checked). */
-export function inflateZipEntry(buffer: Uint8Array, entry: ZipListing): Uint8Array {
+function compressedBytes(buffer: Uint8Array, entry: ZipListing): Uint8Array {
   if (entry.flags & 0x1) throw new ValidationError("Encrypted zips are not supported", "skill.bad_zip");
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   if (entry.local + 30 > buffer.length || view.getUint32(entry.local, true) !== 0x04034b50) {
     throw new ValidationError("Corrupt zip (local header)", "skill.bad_zip");
   }
   const start = entry.local + 30 + view.getUint16(entry.local + 26, true) + view.getUint16(entry.local + 28, true);
-  const raw = buffer.subarray(start, start + entry.compressed);
+  return buffer.subarray(start, start + entry.compressed);
+}
+
+const ZIP_START_BYTES = 65_536;
+
+export function zipEntryStart(buffer: Uint8Array, entry: ZipListing): Uint8Array {
+  const raw = compressedBytes(buffer, entry);
+  if (entry.method === 0) return raw.subarray(0, 1024);
+  for (let length = 1024; ; length /= 4) {
+    try {
+      const options = { finishFlush: constants.Z_SYNC_FLUSH, maxOutputLength: ZIP_START_BYTES };
+      return new Uint8Array(inflateRawSync(raw.subarray(0, length), options));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ERR_BUFFER_TOO_LARGE") throw error;
+    }
+  }
+}
+
+/** One file's bytes, inflated to exactly its declared size (so a zip bomb can't grow past what was checked). */
+export function inflateZipEntry(buffer: Uint8Array, entry: ZipListing): Uint8Array {
+  const raw = compressedBytes(buffer, entry);
   let data: Uint8Array;
   if (entry.method === 0) data = raw;
   else if (entry.method === 8) data = new Uint8Array(inflateRawSync(raw, { maxOutputLength: Math.max(1, entry.size) }));

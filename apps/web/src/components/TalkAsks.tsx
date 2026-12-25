@@ -3,22 +3,26 @@ import {
   type AppNotification,
   type Message,
   useAskToTalk,
+  useCallsAgentsHere,
   useDecideTalkAsk,
   useTalkAsks,
   useWidenAudience,
 } from "@agenteschat/client";
-import { audienceWith } from "@agenteschat/client/lib/audience";
+import { audienceWith, canTalk, planKeepsOut, unavailableNotice } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
-import { lockedMentions, type TalkLine, talkLinesOf } from "@agenteschat/client/lib/talk-asks";
-import { Button, Icon } from "@agenteschat/ui";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
+import { lockedMentions, type TalkLine, talkLinesOf, talkRefusal } from "@agenteschat/client/lib/talk-asks";
+import { Button, Icon, MenuItem, MoreMenu } from "@agenteschat/ui";
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { PlanOwnerOnlyRow, usePlanShare } from "@/components/PlanOwnerOnly";
 import { useWidenAsk } from "@/components/ReachLines";
+import { RequestNote } from "@/components/RequestCard";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
+import { useLive } from "@/realtime/context";
 import "./agent-actions.css";
 
 /**
@@ -30,7 +34,12 @@ export function TalkAskLines({ message }: { message: Message }) {
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const asks = useTalkAsks(org.id, message.channelId).data;
-  const lines = talkLinesOf(message, me.user.id, dir.agentById, asks, can(org, "talk_to_agents"));
+  const refusal = talkRefusal(can(org, "talk_to_agents"), useCallsAgentsHere(org.id, message.channelId));
+  // Just sent, the live notice says it already (`LiveNotices`); this is what stays after it.
+  const saidLive = useLive((s) => s.notices[message.channelId]?.some((n) => n.messageId === message.id) ?? false);
+  const lines = talkLinesOf(message, me.user.id, dir.agentById, asks, refusal).filter(
+    (l) => l.kind !== "refused" || !saidLive,
+  );
   if (lines.length === 0) return null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset
@@ -53,13 +62,15 @@ function TalkRow({ line, message }: { line: TalkLine; message: Message }) {
   if (line.kind === "decide") return agent ? <DecideRow line={line} agent={agent} /> : null;
   if (line.kind === "plan") return agent ? <PlanOwnerOnlyRow agent={agent} resend /> : null;
   const sentence =
-    line.kind === "locked"
-      ? t("talkAsk.locked", { name })
-      : line.kind === "denied"
-        ? t("talkAsk.denied", { name })
-        : line.ask.sentTo.length === 1
-          ? t("talkAsk.sent", { name, person: dir.memberById.get(line.ask.sentTo[0] ?? "")?.name ?? name })
-          : t("talkAsk.sentTeam", { name });
+    line.kind === "refused"
+      ? unavailableNotice(t, line, agent, () => undefined)
+      : line.kind === "locked"
+        ? t("talkAsk.locked", { name })
+        : line.kind === "denied"
+          ? t("talkAsk.denied", { name })
+          : line.ask.sentTo.length === 1
+            ? t("talkAsk.sent", { name, person: dir.memberById.get(line.ask.sentTo[0] ?? "")?.name ?? name })
+            : t("talkAsk.sentTeam", { name });
   return (
     <div className="ag-rc ac-msgcard" role="status">
       <span className="ag-rc__ic" aria-hidden="true">
@@ -71,10 +82,9 @@ function TalkRow({ line, message }: { line: TalkLine; message: Message }) {
         </span>
         {line.kind === "locked" && (
           <span className="ac-acts">
-            <button
-              type="button"
-              className="ag-rc__btn"
-              disabled={ask.isPending}
+            <Button
+              size="sm"
+              loading={ask.isPending}
               onClick={() =>
                 ask.mutate(
                   { messageId: message.id, agentId: line.agentId },
@@ -83,7 +93,7 @@ function TalkRow({ line, message }: { line: TalkLine; message: Message }) {
               }
             >
               {t("talkAsk.ask")}
-            </button>
+            </Button>
           </span>
         )}
       </span>
@@ -124,36 +134,30 @@ function DecideRow({ line, agent }: { line: TalkLine & { kind: "decide" }; agent
   const { run, always, busy, dialog } = useTalkDecision(agent, line.ask);
   const person = dir.memberById.get(line.ask.requesterUserId)?.name ?? t("channel.unknownPerson");
   return (
-    <div className="ag-rc ac-msgcard">
-      <span className="ag-rc__ic" aria-hidden="true">
-        <Icon name="lock" size={16} />
-      </span>
-      <span className="ac-actline">
-        <span className="ag-rc__tx">
-          <span className="ag-rc__sentence">
-            <b>{t("talkAsk.requestTitle", { person, name: agent.name })}</b>
-          </span>
-          <span className="ag-rc__by">
-            {t("common.joinSentences", {
-              a: t("talkAsk.requestSub"),
-              b: t("talkAsk.onlyYou", { name: agent.name }),
-            })}
-          </span>
-        </span>
-        <span className="ac-acts">
-          <button type="button" className="ag-rc__btn" disabled={busy} onClick={() => run("once")}>
-            {t("talkAsk.once")}
-          </button>
-          <button type="button" className="ag-rc__btn" disabled={busy} onClick={always}>
-            {t("talkAsk.always")}
-          </button>
-          <button type="button" className="ag-rc__btn ag-rc__btn--quiet" disabled={busy} onClick={() => run("denied")}>
-            {t("talkAsk.notNow")}
-          </button>
-        </span>
-      </span>
+    <>
+      <RequestNote
+        title={t("talkAsk.requestTitle", { person, name: agent.name })}
+        actions={
+          <>
+            <Button size="sm" variant="primary" disabled={busy} onClick={() => run("once")}>
+              {t("talkAsk.once")}
+            </Button>
+            <Button size="sm" disabled={busy} onClick={always}>
+              {t("talkAsk.always")}
+            </Button>
+            <MoreMenu disabled={busy}>
+              <MenuItem onSelect={() => run("denied")}>{t("talkAsk.notNow")}</MenuItem>
+            </MoreMenu>
+          </>
+        }
+      >
+        {t("common.joinSentences", {
+          a: t("talkAsk.requestSub"),
+          b: t("talkAsk.onlyYou", { name: agent.name }),
+        })}
+      </RequestNote>
       {dialog}
-    </div>
+    </>
   );
 }
 
@@ -231,6 +235,26 @@ export function TalkComposerHint({ agents }: { agents: readonly Agent[] }) {
         <ComposerHintLine key={a.id} agent={a} />
       ))}
     </>
+  );
+}
+
+/**
+ * Whether a message that names nobody would get silence here: the channel has agents of its own (`here`), and none
+ * answers me. The right hand counts for neither: the router never leaves it a message as the only one left.
+ */
+export const nobodyAnswers = (here: readonly Agent[]) => {
+  const own = here.filter((a) => !isRightHand(a));
+  return own.length > 0 && !own.some((a) => canTalk(a) && !planKeepsOut(a));
+};
+
+/** Over the composer, the first time I write in such a channel: silence would leave me waiting. */
+export function NobodyAnswersHint() {
+  const { t } = useTranslation();
+  return (
+    <div className="composer-hint ac-iconline" role="status">
+      <Icon name="lock" size={16} />
+      <span>{t("talkAsk.nobodyHere")}</span>
+    </div>
   );
 }
 

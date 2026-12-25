@@ -6,7 +6,7 @@ Parakeet TDT 0.6B v3, speech to text, by NVIDIA
   License: Creative Commons Attribution 4.0 International (CC BY 4.0),
   https://creativecommons.org/licenses/by/4.0/
   Changes by others: exported to ONNX, with int8 weights, by istupakov on Hugging Face,
-  https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx (revision 8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce).
+  https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx (revision a332dd0b85e0d8c8486ef1b833aea3e89213d725).
   The files: encoder-model.int8.onnx, decoder_joint-model.int8.onnx, vocab.txt and config.json.
 
 Whisper tiny, the spoken language's guess, by OpenAI

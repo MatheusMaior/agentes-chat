@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CHAT_RHYTHM } from "@agenteschat/client/lib/chat-look";
-import { MENTION_INSET, MSG_INSET, mentionPlateFrame } from "../../src/features/chat/logic";
+import { MENTION_INSET, MSG_INSET, mentionPlateFrame, tintsMention } from "../../src/features/chat/logic";
 
 const src = (file: string) => readFileSync(join(import.meta.dir, "../../src", file), "utf8");
 
@@ -29,5 +29,11 @@ describe("a mention of me outside a bubble sits on a plate", () => {
     expect(row).toContain(
       'const plateGap = rowGap < rhythm.turn || runAt === "start" || runAt === "mid" ? rhythm.part : rhythm.turn;',
     );
+  });
+
+  test("never on a reminder, whose head or tag says whom it is for, nor on a page, which has no plates", () => {
+    expect(tintsMention(false, false)).toBe(true);
+    expect(tintsMention(true, false)).toBe(false);
+    expect(tintsMention(false, true)).toBe(false);
   });
 });

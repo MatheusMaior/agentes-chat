@@ -1,7 +1,7 @@
 import type { Issue } from "@agenteschat/client";
 import { useIssue, useIssueAction } from "@agenteschat/client";
 import { canDeleteIssue, deleteIssueText } from "@agenteschat/client/lib/issues";
-import { Button, Dialog, DialogFooter } from "@agenteschat/ui";
+import { Button, Dialog, DialogFooter, MenuItem, MoreMenu } from "@agenteschat/ui";
 import { createContext, type ReactNode, useCallback, useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useActors } from "@/components/actors";
@@ -17,21 +17,17 @@ export function useIssueDeleting() {
   return { ask, mayDelete: (issue: Issue) => canDeleteIssue(org, issue, me.user.id) };
 }
 
-/** "Excluir tarefa" on the task's own page and dialog, for who may. */
-export function IssueDeleteButton({ issue }: { issue: Issue }) {
+/** The task's own page: "Excluir tarefa" behind ⋯, as in its dialog, for who may. */
+export function IssueDeleteMore({ issue }: { issue: Issue }) {
   const { t } = useTranslation();
   const { ask, mayDelete } = useIssueDeleting();
   if (!mayDelete(issue)) return null;
   return (
-    <Button
-      size="sm"
-      variant="ghost"
-      iconOnly
-      icon="trash"
-      aria-label={t("issues.delete.action")}
-      title={t("issues.delete.action")}
-      onClick={() => ask(issue)}
-    />
+    <MoreMenu label={t("issues.moreOptions")}>
+      <MenuItem icon="trash" danger onSelect={() => ask(issue)}>
+        {t("issues.delete.action")}
+      </MenuItem>
+    </MoreMenu>
   );
 }
 

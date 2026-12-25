@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, rowsOf, schema, sql } from "@agenteschat/db";
 import { appLocale } from "@agenteschat/i18n/locale";
 import type { PlanModel } from "@agenteschat/providers/plans";
+import { HANDLE_END } from "@agenteschat/tokens/handle-end";
 import { answersAppOf, waitsOnPerson } from "./app-answers";
 import { approvalCardThreads, approvalOriginOf, notifiedIds } from "./approvals";
 import { agentManagerIds, agentOwnerIds, OWNER_COLUMNS } from "./audience";
@@ -70,10 +71,12 @@ type MissionRow = typeof missions.$inferSelect;
 const person = (id: string | null | undefined): NotificationActor | null => (id ? { type: "user", id } : null);
 const agent = (id: string | null | undefined): NotificationActor | null => (id ? { type: "agent", id } : null);
 
+const MENTION_TOKEN = new RegExp(`(^|[^\\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})${HANDLE_END}`, "g");
+
 /** `@handle` tokens (same rule as chat mentions), lower-cased. */
 function handlesIn(text: string): string[] {
   const found = new Set<string>();
-  for (const m of text.matchAll(/(^|[^\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\w@-])/g)) {
+  for (const m of text.matchAll(MENTION_TOKEN)) {
     if (m[2]) found.add(m[2].toLowerCase());
   }
   return [...found];
@@ -1076,11 +1079,19 @@ export async function notifyRoutinePaused(
 /**
  * A routine's run waits for the agent's computer (§6.4): its creator and the agent's owner hear it
  * once per outage (`outageKey`: the routine's last run that really ran; the next one that does starts a
- * new outage). Resolved by the next good run.
+ * new outage). Resolved by the next good run. `ai`: the computer is there and the agent's AI can't run on it, which
+ * the notice then says (`latest.reason` `waiting_ai`).
  */
 export async function notifyRoutineStalled(
   deps: NotificationDeps,
-  input: { orgId: string; routineId: string; machineId: string; machineName: string; outageKey: string },
+  input: {
+    orgId: string;
+    routineId: string;
+    machineId: string;
+    machineName: string;
+    outageKey: string;
+    ai?: boolean;
+  },
 ) {
   const r = await routineAudience(deps, input.orgId, input.routineId);
   if (!r || r.draft) return;
@@ -1091,7 +1102,11 @@ export async function notifyRoutineStalled(
     groupKey: `routine_stalled:${input.routineId}:${input.machineId}:${input.outageKey}`,
     actor: agent(r.agentId),
     source: { routineId: input.routineId, machineId: input.machineId, label: r.name },
-    latest: { title: r.name, ...(input.machineName ? { text: notificationSnippet(input.machineName) } : {}) },
+    latest: {
+      title: r.name,
+      ...(input.machineName ? { text: notificationSnippet(input.machineName) } : {}),
+      ...(input.ai ? { reason: "waiting_ai" } : {}),
+    },
   });
 }
 

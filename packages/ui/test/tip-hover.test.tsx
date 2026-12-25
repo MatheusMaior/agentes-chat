@@ -137,3 +137,25 @@ describe("a tip the pointer can enter", () => {
     expect(tip()).toBeNull();
   });
 });
+
+test("words that come back under a resting mouse wait for it to leave and return", async () => {
+  const view = (words: string | null) => (
+    <Tip tip={words} look="ac-msg__tip" delay={OPEN_MS} data-testid="event">
+      <span>Daily</span>
+    </Tip>
+  );
+  const { rerender } = render(view("Ada"));
+  const event = document.querySelector("[data-testid=event]") as HTMLElement;
+  place(event, PILL);
+  await enter(event, 130, 210);
+  // Its card opens on the press, so the tip has nothing to say, and closes again.
+  rerender(view(null));
+  await tick(OPEN_MS);
+  rerender(view("Ada"));
+  await tick(OPEN_MS);
+  expect(tip()).toBeNull();
+  await leave(event, 130, 400);
+  await enter(event, 130, 210);
+  await tick(OPEN_MS);
+  expect(tip()?.textContent).toBe("Ada");
+});

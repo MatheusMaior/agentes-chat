@@ -35,14 +35,13 @@
   color: var(--ink2);
 }
 
-/* A GitHub event with something to read or answer keeps those controls inside its own frame. */
+/* A GitHub event is one card, as wide as a message's: what it opens or answers with stays inside its frame. */
 .cn-github {
   box-sizing: border-box;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--action-clear);
-  max-width: min(100%, var(--msg-card-w));
-  margin-inline: auto;
+  max-width: min(100%, var(--msgcard-w));
   padding: var(--action-clear);
   background: var(--raised);
   border-radius: var(--bubble-r);
@@ -70,13 +69,13 @@
   color: var(--muted);
 }
 /* A lone disclosure and its clock follow the words, so even a narrow card can use the whole line. */
-.cn-github--inline {
-  width: fit-content;
-}
 .cn-github--inline .cn-github__main {
   padding: 0;
   padding-inline-start: var(--space-1);
-  text-wrap: balance;
+}
+/* Parted from the words by a space, which a line of its own drops. */
+.cn-github__end > .cn-github__time {
+  margin-inline-start: 0;
 }
 .cn-github--inline .cn-github__mark {
   display: inline-flex;
@@ -91,9 +90,6 @@
   max-width: 100%;
 }
 /* Compact measures the clock and the mark from the text column, before the card's padding. */
-[data-look="compact"] .cn-github {
-  margin-inline: 0;
-}
 .cn-github__compact {
   margin-inline-start: calc(-1 * var(--action-clear));
   padding-inline-start: var(--action-clear);

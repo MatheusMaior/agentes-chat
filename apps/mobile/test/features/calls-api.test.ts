@@ -22,6 +22,13 @@ describe("the phone's calls", () => {
       ["POST", `${base}/api/app/organizations/o1/calls/call-1/people`, { userId: "u-ana" }],
       ["DELETE", `${base}/api/app/organizations/o1/calls/call-1/agents/agent-1/screen`, null],
     ]);
+    sent.length = 0;
+    await calls.ringing();
+    await calls.ringing("ring-1");
+    expect(sent).toEqual([
+      ["GET", `${base}/api/app/calls/ringing`, null],
+      ["GET", `${base}/api/app/calls/ringing?ring=ring-1`, null],
+    ]);
     expect(calls.previewUrl("o1", "v1", "en", "slower")).toBe(
       `${base}/api/app/organizations/o1/voices/v1/preview?lang=en&pace=slower`,
     );

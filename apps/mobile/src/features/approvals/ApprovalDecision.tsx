@@ -1,8 +1,10 @@
 import type { Approval } from "@agenteschat/client";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { Button, DecisionMore, DecisionRow, HoldButton, IconButton } from "@/ui";
+import { Button, DecisionRow, HoldButton, IconButton } from "@/ui";
 import type { ButtonSize } from "@/ui/Button";
+import { SPACE } from "@/ui/rhythm";
 import { showActionSheet } from "../shared/PickerSheet";
 import { approveAlwaysEntry } from "./logic";
 import { useWhenAsks } from "./when-asks";
@@ -11,7 +13,6 @@ import { useWhenAsks } from "./when-asks";
 export interface DecisionEntry {
   label: string;
   sub?: string | undefined;
-  value?: string | undefined;
   icon: "check" | "shield";
   /** Listed but not pickable, faint: `sub` says why ("Aprovar sempre" off for this person). */
   disabled?: boolean | undefined;
@@ -44,17 +45,40 @@ export function useApprovalEntries(
       onPress: always.offered ? onAlways : () => {},
     });
   if (when.shown)
-    entries.push({ label: t("approvalsLevel.change"), value: when.value, icon: "shield", onPress: when.open });
+    entries.push({ label: t("approvalsLevel.change"), sub: when.value, icon: "shield", onPress: when.open });
   return entries;
 }
 
 /**
- * A request's decision, the same on every surface of the phone: Refuse, then Approve (held for a second when the risk
- * is high), then the ⋯ with the rest when there is any (`useApprovalEntries`). Side by side each is as wide as its words
- * and they share what is left; when they don't fit (a narrow phone, a long translation, a larger text) Approve and its
- * ⋯ go under Refuse, each line full width, so no label is ever cut.
+ * A request card's ⋯ in the conversation, at the end of its title's line (`AskCard`'s `menu`): what `entries` hold,
+ * then the request's details (`details`; none on a card of several, whose lines each open their own). Null with nothing
+ * but the details to hold: the card's words open them.
+ */
+export function decisionMenu(
+  t: TFunction,
+  title: string,
+  entries: readonly DecisionEntry[],
+  { details, disabled }: { details: (() => void) | null; disabled: boolean },
+): { label: string; onPress: () => void; disabled: boolean } | null {
+  if (entries.length === 0) return null;
+  return {
+    label: t("common.more"),
+    disabled,
+    onPress: () =>
+      showActionSheet(title, [
+        ...entries,
+        ...(details ? [{ label: t("approval.seeDetails"), icon: "info" as const, onPress: details }] : []),
+      ]),
+  };
+}
+
+/**
+ * A request's decision, the same on every surface of the phone (the kit's `DecisionRow`; ADR 0273, addendum of
+ * 2026-12-22): Refuse, then Approve at the end, the kit's ink and the one strong button (held for a second when the
+ * risk is high), side by side while their words fit, else each a line of its own.
  *
- * On a request card in the conversation (`request`) it is the request cards' decision (`RequestDecision`).
+ * What the request's ⋯ holds stands after them where a surface passes it (`more`, `useApprovalEntries`). A request card
+ * in the conversation has its ⋯ on its title's line instead (`decisionMenu`).
  */
 export function ApprovalDecision({
   high,
@@ -64,10 +88,9 @@ export function ApprovalDecision({
   onRefuse,
   disabled = false,
   loading = false,
-  size = "card",
+  size = "ask",
   more = [],
   moreTitle = "",
-  request = false,
 }: {
   high: boolean;
   /** Approve's words ("Hold to approve" when held). */
@@ -77,107 +100,23 @@ export function ApprovalDecision({
   onRefuse: () => void;
   disabled?: boolean;
   loading?: boolean;
+  /** A request's own keys, but on a screen whose main action they are. */
   size?: ButtonSize;
   more?: DecisionEntry[];
   /** The ⋯ sheet's title: what the request does. */
   moreTitle?: string;
-  /** On a request card in the conversation: the request cards' decision, its halves (`RequestDecision`). */
-  request?: boolean;
 }) {
   const { t } = useTranslation();
-  if (request)
-    return (
-      <RequestDecision
-        high={high}
-        label={label}
-        refuseLabel={refuseLabel}
-        onApprove={onApprove}
-        onRefuse={onRefuse}
-        disabled={disabled}
-        loading={loading}
-        more={more}
-        moreTitle={moreTitle}
-      />
-    );
-  return (
-    <View style={styles.row}>
-      <View style={styles.cell}>
-        <Button variant="secondary" size={size} wide label={refuseLabel} disabled={disabled} onPress={onRefuse} />
-      </View>
-      <View style={[styles.cell, styles.approve]}>
-        <View style={styles.grow}>
-          {high ? (
-            <HoldButton size={size} label={label} disabled={disabled} onConfirm={onApprove} />
-          ) : (
-            <Button
-              variant="primary"
-              size={size}
-              wide
-              label={label}
-              // Working on it: the spinner says so, without the dimmed look.
-              disabled={disabled && !loading}
-              loading={loading}
-              onPress={onApprove}
-            />
-          )}
-        </View>
-        {more.length > 0 ? (
-          <IconButton
-            icon="more"
-            small
-            label={t("common.more")}
-            disabled={disabled}
-            onPress={() => showActionSheet(moreTitle, more)}
-          />
-        ) : null}
-      </View>
-    </View>
-  );
-}
-
-/**
- * The decision on a request card in the conversation (`ApprovalDecision`'s `request`), the kit's `DecisionRow` as
- * every request's (ADR 0273, addendum of 2026-12-14, the second round): its ⋯ and Refuse, keys of the card, then
- * Approve at the end, the kit's ink and the card's one strong button (held when the risk is high), as halves of the
- * card's width. The ⋯ (`DecisionMore`, ADR 0273, addendum of 2026-12-16) opens what `more` holds: "Aprovar sempre"
- * and "Mudar quando perguntar".
- */
-function RequestDecision({
-  high,
-  label,
-  refuseLabel,
-  onApprove,
-  onRefuse,
-  disabled,
-  loading,
-  more,
-  moreTitle,
-}: {
-  high: boolean;
-  label: string;
-  refuseLabel: string;
-  onApprove: () => void;
-  onRefuse: () => void;
-  disabled: boolean;
-  loading: boolean;
-  more: DecisionEntry[];
-  moreTitle: string;
-}) {
-  const { t } = useTranslation();
-  return (
+  const decision = (
     <DecisionRow
-      more={
-        more.length > 0 ? (
-          <DecisionMore label={t("common.more")} disabled={disabled} onPress={() => showActionSheet(moreTitle, more)} />
-        ) : undefined
-      }
       main={
         high ? (
-          <HoldButton size="ask" label={label} disabled={disabled} onConfirm={onApprove} />
+          <HoldButton size={size} label={label} disabled={disabled} onConfirm={onApprove} />
         ) : (
           <Button
             variant="primary"
-            size="ask"
+            size={size}
+            wide
             label={label}
             // Working on it: the spinner says so, without the dimmed look.
             disabled={disabled && !loading}
@@ -186,15 +125,25 @@ function RequestDecision({
           />
         )
       }
-      other={<Button variant="secondary" size="ask" label={refuseLabel} disabled={disabled} onPress={onRefuse} />}
+      other={<Button variant="secondary" size={size} wide label={refuseLabel} disabled={disabled} onPress={onRefuse} />}
     />
+  );
+  if (more.length === 0) return decision;
+  return (
+    <View style={styles.row}>
+      <View style={styles.grow}>{decision}</View>
+      <IconButton
+        icon="more"
+        small
+        label={t("common.more")}
+        disabled={disabled}
+        onPress={() => showActionSheet(moreTitle, more)}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  // Each cell starts at its words' width (flex-basis auto) and grows into what is left; past the row, the second wraps.
-  row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, alignSelf: "stretch" },
-  cell: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
-  approve: { flexDirection: "row", alignItems: "center", gap: 8 },
-  grow: { flexGrow: 1, flexShrink: 1 },
+  row: { flexDirection: "row", alignItems: "center", gap: SPACE[2] },
+  grow: { flex: 1, minWidth: 0 },
 });

@@ -10,6 +10,7 @@ import {
 } from "@agenteschat/client";
 import { mediaKindOfArtifact } from "@agenteschat/client/lib/files";
 import { decodeFileList, videoClock } from "../../files/logic";
+import { routesUp, type StackNow } from "../../links/landing";
 
 /**
  * A live file's own conversation on the phone (ADR 0199), the pure part: the line under the file (who took part, an
@@ -398,11 +399,10 @@ export const pagePins = (pins: readonly MediaPin[], page: number) =>
  * the page it is on is this file (`at`, which it keeps as the person turns the pages).
  */
 export function fileUnder(
-  routes: readonly { name: string; params?: object | undefined }[] | undefined,
+  stack: StackNow<{ name: string; params?: object | undefined }> | undefined,
   fileId: string,
 ): boolean {
-  if (!routes || routes.length < 2) return false;
-  const under = routes[routes.length - 2];
+  const under = routesUp(stack).at(-2);
   if (!under) return false;
   if (under.name === VIEWER_ROUTE) {
     const params = under.params as { files?: string | string[]; at?: string } | undefined;

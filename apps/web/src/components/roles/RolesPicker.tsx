@@ -44,6 +44,7 @@ export function RolesPicker({
   return (
     <Menu
       label={label}
+      className="roles-picker__menu"
       side={side}
       align={align}
       trigger={

@@ -106,10 +106,10 @@ describe("the live file's page", () => {
     // The app's sidebar stays: the file is a page of the workspace, not the whole window.
     expect(document.querySelector(".sidebar")).toBeTruthy();
     expect(document.querySelector(".shell__work--bare")).toBeNull();
-    // The trail: the Drive (a way back), then where the file lives (made in the Drive: no conversation).
+    // The trail: the Drive (a way back), then where the file lives (made in the Drive: nothing more to say).
     const crumbs = within(header().getByRole("navigation", { name: "Onde está" }));
     expect(crumbs.getByRole("link", { name: "Drive" }).getAttribute("href")).toBe(`/org/${ORG_ID}/drive`);
-    expect(crumbs.getByText("Sem canal")).toBeTruthy();
+    expect(crumbs.queryByText("Sem canal")).toBeNull();
     expect((header().getByRole("textbox", { name: "Nome do arquivo" }) as HTMLTextAreaElement).value).toBe("Orçamento");
     await waitFor(() => expect(header().getByRole("status").textContent).toBe("Salvo"));
     // The browser tab and the desktop app's window are named after the file, then the Drive and the workspace.

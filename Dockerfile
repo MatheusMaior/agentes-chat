@@ -3,10 +3,15 @@
 
 # The fonts live files use (ADR 0220): downloaded from the commits scripts/fonts/fonts.lock.json pins, each file
 # checked against its SHA-256, then instanced and converted. Cached until the lock or the script changes.
-FROM python:3.13-slim AS fonts
+FROM python:3.13-slim AS fonts-build
 RUN pip install --no-cache-dir --root-user-action=ignore "fonttools[woff]==4.60.1"
 COPY scripts/fonts /fonts-src
 RUN python -I /fonts-src/build.py /fonts-src/fonts.lock.json /fonts
+
+# The built files alone. CI keeps this stage as an image of its own and gives it here (`fonts` in ci.yml), so its
+# builds download no font until the lock, the script or these two stages change.
+FROM scratch AS fonts
+COPY --from=fonts-build /fonts /fonts
 
 # What an earlier build compiled of the web app. Empty, so an image is compiled whole; CI's boot check gives its own
 # folder here (`compiled` in ci.yml), with REACT_COMPILER_CACHE.

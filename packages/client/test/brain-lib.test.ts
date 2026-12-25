@@ -297,6 +297,25 @@ describe("Velocidade (ADR 0149)", () => {
       },
     ];
     expect(effortLevelsFor("devin", "swe-2", devin)).toEqual(["medium", "high", "max"]);
+    // So does a Codex model; one its computer lists no levels for stops at high.
+    const codex = [
+      {
+        kind: "codex" as const,
+        models: [
+          {
+            value: "gpt-6.2-sol",
+            label: "GPT-6.2 Sol",
+            modelId: "gpt-6.2-sol",
+            efforts: ["high" as const, "xhigh" as const, "max" as const],
+          },
+          { value: "gpt-9", label: "GPT-9" },
+        ],
+        defaultModel: "gpt-6.2-sol",
+      },
+    ];
+    expect(effortLevelsFor("codex", "gpt-6.2-sol", codex)).toEqual(["high", "xhigh", "max"]);
+    expect(effortLevelsFor("codex", null, codex)).toEqual(["high", "xhigh", "max"]);
+    expect(effortLevelsFor("codex", "gpt-9", codex)).toEqual(["low", "medium", "high"]);
     expect(shownEffort("max", ["low", "medium", "high"])).toBe("high");
     expect(shownEffort("xhigh", ["low", "medium", "high", "xhigh", "max"])).toBe("xhigh");
     expect([null, "auto", "low", "medium", "high", "xhigh", "max"].map((e) => effortOf("model", e))).toEqual([

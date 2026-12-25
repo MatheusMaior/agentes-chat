@@ -120,9 +120,6 @@ export function driveListFilters(q: string, type: DriveType, folderId: string | 
   return { ...driveFilters(q, type), ...(q === "" && type === "all" ? { folderId } : {}) };
 }
 
-/** The Drive's top level as its first screen lists it, nothing searched, every type (`driveListFilters`). */
-export const DRIVE_TOP = driveListFilters("", "all", null);
-
 /**
  * Whether the Drive asks for the server's next page by itself: fewer files of the type than it shows, more pages on
  * the server, none on its way, the first page in (not the last filter's, shown while the new one loads) and the last

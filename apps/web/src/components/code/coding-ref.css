@@ -1,0 +1,43 @@
+/* A session named in a message, and its card. */
+.coding-ref {
+  display: inline;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  white-space: normal;
+  cursor: pointer;
+}
+.coding-ref__sign {
+  display: inline-block;
+  height: 14px;
+  margin-inline: var(--space-1);
+  line-height: 14px;
+  overflow: hidden;
+  vertical-align: calc(var(--cap-top) - var(--cap-mid) - 7px);
+}
+.coding-ref__sign:first-child {
+  margin-inline-start: 0;
+}
+.coding-ref__sign:last-child {
+  margin-inline-end: 0;
+}
+.coding-ref__dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+  vertical-align: 0.1em;
+}
+.coding-ref__dot[data-tone="attention"] {
+  background: var(--attention);
+}
+.coding-ref-card__head {
+  display: grid;
+  gap: var(--space-1);
+}
+.coding-ref-card__head > b {
+  font-size: var(--text-base);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}

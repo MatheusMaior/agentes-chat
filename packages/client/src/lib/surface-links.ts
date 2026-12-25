@@ -130,9 +130,6 @@ export const surfaceReturnLine = (
 ): Exclude<SurfaceLinkResult, "pending"> | undefined =>
   result === "pending" ? (loaded && !waiting ? "expired" : undefined) : result;
 
-/** Whether Linked accounts shows: a surface the server bridges lets this account link it. */
-export const linksShown = (data: SurfaceLinks | null | undefined) => surfacesOf(data).some((s) => s.allowed);
-
 /** The nudge's delays the apps offer, in hours (ADR 0234). */
 export const NUDGE_AFTER_HOURS = [1, 2, 4, 8, 12, 24] as const;
 

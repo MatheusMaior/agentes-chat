@@ -67,8 +67,9 @@ export function setupOutcome(results: readonly AgentSetupResult[], asked: number
 /** A new agent's Autonomia when nobody chose one, as the engine's `DEFAULT_MISSION_COMMAND_APPROVAL`. */
 export const DEFAULT_AUTONOMY: CommandApproval = "low_risk_auto";
 
-/** "Não pergunta": an Autonomia's name. */
-export const autonomyName = (t: TFunction, a: CommandApproval) => t(`missions.commandApproval.${a}`);
+/** "Nunca perguntar": an Autonomia's name, the same three an agent's Approvals have. */
+export const autonomyName = (t: TFunction, a: CommandApproval) =>
+  t(`approvalsLevel.${a === "low_risk_auto" ? "risky" : a}.title`);
 
 /** "Autonomia: Não pergunta", the last of a setup's words. */
 export const autonomyWords = (t: TFunction, a: CommandApproval) =>

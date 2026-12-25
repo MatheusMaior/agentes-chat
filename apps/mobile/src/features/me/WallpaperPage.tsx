@@ -1,5 +1,5 @@
 import { useChannels, useDms, useSetChatPrefs, useSetConversationWallpaper } from "@agenteschat/client";
-import { chatLookOf, textSizeOf } from "@agenteschat/client/lib/chat-look";
+import { phoneLookOf, textSizeOf } from "@agenteschat/client/lib/chat-look";
 import {
   conversationWallpaperOf,
   defaultWallpaperOf,
@@ -147,7 +147,7 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
   const ownHue: WallpaperHue | null = !dm ? null : agent ? wallpaperHueOf(color) : sampleHue;
   // For every conversation "auto" follows each one: its tile shows a band of a few agents' colors.
   const autoBands = !one;
-  const { style, tone } = chatLookOf(prefs, dm);
+  const { style, tone } = phoneLookOf(prefs, dm);
   const mine = bubbleFill(dm ? color : "sky", tone, colors, scheme === "dark");
   const others = defaultWallpaperOf(prefs);
   const own = one ? conversationWallpaperOf(prefs, one) : undefined;

@@ -25,6 +25,7 @@ import { visibleInterval } from "../control/visible-interval";
 import { CommandCopy } from "./bits";
 import { TAILSCALE_MARK } from "./tailscale-mark";
 import "./reach-way.css";
+import { useFailed } from "./Toast";
 
 /** How often the system's Tailscale is read while the person installs it or signs in (it is cheap). */
 export const TAILSCALE_POLL_MS = 2000;
@@ -176,6 +177,7 @@ function TailscalePart({
 }) {
   const { t } = useTranslation();
   const host = useHost();
+  const failed = useFailed();
   const [now, setNow] = useState<Tailnet | null>(tailnet);
   const [unavailable, setUnavailable] = useState(false);
   // The newest read, for the timer (which starts again only when Tailscale turns on or off, not at every read).
@@ -245,7 +247,7 @@ function TailscalePart({
 
   const open = (page: "download" | "app") => {
     if (page === "download") setFetching(true);
-    void host.openTailscale(page).catch(() => {});
+    void host.openTailscale(page).catch(failed);
   };
   const missing = now.state === "missing";
   const from = tailscaleFrom(platform, now);

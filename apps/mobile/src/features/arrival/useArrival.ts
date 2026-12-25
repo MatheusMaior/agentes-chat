@@ -20,7 +20,7 @@ const FIRST_MS = 600;
 const NEXT_MS = 350;
 
 /**
- * The welcome's coordinator (ADR 0264's addendum), in the signed-in app's leaf that draws nothing (`AppWork`): for a
+ * The welcome's coordinator (ADR 0264's addendum), in a leaf of the signed-in app that draws nothing (`ArrivalWork`): for a
  * person who just arrived in this workspace on this phone (`markArrival`), once the app is in view and the AI status is
  * known, it opens in turn the AI sheet (no billing hold, a team that can't think yet, someone who may connect one), the
  * photo with the team, the system's questions never asked on this phone, and the tour, then forgets the arrival. A plan

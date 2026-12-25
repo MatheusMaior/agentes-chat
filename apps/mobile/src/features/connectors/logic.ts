@@ -1,5 +1,12 @@
-import type { ConnectorCategory, ConnectorDef, CustomConnectStart, PluginRecipe } from "@agenteschat/client";
+import type {
+  ApprovalsLevel,
+  ConnectorCategory,
+  ConnectorDef,
+  CustomConnectStart,
+  PluginRecipe,
+} from "@agenteschat/client";
 import type { Level, LevelState } from "@agenteschat/client/lib/access-levels";
+import { askingCapability, sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
 import {
   codingStoreBrand,
   codingStoreDetails,
@@ -447,24 +454,27 @@ const safeId = (id: string) => id.replace(/[^a-zA-Z0-9]/g, "_");
 
 /**
  * What agents could do there, in plain words: our lines (`connectors.can.<id>`: "1", "2", "3", and "ask"
- * for what always asks approval, the same as the web), or else the service's scopes.
+ * for what asks approval, the same as the web), or else the service's scopes; what asks, at the workspace's level.
  */
 export function capabilityLines(
   tr: (key: string) => string,
   exists: (key: string) => boolean,
   def: Pick<ConnectorDef, "id" | "scopes">,
   scopeLabel: (scope: ConnectorDef["scopes"][number]) => string,
+  level: ApprovalsLevel | undefined,
 ): { text: string; asks: boolean; said?: boolean }[] {
   const base = `connectors.can.${safeId(def.id)}`;
   if (exists(`${base}.1`)) {
     const lines: { text: string; asks: boolean; said?: boolean }[] = (["1", "2", "3"] as const)
       .filter((n) => exists(`${base}.${n}`))
       .map((n) => ({ text: tr(`${base}.${n}`), asks: false }));
-    // Our own line for what asks already says it asks ("… sempre pedem sua aprovação"): `said`, nothing to add.
-    if (exists(`${base}.ask`)) lines.push({ text: tr(`${base}.ask`), asks: true, said: true });
+    // Our own line for what asks already says whether it asks ("… pedem sua aprovação"): `said`, nothing to add.
+    if (exists(`${base}.ask`)) {
+      lines.push({ ...askingCapability(tr as unknown as TFunction, tr(`${base}.ask`), level), said: true });
+    }
     return lines;
   }
-  return def.scopes.map((s) => ({ text: scopeLabel(s), asks: s.sensitive }));
+  return def.scopes.map((s) => ({ text: scopeLabel(s), asks: s.sensitive && sensitiveAsks(level) }));
 }
 
 /** The service page describes each connection the same way, independently of how it opens. */
@@ -474,6 +484,7 @@ export function storeDetails(
   def: ConnectorDef | CodingTile,
   personal: boolean,
   connected: boolean,
+  level: ApprovalsLevel | undefined,
 ): {
   how: string;
   who: string | null;
@@ -492,7 +503,13 @@ export function storeDetails(
   const facts = serviceFacts(def);
   const how =
     def.via === "composio" || facts.how === "signIn" ? "oneClick" : facts.how === "either" ? "oauthOrKey" : "key";
-  const caps = capabilityLines(t as unknown as (key: string) => string, exists, def, (s) => scopeText(t, s).label);
+  const caps = capabilityLines(
+    t as unknown as (key: string) => string,
+    exists,
+    def,
+    (s) => scopeText(t, s).label,
+    level,
+  );
   return {
     how: t(`connectors.howShort.${how}`),
     // A connected account shows its actual agents by the button.
@@ -506,7 +523,7 @@ export function storeDetails(
       ? caps
       : [
           { text: t("connectors.otherSteps.2"), asks: false, said: true },
-          { text: t("connectors.otherSteps.ask"), asks: true, said: true },
+          { ...askingCapability(t, t("connectors.otherSteps.ask"), level), said: true },
         ],
     after: !connected && def.needsApp ? t("connectors.needsApp", { name: connectorName(t, def) }) : null,
     host: facts.host,

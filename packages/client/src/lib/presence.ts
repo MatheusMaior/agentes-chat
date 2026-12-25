@@ -9,7 +9,7 @@ import type {
   Availability,
   MemberPresence,
 } from "../api/types";
-import { clockHour } from "./format";
+import { clockHour, formatShortDate } from "./format";
 import { workStatusText } from "./long-work";
 import { usageWhen } from "./plan-usage";
 import { usageWaitingText } from "./usage-queue";
@@ -86,10 +86,7 @@ export function clearsText(t: TFunction, language: string, until: string, now = 
     });
   }
   const days = (at.getTime() - now.getTime()) / 86_400_000;
-  const when =
-    days < 7
-      ? at.toLocaleDateString(language, { weekday: "long" })
-      : at.toLocaleDateString(language, { day: "numeric", month: "short" });
+  const when = days < 7 ? at.toLocaleDateString(language, { weekday: "long" }) : formatShortDate(language, until);
   return t("presence.clearsOn", { when });
 }
 

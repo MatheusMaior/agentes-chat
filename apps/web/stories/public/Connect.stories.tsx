@@ -65,15 +65,15 @@ export const Connected: StoryObj = screen(path, {
   prepare: waiting(),
   play: async () => {
     await press("Connect");
-    await expect(await page().findByText("Computer connected", {}, { timeout: 5000 })).toBeVisible();
+    await expect(await page().findByText("Computer connected.", {}, { timeout: 5000 })).toBeVisible();
   },
 });
 
 export const ItWasntMe: StoryObj = screen(path, {
   prepare: waiting(),
   play: async () => {
-    await press("It wasn't me");
-    await expect(await page().findByText("Not connected", {}, { timeout: 5000 })).toBeVisible();
+    await press("This wasn't me");
+    await expect(await page().findByText("Not connected.", {}, { timeout: 5000 })).toBeVisible();
   },
 });
 

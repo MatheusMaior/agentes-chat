@@ -1,3 +1,4 @@
+import { HANDLE_END } from "@agenteschat/tokens/handle-end";
 import type { Message } from "../api/types";
 import { parseMarkdown, plainLines } from "./markdown";
 
@@ -17,7 +18,7 @@ const FOLD_MIN_MORE = 4;
 /** A first paragraph longer than this is cut at a word, with "…". */
 const LEAD_MAX_CHARS = 360;
 
-const OPENING_MENTION = /^\s*@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\w@-])/;
+const OPENING_MENTION = new RegExp(`^\\s*@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})${HANDLE_END}`);
 
 /**
  * An agent's message to another agent: it answers another agent's message (`meta.toAgent`, set by the server on

@@ -11,6 +11,7 @@ import {
 } from "react";
 import { makeMutable } from "react-native-reanimated";
 import { afterLaunch } from "@/lib/after-launch";
+import { holdAuras } from "@/lib/app-perf";
 import { frameClock } from "./clock";
 
 /**
@@ -30,12 +31,19 @@ export const useLivePaused = () => useContext(PausedContext);
 /**
  * On the UI thread: an agent at work holds still now (a screen sliding in, the app in the background; never a list
  * moving), as the shared frame clock's faces at work do. What moves on the UI thread's own clock (an agent's aura,
- * `AuraFace`) reads it on each frame, with no message to the JS thread and no render.
+ * `AuraFace`) reads it on each frame, with no message to the JS thread and no render. Android's own auras are told.
  */
 export const workStill = makeMutable(false);
 frameClock.watchStill((still) => {
   // The clock already filters unchanged values. Reading a shared value here would wait on UIKit before a push.
   workStill.value = still;
+  holdAuras(still);
+});
+
+/** The same for what only decorates (the skies): still while a list moves too, as idle faces are. */
+export const idleStill = makeMutable(false);
+frameClock.watchIdle((held) => {
+  idleStill.value = held;
 });
 
 /**

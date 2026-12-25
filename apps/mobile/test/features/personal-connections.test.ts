@@ -137,7 +137,8 @@ describe("Conectores on the phone: Equipe | Pessoal as the web's (ADR 0099 adden
 describe("Connecting on the phone: Para quem and the closing line", () => {
   test("a chat's card to connect opens for every member, GitHub only for who manages connectors", () => {
     const card = src("features/ai/OfferCard.tsx");
-    expect(card).toContain('can(org, "manage_connectors") || personalServesAgents(card.connector)');
+    expect(card).toContain('const manages = can(org, "manage_connectors");');
+    expect(card).toContain("const may = manages || personalServesAgents(card.connector);");
     const screen = src("features/connectors/ConnectorsScreen.tsx");
     expect(screen).toContain("if (!manages && !personalServesAgents(connect)) return;");
   });

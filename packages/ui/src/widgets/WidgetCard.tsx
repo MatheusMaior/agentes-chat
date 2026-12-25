@@ -12,6 +12,7 @@ import {
 } from "react";
 import { CardMore, useCardCut } from "../components/CardMore";
 import { CloseButton } from "../components/CloseButton";
+import { InfoHint } from "../components/InfoHint";
 import { Menu, MenuRadioGroup } from "../components/Menu";
 import { cx } from "../cx";
 import { DarkSurface, useDarkTheme } from "../hooks/useDarkTheme";
@@ -85,8 +86,8 @@ export type WidgetCardProps = {
   footer?: ReactNode;
   /**
    * After a failure, the agent's word in its balloon (ADR 0135 §22): a short line (`line`, "I couldn't update this"),
-   * why on hover (`detail`, the whole reason: the panel's history says it too), and the way out beside the balloon
-   * (`action`: Resolve, Connect), never wrapping. `footer` wins over it.
+   * why behind its ⓘ (`detail`, the whole reason: the panel's history says it too), and the way out beside the balloon
+   * (`action`: Resolve, Connect), or under it with no room for both. `footer` wins over it.
    */
   failure?: { line: string; detail?: string; action?: ReactNode } | undefined;
   /** The words a few kinds draw with (a funnel's "went on", the days' key). */
@@ -210,7 +211,7 @@ export function WidgetCard({
   const balloon =
     !footer && line ? (
       <div className="wg__say" role={busy || failed ? "status" : undefined} data-busy={busy || undefined}>
-        <p className="wg__saybub" title={failed ? (failed.detail ?? failed.line) : busy || inPanel ? undefined : line}>
+        <p className="wg__saybub" title={failed || busy || inPanel ? undefined : line}>
           {!anchored && (
             <span className="wg__sayface" aria-hidden="true">
               {(lit || inPanel) && !busy ? (agent.peek ?? agent.face) : agent.face}
@@ -218,6 +219,7 @@ export function WidgetCard({
           )}
           <span className="ac-visually-hidden">{`${agent.name}: `}</span>
           <span className="wg__line">{line}</span>
+          {failed?.detail && <InfoHint name={failed.line}>{failed.detail}</InfoHint>}
         </p>
         {change && <Delta delta={change} />}
         {failed?.action ? <span className="wg__sayact">{failed.action}</span> : null}

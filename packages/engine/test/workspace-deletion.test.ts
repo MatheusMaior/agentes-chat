@@ -506,7 +506,10 @@ describe("deleting a workspace", () => {
     const bia = await addMember(f.db, f.org.id, "admin", "bia");
     const caio = await addMember(f.db, f.org.id, "member", "caio");
     await f.db.update(schema.users).set({ locale: "en" }).where(eq(schema.users.id, bia.id));
-    await f.db.insert(schema.organizationSettings).values({ orgId: f.org.id, timezone: "America/Sao_Paulo" });
+    await f.db
+      .update(schema.organizationSettings)
+      .set({ timezone: "America/Sao_Paulo" })
+      .where(eq(schema.organizationSettings.orgId, f.org.id));
     await f.db
       .update(schema.organizationMembers)
       .set({ timezone: "Europe/Lisbon" })

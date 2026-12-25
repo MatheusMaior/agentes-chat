@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { gzipSync } from "node:zlib";
 import type { SpeechEngine } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import {
@@ -28,7 +29,7 @@ import {
   transcriptKey,
   zip,
 } from "../src";
-import { PNG, pptxFixture, xlsxFixture } from "./file-fixtures";
+import { PNG, pptxFixture, tar, tarEntry, xlsxFixture } from "./file-fixtures";
 import { type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -76,11 +77,11 @@ async function runCtx(): Promise<ToolContext> {
   };
 }
 
-const readArtifact = async (ctx: ToolContext, id: string) => {
+const readArtifact = async (ctx: ToolContext, id: string, inside?: string) => {
   const outcome = await f.tools?.invoke(ctx, {
     toolUseId: crypto.randomUUID(),
     name: "read_artifact",
-    input: { artifact_id: id },
+    input: { artifact_id: id, ...(inside ? { inside } : {}) },
   });
   if (outcome?.type !== "result") throw new Error(`expected a result, got ${outcome?.type}`);
   return outcome.output;
@@ -128,6 +129,25 @@ function files() {
       has: "review_media watches it",
     },
     { name: "fotos.zip", bytes: zip([["a.png", PNG]]), shown: null, has: "It is a zip archive" },
+    { name: "conversa.zip", bytes: zip([["_chat.txt", "Ana: chego às três"]]), shown: null, has: "Ana: chego às três" },
+    {
+      name: "relatorios.tgz",
+      bytes: new Uint8Array(gzipSync(tar(tarEntry("contrato.docx", markdownToDocx("Prazo de 45 dias."))))),
+      shown: null,
+      has: "Prazo de 45 dias.",
+    },
+    {
+      name: "mensagem.eml",
+      bytes: bytesOf("From: ana@example.com\r\nSubject: =?utf-8?Q?Caf=C3=A9?=\r\n\r\nSegue em anexo."),
+      shown: null,
+      has: "Subject: Café",
+    },
+    {
+      name: "fotos.rar",
+      bytes: new Uint8Array([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01, 0]),
+      shown: null,
+      has: "the same files as a .zip would go through",
+    },
   ];
 }
 
@@ -296,6 +316,32 @@ describe("attachments reach every brain", () => {
     const [v] = await f.db.select().from(schema.artifactVersions).where(eq(schema.artifactVersions.artifactId, voz.id));
     const store = await f.artifactDeps.blobs.forConfig(f.org.id, v?.storageConfigId ?? null);
     expect(await store.get(transcriptKey(v?.blobKey ?? ""))).not.toBeNull();
+  });
+
+  test("read_artifact with `inside`: a file in an archive as itself, a recording as its words, kept for no other", async () => {
+    f = await setup({ artifactTools: true, reply: () => ({ chunks: ["ok"] }) });
+    const speech = fakeSpeech();
+    f.artifactDeps.speech = () => [speech];
+    await grantScopes(f.db, f.org.id, f.agent.id, DRIVE);
+    const ctx = await runCtx();
+    const a = await createFileArtifact(f.artifactDeps, agentActor(), f.org.id, {
+      title: "pacote.zip",
+      name: "pacote.zip",
+      bytes: zip([
+        ["docs/relatorio.pdf", markdownToPdf("Vendas subiram.", { fonts: "standard" })],
+        ["voz.mp3", new Uint8Array([0x49, 0x44, 0x33, 0x03, 0, 0, 0, 0])],
+      ]),
+    });
+    const list = await readArtifact(ctx, a.id);
+    expect(list.content).toMatch(/docs\/relatorio\.pdf \(.*, not shown: a PDF\)/);
+    expect(list.content).toContain("call read_artifact with this file's id and `inside`");
+    const pdf = await readArtifact(ctx, a.id, "docs/relatorio.pdf");
+    expect(pdf.images?.[0]).toMatchObject({ mediaType: "application/pdf", pages: 1, name: "relatorio.pdf" });
+    expect((await readArtifact(ctx, a.id, "voz.mp3")).content).toContain("a reunião mudou para as três");
+    expect(speech.calls).toBe(1);
+    const [v] = await f.db.select().from(schema.artifactVersions).where(eq(schema.artifactVersions.artifactId, a.id));
+    const store = await f.artifactDeps.blobs.forConfig(f.org.id, v?.storageConfigId ?? null);
+    expect(await store.get(transcriptKey(v?.blobKey ?? ""))).toBeNull();
   });
 
   test("no speech engine on the server: the audio's exact cause, never an empty file", async () => {

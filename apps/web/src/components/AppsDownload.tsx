@@ -60,8 +60,8 @@ export function AppsDownloadSection() {
             )}
           </div>
         )}
-        {/* In the app: nothing to install here, so no steps beside "already in the app". */}
-        {!inApp && (
+        {/* The steps come with a build to install: none in the app itself, nor before this system's first release. */}
+        {!inApp && (!mine || release) && (
           <a className="ac-link gapps__more" href="/download" target="_blank" rel="noopener noreferrer">
             {t("appsDownload.howTo")}
           </a>

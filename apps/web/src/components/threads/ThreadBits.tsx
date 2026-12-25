@@ -190,7 +190,9 @@ export function useThreadControls() {
     <Dialog
       open={Boolean(asking)}
       onOpenChange={(o) => !o && setAsking(null)}
-      title={t("threads.work.titleMany", { count: working.length })}
+      title={
+        asking?.threads.length === 1 ? t("threads.work.title") : t("threads.work.titleMany", { count: working.length })
+      }
       closeLabel={t("common.close")}
     >
       <DialogFooter>

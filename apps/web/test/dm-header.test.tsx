@@ -64,12 +64,8 @@ describe("who the DM is with, one button", () => {
     expect([head(header), tail(header), tip(header)]).toEqual(["Dev", " · de João", "Dev · de João"]);
     cleanup();
     header = await go(withRightHand(seedState()), `dm/agent/${LODI_ID}`);
-    // The right hand: what it is stays, how it works goes to the tip.
-    expect([head(header), tail(header), tip(header)]).toEqual([
-      "seu braço direito",
-      " · age com os seus acessos, só lembra da sua conversa",
-      "seu braço direito · age com os seus acessos, só lembra da sua conversa",
-    ]);
+    // The right hand has no owner to say.
+    expect([head(header), tail(header)]).toEqual(["seu braço direito", undefined]);
   });
 
   test("a person's opens their profile card, as their name in a message does", async () => {
@@ -181,7 +177,8 @@ describe("where Lodi's name comes from", () => {
     cleanup();
     const header = await go(withRightHand(seedState()), `dm/agent/${LODI_ID}`);
     await click(within(header).getByRole("button", { name: "Perfil de Lodi" }));
-    expect(document.body.textContent).toContain(story);
+    await click(screen().getByRole("button", { name: "Como funciona" }));
+    expect(screen().getByRole("dialog", { name: "Como funciona" }).textContent).toContain(story);
   });
 
   test("renamed, it has another story: none is told", async () => {

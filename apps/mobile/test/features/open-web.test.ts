@@ -29,7 +29,7 @@ function handsOver(source: string, elsewhere: (string | undefined)[] = []) {
 /** The pages the browser does get, each for what the app's own screen doesn't do. */
 const ON_THE_WEB: Record<string, string> = {
   "src/features/links/open-web.ts": "the way itself: what has no screen here",
-  "app/(app)/(main,sheet)/link.tsx": "a link the app was opened with and has no screen for",
+  "app/(app)/(main)/link.tsx": "a link the app was opened with and has no screen for",
   "src/features/me/AccountPage.tsx": "changing the email without the code sent to the old one",
   "src/features/settings/AppsScreen.tsx": "the steps to connect an app and the token shown once",
   "src/features/settings/IntegrationsScreen.tsx": "adding an app and editing it: the screen here lists them",

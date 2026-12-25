@@ -7,6 +7,7 @@ import {
   archiveAgent,
   getAgent,
   HANDLE_PATTERN,
+  HANDLES_KEPT,
   takenHandles,
   unarchiveAgent,
   updateAgent,
@@ -715,7 +716,7 @@ async function refusal(
     case "handle": {
       const handle = String(w.to ?? "");
       if (!HANDLE_PATTERN.test(handle)) return "a handle is 2–32 lower-case letters, digits, - or _.";
-      return (await takenHandles(db, orgId, agent.id)).has(handle) ? `@${handle} is taken.` : null;
+      return (await takenHandles(db, orgId, agent.id)).has(handle) ? `@${handle} is taken (${HANDLES_KEPT}).` : null;
     }
     case "owner_role": {
       const roleId = (w.to as OwnerValue | null)?.roleId;

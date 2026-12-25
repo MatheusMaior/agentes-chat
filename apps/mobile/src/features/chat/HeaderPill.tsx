@@ -1,5 +1,6 @@
+import { useIsPreview } from "expo-router";
 import { memo, type ReactNode, useEffect, useState } from "react";
-import { type LayoutChangeEvent, Platform, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { type LayoutChangeEvent, Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, {
   cancelAnimation,
   Easing,
@@ -14,50 +15,55 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { needsHeaderBlur } from "@/lib/nav";
-import { Glass, haptics, motion, PressScale, Text, useReducedMotion, useTheme } from "@/ui";
+import {
+  Glass,
+  haptics,
+  Icon,
+  type IconName,
+  motion,
+  Pressable,
+  PressScale,
+  Text,
+  useReducedMotion,
+  useTheme,
+} from "@/ui";
 import { usePane } from "@/ui/pane";
 import { rippleOf } from "@/ui/ripple";
 import { useFontScale } from "@/ui/text-scale";
+import { useTransitionDone } from "@/ui/transition";
 import { WordCutText } from "@/ui/WordCutText";
+import { useAfterLaunch } from "../launch/after-launch";
 import { type StatusWords, wordsOf } from "../status/logic";
 import { StatusWordsText } from "../status/StatusWords";
-import { centredRoom, materialBarTitleRoom, materialPanePill, panePillRoom, pillRoom } from "./pill-room";
+import {
+  centredRoom,
+  materialBarTitleRoom,
+  materialPanePill,
+  NAME_MARK,
+  NAME_MARK_ROOM,
+  PILL,
+  PILL_INSET,
+  panePillRoom,
+  pillChrome,
+  pillRoom,
+} from "./pill-room";
 
 /** iOS 26's bar, whose buttons are the system's glass ones; before it our own 44-point buttons side by side. */
 const LIQUID = Platform.OS === "ios" && !needsHeaderBlur(Platform.OS, Platform.Version);
-/** The face's box: the pill's lead, and on Android Material 3's app bar avatar (AppBarTokens.AvatarSize). */
-export const LEAD = 32;
-const HEIGHT = 44;
+/** The hairline is inside the pill: its paddings give it back. */
 const BORDER = StyleSheet.hairlineWidth;
-/**
- * The pill's own padding, the gaps: the face sits in the capsule's curve, its middle the curve's middle (the hairline
- * border is inside the pill, so the padding gives it back), 6 from the edge all along the curve.
- */
-const PAD_LEFT = (HEIGHT - LEAD) / 2 - BORDER;
-const PAD_RIGHT = 16;
-const GAP = 9;
-const TRAILING_GAP = 2;
+/** Android: the lead's box on the bar, Material 3's app bar avatar (AppBarTokens.AvatarSize). */
+const BAR_LEAD = 32;
 /** Android's title: from the face to the words, a list item's 16. */
 const BAR_GAP = 16;
-/** Android's title: the room a mark before the name takes ("#" in Title Large and the space after it). */
-const MARK_ROOM = 18;
-const MIN_WIDTH = 120;
-/**
- * The lead's corner: a circle, as the notice island's closed pill has at its end, so the face's tile and its aura
- * follow the capsule's curve (a square's corners came closer to the curve than its sides).
- */
-export const LEAD_RADIUS = LEAD / 2;
-/**
- * The side an agent's aura is drawn for on the pill's face (`AgentFace`'s `auraSize`): the face's own circle, the aura
- * a circle right outside it (`AuraFace`'s `round`), 4 from the pill's edge all along the curve (and its circle, closed).
- */
-export const LEAD_AURA = LEAD;
 /**
  * The most the pill's words grow with the text size (the system's and the app's together): they are the bar's, and its
  * height is fixed, so a name and its line at this size still fit in it (20 and 16 points grown by 1.2 is 43; Android's
  * 28 and 16 grown by 1.2 is 53, inside its 56-point bar).
  */
 const PILL_MAX = 1.2;
+/** The band a peek's title stands in, at the top of its plate. */
+export const PEEK_BAR = 60;
 /** The quiet line's height at the default text size. */
 const LINE = 16;
 /*
@@ -93,21 +99,19 @@ const rollOut: EntryExitAnimationFunction = () => {
 };
 
 export interface HeaderPillProps {
+  /** Who or where, at its start: `PILL.lead` in the glass pill, `BAR_LEAD` on Android's bar. */
   lead?: ReactNode;
-  /** Android: the lead's side when it is not the 32-point face (a DM's face, as tall as the name and its line). */
+  /** Android: the lead's side when it is not Material's 32 (a face as tall as a name and its line). */
   leadSize?: number;
   /** Android: from the lead to the words, when not a list item's 16 (a bigger face sits closer). */
   leadGap?: number;
-  /** Android: drawn before the name, in its line (a channel's "#"). */
-  mark?: ReactNode;
   title: string;
+  /** Small and quiet right after the name: a private channel's lock. */
+  mark?: IconName | undefined;
   /** Its quiet line: an agent's status in it leads with our icon (`IconWords`). */
   subtitle?: StatusWords | undefined;
+  /** Its line says each step of someone's work, many a minute (a computer's bar). */
   working?: boolean;
-  /** Only the lead, in a circle (reading far up the conversation); the words fade and come back with the width. */
-  collapsed?: boolean;
-  /** Faces of who is in (channels). */
-  trailing?: ReactNode;
   onPress?: () => void;
   /** What a screen reader says (name, state and what a tap does). */
   label: string;
@@ -122,10 +126,17 @@ export interface HeaderPillProps {
    * right buttons (`pillRoom`: a computer's bar), which UIKit lays after the back button when the sides differ. A
    * pane's bar (ADR 0212), ours, centres it by itself from `extraActions` and `leadRoom`.
    */
-  sides?: { left: number; right: number } | undefined;
+  sides?: BarSides | undefined;
   onHold?: () => void;
   /** What a screen reader says the hold does. */
   holdHint?: string;
+}
+
+/** What stands on each side of the bar: its items, and how much wider a count makes the back button (`backGrows`). */
+export interface BarSides {
+  left: number;
+  right: number;
+  back?: number;
 }
 
 /**
@@ -136,32 +147,54 @@ export interface HeaderPillProps {
  * hands it the same props most of the time.
  */
 export const HeaderPill = memo(function HeaderPill(props: HeaderPillProps) {
+  if (useIsPreview()) return <PeekTitle {...props} />;
   return Platform.OS === "android" ? <BarTitle {...props} /> : <GlassPill {...props} />;
 });
 
 /**
- * The conversation's title as a glass pill in the header: who or where on the left, the name and a quiet line
- * under it. It moves instead of jumping: a new line rolls in over the old one and the width follows the words. Plain
- * glass, as the bar's buttons beside it: no agent's sky in it (it read as a tint behind the words), work said by the
- * line and the face's rings. In a DM the face wears its presence badge and the quiet line says how the other side is: an agent's presence
- * and line, a person's status (ADR 0084). A channel shows who is in on the right. Held (`onHold`), it opens the
- * conversation switcher.
+ * Peeked at from the list (the iPhone's long press on a row), over the row it came from: the same face and name at the
+ * top of the plate, to say whose words those are. No glass and nothing to press: the whole plate is one button there.
+ */
+function PeekTitle({ lead, title, mark }: HeaderPillProps) {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.peek} pointerEvents="none">
+      {lead ? <View style={styles.lead}>{lead}</View> : null}
+      <Text
+        variant="callout"
+        numberOfLines={1}
+        maxFontSizeMultiplier={PILL_MAX}
+        style={[styles.title, styles.name]}
+        accessibilityRole="header"
+      >
+        {title}
+      </Text>
+      {mark ? <Icon name={mark} size={NAME_MARK.size} color={colors.muted} /> : null}
+    </View>
+  );
+}
+
+/**
+ * The conversation's title as a glass pill in the header: who or where on the left (a face, a channel's members in one
+ * tile), its name, and under it a quiet line only where there is something to say. As wide as its words, in the middle
+ * of the screen. It moves instead of jumping: a new line rolls in over the old one and the width follows the words.
+ * Plain glass, as the bar's buttons beside it: no agent's sky in it (it read as a tint behind the words), work said by
+ * the face's aura. Held (`onHold`), it opens the conversation switcher.
  *
  * The bar lays its title out once: the slot keeps the width of the room beside the buttons (with `sides`, the room the
  * bar centres a title in, the same for as long as the items on the bar stay), and only the pill inside it changes, on
  * the UI thread, so the native bar never lays out again while it moves.
  *
- * Reading up the conversation (`collapsed`), the pill closes to its lead alone, a glass circle: the screen is only
- * messages. While an agent works its quiet line says each step, many a minute: the pill then holds the room's width
- * (any step fits, cut with "…"), so a step only rolls its line in and never springs the width, and the line never
- * slides to show its end; only a new title or closing moves the width.
+ * It says the same all the way up the conversation: it is the screen's title. Where the line says each step of someone's
+ * work (`working`, a computer's), the pill holds the room's width (any step fits, cut with "…"), so a step only rolls its
+ * line in and never moves the width, and the line never slides to show its end.
  */
 function GlassPill({
   lead,
   title,
+  mark,
   subtitle,
   working = false,
-  trailing,
   onPress,
   label,
   extraActions = 0,
@@ -169,7 +202,6 @@ function GlassPill({
   sides,
   onHold,
   holdHint,
-  collapsed = false,
 }: HeaderPillProps) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
@@ -181,40 +213,32 @@ function GlassPill({
     ? panePillRoom(pane.width, extraActions, leadRoom)
     : sides
       ? // The bar's own width: the window's, less the side insets it keeps clear (a landscape notch, an iPad's edge).
-        centredRoom(screen - inset.left - inset.right, sides.left, sides.right, LIQUID)
+        centredRoom(screen - inset.left - inset.right, sides.left, sides.right, LIQUID, sides.back)
       : pillRoom(screen, extraActions, leadRoom, LIQUID);
 
   const [nameWidth, setNameWidth] = useState<number | null>(null);
   const [lineWidth, setLineWidth] = useState(0);
-  const [trailingWidth, setTrailingWidth] = useState(0);
-  // The hairline border is inside the pill's width too: without it a name sized to fit loses its last letters to "…".
-  const chrome =
-    PAD_LEFT + PAD_RIGHT + 2 * BORDER + (lead ? LEAD + GAP : 0) + (trailing ? trailingWidth + GAP + TRAILING_GAP : 0);
-  const words = Math.max(nameWidth ?? 0, subtitle ? lineWidth : 0);
-  // Closed, the pill is a circle around its lead (no lead to close around: it stays open).
-  const closed = collapsed && Boolean(lead);
-  // While an agent works, the room's width whatever its step says: the steps never move it.
+  // The name's own room, its mark beside it; the line under both runs to the pill's end.
+  const ends = pillChrome({ lead: Boolean(lead), mark: false });
+  const after = mark ? NAME_MARK_ROOM : 0;
+  const words = Math.max((nameWidth ?? 0) + after, subtitle ? lineWidth : 0);
+  // While its line says each step of a work, the room's width whatever it says: the steps never move it.
   const target =
-    nameWidth === null ? null : closed ? HEIGHT : working ? room : Math.min(room, Math.max(MIN_WIDTH, chrome + words));
+    nameWidth === null ? null : working ? room : Math.min(room, Math.max(lead ? PILL.min : 0, ends + words));
 
-  // -1 until the words are measured: the first width is set, not sprung.
+  // -1 until the words are measured: the first width is set, not animated.
   const pillWidth = useSharedValue(-1);
-  // The words' presence: they fade before the width closes on them and come back as it opens.
-  const open = useSharedValue(closed ? 0 : 1);
   useEffect(() => {
     if (target === null) return;
     pillWidth.value = reduced || pillWidth.value < 0 ? target : withTiming(target, WIDTH);
   }, [target, reduced, pillWidth]);
-  useEffect(() => {
-    open.value = withTiming(closed ? 0 : 1, { duration: closed ? 120 : 200, easing: motion.easeOut });
-  }, [closed, open]);
 
   const sized = useAnimatedStyle(() => ({
     width: pillWidth.value < 0 ? room : pillWidth.value,
     opacity: pillWidth.value < 0 ? 0 : 1,
   }));
-  const wordsShown = useAnimatedStyle(() => ({ opacity: open.value }));
 
+  const still = useBarStill();
   const measured = (set: (width: number) => void) => (e: LayoutChangeEvent) =>
     set(Math.ceil(e.nativeEvent.layout.width));
 
@@ -262,51 +286,76 @@ function GlassPill({
         accessibilityHint={holdHint}
         style={sized}
       >
-        {/* The same Liquid Glass as the bar's own buttons beside it (iOS 26); the blur and a hairline before. */}
-        <Glass liquid intensity={70} style={[styles.pill, closed && styles.pillClosed, { borderColor: colors.line2 }]}>
+        {/* The same Liquid Glass as the bar's own buttons beside it (iOS 26); the blur and a hairline before. Becoming
+            `interactive` is what has the system draw it again, once nothing over it fades (`useBarStill`). */}
+        <Glass
+          liquid
+          interactive={still && nameWidth !== null}
+          intensity={70}
+          style={[styles.pill, !lead && styles.pillWords, { borderColor: colors.line2 }]}
+        >
           {lead ? <View style={styles.lead}>{lead}</View> : null}
-          <Animated.View style={[styles.text, wordsShown]} aria-hidden pointerEvents="none">
-            <WordCutText room={room - chrome} variant="callout" maxFontSizeMultiplier={PILL_MAX} style={styles.title}>
-              {title}
-            </WordCutText>
+          <View style={styles.text} aria-hidden pointerEvents="none">
+            <View style={styles.nameRow}>
+              <WordCutText
+                room={room - ends - after}
+                variant="callout"
+                maxFontSizeMultiplier={PILL_MAX}
+                style={[styles.title, styles.name]}
+              >
+                {title}
+              </WordCutText>
+              {mark ? <Icon name={mark} size={NAME_MARK.size} color={colors.muted} /> : null}
+            </View>
             {subtitle ? (
               <StatusLine
                 words={subtitle}
                 natural={lineWidth}
-                // Closed, the line is faded out: no sliding to read it.
-                box={(closed ? room : (target ?? room)) - chrome}
+                box={(target ?? room) - ends}
                 reduced={reduced}
                 // A step lasts a moment: it rests with "…", never sliding to show its end.
                 still={working}
               />
             ) : null}
-          </Animated.View>
-          {trailing ? (
-            <Animated.View style={[styles.trailing, wordsShown]} onLayout={measured(setTrailingWidth)}>
-              {trailing}
-            </Animated.View>
-          ) : null}
+          </View>
         </Glass>
       </PressScale>
     </View>
   );
 }
 
+/** How long a bar takes, at most, to have brought its title in once its screen is in place. */
+const BAR_SETTLES_MS = 300;
+
+/**
+ * Whether the bar stands still: its screen's slide is over, the app is in view, and the title is in. The bar brings a
+ * title in by an opacity of its own, and the system draws no glass under one, nor once it is whole again.
+ */
+function useBarStill(): boolean {
+  const slid = useTransitionDone();
+  const launched = useAfterLaunch();
+  const [still, setStill] = useState(false);
+  useEffect(() => {
+    if (!slid || !launched) return;
+    const timer = setTimeout(() => setStill(true), BAR_SETTLES_MS);
+    return () => clearTimeout(timer);
+  }, [slid, launched]);
+  return still;
+}
+
 /**
  * The title on Android: Material 3's small app bar title, with no container (AppBarSmallTokens, AppBarTokens). From the
- * bar's start past the back arrow: the face (`LEAD`, the avatar's 32, or `leadSize`: a DM's face, as tall as the name
- * and its line, 12 off them), 16 of room (a list item's, from its avatar to its words), then the name in Title Large
- * (22/28, regular; a channel's "#" before it, `mark`) over its line in Label Medium (12/16, medium, +0.5,
+ * bar's start past the back arrow: the lead (`BAR_LEAD`, the avatar's 32, or `leadSize`: a DM's face and a channel's
+ * members, as tall as a name and its line, 12 off them), 16 of room (a list item's, from its avatar to its words), then
+ * the name in Title Large (22/28, regular; its `mark` after it) over its line in Label Medium (12/16, medium, +0.5,
  * muted), each on one line, the name cut after its last whole word (`WordCutText`), before the bar's buttons
  * (`materialBarTitleRoom`: the native bar laid a long title, a thread's first words, out under "⋮"); in a pane it
- * stands in the pane's middle (`materialPanePill`). One ripple
- * over the whole block answers a tap, and a hold (the conversation switcher) with the system's long-press tick; a tap
- * gives none. What only the glass pill does stays on iOS: closing to the face while reading up, a step that rolls in,
- * and a channel's faces after its name (its line here says who is in).
+ * stands in the pane's middle (`materialPanePill`). One ripple over the whole block answers a tap, and a hold (the
+ * conversation switcher) with the system's long-press tick; a tap gives none. A line that rolls in stays on iOS.
  */
 function BarTitle({
   lead,
-  leadSize = LEAD,
+  leadSize = BAR_LEAD,
   leadGap = BAR_GAP,
   mark,
   title,
@@ -326,7 +375,7 @@ function BarTitle({
   const inset = useSafeAreaInsets();
   const box = pane ? materialPanePill(pane.width, extraActions, leadRoom) : null;
   const room = pane ? null : materialBarTitleRoom(screen - inset.left - inset.right, extraActions, leadRoom);
-  const words = (box ? box.room : (room ?? 0)) - (lead ? leadSize + leadGap : 0) - (mark ? MARK_ROOM : 0);
+  const words = (box ? box.room : (room ?? 0)) - (lead ? leadSize + leadGap : 0) - (mark ? NAME_MARK_ROOM : 0);
   return (
     <View
       style={box ? [styles.centred, { width: box.room, marginLeft: box.shift }] : { maxWidth: room ?? undefined }}
@@ -352,11 +401,16 @@ function BarTitle({
       >
         {lead ? <View style={[styles.lead, { width: leadSize }]}>{lead}</View> : null}
         <View style={styles.barWords} aria-hidden>
-          <View style={styles.barNameRow}>
-            {mark}
-            <WordCutText room={words} variant="title2" maxFontSizeMultiplier={PILL_MAX} style={styles.barName}>
+          <View style={styles.nameRow}>
+            <WordCutText
+              room={words}
+              variant="title2"
+              maxFontSizeMultiplier={PILL_MAX}
+              style={[styles.barName, styles.name]}
+            >
               {title}
             </WordCutText>
+            {mark ? <Icon name={mark} size={NAME_MARK.size} color={colors.muted} /> : null}
           </View>
           {subtitle ? (
             <Text
@@ -468,29 +522,36 @@ const styles = StyleSheet.create({
   pill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: GAP,
-    height: HEIGHT,
-    paddingLeft: PAD_LEFT,
-    paddingRight: PAD_RIGHT,
-    borderRadius: HEIGHT / 2,
+    gap: PILL.gap,
+    height: PILL.height,
+    paddingLeft: PILL_INSET - BORDER,
+    paddingRight: PILL.end - BORDER,
+    borderRadius: PILL.height / 2,
     borderWidth: BORDER,
     overflow: "hidden",
   },
-  // A circle: the lead's box centered in the pill's height (the words, clipped, sit outside it).
-  pillClosed: { paddingRight: PAD_LEFT },
-  // The drawing keeps the room's width and reads the pill's as a uniform: no canvas resize during a spring.
-  lead: { alignItems: "center", justifyContent: "center", width: LEAD },
+  pillWords: { paddingLeft: PILL.end - BORDER },
+  peek: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: PILL.gap,
+    height: PEEK_BAR,
+    paddingHorizontal: PILL.end,
+  },
+  lead: { alignItems: "center", justifyContent: "center", width: PILL.lead },
   text: { flex: 1, minWidth: 0 },
+  // The name gives way to its mark, never the other way round.
+  nameRow: { flexDirection: "row", alignItems: "center", gap: NAME_MARK.gap, minWidth: 0 },
+  name: { flexShrink: 1 },
   title: { fontWeight: "600", lineHeight: 20 },
   lineBox: { height: LINE, overflow: "hidden" },
   line: { position: "absolute", top: 0, left: 0, right: 0 },
-  trailing: { flexDirection: "row", alignItems: "center", marginLeft: TRAILING_GAP },
   // Android's title: the face, 16, the words; at least a finger's 48 tall, its ripple over all of it.
   bar: { flexDirection: "row", alignItems: "center", gap: BAR_GAP, minHeight: 48 },
   // Their own width, cut at the bar's end (a growing basis of zero would squeeze them to nothing in a row as wide as
   // its content).
   barWords: { flexShrink: 1, minWidth: 0 },
-  barNameRow: { flexDirection: "row", alignItems: "center", minWidth: 0 },
-  barName: { fontWeight: "400", letterSpacing: 0 },
-  barLine: { fontWeight: "500", letterSpacing: 0.5 },
+  barName: { fontWeight: "400" },
+  barLine: { fontWeight: "500" },
 });

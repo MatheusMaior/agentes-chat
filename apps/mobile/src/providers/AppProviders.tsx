@@ -16,6 +16,7 @@ import { afterLaunch } from "@/lib/after-launch";
 import { createApi, refreshCookieOnRefusal } from "@/lib/api";
 import { preconnectServer } from "@/lib/app-perf";
 import { authClient } from "@/lib/auth";
+import { drafts } from "@/lib/drafts";
 import { outboxStoreFor } from "@/lib/outbox";
 import { startPerfReports } from "@/lib/perf";
 import { serverUrl, usePlace } from "@/lib/server";
@@ -28,7 +29,7 @@ import { AccentProvider, ThemeProvider } from "@/ui/theme";
 import { setupI18n } from "./i18n";
 import { OrgProvider, useOrgMaybe } from "./org";
 import { PushProvider } from "./push";
-import { bindFocusToAppState, createQueryClient } from "./query";
+import { askOnNetwork, bindFocusToAppState, createQueryClient } from "./query";
 import { RealtimeProvider } from "./realtime";
 import { SessionProvider } from "./session";
 
@@ -71,6 +72,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   }, [server]);
 
   useEffect(() => bindFocusToAppState(), []);
+  useEffect(() => askOnNetwork(scope.queryClient), [scope]);
   // How fast the app runs here, for its server: per place, as its reads count in that place's cache.
   useEffect(() => startPerfReports(scope.api, scope.queryClient), [scope]);
   // A request refused for its session reads the stored cookie again (it may have been renewed meanwhile).
@@ -94,6 +96,8 @@ export function AppProviders({ children }: { children: ReactNode }) {
       else if (!saved) {
         saved = true;
         void snapshot.flush();
+        // The last words typed, before a swipe in the app switcher closes the app.
+        drafts.flush();
       }
     });
     return () => {

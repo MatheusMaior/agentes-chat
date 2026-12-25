@@ -17,7 +17,7 @@ import { personCanPost } from "./routine-state";
 import { ACTIVE_RUN_STATUSES, takeInbox } from "./run-inbox";
 import { placeAfter } from "./run-scope";
 import { runState } from "./run-state";
-import { continuableEnd, replyThreadOf } from "./runs";
+import { continuableEnd, INTERRUPTED_BY_RESTART, replyThreadOf } from "./runs";
 import { announceWork, progressNoteText, reopenWork, updatesThreadOf } from "./works";
 
 const { agentRuns, agents, messages, channels, users } = schema;
@@ -27,10 +27,10 @@ const { agentRuns, agents, messages, channels, users } = schema;
  * a new run of the same agent, in the same conversation, picks up from the
  * stopped run's conversation plus "[Ana asked you to continue from where you
  * stopped.]". Same people as stopping it (`mayStopRun`). Only a run a person
- * stopped while it ran, or long work its AI provider cut off (its end home has
- * `meta.workEnd`); that reply is the new run's trigger, so it continues once,
+ * stopped while it ran, long work its AI provider cut off (its end home has
+ * `meta.workEnd`), or an answer cut off midway (`cutAnswerOf`); that reply is the new run's trigger, so it continues once,
  * and never while the agent already works in that conversation. The reply gets
- * `continuedRunId` in that meta (`meta.canceled` or `workEnd`) and the
+ * `continuedRunId` in that meta (`meta.canceled`, `workEnd`…) and the
  * app hears `run.continued`. Audited.
  */
 export async function continueRun(
@@ -68,9 +68,11 @@ export async function continueRun(
 
   const notContinuable = () => new ConflictError("This task can't be continued", "run.not_continuable");
   const byPerson = stopped.status === "canceled";
+  // An answer cut off midway: its AI's program stopped after its tools ran, or the server restarted.
+  const cutOff = !skipped && (stopped.status === "done" || stopped.error === INTERRUPTED_BY_RESTART);
   // Long work its AI provider cut off (ADR 0121): its end, posted home, is where it goes on from.
-  const providerCut = stopped.status === "failed";
-  if (!(byPerson || providerCut || skipped) || !stopped.transcript) throw notContinuable();
+  const providerCut = stopped.status === "failed" && !cutOff;
+  if (!(byPerson || providerCut || skipped || cutOff) || !stopped.transcript) throw notContinuable();
   const [work] = stopped.workId
     ? await db
         .select()
@@ -85,13 +87,14 @@ export async function continueRun(
   if (!replyId) throw notContinuable();
   const reply = await getMessage(db, orgId, replyId);
   // How it ended decides, as at a work's end (`continuableEnd`); a catch-up the check skipped is answered anyway.
-  if (!reply || (!skipped && !continuableEnd(stopped))) throw notContinuable();
+  const cut = cutOff && reply?.agentRunId === stopped.id ? cutAnswerOf(reply.meta) : null;
+  if (!reply || (!skipped && !cut && !continuableEnd(stopped))) throw notContinuable();
   // Each continuation reuses the work. After it finishes, resultMessageId points to a different run.
   // A delayed retry of Continue must never revive the old failure from that newer report.
   if (providerCut && (reply.agentRunId !== stopped.id || work?.status !== "failed")) throw notContinuable();
   // Its reply says how it ended: stopped by a person (`meta.canceled`), its work's end after a provider error
-  // (`meta.workEnd`), or skipped as handled (`meta.usageWait.closed`).
-  const ending = skipped ? "usageWait" : byPerson ? "canceled" : "workEnd";
+  // (`meta.workEnd`), skipped as handled (`meta.usageWait.closed`), or cut off midway.
+  const ending = cut ? cut.key : skipped ? "usageWait" : byPerson ? "canceled" : "workEnd";
   const ended = reply.meta[ending] as { continuedRunId?: unknown; closed?: ClosedNote } | undefined;
   if (reply.deletedAt || !ended || ended.continuedRunId) throw notContinuable();
   if (skipped && !(Date.now() - Date.parse(ended.closed?.at ?? "") < ANSWER_ANYWAY_MS)) throw notContinuable();
@@ -128,8 +131,8 @@ export async function continueRun(
     ? await answerAnywayText(db, stopped, carried, ended.closed, person?.name ?? "A person")
     : `[${person?.name ?? "A person"} asked you to continue from where you stopped.]${
         work?.progressNote ? `\n\n${progressNoteText(work.progressNote)}` : ""
-      }`;
-  const transcript = continuedTranscript(carried, line);
+      }${cut ? cutText(cut) : ""}`;
+  const transcript = continuedTranscript(carried, line, Boolean(cut));
   const request = carried.request ?? row.request;
   if (request) transcript.request = request;
   // What people passed on to the work that it never read before it stopped (`endWork`): the next run reads it first,
@@ -231,6 +234,34 @@ export async function continueRun(
   // The new run shows as any live run: "pensando…" right away.
   await publishChannelEvent(deps.pubsub, { type: "agent.thinking", ...where, runId: newRunId });
   return { runId: newRunId };
+}
+
+/**
+ * How a reply says it was cut off midway with Continuar on it: its AI's program stopped after its tools ran
+ * (`meta.brainInterrupted`), or the server restarted (`meta.interrupted`). Null for any other reply.
+ */
+function cutAnswerOf(meta: Record<string, unknown>) {
+  for (const key of ["brainInterrupted", "interrupted"] as const) {
+    const end = meta[key] as { continuable?: unknown; text?: unknown; tools?: unknown } | undefined;
+    if (end?.continuable === true)
+      return {
+        key,
+        text: typeof end.text === "string" ? end.text : "",
+        tools: Array.isArray(end.tools) ? end.tools.filter((x): x is string => typeof x === "string") : [],
+      };
+  }
+  return null;
+}
+
+/** What a run going on from a cut answer reads: what it had shown and done, in case its AI's own session was lost. */
+function cutText(cut: NonNullable<ReturnType<typeof cutAnswerOf>>) {
+  const why = cut.key === "interrupted" ? "a server restart" : "a failure on the computer you work on";
+  return [
+    `\n\n[You were cut off by ${why}, before finishing.`,
+    cut.tools.length ? ` Already run, don't repeat what they did: ${cut.tools.join(", ")}.` : "",
+    cut.text ? " What you had written is below. People already read it: go on after it, don't write it again.]" : "]",
+    cut.text ? `\n\n${cut.text}` : "",
+  ].join("");
 }
 
 /** The note of a catch-up the check skipped: it says why, and is where "Responder mesmo assim" goes on from. */

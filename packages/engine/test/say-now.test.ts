@@ -941,6 +941,7 @@ describe("the prompt", () => {
     };
     const inOrder = `${finishWhatYouStart(false)}\n${SAY_NOW_LINE}\n${WORK_IN_BACKGROUND_LINE}`;
     expect(await howYouWork({ sayNow: true, work: true })).toContain(inOrder);
+    expect(inOrder).toContain("wait for it: after your turn nobody hears how it ended");
     const without = await howYouWork({ work: true });
     expect(without).toContain(`${finishWhatYouStart(false)}\n${WORK_IN_BACKGROUND_LINE}`);
     expect(without).not.toContain(SAY_NOW_LINE);

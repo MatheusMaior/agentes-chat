@@ -88,8 +88,8 @@ const { dashboards, dashboardWidgets, messages, orgRoles, users, agents, agentRu
  *   widget whose agent was archived is kept going. Then it is built again.
  * - `refresh_widget` `{ widget_id }`: "Update now", as the person who asked.
  *   The last two only on a run a person asked for: a routine's or unattended run changes no one's widget.
- * - `update_widget` `{ data?, summary, sources?, title?, look?, prompt?, alert?, failed? }`: listed only on a widget's refresh
- *   run (its brief's `widget`), once per run.
+ * - `update_widget` `{ data?, summary, sources?, title?, look?, prompt?, alert?, failed?, needs_person? }`: listed only
+ *   on a widget's refresh run (its brief's `widget`), once per run.
  */
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -253,7 +253,7 @@ function failingWords(w: { failureCode: string | null; failureDetail: string | n
   const stopped = w.failureCode === "failing";
   const code = stopped ? null : w.failureCode;
   const why = w.failureDetail ? `: «${w.failureDetail.slice(0, 200)}»` : code ? ` (${code})` : "";
-  return `, failing${why}${stopped ? "; stopped after failing in a row, until a person clicks Resolve" : ""}`;
+  return `, failing${why}${stopped ? "; stopped after failing in a row: Resolve starts it again" : ""}`;
 }
 
 const SCHEDULE_WORDS: Record<WidgetSchedule, string> = {
@@ -699,6 +699,11 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
         prompt: { type: "string", minLength: 1, maxLength: WIDGET_PROMPT_MAX },
         alert: { type: "string", maxLength: 280 },
         failed: { type: "string", minLength: 1, maxLength: 500 },
+        needs_person: {
+          type: "boolean",
+          description:
+            "With `failed`: true when it fails until a person does something (connects an app, gives access, renews a key), never for a source that is down or a computer that is away.",
+        },
       },
       additionalProperties: false,
     },
@@ -741,7 +746,10 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
         if (view.status === "failed") {
           return {
             content: "Recorded: the widget says it couldn't update, with your words. Finish now; nothing is posted.",
-            data: { widget: { id: view.id, status: view.status } },
+            data: {
+              widget: { id: view.id, status: view.status },
+              ...(input.needs_person === true ? { needsPerson: true } : {}),
+            },
           };
         }
         return {

@@ -50,7 +50,7 @@ import {
   unusedCopies,
   withSub,
 } from "../src/lib/ai-accounts";
-import { accountName, roomWord, usageSourcePart } from "../src/lib/plan-usage";
+import { accountName, planRoom, usageSourcePart } from "../src/lib/plan-usage";
 
 const usage = (at: string, usedPercent: number): PlanUsage => ({
   windows: [{ kind: "five_hour", usedPercent }],
@@ -399,9 +399,7 @@ describe("one account signed in once per agent is one row, whoever looks", () =>
     expect(JSON.stringify(haveAbout(t, theirs, "Lia"))).not.toContain("@");
     expect(haveGroup(t, own)).toEqual({ key: "mine", label: "connectAi.chat.mine" });
     expect(haveGroup(t, theirs)).toEqual({ key: "owner:u_walter", label: "agentPage.work.brain.accountOf(Walter)" });
-    expect(roomWord(t, "en", { state: "ok", until: null })).toBe("connectAi.have.plenty");
-    expect(roomWord(t, "en", { state: "almost", until: null })).toBe("aiAccounts.usage.almost");
-    expect(roomWord(t, "en", null)).toBeNull();
+    expect(planRoom(t, "en", null)).toBeNull();
   });
 });
 

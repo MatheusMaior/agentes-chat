@@ -174,10 +174,18 @@ const ref = (at: { ref: string }) => `@${at.ref.replace(/^@/, "")}`;
 const isPoint = (at: ActTarget): at is { x: number; y: number } => "x" in at;
 const px = (n: number) => String(Math.max(0, Math.round(n)));
 
-/** A point on the page, clicked like a person: move there, press, release. */
-const clickAt = (at: { x: number; y: number }): BrowserBatchCommand[] => [
-  { command: "mouse", args: ["move", px(at.x), px(at.y)], timeoutSeconds: COMMAND_SECONDS },
+/**
+ * A point on the page, clicked like a person: move there, press, release. `holdMs` keeps the button down that long, on
+ * a point or an element: that wait tolerates failing, so the button always comes up again.
+ */
+const clickAt = (at: ActTarget, holdMs = 0): BrowserBatchCommand[] => [
+  isPoint(at)
+    ? { command: "mouse", args: ["move", px(at.x), px(at.y)], timeoutSeconds: COMMAND_SECONDS }
+    : { command: "hover", args: [ref(at)], timeoutSeconds: COMMAND_SECONDS },
   { command: "mouse", args: ["down", "left"], timeoutSeconds: COMMAND_SECONDS },
+  ...(holdMs
+    ? [{ command: "wait", args: [String(holdMs)], timeoutSeconds: Math.ceil(holdMs / 1000) + 5, tolerate: true }]
+    : []),
   { command: "mouse", args: ["up", "left"], timeoutSeconds: COMMAND_SECONDS },
 ];
 
@@ -235,7 +243,7 @@ export function actionCommands(
     case "pause":
       return [{ command: "wait", args: [String(action.ms)], timeoutSeconds: Math.ceil(action.ms / 1000) + 5 }];
     case "click":
-      return isPoint(action.at) ? clickAt(action.at) : [c("click", ref(action.at))];
+      return action.holdMs || isPoint(action.at) ? clickAt(action.at, action.holdMs) : [c("click", ref(action.at))];
     case "hover":
       return isPoint(action.at) ? [c("mouse", "move", px(action.at.x), px(action.at.y))] : [c("hover", ref(action.at))];
     case "check":

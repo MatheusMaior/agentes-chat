@@ -194,7 +194,7 @@ describe("a mailbox's routine, where its readers are chosen", () => {
     await click(within(flow()).getByRole("button", { name: "Continuar" }));
     await settle(4);
     const who = screen().getByRole("dialog", { name: "Quem pode usar vendas@acme.example" });
-    const routineSwitch = () => within(who).getByRole("switch", { name: "Criar a rotina Emails que pedem resposta" });
+    const routineSwitch = () => within(who).getByRole("switch", { name: "Criar a rotina E-mails que pedem resposta" });
     expect(routineSwitch().getAttribute("aria-checked")).toBe("false");
     expect(routineSwitch().hasAttribute("disabled")).toBe(true);
     expect(who.textContent).toContain("Dê acesso a um agente acima e ele cuida disso para você.");
@@ -204,7 +204,7 @@ describe("a mailbox's routine, where its readers are chosen", () => {
     );
     expect(routineSwitch().getAttribute("aria-checked")).toBe("true");
     expect(who.textContent).toContain(
-      "Ada lê seus emails e te manda no privado o que precisa de resposta, já com rascunho.",
+      "Ada lê seus e-mails e te manda no privado o que precisa de resposta, já com rascunho.",
     );
     // Only who reads it may run it.
     const agents = within(who).getByRole("combobox", { name: "Quem faz" });
@@ -212,7 +212,7 @@ describe("a mailbox's routine, where its readers are chosen", () => {
 
     await click(within(who).getByRole("button", { name: "Continuar" }));
     await settle(8);
-    const [routine] = (await api.routines.list(ORG_ID)).filter((r) => r.name === "Emails que pedem resposta");
+    const [routine] = (await api.routines.list(ORG_ID)).filter((r) => r.name === "E-mails que pedem resposta");
     expect(routine).toMatchObject({ agentId: ADA_ID, target: { type: "dm" } });
     expect(routine?.prompt).toContain("Só a caixa vendas@acme.example.");
   });

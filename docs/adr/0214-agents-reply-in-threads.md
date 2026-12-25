@@ -75,7 +75,8 @@ in the thread under the message that made it, as bots do in other chat apps (iss
    each thread is its own conversation, so an agent called again by a message with others answers it in a second run,
    in that message's thread, beside the one it already works on.
 6. **Posts that aren't answers stay in the main timeline.** A routine's report and `post_message` to another channel
-   are new top-level messages; a run started on one of them answers in its thread.
+   are new top-level messages; a run started on one of them answers in its thread. `post_message` with `reply_to` (a
+   message of that channel) posts in that message's thread instead.
 7. **`move_here` is refused** for a run whose copy is on, and into a channel that replies in threads: either would put
    the run back in a main timeline the channel keeps clear.
 8. **Before the first reply.** The live events go to the thread, so the main timeline would look idle. Under the

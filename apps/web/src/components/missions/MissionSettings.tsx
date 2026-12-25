@@ -9,12 +9,12 @@ import {
   useSetMissionExecutor,
   useSetResumeTasks,
 } from "@agenteschat/client";
+import { autonomyName } from "@agenteschat/client/lib/agent-setup";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 
 import {
-  AutonomyPixels,
   Button,
   Chip,
   CloseButton,
@@ -30,20 +30,19 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar } from "@/components/AgentAvatar";
 import { brainModelLabel } from "@/components/AgentBrain";
 import { AiChoicePicker } from "@/components/ai/AiChoice";
+import { ErrorState, LoadingLine } from "@/components/Loading";
 import { MachineIcon } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
-import { lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
 import { COMMAND_APPROVALS, ExecutorMark } from "./MissionBits";
 import { ruleText } from "./MissionCommandCard";
 
 /**
  * "Configurações da missão", opened from the
- * header's ⋯: Autonomia (three rows with the agent's pixel illustrations),
+ * header's ⋯: Autonomia (three rows),
  * O que já foi liberado (the "Aprovar sempre" rules, ×), Próximas missões
  * do agente ("Usar como padrão") and, folded, Mais opções (who does the
  * work and the computer; what to do if it turns off). Every change saves at
@@ -73,14 +72,8 @@ export function MissionSettingsDialog({
         onOpenChange(o);
       }}
       className="mi-cfg"
-      eyebrow={t("missions.settings.eyebrow")}
-      title={t("missions.settings.title")}
-      subtitle={
-        <span className="mi-cfg__sub">
-          <AgentAvatar agentId={m.agentId} name={agentName} size="xs" />
-          <span>{m.title}</span>
-        </span>
-      }
+      eyebrow={m.title}
+      title={t("missions.menu.settings")}
       closeLabel={t("common.close")}
       footer={
         <div className="mi-cfg__foot">
@@ -117,7 +110,6 @@ function SettingsBody({
   const dir = useDirectory(org.id);
   const toast = useToast();
   const g = agentGrammar(agentName);
-  const look = lookOf(dir.agentById.get(m.agentId));
   const settings = useMissionSettings(org.id, m.id);
   const setApproval = useSetCommandApproval(org.id, m.id);
   const removeRule = useRemoveCommandRule(org.id, m.id);
@@ -130,7 +122,7 @@ function SettingsBody({
   const brain = useMissionBrain(org.id, m.id, more);
   const resumeId = useId();
   const mode = m.commandApproval;
-  const name = (v: CommandApproval) => t(`missions.commandApproval.${v}` as const);
+  const name = (v: CommandApproval) => autonomyName(t, v);
   const fail = (error: unknown) => toast.show(errorText(t, error), "error");
   const saved = (detail: string, undo?: () => void) => {
     onSaved();
@@ -199,9 +191,7 @@ function SettingsBody({
           options={COMMAND_APPROVALS.map((v) => ({
             value: v,
             title: name(v),
-            tag: v === "low_risk_auto" ? t("missions.commandApproval.recommended") : undefined,
             description: t(`missions.commandApproval.${v}Text` as const),
-            leading: <AutonomyPixels kind={v} color={look?.color} eyes={look?.eyes} alive={v === mode} />,
           }))}
         />
         <SettingNote icon="bulb" live key={mode}>
@@ -223,7 +213,11 @@ function SettingsBody({
           text: t("missions.settings.rules.sub"),
         }}
       >
-        {data && data.rules.length > 0 ? (
+        {settings.isError && !data ? (
+          <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />
+        ) : settings.isLoading ? (
+          <LoadingLine />
+        ) : data && data.rules.length > 0 ? (
           <ul className="ac-setlist" aria-label={t("missions.settings.rules.title")}>
             {data.rules.map((r) => {
               const command = ruleText(r.rule);

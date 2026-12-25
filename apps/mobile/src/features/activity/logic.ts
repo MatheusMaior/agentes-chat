@@ -132,6 +132,8 @@ export function subtitleOf(
   if (n.kind === "reaction") return l.quote || word;
   // Its title already names who joined (ADR 0090): `latest.title` would say it twice.
   if (n.kind === "invitation_accepted") return "";
+  // Its title names the domain, which is all `latest.title` holds.
+  if (n.kind === "mail_domain") return "";
   const reason = routineNotificationWords(n);
   if (reason) return say(reason, l.text ?? "");
   if (n.kind === "approval") {
@@ -175,6 +177,10 @@ export function approvalDoingLine(
   if (name && before.trim() === "") return { title: name, action: upperFirst(after.trim(), locale), whole };
   return { title: whole, action: "", whole };
 }
+
+/** What a notice the workspace itself tells is about: the agents' email, else a bell. */
+export const noticeIcon = (n: Pick<AppNotification, "kind">) =>
+  n.kind === "mail_paused" || n.kind === "mail_domain" ? "mail" : "bell";
 
 /** Where it happened ("#produto", the thread's title, the mission's name); a device's notice names it already. */
 export const placeOf = (n: AppNotification) => (isDeviceNotice(n.kind) ? "" : (n.source.label ?? ""));

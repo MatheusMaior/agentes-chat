@@ -178,6 +178,17 @@ describe("the tools and their group", () => {
     expect(system).toContain(liveFilesLine(false));
     expect(system).not.toContain("generate_image");
     expect(liveFilesLine(true)).toContain("generate_image posts pictures here");
+    const why = "key in the workspace's settings turns it on";
+    expect(system).toContain(why);
+    expect(liveFilesLine(true)).not.toContain(why);
+
+    // Without the permission to write files no key would help: the agent hears what it lacks.
+    await f.db.delete(schema.agentScopes).where(eq(schema.agentScopes.scope, "drive:write"));
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev e aí" });
+    await drainOutbox(f.db, f.handlers);
+    const readsOnly = systemText(f.provider.calls.at(-1)?.request.system ?? "");
+    expect(readsOnly).toContain("(drive:write), which you don't have");
+    expect(readsOnly).not.toContain(why);
   });
 
   test("a message carries a live file when it was asked from one, or one is attached", async () => {

@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { ARGUMENT_MAX_BYTES } from "@agenteschat/adapters/argument-limit";
 import type { CommandProfile } from "@agenteschat/adapters/command-policy";
 import type { AgentScope, BrainEffort } from "@agenteschat/adapters/machine-protocol";
 import { freshPromptOf, isAccountId } from "@agenteschat/adapters/machine-protocol";
@@ -27,12 +28,11 @@ import {
   forgetAnswer,
   type SpokenAnswer,
 } from "./brain-codex";
-import { cursorPrompt } from "./brain-cursor";
 import { ConsoleDecoder } from "./console-text";
 import { RunnerError } from "./errors";
 import { killTree } from "./exec";
 import { cliSpawn, GROK_BIN } from "./executors";
-import { CODEX_MCP_ENV, CODEX_MCP_SERVER, redactDeep } from "./mcp";
+import { CLI_TOOL_TIMEOUT_MS, CODEX_MCP_ENV, CODEX_MCP_SERVER, redactDeep } from "./mcp";
 import { resolveForAgent } from "./paths";
 import type { Spawn } from "./scope-gate";
 import { agentSecrets } from "./secrets";
@@ -50,7 +50,9 @@ import { turnZoneEnv } from "./turn-zone";
  *   `~/.grok`): refused, our bridge would have to go into the person's own config.
  * - The chat: `system`/`init` names Grok's session (`session_id`); our session → that session lives in
  *   `<runner home>/brain/grok-chats.json` (per account). The first turn of a chat leads its prompt with the engine's
- *   context (`cursorPrompt`); a runner that lost it, or a resume Grok can't find, starts a new chat with it again.
+ *   context, whole; a runner that lost it, or a resume Grok can't find, starts a new chat with it again. Linux
+ *   refuses an argument of 128 KiB or more (`E2BIG`), so a prompt past `ARGUMENT_MAX_BYTES` goes in a file
+ *   (`--prompt-file`), as every prompt does on Windows.
  * - ADR 0053 §3: `work` is `--permission-mode bypassPermissions` inside Grok's `workspace` sandbox (writes in the
  *   turn's folder only); `plan` is `dontAsk` (read-only tools and our bridge) with edits denied. Every turn runs in a
  *   sandbox profile, which also keeps it off Grok's shared leader process.
@@ -131,7 +133,7 @@ export const GROK_CHAT_DENIED = [
 export function grokConfig(input: { command?: string[]; url?: string }): string {
   const q = JSON.stringify;
   const key = `mcp_servers.${CODEX_MCP_SERVER}`;
-  const timeouts = ["startup_timeout_sec = 60", "tool_timeout_sec = 360"];
+  const timeouts = ["startup_timeout_sec = 60", `tool_timeout_sec = ${CLI_TOOL_TIMEOUT_MS / 1000}`];
   if (input.url) {
     return [`[${key}]`, `url = ${q(input.url)}`, `bearer_token_env_var = ${q(CODEX_MCP_ENV[0])}`, ...timeouts, ""].join(
       "\n",
@@ -197,7 +199,7 @@ export function grokTurnArgs(input: {
   mute?: boolean;
   /** On Windows, where Grok's sandbox holds nothing: `work` keeps to Grok's permission rules. */
   windows?: boolean;
-  /** The file the prompt was written to, instead of `-p` (Windows). */
+  /** The file the prompt was written to, instead of `-p` (Windows, and a prompt too long for an argument). */
   promptFile?: string;
 }): string[] {
   const ours = `MCPTool(${CODEX_MCP_SERVER}__*)`;
@@ -458,10 +460,10 @@ export async function runGrokTurn(input: GrokTurnInput, opts: GrokTurnOptions): 
     const chat = opts.chats.get(chatKey);
     const fresh = chat ? undefined : input.promptFresh;
     if (fresh) opts.emit({ type: "session_fresh" });
-    const prompt = cursorPrompt(input.system, fresh ?? input.prompt, !chat);
+    const prompt = [chat ? "" : input.system.trim(), fresh ?? input.prompt].filter(Boolean).join("\n\n");
     let promptDir: string | undefined;
     try {
-      if (windows) {
+      if (windows || Buffer.byteLength(prompt) > ARGUMENT_MAX_BYTES) {
         promptDir = mkdtempSync(path.join(os.tmpdir(), "agentes-grok-"));
         writeFileSync(path.join(promptDir, "prompt.txt"), prompt, { mode: 0o600 });
       }

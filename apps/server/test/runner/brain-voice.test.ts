@@ -491,6 +491,65 @@ test.if(posix)("three processes per agent at most: the call that spoke least rec
   ).toBe(true);
 });
 
+test.if(posix)(
+  "the one that decides who answers takes no other's place, and is the first to give its own",
+  async () => {
+    const s = setup("own");
+    const deciding = voice([], "Who answers?", { yields: true });
+    for (const session of [1, 2, 3]) await s.say(voice([them("Ana: hi")]), { session });
+    expect((await s.say(deciding, { session: 4 })).final).toMatchObject({ type: "error", code: "no_slot" });
+    expect(s.starts()).toHaveLength(3);
+    expect(s.starts().every((p) => alive(p.pid))).toBe(true);
+    // One call over, there is room for it, until one that speaks needs it: not the one used least recently.
+    await s.warm(true, 1);
+    expect((await s.say(deciding, { session: 4 })).final.type).toBe("done");
+    await s.say(voice([them("Ana: hi")]), { session: 5 });
+    await waitFor(() => !alive(s.starts()[3]?.pid));
+    expect(s.starts().map((p) => alive(p.pid))).toEqual([false, true, true, false, true]);
+  },
+);
+
+test.if(posix)(
+  "it gives its place up in the middle of a decision too, and what waited there opens nothing more",
+  async () => {
+    // `over`: its agent left this call meanwhile, so its end waits behind the decision.
+    for (const over of [false, true]) {
+      const s = setup("own");
+      const deciding = () => s.say(voice([], "SLOW", { yields: true }), { session: 4 });
+      for (const session of [1, 2]) await s.say(voice([them("Ana: hi")]), { session });
+      await s.warm(undefined, 4);
+      const running = deciding();
+      const waiting = deciding();
+      const end = over ? s.warm(true, 4) : undefined;
+      await waitFor(() => s.reads().length === 3);
+      expect((await s.say(voice([them("Ana: hi")]), { session: 3 })).final.type).toBe("done");
+      expect(s.starts().map((p) => alive(p.pid))).toEqual([true, true, expect.any(Boolean), true]);
+      // There is room again before the one that waited has its turn: its place is gone all the same.
+      await s.warm(true, 1);
+      await running;
+      expect((await waiting).final).toMatchObject({ type: "error", code: "no_slot" });
+      await end;
+      await waitFor(() => !alive(s.starts()[2]?.pid));
+      expect(s.starts()).toHaveLength(4);
+      // Asked again, it has a place of its own.
+      expect((await deciding()).final.type).toBe("done");
+    }
+  },
+);
+
+test.if(posix)("a decision whose process dies as it gives its place up is a refusal, and starts no other", async () => {
+  const s = setup("own");
+  for (const session of [1, 2]) await s.say(voice([them("Ana: hi")]), { session });
+  const running = s.say(voice([], "SLOW", { yields: true }), { session: 4 });
+  await waitFor(() => s.reads().length === 3);
+  await s.warm(undefined, 3);
+  await s.warm(true, 1);
+  process.kill(s.starts()[2]?.pid ?? 0, "SIGKILL");
+  // Nor though another call ended meanwhile, and there is room.
+  expect((await running).final).toMatchObject({ type: "error", code: "no_slot" });
+  await waitFor(() => s.starts().length === 4);
+});
+
 test.if(posix)("ten idle minutes close it, and a route on its sign-in stays out while it is open", async () => {
   const s = setup("own", { idleMs: 80 });
   let yielded = 0;

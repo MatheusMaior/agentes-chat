@@ -4,6 +4,7 @@ import { and, asc, type Database, type Executor, eq, inArray, isNull, like, sche
 import { releaseUnasked } from "../approvals";
 import { recordAudit } from "../audit";
 import { caches } from "../cache";
+import { readDeclaration, SESSIONS_META_KEY } from "../coding/declared";
 import { type ConnectorEventId, connectorEventsOf } from "../connector-triggers";
 import { randomToken, sealSecret, sha256 } from "../crypto";
 import { ConflictError, isUniqueViolation, NotFoundError, ValidationError } from "../errors";
@@ -877,6 +878,9 @@ export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection) 
     const description = (tool.description ?? "").slice(0, 2000);
     const cls =
       classes.get(tool.name) ?? classifyByRules(tool, preset?.readTools, writeTools, preset?.askTools) ?? UNKNOWN_CLASS;
+    // Kept as sent, once it reads: whether its tools may be called so is asked on every use.
+    const said = tool.meta?.[SESSIONS_META_KEY];
+    const sessions = readDeclaration(said) ? said : null;
     const suggestion = {
       suggestedAccess: cls.level,
       suggestionSource: cls.source,
@@ -897,6 +901,7 @@ export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection) 
         .update(customTools)
         .set({
           description,
+          sessions,
           readOnlyHint: tool.readOnlyHint ?? null,
           destructiveHint: tool.destructiveHint ?? null,
           ...suggestion,
@@ -916,6 +921,7 @@ export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection) 
         connectionId: c.id,
         name: tool.name,
         description,
+        sessions,
         readOnlyHint: tool.readOnlyHint ?? null,
         destructiveHint: tool.destructiveHint ?? null,
         ...suggestion,

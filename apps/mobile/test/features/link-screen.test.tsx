@@ -18,8 +18,8 @@ const Stack = ({ screenOptions }: { screenOptions: typeof optionsOf }) => {
 };
 mock.module("expo-router", () => ({ ...router, Stack: Object.assign(Stack, { Screen: () => null }) }));
 
-const { default: Link } = await import("../../app/(app)/(main,sheet)/link");
-const { default: Screens } = await import("../../app/(app)/(main,sheet)/_layout");
+const { default: Link } = await import("../../app/(app)/(main)/link");
+const { default: Screens } = await import("../../app/(app)/(main)/_layout");
 
 test("a link that finds no answer gives up, says so on Chats, and an answer that comes later moves nobody", async () => {
   let answer = (_: { id: string; channelId: string }) => {};
@@ -31,6 +31,8 @@ test("a link that finds no answer gives up, says so on Chats, and an answer that
   });
   expect(phone.opened).toEqual([]);
   expect(on().queryByRole("alert")).toBeNull();
+  // Its own wait is running by now: the test's, as long, would be over in the same moment.
+  globalThis.setTimeout = real;
   await until(() => expect(phone.opened).toEqual(["/"]));
   expect(words()).toMatch(/connection|network|reach/i);
   answer({ id: "t1", channelId: "c1" });
@@ -39,6 +41,6 @@ test("a link that finds no answer gives up, says so on Chats, and an answer that
 });
 
 test("while it looks, its screen has the bar with the way back, and comes in without a slide", async () => {
-  await show(<Screens segment="(main)" />);
+  await show(<Screens />);
   expect(optionsOf({ route: { name: "link" } })).toMatchObject({ headerShown: true, animation: "none" });
 });

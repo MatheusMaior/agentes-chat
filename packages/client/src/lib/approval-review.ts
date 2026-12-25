@@ -27,7 +27,7 @@ export function approvalText(a: Pick<Approval, "params" | "email">): { key: stri
   return best;
 }
 
-const str = (v: unknown) => (typeof v === "string" && v.trim() ? sentLine(v) : null);
+const str = (v: unknown) => (typeof v === "string" && sentLine(v)) || null;
 const num = (v: unknown) =>
   typeof v === "number" ? String(v) : typeof v === "string" && /^\d+$/.test(v.trim()) ? v.trim() : null;
 

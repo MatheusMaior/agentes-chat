@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { useToolInput } from "@agenteschat/adapters/call-time";
 import { asc, eq, schema } from "@agenteschat/db";
 import { COMPATIBLE_MAX_TOOLS, ProviderError, systemText } from "@agenteschat/providers";
 import {
@@ -24,7 +25,6 @@ import {
   type ToolDefinition,
   type ToolSource,
   updateAgent,
-  useToolInput,
 } from "../src";
 import { type Fixture, SECRET, setup } from "./fixtures";
 

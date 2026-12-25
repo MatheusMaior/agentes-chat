@@ -35,9 +35,9 @@ const header = async (n: number, name: string, value: string) => {
   await type(nameField(n), name);
   await type(valueField(n), value);
 };
-/** "Configurações avançadas" at the connect form's foot: the name, how to sign in and the headers. */
+/** "Configurações avançadas" under the connect form: the name, how to sign in and the headers. */
 const advanced = async () => {
-  await click(within(flow()).getByRole("button", { name: "Configurações avançadas" }));
+  await click(within(flow()).getByText("Configurações avançadas"));
   await settle(2);
 };
 /** The way to sign in under "Como entrar". */
@@ -101,13 +101,23 @@ async function openReconnect(names = ["X-API-Key", "X-Tenant"]) {
   return { state, api, app, server: res.server, reconnect };
 }
 
+test("the key's field links to the page where a service we know makes one, and to none for another server", async () => {
+  await openForm();
+  await howIn("Chave de API");
+  expect(within(flow()).queryByRole("link", { name: /^Como conseguir/ })).toBeNull();
+  await type(within(flow()).getByLabelText("Endereço do servidor MCP"), "https://mcp.stripe.com");
+  await settle(2);
+  const link = within(flow()).getByRole("link", { name: /dashboard\.stripe\.com/ });
+  expect(link.getAttribute("href")).toBe("https://dashboard.stripe.com/apikeys");
+});
+
 describe("request headers for a server by address", () => {
   test("folded under the advanced settings until asked for; a name and a secret value per row; headers alone connect", async () => {
     const { state } = await openForm();
-    expect(within(flow()).getByRole("region", { name: "Configurações avançadas" }).contains(box())).toBe(true);
-    expect(box().textContent).toContain(
-      "Para uma chave que vai em outro cabeçalho, ou um gateway na frente do servidor. A maioria dos servidores não precisa.",
-    );
+    expect(flow().querySelector(".cflow-adv")?.contains(box())).toBe(true);
+    // What they are for sits behind the label's ⓘ.
+    expect(box().textContent).not.toContain("Para uma chave");
+    expect(flow().innerHTML).toContain("Para uma chave que vai em outro cabeçalho");
     expect(nameField(1).placeholder).toBe("X-API-Key");
     // A name longer than the server takes can't be typed: its refusal would name no way out.
     expect(nameField(1).maxLength).toBe(MAX_HEADER_NAME);
@@ -209,7 +219,9 @@ describe("request headers for a server by address", () => {
       null,
       null,
     ]);
-    expect(nameField(3).getAttribute("aria-describedby")).toBe(rows()[2]?.querySelector('[role="alert"]')?.id ?? "");
+    expect(nameField(3).getAttribute("aria-describedby")?.split(" ")).toContain(
+      rows()[2]?.querySelector('[role="alert"]')?.id ?? "",
+    );
     // On the row alone: no toast says it again.
     expect(document.body.textContent?.split(said)).toHaveLength(2);
     expect(headersBox()).not.toBeNull();
@@ -230,7 +242,7 @@ describe("request headers for a server by address", () => {
     await header(1, "X-API-Key", "fake-value");
     await type(within(flow()).getByLabelText("Endereço do servidor MCP"), "https://oauth.example.com/mcp");
     // Folded away before it is sent: the refusal brings them back in sight.
-    await click(within(flow()).getByRole("button", { name: "Ocultar configurações avançadas" }));
+    await click(within(flow()).getByText("Configurações avançadas"));
     expect(headersBox()).toBeNull();
     await click(within(flow()).getByRole("button", { name: "Conectar" }));
     await settle(4);
@@ -268,7 +280,7 @@ describe("request headers for a server by address", () => {
     );
     await settle(4);
     expect(screen().getByRole("dialog", { name: "Conectar Linear" })).toBe(flow());
-    expect(within(flow()).getByRole("region", { name: "Configurações avançadas" })).toBeTruthy();
+    expect(flow().querySelector(".cflow-adv")).toBeTruthy();
     expect(flow().textContent).not.toContain("Cabeçalhos da requisição");
   });
 });

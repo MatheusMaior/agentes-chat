@@ -41,6 +41,8 @@ const cardItems = (card: HTMLElement) => moreItems(cardFoot(card));
 const pickCard = (card: HTMLElement, name: string) => pickMore(cardFoot(card), name);
 /** The ⋯ entries' names inside `scope`. */
 const entries = async (scope: HTMLElement) => (await moreItems(scope)).map((e) => e.name);
+/** The open item's one ⋯: the request's entries, then the item's. */
+const openMenu = () => document.querySelector(".ib-read__top") as HTMLElement;
 /** A request waiting on me in the inbox, where requests are decided away from their conversation (ADR 0218). */
 const asked = (approvalId: string, agentId = ADA_ID) =>
   notification({
@@ -259,18 +261,18 @@ describe("Aprovar sempre on a request", () => {
     // The deploy is high risk, and it may be approved for good like any other.
     await click(document.querySelector('.ib-row[data-n="n-ap-deploy"]') as HTMLElement);
     expect(within(opened()).getByRole("button", { name: /segure para confirmar/ })).toBeTruthy();
-    expect(await entries(opened())).toContain("Aprovar sempre");
+    expect(await entries(openMenu())).toContain("Aprovar sempre");
     await click(document.querySelector('.ib-row[data-n="n-ap-merge"]') as HTMLElement);
     const card = opened();
-    // After Approve and Refuse, its ⋯, in one row of buttons alone: what it covers is under its name there.
+    // Approve and Refuse alone in their row; what always approving covers is under its name in the item's ⋯.
     const foot = card.querySelector(".rqp__acts") as HTMLElement;
     expect(foot.querySelector(":scope > p")).toBeNull();
     const buttons = [...foot.querySelectorAll(":scope > button")];
     expect(buttons.map((b) => b.textContent)).toEqual(["Aprovar", "Recusar"]);
     expect(buttons[0]?.getAttribute("data-approve")).toBe("ap-merge");
-    expect(foot.lastElementChild?.matches(".ap-more")).toBe(true);
-    expect((await moreItems(foot))[0]).toEqual({ name: "Aprovar sempre", description: HINT, hint: null });
-    await pickMore(foot, "Aprovar sempre");
+    expect(foot.querySelector(".ap-more")).toBeNull();
+    expect((await moreItems(openMenu()))[0]).toEqual({ name: "Aprovar sempre", description: HINT, hint: null });
+    await pickMore(openMenu(), "Aprovar sempre");
     expect(approveCalls(state)).toEqual([[ORG_ID, "ap-merge", undefined, true]]);
   });
 
@@ -610,7 +612,7 @@ describe("git requests", () => {
     await click(within(card).getByRole("button", { name: "Ver detalhes" }));
     expect(card.textContent).toContain("old-1, old-2, old-3");
     // Not offered: faint, with why (ADR 0273, addendum of 2026-12-16).
-    expect((await moreItems(card)).find((e) => e.name === "Aprovar sempre")?.faint).toBe(true);
+    expect((await moreItems(openMenu())).find((e) => e.name === "Aprovar sempre")?.faint).toBe(true);
     expect(within(card).getByRole("button", { name: "Aprovar exclusão: segure para confirmar" })).toBeTruthy();
   });
 

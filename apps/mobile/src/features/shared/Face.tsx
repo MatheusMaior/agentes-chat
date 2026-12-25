@@ -4,12 +4,12 @@ import { splitAtNames } from "@agenteschat/client/lib/text";
 import type { Expression } from "@agenteschat/ui/agent/engine";
 import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, Text as RNText, StyleSheet, View } from "react-native";
+import { Text as RNText, StyleSheet, View } from "react-native";
 import type { Gaze } from "@/agent/AgentAvatar";
 import { AuraFace } from "@/agent/AuraFace";
 import type { AgentLookInput } from "@/agent/looks";
-import { type AgentMode, agentLayout, framedByDefault, memberLayout } from "@/agent/poses";
-import { AgentAvatar, type BadgePresence, PersonAvatar, WithPresence } from "@/ui";
+import { type AgentMode, agentLayout, framedByDefault } from "@/agent/poses";
+import { AgentAvatar, type BadgePresence, PersonAvatar, Pressable, WithPresence } from "@/ui";
 import { router } from "@/ui/navigation";
 import { os } from "@/ui/Text";
 import { weightOn, weights } from "@/ui/type-scale";
@@ -37,10 +37,11 @@ export function Face({
   presence = false,
   ring,
   radius,
+  author = false,
 }: {
   who: { type: string; id: string | null } | null | undefined;
   size: number;
-  /** A person's column in a group tile. */
+  /** A person's block of a group's picture (`GroupFace`), this tall. */
   height?: number;
   mode?: AgentMode;
   live?: boolean;
@@ -50,6 +51,8 @@ export function Face({
   ring?: string;
   /** The tile's corner (default 30% of the side, see AgentAvatar). */
   radius?: number | undefined;
+  /** It stands for who wrote what follows (see AgentAvatar). */
+  author?: boolean;
 }) {
   const dir = useRowDirectory();
   const member = who?.type !== "agent" && who?.id ? dir.memberById.get(who.id) : undefined;
@@ -64,6 +67,7 @@ export function Face({
         framed={framed}
         presence={presence}
         ring={ring}
+        author={author}
         radius={radius}
       />
     );
@@ -169,6 +173,7 @@ export function AgentFace({
   ground,
   nodKey,
   nodAmp,
+  author = false,
 }: {
   agentId: string | null | undefined;
   size: number;
@@ -200,6 +205,8 @@ export function AgentFace({
   /** A call's nods (see `AgentAvatar`). */
   nodKey?: number | undefined;
   nodAmp?: number | undefined;
+  /** It stands for who wrote what follows (see `AgentAvatar`). */
+  author?: boolean;
 }) {
   const dir = useRowDirectory();
   const look = agentLook(agentId ? dir.anyAgent(agentId) : undefined);
@@ -231,29 +238,11 @@ export function AgentFace({
       {...(bodyless ? { bodyless } : {})}
       {...(ground ? { ground } : {})}
       {...(nodKey ? { nodKey, ...(nodAmp ? { nodAmp } : {}) } : {})}
+      author={author}
       radius={radius}
     />
   );
   return inAura(face, look.color, size, aura, auraSize, isRound(size, radius));
-}
-
-/** A channel or group member stands on its own, with its work aura only while it is busy. */
-export function AgentPortrait({
-  look,
-  size,
-  working = false,
-}: {
-  look: AgentLookInput;
-  size: number;
-  working?: boolean;
-}) {
-  const face = <AgentAvatar agent={look} size={size} framed={false} portrait live={false} />;
-  if (!working) return face;
-  return (
-    <AuraFace color={look.color} size={size} body={memberLayout(size, look.accessory)}>
-      {face}
-    </AuraFace>
-  );
 }
 
 function PresentAgentFace({

@@ -1,5 +1,6 @@
 import type { CodingAppId } from "@agenteschat/providers/coding";
 import {
+  boolean,
   foreignKey,
   index,
   integer,
@@ -15,6 +16,7 @@ import {
 import { agents } from "./agents";
 import { users } from "./auth";
 import { channels } from "./chat";
+import { connectorConnections } from "./connectors";
 import { machines } from "./machines";
 import { organizations } from "./tenancy";
 
@@ -220,10 +222,20 @@ export interface CodingTurn {
   branch?: string;
   prUrl?: string;
   /** Totals on the last known head of this PR. The working tree may contain further edits. */
-  prDetails?: { branch?: string; changes?: { additions: number; deletions: number } };
+  prDetails?: { branch?: string; changes?: { additions: number; deletions: number; files?: number } };
   /** A temporary GitHub error while discovering an open pull request. */
   checkRetry?: boolean;
 }
+
+/** How far the session's steps were read (ADR 0320). Only read while someone watches it. */
+const codingReading = {
+  /** The app's position to read after. A step still running keeps it back: it is updated in place. */
+  stepsAfter: integer().notNull().default(-1),
+  /** The last read, taken before it starts, so replicas share one. */
+  stepsAt: timestamp({ withTimezone: true }),
+  /** Whether the app had more than the last read brought. */
+  stepsBehind: boolean().notNull().default(true),
+};
 
 /** One chat request linked to one session, including follow-up turns and PR monitoring. */
 export const codingTasks = pgTable(
@@ -250,6 +262,7 @@ export const codingTasks = pgTable(
     session: jsonb().$type<CodingTurn>(),
     prState: text().$type<"open" | "merged" | "closed">(),
     ci: text().$type<"pending" | "passed" | "failed">(),
+    ...codingReading,
     /** Each successful change supersedes the previous poll. A lease serializes people and workers across replicas. */
     revision: integer().notNull().default(0),
     leaseUntil: timestamp({ withTimezone: true }),
@@ -262,4 +275,82 @@ export const codingTasks = pgTable(
     foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }).onDelete("cascade"),
     index().on(t.orgId, t.channelId, t.threadId, t.agentId),
   ],
+);
+
+/** What a mentioned session takes from here, and whether its app says what it does step by step. */
+export type CodingLinkCan = "send" | "stop" | "steps";
+
+/** A session its own person mentioned in a conversation (ADR 0320): nobody here started it. */
+export const codingLinks = pgTable(
+  "coding_links",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    channelId: uuid().notNull(),
+    /** The workspace connection whose sign-in belongs to `sharedBy`. */
+    connectionId: uuid()
+      .notNull()
+      .references(() => connectorConnections.id, { onDelete: "cascade" }),
+    sharedBy: text()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** `mcp`: a server that declares its sessions, of no app we adapt. */
+    provider: text().$type<CodingAppId | "mcp">().notNull(),
+    /** The app as people saw it when the session was named, and what the session can take from here. */
+    app: jsonb().$type<{ name: string; icon: string | null; can: CodingLinkCan[] }>().notNull(),
+    /** The session's id in its app. */
+    remoteId: text().notNull(),
+    project: text().notNull(),
+    title: text().notNull(),
+    state: text().$type<CodingTurn["state"] | "disconnected">().notNull(),
+    session: jsonb().$type<CodingTurn>().notNull(),
+    prState: text().$type<"open" | "merged" | "closed">(),
+    ci: text().$type<"pending" | "passed" | "failed">(),
+    ...codingReading,
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique().on(t.orgId, t.channelId, t.connectionId, t.remoteId),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }).onDelete("cascade"),
+  ],
+);
+
+/** What a step did. `me`: words written in the app by the person a link belongs to. */
+export type CodingStepKind = "read" | "search" | "run" | "edit" | "web" | "tool" | "agent" | "ship" | "say" | "me";
+
+export type CodingStepChange = "create" | "edit" | "delete" | "move";
+
+/** One step of a session, as its app reported it: what it did and to what. Never a command's output nor any code. */
+export const codingSteps = pgTable(
+  "coding_steps",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    taskId: uuid().references(() => codingTasks.id, { onDelete: "cascade" }),
+    linkId: uuid().references(() => codingLinks.id, { onDelete: "cascade" }),
+    position: integer().notNull(),
+    /** The app's id of the item, to read an edit's code when a person opens the file. */
+    itemId: text().notNull(),
+    kind: text().$type<CodingStepKind>().notNull(),
+    status: text().$type<"running" | "done" | "failed">().notNull(),
+    /** What it acted on: a path, a command, a search or a tool's name. */
+    label: text().notNull(),
+    /** Edits: what happened to the file. */
+    change: text().$type<CodingStepChange>(),
+    additions: integer().notNull().default(0),
+    deletions: integer().notNull().default(0),
+    /** `say` and `me`: the words. */
+    body: text(),
+    at: timestamp({ withTimezone: true }).notNull(),
+  },
+  (t) => [unique().on(t.taskId, t.position), unique().on(t.linkId, t.position)],
 );

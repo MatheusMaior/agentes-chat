@@ -381,6 +381,7 @@ export const BoardCard = memo(function BoardCard({
       accessibilityLabel={[
         t("issues.open", { number: i.number, title: i.title }),
         words,
+        unread > 0 ? t("shell.unread", { count: unread }) : null,
         mentions > 0 ? t("shell.unreadMentions", { count: mentions }) : null,
       ]
         .filter(Boolean)

@@ -94,7 +94,7 @@ people than asked.
    never for an agent that always asks, whose rules aren't kept. For SQL it covers only queries proven to read. A tool
    whose name says it changes something (create, delete, send) is never offered: a refresh only reads. A widget that
    failed before this has no refusal kept: Resolve runs it once more, and Allow appears if that is what it lacks.
-   Nothing retries by itself.
+   Such a refusal is a person's to lift, so the widget never retries by itself (§6, addendum of 2026-12-24).
 6. **States, history, alerts.** A widget is `building` (its first run), `ok`, `updating` (a run is redoing it; the last
    data stays on screen) or `failed` (a human reason and "Resolve", which runs it again, takes the routine over when its
    creator can no longer run it, and resumes it when it paused itself: failures, its creator gone or out of the board).
@@ -118,6 +118,20 @@ people than asked.
    unread); never in "Waiting on you", which holds only what the person must decide or answer, and never in the
    chat (amended 2026-12-11: alerts were waiting before). A widget that stops updating tells its creator once per
    failure streak (`widget_failed`, inbox only), resolved by its next good update.
+
+   Addendum (2026-12-24): one more try. A scheduled widget that stopped after five failures in a row stayed stopped once
+   the cause was gone. It now gets one try by itself (`retryStoppedWidgets`), 20 hours after it stopped: longer than
+   most outages and a day's limits, and before a daily widget's next slot. The 30-minute resume of ADR 0177 no longer
+   reaches widgets: it would spend the one try while a longer outage still lasts, and start every widget the outage
+   stopped at the same slot. The routine goes back on with its count left at five: a good update clears it and the
+   schedule goes on, one more failure stops it again past five, and from there only a person's action (Resolve, Allow, a
+   change) starts it. So the try costs one run, never five, and can't loop. No try when a person has to act: the last
+   failed run's error is its key, plan, model or budget (`PERSON_RUN_ERRORS`), or a call in it was refused for want of a
+   permission or an access, found a connection to reconnect, or was `update_widget` with `needs_person`. None either for
+   a widget updated only when asked, one stopped for another reason, one stopped over 30 days ago, or a workspace with
+   "Look after the team" off. At most 10 are looked at every 10 minutes, the longest stopped first, and each starts then
+   rather than at its next slot, so many stopped on one day start over hours. Widgets that stopped before this get their
+   try the same way.
 7. **Schedules, the floor, the cap and the cost.** Every 30 minutes (`half`), every hour, every day at 08:00, every
    Monday at 08:00 (in the time zone of whoever set it up), or only when asked (`manual`): never more often than every
    30 minutes, so the 15-minute floor of routines never binds. A workspace keeps at most 60 widgets updating on a
@@ -303,9 +317,10 @@ people than asked.
     Addendum (2026-12-09): a failure is the agent's word too, in the same balloon, never a warning line in the foot.
     The balloon says one short line, on a card and on the widget's own screen alike: "I couldn't update this", or "I
     need an AI to update this" while its agent has none; the way out stands beside it (Resolve, or Connect for the AI,
-    or nothing for whoever can't). The reason, often a paragraph the agent wrote, never goes in the balloon: on the web
-    it is the balloon's hover text and the panel's history line; on the phone, the history on the widget's screen. A
-    wait (a plan's reset, a paused budget) still says why in the foot, as before.
+    or nothing for whoever can't), or under it on a card with no room for both. The reason, often a paragraph the agent
+    wrote, never goes in the balloon: on the web it is behind the ⓘ beside the balloon and in the panel's history line;
+    on the phone, the history on the widget's screen. A wait (a plan's reset, a paused budget) still says why in the
+    foot, as before.
 23. **Sizes are cells (2026-12-09).** The mosaic of §21 let a card's height follow what it held: a two-line wait, a
     balloon or none moved a card by a step, and the cards around it broke out of line by a few pixels. A board is now a
     grid of fixed cells: 8 columns (4 on a narrow window, 2 on a phone-sized one) and rows 120 high, 12 between cells
@@ -360,3 +375,14 @@ people than asked.
   wait days for its owner to look, and nothing needs to wait for it (§11).
 - **Posting the refreshed chart in a channel.** What people do today, and what this replaces: the latest number gets
   buried, and the conversation fills with reports nobody asked to read.
+
+## Addendum (2026-12-22): the phone's strip has no title
+
+§15's strip was headed by its board's name, with a chevron to fold it and another to switch boards. Every card already
+says what it is, so the strip stands alone and is named only to a screen reader. What there is to do with it is at its
+end: add a widget, switch boards when there is more than one, see them all. A board with no widget yet is one row in
+the list's own shape, "Acompanhe seus números", and nothing at all for someone who can't add one and has no other board
+to switch to. While it loads the strip holds its cards' place, so the list under it never moves.
+
+Its cards are 176 points tall and grow with the person's text size, up to 1.3 times, as the words in them do
+(`stripCardHeight`). At one height, larger words pushed the chart at a card's foot out of it.

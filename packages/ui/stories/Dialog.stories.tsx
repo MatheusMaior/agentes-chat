@@ -129,6 +129,22 @@ export const BusyFooter: Story = {
     ),
   },
 };
+export const BusyFooterStops: Story = {
+  name: "Footer busy, Cancel stops it",
+  args: {
+    children: (
+      <>
+        <DialogBody>Sending skills.zip</DialogBody>
+        <DialogFooter>
+          <Button stops>Cancel</Button>
+          <Button variant="primary" loading>
+            Install
+          </Button>
+        </DialogFooter>
+      </>
+    ),
+  },
+};
 export const WithSubtitleAndLeading: Story = {
   name: "Subtitle and actions",
   args: {

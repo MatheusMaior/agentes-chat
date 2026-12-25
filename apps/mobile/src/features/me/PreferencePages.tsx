@@ -83,8 +83,10 @@ export function usePushSwitch() {
 
 const NOTICE_ICONS: Record<NoticeCategory, IconName> = {
   waiting: "wait",
+  waitingEmail: "mail",
   replies: "reply",
   mentions: "chat",
+  agentMentions: "agent",
   threads: "replyTo",
   tasks: "issue",
   routines: "clock",

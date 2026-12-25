@@ -364,7 +364,7 @@ function AppsStep({ agent }: { agent: Agent }) {
             const name = resourceName(t, r, items);
             const item = r.connectionId ? items.get(r.connectionId) : undefined;
             const l = level(r);
-            const asks = asksAt(r, l).length > 0;
+            const asks = asksAt(r, l, agent.approvalsLevel).length > 0;
             return (
               <GroupedRow
                 key={r.id}

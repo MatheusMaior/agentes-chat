@@ -165,7 +165,7 @@ export function DownloadButtons({
   const { latest, href, soon, mine, others } = useDesktopDownloads();
   const name = useBuildName();
   const mineHref = mine ? href(mine) : null;
-  const soonChip = <Chip icon="lock">{t("common.soon")}</Chip>;
+  const soonNote = <span className="small muted">{t("common.soon")}</span>;
   const variant = primary ? "primary" : "default";
   return (
     <>
@@ -183,7 +183,7 @@ export function DownloadButtons({
             <Button size="sm" variant={variant} icon="download" disabled loading={latest[mine.id].isPending}>
               {t("devices.downloadFor", { system: name(mine) })}
             </Button>
-            {soon(mine) && soonChip}
+            {soon(mine) && soonNote}
           </span>
         ))}
       {others.length > 0 && (
@@ -203,7 +203,7 @@ export function DownloadButtons({
                 key={b.id}
                 leading={<ProviderLogo id={b.target === "darwin" ? "apple" : b.target} size="xs" off={!link} />}
                 disabled={!link}
-                hint={soon(b) ? soonChip : undefined}
+                hint={soon(b) ? soonNote : undefined}
                 onSelect={
                   link
                     ? () => {

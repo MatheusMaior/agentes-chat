@@ -195,8 +195,8 @@ export function VaultImportDialog({
                     value={scope}
                     onValueChange={pickScope}
                     options={[
-                      { value: "personal", label: t("vault.scope.personal") },
                       { value: "team", label: t(modeKey(org, "vault.scope.team")) },
+                      { value: "personal", label: t("vault.scope.personal") },
                     ]}
                   />
                 </div>

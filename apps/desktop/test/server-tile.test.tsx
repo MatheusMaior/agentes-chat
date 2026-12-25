@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { act, type ReactNode } from "react";
+import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { AppProvider } from "../src/app";
@@ -13,7 +13,6 @@ import { createDesktopI18n } from "../src/i18n";
 import { FirstRun } from "../src/layer/first-run/FirstRun";
 import { ReachLead } from "../src/layer/settings/AlwaysOn";
 import { Servers } from "../src/layer/settings/Servers";
-import { About } from "../src/layer/settings/Updates";
 import { ServerTile } from "../src/ui/here";
 import { ToastProvider } from "../src/ui/Toast";
 import { until } from "./until";
@@ -28,7 +27,6 @@ async function servers(
   host: FakeHost,
   ready: (el: HTMLElement) => unknown,
   check: (el: HTMLElement, opened: string[]) => Promise<void> | void,
-  view: ReactNode = <Servers />,
 ) {
   const opened: string[] = [];
   host.openExternal = async (url) => {
@@ -43,7 +41,9 @@ async function servers(
       root.render(
         <I18nextProvider i18n={createDesktopI18n("en", host.platform)}>
           <AppProvider host={host} store={store}>
-            <ToastProvider>{view}</ToastProvider>
+            <ToastProvider>
+              <Servers />
+            </ToastProvider>
           </AppProvider>
         </I18nextProvider>,
       ),
@@ -138,47 +138,6 @@ test("App settings › Servers and accounts: the server on the Tailscale network
       expect(el.textContent).not.toContain("Jev");
     },
   ));
-
-test("App settings › About: the server here leads to Jev's key in its Settings, with no state of its own", async () => {
-  const jev = (el: HTMLElement) =>
-    [...el.querySelectorAll(".ac-setrow")].find((row) => row.querySelector(".ac-setrow__title")?.textContent === "Jev");
-  const openOf = (el: HTMLElement) => jev(el)?.querySelector<HTMLButtonElement>(".ac-setrow__end button");
-  const about = <About />;
-  await servers(
-    createFakeHost("app", "here", { here: { reach: true } }),
-    jev,
-    async (el, opened) => {
-      const row = jev(el);
-      // Its title's ⓘ says what Jev is and where its key goes, no line under it, and only Open at the end.
-      expect(row?.querySelector("button.ac-hint")?.getAttribute("aria-label")).toBe("About Jev");
-      expect(row?.querySelector(".ac-setrow__text > small")).toBeNull();
-      expect(row?.querySelector(".ac-chip")).toBeNull();
-      expect([openOf(el)?.textContent, openOf(el)?.disabled]).toEqual(["Open", false]);
-      await act(async () => openOf(el)?.click());
-      // Its card on the server here, at the address people use, in the main window.
-      expect(opened).toEqual(["https://ana-mac.tail1234.ts.net/?open=jev"]);
-    },
-    about,
-  );
-  // Not running: nothing answers there yet, so Open waits.
-  await servers(
-    createFakeHost("app", "here", { here: { phase: "stopped" } }),
-    jev,
-    (el) => {
-      expect(openOf(el)?.disabled).toBe(true);
-    },
-    about,
-  );
-  // Stopped running here (its data kept): nothing about it in About.
-  await servers(
-    createFakeHost("app", "here", { here: { run: false } }),
-    (el) => el.textContent?.includes("Based on agentes.chat"),
-    (el) => {
-      expect(jev(el)).toBeUndefined();
-    },
-    about,
-  );
-});
 
 test("A server by its address: what it finds on the Tailscale network by Tailscale's icon, this Mac by its glyph", async () => {
   const host = createFakeHost("app", "first");

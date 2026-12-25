@@ -53,8 +53,9 @@ export function mailboxOf(address: string) {
     : `${local}@${domain}`;
 }
 
-// Each domain label excludes the dot, so a match has one way to split and the test stays linear on any input.
-const EMAIL = /^[^\s@<>()",;:]+@[^\s@<>()",;:.]+(?:\.[^\s@<>()",;:.]+)+$/;
+// Each domain label excludes the dot, so a match has one way to split and the test stays linear on any input. No
+// control character: Postgres refuses NUL, and an address never holds the others.
+const EMAIL = /^[^\s\p{Cc}@<>()",;:]+@[^\s\p{Cc}@<>()",;:.]+(?:\.[^\s\p{Cc}@<>()",;:.]+)+$/u;
 const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
 export const isEmailAddress = (s: string) => EMAIL.test(s);

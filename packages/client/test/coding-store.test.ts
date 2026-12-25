@@ -9,6 +9,7 @@ import {
   computerAppOpeners,
   isT3Server,
   orcaDevices,
+  orcaSetup,
   t3Servers,
 } from "../src/lib/coding-store";
 import { availableMaestriComputers, wireFields } from "../src/lib/maestri-pairing";
@@ -122,6 +123,7 @@ const mac: ComputerDevice = {
   id: "mac",
   machineKind: "connected",
   name: "Build box",
+  description: "",
   os: "darwin",
   arch: "arm64",
   hostname: "build",
@@ -160,4 +162,30 @@ test("Orca recognizes each platform's IDE and excludes the Linux screen reader a
       linux,
     ]),
   ).toEqual([darwin, linux]);
+});
+
+test("a connected computer says the one thing Orca still needs there, until it is ready", () => {
+  const mac = {
+    id: "mac",
+    machineKind: "connected",
+    os: "darwin",
+    ownerUserId: "me",
+    mayUse: true,
+    commandsAllowed: false,
+    status: { kind: "ready" },
+    toolchains: {},
+  } as unknown as ComputerDevice;
+  const needs = (d: Partial<ComputerDevice>, here?: string) =>
+    orcaSetup([{ ...mac, ...d }], "me", here).waiting.map((row) => row.need);
+  expect(needs({ status: { kind: "offline" } as ComputerDevice["status"] })).toEqual(["online"]);
+  expect(needs({})).toEqual(["commands"]);
+  expect(needs({ commandsAllowed: true })).toEqual(["app"]);
+  // On Linux, "orca" is the screen reader.
+  expect(needs({ os: "linux", commandsAllowed: true, toolchains: { orca: "present" } })).toEqual(["app"]);
+  const done = orcaSetup([{ ...mac, commandsAllowed: true, toolchains: { orca: "present" } }], "me");
+  expect(done).toMatchObject({ waiting: [], ready: [{ id: "mac" }] });
+  // Orca doesn't run on Windows, and a colleague's computer is theirs to set up, unless the person is on it.
+  expect(needs({ os: "windows" })).toEqual([]);
+  expect(needs({ ownerUserId: "ana" })).toEqual([]);
+  expect(needs({ ownerUserId: "ana" }, "mac")).toEqual(["commands"]);
 });

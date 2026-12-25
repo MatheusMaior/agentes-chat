@@ -1,5 +1,7 @@
 import { PROVIDER_IDS, usdToNanoUsd } from "@agenteschat/providers";
 import { z } from "zod";
+import { addOwnDomain, checkOwnDomain, removeOwnDomain, setOwnDomainInUse } from "../agent-mail/domains";
+import { updateWorkspaceEmail } from "../agent-mail/views";
 import { removeOrgLogo, setOrgAccent, setOrgLogo } from "../avatars";
 import { BILLING_FROM, mintBillingLink } from "../billing-link";
 import {
@@ -77,6 +79,7 @@ export const APP_ADMIN_TOOLS = { workspace_admin: "manage" } as const;
 
 const ACTIONS = [
   "settings",
+  "email_settings",
   "organization",
   "logo",
   "remove_logo",
@@ -131,6 +134,7 @@ const ACTIONS = [
   "credential_rotate",
   "credential_default",
   "credential_check",
+  "email_domain",
 ] as const;
 
 /** What creates something new each time, or hands out a new secret: refused without an idempotency key. */
@@ -204,6 +208,9 @@ export const ADMIN_FIELDS = z
       .partial()
       .strict()
       .optional(),
+    new_agents: z.boolean().optional(),
+    all_agents: z.literal(true).optional(),
+    enabled: z.boolean().optional(),
     name: z.string().min(1).max(100).optional(),
     context: z.string().max(20_000).optional(),
     image_base64: z.string().max(3_000_000).optional(),
@@ -301,6 +308,13 @@ export const ADMIN_FIELDS = z
     label: z.string().min(1).max(80).optional(),
     key: z.string().min(8).max(500).optional(),
     make_default: z.boolean().optional(),
+    op: z
+      .enum(["add", "check", "use", "stop", "remove"])
+      .optional()
+      .describe(
+        "The workspace's own domain for its agents' email: add answers the DNS records it needs (read_workspace email_domain reads them again), use puts the agents on it, stop takes them off",
+      ),
+    domain: z.string().min(1).max(300).optional().describe("Such as example.com (add)"),
   })
   .strict();
 
@@ -326,7 +340,7 @@ export function registerAdminTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
     {
       scope: "manage",
       title: "Administer the workspace",
-      description: `Workspace settings, roles, people, invitations, invite links, join requests, usage limits, the Vault and provider keys, with ${p.personName}'s own permission. role_*: role_id, name, permissions. member_*: user_id. invite: email; invite_batch: emails. invite_* and link_*: invitation_id or link_id. join_*: request_id. Vault: item_id, item, value, access, scope. credential_*: credential_id, provider, key. Values sent in stay out of every answer. password_link, invite and invite_batch answer their link once. Deletes, removals and join_deny need confirm. The fields of each action go in fields, and describe_actions lists them.`,
+      description: `Workspace settings, roles, people, invitations, invite links, join requests, usage limits, the Vault and provider keys, with ${p.personName}'s own permission. role_*: role_id, name, permissions. member_*: user_id. invite: email; invite_batch: emails. invite_* and link_*: invitation_id or link_id. join_*: request_id. Vault: item_id, item, value, access, scope. credential_*: credential_id, provider, key. Values sent in stay out of every answer. password_link, invite and invite_batch answer their link once. Deletes, removals and join_deny need confirm. Each action's fields go in fields, listed by describe_actions.`,
       input: areaInput(ACTIONS),
       readOnly: false,
       destructive: true,
@@ -370,6 +384,21 @@ export function registerAdminTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
               });
               if (input.mode !== undefined) await publishWorkspaceMode(deps.pubsub, p.orgId, saved.mode);
               return data(orgSettingsFor(saved, await canViewCost(deps.db, p.userId, p.orgId), true));
+            }
+            // Agents' own addresses: whether new agents get one, and the switch of agent_ids or all_agents.
+            case "email_settings": {
+              const { changed: _, ...email } = await updateWorkspaceEmail(
+                deps.db,
+                p.userId,
+                p.orgId,
+                {
+                  newAgents: args.new_agents,
+                  agentIds: args.all_agents ? "all" : args.agent_ids,
+                  enabled: args.enabled,
+                },
+                deps.pubsub,
+              );
+              return data(email);
             }
             case "organization":
               await updateOrganization(deps.db, p.userId, p.orgId, { name: args.name, context: args.context });
@@ -875,6 +904,24 @@ export function registerAdminTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
                 check: await checkCredential(deps.db, gateway, p.userId, p.orgId, credential()),
               };
             }
+            case "email_domain":
+              switch (needArgs(args, a, "op").op) {
+                case "add":
+                  return data(await addOwnDomain(deps.db, p.userId, p.orgId, needArgs(args, a, "domain").domain));
+                case "check":
+                  return data(await checkOwnDomain(deps.db, p.userId, p.orgId));
+                case "use":
+                  return data(await setOwnDomainInUse(deps.db, p.userId, p.orgId, true));
+                case "stop":
+                  return data(await setOwnDomainInUse(deps.db, p.userId, p.orgId, false));
+                case "remove":
+                  confirmed(
+                    args,
+                    "Removing it deletes the inboxes on it, and nobody can answer in their conversations.",
+                  );
+                  await removeOwnDomain(deps.db, p.userId, p.orgId);
+                  return { domain: null };
+              }
           }
         },
       );

@@ -4,6 +4,7 @@ import { withContinued } from "@agenteschat/client";
 import { activitySentence, barElapsed, barFaces, barWords, facesOf } from "@agenteschat/client/lib/activity";
 import { questionWaitsOn } from "@agenteschat/client/lib/agent-questions";
 import { runAround, runPosition } from "@agenteschat/client/lib/chat";
+import type { ChatStyle } from "@agenteschat/client/lib/chat-look";
 import { consultBlocksNearEnd, consultsForLine } from "@agenteschat/client/lib/consult-group";
 import { issueTakenOf, issueWorkOf } from "@agenteschat/client/lib/issues";
 import { isEventLine } from "@agenteschat/client/lib/notices";
@@ -133,17 +134,22 @@ describe("timeline", () => {
     ]);
   });
 
-  test("same author within 5 minutes groups; a day starts a new group; cards stand alone", () => {
-    const rows = buildRows([
+  test("same author within 5 minutes groups, a request too; a day starts a new group; in compact a request stands alone", () => {
+    const messages = [
       message({ id: "1", createdAt: "2026-10-16T12:00:00.000Z" }),
       message({ id: "2", createdAt: "2026-10-17T12:00:00.000Z" }),
       message({ id: "3", createdAt: "2026-10-17T12:02:00.000Z" }),
       message({ id: "4", createdAt: "2026-10-17T12:03:00.000Z", meta: { approvalId: "ap1" } }),
       message({ id: "5", createdAt: "2026-10-17T12:04:00.000Z" }),
       message({ id: "6", createdAt: "2026-10-17T12:20:00.000Z" }),
-    ]);
-    const shape = rows.map((r) => (r.kind === "day" ? "day" : `${r.message.id}${r.grouped ? "+" : ""}`));
-    expect(shape).toEqual(["day", "1", "day", "2", "3+", "4", "5", "6"]);
+    ];
+    const shape = (style: ChatStyle) =>
+      buildRows(messages, undefined, style, false).map((r) =>
+        r.kind === "day" ? "day" : `${r.message.id}${r.grouped ? "+" : ""}`,
+      );
+    for (const style of ["comfortable", "left", "bubbles"] as const)
+      expect(shape(style)).toEqual(["day", "1", "day", "2", "3+", "4+", "5+", "6"]);
+    expect(shape("compact")).toEqual(["day", "1", "day", "2", "3+", "4", "5", "6"]);
   });
 
   test("a run of one author's rows: start, mid, end, and solo for one alone (my bubbles' corners and time)", () => {
@@ -771,6 +777,17 @@ describe("markdown", () => {
     expect(blocks[3]).toMatchObject({ kind: "bullet", ordinal: "2" });
     expect(blocks[5]).toEqual({ kind: "code", lang: "ts", text: "const a = 1;" });
   });
+  test("blocks: mixed list markers keep nesting and reset numbering within each child list", () => {
+    const blocks = parseBlocks("- Backend\n  4. Start\n    - Deep\n  5. Check\n- Frontend\n  8. Finish");
+    expect(blocks.map((b) => b.kind === "bullet" && [b.inline[0]?.text, b.ordinal, b.depth ?? 0])).toEqual([
+      ["Backend", null, 0],
+      ["Start", "4", 1],
+      ["Deep", null, 2],
+      ["Check", "5", 1],
+      ["Frontend", null, 0],
+      ["Finish", "8", 1],
+    ]);
+  });
   test("blocks: consecutive quote lines are one quote, a bare > a paragraph break inside it", () => {
     expect(blocksOf("> a\n>\n> b")).toEqual([{ kind: "quote", inline: [{ kind: "text", text: "a\n\nb" }] }]);
     expect(blocksOf(">\n> só\n>\nDepois.").map((b) => b.kind)).toEqual(["quote", "paragraph"]);
@@ -891,7 +908,7 @@ describe("an agent's question (ask_user)", () => {
     expect(questionOf(undefined)).toBeNull();
   });
 
-  test("the question stands alone and its text is not repeated above the card", () => {
+  test("the question joins its agent's turn and its text is not repeated above the card", () => {
     const asked = message({
       id: "m1",
       author: { type: "agent", id: "dev" },
@@ -952,11 +969,12 @@ describe("an agent's question (ask_user)", () => {
     expect(hidesBody(message({ id: "a3", author: { type: "agent", id: "dev" }, meta: { actionCard: paused } }))).toBe(
       false,
     );
-    const rows = buildRows([message({ id: "p", author: { type: "agent", id: "dev" }, createdAt: at(11) }), asked]);
-    expect(rows.filter((r) => r.kind === "message").map((r) => r.kind === "message" && r.grouped)).toEqual([
-      false,
-      false,
-    ]);
+    const words = message({ id: "p", author: { type: "agent", id: "dev" }, createdAt: at(11) });
+    const grouped = (style: ChatStyle) =>
+      buildRows([words, asked], undefined, style).flatMap((r) => (r.kind === "message" ? [r.grouped] : []));
+    // Under its agent's words it is the same turn, one name over both. Compact names it again.
+    expect(grouped("comfortable")).toEqual([false, true]);
+    expect(grouped("compact")).toEqual([false, false]);
   });
 });
 
@@ -1411,12 +1429,13 @@ describe("an agent's secret request (ADR 0027), as its card reads it", () => {
     removed: false,
   } as const;
 
-  test("its card stands alone, and its message's text isn't repeated above it", () => {
+  test("its message's text isn't repeated above its card, which has a header of its own only in compact", () => {
     const card = message({ id: "m1", author: { type: "agent", id: "theo" }, body: "Secret request: SHOP_PASSWORD" });
     const asked = { ...card, meta: { secretRequest: request } };
     expect(secretRequestOf(asked.meta)).toEqual(request);
     expect(hidesBody(asked)).toBe(true);
-    expect(standsAlone(asked)).toBe(true);
+    expect(standsAlone(asked, "compact")).toBe(true);
+    for (const style of ["comfortable", "left", "bubbles"] as const) expect(standsAlone(asked, style)).toBe(false);
     expect(hidesBody(card)).toBe(false);
     // Anything else under its name is no card.
     expect(secretRequestOf({ secretRequest: { ...request, target: { kind: "ssh" } } })).toBeNull();

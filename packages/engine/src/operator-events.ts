@@ -36,6 +36,8 @@ export type OperatorEventType =
   | "agent.created"
   | "agent.deleted"
   | "mail.sent"
+  | "mail.bounced"
+  | "mail.complained"
   | "run.finished"
   | "run.hop_limit"
   | "task.finished"

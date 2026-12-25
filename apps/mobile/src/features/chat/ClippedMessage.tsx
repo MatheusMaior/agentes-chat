@@ -3,12 +3,22 @@ import { File, Paths } from "expo-file-system";
 import { LinearGradient } from "expo-linear-gradient";
 import i18n from "i18next";
 import { type ComponentRef, createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, AppState, Pressable, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, AppState, StyleSheet, View } from "react-native";
 import { Easing, LinearTransition } from "react-native-reanimated";
 import { afterLaunch } from "@/lib/after-launch";
-import { Icon, motion, Text, useTheme } from "@/ui";
-import { keepSize, keptHeightAfter, keptSize, keptWordHeights, PAST_RULE, restoreWordHeights } from "./kept-sizes";
-import { useLayoutKey } from "./look";
+import { haptics, Icon, motion, Pressable, Text, useTheme } from "@/ui";
+import { SPACE } from "@/ui/rhythm";
+import {
+  keepSize,
+  keptHeightAfter,
+  keptSize,
+  keptWordHeights,
+  PAST_RULE,
+  restoreWordHeights,
+  wordsKey,
+} from "./kept-sizes";
+import { isPage } from "./logic";
+import { useLayoutKey, useRowLook } from "./look";
 import { useRowFullMessages } from "./row-data";
 import { useRowEnv } from "./row-env";
 import { withOpacity } from "./turn";
@@ -139,6 +149,7 @@ let focusOnOpen: string | null = null;
  */
 export function ClippedMessage({
   id,
+  part,
   behind,
   ink,
   lead,
@@ -151,6 +162,8 @@ export function ClippedMessage({
   onEnd?: ((end: number) => void) | undefined;
   /** The message's id: the screen keeps it open by that. */
   id: string;
+  /** Which of the message's parts these words are, when it has several (a routine's latest report): each its height. */
+  part?: string | undefined;
   behind: readonly string[];
   /** The words' colour on a solid bubble. */
   ink?: string | undefined;
@@ -167,6 +180,8 @@ export function ClippedMessage({
 }) {
   const { t, language } = useRowEnv();
   const { colors } = useTheme();
+  // On a page, and never over my bubble's color: a quiet word under the words, with no mark of its own.
+  const quiet = isPage(useRowLook().style) && !ink;
   const screen = useContext(OpenedMessagesContext);
   readSavedHeights(language);
   // Opened from this row, or one the screen kept open coming back, or shown whole before this session (an answer,
@@ -182,7 +197,7 @@ export function ClippedMessage({
   // it as the person scrolled. Kept by what it shows: an agent's long message to another agent shows its start
   // (`lead`) in the conversation and whole on its thread's screen, and one size kept for both drew it whole for a frame
   // there, or faded its short start out here.
-  const sizeKey = `words:${id}:${open || lead == null ? "whole" : "lead"}:${useLayoutKey()}`;
+  const sizeKey = wordsKey(id, part, open || lead == null, useLayoutKey());
   const [height, setHeight] = useState(() => keptSize(sizeKey) ?? 0);
   const cut = clippedHeight(height);
   const foldable = cut !== null || lead != null;
@@ -245,16 +260,30 @@ export function ClippedMessage({
             accessibilityRole="button"
             hitSlop={12}
             onPress={() => {
+              haptics.light();
               focusOnOpen = id;
               setTapped(true);
               screen?.open(id);
             }}
-            style={({ pressed }) => [styles.more, shows !== null && styles.overFade, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.more,
+              quiet && styles.moreQuiet,
+              shows !== null && styles.overFade,
+              pressed && styles.pressed,
+            ]}
           >
-            <Text variant="label" tone="ink2" style={ink ? { color: ink } : undefined}>
-              {t("channel.long.more")}
-            </Text>
-            <Icon name="chev" size={14} color={ink ?? colors.ink2} />
+            {quiet ? (
+              <Text variant="subhead" tone="muted" style={styles.quietWords}>
+                {t("channel.long.more")}
+              </Text>
+            ) : (
+              <>
+                <Text variant="label" tone="ink2" style={ink ? { color: ink } : undefined}>
+                  {t("channel.long.more")}
+                </Text>
+                <Icon name="chev" size={14} color={ink ?? colors.ink2} />
+              </>
+            )}
           </Pressable>
           {stamp?.(lead != null || !lift)}
         </View>
@@ -270,6 +299,8 @@ const styles = StyleSheet.create({
   unmeasured: { maxHeight: LONG_MESSAGE.over + PAST_RULE, overflow: "hidden" },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: FADE },
   more: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
+  moreQuiet: { marginTop: SPACE[2] },
+  quietWords: { fontWeight: "500" },
   overFade: { marginTop: -CLEAR },
   lift: { justifyContent: "flex-end" },
   moreRow: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: 8 },

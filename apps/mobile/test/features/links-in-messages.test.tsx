@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ORG_ID, phone, press, seedState, show } from "../render";
+import { ORG_ID, on, phone, press, seedState, show } from "../render";
 
 const { MessageText } = await import("../../src/features/chat/MessageText");
 const { DeleteAccountScreen } = await import("../../src/features/me/DeleteAccountScreen");
@@ -24,6 +24,18 @@ test("a link in a message to a page the app has opens it here, in its words or i
   expect(here("routines")).toContain("routines");
   expect(phone.opened).toEqual([here("settings/roles"), here("routines")]);
   expect(phone.links).toEqual(["https://example.com/news"]);
+});
+
+test("a chart block that can't be drawn shows its data as a table, never its JSON", async () => {
+  const odd = {
+    type: "radar",
+    title: "Orders",
+    labels: ["Mon", "Tue"],
+    series: [{ name: "Online", values: [3, "about 5"] }],
+  };
+  await show(<MessageText body={`\`\`\`chart\n${JSON.stringify(odd)}\n\`\`\``} />);
+  for (const said of ["Orders", "Online", "Tue", "about 5"]) expect(on().queryByText(said)).toBeTruthy();
+  expect(on().queryByText(/"series"/)).toBeNull();
 });
 
 test("deleting my account, the workspace only I own opens its people here, never on the web", async () => {

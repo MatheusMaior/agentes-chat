@@ -420,7 +420,7 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
   });
 
   test("an agent on it: no word about allowing more on the computer itself", async () => {
-    await readyWorkspace(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings`, {
+    await readyWorkspace(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings&sec=computer`, {
       access: { folders: [], tools: { claude: true, codex: true, commands: true } },
     });
     const pc = document.querySelector(".agp-pc") as HTMLElement;
@@ -443,10 +443,9 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
     cleanup();
 
     await readyWorkspace(`/org/${ORG_ID}/agents/${ADA_ID}`);
-    const work = screen().getByRole("region", { name: "Como trabalha" });
-    // Nothing to pick, so no row for it: the computer's own row says how the computer is.
-    expect(work.textContent).not.toContain("Trabalha no");
-    expect(within(work).queryByRole("button", { name: /^Trabalha no/ })).toBeNull();
+    const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
+    // Nothing to pick: the computer's row says how it is, with no way to change it.
+    expect(within(work).queryByRole("button", { name: "Mudar o computador" })).toBeNull();
     expect(work.textContent).not.toMatch(/nuvem/i);
   });
 
@@ -534,7 +533,11 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
     cleanup();
 
     // Nor anywhere else (an agent's computer, its window, the AI step's wait): no chip over the steps.
-    await open(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings`, { state: "preparing", step: "starting" }, strangers);
+    await open(
+      `/org/${ORG_ID}/agents/${ADA_ID}?tab=settings&sec=computer`,
+      { state: "preparing", step: "starting" },
+      strangers,
+    );
     const pc = document.querySelector(".agp-pc") as HTMLElement;
     expect(pc.textContent).toContain("Passo 2 de 4 · Iniciando");
     expect(pc.querySelector(".setup-progress .ac-chip")?.textContent).toBeUndefined();
@@ -542,10 +545,10 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
 });
 
 describe("an agent's computer while the workspace's is on its way", () => {
-  test("the computer's row says why it waits: Como trabalha has no Trabalha no for it", async () => {
+  test("the computer's row says why it waits, with nothing to change", async () => {
     await open(`/org/${ORG_ID}/agents/${ADA_ID}`, { state: "waiting", reason: "capacity" });
-    const work = screen().getByRole("region", { name: "Como trabalha" });
-    expect(work.textContent).not.toContain("Trabalha no");
+    const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
+    expect(within(work).queryByRole("button", { name: "Mudar o computador" })).toBeNull();
     const entry = computerRow();
     expect(entry?.querySelector(".cmp-entry__line")?.textContent).toContain("Esperando um computador disponível");
     // No line under the card saying the agent waits.
@@ -554,15 +557,15 @@ describe("an agent's computer while the workspace's is on its way", () => {
 
   test("once ready, the computer's row is the agent's: nothing to change, no line saying it waits", async () => {
     await readyWorkspace(`/org/${ORG_ID}/agents/${ADA_ID}`);
-    const work = screen().getByRole("region", { name: "Como trabalha" });
-    expect(work.textContent).not.toContain("Trabalha no");
+    const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
+    expect(within(work).queryByRole("button", { name: "Mudar o computador" })).toBeNull();
     expect(computerRow()).toBeTruthy();
     expect(document.body.textContent).not.toContain("A Ada começa a usar");
     expect(screen().queryByRole("region", { name: NOTICE })).toBeNull();
   });
 
   test("Configurações › its computer: the progress", async () => {
-    await open(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings`, { state: "preparing", step: "installing" });
+    await open(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings&sec=computer`, { state: "preparing", step: "installing" });
     const pc = document.querySelector(".agp-pc") as HTMLElement;
     expect(pc.textContent).toContain("Computador da Acme");
     expect(pc.textContent).toContain("Passo 3 de 4 · Instalando os programas");

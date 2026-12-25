@@ -24,7 +24,7 @@ import { handleRequest } from "../../runner/handlers";
 import { CODEX_MCP_SERVER } from "../../runner/mcp";
 import { agentWorkspace } from "../../runner/paths";
 import type { Spawn } from "../../runner/scope-gate";
-import { removeDirs, tempDir, waitFor } from "./helpers";
+import { LINUX_ARGUMENT_BYTES, LONG_INSTRUCTIONS, longestArgument, removeDirs, tempDir, waitFor } from "./helpers";
 
 const dirs: string[] = [];
 const managers: AccountManager[] = [];
@@ -84,13 +84,26 @@ test("--approve-mcps only in the agent's own folder or under it, with no other .
 });
 
 test("the prompt: a new chat leads with the context, a resumed one doesn't; a context past the argument limit loses its middle", () => {
-  expect(cursorPrompt("You are Dev.", "oi", true)).toBe("You are Dev.\n\noi");
-  expect(cursorPrompt("You are Dev.", "oi", false)).toBe("oi");
+  expect(cursorPrompt("You are Dev.", "oi", true, "linux")).toBe("You are Dev.\n\noi");
+  expect(cursorPrompt("You are Dev.", "oi", false, "linux")).toBe("oi");
   const long = `HEAD${"x".repeat(CURSOR_PROMPT_MAX * 2)}TAIL`;
-  const fitted = cursorPrompt(long, "the question", true);
+  const fitted = cursorPrompt(long, "the question", true, "linux");
   expect(fitted.length).toBeLessThanOrEqual(CURSOR_PROMPT_MAX);
   expect(fitted.startsWith("HEAD")).toBe(true);
   expect(fitted).toContain("TAIL\n\nthe question");
+  // Counted in bytes, as Linux does: an accent takes two, an emoji four and never goes in halves.
+  for (const text of [LONG_INSTRUCTIONS, "ção ".repeat(50_000), "🙂".repeat(50_000)]) {
+    const cut = cursorPrompt(text, "e agora, irmão?", true, "linux");
+    expect(Buffer.byteLength(cut)).toBeLessThanOrEqual(CURSOR_PROMPT_MAX);
+    expect(Buffer.byteLength(cut)).toBeGreaterThan(CURSOR_PROMPT_MAX - 20);
+    expect(cut).not.toContain("\uFFFD");
+    expect(cut.startsWith(text.slice(0, 1_000))).toBe(true);
+    expect(cut.endsWith(`${text.trim().slice(-1_000)}\n\ne agora, irmão?`)).toBe(true);
+  }
+  // A message alone past it keeps its end.
+  const alone = cursorPrompt("You are Dev.", `${"é".repeat(CURSOR_PROMPT_MAX)}end`, true, "linux");
+  expect(Buffer.byteLength(alone)).toBeLessThanOrEqual(CURSOR_PROMPT_MAX);
+  expect(alone.endsWith("éend")).toBe(true);
 });
 
 test("secrets: a value split between deltas never leaves in pieces; one in a tool's input is redacted", () => {
@@ -587,6 +600,29 @@ test.skipIf(!posix)(
     expect(killed.final).toMatchObject({ type: "error", code: "tools_not_locked" });
     // What streamed before the call went out; nothing after it.
     expect([...new Set(events().map((e) => e.type))]).toEqual(["text_delta", "error"]);
+  },
+  20_000,
+);
+
+test.skipIf(!posix)(
+  "200 KB of instructions: Cursor starts, with their beginning and their end",
+  async () => {
+    const root = tempDir("brain-cursor-");
+    dirs.push(root);
+    const { ctx } = turnContext(root);
+    mkdirSync(path.join(root, ".cursor"));
+    writeFileSync(path.join(root, ".cursor", "auth.json"), "{}");
+    const log = path.join(root, "cursor.log");
+    process.env.FAKE_CURSOR_LOG = log;
+    const scope = { signal: new AbortController().signal, output: () => {}, emit: () => {} };
+    const reply = (await handleRequest(ctx, turn({ system: LONG_INSTRUCTIONS }), scope as never)) as {
+      final: CodexBrainEvent;
+    };
+    expect(reply.final.type).toBe("done");
+    const args = logOf(log)[0]?.args ?? [];
+    expect(longestArgument(args)).toBeLessThan(LINUX_ARGUMENT_BYTES);
+    expect(args.at(-1)?.startsWith("Rule 0:")).toBe(true);
+    expect(args.at(-1)?.endsWith(`${LONG_INSTRUCTIONS.slice(-200)}\n\nrun the tests`)).toBe(true);
   },
   20_000,
 );

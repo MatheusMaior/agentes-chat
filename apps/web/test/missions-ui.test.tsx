@@ -204,7 +204,7 @@ describe("Missões", () => {
     expect(dialog.querySelector(".mi-pill--field")).toBeNull();
   });
 
-  test("Nova missão: Autonomia starts at 'Só o que é arriscado' (low-risk ones allowed automatically)", async () => {
+  test("Nova missão: Autonomia starts at 'Só o arriscado' (low-risk ones allowed automatically)", async () => {
     const api = createFakeApi(seedState());
     api.missions.eligibleAgents = async () => [pick(ADA_ID, "Ada")];
     await renderApp(`/org/${ORG_ID}/threads?tab=missions`, { api });
@@ -213,7 +213,7 @@ describe("Missões", () => {
     await settle(4);
     const dialog = screen().getByRole("dialog", { name: "Nova missão" });
     const select = within(dialog).getByRole("combobox", { name: "Autonomia" });
-    expect(select.textContent).toContain("Só o que é arriscado");
+    expect(select.textContent).toContain("Só o arriscado");
   });
 
   test("Nova missão: Autonomia starts at the agent's default for new missions", async () => {
@@ -225,7 +225,7 @@ describe("Missões", () => {
     await act(async () => fireEvent.click(screen().getAllByRole("button", { name: /Nova missão/ })[0] as HTMLElement));
     await settle(4);
     const dialog = screen().getByRole("dialog", { name: "Nova missão" });
-    expect(within(dialog).getByRole("combobox", { name: "Autonomia" }).textContent).toContain("Pergunta sempre");
+    expect(within(dialog).getByRole("combobox", { name: "Autonomia" }).textContent).toContain("Sempre perguntar");
   });
 
   test("Nova missão: an agent that can't run one is listed disabled with the reason, and a link for its owner", async () => {

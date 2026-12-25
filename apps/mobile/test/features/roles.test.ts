@@ -50,7 +50,7 @@ import { agent, translator } from "./fixtures";
 // Load the platform-dependent sizes after the shared React Native mock.
 const { GROUPED_ROW, TOUCH } = await import("../../src/ui/rhythm");
 
-const APP = join(import.meta.dir, "..", "..", "app", "(app)", "(main,sheet)");
+const APP = join(import.meta.dir, "..", "..", "app", "(app)", "(main)");
 const SRC = join(import.meta.dir, "..", "..", "src");
 const read = (path: string) => readFileSync(join(SRC, path), "utf8");
 

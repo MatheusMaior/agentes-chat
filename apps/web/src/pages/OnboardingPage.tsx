@@ -91,7 +91,7 @@ import { AreaStep } from "./onboarding/AreaStep";
 import { TeamWelcome } from "./onboarding/CelebrateStep";
 import { HireTeam } from "./onboarding/HireStep";
 import { JevStep } from "./onboarding/JevStep";
-import { Box, Pass, PickRows, type ShellFace, World } from "./onboarding/Shell";
+import { Box, Pass, PickRows, type ShellFace, WayOut, World } from "./onboarding/Shell";
 import { UsageNote } from "./onboarding/UsageNote";
 import "./onboarding.css";
 
@@ -149,7 +149,7 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
   const [importing, setImporting] = useState<{ card: ImportCard | null; before: string[] } | null>(null);
   // What the AI step's dialog connected last in this visit, said on the photo ("Claude").
   const [aiPick, setAiPick] = useState<AiChoice | null>(null);
-  // "Connect later" asks first: without an AI there is no first delivery.
+  // "Not now" asks first: without an AI there is no first delivery.
   const [skipAsk, setSkipAsk] = useState(false);
   // "Not now" on the plan step (after its question), in this visit: the photo comes next, the plan still waiting, then
   // the workspace. No AI step without a plan: on agentes.chat Cloud its sign-ins need the computer a plan brings.
@@ -1040,14 +1040,11 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
               >
                 {t("onboarding.actions.continue")}
               </Button>
-            ) : (
-              <Button
-                loading={aiAnswered.isPending || open.isPending}
-                disabled={aiAnswered.isPending || open.isPending}
-                onClick={() => setSkipAsk(true)}
-              >
-                {t("onboarding.flow.ai.later")}
-              </Button>
+            ) : undefined
+          }
+          wayOut={
+            thinks === true ? undefined : (
+              <WayOut loading={aiAnswered.isPending || open.isPending} onClick={() => setSkipAsk(true)} />
             )
           }
         >
@@ -1060,7 +1057,7 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
               setAiConnected(true);
             }}
           />
-          {/* "Connect later" asks first: without an AI the first delivery doesn't happen. */}
+          {/* "Not now" asks first: without an AI the first delivery doesn't happen. */}
           <Dialog
             open={skipAsk}
             onOpenChange={setSkipAsk}

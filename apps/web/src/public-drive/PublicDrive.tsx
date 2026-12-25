@@ -72,7 +72,7 @@ function FileView({ entry, url }: { entry: Entry; url: string }) {
   if (entry.preview && data === undefined) return <Loading />;
   if (!data)
     return (
-      <EmptyState icon="file" title={entry.name ?? entry.title}>
+      <EmptyState size="page" icon="file" title={entry.name ?? entry.title}>
         {t("publicLink.noPreview")}
       </EmptyState>
     );
@@ -147,7 +147,7 @@ export function PublicDriveListing({ api, data }: { api: string; data: Listing |
     return (
       <main className="public-drive public-drive--center">
         <Logo />
-        <EmptyState icon="clock" title={t("publicLink.unavailable")}>
+        <EmptyState size="panel" icon="clock" title={t("publicLink.unavailable")}>
           {t("publicLink.unavailableText")}
         </EmptyState>
       </main>

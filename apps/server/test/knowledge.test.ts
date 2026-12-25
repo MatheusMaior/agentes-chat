@@ -51,6 +51,12 @@ test("knowledge API: search, context items (add, pin, edit), reactions, correcti
     await api(`/context-items/${item.id}`, { method: "PATCH", json: { content: "Our CI is Buildkite (since May)" } })
   ).json()) as { version: number; id: string };
   expect(edited.version).toBe(2);
+  const titled = await api(`/context-items/${edited.id}`, { method: "PATCH", json: { title: "Builds" } });
+  expect(await titled.json()).toMatchObject({
+    title: "Builds",
+    content: "Our CI is Buildkite (since May)",
+    version: 3,
+  });
   const list = (await (await api("/context-items?kinds=fact")).json()) as { items: { content: string }[] };
   expect(list.items.map((i) => i.content)).toEqual(["Our CI is Buildkite (since May)"]);
 
@@ -83,9 +89,16 @@ test("knowledge API: search, context items (add, pin, edit), reactions, correcti
       method: "PATCH",
       json: { pinned: true, text: "Builds: Buildkite." },
     })
-  ).json()) as { pinned: boolean; text: string; supersedes: string | null };
+  ).json()) as { id: string; pinned: boolean; text: string; supersedes: string | null };
   expect(pinned).toMatchObject({ pinned: true, text: "Builds: Buildkite." });
   expect(pinned.supersedes).toContain("We use Buildkite");
+  const patch = async (id: string, json: object) =>
+    (await (await api(`/memories/${id}`, { method: "PATCH", json })).json()) as { id: string; summary: string | null };
+  const named = await patch(pinned.id, { title: "Where builds run" });
+  expect(named).toMatchObject({ summary: "Where builds run", text: "Builds: Buildkite.", pinned: true });
+  const both = await patch(named.id, { title: "Where builds run", text: "Builds: Buildkite. On Linux." });
+  expect(both).toMatchObject({ summary: "Where builds run", text: "Builds: Buildkite. On Linux." });
+  expect((await patch(both.id, { title: "" })).summary).toBeNull();
 
   // A recurring verified lesson → proposal (the web app's shape) → accept with adjusted text.
   await t.db

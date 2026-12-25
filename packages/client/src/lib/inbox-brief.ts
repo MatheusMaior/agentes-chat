@@ -39,7 +39,7 @@ export type InboxBrief = ReturnType<typeof inboxBrief>;
 
 export function briefCounts(t: TFunction, { pending, updateCount }: InboxBrief) {
   return [
-    pending ? t("notifications.brief.pending", { count: pending }) : t("notifications.calmTitle"),
+    pending ? t("notifications.summaryWaiting", { count: pending }) : t("notifications.calmTitle"),
     updateCount ? t("notifications.brief.updates", { count: updateCount }) : "",
   ]
     .filter(Boolean)

@@ -2,6 +2,7 @@ import { and, asc, type Database, desc, eq, gt, or, schema, sql } from "@agentes
 import { z } from "zod";
 import { decodeCursor, encodeCursor } from "./cursor";
 import { getOrgLimits, orgMeters } from "./limits";
+import { agentMailCounts } from "./operator-workspace";
 import { maySql } from "./permissions";
 import { OPERATOR_STANDING_COLUMNS, type StandingState } from "./standing";
 
@@ -125,7 +126,7 @@ export async function operatorOrg(db: Database, orgId: string) {
     .where(eq(organizations.id, orgId));
   if (!row) return null;
   const { deletion, deletionHold, ...org } = row;
-  const [admins, limits, meters] = await Promise.all([
+  const [admins, limits, meters, agentMail] = await Promise.all([
     db
       .select({
         userId: users.id,
@@ -141,6 +142,7 @@ export async function operatorOrg(db: Database, orgId: string) {
       .orderBy(asc(organizationMembers.role), asc(organizationMembers.createdAt)),
     getOrgLimits(db, orgId),
     orgMeters(db, orgId),
+    agentMailCounts(db, orgId),
   ]);
   return {
     ...org,
@@ -149,6 +151,7 @@ export async function operatorOrg(db: Database, orgId: string) {
     admins,
     limits,
     meters,
+    agentMail,
   };
 }
 

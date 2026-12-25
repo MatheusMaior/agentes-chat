@@ -21,6 +21,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The end of a failed query's message (Drizzle's `Failed query: <sql>\nparams: <values>`): every value it was given. */
 const QUERY_PARAMS = /\nparams: [\s\S]*$/;
 
+/** An error's words without the values of the query that failed. */
+export const withoutQueryParams = (text: string) => text.replace(QUERY_PARAMS, "\nparams: [removed]");
+
 /** By the URL parser: the web app scrubs its reports with this file too, and a browser has no `node:net`. */
 function isIPv6(address: string) {
   try {
@@ -36,7 +39,7 @@ function isIPv6(address: string) {
  * anything like a credential masked.
  */
 export function scrubText(text: string): string {
-  return redactCommon(text.replace(QUERY_PARAMS, "\nparams: [removed]"))
+  return redactCommon(withoutQueryParams(text))
     .replace(JWT, "[jwt]")
     .replace(EMAIL, (run, email?: string) => (email ? "[email]" : run))
     .replace(IPV4, "[ip]")

@@ -13,13 +13,14 @@ name: CI
 # A pull request is narrowed by package: the backend packages only run the backend tests, the kit's components and
 # styles only the web's, and only the packages more than one side imports run everything. The merge queue then runs
 # every job on the pull request with main and the entries ahead of it, so what a pull request skipped is checked
-# before main has it, and a skipped job fails "CI result" there. Two jobs are left out of that by name: the
-# geometry, which runs on pull requests and on main, and the isolation test when nothing it runs changed.
+# before main has it, and a skipped job fails "CI result" there. Three jobs are left out of that by name: the two
+# geometry ones, which run on pull requests and on main, and the isolation test when nothing it runs changed.
 #
 # A push to main whose commit already passed in the merge queue builds and publishes the images without repeating what
-# passed. Beside them runs only what the queue leaves out (the geometry, on the screens the web's tests save, and the
-# whole-history secret scan) and, when their inputs changed, the three jobs whose caches other runs restore (Rust,
-# isolation, the compiled web files). Any other push to main runs everything it touches, and the images wait for it.
+# passed. Beside them runs only what the queue leaves out (the geometry, on the screens the web's tests save and on the
+# catalog the queue's run built, and the whole-history secret scan) and, when their inputs changed, the three jobs whose
+# caches other runs restore (Rust, isolation, the compiled web files). Any other push to main runs everything it
+# touches, and the images wait for it.
 #
 # Only jobs gated on a push or a tag (the images, the release assets) write anything or read a secret; a merge queue
 # run may also cancel the runs of merge queue groups that no longer exist.
@@ -83,6 +84,7 @@ jobs:
       actions: read
     outputs:
       tested: ${{ steps.queue.outputs.tested }}
+      queue-run: ${{ steps.queue.outputs.run }}
       code: ${{ steps.groups.outputs.code }}
       shared: ${{ steps.groups.outputs.shared }}
       backend: ${{ steps.groups.outputs.backend }}
@@ -109,16 +111,17 @@ jobs:
           [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]
           test "v$(jq -r .version apps/server/package.json)" = "$GITHUB_REF_NAME"
       # The merge queue pushes the very commit it checked, so main's run would test the same files twice. No such run, an
-      # error or an answer that is not a number means it was not tested, and everything runs.
+      # error or an answer that is not a number means it was not tested, and everything runs. The run's id is where the
+      # catalog's geometry finds the catalog it built.
       - name: Already passed in the merge queue
         id: queue
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=merge_group&status=success" --jq .total_count) || passed=0
-          if [[ $passed =~ ^[1-9][0-9]*$ ]]; then tested=true; else tested=false; fi
-          echo "tested=$tested" | tee -a "$GITHUB_OUTPUT"
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=merge_group&status=success" --jq '.workflow_runs[0].id') || run=
+          if [[ $run =~ ^[1-9][0-9]*$ ]]; then tested=true; else tested=false run=; fi
+          printf '%s\n' "tested=$tested" "run=$run" | tee -a "$GITHUB_OUTPUT"
       # A pull request: the files it changes. A push to main: what the push changed. A manual run on a branch: what
       # it changed since it left main (the merge base), which is what its pull request would change. A merge queue entry:
       # what it and the entries ahead of it add to main, for the two groups that narrow it.
@@ -188,8 +191,10 @@ jobs:
             docker:
               - "Dockerfile"
               - ".dockerignore"
+              - "scripts/fonts/**"
               - "docker-compose*.yml"
               - "deploy/backup/**"
+              - "deploy/speech/**"
             # What isolation-root runs: the runner's bundle, which takes in parts of these three packages (and names,
             # colors and languages of others, which isolate nothing), and the test.
             isolation:
@@ -501,11 +506,12 @@ jobs:
       - name: Every story file is in the catalog's index
         if: (success() || failure()) && steps.catalog-build.outcome == 'success'
         run: scripts/catalog/stories-indexed.sh
+      # In the merge queue too: main's run lays out the catalog its commit's queue run built.
       - name: Keep the catalog for its geometry
-        if: (success() || failure()) && steps.catalog-build.outcome == 'success' && github.event_name != 'merge_group'
+        if: (success() || failure()) && steps.catalog-build.outcome == 'success'
         run: tar -czf "$RUNNER_TEMP/catalog.tgz" -C tools/catalog dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (success() || failure()) && steps.catalog-build.outcome == 'success' && github.event_name != 'merge_group'
+        if: (success() || failure()) && steps.catalog-build.outcome == 'success'
         with:
           name: catalog-site
           path: ${{ runner.temp }}/catalog.tgz
@@ -821,16 +827,23 @@ jobs:
           retention-days: 7
 
   # The same layout rules on every story of the catalog, live: each state as React draws it, its menus and dialogs open.
-  # The tests' screens above miss a part no test opens. Not in the merge queue, for the same reason as `geometry`.
+  # The tests' screens above miss a part no test opens. Not in the merge queue, for the same reason as `geometry`, and
+  # like it again on main after a commit the queue passed. There the catalog job is skipped, and the site comes from the
+  # queue's run: building it again would hold the images, which wait for that job, for three minutes.
   geometry-stories:
     name: Geometry of the catalog ${{ matrix.shard }}/8
     needs: [changes, catalog]
     if: >-
-      !cancelled() && github.event_name != 'merge_group' && needs.catalog.result == 'success' &&
+      !cancelled() && github.event_name != 'merge_group' &&
+      (needs.catalog.result == 'success' || needs.changes.outputs.tested == 'true') &&
       (needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true' ||
       needs.changes.outputs.desktop == 'true' || needs.changes.outputs.catalog == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # actions: the catalog of the merge queue's run.
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -839,10 +852,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *setup-bun
       - *install
+      # Without a token the action reads this run's own artifacts and ignores the run's id.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: catalog-site
           path: ${{ runner.temp }}
+          run-id: ${{ needs.changes.outputs.queue-run || github.run_id }}
+          github-token: ${{ needs.changes.outputs.queue-run && github.token || '' }}
       - run: tar -xzf "$RUNNER_TEMP/catalog.tgz" -C tools/catalog
       - name: Geometry (the layout rules on every story)
         timeout-minutes: 15
@@ -1129,13 +1145,33 @@ jobs:
       - *compiled-web
       # The build's context, there also when nothing was kept.
       - run: mkdir -p /tmp/react-compiler
+      # The fonts live files use, already built: the image build below publishes the Dockerfile's `fonts` stage under a
+      # tag that names what it is made from, one for each processor. GitHub answers 429 to a runner that downloads all
+      # of them too often (2026-12-24), and the layer cache alone is dropped when the repository is over its 10 GB. The
+      # package is public, so a pull request from a fork reads it too. No such tag yet, or no answer: `context` is empty
+      # and the build makes the fonts itself, from the pinned commits.
+      - &fonts-image
+        name: Find the built fonts
+        id: fonts
+        run: |
+          # Each part on its own line, so one that fails stops here; an empty one would name a tag that never changes.
+          files=$(git ls-files -s scripts/fonts)
+          stages=$(awk '/^(#|$)/ { next } /^FROM / { on = / AS fonts(-build)?$/ } on' Dockerfile)
+          if [ -z "$files" ] || [ -z "$stages" ]; then echo '::error::Nothing to name the fonts image from'; exit 1; fi
+          made_from=$(printf '%s\n' "$files" "$stages" | sha256sum)
+          image=$APP_IMAGE:fonts-$(dpkg --print-architecture)-${made_from:0:16}
+          context=
+          if timeout 60 docker buildx imagetools inspect "$image"; then context=fonts=docker-image://$image; fi
+          printf '%s\n' "image=$image" "context=$context" | tee -a "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           # Uncompressed: compressing the layers took 53 s (2026-12-21), for an image that goes nowhere.
           outputs: type=image,compression=uncompressed
           tags: ${{ env.AGENTES_IMAGE }}
-          build-contexts: compiled=/tmp/react-compiler
+          build-contexts: |
+            compiled=/tmp/react-compiler
+            ${{ steps.fonts.outputs.context }}
           build-args: REACT_COMPILER_CACHE=/compiled
           cache-from: type=gha,scope=app-amd64
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -1327,6 +1363,19 @@ jobs:
         id: meta
         with:
           images: ${{ env.APP_IMAGE }}
+      - *fonts-image
+      # New fonts, or the first build that keeps them: made from the pinned commits, each file checked against its
+      # SHA-256 (scripts/fonts/build.py), and published for the builds below and every later one.
+      - name: Publish the fonts
+        if: steps.fonts.outputs.context == ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: fonts
+          platforms: ${{ matrix.platform }}
+          tags: ${{ steps.fonts.outputs.image }}
+          push: true
+          cache-from: type=gha,scope=app-${{ matrix.slug }}
       # Kept for the next builds: the layers before the repository's files. The one after them holds the whole app
       # (740 MB for each processor), changes with every commit, and pushed the other jobs' caches out of the 10 GB GitHub
       # keeps for a repository.
@@ -1335,6 +1384,7 @@ jobs:
           context: .
           target: base
           platforms: ${{ matrix.platform }}
+          build-contexts: fonts=docker-image://${{ steps.fonts.outputs.image }}
           cache-from: type=gha,scope=app-${{ matrix.slug }}
           cache-to: type=gha,scope=app-${{ matrix.slug }},mode=max
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -1342,10 +1392,14 @@ jobs:
         with:
           context: .
           platforms: ${{ matrix.platform }}
+          build-contexts: fonts=docker-image://${{ steps.fonts.outputs.image }}
           labels: ${{ steps.meta.outputs.labels }}
           provenance: mode=max
           sbom: true
           outputs: type=image,name=${{ env.APP_IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          # The build above only names the layers it found in the cache, it brings none here: without reading the cache
+          # itself, this one made every one of them again (2026-12-24).
+          cache-from: type=gha,scope=app-${{ matrix.slug }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: backup
         with:

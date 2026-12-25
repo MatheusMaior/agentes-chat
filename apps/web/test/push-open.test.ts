@@ -397,14 +397,27 @@ const fakeWindow = (url: string): FakeWindow => ({
   },
 });
 
-async function loadWorker(windows: FakeWindow[]) {
+interface ShownPush {
+  title: string;
+  options: { data: unknown; tag?: string; requireInteraction?: boolean };
+  /** When it was closed, on the worker's clock (seconds since it started); undefined while it is up. */
+  closedAt?: number;
+}
+
+/** What the server answers the worker, `at` seconds after it started; a thrown error is no connection. */
+type FakeServer = (path: string, at: number) => { status?: number; body?: unknown };
+
+async function loadWorker(windows: FakeWindow[], server: FakeServer = () => ({ status: 404 }), userAgent = "") {
   const source = await Bun.file(new URL("../public/sw.js", import.meta.url).pathname).text();
   const listeners = new Map<string, (event: unknown) => void>();
-  const shown: { title: string; options: { data: unknown; tag?: string; requireInteraction?: boolean } }[] = [];
+  const shown: ShownPush[] = [];
+  const asked: number[] = [];
+  let clock = NOW;
+  const at = () => (clock - NOW) / 1000;
   const opened: string[] = [];
   const worker = {
     location: { origin: ORIGIN },
-    navigator: { language: "pt-BR" },
+    navigator: { language: "pt-BR", userAgent },
     addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
     skipWaiting: () => {},
     clients: {
@@ -415,16 +428,32 @@ async function loadWorker(windows: FakeWindow[]) {
       },
     },
     registration: {
-      showNotification: async (
-        title: string,
-        options: { data: unknown; tag?: string; requireInteraction?: boolean },
-      ) => {
+      showNotification: async (title: string, options: ShownPush["options"]) => {
         shown.push({ title, options });
       },
-      getNotifications: async () => [],
+      getNotifications: async ({ tag }: { tag?: string } = {}) =>
+        shown
+          .filter((n) => n.closedAt === undefined && (!tag || n.options.tag === tag))
+          .map((n) => ({
+            data: n.options.data,
+            close: () => {
+              n.closedAt = at();
+            },
+          })),
     },
   };
-  new Function("self", source)(worker);
+  const fetch = async (path: string) => {
+    if (path.startsWith("/api/app/calls/ringing")) asked.push(at());
+    const { status = 200, body } = server(path, at());
+    return Response.json(body ?? null, { status, headers: { date: new Date(clock).toUTCString() } });
+  };
+  // The worker's own clock: a wait passes at once.
+  const wait = (done: () => void, ms: number) => {
+    clock += ms;
+    queueMicrotask(done);
+  };
+  const time = { now: () => clock, parse: Date.parse };
+  new Function("self", "fetch", "setTimeout", "Date", source)(worker, fetch, wait, time);
   const fire = async (type: string, event: Record<string, unknown>) => {
     const waits: Promise<unknown>[] = [];
     listeners.get(type)?.({ ...event, waitUntil: (p: Promise<unknown>) => waits.push(p) });
@@ -432,8 +461,10 @@ async function loadWorker(windows: FakeWindow[]) {
   };
   const push = (payload: unknown) => fire("push", { data: { json: () => payload } });
   const click = (data: unknown) => fire("notificationclick", { notification: { close: () => {}, data } });
-  return { shown, opened, push, click };
+  return { shown, opened, asked, push, click, at };
 }
+
+const NOW = Date.parse("2026-12-01T10:00:00.000Z");
 
 const PAYLOAD = {
   title: "Dev",
@@ -483,6 +514,126 @@ describe("the service worker", () => {
     await sw.push({ ...PAYLOAD, data: { ...PAYLOAD.data, kind: "call_incoming" } });
     await sw.push(PAYLOAD);
     expect(sw.shown.map((n) => n.options.requireInteraction)).toEqual([true, undefined]);
+  });
+
+  describe("a call's ring", () => {
+    const RING = {
+      ...PAYLOAD,
+      data: { orgId: ORG, kind: "call_incoming", notificationId: ID, callId: "call-1", user: "u-ana" },
+    };
+    /** Rings until `over` (seconds), then ended this way; the server ends it by itself at 45 s. */
+    const rings =
+      (over = 45, how = over < 45 ? "answered" : "missed"): FakeServer =>
+      (path, at) => {
+        if (path === "/api/app/me") return { body: { user: { id: "u-ana" } } };
+        expect(path).toBe(`/api/app/calls/ringing?ring=${ID}`);
+        const ring = { ringId: ID, callId: "call-1", endsAt: new Date(NOW + 45_000).toISOString() };
+        return { body: at < over ? { rings: [ring], over: null } : { rings: [], over: how } };
+      };
+    const offline: FakeServer = () => {
+      throw new TypeError("Failed to fetch");
+    };
+    const SAFARI = "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+    const CHROME = "Mozilla/5.0 (X11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
+
+    test("its notification closes about 2 s after it was answered elsewhere, or the caller hung up", async () => {
+      for (const how of ["answered", "ended"]) {
+        const sw = await loadWorker([], rings(9, how), CHROME);
+        await sw.push(RING);
+        expect(sw.shown[0]?.closedAt).toBeGreaterThanOrEqual(9);
+        expect(sw.shown[0]?.closedAt).toBeLessThanOrEqual(11);
+      }
+    });
+
+    test("nobody answers, or the connection is gone: it closes at the ring's end, and asks no more", async () => {
+      for (const server of [rings(), offline]) {
+        const sw = await loadWorker([], server, CHROME);
+        await sw.push(RING);
+        expect(sw.shown[0]?.closedAt).toBe(45);
+        expect(Math.max(...sw.asked)).toBeLessThan(45);
+      }
+    });
+
+    test("a push that came late closes when the server's ring does, not a whole ring later", async () => {
+      const late: FakeServer = () => ({
+        body: { rings: [{ ringId: ID, endsAt: new Date(NOW + 12_000).toISOString() }], over: null },
+      });
+      const sw = await loadWorker([], late, CHROME);
+      await sw.push(RING);
+      expect(sw.shown[0]?.closedAt).toBe(12);
+    });
+
+    test("Safari: over within 8 s closes it; after that the push's work ends and it waits for the missed call", async () => {
+      const soon = await loadWorker([], rings(5), SAFARI);
+      await soon.push(RING);
+      expect(soon.shown[0]?.closedAt).toBeLessThanOrEqual(7);
+      for (const server of [rings(8, "missed"), offline]) {
+        const sw = await loadWorker([], server, SAFARI);
+        await sw.push(RING);
+        expect(sw.at()).toBe(8);
+        expect(sw.shown[0]?.closedAt).toBeUndefined();
+        await sw.push({
+          ...PAYLOAD,
+          tag: "n-missed",
+          data: { ...RING.data, kind: "call_missed", notificationId: "n-missed" },
+        });
+        expect(sw.shown.map((n) => n.closedAt !== undefined)).toEqual([true, false]);
+      }
+    });
+
+    test("a server that can't say, or the browser on another account: asked once, it closes at the ring's end", async () => {
+      const others: FakeServer = (path) =>
+        path === "/api/app/me" ? { body: { user: { id: "u-bia" } } } : { body: { rings: [], over: "ended" } };
+      for (const server of [() => ({ status: 404 }), () => ({ status: 401 }), others]) {
+        const sw = await loadWorker([], server, CHROME);
+        await sw.push(RING);
+        expect(sw.asked).toEqual([0]);
+        expect(sw.shown[0]?.closedAt).toBe(45);
+      }
+    });
+
+    test("rung again in the same call: the first ring's missed notice, come late, leaves the new ring up", async () => {
+      let missed: Promise<void> | undefined;
+      const sw = await loadWorker(
+        [],
+        (path, at) => {
+          if (at >= 4)
+            missed ??= sw.push({
+              ...PAYLOAD,
+              tag: "n-missed",
+              data: { ...RING.data, kind: "call_missed", notificationId: "n-missed" },
+            });
+          return rings(20)(path, at);
+        },
+        CHROME,
+      );
+      await sw.push(RING);
+      await missed;
+      expect(sw.shown).toHaveLength(2);
+      expect(sw.shown[0]?.closedAt).toBeGreaterThanOrEqual(20);
+    });
+
+    test("two accounts rung by one call: one's missed notice leaves the other's ring up", async () => {
+      // Signed in as Bia: Ana's ring isn't hers, so the server says it ended.
+      const bia: FakeServer = (path) =>
+        path === "/api/app/me" ? { body: { user: { id: "u-bia" } } } : { body: { rings: [], over: "ended" } };
+      const sw = await loadWorker([], bia, SAFARI);
+      await sw.push(RING);
+      const data = { ...RING.data, kind: "call_missed", notificationId: "n-missed" };
+      await sw.push({ ...PAYLOAD, tag: "n-missed", data: { ...data, user: "u-bia" } });
+      expect(sw.shown.map((n) => n.closedAt)).toEqual([undefined, undefined]);
+      await sw.push({ ...PAYLOAD, tag: "n-missed-2", data });
+      expect(sw.shown[0]?.closedAt).toBeDefined();
+    });
+
+    test("a click hands the open tab the call it rings for", async () => {
+      const tab = fakeWindow(`${ORIGIN}/org/${ORG}/c/c9`);
+      const sw = await loadWorker([tab]);
+      await sw.push(RING);
+      await sw.click(sw.shown[0]?.options.data);
+      const passed = pushOpenFrom(tab.posted[0] as { url: unknown; data: unknown }, inApp)?.data;
+      expect(passed).toMatchObject({ kind: "call_incoming", notificationId: ID, callId: "call-1" });
+    });
   });
 
   test("ids that would leave the inbox's path are not trusted", async () => {

@@ -30,7 +30,7 @@ import {
   SettingRow,
   Switch,
 } from "@agenteschat/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useStore } from "../../app";
 import { androidStepsUrl, deviceServer, isSignedOut, siteApi, thisComputer } from "../../control/devices";
@@ -43,7 +43,7 @@ import { agentOf, useLocalServer, usePending, useWifiIphones } from "../../hooks
 import type { Host } from "../../host/types";
 import { AgentFace, OrgTile } from "../../ui/bits";
 import { hintFor, SettingsSummary } from "../../ui/settings";
-import { useToast } from "../../ui/Toast";
+import { useFailed, useToast } from "../../ui/Toast";
 import { InternetRow } from "../../windows/InternetRow";
 
 /**
@@ -159,6 +159,7 @@ export function WhoUses({
 }) {
   const { t, i18n } = useTranslation();
   const host = useHost();
+  const failed = useFailed();
   const store = useStore();
   const toast = useToast();
   const local = useLocalServer();
@@ -288,7 +289,7 @@ export function WhoUses({
                 {server && orgId && (
                   <MenuItem
                     icon="external"
-                    onSelect={() => void host.openExternal(`${server}/org/${encodeURIComponent(orgId)}`)}
+                    onSelect={() => void host.openExternal(`${server}/org/${encodeURIComponent(orgId)}`).catch(failed)}
                   >
                     {t("desktop.common.open")}
                   </MenuItem>
@@ -384,6 +385,7 @@ export function WhoUses({
 export function Phones({ homes }: { homes: Home[] }) {
   const { t } = useTranslation();
   const host = useHost();
+  const failed = useFailed();
   const { answers, load, targets } = useDevices(homes);
   const multi = homes.length > 1;
   const phoneHomes = homes.flatMap((h, i) => {
@@ -395,11 +397,27 @@ export function Phones({ homes }: { homes: Home[] }) {
   });
   // One line for the phones, with the first workspace's Android steps: the phone plugs into this computer either way.
   const stepsAt = phoneHomes[0];
-  const phonesShown = homes.some((h, i) => targets[i]?.server && targets[i]?.orgId && !answers[h.homeId]?.error);
+  const phonesShown = targets.some((target) => target.server && target.orgId);
   if (!phonesShown) return null;
   return (
     <div className="dk-group" data-focus="phone">
       <Section title={t("desktop.prefs.thisMac.phones")}>
+        {homes.map((h, i) => {
+          const { server, orgId } = targets[i] ?? {};
+          const error = answers[h.homeId]?.error;
+          return server && orgId && error ? (
+            <ServerErrorRow
+              key={h.homeId}
+              lead={<OrgTile logo={h.logo} size="md" />}
+              title={orgName(h)}
+              server={server}
+              orgId={orgId}
+              error={error}
+              signIn={t("desktop.prefs.thisMac.phonesSignedOut", { server: serverName(server) })}
+              onRetry={load}
+            />
+          ) : null;
+        })}
         {phoneHomes.flatMap(({ home, server, orgId, computer }) =>
           computer.phones.map((p) => (
             <PhoneRow
@@ -432,7 +450,9 @@ export function Phones({ homes }: { homes: Home[] }) {
               type="button"
               className="ac-link dk-link"
               onClick={() =>
-                void host.openExternal(androidStepsUrl(stepsAt.server, stepsAt.orgId, stepsAt.computer.id))
+                void host
+                  .openExternal(androidStepsUrl(stepsAt.server, stepsAt.orgId, stepsAt.computer.id))
+                  .catch(failed)
               }
             >
               {t("desktop.prefs.thisMac.androidSteps")}
@@ -449,6 +469,52 @@ export function Phones({ homes }: { homes: Home[] }) {
         </p>
       </Section>
     </div>
+  );
+}
+
+/** A workspace whose server didn't answer, or where the person isn't signed in: what happened and its one way out. */
+function ServerErrorRow({
+  lead,
+  title,
+  server,
+  orgId,
+  error,
+  signIn,
+  onRetry,
+}: {
+  lead: ReactNode;
+  title: string;
+  server: string;
+  orgId: string;
+  error: unknown;
+  /** What signing in there would show. */
+  signIn: string;
+  onRetry: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const host = useHost();
+  const failed = useFailed();
+  const [pending, run] = usePending<"retry">();
+  const signedOut = isSignedOut(error);
+  return (
+    <SettingRow
+      lead={lead}
+      title={title}
+      status={signedOut ? signIn : t("desktop.prefs.thisMac.unreachable", { server: serverName(server) })}
+    >
+      {signedOut ? (
+        <Button
+          size="sm"
+          onClick={() => void host.openExternal(`${server}/org/${encodeURIComponent(orgId)}`).catch(failed)}
+        >
+          {t("desktop.common.open")}
+        </Button>
+      ) : (
+        <Button size="sm" icon="refresh" loading={pending !== null} onClick={() => void run("retry", onRetry)}>
+          {t("desktop.common.retry")}
+        </Button>
+      )}
+    </SettingRow>
   );
 }
 
@@ -481,27 +547,16 @@ function WhoRow({
   const id = `who-${home.homeId}`;
 
   if (error) {
-    const signedOut = isSignedOut(error);
     return (
-      <SettingRow
+      <ServerErrorRow
         lead={lead}
         title={title}
-        status={
-          signedOut
-            ? t("desktop.prefs.thisMac.signedOut", { server: serverName(server) })
-            : t("desktop.prefs.thisMac.unreachable", { server: serverName(server) })
-        }
-      >
-        {signedOut ? (
-          <Button size="sm" onClick={() => void host.openExternal(`${server}/org/${encodeURIComponent(orgId)}`)}>
-            {t("desktop.common.open")}
-          </Button>
-        ) : (
-          <Button size="sm" icon="refresh" onClick={() => void onChanged()}>
-            {t("desktop.common.retry")}
-          </Button>
-        )}
-      </SettingRow>
+        server={server}
+        orgId={orgId}
+        error={error}
+        signIn={t("desktop.prefs.thisMac.signedOut", { server: serverName(server) })}
+        onRetry={onChanged}
+      />
     );
   }
   if (!computer) {
@@ -622,12 +677,15 @@ export function PeoplePicker({
   const [people, setPeople] = useState<Member[] | null>(null);
   const [roles, setRoles] = useState<OrgRole[]>([]);
   const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [userIds, setUserIds] = useState(() => new Set(value.userIds));
   const [roleIds, setRoleIds] = useState(() => new Set(value.roleIds));
   const api = useMemo(() => siteApi(host, server), [host, server]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` is Try again
   useEffect(() => {
     let live = true;
+    setFailed(null);
     Promise.all([api.orgs.members(orgId), api.roles.list(orgId)])
       .then(([members, list]) => {
         if (!live) return;
@@ -638,7 +696,7 @@ export function PeoplePicker({
     return () => {
       live = false;
     };
-  }, [api, orgId, ownerUserId, t, i18n.language]);
+  }, [api, orgId, ownerUserId, t, i18n.language, attempt]);
   const q = fold(query.trim());
   const shown = (people ?? []).filter((m) => !q || fold(m.name).includes(q) || fold(m.email).includes(q));
   const toggle = (set: Set<string>, id: string, on: boolean) => {
@@ -657,7 +715,12 @@ export function PeoplePicker({
     >
       <DialogBody className="dk-pick">
         {failed ? (
-          <p className="dk-honest">{failed}</p>
+          <p className="dk-honest" role="alert">
+            {failed}{" "}
+            <button type="button" className="ac-link dk-link" onClick={() => setAttempt((n) => n + 1)}>
+              {t("desktop.common.retry")}
+            </button>
+          </p>
         ) : !people ? (
           <PixelSpinner size={16} />
         ) : (
@@ -789,6 +852,7 @@ function PhoneRow({
 }) {
   const { t, i18n } = useTranslation();
   const host = useHost();
+  const failed = useFailed();
   const toast = useToast();
   const [stopping, setStopping] = useState(false);
   const s = phone.status;
@@ -905,7 +969,7 @@ function PhoneRow({
           onClick={() =>
             phone.platform === "ios"
               ? openIphoneSetup(host)
-              : void host.openExternal(androidStepsUrl(server, orgId, computer.id))
+              : void host.openExternal(androidStepsUrl(server, orgId, computer.id)).catch(failed)
           }
         >
           {t("devices.showMe")}

@@ -2,14 +2,22 @@ import type { PlanUsage, PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, inArray, or, type SQL, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import type { AppLocale } from "@agenteschat/i18n/locale";
-import { OWN_SIGN_IN } from "@agenteschat/providers/plans";
+import { OWN_SIGN_IN, ownLimitsModel } from "@agenteschat/providers/plans";
 import { extraUsageLeft, PLAN_PAUSE, planBinding, planState } from "@agenteschat/ui/plan-state";
 import { ACCESS_COLUMNS, type AgentAccessFields, managesRoutinesOf, OWNER_COLUMNS, REACH_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
 import { UUID } from "./authority";
-import { creditsUnknown, forgetPlanLimit, paidUsageOpen, planRefusedHere, storedPlanUsage } from "./brains/select";
+import {
+  creditsUnknown,
+  forgetModelLimit,
+  forgetPlanLimit,
+  paidUsageOpen,
+  planRefusedHere,
+  storedPlanUsage,
+} from "./brains/select";
 import type { BrainKind } from "./brains/types";
 import { mayStopRun, runRequester } from "./cancel";
+import { requireChannelAccess } from "./channels";
 import { ConflictError, ForbiddenError } from "./errors";
 import { publishMessageCreated } from "./events";
 import { inMillisecondOf } from "./message-place";
@@ -1068,6 +1076,48 @@ export async function mayContinuePause(
   return mayStopRun(db, userId, membership, { ...row, agent });
 }
 
+/** The waiting runs `where` names, with what `mayContinuePause` and going on read of each. */
+async function waitingRuns(db: Executor, orgId: string, where: SQL) {
+  const { agentRuns, agents, messages, routineRuns, routines } = schema;
+  return db
+    .select({
+      run: {
+        id: agentRuns.id,
+        orgId: agentRuns.orgId,
+        agentId: agentRuns.agentId,
+        channelId: agentRuns.channelId,
+        triggerMessageId: agentRuns.triggerMessageId,
+      },
+      // What `mayContinuePause` reads of each run's agent, read with the runs.
+      agent: ACCESS_COLUMNS,
+      ownerUserId: agents.ownerUserId,
+      ownerRoleId: agents.ownerRoleId,
+      requester: runRequester,
+      routineId: routines.id,
+      routineCreatorId: routines.createdByUserId,
+      cardId: sql<string | null>`${runState}->'usagePause'->>'cardId'`,
+      waitId: sql<string | null>`${runState}->'waitingForBrain'->>'waitId'`,
+      source: sql<string | null>`${runState}->'waitingForBrain'->>'source'`,
+      wait: sql<{
+        code: string;
+        kind: BrainKind;
+        waitKey?: string;
+        model?: string | null;
+      }>`${runState}->'waitingForBrain'`,
+      background: agentRuns.background,
+      workId: agentRuns.workId,
+      since: waitSinceSql,
+      createdAt: agentRuns.createdAt,
+      resetsAt: sql<string | null>`${runState}->'waitingForBrain'->>'resetsAt'`,
+    })
+    .from(agentRuns)
+    .innerJoin(agents, eq(agents.id, agentRuns.agentId))
+    .leftJoin(messages, and(eq(messages.id, agentRuns.triggerMessageId), eq(messages.orgId, agentRuns.orgId)))
+    .leftJoin(routineRuns, and(eq(routineRuns.agentRunId, agentRuns.id), eq(routineRuns.orgId, agentRuns.orgId)))
+    .leftJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.status, "waiting_input"), where));
+}
+
 /**
  * Continuar agora on several paused runs at once (the task manager's line over them): each goes on as from its card or
  * Rotinas, so a run's pause may be refused alone (`assertMayContinuePause`) while the others go on, and a run's card
@@ -1081,41 +1131,12 @@ export async function continuePausedRuns(
   options: { grant?: boolean } = {},
 ): Promise<{ continued: number }> {
   const { db } = deps;
-  const { agentRuns, agents, messages, routineRuns, routines } = schema;
   const membership = await requireActiveMembership(db, userId, orgId);
-  const rows = await db
-    .select({
-      run: {
-        id: agentRuns.id,
-        orgId: agentRuns.orgId,
-        agentId: agentRuns.agentId,
-        triggerMessageId: agentRuns.triggerMessageId,
-      },
-      // What `mayContinuePause` reads of each run's agent, read with the runs.
-      agent: ACCESS_COLUMNS,
-      ownerUserId: agents.ownerUserId,
-      ownerRoleId: agents.ownerRoleId,
-      requester: runRequester,
-      routineId: routines.id,
-      routineCreatorId: routines.createdByUserId,
-      cardId: sql<string | null>`${runState}->'usagePause'->>'cardId'`,
-      waitId: sql<string | null>`${runState}->'waitingForBrain'->>'waitId'`,
-      source: sql<string | null>`${runState}->'waitingForBrain'->>'source'`,
-      resetsAt: sql<string | null>`${runState}->'waitingForBrain'->>'resetsAt'`,
-    })
-    .from(agentRuns)
-    .innerJoin(agents, eq(agents.id, agentRuns.agentId))
-    .leftJoin(messages, and(eq(messages.id, agentRuns.triggerMessageId), eq(messages.orgId, agentRuns.orgId)))
-    .leftJoin(routineRuns, and(eq(routineRuns.agentRunId, agentRuns.id), eq(routineRuns.orgId, agentRuns.orgId)))
-    .leftJoin(routines, eq(routines.id, routineRuns.routineId))
-    .where(
-      and(
-        eq(agentRuns.orgId, orgId),
-        inArray(agentRuns.id, runIds),
-        eq(agentRuns.status, "waiting_input"),
-        sql`${runState}->'waitingForBrain'->>'code' = 'usage_pause'`,
-      ),
-    );
+  const rows = await waitingRuns(
+    db,
+    orgId,
+    sql`${inArray(schema.agentRuns.id, runIds)} and ${runState}->'waitingForBrain'->>'code' = 'usage_pause'`,
+  );
   let continued = 0;
   let refused: unknown = null;
   for (const row of rows) {
@@ -1150,6 +1171,79 @@ export async function continuePausedRuns(
   }
   if (continued === 0 && refused) throw refused;
   return { continued };
+}
+
+/**
+ * A person asks for an agent held by its plan to go on (`continue_work`): its paused runs as Continuar agora
+ * (`continuePausedRuns`), and those parked on the plan's limit ask the plan again now, in line order, 60 s apart, with
+ * the refusal kept of it forgotten. One still at its limit parks again quietly. Only in conversations the person reads,
+ * and for who may press Continuar agora (`mayContinuePause`); none of them theirs to continue, the refusal is thrown.
+ */
+export async function resumePlanWaits(
+  deps: { db: Database; pubsub?: PubSub },
+  userId: string,
+  orgId: string,
+  agentId: string,
+  now = Date.now(),
+): Promise<number> {
+  const { db } = deps;
+  const membership = await requireActiveMembership(db, userId, orgId);
+  const found = await waitingRuns(
+    db,
+    orgId,
+    sql`${eq(schema.agentRuns.agentId, agentId)}
+      and ${runState}->'waitingForBrain'->>'code' in ('plan_limit', 'usage_pause')`,
+  );
+  const rows: typeof found = [];
+  for (const row of found)
+    if (await requireChannelAccess(db, userId, orgId, row.run.channelId).catch(() => null)) rows.push(row);
+  const limits: typeof found = [];
+  let refused = false;
+  for (const row of rows) {
+    if (row.wait.code !== "plan_limit" || !row.waitId) continue;
+    if (await mayContinuePause(db, userId, membership, row)) limits.push(row);
+    else refused = true;
+  }
+  const line = limits.map((r) => ({ ...r, id: r.run.id, since: Number(r.since) })).sort(inLineOrder);
+  for (const [i, r] of line.entries()) {
+    const plan = planOfWaitKey(r.wait.waitKey);
+    if (plan?.machineId) forgetPlanLimit(plan.machineId, r.wait.kind, plan.accountId ?? undefined);
+    if (plan?.accountId) {
+      const { machineAccounts } = schema;
+      const [account] = await db
+        .select({ provider: machineAccounts.provider })
+        .from(machineAccounts)
+        .where(and(eq(machineAccounts.orgId, orgId), eq(machineAccounts.id, plan.accountId)));
+      const own = ownLimitsModel(account?.provider, r.wait.model);
+      if (own) await forgetModelLimit(db, orgId, plan.accountId, own.id);
+    }
+    await enqueue(db, {
+      orgId,
+      kind: "agent_run.execute",
+      payload: { runId: r.id, wait: r.waitId },
+      dedupeKey: `agent_run.execute:${r.id}:asked:${r.waitId}`,
+      runAt: new Date(now + i * RESUME_GAP_MS),
+      maxAttempts: 4,
+    });
+    await recordAudit(db, {
+      orgId,
+      actor: { type: "person", id: userId },
+      action: "usage.continued",
+      target: { type: "agent_run", id: r.id },
+      details: { source: "plan", via: "chat" },
+      channelId: r.run.channelId,
+    });
+  }
+  const paused = rows.filter((r) => r.wait.code === "usage_pause").map((r) => r.run.id);
+  const { continued } = paused.length
+    ? await continuePausedRuns(deps, userId, orgId, paused).catch((error) => {
+        if (line.length === 0) throw error;
+        return { continued: 0 };
+      })
+    : { continued: 0 };
+  if (refused && line.length + continued === 0)
+    throw new ForbiddenError("Only who asked, the agent's owner or an admin can do this", "run.answer_forbidden");
+  return line.length + continued;
 }
 
 /**

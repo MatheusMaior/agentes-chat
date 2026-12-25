@@ -9,6 +9,7 @@ import {
 } from "@agenteschat/client";
 import { formatTime } from "@agenteschat/client/lib/format";
 import { previewBody } from "@agenteschat/client/lib/message-body";
+import { isMissedCall } from "@agenteschat/client/lib/notices";
 import { allItems, sortWaiting } from "@agenteschat/client/lib/notifications";
 import { badgeCount, looksUnread } from "@agenteschat/client/lib/unread";
 import {
@@ -187,6 +188,7 @@ function UnreadConversation({ c, onRead }: { c: Unread; onRead: () => void }) {
       m.threadId === null &&
       m.author.id !== me.user.id &&
       m.meta?.answersAppOf !== me.user.id &&
+      !isMissedCall(m.meta) &&
       (c.lastReadAt === null || m.createdAt > c.lastReadAt),
   );
   const shown = unread.slice(-SHOWN);

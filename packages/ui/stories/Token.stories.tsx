@@ -62,6 +62,10 @@ export const LongLabel: Story = {
     ),
   ],
 };
+export const Whole: Story = {
+  args: { whole: true, children: "bartholomew.fitzgerald@northwind-industries-holdings.example.com" },
+  decorators: LongLabel.decorators,
+};
 export const List: Story = {
   render: () => (
     <TokenList label="Invitees">

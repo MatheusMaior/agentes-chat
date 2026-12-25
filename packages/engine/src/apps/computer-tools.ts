@@ -247,7 +247,7 @@ export function registerComputerTools(deps: AppsToolDeps, p: AppPrincipal, tool:
     {
       scope: "manage",
       title: "Manage computers, AI accounts and databases",
-      description: `Connected computers and phones, their access, programs and pauses, AI accounts and plans, the agents' sandbox and proxy, and read-only database connections, with ${p.personName}'s own permission. machine_id for a computer's actions, phone_id for a phone's, account_id for accounts and plans, connection_id for databases, request_id for joins, access asks and sign-ins. Passwords, connection strings and proxy addresses sent in stay out of every answer. remove, phone_forget, account_remove and db_disconnect need confirm. The fields of each action go in fields, and describe_actions lists them.`,
+      description: `Connected computers and phones, their access, programs and pauses, AI accounts and plans, the agents' sandbox and proxy, and read-only database connections, with ${p.personName}'s own permission. machine_id for a computer's actions, phone_id for a phone's, account_id for accounts and plans, connection_id for databases, request_id for joins, access asks and sign-ins. Passwords, connection strings and proxy addresses sent in stay out of every answer. remove, phone_forget, account_remove and db_disconnect need confirm. Each action's fields go in fields, listed by describe_actions.`,
       input: areaInput(ACTIONS),
       readOnly: false,
       destructive: true,

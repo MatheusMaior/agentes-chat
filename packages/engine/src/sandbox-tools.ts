@@ -6,6 +6,7 @@ import {
   badActorCode,
   badActorRefusal,
   ELEVATION_HELD,
+  type ExecAnswers,
   type ExecRequest,
   type ExecResult,
   elevationOnly,
@@ -35,11 +36,15 @@ import {
   ARTIFACT_LIMITS,
   type ArtifactActor,
   type ArtifactDeps,
+  type ArtifactKind,
+  addFileVersion,
   choicesText,
   cleanFileName,
   createArtifact,
+  createFileArtifact,
   diffToPatch,
   getArtifact,
+  sameFileHere,
   storedFileOfArtifact,
   tableToCsv,
 } from "./artifacts";
@@ -52,7 +57,16 @@ import { codeSessionWriter, READ_ONLY, whoWrites } from "./code-session-write";
 import { codeSessionOfChannel } from "./code-sessions";
 import { getChannelCached } from "./context";
 import { agentPersonAppsStatus } from "./desktop/person-apps";
-import { autoComputer, deviceRoster, devicesForRequester, rosterFacts, secretsMayGo } from "./device-resolve";
+import {
+  autoComputer,
+  deviceOwner,
+  deviceRoster,
+  devicesForRequester,
+  pickDevice,
+  rosterFacts,
+  secretsMayGo,
+  workspaceDevices,
+} from "./device-resolve";
 import { ToolOffError } from "./errors";
 import { publishChannelEvent } from "./events";
 import { copyToComputer } from "./file-pulls";
@@ -75,6 +89,7 @@ import {
 } from "./machine-holds";
 import { callWhenBack, MachineRequestError, type MachineStatus } from "./machine-hub";
 import {
+  execResultOf,
   foldersFixedMessage,
   notAllowedMessage,
   requestMadePassword,
@@ -162,7 +177,7 @@ import {
   VAULT_SAVE_TOOL,
   VAULT_WRITE_SCOPE,
 } from "./tools/scopes";
-import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
+import type { LeftCommand, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 import { untrustedBlock } from "./untrusted";
 import { uploadedFile, uploadFromComputer } from "./uploads";
 import {
@@ -686,14 +701,14 @@ const PAGE_FILE = /\.html?$/i;
 
 function contentFromFile(path: string, text: string): unknown {
   const ext = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? "";
-  if (ext === "md" || ext === "markdown" || ext === "txt") return { kind: "document", markdown: text };
+  if (ext === "md" || ext === "markdown") return { kind: "document", markdown: text };
   if (ext === "csv") {
     const [columns = [], ...rows] = parseCsv(text);
     return { kind: "table", columns, rows: rows.map((r) => columns.map((_, i) => r[i] ?? "")) };
   }
   if (ext === "html" || ext === "htm") return { kind: "html", html: text };
   if (ext === "mmd" || ext === "mermaid") return { kind: "diagram", mermaid: text };
-  throw new Error("only .md, .txt, .csv, .html and .mmd files can go to the Drive");
+  throw new Error("only .md, .csv, .html, .mmd and .txt files can go to the Drive");
 }
 
 const fileOfArtifact = (a: Awaited<ReturnType<typeof getArtifact>>) => {
@@ -840,6 +855,36 @@ export function createSandboxToolSource(
       ? saveTable(deps.artifacts, actor, ctx.orgId, { title, columns: table.columns, rows: table.rows })
       : createArtifact(deps.artifacts, actor, ctx.orgId, { title, content });
   };
+  /** Why a file is not saved as a new one: the agent has it here under this name. Null when it isn't, or it is filed. */
+  const alreadyHere = async (
+    ctx: ToolContext,
+    path: string,
+    input: Record<string, unknown>,
+    kinds: Parameters<typeof sameFileHere>[2]["kinds"],
+  ): Promise<ToolOutput | null> => {
+    if (str(input.artifact_id) || input.shared_drive === true || str(input.folder).trim()) return null;
+    const same = await sameFileHere(ctx.db, ctx, { path, title: str(input.title) || str(input.name), kinds });
+    if (!same) return null;
+    return {
+      content: `Nothing saved: "${same.title}" is already here, artifact ${same.id}, version ${same.version}. ${same.kind === "document" ? "Change it with edit_document" : "Call again with that artifact_id to save its new version"}, or save it with another title if it is a separate file.`,
+      isError: true,
+    };
+  };
+  /** A .txt as an uploaded file, byte for byte: a new one, or a new version of `artifactId`. */
+  const savePlainText = (
+    ctx: ToolContext,
+    path: string,
+    bytes: Uint8Array,
+    input: Record<string, unknown>,
+    artifactId: string | null,
+  ) => {
+    const name = path.split("/").at(-1) || path;
+    const title = str(input.title) || str(input.name) || undefined;
+    const file = { name, bytes, contentType: "text/plain", note: str(input.note) || null };
+    return artifactId
+      ? addFileVersion(deps.artifacts, actorOf(ctx), ctx.orgId, artifactId, { ...file, title })
+      : createFileArtifact(deps.artifacts, actorOf(ctx), ctx.orgId, { ...file, title: title ?? name });
+  };
   /**
    * An .html file's text, to save it as a page (ADR 0025 §4): null when it can't be one (no such file, a folder, not
    * text, over a page's limit), and it then goes as an uploaded file.
@@ -952,18 +997,26 @@ export function createSandboxToolSource(
         }),
       })),
     );
+    const uses = [...new Map(released.map((k) => [k.itemId, k.approvedBy])).entries()].map(([itemId, approvedBy]) => ({
+      itemId,
+      ...(approvedBy ? { approvedBy } : {}),
+    }));
     return {
       vault: { keyId: key.keyId, keys },
+      uses,
       /** Each key's use, recorded once the computer took the command with them. */
-      used: () =>
-        Promise.all(
-          [...new Map(released.map((k) => [k.itemId, k.approvedBy])).entries()].map(([itemId, approvedBy]) =>
-            recordVaultUse(vault, run, itemId, { action: "key", ...(approvedBy ? { approvedBy } : {}) }).catch(
-              () => undefined,
-            ),
-          ),
-        ),
+      used: () => keysUsed(ctx, uses),
     };
+  };
+  const keysUsed = async (ctx: ToolContext, uses: { itemId: string; approvedBy?: string }[]) => {
+    const { vault } = deps;
+    if (!vault) return;
+    const run = { orgId: ctx.orgId, agentId: ctx.agentId, runId: ctx.runId };
+    await Promise.all(
+      uses.map(({ itemId, ...by }) =>
+        recordVaultUse(vault, run, itemId, { action: "key", ...by }).catch(() => undefined),
+      ),
+    );
   };
 
   /**
@@ -1030,10 +1083,27 @@ export function createSandboxToolSource(
     },
   });
 
+  const auditedCommand = (command: string) => maskSecrets(cutText(command, 200));
+  /** The bridge call a command is the whole answer of (`ExecAnswers`): for another process, should this one go away. */
+  const answersOf = (ctx: ToolContext, given: Omit<ExecAnswers, "callId">): Pick<ExecRequest, "answers"> =>
+    ctx.bridge && ctx.runId && ctx.toolUseId
+      ? { answers: { callId: ctx.toolUseId, ...given, command: auditedCommand(given.command) } }
+      : {};
+  /** `finishLeft` of the tools that answer with one command. */
+  const finishLeft = async ({ machineId, answers, reply, seconds, timeoutSeconds }: LeftCommand, ctx: ToolContext) => {
+    const hub = deps.machines?.hub;
+    if (!hub) throw new Error("Connected computers are not available on this server.");
+    const r = await execResultOf(hub, machineId, reply);
+    if (answers.keys) await keysUsed(ctx, answers.keys.uses);
+    await auditMachineExec(ctx, { machineId }, answers.command, r, answers.keys?.names);
+    const output = execOutput(answers.label, r, seconds, timeoutSeconds);
+    return answers.note ? { ...output, content: `${output.content}\n${answers.note}` } : output;
+  };
+
   /** `machine.exec` in the audit log: what ran on a connected machine (command head and exit code). */
   const auditMachineExec = async (
     ctx: ToolContext,
-    computer: ComputerHandle,
+    computer: Pick<ComputerHandle, "machineId">,
     command: string,
     r: ExecResult,
     vaultKeys: string[] = [],
@@ -1044,7 +1114,7 @@ export function createSandboxToolSource(
       action: "machine.exec",
       target: { type: "machine", id: computer.machineId },
       details: {
-        command: maskSecrets(cutText(command, 200)),
+        command: auditedCommand(command),
         exitCode: r.exitCode,
         timedOut: r.timedOut,
         runId: ctx.runId ?? null,
@@ -1157,6 +1227,11 @@ export function createSandboxToolSource(
                   timeoutSeconds: timeout,
                   ...(ctx.approved ? { approved: true } : {}),
                   ...(keys ? { vault: keys.vault } : {}),
+                  ...answersOf(ctx, {
+                    label: `run_code ${lang}`,
+                    command: `${lang}: ${str(input.code)}`,
+                    ...(keys ? { keys: { names, uses: keys.uses } } : {}),
+                  }),
                 });
               } catch (error) {
                 // The command may have run with the keys though no answer came back (the link dropped, no answer in
@@ -1182,6 +1257,7 @@ export function createSandboxToolSource(
           );
         }
       },
+      finishLeft,
     },
     ...(deps.vault ? [makeKeyTool(deps.vault)] : []),
     requestSecretTool({
@@ -1608,7 +1684,7 @@ export function createSandboxToolSource(
     {
       name: "export_file",
       description:
-        "Save a text file from your computer to the Drive as a native file people can open and edit here: .md/.txt as a document (downloadable as PDF), .csv as a live spreadsheet (changed with edit_spreadsheet), .html as a page, .mmd as a diagram (max 5 MB). With artifact_id, saves a new version of that file instead. For any other file (PDF, images, zip, Office…) use upload_file.",
+        "Save a text file from your computer to the Drive as a native file people can open and edit here: .md as a document (downloadable as PDF), .txt as plain text with its lines kept, .csv as a live spreadsheet (changed with edit_spreadsheet), .html as a page, .mmd as a diagram (max 5 MB). With artifact_id, saves a new version of that file instead. For any other file (PDF, images, zip, Office…) use upload_file.",
       scope: SANDBOX_SCOPE,
       inputSchema: {
         type: "object",
@@ -1646,8 +1722,16 @@ export function createSandboxToolSource(
               isError: true,
             };
           }
-          const content = contentFromFile(path, text);
-          const a = await saveNative(ctx, path, content, input, str(input.artifact_id) || null);
+          const artifactId = str(input.artifact_id) || null;
+          const plain = /\.txt$/i.test(path);
+          const content = plain ? null : contentFromFile(path, text);
+          const kind = content ? (content as { kind: ArtifactKind }).kind : "file";
+          const here = await alreadyHere(ctx, path, input, kind === "table" ? [kind, "spreadsheet"] : [kind]);
+          if (here) return here;
+          // As a document its lines would join into paragraphs and its indentation go.
+          const a = plain
+            ? await savePlainText(ctx, path, data, input, artifactId)
+            : await saveNative(ctx, path, content, input, artifactId);
           return {
             content: `Saved ${path} as "${a.title}" (${a.kind}), artifact ${a.id}, version ${a.version}. ${await fileLanded(deps.artifacts, ctx, a.id, input.shared_drive, input.folder)}`,
             data: { artifact: { id: a.id, version: a.version, title: a.title } },
@@ -1705,6 +1789,8 @@ export function createSandboxToolSource(
               isError: true,
             };
           }
+          const here = await alreadyHere(ctx, path, input, page ? ["file", "html"] : ["file"]);
+          if (here) return here;
           // An .html file is a page people open here (ADR 0025 §4), unless it is a new version of an uploaded file.
           if (page && target?.kind !== "file") {
             const html = await pageText(ctx, path, input);
@@ -1885,6 +1971,7 @@ export function createSandboxToolSource(
             // files, which stay in the agent's folder (ADR 0215 §3).
             const at = sessionFolder(ctx, computer);
             const script = `${base}/${target.path}`;
+            const ran = `${skill.name}/${target.path}`;
             let r: ExecResult;
             try {
               r = await execLive(ctx, computer, {
@@ -1892,12 +1979,17 @@ export function createSandboxToolSource(
                 ...(at ? { cwd: at } : {}),
                 timeoutSeconds: timeout,
                 ...(ctx.approved ? { approved: true } : {}),
+                ...answersOf(ctx, {
+                  label: `run_skill_script ${ran}`,
+                  command: `${ran} ${args}`.trim(),
+                  ...(left ? { note: left } : {}),
+                }),
               });
             } catch (error) {
               if (worktreeGone(error, at)) throw new Error(WORKTREE_GONE, { cause: error });
               throw error;
             }
-            await auditMachineExec(ctx, computer, `${skill.name}/${target.path} ${args}`.trim(), r);
+            await auditMachineExec(ctx, computer, `${ran} ${args}`.trim(), r);
             return r;
           });
           const seconds = Math.round((Date.now() - started) / 1000);
@@ -1908,6 +2000,7 @@ export function createSandboxToolSource(
           return heldForApproval(error, "Not run") ?? failed(error, ctx.codeSession?.place?.cwd);
         }
       },
+      finishLeft,
     },
   ];
 
@@ -2002,7 +2095,7 @@ export function createSandboxToolSource(
       }),
       async execute(input, ctx) {
         let where = info.name;
-        // A person's computer named with `computer`: its refusals point to that person, not to request_folder_access.
+        // A person's computer named with `computer`: its refusals point to that person.
         let device = null as MachineStatus | null;
         try {
           const prompt = str(input.prompt).trim();
@@ -2152,7 +2245,7 @@ export function createSandboxToolSource(
           }
           if (error instanceof MachineRequestError && error.code === "not_allowed") {
             return {
-              content: `Not started: ${notAllowedMessage(where, error.message, undefined, device ? device.kind === "managed" : info.managed, device ?? undefined)}`,
+              content: `Not started: ${notAllowedMessage(where, error.message, undefined, device ? device.kind === "managed" : info.managed, device ?? undefined, device !== null && (await deviceOwner(ctx, device)) === "requester")}`,
               isError: true,
               data: { code: "machine.not_allowed" },
             };
@@ -2309,40 +2402,75 @@ export function createSandboxToolSource(
    * `request_folder_access` (ADR 0036 §8, protocol 10): asks the person at the
    * computer for a folder outside the agent's own. Never blocks: granted at
    * once when already allowed, else the agent is woken here when they answer.
+   * `computer` names another one, of the person the run works for only.
    */
-  const folderAccessTool = (info: Extract<ComputerInfo, { kind: "machine" }>): ToolDefinition => ({
+  const folderAccessTool = (
+    own: Extract<ComputerInfo, { kind: "machine" }> | null,
+    devices: boolean,
+  ): ToolDefinition => ({
     name: "request_folder_access",
-    description: info.managed
-      ? `Nobody can allow folders on "${info.name}": this only says so.`
-      : `Ask the owner of the connected computer "${info.name}" to let you use a folder outside your own folder (a project, documents). They answer on that computer; only they can allow it. Give its absolute path and a short reason in the people's language. Returns at once: if it is already allowed you can use it now; otherwise you are woken in this conversation when they answer, so tell the people you asked and end your turn (don't retry or wait).`,
+    description: `${
+      !own
+        ? ""
+        : own.managed
+          ? `Nobody can allow folders on "${own.name}": there, this only says so. `
+          : `Ask the owner of the connected computer "${own.name}" to let you use a folder outside your own folder (a project, documents). `
+    }${devices ? "With `computer`, ask for a folder on another computer of the person you work for. " : ""}${
+      own?.managed && !devices
+        ? ""
+        : "They answer on that computer; only they can allow it. Give its absolute path and a short reason in the people's language. Returns at once: if it is already allowed you can use it now; otherwise you are woken in this conversation when they answer, so tell the people you asked and end your turn (don't retry or wait)."
+    }`.trim(),
     scope: SANDBOX_FILES_SCOPE,
     inputSchema: {
       type: "object",
       properties: {
         path: { type: "string", minLength: 1, maxLength: 1024, description: "Absolute path of the folder there" },
         reason: { type: "string", minLength: 1, maxLength: 500, description: "Why you need it, in a sentence" },
+        ...computerProp(devices),
       },
       required: ["path", "reason"],
       additionalProperties: false,
     },
     describe: (input) => ({ title: `Ask for the folder ${str(input.path)}`, detail: str(input.reason).slice(0, 500) }),
     async execute(input, ctx) {
-      if (info.managed) return { content: foldersFixedMessage(info.name) };
       try {
-        const result = await requestFolderAccess(
-          { db: ctx.db, pubsub: deps.pubsub, hub: hubOf() },
-          ctx,
-          info.machineId,
-          { path: str(input.path), reason: str(input.reason) },
-        );
+        let at = own && { id: own.machineId, name: own.name, managed: own.managed };
+        const asked = str(input.computer).trim();
+        if (asked) {
+          const picked = pickDevice((await workspaceDevices(ctx.db, ctx.orgId)).computers, asked, "computer");
+          if (!picked.ok) return { content: picked.message, isError: true };
+          if (picked.item.id !== own?.machineId) {
+            if (await missionOfRun(ctx)) {
+              return {
+                content: "In a mission's thread the work runs on the mission's computer: leave `computer` out.",
+                isError: true,
+              };
+            }
+            // Nobody owns the workspace's own computer: what the agent hears of it is below.
+            const managed = picked.item.kind === "managed";
+            if (!managed && (await deviceOwner(ctx, picked.item)) === "other") {
+              return {
+                content: `${picked.item.name} isn't a computer of the person you work for, so you can't ask for its folders. Only the person at it can allow them: tell the people, or work inside your own folder there.`,
+                isError: true,
+              };
+            }
+            at = { id: picked.item.id, name: picked.item.name, managed };
+          }
+        }
+        if (!at) return { content: NO_COMPUTER_MESSAGE, isError: true };
+        if (at.managed) return { content: foldersFixedMessage(at.name) };
+        const result = await requestFolderAccess({ db: ctx.db, pubsub: deps.pubsub, hub: hubOf() }, ctx, at.id, {
+          path: str(input.path),
+          reason: str(input.reason),
+        });
         if (result.status === "granted") {
           return {
-            content: `${result.path} is already allowed for you on ${info.name}: use it now with its absolute path.`,
+            content: `${result.path} is already allowed for you on ${at.name}: use it now with its absolute path.`,
             data: { requestId: result.requestId, status: "granted" },
           };
         }
         return {
-          content: `Asked the owner of ${info.name} for ${result.path}; they decide on that computer. You will be woken in this conversation when they answer: tell the people you asked (and why) and end your turn.`,
+          content: `Asked the owner of ${at.name} for ${result.path}; they decide on that computer. You will be woken in this conversation when they answer: tell the people you asked (and why) and end your turn.`,
           data: { requestId: result.requestId, status: "pending" },
         };
       } catch (error) {
@@ -2497,8 +2625,8 @@ export function createSandboxToolSource(
     ...(computerInfo.kind === "machine" && tasksOn(computerInfo)
       ? taskTools(requireApproval, computerInfo, devices)
       : []),
-    ...(computerInfo.kind === "machine" && computerInfo.protocol >= ACCESS_PROTOCOL
-      ? [folderAccessTool(computerInfo)]
+    ...(devices || (computerInfo.kind === "machine" && computerInfo.protocol >= ACCESS_PROTOCOL)
+      ? [folderAccessTool(computerInfo.kind === "machine" ? computerInfo : null, devices)]
       : []),
     ...(keepsRunning(computerInfo) ? [keepTool(requireApproval, computerInfo, holds)] : []),
   ];

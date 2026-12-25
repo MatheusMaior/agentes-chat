@@ -17,6 +17,7 @@ const meta = {
         "components/Standing.tsx",
         "components/ConfirmEmail.tsx",
         "components/NoticeIsland.tsx",
+        "components/NoticeStack.tsx",
         "components/ReconnectPill.tsx",
       ],
     },
@@ -77,6 +78,42 @@ export const ConfirmEmail: StoryObj = {
   tags: ["long-text", "narrow"],
 };
 ConfirmEmail.name = "Confirm your email";
+
+const several = edited((s) => {
+  const org = s.me?.organizations[0];
+  if (org) org.standing = { state: "hold", reason: null };
+  if (!s.me) return;
+  s.me.user = { ...s.me.user, email: "walter@example.com", emailVerified: false, emailConfirmation: "reminder" };
+  s.me.invitations = [{ token: "invited", orgName: "North Studio" }] as typeof s.me.invitations;
+});
+
+/** Three notices at once: the most urgent one, and how many more there are. */
+export const Several: StoryObj = {
+  ...screen(path, { state: several }),
+  tags: ["long-text", "narrow"],
+};
+Several.name = "Several at once";
+
+/** The rest open under the first, each one a person can put off with its ×. */
+export const SeveralOpen: StoryObj = {
+  ...screen(path, {
+    state: several,
+    play: async () => {
+      const more = await waitFor(
+        () => {
+          const el = document.querySelector<HTMLElement>(".shell__notices-stack > button");
+          if (!el) throw new Error("No way to the other notices");
+          return el;
+        },
+        { timeout: 5000 },
+      );
+      await userEvent.click(more);
+      await expect(more).toHaveAttribute("aria-expanded", "true");
+    },
+  }),
+  tags: ["long-text", "narrow"],
+};
+SeveralOpen.name = "Several, all open";
 
 const example = (en: string, pt: string, de: string) => {
   const lang = document.documentElement.lang;

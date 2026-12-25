@@ -1,322 +1,241 @@
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
-import ReanimatedSwipeable, {
-  type SwipeableMethods,
-  SwipeDirection,
-} from "react-native-gesture-handler/ReanimatedSwipeable";
-import Animated, {
-  interpolate,
-  type SharedValue,
-  useAnimatedReaction,
-  useAnimatedStyle,
-  useSharedValue,
-} from "react-native-reanimated";
+import { NavigationContext } from "expo-router/react-navigation";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Dimensions, Platform, StyleSheet, View } from "react-native";
+import { GestureDetector, type PanGestureConfig, usePanGesture } from "react-native-gesture-handler";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { haptics } from "./haptics";
-import { Icon, type IconName } from "./Icon";
-import { fullSwipeSide, swipeArmed, swipeInsets, swipeOffsets } from "./swipe";
-import { Text } from "./Text";
-import { useReducedMotion } from "./theme";
+import { heldTouch } from "./held-touch";
+import type { IconName } from "./Icon";
+import { Pressable } from "./Pressable";
+import { SwipeBehind } from "./SwipeBehind";
+import { SwipeKeys } from "./SwipeKeys";
+import {
+  ACT_AT,
+  fullSwipe,
+  heldAt,
+  holdFrom,
+  keysWidth,
+  SWIPE_OFF,
+  staysOpen,
+  swipeActs,
+  swipeArmed,
+  swipeInsets,
+  swipeOffsets,
+  swipeSlop,
+} from "./swipe";
+import { closeWaitingRows, noteWaitingRow } from "./swipe-open";
 
-/** What a swipe does: its word and icon on the pane, the pane's color and the word's color on it. */
+/** What a swipe does. */
 export interface SwipeAction {
+  /** Said whole, to a screen reader. */
   label: string;
+  /** What the iPhone's key shows under its plate where the label is too long for it (past `WORD_MAX` letters). */
+  word?: string;
   icon: IconName;
-  color: string;
-  ink: string;
+  /** The filled symbol: what is on, and a press turns off. */
+  filled?: boolean;
+  /** It destroys something: red. */
+  danger?: boolean;
   onAction: () => void;
 }
 
-/** The pane's width: the row opens this far, and letting go past half of it leaves it open. */
-const PANE = 92;
-
-const ANDROID = Platform.OS === "android";
-const PAN_INSETS = swipeInsets(ANDROID);
-const SETTLE = ANDROID ? { mass: 1, stiffness: 480, damping: 40 } : { mass: 1, stiffness: 420, damping: 36 };
-/**
- * Android: Material 3's swipe to act (SwipeToDismissBox). The row follows the finger, the action's color and its 24dp
- * icon under it, and letting go past 56 (its default positional threshold) or with a fling does the action, then the
- * row settles back. No panes to tap, no word: the icon sits 16 in from the row's edge, where a list row's own start.
- */
-const ACT_AT = 56;
-const ACT_ICON = 24;
-const ACT_INSET = 16;
-
-/** One action, or two side by side (Fixar · Silenciar), on a side. */
+/** One action, or several from the row to the edge: the outermost is the one a full swipe does, and Android's only one. */
 type Side = SwipeAction | readonly SwipeAction[] | undefined;
 const actionsOf = (side: Side): readonly SwipeAction[] => (side ? ("label" in side ? [side] : side) : []);
 
-/**
- * The rows waiting open on their panes (iOS: Android's never wait). A swipe of the screen's own that takes a right
- * move before a row does (Chats' swipe to You, `features/you-sky`) closes them instead while any waits, as the
- * system's lists close an open row on the next touch.
- */
-type RowRef = { readonly current: SwipeableMethods | null };
-const waitingRows = new Set<RowRef>();
-const waitingListeners = new Set<() => void>();
-const subscribeWaiting = (listener: () => void) => {
-  waitingListeners.add(listener);
-  return () => {
-    waitingListeners.delete(listener);
-  };
-};
-const anyWaiting = () => waitingRows.size > 0;
-/** A row settling open, or closing or leaving. */
-const noteWaiting = (row: RowRef, open: boolean) => {
-  if (waitingRows.has(row) === open) return;
-  if (open) waitingRows.add(row);
-  else waitingRows.delete(row);
-  for (const listener of waitingListeners) listener();
+const ANDROID = Platform.OS === "android";
+/** Open on its keys, the row lands with a trace of give; back in its place with none, so it never passes it. */
+const OPENS = { duration: 340, dampingRatio: 0.92 } as const;
+const CLOSES = { duration: 300, dampingRatio: 1, overshootClamping: true } as const;
+/** The line past which letting go acts: a tap as the finger crosses it, a tick when it changes its mind. */
+const through = ANDROID ? haptics.selection : haptics.light;
+const back = haptics.selection;
+const PAN: PanGestureConfig = {
+  hitSlop: swipeInsets(ANDROID),
+  failOffsetY: [-SWIPE_OFF, SWIPE_OFF],
+  enableTrackpadTwoFingerGesture: !ANDROID,
 };
 
-/** Whether any row waits open on its panes. */
-export function useRowWaitingOpen(): boolean {
-  return useSyncExternalStore(subscribeWaiting, anyWaiting, anyWaiting);
-}
-
-/** Closes every row waiting open. */
-export function closeWaitingRows(): void {
-  for (const row of [...waitingRows]) row.current?.close();
-}
-
 /**
- * A list row that swipes to an action, as the system's lists do: the row follows the finger (on the UI thread),
- * revealing the action's color under all of it and its pane with the icon and the word, always whole. As the system's
- * lists: letting go past half the pane leaves the row open on its panes (a light tap as it catches) and a tap on a pane
- * does it; pulling all the way with one action on that side is the action itself, felt as the finger first
- * crosses that line, so letting go needs no second tap. A short swipe never acts on
- * its own (it used to, past 46 points: a look at the pane pinned the row and closed it). `left` is revealed by swiping right, `right` by swiping left. The row's content must be opaque (it covers
- * the panes).
+ * A list row that swipes to what it offers, as each system's lists do. The row follows the finger point for point from
+ * where it took it, on the UI thread, and the finger never passes back over the row's own place.
  *
- * On Android a swipe is Material's instead (`ACT_AT`): one action a side, the side's first (the others stay in the
- * row's other ways to them), done as the finger lets go past the line, felt once as it first crosses it.
+ * On the iPhone it uncovers its keys (`SwipeKeys`): let go past half their way, or with a flick, and it waits open on
+ * them; a tap on a key does it, any other touch closes the row (`swipe-open`). Pulled on across the screen the
+ * outermost key takes the whole way, felt as it does, and letting go does it; with `full` off no key does (the row has
+ * nothing a blind swipe should do) and the row only gives a little past them. On Android it is Material 3's swipe to
+ * act (`SwipeBehind`): the outermost action alone, done as the finger lets go past the line; the others stay in the
+ * row's other ways to them.
+ *
+ * At rest it is the row and a gesture: what stands behind is made when a finger moves it. `left` is what a swipe to the
+ * right uncovers, `right` one to the left. The row's content must be opaque, since it covers the keys.
  */
-export function SwipeRow({ left, right, children }: { left?: Side; right?: Side; children: ReactNode }) {
-  const ref = useRef<SwipeableMethods>(null);
-  // Counted in `waitingRows` while it waits open; let go of when it closes or leaves.
-  useEffect(() => () => noteWaiting(ref, false), []);
-  // The side armed for a full swipe, read when the row settles open.
-  const reach = useSharedValue(0);
-  // A closed pane is physically behind the row, but still reachable by VoiceOver unless hidden explicitly.
-  const [openSide, setOpenSide] = useState<-1 | 0 | 1>(0);
+export function SwipeRow({
+  left,
+  right,
+  full = true,
+  children,
+}: {
+  left?: Side;
+  right?: Side;
+  /** The iPhone's full swipe: the outermost key is done by pulling the row on across the screen. */
+  full?: boolean;
+  children: ReactNode;
+}) {
   const lefts = actionsOf(left);
   const rights = actionsOf(right);
-  const run = (action: SwipeAction | undefined, felt = false) => {
-    ref.current?.close();
-    if (!action) return;
-    if (!felt) haptics.light();
-    action.onAction();
-  };
-  // `toward`: the way the row moves to show this side (right for `left`'s panes).
-  const panes = (actions: readonly SwipeAction[], toward: 1 | -1) => {
-    const [only, ...more] = actions;
-    if (!only) return undefined;
-    if (ANDROID)
-      return (progress: SharedValue<number>, drag: SharedValue<number>) => (
-        <Behind action={only} progress={progress} drag={drag} toward={toward} />
-      );
-    if (more.length === 0)
-      return (progress: SharedValue<number>, drag: SharedValue<number>) => (
-        <>
-          <Reach drag={drag} reach={reach} toward={toward} />
-          <Pane visible={openSide === toward} action={only} progress={progress} onPress={() => run(only)} />
-        </>
-      );
-    // Two: the outer action's color under the whole row, each pane on its own color, side by side.
-    const outer = actions[actions.length - 1] ?? only;
-    return (progress: SharedValue<number>) => (
-      <>
-        <Under color={outer.color} progress={progress} />
-        <View style={styles.panes}>
-          {actions.map((action) => (
-            <Pane
-              visible={openSide === toward}
-              key={action.label}
-              action={action}
-              progress={progress}
-              fill={false}
-              onPress={() => run(action)}
-            />
-          ))}
-        </View>
-      </>
-    );
-  };
-  const renderLeft = panes(lefts, 1);
-  const renderRight = panes(rights, -1);
-  return (
-    <ReanimatedSwipeable
-      ref={ref}
-      {...swipeOffsets(!!renderLeft, !!renderRight, openSide)}
-      hitSlop={PAN_INSETS}
-      animationOptions={SETTLE}
-      enableTrackpadTwoFingerGesture={!ANDROID}
-      onSwipeableOpenStartDrag={ANDROID ? undefined : closeWaitingRows}
-      friction={1}
-      // Past the panes the row still follows, at half the finger's pace, so a full pull is reachable and feels heavy.
-      // Android's row follows the finger all the way, as Material's does.
-      overshootFriction={ANDROID ? 1 : 2}
-      leftThreshold={ANDROID ? ACT_AT : (PANE * Math.max(1, lefts.length)) / 2}
-      rightThreshold={ANDROID ? ACT_AT : (PANE * Math.max(1, rights.length)) / 2}
-      {...(renderLeft ? { renderLeftActions: renderLeft } : {})}
-      {...(renderRight ? { renderRightActions: renderRight } : {})}
-      // Register at release so a scroll or another swipe can close the pane even while its spring is running.
-      // Android acts immediately instead. Events queued on the UI thread can arrive after the row leaves.
-      onSwipeableWillOpen={(direction) => {
-        if (!ref.current) return;
-        if (ANDROID) run((direction === SwipeDirection.RIGHT ? lefts : rights)[0], true);
-        else {
-          noteWaiting(ref, true);
-          setOpenSide(direction === SwipeDirection.RIGHT ? 1 : -1);
-        }
-      }}
-      // Settled open: pulled all the way with one action, the swipe was it (the row moved right: the left pane's);
-      // otherwise the row waits open and the tap marks the moment it caught.
-      onSwipeableOpen={(direction) => {
-        if (ANDROID || !ref.current || !waitingRows.has(ref)) return;
-        const side = direction === SwipeDirection.RIGHT ? lefts : rights;
-        const full = reach.value === (direction === SwipeDirection.RIGHT ? 1 : -1);
-        reach.value = 0;
-        if (full && side.length === 1) run(side[0], true);
-        else haptics.light();
-      }}
-      onSwipeableWillClose={ANDROID ? undefined : () => setOpenSide(0)}
-      onSwipeableClose={() => {
-        reach.value = 0;
-        noteWaiting(ref, false);
-      }}
-    >
-      {children}
-    </ReanimatedSwipeable>
-  );
-}
-
-/** Only a side with one action can arm it. A pull on the opposite side must never commit this one. */
-function Reach({ drag, reach, toward }: { drag: SharedValue<number>; reach: SharedValue<number>; toward: 1 | -1 }) {
-  useAnimatedReaction(
-    () => drag.value * toward,
-    (pulled) => {
-      const side = fullSwipeSide(reach.value, toward, pulled, PANE);
-      if (side === reach.value) return;
-      reach.value = side;
-      if (side === toward) scheduleOnRN(haptics.light);
-    },
-  );
-  return null;
-}
-
-/**
- * Android: what a swipe uncovers, Material's way. The action's color under the whole row and its icon 16 in from the
- * edge the row leaves, growing in as the row nears the line; a tick the first time in a swipe the finger crosses it (a
- * second only after it came back under). The tick is the system's segment tick (`haptics.selection`), the nearest it
- * has to a threshold crossed; a phone without it feels nothing, as Android asks, never a plain tap in its place.
- */
-function Behind({
-  action,
-  progress,
-  drag,
-  toward,
-}: {
-  action: SwipeAction;
-  progress: SharedValue<number>;
-  drag: SharedValue<number>;
-  toward: 1 | -1;
-}) {
+  /** What stands behind the row: a finger moved it to this side, or it waits open there. */
+  const [behind, setBehind] = useState<0 | 1 | -1>(0);
+  const [open, setOpen] = useState(false);
+  const x = useSharedValue(0);
+  /** Where the finger came down, and where the row stands less what the gesture counts. */
+  const down = useSharedValue(0);
+  const from = useSharedValue(0);
+  const toward = useSharedValue<1 | -1>(1);
   const armed = useSharedValue(false);
-  useAnimatedReaction(
-    () => drag.value * toward,
-    (pulled) => {
-      const next = swipeArmed(pulled, ACT_AT, armed.value);
-      if (next === armed.value) return;
-      armed.value = next;
-      if (next) scheduleOnRN(haptics.selection);
+  /** The touch is a hold's: the row stays where it is. */
+  const held = useSharedValue(false);
+  // As wide as the window until the keys are laid out: a finger that crosses it before then still did the whole swipe.
+  const row = useSharedValue(Dimensions.get("window").width);
+
+  const outer = useRef({ left: lefts[lefts.length - 1], right: rights[rights.length - 1] });
+  outer.current = { left: lefts[lefts.length - 1], right: rights[rights.length - 1] };
+  /** What letting go may do: the action the finger found as it took the row, whatever the row offers by then. */
+  const lead = useRef<SwipeAction | undefined>(undefined);
+
+  const close = useCallback(() => {
+    noteWaitingRow(close, false);
+    setOpen(false);
+    x.set(
+      withSpring(0, CLOSES, (rested) => {
+        "worklet";
+        if (rested) scheduleOnRN(setBehind, 0);
+      }),
+    );
+  }, [x]);
+  useEffect(() => () => noteWaitingRow(close, false), [close]);
+  // Its screen goes behind another while it waits: it closes there, or the first tap over here would be taken for it.
+  const navigation = useContext(NavigationContext);
+  useEffect(() => {
+    if (!open || !navigation) return;
+    return navigation.addListener("blur", close);
+  }, [open, navigation, close]);
+
+  const starts = useCallback(
+    (side: 1 | -1) => {
+      closeWaitingRows(close);
+      lead.current = side === 1 ? outer.current.left : outer.current.right;
+      setBehind(side);
     },
+    [close],
   );
-  const grow = usePaneStyle(progress);
-  return (
-    <>
-      <Under color={action.color} progress={progress} />
-      {/* As wide as the line: the row "opens" this far, so its progress is how near the line it is. */}
-      <View
-        pointerEvents="none"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        style={[styles.act, toward === 1 ? styles.actStart : styles.actEnd]}
-      >
-        <Animated.View style={grow}>
-          <Icon name={action.icon} size={ACT_ICON} color={action.ink} />
-        </Animated.View>
-      </View>
-    </>
+  /** Let go: the row's outermost action done (`felt`: the finger crossed its line before), or the row left open. */
+  const lands = useCallback(
+    (acts: boolean, felt: boolean, stays: boolean) => {
+      noteWaitingRow(close, stays);
+      setOpen(stays);
+      if (!acts) return;
+      if (!felt) through();
+      lead.current?.onAction();
+    },
+    [close],
   );
-}
 
-/** Both systems reveal the glyph with the finger, without the zoom when motion is reduced. */
-function usePaneStyle(progress: SharedValue<number>) {
-  const reduced = useReducedMotion();
-  return useAnimatedStyle(() => {
-    const k = Math.min(1, progress.value);
+  const leftWidth = keysWidth(lefts.length);
+  const rightWidth = keysWidth(rights.length);
+  // One config for as long as what it can do is the same: a new one sends every setting and callback over again.
+  const pan = useMemo((): PanGestureConfig => {
+    const slop = swipeSlop(ANDROID, open);
     return {
-      opacity: interpolate(k, [0, 0.5, 1], [0, 0.6, 1]),
-      transform: [{ scale: reduced ? 1 : interpolate(k, [0, 1], [0.7, 1]) }],
+      ...PAN,
+      activeOffsetX: swipeOffsets(ANDROID, leftWidth > 0, rightWidth > 0, open),
+      onBegin: (e) => {
+        "worklet";
+        heldTouch.set(false);
+        down.set(e.absoluteX);
+      },
+      onActivate: (e) => {
+        "worklet";
+        held.set(heldTouch.get());
+        if (held.get()) return;
+        const at = x.get();
+        // An iPad's trackpad scrolls the row under a pointer that stays where it is: only the gesture's own count moves.
+        const went = e.absoluteX - down.get() || e.translationX;
+        const side = (at === 0 ? went : at) > 0 ? 1 : -1;
+        toward.set(side);
+        // From where the row is: neither the drag's own first points nor a row caught on its way back make it jump.
+        from.set(holdFrom(at, went, e.translationX, slop));
+        armed.set(false);
+        scheduleOnRN(starts, side);
+      },
+      onUpdate: (e) => {
+        "worklet";
+        if (held.get()) return;
+        const side = toward.get();
+        const moved = Math.max(0, (from.get() + e.translationX) * side);
+        const width = side === 1 ? leftWidth : rightWidth;
+        x.set((ANDROID || full ? moved : heldAt(moved, width)) * side);
+        const was = armed.get();
+        const now = ANDROID ? swipeArmed(moved, ACT_AT, was) : full && fullSwipe(moved, width, row.get(), was);
+        if (now === was) return;
+        armed.set(now);
+        scheduleOnRN(now ? through : back);
+      },
+      onDeactivate: (e) => {
+        "worklet";
+        if (held.get()) return;
+        const side = toward.get();
+        // Where the finger lifted: the last points of a quick one may have come with no update of their own.
+        const moved = Math.max(0, (from.get() + e.translationX) * side);
+        const speed = e.velocityX * side;
+        const width = side === 1 ? leftWidth : rightWidth;
+        const felt = armed.get();
+        const past = ANDROID ? swipeActs(moved, speed, felt) : full && fullSwipe(moved, width, row.get(), felt);
+        const acts = !e.canceled && past;
+        const stays = !ANDROID && !e.canceled && !acts && staysOpen(moved, speed, width, open);
+        x.set(
+          withSpring(stays ? width * side : 0, { ...(stays ? OPENS : CLOSES), velocity: e.velocityX }, (rested) => {
+            "worklet";
+            if (rested && !stays) scheduleOnRN(setBehind, 0);
+          }),
+        );
+        scheduleOnRN(lands, acts, felt, stays);
+      },
     };
-  });
-}
-
-/** The action's color under the whole row, only while its side shows. */
-function Under({ color, progress }: { color: string; progress: SharedValue<number> }) {
-  const shown = useAnimatedStyle(() => ({ opacity: progress.value > 0 ? 1 : 0 }));
-  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: color }, shown]} />;
-}
-
-/** One side's pane: the action's color under the whole row (only while its side shows) and its word at the edge. */
-function Pane({
-  visible,
-  action,
-  progress,
-  fill = true,
-  onPress,
-}: {
-  action: SwipeAction;
-  progress: SharedValue<number>;
-  visible: boolean;
-  /** Paint the action's color under the whole row (the outer pane); else only under its own width. */
-  fill?: boolean;
-  onPress: () => void;
-}) {
-  const grow = usePaneStyle(progress);
+  }, [leftWidth, rightWidth, full, open, x, down, from, toward, armed, held, row, starts, lands]);
+  const gesture = usePanGesture(pan);
+  const at = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
+  const actions = behind === 1 ? lefts : rights;
+  const outermost = actions[actions.length - 1];
   return (
-    <>
-      {fill ? <Under color={action.color} progress={progress} /> : null}
-      <Pressable
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={action.label}
-        aria-hidden={!visible}
-        style={({ pressed }) => [
-          styles.pane,
-          !fill && { backgroundColor: action.color },
-          pressed ? { opacity: 0.6 } : null,
-        ]}
-      >
-        <Animated.View style={[styles.in, grow]}>
-          <Icon name={action.icon} size={20} color={action.ink} />
-          <Text variant="caption" numberOfLines={1} style={[styles.word, { color: action.ink }]}>
-            {action.label}
-          </Text>
+    <View>
+      {behind === 0 || !outermost ? null : ANDROID ? (
+        <SwipeBehind action={outermost} toward={behind} x={x} armed={armed} />
+      ) : (
+        <SwipeKeys
+          key={behind}
+          actions={actions}
+          full={full}
+          toward={behind}
+          x={x}
+          armed={armed}
+          row={row}
+          open={open}
+          onKey={(action) => {
+            haptics.light();
+            close();
+            action.onAction();
+          }}
+        />
+      )}
+      <GestureDetector gesture={gesture}>
+        <Animated.View collapsable={false} style={at}>
+          {children}
+          {/* Open, the row itself is only the way to close it, as in the system's lists. */}
+          {open ? <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={close} /> : null}
         </Animated.View>
-      </Pressable>
-    </>
+      </GestureDetector>
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  panes: { flexDirection: "row" },
-  pane: { width: PANE, alignItems: "center", justifyContent: "center" },
-  in: { alignItems: "center", gap: 4 },
-  word: { fontWeight: "600" },
-  act: { width: ACT_AT, justifyContent: "center" },
-  // The row moved right (the left side): the icon at the screen's start; moved left, at its end.
-  actStart: { alignItems: "flex-start", paddingLeft: ACT_INSET },
-  actEnd: { alignItems: "flex-end", paddingRight: ACT_INSET },
-});

@@ -147,7 +147,7 @@ test("over a thread open in the panel the island stays in reach: its 'Ver' is th
   expect(r.router.state.location.search).toMatchObject({ m: "m-1" });
 });
 
-test("a fresh overlay starts at the window's top, a lasting reminder leaves the header available", async () => {
+test("an overlay, fresh or a lasting reminder, starts under the conversation's header", async () => {
   const rect = HTMLElement.prototype.getBoundingClientRect;
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     return this.classList.contains("channel__header")
@@ -159,7 +159,7 @@ test("a fresh overlay starts at the window's top, a lasting reminder leaves the 
     await act(async () => island.arrive(reply));
     await settle(3);
     const wrap = document.querySelector(".ni-wrap") as HTMLElement;
-    expect(wrap.style.getPropertyValue("--ni-head")).toBe("");
+    expect(wrap.style.getPropertyValue("--ni-head")).toBe("65px");
     await act(async () => {
       island.arrive(question);
       island.putAway();

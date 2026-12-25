@@ -105,6 +105,21 @@ test("Canais arquivados, in Canais' +: the archived channels this person may bri
   // The row's mark is the "#": the name after it, never a second one.
   expect(dialog.textContent).toContain("lancamento");
   expect(dialog.textContent).not.toContain("#lancamento");
+  // Who manages channels deletes one from here too, its name typed: it leaves the list.
+  await click(
+    within(dialog).getByRole("button", {
+      name: "Apagar #operacoes-de-atendimento-ao-cliente-enterprise-america-latina-e-europa-2026",
+    }),
+  );
+  await settle(3);
+  const ask = screen().getByRole("dialog", { name: /^Apagar o #operacoes-de-atendimento/ });
+  await act(async () =>
+    fireEvent.change(within(ask).getByRole("textbox"), { target: { value: state.archivedChannels?.[1]?.name } }),
+  );
+  await click(within(ask).getByRole("button", { name: "Apagar canal" }));
+  await settle(6);
+  expect(state.calls.find((c) => c.method === "chat.deleteChannel")?.args[1]).toBe("ch-long");
+  expect(within(dialog).queryByText(/^operacoes-de-atendimento/)).toBeNull();
   await click(within(dialog).getByRole("button", { name: "Restaurar #lancamento" }));
   await settle(6);
   expect(state.calls.find((c) => c.method === "chat.unarchive")?.args).toEqual([ORG_ID, "ch-old"]);

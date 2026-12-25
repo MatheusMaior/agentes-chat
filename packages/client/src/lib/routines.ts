@@ -94,6 +94,34 @@ export function routineReplyOf(m: { author: { type: string }; meta?: Record<stri
   return { id: r.id, name: r.name, runId: text(r.runId) ?? text(r.routineRunId), noticeId: text(r.noticeId) };
 }
 
+/** What a routine said again the same day, added to its first post (ADR 0053): when, and where in the words it starts. */
+export interface RoutineAdd {
+  /** ISO. */
+  at: string;
+  /** Its first letter in the message's body, right after the blank line that parts it from what came before. */
+  from: number;
+}
+
+/**
+ * The reports added to a routine's post of the day (`meta.routineAdds`, written by the server's `hand_off`), oldest
+ * first; none when the post was said once, or when its words changed since and the places no longer hold.
+ */
+export function routineAddsOf(meta: Record<string, unknown> | undefined, body: string): RoutineAdd[] {
+  const listed = meta?.routineAdds;
+  if (!Array.isArray(listed)) return [];
+  const adds: RoutineAdd[] = [];
+  let before = 0;
+  for (const entry of listed as unknown[]) {
+    const { at, from } = (entry ?? {}) as { at?: unknown; from?: unknown };
+    if (typeof at !== "string" || !Number.isInteger(from)) return [];
+    const start = from as number;
+    if (start <= before + 1 || start >= body.length || body.slice(start - 2, start) !== "\n\n") return [];
+    adds.push({ at, from: start });
+    before = start;
+  }
+  return adds;
+}
+
 /**
  * A person's message carrying `meta.routine`: a routine's call or firing written as its creator (before
  * routines fired in their own room, ADR 0053 §4). Never shown: it isn't something the person said.

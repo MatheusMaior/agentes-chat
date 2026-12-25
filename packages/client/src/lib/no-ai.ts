@@ -346,7 +346,7 @@ export const connectsPlanFor = (agent: ConnectingAgent | null | undefined, meId:
 
 /**
  * What opens when an AI is asked for (ADR 0061, addendum of 2026-12-21): `connect`, for agents that wait for one, so
- * nothing asks who uses it; `add`, "Adicionar IA", which asks; `key`, the same on the workspace's key alone, for someone
+ * nothing asks who uses it; `add`, "Conectar uma IA", which asks; `key`, the same on the workspace's key alone, for someone
  * else's agent whose plan isn't this person's to connect; `locked`, who sets that agent's AI.
  */
 export type ConnectWay = "connect" | "add" | "key" | "locked";

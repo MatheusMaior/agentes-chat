@@ -173,8 +173,10 @@
     "refusedBody": "Riconnettiti per tornare con gli stessi agenti e permessi.",
     "reconnectMac": "Riconnetti questo {{device}}",
     "incompatibleTitle": "Installa di nuovo l'app",
-    "appTooOldLine": "Serve una versione più recente di questa app.",
-    "serverTooOldLine": "Ha bisogno di un aggiornamento per funzionare con questa app.",
+    "appTooOldTitle": "Aggiorna questa app per usare {{host}}",
+    "serverTooOldTitle": "{{host}} ha bisogno di un aggiornamento",
+    "appTooOldLine": "Il server richiede una versione più recente dell'app.",
+    "serverTooOldLine": "Chiedi a chi gestisce questo server di aggiornarlo.",
     "incompatibleBody": "Una parte dell'app non corrisponde all'altra. Scarica l'ultima versione su agentes.chat.",
     "requests": "Richieste",
     "wantsFolder": "{{agent}} vuole usare una cartella",
@@ -207,8 +209,6 @@
     "thisDevice": "Questo {{device}}",
     "settings": "Impostazioni di questo {{device}}",
     "essential": {
-      "turnOn": "Attiva",
-      "turnOnAgain": "Riattiva",
       "fix": "Risolvi",
       "launchAtLogin": {
         "title": "agentes.chat non si apre all'accesso",
@@ -312,7 +312,6 @@
       "wrongServer": "L’indirizzo porta a un altro server",
       "wrongHelp": "agentes.chat funziona già su questo {{device}}. Verifica la destinazione del tunnel o del proxy prima di attivare l’accesso.",
       "changeAddress": "Cambia l'indirizzo",
-      "correct": "Correggi indirizzo",
       "doneTitle": "Accedi sul telefono",
       "qrPrivate": "Il codice apre il tuo account. Usalo solo sul tuo telefono e non condividerlo.",
       "phone1": "Installa l'app agentes.chat",
@@ -405,7 +404,7 @@
     "unreachableHere": "Nessuno risponde a {{host}} su questo {{device}}. Avvia agentes.chat qui, poi riprova.",
     "certificate": "Il certificato di {{host}} non è valido. Parlane con chi gestisce il server.",
     "notAgentes": "{{host}} non è un server agentes.chat. Controlla l'indirizzo.",
-    "serverTooOld": "{{host}} ha bisogno di un aggiornamento per funzionare con questa app.",
+    "serverTooOld": "{{host}} ha bisogno di un aggiornamento. Chiedilo a chi lo gestisce.",
     "appTooOld": "Aggiorna l'app per usare {{host}}."
   },
   "here": {
@@ -415,7 +414,7 @@
     "nameNeeded": "Scrivi il tuo nome.",
     "email": "La tua email",
     "emailNeeded": "Scrivi la tua email, come ana@example.com.",
-    "reach": "Raggiungilo dal telefono e dai colleghi",
+    "reach": "Accesso da altri dispositivi",
     "reachText": "Con Tailscale, una rete privata gratuita per i tuoi dispositivi, o con un tuo indirizzo: il tuo telefono e le persone che inviti aprono agentes.chat da ovunque.",
     "reachStage": {
       "sharing": "Chiedo a Tailscale di condividerlo…",
@@ -463,6 +462,8 @@
     "operatorRun": "Concedi quel permesso una volta, nel terminale:",
     "turnOn": "Attivalo",
     "copyDetails": "Copia i dettagli",
+    "otherApp": "{{folder}} contiene i dati di un'altra app. Usali in agentes.chat o inizia con un nuovo database.",
+    "keepData": "Usa questi dati",
     "foreign": "{{folder}} contiene un database creato da un’altra app. agentes.chat lo lascia com’è.",
     "newDatabase": "Inizia con un nuovo database",
     "help": "Ti serve aiuto? <report>Invia una segnalazione</report> o <issues>chiedi su GitHub</issues>.",
@@ -537,7 +538,7 @@
     "phoneOff": "Prima attiva l'accesso remoto.",
     "showQr": "Mostra il codice QR",
     "usageRestart": "Cambiarlo riavvia agentes.chat per un momento.",
-    "jev": "Jev",
+    "jev": "Modello veloce (Jev)",
     "jevText": "Un modello veloce di TypeSafe che sceglie chi risponde, tiene in ordine la memoria e permette agli agenti di vedere lo schermo. Facoltativo, con la tua chiave.",
     "reachFailed": "L'accesso dai tuoi dispositivi non si è attivato: {{reason}}.",
     "backup": "Fai il backup ora",
@@ -546,8 +547,7 @@
     "revealFiles": "Mostra in File",
     "start": "Avvialo",
     "stop": "Ferma",
-    "restart": "Riavvia",
-    "stopHere": "Smetti di eseguirlo qui",
+    "restart": "Riavvia agentes.chat",
     "stopHereTitle": "Fermare agentes.chat su questo {{device}}?",
     "stopHereBody": "Si ferma ora e non parte più con l'app. I suoi dati restano in {{path}}.",
     "stopHereConfirm": "Fermalo",
@@ -567,7 +567,6 @@
     "help": "Aiuto",
     "gotIt": "Ho capito",
     "notHere": "Non è in esecuzione qui. I suoi dati sono ancora in {{path}}.",
-    "startHere": "Avvialo qui",
     "stoppedBanner": "agentes.chat si è fermato su questo {{device}}",
     "stoppedBody": "Nessuno può usarlo finché non si riavvia.",
     "failingBanner": "agentes.chat non si avvia su questo {{device}}",
@@ -623,7 +622,7 @@
     "body": "{{host}} l'ha chiesto. Gli agenti avranno comandi, browser e strumenti di codice. Le cartelle dopo, in Impostazioni.",
     "allow": "Consenti",
     "notNow": "Non ora",
-    "offerOnlyIf": "Solo se vuoi che questo {{device}} faccia anche il lavoro degli agenti. Con Non ora continui a usare {{org}} qui come sempre.",
+    "offerOnlyIf": "Facoltativo. Puoi usare {{org}} qui anche senza.",
     "canDo": "Cosa possono fare gli agenti qui",
     "linkTitle": "Connettere questo {{device}} a {{org}}?",
     "connectTitle": "Collegare questo {{device}}?",
@@ -818,7 +817,6 @@
   },
   "notch": {
     "label": "Agenti nel notch",
-    "here": "Su questo {{device}}",
     "needs": "{{agent}} ha bisogno di te",
     "inBrowser": "{{agent}} nel browser",
     "done": "{{agent}} ha finito",
@@ -901,6 +899,7 @@
       "wider": "Solo io significa tu, e gli agenti che lavorano per te. Gli agenti delle altre persone girano qui come {{user}} e possono leggere i tuoi file.",
       "phoneWho": "{{who}} può usarlo",
       "signedOut": "Accedi a {{server}} nell'app per vedere chi può usare questo {{device}}.",
+      "phonesSignedOut": "Accedi a {{server}} nell'app per vedere i telefoni su questo {{device}}.",
       "unreachable": "Impossibile raggiungere {{server}}. Controlla la connessione e riprova.",
       "placeHere": "Su questo {{device}}",
       "placeCloud": "agentes.chat Cloud",
@@ -958,7 +957,8 @@
       "failedTitle": "L'account non è stato aggiunto",
       "failedExpired": "Il tempo per accedere è scaduto. Riprova.",
       "failedLogin": "L'accesso non è stato completato. Riprova.",
-      "failedError": "Non è stato possibile avviare l'accesso ora. Riprova."
+      "failedError": "Non è stato possibile avviare l'accesso ora. Riprova.",
+      "loadFailed": "Impossibile caricare gli account."
     },
     "updates": {
       "title": "Aggiornamenti",
@@ -1057,6 +1057,7 @@
       "brainMaxDesc": "Quante ne restano aperte in ogni spazio di lavoro. Più sono, più rispondono in fretta, ma usano più memoria.",
       "brainIdle": "Chiudi una conversazione inattiva dopo",
       "mixed": "Non è uguale ovunque: {{values}}. Una modifica qui vale per tutti.",
+      "loadFailed": "Impossibile caricare questi limiti.",
       "folder": "Cartella degli agenti",
       "folderDesc": "Una cartella per spazio di lavoro, con una cartella per ogni agente."
     }
@@ -1094,11 +1095,10 @@
       "optional": "Impostazioni facoltative",
       "active": "Impostazioni attive",
       "turnOn": "Attiva",
-      "turnOnAgain": "Riattiva",
       "permissions": "Permessi di macOS",
       "permissionsOff": "Ancora disattivati: {{names}}.",
       "launchAtLogin": "Si apre all'avvio del {{device}}",
-      "reach": "Accesso da ovunque",
+      "reach": "Accesso da altri dispositivi",
       "reachDown": "Tailscale non è connesso su questo {{device}}.",
       "reachApprove": "Tailscale aspetta che HTTPS venga attivato nella tua rete.",
       "reachAddress": "Il tuo indirizzo ora non porta qui.",
@@ -1122,7 +1122,7 @@
       "backupsOff": "I backup notturni sono disattivati",
       "headLocal": "Attivo, solo su questo {{device}}",
       "headStuck": "Attivo, ma nessuno da fuori lo raggiunge",
-      "localLine": "Nessuno da fuori lo raggiunge ancora. Attiva l'accesso per usarlo sul telefono, su un altro computer e con il tuo team.",
+      "localLine": "Attiva l'accesso per usarlo sul telefono, su un altro computer e con il tuo team.",
       "wayTailscaleLine": "Con Tailscale, con il lucchetto: lo raggiungono solo i dispositivi della tua rete.",
       "wayAddressLine": "Con il tuo indirizzo.",
       "failingLine": "Avvialo di nuovo. Se continua a fermarsi, i log dicono perché.",
@@ -1202,8 +1202,9 @@
     "progress": "Configurazione dell'iPhone"
   },
   "cover": {
-    "offline": "Nessuna connessione a internet · riprovo…",
-    "unreachable": "Impossibile raggiungere {{host}} · riprovo…",
+    "offline": "Nessuna connessione a internet",
+    "unreachable": "Impossibile raggiungere {{host}}",
+    "trying": "Riprovo…",
     "starting": "Avvio di agentes.chat su questo {{device}}…",
     "migrating": "Aggiornamento di agentes.chat su questo {{device}}…",
     "stopped": "agentes.chat si è fermato su questo {{device}}",
@@ -1214,7 +1215,7 @@
     "retry": "Riprova",
     "openTailscale": "Apri Tailscale",
     "otherServer": "Usa un altro server",
-    "stuck": "La pagina non si è aperta.",
+    "stuck": "La pagina non si è aperta",
     "notAppTitle": "{{host}} non risponde come agentes.chat",
     "showAnyway": "Mostra comunque",
     "copyFailed": "Copia non riuscita",
@@ -1228,7 +1229,6 @@
     "privateMissing": "Tailscale non è ancora su questo {{device}}.",
     "privateTray": "Tailscale è disattivato su questo {{device}}. Attivalo dalla sua icona nella barra delle applicazioni.",
     "privateElsewhere": "Tailscale è disattivato su questo {{device}}. Attivalo.",
-    "useOther": "Usa un altro spazio di lavoro",
     "getTailscale": "Scarica Tailscale"
   },
   "report": {
@@ -1257,7 +1257,6 @@
   "menu": {
     "about": "Informazioni su agentes.chat",
     "updates": "Controlla aggiornamenti",
-    "prefs": "Preferenze dell'app",
     "orgSettings": "Impostazioni dello spazio di lavoro",
     "services": "Servizi",
     "hide": "Nascondi agentes.chat",
@@ -1304,6 +1303,7 @@
     "helpCenter": "Centro assistenza",
     "sendFeedback": "Invia feedback",
     "whatsNew": "Novità",
-    "downloaded": "Download completato"
+    "downloaded": "Download completato",
+    "downloadFailed": "Download non riuscito"
   }
 }

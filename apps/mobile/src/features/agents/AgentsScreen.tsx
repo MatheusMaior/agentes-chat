@@ -24,8 +24,8 @@ import { noInternetAgents, noInternetTip } from "@agenteschat/client/lib/outages
 import { can } from "@agenteschat/client/lib/permissions";
 import { isOutOfOffice } from "@agenteschat/client/lib/presence";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
-import { Stack, useIsFocused } from "expo-router";
-import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Stack, useFocusEffect } from "expo-router";
+import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BackHandler, Platform, StyleSheet, View } from "react-native";
 import Animated, {
@@ -74,12 +74,14 @@ import { chooseAction } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { FirstUse, LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useNow, useOrgId, usePullRefresh } from "../shared/hooks";
+import { saidOnce } from "../shared/logic";
 import { PickMark, successHaptic, Tile } from "../shared/parts";
 import { useWaitingApprovals, useWorkingNow } from "../shared/queries";
 import { StatusWord } from "../shared/StatusWord";
 import { useTabHeader } from "../shared/tabHeader";
 import { channelNameIn, useChannelNames, usePresenceOf } from "../status/hooks";
 import { tabCreateAction } from "../tabs/logic";
+import { useBarCreate } from "../tabs/use-bar";
 import { useTasksToday } from "../task-manager/hooks";
 import { useSectorMenu } from "../team/SectorScreen";
 import { TeamEntry } from "../team/TeamEntry";
@@ -312,10 +314,13 @@ function AgentsList() {
       t("common.cancel"),
     );
   // A server without the task manager shows no way into it.
-  const tasks = useTasksToday({ pollMs: TASKS_POLL_MS });
-  const showsManager = total > 0 && !(tasks.isError && !tasks.data);
-  // The bar's "+" does what the empty page's button does: a new agent, never the generic New.
+  const [noManager, setNoManager] = useState(false);
+  const showsManager = total > 0 && !noManager;
+  // The "+" does what the empty page's button does: a new agent, never the generic New. On a phone it is the bar's at
+  // the foot (`useBarCreate`).
   const creates = mayCreate(org, "agent");
+  const create = { label: t("mobile.agents.create"), onPress: () => router.push("/new-agent") };
+  const atFoot = useBarCreate(creates ? create : null);
   // "Selecionar": the agents I manage or answer for, picked to change their AI, sector or owner together.
   const pickable = usePickable();
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
@@ -358,35 +363,36 @@ function AgentsList() {
             ]
           : []),
         ...(creates
-          ? Platform.OS === "android" && !dir.loading && noTeam
+          ? atFoot || (Platform.OS === "android" && !dir.loading && noTeam)
             ? [] // The first-use screen already has its own create button.
-            : [tabCreateAction({ label: t("mobile.agents.create"), onPress: () => router.push("/new-agent") })]
+            : [tabCreateAction(create)]
           : header.actions),
       ];
   const contextual = CONTEXTUAL && picked !== null;
   // The contextual bar's title: how many are chosen, the choice's own word before the first.
   const chosenTitle = picked?.size ? t("newChannel.selected", { count: picked.size }) : t("team.list.bulk.select");
-  // Android's back ends a choice before it leaves the tab, while the tab is the one in sight.
-  const focused = useIsFocused();
-  useEffect(() => {
-    if (!contextual || !focused) return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      setPicked(null);
-      return true;
-    });
-    return () => sub.remove();
-  }, [contextual, focused]);
+  // Android's back ends a choice before it leaves the tab, while the tab is the one in sight (told by the navigation,
+  // never read as state: coming to the tab and leaving it draw nothing here again).
+  useFocusEffect(
+    useCallback(() => {
+      if (!contextual) return;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        setPicked(null);
+        return true;
+      });
+      return () => sub.remove();
+    }, [contextual]),
+  );
   return (
     <LargeTitleScreen
       title={contextual ? chosenTitle : t("mobile.agents.title")}
       left={
         contextual ? (
           <IconButton icon="x" label={t("mobile.common.close")} onPress={() => setPicked(null)} />
-        ) : (
-          header.left
-        )
+        ) : undefined
       }
       actions={actions}
+      tail={contextual ? undefined : header.tail}
       pull={pull}
     >
       {/* The rows' shape while the team loads, fading away over the rows as they come in one after the other; a team
@@ -408,6 +414,7 @@ function AgentsList() {
       ) : total === 0 ? (
         <FirstUse place="agentsForYou" acts={false} />
       ) : null}
+      <TasksWatch onMissing={setNoManager} />
       {picked ? <AgentsBulkStrip picked={agents.filter((a) => picked.has(a.id))} groups={groups.data ?? []} /> : null}
       {showsManager && !picked ? (
         <LandRow land={load.landing}>
@@ -471,13 +478,12 @@ function AgentsList() {
                     key={a.id}
                     left={{
                       label: t("team.restore"),
+                      word: t("mobile.chats.swipe.restore"),
                       icon: "undo",
-                      color: c.agent,
-                      ink: c.onAgent,
                       onAction: () => restoreOne(a),
                     }}
                   >
-                    {/* The swipe's pane shows under the row, so the row is opaque. */}
+                    {/* The swipe's key stands under the row, so the row is opaque. */}
                     <View style={{ backgroundColor: c.bg }}>
                       <ListRow
                         onPress={() => archivedActions(a)}
@@ -505,6 +511,17 @@ function AgentsList() {
       </AgentMenuContext.Provider>
     </LargeTitleScreen>
   );
+}
+
+/**
+ * Keeps the task manager's list fresh while Agentes is in front, and says when the server has none. A leaf that draws
+ * nothing, as it follows the tab's focus: read in the list, coming to the tab and leaving it drew every row again.
+ */
+function TasksWatch({ onMissing }: { onMissing: (missing: boolean) => void }) {
+  const tasks = useTasksToday({ pollMs: TASKS_POLL_MS });
+  const missing = tasks.isError && !tasks.data;
+  useEffect(() => onMissing(missing), [missing, onMissing]);
+  return null;
 }
 
 /**
@@ -789,8 +806,29 @@ const AgentRow = memo(function AgentRow({
           : state === "routine"
             ? [a.name, t("mobile.agents.state.routineShort")].join(", ")
             : a.name;
+  // What it is on, beside "Working": how long it has been, or what the server or its work says it does.
+  const worksOn = work?.tone === "working" || !w ? work?.time : (statusText ?? workTitle(t, w));
   // What it asks stays under "Waiting on you"; anything else gives way to the call it is in.
   const calls = state === "asks" ? null : inCall;
+  // The same line in words, for the screen reader; away or on its routine, `said` has it already.
+  const lineSaid =
+    state === "asks"
+      ? asks
+      : calls
+        ? calls
+        : state === "works"
+          ? worksOn
+          : state === "waits" && waits
+            ? workLineText(waits)
+            : state === "away" || state === "routine"
+              ? null
+              : state === "noAi"
+                ? t("mobile.agents.state.noAi")
+                : state === "out" && statusText !== null
+                  ? statusText
+                  : seesFactsOnly(a)
+                    ? t("agentPage.facts.private")
+                    : role;
   const sub = (
     <Animated.View key={calls ? "call" : state} entering={reduced ? undefined : STATE_IN} style={styles.state}>
       {/* Its status in words, as the web's lists say it, then what follows (its time, what it asks). What it asks
@@ -809,11 +847,7 @@ const AgentRow = memo(function AgentRow({
           </Text>
         </>
       ) : state === "works" ? (
-        <StatusWord
-          text={t("agentWork.working")}
-          tone="working"
-          rest={work?.tone === "working" || !w ? work?.time : (statusText ?? workTitle(t, w))}
-        />
+        <StatusWord text={t("agentWork.working")} tone="working" rest={worksOn} />
       ) : state === "waits" && waits ? (
         <StatusWord text={waits.text} tone={waits.tone} rest={waits.time} />
       ) : state === "routine" && routine ? (
@@ -886,16 +920,7 @@ const AgentRow = memo(function AgentRow({
               accessibilityState: { checked: isPicked, disabled: !pickable },
             }
           : {})}
-        accessibilityLabel={[
-          said,
-          pinned ? t("sidebarFavorites.marked") : null,
-          a.role.trim() || null,
-          time,
-          calls,
-          state === "waits" && waits ? workLineText(waits) : state === "away" ? null : role,
-        ]
-          .filter(Boolean)
-          .join(", ")}
+        accessibilityLabel={saidOnce(said, pinned && t("sidebarFavorites.marked"), a.role.trim(), lineSaid, time)}
         divider={divider}
         leading={
           state === "routine" ? (
@@ -937,14 +962,15 @@ const AgentRow = memo(function AgentRow({
  */
 function useGreeting(order: readonly string[]): string | null {
   const arrived = useArrived();
-  const focused = useIsFocused();
   const [greeting, setGreeting] = useState<string | null>(null);
   const listed = arrived !== null && order.includes(arrived);
-  useEffect(() => {
-    if (!focused || !listed || !arrived) return;
-    clearArrived(arrived);
-    setGreeting(arrived);
-  }, [focused, listed, arrived]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!listed || !arrived) return;
+      clearArrived(arrived);
+      setGreeting(arrived);
+    }, [listed, arrived]),
+  );
   useEffect(() => {
     if (!greeting) return;
     const done = setTimeout(() => setGreeting(null), ARRIVAL_LOOK_MS);

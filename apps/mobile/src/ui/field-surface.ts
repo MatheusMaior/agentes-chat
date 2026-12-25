@@ -23,6 +23,10 @@ export function searchBarSurface(colors: AppColors, edges: FieldEdges, mode: "ba
   };
 }
 
+/** A search field's hint: Android's stands on the tonal fill, where the muted ink would be under 4.5:1 in light. */
+export const searchHint = (colors: Pick<AppColors, "ink2" | "faint">, os: OS) =>
+  os === "android" ? colors.ink2 : colors.faint;
+
 /** Only unselected filters share the search field's rim. */
 export function filterSurface(colors: AppColors, edges: FieldEdges, os: OS, selected: boolean) {
   if (os === "android") {
@@ -37,11 +41,6 @@ export function filterSurface(colors: AppColors, edges: FieldEdges, os: OS, sele
 /** Native glass only when the field floats over the chat and the system allows transparency. */
 export function composerGlass(available: boolean, settings: { moreContrast: boolean; reducedTransparency: boolean }) {
   return available && !settings.moreContrast && !settings.reducedTransparency;
-}
-
-/** The reply above the field keeps its sunken fill only on a solid dock. */
-export function quoteSurface(colors: AppColors, glass: boolean) {
-  return glass ? null : { borderRadius: 10, backgroundColor: colors.sunken };
 }
 
 /** A held recording shares the field's glass. Its wave fades to clear on glass and into the fill otherwise. */
@@ -59,21 +58,24 @@ export function composerContent(glass: boolean, holding: boolean, reducedMotion:
   };
 }
 
-/**
- * The fill under the field's quiet buttons (the "+" and the stickers): the neutral one on a solid capsule; none on the
- * glass, where a grey disc read as a sticker stuck on it, and the glyph alone is the button, as the system draws the
- * buttons in its own glass field.
- */
-export function quietFill(colors: AppColors, glass: boolean): { backgroundColor: string } | null {
-  return glass ? null : { backgroundColor: colors.chip };
-}
-
 /** The capsule and a voice take float over the chat. Light keeps each system's own edge. */
 export function composerSurface(colors: AppColors, edges: FieldEdges, os: OS) {
-  const backgroundColor = colors.raised;
   if (!edges && os === "android") {
-    return { backgroundColor, outlineWidth: 1, outlineColor: colors.separator, outlineStyle: "solid" as const };
+    return {
+      backgroundColor: colors.raised,
+      outlineWidth: 1,
+      outlineColor: colors.separator,
+      outlineStyle: "solid" as const,
+    };
   }
+  return liftedSurface(colors, edges);
+}
+
+/**
+ * A field off what it stands on by its edge and a soft shadow, where there is no glass to do it: the message field's,
+ * and on both systems the right hand's on Conversas. There, white on the pale sky with no shadow, it read as a hole.
+ */
+export function liftedSurface(colors: AppColors, edges: FieldEdges) {
   const edge = edges?.shadow.boxShadow ?? `0px 0px 0px 0.5px ${colors.separator}`;
-  return { backgroundColor, boxShadow: `${edge}, 0px 8px 22px -12px rgba(0, 0, 0, 0.28)` };
+  return { backgroundColor: colors.raised, boxShadow: `${edge}, 0px 8px 22px -12px rgba(0, 0, 0, 0.28)` };
 }

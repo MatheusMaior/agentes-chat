@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { eq, schema } from "@agenteschat/db";
 import { browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
@@ -73,4 +74,46 @@ test("quote reply over HTTP: meta.replyTo from the server, other channels refuse
     messages: { id: string; reactions?: { reaction: string; count: number }[] }[];
   };
   expect(list.messages.find((m) => m.id === original.id)?.reactions).toMatchObject([{ reaction: "🎉", count: 1 }]);
+});
+
+test("a reply says who paid: a plan by its safe name and owner, or the workspace's key, never an email", async () => {
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, channelId } = await seedOrg(owner);
+  const api = (path: string, init?: Parameters<typeof owner>[1]) =>
+    owner(`/api/app/organizations/${orgId}${path}`, init);
+  await api(`/channels/${channelId}/messages`, { json: { body: "@dev status?" } });
+  await t.drain();
+  const paidBy = async () => {
+    const list = (await (await api(`/channels/${channelId}/messages`)).json()) as {
+      messages: { author: { type: string }; usage?: { paidBy?: { plan: string | null; owner: string | null } } }[];
+    };
+    return list.messages.find((m) => m.author.type === "agent")?.usage?.paidBy;
+  };
+  expect(await paidBy()).toEqual({ plan: null, owner: null });
+
+  const [person] = await t.db.select().from(schema.users).where(eq(schema.users.email, "owner@example.com"));
+  const [machine] = await t.db.insert(schema.machines).values({ orgId, kind: "connected", name: "mac" }).returning();
+  if (!person || !machine) throw new Error("not seeded");
+  const accountId = crypto.randomUUID();
+  await t.db.insert(schema.machineAccounts).values({
+    id: accountId,
+    orgId,
+    machineId: machine.id,
+    kind: "claude_code",
+    label: "Studio",
+    email: "owner@example.com",
+    plan: "max",
+    createdBy: person.id,
+  });
+  await t.db.update(schema.usageRecords).set({
+    billedTo: "plan",
+    provider: "claude_code",
+    credentialId: null,
+    machineId: machine.id,
+    brainAccountId: accountId,
+  });
+  expect(await paidBy()).toEqual({ plan: "Studio · Max", owner: person.name });
+  await t.db.update(schema.machineAccounts).set({ label: "owner@example.com" });
+  expect(await paidBy()).toEqual({ plan: "Claude · Max", owner: person.name });
 });

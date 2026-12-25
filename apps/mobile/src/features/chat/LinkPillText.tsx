@@ -9,6 +9,7 @@ import { brandOf, iconUri } from "../connectors/logic";
 import { openLink } from "../links/open-link";
 import { useColors } from "../shared/hooks";
 import { SiteIcon } from "../shared/SiteIcon";
+import { LinkWords } from "./LinkWords";
 import { pillLook } from "./logic";
 import { useRowLook } from "./look";
 import { useRowEnv } from "./row-env";
@@ -35,8 +36,7 @@ export function LinkPillText({ href, pill, ink }: { href: string; pill: LinkPill
   const uri = iconUri(serverUrl(), pill.iconUrl);
   const look = usePillLook(ink);
   return (
-    <RNText
-      accessibilityRole="link"
+    <LinkWords
       accessibilityLabel={linkPillLabel(t, pill)}
       accessibilityHint={href}
       onPress={() => openLink(href)}
@@ -61,7 +61,7 @@ export function LinkPillText({ href, pill, ink }: { href: string; pill: LinkPill
       ) : (
         <RNText style={look.words}>{linkPillText(t, pill)}</RNText>
       )}
-    </RNText>
+    </LinkWords>
   );
 }
 
@@ -73,8 +73,7 @@ export function LinkPillText({ href, pill, ink }: { href: string; pill: LinkPill
 export function SitePillText({ href, pill, ink }: { href: string; pill: SitePill; ink?: string | undefined }) {
   const look = usePillLook(ink);
   return (
-    <RNText
-      accessibilityRole="link"
+    <LinkWords
       accessibilityLabel={pill.text}
       accessibilityHint={href}
       onPress={() => openLink(href)}
@@ -83,7 +82,7 @@ export function SitePillText({ href, pill, ink }: { href: string; pill: SitePill
       <SiteIcon host={new URL(href).hostname} size={14} fallback={<Icon name="globe" size={14} color={look.icon} />} />
       {MARK_GAP}
       <RNText style={look.words}>{pill.text}</RNText>
-    </RNText>
+    </LinkWords>
   );
 }
 

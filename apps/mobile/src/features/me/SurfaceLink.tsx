@@ -43,6 +43,7 @@ import { useAppActive } from "@/lib/useAppActive";
 import { useOrg } from "@/providers/org";
 import { Button, GroupedList, GroupedRow, haptics, PersonAvatar, rowFace, Sheet, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
+import { MeetingGoogleRow } from "../calls/MeetingGoogle";
 import { iconUri } from "../connectors/logic";
 import { confirmAction } from "../settings/parts";
 import { useColors, useNow } from "../shared/hooks";
@@ -66,7 +67,8 @@ import {
 
 /**
  * Você › Linked accounts: one row per surface the server bridges and lets this account link (ADR 0187, ADR 0322), each
- * with its own settings under it, as the web's tab of Your account.
+ * with its own settings under it, then the Google account Lodi knows them by in meetings, as the web's tab of Your
+ * account.
  */
 export function LinkedAccountsPage() {
   const { t } = useTranslation();
@@ -77,6 +79,7 @@ export function LinkedAccountsPage() {
       {surfacesOf(links.data).map((entry) => (
         <SurfaceLinkRow key={entry.id} entry={entry} />
       ))}
+      <MeetingGoogleRow />
     </Page>
   );
 }

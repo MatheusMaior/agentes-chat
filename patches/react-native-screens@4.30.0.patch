@@ -1,8 +1,94 @@
 diff --git a/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt b/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt
-index 2f29874..4f55f5b 100644
+index 2f29874..c3129c7 100644
 --- a/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt
 +++ b/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt
-@@ -79,4 +79,14 @@ class NativeProxy {
+@@ -3,10 +3,15 @@ package com.swmansion.rnscreens
+ import android.util.Log
+ import com.facebook.jni.HybridData
+ import com.facebook.proguard.annotations.DoNotStrip
++import com.facebook.react.bridge.UIManager
++import com.facebook.react.bridge.UIManagerListener
++import com.facebook.react.common.annotations.UnstableReactNativeAPI
+ import com.facebook.react.fabric.FabricUIManager
+ import java.lang.ref.WeakReference
+ import java.util.concurrent.ConcurrentHashMap
++import java.util.concurrent.ConcurrentLinkedQueue
+ 
++@OptIn(UnstableReactNativeAPI::class)
+ class NativeProxy {
+     @DoNotStrip
+     @Suppress("unused")
+@@ -24,6 +29,49 @@ class NativeProxy {
+ 
+     external fun invalidateNative()
+ 
++    // agentes: the screens a pulled transaction removes, until the next mount starts.
++    private val removedScreens = ConcurrentLinkedQueue<Screen>()
++
++    // agentes: holds back what is in those screens (`Screen.startRemovalTransition`) on the UI thread, right before the
++    // transaction that takes it out is mounted. On a `post` it lost to a frame already running: the main thread mounts
++    // what was pulled meanwhile in that same frame, before any posted work, and the screen slid out empty under its
++    // toolbar. That is every pop that lands while something animates (an agent at work in the conversation one leaves).
++    private val holdBeforeMount =
++        object : UIManagerListener {
++            override fun willMountItems(uiManager: UIManager) {
++                while (true) {
++                    val screen = removedScreens.poll() ?: break
++                    screen.startRemovalTransition()
++                }
++            }
++
++            override fun didMountItems(uiManager: UIManager) = Unit
++
++            override fun didDispatchMountItems(uiManager: UIManager) = Unit
++
++            override fun didScheduleMountItems(uiManager: UIManager) = Unit
++
++            override fun willDispatchViewUpdates(uiManager: UIManager) = Unit
++        }
++
++    private var followedManager: FabricUIManager? = null
++
++    // agentes: called at the start and each time the app comes back to the front, from either thread: listens once.
++    @Synchronized
++    fun followMounts(fabricUIManager: FabricUIManager) {
++        if (followedManager === fabricUIManager) return
++        stopFollowingMounts()
++        fabricUIManager.addUIManagerEventListener(holdBeforeMount)
++        followedManager = fabricUIManager
++    }
++
++    @Synchronized
++    fun stopFollowingMounts() {
++        followedManager?.removeUIManagerEventListener(holdBeforeMount)
++        followedManager = null
++        removedScreens.clear()
++    }
++
+     companion object {
+         // we use ConcurrentHashMap here since it will be read on the JS thread,
+         // and written to on the UI thread.
+@@ -63,20 +111,25 @@ class NativeProxy {
+ 
+         val screen = weakScreeRef.get()
+         if (screen is Screen) {
+-            // Fabric's mounting transaction removes the screen on a Choreographer frame callback,
+-            // which can execute before `startRemovalTransition` (scheduled via `Handler.post`).
++            // Fabric's mounting transaction removes the screen on a Choreographer frame callback.
+             // To prevent `Screen.isBeingRemoved` from being read as false during teardown,
+             // we must set this flag synchronously here.
+             screen.markAsBeingRemoved()
+-            val isScheduled =
+-                screen.post {
+-                    screen.startRemovalTransition()
+-                }
+-            if (!isScheduled) {
+-                Log.w("[RNScreens]", "Failed to schedule removal transition start for screen with tag $screenTag")
+-            }
++            // agentes: `holdBeforeMount` starts its removal transition. The transaction is scheduled only after this
++            // returns, so the mount that carries it always finds the screen here.
++            removedScreens.add(screen)
+         } else {
              Log.w("[RNScreens]", "Reference stored in NativeProxy for tag $screenTag no longer points to valid object.")
          }
      }
@@ -44,7 +130,7 @@ index 3e32c09..8f8afe4 100644
  
 diff --git a/android/src/main/java/com/swmansion/rnscreens/PendingMoves.kt b/android/src/main/java/com/swmansion/rnscreens/PendingMoves.kt
 new file mode 100644
-index 0000000..033d0fe
+index 0000000..62c15c4
 --- /dev/null
 +++ b/android/src/main/java/com/swmansion/rnscreens/PendingMoves.kt
 @@ -0,0 +1,63 @@
@@ -58,10 +144,10 @@ index 0000000..033d0fe
 + * agentes: the views a pulled mount transaction moves, until it is mounted (react-native-screens#5202).
 + *
 + * A popped screen holds its subtree in view transitions so that its content stays during the exit animation
-+ * ([Screen.startRemovalTransition]), and that starts on a `post` that often runs before the frame that mounts the
-+ * transactions pulled just before the pop. A view one of them moves (a flattening change, a keyed reorder: expo-router
-+ * dispatches `back()` one commit after the state update of the same press) would then keep its old parent, and the
-+ * move's insert would throw "The specified child already has a parent". Such a view is left out of the transition.
++ * ([Screen.startRemovalTransition]), and that starts right before the next mount, which can also carry transactions
++ * pulled just before the pop. A view one of them moves (a flattening change, a keyed reorder: expo-router dispatches
++ * `back()` one commit after the state update of the same press) would then keep its old parent, and the move's insert
++ * would throw "The specified child already has a parent". Such a view is left out of the transition.
 + *
 + * Recorded on the thread that pulls the transaction ([NativeProxy.notifyViewMoved]), read on the UI thread.
 + */
@@ -244,6 +330,29 @@ index d217bf0..0b77b00 100644
      /**
       * Semantics: true iff we **believe** that SurfaceMountingManager has measured this view during mount item
       * execution. We recognize this case by checking measure mode in `onMeasure`. If Androidx
+diff --git a/android/src/main/java/com/swmansion/rnscreens/ScreensModule.kt b/android/src/main/java/com/swmansion/rnscreens/ScreensModule.kt
+index dfe947a..bdd2981 100644
+--- a/android/src/main/java/com/swmansion/rnscreens/ScreensModule.kt
++++ b/android/src/main/java/com/swmansion/rnscreens/ScreensModule.kt
+@@ -42,6 +42,7 @@ class ScreensModule(
+     override fun invalidate() {
+         super.invalidate()
+         proxy?.invalidateNative()
++        proxy?.stopFollowingMounts()
+         proxy = null
+         reactContext.removeLifecycleEventListener(this)
+         nativeUninstall()
+@@ -62,7 +63,9 @@ class ScreensModule(
+         // See https://github.com/software-mansion/react-native-screens/issues/4699
+         val uiManager = UIManagerHelper.getUIManager(reactContext, UIManagerType.FABRIC) ?: return
+         proxy?.apply {
+-            nativeAddMutationsListener(uiManager as FabricUIManager)
++            // agentes: listening to the mounts first, so no removal is told to a proxy that never holds its screen.
++            followMounts(uiManager as FabricUIManager)
++            nativeAddMutationsListener(uiManager)
+         }
+     }
+ 
 diff --git a/android/src/main/java/com/swmansion/rnscreens/bottomsheet/DimmingViewManager.kt b/android/src/main/java/com/swmansion/rnscreens/bottomsheet/DimmingViewManager.kt
 index 885c2b0..edbf92f 100644
 --- a/android/src/main/java/com/swmansion/rnscreens/bottomsheet/DimmingViewManager.kt
@@ -294,6 +403,101 @@ index b72e709..4542970 100644
      fun addNavigationStateObserver(observer: TabsNavigationStateObserver): Boolean = observerRegistry.add(observer)
  
      fun removeNavigationStateObserver(observer: TabsNavigationStateObserver): Boolean = observerRegistry.remove(observer)
+diff --git a/android/src/main/res/base/anim/rns_agentes_push_interpolator.xml b/android/src/main/res/base/anim/rns_agentes_push_interpolator.xml
+new file mode 100644
+index 0000000..2b12684
+--- /dev/null
++++ b/android/src/main/res/base/anim/rns_agentes_push_interpolator.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- agentes: Material 3's standard easing (MotionTokens.EasingStandard): most of the way at once, a long settle. -->
++<pathInterpolator xmlns:android="http://schemas.android.com/apk/res/android"
++    android:controlX1="0.2"
++    android:controlY1="0"
++    android:controlX2="0"
++    android:controlY2="1" />
+diff --git a/android/src/main/res/base/anim/rns_ios_from_right_background_close.xml b/android/src/main/res/base/anim/rns_ios_from_right_background_close.xml
+index 66a611f..5712812 100644
+--- a/android/src/main/res/base/anim/rns_ios_from_right_background_close.xml
++++ b/android/src/main/res/base/anim/rns_ios_from_right_background_close.xml
+@@ -1,5 +1,11 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<translate xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:duration="@android:integer/config_shortAnimTime"
+-    android:fromXDelta="-30%"
+-    android:toXDelta="0%" />
++<!-- agentes: a set that keeps its child's own easing (ScreensCoordinatorLayout wraps a lone animation in one that
++     shares the default). -->
++<set xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shareInterpolator="false">
++    <translate
++        android:duration="300"
++        android:interpolator="@anim/rns_agentes_push_interpolator"
++        android:fromXDelta="-30%"
++        android:toXDelta="0%" />
++</set>
+diff --git a/android/src/main/res/base/anim/rns_ios_from_right_background_open.xml b/android/src/main/res/base/anim/rns_ios_from_right_background_open.xml
+index 1d92c95..1fe4ae8 100644
+--- a/android/src/main/res/base/anim/rns_ios_from_right_background_open.xml
++++ b/android/src/main/res/base/anim/rns_ios_from_right_background_open.xml
+@@ -1,5 +1,11 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<translate xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:duration="@android:integer/config_shortAnimTime"
+-    android:fromXDelta="0%"
+-    android:toXDelta="-30%" />
++<!-- agentes: a set that keeps its child's own easing (ScreensCoordinatorLayout wraps a lone animation in one that
++     shares the default). -->
++<set xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shareInterpolator="false">
++    <translate
++        android:duration="350"
++        android:interpolator="@anim/rns_agentes_push_interpolator"
++        android:fromXDelta="0%"
++        android:toXDelta="-30%" />
++</set>
+diff --git a/android/src/main/res/base/anim/rns_ios_from_right_foreground_close.xml b/android/src/main/res/base/anim/rns_ios_from_right_foreground_close.xml
+index 1073ae6..022b923 100644
+--- a/android/src/main/res/base/anim/rns_ios_from_right_foreground_close.xml
++++ b/android/src/main/res/base/anim/rns_ios_from_right_foreground_close.xml
+@@ -1,6 +1,11 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<translate xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:duration="@android:integer/config_shortAnimTime"
+-    android:interpolator="@android:interpolator/accelerate_decelerate"
+-    android:fromXDelta="0%"
+-    android:toXDelta="100%"/>
++<!-- agentes: a set that keeps its child's own easing (ScreensCoordinatorLayout wraps a lone animation in one that
++     shares the default). -->
++<set xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shareInterpolator="false">
++    <translate
++        android:duration="300"
++        android:interpolator="@anim/rns_agentes_push_interpolator"
++        android:fromXDelta="0%"
++        android:toXDelta="100%" />
++</set>
+diff --git a/android/src/main/res/base/anim/rns_ios_from_right_foreground_open.xml b/android/src/main/res/base/anim/rns_ios_from_right_foreground_open.xml
+index e687584..54f8ec8 100644
+--- a/android/src/main/res/base/anim/rns_ios_from_right_foreground_open.xml
++++ b/android/src/main/res/base/anim/rns_ios_from_right_foreground_open.xml
+@@ -1,6 +1,11 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<translate xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:duration="@android:integer/config_shortAnimTime"
+-    android:interpolator="@android:interpolator/accelerate_decelerate"
+-    android:fromXDelta="100%"
+-    android:toXDelta="0%" />
++<!-- agentes: a set that keeps its child's own easing (ScreensCoordinatorLayout wraps a lone animation in one that
++     shares the default). -->
++<set xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shareInterpolator="false">
++    <translate
++        android:duration="350"
++        android:interpolator="@anim/rns_agentes_push_interpolator"
++        android:fromXDelta="100%"
++        android:toXDelta="0%" />
++</set>
 diff --git a/common/cpp/react/renderer/components/rnscreens/RNSModalScreenComponentDescriptor.h b/common/cpp/react/renderer/components/rnscreens/RNSModalScreenComponentDescriptor.h
 index bd3decd..3d3a58d 100644
 --- a/common/cpp/react/renderer/components/rnscreens/RNSModalScreenComponentDescriptor.h

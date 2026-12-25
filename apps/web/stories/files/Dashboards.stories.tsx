@@ -127,7 +127,9 @@ export const BoardOrganizing: StoryObj = {
   ...withBoards(`/org/${ORG_ID}/dashboards/${BOARD}`, {
     prepare: prepareBoards,
     play: async () => {
-      await press("Organize");
+      const head = await onPage(".ac-pagehead");
+      await userEvent.click(await within(head).findByRole("button", { name: "More" }, { timeout: 5000 }));
+      await press("Organize", "menuitem");
       await within(document.body).findByRole("button", { name: "Done" }, { timeout: 5000 });
     },
   }),

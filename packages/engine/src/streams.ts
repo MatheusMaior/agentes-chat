@@ -88,6 +88,8 @@ export type StreamTarget =
       inCall?: boolean;
       /** A desktop in control: the live call that control was taken from. */
       callId?: string;
+      /** A desktop this person watches only while it is shared in this live call they are in (`watchesInCall`). */
+      viaCall?: string;
     }
   | { refused: number; reason: string };
 
@@ -101,6 +103,8 @@ export interface Stream extends StreamInput {
   scope?: AgentScope;
   /** A desktop in control from a live call: that call, whose people see this person's pointer. */
   callId?: string;
+  /** Open only while the agent shares its screen in this call (`StreamTarget.viaCall`): asked every `callRecheckMs`. */
+  viaCall?: string;
   /** The runner's data socket, once its hello named this stream. */
   runner: StreamSocket | null;
   /** Bytes from the person (keys, pointer, a resize) and to them (the screen, the shell's output). */
@@ -147,8 +151,11 @@ export interface StreamBrokerDeps {
   hub: Pick<MachineHub, "call">;
   /** Whether the person may open it and on which computer; `refused` is the viewer's close code. */
   authorize(input: StreamInput): Promise<StreamTarget>;
-  /** Every `accessRecheckMs` while it is open: whether the person may still have it (null), else its close. */
-  recheck?(stream: Stream): Promise<{ refused: number; reason: string } | null>;
+  /**
+   * Every `accessRecheckMs` while it is open: whether the person may still have it (null), else its close. `soon`: asked
+   * in between, every `callRecheckMs`, of a stream open only through a call (`viaCall`).
+   */
+  recheck?(stream: Stream, soon: boolean): Promise<{ refused: number; reason: string } | null>;
   /** Whether a desktop stream may go on in `mode` (`switchWhere`): its close, or the call its control is from, if any. */
   reauthorize?(
     stream: Stream,
@@ -200,6 +207,8 @@ interface OpenStream extends Stream {
  * the card's stream until its data socket has closed.
  */
 const PREVIEW_YIELD_RETRY_MS = 500;
+/** A stream open only through a call closes once a check of it has taken this long. */
+const CALL_CHECK_MAX_MS = 10_000;
 
 /**
  * Desktop and terminal streams on this server (ADR 0058 §2): a person's viewer
@@ -312,14 +321,21 @@ export function createStreamBroker(deps: StreamBrokerDeps) {
     return machine >= limits.terminalsPerMachine ? TERMINALS_MACHINE_FULL : null;
   }
 
-  /** The agent's oldest browser card view sent to its computer, which gives its room to a full viewer. */
-  function oldestPreview(s: OpenStream) {
-    for (const o of streams.values()) {
-      if (o !== s && o.preview && o.machineId !== null && screenOf(o) === screenOf(s) && o.request.kind === "desktop") {
-        return o;
-      }
-    }
-    return null;
+  /** Watches through a call alone (`viaCall`), as one of its people: the film of the call is everyone's there. */
+  const throughCall = (s: OpenStream) => s.viaCall !== undefined && !s.recording;
+
+  /**
+   * Whose view of the agent's desktop, sent to its computer, gives its room to `s`: the oldest of someone who watches
+   * only through a call, else, to a full viewer, the oldest browser card's. A film stays while anything else can go.
+   */
+  function yieldsTo(s: OpenStream) {
+    if (s.request.kind !== "desktop" || throughCall(s)) return null;
+    const shown = [...streams.values()].filter(
+      (o) =>
+        o !== s && o.preview && o.machineId !== null && o.request.kind === "desktop" && screenOf(o) === screenOf(s),
+    );
+    const cards = s.preview ? [] : shown;
+    return shown.find(throughCall) ?? cards.find((o) => !o.recording) ?? cards[0] ?? null;
   }
 
   /** Why the computer didn't open it, as the viewer's close code and reason. */
@@ -352,15 +368,16 @@ export function createStreamBroker(deps: StreamBrokerDeps) {
     // Before the caps: each seat of the right hand is another screen, counted by itself.
     if (target.agent) s.scope = target.agent;
     if (target.callId) s.callId = target.callId;
-    // A person opening the screen itself takes a browser card's room (ADR 0058 §7): the card shows frames again.
-    let yielded = false;
-    if (s.request.kind === "desktop" && !s.preview && fullReason(s, target)) {
-      const preview = oldestPreview(s);
-      if (preview) {
-        close(preview, STREAM_CLOSE.tooMany, "preview_yield");
-        yielded = true;
-      }
+    if (target.viaCall) {
+      s.viaCall = target.viaCall;
+      // As a card watches: it starts no screen, takes nobody's room and never turns into control.
+      s.preview = true;
     }
+    // A person opening the screen itself takes a browser card's room (ADR 0058 §7): the card shows frames again. Anyone
+    // with a right to that computer, and a call's film, takes the room of someone who watches only through the call.
+    const yields = fullReason(s, target) ? yieldsTo(s) : null;
+    if (yields) close(yields, STREAM_CLOSE.tooMany, "preview_yield");
+    const yielded = yields !== null;
     const full = fullReason(s, target);
     if (full) return close(s, STREAM_CLOSE.tooMany, full);
     s.machineId = target.machineId;
@@ -412,7 +429,7 @@ export function createStreamBroker(deps: StreamBrokerDeps) {
       } catch (error) {
         if (s.closed || !(error instanceof MachineRequestError && error.code === "too_many_streams")) throw error;
         // An older computer takes fewer viewers than this server's cap: the card's view yields to its word too.
-        const preview = !yielded && s.request.kind === "desktop" && !s.preview ? oldestPreview(s) : null;
+        const preview = yielded ? null : yieldsTo(s);
         if (!yielded && !preview) throw error;
         if (preview) close(preview, STREAM_CLOSE.tooMany, "preview_yield");
         // The card's view it took the place of holds the computer's room until its data socket closes.
@@ -476,14 +493,23 @@ export function createStreamBroker(deps: StreamBrokerDeps) {
     const recheck = deps.recheck;
     if (recheck) {
       // Access can end while it's open (removed from the org, someone else took control…).
-      let checking = false;
+      let checking = 0;
+      const every = Math.min(limits.callRecheckMs, limits.accessRecheckMs);
+      const whole = Math.round(limits.accessRecheckMs / every);
+      let tick = 0;
       s.checker = setInterval(() => {
         if (s.closed) return;
-        // An unresponsive store cannot leave a private stream open indefinitely.
-        if (checking) return close(s, STREAM_CLOSE.internal, "access unavailable");
-        checking = true;
+        if (checking) {
+          // An unresponsive store cannot leave a private stream open indefinitely; one slow answer ends nobody's.
+          const patience = s.viaCall ? Math.min(CALL_CHECK_MAX_MS, limits.accessRecheckMs) : limits.accessRecheckMs;
+          if (Date.now() - checking >= patience) close(s, STREAM_CLOSE.internal, "access unavailable");
+          return;
+        }
+        const soon = ++tick % whole !== 0;
+        if (soon && !s.viaCall) return;
+        checking = Date.now();
         void Promise.resolve()
-          .then(() => recheck(s))
+          .then(() => recheck(s, soon))
           .then(
             (lost) => {
               if (lost) close(s, lost.refused, lost.reason);
@@ -494,9 +520,9 @@ export function createStreamBroker(deps: StreamBrokerDeps) {
             },
           )
           .finally(() => {
-            checking = false;
+            checking = 0;
           });
-      }, limits.accessRecheckMs);
+      }, every);
     }
     quietly(() => link.socket.send(JSON.stringify({ type: "stream.ready" })));
     // Before any of the computer's bytes: the viewer keeps this socket when the mode changes.

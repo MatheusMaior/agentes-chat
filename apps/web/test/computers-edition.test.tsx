@@ -95,15 +95,14 @@ describe("Configurações → Computadores on the Cloud: one computer, nothing t
     expect(body()).not.toContain("install.sh");
   });
 
-  test("an agent on it: no Trabalha no to change, and no picker in its settings", async () => {
+  test("an agent on it: no computer to change, and no picker in its settings", async () => {
     await computers(`/org/${ORG_ID}/agents/${ADA_ID}`, { setup: { state: "preparing" } });
-    const work = screen().getByRole("region", { name: "Como trabalha" });
-    expect(work.textContent).not.toContain("Trabalha no");
-    expect(within(work).queryByRole("button", { name: /^Trabalha no/ })).toBeNull();
+    const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
+    expect(within(work).queryByRole("button", { name: "Mudar o computador" })).toBeNull();
     cleanup();
     await computers(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings&sec=computer`, { setup: { state: "preparing" } });
     expect(document.querySelector(".agp-pc")?.textContent).toContain("Computador da Acme");
-    expect(screen().queryByRole("button", { name: "Mudar onde trabalha" })).toBeNull();
+    expect(screen().queryByRole("button", { name: "Mudar o computador" })).toBeNull();
   });
 });
 
@@ -148,7 +147,7 @@ describe("Configurações → Computadores on self-host", () => {
     cleanup();
 
     await computers(`/org/${ORG_ID}/agents/${ATLAS_ID}`);
-    const work = screen().getByRole("region", { name: "Como trabalha" });
+    const work = screen().getByRole("region", { name: "Como o Atlas trabalha" });
     expect(work.textContent).toContain("Nenhum computador");
     expect(work.textContent).not.toMatch(/nuvem/i);
   });

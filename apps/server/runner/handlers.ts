@@ -61,7 +61,7 @@ import type { DesktopManager } from "./desktop";
 import { type DesktopSessions, freeMemoryNow, MIN_FREE_BYTES } from "./desktop-session";
 import type { EgressShare } from "./egress-share";
 import { errnoCode, RunnerError, toMachineError } from "./errors";
-import { MAX_OUTPUT_BYTES, runCommand } from "./exec";
+import { MAX_OUTPUT_BYTES, runCommand, spawnBehind } from "./exec";
 import { type CacheFill, type CloneSlots, gitSync } from "./git";
 import { isGitInternalPath, touchesGitInternals } from "./git-guard";
 import { handleMaestri, type MaestriHome } from "./maestri";
@@ -1927,7 +1927,8 @@ async function doCodexTurn(
   chat: boolean,
   spoken?: SpokenAnswer,
 ): Promise<MachineReplies["brain.turn"]> {
-  const codex = ctx.codex;
+  // Spoken in a live call: people hear how long it takes, so it starts at normal priority.
+  const codex = ctx.codex && { ...(spoken ? {} : { spawn: spawnBehind }), ...ctx.codex };
   const cursor = req.kind === "cursor";
   const opencode = req.kind === "opencode";
   const grok = req.kind === "grok";

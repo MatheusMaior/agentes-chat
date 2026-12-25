@@ -45,7 +45,7 @@ import { useApi } from "@/api/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { DatabaseRulesPanel } from "@/components/DatabaseRules";
 import { FlowTitle } from "@/components/FlowTitle";
-import { LoadingList, useStepText } from "@/components/Loading";
+import { ErrorState, LoadingList, useStepText } from "@/components/Loading";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { ToolReview, type ToolReviewState } from "@/components/ToolReview";
@@ -107,13 +107,6 @@ export function DatabaseConnectFlow({
       closeLabel={t("common.close")}
       className="cflow"
     >
-      <ol className="cflow__steps" aria-label={t("connectFlow.steps")}>
-        {([0, 1, 2, 3] as const).map((i) => (
-          <li key={i} data-on={i <= flow.step || undefined} aria-current={i === flow.step ? "step" : undefined}>
-            <span className="ac-visually-hidden">{i === 3 ? t("database.rulesStep") : t(`connectFlow.step.${i}`)}</span>
-          </li>
-        ))}
-      </ol>
       {flow.step === 0 && (
         <ConnectStep onConnected={(connection) => onChange({ step: 1, connection })} onClose={onClose} />
       )}
@@ -522,6 +515,8 @@ function WhoStep({
         <DialogBody className="cflow__body">
           {agents.isLoading ? (
             <LoadingList count={3} />
+          ) : agents.isError && !agents.data ? (
+            <ErrorState error={agents.error} onRetry={() => void agents.refetch()} />
           ) : list.length === 0 ? (
             <p className="muted">{t("connectFlow.noAgents")}</p>
           ) : (
@@ -704,6 +699,8 @@ function AgentRules({
   const [copyTo, setCopyTo] = useState<string[]>([]);
   const [copied, setCopied] = useState<{ ids: string[]; undo: () => void } | null>(null);
   if (saved.isLoading) return <LoadingList count={2} />;
+  // Never the default rules in place of its own: saved from there, they would replace them.
+  if (saved.isError && !saved.data) return <ErrorState error={saved.error} onRetry={() => void saved.refetch()} />;
   const mine = saved.data?.find((d) => d.connectionId === connection.id);
   const shown = policy ?? mine?.policy ?? defaultDatabasePolicy(connection);
   return (

@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { keys } from "../src/api/keys";
-import { applyUnreadEvent, readConversationListsNow, UNREAD_REFRESH_MS, UNREAD_SPREAD_MS } from "../src/api/queries";
+import {
+  applyUnreadEvent,
+  readConversationListsNow,
+  THREAD_READ_REFRESH_MS,
+  UNREAD_REFRESH_MS,
+  UNREAD_SPREAD_MS,
+} from "../src/api/queries";
 import type { ActivityLine, Channel, DirectMessage, ThreadInfo } from "../src/api/types";
 import {
   looksUnread,
@@ -106,8 +112,26 @@ describe("live unread on my own topic", () => {
     const qc = seeded();
     expect(stale(qc, keys.dms(ORG))).toBe(false);
     applyUnreadEvent(qc, ORG, { type: "thread.read", threadId: "t1", channelId: "d1", lastReadAt: "" } as never);
+    jest.advanceTimersByTime(THREAD_READ_REFRESH_MS);
     expect(stale(qc, keys.dms(ORG))).toBe(true);
     expect(stale(qc, keys.channels(ORG))).toBe(true);
+  });
+
+  test("a thread read here and heard back from the server reads the lists once", () => {
+    const qc = seeded();
+    qc.setQueryData(keys.archivedChannels(ORG), []);
+    const reads = jest.spyOn(qc, "invalidateQueries");
+    const read = { type: "thread.read", threadId: "t1", channelId: "d1", lastReadAt: "" } as never;
+    applyUnreadEvent(qc, ORG, read);
+    jest.advanceTimersByTime(THREAD_READ_REFRESH_MS / 2);
+    applyUnreadEvent(qc, ORG, read);
+    jest.advanceTimersByTime(THREAD_READ_REFRESH_MS);
+    expect(reads.mock.calls.filter(([f]) => f?.queryKey?.[2] === "dms")).toHaveLength(1);
+    expect(stale(qc, keys.archivedChannels(ORG))).toBe(false);
+    // One read after that round is a new round's.
+    applyUnreadEvent(qc, ORG, read);
+    jest.advanceTimersByTime(THREAD_READ_REFRESH_MS);
+    expect(reads.mock.calls.filter(([f]) => f?.queryKey?.[2] === "dms")).toHaveLength(2);
   });
 
   test("a thread's reply in a DM reads the DMs again, as its other messages do", () => {

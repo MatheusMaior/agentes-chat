@@ -27,6 +27,7 @@ import {
   type RefObject,
   useContext,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -62,10 +63,8 @@ export type RequestKind =
   | "event";
 
 /**
- * The kinds where an agent asks a person for something (`.rq--ask`): the decision's buttons side by side, its main
- * action the kit's own, the one strong button of the card, and the others plates of the card's well (`ButtonTint ink`,
- * ADR 0273, addendum of 2026-12-14, second round). The others (a proposal, a new agent, a team, a first task) offer
- * changes with the kit's own buttons. Every request in a message takes one width (request-card.css).
+ * The kinds where an agent asks a person for something: with no title of its own, the agent's words are what it asks.
+ * The others (a proposal, a new agent, a team, a first task) offer changes.
  */
 const ASKS: ReadonlySet<RequestKind> = new Set<RequestKind>([
   "approval",
@@ -456,14 +455,14 @@ export function RequestCard({
     <RequestResult answer={answer} />
   ) : (
     (acts || end) && (
-      <div className="rq__foot ac-tailrow">
-        {/* An agent asking a person: its main action the kit's own, the others plates of the card's well, side by side
-            (request-card.css). */}
-        <ButtonTint ink={ASKS.has(kind)} color={null}>
-          {acts}
-          {end && <span className="rq__end ac-tail">{end}</span>}
-        </ButtonTint>
-      </div>
+      <RequestFoot>
+        {acts}
+        {end && (
+          <ButtonTint color={null}>
+            <span className="rq__end ac-tail">{end}</span>
+          </ButtonTint>
+        )}
+      </RequestFoot>
     )
   );
   // Decided, a card with a heading keeps what it is about and folds away what asked; how it ended takes the buttons'
@@ -664,7 +663,6 @@ export function RequestCard({
         ref={root}
         className={cx(
           "rq ac-msgcard rq--ended rq--titled rq--receipt",
-          ASKS.has(kind) && "rq--ask",
           alone && "rq--alone",
           dated && "rq--dated",
           bubbled && "rq--bubble ac-msgcard--bubble",
@@ -695,8 +693,6 @@ export function RequestCard({
         "rq ac-msgcard",
         docks && "rq--docked",
         elsewhere && "wait-review",
-        // An agent asking a person: in a message, one of its bubbles.
-        ASKS.has(kind) && "rq--ask",
         muted && "rq--muted",
         ended && "rq--ended",
         heading && "rq--headed",
@@ -736,6 +732,21 @@ export function RequestCard({
       />
       {docked.slot && createPortal(card, docked.slot)}
     </>
+  );
+}
+
+/**
+ * The one row of actions of every card in a conversation, written in this order: the main action (`primary`), one
+ * other, the card's ⋯ (`MoreMenu`) with the rest, and last what puts the card away. The main one ends the row
+ * (request-card.css) and the others are plates of the card's well.
+ */
+export function RequestFoot({ children }: { children: ReactNode }) {
+  return (
+    <div className="rq__foot ac-tailrow">
+      <ButtonTint ink color={null}>
+        {children}
+      </ButtonTint>
+    </div>
   );
 }
 
@@ -1029,8 +1040,8 @@ export function RequestNote({
   hint,
   actions,
   children,
+  details,
 }: {
-  agent: Agent | undefined;
   /** In the app's words. */
   title?: string;
   /** The agent's own words at a message's size (an offer's why): what a card with no title leads with. */
@@ -1039,10 +1050,12 @@ export function RequestNote({
   label?: string;
   /** Behind the ⓘ beside the title: plain sentences only. */
   hint?: ReactNode;
-  /** The footer's kit buttons: one primary, the others ghosts. */
+  /** The footer's kit buttons, as `RequestFoot` takes them. */
   actions?: ReactNode;
   /** The one sentence. */
   children?: ReactNode;
+  /** What the sentence's own button opened, under it. */
+  details?: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
@@ -1058,7 +1071,8 @@ export function RequestNote({
       )}
       {lead && <p className="rq__lead">{inlineWords(lead, "rq")}</p>}
       {children && <p className="rq__note">{children}</p>}
-      {actions && <div className="rq__foot">{actions}</div>}
+      {details && <div className="rq__details">{details}</div>}
+      {actions && <RequestFoot>{actions}</RequestFoot>}
     </div>
   );
 }
@@ -1081,10 +1095,14 @@ function choiceKeys(count: number, pick: (index: number) => void) {
   };
 }
 
+/** Words with a link in them, written `[so](address)` or as the address alone. */
+const LINKED = /\]\(\S|https?:\/\//;
+
 /**
  * The answers an agent offers, in a request card's body: a list, one a line in the full width with its number key
  * (1 to 9 pick while the focus is in the list), whole sentences wrapping in their line, an answer's `description` a
- * quiet line under its words, and `other` ("Another answer") its last line. `picked`: the answer chosen before, back on
+ * quiet line under its words (its links open: that line then stands beside the answer's button, which still takes a
+ * press anywhere else on the plate), and `other` ("Another answer") its last line. `picked`: the answer chosen before, back on
  * its question (a choice card's steps, ADR 0124). Only answers: deciding (approve, accept, create) stays the footer's
  * buttons.
  */
@@ -1093,7 +1111,7 @@ export function RequestChoices({
   onPick,
   disabled = false,
   other,
-  words = (text) => text,
+  words,
 }: {
   /** `id`: where two may read the same. */
   choices: readonly { id?: string; label: string; description?: string; busy?: boolean; picked?: boolean }[];
@@ -1111,6 +1129,7 @@ export function RequestChoices({
   /** How an answer's words are drawn (an agent's `code` and **bold**); as they are by default. */
   words?: (text: string, key: string) => ReactNode;
 }) {
+  const id = useId();
   return (
     <ul
       className="rq__choices"
@@ -1122,30 +1141,41 @@ export function RequestChoices({
         if (!disabled) onPick(i);
       })}
     >
-      {choices.map((c, i) => (
-        <li key={c.id ?? c.label}>
-          <button
-            type="button"
-            className="rq__choice"
-            data-choice=""
-            disabled={disabled}
-            aria-busy={c.busy || undefined}
-            aria-pressed={c.picked}
-            onClick={() => onPick(i)}
-          >
-            {i < CHOICE_KEYS && (
-              <span className="rq__key" aria-hidden="true">
-                {i + 1}
+      {choices.map((c, i) => {
+        const linked = words && c.description && LINKED.test(c.description);
+        return (
+          <li key={c.id ?? c.label} className={linked ? "rq__choice-linked" : undefined}>
+            <button
+              type="button"
+              className="rq__choice"
+              data-choice=""
+              aria-describedby={linked ? `${id}-${i}` : undefined}
+              disabled={disabled}
+              aria-busy={c.busy || undefined}
+              aria-pressed={c.picked}
+              onClick={() => onPick(i)}
+            >
+              {i < CHOICE_KEYS && (
+                <span className="rq__key" aria-hidden="true">
+                  {i + 1}
+                </span>
+              )}
+              <span className="rq__choice-text">
+                {words ? words(c.label, `l${i}`) : c.label}
+                {c.description && !linked && (
+                  <small className="rq__choice-detail">{words ? words(c.description, `d${i}`) : c.description}</small>
+                )}
               </span>
+              {c.busy && <Spinner size={14} />}
+            </button>
+            {linked && (
+              <small id={`${id}-${i}`} className="rq__choice-detail">
+                {inlineWords(c.description, `d${i}`)}
+              </small>
             )}
-            <span className="rq__choice-text">
-              {words(c.label, `l${i}`)}
-              {c.description && <small className="rq__choice-detail">{words(c.description, `d${i}`)}</small>}
-            </span>
-            {c.busy && <Spinner size={14} />}
-          </button>
-        </li>
-      ))}
+          </li>
+        );
+      })}
       {other && (
         <li>
           <button

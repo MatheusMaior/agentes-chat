@@ -1193,6 +1193,25 @@ describe("what Desfazer, the card and the people card keep to", () => {
     expect(next?.triggerMessageId).toBe(stopped?.id ?? "");
   });
 
+  test("continuing an agent parked on its plan's limit wakes that wait", async () => {
+    f = await setup({ rightHand: true });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, f.agent.id));
+    const waitId = crypto.randomUUID();
+    const wait = { kind: "claude_code", machineId: "", code: "plan_limit", waitId, since: Date.now() };
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "waiting_input", transcript: { waitingForBrain: wait } as never })
+      .where(eq(schema.agentRuns.id, run?.id ?? ""));
+    const out = await act(f, await lodiRun(f, f.owner.id, "deixa o dev continuar"), {
+      action: "continue_work",
+      input: { agent: "@dev" },
+    });
+    expect(out.content).toContain("Done at once");
+    const jobs = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "agent_run.execute"));
+    expect(jobs.map((j) => j.payload)).toContainEqual({ runId: run?.id, wait: waitId });
+  });
+
   test("refused at Aplicar by the screen's own rule, the card of the person it was for sends it on instead", async () => {
     f = await setup({ rightHand: true });
     const deps = { db: f.db, pubsub: f.pubsub };

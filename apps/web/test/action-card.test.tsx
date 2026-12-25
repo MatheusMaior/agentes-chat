@@ -31,8 +31,8 @@ const card = (id: string, params: Record<string, unknown>, minute = 0): Message 
   createdAt: new Date(NOW.getTime() + minute * 60_000).toISOString(),
 });
 
-const open = async (state: State) => {
-  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+const open = async (state: State, api = createFakeApi(state)) => {
+  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
   await settle(5);
 };
 const click = async (el: HTMLElement, rounds = 6) => {
@@ -83,13 +83,13 @@ describe("an agent's Connect card", () => {
       card("c-key", { what: "api_key", provider: "openai", agentIds: [], why: "Sua chave da OpenAI." }),
     );
     await open(state);
-    const row = cardRow("Adicionar uma chave de API");
+    const row = cardRow("Conectar uma chave de API");
     expect(row.textContent).not.toContain("Conectado");
     await click(within(row).getByRole("button", { name: "Conectar" }));
     // The workspace's key, as in Settings: Add account's own key step, never Connect's dialog.
     expect(dialog("Conectar uma IA")).toBeNull();
     const add = screen().getByRole("dialog") as HTMLElement;
-    expect(within(add).getByRole("heading", { name: "Adicionar uma chave de API" })).toBeTruthy();
+    expect(within(add).getByRole("heading", { name: "Conectar uma chave de API" })).toBeTruthy();
     expect(within(add).getByRole("combobox", { name: "Provedor" }).textContent).toBe("OpenAI");
   });
 
@@ -158,7 +158,7 @@ describe("an agent's card to connect an app or an MCP server, and to invite peop
       "https://oauth.acme.example.com/mcp",
     );
     // Its name is one of the advanced settings.
-    await click(within(flow).getByRole("button", { name: "Configurações avançadas" }), 2);
+    await click(within(flow).getByText("Configurações avançadas"), 2);
     await type(within(flow).getByLabelText("Nome"), "Acme");
     await click(within(flow).getByRole("button", { name: "Conectar" }), 8);
     // Done: the server by the name it was connected under, and who uses it (the dialog's own sentence).
@@ -186,6 +186,25 @@ describe("an agent's card to connect an app or an MCP server, and to invite peop
     await click(within(cardRow("Adicionar um servidor MCP")).getByRole("button", { name: "Conectar" }));
     const flow = screen().getByRole("dialog", { name: /^Conectar pelo endereço/ });
     expect((within(flow).getByLabelText("Endereço do servidor MCP") as HTMLInputElement).value).toBe("");
+  });
+
+  test("a server whose sign-in stopped working: the card signs that one in again, never a second one beside it", async () => {
+    const state = seedState({ connections: [] });
+    const api = createFakeApi(state);
+    const serverUrl = "https://oauth.acme.example.com/mcp";
+    const made = await api.customConnectors.connect(ORG_ID, { serverUrl, label: "Acme", returnTo: "/" });
+    const list = api.customConnectors.list;
+    api.customConnectors.list = async (orgId) =>
+      (await list(orgId)).map((s) => ({ ...s, status: "needs_reconnect" as const }));
+    state.messages.push(offer("c-mcp", "connect_app", { url: serverUrl, why: "Para ler os pedidos." }));
+    await open(state, api);
+    const row = cardRow("Conectar oauth.acme.example.com");
+    expect(within(row).queryByRole("button", { name: "Conectar" })).toBeNull();
+    await click(within(row).getByRole("button", { name: "Reconectar" }), 4);
+    const calls = state.calls.filter((c) => c.method === "customConnectors.connect");
+    expect(calls).toHaveLength(2);
+    const id = made.status === "connected" ? made.server.id : (await list(ORG_ID))[0]?.id;
+    expect(calls[1]?.args[1]).toMatchObject({ serverUrl, connectionId: id });
   });
 
   test("invites: Convidar opens the invite dialog with the addresses in it; done once they're invited", async () => {
@@ -287,7 +306,12 @@ describe("what waits on a plan's limit: Não rodar", () => {
         .map((b) => b.getAttribute("aria-label")),
     ).toEqual(["Mais opções"]);
     expect(pill.querySelector(".rq-wait")).not.toBeNull();
-    expect(menuItems(await pillMenu(pill))).toEqual(["Adicionar IA", "Ver fila", "Não rodar"]);
+    expect(menuItems(await pillMenu(pill))).toEqual([
+      "Conectar uma IA",
+      "Escolher quem pensa",
+      "Ver fila",
+      "Não rodar",
+    ]);
     await click(screen().getByRole("menuitem", { name: "Não rodar" }));
     expect(state.calls.some((c) => c.method === "agents.cancelRun" && c.args[1] === "r-w-open")).toBe(true);
     expect(screen().getByRole("group", { name: /^Atlas volta às \d{2}:\d{2}$/ })).toBeTruthy();
@@ -303,17 +327,32 @@ describe("what waits on a plan's limit: Não rodar", () => {
     state.messages.push(note("w-three", { runIds: ["r-later-1", "r-later-2"] }));
     await open(state);
     const pill = screen().getByRole("group", { name: "Atlas volta quando o plano renovar" });
-    expect(menuItems(await pillMenu(pill))).toEqual(["Adicionar IA", "Ver fila", "Não rodar estas 3"]);
+    expect(menuItems(await pillMenu(pill))).toEqual([
+      "Conectar uma IA",
+      "Escolher quem pensa",
+      "Ver fila",
+      "Não rodar estas 3",
+    ]);
   });
 
-  test("for who may change its AI: Adicionar IA opens in place, never another page", async () => {
+  test("for who may change its AI: Conectar uma IA opens in place, never another page", async () => {
     const state = seedState();
     state.messages.push(note("w-add", {}));
     await open(state);
     await pillMenu(screen().getByRole("group", { name: "Atlas volta quando o plano renovar" }));
-    await click(screen().getByRole("menuitem", { name: "Adicionar IA" }));
+    await click(screen().getByRole("menuitem", { name: "Conectar uma IA" }));
     await settle(8);
-    expect(screen().getByRole("dialog", { name: "Adicionar IA" })).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: "Conectar uma IA" })).toBeTruthy();
+  });
+
+  test("Escolher quem pensa opens the agent's own picker in place", async () => {
+    const state = seedState();
+    state.messages.push(note("w-pick", {}));
+    await open(state);
+    await pillMenu(screen().getByRole("group", { name: "Atlas volta quando o plano renovar" }));
+    await click(screen().getByRole("menuitem", { name: "Escolher quem pensa" }));
+    await settle(8);
+    expect((await screen().findByRole("dialog")).textContent).toContain("Quem pensa");
   });
 
   test("Ver fila: one short row each in order, Não rodar only where the viewer may, Não rodar nenhuma for all", async () => {

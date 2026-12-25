@@ -25,7 +25,7 @@
 }
 /* "Prefere mandar um link?": a well pressed into the dialog, its icon on a key-like tile. */
 /* A MediaRow on a well: the tile, the question and its button on one line, what it means under them; the button under
-   that too where the well is under 480px. */
+   that too where the well is under 440px. */
 .invite-orlink {
   container-type: inline-size;
   padding: 12px 14px;
@@ -120,11 +120,6 @@
 }
 .invite-line.ac-field__example > .ac-icon {
   color: var(--faint);
-}
-/* "+ Recado no e-mail": a ghost at the form's start, its words on the fields' edge. */
-.invite-extra {
-  display: flex;
-  margin-inline-start: calc(-1 * var(--ghost-plate));
 }
 /* A link and its one button (Copiar link, Copiado or Criar link in one cell): the field never moves. Too narrow to
    show the link beside the button (a phone's sheet), the button goes under it at the field's width. A small dialog on

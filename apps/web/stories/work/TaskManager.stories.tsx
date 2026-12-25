@@ -168,7 +168,7 @@ export const AgentMenu: StoryObj = {
   parameters: menus,
 };
 
-/** Stop all of Ada's tasks asks first, under the ⋯: what happens, and why, for her to read. */
+/** Stop all of Ada's tasks asks first: what happens, and why, for her to read. */
 export const StopAllAsks: StoryObj = {
   ...screen(path, {
     state: { taskManager: busy() },

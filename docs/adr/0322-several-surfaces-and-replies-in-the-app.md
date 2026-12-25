@@ -11,11 +11,11 @@
   `context.ts` (`appSurfaceTurnLine`, `outsideContextNote`, `viaLine`); server `apps/server/src/surface/app.ts`
   (the token decides the surface, `APP_SURFACE_ROUTES`) and `operator/app.ts`, app routes
   `apps/server/src/routes/app/surfaces.ts` (`surfaces[]`, a code's `surface`); client `lib/surface-links.ts`
-  (`surfacesOf`, `surfaceViaName`, `surfaceMarkUrl`, `SURFACE_LINK_RESULTS`, `linksShown`), `lib/reply.ts`
+  (`surfacesOf`, `surfaceViaName`, `surfaceMarkUrl`, `SURFACE_LINK_RESULTS`), `lib/reply.ts`
   (`outsideQuotesOf`, `postAuthorUrl`), `lib/settings-nav.ts` (`links` under `account`); web `components/SurfaceLink.tsx`
   (`LinkedAccountsSection`), `routes/surface-link.tsx`, `pages/settings-sections.ts` (`links`), kit
   `packages/ui/src/components/Avatar.tsx`; phone `features/me/SurfaceLink.tsx` (`LinkedAccountsPage`),
-  `app/(app)/(main,sheet)/me/linked-accounts.tsx`, `features/links/app-links.ts`; db `surface_links.avatar_url`
+  `app/(app)/(main)/me/linked-accounts.tsx`, `features/links/app-links.ts`; db `surface_links.avatar_url`
   (migration 0484); contract `apps/server/test/surface-openapi.json`
 
 ## Context
@@ -147,7 +147,7 @@ person back to `${PUBLIC_URL}/surface-link?surface=<id>&result=<pending|denied|e
   › Your account › Linked accounts on the web (`/settings/links`, a tab beside Notifications) and Você › Linked
   accounts on the phone (`/me/linked-accounts`). A link is an account on another app, not a notification setting: it
   sits with the account's other sign-ins.
-- Shown to an account some bridged surface lets link (`linksShown`); while the list loads, only when it is the
+- Shown to an account some bridged surface lets link (`useLinksShown`); while the list loads, only when it is the
   section opened.
 - `/settings/notifications?link=…`, which emails sent before, opens Linked accounts with the same dialog, on the web
   and from the phone's links. The link request email names `/settings/links?link=asked`.

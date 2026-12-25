@@ -13,12 +13,12 @@ export default meta;
 
 const LODI = `/org/${ORG_ID}/agents/${LODI_ID}`;
 
-/** Workspace powers: what only the right hand does. */
-export const WorkspacePowers: StoryObj = screen(LODI, {
+/** How it works: whose permissions it acts with, and what only it does. */
+export const HowItWorks: StoryObj = screen(LODI, {
   state: (s) => withRightHand(s),
   play: async () => {
-    await press(/^Workspace powers/);
-    await dialogOpen("Workspace powers");
+    await press(/^How it works/);
+    await dialogOpen("How it works");
   },
 });
 

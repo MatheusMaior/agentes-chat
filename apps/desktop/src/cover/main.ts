@@ -9,7 +9,7 @@
  * out of reach offers another one; a workspace on a private network (a Tailscale address) while Tailscale is off here
  * says so with the button that turns it on (the system's Tailscale, ADR 0265 §4: its Mac app opens, or its download
  * page), never a command. Every state is the same stack (cover.html): the picture, a title (the wordmark while it
- * loads, what happened when the person has something to do), one line, at most two buttons and a link.
+ * loads, what happened otherwise), one line, at most two buttons and a link.
  */
 
 import { clockHour } from "@agenteschat/client/lib/format";
@@ -150,6 +150,8 @@ function syncActivity() {
     return;
   }
   if (stop) return;
+  // The wait is the person's: a window made hidden at login, opened hours later, isn't hours late.
+  shownAt = performance.now();
   // The site's loading sky (bootSky), deep down to the stack's last line and light only under it: its white words read
   // at 4.5:1 or more however far the sky has filled, the pointer's light over them included.
   const stopSky =
@@ -292,10 +294,8 @@ async function reachable(server: string, signal: AbortSignal): Promise<boolean> 
 }
 
 /** Why the page isn't there: no internet, or this server. */
-function unreachableText(server: string): string {
-  if (!navigator.onLine) return words.offline;
-  return fillIn(words.unreachable, { host: serverHost(server) });
-}
+const unreachableText = (server: string) =>
+  navigator.onLine ? fillIn(words.unreachable, { host: serverHost(server) }) : words.offline;
 
 const localStatus = () => invoke<LocalServerStatus>("local_server_status").catch(() => null);
 
@@ -351,6 +351,8 @@ async function otherServer(status: LocalServerStatus | null): Promise<string | n
   if (!list) return null;
   return list.servers.find((s) => s !== list.current && !(status && isHereServer(status, s))) ?? null;
 }
+/** The Cloud by a name of its own: "agentes.chat" alone is also what stopped on this computer. */
+const cloudName = strings.prefs.thisMac.placeCloud;
 const openServer = (server: string) => void invoke("server_choose", { server }).catch(() => {});
 
 /** The server here's state on the cover, with what fixes it. */
@@ -380,24 +382,34 @@ function showHere(state: NonNullable<ReturnType<typeof coverHere>>, status: Loca
           : fill(strings.server.stoppedBody),
     );
     const others: Act[] = other
-      ? [[fillIn(words.openOther, { server: serverName(other) }), () => openServer(other)]]
+      ? [
+          [
+            fillIn(words.openOther, { server: other === SITE_URL ? cloudName : serverName(other) }),
+            () => openServer(other),
+          ],
+        ]
       : [];
     buttons(others, [status.held ? words.startNow : words.start, start]);
   } else if (state === "foreign") {
-    // Another app's database in its folder: never started there again. A folder of the app's own (the first run sets
-    // it up), or Quit to keep using the other app. That folder isn't touched either way.
+    // Its folder isn't this app's to open. A folder of the app's own (the first run sets it up), that one never
+    // touched; or another app's data used here, where this build may read it; else Quit, to keep using the other app.
     title(fill(words.failing));
-    say(fillIn(strings.here.foreign, { folder: status.dir }));
-    buttons([[strings.tray.quit, quit]], [strings.here.newDatabase, newDatabase], report);
+    say(fillIn(status.keepable ? strings.here.otherApp : strings.here.foreign, { folder: status.dir }));
+    const other: Act = status.keepable ? [strings.here.keepData, keepData] : [strings.tray.quit, quit];
+    buttons([other], [strings.here.newDatabase, newDatabase], report);
   } else {
     title(fill(words.failing));
-    say("");
-    // Its details go with the report (which copies them too): Try again, and the report as the link.
-    buttons([], [words.retry, start], report);
+    say(strings.settings.server.failingLine);
+    // Its page in Settings has its logs, Restart and its backups. Its details go with the report, which copies them too.
+    buttons([[fill(strings.tray.settings), serverSettings]], [words.start, start], report);
   }
 }
 
+const serverSettings = () =>
+  void invoke("layer_show", { route: { screen: "settings", section: "server" } }).catch(() => {});
 const quit = () => void invoke("quit_app").catch(() => {});
+/** The server here starts on the data another app left in its folder. */
+const keepData = () => void invoke("local_server_keep_folder").catch(() => {});
 /** The server here in a folder of the app's own, then the first run to set it up there. */
 const newDatabase = () =>
   void invoke("local_server_new_folder")
@@ -450,7 +462,7 @@ async function showPrivate(server: string, fix: NetworkFix, signal: AbortSignal)
   showing("private");
   title(named.key === "privateTitle" ? fillIn(words.privateTitle, { org: named.org ?? "" }) : words.privateTitleAny);
   say(fillIn(words[lineKey], { device }));
-  buttons([[words.useOther, otherWorkspace]], turnOnKey ? [words[turnOnKey], () => turnOn(fix)] : undefined);
+  buttons([another], turnOnKey ? [words[turnOnKey], () => turnOn(fix)] : undefined);
   root.setAttribute("data-private", "");
 }
 
@@ -474,7 +486,7 @@ const another: Act = [words.otherServer, otherWorkspace];
 
 /**
  * Each time a server of the list opens, whether this app still speaks its app API (`GET /api/instance`, as when it was
- * added): if not, its name and why over its page, as the popover says it, which Rust keeps covered (`cover_hold`)
+ * added): if not, what needs the update and who does it, over its page, as the popover says it, which Rust keeps covered (`cover_hold`)
  * until Show it anyway or another server.
  */
 async function checkVersion() {
@@ -487,8 +499,10 @@ async function checkVersion() {
   tooOld = problem;
   showing("tooOld");
   void invoke("cover_hold").catch(() => {});
-  title(serverName(server));
-  say(problem === "app-too-old" ? strings.tray.appTooOldLine : strings.tray.serverTooOldLine);
+  const { tray } = strings;
+  const app = problem === "app-too-old";
+  title(fillIn(app ? tray.appTooOldTitle : tray.serverTooOldTitle, { host: serverName(server) }));
+  say(app ? tray.appTooOldLine : tray.serverTooOldLine);
   const updates: Act = [
     strings.connect.checkUpdates,
     () =>
@@ -496,7 +510,7 @@ async function checkVersion() {
         () => {},
       ),
   ];
-  if (problem === "app-too-old") buttons([another], updates, showAnyway);
+  if (app) buttons([another], updates, showAnyway);
   else buttons([], another, showAnyway);
 }
 
@@ -541,8 +555,8 @@ async function check() {
     }
     hidePrivate();
     showing(navigator.onLine ? "unreachable" : "offline");
-    title(null);
-    say(unreachableText(server));
+    title(unreachableText(server));
+    say(words.trying);
     buttons([another]);
     return;
   }
@@ -610,10 +624,10 @@ function stuck(waited: number) {
     return;
   }
   showing("stuck");
-  title(null);
-  say(words.stuck);
+  title(words.stuck);
+  say("");
   buttons(
-    [showAnyway],
+    [[words.copy, copyDiagnostics]],
     [
       words.retry,
       () => {
@@ -621,7 +635,7 @@ function stuck(waited: number) {
         void invoke("cover_retry", { fresh: true, why: "try again" }).catch(() => {});
       },
     ],
-    [words.copy, copyDiagnostics],
+    showAnyway,
   );
 }
 

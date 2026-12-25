@@ -61,7 +61,7 @@ export function useLargeTitleScroll(rest: number, { snap = true }: { snap?: bool
 /**
  * The large title at the top of the content, at the screen's sides (and a line under it): it fades as it scrolls under
  * the bar. On iOS the system's large title's size, a little under the bar; on Android Material 3's medium flexible app
- * bar: its title (Headline Medium, 28/36 regular) in the 48 points under the 64-point bar, 112 in all, its line from
+ * bar: its title (Headline Medium, 28/36, bold) in the 48 points under the 64-point bar, 112 in all, its line from
  * the bar's foot with 12 under it, as that bar lays out a title its 24-point baseline room can't fit. It shows at once
  * when the screen opens; folded away (`collapsed`: a search field under it took the focus) it leaves, and fades back
  * when the search ends. `tight`: content of the screen's own follows close under it (Conversas' greeting).

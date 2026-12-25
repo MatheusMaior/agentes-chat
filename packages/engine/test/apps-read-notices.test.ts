@@ -81,3 +81,25 @@ test("read_conversation leaves out what only the agent reads and its return line
     "The garden plan is tidy.",
   ]);
 });
+
+test("read_conversation gives a missed call as a plain fact, never as what the caller wrote", async () => {
+  f = await setup();
+  await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: f.owner.id },
+    body: "Verpasster Anruf",
+    origin: "system",
+    meta: {
+      bodyCode: "call_missed",
+      callMissed: {
+        v: 1,
+        callId: crypto.randomUUID(),
+        from: { kind: "person", id: f.owner.id, name: "Ana" },
+        to: { kind: "person", id: "u-bento", name: "Bento" },
+      },
+      notice: { kind: "call_missed" },
+    },
+  });
+  expect(await readConversation(f)).toEqual(["[Missed call: Ana called Bento, who didn't answer]"]);
+});

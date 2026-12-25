@@ -269,7 +269,13 @@ describe("bringing agents from another app, where agents are made", () => {
 
   test("Equipe and Criar agente open the import in place for who creates agents", async () => {
     await go(as("owner"), "team");
-    expect(importButton()).not.toBeNull();
+    // Beside "Criar agente", behind the page's "…".
+    const more = document.querySelector('.page.team header [aria-haspopup="menu"]');
+    await act(async () => {
+      fireEvent.keyDown(more as Element, { key: "Enter" });
+      fireEvent.keyUp(more as Element, { key: "Enter" });
+    });
+    expect(screen().getByRole("menuitem", { name: "Trazer agentes de outro app" })).toBeTruthy();
     cleanup();
     await go(as("owner"), "agents/new");
     expect(importButton()).not.toBeNull();
@@ -278,6 +284,7 @@ describe("bringing agents from another app, where agents are made", () => {
   test("members, who don't create agents, get neither", async () => {
     await go(as("member"), "team");
     expect(importButton()).toBeNull();
+    expect(document.querySelector('.page.team header [aria-haspopup="menu"]')).toBeNull();
     cleanup();
     await go(as("member"), "agents/new");
     expect(screen().getByText(/Só admins e donos criam agentes/)).toBeTruthy();

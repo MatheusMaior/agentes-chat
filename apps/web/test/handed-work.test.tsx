@@ -156,7 +156,7 @@ describe("failed hand-offs are said once, on the reply that handed them", () => 
     await chat(works, works.map(report));
     const lines = () => [...document.querySelectorAll<HTMLElement>(".talk-line")];
     expect(lines()).toHaveLength(1);
-    expect(talkWords(lines()[0])).toBe("Ada ⇄ Atlas and Ada");
+    expect(talkWords(lines()[0])).toBe("Ada ⇄ Atlas and Ada · didn't finish");
     expect(talkState(lines()[0])).toEqual({ tone: "failed", words: "didn't finish" });
     // Neither helper's own report is drawn again.
     for (const w of works) expect(document.querySelector(`[data-message-id="${w.resultMessageId}"]`)).toBeNull();

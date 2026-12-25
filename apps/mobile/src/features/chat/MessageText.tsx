@@ -1,8 +1,9 @@
-import { parseChart } from "@agenteschat/client/lib/chart";
+import { chartData, parseChart } from "@agenteschat/client/lib/chart";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { memo, useMemo, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import { type ChipLine, Icon, Text, useTextScale } from "@/ui";
+import { useTranslation } from "react-i18next";
+import { StyleSheet, View } from "react-native";
+import { type ChipLine, Icon, Pressable, Text, useTextScale } from "@/ui";
 import { UNDRAWN } from "@/ui/palette";
 import { RADIUS } from "@/ui/radius";
 import { useColors } from "../shared/hooks";
@@ -11,7 +12,18 @@ import { ChartCard } from "./ChartCard";
 import { useRowGrows } from "./ClippedMessage";
 import { CodeCard } from "./CodeCard";
 import { keepOpen, keptOpen } from "./kept-sizes";
-import { blockGap, blocksOf, CHAT_TEXT_MAX_SCALE, type ChatText, type Inline } from "./logic";
+import {
+  blockGap,
+  blocksOf,
+  CHAT_TEXT_MAX_SCALE,
+  chatHeadingOf,
+  type Inline,
+  isPage,
+  LIST_DEPTH_INDENT,
+  parseInline,
+  reportRestOf,
+  stampRoom,
+} from "./logic";
 import { chipLineOf, useRowLook, WordsSurfaceContext } from "./look";
 import { Spans } from "./MessageSpans";
 import { TableCard } from "./TableCard";
@@ -30,6 +42,7 @@ export const MessageText = memo(function MessageText({
   ink,
   small = false,
   card = false,
+  rest = false,
   stamp,
 }: {
   body: string;
@@ -55,6 +68,11 @@ export const MessageText = memo(function MessageText({
    */
   card?: boolean;
   /**
+   * What follows a report's title on a page (`ReportWords`): a point smaller and a step quieter, so the title and its
+   * facts read first; its headings only bolder.
+   */
+  rest?: boolean;
+  /**
    * The bubble's time, which stands at its end after the words (`MessageRow`): its words, unseen, end the last line
    * (with room for a receipt's mark when `marks`), so that line breaks before the time rather than under it.
    */
@@ -67,14 +85,17 @@ export const MessageText = memo(function MessageText({
   const inked = ink ? { color: ink } : undefined;
   const variant = card ? "small" : small ? "footnote" : "body";
   // In a conversation, the person's Tamanho do texto, which the system's text size grows up to its cap.
-  const sized = small || card ? null : look.text;
+  const sized = small || card ? null : rest && look.text ? reportRestOf(look.text) : look.text;
+  // Words that stand on the page itself (`isPage`): their own rhythm, and full ink.
+  const page = sized !== null && isPage(look.style);
   const line = card ? styles.lineCard : small ? undefined : (sized ?? styles.line);
   const fit = sized ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {};
   const textScale = useTextScale();
   // The line a block's words stand in, for a chip in them (a message's link): a heading's own.
   const chipLine = chipLineOf(sized, variant, line?.lineHeight, textScale);
-  const chipHead = sized
-    ? chipLineOf(headingOf(sized), variant, undefined, textScale)
+  const heading = !sized ? null : rest ? look.text : chatHeadingOf(sized, page);
+  const chipHead = heading
+    ? chipLineOf(heading, variant, undefined, textScale)
     : card
       ? chipLine
       : small
@@ -83,21 +104,18 @@ export const MessageText = memo(function MessageText({
   const spans = (inline: Inline[], at: ChipLine = chipLine) => (
     <Spans inline={inline} channelRefs={channelRefs} everyone={everyone} ink={ink} line={at} />
   );
-  // A conversation's words in the near-black ink: the pure one read harsh on a bubble's gray, and left the name no
-  // darker than what it heads.
-  const tone = muted ? "muted" : sized ? "ink2" : "ink";
+  // In a bubble a conversation's words take the near-black ink: the pure one read harsh on its gray, and left the name
+  // no darker than what it heads. On a page they are the page's own.
+  const tone = muted ? "muted" : sized && (!page || rest) ? "ink2" : "ink";
   // A list's marker stands in the middle of its first line.
   const lineHeight = sized?.lineHeight ?? (card ? CARD_LINE : small ? SMALL_LINE : styles.line.lineHeight);
-  const headed = [
-    sized ? headingOf(sized) : card ? null : small ? styles.headingSmall : styles.headingBody,
-    styles.heading,
-  ];
+  const headed = [heading ?? (card ? null : small ? styles.headingSmall : styles.headingBody), styles.heading];
   // Nested Text is part of its parent's spoken text (accessibility props on it are ignored): the room is what a screen
   // reader reads as the time, and the time drawn over it is hidden from them (`MessageRow`'s `stampOf`).
   const room = (i: number) =>
     stamp && i === blocks.length - 1 ? (
       <Text variant="caption" style={styles.room}>
-        {`\u2002${stamp.time}${stamp.marks ? "\u2003\u2002" : ""}`}
+        {stampRoom(stamp)}
       </Text>
     ) : null;
   return (
@@ -105,7 +123,7 @@ export const MessageText = memo(function MessageText({
       {blocks.map((b, i) => {
         // The room above each block by what it follows (`blockGap`): a list's items close together, a heading apart
         // from what it ends and close to what it opens.
-        const gap = blockGap(blocks[i - 1]?.kind, b.kind);
+        const gap = blockGap(blocks[i - 1]?.kind, b.kind, page);
         const above = gap > 0 ? { marginTop: gap } : undefined;
         switch (b.kind) {
           case "code":
@@ -136,18 +154,24 @@ export const MessageText = memo(function MessageText({
                 {spans(b.inline, chipHead)}
               </Text>
             );
-          case "bullet":
+          case "bullet": {
+            const indent = b.depth ? { marginStart: b.depth * LIST_DEPTH_INDENT } : undefined;
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of one text, in order
-              <View key={i} style={[styles.bullet, above]}>
-                {b.ordinal ? (
-                  <Text variant={variant} tone="faint" style={[line, styles.ordinal, inked]} {...fit}>
+              <View key={i} style={[styles.bullet, above, indent]}>
+                {b.ordinal !== null ? (
+                  <Text
+                    variant={variant}
+                    tone={page ? "muted" : "faint"}
+                    style={[line, styles.ordinal, inked]}
+                    {...fit}
+                  >
                     {`${b.ordinal}.`}
                   </Text>
                 ) : (
-                  // The web's marker: a small square, in the middle of the item's first line.
+                  // The web's marker, a small square in the middle of the item's first line; on a page a round dot.
                   <View style={[styles.marker, { height: lineHeight }]}>
-                    <View style={[styles.square, { backgroundColor: ink ?? c.faint }]} />
+                    <View style={[styles.square, page && styles.dot, { backgroundColor: ink ?? c.faint }]} />
                   </View>
                 )}
                 <Text variant={variant} tone={tone} style={[line, styles.item, inked]} {...fit}>
@@ -156,6 +180,7 @@ export const MessageText = memo(function MessageText({
                 </Text>
               </View>
             );
+          }
           case "details":
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of one text, in order
@@ -195,9 +220,6 @@ const CARD_LINE = 20;
 /** A collapsed block's summary: a line of words, 10 over and under it and 8 at its ends make the 44 a finger needs. */
 const SUMMARY_SLOP = { top: 10, bottom: 10, left: 8, right: 8 };
 
-/** A heading in a conversation: two points over its words, on their line and one point more. */
-const headingOf = (text: ChatText) => ({ fontSize: text.fontSize + 2, lineHeight: text.lineHeight + 1 });
-
 /** Charts as read from their block (`parseChart`), kept by their text (most recently used last). */
 const CHARTS_KEPT = 100;
 const keptCharts = new Map<string, ReturnType<typeof parseChart>>();
@@ -217,11 +239,33 @@ function chartOf(text: string): ReturnType<typeof parseChart> {
   return made;
 }
 
-/** A fenced block: a ```chart that reads as one is drawn; anything else is a code card. */
+/** A fenced block: a ```chart that reads as one is drawn, else its data is a table; anything else is a code card. */
 function Fenced({ lang, text, accent }: { lang: string; text: string; accent?: AgentColorName }) {
+  const { t, i18n } = useTranslation();
   const isChart = lang.toLowerCase() === "chart";
   const chart = useMemo(() => (isChart ? chartOf(text) : null), [isChart, text]);
   if (chart) return <ChartCard spec={chart} {...(accent ? { accent } : {})} />;
+  const data = isChart ? chartData(text, i18n.language, { item: t("common.chartItem") }) : null;
+  if (data)
+    return (
+      <View style={styles.data}>
+        {data.title ? (
+          <Text variant="callout" style={styles.heading}>
+            {data.title}
+          </Text>
+        ) : null}
+        {data.subtitle ? (
+          <Text variant="footnote" tone="faint">
+            {data.subtitle}
+          </Text>
+        ) : null}
+        <TableCard
+          header={data.header.map((h) => parseInline(h))}
+          rows={data.rows.map((r) => r.map((c) => parseInline(c)))}
+          align={data.header.map((_, i) => (i ? "right" : "left"))}
+        />
+      </View>
+    );
   return <CodeCard lang={isChart ? "json" : lang} text={text} />;
 }
 
@@ -299,6 +343,7 @@ const styles = StyleSheet.create({
    */
   item: { flexShrink: 1 },
   heading: { fontWeight: "600" },
+  data: { gap: 4 },
   // A heading a step over the words: 19 on 25 beside the body's 17, 15 on 20 beside a page's footnote.
   headingBody: { fontSize: 19, lineHeight: 25 },
   headingSmall: { fontSize: 15, lineHeight: 20 },
@@ -306,6 +351,7 @@ const styles = StyleSheet.create({
   bullet: { flexDirection: "row" },
   marker: { width: 22, paddingLeft: 6, justifyContent: "center" },
   square: { width: 5, height: 5, borderRadius: 1 },
+  dot: { borderRadius: 2.5 },
   ordinal: { minWidth: 15, marginRight: 7, textAlign: "right", fontVariant: ["tabular-nums"] },
   // A plate in the words: the scale's item corner and the plates' room (12 at the sides, 10 above and under).
   quote: { paddingHorizontal: 12, paddingVertical: 10, borderRadius: RADIUS.md },
@@ -320,5 +366,6 @@ const styles = StyleSheet.create({
   chev: { marginTop: 4 },
   pressed: { opacity: 0.6 },
   flip: { transform: [{ rotate: "180deg" }] },
+  // The time as the bubble draws it, unseen here: it only keeps its room.
   room: { color: UNDRAWN },
 });

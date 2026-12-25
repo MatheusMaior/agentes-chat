@@ -47,8 +47,13 @@ test("a field that takes a secret hides what is typed in it", () => {
     "features/connectors/PluginFlow.tsx",
     "features/connectors/RequestHeaders.tsx",
     "features/vault/VaultConnectScreen.tsx",
+    "ui/SecretInput.tsx",
     "ui/auth/PasswordField.tsx",
   ]);
+  // Its field of several lines, which the system never hides, draws no words of its own.
+  expect(read("apps/mobile/src/ui/SecretInput.tsx")).toMatch(
+    /multiline[^>]*styles\.unseen[\s\S]*unseen: \{ color: "transparent"/,
+  );
 });
 
 test("every field a person types in has a name a screen reader says", () => {

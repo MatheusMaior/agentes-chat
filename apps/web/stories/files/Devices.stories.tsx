@@ -4,7 +4,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { rememberPublicUrl } from "@/lib/public-origin";
 import { fakeDevicesOf, fakeMachinesOf, NOW } from "../../test/fake-api";
-import { acmeDevices, acmeState, BUILD_PC, IMAC, IPHONE, MAC, ORG_ID, PIXEL } from "../../test/fixtures/devices";
+import { acmeDevices, acmeState, BUILD_PC, IMAC, IPHONE, LIA, MAC, ORG_ID, PIXEL } from "../../test/fixtures/devices";
 import { storyI18n } from "../app";
 import { dialogOpen, openMenu, press } from "../plays";
 import { filesScreen as screen } from "./page";
@@ -122,6 +122,35 @@ export const BrowsersOnly: StoryObj = {
   }),
   tags: ["mid-width", "long-text"],
 };
+
+/** Online, yet nothing an agent runs starts there: its row and its page say so and what to do. */
+const workFailed = (path: string) =>
+  screen(path, {
+    state,
+    prepare: (api) => {
+      const list = acmeDevices(NOW);
+      fakeDevicesOf.get(api)?.set({
+        ...list,
+        devices: list.devices.map((device) =>
+          device.id === MAC
+            ? {
+                ...device,
+                status: { kind: "ready" as const },
+                workFailed: { agentIds: [LIA], since: NOW.toISOString(), error: "Failed to listen at ::1" },
+              }
+            : device,
+        ),
+      });
+    },
+    play: async (context) => {
+      const { t } = storyI18n(context);
+      const said = path === devices ? t("devices.fix.work_failed") : /Failed to listen at ::1/;
+      await expect(await page().findByText(said, {}, { timeout: 5000 })).toBeVisible();
+    },
+  });
+
+export const WorkFailedList: StoryObj = workFailed(devices);
+export const WorkFailedPage: StoryObj = workFailed(`${devices}/${MAC}`);
 
 /** A search that finds nothing. */
 export const NoMatch: StoryObj = withDevices(devices, async () => {
@@ -368,6 +397,58 @@ export const Computer: StoryObj = {
   parameters: { layout: "fullscreen", covers: { route: "/org/$orgId/settings/devices/$deviceId" } },
 };
 
+/** Its description at the most it holds (280 characters), which its agents read with its name. */
+const MAC_ABOUT =
+  "Build Mac for the iOS and Android apps. Xcode 27 and the Android SDK are set up here, with signing keys in the login keychain. Use it for all release builds, store uploads and test videos on the 2 phones plugged in. Ask Sam before updating Xcode or macOS, leave the simulators on.";
+const PIXEL_ABOUT =
+  "Test phone for the Android app, on Android 16 with a clean test account. It holds the staging build only, never the store one. Agents record the release videos here, so keep the screen at full brightness, notifications muted and the language set to English. Charge it every night.";
+
+/** The devices fixture with descriptions on the Mac and its Pixel. */
+const described = (path: string, mayManage = true, play?: StoryObj["play"]) =>
+  screen(path, {
+    state,
+    play,
+    prepare: (api) => {
+      const list = acmeDevices(NOW);
+      for (const d of list.devices) {
+        if (d.id === MAC) Object.assign(d, { description: MAC_ABOUT, mayManage });
+        for (const p of d.phones) if (p.id === PIXEL) Object.assign(p, { description: PIXEL_ABOUT, mayManage });
+      }
+      fakeDevicesOf.get(api)?.set(list);
+    },
+  });
+
+/** A computer's description at its longest, in the field its owner edits. */
+export const ComputerDescribed: StoryObj = {
+  ...described(`${devices}/${MAC}`),
+  tags: ["long-text"],
+  parameters: { layout: "fullscreen", covers: { route: "/org/$orgId/settings/devices/$deviceId" } },
+};
+
+/** The same description for someone who may use the computer but not change it: read only. */
+export const ComputerDescribedReadOnly: StoryObj = {
+  ...described(`${devices}/${MAC}`, false),
+  parameters: { layout: "fullscreen", covers: { route: "/org/$orgId/settings/devices/$deviceId" } },
+};
+
+/** A phone's description at its longest, below its screen: brought into view. */
+export const PhoneDescribed: StoryObj = {
+  ...described(`${devices}/phones/${PIXEL}`, true, async () => {
+    // By its id, which every language shares.
+    const field = await waitFor(
+      () => {
+        const found = document.getElementById("dv-phone-about-field");
+        if (!found) throw new Error("no description field yet");
+        return found;
+      },
+      { timeout: 5000 },
+    );
+    field.scrollIntoView({ block: "center" });
+  }),
+  tags: ["long-text"],
+  parameters: { layout: "fullscreen", covers: { route: "/org/$orgId/settings/devices/phones/$phoneId" } },
+};
+
 /** A computer that is offline. */
 export const ComputerOffline: StoryObj = {
   ...withDevices(`${devices}/${IMAC}`),
@@ -430,7 +511,7 @@ export const RemoveDialog: StoryObj = fromRowMenu("Sam's MacBook Pro", "Remove",
 /** Forget a phone, after one confirmation. */
 export const ForgetPhoneDialog: StoryObj = fromRowMenu("Pixel 8", "Forget", "Forget Pixel 8?");
 
-/** A computer that ran a connect link asks to join: its facts and its name, then Let it join or Deny. */
+/** A computer that ran a connect link asks to join: its facts and its name, then Let it join or Refuse. */
 export const JoinRequestDialog: StoryObj = withDevices(devices, async () => {
   await press("Let it join");
   await dialogOpen("ci-runner wants to join Acme");

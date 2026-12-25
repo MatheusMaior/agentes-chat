@@ -13,6 +13,8 @@ export interface MessageUsage {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  /** Whose plan the run spent; `plan` null: the workspace's own API key. Absent when the server can't say. */
+  paidBy?: { plan: string | null; owner: string | null };
 }
 
 export function messageUsage(m: object): MessageUsage | null {
@@ -25,14 +27,17 @@ export function messageUsage(m: object): MessageUsage | null {
     model: o.model,
     inputTokens: num(o.inputTokens),
     outputTokens: num(o.outputTokens),
+    ...(o.paidBy ? { paidBy: o.paidBy as MessageUsage["paidBy"] } : {}),
   };
 }
 
-/** "sonnet 5.5 · 1.240 tokens" (money only in the admins' usage report). */
+/** "sonnet 5.5 · 1.240 tokens · Claude · Max · Ana's account" (money only in the admins' usage report). */
 export function usageLine(t: TFunction, locale: string, usage: MessageUsage, options: { modelLabel?: string } = {}) {
   return [
     shortModel(options.modelLabel ?? modelLabelOf(usage.model)),
     t("chat.tokens", { value: formatInt(locale, usage.inputTokens + usage.outputTokens) }),
+    ...(usage.paidBy ? [usage.paidBy.plan ?? t("connectors.apiKey")] : []),
+    ...(usage.paidBy?.owner ? [t("accountRef.of", { name: usage.paidBy.owner })] : []),
   ].join(" · ");
 }
 

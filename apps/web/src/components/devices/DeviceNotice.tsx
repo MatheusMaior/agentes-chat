@@ -114,7 +114,7 @@ export function deviceNoticeLine(t: TFunction, n: AppNotification): string | nul
 }
 
 /**
- * A device notice's own decision, in the row: Let it join or Deny a computer, Stop an agent on the person's phone,
+ * A device notice's own decision, in the row: Let it join or Refuse a computer, Stop an agent on the person's phone,
  * Allow once, Always or No to someone's agent asking for a device, Turn off a computer's internet lent to the agents,
  * No to a folder an agent waits for, and where the agentes.chat app runs that computer, Allow on the computer, which
  * opens the request there (it is allowed only on the computer itself).

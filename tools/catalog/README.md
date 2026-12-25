@@ -263,6 +263,20 @@ hold still. What it has been so far:
   capture's Chrome runs with switches that make it raster every frame the same way (`launch` in
   `scripts/geometry/check.ts`).
 
+## When a change breaks a story
+
+A story that stops half-way is a screen nobody measures or sees, so CI fails on it (`NOT MEASURED`) even when nothing
+in the app is wrong. The usual causes, in order:
+
+- A button's words changed and a story, a test or `scripts/geometry/shifts.ts` still looks for the old ones. Before
+  renaming one, `git grep` its old words in all three languages the tests use (`en`, `pt-BR`, `de`).
+- A part of a screen moved behind a tab, a fold or a ⋯ at 390. The story opens it the way a person does.
+- A story waits for a request that the fake server answers on the next tick only on a fast machine. Wait for what the
+  person sees (`findByRole`), never for a number of ticks.
+
+Look at the picture at 320, 390 and 1280 after the check passes: the rules know the faults somebody wrote down, and a
+fault found by eye becomes a rule (`scripts/geometry/rules.js`, with an offender and a sound twin in `fixture.html`).
+
 ## Coverage
 
 `scripts/catalog/coverage.ts` lists what exists in code with no story: kit components, the web app's routes, its

@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { giveWay, pullOf, rubberband, TIME_REVEAL, timeShown } from "../../src/features/chat/pull";
-
-const src = (file: string) => readFileSync(join(import.meta.dir, "../../src", file), "utf8");
 
 describe("a pull to the left shows the times", () => {
   test("the conversation follows the finger one to one up to the times' column, then resists", () => {
@@ -44,14 +40,11 @@ describe("a pull to the left shows the times", () => {
     // to where mine stand.
     expect(giveWay(TIME_REVEAL, 320, 320, 44)).toBe(TIME_REVEAL - 44);
     expect(giveWay(40, 320, 320, 44)).toBe(0);
-    const row = src("features/chat/MessageRow.tsx");
-    expect(row).toContain("spare={ROW_BODY_INSET.bubbles.right - BUBBLES_EDGE}");
     // A card fills its row even when its opening words are short, including before the first measurement.
     expect(giveWay(TIME_REVEAL, 298, 100, 24)).toBe(0);
     expect(giveWay(TIME_REVEAL, 298, null, 24)).toBe(40);
     expect(giveWay(TIME_REVEAL, 0, null, 24)).toBe(40);
     expect(giveWay(20, 298, null, 24)).toBe(0);
-    expect(row).toContain('me: { paddingLeft: 64, paddingRight: BUBBLES_EDGE, alignItems: "flex-end" },');
   });
 });
 
@@ -63,5 +56,18 @@ describe("a bubble's time after its words", () => {
     expect(endsInWords("The log:\n```\nerror at line 42\n```")).toBe(false);
     expect(endsInWords("| a | b |\n|---|---|\n| 1 | 2 |")).toBe(false);
     expect(endsInWords("> a quote")).toBe(false);
+  });
+
+  test("a receipt's mark keeps its room after the time in spaces Android counts at a line's end", async () => {
+    const { stampRoom } = await import("../../src/features/chat/logic");
+    // The spaces Android's line breaker leaves out of a line's width when they end it (`isLineEndSpace`).
+    const dropped = /[ \t\u1680\u2000-\u2006\u2008-\u200a\u205f\u3000]$/;
+    const plain = stampRoom({ time: "9:41", marks: false });
+    const marked = stampRoom({ time: "9:41", marks: true });
+    expect(plain.trim()).toBe("9:41");
+    expect(marked.startsWith(plain)).toBe(true);
+    expect(marked.length).toBeGreaterThan(plain.length);
+    expect(plain).not.toMatch(dropped);
+    expect(marked).not.toMatch(dropped);
   });
 });

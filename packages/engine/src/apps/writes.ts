@@ -13,6 +13,7 @@ import { sha256 } from "../crypto";
 import type { DatabaseDeps } from "../databases/connections";
 import type { EndpointNet } from "../endpoints";
 import { ValidationError } from "../errors";
+import { cutMarked } from "../format";
 import type { ModelGateway } from "../gateway";
 import type { IntegrationDeps } from "../integrations/apps";
 import type { LiveDeps, LiveDocs } from "../live/docs";
@@ -178,13 +179,18 @@ const FREE_TEXT = new Set([
 const TEXT_CHARS = 8_000;
 const STRING_CHARS = 500;
 
+const textOut = (value: string) => {
+  const { text, truncated } = cleanUntrusted(value, TEXT_CHARS);
+  return { untrusted_text: text, ...(truncated ? { truncated } : {}) };
+};
+
 /**
- * An engine view as tool data: secrets out, free text fenced as `untrusted_text`, other strings cleaned of hidden
- * characters and cut, dates as ISO text. What the app routes answer, read by the app's model instead of a person.
+ * An engine view as tool data: secrets out, free text fenced as `untrusted_text` (`truncated` when cut), other strings
+ * cleaned of hidden characters and cut with a mark, dates as ISO text. What the app routes answer, read by the app's model instead of a person.
  */
 export function asData(value: unknown, depth = 0): unknown {
   if (value instanceof Date) return value.toISOString();
-  if (typeof value === "string") return cleanUntrusted(value, STRING_CHARS).text;
+  if (typeof value === "string") return cutMarked(cleanUntrusted(value, Number.POSITIVE_INFINITY).text, STRING_CHARS);
   if (value === null || typeof value !== "object") return value;
   if (depth > 8) return null;
   if (value instanceof Uint8Array) return null;
@@ -192,8 +198,7 @@ export function asData(value: unknown, depth = 0): unknown {
   return Object.fromEntries(
     Object.entries(value).flatMap(([k, v]) => {
       if (SECRET_KEY.test(k) && (typeof v === "string" || (v !== null && typeof v === "object"))) return [];
-      if (FREE_TEXT.has(k) && typeof v === "string")
-        return [[k, v ? { untrusted_text: cleanUntrusted(v, TEXT_CHARS).text } : v]];
+      if (FREE_TEXT.has(k) && typeof v === "string") return [[k, v ? textOut(v) : v]];
       return [[k, asData(v, depth + 1)]];
     }),
   );

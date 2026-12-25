@@ -4,6 +4,7 @@ import { accountDisplayName } from "../src/ai-accounts/name";
 const account = {
   kind: "claude_code",
   label: "Claude 3",
+  named: false,
   provider: null,
   plan: "team",
   email: "ana@example.com",
@@ -25,6 +26,7 @@ describe("accountDisplayName", () => {
   test("a name its owner gave it is kept, for everyone", () => {
     expect(accountDisplayName({ ...account, label: "Trabalho" }, "u-ana")).toBe("Trabalho · Team");
     expect(accountDisplayName({ ...account, label: "Trabalho" })).toBe("Trabalho · Team");
+    expect(accountDisplayName({ ...account, label: "Claude 2", named: true })).toBe("Claude 2 · Team");
   });
 
   test("the plan once, and no email to fall back on", () => {

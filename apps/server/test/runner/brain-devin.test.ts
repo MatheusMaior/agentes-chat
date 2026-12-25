@@ -25,7 +25,7 @@ import {
 } from "../../runner/devin-home";
 import { parseDevinModels } from "../../runner/executors";
 import type { Spawn } from "../../runner/scope-gate";
-import { removeDirs, tempDir } from "./helpers";
+import { LINUX_ARGUMENT_BYTES, LONG_INSTRUCTIONS, longestArgument, removeDirs, tempDir } from "./helpers";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -519,3 +519,14 @@ test.skipIf(!posix)(
   },
   20_000,
 );
+
+test.skipIf(!posix)("200 KB of instructions reach Devin whole, never in an argument", async () => {
+  const t = turnSetup();
+  await runDevinTurn({ ...t.input, system: LONG_INSTRUCTIONS }, t.opts);
+  expect(t.events.at(-1)).toMatchObject({ type: "done" });
+  const log = logOf(t.log);
+  expect(longestArgument(log.find((l) => l.start)?.args)).toBeLessThan(LINUX_ARGUMENT_BYTES);
+  expect(log.find((l) => l.method === "session/prompt" && l.text !== undefined)?.text).toBe(
+    `${LONG_INSTRUCTIONS}\n\nrun the tests`,
+  );
+});

@@ -232,6 +232,16 @@
                         ]
                       },
                       "description": "How the line was spoken and carried, logged by core with the call: an agent's voice, model, first audio and playout gaps; the media path's packets, loss, jitter and round trip."
+                    },
+                    "by": {
+                      "type": "string",
+                      "pattern": "^p[0-9]{1,4}$",
+                      "description": "In an outside meeting, whose tile was lit as this was said (`seat_people`'s `key`). Left out when it isn't known: this server decides who that is and what they may have. Ignored in any other call."
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 80,
+                      "description": "In an outside meeting, the speaker as its page names them."
                     }
                   },
                   "required": ["speaker", "startMs", "endMs", "text", "lang"]
@@ -594,7 +604,7 @@
               }
             },
             "required": ["id", "type", "callId", "seatId", "items"],
-            "description": "Who the meeting's page shows as speaking, as strangers typed it. Accepted and not kept yet."
+            "description": "Accepted and not kept: `seat_people` and each line's `by` say who speaks."
           },
           {
             "type": "object",
@@ -626,7 +636,67 @@
               }
             },
             "required": ["id", "type", "callId", "seatId", "text", "at"],
-            "description": "What someone in the meeting asked for beyond talk, as said there: who sent the agent decides it on the meeting's card. The newest 5 wait."
+            "description": "Accepted and not kept: what is asked there is handed over (`/handoff`) with who asked."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "type": {
+                "type": "string",
+                "enum": ["seat_people"]
+              },
+              "callId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "seatId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000,
+                "description": "How many people are in besides the agent. Above the list: some of them aren't seen."
+              },
+              "fresh": {
+                "type": "boolean",
+                "enum": [true],
+                "description": "No key here was ever another tile's, and a line with two voices in it has no `by`. Left out: this server takes nobody there for a member, whatever they say."
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "pattern": "^p[0-9]{1,4}$",
+                      "description": "In an outside meeting, whose tile was lit as this was said (`seat_people`'s `key`). Left out when it isn't known: this server decides who that is and what they may have. Ignored in any other call."
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 80
+                    },
+                    "session": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 999999999,
+                      "description": "On Google Meet, the number the tile's own id ends in (`spaces/{space}/devices/{number}`): Google says whose account is behind it. Left out when its id isn't so: that tile is nobody's."
+                    }
+                  },
+                  "required": ["key", "name"]
+                },
+                "maxItems": 200
+              }
+            },
+            "required": ["id", "type", "callId", "seatId", "total", "items"],
+            "description": "Everyone the meeting's page shows, whole, each time it changes."
           }
         ]
       },
@@ -945,6 +1015,11 @@
                 },
                 "required": ["on"],
                 "description": "Work asked of it in this call can't go on now: its plan's limit, its budget, its computer, its AI provider, or having no AI until someone puts right what the chat shows (`ai`), and when that ends, when known. Absent when none waits. The notes of each spoken answer (`/reply`) say it as it is then."
+              },
+              "gender": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "In an outside meeting, how the agent speaks of itself in languages with grammatical gender."
               }
             },
             "required": ["name", "role", "persona", "computer", "screen"]
@@ -1021,6 +1096,15 @@
             },
             "maxItems": 200
           },
+          "hearingNames": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "maxItems": 200,
+            "description": "In an outside meeting, what the hearing leans toward: the workspace's people, agents and services. Never put in a prompt nor said there."
+          },
           "recentChat": {
             "type": "array",
             "items": {
@@ -1077,15 +1161,10 @@
                   "required": ["title", "text"]
                 },
                 "maxItems": 5
-              },
-              "asks": {
-                "type": "boolean",
-                "enum": [true],
-                "description": "What the agent can't answer there goes to who sent it: say so, and send it as `seat_ask`."
               }
             },
-            "required": ["sender", "language", "brief", "files", "asks"],
-            "description": "The call is a meeting with people from outside: all the agent knows there is this, its name and its role; every field about the workspace is empty. Anyone there may ask for any of it."
+            "required": ["sender", "language", "brief", "files"],
+            "description": "The call is a meeting with people from outside: every field about the workspace is empty, and anyone there may ask for what is here. What a member of the workspace may have is added by `/reply` itself, on their turn alone."
           }
         },
         "required": ["call", "agent", "org", "roster", "names", "recentChat"]
@@ -1150,7 +1229,17 @@
           "speaker": {
             "type": "string",
             "pattern": "^u:[A-Za-z0-9_-]{1,64}$",
-            "description": "The person whose turn this answers: the turn's date and time are in their zone."
+            "description": "The person whose turn this answers: the turn's date and time are in their zone. In an outside meeting, left out for a line of the meeting's own chat, and only for one: nobody is asked to say that again."
+          },
+          "by": {
+            "type": "string",
+            "pattern": "^p[0-9]{1,4}$",
+            "description": "In an outside meeting, whose tile was lit as this was said (`seat_people`'s `key`). Left out when it isn't known: this server decides who that is and what they may have. Ignored in any other call."
+          },
+          "memberNotes": {
+            "type": "string",
+            "maxLength": 8000,
+            "description": "In an outside meeting, the notes only a member of the workspace may have (their work, answers not said yet): read when the turn is one's, else dropped."
           },
           "lang": {
             "type": "string",
@@ -1174,6 +1263,11 @@
           "data": {
             "type": "string",
             "maxLength": 2800000
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "In an outside meeting, whose it is as its page names them."
           }
         },
         "required": ["speaker", "mediaType", "data"],
@@ -1347,6 +1441,11 @@
           },
           "screen": {
             "$ref": "#/components/schemas/VoiceScreen"
+          },
+          "by": {
+            "type": "string",
+            "pattern": "^p[0-9]{1,4}$",
+            "description": "In an outside meeting, whose tile was lit as this was said (`seat_people`'s `key`). Left out when it isn't known: this server decides who that is and what they may have. Ignored in any other call."
           }
         },
         "required": ["callId", "agentId", "speaker", "text"]
@@ -1402,8 +1501,13 @@
           },
           "action": {
             "type": "string",
-            "enum": ["record", "stop_recording", "invite", "stop_work", "pace"],
-            "description": "`stop_work`: what the agent does for this call, asked by them (or by anyone, when they may stop it). `pace`: keep the agent's `pace` for every call."
+            "enum": ["record", "stop_recording", "invite", "stop_work", "show", "pace"],
+            "description": "`stop_work`: what the agent does for this call, asked by them (or by anyone, when they may stop it). `show`: the agent's own screen, on an outside meeting's shared window. `pace`: keep the agent's `pace` for every call, never from an outside meeting."
+          },
+          "by": {
+            "type": "string",
+            "pattern": "^p[0-9]{1,4}$",
+            "description": "In an outside meeting, whose tile was lit as this was said (`seat_people`'s `key`). Left out when it isn't known: this server decides who that is and what they may have. Ignored in any other call."
           },
           "name": {
             "type": "string",
@@ -1871,7 +1975,7 @@
       "post": {
         "tags": ["Voice"],
         "summary": "Which agents answer a person's turn, in order",
-        "description": "The model `VOICE_WHO_MODEL` names reads the turn, what was said before it and who is in the call. Recorded as router usage. Answers 409 (`call.who_failed`) when it can't answer in time: nobody answers that turn.",
+        "description": "An agent's own AI reads the turn, what was said before it and who is in the call, or a rule picks where none can. Where the switch leaves the workspace out, the model `VOICE_WHO_MODEL` names does, recorded as router usage. Answers 409 (`call.who_failed`) when it can't answer in time: nobody answers that turn.",
         "requestBody": {
           "required": true,
           "content": {

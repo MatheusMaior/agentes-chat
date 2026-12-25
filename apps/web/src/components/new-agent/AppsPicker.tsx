@@ -1,4 +1,4 @@
-import type { ConnectorDef } from "@agenteschat/client";
+import { type ConnectorDef, useCatalog } from "@agenteschat/client";
 import { hiddenWithoutComposio } from "@agenteschat/client/lib/composio";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { connectorDescription, connectorName } from "@agenteschat/client/lib/scopes";
@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { searchCatalog } from "@/components/ConnectorCatalog";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
+import { ErrorState, LoadingList } from "@/components/Loading";
 import "./new-agent-card.css";
 
 /**
@@ -44,6 +45,7 @@ export function AppsPickerDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const catalog = useCatalog();
   const [q, setQ] = useState("");
   const g = agentGrammar(agentName);
   // What may be offered: ready on this server, and through Composio only where it is on (or already connected).
@@ -122,12 +124,17 @@ export function AppsPickerDialog({
           onClear={() => setQ("")}
           clearLabel={t("filters.clearSearch")}
         />
-        {groups.length === 0 ? (
+        {catalog.isLoading ? (
+          <LoadingList count={4} />
+        ) : catalog.isError && !catalog.data ? (
+          <ErrorState error={catalog.error} onRetry={() => void catalog.refetch()} />
+        ) : groups.length === 0 ? (
           <p className="small muted">{t("common.noMatch", { q: q.trim() })}</p>
         ) : (
           groups.map((group) => (
-            <section key={group.id} className="nac-pick__group" aria-labelledby={`nac-pick-${group.id}`}>
-              <GroupHeading level={3} id={`nac-pick-${group.id}`} title={group.title} />
+            <section key={group.id} aria-label={group.title}>
+              {/* "More services" says nothing with no other group above it. */}
+              {groups.length > 1 && <GroupHeading level={3} title={group.title} />}
               <ul className="nac-pick__list">{group.list.map(row)}</ul>
             </section>
           ))

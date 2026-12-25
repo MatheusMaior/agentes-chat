@@ -3,6 +3,7 @@ import { Dialog, DialogBody, EmptyState, SearchField, SkeletonGroup } from "@age
 import { useDeferredValue, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DrivePreview } from "@/components/drive/DrivePreview";
+import { ErrorState } from "@/components/Loading";
 
 /**
  * "Do Drive": a picture already in the workspace's Drive, put on the slide (ADR 0196 §8), or a font brought into the
@@ -71,7 +72,7 @@ export function DrivePicker({
             </div>
           </SkeletonGroup>
         ) : list.isError ? (
-          <EmptyState size="panel" icon="alert" title={t("common.loadFailed")} />
+          <ErrorState error={list.error} onRetry={() => void list.refetch()} />
         ) : pictures.length === 0 ? (
           <EmptyState
             size="panel"

@@ -6,6 +6,7 @@ import { NotFoundError, ValidationError } from "../errors";
 import { publishChannelEvent } from "../events";
 import type { Judge } from "../judge";
 import { getMessage, groupReactions } from "../messages";
+import { missedCallText } from "../notices";
 import { notifyReaction } from "../notification-producers";
 import { enqueue } from "../outbox";
 import { queueSurfaceReaction } from "../surfaces/reactions";
@@ -142,7 +143,7 @@ export async function addReaction(
   pubsub?: PubSub,
 ) {
   const message = await getMessage(db, orgId, messageId);
-  if (!message || message.deletedAt) throw new NotFoundError("Message not found");
+  if (!message || message.deletedAt || missedCallText(message.meta)) throw new NotFoundError("Message not found");
   await requireChannelAccess(db, userId, orgId, message.channelId);
   if (!isValidReaction(reaction)) throw new ValidationError("reaction must be +1, -1 or an emoji");
   const added = await db.transaction(async (tx) => {

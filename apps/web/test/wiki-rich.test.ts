@@ -44,6 +44,22 @@ describe("the wiki's visual editor", () => {
     expect(save()).toBe("3. c\n4. d, mudado");
   });
 
+  test("editing a nested list keeps each level and its starting number", () => {
+    const { root, save } = open("- Parent\n  3. Child\n  4. Next\n- Sibling");
+    const child = root.querySelector("ul > li > ol > li");
+    expect(child?.textContent).toBe("Child");
+    if (child) child.textContent = "Edited child";
+    expect(save()).toBe("- Parent\n  3. Edited child\n  4. Next\n- Sibling");
+  });
+
+  test("nested tasks use the editor's own checkbox and save their state independently", () => {
+    const { root, save } = open("- [x] Parent\n  - [ ] Child");
+    const child = root.querySelector("ul > li > ul > li");
+    expect(child?.querySelector(":scope > .md__task-box")?.getAttribute("contenteditable")).toBe("false");
+    child?.setAttribute("data-done", "");
+    expect(save()).toBe("- [x] Parent\n  - [x] Child");
+  });
+
   test("changing one block rewrites only that block; the others stay as written", () => {
     const source = "Primeira linha\nquebrada.\n\n- a\n  - b\n\nÚltimo parágrafo.";
     const { root, save } = open(source);
@@ -87,7 +103,7 @@ describe("the wiki's visual editor", () => {
     root.innerHTML +=
       '<div>Um <b>negrito</b> e <span style="font-style: italic">itálico</span>.</div><h3>Sub</h3><ul><li>um<ul><li>dois</li></ul></li></ul><table><tr><th>A|B</th></tr><tr><td>1</td></tr></table>';
     expect(save()).toBe(
-      "Começo.\n\nUm **negrito** e _itálico_.\n\n## Sub\n\n- um\n  - dois\n\n| A∣B |\n| --- |\n| 1 |",
+      "Começo.\n\nUm **negrito** e _itálico_.\n\n## Sub\n\n- um\n  - dois\n\n| A\\|B |\n| --- |\n| 1 |",
     );
   });
 

@@ -12,7 +12,7 @@ export function ListLines({ name, tag, time, line }: { name: string; tag?: strin
         {tag ? <RowName name={name} tag={tag} /> : <RowLabel>{name}</RowLabel>}
         {time && <span className="sidebar__time">{time}</span>}
       </span>
-      <span className="sidebar__lines-sub">{line}</span>
+      {line && <span className="sidebar__lines-sub">{line}</span>}
     </span>
   );
 }

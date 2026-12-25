@@ -88,7 +88,7 @@ export const strings: Partial<PushStrings> = {
   usageMineBody: "タップして利用状況を確認",
   usageReachedTitle: (a) => `${a} が今月の利用上限に達しました`,
   usageRequestTitle: (a) => `${a} が今月の利用の追加を依頼しています`,
-  usageRequestBody: "タップして上限を上げるか断る",
+  usageRequestBody: "タップして上限を上げるか却下",
   usageRaisedTitle: (a) => `${a} が今月の上限を上げました`,
   usageRaisedBody: "続けられます。",
   usageRefusedTitle: (a) => `${a} が利用の追加の依頼を断りました`,

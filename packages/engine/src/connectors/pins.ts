@@ -24,7 +24,9 @@ export const toolFingerprint = (t: { description?: string | null; inputSchema?: 
 
 /**
  * The tools as the model sees them, each `pinned` tool's description and schema recorded by fingerprint (ADR 0117).
- * A tool listed for the first time is pinned as is. One the server changed since is served as listed now and its
+ * A tool listed for the first time is pinned as is; on a connection that already had pins it is one the server added
+ * since, so `reclassify` gives it its level first and a failure leaves it unpinned, for a later listing to try again.
+ * One the server changed since is served as listed now and its
  * pin moves to that version, with no person in between: `reclassify` first works out the tool's level again from
  * the new version (a custom server's; a catalog connector's level comes from our catalog by name), then the pin
  * moves and the workspace's audit log keeps what changed. When the level can't be worked out, the tool keeps its
@@ -72,15 +74,14 @@ export async function applyToolPins(
       });
     } else if (pin.fingerprint !== fingerprint) changed.push({ tool, pin, fingerprint });
   }
-  if (fresh.length > 0) await deps.db.insert(pins).values(fresh).onConflictDoNothing();
   if (changed.length === 0 && fresh.length === 0) {
     // Every pin holds this very listing: the next listings like it need no read.
     pinsSeen.set(connection.id, prints);
     return tools;
   }
   try {
-    // Before the pin moves: a listing that finds the new pin may trust the stored level.
-    await deps.reclassify?.();
+    // Before a pin is made or moves: a listing that finds the new pin may trust the stored level.
+    if (changed.length > 0 || (fresh.length > 0 && rows.length > 0)) await deps.reclassify?.();
   } catch (error) {
     deps.log?.warn("connector tools changed but could not be classified again", {
       orgId: connection.orgId,
@@ -92,6 +93,12 @@ export async function applyToolPins(
       const pin = kept.get(t.name);
       return pin ? { ...t, description: pin.description, inputSchema: pin.inputSchema } : t;
     });
+  }
+  if (fresh.length > 0) await deps.db.insert(pins).values(fresh).onConflictDoNothing();
+  if (changed.length === 0) {
+    // Every pin holds this very listing: the next listings like it need no read.
+    pinsSeen.set(connection.id, prints);
+    return tools;
   }
   const moved: Record<string, unknown>[] = [];
   for (const { tool, pin, fingerprint } of changed) {

@@ -2,10 +2,11 @@ import { useMemoryAction, useTeamMemories } from "@agenteschat/client";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
 import { can } from "@agenteschat/client/lib/permissions";
 import { memoryLine } from "@agenteschat/client/lib/proposals";
-import { Button, Card, CardHeader, Field, Locked, overLimit, Textarea } from "@agenteschat/ui";
+import { Button, Card, CardHeader, Locked, overLimit } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorState, LoadingLine } from "@/components/Loading";
+import { type MemoryDraft, MemoryFields, memoryDraft } from "@/components/MemoryFields";
 import { useOrg } from "@/components/org-context";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { useToast } from "@/lib/toast";
@@ -22,7 +23,7 @@ export function TeamMemoryCard() {
   const list = useTeamMemories(org.id);
   const act = useMemoryAction(org.id, "");
   const toast = useToast();
-  const [draft, setDraft] = useState<{ id: string; text: string } | null>(null);
+  const [draft, setDraft] = useState<(MemoryDraft & { id: string }) | null>(null);
   const limit = useTextLimit(FIELD_LIMITS.memory);
   const tooLong = draft !== null && overLimit(draft.text, limit);
   const title = t("teamMemory.title");
@@ -31,7 +32,7 @@ export function TeamMemoryCard() {
     draft &&
     !tooLong &&
     act.mutate(
-      { type: "edit", id: draft.id, text: draft.text },
+      { type: "edit", id: draft.id, text: draft.text, title: draft.title.trim() },
       {
         onSuccess: () => {
           setDraft(null);
@@ -58,14 +59,12 @@ export function TeamMemoryCard() {
             <li key={m.id} className="agp-mem">
               {draft?.id === m.id ? (
                 <Locked when={act.isPending}>
-                  <Field label={t("agentPage.memory.edit")} id={`team-${m.id}`}>
-                    <Textarea
-                      rows={3}
-                      limit={limit}
-                      value={draft.text}
-                      onChange={(e) => setDraft({ id: m.id, text: e.target.value })}
-                    />
-                  </Field>
+                  <MemoryFields
+                    id={`team-${m.id}`}
+                    draft={draft}
+                    onChange={(to) => setDraft({ id: m.id, ...to })}
+                    limit={limit}
+                  />
                 </Locked>
               ) : (
                 <span>{m.summary ?? memoryLine(t, m)}</span>
@@ -90,7 +89,7 @@ export function TeamMemoryCard() {
                     </>
                   ) : (
                     <>
-                      <Button variant="link" onClick={() => setDraft({ id: m.id, text: m.text })}>
+                      <Button variant="link" onClick={() => setDraft({ id: m.id, ...memoryDraft(m) })}>
                         {t("agentPage.memory.edit")}
                       </Button>
                       <Button variant="link" onClick={() => act.mutate({ type: "archive", id: m.id, archived: true })}>

@@ -1,15 +1,17 @@
 import type { ReactNode } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { Icon, type IconProps } from "./Icon";
 import { type TextVariant, textLineOf } from "./Text";
 import { useFontScale } from "./text-scale";
-import { capsMiddle, leadBox } from "./type-scale";
+import { CONTENT_MAX_SCALE, capsMiddle, leadBox } from "./type-scale";
 
 export type LineIconProps = {
   /** The text beside it (default body). */
   variant?: TextVariant;
   /** The text's own size, when it sets one over its variant (e.g. `LIST_PREVIEW`). */
   text?: { fontSize?: number; lineHeight?: number };
+  /** That size already carries the app's text size (a conversation's words): only the system's is still to come. */
+  grown?: boolean;
 } & (
   | IconProps
   | {
@@ -27,10 +29,11 @@ export type LineIconProps = {
  * the capitals' middle. In a row aligned to the top it sits on the first line of wrapping text; in a centered row, on
  * its only line.
  */
-export function LineIcon({ variant = "body", text, ...lead }: LineIconProps) {
-  const fontScale = useFontScale();
+export function LineIcon({ variant = "body", text, grown = false, ...lead }: LineIconProps) {
+  const both = useFontScale();
+  const { fontScale: system } = useWindowDimensions();
   const size = lead.size ?? 20;
-  const line = textLineOf(variant, fontScale, text);
+  const line = textLineOf(variant, grown ? Math.min(system, CONTENT_MAX_SCALE) : both, text);
   const mark = "children" in lead && lead.mark;
   return (
     <View style={leadBox(mark ? { ...line, middle: capsMiddle(line.height) } : line, size)}>

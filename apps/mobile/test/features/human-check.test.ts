@@ -261,7 +261,7 @@ describe("refusals in the phone's words", () => {
     const pt = await translator("pt-BR");
     const en = await translator("en");
     expect(socialReturnText(pt, { error: null }, false, true)).toBe(
-      "O login não terminou. Tente de novo ou use seu email.",
+      "O login não terminou. Tente de novo ou use seu e-mail.",
     );
     expect(socialReturnText(en, {}, false, true)).toBe("Sign-in didn't finish. Try again or use your email.");
     expect(socialReturnText(en, { error: null }, true, true)).toBeNull();

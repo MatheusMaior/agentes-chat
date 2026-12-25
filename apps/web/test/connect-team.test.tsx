@@ -139,7 +139,7 @@ async function pickPlan(dialog: HTMLElement, name: string) {
   await settle(4);
 }
 
-const signIn = async (dialog: HTMLElement, name = "Entrar no Claude") => {
+const signIn = async (dialog: HTMLElement, name = "Entrar com Claude") => {
   await withPopup(() => click(within(dialog).getByRole("button", { name })));
   await settle(8);
 };
@@ -157,7 +157,7 @@ describe("whom it is for: the right hand never picks the computer", () => {
     // The plan signs in for the others, never for the right hand, and the first of them leads.
     expect(faceNames(panel)).toEqual(["Ada", "Atlas"]);
     expect(shownText(panel)).toContain("1 de 2");
-    expect(shownText(panel)).toContain("Entre no Claude para a Ada");
+    expect(shownText(panel)).toContain("Entre com Claude para a Ada");
     await signIn(dialog);
     await signIn(dialog);
     expect(calls(state, "machines.beginAccountLogin").map((c) => c.args[1])).toEqual(["machine_1", "machine_1"]);
@@ -294,8 +294,9 @@ describe("the end: who woke, why the others stayed, what they think with", () =>
     await click(within(dialog).getByRole("button", { name: "Escolher" }));
     // The list is named as its title asks: whom it is for.
     const boxes = within(within(dialog).getByRole("group", { name: "Para quais agentes" })).getAllByRole("checkbox");
-    await click(boxes[1] as HTMLElement);
+    // "Selecionar todos" first, then Ada, Atlas and Lia.
     await click(boxes[2] as HTMLElement);
+    await click(boxes[3] as HTMLElement);
     await click(within(dialog).getByRole("button", { name: "Usar este agente" }));
     expect(shownText(dialog)).toContain("1 de 3 agentes sem IA");
     await pickPlan(dialog, "Claude");
@@ -316,7 +317,7 @@ describe("one login per agent, one instruction at a time", () => {
       const { dialog } = await team();
       await pickPlan(dialog, "ChatGPT");
       const panel = within(dialog).getByRole("region", { name: "Seu plano do ChatGPT" });
-      await signIn(dialog, "Entrar no ChatGPT");
+      await signIn(dialog, "Entrar com ChatGPT");
       expect([...panel.querySelectorAll(".agp-addacct__step > i")].map((i) => i.textContent)).toEqual(["1", "2"]);
     } finally {
       (LOGIN_PER_AGENT as { codex: boolean }).codex = was;

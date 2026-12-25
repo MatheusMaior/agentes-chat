@@ -406,6 +406,7 @@ describe("'+ Screen'", () => {
     id,
     platform: "android",
     phoneKind: "emulator",
+    description: "",
     name,
     model: "Pixel",
     osVersion: "15",
@@ -478,7 +479,7 @@ describe("'+ Screen'", () => {
     expect(item?.textContent).toContain(t("codeSessions.overview.inSession"));
   });
 
-  test("with no phone to use, it says so and leads to where phones are connected", async () => {
+  test("with no phone to use, it says so and connects one right there", async () => {
     const { router, t } = await mount({
       prepare: (api) => {
         api.devices.list = async () => devicesWith([]);
@@ -490,6 +491,7 @@ describe("'+ Screen'", () => {
       async () => void fireEvent.click(menu.getByRole("menuitem", { name: t("codeSessions.overview.connectPhone") })),
     );
     await settle(4);
-    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/devices`);
+    expect(router.state.location.pathname).not.toContain("/settings/");
+    expect(within(document.body).getByRole("dialog", { name: t("devices.connect") })).toBeTruthy();
   });
 });

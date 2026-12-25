@@ -4,6 +4,7 @@ import {
   EMBEDDING_CATALOG,
   EMBEDDING_DIMENSIONS,
   embeddingCostNanoUsd,
+  embeddingFallbackRefusal,
   ProviderError,
   usdToNanoUsd,
 } from "../src";
@@ -99,6 +100,32 @@ describe("OpenAI-compatible embeddings (ADR 0167)", () => {
     expect(refused).toBeInstanceOf(ProviderError);
     expect((refused as ProviderError).retryable).toBe(false);
     expect((refused as ProviderError).message).toContain("4096");
+  });
+
+  test("a second server is asked by its own name for the model, and its vectors are the model's", async () => {
+    const { fetch, sent } = server();
+    const servedAs = "@cf/qwen/qwen3-embedding-0.6b";
+    const second = createOpenAIEmbeddings({ url: "https://second.example.com/v1", servedAs, fetch });
+    const result = await second.embed(["oi"], { apiKey: "k", inputType: "query" });
+    expect(sent[0]?.body).toEqual({ model: servedAs, input: [`${QUERY_PROMPT}oi`] });
+    expect([result.model, second.model, second.servedAs]).toEqual([QWEN, QWEN, servedAs]);
+    // Another size is another model: refused, not padded.
+    const short = createOpenAIEmbeddings({ url: "https://second.example.com/v1", servedAs, fetch: server(768).fetch });
+    const refused = await short.embed(["oi"], { apiKey: "k", inputType: "query" }).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(ProviderError);
+    expect([(refused as ProviderError).retryable, (refused as ProviderError).message.includes("768")]).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  test("only the same model, of a known size, may answer for the first server", () => {
+    expect(embeddingFallbackRefusal(undefined, "@cf/qwen/qwen3-embedding-0.6b")).toBeNull();
+    expect(embeddingFallbackRefusal("BAAI/bge-m3", "@cf/baai/bge-m3")).toBeNull();
+    expect(embeddingFallbackRefusal(QWEN)).toBeNull();
+    expect(embeddingFallbackRefusal(QWEN, "Qwen/Qwen3-Embedding-8B")).toContain("not the same model");
+    expect(embeddingFallbackRefusal(undefined, "@cf/baai/bge-m3")).toContain("not the same model");
+    expect(embeddingFallbackRefusal("nomic-embed-text")).toContain("size");
   });
 
   test("many texts go 16 to a request, in order, with their tokens added up", async () => {

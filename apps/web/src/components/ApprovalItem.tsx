@@ -12,6 +12,7 @@ import {
 } from "@agenteschat/client/lib/approval-kind";
 import {
   alwaysRoutineName,
+  approvalAnswersTo,
   approvalTitle,
   approveAlwaysHint,
   approveAlwaysLabel,
@@ -21,14 +22,15 @@ import {
 } from "@agenteschat/client/lib/approval-words";
 import { formatTime, nextLabel, whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { Button, cx, Icon, MenuItem, MoreMenu } from "@agenteschat/ui";
+import { Button, cx, Icon, MenuItem, MenuSeparator, MoreMenu } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { useContext, useRef } from "react";
+import { type ReactNode, useContext, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useWhenAsksChoice } from "@/components/ApprovalsLevelDialog";
 import { OpenDetailsContext } from "@/components/details-link";
 import { prepareBurst } from "@/components/Sky";
+import { softBreaks } from "@/lib/soft-breaks";
 import { useToast } from "@/lib/toast";
 import { useOpenAgentPanel } from "./agent-panel-context";
 import { useOrg } from "./org-context";
@@ -147,12 +149,15 @@ export function ApprovalMore({
   also = [],
   always = true,
   when = true,
+  children,
 }: {
   approval: Approval;
   agent: Agent | undefined;
   also?: string[];
   always?: boolean;
   when?: boolean;
+  /** More entries after its own, in groups of theirs: the inbox's open item has one ⋯ for the request and the item. */
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const choice = useWhenAsksChoice(approval, agent);
@@ -162,13 +167,18 @@ export function ApprovalMore({
   const offered = decides && approveAlwaysOffered(approval);
   const why = decides && !offered ? approveAlwaysOffWhy(t, approval, forGood.name) : null;
   const changes = when && choice.shown;
-  if (!offered && !why && !changes) return null;
+  if (!offered && !why && !changes && !children) return null;
   return (
     <span ref={spot} className="ap-more">
-      <MoreMenu disabled={forGood.busy || choice.saving} loading={forGood.loading}>
+      <MoreMenu
+        disabled={forGood.busy || choice.saving}
+        loading={forGood.loading}
+        // First on a card's row of buttons, last on the inbox's header: the menu opens over what it is about.
+        align={children ? "end" : "start"}
+      >
         {(offered || why) && (
           <MenuItem
-            icon="check"
+            icon={offered ? "check" : "lock"}
             disabled={!offered}
             description={why ?? approveAlwaysHint(t, approval, forGood.name)}
             onSelect={() => forGood.run(approval, also, spot.current)}
@@ -181,6 +191,8 @@ export function ApprovalMore({
             {t("approvalsLevel.change")}
           </MenuItem>
         )}
+        {children && (offered || why || changes) && <MenuSeparator />}
+        {children}
       </MoreMenu>
       {changes && choice.dialog}
     </span>
@@ -192,17 +204,27 @@ export function ApprovalMore({
  * "Aprovar sempre: <request>" for each kind offered there, approving the card's requests of that kind and the agent's
  * next ones (the other kinds keep waiting); faint with why when none is; and "Mudar quando perguntar".
  */
-export function ApprovalGroupMore({ items, agent }: { items: Approval[]; agent: Agent | undefined }) {
+export function ApprovalGroupMore({
+  items,
+  agent,
+  children,
+}: {
+  items: Approval[];
+  agent: Agent | undefined;
+  /** As `ApprovalMore`'s. */
+  children?: ReactNode;
+}) {
   const { t } = useTranslation();
   const { kinds, faint } = approveAlwaysKinds(items);
   const choice = useWhenAsksChoice(kinds[0]?.approval ?? faint ?? items[0], agent);
   const forGood = useApproveAlways(agent);
   const spot = useRef<HTMLSpanElement>(null);
   const why = faint ? approveAlwaysOffWhy(t, faint, forGood.name) : null;
-  if (kinds.length === 0 && !why && !choice.shown) return null;
+  const own = kinds.length > 0 || Boolean(why) || choice.shown;
+  if (!own && !children) return null;
   return (
     <span ref={spot} className="ap-more">
-      <MoreMenu disabled={forGood.busy || choice.saving} loading={forGood.loading}>
+      <MoreMenu disabled={forGood.busy || choice.saving} loading={forGood.loading} align={children ? "end" : "start"}>
         {kinds.map(({ approval, also }) => (
           <MenuItem
             key={approval.id}
@@ -214,7 +236,7 @@ export function ApprovalGroupMore({ items, agent }: { items: Approval[]; agent: 
           </MenuItem>
         ))}
         {faint && why && (
-          <MenuItem icon="check" disabled description={why}>
+          <MenuItem icon="lock" disabled description={why}>
             {approveAlwaysLabel(t, faint)}
           </MenuItem>
         )}
@@ -223,17 +245,30 @@ export function ApprovalGroupMore({ items, agent }: { items: Approval[]; agent: 
             {t("approvalsLevel.change")}
           </MenuItem>
         )}
+        {children && own && <MenuSeparator />}
+        {children}
       </MoreMenu>
       {choice.shown && choice.dialog}
     </span>
   );
 }
 
-/** A request for an action prepared ahead: that approving covers a later run, and when (its card, its details). */
+/**
+ * What a yes covers besides the action, on its card and in its details: the later run of one prepared ahead, and when,
+ * or the answer to someone outside that what it finds can go into.
+ */
 export function AheadLine({ approval, className }: { approval: Approval; className: string }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const zone = useRoutineZone(org.id, approval.routineId);
+  const answers = approvalAnswersTo(t, approval);
+  if (answers)
+    return (
+      <p className={cx(className, "ac-iconline")}>
+        <Icon name="external" size={16} />
+        <span>{softBreaks(answers, "@.")}</span>
+      </p>
+    );
   if (aheadPhase(approval) !== "asking" || !approval.runAt) return null;
   return (
     <p className={cx(className, "ac-iconline")}>

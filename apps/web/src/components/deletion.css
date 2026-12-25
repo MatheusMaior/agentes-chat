@@ -3,42 +3,6 @@
 .settings-danger .ac-card__key {
   color: var(--danger);
 }
-/* Sua conta's last card: deleting the account, one fold. Closed, its title with the kit's chevron at the end and its
-   line under the title; open, what it does and its button, from the row's edge. Workspace › General's fold holds
-   resetting and deleting the workspace, each a section. */
-.danger-row > .ac-disclosure__summary {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  color: var(--ink);
-  font-size: inherit;
-  font-weight: inherit;
-}
-.danger-row__head {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-.danger-row__text {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: 18px;
-}
-.danger-row > .ac-disclosure__body {
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-4) 0 0;
-  font-size: var(--text-sm);
-}
-.danger-row > .ac-disclosure__body > .deletion-lines {
-  align-self: stretch;
-}
-@media (max-width: 640px) {
-  .danger-row > .ac-disclosure__body > .ac-btn {
-    align-self: stretch;
-  }
-}
 /* Deleting a workspace or an account: what goes as lines with their icons, the export and the proof under them. */
 .deletion-lines {
   display: flex;

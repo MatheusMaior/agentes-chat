@@ -21,24 +21,14 @@ import {
   effortWithModel,
 } from "@agenteschat/client/lib/brain-advanced";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { planMeterText } from "@agenteschat/client/lib/plan-usage";
 import { planModelById } from "@agenteschat/client/lib/plans";
 import { AUTO, isAuto, keySource, providerLabel } from "@agenteschat/client/lib/providers";
-import {
-  cx,
-  Field,
-  Icon,
-  matchesWords,
-  ProviderLogo,
-  planLine,
-  SearchSelect,
-  Select,
-  type SelectOption,
-} from "@agenteschat/ui";
+import { cx, Field, Icon, matchesWords, ProviderLogo, SearchSelect, Select, type SelectOption } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useToast } from "@/lib/toast";
+import { PlanRoom } from "./PlanRoom";
 import "./ai-choice.css";
 
 /*
@@ -104,29 +94,7 @@ function rowMeta(t: TFunction, row: AiChoiceRow, withOwner: boolean): string {
 function RowEnd({ row }: { row: AiChoiceRow }) {
   const { t } = useTranslation();
   if (!row.usable) return <span className="aa-room">{reasonText(t, row)}</span>;
-  return <Room usage={row.account?.usage} />;
-}
-
-/** A plan's room: the window closest to its limit, as a short bar and its percent; at the limit, until when. */
-function Room({ usage }: { usage: PlanUsage | null | undefined }) {
-  const { t, i18n } = useTranslation();
-  const line = usage ? planLine(usage, planMeterText(t, i18n.language)) : null;
-  if (!line) return null;
-  if (line.state === "limited")
-    return (
-      <span className="aa-room" data-level="limited">
-        {line.alert}
-      </span>
-    );
-  if (!line.top) return null;
-  return (
-    <span className="aa-room" data-level={line.level} title={line.title}>
-      <span className="aa-room__bar" aria-hidden="true">
-        <i style={{ width: `${Math.max(line.top.used, 4)}%` }} />
-      </span>
-      {`${line.top.used}%`}
-    </span>
-  );
+  return <PlanRoom usage={row.account?.usage} />;
 }
 
 /** The closed field: the mark, the name, then its plan muted, the room at the end; one line. */
@@ -217,7 +185,7 @@ function ExtraOption({ extra }: { extra: AiChoiceExtra }) {
         )}
       </span>
       <span className="aa-row__end">
-        {extra.off ? <span className="aa-room">{extra.off}</span> : <Room usage={extra.usage} />}
+        {extra.off ? <span className="aa-room">{extra.off}</span> : <PlanRoom usage={extra.usage} />}
         <span className="ac-tz__check" aria-hidden="true" />
       </span>
     </>
@@ -355,6 +323,7 @@ export function AiChoiceFields({
   onManage,
   onAgain,
   extra = [],
+  accountNote,
   open = false,
   disabled = false,
   className,
@@ -376,6 +345,8 @@ export function AiChoiceFields({
   onAgain?: (row: AiChoiceRow) => void;
   /** Ways to think the accounts don't list, each in its group (`AiChoiceExtra`). */
   extra?: readonly AiChoiceExtra[];
+  /** Under Conta: what stops the account in use, with its way out. */
+  accountNote?: ReactNode;
   /** The Conta list opens shown (a link that leads to the choice). */
   open?: boolean;
   disabled?: boolean;
@@ -536,6 +507,7 @@ export function AiChoiceFields({
           />
         </Field>
       )}
+      {accountNote}
       {(showModel || showEffort) && (
         <div className={cx("aa-pair", !(showModel && showEffort) && "aa-pair--one")}>
           {showModel && (

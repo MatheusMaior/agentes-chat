@@ -39,6 +39,17 @@ export const LIMITS = { title: 120, description: 300, website: 2048, username: 2
 
 export const KIND_ICON: Record<VaultItemKind, IconName> = { login: "globe", key: "key", contact: "person" };
 
+/**
+ * Whether an item's words take three lines or more beside who may use it, which goes under them then: "some" in a list
+ * under 800px, "all" in any.
+ */
+export function longWords(item: VaultItem): "some" | "all" | undefined {
+  const where = item.kind === "login" ? [hostOf(item.website), item.username] : [item.keyName, item.description];
+  const line = where.filter(Boolean).join(" · ").length;
+  if (item.title.length > 68 || line > 79) return "all";
+  return item.title.length > 44 || line > 54 ? "some" : undefined;
+}
+
 /** The access a new item starts with: a personal one for any agent its owner asks, a team one seen by everyone. */
 export function defaultAccess(scope: VaultScope, agentIds: string[] = []): VaultAccess {
   return scope === "personal"

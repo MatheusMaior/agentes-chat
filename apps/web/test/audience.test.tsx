@@ -13,7 +13,17 @@ import {
 } from "@agenteschat/client/lib/audience";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createI18n } from "@/i18n";
-import { ADA_ID, ADMIN_ROLE_ID, createFakeApi, ENG_ID, ORG_ID, seedDm, seedRoles, seedState } from "./fake-api";
+import {
+  ADA_ID,
+  ADMIN_ROLE_ID,
+  ATLAS_ID,
+  createFakeApi,
+  ENG_ID,
+  ORG_ID,
+  seedDm,
+  seedRoles,
+  seedState,
+} from "./fake-api";
 import { hintOf, shownText } from "./hint";
 import { proceed, startAs } from "./new-agent-flow";
 import { renderApp, screen, settle } from "./render";
@@ -191,6 +201,36 @@ describe("Quem pode falar com a Ada", () => {
     await click(within(note).getByRole("button", { name: "Ir para #eng" }));
     await settle(4);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
+  });
+
+  test("kept from every agent by my roles or by the channel: my message still says why once it is read again", async () => {
+    const asked = (permissions: string[], callAgents: boolean) => {
+      const state = seedState();
+      const org = state.me?.organizations[0];
+      if (org) Object.assign(org, { role: "member", permissions });
+      const channel = state.channels.find((c) => c.id === ENG_ID);
+      if (channel) channel.can = { post: true, callAgents, manage: false };
+      state.messages.push({
+        id: "m-refused",
+        channelId: ENG_ID,
+        threadId: null,
+        author: { type: "person", id: "u-walter" },
+        body: "@ada @atlas podem revisar?",
+        mentionedAgentIds: [ADA_ID, ATLAS_ID],
+        agentRunId: null,
+        meta: {},
+        receipts: { seenBy: [], pickedBy: [], handled: [], blocked: [ADA_ID, ATLAS_ID] },
+        createdAt: new Date().toISOString(),
+      });
+      return state;
+    };
+    const said = () => document.querySelector('[data-message-id="m-refused"]')?.textContent ?? "";
+    await go(`c/${ENG_ID}`, asked(["read", "post"], true));
+    expect(said().split("Seus cargos não incluem").length).toBe(2);
+    cleanup();
+    await go(`c/${ENG_ID}`, asked(["read", "post", "talk_to_agents"], false));
+    expect(said().split("Você não pode chamar agentes neste canal").length).toBe(2);
+    expect(within(document.body).queryByRole("button", { name: "Pedir para falar" })).toBeNull();
   });
 
   test("Criar agente: everyone by default, sent with the new agent", async () => {

@@ -24,7 +24,11 @@ const item = (over: Partial<SecretRequestItem> & Pick<SecretRequestItem, "name" 
 });
 
 /** An agent's request for several logins and keys, in #eng, asked of `requestedForUserId`. */
-async function withItems(requestedForUserId: string, saved: SecretRequestSaved[] = []) {
+async function withItems(
+  requestedForUserId: string,
+  saved: SecretRequestSaved[] = [],
+  over: Partial<SecretRequest> = {},
+) {
   const state = seedState();
   const secretRequest: SecretRequest = {
     id: "00000000-0000-4000-8000-0000000000e2",
@@ -50,6 +54,7 @@ async function withItems(requestedForUserId: string, saved: SecretRequestSaved[]
       item({ name: "CLOUDY_APP_KEY", kind: "key", help: "https://cloudy.example/createApp" }),
       item({ name: "CLOUDY_APP_SECRET", kind: "key" }),
     ],
+    ...over,
   };
   state.messages.push({
     id: "msg-items",
@@ -164,6 +169,14 @@ describe("a request for several logins and keys", () => {
     // The next step has nothing saved: its field, and no offer.
     expect(heading()).toContain("2 de 3");
     expect(card().textContent).not.toContain("Já está no Cofre");
+  });
+
+  test("out of time: Ask again, until a newer request takes its place", async () => {
+    await withItems("u-walter", [], { status: "expired" });
+    expect(within(card()).getByRole("button", { name: "Pedir de novo" })).not.toBeNull();
+    cleanup();
+    await withItems("u-walter", [], { status: "expired", supersededBy: "00000000-0000-4000-8000-0000000000e3" });
+    expect(within(card()).queryByRole("button", { name: "Pedir de novo" })).toBeNull();
   });
 
   test("someone else sees who was asked, and no field", async () => {

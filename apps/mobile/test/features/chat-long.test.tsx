@@ -3,7 +3,7 @@ import type { Message, MissionReview, Proposal } from "@agenteschat/client";
 import { LONG_MESSAGE, shownWhole } from "@agenteschat/client/lib/message-length";
 import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
 import { withChatPrefs } from "../../../web/test/fake-api";
-import { above, live, message, openChat, pass, roomOf, settleAt } from "../chat";
+import { above, layOut, live, message, openChat, pansOf, pass, roomOf, settleAt } from "../chat";
 import { chatList, given, styleOf } from "../native";
 import {
   ADA_ID,
@@ -22,6 +22,7 @@ import {
 import { approval } from "./fixtures";
 
 const { SpecBlock } = await import("../../src/features/blocks/SpecBlock");
+const { HoldMenu } = await import("../../src/features/chat/hold/HoldMenu");
 const { INLINE_HEIGHT } = await import("../../src/features/blocks/logic");
 const { forgetKeptSizes } = await import("../../src/features/chat/kept-sizes");
 
@@ -256,6 +257,23 @@ describe("what a press opens in the last message", () => {
     expect([words().includes("Two plans"), follows()]).toEqual([true, false]);
   });
 
+  /** Holds the message with these words and picks from the last part of its menu. */
+  const pick = async (text: string, action: string) => {
+    await act(async () =>
+      pansOf(said(text))
+        .find((pan) => pan.activateAfterLongPress)
+        ?.onActivate({ absoluteX: 0, absoluteY: 0 }),
+    );
+    await pass();
+    const menu = [...above(toPress("Close"))].find((el) => given.get(el)?.onLayout) as Element;
+    await act(async () => layOut(menu, { width: 390, height: 844 }));
+    await pass();
+    for (const row of ["More", action]) {
+      await press(row);
+      await pass();
+    }
+  };
+
   test("a routine's report opens so too, and the list follows its end again once it is closed there", async () => {
     const state = seedState();
     const report = message({
@@ -264,13 +282,33 @@ describe("what a press opens in the last message", () => {
       meta: { notice: { kind: "routine_handoff", text: "three errors, one by one", refs: { routineName: "Errors" } } },
     });
     const routine = { id: "rt-1", name: "Errors", noticeId: report.id };
-    state.messages = [report, message({ author: { type: "agent", id: ADA_ID }, meta: { routine } })];
-    await openChat({ state });
-    await press(/the report/);
+    state.messages = [
+      report,
+      message({ body: "Three to look at.", author: { type: "agent", id: ADA_ID }, meta: { routine } }),
+    ];
+    await openChat({ state, over: <HoldMenu /> });
+    await pick("Three to look at.", "See the report");
     expect([words().includes("three errors, one by one"), follows()]).toEqual([true, false]);
-    await press(/report/);
+    await press("Hide the report");
     await pass();
     expect(follows()).toBe(true);
+  });
+
+  test("so does what a routine said earlier in the day, opened in its line", async () => {
+    const state = seedState();
+    const routine = { id: "rt-1", name: "Errors" };
+    state.messages = ["Two errors.", "None left."].map((title) =>
+      message({
+        body: `**${title}** What was found, one by one, in ${title.length} lines.`,
+        author: { type: "agent", id: ADA_ID },
+        editedAt: null,
+        meta: { routine },
+      }),
+    );
+    await openChat({ state });
+    expect(follows()).toBe(true);
+    await press(/Two errors/);
+    expect([words().includes("in 11 lines"), follows()]).toEqual([true, false]);
   });
 
   const at = "2026-01-05T12:00:00.000Z";

@@ -62,19 +62,20 @@ export const DESKTOP_CLOSE = {
 /**
  * What a viewer socket's close means for the panel; `reason` is the server's (4502: the computer's error code).
  * `preview`: a browser card's view (ADR 0058 §7), which never waits on the screen by itself: only a dropped socket
- * opens it again, anything else puts the card back on its browser's frames. `full`: busy because as many people watch
- * as the screen takes (`too_many_streams`), not for too many opens in a minute or a card giving its room.
+ * opens it again, anything else puts the card back on its browser's frames. `tile`: a call's, with nothing else to
+ * show, which waits for a place. `full`: busy because as many people watch as the screen takes (`too_many_streams`),
+ * not for too many opens in a minute or a card giving its room.
  */
 export function desktopCloseState(
   code: number,
   reason = "",
-  o: { preview?: boolean } = {},
+  o: { preview?: boolean; tile?: boolean } = {},
 ): { state: DesktopViewState; retry: DesktopRetry; full?: true } {
   const next = closeState(code, reason);
   if (!o.preview) return next;
   // The screen isn't running, and a card never starts it.
   if (code === DESKTOP_CLOSE.refused && reason === "desktop_off") return { state: "ended", retry: "never" };
-  return next.state === "connecting" ? next : { ...next, retry: "never" };
+  return next.state === "connecting" || (o.tile && next.state === "busy") ? next : { ...next, retry: "never" };
 }
 
 function closeState(code: number, reason: string): { state: DesktopViewState; retry: DesktopRetry; full?: true } {
@@ -297,6 +298,26 @@ export const useDesktopStatus = (
     refetchInterval: options.poll ?? false,
   });
 };
+
+/**
+ * Whether this person may open the agent's computer, as its screen's state says: not one they only see on the agent's
+ * tile in a call (`viaCall`).
+ */
+export const opensComputer = (status: Pick<ReturnType<typeof useDesktopStatus>, "isSuccess" | "data">) =>
+  status.isSuccess && status.data?.viaCall !== true;
+
+/** The other half: they may not (a 403), or see it only through a call. False while it isn't known. */
+export const refusesComputer = (status: Pick<ReturnType<typeof useDesktopStatus>, "error" | "data">) =>
+  (status.error instanceof ApiError && status.error.status === 403) || status.data?.viaCall === true;
+
+/**
+ * The screen as every view but a call's tile has it: one this person sees only there (`browser_only`, though it can
+ * show) can't be shown, and they keep the agent's browser.
+ */
+export const desktopOffCall = (status: DesktopStatus | undefined): DesktopStatus | null =>
+  status?.reason === "browser_only"
+    ? { ...status, available: false, running: false, controllerUserId: null, controlShared: false }
+    : (status ?? null);
 
 /**
  * What the agent keeps running on its computer (ADR 0176), for whoever may watch it (403 otherwise); a `machine.holds`

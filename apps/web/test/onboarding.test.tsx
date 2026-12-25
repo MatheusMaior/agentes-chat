@@ -543,7 +543,7 @@ describe("the work its first agent does (ADR 0264)", () => {
       plates.map(
         (p) => p.querySelector(".ac-brand")?.getAttribute("data-mark") ?? p.querySelector("img")?.getAttribute("src"),
       ),
-    ).toEqual(["openai", "gemini", "claude", CARD_MARK["grok-bot"].icon, CARD_MARK.openbotrun.icon]);
+    ).toEqual(["claude", "openai", "gemini", CARD_MARK["grok-bot"].icon, CARD_MARK.openbotrun.icon]);
     // The marks on a line of their own, over the words; then the sign-in's "or" before the works.
     expect(ask.firstElementChild?.matches(".onb-start__marks")).toBe(true);
     const or = ask.nextElementSibling as HTMLElement;
@@ -635,9 +635,9 @@ describe("the work its first agent does (ADR 0264)", () => {
     // The assistants people use most, by their own names alone (the button that opened the dialog said what they do);
     // every other one is "Another AI", the names it stands for under it.
     expect(rows("A sua IA")).toEqual([
+      { title: "Claude", line: undefined },
       { title: "ChatGPT", line: undefined },
       { title: "Gemini", line: undefined },
-      { title: "Claude", line: undefined },
       { title: "Outra IA", line: "Grok, Perplexity, Cursor e mais" },
     ]);
     // The agent apps by the import's own names, each led by its mark; every other one is "Another app".
@@ -665,7 +665,7 @@ describe("the work its first agent does (ADR 0264)", () => {
     expect(pressed()).toBe("Gemini");
     // Its row: the most used first, one per maker (a maker's coding tool would ask the same AI again).
     const row = [...dialog.querySelectorAll(".onb-ask__ai")].map((b) => b.textContent);
-    expect(row.slice(0, 7)).toEqual(["ChatGPT", "Gemini", "Claude", "Grok", "Perplexity", "GitHub Copilot", "Cursor"]);
+    expect(row.slice(0, 7)).toEqual(["Claude", "ChatGPT", "Gemini", "Grok", "Perplexity", "GitHub Copilot", "Cursor"]);
     for (const twin of ["Claude Code", "Codex", "Gemini CLI", "Copilot CLI"]) expect(row).not.toContain(twin);
     expect(dialog.textContent).toContain("Cole este pedido numa conversa nova");
     await click(within(dialog).getByRole("button", { name: "Voltar" }), 6);
@@ -1476,24 +1476,24 @@ describe("back from Checkout: the AI the person already pays for", () => {
       "ChatGPT",
       "Outro plano",
       "Chave de API",
-      "Começar grátis",
+      "Começar grátis com o OpenCode",
     ]);
-    // What waits without an AI is said by Connect later's question, not under the choices too.
-    expect(footNote() ?? "").toBe("");
-    expect(footActs()).toEqual(["Conectar depois"]);
+    // What waits without an AI is said by Not now's question, not under the choices too.
+    expect(footNote()).toBe("Agora não");
+    expect(footActs()).toEqual([]);
   });
 
-  test("Connect later asks first; Connect now stays; Continue without an AI goes on to the photo", async () => {
+  test("Not now asks first; Connect now stays; Continue without an AI goes on to the photo", async () => {
     const { state } = await paidReturn({ lifted: true });
     expect(heading()).toBe(AI);
-    await click(button("Conectar depois"), 6);
+    await click(button("Agora não"), 6);
     const ask = screen().getByRole("dialog", { name: "Continuar sem uma IA?" });
     expect(ask.textContent).toContain("Sem uma IA, a Iara não responde nem faz a primeira entrega.");
     await click(within(ask).getByRole("button", { name: "Conectar agora" }), 6);
     expect(screen().queryByRole("dialog")).toBeNull();
     expect(heading()).toBe(AI);
     expect(calls(state, "orgs.saveOnboarding")).toEqual([]);
-    await click(button("Conectar depois"), 6);
+    await click(button("Agora não"), 6);
     await click(within(screen().getByRole("dialog")).getByRole("button", { name: "Continuar sem IA" }), 16);
     expect(calls(state, "orgs.saveOnboarding").map((c) => c.args)).toEqual([[ORG_ID, { step: "ai" }]]);
     expect(heading()).toBe(TEAM_PHOTO);
@@ -1501,13 +1501,13 @@ describe("back from Checkout: the AI the person already pays for", () => {
 });
 
 describe("the AI step, shown once even where the agents already think", () => {
-  test("a server's own AI: Continue in place of Connect later, no note; kept as answered, then the photo", async () => {
+  test("a server's own AI: Continue in place of Not now, no note; kept as answered, then the photo", async () => {
     const state = settingUp({ step: "agents", area: "support" });
     await open(state, "/onboarding", 18);
     expect(heading()).toBe(AI);
     expect(footActs()).toEqual([expect.stringMatching(/^Continuar/)]);
     expect(box().textContent).not.toContain("Sem uma IA, os agentes não respondem.");
-    expect(screen().queryByRole("button", { name: "Conectar depois" })).toBeNull();
+    expect(screen().queryByRole("button", { name: "Agora não" })).toBeNull();
     // Nothing is kept while it shows.
     expect(calls(state, "orgs.saveOnboarding")).toEqual([]);
     await click(button(/^Continuar/), 16);
@@ -1531,7 +1531,7 @@ describe("Jev's key, for the server's owner with none (ADR 0073 §10)", () => {
     return state;
   };
 
-  test("after the AI, its own step: the team with Jev's mark, why, its steps; Do it later goes on with no key", async () => {
+  test("after the AI, its own step: the team with Jev's mark, why, its steps; Not now goes on with no key", async () => {
     const state = await atAi({ ...noKey });
     expect(heading()).toBe(JEV);
     expect(lead()).toBe(
@@ -1543,13 +1543,13 @@ describe("Jev's key, for the server's owner with none (ADR 0073 §10)", () => {
     expect(box().querySelector(".onbx__help")?.textContent).toBe(
       "Sem ele os agentes continuam trabalhando, e você chama cada um com @. Prefiro o OpenRouter",
     );
-    expect(footNote()).toBe("Fazer depois");
+    expect(footNote()).toBe("Agora não");
     expect(footActs()).toEqual([expect.stringMatching(/^Ligar o Jev/)]);
     // Nothing to turn on yet: no key typed.
     expect((button(/^Ligar o Jev/) as HTMLButtonElement).disabled).toBe(true);
     // Nothing is kept while it shows: the AI step is answered once Jev's is.
     expect(calls(state, "orgs.saveOnboarding")).toEqual([]);
-    await click(button("Fazer depois"), 16);
+    await click(button("Agora não"), 16);
     expect(calls(state, "system.saveJev")).toEqual([]);
     expect(calls(state, "orgs.saveOnboarding").map((c) => c.args)).toEqual([[ORG_ID, { step: "ai" }]]);
     expect(heading()).toBe(TEAM_PHOTO);
@@ -1930,7 +1930,7 @@ describe("the worst case, measured by CI's geometry in German and Russian too", 
     await refocus();
     expect(heading()).toBe(AI);
     await languages(r.services);
-    await click(button("Conectar depois"), 6);
+    await click(button("Agora não"), 6);
     await click(within(screen().getByRole("dialog")).getByRole("button", { name: "Continuar sem IA" }), 16);
     expect(heading()).toBe(`Boas-vindas ao time da ${LONG}`);
     await languages(r.services);

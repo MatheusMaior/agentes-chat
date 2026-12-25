@@ -85,14 +85,18 @@ credential, its own name on its messages, and the permissions an admin gave it, 
   scheme: `GET /channels`, `POST /messages` (`channel_id`, `text` up to 8,000 characters, `thread_id`, `sender`,
   `idempotency_key`: the same key from the same app in the same channel within a day returns the message it posted),
   `GET /messages?after=<id>&channel_id=&limit=` (oldest first, after a message id, UUIDv7 order; each agent reply
-  carries `in_reply_to`, its run's trigger; notices, confidential threads and deleted messages never show).
+  carries `in_reply_to`, its run's trigger; notices, confidential threads, deleted messages and what is for the
+  team only, below, never show).
 - **`/mcp`** with the same token: three tools, `list_channels`, `post_message`, `read_messages`, never a person's;
   text others wrote comes back fenced as `untrusted_text`.
 - **Limits**, per app: 120 calls a minute and 1,000 per 10 minutes, 30 posts a minute and 200 per 10 minutes (no
   day window since 2026-12-21, ADR 0119 addendum); a token that names no app, 30 a minute per address. Past them: 429 with `Retry-After` (`-32013` on `/mcp`). A paused, suspended or
   deleting workspace refuses every call.
 - **Webhook**: an agent's message where the app reads queues `integration_app.deliver` in the message's own insert
-  (transactional outbox), never for a notice, a confidential thread or an empty body. The delivery is a `POST` of
+  (transactional outbox), never for a notice, a confidential thread or an empty body. Nor for what is for the team
+  only: a card that asks someone there for an approval, a secret or an action, or that waits for a computer or phone,
+  and what an app's run says as it pauses to wait for the team or a device, unless it leads to a question
+  (`meta.pauseLead`). The delivery is a `POST` of
   `{ type: "message.created", app_id, message }` signed with Standard Webhooks (`webhook-id`, `webhook-timestamp`,
   `webhook-signature: v1,<base64 HMAC-SHA256>`), through `outboundFetch` (the address checked and pinned at connect
   time, no redirects, 10 s). A 2xx is done; a network failure, 408, 429 or 5xx is tried again by the outbox (8 tries);

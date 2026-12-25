@@ -20,7 +20,6 @@ import {
 import {
   Alert,
   Button,
-  Checkbox,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -29,7 +28,6 @@ import {
   type IconName,
   Locked,
   OptionList,
-  RoleMark,
   SearchField,
 } from "@agenteschat/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -39,6 +37,7 @@ import { AudiencePeoplePicker, audienceValid } from "@/components/AgentAudience"
 import { useOrg } from "@/components/org-context";
 import { useWidenAsk } from "@/components/ReachLines";
 import { Names } from "./parts";
+import { RoleChecklist } from "./RoleChecklist";
 
 const isAdmin = (r: OrgRole) => !isEveryone(r) && r.permissions.includes("administrator");
 
@@ -54,7 +53,7 @@ function useOpening<T>(value: T | null) {
 
 /**
  * The cargos to tick in a "Quem…" dialog: a mark, the name and how many hold it. An Administrador cargo is ticked and
- * can't change (it may everything), one above the viewer shows as it is. A search past 8, the list scrolling at 320.
+ * can't change (it may everything), one above the viewer shows as it is. A search past 8.
  */
 function RoleTicks({
   roles,
@@ -87,27 +86,8 @@ function RoleTicks({
           clearLabel={t("filters.clearSearch")}
         />
       )}
-      <div className="roles-ticks__list">
-        {shown.map((r) => {
-          const id = `${idPrefix}-${r.id}`;
-          const f = fixed(r);
-          return (
-            <label key={r.id} htmlFor={id} className="scope-row roles-tick" data-off={f ? "" : undefined}>
-              <Checkbox
-                id={id}
-                checked={f ? f.on : ticked.has(r.id)}
-                disabled={f !== null}
-                onCheckedChange={(on) => onToggle(r.id, on)}
-              />
-              <RoleMark color={r.color} icon={r.icon} size={26} />
-              <span className="scope-row__text">
-                <span>{r.name}</span>
-                <span className="small muted">{t("rolesPage.people", { count: r.people })}</span>
-              </span>
-              {f?.note && <span className="roles-tick__note">{f.note}</span>}
-            </label>
-          );
-        })}
+      <div>
+        <RoleChecklist roles={shown} picked={ticked} onToggle={onToggle} idPrefix={idPrefix} fixed={fixed} />
         {shown.length === 0 && <p className="small muted">{t("common.noMatch", { q: query.trim() })}</p>}
       </div>
     </div>

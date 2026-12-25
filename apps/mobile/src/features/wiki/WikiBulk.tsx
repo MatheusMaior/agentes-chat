@@ -1,5 +1,6 @@
 import { useWikiBulk, useWikiTrash, type WikiBulkTarget } from "@agenteschat/client";
-import { relativeTime } from "@agenteschat/client/lib/format";
+import { purgeAtOf } from "@agenteschat/client/lib/drive";
+import { formatShortDate, relativeTime } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -184,7 +185,8 @@ export function WikiTrashScreen() {
       ) : null}
       {pages.length > 0 ? (
         <Locked when={busy}>
-          {/* The wiki's own rows (its tile, the title, where it was and when it went), chosen as the wiki's are. */}
+          {/* The wiki's own rows (its tile, the title, where it was, when it went and the day it goes for good), chosen as
+              the wiki's are. */}
           {pages.map((p, i) => {
             const on = picked.has(p.id);
             return (
@@ -196,10 +198,12 @@ export function WikiTrashScreen() {
                 sub={[
                   p.folder || t("wiki.root"),
                   p.deletedAt ? t("wiki.trash.deletedWhen", { when: relativeTime(t, i18n.language, p.deletedAt) }) : "",
+                  p.deletedAt
+                    ? t("drive.goneOn", { date: formatShortDate(i18n.language, purgeAtOf(p.deletedAt)) })
+                    : "",
                 ]
                   .filter(Boolean)
                   .join(" · ")}
-                subLines={1}
                 {...(writes
                   ? {
                       trailing: <Icon name={on ? "checkc" : "circle"} size={22} color={on ? c.ink : c.faint} />,
@@ -212,7 +216,7 @@ export function WikiTrashScreen() {
           })}
           {writes ? (
             <View style={styles.empty}>
-              <Button variant="secondary" size="sm" label={t("wiki.trash.empty")} onPress={() => purge()} />
+              <Button variant="secondary" size="sm" centered label={t("wiki.trash.empty")} onPress={() => purge()} />
             </View>
           ) : null}
         </Locked>

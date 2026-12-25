@@ -1,19 +1,38 @@
 import { describe, expect, test } from "bun:test";
+import { BITS, flightAt, RISE } from "../../src/features/chat/hold/flight";
 import {
   albumActionsOf,
   albumWordOf,
+  atRest,
+  barCutAt,
+  barFadeAt,
   HOLD_DEAD,
+  HOLD_DELAY,
   HOLD_FEWEST,
   HOLD_FIRST,
+  HOLD_GROUND,
+  HOLD_VEIL,
+  type HoldBox,
+  type HoldPress,
+  headBox,
+  holdBehindOf,
+  holdBlurAt,
   holdLiftOf,
   holdMenuOf,
   holdRowsFor,
+  liftedBox,
   movedPast,
+  onItsWay,
+  PRESS_AFTER,
   placeHold,
   placeMore,
+  pressOf,
+  pressShift,
+  restOf,
   targetAt,
   unionBox,
 } from "../../src/features/chat/hold/logic";
+import { PAGE_X } from "../../src/ui/page";
 
 const keys = (list: { key: string }[]) => list.map((a) => a.key);
 const actions = (...names: string[]) => names.map((key) => ({ key }));
@@ -78,6 +97,77 @@ describe("a held message's menu", () => {
   });
 });
 
+describe("a message pressed in before it lifts", () => {
+  /** Where a point of `box` is drawn once pressed: scaled around the box's middle, then moved. */
+  const drawn = (box: HoldBox, press: HoldPress, p: { x: number; y: number }) => {
+    const by = pressShift(box, press);
+    const mid = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    return { x: mid.x + press.scale * (p.x - mid.x) + by.x, y: mid.y + press.scale * (p.y - mid.y) + by.y };
+  };
+  /** The same box as drawn, where the system measures it with its scale. */
+  const seen = (box: HoldBox, row: HoldBox, press: HoldPress): HoldBox => ({
+    ...drawn(row, press, box),
+    width: box.width * press.scale,
+    height: box.height * press.scale,
+  });
+  const row = { x: 0, y: 200, width: 402, height: 120 };
+
+  test("only under a finger that rests: past a tap, well before it lifts", () => {
+    expect(PRESS_AFTER).toBeGreaterThanOrEqual(100);
+    expect(HOLD_DELAY - PRESS_AFTER).toBeGreaterThanOrEqual(200);
+  });
+
+  test("its edges come in by the same few points whatever its size, a short one's by less", () => {
+    const at = { x: 200, y: 250 };
+    const comesIn = (box: HoldBox) => (1 - pressOf(box, at).scale) * Math.max(box.width, box.height);
+    expect(comesIn(row)).toBeCloseTo(10);
+    expect(comesIn({ ...row, height: 900 })).toBeCloseTo(10);
+    expect(comesIn({ x: 300, y: 200, width: 82, height: 46 })).toBeCloseTo(4.1);
+  });
+
+  test("the words under the finger stay where they are, wherever it rests on a tall one", () => {
+    const tall = { x: 0, y: -300, width: 402, height: 1400 };
+    for (const finger of [
+      { x: 30, y: -290 },
+      { x: 380, y: 400 },
+      { x: 200, y: 1090 },
+    ]) {
+      const p = drawn(tall, pressOf(tall, finger), finger);
+      expect(p.x).toBeCloseTo(finger.x);
+      expect(p.y).toBeCloseTo(finger.y);
+    }
+  });
+
+  test("a finger on the row beside my bubble presses the bubble's edge, so it never slides toward it", () => {
+    const bubble = { x: 300, y: 210, width: 82, height: 46 };
+    expect(pressOf(bubble, { x: 20, y: 230 })).toEqual({ scale: 0.95, x: 300, y: 230 });
+    expect(pressOf(bubble, { x: 340, y: 205 })).toEqual({ scale: 0.95, x: 340, y: 210 });
+  });
+
+  test("measured as it is drawn or as it is laid out, its boxes come back as they were at rest", () => {
+    const bubble = { x: 96, y: 212, width: 286, height: 96 };
+    const press = pressOf(bubble, { x: 250, y: 240 });
+    const at = { x: press.x - row.x, y: press.y - row.y };
+    for (const box of [row, bubble]) {
+      const back = atRest(seen(box, row, press), seen(row, row, press), row.width, at);
+      expect(back.x).toBeCloseTo(box.x);
+      expect(back.y).toBeCloseTo(box.y);
+      expect(back.width).toBeCloseTo(box.width);
+      expect(back.height).toBeCloseTo(box.height);
+      expect(atRest(box, row, row.width, at)).toEqual(box);
+    }
+    // The list moved under the finger meanwhile (a new message): where it is now, at rest.
+    const moved = { ...row, y: row.y - 40 };
+    const now = atRest(
+      seen(moved, moved, { ...press, y: press.y - 40 }),
+      seen(moved, moved, { ...press, y: press.y - 40 }),
+      row.width,
+      at,
+    );
+    expect(now.y).toBeCloseTo(160);
+  });
+});
+
 describe("what of the row is lifted", () => {
   const row = { x: 0, y: 300, width: 390, height: 80 };
   const bubble = { x: 52, y: 320, width: 220, height: 60 };
@@ -89,25 +179,111 @@ describe("what of the row is lifted", () => {
     expect(unionBox(null, null)).toBeNull();
   });
 
-  test("someone's bubble without the face beside it; mine whole; the other looks' row whole", () => {
-    expect(holdLiftOf(row, bubble, true, false, 0)).toEqual({ anchor: { left: 52, right: 272 }, crop: 52, top: 0 });
-    const mineBubble = { x: 150, y: 320, width: 224, height: 60 };
-    expect(holdLiftOf(row, mineBubble, true, true, 0)).toEqual({ anchor: { left: 150, right: 374 }, crop: 0, top: 0 });
-    expect(holdLiftOf(row, bubble, false, false, 0)).toEqual({ anchor: { left: 0, right: 390 }, crop: 0, top: 0 });
-    expect(holdLiftOf(row, null, true, false, 0)).toEqual({ anchor: { left: 0, right: 390 }, crop: 0, top: 0 });
+  const theirs = { row, content: bubble, head: null, bare: false, mine: false, emptyTop: 0 };
+  const whole = { top: 0, head: 0, reach: 0 };
+
+  test("someone's bubble without the face beside it; mine whole, lined up with its own sides", () => {
+    expect(holdLiftOf(theirs)).toEqual({ anchor: { left: 52, right: 272 }, crop: { start: 52, end: 0 }, ...whole });
+    const mine = { ...theirs, content: { x: 150, y: 320, width: 224, height: 60 }, mine: true };
+    expect(holdLiftOf(mine)).toEqual({ anchor: { left: 150, right: 374 }, crop: { start: 0, end: 0 }, ...whole });
+    expect(liftedBox(row, holdLiftOf(mine))).toEqual(row);
+    const bare = { ...theirs, content: null };
+    expect(holdLiftOf(bare)).toEqual({ anchor: { left: 0, right: 390 }, crop: { start: 0, end: 0 }, ...whole });
   });
 
   test("never the gap above the row, in any look: the reactions sit as close over it as the menu under it", () => {
-    expect(holdLiftOf(row, bubble, true, false, 16).top).toBe(16);
-    expect(holdLiftOf(row, null, false, false, 16).top).toBe(16);
+    expect(holdLiftOf({ ...theirs, emptyTop: 16 }).top).toBe(16);
+    expect(holdLiftOf({ ...theirs, bare: true, emptyTop: 16 }).top).toBe(16);
     // A gap the row can't have (measured before a resize) never takes the whole of it.
-    expect(holdLiftOf(row, bubble, true, false, 200).top).toBe(79);
-    expect(holdLiftOf(row, bubble, true, false, -4).top).toBe(0);
+    expect(holdLiftOf({ ...theirs, emptyTop: 200 }).top).toBe(79);
+    expect(holdLiftOf({ ...theirs, emptyTop: -4 }).top).toBe(0);
   });
 
   test("a bubble measured past the row's edges stays inside it", () => {
     const wide = { x: -10, y: 320, width: 500, height: 60 };
-    expect(holdLiftOf(row, wide, true, false, 0)).toEqual({ anchor: { left: 0, right: 390 }, crop: 0, top: 0 });
+    const lift = holdLiftOf({ ...theirs, content: wide });
+    expect(lift).toEqual({ anchor: { left: 0, right: 390 }, crop: { start: 0, end: 0 }, ...whole });
+  });
+
+  test("a page's words on a ground that reaches past them, clear of the row's sides, its cards lined up with it", () => {
+    const page = { ...theirs, content: null, bare: true, emptyTop: 16 };
+    const lift = holdLiftOf(page);
+    expect(lift.anchor).toEqual({ left: HOLD_GROUND.side, right: 390 - HOLD_GROUND.side });
+    // The words are the row under its gap: 316 to 380.
+    expect(liftedBox(row, lift)).toEqual({ x: 8, y: 304, width: 374, height: 64 + 24 });
+    // The page's margin is 20: the words stand as far from the ground's sides as from its top and its foot.
+    expect(PAGE_X - HOLD_GROUND.side).toBe(HOLD_GROUND.reach);
+  });
+
+  test("the line that names who said them stays behind, where it is", () => {
+    const head = { x: 20, y: 316, width: 350, height: 36 };
+    const lift = holdLiftOf({ ...theirs, content: null, bare: true, emptyTop: 16, head });
+    expect(lift.top).toBe(52);
+    expect(liftedBox(row, lift).y).toBe(352 - HOLD_GROUND.reach);
+    expect(headBox(row, lift)).toEqual({ x: 0, y: 316, width: 390, height: 36 });
+    // In bubbles the name goes with its bubble.
+    expect(holdLiftOf({ ...theirs, emptyTop: 16, head }).head).toBe(0);
+  });
+
+  test("half under the conversation's bar, it comes out from under it; in full view, nothing of it is ever cut", () => {
+    const edge = { at: 100, reach: 24 };
+    const way = [0, 0.1, 0.5, 1];
+    /** How much of its top is cut on its way from its row (`from`) to its place (`to`). */
+    const cut = (from: number, to: number) =>
+      way.map((out) => Math.max(0, barCutAt(edge.at, out) - (from + (to - from) * out)));
+    expect(cut(60, 140)).toEqual([40, 22, 0, 0]);
+    // The highest it may go, with no reactions over it.
+    expect(cut(100, 67)).toEqual([0, 0, 0, 0]);
+    // The page's colour over what is right under the bar, only on one that stands there.
+    const [first = 0, ...rest] = way.map((out) => barFadeAt(edge, 60, out));
+    expect([first, rest[0] !== undefined && rest[0] < first, rest.at(-1)]).toEqual([1, true, 0]);
+    expect(way.map((out) => barFadeAt(edge, 300, out))).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe("where the row of a held message rests once a reaction made it taller or shorter", () => {
+  const was = { x: 0, y: 500, width: 390, height: 80 };
+  const taller = { ...was, height: 116 };
+  test("in a list at its end or near it, which goes to its end: up by what it gained, down by what it lost", () => {
+    expect(restOf(was, taller, 0)).toEqual({ ...taller, y: 464 });
+    expect(restOf(was, taller, 50)).toEqual({ ...taller, y: 414 });
+    expect(restOf(taller, was, 0)).toEqual({ ...was, y: 536 });
+  });
+
+  test("in a list read farther up its top stays; as tall as before, it is where it reads", () => {
+    expect(restOf(was, taller, null)).toEqual(taller);
+    // The keyboard went down meanwhile.
+    expect(restOf(was, { ...was, y: 620 }, 0).y).toBe(620);
+  });
+
+  test("it is on its way until it is there, whichever way that is, or was taken past it", () => {
+    const on = (rest: number, ...now: number[]) => now.map((y) => onItsWay(was.y, y, rest));
+    expect(on(464, 500, 480, 464.5, 464, 420)).toEqual([true, true, false, false, false]);
+    expect(on(536, 500, 520, 535.5, 536, 560)).toEqual([true, true, false, false, false]);
+    expect(on(500, 500)).toEqual([false]);
+  });
+});
+
+describe("what the screens under the menu do", () => {
+  test("the iPhone's own material, Android's live blur from 12 on, a veil alone before it", () => {
+    expect(holdBehindOf("ios", Number("26.1.2"))).toBe("material");
+    expect(holdBehindOf("android", 35)).toBe("blur");
+    expect(holdBehindOf("android", 31)).toBe("blur");
+    expect(holdBehindOf("android", 30)).toBe("veil");
+  });
+
+  test("with no blur under it, the veil hides more of the conversation", () => {
+    for (const scheme of ["light", "dark"] as const)
+      expect(HOLD_VEIL.veil[scheme]).toBeGreaterThan(2 * HOLD_VEIL.blur[scheme] - 0.1);
+  });
+
+  test("they blur as the menu comes in, and nothing is asked of them while no message is held", () => {
+    expect(holdBlurAt(0)).toEqual([]);
+    const [half] = holdBlurAt(0.5);
+    const [whole] = holdBlurAt(1);
+    expect(half?.blur).toBeGreaterThan(0);
+    expect(half?.blur).toBeLessThan(whole?.blur ?? 0);
+    expect(holdBlurAt(1.2)).toEqual(holdBlurAt(1));
   });
 });
 
@@ -227,6 +403,61 @@ describe("the finger dragged from the hold", () => {
     // message once crashed on `HOLD_DEAD`): every parameter is one the caller passes.
     expect(movedPast.length).toBe(3);
     expect(targetAt.length).toBe(3);
+  });
+});
+
+describe("a picked reaction on its way to its pill", () => {
+  /** From the capsule to a pill under the message, or, near the screen's foot, one over it. */
+  const ways = [
+    { dx: -120, dy: 210 },
+    { dx: 90, dy: -60 },
+    { dx: 0, dy: 8 },
+  ];
+
+  test("it leaves the capsule where it stood, at the size it had there, and ends on the pill at the pill's size", () => {
+    for (const { dx, dy } of ways) {
+      for (const leaves of [1, 1.25]) {
+        const out = flightAt(0, dx, dy, leaves);
+        expect(out.x).toBeCloseTo(0);
+        expect(out.y).toBeCloseTo(0);
+        expect(out.scale).toBeCloseTo(leaves);
+      }
+      const end = flightAt(1, dx, dy, 1);
+      expect(end.x).toBeCloseTo(dx);
+      expect(end.y).toBeCloseTo(dy);
+      expect(28 * end.scale).toBeCloseTo(15);
+    }
+  });
+
+  test("it rises clear of both ends, then only falls, in one unbroken way", () => {
+    for (const { dx, dy } of ways) {
+      const way = Array.from({ length: 101 }, (_, i) => flightAt(i / 100, dx, dy, 1));
+      const top = Math.min(...way.map((p) => p.y));
+      expect(top).toBeCloseTo(Math.min(0, dy) - 26);
+      const at = way.findIndex((p) => p.y === top);
+      expect(at / 100).toBeCloseTo(RISE, 1);
+      for (const [i, p] of way.entries()) {
+        const before = way[i - 1];
+        if (!before) continue;
+        if (i <= at) expect(p.y).toBeLessThanOrEqual(before.y);
+        else expect(p.y).toBeGreaterThanOrEqual(before.y);
+        // No jump where the two halves meet, nor anywhere else.
+        expect(Math.hypot(p.x - before.x, p.y - before.y)).toBeLessThan(16);
+      }
+    }
+  });
+
+  test("its pixels leave all around, never as one ring", () => {
+    const reach = BITS.map((b) => Math.round(Math.hypot(b.x, b.y)));
+    expect(BITS).toHaveLength(12);
+    expect(new Set(reach).size).toBeGreaterThan(2);
+    for (const side of [
+      BITS.filter((b) => b.x > 0),
+      BITS.filter((b) => b.x < 0),
+      BITS.filter((b) => b.y > 0),
+      BITS.filter((b) => b.y < 0),
+    ])
+      expect(side.length).toBeGreaterThanOrEqual(5);
   });
 });
 

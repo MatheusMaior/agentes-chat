@@ -4,6 +4,7 @@ import { OWNER_COLUMNS, ownsAgent } from "./audience";
 import { accountablePerson, runAuthority } from "./authority";
 import { readableChannelIds } from "./channels";
 import { ForbiddenError, NotFoundError } from "./errors";
+import { snippetOf } from "./message-preview";
 import { can, requireActiveMembership } from "./organizations";
 import {
   anyPersonLimit,
@@ -209,7 +210,7 @@ async function titles(db: Database, orgId: string, ids: string[]) {
     .where(and(eq(messages.orgId, orgId), inArray(messages.id, [...new Set(ids)])));
   // The mentions that called the agents in aren't part of what was asked.
   const line = (body: string) => (body.split("\n").find((l) => l.trim()) ?? "").replace(/^(\s*@[\w.-]+)+\s*/, "");
-  return new Map(rows.map((r) => [r.id, line(r.body).trim().slice(0, 120)]));
+  return new Map(rows.map((r) => [r.id, snippetOf(line(r.body), 120)]));
 }
 
 /** Where each run happened, as `viewerId` may see it (ADR 0141's privacy rule), with its title when readable. */

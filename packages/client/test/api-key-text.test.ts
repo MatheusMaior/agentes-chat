@@ -16,6 +16,16 @@ const SLACK = ["xoxb", "000000000000", "0000000000000", "FakeFakeFakeFake"].join
 const STRIPE = ["sk", "live", "Fake0fake1fake2fake3fake4"].join("_");
 const STRIPE_RK = ["rk", "live", "Fake0fake1fake2fake3fake4"].join("_");
 const AWS = ["AKIA", "FAKE0FAKE1FAKE2F"].join("");
+const OTHERS: [string, string][] = [
+  [["glpat", "Fake0Fake1Fake2Fake3"].join("-"), "GITLAB_TOKEN"],
+  [["npm", "Fake0Fake1Fake2Fake3Fake4Fake5Fake6F"].join("_"), "NPM_TOKEN"],
+  [["hf", "Fake0Fake1Fake2Fake3Fake4Fake5Fake"].join("_"), "HF_TOKEN"],
+  [["SG", "Fake0Fake1Fake2Fake3Fa", "Fake0Fake1Fake2Fake3Fake4Fake5Fake6Fake7Fak"].join("."), "SENDGRID_API_KEY"],
+  [["shpat", "fa0e".repeat(8)].join("_"), "SHOPIFY_ACCESS_TOKEN"],
+  [["1234567890", `AA${"Fake0".repeat(6)}Fak`].join(":"), "TELEGRAM_BOT_TOKEN"],
+  ["postgres://reader:fake-pass-0000@db.acme.test:5432/app?sslmode=require", "DATABASE_URL"],
+  ["mongodb+srv://app:fake-pass-0000@cluster0.acme.test/shop", "DATABASE_URL"],
+];
 
 describe("looksLikeApiKey", () => {
   test("finds the AI shapes people paste, with the Vault name each gets", () => {
@@ -47,10 +57,26 @@ describe("looksLikeApiKey", () => {
     expect(looksLikeApiKey(STRIPE)).toEqual({ key: STRIPE, ai: false, name: "STRIPE_SECRET_KEY" });
     expect(looksLikeApiKey(STRIPE_RK)).toEqual({ key: STRIPE_RK, ai: false, name: "STRIPE_RESTRICTED_KEY" });
     expect(looksLikeApiKey(`aws ${AWS}`)).toEqual({ key: AWS, ai: false, name: "AWS_ACCESS_KEY_ID" });
+    for (const [key, name] of OTHERS) {
+      expect(looksLikeApiKey(`usa (${key}).`)).toEqual({ key, ai: false, name });
+      expect(withoutApiKeys(`usa ${key}, por favor`, "•••")).toBe("usa •••, por favor");
+    }
   });
 
   test("every name it offers is one the Vault takes", () => {
-    for (const key of [ANTHROPIC, OPENAI, LEGACY, GOOGLE, OPENROUTER, GITHUB, SLACK, STRIPE, STRIPE_RK, AWS]) {
+    for (const key of [
+      ANTHROPIC,
+      OPENAI,
+      LEGACY,
+      GOOGLE,
+      OPENROUTER,
+      GITHUB,
+      SLACK,
+      STRIPE,
+      STRIPE_RK,
+      AWS,
+      ...OTHERS.map(([k]) => k),
+    ]) {
       const name = looksLikeApiKey(key)?.name ?? "";
       expect(VAULT_KEY_NAME.test(name)).toBe(true);
       expect(isReservedKeyName(name)).toBe(false);
@@ -71,6 +97,16 @@ describe("looksLikeApiKey", () => {
       "sk_live_ é a chave de produção do Stripe",
       "AKIAAAAAAAAAAAAAAAAA",
       "my_ghp_variable_name_is_long_enough_here",
+      "roda npm_config_registry e npm_lifecycle_event_with_a_long_name",
+      "o arquivo SG.relatorio.final e o hf_hub_download",
+      "postgres://user:password@db.acme.test/app",
+      "postgres://postgres:postgres123@localhost:5432/dev",
+      "postgres://reader:fake-pass-0000@db.example.com/app",
+      "postgres://reader:<sua-senha-123>@db.acme.test/app",
+      ["postgres://reader:$", "{DB_PASSWORD_1}@db.acme.test/app"].join(""),
+      "postgres://db.acme.test:5432/app",
+      "https://ada:fake-pass-0000@docs.acme.test/guia",
+      "a reunião é 1234567890:AA de tarde",
     ]) {
       expect(looksLikeApiKey(text)).toBeNull();
     }

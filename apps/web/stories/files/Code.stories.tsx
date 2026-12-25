@@ -1,6 +1,7 @@
 import type { CodeSession } from "@agenteschat/client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
+import { STACKED } from "../../src/components/code/layout";
 import { ADA_ID, ATLAS_ID, ENG_ID, NOW, ORG_ID } from "../../test/fake-api";
 import { dialogOpen, onPage, press } from "../plays";
 import { filesScreen, inEng } from "./page";
@@ -138,6 +139,15 @@ export const RepoPicker: StoryObj = withSessions(code, SESSIONS, async () => {
 export const SessionWorking: StoryObj = {
   ...withSessions(`${code}/s-working`, SESSIONS),
   parameters: { layout: "fullscreen", covers: { route: "/org/$orgId/code/$sessionId" } },
+};
+
+/** The overview where the window has no room for it beside the conversation: a tab of the session's. */
+export const SessionOverviewTab: StoryObj = {
+  ...withSessions(`${code}/s-working`, SESSIONS, async () => {
+    const tabs = await onPage(".code-tabs");
+    if (matchMedia(STACKED).matches) await userEvent.click(await within(tabs).findByRole("tab", { name: "Overview" }));
+  }),
+  tags: ["mid-width"],
 };
 
 /** A session waiting on the person, with a pull request open. */

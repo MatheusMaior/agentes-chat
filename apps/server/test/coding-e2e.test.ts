@@ -23,6 +23,7 @@ const mcpUrl = "https://coding.example.com/mcp";
 const auth = "https://login.example.com";
 const threadId = "mcp:launch:demo";
 const secondId = "mcp:launch:second";
+const ownId = "ana:own-session";
 const prUrl = "https://github.com/demo/shop/pull/12";
 const couponQuestion = "Why does the coupon matter?";
 const explanation = "T3 Code needs a specific discount to reproduce the checkout issue.";
@@ -38,7 +39,7 @@ const T3_ACTIONS = {
   send: "t3_thread_send",
   stop: "t3_thread_interrupt",
 } as const;
-const reads = new Set<string>([T3_ACTIONS.projects, T3_ACTIONS.read, "orchestrator_capabilities"]);
+const reads = new Set<string>([T3_ACTIONS.projects, T3_ACTIONS.read, "t3_thread_list", "orchestrator_capabilities"]);
 const credential = "test-t3-account-token";
 
 /** Real app, login, OAuth client, chat, approval, Tool Gateway, jobs and Postgres. Only the services across the wire are scripted. */
@@ -61,6 +62,15 @@ function services(enabled: string[]) {
     echoToken: false,
     result: "Fixed coupon handling. All tests passed.",
     duringRead: undefined as (() => Promise<void>) | undefined,
+    /** What `view: "activity"` answers with, as T3 stores it. */
+    activity: [] as Record<string, unknown>[],
+    /** The same, of the session the person started in T3 Code by themselves. */
+    own: [] as Record<string, unknown>[],
+    pullFiles: [] as Record<string, unknown>[],
+    merges: [] as unknown[],
+    head: "a".repeat(40),
+    /** A push that lands right after the checks were read: the branch's next head. */
+    pushed: null as string | null,
   };
   const http = (async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
@@ -84,15 +94,30 @@ function services(enabled: string[]) {
       });
     if (url === `${auth}/register`) return Response.json({ client_id: "test-mcp-client" }, { status: 201 });
     if (url === `${auth}/token`) return Response.json({ access_token: credential, expires_in: 3600 });
-    if (url.startsWith("https://api.github.com/repos/demo/shop/")) {
+    if (`${url}/`.startsWith("https://api.github.com/repos/demo/shop/")) {
       if (new Headers(init?.headers).get("authorization") !== "Bearer ghp_test_for_checks")
         return new Response(null, { status: 401 });
       if (remote.githubDown) return new Response(null, { status: 503 });
+      if (url.endsWith("/repos/demo/shop"))
+        return Response.json({ allow_merge_commit: false, allow_squash_merge: true });
+      if (url.includes("/pulls/12/files")) return Response.json(remote.pullFiles);
+      if (url.endsWith("/pulls/12/merge")) {
+        const body = JSON.parse(String(init?.body));
+        // As GitHub does: the merge names a commit, and the branch has to be there still.
+        if (body.sha !== remote.head)
+          return Response.json(
+            { message: "Head branch was modified. Review and try the merge again." },
+            { status: 409 },
+          );
+        remote.merges.push([init?.method, body]);
+        remote.merged = true;
+        return Response.json({ merged: true });
+      }
       if (url.endsWith("/pulls/12"))
         return Response.json({
           state: remote.merged ? "closed" : "open",
           merged: remote.merged,
-          head: { sha: "a".repeat(40), ref: "fix/coupon" },
+          head: { sha: remote.head, ref: "fix/coupon" },
           additions: 42,
           deletions: 0,
         });
@@ -101,7 +126,10 @@ function services(enabled: string[]) {
           total_count: remote.incompleteChecks ? 2 : 1,
           check_runs: [{ conclusion: remote.check }],
         });
-      if (url.endsWith("/status")) return Response.json({ total_count: 0, state: "pending" });
+      if (url.endsWith("/status")) {
+        remote.head = remote.pushed ?? remote.head;
+        return Response.json({ total_count: 0, state: "pending" });
+      }
     }
     return new Response(null, { status: 404 });
   }) as unknown as typeof fetch;
@@ -179,8 +207,48 @@ function services(enabled: string[]) {
       if (name === T3_ACTIONS.send) return ok({ threadId: secondId, runId: "run2" });
       throw new Error("Unexpected call on the second task");
     }
+    if (name === "t3_thread_list")
+      return ok({
+        threads: [
+          { threadId, projectId: "store", title: "Fix checkout", status: "running", updatedAt: "2026-05-07T09:00:00Z" },
+          {
+            threadId: ownId,
+            projectId: "store",
+            title: "Refatorar o login do app",
+            status: "completed",
+            updatedAt: "2026-05-07T10:00:00Z",
+          },
+        ].filter((s) => !args.titleContains || s.title.includes(String(args.titleContains))),
+      });
+    if (args.threadId === ownId && !remote.down) {
+      if (name === T3_ACTIONS.send) return ok({ threadId: ownId, runId: "run2" });
+      if (args.view === "activity") {
+        const items = remote.own.filter((i) => Number(i.position) > Number(args.afterPosition));
+        return ok({
+          thread: { threadId: ownId, status: "completed", worktreePath: "/home/ana/shop" },
+          items,
+          nextPosition: items.at(-1)?.position ?? null,
+          hasMore: false,
+        });
+      }
+      return ok({
+        thread: { threadId: ownId, status: "completed", branch: "login", latestRunId: "run1" },
+        items: [{ position: 9, type: "assistant_message", runId: "run1", text: "The login is one screen now." }],
+      });
+    }
     if (args.threadId !== threadId || remote.down) throw new Error("Unavailable");
     if (name === T3_ACTIONS.read) await remote.duringRead?.();
+    if (name === T3_ACTIONS.read && args.view === "activity") {
+      const items = remote.activity.filter((i) =>
+        args.itemId ? i.itemId === args.itemId : Number(i.position) > Number(args.afterPosition),
+      );
+      return ok({
+        thread: { threadId, status: remote.state, worktreePath: "/home/ana/shop" },
+        items,
+        nextPosition: items.at(-1)?.position ?? null,
+        hasMore: false,
+      });
+    }
     if (name === T3_ACTIONS.read)
       return ok({
         thread: {
@@ -294,8 +362,8 @@ async function setup(
       }
       ask ??= nextCalls.shift();
       const tool = req.tools?.find((tool) =>
-        ask?.name === "ask_user"
-          ? tool.name === "ask_user"
+        ask?.name === "ask_user" || ask?.name === "read_coding_session"
+          ? tool.name === ask.name
           : tool.name.startsWith(`${ask?.name}__${ask?.provider ?? "t3"}_`),
       );
       if (!ask || !tool || !req.tools) return { chunks: ["I will report back here."] };
@@ -979,7 +1047,7 @@ test("a rejected worktree launch explains the problem in chat and to the agent w
   await tick();
   const transcript = await history();
   expect(transcript).toContain(serverText("pt-BR", "coding.launch.worktree", { app: "T3 Code" }));
-  expect(prompt()).toContain("worktree");
+  expect(prompt()).toContain(serverText("en", "coding.launch.worktree", { app: "T3 Code" }));
   expect(prompt() + transcript).not.toContain("/private/checkout");
   expect(calls.filter((c) => c.name === T3_ACTIONS.start)).toHaveLength(1);
 });
@@ -1346,4 +1414,202 @@ test("two parallel coding threads keep their own history, permissions, controls 
   expect((await api(task)).status).toBe(404);
   expect((await list()).map((r) => r.id)).toEqual([second.id]);
   expect((await api(other)).status).toBe(200);
+});
+
+const step = (position: number, type: string, text: string, extra = {}) => ({
+  position,
+  itemId: `item-${position}`,
+  visibility: "local",
+  sourceThreadId: threadId,
+  type,
+  status: "completed",
+  title: null,
+  text,
+  textTruncated: false,
+  updatedAt: new Date(Date.now() + position * 1000).toISOString(),
+  ...extra,
+});
+
+test("a person watches the session step by step, opens a file, answers, and merges its pull request", async () => {
+  const { calls, remote, api, allow, tick, member, base, t, orgId } = await setup();
+  const { task, view } = await allow();
+  const activity = async (after = -1) => {
+    await t.db.update(schema.codingTasks).set({ stepsAt: null });
+    return (await api(`${task}/activity?after=${after}`)).json();
+  };
+  const reads = () => calls.filter((c) => c.name === T3_ACTIONS.read && c.args.view === "activity");
+  remote.activity = [
+    step(0, "user_message", brief, { creationSource: "mcp" }),
+    step(1, "command_execution", "$ cat src/cart/total.ts\nconst PRIVATE_OUTPUT = 1"),
+    step(2, "file_change", "/home/ana/shop/src/cart/total.ts\n+2 -1\n@@ -1,1 +1,2 @@\n-old\n+new\n+line"),
+    step(3, "command_execution", "$ bun test cart", { status: "running" }),
+  ];
+  const first = await activity();
+  expect(first).toMatchObject({
+    steps: [
+      { position: 1, kind: "read", label: "src/cart/total.ts" },
+      { position: 2, kind: "edit", label: "src/cart/total.ts", additions: 2, deletions: 1 },
+      { position: 3, kind: "run", label: "bun test cart", status: "running" },
+    ],
+    after: 2,
+    behind: false,
+    state: "working",
+  });
+  for (const secret of [brief, "PRIVATE_OUTPUT", "/home/ana", threadId, "item-1"])
+    expect(JSON.stringify(first)).not.toContain(secret);
+
+  // Everyone in the channel watches the same read.
+  const asked = reads().length;
+  await Promise.all([api(`${task}/activity`), member(`${base}${task}/activity`), api(`${task}/activity`)]);
+  expect(reads()).toHaveLength(asked);
+
+  // The step that was running ends where it stands, and only what is new comes along.
+  remote.activity = remote.activity.map((i) => (i.position === 3 ? { ...i, status: "failed" } : i));
+  remote.activity.push(step(4, "assistant_message", "The guest cart has the same bug."));
+  expect(await activity(2)).toMatchObject({
+    steps: [
+      { position: 3, status: "failed" },
+      { position: 4, kind: "say", body: "The guest cart has the same bug." },
+    ],
+    after: 4,
+  });
+  expect(reads().at(-1)?.args).toMatchObject({ afterPosition: 2 });
+
+  expect(await (await api(`${task}/files`)).json()).toEqual({
+    files: [{ path: "src/cart/total.ts", change: "edit", additions: 2, deletions: 1 }],
+    total: 1,
+    from: "edits",
+  });
+  const file = `${task}/diff?path=${encodeURIComponent("src/cart/total.ts")}`;
+  expect(await (await api(file)).json()).toEqual({
+    path: "src/cart/total.ts",
+    patch: "@@ -1,1 +1,2 @@\n-old\n+new\n+line",
+    partial: false,
+  });
+  expect((await api(`${task}/diff?path=/etc/passwd`)).status).toBe(404);
+
+  // The steps saw the question before the next poll would: the card asks at once.
+  remote.state = "waiting";
+  await activity(4);
+  expect(await view()).toMatchObject({ state: "waiting", text: "Which coupon?" });
+  expect((await api(task, { json: { action: "send", prompt: "WINTER" } })).status).toBe(200);
+  expect(await activity(4)).toMatchObject({ words: [{ text: "WINTER" }] });
+
+  remote.state = "completed";
+  remote.pullFiles = [
+    { filename: "src/a.ts", status: "added", additions: 1, deletions: 0, patch: "@@ -0,0 +1 @@\n+a" },
+    { filename: "src/cart/total.ts", status: "modified", additions: 40, deletions: 0 },
+  ];
+  await tick();
+  expect(await view()).toMatchObject({ prState: "open", ci: "pending" });
+  // Whoever waits in the session for its checks sees them pass before the next poll.
+  remote.check = "success";
+  await activity(4);
+  expect(await view()).toMatchObject({ prState: "open", ci: "passed", canMerge: true, kind: "task" });
+  expect(await (await api(`${task}/files`)).json()).toMatchObject({
+    files: [{ path: "src/cart/total.ts" }, { path: "src/a.ts", change: "create" }],
+    from: "pull",
+  });
+  // GitHub leaves a very large patch out: say so instead of showing nothing changed.
+  expect(await (await api(file)).json()).toMatchObject({ patch: "", partial: true });
+
+  expect((await member(`${base}${task}/merge`, { json: {} })).status).toBe(403);
+  remote.check = "failure";
+  expect((await api(`${task}/merge`, { json: {} })).status).toBe(409);
+  expect(remote.merges).toEqual([]);
+  remote.check = "success";
+  // Someone pushes between the reading of the checks and the merge: what nobody checked doesn't go in.
+  remote.pushed = "b".repeat(40);
+  expect((await api(`${task}/merge`, { json: {} })).status).toBe(409);
+  expect(remote.merges).toEqual([]);
+  const merged = await api(`${task}/merge`, { json: {} });
+  expect(await merged.json()).toMatchObject({ prState: "merged", canMerge: false, queued: false });
+  expect(remote.merges).toEqual([["PUT", { sha: "b".repeat(40), merge_method: "squash" }]]);
+  const audited = await t.db.select().from(schema.auditLog).where(eq(schema.auditLog.orgId, orgId));
+  expect(audited.filter((row) => row.action === "coding.merged")).toHaveLength(1);
+});
+
+test("someone who can't see the conversation can't read its session's steps, files or code", async () => {
+  const { api, allow, t, base, orgId, owner, remote } = await setup("dm");
+  const { task } = await allow();
+  remote.activity = [step(1, "file_change", "src/a.ts\n+1 -0\n@@ -0,0 +1 @@\n+a")];
+  expect((await api(`${task}/activity`)).status).toBe(200);
+  const outsider = await joinByInvitation(t, owner, orgId, "outsider@example.com", { role: "member" });
+  for (const path of ["/activity", "/files", "/diff?path=src%2Fa.ts"])
+    expect([403, 404]).toContain((await outsider(base + task + path)).status);
+});
+
+test("a person names a session of their own: the conversation watches it, an agent reads it, only they steer it", async () => {
+  const { calls, remote, api, allow, member, base, path, request, prompt, t } = await setup();
+  const { task } = await allow();
+  remote.own = [
+    step(0, "user_message", "Make the login one screen"),
+    step(1, "file_change", "/home/ana/shop/src/login.tsx\n+8 -3\n@@ -1,1 +1,2 @@\n-old\n+new"),
+    step(2, "assistant_message", "The login is one screen now."),
+  ].map((item) => ({ ...item, sourceThreadId: ownId }));
+  const mine = (await (await api("/coding-sessions?q=")).json()) as {
+    connected: boolean;
+    sessions: { connectionId: string; id: string; handle: string }[];
+  };
+  expect(mine).toMatchObject({
+    connected: true,
+    sessions: [
+      { id: threadId, handle: "fix-checkout", project: "demo/shop", state: "working" },
+      { id: ownId, handle: "refatorar-o-login-do-app", state: "completed" },
+    ],
+  });
+  // Someone who connected nothing has nothing to offer, not the team's list.
+  expect(await (await member(`${base}/coding-sessions`)).json()).toEqual({ connected: false, sessions: [] });
+
+  const [started, own] = mine.sessions.map(({ connectionId, id: sessionId, handle }) => ({
+    connectionId,
+    sessionId,
+    handle,
+  }));
+  if (!started || !own) throw new Error("Missing sessions");
+  const post = async (send: typeof api, body: string, codingRefs: unknown[]) => {
+    const res = await send(path, { json: { body, codingRefs } });
+    expect(res.status).toBe(201);
+    return ((await res.json()) as MessageView).meta.codingRefs as
+      | Record<string, { id: string; title: string }>
+      | undefined;
+  };
+  const refs = await post(api, "look at #refatorar-o-login-do-app and #fix-checkout", [started, own]);
+  // The one an agent started here is the task people already see.
+  expect(refs?.["fix-checkout"]?.id).toBe(task.split("/").at(-1));
+  // Its name goes with the message, to be read before the session itself is.
+  expect(refs?.["refatorar-o-login-do-app"]?.title).toBe("Refatorar o login do app");
+  const id = refs?.["refatorar-o-login-do-app"]?.id;
+  const link = `/coding-tasks/${id}`;
+
+  expect(await (await api(link)).json()).toMatchObject({
+    kind: "link",
+    title: "Refatorar o login do app",
+    project: "demo/shop",
+    branch: "login",
+    state: "completed",
+    canControl: true,
+  });
+  expect(await (await member(base + link)).json()).toMatchObject({ canControl: false, canMerge: false });
+  expect(await (await member(`${base}${link}/activity`)).json()).toMatchObject({
+    steps: [
+      { kind: "me", body: "Make the login one screen" },
+      { kind: "edit", label: "src/login.tsx" },
+      { kind: "say", body: "The login is one screen now." },
+    ],
+  });
+  expect((await member(base + link, { json: { action: "send", prompt: "Undo it" } })).status).toBe(403);
+  expect((await api(link, { json: { action: "send", prompt: "Now the tests" } })).status).toBe(200);
+  expect(calls.at(-1)).toMatchObject({ name: T3_ACTIONS.send, args: { threadId: ownId } });
+
+  // Nobody shows a session that isn't theirs, nor one under the name of a channel.
+  expect(await post((p, init) => member(base + p, init), "see #refatorar-o-login-do-app", [own])).toBeUndefined();
+  expect((await api("/channels", { json: { name: "login" } })).status).toBe(201);
+  expect(await post(api, "see #login", [{ ...own, handle: "login" }])).toBeUndefined();
+  await t.drain();
+
+  await request("@dev what is left in that login session?", { name: "read_coding_session", input: { session_id: id } });
+  expect(prompt()).toContain(`#refatorar-o-login-do-app (session ${id})`);
+  expect(prompt()).toContain("src/login.tsx +8 -3");
+  expect(prompt()).not.toContain("/home/ana");
 });

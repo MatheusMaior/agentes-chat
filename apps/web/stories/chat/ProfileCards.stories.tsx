@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
+import { fakeAgentEmailOf } from "../../test/fake-api";
 import { ADA_ID, ENG_ID, ORG_ID, screen } from "../app";
 import { dialogOpen, press } from "../plays";
 import { edited } from "../shell/shell";
@@ -32,6 +33,14 @@ export const PersonCard: StoryObj = screen(ENG, {
 
 /** An agent's card: whom it answers, who owns it, a message box. */
 export const AgentCard: StoryObj = screen(ENG, {
+  play: async () => {
+    await openCard("Ada");
+  },
+});
+
+/** An agent with an email address: under its name, with a button that copies it. */
+export const AgentCardEmail: StoryObj = screen(ENG, {
+  prepare: (api) => void fakeAgentEmailOf.get(api)?.on("@northwind-industries-ltd.agents.example.com"),
   play: async () => {
     await openCard("Ada");
   },

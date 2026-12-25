@@ -2,10 +2,11 @@ import { escapeRegExp } from "../format";
 import type { JudgeAnswer, JudgeQuestion } from "../judge";
 
 /**
- * Who answers a person's turn in a call (`POST /api/voice/v1/who`), in any language, instead of word lists. Two
- * deciders read the same rules and examples (`VOICE_WHO_MODEL`): the calls' reply model, asked for a short JSON list
- * (`whoPrompt`, `parseWho`), or the router's fast judge, as one choice (`whoQuestion`, `whoAnswer`). The voice service
- * acts on the answer; when it fails or is slow, nobody answers.
+ * Who answers a person's turn in a call (`POST /api/voice/v1/who`), in any language, instead of word lists. The
+ * deciders read the same rules and examples: the own AI of an agent of the call (`decideOnOwnAi`), or, where the voice
+ * service's switch leaves the workspace out (`VOICE_WHO_MODEL`), the calls' reply model, both asked for a short JSON
+ * list (`whoPrompt`, `parseWho`), or the router's fast judge, as one choice (`whoQuestion`, `whoAnswer`). The voice
+ * service acts on the answer; when it fails or is slow, nobody answers.
  *
  * What stays the same through a call comes first and is cached: the instructions, then the agents and the people.
  * Only the recent lines and the turn change per turn.
@@ -113,19 +114,40 @@ const EXAMPLE_CALL = "agents: a1 = Ada, finance; a2 = Max, infrastructure; peopl
 const exampleLine = (e: (typeof EXAMPLES)[number], answer: string) =>
   `${e.recent ? `Recent: "${e.recent}" ` : ""}New line from ${e.from}: "${e.line}" → ${answer}`;
 
-/** The calls' reply model's instructions: the same on every turn, the head of the cached prefix. */
-export const WHO_SYSTEM = `You decide which AI agents answer in a live voice call between people and AI agents. Given the call's agents and people, the recent lines and the new line a person just said, return the ids of the agents that should speak now, in the order they should speak, or an empty list when no agent should answer. Answer as JSON: {"answer": [ids]}, with "aside": true added when the agents should keep out.
+/** The instructions of a model that answers in words: the same on every turn, the head of the cached prefix. */
+const systemFor = (
+  asked: string,
+  shown: (ids: string[], aside: boolean) => string,
+  only: string,
+) => `You decide which AI agents answer in a live voice call between people and AI agents. Given the call's agents and people, the recent lines and the new line a person just said, return the ids of the agents that should speak now, in the order they should speak, or an empty list when no agent should answer. ${asked}
 
 ${RULES}
 
 Examples (${EXAMPLE_CALL}):
 ${EXAMPLES.map((e, i) => {
-  if (e.answer === "aside") return `${i + 1}. ${exampleLine(e, JSON.stringify({ answer: [], aside: true }))}`;
+  if (e.answer === "aside") return `${i + 1}. ${exampleLine(e, shown([], true))}`;
   const ids = e.answer === "everyone" ? ["a1", "a2"] : e.answer.map((n) => (n === "Ada" ? "a1" : "a2"));
-  return `${i + 1}. ${exampleLine(e, JSON.stringify({ answer: ids }))}`;
+  return `${i + 1}. ${exampleLine(e, shown(ids, false))}`;
 }).join("\n")}
 
-Reply with the JSON only.`;
+${only}`;
+
+/** The calls' reply model's instructions. */
+export const WHO_SYSTEM = systemFor(
+  'Answer as JSON: {"answer": [ids]}, with "aside": true added when the agents should keep out.',
+  (answer, aside) => JSON.stringify({ answer, ...(aside ? { aside } : {}) }),
+  "Reply with the JSON only.",
+);
+
+/**
+ * An agent's own AI's instructions. A bare list: a CLI's process that answers in words is told, on its next message,
+ * that people heard nothing of them.
+ */
+export const WHO_LIST_SYSTEM = systemFor(
+  `Answer as a JSON list of ids and nothing else: ["a1"], [] for nobody, ["${ASIDE_KEY}"] when the agents should keep out.`,
+  (ids, aside) => JSON.stringify(aside ? [ASIDE_KEY] : ids),
+  "Reply with the JSON list only. No other word, no thinking aloud.",
+);
 
 /** The router's judge's instructions: the same rules, answered as one of the question's options. */
 export const WHO_INSTRUCTIONS = `A voice call between people and AI agents. \`turn\` is what \`speaker\` just said, from speech recognition. \`recent\` came before it, oldest first. Which agent should answer \`turn\`? \`everyone\`: every agent answers. \`nobody\`: no agent answers. \`aside\`: no agent answers, and the agents keep out until one is called by name. When two agents answer, pick the first.
@@ -217,16 +239,19 @@ export function whoPrompt(input: WhoInput) {
   return { call, turn, keys };
 }
 
-/** The agents in the reply's first `{...}`, in order, known ids only; anything unreadable is nobody. */
-export function parseWho(text: string, keys: Map<string, string>): string[] {
-  const json = text.match(/\{[^{}]*\}/)?.[0];
-  if (!json) return [];
-  let answer: unknown;
+/** The reply's first `{...}`, or its first list where it has none. */
+function repliedOf(text: string): { answer?: unknown; aside?: unknown } {
   try {
-    answer = (JSON.parse(json) as { answer?: unknown }).answer;
+    const value = JSON.parse((text.match(/\{[^{}]*\}/) ?? text.match(/\[[^[\]]*\]/))?.[0] ?? "{}");
+    return Array.isArray(value) ? { answer: value, aside: value.includes(ASIDE_KEY) } : value;
   } catch {
-    return [];
+    return {};
   }
+}
+
+/** The agents in the reply, in order, known ids only; anything unreadable is nobody. */
+export function parseWho(text: string, keys: Map<string, string>): string[] {
+  const { answer } = repliedOf(text);
   if (!Array.isArray(answer)) return [];
   const ids = answer.flatMap((key) => {
     const id = typeof key === "string" ? keys.get(key) : undefined;
@@ -235,13 +260,34 @@ export function parseWho(text: string, keys: Map<string, string>): string[] {
   return [...new Set(ids)];
 }
 
-/** Whether the reply's first `{...}` says the agents keep out (`"aside": true`). */
-export function parseAside(text: string): boolean {
-  try {
-    return (JSON.parse(text.match(/\{[^{}]*\}/)?.[0] ?? "{}") as { aside?: unknown }).aside === true;
-  } catch {
-    return false;
-  }
+/** Whether the reply says the agents keep out (`"aside": true`, or `["aside"]`). */
+export const parseAside = (text: string) => repliedOf(text).aside === true;
+
+/** Who answers a turn, in order (empty: nobody), and a short reason for logs. */
+export interface WhoDecision {
+  answer: string[];
+  reason: string;
+  /** Nobody, and the agents keep out until one is called by name (the voice service holds that). */
+  aside?: boolean;
+}
+
+/** Where a line says a name as words of its own; -1: it doesn't. */
+export const nameAt = (turn: string, name: string) =>
+  turn.search(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name.trim())}(?![\\p{L}\\p{N}])`, "iu"));
+
+/**
+ * One agent with no model asked: the one the line names, else the one whose words came last, else the only one there.
+ * It may still keep quiet: its answer's own prompt lets it.
+ */
+export function whoByRule({ turn, recent, agents, possiblySaid }: WhoInput): WhoDecision {
+  const [named] = agents
+    .map((a) => ({ ...a, at: nameAt(turn, a.name) }))
+    .filter((a) => a.at >= 0)
+    .sort((a, b) => a.at - b.at);
+  const byName = (name: string | undefined) => agents.find((a) => a.name === name);
+  const spoke = recent.filter((r) => byName(r.from)).at(-1)?.from;
+  const pick = named ?? byName(possiblySaid) ?? byName(spoke) ?? (agents.length === 1 ? agents[0] : undefined);
+  return { answer: pick ? [pick.agentId] : [], reason: "rule" };
 }
 
 /** The judge's state and question for a turn, and which agent each of the question's options stands for. */
@@ -270,15 +316,8 @@ export function whoQuestion(input: WhoInput) {
   return { state, questions: { to: question }, keys };
 }
 
-/**
- * The agents that answer, in order (empty: nobody), and a short reason for logs. `aside`: nobody, and the agents keep
- * out until one is called by name (the voice service holds that).
- */
-export function whoAnswer(
-  answer: JudgeAnswer | undefined,
-  keys: Map<string, string>,
-  agentIds: string[],
-): { answer: string[]; reason: string; aside?: boolean } {
+/** The judge's pick as the agents that answer. */
+export function whoAnswer(answer: JudgeAnswer | undefined, keys: Map<string, string>, agentIds: string[]): WhoDecision {
   const pick = answer?.choice;
   const p = answer?.probabilities ?? {};
   if (pick === EVERYONE_KEY) return { answer: agentIds, reason: `everyone ${round(p[EVERYONE_KEY])}` };

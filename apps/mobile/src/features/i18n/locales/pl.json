@@ -117,9 +117,12 @@
     "search": "Szukaj",
     "withCount": "{{label}}, {{count}}"
   },
-  "dock": {
-    "goTo": "Przejdź do",
-    "goToWaiting": "{{label}}, {{waiting}}"
+  "menu": {
+    "title": "Menu",
+    "close": "Zamknij menu",
+    "more": "Więcej",
+    "allWorkspaces": "Zobacz wszystkie",
+    "unreadElsewhere": "Nieprzeczytane w innych przestrzeniach roboczych"
   },
   "home": {
     "greeting": {
@@ -209,6 +212,7 @@
       "kept": "Pokazujemy to, co było już w aplikacji."
     },
     "favorites": "Ulubione",
+    "firstWidget": "Dodaj swój pierwszy widżet",
     "recent": "Ostatnie",
     "view": {
       "title": "Pokaż rozmowy",
@@ -219,6 +223,7 @@
     },
     "seeAll": "Zobacz wszystkie czaty",
     "splitEmpty": "Tutaj otwierają się Twoje czaty.",
+    "draft": "Wersja robocza:",
     "wait": {
       "verb": {
         "approval": "potrzebuje twojej zgody",
@@ -266,7 +271,20 @@
     "waitIn": "w {{where}}",
     "swipe": {
       "mute": "Wycisz",
-      "unmute": "Włącz dźwięk"
+      "unmute": "Odcisz",
+      "favorite": "Ulubione",
+      "read": "Czytane",
+      "unread": "Nieczytane",
+      "restore": "Przywróć"
+    },
+    "mutedMark": "wyciszony",
+    "filter": {
+      "label": "Które czaty pokazać",
+      "all": "Wszystkie",
+      "unread": "Nieprzeczytane",
+      "waiting": "Czekają",
+      "noUnread": "Wszystko przeczytane",
+      "noWaiting": "Nic na ciebie nie czeka"
     },
     "first": {
       "title": "Zacznij od pierwszego agenta",
@@ -392,9 +410,6 @@
     "headerAgent": "{{who}}. Otwórz profil",
     "headerChannel": "{{who}}. Opcje",
     "headerMembers": "{{who}}. Zobacz, kto tu jest",
-    "inPortrait": "Na zdjęciu grupy",
-    "otherParticipants": "Pozostali uczestnicy ({{count}})",
-    "seeParticipants": "Zobacz wszystkich uczestników ({{count}})",
     "switchHint": "Przytrzymaj, aby przełączyć rozmowę",
     "switchTitle": "Przełącz rozmowę",
     "switchSearch": "Szukaj rozmów",
@@ -1167,7 +1182,8 @@
       "app_created_one": "Aplikacja AI coś dla ciebie utworzyła",
       "app_created_few": "Aplikacje AI coś dla ciebie utworzyły",
       "app_created_many": "Aplikacje AI coś dla ciebie utworzyły",
-      "app_created_other": "Aplikacje AI coś dla ciebie utworzyły"
+      "app_created_other": "Aplikacje AI coś dla ciebie utworzyły",
+      "unknown": "Zaktualizuj aplikację, aby zobaczyć to powiadomienie"
     },
     "markRead": "Oznacz jako przeczytane",
     "markUnread": "Oznacz jako nieprzeczytane",
@@ -1228,6 +1244,7 @@
     "placeholder": "Szukaj w ustawieniach",
     "workspace": "Ustawienia workspace",
     "words": {
+      "email": "adres, domena, skrzynka, poczta, mail",
       "status": "nieobecny, zajęty, obecność, online",
       "account": "imię, zdjęcie, e-mail, strefa czasowa, hasło, nazwa użytkownika",
       "deleteAccount": "usuń, skasuj, zamknij konto",
@@ -1271,6 +1288,7 @@
     "top": "Na górze",
     "field": "Pole rozmowy: {{name}}",
     "fieldHint": "Pisz pod tytułem do: {{name}}",
+    "favoritesHint": "Na pasku twarzy zamiast na górze listy",
     "parts": "Co jest widoczne",
     "reset": "Przywróć domyślne",
     "move": "Przenieś: {{name}}",
@@ -1510,6 +1528,7 @@
       "todo": "Do zrobienia",
       "doneToday": "Gotowe dzisiaj"
     },
+    "unreadElsewhere": "Nieprzeczytane, spoza listy poniżej",
     "filters": "Filtruj zadania",
     "section": {
       "todo": "Do zrobienia",
@@ -1796,6 +1815,16 @@
       "approval": "czeka na ciebie",
       "question": "czeka na twoją odpowiedź",
       "mission": "czeka na twoją ocenę"
+    },
+    "waitLead": {
+      "approval": "Czeka na twoją zgodę:",
+      "question": "Pyta:",
+      "mission": "Czeka na twoją ocenę:"
+    },
+    "waitLeadBy": {
+      "approval": "{{name}} czeka na twoją zgodę:",
+      "question": "{{name}} pyta:",
+      "mission": "{{name}} czeka na twoją ocenę:"
     },
     "doingLabel": "pracuje: {{what}}",
     "first": {
@@ -2209,9 +2238,9 @@
       "header": "Prośby o dołączenie",
       "title": "{{name}} chce dołączyć do {{org}}",
       "allow": "Wpuść",
-      "deny": "Odmów",
+      "deny": "Odrzuć",
       "joined": "{{name}} jest już w przestrzeni roboczej",
-      "denied": "Odmówiono: {{name}}"
+      "denied": "Odrzucono: {{name}}"
     },
     "connect": {
       "title": "Podłącz urządzenie",
@@ -2370,7 +2399,6 @@
     "search": "Szukaj albo wklej adres",
     "connected": "Połączone",
     "seeAll": "Zobacz wszystkie",
-    "soon": "Wkrótce",
     "adminsOnly": "Aplikacje łączy tylko administrator {{org}}. Poproś któregoś z nich.",
     "adminsOnlyPersonal": "Aplikacje łączy tylko osoba, która prowadzi tę przestrzeń roboczą. Poproś ją.",
     "asks": "{{text}} · prosi o twoje zatwierdzenie",

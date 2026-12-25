@@ -9,6 +9,7 @@ import {
   initialOf,
   isSafeId,
   previewOf,
+  saidOnce,
   whenKind,
 } from "../../src/features/shared/logic";
 import { mobilePtBR } from "../../src/i18n/keys.pt-BR";
@@ -51,6 +52,15 @@ describe("shared helpers", () => {
     expect(greetingKey(new Date(2026, 9, 17, 9))).toBe("morning");
     expect(greetingKey(new Date(2026, 9, 17, 14))).toBe("afternoon");
     expect(greetingKey(new Date(2026, 9, 17, 22))).toBe("evening");
+  });
+
+  test("a row is read by what it holds, each thing once", () => {
+    // An agent whose line is its role said it twice.
+    expect(saidOnce("Flor", false, "Pesquisa e blog", null, "Pesquisa e blog")).toBe("Flor, Pesquisa e blog");
+    expect(saidOnce("Otto, esperando você", "Financeiro", "Pedir 400 caixas pequenas", "30 min")).toBe(
+      "Otto, esperando você, Financeiro, Pedir 400 caixas pequenas, 30 min",
+    );
+    expect(saidOnce("", undefined)).toBe("");
   });
 
   test("ids safe for routes, previews without Markdown", () => {

@@ -24,6 +24,13 @@ export function secretOutcome(
   return t("secret.endedClosed", { agent });
 }
 
+/**
+ * Whether the person it was for may have the agent ask again, on a request no longer open: it ran out of time (still
+ * `pending` until the server's event says so) and no newer one took its place.
+ */
+export const secretAsksAgain = (r: Pick<SecretRequest, "status" | "supersededBy">, mine: boolean): boolean =>
+  mine && (r.status === "expired" || r.status === "pending") && !r.supersededBy;
+
 /** When a closed secret request ended: its delivery, or its deadline when it ran out. */
 export const secretEndedAt = (r: Pick<SecretRequest, "status" | "deliveredAt" | "expiresAt">) =>
   r.status === "delivered" ? r.deliveredAt : r.status === "canceled" || r.status === "declined" ? null : r.expiresAt;

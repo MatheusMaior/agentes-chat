@@ -99,9 +99,12 @@
     "search": "검색",
     "withCount": "{{label}}, {{count}}"
   },
-  "dock": {
-    "goTo": "이동",
-    "goToWaiting": "{{label}}, {{waiting}}"
+  "menu": {
+    "title": "메뉴",
+    "close": "메뉴 닫기",
+    "more": "더 보기",
+    "allWorkspaces": "모두 보기",
+    "unreadElsewhere": "다른 워크스페이스에 읽지 않은 메시지가 있음"
   },
   "home": {
     "greeting": {
@@ -191,6 +194,7 @@
       "kept": "앱에 이미 있던 내용을 보여 드리고 있어요."
     },
     "favorites": "즐겨찾기",
+    "firstWidget": "첫 위젯을 추가해 보세요",
     "recent": "최근",
     "view": {
       "title": "대화 보기",
@@ -201,6 +205,7 @@
     },
     "seeAll": "모든 채팅 보기",
     "splitEmpty": "채팅이 여기에 열려요.",
+    "draft": "임시 저장:",
     "wait": {
       "verb": {
         "approval": "승인을 기다려요",
@@ -242,7 +247,20 @@
     "waitIn": "{{where}}에서",
     "swipe": {
       "mute": "알림 끄기",
-      "unmute": "알림 켜기"
+      "unmute": "알림 켜기",
+      "favorite": "즐겨찾기",
+      "read": "읽음",
+      "unread": "안 읽음",
+      "restore": "되돌리기"
+    },
+    "mutedMark": "알림 꺼짐",
+    "filter": {
+      "label": "표시할 채팅",
+      "all": "전체",
+      "unread": "안 읽음",
+      "waiting": "대기 중",
+      "noUnread": "모두 읽었어요",
+      "noWaiting": "기다리는 항목이 없어요"
     },
     "first": {
       "title": "첫 에이전트부터 시작해 보세요",
@@ -350,9 +368,6 @@
     "headerAgent": "{{who}}. 프로필 열기",
     "headerChannel": "{{who}}. 옵션",
     "headerMembers": "{{who}}. 참여자 보기",
-    "inPortrait": "그룹 이미지에 표시된 멤버",
-    "otherParticipants": "다른 멤버({{count}}명)",
-    "seeParticipants": "모든 멤버 보기({{count}}명)",
     "switchHint": "길게 눌러 대화 전환",
     "switchTitle": "대화 전환",
     "switchSearch": "대화 검색",
@@ -918,7 +933,8 @@
       "computer_no_chrome_other": "컴퓨터에 Google Chrome이 필요해요. google.com/chrome에서 받으세요",
       "computer_down_other": "컴퓨터가 응답하지 않아요",
       "computer_back_other": "컴퓨터가 다시 연결됐어요",
-      "app_created_other": "AI 앱이 나를 위해 항목을 만들었어요"
+      "app_created_other": "AI 앱이 나를 위해 항목을 만들었어요",
+      "unknown": "이 알림을 보려면 앱을 업데이트하세요"
     },
     "markRead": "읽음으로 표시",
     "markUnread": "안 읽음으로 표시",
@@ -979,6 +995,7 @@
     "placeholder": "설정에서 검색",
     "workspace": "워크스페이스 설정",
     "words": {
+      "email": "주소, 도메인, 받은편지함, 메일, mail",
       "status": "자리 비움, 바쁨, 상태, 온라인",
       "account": "이름, 사진, 이메일, 시간대, 비밀번호, 핸들",
       "deleteAccount": "삭제, 제거, 계정 닫기",
@@ -1022,6 +1039,7 @@
     "top": "상단",
     "field": "{{name}} 입력란",
     "fieldHint": "제목 바로 아래에서 {{name}}에게 말하기",
+    "favoritesHint": "목록 맨 위가 아니라 얼굴 띠로 표시",
     "parts": "표시할 항목",
     "reset": "기본값으로 되돌리기",
     "move": "{{name}} 이동",
@@ -1237,6 +1255,7 @@
       "todo": "할 일",
       "doneToday": "오늘 완료"
     },
+    "unreadElsewhere": "읽지 않음, 아래에 없는 작업",
     "filters": "작업 필터",
     "section": {
       "todo": "할 일",
@@ -1496,6 +1515,16 @@
       "approval": "내 확인 대기",
       "question": "답변을 기다려요",
       "mission": "검토를 기다려요"
+    },
+    "waitLead": {
+      "approval": "승인 필요:",
+      "question": "질문:",
+      "mission": "검토 필요:"
+    },
+    "waitLeadBy": {
+      "approval": "{{name}} 승인 필요:",
+      "question": "{{name}} 질문:",
+      "mission": "{{name}} 검토 필요:"
     },
     "doingLabel": "작업 중: {{what}}",
     "first": {
@@ -2040,7 +2069,6 @@
     "search": "검색하거나 주소 붙여넣기",
     "connected": "연결됨",
     "seeAll": "모두 보기",
-    "soon": "곧 지원",
     "adminsOnly": "{{org}}의 관리자만 앱을 연결할 수 있어요. 관리자에게 요청하세요.",
     "adminsOnlyPersonal": "이 워크스페이스를 관리하는 사람만 앱을 연결할 수 있어요. 그 사람에게 요청하세요.",
     "asks": "{{text}} · 승인을 요청해요",

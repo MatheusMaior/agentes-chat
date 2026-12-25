@@ -172,6 +172,7 @@ export function createTauriHost(): Host {
     localDiagnostics: () => invoke<string>("local_server_diagnostics"),
     localReportParts: () => invoke<CoverParts>("problem_report_parts"),
     newLocalFolder: () => invoke<string>("local_server_new_folder"),
+    keepLocalFolder: () => invoke<void>("local_server_keep_folder"),
     syncLocalHomes: (rotate) => invoke<void>("local_server_sync", { rotate }),
     tailscale: () => invoke<Tailnet>("tailscale_status"),
     openTailscale: (page) => invoke<void>("tailscale_open", { page }),

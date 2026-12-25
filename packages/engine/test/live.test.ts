@@ -43,6 +43,7 @@ describe("a message too big for its event", () => {
       meta: {},
       clientId: null,
       createdAt: new Date().toISOString(),
+      editedAt: null,
     });
     expect(events).toEqual([
       {

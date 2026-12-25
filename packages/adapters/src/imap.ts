@@ -318,7 +318,8 @@ function configs(account: MailAccountRef, options: ImapAdapterOptions) {
   };
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+/** `promise`, or an `ETIMEOUT` error after `ms`. */
+export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(Object.assign(new Error("Timed out"), { code: "ETIMEOUT" })), ms);

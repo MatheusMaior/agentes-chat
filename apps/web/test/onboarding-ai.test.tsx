@@ -23,7 +23,7 @@ import { renderApp, screen, settle } from "./render";
 /*
  * The onboarding's Connect an AI step (ADR 0162, amended by ADR 0264's addendum of 2026-11-27): after the first agent's
  * step (and the plan, on agentes.chat Cloud), shown once even where every agent already thinks. It is answered, and
- * kept as such ("ai"), by an AI connected through it, by Continue where the agents already think, or by Connect later
+ * kept as such ("ai"), by an AI connected through it, by Continue where the agents already think, or by Not now
  * after asking. Then the team's photo, whose button opens the workspace on the welcome wizard alone (`?arrival=beta`,
  * ADR 0160). Never after a plan left for later ("Not now", then "Continue without a plan"): the photo comes at once,
  * the plan still to sign, and its button opens the right hand's DM.
@@ -123,10 +123,10 @@ describe("Connect an AI, after the first agent", () => {
     // The first agent awake on the box's own header.
     expect(document.querySelector(".onbx .onb-pass[data-awake]")).not.toBeNull();
     expect(document.querySelector(".onbx .arrival-opts.ac-optlinks--flat")).not.toBeNull();
-    for (const name of ["Claude", "ChatGPT", "Outro plano", "Chave de API", "Começar grátis"])
+    for (const name of ["Claude", "ChatGPT", "Outro plano", "Chave de API", "Começar grátis com o OpenCode"])
       expect(within(body()).getByRole("button", { name: new RegExp(`^${name}`) })).toBeTruthy();
-    // What waits without an AI is Connect later's question to say, not a note under the choices too.
-    expect(document.querySelector(".onbx .ac-dialog__foot-note")?.textContent ?? "").toBe("");
+    // What waits without an AI is Not now's question to say, not a note under the choices too.
+    expect(document.querySelector(".onbx .ac-dialog__foot-note")?.textContent).toBe("Agora não");
     // Nothing is finished while the step waits.
     expect(calls(state, "orgs.saveOnboarding")).toEqual([]);
   });
@@ -137,16 +137,16 @@ describe("Connect an AI, after the first agent", () => {
     await settle(16);
     await click(within(body()).getByRole("button", { name: /^Chave de API/ }), 12);
     // For the right hand alone, on the card's own steps.
-    expect(screen().getByRole("dialog", { name: "Adicionar uma chave de API" })).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: "Conectar uma chave de API" })).toBeTruthy();
     expect(heading()).toBe(CONNECT);
   });
 
-  test("Connect later asks first, then the photo, whose button opens the first agent's DM on the wizard alone", async () => {
+  test("Not now asks first, then the photo, whose button opens the first agent's DM on the wizard alone", async () => {
     const state = madeTeam();
     const { router } = await renderApp("/onboarding", { api: createFakeApi(state) });
     await settle(16);
     const asked = arrivals(router);
-    await click(button("Conectar depois"), 6);
+    await click(button("Agora não"), 6);
     await click(within(screen().getByRole("dialog")).getByRole("button", { name: "Continuar sem IA" }), 16);
     expect(heading()).toBe(PHOTO);
     await click(button(/^Conhecer o workspace/), 16);
@@ -161,7 +161,7 @@ describe("Connect an AI, after the first agent", () => {
     expect(screen().queryByRole("dialog")).toBeNull();
   });
 
-  test("once every agent thinks: the step stays, Continue in place of Connect later; Continue keeps it, then the photo, whose button opens the workspace", async () => {
+  test("once every agent thinks: the step stays, Continue in place of Not now; Continue keeps it, then the photo, whose button opens the workspace", async () => {
     const state = madeTeam();
     const { router, services } = await renderApp("/onboarding", { api: createFakeApi(state) });
     await settle(16);
@@ -172,7 +172,7 @@ describe("Connect an AI, after the first agent", () => {
     expect(heading()).toBe(CONNECT);
     // No note that agents without an AI don't answer: they have one.
     expect(document.querySelector(".onbx")?.textContent).not.toContain("Sem uma IA, os agentes não respondem.");
-    expect(screen().queryByRole("button", { name: "Conectar depois" })).toBeNull();
+    expect(screen().queryByRole("button", { name: "Agora não" })).toBeNull();
     expect(calls(state, "orgs.saveOnboarding")).toEqual([]);
     await click(button(/^Continuar/), 16);
     expect(heading()).toBe(PHOTO);
@@ -326,7 +326,7 @@ describe("each card opens Connect for the whole team on its own steps (ADR 0162)
     ["Claude", "Seu plano do Claude"],
     ["ChatGPT", "Seu plano do ChatGPT"],
     ["Cursor", "Seu plano do Cursor"],
-    ["Chave de API", "Adicionar uma chave de API"],
+    ["Chave de API", "Conectar uma chave de API"],
   ] as const) {
     test(`${card}: straight to its steps in the team's dialog, never the plain one nor the team's first screen`, async () => {
       const state = ownTeam();

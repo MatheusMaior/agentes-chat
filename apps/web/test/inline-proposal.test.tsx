@@ -192,17 +192,17 @@ describe("a skill proposed in the chat", () => {
       within(b)
         .getAllByRole("button")
         .map((x) => x.textContent),
-    ).toEqual(["Fazer a mudança", "Descartar", "Ver a mudança"]);
+    ).toEqual(["Fazer a mudança", "Agora não", "Ver a mudança"]);
     await click(within(b).getByRole("button", { name: "Fazer a mudança" }));
     await settle(4);
     expect(state.calls.filter((c) => c.method === "proposals.accept").map((c) => c.args[1])).toEqual(["p-skill"]);
     expect(said()).toEqual(["Corrigi a skill relatorios"]);
   });
 
-  test("not made, and the viewer doesn't want it: Descartar refuses it, so it stops waiting on them", async () => {
+  test("not made, and the viewer doesn't want it: Agora não refuses it, so it stops waiting on them", async () => {
     const state = await openCard([skill("p-skill", { ...leftOut(), applicable: true })]);
     const b = bubble("Corrijo a skill relatorios?");
-    await click(within(b).getByRole("button", { name: "Descartar" }));
+    await click(within(b).getByRole("button", { name: "Agora não" }));
     await settle(4);
     expect(state.calls.filter((c) => c.method === "proposals.refuse").map((c) => c.args[1])).toEqual(["p-skill"]);
     expect(state.calls.filter((c) => c.method === "proposals.accept")).toEqual([]);

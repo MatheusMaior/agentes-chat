@@ -65,6 +65,14 @@ export function keepOpen(key: string | undefined, open: boolean) {
 export const WORDS_KEY = "words:";
 
 /**
+ * Where a message's words keep their height, by what of them shows: a `part` of a message drawn in several (a routine's
+ * report and what it added), and `whole` or only its lead (an agent's long message to another, whole on its thread's
+ * screen). `layout`: what the height depends on besides the words (`useLayoutKey`).
+ */
+export const wordsKey = (id: string, part: string | undefined, whole: boolean, layout: string) =>
+  `${WORDS_KEY}${part === undefined ? id : `${id}:${part}`}:${whole ? "whole" : "lead"}:${layout}`;
+
+/**
  * The latest `max` heights of messages' words, the oldest first, for the next launch (`ClippedMessage`): a message's
  * id and how tall its words are, never what they say.
  */

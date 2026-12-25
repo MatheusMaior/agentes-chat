@@ -1,13 +1,16 @@
 import {
   ApiError,
   cardsInto,
+  catchUpLatestTo,
   type Message,
   type MessagePin,
   type ReplyRef,
+  readThreadBackTo,
   type SearchHit,
   type useApi,
 } from "@agenteschat/client";
 import { canTalk } from "@agenteschat/client/lib/audience";
+import { DEFAULT_TEXT_SIZE } from "@agenteschat/client/lib/chat-look";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { useTranslation } from "react-i18next";
@@ -24,7 +27,7 @@ import { usePresenceWord } from "../../status/hooks";
 import { PersonStatusCard } from "../../status/StatusCard";
 import { ConversationSwitcher } from "../ConversationSwitcher";
 import { ReactionPicker } from "../hold/ReactionPicker";
-import { pinTarget } from "../logic";
+import { mayBeCut, pinTarget, textOf } from "../logic";
 import { channelMembersHrefs } from "../members";
 import { PinsSheet } from "../PinsSheet";
 import { ReturnsSheet } from "../Returns";
@@ -91,7 +94,7 @@ export function useConversationActions({
   quoteText: (passage: string, messageId: string) => void;
   openNewMission: (goal?: string, homeThreadId?: string | null) => void;
   openRemind: (input?: { text?: string; message?: Message }) => void;
-  follow: Pick<FollowEnd, "aimAt" | "letGo" | "listRef" | "movement" | "shownRows" | "toEnd">;
+  follow: Pick<FollowEnd, "aimAt" | "letGo" | "listRef" | "movement" | "openedMessages" | "shownRows" | "toEnd">;
   data: Pick<
     ChatData,
     | "channel"
@@ -104,6 +107,7 @@ export function useConversationActions({
     | "member"
     | "mission"
     | "org"
+    | "rowLook"
     | "showAround"
     | "thread"
     | "threadMessages"
@@ -111,7 +115,7 @@ export function useConversationActions({
   >;
 }) {
   const qc = useQueryClient();
-  const { aimAt, letGo, listRef, movement, shownRows, toEnd } = follow;
+  const { aimAt, letGo, listRef, movement, openedMessages, shownRows, toEnd } = follow;
   const {
     channel,
     dm,
@@ -122,6 +126,7 @@ export function useConversationActions({
     member,
     mission,
     org,
+    rowLook: { style, text },
     showAround,
     thread,
     threadMessages,
@@ -147,6 +152,7 @@ export function useConversationActions({
     sheet.open(
       <SelectTextSheet
         message={m}
+        look={{ style, text: text ?? textOf(style, DEFAULT_TEXT_SIZE) }}
         onClose={() => sheet.close()}
         onQuote={canReply ? (passage) => sheet.close(() => quoteText(passage, m.id)) : undefined}
       />,
@@ -164,6 +170,11 @@ export function useConversationActions({
   const [flashId, setFlashId] = useState<string | null>(null);
   // The target whose page was asked for, and whether it came.
   const [around, setAround] = useState<{ id: string; done: boolean } | null>(null);
+  // The message last gone to, and whether it came: a page asked for on the way to another one lands, or fails, with
+  // nothing.
+  const goingTo = useRef({ id: seek, landed: false });
+  if (seek) goingTo.current = { id: seek, landed: false };
+  else goingTo.current.landed = true;
   const seekReady = isThread ? threadMessages.isSuccess && !threadMessages.isPlaceholderData : top.isSuccess;
   const seekRefreshing = isThread ? threadMessages.isFetching : top.isFetching;
   useEffect(() => {
@@ -180,11 +191,16 @@ export function useConversationActions({
         void listRef.current?.scrollToIndex({ index, animated: false, ...aimAt(index, 0, "start") });
         return;
       }
+      // Whole: what was looked for may be past its cut.
+      const row = shownRows[index];
+      if (row?.kind === "message" && mayBeCut(row.message) && !openedMessages.has(seek)) openedMessages.open(seek);
       void listRef.current?.scrollToIndex({ index, ...movement, ...aimAt(index, 0.4, "start") });
       setFlashId(seek);
       return;
     }
+    const left = () => goingTo.current.id !== seek;
     const missing = (error?: unknown) => {
+      if (left() || goingTo.current.landed) return;
       setSeek(null);
       if (quietSeek.current === seek) {
         quietSeek.current = null;
@@ -205,13 +221,16 @@ export function useConversationActions({
     if (around?.id === seek) return;
     // A thread holds all of its thread: a message of the conversation outside it (a long work's report, posted where
     // it was asked) opens in the conversation, at it, and only one there is nowhere says it is gone.
-    if (isThread) {
+    if (threadId) {
       if (seekRefreshing) return;
       setAround({ id: seek, done: false });
-      api.chat
-        .messages(orgId, channelId, { around: seek, limit: 1 })
+      readThreadBackTo(qc, api, orgId, channelId, threadId, seek)
+        .then((read) => (read ? null : api.chat.messages(orgId, channelId, { around: seek, limit: 1 })))
         .then((page) => {
+          if (left()) return;
           setAround({ id: seek, done: true });
+          // Older in this thread than what it opened with: here now, and lit above.
+          if (!page) return;
           if (!page.some((m) => m.id === seek)) return missing();
           setSeek(null);
           router.push(chatHref(channelId, null, seek));
@@ -222,7 +241,14 @@ export function useConversationActions({
     setAround({ id: seek, done: false });
     api.chat
       .messages(orgId, channelId, { around: seek, limit: SEEK_PAGE, onCards: cardsInto(qc, orgId) })
-      .then((page) => {
+      .then(async (page) => {
+        await catchUpLatestTo(
+          qc,
+          orgId,
+          channelId,
+          page.find((m) => m.id === seek),
+        );
+        if (left()) return;
         showAround(page);
         setAround({ id: seek, done: true });
       })
@@ -234,6 +260,7 @@ export function useConversationActions({
     seekRefreshing,
     shownRows,
     isThread,
+    threadId,
     around,
     api,
     qc,
@@ -247,6 +274,7 @@ export function useConversationActions({
     t,
     toast,
     listRef,
+    openedMessages,
     toEnd,
   ]);
   useEffect(() => {

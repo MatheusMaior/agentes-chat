@@ -213,6 +213,10 @@
   gap: var(--form-gap);
 }
 
+.nac__email {
+  overflow-wrap: anywhere;
+}
+
 /*
  * The agent on its stage (ADR 0164, addendum of 2026-12-13): its sky the column's height, the agent in the middle
  * standing on its shadow, its words in a bubble over it, its badge under it with the marks of its AI and its apps.
@@ -908,11 +912,6 @@
   gap: 6px;
 }
 
-.nac-pick__group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
 .nac-pick__list {
   margin: 0;
   padding: 0;
@@ -1291,11 +1290,12 @@
   .nac-band__path[data-fade-end="true"] {
     --nac-band-fade-end: 24px;
   }
-  .nac-band__step {
-    flex: none;
+  /* They take all the band has, as in a wide one, and never less than fits a slot and its trail. */
+  .nac-band__step,
+  .nac-band__trail {
+    flex: 1 0 auto;
   }
   .nac-band__trail {
-    flex: none;
     width: 22px;
     min-width: 0;
     padding: 0 3px;

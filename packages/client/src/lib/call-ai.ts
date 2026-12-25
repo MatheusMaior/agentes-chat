@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import type { Agent, AgentStatus, AiStatus } from "../api/types";
-import type { CallAgentAi, CallAiCode } from "../calls/types";
+import type { CallAgentAi, CallAiCode, CallRecapCard } from "../calls/types";
 import { ownsAgentMe } from "./agent-owner";
 import { audienceNotice, canTalk, managesAgent, planKeepsOut, planOwnerOnlyText } from "./audience";
 import { firstName } from "./format";
@@ -145,6 +145,33 @@ export function callAiFix(
   if (ai.code === "offline" || ai.reason === "runner_outdated" || ai.reason === "commands_off")
     return managesAgent(agent) || ownsAgentMe(agent, meId) || isRightHand(agent) ? "computer" : "ask";
   return mayConnectAi(agent, meId, org) ? "connect" : "ask";
+}
+
+/**
+ * Why a call's recap has no summary (`CallRecapCard.ai`), in one sentence, and whether connecting an AI to `agent` (the
+ * one whose AI that is) is a way out for this person. `now`: how that agent's AI is by now (`aiStateOf`): one connected
+ * since is no longer the reason.
+ */
+export function recapWhy(
+  t: TFunction,
+  card: Pick<CallRecapCard, "ai" | "state">,
+  agent: CallAgent | undefined,
+  meId: string,
+  org: Parameters<typeof mayConnectAi>[2],
+  now: AiStatus["agents"][number]["state"] | undefined,
+): { text: string; connect: boolean } {
+  const { ai } = card;
+  const waits = card.state === "writing";
+  const none = ai?.code === "no_ai" && !(ai.reason && RIGHT_HAND_PLAN_LINES.has(ai.reason));
+  if (none && now && now !== "no_ai") return { text: t("callRecap.failed"), connect: false };
+  if (ai && (none || ai.code === "limit"))
+    return {
+      text: t(none ? "callRecap.noAi" : waits ? "callRecap.waitsLimit" : "callRecap.atLimit"),
+      connect: agent !== undefined && callAiFix(ai, agent, meId, org) === "connect",
+    };
+  // Only while it is true: a card that is over says nothing of how a computer is now.
+  const away = waits && ai?.code === "offline" && agent;
+  return { text: away ? callAiLine(t, ai, agent, () => undefined) : t("callRecap.failed"), connect: false };
 }
 
 /** Who can fix it, for whoever can't (`ask`). `owner`: the name of the agent's owner, a person's or a role's. */

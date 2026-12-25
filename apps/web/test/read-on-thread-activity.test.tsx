@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -12,9 +12,11 @@ import {
   useMarkThreadRead,
   useThreadActivity,
 } from "@agenteschat/client";
+import { setWindowSeen, watchSight } from "@agenteschat/ui";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { AppProviders } from "@/app/providers";
+import { followWindowSeen } from "@/lib/desktop";
 import { createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { makeServices, renderApp, settle } from "./render";
 
@@ -33,9 +35,9 @@ function retryAtOnce(services: ReturnType<typeof makeServices>) {
 }
 
 describe("the open conversation reads itself again on a thread's reply", () => {
-  const open = async () => {
+  const open = async (search = "") => {
     const state = seedState();
-    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}${search}`, { api: createFakeApi(state) });
     await settle(5);
     const socket = r.sockets.last();
     await act(async () => socket.open());
@@ -47,7 +49,8 @@ describe("the open conversation reads itself again on a thread's reply", () => {
     };
     const reads = (channelId = ENG_ID) =>
       state.calls.filter((c) => c.method === "dms.markRead" && c.args[1] === channelId).length;
-    return { mine, reads };
+    const threadReads = () => state.calls.filter((c) => c.method === "reads.markThreadRead").length;
+    return { mine, reads, threadReads };
   };
   const visibility = (value: "hidden" | "visible") =>
     act(async () => {
@@ -83,6 +86,39 @@ describe("the open conversation reads itself again on a thread's reply", () => {
     await visibility("visible");
     await settle(3);
     expect(reads()).toBeGreaterThan(before);
+  });
+
+  test("in the Windows app, whose page says visible in a hidden window, nothing is marked until it can be seen", async () => {
+    const page = window as { __agentesDesktop?: object; __agentesSeen?: (seen: boolean) => void };
+    const focus = spyOn(document, "hasFocus").mockReturnValue(false);
+    page.__agentesDesktop = { platform: "windows", seen: true };
+    followWindowSeen();
+    const stop = watchSight();
+    try {
+      // Started at login: the messages load before the app says anything of the window.
+      const { mine, reads, threadReads } = await open("?thread=m-1");
+      expect(document.visibilityState).toBe("visible");
+      await mine({ type: "channel.activity", channelId: ENG_ID, threadId: THREAD_ID });
+      expect([reads(), threadReads()]).toEqual([0, 0]);
+      await act(async () => page.__agentesSeen?.(true));
+      await settle(3);
+      expect(reads()).toBeGreaterThan(0);
+      expect(threadReads()).toBeGreaterThan(0);
+      // Closed to the tray, and opened again.
+      await act(async () => page.__agentesSeen?.(false));
+      const before = reads();
+      await mine({ type: "channel.activity", channelId: ENG_ID, threadId: THREAD_ID });
+      expect(reads()).toBe(before);
+      await act(async () => page.__agentesSeen?.(true));
+      await settle(3);
+      expect(reads()).toBeGreaterThan(before);
+    } finally {
+      stop();
+      setWindowSeen(true);
+      delete page.__agentesDesktop;
+      delete page.__agentesSeen;
+      focus.mockRestore();
+    }
   });
 });
 

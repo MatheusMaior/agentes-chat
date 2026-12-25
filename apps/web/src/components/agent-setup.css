@@ -102,7 +102,7 @@
   font-weight: 500;
   color: var(--ink2);
 }
-.setup-row__text > span {
+.setup-row > .setup-row__text {
   font-size: var(--text-sm);
   line-height: 18px;
   color: var(--ink-muted);
@@ -132,10 +132,6 @@ html:not([data-pointer]) .setup-row__link:focus-visible {
 .setup-row__act .ac-btn {
   min-width: 104px;
   justify-content: center;
-}
-/* A row's own field ends as far from the row's edge as its name's line starts: the head's own offset, mirrored. */
-.setup-row__form {
-  padding-block-end: max(0px, calc((var(--mediarow-axis) - 20px) / 2));
 }
 /* A row's own field (the people row's address and Enviar): one height side by side, the dialog's link under them. */
 .setup-invite {
@@ -290,11 +286,6 @@ html:not([data-pointer]) .setup-task:focus-visible {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-.setup-dlg__people {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 .setup-dlg__instr {
   min-height: 132px;

@@ -24,9 +24,9 @@ import { useRecentSearches, useSearchDirectory } from "./hooks";
 import { searchQueryRoot, typeSearch } from "./logic";
 
 /**
- * Where the search's words are typed: the search screen's own field under its large title, or the system's search
- * field in the bar at the foot of a tab root (`features/dock/SectionBar`). The words and whether the search is on are
- * kept by whoever draws the field; the model reads and sets them through this.
+ * Where the search's words are typed: the field in the bar at the foot of the phone's tabs (`features/tabs`), or the
+ * search screen's own, under a wide window's large title. The words and whether the search is on are kept by whoever
+ * draws the field; the model reads and sets them through this.
  */
 export interface SearchWords {
   q: string;
@@ -40,8 +40,7 @@ export interface SearchWords {
 /**
  * The search, apart from where it is drawn: the typed words read into chips (operators, ADR 0123), the sort, the
  * recent searches kept per workspace on this phone, where I was on any device (`GET …/recents`) and the recent
- * conversations (what an older server, without those places, has instead). `SearchBody` draws it; a search screen
- * and the bar at a tab root's foot each keep one.
+ * conversations (what an older server, without those places, has instead). `SearchBody` draws it.
  */
 export function useSearchModel(words: SearchWords) {
   const { t } = useTranslation();
@@ -74,7 +73,7 @@ export function useSearchModel(words: SearchWords) {
     setChips(next.chips);
     setQ(next.q);
   };
-  // Only an explicit edit asks for the keyboard, even when the field's owner is the native search bar.
+  // Only an explicit edit asks for the keyboard, wherever the field is.
   const editWords = (value: string) => {
     setQ(value);
     words.focus();
@@ -127,11 +126,7 @@ export function useSearchModel(words: SearchWords) {
 
 export type SearchModel = ReturnType<typeof useSearchModel>;
 
-/**
- * A pull on the search's content asks for the conversations, where I was and every search again: on the search tab's
- * own page, and on the search at a tab root's foot on the iPhone's toolbar, where it stands in for the root's pull
- * (`SearchSlot`).
- */
+/** A pull on the search's content asks for the conversations, where I was and every search again. */
 export function useSearchPull(model: SearchModel) {
   const qc = useQueryClient();
   const orgId = useOrgId();

@@ -1223,7 +1223,7 @@ function AskAgain({ approval, agent }: { approval: Approval; agent: Agent | unde
   if (!agent) return null;
   return (
     <AskAgentButton
-      approval={approval}
+      request={approval}
       icon="repeat"
       body={t("approvals.againBody", { handle: agent.handle, title: approvalTitle(t, approval) })}
     >

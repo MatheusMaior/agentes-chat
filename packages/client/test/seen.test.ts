@@ -30,6 +30,12 @@ describe('"Visto" in a DM between people', () => {
     expect(seenMessageId([...list, msg("local-1", "08:53", "me", "pending")], "me", read("08:52"))).toBeNull();
   });
 
+  test("a missed call's line after it, whoever called, takes nothing from it", () => {
+    const missed = { meta: { bodyCode: "call_missed" } };
+    for (const by of ["me", "bia"])
+      expect(seenMessageId([...list, { ...msg("m3", "08:51", by), ...missed }], "me", read("08:50"))).toBe("m2");
+  });
+
   test("a later read wins; an older one never moves it back", () => {
     const now = read("08:50");
     expect(withRead(now, { userId: "bia", lastReadAt: "2026-10-20T08:40:00.000Z" })).toEqual(now);

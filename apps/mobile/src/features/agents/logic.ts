@@ -7,6 +7,7 @@ import type {
   AgentStatusLine,
   AgentUsage,
   Approval,
+  ApprovalsLevel,
   DirectMessage,
   MediaKind,
   Memory,
@@ -524,8 +525,14 @@ export interface UseLine {
   personal: boolean;
 }
 
-/** What the agent uses, the team's first and then the viewer's own personal connections (ADR 0099 addendum). */
-export function usesOf(access: AgentAccess | null | undefined): { lines: UseLine[]; asks: boolean } {
+/**
+ * What the agent uses, the team's first and then the viewer's own personal connections (ADR 0099 addendum), and whether
+ * any of it asks at the agent's approvals level (`approvals`, ADR 0173).
+ */
+export function usesOf(
+  access: AgentAccess | null | undefined,
+  approvals?: ApprovalsLevel | null,
+): { lines: UseLine[]; asks: boolean } {
   if (!access) return { lines: [], asks: false };
   const lines: UseLine[] = [];
   const personal = new Set(access.connectors.filter((c) => c.ownerUserId).map((c) => c.connectionId));
@@ -533,7 +540,7 @@ export function usesOf(access: AgentAccess | null | undefined): { lines: UseLine
   for (const r of resourcesOf(access)) {
     const level = levelOf(r);
     if (level === "none") continue;
-    if (asksAt(r, level).length > 0) asks = true;
+    if (asksAt(r, level, approvals).length > 0) asks = true;
     lines.push({
       key: r.id,
       label: r.kind === "connector" || !r.area ? { text: r.label } : { area: r.area },

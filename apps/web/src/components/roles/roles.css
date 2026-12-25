@@ -474,6 +474,13 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   flex: none;
   max-width: 100%;
 }
+/* 18px each, centred on the words' first line (16px), however many lines they take. */
+.ac-chip.roles-who > :is(.ac-rolemark, .ac-avatar) {
+  align-self: flex-start;
+  width: 18px;
+  height: 18px;
+  margin-block: -1px;
+}
 /* Its marks and faces overlap by 4 (the chip's 6 of gap undone, and 4 more), each ringed in the chip's plate. */
 .roles-who > :is(.ac-rolemark, .ac-avatar) + :is(.ac-rolemark, .ac-avatar) {
   margin-left: -10px;
@@ -586,22 +593,12 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   overflow-wrap: anywhere;
 }
 
-/* The "Quem…" dialogs: the checklist of cargos (a search past 8, scrolling at 320) and the lines under the choice. */
+/* The "Quem…" dialogs: the checklist of cargos (a search past 8) and the lines under the choice. */
 .roles-ticks {
   display: grid;
   gap: var(--space-2);
 }
-/* It scrolls, so it clips: its ticks keep their rings' room around them, its margin giving it back, and its height
-   takes that room too, so it still shows 320 of them. */
-.roles-ticks__list {
-  display: grid;
-  gap: 2px;
-  max-height: calc(320px + 2 * var(--ring-room));
-  margin: calc(-1 * var(--ring-room));
-  padding: var(--ring-room);
-  overflow: auto;
-}
-.roles-tick[data-off] {
+.roles-ticks .scope-row[data-off] {
   color: var(--muted);
 }
 .roles-tick__note {
@@ -820,6 +817,10 @@ html:not([data-pointer]) .roles-iconpick:focus-visible {
   width: 100%;
   min-width: 0;
   font-weight: 500;
+}
+/* Its heading names the person and never widens a menu: the short role names under it leave it room for a full name. */
+.roles-picker__menu {
+  min-width: max(200px, var(--radix-dropdown-menu-trigger-width));
 }
 .roles-picker__value {
   flex: 1;

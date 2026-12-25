@@ -50,10 +50,13 @@ export function useWhoIsIn(enabled: boolean): (e: Held) => Actor[] {
 export function useJoin() {
   const available = useCallsAvailable();
   const { start, pending } = useStartCall();
+  const live = useLiveCalls(available).data;
   const joinFor = (e: Parameters<typeof joinOf>[0]): (() => void) | null => {
     const to = joinOf(e, available);
     if (!to) return null;
-    if ("channelId" in to) return () => void start(to.channelId);
+    if ("channelId" in to)
+      // Lodi in an outside meeting from there: nobody joins that call.
+      return liveCallIn(live, to.channelId)?.meetingId ? null : () => void start(to.channelId);
     return () => void Linking.openURL(to.url).catch(() => openLink(to.url));
   };
   return { joinFor, pending };

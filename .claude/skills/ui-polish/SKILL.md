@@ -43,7 +43,7 @@ Alignment and spacing
 
 Text
 17. Wrap meaning, never cut it with an ellipsis. Give a fact value the room to stay on one line. No row wraps word by word. One exception, a product decision: Task manager rows (every section, on the web and the phone, and Agora's, the same list in one click) are one line, the title then its context in quiet type, cut with "…" at the end, the words whole in the kit's `Tip` on hover and keyboard focus (never a native `title`) and on the task's own screen on the phone. Words and their actions (a title and its buttons, a notice and its fix, a toast and Desfazer) are an action line (`.ac-actline`, phone `ACT_LINE`): the actions sit beside the words only while the words fit on one line there, else on a row of their own under the words, from their edge. A close × stays beside the title, outside the line. Ver detalhes and every toggle like it go under their words. Only one small control that keeps its place (a switch, a select, a chevron) ends a row with `.ac-actrow`.
-18. No button covers text. Desfazer never takes its own column: it goes at the end of its sentence, or under it when there's no room.
+18. No button covers text or another button, whole or in part: two buttons' boxes never overlap, whatever the state (`pressover` checks it). Desfazer never takes its own column: it goes at the end of its sentence, or under it when there's no room.
 19. Badge, pill and button text 4.5:1 (3:1 for large text) in both themes. An unread or waiting count at least 3:1 against what's behind it.
 20. Less text: a title, at most one short sentence, the controls. Help goes behind an ⓘ beside its label, a title plus one sentence (Field's and SettingRow's `hint`). Under a field only a format example (`example`) or an error. Under a setting only what must stay in sight (`status`). Background reading goes to a site page, linked once. Cut sentences that only reassure.
 21. No semicolons in product copy, in any language or surface. No em dashes, except member group headers like "DONO — 1". Long "·" chains read dense.
@@ -68,15 +68,16 @@ Discord-style layout
 
 ## Routine for every UI change
 
+0. Two questions first. Does this job already have its one way ("One job, one way" in `apps/web/AGENTS.md`)? Then open that, never draw a second dialog for it. Is what you are about to undo there on purpose? `git log -S'<the line>'` and the test that guards it say why: keep the reason, or bring the change to whoever decided it.
 1. A big batch (many screens or reports): show proposals first, with the before, the after and the reporter's exact words per item. Build after the go-ahead.
 2. Fix the kit component in packages/ui, where every caller routes through, not the one screen.
-3. Sweep: grep every place the pattern appears in apps/web, packages/ui, apps/mobile and apps/desktop, including places nobody reported, and fix them in the same change. The phone gets the same fix.
+3. Sweep: a fault fixed only where it was reported comes back from its siblings, the most common way one returned here. Grep every place the pattern appears in apps/web, packages/ui, apps/mobile and apps/desktop, including places nobody reported, and fix them in the same change. The phone gets the same fix.
 4. Run break-ui on worst-case data at real widths (below).
 5. Run Impeccable's audit and triage the hook's findings (below).
 6. Keep the geometry check green. CI's Geometry step lays out every screen the tests reach at 1280 and 320 (`scripts/geometry`). Locally run only `bun test scripts/geometry/check.test.ts`. A rule here with no check yet gets one in `scripts/geometry/rules.js`, with a bad and a good fixture. Update `baseline.json` only after fixing offenders or for a verified false positive.
 7. Measure what ships. The build can order CSS differently from dev (a `translate` beside a `transform` was dropped once). Check the build's CSS too.
 8. Shots before and after at 1280 and 390, light and dark when colour changed, with toggled states open (menus, Advanced sections, expanded rows, hover). After shipping, publish one before and after page. Each release also gets a visual sweep for problems nobody reported.
-9. Done means every clause of the ask is checked on a real screen.
+9. Done means every clause of the ask is checked on a real screen, in every state it has: empty, loading, failed, one, many, signed out, stopped, no permission. A state nobody opened is where the faults were.
 
 ## break-ui
 

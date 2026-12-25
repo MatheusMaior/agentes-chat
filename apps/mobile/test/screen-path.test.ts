@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { screenPath } from "../src/lib/screen-path";
 
 test("a screen is its route's template: groups left out, ids never", () => {
-  expect(screenPath(["(app)", "(main,sheet)", "c", "[channelId]"], { channelId: "ch_123" })).toBe("/c/[channelId]");
-  expect(screenPath(["(app)", "(main,sheet)", "me", "account"], {})).toBe("/me/account");
+  expect(screenPath(["(app)", "(main)", "c", "[channelId]"], { channelId: "ch_123" })).toBe("/c/[channelId]");
+  expect(screenPath(["(app)", "(main)", "me", "account"], {})).toBe("/me/account");
   expect(screenPath(["(app)"], {})).toBe("/");
   expect(screenPath([], {})).toBe("/");
 });

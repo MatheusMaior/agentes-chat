@@ -103,6 +103,11 @@
   min-height: 38px;
   padding-inline: var(--pop-px);
 }
+/* With its state under its name, the icon keeps to the name's line. */
+.dk-trayhere__row:has(.dk-trayhere__text > small) > .dk-tray__lead {
+  align-self: flex-start;
+  height: 20px;
+}
 .dk-trayhere__text {
   flex: 1;
   min-width: 0;

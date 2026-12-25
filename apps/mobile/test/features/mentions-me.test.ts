@@ -48,6 +48,11 @@ describe("@ picker", () => {
     expect(o).toMatchObject({ id: "rh", inChannel: true });
   });
 
+  test("a DM between people offers people only", () => {
+    const all = mentionOptions({ query: "", agents, people, meId: "me", members: null, peopleOnly: true });
+    expect(all.map((x) => x.key).sort()).toEqual(["person:u1", "person:u2"]);
+  });
+
   test("filters by name, handle or e-mail, accents folded; starts-with ranks first", () => {
     expect(mentionOptions({ query: "jo", agents, people, meId: "me", members: null }).map((x) => x.id)).toEqual(["u2"]);
     expect(mentionOptions({ query: "joã", agents, people, meId: null, members: null })[0]?.id).toBe("u2");

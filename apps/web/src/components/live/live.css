@@ -48,10 +48,6 @@
   box-sizing: border-box;
   background: var(--pane);
 }
-/* A document's title and meta are on its page (Wiki style, ADR 0200): the top row alone, close over its toolbar. */
-.lf-head[data-kind="document"] {
-  padding-bottom: var(--space-1);
-}
 .lf-top {
   display: flex;
   align-items: center;
@@ -854,6 +850,12 @@ html:not([data-pointer]) .lf-version:focus-visible {
   }
   .lf-body {
     position: relative;
+  }
+}
+@media (max-width: 640px) {
+  .lf-versions {
+    width: 100%;
+    border-left: 0;
   }
 }
 

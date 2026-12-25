@@ -17,6 +17,7 @@ import { leaveAnimated } from "@/lib/leave";
 import { recentFilesFilters } from "@/lib/prefetch";
 import { STORAGE_KEYS, storage, storedStrings } from "@/lib/storage";
 import "./side-column.css";
+import { ErrorState } from "@/components/Loading";
 
 /** Files listed before "See all". */
 const FILES = 3;
@@ -115,6 +116,8 @@ function useFolded(id: string): [boolean, () => void] {
 export interface RecentFilesRead {
   shown: Artifact[];
   pending: boolean;
+  /** The read failed with nothing to show: reads it again. */
+  retry?: (() => void) | undefined;
 }
 
 /**
@@ -130,6 +133,7 @@ export function useRecentFiles(channelId: string): RecentFilesRead {
   return {
     shown: (files.artifacts ?? []).filter((a) => a.inDrive !== false).slice(0, FILES),
     pending: files.isPending,
+    retry: files.isError && !files.data ? () => void files.refetch() : undefined,
   };
 }
 
@@ -152,10 +156,14 @@ export function RecentFiles({
   const { shown } = files;
   const title = t("sideColumn.files");
   if (shown.length === 0) {
-    if (!alone || files.pending) return null;
+    if (files.pending || (!alone && !files.retry)) return null;
     return (
       <SideSection id="files" title={title}>
-        <p className="side-sec__empty">{t("sideColumn.filesEmpty")}</p>
+        {files.retry ? (
+          <ErrorState onRetry={files.retry} />
+        ) : (
+          <p className="side-sec__empty">{t("sideColumn.filesEmpty")}</p>
+        )}
       </SideSection>
     );
   }

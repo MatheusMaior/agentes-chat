@@ -4,7 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState, withRightHand } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -103,5 +103,54 @@ describe("asking to talk to an agent that doesn't answer you", () => {
     );
     await typeIn(box, "oi");
     expect(document.body.textContent).not.toContain("Depois de enviar, você pode pedir para falar.");
+  });
+
+  test("where no agent answers me, the composer says so the first time I write, never again", async () => {
+    const said = "Nenhum agente daqui responde a você ainda. Mencione um para ver por quê.";
+    const state = onlyOwner();
+    for (const a of state.agents) a.audience = { mode: "owner", userIds: [] };
+    await go(state);
+    const box = screen().getByRole("combobox", { name: /Mensagem para/ }) as HTMLTextAreaElement;
+    expect(document.body.textContent).not.toContain(said);
+    await typeIn(box, "alguém viu o relatório?");
+    expect(document.body.textContent).toContain(said);
+    await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
+    await settle(4);
+    await typeIn(box, "e o de ontem?");
+    expect(document.body.textContent).not.toContain(said);
+  });
+
+  test("the right hand answering me changes nothing: alone, it stays silent there too", async () => {
+    localStorage.clear();
+    const state = onlyOwner();
+    for (const a of state.agents) a.audience = { mode: "owner", userIds: [] };
+    withRightHand(state);
+    await go(state);
+    await typeIn(
+      screen().getByRole("combobox", { name: /Mensagem para/ }) as HTMLTextAreaElement,
+      "alguém viu o relatório?",
+    );
+    expect(document.body.textContent).toContain("Nenhum agente daqui responde a você ainda");
+  });
+
+  test("a message sent while another line showed doesn't use this one up", async () => {
+    localStorage.clear();
+    const state = onlyOwner();
+    for (const a of state.agents) a.audience = { mode: "owner", userIds: [] };
+    await go(state);
+    const box = screen().getByRole("combobox", { name: /Mensagem para/ }) as HTMLTextAreaElement;
+    await typeIn(box, "@ada viu o relatório?");
+    expect(document.body.textContent).not.toContain("Nenhum agente daqui responde a você ainda");
+    await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
+    await settle(4);
+    await typeIn(box, "e o de ontem?");
+    expect(document.body.textContent).toContain("Nenhum agente daqui responde a você ainda");
+  });
+
+  test("where one agent answers me, the composer says nothing", async () => {
+    await go(onlyOwner());
+    const box = screen().getByRole("combobox", { name: /Mensagem para/ }) as HTMLTextAreaElement;
+    await typeIn(box, "alguém viu o relatório?");
+    expect(document.body.textContent).not.toContain("Nenhum agente daqui responde a você ainda");
   });
 });

@@ -214,6 +214,7 @@ const NO_SAVED_LOGINS = {
   },
   autofill: { profile_enabled: false, credit_card_enabled: false },
 };
+const NO_TRANSLATE = { translate: { enabled: false } };
 
 test("the profile: Chrome's own frame, whenever its window manager came up, no sign-in to Chrome itself and no footer under the start page; its other settings stay", () => {
   const profile = tempDir("profile-");
@@ -225,6 +226,7 @@ test("the profile: Chrome's own frame, whenever its window manager came up, no s
     signin: { allowed_on_next_startup: false },
     NewTabPage: { FooterVisible: false },
     ...NO_SAVED_LOGINS,
+    ...NO_TRANSLATE,
   });
   // A profile Chrome already ran with its sign-in allowed: Chrome sets `signin.allowed` from the next-startup switch
   // as it starts.
@@ -244,6 +246,7 @@ test("the profile: Chrome's own frame, whenever its window manager came up, no s
     NewTabPage: { FooterVisible: false, PrevNavigationTime: "1" },
     intl: { a: 1 },
     ...NO_SAVED_LOGINS,
+    ...NO_TRANSLATE,
   });
   // A profile whose password manager was on (Chrome's default) has it off, its other settings kept.
   writeFileSync(
@@ -252,6 +255,7 @@ test("the profile: Chrome's own frame, whenever its window manager came up, no s
       credentials_enable_service: true,
       profile: { password_manager_enabled: true, name: "Person 1", exit_type: "Normal" },
       autofill: { profile_enabled: true, last_version_deduped: 150 },
+      translate: { enabled: true, blocked: ["fr"] },
     }),
   );
   prepareProfile(profile);
@@ -266,6 +270,7 @@ test("the profile: Chrome's own frame, whenever its window manager came up, no s
     password_manager_leak_detection: false,
   });
   expect(saved.autofill).toEqual({ last_version_deduped: 150, profile_enabled: false, credit_card_enabled: false });
+  expect(saved.translate).toEqual({ enabled: false, blocked: ["fr"] });
   // Downloads land in the agent's folder without a dialog asking where; Chrome's other download settings stay.
   writeFileSync(prefs, JSON.stringify({ download: { directory_upgrade: true, prompt_for_download: true } }));
   prepareProfile(profile, "/home/agent/downloads");

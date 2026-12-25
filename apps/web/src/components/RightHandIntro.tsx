@@ -29,7 +29,6 @@ import { useChannelActions } from "@/components/channel-actions";
 import { useConnectAi } from "@/components/connect-ai-context";
 import { FirstRunCard, useFirstRun } from "@/components/FirstRun";
 import { useOrg } from "@/components/org-context";
-import { AuthorStatus } from "@/components/Presence";
 import { ProfileTrigger } from "@/components/ProfileCard";
 import { AnswerWords, RequestCard, RequestChoices, RequestNote } from "@/components/RequestCard";
 import { TextAction } from "@/components/UsagePauseCard";
@@ -92,12 +91,9 @@ export function RightHandIntro({ agent, channelId }: { agent: Agent; channelId: 
         </ProfileTrigger>
       }
       author={
-        <>
-          <ProfileTrigger {...profile} className="profile-trigger--name">
-            {agent.name}
-          </ProfileTrigger>
-          <AuthorStatus actor={profile.actor} />
-        </>
+        <ProfileTrigger {...profile} className="profile-trigger--name">
+          {agent.name}
+        </ProfileTrigger>
       }
       time={<time dateTime={agent.createdAt}>{formatTime(i18n.language, agent.createdAt)}</time>}
     >
@@ -122,7 +118,6 @@ export function RightHandIntro({ agent, channelId }: { agent: Agent; channelId: 
       )}
       {cards.includes("connect") && connect && (
         <RequestNote
-          agent={agent}
           title={t(modeKey(org, "rightHand.intro.connect.title"))}
           hint={t(modeKey(org, "rightHand.intro.connect.hint"))}
           actions={

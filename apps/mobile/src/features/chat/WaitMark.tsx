@@ -12,10 +12,11 @@ const SINE = cubicBezier(0.37, 0, 0.63, 1);
 
 /**
  * The small amber square that breathes while a request waits on the person; `still` in lists and chips (ADR 0084
- * addendum: it moves only inside the conversation). The breath loops on the UI thread, in step with the app's other
- * breathing marks, holds while its screen isn't showing (`LivePause`) and stops with Reduce Motion.
+ * addendum: it moves only inside the conversation), and in the ink among conversations (`color`, §40). The breath
+ * loops on the UI thread, in step with the app's other breathing marks, holds while its screen isn't showing
+ * (`LivePause`) and stops with Reduce Motion.
  */
-export function WaitMark({ size = 8, still = false }: { size?: number; still?: boolean }) {
+export function WaitMark({ size = 8, still = false, color }: { size?: number; still?: boolean; color?: string }) {
   const c = useColors();
   const reduced = useReducedMotion();
   const paused = useLivePaused();
@@ -28,7 +29,7 @@ export function WaitMark({ size = 8, still = false }: { size?: number; still?: b
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={[
-        { width: size, height: size, borderRadius: 2, backgroundColor: c.amber },
+        { width: size, height: size, borderRadius: 2, backgroundColor: color ?? c.amber },
         breathing ? loopStyle(BREATH, BREATH_MS, SINE, breathDelay(startedAt), paused) : null,
       ]}
     />

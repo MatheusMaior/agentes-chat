@@ -1,4 +1,5 @@
 import type { DocRun } from "@agenteschat/live/document";
+import { isRichHref } from "@agenteschat/live/rich";
 import * as Y from "yjs";
 
 /**
@@ -69,9 +70,10 @@ function runOf(text: string, attributes: Marks | undefined): DocRun {
     const name = markName(attribute);
     if (name === "bold" || name === "italic" || name === "underline" || name === "strike" || name === "code")
       run[name] = true;
-    else if (name === "link" && typeof (value as { href?: unknown }).href === "string")
-      run.link = (value as { href: string }).href;
-    else if (name === "color" && typeof (value as { color?: unknown }).color === "string")
+    else if (name === "link") {
+      const { href } = value as { href?: unknown };
+      if (isRichHref(href)) run.link = href;
+    } else if (name === "color" && typeof (value as { color?: unknown }).color === "string")
       run.color = (value as { color: string }).color;
   }
   return run;

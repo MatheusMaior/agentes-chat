@@ -3,6 +3,7 @@ import { fn } from "storybook/test";
 import { Avatar } from "../src/components/Avatar";
 import { Button } from "../src/components/Button";
 import { Switch } from "../src/components/Checkbox";
+import { Disclosure } from "../src/components/Disclosure";
 import { MenuItem, MoreMenu } from "../src/components/Menu";
 import { ProviderLogo } from "../src/components/ProviderLogo";
 import { Section, SettingNote, SettingRow, SettingRows } from "../src/components/Settings";
@@ -194,5 +195,28 @@ export const SectionPlain: Story = {
     <Section>
       <SettingRow title="Only row" />
     </Section>
+  ),
+};
+/** What most people never need, folded after a card's rows: its line is one of them, and so are the rows it opens. */
+export const FoldAfterRows: Story = {
+  name: "Rows, then more of them folded",
+  render: () => (
+    <Card>
+      <SettingRows>
+        <SettingRow title="Style" value="Tactile">
+          <Button size="sm">Change</Button>
+        </SettingRow>
+      </SettingRows>
+      <Disclosure summary="Which sounds" defaultOpen>
+        <SettingRows>
+          <SettingRow title="Messages and alerts">
+            <Switch checked onCheckedChange={fn()} aria-label="Messages and alerts" />
+          </SettingRow>
+          <SettingRow title="Ringing">
+            <Switch checked onCheckedChange={fn()} aria-label="Ringing" />
+          </SettingRow>
+        </SettingRows>
+      </Disclosure>
+    </Card>
   ),
 };

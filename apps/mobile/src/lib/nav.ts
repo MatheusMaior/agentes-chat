@@ -22,6 +22,17 @@ export function needsHeaderBlur(os: string, version: string | number): boolean {
   return Number.isFinite(major) && major < 26;
 }
 
+/**
+ * How a pushed screen comes in: from the right on both systems (Android's own default rises from below), a cross-fade
+ * with less motion. Android's is react-native-screens' slide of one screen over another, on the times and the easing our
+ * patch gives it (350 ms in, 300 out, most of the way at once); its `slide_from_right` spent half of its 400 getting
+ * halfway. iOS reads `slide_from_right` as the system's push.
+ */
+export function pushAnimation(os: string, reducedMotion: boolean) {
+  if (reducedMotion) return "fade";
+  return os === "android" ? "ios_from_right" : "slide_from_right";
+}
+
 export interface NativeStackRoute {
   name: string;
   key?: string;
@@ -91,6 +102,25 @@ export function pushOnce<A extends unknown[]>(push: (...args: A) => void, now: (
     if (last && last.to === to && at - last.at < AGAIN_MS) return;
     last = { to, at };
     push(...args);
+  };
+}
+
+/**
+ * Work that makes something and opens it, once per tap. `pushOnce` can't tell a double tap there: each thing made is a
+ * screen of its own. Asked again while it runs, or within `AGAIN_MS` of having opened (its screen is still coming in
+ * over what was tapped), it does nothing. What failed can be tried again at once.
+ */
+export function onePerTap(rest = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))) {
+  let going = false;
+  return async (work: () => Promise<void>): Promise<void> => {
+    if (going) return;
+    going = true;
+    try {
+      await work();
+      await rest(AGAIN_MS);
+    } finally {
+      going = false;
+    }
   };
 }
 

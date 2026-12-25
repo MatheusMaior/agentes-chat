@@ -5,8 +5,9 @@ import { BarMenu } from "./headerActions";
 import type { IconName } from "./Icon";
 import { type SFSymbolName, sfSymbolOf } from "./icons.sf";
 import { withAlpha } from "./palette";
-import { TOUCH } from "./rhythm";
+import { FLOAT, TOUCH } from "./rhythm";
 import { useTheme } from "./theme";
+import { useFieldGlass } from "./useFieldSurface";
 
 /**
  * SwiftUI through Expo UI, for the system's own menu (iOS only: Android opens Material 3's, the bar's `BarMenu`).
@@ -22,6 +23,8 @@ export interface RowMenuItem {
   label: string;
   /** Our line icon; on iOS its SF Symbol (`sfSymbolOf`), as every icon of the app there. */
   icon: IconName;
+  /** iOS: the system's own symbol for what our set has no drawing of. */
+  sf?: SFSymbolName;
   onPress: () => void;
   /** Red, and the system's destructive role on iOS ("Remove from workspace"). */
   destructive?: boolean;
@@ -29,6 +32,8 @@ export interface RowMenuItem {
   disabled?: boolean;
   /** A second line under the label: what the choice holds now ("Ana and #design" under Share). */
   sub?: string | undefined;
+  /** One of several ways to see it, and whether it is the one in effect: the system's check beside it. */
+  checked?: boolean;
   /**
    * The group it stands in: consecutive actions of one group form a section, with the system's line between sections
    * (what talks to someone above what removes them).
@@ -48,10 +53,14 @@ export interface RowMenuProps {
    */
   onOpen?: () => void;
   /**
-   * Where it stands: at a row's end (`row`, the quiet circle), or over a picture (`media`: the bar buttons' 44 circle of
-   * glass on iOS 26, a blurred one before it, as the viewer's other buttons; Material 3's icon button on Android).
+   * Where it stands: at a row's end (`row`, the quiet circle), over a picture (`media`: the bar buttons' 44 circle of
+   * glass on iOS 26, a blurred one before it, as the viewer's other buttons; Material 3's icon button on Android), or
+   * beside the words over a list (`float`: a circle of glass as tall as their capsule, `GlassTabs`; with no glass, the
+   * quiet circle of a row's end).
    */
-  look?: "row" | "media";
+  look?: "row" | "media" | "float";
+  /** What the button shows (default: the "…"). */
+  icon?: IconName;
 }
 
 /**
@@ -72,6 +81,8 @@ const FILL_ALPHA = 0.08;
 const GLASS_TINT = barGlassTint(Platform.OS, Platform.Version);
 /** Over a picture before iOS 26: the blurred circle a plated icon button draws there (`IconButton` `plate`). */
 const MEDIA_CIRCLE = 40;
+/** Beside a capsule of words: their weight (15 points, medium), a step up as a glyph. */
+const FLOAT_SYMBOL = { size: 17, weight: "medium" } as const;
 
 /** Consecutive items of one section together, in their order. */
 function groupsOf(items: readonly RowMenuItem[]) {
@@ -90,17 +101,21 @@ function groupsOf(items: readonly RowMenuItem[]) {
  * bar's "…" opens), each action with its symbol, the destructive ones red, a line between groups. On Android,
  * Material 3's menu from an icon button, as a bar's "…" opens (`BarMenu`).
  */
-export function RowMenu({ label, title, items, look = "row" }: Omit<RowMenuProps, "onOpen">) {
+export function RowMenu({ label, title, items, look = "row", icon = "more" }: Omit<RowMenuProps, "onOpen">) {
   const { colors, scheme } = useTheme();
+  const glass = useFieldGlass();
   if (items.length === 0) return null;
   const media = look === "media";
+  const float = look === "float" && glass;
+  const symbolName = (sfSymbolOf(icon) ?? "ellipsis") as SFSymbolName;
+  const place = float ? styles.float : media ? undefined : swift ? styles.ios : styles.android;
   if (!swift || !mods) {
     return (
-      <View style={media ? undefined : styles.android}>
+      <View style={place}>
         <BarMenu
           action={{
-            icon: "more",
-            sf: "ellipsis",
+            icon,
+            sf: symbolName,
             label,
             menu: items.map((it) => ({
               label: it.label,
@@ -109,6 +124,7 @@ export function RowMenu({ label, title, items, look = "row" }: Omit<RowMenuProps
               ...(it.destructive ? { destructive: true } : {}),
               ...(it.disabled ? { disabled: true } : {}),
               ...(it.sub ? { sub: it.sub } : {}),
+              ...(it.checked !== undefined ? { checked: it.checked } : {}),
               ...(it.section ? { section: it.section } : {}),
             })),
           }}
@@ -121,9 +137,21 @@ export function RowMenu({ label, title, items, look = "row" }: Omit<RowMenuProps
   const { menuIndicator, menuStyle, shapes, background, glassEffect, imageScale } = mods;
   const groups = groupsOf(items);
   const action = (it: RowMenuItem) => {
-    const sf = sfSymbolOf(it.icon);
+    const sf = it.sf ?? sfSymbolOf(it.icon);
     const role = it.destructive ? { role: "destructive" as const } : {};
     const off = it.disabled ? [mods.disabled(true)] : [];
+    // One of several ways: SwiftUI's toggle, which its menu draws as the system's row with a check.
+    if (it.checked !== undefined)
+      return (
+        <swift.Toggle
+          key={it.label}
+          label={it.label}
+          {...(sf ? { systemImage: sf as never } : {})}
+          isOn={it.checked}
+          onIsOnChange={() => it.onPress()}
+          modifiers={off}
+        />
+      );
     // A second line: the system's menu row draws a label's second text as its subtitle.
     if (it.sub)
       return (
@@ -170,20 +198,29 @@ export function RowMenu({ label, title, items, look = "row" }: Omit<RowMenuProps
               contentShape(shapes.circle()),
             ]),
       ]
-    : [
-        font({ size: SYMBOL.size, weight: SYMBOL.weight }),
-        foregroundStyle(colors.ink),
-        frame({ width: CIRCLE, height: CIRCLE }),
-        background(withAlpha(colors.ink, FILL_ALPHA), shapes.circle()),
-        // The whole 44 answers the finger, the circle in its middle.
-        frame({ width: TOUCH, height: TOUCH }),
-        contentShape(shapes.circle()),
-      ];
+    : float
+      ? [
+          font({ size: FLOAT_SYMBOL.size, weight: FLOAT_SYMBOL.weight }),
+          foregroundStyle(colors.ink),
+          frame({ width: FLOAT, height: FLOAT }),
+          glassEffect({ glass: { variant: "regular", interactive: true }, shape: "circle" }),
+          frame({ width: TOUCH, height: TOUCH }),
+          contentShape(shapes.circle()),
+        ]
+      : [
+          font({ size: SYMBOL.size, weight: SYMBOL.weight }),
+          foregroundStyle(colors.ink),
+          frame({ width: CIRCLE, height: CIRCLE }),
+          background(withAlpha(colors.ink, FILL_ALPHA), shapes.circle()),
+          // The whole 44 answers the finger, the circle in its middle.
+          frame({ width: TOUCH, height: TOUCH }),
+          contentShape(shapes.circle()),
+        ];
   return (
-    <View style={media ? undefined : styles.ios}>
+    <View style={place}>
       <swift.Host style={styles.box} alignment="center" colorScheme={scheme}>
         <swift.Menu
-          label={<swift.Image systemName="ellipsis" modifiers={face} />}
+          label={<swift.Image systemName={symbolName as never} modifiers={face} />}
           modifiers={[menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden"), accessibilityLabel(label)]}
         >
           {groups.map((group, i) =>
@@ -215,4 +252,6 @@ const styles = StyleSheet.create({
   // Material's icon button (its 48 target around a 24 glyph), pulled back by its 12 at the end, as a list's trailing
   // icon stands.
   android: { marginRight: -12 },
+  // The circle's edges are where the row lays it out: its target reaches past them.
+  float: { width: TOUCH, height: TOUCH, marginHorizontal: (FLOAT - TOUCH) / 2 },
 });

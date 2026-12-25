@@ -19,6 +19,14 @@ describe("mentions", () => {
     expect(firstMentioned("mande para lia@acme.com.br", team)).toBeUndefined();
     expect(firstMentioned("bom dia, time", team)).toBeUndefined();
   });
+
+  test("an accented name mentions nobody by its first letters; a word in another script right after a handle does", () => {
+    const team = [{ handle: "jo" }];
+    for (const text of ["@João, pode ver?", "@João".normalize("NFD"), "@Joệ viu"])
+      expect(firstMentioned(text, team)).toBeUndefined();
+    for (const text of ["@joさん", "@jo你好", "@jo님", "@jo — viu", "“@jo”"])
+      expect(firstMentioned(text, team)).toBe(team[0]);
+  });
 });
 
 const TABLE = [
@@ -44,6 +52,14 @@ describe("tables", () => {
     const marked = tableAt(["| a | b | c |", "|:---:|:---|---:|", "| x | 1 | y |"], 0);
     expect(marked?.table.align).toEqual(["center", "left", "right"]);
     expect(marked?.next).toBe(3);
+  });
+
+  test("an escaped pipe stays in its cell, also at the row's end", () => {
+    const table = tableAt(["| Command | Does |", "|---|---|", "| `ls \\| wc` | counts |", "| a | b \\|"], 0)?.table;
+    expect(table?.rows).toEqual([
+      ["`ls | wc`", "counts"],
+      ["a", "b |"],
+    ]);
   });
 
   test("a line with pipes but no rule under it is text", () => {
@@ -267,6 +283,9 @@ describe("long lines", () => {
     expect(headingOf("## Notes ##")).toEqual({ level: 2, title: "Notes" });
     expect(headingOf("### Plan #")).toEqual({ level: 3, title: "Plan" });
     expect(headingOf("# Título  ")).toEqual({ level: 1, title: "Título" });
+    // A word's own mark stays.
+    expect(headingOf("## Notes on C#")).toEqual({ level: 2, title: "Notes on C#" });
+    expect(headingOf("## C# ##")).toEqual({ level: 2, title: "C#" });
     expect(headingOf("#NoSpace")).toBeNull();
     expect(headingOf("####### seven")).toBeNull();
   });
@@ -278,6 +297,8 @@ describe("long lines", () => {
     expect(tableAt(["a | b", `${blank}x`], 0)).toBeNull();
     expect(tableAt(["a | b", "--- | ---", `+${blank}x | 1`], 0)?.table.align).toEqual(["left", "right"]);
     parseMarkdown(`<details>\n<summary></summary>${"</summary>x".repeat(10_000)}\r`);
+    // A line separator, as documents paste it, ends no line here.
+    expect(parseMarkdown(`<details>${blank}x\u2028y`, { details: true })[0]?.type).toBe("details");
     expect(internalIds(`id${blank}x`)).toEqual([]);
     expect(performance.now() - started).toBeLessThan(1000);
   });

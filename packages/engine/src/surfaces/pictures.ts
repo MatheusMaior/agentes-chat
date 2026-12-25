@@ -5,7 +5,9 @@ import { BoundedMap } from "@agenteschat/ui/bounded-map";
 import {
   barPointText,
   barSegments,
+  type ChartData,
   type ChartSpec,
+  chartData,
   chartShares,
   formatChartValue,
   parseChart,
@@ -670,6 +672,19 @@ export function chartLines(spec: ChartSpec, locale: string): string {
   return `${head}\n\n${spec.labels.map((_, i) => `- ${barPointText(spec, i, locale)}`).join("\n")}`;
 }
 
+/** The data of a block that can't be drawn, as `chartLines` writes a chart's. */
+function dataLines({ title, subtitle, header, rows }: ChartData): string {
+  const named = header.length > 2;
+  const line = (row: string[]) =>
+    row
+      .map((c, i) => (c && i && named ? `${header[i]} ${c}` : c))
+      .filter(Boolean)
+      .join(" · ");
+  const head = [title && `**${title}**`, subtitle].filter(Boolean).join("\n");
+  const list = header.length > 1 ? rows.map((r) => `- ${line(r)}`).join("\n") : `**${header[0]}**\n${rows.join(" · ")}`;
+  return [head, list].filter(Boolean).join("\n\n");
+}
+
 /**
  * The id of a message's chart as a file of its delivery: the same for the same message and place, and shaped as the
  * UUID (version 8) the bridge's file ids are.
@@ -702,8 +717,8 @@ export function chartOfFile(message: { id: string; body: string }, id: string): 
  * A message's charts for a surface: the first `SURFACE_PICTURE_LIMIT` that can be drawn as pictures, and every other
  * chart's block replaced by its lines of text. A drawn chart's block stays in the text where it was written: the text
  * is the reply in the apps' Markdown, and the service puts in the block's place what suits it beside the picture (the
- * chart's title, or nothing), never the block as written. A block that isn't a chart the apps would draw stays as it
- * is.
+ * chart's title, or nothing), never the block as written. A block the apps show as a table of its data goes as
+ * its lines too, and one that holds none stays as it is.
  */
 export async function surfaceCharts(
   message: { id: string; body: string },
@@ -717,7 +732,12 @@ export async function surfaceCharts(
   for (const fence of message.body.matchAll(CHART_FENCE)) {
     const at = index++;
     const spec = parseChart(fence[1] ?? "");
-    if (!spec) continue;
+    if (!spec) {
+      // The item column has no name in lines of text.
+      const data = chartData(fence[1] ?? "", locale, { item: "" });
+      if (data) lines.set(at, dataLines(data));
+      continue;
+    }
     const png =
       pictures.length < SURFACE_PICTURE_LIMIT && Date.now() < until ? await chartPng(spec, locale, tone) : null;
     if (png) pictures.push({ id: chartFileId(message.id, at), title: spec.title, png });

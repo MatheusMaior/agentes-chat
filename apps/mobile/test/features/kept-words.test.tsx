@@ -9,7 +9,9 @@ import {
   type Widget,
 } from "@agenteschat/client";
 import type { ReactNode } from "react";
+import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
 import { fakeBrowserOf, fakeDashboardsOf } from "../../../web/test/fake-api";
+import { flickDown } from "../native";
 import { ADA_ID, asked, ENG_ID, type FakeState, field, ORG_ID, press, seedState, show, type } from "../render";
 import { approval, mission as planOf } from "./fixtures";
 
@@ -92,9 +94,9 @@ const PLACES: [
   [
     "why a request to join is denied",
     <JoinRequestsScreen key="" />,
-    () => press("Deny"),
-    /^Deny/,
-    "Deny",
+    () => press("Refuse"),
+    /^Refuse/,
+    "Refuse",
     "joinRequests.deny",
   ],
   [
@@ -234,11 +236,11 @@ test.each(PLACES)(
   },
 );
 
-/** A question's or a hand-back's sheet goes as it sends: the words come back when the server never took them. */
+/** Words the server never took: still in a question's own sheet, and there again once a sheet that closed is reopened. */
 test.each([
-  ["an agent's question", <QuestionCard key="" question={question} />, "Answer"],
-  ["a request for help in an agent's browser", <HandoffCard key="" handoff={handoff} />, "Not now"],
-])("words for %s that didn't go are there on opening it again, for who wrote them alone", async (_, ui, reach) => {
+  ["an agent's question", <QuestionCard key="" question={question} />, "Answer", true],
+  ["a request for help in an agent's browser", <HandoffCard key="" handoff={handoff} />, "Not now", false],
+])("words for %s that didn't go are there to send again, for who wrote them alone", async (_, ui, reach, stays) => {
   const down = async () => {
     throw new Error("down");
   };
@@ -258,6 +260,10 @@ test.each([
   await openDown();
   await type(/./, "After lunch");
   await press("Send");
+  if (stays) {
+    expect(field(/./).value).toBe("After lunch");
+    await act(async () => flickDown());
+  }
   await press(reach);
   expect(field(/./).value).toBe("After lunch");
   await openDown({ id: "u-joao" });

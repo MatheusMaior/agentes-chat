@@ -347,9 +347,9 @@ function Apps() {
     else openAddressScreen({ url: mcp || undefined, personal: theirs });
   });
   const catalogFailed = catalog.isError && !catalog.data;
+  const listFailed = [connections, servers].find((q) => q.isError && !q.data);
   const loading = catalog.isLoading || connections.isLoading || servers.isLoading || (!personal && maestri.isLoading);
   const empty = connectedCount === 0 && installed.length === 0 && !(personal && mailboxes.length > 0);
-  // As a section sheet's first screen (the iPhone's toolbar) the sheet's close leads the bar (`SheetClose`).
   const bar: HeaderAction[] = mayAdd
     ? [{ icon: "plus", sf: "plus", label: t("connectors.add"), onPress: toStore }]
     : [];
@@ -388,6 +388,8 @@ function Apps() {
       ) : catalogFailed ? (
         // A catalog that didn't load is not an empty one: what happened, and the way to ask again.
         <LoadFailed onRetry={() => void catalog.refetch()} size="panel" />
+      ) : listFailed ? (
+        <LoadFailed onRetry={() => void listFailed.refetch()} size="panel" />
       ) : (
         <>
           {/* The way to the app store, with how many apps wait there, as the web's band over what is connected. */}

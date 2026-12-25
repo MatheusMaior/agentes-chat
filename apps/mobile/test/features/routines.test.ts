@@ -8,7 +8,6 @@ import {
   draftInput,
   draftOf,
   draftTrigger,
-  everyMinutes,
   fixFor,
   hasFired,
   inboxOf,
@@ -113,13 +112,6 @@ describe("what a routine is", () => {
     // Long names stay short on rows and are shown in full on the routine's own screen.
     expect(routineTitle({ name: words(9), prompt: "x" })).toBe(`${words(6)}…`);
     expect(routineTitle({ name: words(9), prompt: "x" }, "details")).toBe(words(9));
-  });
-
-  test("every N minutes, kept as a cron", () => {
-    expect(everyMinutes("*/30 * * * *")).toBe(30);
-    expect(everyMinutes(" */15 * * * * ")).toBe(15);
-    expect(everyMinutes("* * * * *")).toBe(1);
-    expect(everyMinutes("0 9 * * 1")).toBeNull();
   });
 
   test("live, paused, a one-off that ran, at work, a mailbox in trouble", () => {
@@ -560,8 +552,8 @@ describe("the rule in words (the web's sentence, on the phone)", () => {
       access: "read" as const,
     };
     expect(proposedRoutineWhen(t, "pt-BR", routine, now)).toBe("Todos os dias, às 12:00 (horário de Brasília)");
-    expect(proposedRoutineWhen(t, "pt-BR", { ...routine, rule: null, schedule: "*/15 9-18 * * 1-5" }, now)).toBe(
-      "*/15 9-18 * * 1-5",
+    expect(proposedRoutineWhen(t, "pt-BR", { ...routine, rule: null, cron: "*/15 * * * *" }, now)).toBe(
+      "A cada 15 minutos (horário de Brasília)",
     );
   });
 
@@ -577,6 +569,11 @@ describe("the rule in words (the web's sentence, on the phone)", () => {
     const nth = fromApiRule({ freq: "monthly", byWeekday: ["2TU"], times: ["09:00"], timezone: SP }, "2026-10-01");
     expect(nth).toMatchObject({ byWeekday: ["TU"], bySetPos: 2, start: "2026-10-01" });
     expect(toApiRule(nth).byWeekday).toEqual(["2TU"]);
+    const yearly = fromApiRule(
+      { freq: "yearly", byMonth: [5], byWeekday: ["2TU"], times: ["09:00"], timezone: SP },
+      "2026-10-01",
+    );
+    expect(toApiRule(yearly)).toMatchObject({ byMonth: [5], byWeekday: ["2TU"] });
     expect(toApiRule({ ...base, freq: "yearly", start: "2026-03-15" })).toMatchObject({
       byMonth: [3],
       byMonthDay: [15],

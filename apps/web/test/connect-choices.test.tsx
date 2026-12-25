@@ -53,7 +53,7 @@ describe("the AI's choices as flat rows (ConnectChoices)", () => {
       { title: "ChatGPT", line: undefined },
       { title: "Outro plano", line: undefined },
       { title: "Chave de API", line: undefined },
-      { title: "Começar grátis", line: undefined },
+      { title: "Começar grátis com o OpenCode", line: undefined },
     ]);
     expect(list().querySelector(".ac-chip")).toBeNull();
     expect(list().querySelector(".ac-optrow__side")).toBeNull();
@@ -67,7 +67,7 @@ describe("the AI's choices as flat rows (ConnectChoices)", () => {
     const lead = (title: string) =>
       within(list()).getByRole("button", { name: title }).closest(".ac-optrow")?.querySelector(".ac-optrow__lead");
     expect(lead("Claude")?.querySelector(".ac-brand")?.classList.contains("ac-brand--xs")).toBe(true);
-    expect(lead("Começar grátis")?.querySelector(".ac-brand")?.getAttribute("data-mark")).toBeTruthy();
+    expect(lead("Começar grátis com o OpenCode")?.querySelector(".ac-brand")?.getAttribute("data-mark")).toBeTruthy();
     const stack = lead("Outro plano")?.querySelector(".ac-brand-stack");
     expect(stack?.querySelectorAll(":scope > .ac-brand")).toHaveLength(3);
   });
@@ -82,7 +82,9 @@ describe("the AI's choices as flat rows (ConnectChoices)", () => {
     expect(titles.slice(0, 5)).toEqual(["Claude", "ChatGPT", "Gemini", "Grok", "Cursor"]);
     expect(titles).not.toContain("Outro plano");
     await act(async () => fireEvent.click(within(list()).getByRole("button", { name: "Grok" })));
-    await act(async () => fireEvent.click(within(list()).getByRole("button", { name: "Começar grátis" })));
+    await act(async () =>
+      fireEvent.click(within(list()).getByRole("button", { name: "Começar grátis com o OpenCode" })),
+    );
     expect(picked).toEqual(["grok", "zen"]);
   });
 

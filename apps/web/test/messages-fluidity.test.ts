@@ -45,6 +45,13 @@ describe("the round button's count and the 'Novas' divider", () => {
     expect(unseenOf(items, null, "u-me")).toEqual({ count: 0, authors: [], mentionsMe: false });
   });
 
+  test("a missed call's line is no news: it neither counts nor opens the divider", () => {
+    const line = msg("b", marina);
+    if (line.kind === "message") line.message.meta = { bodyCode: "call_missed" };
+    expect(firstNewKey([msg("a", me), line], "a")).toBeNull();
+    expect(unseenOf([msg("a", me), line, msg("c", ada)], "b", "u-me")).toMatchObject({ count: 1, authors: [ada] });
+  });
+
   test("a new message by someone else that @mentions me turns the count red; my own never does", () => {
     const said = [msg("a", marina), msg("b", me, "@Helena olha"), msg("c", ada, "pronto @helena")];
     expect(unseenOf(said, "b", "u-me", "helena").mentionsMe).toBe(true);

@@ -1,5 +1,4 @@
 import { ValidationError } from "../errors";
-import { OFFICE_PART_BYTES } from "../file-reader";
 
 /**
  * How much of an Office file the server reads (ADR 0198): files up to 25 MB, at most 40 MB inflated out of one (the
@@ -8,7 +7,7 @@ import { OFFICE_PART_BYTES } from "../file-reader";
  */
 export const OFFICE_LIMITS = {
   inputBytes: 25 * 1024 * 1024,
-  unpackedBytes: OFFICE_PART_BYTES,
+  unpackedBytes: 40_000_000,
   cells: 200_000,
   slides: 300,
   /** Entries a package may list: far more than any real file has, few enough to index at once. */

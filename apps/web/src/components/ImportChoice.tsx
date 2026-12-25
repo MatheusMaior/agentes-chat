@@ -2,11 +2,11 @@ import type { BundleRoutine, ImportItemKind, ImportItemResult, ImportSkipReason 
 import { formatBytes } from "@agenteschat/client/lib/files";
 import { joinNames, toYmd } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { cronRule } from "@agenteschat/client/lib/routine-view";
 import {
   Alert,
   Button,
   Checkbox,
+  codeAndBold,
   DialogFooter,
   Icon,
   type IconName,
@@ -22,7 +22,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import type { ImportFlowState } from "@/components/ImportFlow";
 import type { FlowStep, ImportWorkflow } from "@/lib/import";
 import { agentOwn, blockedItems, choosable, importApplyErrorText, itemId, picksOf } from "@/lib/import-flow";
-import { fromApiRule, ruleSentence } from "@/lib/recurrence";
+import { fromApiRule, ruleSentence, scheduleSentence } from "@/lib/recurrence";
 
 /** What comes with the agents, a row each in the second step, in this order. */
 const GROUPS = ["routine", "skill", "note", "channel"] as const;
@@ -146,10 +146,7 @@ export function useChoiceSheet({
     }
     const today = toYmd(new Date());
     if ("rule" in trigger) return ruleSentence(t, lang, fromApiRule(trigger.rule, today), new Date(), false);
-    const rule = cronRule(trigger.cron, trigger.timezone ?? "");
-    if (rule) return ruleSentence(t, lang, fromApiRule(rule, today), new Date(), false);
-    const every = /^\*\/(\d+) \* \* \* \*$/.exec(trigger.cron)?.[1];
-    return every ? t("recurrence.s.minutely", { count: Number(every) }) : trigger.cron;
+    return scheduleSentence(t, lang, { cron: trigger.cron, timezone: trigger.timezone ?? "" }, new Date(), false);
   };
 
   /** An item's own line in a list: whose it is, when it runs, where it posts. */
@@ -556,7 +553,7 @@ function PickRow({
       </span>
       <label htmlFor={rowId} className="imp-row__text">
         <span className="imp-row__title">{title}</span>
-        <span className="imp-row__line">{why ?? line}</span>
+        <span className="imp-row__line">{why ?? codeAndBold(line)}</span>
       </label>
     </li>
   );
@@ -637,7 +634,7 @@ function GroupRow({
       </span>
       <span className="imp-row__text">
         <span className="imp-row__title">{title}</span>
-        <span className="imp-row__line">{line}</span>
+        <span className="imp-row__line">{codeAndBold(line)}</span>
       </span>
     </>
   );
@@ -742,7 +739,7 @@ function FlowSteps({
         <span>
           {when ? (
             <>
-              <b>{when}</b> · {t("onboarding.import.choose.step.when")}
+              <b>{codeAndBold(when)}</b> · {t("onboarding.import.choose.step.when")}
             </>
           ) : (
             <b>{t("onboarding.import.choose.step.asked")}</b>

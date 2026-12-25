@@ -27,7 +27,7 @@ export const words: EmailWords = {
     headline: "이메일을 인증해 주세요",
     body: "이제 한 단계만 남았어요. 이 주소가 본인의 것인지 확인해 주세요.",
     button: "이메일 인증",
-    small: "링크는 1시간 동안 유효해요. 가입한 적이 없다면 이 메일은 무시하세요.",
+    small: "링크는 1시간 동안 유효해요. 본인이 아니라면 이 메일은 무시하세요.",
     why: (host) =>
       host
         ? ["이 주소로 ", { nobr: host }, "에 가입해서 이 메일을 보내 드렸어요."]
@@ -39,7 +39,7 @@ export const words: EmailWords = {
     headline: "새 비밀번호 정하기",
     body: "이 주소의 비밀번호를 재설정해 달라는 요청을 받았어요.",
     button: "새 비밀번호 정하기",
-    small: "링크는 1시간 동안 유효해요. 요청한 적이 없나요? 이 메일은 무시하세요.",
+    small: "링크는 1시간 동안 유효해요. 본인이 아니라면 이 메일은 무시하세요.",
     why: (host) =>
       host
         ? ["누군가 ", { nobr: host }, "에서 이 주소의 비밀번호 재설정을 요청해서 이 메일을 보내 드렸어요."]
@@ -74,14 +74,14 @@ export const words: EmailWords = {
   },
   inviteRequest: {
     subject: "누군가 새 초대를 요청했어요",
-    preheader: "초대가 만료됐어요. 멤버 페이지에서 새 초대를 보낼 수 있어요.",
+    preheader: "초대가 만료됐어요. 새 초대를 보낼 수 있어요.",
     headline: "누군가 새 초대를 요청했어요",
     body: (email, org) =>
       email
         ? [{ b: email }, " 님이 ", { b: org }, "의 만료된 초대를 열고 새 초대를 요청했어요."]
         : [{ b: org }, "의 만료된 초대 링크를 가진 사람이 새 초대를 요청했어요."],
-    next: "아는 사람이라면 멤버 페이지에서 새 초대를 보내세요.",
-    button: "멤버 열기",
+    next: "아는 사람이라면 새 초대를 보내세요.",
+    button: "새 초대 보내기",
     why: (org) => `이 초대를 만들었거나 ${org}의 멤버를 관리하고 있어서 이 메일을 보내 드렸어요.`,
     personal: {
       body: (email) =>
@@ -112,7 +112,7 @@ export const words: EmailWords = {
         ? [{ b: email }, " 주소를 agentes.chat 대기자 명단에 올려 달라는 요청을 받았어요."]
         : "이 주소를 agentes.chat 대기자 명단에 올려 달라는 요청을 받았어요.",
     button: "이메일 확인",
-    small: "링크는 48시간 동안 유효해요. 본인이 아닌가요? 이 메일은 무시하세요.",
+    small: "링크는 48시간 동안 유효해요. 본인이 아니라면 이 메일은 무시하세요.",
     why: "이 주소가 agentes.chat 대기자 명단에 입력되어 이 메일을 보내 드렸어요.",
   },
   earlyAccess: {
@@ -158,8 +158,7 @@ export const words: EmailWords = {
     preheader: "아무도 쓰지 않는 것을 지워 달라고 에이전트에게 부탁하세요.",
     used: (used, size, computer, org) =>
       `${computer}(${org})에서 ${size} 중 ${used}를 쓰고 있어요. 다 차면 에이전트가 아무것도 저장할 수 없어요.`,
-    fills:
-      "주로 공간을 차지하는 것: 에이전트의 파일과 프로젝트, 패키지 관리자·브라우저·빌드 도구의 캐시, node_modules 폴더, 컨테이너 이미지. 캐시와 임시 파일을 비우고 아무도 쓰지 않는 것을 지워 달라고 에이전트에게 부탁하세요.",
+    fills: "캐시와 아무도 쓰지 않는 파일을 지워 달라고 에이전트에게 부탁하세요.",
     bigger: (gb) => `다른 요금제에는 ${gb} 저장 공간이 있어요.`,
     button: "공간을 차지하는 것 보기",
     why: (org) => `${org}의 소유자 또는 관리자라서 이 이메일을 받았어요.`,
@@ -218,7 +217,7 @@ export const words: EmailWords = {
   },
   joinRequest: {
     subject: "누군가 워크스페이스에 참여하고 싶어 해요",
-    preheader: "멤버 페이지에서 승인하거나 거절하세요. 답하기 전에는 아무 일도 일어나지 않아요.",
+    preheader: "승인하거나 거절하세요. 답하기 전에는 아무 일도 일어나지 않아요.",
     headline: "참여 요청이 기다리고 있어요",
     body: (org) => [{ b: org }, "의 초대 링크를 열고 참여를 요청했어요."],
     outside: (by) => [{ b: by }, "의 외부 협력자로 참여를 요청했어요. 요금제 자리를 차지하지 않아요."],
@@ -271,9 +270,9 @@ export const words: EmailWords = {
   joinCode: {
     subject: (code) => `agentes.chat 인증 코드: ${code}`,
     preheader: "페이지에 입력하면 참여를 요청할 수 있어요. 10분 동안 유효해요.",
-    headline: "인증 코드",
+    headline: "참여 요청",
     body: (org) => ["이 코드를 페이지에 입력하면 ", { b: org }, "에 참여를 요청할 수 있어요."],
-    small: ["10분 동안 유효해요. 요청한 적이 없다면 ", { nobr: "이 메일은 무시하세요." }],
+    small: ["10분 동안 유효해요. 본인이 아니라면 ", { nobr: "이 메일은 무시하세요." }],
     why: (org) => `누군가 agentes.chat의 ${org}에 참여하려고 이 주소를 입력해서 이 메일을 보내 드렸어요.`,
     personal: {
       body: () => "이 코드를 페이지에 입력하면 이 워크스페이스에 참여를 요청할 수 있어요.",
@@ -291,7 +290,7 @@ export const words: EmailWords = {
     ],
     whyReset: (org) => `내 계정에서 agentes.chat의 ${org} 초기화를 요청해서 이 메일을 보내 드렸어요.`,
     preheader: "agentes.chat에 입력해서 확인하세요. 10분 동안 유효해요.",
-    headline: "인증 코드",
+    headline: { account: "계정 삭제", workspace: "워크스페이스 삭제", reset: "워크스페이스 초기화" },
     workspace: (org) => [
       "이 코드를 입력하면 워크스페이스 ",
       { b: org },
@@ -330,7 +329,7 @@ export const words: EmailWords = {
     code: {
       subject: (code) => `이메일 변경 코드: ${code}`,
       preheader: "agentes.chat에 입력해서 확인하세요. 10분 동안 유효해요.",
-      headline: "인증 코드",
+      headline: "이메일 변경",
       body: (email, newEmail) => [
         "이 코드를 입력하면 계정 ",
         { b: email },
@@ -346,7 +345,7 @@ export const words: EmailWords = {
       headline: "새 이메일을 인증해 주세요",
       body: "한 단계만 남았어요. 이 주소가 내 것인지 확인해 주세요. 그다음부터 계정은 이 주소로 로그인해요.",
       button: "새 이메일 인증",
-      small: "링크는 1시간 동안 유효해요. 요청한 적이 없다면 이 메일은 무시해도 돼요.",
+      small: "링크는 1시간 동안 유효해요. 본인이 아니라면 이 메일은 무시하세요.",
       why: "누군가 agentes.chat 계정에 이 주소를 쓰겠다고 요청해서 이 메일을 보내 드렸어요.",
     },
     changed: {
@@ -585,6 +584,18 @@ export const words: EmailWords = {
     button: "제가 아니에요",
     why: "agentes.chat 계정에 GitHub 계정이 연결됐기 때문에 이 메일을 보내 드렸어요.",
   },
+  googleLinked: {
+    subject: "agentes.chat 계정에 Google 계정이 연결됐어요",
+    headline: "Google 계정이 연결됐어요",
+    body: (login, day, time) => [
+      "Google 계정 ",
+      { b: login },
+      `이(가) ${day} ${time}에 내 계정에 연결됐어요. 이제 Lodi가 Google Meet에서 이 계정으로 나를 알아봐요. 이 계정으로 내 계정에 로그인할 수는 없어요.`,
+    ],
+    notYou:
+      "본인이 아닌가요? 7일 안에 버튼을 눌러 주세요. Google 계정 연결이 해제되고 내 계정의 모든 세션이 로그아웃돼요.",
+    why: "agentes.chat 계정에 Google 계정이 연결됐기 때문에 이 메일을 보내 드렸어요.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface}이(가) agentes.chat 계정에 연결되었습니다`,
@@ -603,10 +614,11 @@ export const words: EmailWords = {
     },
     unlinked: {
       subject: (surface) => `${surface}이(가) agentes.chat 계정에서 연결 해제되었습니다`,
-      preheader: "신원이 바뀌었습니다. 본인이라면 설정에서 다시 연결하세요.",
+      preheader: "신원이 바뀌었어요. 본인이라면 다시 연결하세요.",
       headline: (surface) => `${surface} 연결 해제됨`,
       body: (surface, display) => [{ b: display }, `(${surface})은(는) 신원이 바뀌어 연결이 해제되었습니다.`],
-      small: "본인이라면 설정에서 다시 연결하세요.",
+      next: "본인이라면 다시 연결하세요.",
+      button: "다시 연결",
       why: (surface) => `${surface}이(가) agentes.chat 계정에 연결되어 있었기 때문에 이 이메일을 보내드립니다.`,
       picture: "더 이상 휴대폰에 없는 어시스턴트",
     },
@@ -637,21 +649,23 @@ export const words: EmailWords = {
       why: (surface) => `${surface}이(가) agentes.chat 계정에 연결되어 있어 이 이메일을 보내드립니다.`,
     },
     code: {
+      headline: "계정 만들기",
       preheader: "채팅에 입력하면 계정이 만들어집니다. 10분 동안 유효합니다.",
       body: (surface, display) => [
         { b: display },
         `(${surface})이(가) 이 주소로 agentes.chat 계정을 만들어 달라고 요청했습니다. 본인이라면 그곳 채팅에 이 코드를 입력하세요.`,
       ],
-      small: "10분 동안 유효합니다. 누구에게도 알려 주지 마세요. 본인이 아니라면 이 이메일을 무시하세요.",
+      small: "10분 동안 유효해요. 누구에게도 알려 주지 마세요. 본인이 아니라면 이 메일은 무시하세요.",
       why: (surface) => `${surface}에서 누군가 agentes.chat 계정을 만들려고 이 주소를 입력해서 이 이메일을 보냅니다.`,
     },
     codeAccount: {
+      headline: "계정 연결",
       preheader: "채팅에 입력하면 계정이 연결됩니다. 10분 동안 유효합니다.",
       body: (surface, display) => [
         { b: display },
         `(${surface})이(가) 본인 이름으로 어시스턴트와 대화할 수 있게 해 달라고 요청했습니다. 본인이라면 그곳 채팅에 이 코드를 입력하세요.`,
       ],
-      small: "10분 동안 유효합니다. 누구에게도 알려 주지 마세요. 본인이 아니라면 이 이메일을 무시하세요.",
+      small: "10분 동안 유효해요. 누구에게도 알려 주지 마세요. 본인이 아니라면 이 메일은 무시하세요.",
       why: (surface) => `${surface}에서 누군가 agentes.chat 계정 연결을 요청해서 이 이메일을 보냅니다.`,
     },
     unavailable: {

@@ -135,7 +135,7 @@ describe("an icon before text sits on the text's first line", () => {
         .filter((e) => e.classes.includes("ac-iconline"))
         .flatMap((e) => e.classes)
         // Utilities (`small`, `muted`) go with any row.
-        .filter((c) => c !== "ac-iconline" && /[-_]/.test(c)),
+        .filter((c) => c !== "ac-iconline" && c !== "ac-num" && /[-_]/.test(c)),
     );
     const bare = all.filter(
       (e) => !e.classes.includes("ac-iconline") && e.classes.some((c) => rows.has(c)) && LEADS_WITH.test(e.body),
@@ -184,13 +184,15 @@ describe("a picture beside lines, a bubble beside a face, a row of actions", () 
       all
         .filter((e) => e.classes.includes("ac-iconline") || e.classes.includes("ac-faceline"))
         .flatMap((e) => e.classes)
-        .filter((c) => c !== "ac-iconline" && c !== "ac-faceline" && /[-_]/.test(c)),
+        .filter((c) => c !== "ac-iconline" && c !== "ac-faceline" && c !== "ac-num" && /[-_]/.test(c)),
     );
     const rules = await allRules();
     const recentred = rules.filter(([file, selector, body]) => {
       const align = /(?:^|;)\s*align-items:\s*([\w-]+)/.exec(body)?.[1];
       if (!align || align === "flex-start" || align === "start") return false;
       const last = selector.split(/[\s>+~]+/).pop() ?? "";
+      // The end of a `:has(…)`: what it looks for, not what it lays out.
+      if (/^[^(]*\)/.test(last)) return false;
       if (![...rows].some((row) => new RegExp(`\\.${row}(?![\\w-])`).test(last))) return false;
       // Excluded from the primitive, or its lead placed again for the new centre.
       if (/:not\(\.ac-(?:iconline|faceline)\)/.test(selector)) return false;

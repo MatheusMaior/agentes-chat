@@ -46,7 +46,7 @@ import { useToast } from "@/lib/toast";
 import "./dashboards.css";
 
 /**
- * One board (ADR 0135 §14): back to Dashboards, its title with Share, Organize and "+", a line with who sees it, who
+ * One board (ADR 0135 §14): back to Dashboards, its title with Share and "+" (Organize in its ⋯), a line with who sees it, who
  * made it, how many widgets and when it was updated, an agent's request to publish it, then its widgets (the
  * 4-column grid, Organize to drag and resize) or an empty state. `?widget=<id>` opens a widget's side panel, so a
  * notification or a link opens it. A home board belongs on Home, unless Início shows another board ("Use on Home",
@@ -170,13 +170,14 @@ function Board({
               )}
               {/* Empty, the board's own "Add widget" is the one way in. */}
               {board.canEdit && !empty && (
-                <BoardActions
-                  arranging={arranging}
-                  onArrange={() => setArranging((a) => !a)}
-                  onAdd={() => setAdding(true)}
-                />
+                <BoardActions arranging={arranging} onDone={() => setArranging(false)} onAdd={() => setAdding(true)} />
               )}
               <MoreMenu label={t("widgets.menu.label")}>
+                {board.canEdit && !empty && !arranging && (
+                  <MenuItem icon="grid" onSelect={() => setArranging(true)}>
+                    {t("widgets.organize.start")}
+                  </MenuItem>
+                )}
                 {!(isHome && onHome) && (
                   <MenuItem icon="home" onSelect={toggleHome}>
                     {onHome ? t("dashboards.stopOnHome") : t("dashboards.useOnHome")}

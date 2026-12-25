@@ -254,3 +254,17 @@ html:not([data-pointer]) .mcard__emoji:focus-visible {
 .profile-card__actions--split > .ac-btn {
   flex: 1 1 0;
 }
+/* The agent's email address, its copy button beside the first line without making the row any taller. */
+.mcard .profile-card__email {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.profile-card__copy {
+  flex: none;
+}
+@supports (top: 1lh) {
+  .profile-card__copy {
+    margin-block: calc((1lh - var(--control-h-sm)) / 2);
+  }
+}

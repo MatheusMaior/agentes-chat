@@ -183,7 +183,7 @@ function EveryCut({ view, cuts }: { view: UsageOverview; cuts: UsageCuts }) {
           listLabel={title}
           focusableList
           isEmpty={rows.length === 0}
-          emptyText={t("filters.noResults")}
+          emptyText={t("common.noMatch", { q: query.trim() })}
         >
           <ul className="uso-cuts uso-cuts--all">
             {rows.map((c) => (

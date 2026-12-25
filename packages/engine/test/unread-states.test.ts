@@ -432,6 +432,8 @@ describe("threads I don't follow", () => {
     await post(f.owner.id, f.general.id, "just a reply", root.id);
     await post(f.owner.id, f.general.id, "@bia can you check?", root.id);
     expect(await general(bia.id)).toMatchObject({ unreadCount: 1, mentionCount: 1 });
+    // The thread says which one it is: the mention alone, not the reply beside it, until it is read there.
+    expect(await getThread(f.db, bia.id, f.org.id, root.id)).toMatchObject({ following: false, unread: 1 });
     expect((await activityAudience(f.db, f.general.id, root.id, [bia.id])).userIds.has(bia.id)).toBe(true);
     expect((await activityAudience(f.db, f.general.id, root.id)).userIds.has(bia.id)).toBe(false);
   });

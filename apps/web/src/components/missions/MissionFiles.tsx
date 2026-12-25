@@ -19,7 +19,11 @@ import { useDirectory } from "@/hooks/useDirectory";
  */
 
 export const MISSION_FILES: MissionFileName[] = ["mission.md", "decisions.md", "notes.md"];
-const FOLDER = ".agentes/";
+const TAB_WORDS = {
+  "mission.md": "missions.plan.label",
+  "decisions.md": "callRecap.decisions",
+  "notes.md": "live.slides.notes.short",
+} as const;
 
 /** What each file was the last time this page drew it (new lines fade in after). */
 const seen = new Map<string, string>();
@@ -73,11 +77,6 @@ export function MissionFilesPanel({
       className="mi-files"
       eyebrow={mission.data?.title}
       title={t("missions.files.title")}
-      subtitle={
-        <span>
-          {t("missions.files.folder")} <code className="mi-mono">{FOLDER}</code>
-        </span>
-      }
       closeLabel={t("common.close")}
       footer={
         <div className="mi-files__foot ac-iconline">
@@ -96,7 +95,7 @@ export function MissionFilesPanel({
           label={t("missions.files.tabs")}
           value={tab}
           onValueChange={onTab}
-          options={MISSION_FILES.map((name) => ({ value: name, label: name }))}
+          options={MISSION_FILES.map((name) => ({ value: name, label: t(TAB_WORDS[name]) }))}
         />
       </div>
       <div className="mi-files__meta">

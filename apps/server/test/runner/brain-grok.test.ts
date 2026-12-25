@@ -29,7 +29,7 @@ import { detectExecutors, parseGrokModels } from "../../runner/executors";
 import { handleRequest } from "../../runner/handlers";
 import { CODEX_MCP_SERVER } from "../../runner/mcp";
 import type { Spawn } from "../../runner/scope-gate";
-import { removeDirs, tempDir, waitFor } from "./helpers";
+import { LINUX_ARGUMENT_BYTES, LONG_INSTRUCTIONS, longestArgument, removeDirs, tempDir, waitFor } from "./helpers";
 
 const dirs: string[] = [];
 const managers: AccountManager[] = [];
@@ -715,4 +715,26 @@ test.skipIf(!posix)(
       executed: { content: "prov-grok-ok\n8\n" },
     });
   },
+);
+
+test.skipIf(!posix)(
+  "200 KB of instructions reach Grok whole, in a file removed after the turn",
+  async () => {
+    const root = tempDir("brain-grok-");
+    dirs.push(root);
+    const { ctx, accountDir } = turnContext(root);
+    writeFileSync(path.join(accountDir, "auth.json"), "{}");
+    const log = path.join(root, "grok.log");
+    process.env.FAKE_GROK_LOG = log;
+    const reply = (await handleRequest(ctx as never, turn({ system: LONG_INSTRUCTIONS }), scopeOf() as never)) as {
+      final: CodexBrainEvent;
+    };
+    expect(reply.final).toMatchObject({ type: "done", text: "Let me check. All good." });
+    const [line] = logOf(log) as unknown as { args: string[]; prompt: string }[];
+    expect(line?.args[0]).toBe("--prompt-file");
+    expect(longestArgument(line?.args)).toBeLessThan(LINUX_ARGUMENT_BYTES);
+    expect(line?.prompt).toBe(`${LONG_INSTRUCTIONS}\n\nrun the tests`);
+    expect(existsSync(line?.args[1] ?? "")).toBe(false);
+  },
+  20_000,
 );

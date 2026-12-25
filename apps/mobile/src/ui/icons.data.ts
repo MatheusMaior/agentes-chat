@@ -63,6 +63,15 @@ export const ICONS = {
   target: [c(12, 12, 8), c(12, 12, 4), c(12, 12, 0.8, true)],
   list: [p("M9 6.5h11M9 12h11M9 17.5h11"), p("M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01", 2.6)],
   filter: [p("M4 7h16M7 12h10M10 17h4")],
+  /** The menu at the screen's left: two lines from that side, the lower one shorter. */
+  menu: [p("M4 8.5h16M4 15.5h10", 2)],
+  /** Settings: the web's gear (kit `settings`) on this grid. */
+  gear: [
+    p(
+      "M18.31 10.07L20.77 10.61L20.77 13.39L18.31 13.93L17.83 15.1L19.19 17.22L17.22 19.19L15.1 17.83L13.93 18.31L13.39 20.77L10.61 20.77L10.07 18.31L8.9 17.83L6.78 19.19L4.81 17.22L6.17 15.1L5.69 13.93L3.23 13.39L3.23 10.61L5.69 10.07L6.17 8.9L4.81 6.78L6.78 4.81L8.9 6.17L10.07 5.69L10.61 3.23L13.39 3.23L13.93 5.69L15.1 6.17L17.22 4.81L19.19 6.78L17.83 8.9Z",
+    ),
+    c(12, 12, 2.9),
+  ],
   reply: [p("M4 5h16v9H11l-4 3.5V14H4Z"), p("M9 9h6")],
   copy: [r(8, 8, 11.5, 11.5, 2.5), p("M5 15.5V6.5A1.5 1.5 0 0 1 6.5 5h9")],
   link: [
@@ -167,6 +176,18 @@ export const ICONS = {
   ],
   photos: [r(3.5, 5, 17, 14, 3), c(9, 10, 1.6), p("m4 17 5-4.5 4 3.5 3-2.5 4 3.5")],
   drive: [p("M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z")],
+  // Caixa: a tray, what arrives resting in it (the web's `inbox` on this grid).
+  inbox: [
+    p("M3.6 13.8 6.24 5.4h11.52l2.64 8.4V18a1.2 1.2 0 0 1-1.2 1.2H4.8A1.2 1.2 0 0 1 3.6 18Z"),
+    p("M3.6 13.8h4.8a3.6 3.6 0 0 0 7.2 0h4.8"),
+  ],
+  // Settings: the web's `cog` on this grid.
+  cog: [
+    p(
+      "M18.3 10.1L20.8 10.6L20.8 13.4L18.3 13.9L17.8 15.1L19.2 17.2L17.2 19.2L15.1 17.8L13.9 18.3L13.4 20.8L10.6 20.8L10.1 18.3L8.9 17.8L6.8 19.2L4.8 17.2L6.2 15.1L5.7 13.9L3.2 13.4L3.2 10.6L5.7 10.1L6.2 8.9L4.8 6.8L6.8 4.8L8.9 6.2L10.1 5.7L10.6 3.2L13.4 3.2L13.9 5.7L15.1 6.2L17.2 4.8L19.2 6.8L17.8 8.9Z",
+    ),
+    c(12, 12, 2.9),
+  ],
   // Recording a call: a ring round a filled dot, bigger than an issue's.
   record: [c(12, 12, 8.5), c(12, 12, 4.5, true)],
   // The receipts of what an agent did (Desfazer, issue, memory).
@@ -235,6 +256,12 @@ export const ICONS = {
     p("M3.6 9.6h16.8M8.4 2.4V6M15.6 2.4V6"),
   ],
   message: [p("M7.8 4.8h9a3.6 3.6 0 0 1 3.6 3.6v4.8a3.6 3.6 0 0 1-3.6 3.6H3.6V9a4.2 4.2 0 0 1 4.2-4.2z")],
+  // A conversation marked as read, and as not read: the message with a check, and with the dot of what is new.
+  read: [
+    p("M7.8 4.8h9a3.6 3.6 0 0 1 3.6 3.6v4.8a3.6 3.6 0 0 1-3.6 3.6H3.6V9a4.2 4.2 0 0 1 4.2-4.2z"),
+    p("m8.8 10.9 2.2 2.2 4.2-4.3"),
+  ],
+  unread: [p("M13.8 4.8h-6A4.2 4.2 0 0 0 3.6 9v7.8h13.2a3.6 3.6 0 0 0 3.6-3.6v-2.4"), c(18.6, 6, 2.4, true)],
   plug: [p("M9 3.6v4.8M15 3.6v4.8M6 8.4h12v3a6 6 0 0 1-12 0zM12 17.4v3")],
   // The web's app store on this grid: three apps and the place of one more (a plus).
   apps: [

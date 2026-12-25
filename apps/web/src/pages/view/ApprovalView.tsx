@@ -81,6 +81,7 @@ function ApprovalForm({
   return (
     <Said>
       <ApprovalCard
+        wide
         status="waiting"
         who={
           <Trans
@@ -94,26 +95,26 @@ function ApprovalForm({
         detail={approvalDetail(approval, { t, title }) || undefined}
         action={change ? <p className="sv-approval__change">{change.text}</p> : undefined}
         why={approval.why || undefined}
-        actions={
-          <>
-            <Button
-              variant="primary"
-              loading={busy && decide.variables === "approve"}
-              disabled={busy}
-              onClick={() => decide.mutate("approve")}
-            >
-              {t("approval.approve.other")}
-            </Button>
-            <Button
-              loading={busy && decide.variables === "refuse"}
-              disabled={busy}
-              onClick={() => decide.mutate("refuse")}
-            >
-              {t("approval.refuse")}
-            </Button>
-          </>
-        }
       />
+      <div className="sv-approval__acts">
+        <Button
+          size="lg"
+          loading={busy && decide.variables === "refuse"}
+          disabled={busy}
+          onClick={() => decide.mutate("refuse")}
+        >
+          {t("approval.refuse")}
+        </Button>
+        <Button
+          variant="primary"
+          size="lg"
+          loading={busy && decide.variables === "approve"}
+          disabled={busy}
+          onClick={() => decide.mutate("approve")}
+        >
+          {t("approval.approve.other")}
+        </Button>
+      </div>
       {problem && <p className="sv-secret__note">{problem}</p>}
     </Said>
   );

@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { Platform, Text as RNText, type TextProps as RNTextProps, StyleSheet, type TextStyle } from "react-native";
-import { useTextScale } from "./text-scale";
+import { TapText } from "./TapText";
+import { useTextCap, useTextScale } from "./text-scale";
 import { useTheme } from "./theme";
 import {
   CHROME_MAX_SCALE,
+  capWithin,
   type OS,
   ownTracking,
   readingMiddle,
@@ -86,7 +88,7 @@ export function useFieldText(style: TypeStyle, fontWeight?: Weight): TextStyle {
  * Variants (`variantMetrics`): display 34 bold (the large titles), display2 28 bold (a question or a heading inside a
  * screen, an empty state), title2 22 semibold, title3 20 semibold (a list's section, a day's heading), title 17
  * semibold (headline), body 17/22, callout 16/21, subhead/small 15/20, footnote 13/18, label 13 semibold, caption 12/16
- * (iOS HIG sizes). On Android each is one of Material 3's roles: headline medium 28/36 for the large titles, title
+ * (iOS HIG sizes). On Android each is one of Material 3's roles: headline medium 28/36 bold for the large titles, title
  * large 22/28, title medium 16/24 for a section's or a day's heading, body large 16/24, body medium 14/20, body small
  * 12/16, label large 14/20 for an action word. All in the system font, so titles sit with the rest of the OS.
  *
@@ -145,19 +147,19 @@ export const EVEN_LINES = { textBreakStrategy: "balanced", lineBreakStrategyIOS:
  *
  * The person's text size (`useTextScale`) grows the variant's size and line. Text that sets its own `fontSize` keeps it
  * (a conversation's words follow `CHAT_TEXT`, which already has the same steps; a drawn mark sizes itself). A cap
- * (`maxFontSizeMultiplier`, or the variant's) bounds the two together: the app's step first, the system's text size
- * only as far as the rest of the cap; a cap of 1 (fixed chrome) takes neither.
+ * (`maxFontSizeMultiplier`, or the variant's, and the box's it is in: `TextCap`) bounds the two together: the app's
+ * step first, the system's text size only as far as the rest of the cap; a cap of 1 (fixed chrome) takes neither.
  *
  * On Android a weight the text sets over its variant makes the variant Material 3's role in that weight (a name in
- * semibold on a body line is title medium, 16/24 medium tracking 0.15), and semibold is drawn medium. The roles'
+ * semibold on a body line is title medium, 16/24 medium), and semibold is drawn medium. The roles'
  * tracking is the system font's: a text in a font of its own (code's mono, a document's font) keeps that font's, and on
- * Android a size of its own takes Material 3's tracking for that size (`ownTracking`). Lines break as on iOS (`BREAKS`).
+ * Android a size of its own takes that size's tracking (`ownTracking`). Lines break as on iOS (`BREAKS`).
  */
 export function Text({ variant = "body", tone, style, maxFontSizeMultiplier, ...rest }: TextProps) {
   const { colors } = useTheme();
   const appScale = useTextScale();
   const color = colors[tone ?? DEFAULT_TONE[variant]];
-  const cap = maxFontSizeMultiplier ?? MAX_SCALE[variant];
+  const cap = capWithin(maxFontSizeMultiplier ?? MAX_SCALE[variant], useTextCap());
   // Android reads the style's own weight and font too; iOS reads the style only to grow it.
   const own = appScale === 1 && os === "ios" ? null : StyleSheet.flatten(style);
   const fixed = own?.fontSize != null || (cap != null && cap > 0 && cap <= 1);
@@ -168,8 +170,9 @@ export function Text({ variant = "body", tone, style, maxFontSizeMultiplier, ...
   const sized = k === 1 ? base : { ...base, ...scaleMetrics(base.fontSize, base.lineHeight, k) };
   // A line set over the variant (and no size of its own) grows with the size, or the letters clip.
   const line = k !== 1 && own?.lineHeight != null ? { lineHeight: Math.round(own.lineHeight * k) } : null;
+  const Words = rest.onPress ? TapText : RNText;
   return (
-    <RNText
+    <Words
       {...BREAKS}
       {...rest}
       maxFontSizeMultiplier={k !== 1 && cap != null && cap > 0 ? Math.max(1, cap / k) : cap}

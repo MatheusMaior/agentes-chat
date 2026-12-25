@@ -12,7 +12,7 @@ export interface OptionListItem<V extends string> {
   tag?: ReactNode;
   /** One short line under the title. */
   description?: ReactNode;
-  /** Before the text: an illustration (`AutonomyPixels`), an icon, an avatar. No radio dot: the chosen one's border says it. */
+  /** Before the text: an illustration, an icon, an avatar. No radio dot: the chosen one's border says it. */
   leading?: ReactNode;
   /** Shown but not choosable now (say why in `description`). */
   disabled?: boolean;

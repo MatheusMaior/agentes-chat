@@ -4,7 +4,7 @@ import { activityVerb, toolActivity } from "@agenteschat/client/lib/activity";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { workRequester } from "@agenteschat/client/lib/long-work";
+import { cutAnswer, workRequester } from "@agenteschat/client/lib/long-work";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { PixelStop, Spinner } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -50,7 +50,7 @@ export function useStopRun() {
   });
   const startedByMe = (r: RunOwner, report?: Message) => {
     const list = qc.getQueryData<Message[]>(keys.messages(org.id, r.channelId)) ?? [];
-    if (report?.meta?.workEnd) {
+    if (report && (report.meta?.workEnd || cutAnswer(report.meta))) {
       const replies = report.threadId
         ? qc.getQueryData<Message[]>(keys.thread(org.id, r.channelId, report.threadId))
         : null;

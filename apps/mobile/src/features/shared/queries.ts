@@ -1,9 +1,14 @@
 import {
   type Approval,
+  type Channel,
+  type DirectMessage,
+  keys,
   MISSIONS_WAITING_COUNT,
   useApprovals,
   useChannels,
+  useChannelsPick,
   useDms,
+  useDmsPick,
   useMissionList,
   useNotificationCount,
   useTasksUnread,
@@ -11,9 +16,11 @@ import {
   useUnreadThreads as useThreadMarksOf,
   useWorkingRuns,
 } from "@agenteschat/client";
+import { askNow } from "@agenteschat/client/lib/ask-now";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
+import { useQueryClient } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useOrg } from "@/providers/org";
 import { busyChannels, type WorkItem, workingNow } from "../agents/logic";
 import { waitingApprovals } from "../approvals/logic";
@@ -24,7 +31,7 @@ import {
   hiddenAgentIds,
   unreadConversationCount,
 } from "../chats/logic";
-import { useDirectory, useNow, useOrgId } from "./hooks";
+import { useDirectory, useOrgId, useOverTime } from "./hooks";
 
 /**
  * Reads several screens share: who is working, the conversation list, what
@@ -105,6 +112,7 @@ export function useHiddenAgents() {
  */
 export function useConversations() {
   const orgId = useOrgId();
+  const client = useQueryClient();
   const channels = useChannels(orgId);
   const dms = useDms(orgId);
   const threads = useThreadList(orgId, THREAD_LIST);
@@ -134,7 +142,12 @@ export function useConversations() {
     // The server didn't answer: nothing to show (`failed`), or the kept rows weren't loaded again (`stale`).
     failed: lists.some((q) => q.isError && !q.data),
     stale: lists.some((q) => q.isError && q.data),
-    refetch: () => Promise.all([channels.refetch(), dms.refetch(), threads.refetch()]),
+    /** Both lists' reads, for a screen that says when they aren't coming (`useUnanswered`). */
+    reads: lists,
+    /** When what is shown was loaded: the older of the two lists. */
+    loadedAt: Math.min(channels.dataUpdatedAt, dms.dataUpdatedAt),
+    /** Asks for them now; whether they came, at their first answer (`askNow`). */
+    refetch: () => askNow(client, keys.channels(orgId), keys.dms(orgId), keys.threadList(orgId, THREAD_LIST)),
   };
 }
 
@@ -152,6 +165,36 @@ export function useUnreadConversations() {
         : unreadConversationCount({ channels: channels.data ?? [], dms: dms.data ?? [], hiddenAgents: hidden }),
     [channels.data, dms.data, hidden, loading],
   );
+}
+
+/**
+ * How many conversations besides `channelId` have something unread, by the badge's own rule: what the way back to the
+ * list says. Read as two numbers, so a conversation's bar draws again when one of them changes, never at every message
+ * the lists move with.
+ */
+export function useUnreadElsewhere(channelId: string): number {
+  const orgId = useOrgId();
+  const { hidden, loading } = useHiddenAgents();
+  const channels = useChannelsPick(
+    orgId,
+    useCallback(
+      (list: Channel[]) => unreadConversationCount({ channels: list.filter((c) => c.id !== channelId), dms: [] }),
+      [channelId],
+    ),
+  );
+  const dms = useDmsPick(
+    orgId,
+    useCallback(
+      (list: DirectMessage[]) =>
+        unreadConversationCount({
+          channels: [],
+          dms: list.filter((d) => d.channelId !== channelId),
+          hiddenAgents: hidden,
+        }),
+      [channelId, hidden],
+    ),
+  );
+  return loading ? 0 : (channels ?? 0) + (dms ?? 0);
 }
 
 /** Keeps the app icon's number on the web tab title's total, live while the app runs; 0 once signed out. */
@@ -188,23 +231,15 @@ export function useTasksUnreadMarks() {
 }
 
 const NO_APPROVALS: Approval[] = [];
+const sameApprovals = (a: Approval[], b: Approval[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
- * Requests you may decide now, the one closest to expiring first. The same array while the same requests wait: the
- * clock's tick re-reads it, and a list made anew each time redrew everything handed it.
+ * Requests you may decide now, the one closest to expiring first. The same array while the same requests wait, and the
+ * screen is drawn again only when one expires, not each time the clock looks (`useOverTime`).
  */
 export function useWaitingApprovals() {
-  const orgId = useOrgId();
-  const approvals = useApprovals(orgId);
-  const now = useNow();
-  const before = useRef(NO_APPROVALS);
-  return useMemo(() => {
-    const next = waitingApprovals(approvals.data ?? [], now);
-    const kept = before.current;
-    if (next.length === kept.length && next.every((a, i) => a === kept[i])) return kept;
-    before.current = next;
-    return next;
-  }, [approvals.data, now]);
+  const approvals = useApprovals(useOrgId()).data ?? NO_APPROVALS;
+  return useOverTime((now) => waitingApprovals(approvals, now), sameApprovals);
 }
 
 /** The badge of Atividade: what waits on you (the inbox's own count, live through `notification.counts`). */

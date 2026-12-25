@@ -5,7 +5,7 @@ import { Button } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { JEV_KEY_MIN, JevSteps, JevWhy } from "@/components/ai/Jev";
-import { Box } from "./Shell";
+import { Box, WayOut } from "./Shell";
 import "./jev-step.css";
 
 /**
@@ -64,11 +64,7 @@ export function JevStep({
     <Box
       title={t("onboarding.jev.title")}
       lead={t("onboarding.jev.lead")}
-      wayOut={
-        <button type="button" className="onbx__back onbx__back--text" disabled={waiting} onClick={onDone}>
-          {t("onboarding.jev.later")}
-        </button>
-      }
+      wayOut={<WayOut disabled={waiting} onClick={onDone} />}
       acts={
         <Button
           variant="primary"

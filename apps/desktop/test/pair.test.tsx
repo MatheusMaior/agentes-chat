@@ -207,7 +207,7 @@ describe("pairing from the app", () => {
       await until(() => el.querySelector(".dk-sh__step")?.textContent === "This Mac · 1 of 2");
       // A server this Mac only opens: lending it is optional. The workspace's name never breaks across lines.
       expect(el.querySelector(".dk-sh__lead")?.textContent).toBe(
-        "Only if you want this Mac to do agents' work too. With Not now you still use Estúdio\u00a0Norte here as usual.",
+        "Optional. You can use Estúdio\u00a0Norte here without it.",
       );
       // The five rows, the coding tools found here by name (behind the ⓘ, still read by screen readers).
       await until(() => el.textContent?.includes("Claude Code and Codex, already here."));
@@ -316,7 +316,7 @@ describe("pairing from the app", () => {
       expect(host.mac.setup).toMatchObject({ step: "prepare", org: "Estúdio Norte", server: FAKE_SERVER });
       const end = (title: string) => rowOf(el, title)?.querySelector(".dk-crow__end")?.textContent;
       const waits = (title: string) => rowOf(el, title)?.querySelector(".dk-sh__wait")?.textContent ?? null;
-      await until(() => end("Screen Recording") === "Allow");
+      await until(() => end("Screen Recording") === "Turn on");
       // Rows, not a card in the card; Local Network is asked only when an Android phone pairs over Wi-Fi.
       expect(el.querySelector(".dk-sh .dk-card")).toBeNull();
       expect(el.querySelectorAll(".dk-sh__rows > .dk-crow").length).toBe(4);
@@ -334,37 +334,37 @@ describe("pairing from the app", () => {
         "About Full Disk Access",
         "About Accessibility",
       ]);
-      expect(end("Notifications")).toBe("Allow");
-      expect(end("Full Disk Access")).toBe("Allow");
+      expect(end("Notifications")).toBe("Turn on");
+      expect(end("Full Disk Access")).toBe("Turn on");
       expect(el.querySelector(".dk-sh__wait")).toBeNull();
       expect(el.querySelector(".dk-sh__help")).toBeNull();
       expect(button(el, "Do it later")).toBeTruthy();
-      // The rows' glyphs in the sheets' picture column, no tile; each Allow bordered: Continue is the one primary.
+      // The rows' glyphs in the sheets' picture column, no tile; each Turn on bordered: Continue comes, as the one primary, once all are on.
       expect(el.querySelectorAll(".dk-sh__rows > .dk-crow > .dk-sh__icon").length).toBe(4);
       expect(el.querySelector(".dk-sh .dk-logo")).toBeNull();
-      expect([...el.querySelectorAll(".dk-sh .ac-btn--primary")].map((b) => b.textContent)).toEqual(["Continue"]);
+      expect([...el.querySelectorAll(".dk-sh .ac-btn--primary")].map((b) => b.textContent)).toEqual([]);
 
       // Notifications: the system's prompt once, read back at once; nothing to wait on in System Settings.
-      await act(async () => button(rowOf(el, "Notifications"), "Allow")?.click());
+      await act(async () => button(rowOf(el, "Notifications"), "Turn on")?.click());
       await until(() => end("Notifications") === "On");
       expect(host.mac.notifyAsks).toBe(1);
       expect(host.mac.panes).toEqual([]);
       expect(waits("Notifications")).toBeNull();
 
       // Screen Recording: the system's prompt first (it sends the person to System Settings), and the row waits.
-      await act(async () => button(rowOf(el, "Screen Recording"), "Allow")?.click());
+      await act(async () => button(rowOf(el, "Screen Recording"), "Turn on")?.click());
       await until(() => waits("Screen Recording") !== null);
       expect(waits("Screen Recording")).toBe(
         "In the System Settings that opened, turn on agentes.chat in the list." +
           "When macOS asks to Quit & Reopen, choose it. agentes.chat opens again right here.",
       );
       expect(host.mac.panes).toEqual([]);
-      // Asked once: Allow now opens its pane.
-      await act(async () => button(rowOf(el, "Screen Recording"), "Allow")?.click());
+      // Asked once: Turn on now opens its pane.
+      await act(async () => button(rowOf(el, "Screen Recording"), "Turn on")?.click());
       expect(host.mac.panes).toEqual(["screen"]);
 
       // Full Disk Access has no prompt: its pane, and the wait moves under it.
-      await act(async () => button(rowOf(el, "Full Disk Access"), "Allow")?.click());
+      await act(async () => button(rowOf(el, "Full Disk Access"), "Turn on")?.click());
       expect(host.mac.panes).toEqual(["screen", "disk"]);
       await until(() => waits("Full Disk Access") !== null);
       expect(waits("Screen Recording")).toBeNull();
@@ -379,7 +379,7 @@ describe("pairing from the app", () => {
       await until(() => end("Screen Recording") === "On", 8000);
       expect(el.querySelector(".dk-sh__wait")).toBeNull();
       // Accessibility: its pane, and the wait under it with no Quit & Reopen (it applies at once).
-      await act(async () => button(rowOf(el, "Accessibility"), "Allow")?.click());
+      await act(async () => button(rowOf(el, "Accessibility"), "Turn on")?.click());
       expect(host.mac.panes).toEqual(["screen", "disk", "accessibility"]);
       await until(() => waits("Accessibility") !== null);
       expect(waits("Accessibility")).toBe("In the System Settings that opened, turn on agentes.chat in the list.");
@@ -388,6 +388,7 @@ describe("pairing from the app", () => {
       await until(() => end("Accessibility") === "On");
       // All on: Continue alone.
       expect(button(el, "Do it later")).toBeUndefined();
+      expect([...el.querySelectorAll(".dk-sh .ac-btn--primary")].map((b) => b.textContent)).toEqual(["Continue"]);
       expect(host.mac.networkAsks).toBe(0);
 
       await act(async () => button(el, "Continue")?.click());
@@ -402,8 +403,8 @@ describe("pairing from the app", () => {
       async (el, host) => {
         await act(async () => host.showLayer({ screen: "prepare", org: "Estúdio Norte", server: FAKE_SERVER }));
         const end = (title: string) => rowOf(el, title)?.querySelector(".dk-crow__end")?.textContent;
-        await until(() => end("Notifications") === "Allow");
-        await act(async () => button(rowOf(el, "Notifications"), "Allow")?.click());
+        await until(() => end("Notifications") === "Turn on");
+        await act(async () => button(rowOf(el, "Notifications"), "Turn on")?.click());
         expect(host.mac.panes).toEqual(["notifications"]);
         expect(host.mac.notifyAsks).toBe(0);
         await until(() => rowOf(el, "Notifications")?.querySelector(".dk-sh__wait"));
@@ -438,7 +439,7 @@ describe("pairing from the app", () => {
           () => el.querySelector(".dk-sh__help")?.textContent === "agentes.chat opened again with your changes.",
         );
         expect(el.textContent).not.toContain("When macOS asks to Quit & Reopen");
-        await act(async () => button(el, "Continue")?.click());
+        await act(async () => button(el, "Do it later")?.click());
         expect(host.mac.setup).toBeNull();
       },
       {
@@ -582,6 +583,19 @@ describe("pairing from the app", () => {
       expect(el.querySelector(".dk-sh__lead")?.textContent).toBe("Check the connection and try again.");
       expect(button(el, "Cancel")).toBeTruthy();
     });
+    // Failed only once Connect was pressed: the same ways out.
+    await mount({ screen: "pairLink", server: FAKE_SERVER, code: FAKE_LINKS.live }, layer, async (el, host) => {
+      await until(() => button(el, "Connect"));
+      const send = host.send;
+      host.send = async (home, line) => {
+        if (JSON.parse(line).type === "pair.start") throw new Error("Offline");
+        await send(home, line);
+      };
+      await act(async () => button(el, "Connect")?.click());
+      await until(() => button(el, "Try again"));
+      expect(button(el, "Cancel")).toBeTruthy();
+      expect(button(el, "Not now")).toBeUndefined();
+    });
   });
 
   test("Settings › This Mac › Overview: the permissions' row turns each on again; asking for the screen keeps Settings to reopen", async () => {
@@ -589,21 +603,21 @@ describe("pairing from the app", () => {
     await mount(SETTINGS, <Settings />, async (_el, host) => {
       // This Mac is the kit's dialog, drawn in a portal.
       const el = document.body;
-      await until(() => button(perms(el), "Allow"));
+      await until(() => button(perms(el), "Turn on"));
       expect(perms(el)?.querySelector("small")?.textContent).toBe(
         "Still off: Notifications, Screen Recording, and Full Disk Access.",
       );
       expect(el.textContent).not.toContain("agentes.chat opened again");
       // Notifications first: the system's prompt once, never a Quit & Reopen.
-      await act(async () => button(perms(el), "Allow")?.click());
+      await act(async () => button(perms(el), "Turn on")?.click());
       await until(
         () => perms(el)?.querySelector("small")?.textContent === "Still off: Screen Recording and Full Disk Access.",
       );
       expect(host.mac.notifyAsks).toBe(1);
       expect(host.mac.setup).toBeNull();
       // Screen Recording next: kept for macOS quitting the app, and what to do when it asks.
-      await until(() => button(perms(el), "Allow") && !button(perms(el), "Allow")?.disabled);
-      await act(async () => button(perms(el), "Allow")?.click());
+      await until(() => button(perms(el), "Turn on") && !button(perms(el), "Turn on")?.disabled);
+      await act(async () => button(perms(el), "Turn on")?.click());
       await until(() => host.mac.setup?.step === "prefs");
       await until(() => el.textContent?.includes("When macOS asks to Quit & Reopen"));
     });
@@ -627,7 +641,7 @@ describe("pairing from the app", () => {
     await mount(SETTINGS, <Settings />, async (_el) => {
       // This Mac is the kit's dialog, drawn in a portal.
       const el = document.body;
-      await until(() => button(perms(el), "Allow"));
+      await until(() => button(perms(el), "Turn on"));
       expect(el.textContent).not.toContain("Local network");
     });
   });

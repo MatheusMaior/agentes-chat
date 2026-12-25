@@ -34,6 +34,15 @@ export async function claimSweep(db: Database, name: string, gapMs: number, now 
   return rows.length > 0;
 }
 
+/** Whether a process ever took a turn of a sweep on this database. */
+export async function sweptBefore(db: Database, name: string): Promise<boolean> {
+  const [row] = await db
+    .select({ name: serverTasks.name })
+    .from(serverTasks)
+    .where(eq(serverTasks.name, `sweep:${name}`));
+  return !!row;
+}
+
 /**
  * Gives Postgres's planner the tables' sizes and contents (`ANALYZE`), at most once every `gapMs`. Only the built-in
  * database needs it: a Postgres server's autovacuum does it by itself. PGlite has none, and a planner that takes every

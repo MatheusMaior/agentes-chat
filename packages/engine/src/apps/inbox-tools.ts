@@ -99,7 +99,7 @@ export function registerInboxTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
     {
       scope: "write",
       title: "Change my inbox and profile",
-      description: `${p.personName}'s own notifications, alerts, right-hand cards, profile, status and language. notification_id for read, unread, done, undone and snooze (until, none to wake it). read_all and done_all take filter. pref: category, on. team_week: prefs. team_week_act: message_id, then row_id with text, skip or less, or dismiss. profile: handle, timezone. avatar: image_base64, mime. status: availability, text, emoji, until. locale: locale. The fields of each action go in fields, and describe_actions lists them.`,
+      description: `${p.personName}'s own notifications, alerts, right-hand cards, profile, status and language. notification_id for read, unread, done, undone and snooze (until, none to wake it). read_all and done_all take filter. pref: category, on. team_week: prefs. team_week_act: message_id, then row_id with text, skip or less, or dismiss. profile: handle, timezone. avatar: image_base64, mime. status: availability, text, emoji, until. locale: locale. Each action's fields go in fields, listed by describe_actions.`,
       input: areaInput(ACTIONS),
       readOnly: false,
       destructive: false,

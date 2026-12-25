@@ -1,3 +1,5 @@
+import { HANDLE_END } from "@agenteschat/ui/handle-end";
+
 /**
  * Message text → tokens: fenced code blocks, inline code and @mentions.
  * Everything else is plain text (no HTML is ever interpreted). Mono only for
@@ -10,7 +12,7 @@ export type BodyToken =
   | { type: "mention"; handle: string };
 
 /** Same rule as the backend (`parseMentionHandles`): emails are not mentions. */
-const MENTION = /(^|[^\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\w@-])/g;
+const MENTION = new RegExp(`(^|[^\\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})${HANDLE_END}`, "g");
 
 function inline(text: string, out: BodyToken[]) {
   const parts = text.split(/(`[^`\n]+`)/g);

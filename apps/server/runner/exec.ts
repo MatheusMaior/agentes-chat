@@ -1,10 +1,11 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import type { EventEmitter } from "node:events";
-import { constants } from "node:os";
+import { constants, getPriority, setPriority } from "node:os";
 import path from "node:path";
 import type { MachineReplies } from "@agenteschat/adapters/machine-protocol";
 import { ConsoleDecoder, consoleText } from "./console-text";
 import { windowsPython } from "./executors";
+import type { Spawn } from "./scope-gate";
 
 /** Kept per stream (head and tail when larger). */
 export const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
@@ -125,6 +126,36 @@ export const windowsTaskkill = () =>
 
 /** How long a command that left a background process holding its output is waited for after it exits. */
 export const BACKGROUND_WAIT_MS = 200;
+
+let lastHere = false;
+
+/**
+ * Whether agents' work goes behind everything else on this computer (`behindPerson`): it does where agents work as the
+ * person who brought it. Not in system mode, a server's, whose agents already share the processor by slice.
+ */
+export const agentsGoLast = (on: boolean) => {
+  lastHere = on;
+};
+
+/**
+ * An agent's process, just started: on a person's own computer it goes below normal, so their programs come first when
+ * the processor is short. What it starts from then on is as low (on Windows a below-normal class is handed down). Only
+ * ever lowered, and a priority that can't be set changes nothing else.
+ *
+ * What a person waits on live stays out: a call's voice, the agents' screens and phones, sign-ins and installs.
+ */
+export function behindPerson<P extends { pid?: number }>(child: P): P {
+  const low = constants.priority.PRIORITY_BELOW_NORMAL;
+  try {
+    if (lastHere && child.pid && getPriority(child.pid) < low) setPriority(child.pid, low);
+  } catch {
+    // gone already, or not allowed
+  }
+  return child;
+}
+
+/** `spawn`, for an agent's process (`behindPerson`). */
+export const spawnBehind: Spawn = (file, args, options) => behindPerson(spawn(file, args, options));
 
 /** Kills the command and everything it started. */
 export function killTree(
@@ -285,7 +316,7 @@ export function runCommand(opts: ExecOptions): Promise<ExecReply> {
 
     let child: ChildProcess;
     try {
-      child = spawn(shell.file, shell.args, {
+      child = spawnBehind(shell.file, shell.args, {
         cwd: opts.cwd,
         env: opts.env ? { ...process.env, ...opts.env } : process.env,
         stdio: [opts.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],

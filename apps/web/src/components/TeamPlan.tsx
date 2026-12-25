@@ -33,6 +33,7 @@ import {
   AvatarStack,
   arriveAfter,
   Button,
+  codeAndBold,
   cx,
   Dialog,
   DialogBody,
@@ -41,6 +42,8 @@ import {
   Icon,
   Input,
   Locked,
+  MenuItem,
+  MoreMenu,
   MorphRoom,
   Spinner,
   Textarea,
@@ -65,6 +68,7 @@ import { lookOf } from "@/lib/look";
 import { proposedRoutineWhen } from "@/lib/recurrence";
 import { useToast } from "@/lib/toast";
 import "./team-plan.css";
+import { ErrorState } from "@/components/Loading";
 import { useNewAgent } from "@/components/new-agent/new-agent-context";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -233,7 +237,7 @@ export function TeamPlanBody({
               <li key={`${agent?.handle ?? "weekly"}-${routine.name}`} className="ac-iconline">
                 <Icon name="routines" size={14} />
                 <span>
-                  <b>{proposedRoutineWhen(t, i18n.language, routine)}</b> ·{" "}
+                  <b>{codeAndBold(proposedRoutineWhen(t, i18n.language, routine))}</b> ·{" "}
                   {agent
                     ? `${channelOf(agent) ? `${agent.name}, #${agent.channel}` : agent.name}: ${routine.name}`
                     : `${reviewer}: ${t(personal ? "teamPlan.card.weeklyPersonal" : "teamPlan.card.weekly")}`}
@@ -460,20 +464,16 @@ export function TeamPlanCardView({ message, card }: { message: Message; card: Te
               )}
               {/* Agents that each live in a DM with the person have no map to show (ADR 0159): the list says it all. */}
               {!teamInDms(plan) && (
-                <Button size="sm" icon="diagram" onClick={() => setMap(true)}>
+                <Button size="sm" onClick={() => setMap(true)}>
                   {t("teamPlan.card.map")}
                 </Button>
               )}
               {(decides || card.forUserId === me.user.id) && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  loading={team.deny.isPending}
-                  disabled={busy}
-                  onClick={() => team.deny.mutate(undefined, { onError: failed })}
-                >
-                  {t("rightHand.card.dismiss")}
-                </Button>
+                <MoreMenu loading={team.deny.isPending} disabled={busy}>
+                  <MenuItem onSelect={() => team.deny.mutate(undefined, { onError: failed })}>
+                    {t("rightHand.card.dismiss")}
+                  </MenuItem>
+                </MoreMenu>
               )}
             </>
           )
@@ -780,7 +780,7 @@ export function TeamMapDialog({ plan, open, onClose }: { plan: TeamPlan; open: b
                   {a.routines.map((r) => (
                     <span key={r.name} className="small muted ac-iconline">
                       <Icon name="routines" size={14} />
-                      <span>{proposedRoutineWhen(t, i18n.language, r)}</span>
+                      <span>{codeAndBold(proposedRoutineWhen(t, i18n.language, r))}</span>
                     </span>
                   ))}
                 </div>
@@ -796,7 +796,7 @@ export function TeamMapDialog({ plan, open, onClose }: { plan: TeamPlan; open: b
             </span>
             <span className="small ac-iconline">
               <Icon name="routines" size={14} />
-              <span>{proposedRoutineWhen(t, i18n.language, plan.weekly)}</span>
+              <span>{codeAndBold(proposedRoutineWhen(t, i18n.language, plan.weekly))}</span>
             </span>
           </div>
         )}
@@ -843,7 +843,8 @@ export function TeamTemplatesDialog({
   const [failed, setFailed] = useState<string | null>(null);
   const templates = list.data ?? [];
   const chosen = templates.find((x) => x.id === (picked ?? initial)) ?? templates[0];
-  let preview: ReactNode = <Spinner />;
+  let preview: ReactNode =
+    list.isError && !list.data ? <ErrorState error={list.error} onRetry={() => void list.refetch()} /> : <Spinner />;
   if (chosen) {
     preview = (
       <>

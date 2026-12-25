@@ -351,7 +351,7 @@ export const whoSaid = (
 });
 
 /**
- * The line under an agent: what it thinks with now, that it already uses this AI, where it goes, or why it can't. The
+ * The line under an agent: what it thinks with now, where it goes, or why it can't; "" where its check says it all. The
  * team's right hand thinks with each person's own AI, checked or not (`hand`): on an account it is the viewer's choice
  * alone (`mine`), on a key it is for whoever has none (`rest`). It stays on the only AI there is, and with none chosen
  * it thinks with each person's own. On an account that is the workspace's for it, any agent's line.
@@ -367,7 +367,7 @@ export function whoLine(
     return t(o.hand === "rest" ? "aiFlow.onKey" : "aiFlow.onlyYou");
   if (row.on) {
     if (row.fixed && row.out) return t("aiHub.detail.cantMove");
-    if (row.checked) return o.uses ?? t("aiFlow.uses");
+    if (row.checked) return o.uses ?? (row.fixed ? t("aiFlow.uses") : "");
     const to = row.out?.to;
     return to?.kind === "account"
       ? t("aiHub.detail.movesTo", { name: to.name })

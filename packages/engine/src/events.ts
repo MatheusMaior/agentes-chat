@@ -44,6 +44,7 @@ import { isAgentAnswerNotice, isAgentsTalk, isQuietNotice } from "./notices";
 import { stripSentinel } from "./reply-policy";
 import type { TeamProposalCard } from "./team-proposals";
 import { redactCredentials } from "./tool-detail";
+import type { WebLook } from "./web-looks";
 import type { WorkView } from "./works";
 
 /** What a memory tool changed, for the "memory updated" card (persisted in the reply's `meta.memoryUpdates`). */
@@ -365,6 +366,19 @@ export type ChannelEvent =
       runId: string;
       agentId: string;
       phase: BrainPhase | null;
+    }
+  /**
+   * The sites the agent looks at on the web now (ADR 0109): the pages of one call, all of them each time one opens or
+   * ends. Never stored.
+   */
+  | {
+      type: "agent.web";
+      channelId: string;
+      threadId: string | null;
+      runId: string;
+      agentId: string;
+      toolUseId: string;
+      looks: WebLook[];
     }
   /** What a computer command prints while it runs (throttled, ≤ 64 KB per call). */
   | {
@@ -703,6 +717,8 @@ export type ChannelEvent =
   | { type: "block.state"; channelId: string; block: BlockStateView }
   /** A choice card was answered (ADR 0124). */
   | { type: "choices.updated"; channelId: string; choices: ChoicesView }
+  /** A coding session named here started, stopped or asks something (ADR 0320): whoever shows it reads it again. */
+  | { type: "coding.session"; channelId: string; sessionId: string }
   /** A suggested code session was opened, kept in the chat, or is waiting again (ADR 0215 §11): the reply's card. */
   | {
       type: "code.suggestion";
@@ -1191,4 +1207,34 @@ export type CallRingEndedEvent = {
   callId: string;
   channelId: string;
   reason: "answered" | "declined" | "missed" | "ended" | "removed";
+};
+
+/** One ring of one person, whole: an app draws and answers it with another workspace open, whose people it hasn't loaded. */
+export type CallRing = {
+  /** Its `call_incoming` notification's id: being rung again is another ring, and its push carries the same id. */
+  ringId: string;
+  callId: string;
+  orgId: string;
+  orgName: string;
+  /** Absent for a guest: the call's conversation isn't theirs. */
+  channelId?: string;
+  kind: "dm" | "channel";
+  from: { kind: "person" | "agent"; id: string; name: string; image: string | null };
+  /** When it stops by itself, unanswered. */
+  endsAt: string;
+};
+
+/**
+ * `call.ringing` for every workspace the person has open (`publishPersonEvent`). A name of its own: an app that knows
+ * only `call.ringing` would answer in the workspace on screen.
+ */
+export type CallRingEvent = { type: "call.ring" } & CallRing;
+
+/** That ring stopped, said once and only for a ring that was going. */
+export type CallRingOverEvent = {
+  type: "call.ring_over";
+  ringId: string;
+  callId: string;
+  orgId: string;
+  reason: CallRingEndedEvent["reason"];
 };

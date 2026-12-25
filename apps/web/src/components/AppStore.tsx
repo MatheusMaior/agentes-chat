@@ -12,7 +12,13 @@ import {
   usePlugins,
 } from "@agenteschat/client";
 import { codingTiles } from "@agenteschat/client/lib/coding-store";
-import { connectedIds, connectedItems, personalAllowed } from "@agenteschat/client/lib/connected";
+import {
+  connectedIds,
+  connectedItems,
+  connectionReplaced,
+  personalAllowed,
+  replacesText,
+} from "@agenteschat/client/lib/connected";
 import { connectChoices } from "@agenteschat/client/lib/connector-use";
 import { isServerUrl } from "@agenteschat/client/lib/custom-tools";
 import { useMaestri } from "@agenteschat/client/lib/maestri";
@@ -50,6 +56,7 @@ import {
 import { DatabaseConnectFlow, type DatabaseFlowState } from "@/components/DatabaseConnect";
 import type { ConnectStart } from "@/components/devices/ConnectDialog";
 import { useDevices } from "@/components/devices/queries";
+import { ErrorState } from "@/components/Loading";
 import { MaestriDialog, type MaestriFlow } from "@/components/MaestriDialog";
 import { MailConnectFlow, type MailFlowState, mailChoices } from "@/components/MailConnect";
 import { useOrg } from "@/components/org-context";
@@ -125,6 +132,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
   const [wire, setWire] = useState<MaestriFlow | null>(null);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const catalog = useCatalog();
+  const catalogFailed = catalog.isError && !catalog.data;
   const connections = useConnections(org.id);
   const servers = useCustomServers(org.id);
   const mailProviders = useMailProviders(org.id);
@@ -171,7 +179,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
     else setPairing({ step: "choose", computerSetup: t("coding.maestriSetup") });
   };
   const connectT3 = () => setFlow(codingConnectFlow(t, "t3"));
-  const pair = () => setPairing({ step: "choose", computerSetup: t("coding.storeOrcaSetup") });
+  const pair = () => setPairing({ step: "choose", computerSetup: t("coding.storeOrcaSetup"), orca: true });
   const manageServer = (id?: string) => {
     const only = id && items.find((item) => item.server?.id === id);
     if (only) return setFlow({ step: "open", item: only });
@@ -192,6 +200,10 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
     // GitHub connects for the team only.
     connectors: personal ? defs.filter((d) => personalAllowed(d.id)) : defs,
     connected: connectedIds(items),
+    replaces: (id) => {
+      const current = connectionReplaced(connections.data, id, personal ? me.user.id : null);
+      return current && replacesText(t, current.accountLabel);
+    },
     coding: Object.fromEntries(
       coding.map((tile) => {
         const { query, manage, connect } = codingSetup[tile.provider];
@@ -310,7 +322,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
       ) : !e.available ? (
         <>
           <Icon name="lock" size={14} />
-          {t("connectors.soon")}
+          {t("common.soon")}
         </>
       ) : (
         t(`connectors.category.${e.category}`)
@@ -383,7 +395,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
               onPick={onSuggestion}
               onSubmit={setSought}
               submitLabel={hits.length > 0 ? t("connectors.store.seeResults", { count: hits.length }) : undefined}
-              emptyText={nothing ? t("common.noMatch", { q: typed }) : undefined}
+              emptyText={nothing && !catalogFailed ? t("common.noMatch", { q: typed }) : undefined}
               groupLabel={(g) => (g === "apps" ? t("connectors.store.apps") : t("connectors.categories"))}
               labels={{
                 search: t("connectors.search"),
@@ -406,11 +418,18 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
                   </section>
                   <StoreFoot onOther={other} />
                 </>
+              ) : catalogFailed ? (
+                <ErrorState error={catalog.error} onRetry={() => void catalog.refetch()} />
               ) : (
                 <StoreEmpty query={needle} onOther={other} />
               )
             ) : catalog.isLoading ? (
               <StoreSkeleton />
+            ) : catalogFailed ? (
+              <>
+                <ErrorState error={catalog.error} onRetry={() => void catalog.refetch()} />
+                <StoreFoot onOther={other} />
+              </>
             ) : tab === "featured" ? (
               <>
                 <StoreFeatured entries={entries} categories={categories} onOpen={pick} onCategory={setTab} />

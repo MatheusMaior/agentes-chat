@@ -193,6 +193,8 @@ export const caches = {
    * and a reset, which ends it, forgets the workspace (`invalidateOrg`).
    */
   rightHands: new TtlCache<boolean>(TTL_MS, 20_000),
+  /** `${orgId}:${channelId}` → whether it has a coding session agents can read; dropped as one starts or is mentioned. */
+  codingSessionsHere: new TtlCache<boolean>(TTL_MS, 20_000),
   /** Runs that read outside content (`runReadOutside`): only `true` is kept, since it never turns false. */
   readOutsideRuns: new TtlCache<true>(3600_000, 20_000),
   /** The workspace's devices by name (`deviceRoster`): a run's prompt and its tool lists read it once. */

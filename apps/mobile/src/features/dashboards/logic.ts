@@ -42,6 +42,7 @@ import {
   type WidgetSize,
   type WidgetWidth,
 } from "@agenteschat/ui/widgets/spec";
+import { CHROME_MAX_SCALE } from "@/ui/type-scale";
 
 /**
  * Dashboards and widgets on the phone (ADR 0135), without React: the agent's tones and the dither the widgets are
@@ -618,6 +619,13 @@ export const setPinDraft = (draft: PinDraft | null) => {
 export const pinDraftNow = (): PinDraft | null => pinDraft;
 
 // ── The widget card ──────────────────────────────────────────────────────────
+
+/**
+ * How tall a card on the home's strip is, the same for every widget there: 176, growing with the person's text size as
+ * far as the words in it do (`CHROME_MAX_SCALE`). At one height, larger words pushed the chart at its foot out of it.
+ */
+export const stripCardHeight = (fontScale: number): number =>
+  Math.round(176 * Math.min(Math.max(1, fontScale), CHROME_MAX_SCALE));
 
 /**
  * A widget card's soft surface (ADR 0135): no border and no shadow, only a background a step off the board's

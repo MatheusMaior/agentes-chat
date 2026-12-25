@@ -3,24 +3,21 @@ import { hitText } from "@agenteschat/client/lib/media";
 import { markTerms } from "@agenteschat/client/lib/search-filters";
 import { memo, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { View } from "react-native";
-import { LIST_AVATAR, LIST_PREVIEW, LIST_TITLE_VARIANT, ListRow, SectionHeader, Text, type TextVariant } from "@/ui";
-import { withAlpha } from "@/ui/palette";
+import { StyleSheet, View } from "react-native";
+import { LIST_PREVIEW, ListRow, SectionHeader, Text, useRowSize, weights } from "@/ui";
 import { Face } from "../shared/Face";
-import { useColors, useWhen } from "../shared/hooks";
+import { useWhen } from "../shared/hooks";
 import { previewOf } from "../shared/logic";
 import { Tile } from "../shared/parts";
 import { resultPage, searchPreview } from "./logic";
 
-/** Search hits and matching names use the same highlight, in the surrounding line's type. */
-function MarkedTerms({ text, terms, variant }: { text: string; terms: readonly string[]; variant: TextVariant }) {
-  const c = useColors();
+/** The words looked for stand in the ink in a quiet line, as what is new does in the lists of conversations. */
+function LitWords({ text, terms }: { text: string; terms: readonly string[] }) {
   if (terms.length === 0) return text;
-  const mark = { backgroundColor: withAlpha(c.info, 0.22) };
   return markTerms(text, terms).map((part, k) =>
     part.mark ? (
       // biome-ignore lint/suspicious/noArrayIndexKey: segments of one fixed text
-      <Text key={k} variant={variant} tone="ink" style={mark}>
+      <Text key={k} variant="small" tone="ink" style={[LIST_PREVIEW, styles.lit]}>
         {part.text}
       </Text>
     ) : (
@@ -54,31 +51,45 @@ interface GroupProps {
   items: (NamedResult | HitResult)[];
 }
 
+/**
+ * A group's first rows and its header, with how many it has and, past `limit`, what opens it whole; a new search folds
+ * it again. No header with nothing found.
+ */
+export function useFolded<T>(title: string, query: string, items: T[], limit?: number) {
+  const { t } = useTranslation();
+  const [expandedFor, setExpandedFor] = useState<string | null>(null);
+  if (expandedFor !== null && expandedFor !== query) setExpandedFor(null);
+  const expanded = expandedFor === query;
+  const { shown, folds } = resultPage(items, expanded, limit);
+  const header = items.length ? (
+    <SectionHeader
+      title={title}
+      count={items.length}
+      action={
+        folds
+          ? {
+              label: expanded ? t("folded.less") : t("mobile.activity.more"),
+              chevron: false,
+              expanded,
+              onPress: () => setExpandedFor(expanded ? null : query),
+            }
+          : null
+      }
+    />
+  ) : null;
+  return { shown, header };
+}
+
 /** Every category uses the same full-width row. Only its own disclosure opens and a new search closes it. */
 export const ResultGroup = memo(function ResultGroup({ title, query, items, terms }: GroupProps) {
   const { t } = useTranslation();
   const when = useWhen();
-  const [expandedFor, setExpandedFor] = useState<string | null>(null);
-  if (expandedFor !== null && expandedFor !== query) setExpandedFor(null);
-  if (!items.length) return null;
-  const expanded = expandedFor === query;
-  const { shown, folds } = resultPage(items, expanded);
+  const { avatar } = useRowSize();
+  const { shown, header } = useFolded(title, query, items);
+  if (!header) return null;
   return (
     <View>
-      <SectionHeader
-        title={title}
-        count={items.length}
-        action={
-          folds
-            ? {
-                label: expanded ? t("folded.less") : t("mobile.activity.more"),
-                chevron: false,
-                expanded,
-                onPress: () => setExpandedFor(expanded ? null : query),
-              }
-            : null
-        }
-      />
+      {header}
       {shown.map((item, i) => {
         const row = {
           divider: i > 0,
@@ -92,11 +103,7 @@ export const ResultGroup = memo(function ResultGroup({ title, query, items, term
               {...row}
               key={item.key}
               leading={item.leading}
-              title={
-                <Text variant={LIST_TITLE_VARIANT} numberOfLines={1}>
-                  <MarkedTerms text={item.label} terms={terms} variant={LIST_TITLE_VARIANT} />
-                </Text>
-              }
+              title={item.label}
               sub={item.hint}
               subLines={1}
               accessibilityLabel={[item.label, item.hint].filter(Boolean).join(", ")}
@@ -120,18 +127,18 @@ export const ResultGroup = memo(function ResultGroup({ title, query, items, term
             key={hit.sourceId}
             leading={
               file ? (
-                <Tile icon="doc" size={LIST_AVATAR} />
+                <Tile icon="doc" size={avatar} />
               ) : hit.author ? (
-                <Face who={hit.author} size={LIST_AVATAR} live={false} />
+                <Face who={hit.author} size={avatar} live={false} />
               ) : (
-                <Tile icon={hit.kind === "action" ? "reply" : "chat"} size={LIST_AVATAR} />
+                <Tile icon={hit.kind === "action" ? "reply" : "chat"} size={avatar} />
               )
             }
             title={context}
             time={time}
             sub={
               <Text variant="small" tone="muted" numberOfLines={2} style={LIST_PREVIEW}>
-                <MarkedTerms text={preview.text} terms={preview.marks} variant="small" />
+                <LitWords text={preview.text} terms={preview.marks} />
               </Text>
             }
             accessibilityLabel={[context, time, preview.text].filter(Boolean).join(", ")}
@@ -140,4 +147,8 @@ export const ResultGroup = memo(function ResultGroup({ title, query, items, term
       })}
     </View>
   );
+});
+
+const styles = StyleSheet.create({
+  lit: { fontWeight: weights.semibold },
 });

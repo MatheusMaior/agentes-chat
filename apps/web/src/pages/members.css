@@ -3,7 +3,7 @@
  */
 
 /* A request, an invitation or a suggestion, a MediaRow: the face and who on one line, the actions at its end (under
-   everything where the list is under 480px), what it is and its state under them, a note in a well last. */
+   everything where the list is under 440px), what it is and its state under them, a note in a well last. */
 .ac-list:has(> .members-row) {
   container-type: inline-size;
 }

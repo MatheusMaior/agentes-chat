@@ -939,6 +939,10 @@ export async function setAgentAudience(
     if (audience.mode === "people" && userIds.length === 0 && roleIds.length === 0 && !hasOwner(agent)) {
       throw new ValidationError("Pick at least one person or role");
     }
+    // With no owner it would answer nobody. One already there (its owner left) keeps it through a save of the rest.
+    if (audience.mode === "owner" && agent.audienceMode !== "owner" && !hasOwner(agent)) {
+      throw new ValidationError("Only an agent with an owner can answer only its owner");
+    }
     // Under "owner" the lists are who a plan kept out (ADR 0059 §5), back once it is let out: staying "owner" keeps them.
     if (audience.mode === "owner" && agent.audienceMode === "owner") {
       userIds = agent.audienceUserIds;
