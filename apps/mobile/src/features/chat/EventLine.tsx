@@ -1,5 +1,11 @@
-import { type Message, useApi } from "@agenteschat/client";
-import { callMeetingOf, callRecapOf, meetingInviteOf } from "@agenteschat/client/lib/call-card";
+import { type CallMissedLine, type Message, useApi } from "@agenteschat/client";
+import {
+  callMeetingOf,
+  callMissedOf,
+  callRecapOf,
+  meetingInviteOf,
+  missedCallWords,
+} from "@agenteschat/client/lib/call-card";
 import type { ConsultNoticeFold } from "@agenteschat/client/lib/consult-group";
 import { agentsByAnyHandle } from "@agenteschat/client/lib/directory";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -25,13 +31,14 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { fullLook } from "../agents/edit";
+import { useCallEntry, useStartCall } from "../calls/entry";
 import { MeetingCard } from "../calls/MeetingCard";
 import { MeetingInviteCard } from "../calls/MeetingInviteCard";
 import { RecapCard } from "../calls/RecapCard";
 import { RecordingCard } from "../calls/RecordingCard";
 import { callRecordingOf } from "../calls/recording";
 import { Face } from "../shared/Face";
-import { useOrgId, useWhen } from "../shared/hooks";
+import { useMeId, useOrgId, useWhen } from "../shared/hooks";
 import { AgentTalkCard } from "./AgentTalkCard";
 import { useRowGrows } from "./ClippedMessage";
 import { ConsultPairRow } from "./ConsultGroup";
@@ -195,7 +202,8 @@ export const EventLine = memo(function EventLine({
 
 /**
  * A line the workspace posts itself (the web's `SystemLine`): a call's recap, its recording, an outside meeting and
- * an invitation to one are cards, their time in their facts; the month's voice time used up is a pill with its time.
+ * an invitation to one are cards, their time in their facts; a missed call and the month's voice time used up are pills
+ * with their time.
  */
 function SystemLine({ message, gap, canWrite }: { message: Message; gap: number; canWrite: boolean }) {
   const { t, i18n } = useTranslation();
@@ -228,12 +236,45 @@ function SystemLine({ message, gap, canWrite }: { message: Message; gap: number;
         <MeetingInviteCard message={message} card={invite} time={time} canWrite={canWrite} />
       </View>
     );
+  const missed = callMissedOf(message.meta);
+  if (missed)
+    return (
+      <View style={eventRowFrame(gap)}>
+        <MissedCall message={message} line={missed} canWrite={canWrite} />
+      </View>
+    );
   return (
     <View style={eventRowFrame(gap)}>
       <EventPill mark="micOff" time={time}>
         {serverBody(t, message.body, message.meta, i18n.language)}
       </EventPill>
     </View>
+  );
+}
+
+/**
+ * A call nobody picked up (the web's `MissedCall`): "Missed call" for who missed it, "No answer" for who called, each
+ * with the way to call, where the conversation offers one.
+ */
+function MissedCall({ message, line, canWrite }: { message: Message; line: CallMissedLine; canWrite: boolean }) {
+  const { t } = useTranslation();
+  const when = useWhen();
+  const { channelId } = message;
+  const offered = useCallEntry({ channelId, thread: false, dm: true, voice: false }) !== null;
+  const { start, pending } = useStartCall();
+  const words = missedCallWords(line, useMeId());
+  return (
+    <EventPill
+      mark="call"
+      time={when.time(message.createdAt)}
+      actions={
+        offered && canWrite ? (
+          <EventPillAction label={t(words.call)} loading={pending} onPress={() => void start(channelId)} />
+        ) : null
+      }
+    >
+      {t(words.said)}
+    </EventPill>
   );
 }
 

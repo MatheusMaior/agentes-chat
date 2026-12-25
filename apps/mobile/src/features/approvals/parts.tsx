@@ -22,6 +22,7 @@ import {
 } from "@agenteschat/client/lib/approval-review";
 import {
   alwaysRoutineName,
+  approvalAnswersTo,
   approvalDoing,
   approvalLetter,
   approvalLetterTo,
@@ -34,10 +35,10 @@ import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Platform, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
-import { Button, haptics, type IconName, LineIcon, Text, useReducedMotion, useToast } from "@/ui";
+import { Button, haptics, type IconName, LineIcon, Pressable, Text, useReducedMotion, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { REVEAL } from "../chat/ClippedMessage";
 import { parseInline } from "../chat/logic";
@@ -48,7 +49,6 @@ import { hasOwnMark } from "../connectors/logic";
 import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useOrgId } from "../shared/hooks";
 import { genderOf } from "../shared/logic";
-import { successHaptic } from "../shared/parts";
 import { ApprovalDecision } from "./ApprovalDecision";
 import { approvalRisk, approvalTable, approveAlwaysToast } from "./logic";
 
@@ -122,12 +122,18 @@ export function useApprovalSources(list: readonly Pick<Approval, "connector">[])
   };
 }
 
+/** A decision as the finger feels it, at the press: done, or turned down. */
+export const decisionHaptic = (decision: "approve" | "refuse") =>
+  decision === "approve" ? haptics.success() : haptics.warning();
+
 /**
- * Approving a request where it shows (the conversation's card, Atividade's): a success haptic unless it was held to
- * approve (a high-risk one already buzzed), then a toast saying what follows (or that it failed); `onApproved` lets
- * the card's place know it is settled.
+ * Approving a request where it shows (the conversation's card, a task's page): the success haptic at the press, with
+ * the card that says it already, unless it was held to approve (a high-risk one buzzed as the hold filled); then a
+ * toast saying what follows, except on a card that says so itself (`told`, the conversation's), and always when it
+ * failed or when it approved for good, whose toast says where to undo it. `onApproved` lets the card's place know it is
+ * settled.
  */
-export function useApproveNow(a: Approval, onApproved?: () => void) {
+export function useApproveNow(a: Approval, onApproved?: () => void, told = false) {
   const { t, i18n } = useTranslation();
   const orgId = useOrgId();
   const dir = useDirectory();
@@ -137,28 +143,29 @@ export function useApproveNow(a: Approval, onApproved?: () => void) {
   const name = dir.agentById.get(a.agentId)?.name ?? "";
   const g = genderOf(name);
   const high = approvalRisk(a) === "high";
-  const approve = (always = false) =>
-    decide.mutate(
-      { id: a.id, decision: "approve", always },
-      {
-        onSuccess: () => {
-          if (!high) successHaptic();
-          onApproved?.();
-          toast({
-            ...(always
-              ? approveAlwaysToast(t, name, alwaysRoutineName(t, a))
-              : {
-                  title: t("mobile.approval.approved"),
-                  subtitle: a.runAt
-                    ? t("mobile.approval.approvedAhead", { when: nextLabel(i18n.language, a.runAt, zone) })
-                    : t(`mobile.approval.approvedSub${g}`, { name }),
-                }),
-            agentId: a.agentId,
-          });
-        },
-        onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }),
+  const approve = (always = false) => {
+    if (always || !high) decisionHaptic("approve");
+    // Not `mutate`'s own callbacks, here and in `useRefuseApproval`: the card may have left by the reply (the dock goes
+    // on to the next request), and one that failed must still say so.
+    decide.mutateAsync({ id: a.id, decision: "approve", always }).then(
+      () => {
+        onApproved?.();
+        if (told && !always) return;
+        toast({
+          ...(always
+            ? approveAlwaysToast(t, name, alwaysRoutineName(t, a))
+            : {
+                title: t("mobile.approval.approved"),
+                subtitle: a.runAt
+                  ? t("mobile.approval.approvedAhead", { when: nextLabel(i18n.language, a.runAt, zone) })
+                  : t(`mobile.approval.approvedSub${g}`, { name }),
+              }),
+          agentId: a.agentId,
+        });
       },
+      () => toast({ title: t("mobile.app.failed"), icon: "x" }),
     );
+  };
   return { approve, pending: decide.isPending, high };
 }
 
@@ -177,10 +184,10 @@ export function useApproveAlwaysWith(onApproved?: (ids: string[]) => void) {
   const failed = () => toast({ title: t("mobile.app.failed"), icon: "x" });
   const run = (a: Approval, also: string[]) => {
     const name = dir.agentById.get(a.agentId)?.name ?? "";
+    decisionHaptic("approve");
     // Not `mutate`'s own onSuccess: the decided event can take the card's foot away before the reply, and that
     // callback would then never send `also`.
     decide.mutateAsync({ id: a.id, decision: "approve", always: true }).then(() => {
-      successHaptic();
       if (also.length > 0) others.mutate({ ids: also, decision: "approve" }, { onError: failed });
       onApproved?.([a.id, ...also]);
       toast({ ...approveAlwaysToast(t, name, alwaysRoutineName(t, a)), agentId: a.agentId });
@@ -208,10 +215,11 @@ export function decisionLabels(t: TFunction, a: Approval, high: boolean) {
 /**
  * "Recusar" from a card or the request's sheet: the system's alert asks once, with the reason as an optional
  * field and Recusar in red; Cancelar leaves everything as it was (no mode of the sheet). Where the platform's
- * alerts take no text (Android), the request's sheet opens on its refusing step instead. A firm tap when it goes
- * through, then the toast saying the agent learns from it; `onRefused` lets the card's place know it is settled.
+ * alerts take no text (Android), the request's sheet opens on its refusing step instead. The haptic of something turned
+ * down as it is sent, then the toast saying the agent learns from it, except on a card that says how it went itself
+ * (`told`, the conversation's); `onRefused` lets the card's place know it is settled.
  */
-export function useRefuseApproval(a: Approval, onRefused?: () => void) {
+export function useRefuseApproval(a: Approval, onRefused?: () => void, told = false) {
   const { t } = useTranslation();
   const orgId = useOrgId();
   const dir = useDirectory();
@@ -219,22 +227,21 @@ export function useRefuseApproval(a: Approval, onRefused?: () => void) {
   const decide = useDecideApproval(orgId);
   const name = dir.agentById.get(a.agentId)?.name ?? "";
   const g = genderOf(name);
-  const send = (reason: string) =>
-    decide.mutate(
-      { id: a.id, decision: "refuse", ...(reason.trim() ? { reason: reason.trim() } : {}) },
-      {
-        onSuccess: () => {
-          haptics.medium();
-          onRefused?.();
-          toast({
-            title: t("mobile.approval.refused"),
-            subtitle: t(`mobile.approval.refusedSub${g}`, { name }),
-            agentId: a.agentId,
-          });
-        },
-        onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }),
+  const send = (reason: string) => {
+    decisionHaptic("refuse");
+    decide.mutateAsync({ id: a.id, decision: "refuse", ...(reason.trim() ? { reason: reason.trim() } : {}) }).then(
+      () => {
+        onRefused?.();
+        if (told) return;
+        toast({
+          title: t("mobile.approval.refused"),
+          subtitle: t(`mobile.approval.refusedSub${g}`, { name }),
+          agentId: a.agentId,
+        });
       },
+      () => toast({ title: t("mobile.app.failed"), icon: "x" }),
     );
+  };
   const refuse = () => {
     // A switch it asked to have turned on is left off at once: Not now has nothing to explain.
     if (a.tool === "request_permission") return send("");
@@ -318,13 +325,17 @@ export function ApprovalMark({
  * the title doesn't already say, the service once (its mark when it has one, else its name: `whereOnCard`); the card
  * of one request and each request on a card of several read it here, never from the values it runs with. On its screen
  * (`target`), beside the service's mark: the place alone, else the service's name; an email, the mailbox it goes from.
+ * An access or a link acts nowhere: what a yes covers is a sentence of its own (`terms`), told after the agent's why.
  */
-export function useApprovalWhere(a: Approval, title = ""): { card: string | null; marked: boolean; target: string } {
+export function useApprovalWhere(
+  a: Approval,
+  title = "",
+): { card: string | null; marked: boolean; target: string; terms?: boolean } {
   const { t } = useTranslation();
   const source = useApprovalSource(a);
   if (a.tool === "request_public_link" || (a.tool === "request_permission" && a.status === "pending")) {
     const detail = approvalDetail(a, { t, title });
-    return { card: detail, marked: false, target: detail };
+    return { card: detail, marked: false, target: detail, terms: true };
   }
   if (a.email) {
     const from = t("mobile.approval.fromMailbox", { from: a.email.from || a.email.mailbox });
@@ -593,19 +604,24 @@ export function ApprovalDetails({
   );
 }
 
-/** A request for an action prepared ahead: that approving covers a later run, and when, as on the web. */
+/**
+ * What a yes covers besides the action, as on the web: the later run of one prepared ahead, and when, or the answer to
+ * someone outside that what it finds can go into.
+ */
 export function ApprovalAheadLine({
   approval: a,
 }: {
-  approval: Pick<Approval, "runAt" | "routineId" | "status" | "executedAt" | "decidedAt">;
+  approval: Pick<Approval, "runAt" | "routineId" | "status" | "executedAt" | "decidedAt" | "origin">;
 }) {
   const { t, i18n } = useTranslation();
   const zone = useRoutineZone(useOrgId(), a.routineId);
-  if (aheadPhase(a) !== "asking" || !a.runAt) return null;
+  const answers = approvalAnswersTo(t, a);
+  const ahead = aheadPhase(a) === "asking" && a.runAt;
+  if (!answers && !ahead) return null;
   // No icon before it: the sentence wraps, and an icon would set it in from the words around it.
   return (
     <Text variant="small" tone="ink" style={styles.medium}>
-      {t("approval.ahead.line", { when: nextLabel(i18n.language, a.runAt, zone) })}
+      {answers ?? (ahead && t("approval.ahead.line", { when: nextLabel(i18n.language, ahead, zone) }))}
     </Text>
   );
 }
@@ -649,8 +665,7 @@ export function HeldLine({ approval: a, waitsOn }: { approval: Approval; waitsOn
       {decidable ? (
         <ApprovalDecision
           high={high}
-          label={high ? t("mobile.approval.hold") : t("mobile.approval.approve")}
-          refuseLabel={t("mobile.approval.refuse")}
+          {...decisionLabels(t, waitsOn, high)}
           onApprove={() => approve()}
           onRefuse={refuse}
           disabled={busy}
@@ -676,8 +691,7 @@ export function HeldLine({ approval: a, waitsOn }: { approval: Approval; waitsOn
 
 /**
  * "Aprovar todos" / "Recusar todos" per agent over what waits on you, as the web's inbox: one row for each agent with
- * two or more requests you may decide (`approveAllByAgent`), deciding exactly those. Held when any is high risk. The
- * decision of a request's screen: Approve, the kit's ink, and Refuse beside it, each as wide as its words.
+ * two or more requests you may decide (`approveAllByAgent`), deciding exactly those. Held when any is high risk.
  */
 export function ApproveAllByAgent() {
   const { t } = useTranslation();
@@ -688,17 +702,10 @@ export function ApproveAllByAgent() {
   const decide = useDecideApprovals(orgId);
   const groups = approveAllByAgent(useApprovals(orgId).data ?? []);
   if (groups.length === 0) return null;
-  const go = (ids: string[], decision: "approve" | "refuse") =>
-    decide.mutate(
-      { ids, decision },
-      {
-        onSuccess: () => {
-          if (decision === "approve") successHaptic();
-          else haptics.medium();
-        },
-        onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }),
-      },
-    );
+  const go = (ids: string[], decision: "approve" | "refuse") => {
+    decisionHaptic(decision);
+    decide.mutate({ ids, decision }, { onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }) });
+  };
   return (
     <View style={styles.byAgent}>
       {groups.map((g, i) => {

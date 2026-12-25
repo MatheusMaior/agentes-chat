@@ -44,7 +44,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused } from "expo-router";
 import { memo, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Pressable, ScrollView, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import { Alert, ScrollView, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { INACTIVE_GRACE_MS, useAppActive } from "@/lib/useAppActive";
 import { useOrg } from "@/providers/org";
@@ -56,6 +56,7 @@ import {
   IconButton,
   InkOrbit,
   PixelOrbit,
+  Pressable,
   PressScale,
   RADIUS,
   Text,
@@ -952,6 +953,7 @@ export const BrowserCard = memo(function BrowserCard({
           <Pressable accessible={false} style={styles.take} onPress={() => void manualTakeover()} disabled={taking}>
             <Button
               variant="primary"
+              centered
               icon="person"
               label={t("desktop.takeover")}
               loading={taking}

@@ -34,6 +34,8 @@ export interface FrameClock {
    * thread's aura) holds with this one. Returns the stop.
    */
   watchStill(listener: (still: boolean) => void): () => void;
+  /** The same for what only decorates (`idleHeld`): a list moving counts too. */
+  watchIdle(listener: (held: boolean) => void): () => void;
   /** Seconds since the clock was made. */
   time(): number;
   /** A transition or the app being in the background. Independent of how many faces are mounted. */
@@ -53,12 +55,14 @@ export function createFrameClock(fps = 25, timers: ClockTimers = defaultTimers):
   const listeners = new Set<FrameListener>();
   const workListeners = new Set<FrameListener>();
   const stillListeners = new Set<(still: boolean) => void>();
+  const idleListeners = new Set<(held: boolean) => void>();
   const t0 = timers.now();
   let paused = false;
   let holds = 0;
   let idleHolds = 0;
   let id: unknown = null;
   let still = false;
+  let idleHeld = false;
   const time = () => (timers.now() - t0) / 1000;
   const tick = () => {
     const t = time();
@@ -70,6 +74,11 @@ export function createFrameClock(fps = 25, timers: ClockTimers = defaultTimers):
     if (nowStill !== still) {
       still = nowStill;
       for (const l of [...stillListeners]) l(still);
+    }
+    const nowHeld = nowStill || idleHolds > 0;
+    if (nowHeld !== idleHeld) {
+      idleHeld = nowHeld;
+      for (const l of [...idleListeners]) l(idleHeld);
     }
     const want = !paused && holds === 0 && (workListeners.size > 0 || (listeners.size > 0 && idleHolds === 0));
     if (want && id === null) id = timers.setInterval(tick, Math.round(1000 / fps));
@@ -121,12 +130,19 @@ export function createFrameClock(fps = 25, timers: ClockTimers = defaultTimers):
         stillListeners.delete(listener);
       };
     },
+    watchIdle(listener) {
+      idleListeners.add(listener);
+      listener(idleHeld);
+      return () => {
+        idleListeners.delete(listener);
+      };
+    },
     time,
     get still() {
       return still;
     },
     get idleHeld() {
-      return still || idleHolds > 0;
+      return idleHeld;
     },
     get running() {
       return id !== null;

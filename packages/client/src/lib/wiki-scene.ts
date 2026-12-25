@@ -3,6 +3,9 @@ import type { WikiGraph } from "../api/types";
 /** How the wiki's map draws. Mirrored in packages/engine/src/chat-prefs.ts (`WIKI_VIEWS`), where the choice is kept. */
 export const WIKI_VIEWS = ["brain", "town", "lines", "shelves", "graph"] as const;
 export type WikiView = (typeof WIKI_VIEWS)[number];
+/** Every way but the plain graph: one of them stands beside it, the others in the map's "…". */
+export type WikiSceneKind = Exclude<WikiView, "graph">;
+export const WIKI_SCENES = WIKI_VIEWS.filter((v): v is WikiSceneKind => v !== "graph");
 /** Owner's decision: the brain, until the person picks another; then the last one they used, on every device. */
 export const DEFAULT_WIKI_VIEW: WikiView = "brain";
 export const wikiViewOf = (prefs: { wikiView?: WikiView } | undefined): WikiView =>

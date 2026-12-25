@@ -8,7 +8,6 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   FlatList,
   Linking,
-  Pressable,
   Text as RNText,
   ScrollView,
   type StyleProp,
@@ -19,11 +18,12 @@ import {
 import { ScrollView as GestureScrollView } from "react-native-gesture-handler";
 import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { serverUrl } from "@/lib/server";
-import { type ChipLine, Text, useTheme } from "@/ui";
+import { type ChipLine, Pressable, Text, useTheme } from "@/ui";
 import { router } from "@/ui/navigation";
 import { withAlpha } from "@/ui/palette";
 import { os, variantStyle } from "@/ui/Text";
 import { weightOn, weights } from "@/ui/type-scale";
+import { SessionMention, useMentionedSession } from "../coding/session/SessionMention";
 import { ownLinkHref } from "../links/app-links";
 import { openLink } from "../links/open-link";
 import { useColors } from "../shared/hooks";
@@ -34,6 +34,7 @@ import { FileRefText } from "./FileRefText";
 import { IdRefText } from "./IdRefText";
 import { keepColumns, keptColumns } from "./kept-sizes";
 import { LinkPillText, SitePillText } from "./LinkPillText";
+import { LinkWords } from "./LinkWords";
 import {
   agentsByHandleIn,
   type Block,
@@ -126,9 +127,8 @@ export function Spans({
             // where it leads shows without reading the address.
             const cited = own ? null : linkSite(s.href);
             return (
-              <RNText
+              <LinkWords
                 key={key}
-                accessibilityRole="link"
                 onPress={() => (own ? router.push(own as never) : openLink(s.href))}
                 style={[styles.link, { textDecorationColor: ink ?? c.faint }]}
               >
@@ -138,23 +138,22 @@ export function Spans({
                   </View>
                 ) : null}
                 {s.text}
-              </RNText>
+              </LinkWords>
             );
           }
           case "phone":
             // A tap calls it (the system asks first); the row's long press keeps its sheet, "Copiar texto" in it.
             return (
-              <RNText
+              <LinkWords
                 key={key}
-                accessibilityRole="link"
                 onPress={() => void Linking.openURL(s.tel).catch(() => undefined)}
                 style={[styles.link, { textDecorationColor: ink ?? c.faint }]}
               >
                 {s.text}
-              </RNText>
+              </LinkWords>
             );
           case "channel":
-            return <ChannelRefText key={key} name={s.name} text={s.text} refs={channelRefs} ink={ink} />;
+            return <NamedText key={key} name={s.name} text={s.text} refs={channelRefs} line={line} ink={ink} />;
           case "id": {
             const shown = (
               <RNText key={key} style={s.code ? [styles.inlineCode, code] : undefined}>
@@ -171,6 +170,28 @@ export function Spans({
             return s.text;
         }
       })}
+    </>
+  );
+}
+
+/** `#name`: the coding session the message named so (`SessionMention`), else a channel's (`ChannelRefText`). */
+function NamedText({
+  line,
+  ...ref
+}: {
+  name: string;
+  text: string;
+  refs: Record<string, string> | undefined;
+  line: ChipLine | undefined;
+  ink: string | undefined;
+}) {
+  const session = useMentionedSession(ref.name, ref.refs);
+  if (!session) return <ChannelRefText {...ref} />;
+  const rest = ref.text.slice(1 + session.name.length);
+  return (
+    <>
+      <SessionMention mention={session.mention} readOnly={session.readOnly} line={line} ink={ref.ink} />
+      {rest ? <RNText>{rest}</RNText> : null}
     </>
   );
 }

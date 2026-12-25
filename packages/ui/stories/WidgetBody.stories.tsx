@@ -147,6 +147,11 @@ type Story = StoryObj<typeof meta>;
 export const NumberKind: Story = { name: "Number" };
 export const Goal: Story = { args: { spec: specs.goal } };
 export const Bars: Story = { args: { spec: specs.bars } };
+/** Values close to the greatest: each bar still stands as tall as its own. */
+export const BarsClose: Story = {
+  name: "Bars, close values",
+  args: { spec: { kind: "bars", labels: ["Mon", "Tue", "Wed", "Thu", "Fri"], values: [18, 24, 21, 33, 41] } },
+};
 export const Line: Story = { args: { spec: specs.line } };
 export const List: Story = { args: { spec: specs.list } };
 export const TextKind: Story = { name: "Text", args: { spec: specs.text } };

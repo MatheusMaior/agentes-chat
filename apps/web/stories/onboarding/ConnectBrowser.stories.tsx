@@ -55,7 +55,12 @@ const opened = (
 
 export const Install: StoryObj = opened("Add the extension to this browser");
 /** An extension from before it told the page: the code, by hand. */
-export const InstalledByHand: StoryObj = opened("Open agentes.chat", undefined, INVITE, "I’ve installed it");
+export const InstalledByHand: StoryObj = opened(
+  "Paste this into the extension",
+  undefined,
+  INVITE,
+  "I’ve installed it",
+);
 export const Ready: StoryObj = opened("Connect this browser", { state: "ready" });
 export const Confirm: StoryObj = opened("Confirm in the extension", { state: "ready" }, INVITE, "Connect");
 export const Connected: StoryObj = opened("Browser connected", { state: "connected", browser: INVITE.id });

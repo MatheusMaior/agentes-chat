@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { LEAVE_MS } from "@/pages/AuthorizePage";
 import { createFakeApi, type FakeState, fakeAppsOf, ORG_ID, seedState } from "./fake-api";
 import type { FakeApps } from "./fakes/apps";
+import { shownText } from "./hint";
 import { pick } from "./new-agent-flow";
 import { renderApp, settle } from "./render";
 
@@ -67,15 +68,15 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
         .getByRole("radio", { name: /Ler e mandar tarefas aos agentes/ })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    // Each option says what it gives in its own line; what it never does waits behind one ⓘ.
+    // Each option says what it gives in its own line; that it never passes the person's own reach stays in sight under
+    // them, what that covers behind the label's ⓘ.
+    expect(shownText(page())).toContain("Ele nunca pode fazer mais do que você.");
+    expect(shownText(page())).not.toContain("Nunca mais do que você mesmo pode fazer");
     expect([...page().querySelectorAll(".ac-optrow__desc")].map((d) => d.textContent)).toEqual([
       "Manda mensagens em seu nome e lê as respostas.",
       "Vê agentes, canais, páginas da wiki e respostas, sem mandar nada.",
     ]);
-    expect(page().querySelector(".consent__never .ac-hintline > :first-child")?.textContent).toBe(
-      "Nunca mais do que você mesmo pode fazer.",
-    );
-    expect(within(page()).getByRole("button", { name: "Sobre Nunca mais do que você mesmo pode fazer." })).toBeTruthy();
+    expect(within(page()).getByRole("button", { name: "Sobre Acesso" })).toBeTruthy();
     expect(page().querySelector(".consent__note")?.textContent).toBe("Continue só se você começou esta conexão agora.");
     // Said once: where it returns is the address it proved itself at.
     expect(page().textContent).not.toContain("Volta para");
@@ -151,9 +152,9 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
       }),
     );
     expect(page().querySelector("img[src='x']")).toBeNull();
-    const second = [...page().querySelectorAll(".consent__app .small")].map((e) => e as HTMLElement);
-    expect(second[0]?.textContent).toContain(hostile);
-    expect(second[0]?.textContent).not.toContain("…");
+    const second = page().querySelector(".consent__second");
+    expect(second?.textContent).toContain(hostile);
+    expect(second?.textContent).not.toContain("…");
     expect(title().querySelectorAll("b")).toHaveLength(1);
   });
 
@@ -170,7 +171,7 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     );
     expect(title().textContent).toBe("Claude Code quer acessar sua conta");
     expect(title().querySelector("b")?.textContent).toBe("Claude Code");
-    expect(page().querySelector(".consent__app .small")?.textContent).toBe("Um programa neste computador");
+    expect(page().querySelector(".consent__second")?.textContent).toBe("Um programa neste computador");
     // The computer's own mark, never a brand from a name nothing confirmed.
     expect(page().querySelector(".consent__band .ac-brand svg")).not.toBeNull();
     expect(page().querySelector(".consent__band .ac-brand")?.getAttribute("data-mark")).toBeNull();
@@ -190,7 +191,7 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
       apps.addConsent(REQ, { displayKind: "loopback", name: "", host: null, brand: null, returnsTo: "127.0.0.1:4100" }),
     );
     expect(title().textContent).toBe("Um programa neste computador quer acessar sua conta");
-    expect(page().querySelector(".consent__app .small")).toBeNull();
+    expect(page().querySelector(".consent__second")).toBeNull();
     // Nothing names it, so no line names it, and it is "the program" once done.
     expect(page().textContent).toContain("Continue só se você começou esta conexão agora.");
     await click(within(page()).getByRole("button", { name: "Permitir" }));
@@ -210,7 +211,7 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
         reservedNameWarning: false,
       }),
     );
-    await pick(within(page()).getByRole("combobox", { name: "Idioma" }), "Deutsch");
+    await pick(within(document.body).getByRole("combobox", { name: "Idioma" }), "Deutsch");
     await settle(6);
     expect(title().textContent).toBe(`${long} möchte auf dein Konto zugreifen`);
     expect(page().querySelector(".consent__note")?.textContent).toContain(
@@ -342,7 +343,7 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     expect(page().textContent).not.toContain("Acme (pausado)");
   });
 
-  test("the only workspace paused: said once, with the way to it; nothing to allow, so only Cancelar", async () => {
+  test("the only workspace paused: said once, with the way to it; nothing to allow, so no Permitir", async () => {
     const { state } = await open((apps) =>
       apps.addConsent(REQ, {}, { workspaces: [{ id: ORG_ID, name: "Acme", logo: null, paused: true, current: true }] }),
     );
@@ -350,10 +351,12 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     expect(within(page()).getByRole("alert").textContent).toContain(
       "Este workspace está pausado. Ative-o para conectar apps.",
     );
-    expect(within(page()).getByRole("link", { name: "Abrir o workspace" }).getAttribute("href")).toBe(`/org/${ORG_ID}`);
+    const way = within(page()).getByRole("link", { name: "Abrir o workspace" });
+    expect(way.getAttribute("href")).toBe(`/org/${ORG_ID}`);
+    expect(way.classList.contains("ac-btn--primary")).toBe(true);
     // What it would allow is moot: no access to pick, no lists, no Permitir.
     expect(within(page()).queryByRole("radio")).toBeNull();
-    expect(page().querySelector(".consent__never")).toBeNull();
+    expect(within(page()).queryByRole("button", { name: "Sobre Acesso" })).toBeNull();
     expect(within(page()).queryByRole("button", { name: "Permitir" })).toBeNull();
     await click(within(page()).getByRole("button", { name: "Cancelar" }));
     expect(calls(state, "apps.decide")).toEqual([[REQ, { decision: "deny" }]]);
@@ -384,9 +387,7 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
   test("a request unknown, already answered or expired: back to the app; it never revokes anything", async () => {
     const { state } = await open();
     expect(page().textContent).toContain("Este pedido expirou");
-    expect(within(page()).getByRole("link", { name: "Ir para o agentes.chat" }).getAttribute("href")).toBe("/");
-    // The card's own content: the kit draws no dashed box for an empty state right in a card.
-    expect([...page().querySelectorAll(".ac-empty")].every((e) => e.parentElement?.matches(".ac-card"))).toBe(true);
+    expect(within(page()).getByRole("link", { name: "Abrir o agentes.chat" }).getAttribute("href")).toBe("/");
     expect(page().textContent).toContain("Volte ao app e conecte de novo.");
     expect(calls(state, "apps.decide")).toEqual([]);
     cleanup();
@@ -427,10 +428,10 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
       expect(page().textContent).not.toContain("<script>");
       if (code === "app_desconhecido") {
         // What happened and the way out on the card; how in each app waits behind the ⓘ at the line's end.
-        expect(page().querySelector(".ac-empty__text .ac-hintline > :first-child")?.textContent).toBe(
+        expect(page().querySelector(".auth__lead .ac-hintline > :first-child")?.textContent).toBe(
           "O app guardou um registro que não vale mais. Apague a conexão salva nele e conecte de novo.",
         );
-        expect(within(page()).getByRole("button", { name: "Sobre Não reconhecemos este app" })).toBeTruthy();
+        expect(within(page()).getByRole("button", { name: "Sobre Não reconhecemos este app." })).toBeTruthy();
       }
       cleanup();
     }
@@ -440,7 +441,7 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     await open((apps) => apps.addConsent(REQ));
     // The app's own language on this browser (matched with the server's at sign-in) stays as it was.
     const kept = localStorage.getItem("agentes.locale");
-    await pick(within(page()).getByRole("combobox", { name: "Idioma" }), "English");
+    await pick(within(document.body).getByRole("combobox", { name: "Idioma" }), "English");
     await settle(6);
     expect(title().textContent).toBe("Claude wants to access your account");
     expect(within(page()).getByRole("button", { name: "Allow" })).toBeTruthy();

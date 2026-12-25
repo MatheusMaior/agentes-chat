@@ -108,8 +108,9 @@
   padding-block: 0;
 }
 /* An event stands on the conversation's centre line. Compact uses the clock and avatar columns instead.
-   Inside a message each part keeps the message's own edge. */
-.channel__messages[data-look]:not([data-look="compact"]) > :is(.cn-pill:not(.cn-pill--part), .iw-line, .mi-evt) {
+   Inside a message each part keeps the message's own edge. A GitHub event is a card: on the messages' edge, as theirs. */
+.channel__messages[data-look]:not([data-look="compact"])
+> :is(.cn-pill:not(.cn-pill--part, .cn-pill--github), .iw-line, .mi-evt) {
   margin-inline: var(--space-3);
 }
 

@@ -182,7 +182,7 @@ describe("the week's card", () => {
     const { state } = await show(week(rows), { state: withProposal(proposal()) });
     // A fix is its review's to apply, what stopped is opened, a number is read: none of them is there to mark.
     expect(on().getAllByRole("checkbox").length).toBe(2);
-    await press("Apply all 2");
+    await press("Apply 2 suggestions");
     expect(acts(state).map((act) => (act as { rowId: string }).rowId)).toEqual(["routine", "questions"]);
     const one = await show(week(rows), { state: withProposal(proposal()) });
     await press(asksAgent);

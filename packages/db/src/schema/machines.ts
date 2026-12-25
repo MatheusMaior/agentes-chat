@@ -105,8 +105,8 @@ export interface MachineExecutors {
     sandbox?: "mxc" | "unelevated" | "none";
     /** As Claude Code's. */
     outSince?: string;
-    /** The models it lists (runner protocol 110): its app-server's `model/list`. */
-    models?: { id: string; label?: string }[];
+    /** The models it lists (runner protocol 110), each with the efforts it takes: its app-server's `model/list`. */
+    models?: { id: string; label?: string; efforts?: string[] }[];
   };
   /** Cursor's CLI (protocol 36, ADR 0114) and the models its sign-in lists; `inPlan`: the CLI said the plan includes it. */
   cursor?: { version: string; models?: { id: string; label?: string; inPlan?: boolean }[] };
@@ -188,6 +188,8 @@ export interface MachineExecutors {
    * Disk Access, Screen Recording…), one each, with what asked and when; absent: none reported.
    */
   permissions?: { permission: string; trigger: string; agentId?: string; since: string }[];
+  /** `hello.workersFailed` and `workers.changed` (system mode): the agents whose worker can't start there, and why. */
+  workersFailed?: { agentId: string; since: string; error: string }[];
   /** `hello.toolchains` (bring your own devices): what it can build and drive phones with, by tool, its version. */
   toolchains?: Record<string, string>;
   /** The usage of the computer's own sign-ins (protocol 19), by brain; kept across reconnects. */
@@ -331,6 +333,11 @@ export const machines = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     name: text().notNull(),
+    /**
+     * What it is and what it is for, in its people's words ("the build Mac for the iOS app"): its agents read it with
+     * its name, as a description, never as instructions (`DEVICE_DESCRIPTION_MAX`). Empty: none.
+     */
+    description: text().notNull().default(""),
     kind: text().$type<MachineKind>().notNull().default("connected"),
     pairedByUserId: text().references(() => users.id, { onDelete: "set null" }),
     /** SHA-256 (hex) of `agm_…`; null once deleted. */
@@ -578,6 +585,8 @@ export const machineAccounts = pgTable(
     kind: text().notNull(),
     /** What people call it ("Trabalho"); "Claude 2" when nobody named it (ADR 0059 §4). */
     label: text().notNull(),
+    /** A person typed that name, so it shows even where it reads like an automatic one. */
+    named: boolean().notNull().default(false),
     email: text(),
     /** `pro`, `max`, `ultra`, `team`, `enterprise`… from what the CLI says. */
     plan: text(),
@@ -829,8 +838,9 @@ export const machineRpc = pgTable(
 );
 
 /**
- * A machine's `mcp.call`s by their `callId`, kept about 10 minutes: the runner sends a call cut by a
- * reconnect again under the same id, and it runs once (the copy gets this answer). `result` null: running.
+ * A machine's `mcp.call`s by their `callId`: the runner sends a call cut by a reconnect again under the same id, and it
+ * runs once (the copy gets this answer). `result` null: running, kept while its turn's tools work. Once answered,
+ * `createdAt` is when that was, and the row is kept about 10 minutes more.
  */
 export const machineMcpCalls = pgTable(
   "machine_mcp_calls",
@@ -920,6 +930,8 @@ export const machinePhones = pgTable(
     /** `device`, `emulator` or `simulator`. */
     kind: text().$type<"device" | "emulator" | "simulator">().notNull().default("device"),
     name: text().notNull(),
+    /** As `machines.description`. */
+    description: text().notNull().default(""),
     model: text().notNull().default(""),
     osVersion: text().notNull().default(""),
     /** `ready`, `needs_you`, `preparing`, `unsupported` or `offline` (its host doesn't see it, or is offline). */

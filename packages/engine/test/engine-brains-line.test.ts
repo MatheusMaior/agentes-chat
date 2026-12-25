@@ -1323,6 +1323,53 @@ test("a Codex session whose folder is gone: a fresh session, once per run", asyn
   expect(f.provider.calls).toHaveLength(0);
 });
 
+const THRASHING = "Autocompact is thrashing: a file is too large.";
+
+test("a session too full for its work: the run goes on once in a fresh one, told what it did, and no turn returns to a full one", async () => {
+  f = await setup();
+  await computerAgent(f);
+  let fits = true;
+  const { brain, seen } = scriptedComputerBrain((n) =>
+    n === 1 && fits
+      ? [{ type: "done", text: "Pronto." }]
+      : [
+          {
+            type: "tool_call",
+            id: `read-${n}`,
+            name: "Bash",
+            input: { command: "cat dump.sql" },
+            executed: { content: "…" },
+          },
+          { type: "error", code: "claude_failed", message: THRASHING, retryable: false },
+        ],
+  );
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  await post(f, "@dev resume o dump");
+  await drainOutbox(f.db, handlers);
+  const [full, fresh] = seen as [BrainTurn, BrainTurn & { thisTurn?: string }];
+  expect(fresh.session?.id).not.toBe(full.session?.id);
+  expect(fresh.session?.resume).toBe(false);
+  expect(fresh.thisTurn).toContain("Your previous session filled up");
+  expect(fresh.thisTurn).toContain("cat dump.sql");
+  expect((await timeline(f)).map((m) => m.body)).toEqual(["@dev resume o dump", "Pronto."]);
+
+  // Full again in the fresh one: the run ends there, in plain words, and the next message starts another session.
+  fits = false;
+  await post(f, "@dev e agora o outro dump");
+  await drainOutbox(f.db, handlers);
+  expect(seen).toHaveLength(4);
+  const last = (await timeline(f)).at(-1);
+  expect(last?.meta.brainInterrupted).toBeTruthy();
+  expect(last?.body).not.toContain("/clear");
+  await post(f, "@dev tenta de novo");
+  await drainOutbox(f.db, handlers);
+  expect(seen.slice(0, 4).map((t) => t.session?.id)).not.toContain(seen[4]?.session?.id);
+});
+
 test("a model Codex's sign-in refuses: the turn goes again with no model in a fresh session, which later runs keep", async () => {
   f = await setup({});
   await computerAgent(f, { brain: "codex", brainModel: "gpt-6.1-sol" });

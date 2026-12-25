@@ -9,9 +9,6 @@
   font-feature-settings: normal;
 }
 /* A section's actions land in the head's line as its own. */
-.dk-sx__acts {
-  display: contents;
-}
 /* The window's top bar still drags the window over the scrim (a Mac, Windows without the system's title bar). */
 .dk-sx__drag {
   position: fixed;
@@ -122,6 +119,17 @@
 .dk-tool-install {
   padding-inline: var(--space-2);
 }
+/* Already here (or not to be installed from here): a state in words, never a button that can't be pressed. */
+.dk-tool-state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 18px;
+  font-weight: 600;
+}
 .dk-tool-columns > :nth-child(3) {
   grid-column: value / -1;
   text-align: end;
@@ -183,7 +191,6 @@
   font-size: var(--text-md);
   line-height: 20px;
 }
-.dk-sx .dk-steps-list,
 .dk-sx .dk-changes {
   gap: var(--space-1);
   font-size: var(--text-sm);
@@ -376,6 +383,15 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  font-size: var(--text-md);
+  line-height: 20px;
+}
+/* Beside the QR code the first step's capitals start at its top. `.ac-captop` can't: it stands down for any pill it
+   holds, and the first step's stores may hold one on their own line. */
+@supports (top: 1lh) {
+  .dk-sx__devicetext > .dk-sx__steps {
+    margin-top: calc(var(--cap-top) - 0.5lh);
+  }
 }
 .dk-sx__steps > li {
   counter-increment: dk-sx-step;
@@ -383,8 +399,6 @@
   grid-template-columns: 20px minmax(0, 1fr);
   column-gap: var(--space-3);
   row-gap: var(--space-2);
-  font-size: var(--text-md);
-  line-height: 20px;
   text-wrap: pretty;
 }
 .dk-sx__steps > li::before {

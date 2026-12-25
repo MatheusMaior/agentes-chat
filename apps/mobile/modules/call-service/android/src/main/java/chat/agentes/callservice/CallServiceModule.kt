@@ -5,15 +5,30 @@ import androidx.core.content.ContextCompat
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
-/** Starts the call's ongoing notification (again, when the microphone or camera changes) and stops it. */
+/**
+ * Starts the call's ongoing notification (again, when what it shows or the camera changes) and stops it. Its Hang up
+ * comes to the app's code as `onHangUp`.
+ */
 class CallServiceModule : Module() {
+  private val tellHangUp: (String) -> Unit = { callId -> sendEvent("onHangUp", mapOf("callId" to callId)) }
+
   override fun definition() = ModuleDefinition {
     Name("CallService")
 
-    Function("start") { text: String, mic: Boolean, camera: Boolean ->
+    Events("onHangUp")
+
+    OnCreate { CallService.onHangUp = tellHangUp }
+
+    // On a reload the next module may be here already.
+    OnDestroy { if (CallService.onHangUp === tellHangUp) CallService.onHangUp = null }
+
+    Function("start") { callId: String, text: String, place: String, since: Double, mic: Boolean, camera: Boolean ->
       val context = appContext.reactContext ?: return@Function false
       val intent = Intent(context, CallService::class.java)
+        .setData(CallService.callUri(callId))
         .putExtra(CallService.EXTRA_TEXT, text)
+        .putExtra(CallService.EXTRA_PLACE, place)
+        .putExtra(CallService.EXTRA_SINCE, since.toLong())
         .putExtra(CallService.EXTRA_MIC, mic)
         .putExtra(CallService.EXTRA_CAMERA, camera)
       try {

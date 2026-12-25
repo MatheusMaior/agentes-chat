@@ -1,6 +1,7 @@
-import { type DehydratedState, dehydrate, hydrate, type Query, type QueryClient } from "@tanstack/react-query";
+import { type DehydratedState, dehydrate, hashKey, hydrate, type Query, type QueryClient } from "@tanstack/react-query";
+import type { DashboardList } from "../dashboards/types";
 import { artifactRefs, isCardKind } from "../lib/artifacts";
-import { ME_HASH } from "./keys";
+import { keys, ME_HASH } from "./keys";
 import { MISSIONS_WAITING_COUNT } from "./missions";
 import type { Artifact, Me, Message } from "./types";
 
@@ -147,8 +148,10 @@ export function readSnapshot(raw: string | null, now = Date.now()): SavedSnapsho
 
 /**
  * `["org", orgId, <list>]`: the lists the shell and the chat need right away. Where I put the sidebar's tools too, and
- * the overview with its count of the approvals waiting for me, so no tool moves in once the server answers; and how I
- * look at Tarefas, so the board doesn't open as the default and then turn into my list.
+ * the overview with its count of the approvals waiting for me, so no tool moves in once the server answers; my
+ * favorites, whose strip over the phone's conversations came in with the server's answer and pushed every row down, one
+ * of them maybe under a finger, and the last places I was, above them too; and how I look at Tarefas, so the board
+ * doesn't open as the default and then turn into my list.
  */
 const ORG_LISTS = new Set([
   "channels",
@@ -158,6 +161,8 @@ const ORG_LISTS = new Set([
   "team",
   "detail",
   "sidebar-items",
+  "sidebar-view",
+  "recents",
   "overview",
   "issues-view",
 ]);
@@ -190,8 +195,27 @@ const isWaitingCount = (key: readonly unknown[]) =>
  */
 const isThreadList = (key: readonly unknown[]) =>
   key.length === 5 && key[0] === "org" && key[2] === "threads" && key[3] === "list";
-/** Always kept (a chat's parts only for the most recent chats). */
-const isKept = (key: readonly unknown[]) => isMe(key) || isOrgList(key) || isWaitingCount(key) || isThreadList(key);
+/** `["org", orgId, "dashboards", <part>, …]`: the list of boards, my own board, any other one. */
+const boardPart = (key: readonly unknown[]) => (key[0] === "org" && key[2] === "dashboards" ? key[3] : null);
+/** Always kept (a chat's parts only for the most recent chats, a board only where the home shows it: `shellOf`). */
+const isKept = (key: readonly unknown[]) =>
+  isMe(key) || isOrgList(key) || isWaitingCount(key) || isThreadList(key) || boardPart(key) === "list";
+
+/**
+ * What a launch draws around the chats: the lists always kept, and the board each home shows, the one its list of
+ * boards names or my own. Without it the phone held empty cards over the conversations at every opening, and for who has
+ * no widget the one row that stands there pulled the whole list up once the server answered.
+ */
+function shellOf(loaded: Query[]): Query[] {
+  const onHome = new Set<string>();
+  for (const q of loaded) {
+    if (boardPart(q.queryKey) !== "list") continue;
+    const orgId = q.queryKey[1] as string;
+    const chosen = (q.state.data as DashboardList).homeDashboardId;
+    onHome.add(hashKey(chosen ? keys.dashboard(orgId, chosen) : keys.dashboardHome(orgId)));
+  }
+  return loaded.filter((q) => isKept(q.queryKey) || onHome.has(q.queryHash));
+}
 
 /** A paged list's first page only: the newest, what a launch shows; the rest loads as the person scrolls. */
 export function firstPage(data: unknown): unknown {
@@ -267,11 +291,13 @@ export function pickSnapshotQueries(queries: Query[], chats = SNAPSHOT_CHATS): Q
     .slice(0, chats)
     .map((q) => chatPart(q.queryKey)?.chat);
   const kept = new Set(recent);
-  const picked = loaded.filter((q) => {
-    if (isKept(q.queryKey)) return true;
-    const c = chatPart(q.queryKey);
-    return c !== null && kept.has(c.chat);
-  });
+  const picked = [
+    ...shellOf(loaded),
+    ...loaded.filter((q) => {
+      const c = chatPart(q.queryKey);
+      return c !== null && kept.has(c.chat);
+    }),
+  ];
   return [...picked, ...cardQueries(loaded, picked)];
 }
 
@@ -382,7 +408,7 @@ export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, option
       .getQueryCache()
       .getAll()
       .filter((q) => q.state.status === "success" && q.state.data != null);
-    const shellQueries = loaded.filter((q) => isKept(q.queryKey));
+    const shellQueries = shellOf(loaded);
     const activeChats = loaded
       .filter((q) => chatPart(q.queryKey)?.part === "messages")
       .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
@@ -603,12 +629,17 @@ export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, option
             if (who) void qc.resetQueries({ queryKey: ["org"] });
           }
         }
-        if (event.type === "removed") restored.delete(q.queryHash);
+        if (event.type === "removed") {
+          restored.delete(q.queryHash);
+          // A page nobody opened leaves the memory in a while: its copy here is what the next tap shows.
+          const page = chatPart(q.queryKey);
+          if (page?.part === "messages") hydratedChats.delete(page.chat);
+        }
         // Only new data is worth a save: a request starting, failing or marked stale changes nothing kept.
         if (event.type !== "updated" || (event.action.type !== "success" && event.action.type !== "setState")) return;
         // Fetched from the server (not written into the cache by the app): no longer the snapshot's.
         if (event.action.type === "success" && !event.action.manual) restored.delete(q.queryHash);
-        if (!isKept(q.queryKey) && !chatPart(q.queryKey)) return;
+        if (!isKept(q.queryKey) && !chatPart(q.queryKey) && !boardPart(q.queryKey)) return;
         dirty = true;
         if (!timer && !idle) timer = setTimeout(due, saveAfterMs);
       });

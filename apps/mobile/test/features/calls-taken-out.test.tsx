@@ -17,6 +17,7 @@ mock.module("../../src/features/calls/audio-route", () => ({
 mock.module("../../src/features/calls/call-service", () => ({
   startCallService: () => undefined,
   stopCallService: () => undefined,
+  onCallHangUp: () => undefined,
 }));
 mock.module("expo-audio", () => ({
   setAudioModeAsync: async () => undefined,

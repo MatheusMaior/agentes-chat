@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentPresence, AgentStatus } from "@agenteschat/client";
-import { agentPresenceShown, agentWhyKey, STATUS_SUGGESTIONS, statusEndNote } from "@agenteschat/client/lib/presence";
+import type { AgentPresence, AgentStatus, AgentStatusLine } from "@agenteschat/client";
 import {
+  type AgentFace,
+  type AgentLineShown,
+  agentFaceWord,
+  agentPresenceShown,
+  agentWhyKey,
+  STATUS_SUGGESTIONS,
+  statusEndNote,
+} from "@agenteschat/client/lib/presence";
+import {
+  agentHeaderLine,
   availabilityOf,
   dmAgentLine,
   draftOf,
@@ -128,6 +137,26 @@ describe("how a status reads in a row, a pill and a profile", () => {
     expect(wordsOf(dmAgentLine(t, "working", "Trabalhando", named, { ...jobs, text: named.text }))).toContain(
       named.text,
     );
+  });
+
+  test("a DM's header says under the name only what the face can't", async () => {
+    const t = await translator("pt-BR");
+    const auto = { by: "auto", text: null, kind: "work", subject: "A capa", emoji: null, until: null } as const;
+    const line = { icon: "bolt", text: "Trabalhando há 1 min: A capa" } as const;
+    const under = (presence: AgentFace, status: AgentStatusLine | null, shown: AgentLineShown | null = line) => {
+      const words = agentHeaderLine(t, { presence, line: status ? shown : null, status: { status } });
+      return words && wordsOf(words);
+    };
+    // Free or at work: its badge, its aura and the conversation's working line say it.
+    expect(under("online", null)).toBeUndefined();
+    expect(under("working", auto)).toBeUndefined();
+    // Its own words stay, whatever it does.
+    const own = { ...auto, by: "self", text: "Conferindo o áudio" } as const;
+    expect(under("working", own, { icon: "bolt", text: "Conferindo o áudio" })).toBe("Conferindo o áudio");
+    // Why no answer comes now.
+    expect(under("waiting", { ...auto, wait: "answer" })).toBe(`${agentFaceWord(t, "waiting")} · A capa`);
+    expect(under("offline", null)).toBe(agentFaceWord(t, "offline"));
+    expect(under("out", null)).toBe(agentFaceWord(t, "out"));
   });
 
   test("the line under a status: with no end, only its owner reads Até você mudar", async () => {

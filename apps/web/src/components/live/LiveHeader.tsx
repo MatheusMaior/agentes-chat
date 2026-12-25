@@ -37,9 +37,6 @@ import "@/pages/wiki.css";
 /** "Salvando…" only once a change has waited this long: a burst of keys never blinks it. */
 const SAVING_AFTER_MS = 400;
 
-/** Kinds whose page carries its own title and meta row, Wiki style (a document, ADR 0200): only the top row here. */
-const TITLED_ON_THE_PAGE: ReadonlySet<string> = new Set(["document"]);
-
 /** The ways out of a file in the panel beside a conversation: open it on its own page (↗), or close it (×). */
 export interface LivePanelControls {
   onClose: () => void;
@@ -51,7 +48,7 @@ export interface LivePanelControls {
  * ("Drive / #eng") on the left and, on the right, how it's saved, who is here, Compartilhar, Apresentar (slides), the
  * conversation's toggle and ⋯, always the last one (narrow, Compartilhar goes into it and the rest keep that order);
  * then the kind's icon and the title to rename; then who made it and where, when it was edited (the versions) and who
- * sees it (the sharing). A document shows the top row alone.
+ * sees it (the sharing). The same head for the four kinds, over the editor's toolbar.
  */
 export function LiveHeader({
   artifact,
@@ -129,7 +126,7 @@ export function LiveHeader({
           ...(shares
             ? ([
                 { kind: "item", id: "share", label: t("share.button"), icon: "personAdd", run: onShare },
-                { kind: "item", id: "link", label: t("publicLink.workspace"), icon: "link", run: onCopyLink },
+                { kind: "item", id: "link", label: t("share.copyLink"), icon: "link", run: onCopyLink },
               ] as const)
             : []),
           { kind: "item", id: "versions", label: t("live.shell.menu.versions"), icon: "clock", run: onVersions },
@@ -169,7 +166,6 @@ export function LiveHeader({
             : []),
         ]
       : [];
-  const titled = !kind || !TITLED_ON_THE_PAGE.has(kind);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: right click only; every action is also in ⋯ and the buttons
     <header className="lf-head" data-kind={kind ?? undefined} onContextMenu={contextMenuHandler(menu)}>
@@ -237,7 +233,7 @@ export function LiveHeader({
                 </MenuItem>
                 {shares && (
                   <MenuItem icon="link" onSelect={onCopyLink}>
-                    {t("publicLink.workspace")}
+                    {t("share.copyLink")}
                   </MenuItem>
                 )}
                 <MenuItem icon="copy" disabled={duplicate.isPending} onSelect={copy}>
@@ -278,29 +274,25 @@ export function LiveHeader({
           )}
         </div>
       </div>
-      {titled && (
-        <>
-          <div className="lf-titleline ac-iconline">
-            <Icon name={kind ? KIND_ICON[kind] : "file"} className="lf-kind" />
-            {artifact ? (
-              <TitleField
-                key={artifact.id}
-                value={artifact.title}
-                canRename={!readOnly && !previewing}
-                fileId={artifact.id}
-                onRename={(title) =>
-                  rename.mutate(title, {
-                    onError: (error) => toast.show(errorText(t, error, i18n.language), "error"),
-                  })
-                }
-              />
-            ) : (
-              <Skeleton width={240} height={26} />
-            )}
-          </div>
-          {artifact ? <LiveMeta artifact={artifact} onVersions={onVersions} /> : null}
-        </>
-      )}
+      <div className="lf-titleline ac-iconline">
+        <Icon name={kind ? KIND_ICON[kind] : "file"} className="lf-kind" />
+        {artifact ? (
+          <TitleField
+            key={artifact.id}
+            value={artifact.title}
+            canRename={!readOnly && !previewing}
+            fileId={artifact.id}
+            onRename={(title) =>
+              rename.mutate(title, {
+                onError: (error) => toast.show(errorText(t, error, i18n.language), "error"),
+              })
+            }
+          />
+        ) : (
+          <Skeleton width={240} height={26} />
+        )}
+      </div>
+      {artifact ? <LiveMeta artifact={artifact} onVersions={onVersions} /> : null}
     </header>
   );
 }
@@ -314,9 +306,9 @@ function LiveCrumbs({ artifact }: { artifact: Artifact | null }) {
   let folder: string | null = null;
   if (artifact) {
     const aud = artifact.audience;
-    if (!artifact.channelId) folder = t("drive.noChannel");
-    else if (aud.kind === "channel") folder = `#${aud.name}`;
-    else if (aud.kind === "dm")
+    // Of no conversation, "Drive" alone says where it is.
+    if (artifact.channelId && aud.kind === "channel") folder = `#${aud.name}`;
+    else if (artifact.channelId && aud.kind === "dm")
       folder = aud.between
         ? t("drive.dmBetween", {
             names: joinNames(
@@ -327,7 +319,6 @@ function LiveCrumbs({ artifact }: { artifact: Artifact | null }) {
         : aud.with
           ? t("drive.dmWith", { name: dir.authorName(aud.with) })
           : t("drive.dm");
-    else folder = t("drive.noChannel");
   }
   return (
     <nav className="wiki-crumbs lf-crumbs" aria-label={t("live.shell.crumbs")}>
@@ -359,8 +350,7 @@ function LiveCrumbs({ artifact }: { artifact: Artifact | null }) {
 
 /**
  * The line under the title (the Wiki's `wiki-meta`): who made it and where ("Atlas criou a partir da conversa com
- * Ana") and "editado agora" (the versions). Who sees it is the header's "Share" alone, one way to the sharing. A
- * document's page shows it under its own title.
+ * Ana") and "editado agora" (the versions). Who sees it is the header's "Share" alone, one way to the sharing.
  */
 export function LiveMeta({ artifact, onVersions }: { artifact: Artifact; onVersions: () => void }) {
   const { t, i18n } = useTranslation();
@@ -409,8 +399,8 @@ function useStatusWords(
 
 /**
  * The title (26/650, a task's), renamed where it is: it reads as the page's title on one line (an ellipsis when it's
- * longer than the page) and turns into its field on a click or Tab, wrapping as it is written; Enter or leaving it
- * renames, Esc puts it back. A new file opens with it selected, ready to be named.
+ * longer than the page) and turns into its field on a click or Tab, wrapping as it is written; Enter (in a document, on
+ * to its text) or leaving it renames, Esc puts it back. A new file opens with it selected, ready to be named.
  */
 function TitleField({
   fileId,
@@ -471,7 +461,10 @@ function TitleField({
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
+            const page = e.currentTarget.closest(".lf-page");
             e.currentTarget.blur();
+            // A document: on to its text.
+            page?.querySelector<HTMLElement>(".lf-doc__body")?.focus();
           } else if (e.key === "Escape") {
             e.preventDefault();
             e.stopPropagation();

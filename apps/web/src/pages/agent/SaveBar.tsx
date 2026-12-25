@@ -2,6 +2,7 @@ import { joinNames } from "@agenteschat/client/lib/format";
 import { Button, Icon, modKey, Popover } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { agentSectionKey } from "@/lib/agent-edit";
 import { type Change, useAgentEdit } from "./context";
 
 /**
@@ -24,8 +25,10 @@ export function SaveBar({
   const { changes, revert, errors } = useAgentEdit();
   const [open, setOpen] = useState(false);
   if (changes.length === 0) return null;
-  const where = [...new Set(changes.map((c) => c.label))];
-  const problem = errors.name ?? errors.handle ?? errors.budget ?? errors.audience ?? errors.instructions;
+  // A setting is named by its section, the only one of them on the screen; anything else by itself.
+  const where = [...new Set(changes.map((c) => (c.tab === "settings" && c.sec ? t(agentSectionKey(c.sec)) : c.label)))];
+  const problem =
+    errors.name ?? errors.handle ?? errors.budget ?? errors.audience ?? errors.repos ?? errors.instructions;
   return (
     <section className="agp-savebar" aria-label={t("edit.unsaved")}>
       <span

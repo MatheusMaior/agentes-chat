@@ -69,12 +69,14 @@ const conflict: WikiGitConflictDetail = {
   gitBody: "From Git",
   baseBody: "Base",
 };
-async function setup(sync: WikiGitSync | null = null, admin = true, withGitServer = false) {
+async function setup(sync: WikiGitSync | null = null, admin = true, withGitServer = false, appAlone = false) {
   const state = seedState({
     gitSync: sync,
     gitConflict: conflict,
     githubRepos: { connected: true, truncated: false, accounts: [account] },
   });
+  const github = state.connections.find((c) => c.connector === "github");
+  if (appAlone && github) github.authType = "github_app";
   if (withGitServer) {
     state.connections.push({
       id: "conn-git",
@@ -124,6 +126,20 @@ test("an existing wiki remains disconnected until a manager chooses a repository
   expect(dialog().getByRole("button", { name: "Sincronizar agora" })).toBeTruthy();
   expect(dialog().queryByRole("combobox")).toBeNull();
   expect(dialog().queryByRole("button", { name: "Salvar" })).toBeNull();
+}, 20_000);
+
+test("GitHub through the app alone: the setup says why a repository is missing, for GitHub's account only", async () => {
+  await setup(null, true, true, true);
+  await open();
+  const connect = () => dialog().queryByRole("button", { name: "Conectar uma conta do GitHub" });
+  const selectAccount = async (name: string) => {
+    await enter(dialog().getByRole("combobox", { name: "Conta Git" }));
+    await click(screen().getByRole("option", { name }));
+  };
+  await selectAccount("GitHub · acme");
+  expect(connect()).toBeTruthy();
+  await selectAccount("Git · acme");
+  expect(connect()).toBeNull();
 }, 20_000);
 
 test("switching Git hosts clears the previous repository and allows manual paths and manual-only sync", async () => {

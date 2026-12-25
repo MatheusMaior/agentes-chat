@@ -429,6 +429,7 @@ test("org detail: owners and admins, and counts of what is in it", async () => {
       },
     ],
     counts: { members: 2, agents: 1, channels: 1, machines: 1, invitations: 1 },
+    agentMail: null,
     limits: {
       members: null,
       membersMax: null,

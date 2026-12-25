@@ -130,7 +130,8 @@ describe("ask_user that asks for nothing", () => {
           kind === "follow_through" ? "ask" : kind === "ask_check" ? askCheck(state) : undefined,
         reply: () => ({ chunks: [note] }),
       });
-      await say("@dev valeu");
+      // In the reply's own script: another one than the person's is held for its language.
+      await say(lang === "ja" ? "@dev ありがとう" : "@dev valeu");
       await drainOutbox(f.db, f.handlers);
       expect(f.provider.calls).toHaveLength(1);
       expect(await questions()).toHaveLength(0);

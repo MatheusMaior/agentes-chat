@@ -101,6 +101,15 @@ describe("permissions", () => {
       .where(eq(schema.channelMembers.channelId, f.general.id));
     expect(members.map((m) => m.userId)).toContain(f.owner.id);
   });
+
+  test("a new workspace's level is written on its own settings row, so an earlier release reads it too", async () => {
+    const { organization: two } = await createOrganization(f.db, f.owner.id, { name: "Two" });
+    const [row] = await f.db
+      .select({ level: schema.organizationSettings.approvalsLevel, mode: schema.organizationSettings.mode })
+      .from(schema.organizationSettings)
+      .where(eq(schema.organizationSettings.orgId, two.id));
+    expect(row).toEqual({ level: "never", mode: "team" });
+  });
 });
 
 describe("onboarding", () => {

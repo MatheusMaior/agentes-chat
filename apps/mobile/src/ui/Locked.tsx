@@ -12,7 +12,8 @@ import { Keyboard, type StyleProp, View, type ViewStyle } from "react-native";
  *
  * It stays a view of its own, on and off (`collapsable`): React Native drops a box that only lays out, so a lock that
  * opened took everything it holds out of the screen and put it in again. A screen that saves and then closes did that
- * as it left, and Android crashed on it ("The specified child already has a parent").
+ * as it left, and Android crashed on it ("The specified child already has a parent"); on the iPhone the fields lost the
+ * keyboard, `keepKeyboard` or not.
  */
 export function Locked({
   when,

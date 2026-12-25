@@ -18,8 +18,8 @@ const {
   withMainActivity,
 } = require("expo/config-plugins");
 
-/** The app's ink (`src/ui/palette.ts`: the light theme's and the dark tokens' `ink`). */
-const INK = { light: "#000000", dark: "#efefec" };
+/** The app's ink (`src/ui/palette.ts`: the light and the dark theme's `ink`). */
+const INK = { light: "#0d0d0f", dark: "#f1f1f3" };
 const COLOR = "appInk";
 
 /** The top bar's style, a resource of the app's own over AppCompat's toolbar. */

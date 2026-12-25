@@ -3,7 +3,7 @@ import { MAX_SECRET_BYTES } from "./secret-box";
 
 /*
  * The Vault's rules the web and the phone share (ADR 0144 §11): a key's name, who may move an item, and a .env file
- * (or a JSON object of names and values) read in the app for "Import .env". Pure: a file's text comes in, names and
+ * (or a JSON object of names and values) read in the app for "Import keys". Pure: a file's text comes in, names and
  * values come out, and nothing here keeps, logs or sends anything. The values leave the app only in the save request.
  */
 
@@ -17,6 +17,18 @@ export const canMoveVaultItem = (item: Pick<VaultItem, "connectionId" | "can">, 
 /** No agent may use it: neither all of them nor any one picked. */
 export const vaultNoAgents = (access: Pick<VaultAccess, "allAgents" | "agentIds">) =>
   !access.allAgents && access.agentIds.length === 0;
+
+/**
+ * Whether a key is one of several with its name where the viewer's own goes first (`keyOrder` in the engine's
+ * `vault/agents.ts`): agents working for them get theirs, whatever the team's holds. `items`: all the viewer sees.
+ */
+export const ownKeyFirst = (item: Pick<VaultItem, "kind" | "keyName">, items: readonly VaultItem[]) => {
+  if (item.kind !== "key" || !item.keyName) return false;
+  const named = items.filter(
+    (i) => i.keyName === item.keyName && i.hasSecret && !i.missing && !vaultNoAgents(i.access),
+  );
+  return named.some((i) => i.scope === "personal") && named.some((i) => i.scope === "team");
+};
 
 /** A key's variable name, as the computer takes it (`SECRET_NAME` in `packages/adapters/src/secret-box.ts`). */
 export const VAULT_KEY_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;

@@ -629,7 +629,7 @@ function FilePageStage({
   ...parts
 }: { artifact: ArtifactDetail; content: FileContent } & PageStageParts) {
   const canPreview = content.size <= MAX_PREVIEW_BYTES;
-  const { html } = usePageText(content, artifact.id, artifact.shownVersion, canPreview);
+  const { text: html } = usePageText(content, artifact.id, artifact.shownVersion, canPreview);
   if (!canPreview || html === null) {
     return (
       <FileView content={content} artifactId={artifact.id} version={artifact.shownVersion} title={artifact.title} />

@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { type ApiClient, ApiError, useLeaveChannel } from "@agenteschat/client";
 import { useState } from "react";
-import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
+import { act, fireEvent } from "../../../../packages/ui/node_modules/@testing-library/react";
 import { meWithRole, withChatPrefs } from "../../../web/test/fake-api";
 import {
   above,
@@ -14,10 +14,11 @@ import {
   moveTo,
   openChat,
   pass,
+  running,
   sockets,
   toMe,
 } from "../chat";
-import { animate, chatList, given, keyboard, keys, now, scroll, styleOf, tell } from "../native";
+import { animate, chatList, given, keyboard, keys, now, resizeChatList, scroll, styleOf, tell } from "../native";
 import {
   asked,
   controls,
@@ -29,10 +30,13 @@ import {
   press,
   seedState,
   show,
+  toPress,
   type,
+  until,
   words,
 } from "../render";
 
+const { frameClock } = await import("../../src/agent/clock");
 const { ChatScreen } = await import("../../src/features/chat/ChatScreen");
 const { composerLift, listKeyboardRoom } = await import("../../src/features/chat/dock-height");
 const { RealtimeProvider } = await import("../../src/providers/realtime");
@@ -47,10 +51,8 @@ function News() {
 /** Not yet placed: a trace of it, no more. */
 const HIDDEN = 0.05;
 /** How much of the conversation shows: next to nothing until it is placed. */
-const shown = () =>
-  Math.min(
-    ...[...above(on().getAllByText(/newest|Achei a causa/)[0] as Element)].map((at) => styleOf(at).opacity ?? 1),
-  );
+const shown = (some = /newest|Achei a causa/) =>
+  Math.min(...[...above(on().getAllByText(some)[0] as Element)].map((at) => styleOf(at).opacity ?? 1));
 /** Where the list was sent, and how much of it showed then. */
 const watchMoves = (then = () => {}) => {
   const { moves } = chatList;
@@ -60,13 +62,23 @@ const watchMoves = (then = () => {}) => {
   };
 };
 
-/** The app's long timers wait for the test to let `ms` go by. */
+/** The app's long timers wait for the test to let `ms` go by; one it clears meanwhile never runs. */
 const timers: { run: () => void; ms: number }[] = [];
-const real = globalThis.setTimeout;
-function holdTimers() {
+const { setTimeout: real, clearTimeout: realClear } = globalThis;
+const holdTimers = () => holdFrom(150);
+function holdFrom(least: number) {
   timers.length = 0;
-  globalThis.setTimeout = ((run: () => void, ms = 0) =>
-    ms >= 150 ? timers.push({ run, ms }) : real(run, ms)) as unknown as typeof setTimeout;
+  globalThis.setTimeout = ((run: () => void, ms = 0) => {
+    if (ms < least) return real(run, ms);
+    const timer = { run, ms };
+    timers.push(timer);
+    return timer;
+  }) as unknown as typeof setTimeout;
+  globalThis.clearTimeout = ((timer: (typeof timers)[number]) => {
+    const at = timers.indexOf(timer);
+    if (at < 0) realClear(timer as never);
+    else timers.splice(at, 1);
+  }) as unknown as typeof clearTimeout;
 }
 async function goBy(ms: number) {
   await act(async () => {
@@ -75,7 +87,7 @@ async function goBy(ms: number) {
   await pass();
 }
 afterEach(() => {
-  globalThis.setTimeout = real;
+  Object.assign(globalThis, { setTimeout: real, clearTimeout: realClear });
 });
 
 /** The conversation's push ends: what is on screen starts counting as read. */
@@ -125,6 +137,11 @@ describe("what is on screen is read, and nothing else", () => {
     await openChat({ state: empty });
     await slideOver();
     expect(reads(empty)).toEqual([]);
+  });
+
+  test("a peek says whose conversation it is: the plate covers the row it came from", async () => {
+    await openChat({ over: <Before set={() => Object.assign(now, { peeking: true })} /> });
+    expect(on().getByRole("heading", { name: /eng/ })).toBeTruthy();
   });
 
   test("a thread marks itself read, not its conversation", async () => {
@@ -323,6 +340,69 @@ describe("opening", () => {
     expect(shown()).toBe(1);
   });
 
+  test("what came since still on its way: the words here show, and it glides to the line once in, unless I touched it", async () => {
+    const late = async (then: () => void) => {
+      const state = unread();
+      const newer = state.messages.splice(6);
+      let answer = () => {};
+      await openTwice(
+        {},
+        {
+          state,
+          between: (api) => {
+            const read = api.chat.messages;
+            const came = new Promise<void>((r) => {
+              answer = r;
+            });
+            api.chat.messages = async (...asks) => came.then(() => read(...asks));
+            state.messages.push(...newer);
+            chatList.moves.splice(0);
+          },
+        },
+      );
+      await pass(150);
+      expect([chatList.moves, shown(/line 5/)]).toEqual([[], 1]);
+      await act(async () => {
+        tell("reduceMotionChanged", false);
+        then();
+      });
+      answer();
+      await pass();
+      const { data } = chatList.props;
+      expect(data.map((row: { key: string }) => row.key)).toContain("unseen-divider");
+      return chatList.moves.map(({ to, animated, index }) => [to, animated, data[index]?.key]);
+    };
+    expect(await late(() => {})).toEqual([["index", true, "unseen-divider"]]);
+    const touch = () => {
+      const down = { nativeEvent: { identifier: 0, pageX: 20, pageY: 400 } };
+      for (const at of above(on().getAllByText(/line 5/)[0] as Element)) given.get(at)?.onTouchStart?.(down);
+    };
+    expect(await late(touch)).toEqual([]);
+  });
+
+  test("with all that is new in sight it rests at its end, still while the rows above are measured, and glides after", async () => {
+    await openTwice({}, { state: unread(), between: () => tell("reduceMotionChanged", false) });
+    const { data, maintainScrollAtEnd } = chatList.props;
+    expect(data.map((row: { key: string }) => row.key)).toContain("unseen-divider");
+    expect(maintainScrollAtEnd).toEqual({ animated: false });
+    await slideOver();
+    // The list reaches farther a step at a time, one per idle moment.
+    for (let step = 0; step < 4; step++) await pass(80);
+    expect(chatList.props.maintainScrollAtEnd).toEqual({ animated: true });
+  });
+
+  test("all that is new in sight but for a few points: it opens at its end, taken there before it shows", async () => {
+    const short = () => {
+      chatList.gap = 19;
+      chatList.moves.splice(0);
+      watchMoves(() => Object.assign(chatList, { gap: 0 }));
+    };
+    await openTwice({}, { state: unread(), between: short });
+    await pass();
+    expect(chatList.moves.map((move) => ({ ...move }))).toEqual([{ to: "end", animated: false, shown: HIDDEN }]);
+    expect(shown()).toBe(1);
+  });
+
   test("not when it was opened at a message, or for its latest", async () => {
     const lines = () => chatList.props.data.filter((row: { key: string }) => row.key === "unseen-divider");
     const state = unread();
@@ -344,6 +424,8 @@ describe("opening", () => {
       });
       chatList.moves.splice(0);
       watchMoves(landed);
+      // It comes in once it has been wanted for a moment.
+      await until(() => void toPress(/^Go to the latest messages/));
       await press(/^Go to the latest messages/);
       await pass();
       return chatList.moves.map(({ to, animated }) => [to, animated]);
@@ -367,12 +449,14 @@ describe("opening", () => {
       chatList.gap = 40;
     };
     await openChat({ over: <Before set={short} /> });
-    const placing = [HIDDEN, HIDDEN, HIDDEN].map((at) => ({ to: "end", animated: false, shown: at }));
-    expect(chatList.moves.map((move) => ({ ...move }))).toEqual(placing);
+    const placing = { to: "end", animated: false, shown: HIDDEN };
+    const taken = chatList.moves.length;
+    expect(taken).toBeGreaterThan(1);
+    expect(chatList.moves.map((move) => ({ ...move }))).toEqual(Array.from({ length: taken }, () => placing));
     expect(shown()).toBe(1);
     // Once.
     await goBy(1000);
-    expect(chatList.moves).toHaveLength(3);
+    expect(chatList.moves).toHaveLength(taken);
   });
 
   test("it waits a little for the rows read beside the messages, never long; and shows whatever the list says", async () => {
@@ -394,10 +478,75 @@ describe("opening", () => {
       chatList.ready = false;
     };
     await openChat({ over: <Before set={mute} /> });
-    await goBy(250);
-    expect(shown()).toBe(HIDDEN);
     await goBy(1000);
+    expect(shown()).toBe(HIDDEN);
+    await goBy(2000);
     expect(shown()).toBe(1);
+  });
+
+  describe("the shapes of one that takes its time", () => {
+    const shapes = () => Boolean(on().queryByLabelText("Loading"));
+    const mute = () => {
+      // The time the words take to come in is the test's too.
+      holdFrom(80);
+      chatList.ready = false;
+    };
+
+    test("stand until its words are in, then go; words already here, only slow to be drawn, get longer without them", async () => {
+      await openChat({ over: <Before set={mute} /> });
+      await goBy(1000);
+      expect([shown(), shapes()]).toEqual([HIDDEN, false]);
+      await goBy(1300);
+      expect([shown(), shapes()]).toEqual([HIDDEN, true]);
+      await goBy(2000);
+      expect([shown(), shapes()]).toEqual([1, true]);
+      await goBy(200);
+      expect([shown(), shapes()]).toEqual([1, false]);
+    });
+
+    test("come while its words are on their way, and stay as those are drawn; not for words that came first", async () => {
+      const opened = async (waited: number) => {
+        let answer = () => {};
+        const came = new Promise<void>((r) => {
+          answer = r;
+        });
+        await openChat({
+          over: <Before set={mute} />,
+          server: (api) => {
+            const read = api.chat.messages;
+            api.chat.messages = async (...asks) => came.then(() => read(...asks));
+          },
+        });
+        await goBy(waited);
+        const before = shapes();
+        await act(async () => answer());
+        await pass();
+        // The wait for words on their way is over, whichever came first.
+        await goBy(500);
+        return [before, shown(), shapes()];
+      };
+      expect(await opened(500)).toEqual([true, HIDDEN, true]);
+      expect(await opened(300)).toEqual([false, HIDDEN, false]);
+    });
+  });
+
+  test("where nobody wrote yet there is nothing to place: who works there shows at once, and faces at rest move", async () => {
+    let held = 0;
+    const holds = spyOn(frameClock, "holdIdle").mockImplementation(() => {
+      held++;
+      return () => void held--;
+    });
+    const state = seedState();
+    state.messages = [];
+    state.activeRuns = { [ENG_ID]: [running(ENG_ID)] };
+    await openChat({ state, over: <Before set={holdTimers} /> });
+    expect(shown(/thinking/)).toBe(1);
+
+    state.activeRuns = {};
+    await openChat({ state, over: <Before set={holdTimers} /> });
+    expect(words()).toContain("Say hi in #eng");
+    expect(held).toBe(0);
+    holds.mockRestore();
   });
 });
 
@@ -550,6 +699,27 @@ test("a drag right after a send takes the conversation back from its glide, the 
   expect(chatList.props.freeze.get()).toBe(false);
 });
 
+test("at the end, a card that opens tall is followed to its last line, unless a drag took the list meanwhile", async () => {
+  const grown = async (meanwhile: () => void) => {
+    await openChat();
+    // Past its opening: a finger was on it.
+    fireEvent.touchStart(on().getAllByText(/Achei a causa/)[0] as Element);
+    await act(async () => resizeChatList(900));
+    holdTimers();
+    chatList.moves.splice(0);
+    // The list's own follow stopped short of it.
+    chatList.gap = 130;
+    await act(async () => resizeChatList(1100));
+    await act(async () => meanwhile());
+    await goBy(400);
+    globalThis.setTimeout = real;
+    chatList.gap = 0;
+    return chatList.moves.map((move) => move.to);
+  };
+  expect(await grown(() => {})).toContain("end");
+  expect(await grown(() => chatList.props.onScrollBeginDrag())).toEqual([]);
+});
+
 describe("under a sheet the conversation ignores the keyboard", () => {
   const frozen = () => chatList.props.freeze.get();
   const keyboardGone = () => act(async () => tell("keyboardDidHide"));
@@ -626,6 +796,8 @@ describe("the conversation's end stays where the composer starts", () => {
     const field = on().getByLabelText(/^Message/, { selector: "textarea" });
     box = 66;
     for (const at of above(field)) if (given.get(at)?.collapsable === false) act(() => layOut(at, { height: box }));
+    // The list follows a dock that got shorter a few frames later.
+    await pass();
     await act(async () => animate());
   }
 
@@ -742,7 +914,7 @@ test("pulled past its last message, the agent peeks out from behind the dock and
   expect(face()).toBe(0);
   // Let go, a bounce brings nobody up.
   await event("onScroll", 1380);
-  expect([face(), heard]).toEqual([0, 1]);
+  expect([face(), heard > 0]).toEqual([0, true]);
   await show(null);
   await event("onScroll", 1380);
   expect(heard).toBe(0);

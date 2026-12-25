@@ -15,7 +15,7 @@ import {
 import { humanize } from "./custom-tools";
 import { formatShortDate, formatTime, isUuid, lowerFirst, relativeDay } from "./format";
 import { agentGrammar } from "./grammar";
-import { sentLine, sentText } from "./text";
+import { sentLine, sentText, visibleText } from "./text";
 import { catalogLabel, labelIsName, toolKey } from "./tool-labels";
 import { firstVerb, nameWords, partsOf, toolName } from "./tool-review";
 
@@ -76,6 +76,19 @@ export function approvalTitle(t: TFunction, approval: TitledApproval): string {
   const title = wordedTitle(t, approval) ?? approval.title;
   return sentLine(namesAction(t, title) ? title : (carriedTitle(t, approval, true) ?? title));
 }
+
+/**
+ * The same title as it goes on from a lead ("Needs your OK: merge PR #42"): our own words start in lower case. The
+ * agent's and the server's stay as they were written, where the first word may be a name.
+ */
+export function approvalAsked(t: TFunction, approval: TitledApproval, locale: string): string {
+  const title = approvalTitle(t, approval);
+  const ours = asksInItsWords(approval) ? null : wordedTitle(t, approval);
+  return ours !== null && sentLine(ours) === title ? lowerFirst(title, locale) : title;
+}
+
+/** An agent's own request (ADR 0126) names no target: its title is the summary the agent wrote. */
+const asksInItsWords = ({ tool, params }: TitledApproval) => tool === "request_approval" && !say(params?.target).trim();
 
 /** The longest title a request's own words make (its details, its why): a card's two lines at most. */
 const CARRIED_MAX = 80;
@@ -247,8 +260,8 @@ function wordedTitle(t: TFunction, approval: TitledApproval): string | null {
       const action = ASKED_ACTIONS.has(say(p.action)) ? say(p.action) : "other";
       return t(`approval.titles.request_approval.${action}`, { target, defaultValue: approval.title });
     }
-    // The agent's own request (ADR 0126) names no target: its summary, written for the approvers in their language,
-    // says what is asked ("Approve {{target}}" with no target read only "Approve").
+    // The agent's own request (`asksInItsWords`): its summary, written for the approvers in their language, says what
+    // is asked ("Approve {{target}}" with no target read only "Approve").
     return oneLine(say(p.summary)) || null;
   }
   const own = ownToolName(approval);
@@ -685,6 +698,15 @@ export function approveAlwaysOffWhy(
   const label = approval.approvers?.label;
   if (off === "named") return label ? t("approval.always.off.named", { label }) : t("approval.always.off.once");
   return t(`approval.always.off.${off}`, { name: agentName });
+}
+
+/**
+ * On a read an outsider's email asked for, while it waits: that a yes lets what it finds into the answer to them. Null on
+ * any other request.
+ */
+export function approvalAnswersTo(t: TFunction, a: Pick<Approval, "origin" | "status">): string | null {
+  const to = a.status === "pending" && a.origin?.kind === "unattended" ? a.origin.answersTo : undefined;
+  return to ? t("approval.answersTo", { address: visibleText(to) }) : null;
 }
 
 /** Where a rule applies, for its list: the connection's name, or the agent's computer for a command. */

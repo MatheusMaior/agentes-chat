@@ -2,17 +2,26 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { and, asc, eq, schema } from "@agenteschat/db";
 import {
   absorbToolData,
+  addRunStep,
   answersHandOffs,
+  askAgentToImplement,
+  continueRun,
+  createIssue as createIssueRow,
   createIssueToolSource,
+  createJobHandlers,
   createToolGateway,
+  drainOutbox,
   insertMessage,
   onConsultedRunFinished,
   openPersonAgentDm,
   RIGHT_HAND,
+  RUN_STALE_MS,
+  recoverStaleRuns,
   setAgentAudience,
   type ToolContext,
   type ToolSideEffects,
 } from "../src";
+import { computerAgent, scriptedComputerBrain, statusOf } from "./engine-brains-fixtures";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -190,5 +199,97 @@ describe("a task Lodi hands on (ADR 0137 §13)", () => {
     expect(out.data?.handedTask).toBeUndefined();
     expect(await f.db.select().from(schema.agentConsultations)).toEqual([]);
     expect(await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, f.agent.id))).toEqual([]);
+  });
+});
+
+describe("Continuar on work cut off in a task's conversation", () => {
+  /** Dev's run on a task: handed on by Lodi, or asked for by the person there. */
+  async function devRun(from: "lodi" | "person") {
+    if (from === "lodi") {
+      const ctx = await lodiRun(f.owner.id, "pede pro dev preparar a campanha");
+      expect((await createIssue(ctx, { title: "Campanha", assignees: ["@dev"] })).isError).toBeFalsy();
+    } else {
+      const by = { type: "person", userId: f.owner.id } as const;
+      const issue = await createIssueRow(f.artifactDeps, by, f.org.id, { title: "Campanha" });
+      await askAgentToImplement(f.artifactDeps, f.owner.id, f.org.id, issue.id, f.agent.id);
+    }
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, f.agent.id));
+    if (!run) throw new Error("no run");
+    return run;
+  }
+
+  const ended = async (runId: string) => {
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId));
+    const [reply] = run?.replyMessageId
+      ? await f.db.select().from(schema.messages).where(eq(schema.messages.id, run.replyMessageId))
+      : [];
+    return { status: run?.status, meta: reply?.meta };
+  };
+
+  /** Only a person's own work goes on from the button: another agent waits on the rest. */
+  const continues = async (runId: string, from: "lodi" | "person") => {
+    const going = continueRun({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, runId);
+    if (from === "person") expect((await going).runId).toBeString();
+    else await expect(going).rejects.toMatchObject({ code: "run.not_continuable" });
+  };
+
+  test.each(["person", "lodi"] as const)("by a server restart, asked by: %s", async (from) => {
+    f = await setup({ rightHand: true });
+    const run = await devRun(from);
+    // Its worker took the job and died.
+    await f.db
+      .update(schema.outbox)
+      .set({ status: "processing", lockedUntil: new Date(Date.now() + 600_000), lockedBy: "dead-worker" })
+      .where(eq(schema.outbox.kind, "agent_run.execute"));
+    const long = new Date(Date.now() - 10 * 60_000);
+    await f.db
+      .update(schema.agentRuns)
+      .set({
+        status: "running",
+        startedAt: long,
+        heartbeatAt: long,
+        transcript: {
+          messages: [
+            { role: "user", content: "Prepare the campaign." },
+            { role: "assistant", content: [{ type: "text", text: "On it." }] },
+          ],
+        },
+      })
+      .where(eq(schema.agentRuns.id, run.id));
+    await addRunStep(f.db, run, "tool_call", { toolUseId: "toolu_cut", name: "check", input: {} });
+    const later = new Date(Date.now() + 2 * RUN_STALE_MS);
+    expect((await recoverStaleRuns({ db: f.db }, { now: later })).failed).toContain(run.id);
+
+    const { meta } = await ended(run.id);
+    // What Lodi handed on ends as its work, with no notice of its own there.
+    expect(meta?.interrupted).toEqual(
+      from === "person" ? { reason: "deploy", text: "On it.", continuable: true } : undefined,
+    );
+    await continues(run.id, from);
+  });
+
+  test.each(["person", "lodi"] as const)("by its AI's program, asked by: %s", async (from) => {
+    f = await setup({ rightHand: true });
+    await computerAgent(f);
+    const run = await devRun(from);
+    const { brain } = scriptedComputerBrain(async function* () {
+      yield { type: "tool_call", id: "b-1", name: "Bash", input: { command: "ls" }, executed: { content: "ok" } };
+      yield { type: "text_delta", text: "Halfway there." };
+      yield { type: "error", code: "executor_crashed", message: "Claude Code exited", retryable: true };
+    });
+    const handlers = createJobHandlers({
+      ...f.jobDeps,
+      brains: { claude_code: () => brain },
+      machines: { status: async (id) => statusOf(id) },
+    });
+    await drainOutbox(f.db, handlers);
+
+    const { status, meta } = await ended(run.id);
+    // A person reads what it did there; the agent that handed it on hears it couldn't finish.
+    expect(status).toBe(from === "person" ? "done" : "failed");
+    const cut = meta?.brainInterrupted as { text?: string; continuable?: boolean } | undefined;
+    expect(cut?.text).toBe("Halfway there.");
+    expect(cut?.continuable).toBe(from === "person" ? true : undefined);
+    await continues(run.id, from);
   });
 });

@@ -16,7 +16,7 @@
 // `--conversation`'s, or a new one when it doesn't know that one; its tools: our server's alone with `--agent`, else
 // the CLI's own and ours, or $FAKE_AGY_TOOLS), a text delta, a shell step (none with "BRIDGE_ONLY"), a call to our
 // server (a tool of the CLI's own with "OWN_TOOL"), the last delta with usage and the result. "LIMIT": an AGY_ERROR
-// quota line on stderr and exit 3. "WORDS": words alone, no tool; "SLOW": stops after the first words. A conversation is
+// quota line on stderr and exit 3, and again at every later turn of that conversation, as the CLI does. "WORDS": words alone, no tool; "SLOW": stops after the first words. A conversation is
 // kept as a file of its own; with no token our server offers nothing. "ENV": the shell step's output is the env. `--effort` with a `--model` named in
 // $FAKE_AGY_NO_EFFORT: refused before the turn starts, exit 1.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -159,7 +159,9 @@ if (args[0] === "-p") {
     writeFileSync(known, JSON.stringify([...conversations, conversation]));
   }
   mkdirSync(path.join(dir, "conversations"), { recursive: true });
-  writeFileSync(path.join(dir, "conversations", `${conversation}.db`), prompt);
+  const kept = path.join(dir, "conversations", `${conversation}.db`);
+  const refusedBefore = existsSync(kept) && readFileSync(kept, "utf8").includes("LIMIT");
+  writeFileSync(kept, refusedBefore ? `LIMIT ${prompt}` : prompt);
   const agent = flag("--agent");
   const lazyMcp = prompt.includes("LAZY_MCP");
   const tools = env.FAKE_AGY_TOOLS
@@ -182,7 +184,7 @@ if (args[0] === "-p") {
     },
   });
   step({ step_index: 0, state: "DONE", step_type: "user_input" });
-  if (prompt.includes("LIMIT")) {
+  if (refusedBefore || prompt.includes("LIMIT")) {
     process.stderr.write(
       `AGY_ERROR: ${JSON.stringify({ status: "RESOURCE_EXHAUSTED", code: 429, retryable: true, message: "Quota exceeded for Gemini 4 Argon. Resets in 2h 5m." })}\n`,
     );

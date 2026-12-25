@@ -318,6 +318,25 @@ describe("brain settings", () => {
     ).toEqual({ value: "opus", label: "Fable 5.2", modelId: "claude-fable-5-2" });
   });
 
+  test("a Codex model offers the efforts its CLI lists for it, one the catalog has or not", () => {
+    const efforts = ["low", "medium", "high", "xhigh", "max", "ultra"];
+    const codex = {
+      version: "codex-cli 0.177.0",
+      models: [
+        { id: "gpt-6.2-sol", efforts },
+        { id: "gpt-9", efforts },
+      ],
+    };
+    const models = brainModelOptions("codex", { executors: { codex } });
+    const of = (value: string) => models.find((m) => m.value === value)?.efforts;
+    // Less one the apps have no name for.
+    expect(of("gpt-6.2-sol")).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    expect(of("gpt-9")).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    // One it doesn't list, and a runner that lists none.
+    expect(of("gpt-6-luna")).toBeUndefined();
+    expect(brainModelOptions("codex").some((m) => m.efforts)).toBe(false);
+  });
+
   test("Claude Code: an alias is named by the model it runs on that computer's CLI, never by the alias alone", () => {
     const on = (version: string, models?: { id: string; label?: string; resolved?: string }[]) => ({
       executors: { claude: { version, ...(models ? { models } : {}) }, detectedAt: "x" },

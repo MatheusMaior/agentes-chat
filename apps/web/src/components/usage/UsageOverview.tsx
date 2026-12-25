@@ -38,7 +38,6 @@ import type { PosterId } from "@agenteschat/ui/usage/posters";
 import { Link } from "@tanstack/react-router";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useConnectAi, useMayConnectAi } from "@/components/connect-ai-context";
 import { ErrorState, LoadingPage } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -84,7 +83,7 @@ export function UsageOverview({ orgId, children }: { orgId: string; children?: R
   // What the numbers on screen are for: the last view's while the next one loads.
   const shown = view.account ? (sources.find((s) => s.key === view.account) ?? null) : null;
   // On a phone, at the end of the number's first line: beside the choices they would take a line of their own.
-  const tell = !shown && view.tokens > 0 && !firstDay(view) && <Tell view={view} phone={phone} />;
+  const tell = !shown && view.tokens > 0 && !firstDay(view) && <Tell view={view} />;
   return (
     <div className="uso" ref={top}>
       <Toolbar size="sm" actions={!phone && tell}>
@@ -146,7 +145,7 @@ function AccountPick({
 }
 
 /** The period told: its story to watch and its pictures to share. */
-function Tell({ view, phone }: { view: Overview; phone: boolean }) {
+function Tell({ view }: { view: Overview }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
@@ -157,17 +156,14 @@ function Tell({ view, phone }: { view: Overview; phone: boolean }) {
     [t, i18n.language, view, org.name, dir],
   );
   if (!data) return null;
-  const words = (label: string) => (phone ? { iconOnly: true as const, "aria-label": label } : { children: label });
   return (
     <>
-      <Button size="sm" variant="ghost" icon="play" onClick={() => setRecap(true)} {...words(t("usageShare.recap"))} />
-      <Button
-        size="sm"
-        variant={phone ? "ghost" : "default"}
-        icon="send"
-        onClick={() => setPicture("city")}
-        {...words(t("usageShare.title"))}
-      />
+      <Button size="sm" variant="ghost" icon="play" onClick={() => setRecap(true)}>
+        {t("usageShare.recap")}
+      </Button>
+      <Button size="sm" icon="send" onClick={() => setPicture("city")}>
+        {t("usageShare.title")}
+      </Button>
       <UsageRecap
         open={recap}
         data={data}
@@ -182,7 +178,7 @@ function Tell({ view, phone }: { view: Overview; phone: boolean }) {
   );
 }
 
-/** Whether the AI lasts, in a line; of an account with no answer to give, why. */
+/** Whether the AI lasts, in a line; of an account with no answer to give, why. Connecting one is the page header's. */
 function Status({
   view,
   source,
@@ -193,33 +189,23 @@ function Status({
   onDetails: (key: string) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const connect = useConnectAi();
-  const mayConnect = useMayConnectAi();
   const { outlook } = view;
   if (!outlook) {
     const note = source && sourceNote(t, source);
     return note ? <p className="uso-status">{note}</p> : null;
   }
   const words = statusLine(t, i18n.language, outlook, source ? 1 : 1 + view.accounts.length);
-  const connects = words.short && connect && mayConnect && outlook.kind === "plan";
   const about = source || !(words.short || words.at) ? null : outlookSource(view);
   return (
     <section className="uso-status" aria-label={t("usageOverview.situation")}>
       <p>
         <b data-tone={words.short || words.at ? "danger" : "ok"}>{words.state}</b> {words.line}
       </p>
-      {(connects || about) && (
+      {about && (
         <div className="ac-acts">
-          {connects && (
-            <Button size="sm" icon="plus" onClick={() => connect.open({ account: true })}>
-              {t("usageOverview.connect")}
-            </Button>
-          )}
-          {about && (
-            <Button size="sm" variant="ghost" onClick={() => onDetails(about)}>
-              {t("usageOverview.details")}
-            </Button>
-          )}
+          <Button size="sm" variant="ghost" onClick={() => onDetails(about)}>
+            {t("usageOverview.details")}
+          </Button>
         </div>
       )}
     </section>
@@ -232,13 +218,17 @@ function Limits({ view, source }: { view: Overview; source: OverviewSource }) {
   const usage = source.account ? source.usage : null;
   const { outlook } = view;
   if (!usage && !outlook) return null;
-  const why = outlook && statusLine(t, i18n.language, outlook, 1).why.join(" ");
+  const words = outlook && statusLine(t, i18n.language, outlook, 1);
+  const text = planMeterText(t, i18n.language);
   const name = outlook?.account ? accountName(t, outlook.account) : null;
   return (
     <UsageBlock
       title={t("usageOverview.limits")}
-      text={why}
-      aside={usage && <PlanMeter usage={usage} text={planMeterText(t, i18n.language)} />}
+      text={words?.why.join(" ")}
+      // At the limit, the line over the page says so and until when.
+      aside={
+        usage && <PlanMeter usage={usage} text={words?.short && words.at ? { ...text, limited: () => "" } : text} />
+      }
     >
       {outlook && (
         <BurnChart

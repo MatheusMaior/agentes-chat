@@ -188,12 +188,8 @@ export function DriveRow({
                 <span className="drive-row__mobile">
                   {[name, when].map((fact) => ` · ${keepWhole(fact)}`).join("")}
                 </span>
-                {/* Where the Where column folds away, the lock stays on this line. */}
-                {who && (
-                  <span className="drive-row__seen">
-                    <FileLock artifact={a} className="drive-who" />
-                  </span>
-                )}
+                {/* Where the Where column folds away, who sees it stays on this line. */}
+                {who && <span className="drive-row__seen">{` · ${keepWhole(who)}`}</span>}
               </span>
             </span>
           </span>
@@ -203,13 +199,9 @@ export function DriveRow({
           <span>{name}</span>
         </span>
         <span className="drive-row__where">
-          {who ? (
-            <FileLock artifact={a} className="drive-who" />
-          ) : (
-            <span className="drive-row__clamp" title={channelName(a)}>
-              {channelName(a)}
-            </span>
-          )}
+          <span className="drive-row__clamp" title={who ?? channelName(a)}>
+            {who ?? channelName(a)}
+          </span>
         </span>
         <time className="drive-row__when tabular" dateTime={a.updatedAt}>
           {when}

@@ -7,15 +7,34 @@ import { Platform } from "react-native";
  * audio mode, so there it is nothing; so is a build without the module.
  */
 interface CallServiceNative {
-  start(text: string, mic: boolean, camera: boolean): boolean;
+  start(callId: string, text: string, place: string, since: number, mic: boolean, camera: boolean): boolean;
   stop(): void;
+  addListener(event: "onHangUp", listener: (event: { callId: string }) => void): unknown;
+}
+
+export interface OngoingCall {
+  /** A tap opens it; Hang up names it. */
+  callId: string;
+  /** Its channel's name in the phone's settings. */
+  text: string;
+  /** Where the call is, in words: its title, never empty. */
+  place: string;
+  /** Its clock counts from here (ms since the epoch); 0 while it rings and has none. */
+  since: number;
+  mic: boolean;
+  camera: boolean;
 }
 
 const native = Platform.OS === "android" ? requireOptionalNativeModule<CallServiceNative>("CallService") : null;
 
-export function startCallService(text: string, mic: boolean, camera: boolean) {
+/** Hears its Hang up button, pressed with the app behind too. */
+export function onCallHangUp(hear: (callId: string) => void) {
+  native?.addListener("onHangUp", ({ callId }) => hear(callId));
+}
+
+export function startCallService(c: OngoingCall) {
   try {
-    native?.start(text, mic, camera);
+    native?.start(c.callId, c.text, c.place, c.since, c.mic, c.camera);
   } catch {
     // Without it the call goes on while the app is in view.
   }

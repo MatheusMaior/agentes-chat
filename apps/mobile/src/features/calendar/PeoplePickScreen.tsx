@@ -95,7 +95,7 @@ export function PeoplePickScreen() {
         </View>
       ) : null}
       {q && shownPeople.length === 0 && shownAgents.length === 0 ? (
-        <GroupedFooter>{t("calendar.form.participantsEmpty")}</GroupedFooter>
+        <GroupedFooter>{t("common.noMatch", { q })}</GroupedFooter>
       ) : null}
     </SettingsPage>
   );

@@ -43,7 +43,7 @@ export interface BodyFrame {
 }
 
 export interface DrawAgentOptions {
-  color?: AgentColorName;
+  color?: AgentColorName | SkyPair;
   eyes?: EyeStyle;
   pose?: Pose;
   cells?: number;
@@ -124,10 +124,19 @@ export function ditherCells(px: number): number;
 export function inBody(u: number, v: number): boolean;
 export function bodyPath(x?: number, y?: number, s?: number): string;
 export function toneAt(x: number, y: number, n: number, turn?: [number, number]): number;
+export function blockToneAt(x: number, y: number, nx: number, ny: number): number;
 export function bodySvg(color: AgentColorName | string | SkyPair | undefined, n: number, deep?: boolean): string;
 export function eyeShapes(style?: EyeStyle | string, pose?: Pose): EyeShape[];
 export function drawEyes(ctx: Ctx2D, x: number, y: number, s: number, shapes: EyeShape[], color?: string): void;
 export function drawAgent(ctx: Ctx2D, x: number, y: number, s: number, opts?: DrawAgentOptions): void;
+export function drawBlock(
+  ctx: Ctx2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  opts?: { color?: AgentColorName | string; eyes?: EyeStyle | string; corners?: number[] },
+): void;
 export function spriteGrid(n?: number, style?: EyeStyle | string): string[];
 
 export type AccessoryName =

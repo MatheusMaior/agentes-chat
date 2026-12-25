@@ -3,10 +3,12 @@ import {
   parseAside,
   parseWho,
   WHO_INSTRUCTIONS,
+  WHO_LIST_SYSTEM,
   WHO_SYSTEM,
   WHO_TIMEOUT_MS,
   type WhoInput,
   whoAnswer,
+  whoByRule,
   whoPrompt,
   whoQuestion,
 } from "../src/calls/who";
@@ -81,9 +83,42 @@ test("the reply is read from its first {...}: known agents only, in order, once 
   const { keys } = whoPrompt(input);
   expect(parseWho('{"answer": ["a2", "a1"]}', keys)).toEqual(["id-bruno", "id-ada"]);
   expect(parseWho('Sure. {"answer": ["a1", "a1", "a9", 3]} and {"answer": ["a2"]}', keys)).toEqual(["id-ada"]);
+  expect(parseWho('For [Ada]: {"answer": ["a1"]}', keys)).toEqual(["id-ada"]);
   expect(parseWho('{"answer": []}', keys)).toEqual([]);
   for (const bad of ["", "Ada should answer", '{"answer": "a1"}', '{"answer": [a1]}', '{"who": ["a1"]}'])
     expect(parseWho(bad, keys)).toEqual([]);
+});
+
+test("a bare list reads the same: known agents only, in order; aside; a stray word around it; anything else is nobody", () => {
+  const { keys } = whoPrompt(input);
+  expect(parseWho('["a2", "a1", "a9"]', keys)).toEqual(["id-bruno", "id-ada"]);
+  expect(parseWho('Sure: ["a1"] as it names her', keys)).toEqual(["id-ada"]);
+  for (const none of ["[]", "a1", "[a1]", '["Ada"]', '["aside"]']) expect(parseWho(none, keys)).toEqual([]);
+  expect(parseAside('["aside"]')).toBe(true);
+  for (const no of ["[]", '["a1"]', "aside"]) expect(parseAside(no)).toBe(false);
+});
+
+test("an agent's own AI reads the same rules and examples, and answers with the list alone", () => {
+  expect(WHO_LIST_SYSTEM).not.toContain('"answer"');
+  expect(WHO_LIST_SYSTEM).toContain('"ada pergunta pro max quanto custou o servidor novo" → ["a1","a2"]');
+  expect(WHO_LIST_SYSTEM).toContain('"agentes esta parte la resolvemos nosotros" → ["aside"]');
+  expect(WHO_LIST_SYSTEM).toContain("Being called by role counts as being named");
+  expect(WHO_LIST_SYSTEM.split("\n")).toHaveLength(WHO_SYSTEM.split("\n").length);
+});
+
+test("with no model to ask: who the line names, else who spoke last, else the only agent, else nobody", () => {
+  const by = (turn: string, more: Partial<WhoInput> = {}) => whoByRule({ ...input, turn, recent: [], ...more }).answer;
+  const spoke = [
+    { from: "Bruno", text: "Subi." },
+    { from: "Ada", text: "Anotei." },
+    { from: "Maya Demo", text: "boa" },
+  ];
+  expect(by("e o bruno, a ada já viu?", { recent: spoke })).toEqual(["id-bruno"]);
+  expect(by("hada cadê a nota", { possiblySaid: "Ada" })).toEqual(["id-ada"]);
+  expect(by("adaptamos tudo")).toEqual([]);
+  expect(by("e quanto deu", { recent: spoke })).toEqual(["id-ada"]);
+  expect(by("e quanto deu", { agents: [bruno] })).toEqual(["id-bruno"]);
+  expect(by("e quanto deu")).toEqual([]);
 });
 
 test("the rules every decider reads, with examples in three languages", () => {

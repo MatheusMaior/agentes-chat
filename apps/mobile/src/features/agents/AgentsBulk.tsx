@@ -16,7 +16,7 @@ import {
   splitByRight,
 } from "@agenteschat/client/lib/agents-bulk";
 import { managesAgent } from "@agenteschat/client/lib/audience";
-import { createContext, useContext } from "react";
+import { createContext, useCallback, useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { Button, RoleMark, Text, useToast } from "@/ui";
@@ -39,11 +39,17 @@ import { useBulkToast } from "./bulk-toast";
 /** The owner pick's "nobody" (the admins answer). */
 const NOBODY = "none";
 
-/** Who may be picked: who manages the agent or answers for it (its AI is theirs to change). */
+/**
+ * Who may be picked: who manages the agent or answers for it (its AI is theirs to change). One function while who I am
+ * and my roles stay: the rows are told who may be picked, and a new answer each time drew every one of them again.
+ */
 export function usePickable() {
   const meId = useMeId();
   const roleIds = useMyRoleIds();
-  return (a: Agent) => managesAgent(a) || (meId !== null && ownsAgentAs(a, meId, roleIds));
+  return useCallback(
+    (a: Agent) => managesAgent(a) || (meId !== null && ownsAgentAs(a, meId, roleIds)),
+    [meId, roleIds],
+  );
 }
 
 interface Picking {

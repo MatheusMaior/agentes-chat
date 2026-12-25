@@ -55,33 +55,16 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
   margin-left: auto;
   color: var(--ink-muted);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.aa-room__bar {
-  width: 28px;
-  height: 4px;
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
-  overflow: hidden;
-}
-.aa-room__bar > i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--ink-muted);
-}
 .aa-room[data-level="almost"] {
   color: var(--warn);
 }
-.aa-room[data-level="almost"] .aa-room__bar > i {
-  background: var(--warn);
-}
-.aa-room[data-level="limited"] {
+.aa-room:is([data-level="critical"], [data-level="limited"]) {
   color: var(--danger);
 }
 /* The open list: each account on two lines (the name over its plan and whose it is), its room and the check at the end. */
@@ -181,9 +164,6 @@
     text-align: end;
     white-space: normal;
   }
-  .aa-row__end .aa-room__bar {
-    display: none;
-  }
   .aa-pair {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -237,7 +217,8 @@
 .who-list .scope-row[data-off] {
   cursor: default;
 }
-.who-list .scope-row[data-off] > :not(:first-child) {
+/* The face alone steps back: the name and why it can't change still read. */
+.who-list .scope-row[data-off]:not(.who-list__all) > :nth-child(2) {
   opacity: 0.6;
 }
 .who-list__all {

@@ -3,13 +3,6 @@
  * the reply's tools (the card face, its hairline and cut corner), flat icons. Every row wraps whole, the icon on its
  * first line, never cut with "…". Undone rows are struck through and dimmed.
  */
-/* The width of every card in a message (its tools, a request), never past the column. */
-.ag-rc,
-.ag-rcg {
-  width: 100%;
-  max-width: var(--msg-card-w);
-  box-sizing: border-box;
-}
 /* A card's gap from the words above it, as every card in a message has (the kit's `--msg-card-gap`). */
 .ac-msg.ac-msg .ac-msg__body > :is(.ac-msg__text, .ac-msg-media) ~ .ag-rcs {
   margin-top: var(--msg-card-gap);
@@ -24,16 +17,12 @@
   flex-direction: column;
   gap: 6px;
 }
-/* One bubble for all the changes, keeping the same room by the clock as the agent's words. */
-[data-look="bubbles"] .ag-rcs--changes {
-  max-width: var(--bubble-w);
-}
 /* The same room on both sides (its icon's glyph and its action's words 12px in) and the kit's gap after the icon. */
 .ag-rc {
   display: flex;
   align-items: flex-start;
   gap: var(--icon-gap);
-  padding: 7px 12px;
+  padding: 8px 12px;
   font-size: var(--text-md);
   color: var(--muted);
 }
@@ -242,33 +231,6 @@ html:not([data-pointer]) .ag-rc__btn:focus-visible {
   align-items: center;
 }
 
-/*
- * A report about the app the agent offered (ADR 0160 §12): a receipt's row with two actions at its end, on the middle
- * of its two lines of words; where they don't fit beside the words they go under them (`.ac-actline`). Opened, the
- * report comes down inside the row, under a hairline. One surface: nothing inside has a background of its own.
- */
-/* The cards' width from the start, as a request's: the report opening inside never widens it under the pointer. */
-.ag-rc.ag-fb {
-  width: auto;
-  max-width: var(--msg-card-w);
-  flex-wrap: wrap;
-}
-.ag-fb .ag-fb__acts {
-  display: inline-flex;
-  align-items: center;
-  gap: 16px;
-  align-self: center;
-}
-.ag-fb__send {
-  color: var(--ink);
-  font-weight: 650;
-}
-.ag-fb__no {
-  color: var(--muted);
-}
-.ag-fb__no:hover:not(:disabled) {
-  color: var(--ink);
-}
 /* "See the report", closing the second line, and "Ask before sending" under an opened report: quiet words. */
 .ag-fb__more {
   padding: 0;
@@ -288,12 +250,6 @@ html:not([data-pointer]) .ag-fb__more:focus-visible {
   outline: none;
   border-radius: 4px;
   box-shadow: var(--focus-ring);
-}
-.ag-fb__open {
-  flex: 1 0 100%;
-  margin: 4px -12px 0;
-  padding: 10px 12px 5px;
-  border-top: 1px solid var(--line);
 }
 /* The report is the agent's words, as the email carries them: its lines kept, a long word wrapped. */
 .ag-fb__text {

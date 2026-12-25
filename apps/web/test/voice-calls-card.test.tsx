@@ -38,7 +38,7 @@ test("the speaking pace saves at once, and the samples play at it", async () => 
   globalThis.Audio = FakeAudio as unknown as typeof Audio;
   const state = seedState();
   state.voiceCalls = fakeVoiceCalls();
-  await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings`, { api: createFakeApi(state) });
+  await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings&sec=calls`, { api: createFakeApi(state) });
   await settle(8);
   const pace = () => screen().getByRole("radiogroup", { name: "Ritmo da fala" });
   const choices = within(pace()).getAllByRole("radio");

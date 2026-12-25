@@ -18,11 +18,13 @@ export function AskAgentButton({
   draft,
   label,
   variant,
+  size,
 }: {
   agent?: Pick<Agent, "id" | "name" | "canTalk" | "builtin">;
   draft?: string;
   label?: string;
   variant?: ButtonProps["variant"];
+  size?: ButtonProps["size"];
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -33,6 +35,7 @@ export function AskAgentButton({
   return (
     <Button
       variant={variant}
+      size={size}
       icon="message"
       onClick={() => {
         if (draft) setDraftFor(`agent:${who.id}`, draft);

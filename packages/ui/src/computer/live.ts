@@ -6,6 +6,7 @@
  */
 
 import { onSight, outOfSight } from "../sight";
+import { motionHeld, onMotionHeld } from "../sky/engine";
 import { onThemeChange } from "../theme";
 import { COMPUTER_ART, type ComputerState, drawComputer, type PortraitKind } from "./portrait.js";
 
@@ -23,7 +24,7 @@ let themeWatched = false;
 let sightWatched = false;
 
 const reduced = () =>
-  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches === true;
+  motionHeld() || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches === true);
 const now = () => (typeof performance === "object" ? performance.now() : Date.now()) / 1000;
 const isDark = (el: Element) => el.closest("[data-theme]")?.getAttribute("data-theme") === "dark";
 
@@ -102,6 +103,10 @@ export function addLiveComputer(c: LiveComputer): () => void {
     themeWatched = true;
     onThemeChange(() => {
       for (const one of computers) drawLiveComputer(one);
+    });
+    onMotionHeld(() => {
+      if (reduced()) for (const one of computers) drawLiveComputer(one);
+      else schedule();
     });
   }
   drawLiveComputer(c);

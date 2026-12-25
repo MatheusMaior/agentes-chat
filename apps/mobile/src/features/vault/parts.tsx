@@ -2,7 +2,17 @@ import { useRoles, type VaultAccess, type VaultScope } from "@agenteschat/client
 import { type Ref, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput, type TextInputInstance, type TextInputProps, View } from "react-native";
-import { fieldText, GROUPED_ROW, GroupedField, GroupedHeader, GroupedList, GroupedRow, rowFace, Text } from "@/ui";
+import {
+  fieldText,
+  GROUPED_ROW,
+  GroupedField,
+  GroupedHeader,
+  GroupedList,
+  GroupedRow,
+  rowFace,
+  SecretInput,
+  Text,
+} from "@/ui";
 import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useOrgId } from "../shared/hooks";
 import { MONO } from "../shared/parts";
@@ -45,6 +55,7 @@ export function InputField({
   editable = true,
   mono = false,
   hint,
+  lines = false,
   ref,
   ...input
 }: {
@@ -56,6 +67,8 @@ export function InputField({
   mono?: boolean;
   /** What the field is for, behind an ⓘ beside its label. */
   hint?: { name: string; text: string };
+  /** With `secureTextEntry`: a value that may hold several lines (`SecretInput`). */
+  lines?: boolean;
   ref?: Ref<TextInputInstance | null>;
 } & Pick<
   TextInputProps,
@@ -76,7 +89,18 @@ export function InputField({
   const font = mono ? styles.mono : fieldText("callout");
   return (
     <GroupedField label={label} {...(hint ? { hint } : {})}>
-      {editable ? (
+      {editable && input.secureTextEntry ? (
+        <SecretInput
+          ref={ref}
+          value={value}
+          onChangeText={onChange}
+          lines={lines}
+          placeholderTextColor={c.faint}
+          accessibilityLabel={label}
+          style={[font, styles.input, { color: c.ink }]}
+          {...input}
+        />
+      ) : editable ? (
         <TextInput
           ref={ref}
           value={value}

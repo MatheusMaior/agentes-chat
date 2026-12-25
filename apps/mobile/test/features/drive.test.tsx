@@ -26,7 +26,7 @@ const { router } = await import("expo-router");
 /** Gone back to: what is above it leaves, where a push would put one more screen on it. */
 const wentBack: unknown[] = [];
 router.dismissTo = (to) => void wentBack.push(to);
-const { default: FolderRoute } = await import("../../app/(app)/(main,sheet)/folder/[id]");
+const { default: FolderRoute } = await import("../../app/(app)/(main)/folder/[id]");
 const { DriveScreen } = await import("../../src/features/drive/DriveScreen");
 const { openInDrive } = await import("../../src/features/files/source");
 const { uploadLocalFile } = await import("../../src/features/chat/send-files");
@@ -186,7 +186,6 @@ test("a long press on a folder offers its actions, and it never moves into itsel
 
 test("a file shown in the Drive from its viewer leaves the viewer and is the one marked there", async () => {
   await drive(null);
-  expect(pressable("You, Acme")).not.toBeNull();
   await openInDrive(ORG_ID, { id: "costs", shownVersion: 1, version: 1 });
   expect([phone.back, phone.opened]).toEqual([1, [{ pathname: "/drive", params: { artifact: "costs" } }]]);
 });

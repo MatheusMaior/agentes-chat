@@ -424,19 +424,17 @@ export const tellSurfaceConnected = (
 
 /**
  * What changed in an outside meeting, for who sent Lodi there from the surface: it shows no card, so the right hand says
- * it there. Nothing while their conversation is in the app. `outside`: the line quotes someone in the meeting.
+ * it there. Nothing while their conversation is in the app.
  */
 export async function tellSurfaceMeeting(
   deps: { db: Database; pubsub?: PubSub },
   at: { orgId: string; channelId: string; userId: string },
   line: (locale: AppLocale) => string,
-  outside = false,
 ): Promise<void> {
   const on = surfaceOn() ? await surfaceConversationNow(deps.db, at.orgId, at.channelId) : null;
   if (on?.userId !== at.userId) return;
   const said = line(await personLocale(deps.db, on.userId));
-  const meta = outside ? { readOutside: true } : undefined;
-  await tellOnActiveLink(deps, at.orgId, { id: on.linkId, userId: on.userId }, "surfaceMeeting", { line: said }, meta);
+  await tellOnActiveLink(deps, at.orgId, { id: on.linkId, userId: on.userId }, "surfaceMeeting", { line: said });
 }
 
 /** A line of the right hand on the surface, while the link it is for is still active. */
@@ -446,14 +444,13 @@ async function tellOnActiveLink(
   link: { id: string; userId: string },
   bodyCode: string,
   bodyParams: Record<string, string>,
-  meta?: Record<string, unknown>,
 ): Promise<void> {
   const [active] = await deps.db
     .select({ id: surfaceLinks.id })
     .from(surfaceLinks)
     .where(and(eq(surfaceLinks.id, link.id), eq(surfaceLinks.userId, link.userId), eq(surfaceLinks.status, "active")));
   if (!active || !surfaceOn()) return;
-  await tellOnSurface(deps, orgId, link, { bodyCode, bodyParams, ...(meta ? { meta } : {}), push: false });
+  await tellOnSurface(deps, orgId, link, { bodyCode, bodyParams, push: false });
 }
 
 /** A line of the right hand on the surface that answers no message (`insertReply` with no `inReplyTo`). */

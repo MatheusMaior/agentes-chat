@@ -1,7 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { centredRoom, materialBarTitleRoom, materialPanePill, pillRoom } from "../src/features/chat/pill-room";
+import {
+  backGrows,
+  centredRoom,
+  materialBarTitleRoom,
+  materialPanePill,
+  NAME_MARK_ROOM,
+  PILL,
+  PILL_INSET,
+  pillChrome,
+  pillRoom,
+} from "../src/features/chat/pill-room";
 import { wordCut } from "../src/ui/word-cut";
 
 test("iOS 26: the pill stops before the right buttons' glass group, as measured on a 430-point iPhone", () => {
@@ -19,6 +29,18 @@ test("iOS 26: the pill stops before the right buttons' glass group, as measured 
 test("iOS before 26: 44-point buttons side by side, the counted views as wide as they measure", () => {
   expect(pillRoom(400, 1, 0, false)).toBe(204);
   expect(pillRoom(400, 1, 60, false)).toBe(144);
+});
+
+test("the pill: a bar button's height, its face 8 from three edges, the name 8 after it and 16 from the end", () => {
+  expect(PILL.height).toBe(44);
+  expect(PILL_INSET * 2 + PILL.lead).toBe(PILL.height);
+  expect(pillChrome({ lead: true, mark: false })).toBe(8 + 28 + 8 + 16);
+  // A private channel's lock sits right after the name, inside the same ends.
+  expect(pillChrome({ lead: true, mark: true })).toBe(8 + 28 + 8 + 16 + NAME_MARK_ROOM);
+  // With no face the words keep the same room at both ends.
+  expect(pillChrome({ lead: false, mark: false })).toBe(32);
+  // A name of two letters is still a finger's target.
+  expect(PILL.min).toBeGreaterThanOrEqual(44);
 });
 
 describe("the room UIKit centres a title in: the wider side mirrored, 2 points of air on each side", () => {
@@ -47,6 +69,18 @@ describe("the room UIKit centres a title in: the wider side mirrored, 2 points o
   test("iOS before 26 keeps its own numbers under the same rule: 16 from the edge, 44 a button, 16 to the title", () => {
     expect(centredRoom(390, 1, 1, false)).toBe(234);
     expect(centredRoom(390, 1, 2, false)).toBe(146);
+  });
+
+  test("a count beside the back arrow takes its room from both sides, so the pill stays in the middle", () => {
+    expect([null, "3", "12", "99+"].map(backGrows)).toEqual([0, 18, 28, 38]);
+    for (const count of ["3", "12", "99+"]) {
+      expect(centredRoom(402, 1, 1, true, backGrows(count))).toBe(centredRoom(402, 1, 1) - 2 * backGrows(count));
+      // A name of a dozen letters still fits whole beside its face on a 390-point phone.
+      const words = centredRoom(390, 1, 1, true, backGrows(count)) - pillChrome({ lead: true, mark: false });
+      expect(words).toBeGreaterThan(78);
+    }
+    // The wider side counts, whichever it is.
+    expect(centredRoom(402, 1, 2, true, backGrows("3"))).toBe(centredRoom(402, 1, 2));
   });
 });
 

@@ -894,6 +894,10 @@ export function memoryRoutes(deps: AppDeps) {
         body: body(
           z.object({
             text: z.string().min(1).max(8000).optional(),
+            title: z.string().trim().max(300).optional().openapi({
+              description:
+                "The line shown above the text; empty clears it. A new `text` sent without it clears it too.",
+            }),
             pinned: z.boolean().optional(),
             archived: z.boolean().optional(),
             confirmed: z.literal(true).optional(),
@@ -907,6 +911,7 @@ export function memoryRoutes(deps: AppDeps) {
       const input = c.req.valid("json");
       const row = await editContextItem(db, c.get("user").id, orgId, memoryId, {
         content: input.text,
+        title: input.title,
         pinned: input.pinned,
         archived: input.archived,
         confirmed: input.confirmed,

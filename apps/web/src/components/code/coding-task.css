@@ -1,36 +1,107 @@
-.coding-entry {
-  /* The app tile has its own size, independent of the surrounding message's avatar. */
-  --name-face: var(--space-6);
-  max-width: min(100%, var(--msg-card-w));
+/* A coding session in the conversation: one card, live. */
+.coding-card {
+  box-sizing: border-box;
+  width: min(100%, var(--msgcard-w));
+  margin-top: var(--space-1);
+  padding: var(--space-4);
+  border-radius: var(--msg-card-r);
+  background: var(--raised);
+  box-shadow: var(--card-shadow);
+  color: var(--ink);
+  font-size: var(--text-md);
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
-
-.thread-line.coding-thread-line {
-  gap: var(--space-1);
+.coding-card p {
+  margin: 0;
+}
+/* Inside another surface (a session's hover card), which is the card. */
+.coding-card[data-bare] {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.coding-card__head {
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+  width: 100%;
   text-align: start;
   white-space: normal;
-  overflow-wrap: anywhere;
-  color: var(--ink2);
-  font-weight: 550;
+  cursor: pointer;
+  border-radius: var(--radius-item);
 }
-/* The pressed and hover backgrounds start at the bubble's edge. Keep the app mark
-   aligned with the words inside the bubble, including when the label wraps. */
-[data-look="bubbles"] .coding-thread-line {
-  margin-inline-start: 0;
-  padding-inline: var(--bubble-x);
+.coding-card__title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  line-height: 22px;
+}
+.coding-card__title > b {
+  min-width: 0;
+  font-size: var(--text-base);
+  font-weight: 650;
+}
+.coding-card__title > svg {
+  flex: none;
+  /* On the first line's capitals, however many lines the title takes. */
+  translate: 0 calc(11px - var(--cap-mid) - 50%);
+  transition: translate var(--dur-fast);
+}
+.coding-card__head:hover .coding-card__title > svg {
+  color: var(--ink);
+  translate: 2px calc(11px - var(--cap-mid) - 50%);
+}
+.coding-card:not(:has(.session-trace)) .coding-card__head {
+  margin-bottom: var(--space-3);
+}
+.coding-card__now {
+  min-height: 20px;
+  overflow: hidden;
+}
+.coding-card__now > span {
+  display: block;
+}
+.coding-card__words {
+  line-height: 22px;
+}
+.coding-card__words[data-quiet] {
+  color: var(--muted);
+}
+.coding-card__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-2);
+}
+.coding-card__facts:empty {
+  display: none;
+}
+/* Stop's plate is taller than the facts beside it: its air is the card's own. */
+.coding-card__facts[data-live] {
   min-height: var(--control-h-sm);
-  border-radius: var(--control-r-sm);
+  margin-top: var(--space-1);
+  margin-bottom: calc(-1 * var(--space-2));
 }
-.coding-thread-line > :first-child {
-  margin-inline-end: var(--space-1);
+.coding-card__stop {
+  margin-inline: auto calc(-1 * var(--space-2));
 }
-.coding-entry__link[data-tone="attention"] {
-  color: var(--attention);
+.coding-card__acts {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
 }
-.coding-entry__link[data-tone="danger"] {
+.coding-card__acts[data-pair] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+}
+.coding-card .coding-card__error {
+  margin-top: var(--space-2);
   color: var(--danger);
+  font-size: var(--text-sm);
 }
-.coding-thread-line svg,
 .coding-forwarded svg {
   flex: none;
 }
@@ -42,4 +113,17 @@
   font-size: var(--text-sm);
   line-height: 1.4;
   color: var(--muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .coding-card__now > span,
+  .coding-card__words,
+  .coding-card__acts {
+    animation: coding-up 240ms var(--out) both;
+  }
+}
+@keyframes coding-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }

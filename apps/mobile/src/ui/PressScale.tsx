@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
-import { Platform, Pressable, type PressableProps, type StyleProp, StyleSheet, type ViewStyle } from "react-native";
+import { Platform, type PressableProps, type StyleProp, StyleSheet, type ViewStyle } from "react-native";
 import Animated, { type AnimatedStyle, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { haptics } from "./haptics";
+import { heldTouch } from "./held-touch";
+import { Pressable } from "./Pressable";
 import { rippleOf } from "./ripple";
 import { motion, useTheme } from "./theme";
 
@@ -18,6 +20,8 @@ export interface PressScaleProps extends Omit<PressableProps, "style" | "childre
    * a menu.
    */
   haptic?: boolean;
+  /** Only a tap presses it, wherever it stands (`Pressable`): what a flick must never press, such as a decision. */
+  tapOnly?: boolean;
   /**
    * The press area fills the view (default true: a sized circle or tile centers its content). Off for
    * content-sized controls: a growing press area takes whatever height Yoga offers when it measures a row
@@ -144,6 +148,7 @@ function PressTarget({
           ? {
               onLongPress: (e: Parameters<NonNullable<PressableProps["onLongPress"]>>[0]) => {
                 haptics.medium();
+                heldTouch.set(true);
                 onLongPress(e);
               },
             }

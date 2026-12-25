@@ -27,37 +27,6 @@ export function followAppActive(listener: (active: boolean) => void, inactiveGra
 }
 
 /**
- * Runs `connection` while the app is in front, through a glance away (`INACTIVE_GRACE_MS`): stopped in the background,
- * where the system would suspend it, started again once `beforeStart` is done (a fresh cookie) when the app comes back,
- * and checked (`checkAlive`) after a glance away. Returns the stop.
- */
-export function keepWhileActive(
-  connection: { start(): void; stop(): void; checkAlive(): void },
-  beforeStart: () => Promise<unknown>,
-): () => void {
-  let active = AppState.currentState === "active";
-  let gone = false;
-  const start = () =>
-    void beforeStart().then(() => {
-      if (active && !gone) connection.start();
-    });
-  const off = followAppActive((now) => {
-    if (now === active) {
-      if (now) connection.checkAlive();
-      return;
-    }
-    active = now;
-    if (now) start();
-    else connection.stop();
-  }, INACTIVE_GRACE_MS);
-  if (active) start();
-  return () => {
-    gone = true;
-    off();
-  };
-}
-
-/**
  * Whether the app is in front: a stream the person can't see is let go. `inactiveGraceMs` (`INACTIVE_GRACE_MS`) for
  * what a glance away shouldn't stop; without it `inactive` is out at once (marking read, timers the person watches).
  */

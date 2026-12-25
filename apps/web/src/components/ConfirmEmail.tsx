@@ -1,11 +1,12 @@
 import { meQuery } from "@agenteschat/client";
 import { webmailOf } from "@agenteschat/client/lib/text";
-import { Button, Icon } from "@agenteschat/ui";
+import { Button, CloseButton, Icon } from "@agenteschat/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useAuth } from "@/auth/context";
+import { useNoticeClosed } from "@/components/NoticeStack";
 import { useOrg } from "@/components/org-context";
 import { ClosedScreen, SignOutButton } from "@/components/Standing";
 import { useSignOut } from "@/hooks/useSignOut";
@@ -104,7 +105,8 @@ export function ConfirmEmailBanner() {
   const { me } = useOrg();
   const resend = useResend(me.user.email);
   const [, setAccount] = useOpenParam("account");
-  if (me.user.emailConfirmation !== "reminder") return null;
+  const notice = useNoticeClosed(`email.${me.user.email}`);
+  if (me.user.emailConfirmation !== "reminder" || notice.closed) return null;
   return (
     <section className="outages" aria-label={t("auth.confirm.banner")}>
       <div className="outage hold-banner" role="status">
@@ -131,6 +133,7 @@ export function ConfirmEmailBanner() {
             {t("auth.sendNewLink")}
           </Button>
         </span>
+        <CloseButton label={t("common.close")} className="outage__close" onClick={notice.close} />
       </div>
     </section>
   );

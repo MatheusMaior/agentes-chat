@@ -137,6 +137,28 @@ export const ROUTER_CASES: RouterCase[] = [
     answers: ["theo"],
   },
   {
+    id: "en-go-ahead",
+    lang: "en",
+    kind: "follow-up",
+    before: [
+      { from: "Ana", text: "theo, write the note for the client" },
+      { from: "@theo", text: "The note is ready in the Drive. I can send it to the client now." },
+    ],
+    message: "ok",
+    answers: ["theo"],
+  },
+  {
+    id: "en-ok-after-done",
+    lang: "en",
+    kind: "follow-up",
+    before: [
+      { from: "Ana", text: "theo, send the note to the client" },
+      { from: "@theo", text: "Done, the note was sent to the client." },
+    ],
+    message: "ok, thanks",
+    answers: [],
+  },
+  {
     id: "pt-asks-tell",
     lang: "pt",
     kind: "asks",

@@ -37,7 +37,6 @@ import {
   isRunToolToken,
   OWN_USAGE_ID,
   PERMISSION_PROMPT_TOOL,
-  PERMISSION_WAIT_MS,
   PROGRESS_LIMITS,
   type ProviderFailureCause,
   type ToolNotice,
@@ -110,6 +109,7 @@ import {
 } from "./local-mcp";
 import {
   CHAT_DENIED_TOOLS,
+  CLAUDE_TOOL_TIMEOUT_ENV,
   chatToolsBreach,
   claudeMcpConfig,
   claudePermissionSettings,
@@ -3658,7 +3658,7 @@ export class BrainManager {
       bridged = { frame, to: delegated };
       // The worker has it before the CLI's relay can dial.
       await delegated.bridge(frame);
-      env.MCP_TOOL_TIMEOUT = String(PERMISSION_WAIT_MS + 5 * 60_000);
+      Object.assign(env, CLAUDE_TOOL_TIMEOUT_ENV);
     } else if (this.opts.mcp) {
       const token = newMcpToken();
       const { command: runner, socketPath } = this.opts.mcp;
@@ -3669,7 +3669,7 @@ export class BrainManager {
         socketPath,
         token,
         cwd,
-        folders: [...new Set([cwd, ctx.folder])],
+        folders: [...new Set([cwd, ctx.folder, ...(ctx.grants ?? [])])],
         // Our tools behind Claude Code's ToolSearch, but those it reaches for on its own (`ALWAYS_LOADED`).
         alwaysLoad: false,
         // A plan turn's prompts are answered on the computer (reads only), never asked of anyone. A locked turn's
@@ -3708,8 +3708,8 @@ export class BrainManager {
         ...(ctx.secrets?.redact ? { redact: ctx.secrets.redact } : {}),
         ...(local?.spawns.size ? { local: local.spawns } : {}),
       });
-      // A permission prompt waits for a person (up to PERMISSION_WAIT_MS): our tool call may take that long.
-      env.MCP_TOOL_TIMEOUT = String(PERMISSION_WAIT_MS + 5 * 60_000);
+      // A permission prompt waits for a person (PERMISSION_WAIT_MS), a command for its own end (up to an hour).
+      Object.assign(env, CLAUDE_TOOL_TIMEOUT_ENV);
     }
     const settingsFile = path.join(dir, "settings.json");
     const settings = delegated

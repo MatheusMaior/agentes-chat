@@ -15,12 +15,14 @@ export interface RecurrenceRule {
   freq: RecurrenceFreq;
   /** Every N units (days, weeks, months, years, hours). */
   interval: number;
-  /** Weekly: which days; daily: only these days (business days); monthly: with `bySetPos`. */
+  /** Weekly: which days; daily: only these days (business days); monthly, or yearly with `byMonth`: with `bySetPos`. */
   byWeekday?: Weekday[];
-  /** Monthly: day numbers (`-1` = the last day). */
+  /** Monthly, or yearly with `byMonth`: day numbers (`-1` = the last day). */
   byMonthDay?: number[];
-  /** Monthly with `byWeekday`: the 2nd (2) or the last (-1) of those days in the month. */
-  bySetPos?: number;
+  /** Yearly: its months (1 to 12), where it isn't just its start's one day. */
+  byMonth?: number[];
+  /** With `byWeekday`, monthly or yearly: the 2nd (2) or the last (-1) of those days in the month; or several. */
+  bySetPos?: number | number[];
   /** "HH:MM", local to `timezone`; hourly uses the first as the start. */
   times: string[];
   /** IANA zone. */
@@ -78,6 +80,22 @@ export function zonedInstant(ymd: string, hm: string, timeZone: string): Date {
   return new Date(guess - zoneOffset(timeZone, first));
 }
 
+/** Whether `d` is a day its month's rule picks, as the server does (`monthDays`): with no days named, only `startDay`. */
+function inMonth(rule: Pick<RecurrenceRule, "byWeekday" | "byMonthDay" | "bySetPos">, d: Date, startDay: number) {
+  const last = lastDayOfMonth(d);
+  const n = d.getUTCDate();
+  const inDays = (days: number[]) => days.some((x) => (x < 0 ? last + 1 + x : x) === n);
+  const { byWeekday, byMonthDay } = rule;
+  if (!byWeekday?.length) return inDays(byMonthDay?.length ? byMonthDay : [startDay]);
+  if (byMonthDay?.length && !inDays(byMonthDay)) return false;
+  const positions = [rule.bySetPos ?? []].flat();
+  if (!positions.length) return byWeekday.includes(weekdayOf(d));
+  const candidates = Array.from({ length: last }, (_, i) => i + 1).filter((x) =>
+    byWeekday.includes(weekdayOf(plusDays(d, x - n))),
+  );
+  return positions.some((p) => candidates.at(p > 0 ? p - 1 : p) === n);
+}
+
 /** Whether `d` (a day) is one of the rule's days, ignoring times, `until` and `count`. */
 function matches(rule: RecurrenceRule, d: Date, start: Date): boolean {
   const every = Math.max(1, rule.interval || 1);
@@ -96,27 +114,17 @@ function matches(rule: RecurrenceRule, d: Date, start: Date): boolean {
     }
     case "monthly": {
       const months = (d.getUTCFullYear() - start.getUTCFullYear()) * 12 + d.getUTCMonth() - start.getUTCMonth();
-      if (months % every !== 0) return false;
-      if (rule.byWeekday?.length && rule.bySetPos) {
-        const last = lastDayOfMonth(d);
-        const candidates: number[] = [];
-        for (let n = 1; n <= last; n++) {
-          const c = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), n));
-          if (rule.byWeekday.includes(weekdayOf(c))) candidates.push(n);
-        }
-        const pick = rule.bySetPos > 0 ? candidates[rule.bySetPos - 1] : candidates[candidates.length + rule.bySetPos];
-        return pick === d.getUTCDate();
-      }
-      const days = rule.byMonthDay?.length ? rule.byMonthDay : [start.getUTCDate()];
-      const last = lastDayOfMonth(d);
-      return days.some((n) => (n < 0 ? last + 1 + n : n) === d.getUTCDate());
+      return months % every === 0 && inMonth(rule, d, start.getUTCDate());
     }
-    case "yearly":
+    case "yearly": {
+      const months = rule.byMonth?.length ? rule.byMonth : [start.getUTCMonth() + 1];
       return (
         (d.getUTCFullYear() - start.getUTCFullYear()) % every === 0 &&
-        d.getUTCMonth() === start.getUTCMonth() &&
-        d.getUTCDate() === Math.min(start.getUTCDate(), lastDayOfMonth(d))
+        months.includes(d.getUTCMonth() + 1) &&
+        // With no months named it is its start's day, whatever else it carries.
+        inMonth(rule.byMonth?.length ? rule : {}, d, start.getUTCDate())
       );
+    }
   }
 }
 

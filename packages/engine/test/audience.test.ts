@@ -380,6 +380,16 @@ describe("who can talk to the agent", () => {
     expect(await runsOf(sent.id)).toEqual([]);
   });
 
+  test("with no owner, only its owner is refused; an agent already there keeps it through a save", async () => {
+    await world();
+    const set = (consultable: boolean) =>
+      setAgentAudience(f.db, f.owner.id, f.org.id, f.agent.id, { mode: "owner", userIds: [], consultable });
+    await f.db.update(schema.agents).set({ ownerUserId: null }).where(eq(schema.agents.id, f.agent.id));
+    await expect(set(true)).rejects.toThrow("Only an agent with an owner can answer only its owner");
+    await f.db.update(schema.agents).set({ audienceMode: "owner" }).where(eq(schema.agents.id, f.agent.id));
+    expect(await set(false)).toMatchObject({ audienceMode: "owner", consultable: false });
+  });
+
   test("a DM can't be started by someone not allowed; in an old DM their messages start nothing", async () => {
     const { bia } = await world();
     const dm = await openDm(f.db, bia.id, f.org.id, { agentId: f.agent.id }); // before the change

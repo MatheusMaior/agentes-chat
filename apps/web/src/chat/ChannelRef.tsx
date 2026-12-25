@@ -36,7 +36,9 @@ export function ChannelRef({ name, text, refs }: { name: string; text: string; r
     (body.current?.querySelector<HTMLElement>("button") ?? body.current)?.focus();
   });
   if (!ref || (!ref.known && !lookup.data)) return <>{text}</>;
-  const shown = ref.known?.name ?? lookup.data?.name ?? name;
+  const shown = ref.known?.name ?? lookup.data?.name ?? ref.name;
+  // Words written right after the name ("#마케팅에서"): text after the link.
+  const rest = text.slice(1 + ref.name.length);
   const archived = !ref.known && lookup.data?.archived === true;
   const label = archived ? t("channelRefs.archivedLabel", { name: shown }) : t("channelRefs.label", { name: shown });
   const focus = {
@@ -48,7 +50,7 @@ export function ChannelRef({ name, text, refs }: { name: string; text: string; r
     },
   };
   const className = archived ? "channel-ref channel-ref--archived" : "channel-ref";
-  return (
+  const link = (
     <Popover
       hover={card}
       open={open !== false}
@@ -106,6 +108,14 @@ export function ChannelRef({ name, text, refs }: { name: string; text: string; r
         </div>
       )}
     </Popover>
+  );
+  return rest ? (
+    <>
+      {link}
+      {rest}
+    </>
+  ) : (
+    link
   );
 }
 

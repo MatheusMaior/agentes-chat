@@ -65,7 +65,7 @@ import { BROWSER_WM_CLASS } from "./desktop-look";
 import type { DesktopSessions } from "./desktop-session";
 import { egressProxyChromeArgs } from "./egress-relay";
 import { RunnerError } from "./errors";
-import { processStartedAt } from "./exec";
+import { behindPerson, processStartedAt } from "./exec";
 import {
   type Box,
   HUMAN,
@@ -805,6 +805,9 @@ const OLD_START_PAGE_ID = "mbgkclemiokgppkieijlfaoehgdjlhbl";
  * - Downloads go to `downloads` (the agent's `downloads` folder) without
  *   asking where: the runner attaches to this Chrome, so agent-browser's own
  *   `--download-path` doesn't reach it, and Chrome's default is the home's.
+ * - Chrome's offer to translate a page is off: its bubble would cover part of
+ *   the page for people watching the agent's screen. The setting does it, and
+ *   `--disable-features=Translate` doesn't (Chrome 159).
  * - Its last exit reads as clean, so a Chrome the runner had to stop never
  *   starts with Chrome's "Restore pages?" bubble.
  * - Its languages (`intl.accept_languages`, what sites read to pick theirs)
@@ -823,6 +826,7 @@ export function prepareProfile(profile: string, downloads?: string, lang?: strin
     const ntp = isRecord(prefs.NewTabPage) ? prefs.NewTabPage : {};
     const profilePrefs = isRecord(prefs.profile) ? prefs.profile : {};
     const autofill = isRecord(prefs.autofill) ? prefs.autofill : {};
+    const translate = isRecord(prefs.translate) ? prefs.translate : {};
     const next: Record<string, unknown> = {
       ...prefs,
       browser: { ...browser, custom_chrome_frame: true },
@@ -838,6 +842,7 @@ export function prepareProfile(profile: string, downloads?: string, lang?: strin
         exited_cleanly: true,
       },
       autofill: { ...autofill, profile_enabled: false, credit_card_enabled: false },
+      translate: { ...translate, enabled: false },
     };
     if (lang) {
       const intl = isRecord(prefs.intl) ? prefs.intl : {};
@@ -871,9 +876,14 @@ export function acceptLanguages(lang: string) {
  * Before every start: the tabs Chrome saved go (`--restore-last-session` would open them again beside the page it
  * starts on, more of them at each restart), so the agent's browser starts on one page, or on the tabs the runner kept
  * for a computer that restarted or moved (`reopenedTabs`), never on Chrome's own pile. Its cookies stay.
+ * Chrome 159 also writes them in `Sessions_Encrypted`, and opens them from there when `Sessions` is gone.
  */
-export function forgetTabs(profile: string) {
-  return rm(path.join(profile, "Default", "Sessions"), { recursive: true, force: true }).catch(() => undefined);
+export async function forgetTabs(profile: string) {
+  await Promise.all(
+    ["Sessions", "Sessions_Encrypted"].map((folder) =>
+      rm(path.join(profile, "Default", folder), { recursive: true, force: true }).catch(() => undefined),
+    ),
+  );
 }
 
 /** A process asked to stop, then killed when it is still there half a second later. */
@@ -1017,6 +1027,7 @@ export async function launchChrome(
   }
   await rm(portFile, { force: true });
   const child = start(exe, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: true, ...(env ? { env } : {}) });
+  behindPerson(child);
   let output = "";
   let started = false;
   // Read for as long as Chrome runs, since a full pipe would stall it; only what it says while starting is kept.

@@ -6,14 +6,21 @@ import { prepareOpenings, type RowReads } from "./row-text";
 /**
  * Metro evaluates imports on first use. The app layout already loads ChatHeader and MessageRow after
  * launch, but the code inside them still runs for the first time on tap. Load those leaves one idle
- * turn at a time. No mounted route, requests, read receipts or preview to get in the way of a tap.
+ * turn at a time, then a held message's menu and the search's page, each of which answers a finger. No
+ * mounted route, requests, read receipts or preview to get in the way of a tap.
  */
 export const prepareScreen = idleModules([
   () => require("./screen/pills"),
-  () => require("./screen/HeaderWho"),
   () => require("./sheets"),
   () => require("./MessageText"),
   () => require("./SwipeReply"),
+  () => require("./hold/HoldView"),
+  () => require("../tabs/SearchLayer"),
+  () => require("../search/model"),
+  () => require("../search/SearchBody"),
+  () => require("../search/SearchFilters"),
+  () => require("../search/ConversationRows"),
+  () => require("../search/SearchResults"),
 ]);
 
 type Idle = (run: () => void) => () => void;
@@ -44,9 +51,9 @@ export function betweenGestures(clock: FrameClock, idle: Idle): Idle {
 }
 
 /**
- * On a fresh launch the client's prefetch can finish after the first idle turn. Pick up each recent
- * page once, grouping arrivals on the same turn. Listen only until they arrive or Chats loses focus.
- * Never request a page, mark it read or subscribe the conversation list to its messages.
+ * The latest words of each recent conversation, parsed before a tap opens it: those here already, then a page each time
+ * the client reads it ahead (`useReadAhead`), arrivals of one turn together. Until Chats loses focus. Never request a
+ * page, mark it read or subscribe the conversation list to its messages.
  */
 export function prepareRecent(
   qc: QueryClient,
@@ -56,30 +63,33 @@ export function prepareRecent(
   idle: Idle,
 ) {
   const cache = qc.getQueryCache();
-  const missing = new Set(channelIds.map((id) => hashKey(keys.messages(orgId, id))));
-  const batches: (() => void)[] = [];
+  const ours = new Set(channelIds.map((id) => hashKey(keys.messages(orgId, id))));
+  const came = new Set(ours);
   let queued: (() => void) | undefined;
+  let parsing: (() => void) | undefined;
   const collect = () => {
     queued = undefined;
     const pages: Message[][] = [];
-    for (const hash of missing) {
+    for (const hash of came) {
       const messages = cache.get<Message[]>(hash)?.state.data;
-      if (!messages) continue;
-      missing.delete(hash);
-      if (messages.length) pages.push(messages);
+      if (messages?.length) pages.push(messages);
     }
-    if (!missing.size) off();
-    if (pages.length) batches.push(prepareOpenings(pages, reads, idle));
+    came.clear();
+    if (!pages.length) return;
+    // What the last turn left undone waits for its opening: this one's words are the newer.
+    parsing?.();
+    parsing = prepareOpenings(pages, reads, idle);
   };
   const off = cache.subscribe((event) => {
-    if (event.type === "updated" && event.action.type === "success" && missing.has(event.query.queryHash))
-      queued ??= idle(collect);
+    if (event.type !== "updated" || event.action.type !== "success" || !ours.has(event.query.queryHash)) return;
+    came.add(event.query.queryHash);
+    queued ??= idle(collect);
   });
   queued = idle(collect);
   return () => {
     off();
     queued?.();
-    for (const cancel of batches) cancel();
+    parsing?.();
   };
 }
 

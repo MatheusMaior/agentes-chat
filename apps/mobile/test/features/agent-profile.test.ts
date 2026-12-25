@@ -365,6 +365,7 @@ describe("Perfil: o que pode usar", () => {
       [{ area: "drive" }, "write"],
     ]);
     expect(asks).toBe(true);
+    expect(usesOf(access, "never").asks).toBe(false);
     expect(usesOf(null)).toEqual({ lines: [], asks: false });
     // Each line carries the levels its picker offers: an app with a read tool all three.
     expect(lines[0]?.levels).toEqual(["none", "read", "write"]);
@@ -472,7 +473,7 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
         usage: { agentId: "a1", handle: "lia", costUsd: 0.58, calls: 1, inputTokens: 10, outputTokens: 4 },
       },
     });
-    const wrapped = "conta.equipe.de.pesquisa@\u200bexample.com · Team";
+    const wrapped = "conta.equipe.de.pesquisa@example.com · Team".replace(/[.@]/g, "$&\u200b");
     expect(rows.thinks).toEqual({ label: "Pensa com", labelLines: 0, sub: wrapped, subLines: 0 });
     expect(rows.usage).toMatchObject({ label: "Uso", subLines: 0 });
     expect(rows.usage.sub?.replaceAll("\u00a0", " ")).toBe("semana 67% usado\nUS$ 0,58 de US$ 50,00");
@@ -538,13 +539,13 @@ describe("an agent that doesn't answer me", () => {
       ownerUserId: ownerName ? `u-${ownerName}` : null,
       ownerName,
     });
-    expect(t("reach.mailLossTitle")).toBe("Tirar o acesso à caixa de email?");
+    expect(t("reach.mailLossTitle")).toBe("Tirar o acesso à caixa de e-mail?");
     expect(mailLossText(t, kept, [box("joao", "João"), box("vendas", "João"), box("bia", "Bia")])).toStartWith(
-      "Ada tem acesso à caixa de email de João e Bia. Com mais pessoas falando com ela,",
+      "Ada tem acesso à caixa de e-mail de João e Bia. Com mais pessoas falando com ela,",
     );
     // Its connector left the workspace: the address names it.
     expect(mailLossText(t, { name: "Theo" }, [box("x", null, "suporte@acme.com")])).toStartWith(
-      "Theo tem acesso à caixa de email de suporte@acme.com. Com mais pessoas falando com ele,",
+      "Theo tem acesso à caixa de e-mail de suporte@acme.com. Com mais pessoas falando com ele,",
     );
   });
 
@@ -555,10 +556,10 @@ describe("an agent that doesn't answer me", () => {
     expect(widenQuestion(t, onPlan, "João", [])).toEqual({
       title: "Usar o plano de João?",
       description:
-        "As conversas com Ada vão usar o plano do ChatGPT de João e os limites dele. João vai receber um email avisando.",
+        "As conversas com Ada vão usar o plano do ChatGPT de João e os limites dele. João vai receber um e-mail avisando.",
     });
     expect(widenQuestion(t, onPlan, "João", [box])?.description).toContain(
-      "João vai receber um email avisando. Ada tem acesso à caixa de email de João.",
+      "João vai receber um e-mail avisando. Ada tem acesso à caixa de e-mail de João.",
     );
     const screen = await Bun.file(new URL("../../src/features/chat/ReachLines.tsx", import.meta.url).pathname).text();
     expect(screen.match(/ask\(audience\)/g)).toHaveLength(2);

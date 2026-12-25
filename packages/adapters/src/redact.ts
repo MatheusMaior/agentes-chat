@@ -396,10 +396,13 @@ export function errorLineOf(output: string): string {
 export const saysDiskFull = (said: string) =>
   /\b(?:ENOSPC|EDQUOT)\b|no space left on device|disk quota exceeded/i.test(said);
 
-/** `text` in at most `max` characters: when longer, cut after its last whole word, with "…". */
+/**
+ * `text` in at most `max` characters: when longer, cut after its last whole word, with "…". Where that would drop half
+ * of it (a link, a language written without spaces), cut where it must.
+ */
 export function cutAtWord(text: string, max: number): string {
   if (text.length <= max) return text;
   const head = text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "");
   const space = head.lastIndexOf(" ");
-  return `${(space > 0 ? head.slice(0, space) : head).trimEnd()}…`;
+  return `${(space > head.length / 2 ? head.slice(0, space) : head).trimEnd()}…`;
 }

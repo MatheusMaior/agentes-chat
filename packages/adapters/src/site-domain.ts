@@ -14,5 +14,8 @@ export function siteDomain(host: string): string | null {
   return isIcann || isPrivate ? domain : null;
 }
 
+/** Whether a host is `domain` or a name under it, both in lower case. */
+export const isUnderDomain = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
+
 /** Where this server answers a site's icon (`siteDomain`'s), for everyone alike. */
 export const siteIconPath = (domain: string) => `/api/site-icons/${domain}.webp`;

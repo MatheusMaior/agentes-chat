@@ -151,6 +151,9 @@ export function rangeOf(ids: string[], anchor: string | null, target: string): s
   return ids.slice(Math.min(from, to), Math.max(from, to) + 1);
 }
 
+/** When something deleted then leaves the trash for good: 30 days on. */
+export const purgeAtOf = (deletedAt: string) => new Date(Date.parse(deletedAt) + 30 * 86_400_000).toISOString();
+
 /** Whole days left before the trash purges it (0 once it's due). */
 export const daysLeft = (purgeAt: string, now = new Date()) =>
   Math.max(0, Math.ceil((new Date(purgeAt).getTime() - now.getTime()) / 86_400_000));

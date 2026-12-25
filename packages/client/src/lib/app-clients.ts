@@ -149,25 +149,6 @@ export const copilotCliCommand = (url: string) => `copilot mcp add --transport h
 /** The cards, most used worldwide first within each group; "Outro app" last, on its own. */
 export const APP_CLIENTS: readonly AppClient[] = [
   {
-    id: "chatgpt",
-    name: "ChatGPT",
-    mark: "openai",
-    group: "chat",
-    site: "chatgpt.com",
-    guide: () => ({
-      steps: [
-        step("open", { vars: { place: "chatgpt.com/plugins" }, open: "https://chatgpt.com/plugins" }),
-        step("clickThen", { vars: { button: "+", next: "Add custom MCP server" } }),
-        step("nameDescribe"),
-        step("choosePaste", { vars: { option: "Connection\u00a0›\u00a0Public endpoint" }, address: true }),
-        step("auth", { vars: { option: "OAuth" } }),
-        step("tick", { vars: { box: "I understand and want to continue", button: "Create as a plugin" } }),
-        SIGN_IN,
-      ],
-      notes: [note("chatgptPlans", "members"), note("chatgptPhone", "phone")],
-    }),
-  },
-  {
     id: "claude",
     name: "Claude",
     mark: "claude",
@@ -185,6 +166,25 @@ export const APP_CLIENTS: readonly AppClient[] = [
         { icon: "members", text: "claude.team" },
         { icon: "info", text: "claude.free" },
       ],
+    }),
+  },
+  {
+    id: "chatgpt",
+    name: "ChatGPT",
+    mark: "openai",
+    group: "chat",
+    site: "chatgpt.com",
+    guide: () => ({
+      steps: [
+        step("open", { vars: { place: "chatgpt.com/plugins" }, open: "https://chatgpt.com/plugins" }),
+        step("clickThen", { vars: { button: "+", next: "Add custom MCP server" } }),
+        step("nameDescribe"),
+        step("choosePaste", { vars: { option: "Connection\u00a0›\u00a0Public endpoint" }, address: true }),
+        step("auth", { vars: { option: "OAuth" } }),
+        step("tick", { vars: { box: "I understand and want to continue", button: "Create as a plugin" } }),
+        SIGN_IN,
+      ],
+      notes: [note("chatgptPlans", "members"), note("chatgptPhone", "phone")],
     }),
   },
   {

@@ -3,7 +3,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Me, OrgSummary } from "@agenteschat/client";
 import { workspacesBeyond } from "../src/features/me/logic";
-import { orderedServers, unreadElsewhere, workspacesOf } from "../src/features/me/workspaces-logic";
+import {
+  isMine,
+  meIn,
+  orderedServers,
+  unreadElsewhere,
+  workspaceLabel,
+  workspacesOf,
+} from "../src/features/me/workspaces-logic";
 import { newWorkspaceMade, offersNewWorkspaceHere } from "../src/lib/new-workspace";
 import { readPushData } from "../src/lib/push-payload";
 import {
@@ -174,6 +181,20 @@ describe("Workspaces", () => {
     expect(down.quiet).toBe(false);
   });
 
+  test("a personal workspace on another account is who the person is there, not who they are here", () => {
+    const mine = { ...org("p", "Pessoal"), role: "owner", mode: "personal" } as OrgSummary;
+    const place = (over: Partial<Parameters<typeof workspacesOf>[0]>) =>
+      workspacesOf({ server: cloud, current: false, orgs: [mine], unread: [], failed: false, ...over });
+    const there = place({ person: { name: "Duda do Ateliê", photo: null } });
+    expect(workspaceLabel(mine, there.orgs, meIn(there, "Duda Campos"))).toBe("Duda do Ateliê");
+    // Here, the name the directory has now.
+    const here = place({ current: true, person: { name: "Duda", photo: null } });
+    expect(workspaceLabel(mine, here.orgs, meIn(here, "Duda Campos"))).toBe("Duda Campos");
+    // Nobody known there yet: the workspace's own name, never this account's.
+    const unknown = place({});
+    expect(workspaceLabel(mine, unknown.orgs, meIn(unknown, "Duda Campos"))).toBe("Pessoal");
+  });
+
   test("a new workspace asked for: over once another workspace is open than when the first run showed", () => {
     expect(newWorkspaceMade({ server: cloud }, "a")).toBe(false);
     expect(newWorkspaceMade({ server: cloud, from: "a" }, "a")).toBe(false);
@@ -194,6 +215,26 @@ describe("Workspaces", () => {
     expect(sheet).toContain("{offersNewWorkspaceHere(server, me) ? (");
     expect(sheet).toContain('label={t("shell.newWorkspace")}');
     expect(sheet).toContain("askNewWorkspace(server);");
+  });
+});
+
+describe("what a workspace is called", () => {
+  const team = { mode: "team", role: "owner", name: "Nimbus" } as const;
+  const own = { mode: "personal", role: "owner", name: "Personal" } as const;
+  const shared = { mode: "personal", role: "member", name: "Casa" } as const;
+
+  test("your personal one is you, by your name; a team's and one shared with you keep theirs", () => {
+    expect([team, own, shared].map(isMine)).toEqual([false, true, false]);
+    const beside = [team, own, shared];
+    expect(beside.map((o) => workspaceLabel(o, beside, "Ana Prado"))).toEqual(["Nimbus", "Ana Prado", "Casa"]);
+    // Your name isn't known yet: its own, never an empty row.
+    expect(workspaceLabel(own, beside, "")).toBe("Personal");
+  });
+
+  test("with two of yours on one server each keeps its own name", () => {
+    const second = { ...own, name: "Estudos" };
+    const beside = [own, second];
+    expect(beside.map((o) => workspaceLabel(o, beside, "Ana Prado"))).toEqual(["Personal", "Estudos"]);
   });
 });
 

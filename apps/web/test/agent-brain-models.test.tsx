@@ -44,7 +44,7 @@ async function open(state = seedState(), api = createFakeApi(state)) {
   return { state, api, services };
 }
 /** The overview's "Como trabalha": when it asks, who thinks, its computer, where it works, the browser. */
-const sentence = () => screen().getByRole("region", { name: "Como trabalha" });
+const sentence = () => screen().getByRole("region", { name: "Como a Ada trabalha" });
 /** A connected MacBook with Claude Code and Codex; its browser as given. */
 const pairMac = (api: ReturnType<typeof createFakeApi>, browser: boolean) =>
   fakeMachinesOf.get(api)?.pair({
@@ -223,14 +223,14 @@ describe("Quem pensa: a coding plan's models", () => {
     expect(brainScreen(d)).toBe("Quem pensa pela Ada");
     expect(brainNotes(d).join(" ")).toContain("A Ada agora pensa com Plano.");
   });
-  test("Adicionar IA: the one flow in this dialog's place, for this agent; a key saved there is what it thinks with", async () => {
+  test("Conectar uma IA: the one flow in this dialog's place, for this agent; a key saved there is what it thinks with", async () => {
     const { state } = await onPlan("opencode");
     let flow = await addAi(await brainDialog());
     // One dialog at a time: the flow takes the agent's place, on the same choices as Settings.
     expect(screen().getAllByRole("dialog")).toHaveLength(1);
     expect(within(flow).getByRole("button", { name: /^Claude/ })).toBeTruthy();
     await toScreen(flow, "Chave de API");
-    expect(brainScreen(flow)).toBe("Adicionar uma chave de API");
+    expect(brainScreen(flow)).toBe("Conectar uma chave de API");
     const field = within(flow).getByPlaceholderText(/^sk-ant-/);
     await act(async () => fireEvent.change(field, { target: { value: "sk-ant-api03-abcdefghijklmnopqrstuvwx" } }));
     await click(within(flow).getByRole("button", { name: "Salvar chave" }));

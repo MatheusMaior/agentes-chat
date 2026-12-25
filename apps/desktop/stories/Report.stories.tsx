@@ -30,7 +30,7 @@ export const FromSettings: StoryObj = desktopWindow(
     play: async () => {
       // Send a report waits in Activity's ⋯, on the dialog's head.
       const more = await waitFor(() => {
-        const button = document.querySelector<HTMLElement>(".dk-sx__acts button");
+        const button = document.querySelector<HTMLElement>(".dk-sx .ac-dialog__head .ac-acts .ac-more");
         if (!button) throw new Error("Activity's ⋯ isn't there yet");
         return button;
       });

@@ -106,7 +106,7 @@ describe("the welcome wizard, right after the onboarding", () => {
     // Every other dialog keeps the kit's plain scrim.
     expect(document.querySelector(".ac-dialog__scrim.wiz-scrim")).toBeNull();
     expect(document.querySelector(".ac-dialog__scrim")).not.toBeNull();
-    for (const name of ["Claude", "ChatGPT", "Outro plano", "Começar grátis"])
+    for (const name of ["Claude", "ChatGPT", "Outro plano", "Começar grátis com o OpenCode"])
       expect(within(connect).getByRole("button", { name: new RegExp(`^${name}`) })).toBeTruthy();
     // Not now: the dialog closes and nothing was connected.
     await click(within(connect).getByRole("button", { name: "Agora não" }));
@@ -161,15 +161,16 @@ describe("the welcome wizard, right after the onboarding", () => {
       { text: "2 pessoas no time", done: true, action: null },
       { text: "GitHub conectado", done: true, action: null },
     ]);
-    // What's left.
-    expect(wizard().querySelector(".wiz__text")?.textContent).toBe("Falta só uma coisa.");
+    // What's left is the title: never "all set" over an open row, and no line repeating it.
+    expect(title()).toBe("Falta uma coisa");
+    expect(wizard().querySelector(".wiz__text")).toBeNull();
     // Feedback on: where to send it.
     expect(wizard().querySelector(".wiz-betaline")?.textContent).toBe(
       "Conte o que faltar em Enviar feedback, no menu Ajuda (?) no canto inferior esquerdo.",
     );
     // A row's way there closes the wizard and opens its own place, never Connect after it.
     await press("Conectar", 8);
-    expect(screen().queryByRole("dialog", { name: READY })).toBeNull();
+    expect(screen().queryByRole("dialog", { name: "Falta uma coisa" })).toBeNull();
     expect(screen().getAllByRole("dialog")).toHaveLength(1);
   });
 
@@ -208,7 +209,7 @@ describe("the welcome wizard, right after the onboarding", () => {
     expect(rows).toEqual([{ text: "Conecte uma IA", done: false, action: "Conectar" }]);
     // Its Connect closes the wizard and opens the Connect dialog, never anything after it.
     await press("Conectar", 8);
-    expect(screen().queryByRole("dialog", { name: READY })).toBeNull();
+    expect(screen().queryByRole("dialog", { name: "Falta uma coisa" })).toBeNull();
     expect(screen().getAllByRole("dialog")).toHaveLength(1);
     cleanup();
     localStorage.clear();

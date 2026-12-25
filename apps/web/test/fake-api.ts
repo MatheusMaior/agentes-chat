@@ -70,6 +70,7 @@ import type {
   MachineAccount,
   MachineAccountKind,
   Me,
+  MeetingGoogle,
   Member,
   MemberPresence,
   MemberStatus,
@@ -159,6 +160,7 @@ import type {
 import { outlookSource } from "@agenteschat/client/lib/usage-overview";
 import { driveFolder, isSecretFile } from "@agenteschat/ui/names";
 import { createFakeAccess } from "./fakes/access";
+import { createFakeAgentEmail, type FakeAgentEmail } from "./fakes/agent-email";
 import { createFakeApps, type FakeApps } from "./fakes/apps";
 import { createMockArtifacts } from "./fakes/artifacts";
 import { createFakeBrowser, type FakeBrowser } from "./fakes/browser";
@@ -624,6 +626,10 @@ export interface FakeState {
     /** Thrown by `views.open` before it looks at the token (a busy or restarting server). */
     openFails?: unknown;
   };
+  /** How Lodi knows the person in a Google Meet (`meetingGoogle.get`); unset: this server can't connect one. */
+  meetingGoogle?: MeetingGoogle;
+  /** Which card of a meeting offers it, by its call (`meetingGoogle.offer`); unset: the meeting's own. */
+  meetingGoogleOn?: Record<string, "meeting" | "recap" | null>;
   /**
    * The outside chat surface (`surfaces.*`, ADR 0187); unset: the server bridges none. Set, `authConfig.surface` is
    * true. `undo` is what `surfaces.undo` answers, or the error it throws.
@@ -843,6 +849,8 @@ export interface FakeState {
   closeThreadByItself?: (orgId: string, threadId: string) => Promise<void>;
   /** Set by `createFakeApi`: the Drive an import copies the agents' files into (the artifacts fake). */
   drive?: ApiClient["artifacts"];
+  /** Set by `createFakeApi`: the agents' own email (off until a test turns it on, `fakeAgentEmailOf`). */
+  agentEmail?: FakeAgentEmail;
   /** Make `chat.post` fail (optimistic send tests): `true` is the server refusing it, or this error. */
   failPosts?: boolean | ApiError;
   /** `chat.post` waits for this (to see the pending state). */
@@ -1938,9 +1946,15 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
   };
   // A person who picked Portuguese, as the screens' tests read it (`useServerLocale` keeps the app in it), and who said
   // their own area already (the onboarding asks it once per account): a test of that screen sets `workArea: null`.
-  const meNow = () =>
-    state.me &&
-    withPermissions({ ...state.me, user: { locale: "pt-BR", localeAuto: false, workArea: "dev", ...state.me.user } });
+  const meNow = () => {
+    if (!state.me) return state.me;
+    const mail = state.agentEmail?.org;
+    return withPermissions({
+      ...state.me,
+      ...(mail ? { organizations: state.me.organizations.map((o) => ({ ...o, agentMail: { ...mail } })) } : {}),
+      user: { locale: "pt-BR", localeAuto: false, workArea: "dev", ...state.me.user },
+    });
+  };
   /** What finishing a workspace's onboarding answers, as the server does: where it opens, and `/me` now. */
   const opened = () => ({
     rightHandId: state.agents.find((a) => a.builtin === "right_hand")?.id ?? null,
@@ -2001,6 +2015,13 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     const canEdit = a.canEdit ?? (a.ownerUserId === me || canManage || named);
     const canManageRoutines = a.canManageRoutines ?? (canEdit || (holds("manage_routines") && reach));
     return { canManage, canEdit, canManageRoutines };
+  };
+  const agentEmail = createFakeAgentEmail(log, () => state.agents.map((a) => ({ ...a, ...rightsOf(a) })));
+  state.agentEmail = agentEmail;
+  /** Its address, to whoever sees it listed; absent while agents have no email. */
+  const emailLine = (a: Agent) => {
+    const s = agentEmail.settings.get(a.id);
+    return s?.address && listsToMe(a) ? { email: { address: s.address, state: s.state } } : {};
   };
   /** The agent with what I may do with it and its "Who can edit", as the server sends it (`toAgent`). */
   const withRights = (a: Agent, seesDetails: boolean) => ({
@@ -2539,6 +2560,26 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         },
       };
     })(),
+    meetingGoogle: {
+      get: async () => {
+        log("meetingGoogle.get");
+        return state.meetingGoogle ?? { available: false, signsIn: false, email: null, offer: false };
+      },
+      start: async (orgId, returnTo) => {
+        log("meetingGoogle.start", orgId, returnTo);
+        return { authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=s1" };
+      },
+      unlink: async () => {
+        log("meetingGoogle.unlink");
+        if (state.meetingGoogle) state.meetingGoogle = { ...state.meetingGoogle, email: null };
+      },
+      offer: async (orgId, callId) => {
+        log("meetingGoogle.offer", orgId, callId);
+        const on = state.meetingGoogleOn?.[callId];
+        return { on: on === undefined ? "meeting" : on };
+      },
+      skip: async (orgId, callId) => log("meetingGoogle.skip", orgId, callId),
+    },
     surfaces: {
       list: async () => {
         log("surfaces.list");
@@ -3328,6 +3369,8 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return structuredClone(state.agentGroups);
       },
     },
+    agentEmail: agentEmail.client,
+    emailDomain: agentEmail.domain.client,
     agents: {
       performance: async () => ({
         week: {
@@ -3462,6 +3505,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
             ...withRights(a, seesDetails),
             seesDetails,
             listed: listsToMe(a),
+            ...emailLine(a),
           };
         }),
       create: async (orgId, input) => {
@@ -3488,8 +3532,9 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           setup: { role: input.setup?.role ?? null, done: ["who", "how"] },
         };
         state.agents.push(agent);
+        agentEmail.add(agent, input.email);
         if (input.proposal) Object.assign(proposalCard(input.proposal).card, { state: "created", agentId: agent.id });
-        return agent;
+        return { ...agent, ...emailLine(agent) };
       },
       proposal: async (_orgId, messageId) => proposalView(messageId),
       // The right hand's team card (ADR 0137 §10): the card in its message changes as the server's does.
@@ -4625,10 +4670,11 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
       deleteChannel: async (orgId, channelId, name) => {
         log("chat.deleteChannel", orgId, channelId, name);
-        const c = state.channels.find((x) => x.id === channelId);
+        const c = [...state.channels, ...(state.archivedChannels ?? [])].find((x) => x.id === channelId);
         if (!c || c.name !== name.trim().replace(/^#/, "").toLowerCase())
           throw new ApiError(400, "channel.delete_name", "Type the channel's name to delete it");
         state.channels = state.channels.filter((x) => x.id !== channelId);
+        state.archivedChannels = state.archivedChannels?.filter((x) => x.id !== channelId);
       },
       update: async (orgId, channelId, input) => {
         log("chat.update", orgId, channelId, input);
@@ -4739,9 +4785,13 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         const inChannel = state.messages.filter((m) => m.channelId === channelId);
         if (options.threadId) {
           const root = inChannel.find((m) => m.id === options.threadId);
+          // The latest `limit` replies before `before`, under the root.
+          const replies = inChannel.filter(
+            (m) => m.threadId === options.threadId && (!options.before || m.createdAt < options.before),
+          );
           return structuredClone([
             ...(root ? [root] : []),
-            ...inChannel.filter((m) => m.threadId === options.threadId),
+            ...(options.limit ? replies.slice(-options.limit) : replies),
           ]);
         }
         if (options.around || options.after) log("chat.messages", channelId, options);
@@ -5173,7 +5223,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     memory: {
       list: async (_orgId, agentId) => structuredClone(state.memories.filter((m) => m.agentId === agentId)),
       listAll: async () => structuredClone(state.memories),
-      edit: async (orgId, id, text) => patchMemory(orgId, id, { text }),
+      edit: async (orgId, id, to) => patchMemory(orgId, id, to),
       setPinned: async (orgId, id, pinned) => patchMemory(orgId, id, { pinned }),
       setArchived: async (orgId, id, archived) => patchMemory(orgId, id, { archived }),
       confirm: async (orgId, id) => patchMemory(orgId, id, { confirmed: true }),
@@ -5525,7 +5575,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
   function patchMemory(
     orgId: string,
     id: string,
-    patch: { text?: string; pinned?: boolean; archived?: boolean; confirmed?: boolean },
+    patch: { text?: string; title?: string; pinned?: boolean; archived?: boolean; confirmed?: boolean },
   ) {
     log("memory.patch", orgId, id, patch);
     const m = state.memories.find((x) => x.id === id);
@@ -5536,6 +5586,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       m.editedByUserId = state.me?.user.id ?? null;
       m.verified = true;
     }
+    if (patch.title !== undefined) m.summary = patch.title || null;
     if (patch.pinned !== undefined) m.pinned = patch.pinned;
     if (patch.archived !== undefined) m.archived = patch.archived;
     if (patch.confirmed) {
@@ -5633,6 +5684,9 @@ export const fakeDevicesOf = new WeakMap<ApiClient, FakeDevices>();
 
 /** The mailboxes fake behind each `createFakeApi` client (tests add mailboxes and failures with it). */
 export const fakeMailOf = new WeakMap<ApiClient, FakeMail>();
+
+/** The agents' own email behind each `createFakeApi` client: off until a test calls its `on()`. */
+export const fakeAgentEmailOf = new WeakMap<ApiClient, FakeAgentEmail>();
 
 /** The databases fake behind each `createFakeApi` client (tests add failures and tables with it). */
 export const fakeDatabasesOf = new WeakMap<ApiClient, FakeDatabases>();
@@ -6062,6 +6116,13 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
       act: async () => {
         throw new Error("no external coding task");
       },
+      activity: async () => ({ state: "completed", steps: [], words: [], after: 0, behind: false }),
+      sessionFiles: async () => ({ from: "edits", files: [], total: 0 }),
+      sessionDiff: async (_orgId, _id, path) => ({ path, patch: "", partial: false }),
+      merge: async () => {
+        throw new Error("no external coding task");
+      },
+      ownSessions: async () => ({ connected: false, sessions: [] }),
       agentCoding: async () => ({
         provider: null,
         connectionId: null,
@@ -6337,6 +6398,7 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
   fakeMachinesOf.set(client, machines);
   fakeDevicesOf.set(client, devices);
   fakeMailOf.set(client, mail);
+  if (state.agentEmail) fakeAgentEmailOf.set(client, state.agentEmail);
   fakeDatabasesOf.set(client, databases);
   fakeDashboardsOf.set(client, dashboards);
   fakeLiveOf.set(client, live);

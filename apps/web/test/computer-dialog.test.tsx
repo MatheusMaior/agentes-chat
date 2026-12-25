@@ -513,19 +513,18 @@ describe("the computer dialog, live", () => {
     expect([...foot.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
       "Deixar um recado",
       "Não consegui",
-      "Pronto",
+      "Devolver",
     ]);
-    expect(foot.textContent).toContain("Devolver à Ada");
-    expect(box().querySelector(".cmp-acts")?.textContent).not.toMatch(/Pronto|Não consegui/);
+    expect(box().querySelector(".cmp-acts")?.textContent).not.toMatch(/Devolver|Não consegui/);
   });
 
-  test("Não consegui on the screen takes the words written in the bar, and Pronto waits for its answer", async () => {
+  test("Não consegui on the screen takes the words written in the bar, and Devolver waits for its answer", async () => {
     const t = await dialog({ handoff: screenAsk() });
     await click(within(box().querySelector(".cmp-banner") as HTMLElement).getByRole("button", { name: "Ajudar" }));
     await settle(4);
     const foot = box().querySelector(".dsk > .brw-ac__back") as HTMLElement;
     // Together, so they wrap as one and the main one never sits alone under the other.
-    expect(foot.querySelector(".brw-ac__ways")?.textContent).toBe("Não conseguiPronto");
+    expect(foot.querySelector(".brw-ac__ways")?.textContent).toBe("Deixar um recadoNão conseguiDevolver");
     await click(within(foot).getByRole("button", { name: "Deixar um recado" }));
     await act(async () =>
       fireEvent.change(within(foot).getByRole("textbox", { name: "Recado para a Ada" }), {
@@ -540,7 +539,7 @@ describe("the computer dialog, live", () => {
         answer = () => done(failed(...args));
       });
     await click(within(foot).getByRole("button", { name: "Não consegui" }));
-    await click(within(foot).getByRole("button", { name: "Pronto" }));
+    await click(within(foot).getByRole("button", { name: "Devolver" }));
     expect(calls(t, "browser.done")).toEqual([]);
     await act(async () => answer());
     await settle(4);
@@ -570,7 +569,7 @@ describe("the computer dialog, live", () => {
     expect(box().querySelector(":scope > .cmp-body > .dsk > .cmp-asked")?.textContent).toBe(
       "“Entrar no painel da loja”",
     );
-    expect(view().getByRole("button", { name: "Pronto" })).toBeTruthy();
+    expect(view().getByRole("button", { name: "Devolver" })).toBeTruthy();
   });
 
   test("the same request for who may drive only the browser: the page, labelled as the browser", async () => {
@@ -661,8 +660,9 @@ describe("switching between the page and the screen, and watching the page", () 
     const stage = box().querySelector(".brw-ac__stage") as HTMLElement;
     const img = stage.querySelector(".brw-ac__page img") as HTMLElement;
     const prompt = () => box().querySelector(".dsk-ask") as HTMLElement | null;
-    // Take control waits on the picture, out of the head.
-    expect(stage.querySelector(".cmp-over button")?.textContent).toBe("Assumir o controle");
+    // Take control is in the head, nothing over the picture.
+    expect(view().getByRole("button", { name: "Assumir o controle" })).toBeTruthy();
+    expect(within(stage).queryByRole("button", { name: "Assumir o controle" })).toBeNull();
     stage.focus();
     await act(async () => void fireEvent.keyDown(stage, { key: "a" }));
     expect(prompt()?.textContent).toContain("Quer assumir o controle?");
@@ -779,7 +779,6 @@ describe("the computer dialog, self-host", () => {
   test("no computer yet: choose one for her", async () => {
     await dialog({ machine: null, desktop: { available: false, reason: "no_computer" } });
     expect(sub()).toBe("Sem computador ainda");
-    expect(box().textContent).toContain("Escolha um computador para a Ada.");
     expect(view().getByRole("button", { name: "Escolher um computador" })).toBeTruthy();
   });
 
@@ -1084,7 +1083,7 @@ describe("full screen's dock (ADR 0058 §19)", () => {
     });
     const foot = dock().querySelector(".cmp-dock__foot > .brw-ac__back") as HTMLElement;
     const ways = [...foot.querySelectorAll("button")];
-    expect(ways.map((b) => b.textContent)).toEqual(["Deixar um recado", "Não consegui", "Pronto"]);
+    expect(ways.map((b) => b.textContent)).toEqual(["Deixar um recado", "Não consegui", "Devolver"]);
     expect(ways.filter((b) => b.classList.contains("ac-btn--ghost") || b.classList.contains("ac-link"))).toEqual([]);
     // The hint over the bar stays the window's: the dock keeps its one row.
     expect(foot.querySelector(".brw-ac__hint")).toBeNull();

@@ -11,7 +11,7 @@ import {
   SettingRow,
 } from "@agenteschat/ui";
 import { AGENT_GRADIENTS } from "@agenteschat/ui/agent/engine";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { ACCENT_VARS, useTheme } from "@/lib/theme";
@@ -31,10 +31,13 @@ const paint = (tokens: AccentTokens) =>
     Object.entries(ACCENT_VARS).map(([k, name]) => [name, tokens[k as keyof AccentTokens]]),
   ) as CSSProperties;
 
+/** A drag in the picker says every color it passes: the one it rests on is saved. */
+const REST_MS = 400;
+
 /**
  * Settings › Workspace › "Accent color" (ADR 0193): the color the agents' frames, mentions, links and selected states
- * take for everyone here. Admins pick it in the kit's picker or from the suggestions, see a mention and a link in it
- * before saving, and can go back to the default.
+ * take for everyone here. Admins pick it in the kit's picker or from the suggestions, a mention and a link in it
+ * under them as it moves, and it applies at once.
  */
 export function AccentRow() {
   const { t } = useTranslation();
@@ -50,16 +53,15 @@ export function AccentRow() {
   const [pickerKey, setPickerKey] = useState(0);
   const pending = save.isPending;
   const shown = accentPalette(saved ?? DEFAULT_ACCENT)[resolved];
-  const preview = accentPalette(draft)[resolved];
+  const rest = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const commit = (accent: string | null) =>
-    save.mutate(accent, {
-      onSuccess: (r) => {
-        setOpen(false);
-        toast.show(t(r.accent ? "orgAccent.saved" : "orgAccent.reset"));
-      },
+  const commit = (accent: string | null) => {
+    clearTimeout(rest.current);
+    save.mutate(accent === DEFAULT_ACCENT ? null : accent, {
+      onSuccess: (r) => r.accent || toast.show(t("orgAccent.reset")),
       onError: (e) => toast.show(errorText(t, e), "error"),
     });
+  };
 
   return (
     <SettingRow title={t("orgAccent.label")}>
@@ -106,6 +108,7 @@ export function AccentRow() {
                     onClick={() => {
                       setDraft(hex);
                       setPickerKey((k) => k + 1);
+                      commit(hex);
                     }}
                   />
                 );
@@ -114,22 +117,21 @@ export function AccentRow() {
             <ColorPicker
               key={pickerKey}
               value={draft}
-              onChange={setDraft}
+              onChange={(hex) => {
+                setDraft(hex);
+                clearTimeout(rest.current);
+                rest.current = setTimeout(() => commit(hex), REST_MS);
+              }}
               labels={{ area: t("look.colorArea"), hue: t("look.hue"), hex: t("look.hex") }}
             />
-            <p className="settings-accent__sample" style={paint(preview)} data-testid="accent-sample">
+            <p
+              className="settings-accent__sample"
+              style={paint(accentPalette(draft)[resolved])}
+              data-testid="accent-sample"
+            >
               <span className="settings-accent__mention">{t("orgAccent.sampleMention")}</span>{" "}
               <span className="settings-accent__link">{t("orgAccent.sampleLink")}</span>
             </p>
-            <Button
-              type="button"
-              variant="primary"
-              loading={pending}
-              disabled={pending || draft === (saved ?? DEFAULT_ACCENT)}
-              onClick={() => commit(draft === DEFAULT_ACCENT ? null : draft)}
-            >
-              {t("orgAccent.save")}
-            </Button>
           </div>
         </Popover>
       )}

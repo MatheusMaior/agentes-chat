@@ -12,6 +12,7 @@ import {
   handedConversation,
   idRef,
   joinChannel,
+  linkCodingSessions,
   listChannelMembers,
   listChannels,
   listMessages,
@@ -35,6 +36,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { apiError, errorResponse } from "../../http/errors";
 import { Approval } from "./approvals";
 import { ArtifactDetail, BlockState, Choices, Poll } from "./artifacts";
+import { codingServices } from "./coding";
 import {
   type AppDeps,
   aiStatusDeps,
@@ -121,6 +123,7 @@ const Consultation = z.object({
 /** Channels and messages. Real-time updates arrive over the WebSocket (`/api/ws`). */
 export function chatRoutes(deps: AppDeps) {
   const { db, adapters } = deps;
+  const coding = codingServices(deps);
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
 
@@ -789,6 +792,20 @@ export function chatRoutes(deps: AppDeps) {
               .openapi({
                 description: `"Citar": the passages quoted in \`body\` as Markdown quote lines, in order, each with its source: \`messageId\` (a message of this channel and, from a thread, of that thread, as \`replyTo\`) or \`artifactId\` (this conversation's own file, ADR 0199, or a file of this channel: a panel, a document or a page a message here carries). Stored as \`meta.quotes\` ({ text, source: { kind: "message", messageId, threadId, author, authorName } | { kind: "file", artifactId, title } }), up to ${MAX_MESSAGE_QUOTES}, ${QUOTE_TEXT_CHARS} characters each; a passage its message doesn't hold, or a source that can't be quoted here, is left out (its words stay in \`body\`). A message quoting only one agent's words is for that agent, as a quote reply is.`,
               }),
+            codingRefs: z
+              .array(
+                z.object({
+                  handle: z.string().regex(/^[a-z0-9-]{2,32}$/),
+                  connectionId: z.uuid(),
+                  sessionId: z.string().min(1).max(512),
+                }),
+              )
+              .max(5)
+              .optional()
+              .openapi({
+                description:
+                  "Coding sessions of yours `body` names as `#handle` (from `GET …/coding-sessions`). Each becomes readable by this conversation and is stored as `meta.codingRefs` (handle → its `title` and the `id` for `GET …/coding-tasks/{id}`). One that can't be shown stays plain words.",
+              }),
             clientId: z
               .string()
               .max(64)
@@ -810,8 +827,12 @@ export function chatRoutes(deps: AppDeps) {
       const limit = await adapters.rateLimiter.consume(`post:${user.id}`, { limit: 30, windowMs: 10_000 });
       if (!limit.allowed) return apiError(c, 429, "rate_limited", "Slow down");
       const started = performance.now();
+      const { codingRefs, ...input } = c.req.valid("json");
       let message: MessageView;
       try {
+        const shown = codingRefs?.length
+          ? await linkCodingSessions(coding, user.id, orgId, channelId, input.body, codingRefs)
+          : {};
         message = await postPersonMessage(
           {
             db,
@@ -824,7 +845,7 @@ export function chatRoutes(deps: AppDeps) {
           user.id,
           orgId,
           channelId,
-          { ...c.req.valid("json"), origin: "app" },
+          { ...input, origin: "app", ...(Object.keys(shown).length > 0 && { meta: { codingRefs: shown } }) },
         );
       } catch (error) {
         // A GIF or sticker that can't go (ADR 0091): the request was fine, what it names can't be sent.

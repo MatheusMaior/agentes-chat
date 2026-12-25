@@ -88,6 +88,13 @@
   line-height: calc(var(--text-md) * 1.25);
   white-space: nowrap;
 }
+/* A card behind the front one keeps its name out from under it: the cards' overlap and what the turn hides of it. */
+.agent-package__card:has(~ [data-front="true"]) .agent-package__name {
+  margin-inline-end: calc(10cqi - var(--space-4));
+}
+[data-front="true"] ~ .agent-package__card .agent-package__name {
+  margin-inline-start: calc(10cqi - var(--space-4));
+}
 .agent-package__name[data-form="1"] {
   font-size: var(--text-sm);
 }
@@ -126,6 +133,10 @@
 }
 /* In a narrow message the two arrows would leave less than one line for the role and handle. */
 @container agent-package (max-width: 260px) {
+  /* The hand takes the card's width, so a name of three words keeps to two lines. */
+  .agent-package__hand {
+    padding-inline: var(--space-1);
+  }
   .agent-package__caption {
     flex-wrap: wrap;
     row-gap: var(--space-1);
@@ -164,16 +175,6 @@
 .agent-package__note {
   color: var(--muted);
   font-size: var(--text-sm);
-}
-/* Install takes the first line. The two smaller actions share the next while their labels fit. */
-.agent-package__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3) var(--space-2);
-  width: 100%;
-}
-.agent-package__actions > * {
-  flex: auto;
 }
 /* The totals at the foot of the package review. */
 .agent-package__counts {
@@ -216,11 +217,6 @@
   min-width: 0;
   font-size: var(--text-sm);
   line-height: 1.4;
-}
-@media (pointer: coarse) {
-  .agent-package__app-action > button {
-    min-height: 44px;
-  }
 }
 .agent-package__sections {
   gap: var(--space-6);
@@ -302,8 +298,11 @@
   color: var(--muted);
   font-size: var(--text-sm);
 }
-.agent-package__item[data-off] :is(.agent-package__lead, .agent-package__text, .agent-package__full) {
+.agent-package__item[data-off] .agent-package__lead {
   opacity: 0.5;
+}
+.agent-package__item[data-off] :is(.agent-package__row-title, .agent-package__full) {
+  color: var(--muted);
 }
 /* What ends the line, on the name's line however tall its plate. */
 .agent-package__open {
@@ -320,8 +319,11 @@
   gap: var(--form-gap);
   padding-block-end: var(--space-2);
 }
-/* A portrait the sender left out in the review: still in the hand, quiet. */
-.agent-package__card[data-off] .agent-package__print {
+/* A portrait the sender left out in the review: still in the hand, quiet, its name still read. */
+.agent-package__card[data-off] .agent-package__art {
   opacity: 0.45;
   filter: grayscale(1);
+}
+.agent-package__card[data-off] .agent-package__name {
+  color: var(--muted);
 }

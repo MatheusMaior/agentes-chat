@@ -2,15 +2,17 @@ import { describe, expect, test } from "bun:test";
 import { keys } from "@agenteschat/client";
 import { QueryClient } from "@tanstack/react-query";
 import { createFrameClock } from "../../src/agent/clock";
-import { BLOCKS_KEPT, BLOCKS_KEPT_CHARS, blocksOf } from "../../src/features/chat/logic";
+import { BLOCKS_KEPT, BLOCKS_KEPT_CHARS, blocksOf, CHAT_TEXT, PAGE_TEXT } from "../../src/features/chat/logic";
 import { betweenGestures, idleModules, prepareRecent } from "../../src/features/chat/prepare-screen";
 import { prepareOpenings, prepareRows } from "../../src/features/chat/row-text";
 import {
+  asksOverEnd,
   DIVIDER_KEY,
   dividerInPlace,
   openingDivider,
   openingRowSize,
   type Row,
+  tailKeyOf,
   threadPageLoading,
   unreadKey,
 } from "../../src/features/chat/screen/rows";
@@ -44,6 +46,18 @@ test("screen code is evaluated once across idle turns, never while away from the
   warm(idle);
   expect(ran).toEqual([1, 2, 3]);
   expect(waiting.size).toBe(0);
+});
+
+test("on a page the conversation's last message says its time, whatever goes on under it", () => {
+  const working = { kind: "wait", key: "wait" } as unknown as Row;
+  const browser = { kind: "browser", key: "browser" } as unknown as Row;
+  const said = (id: string): Row => ({ kind: "message", key: id, message: message({ id }), grouped: false });
+  expect(tailKeyOf([])).toBeNull();
+  expect(tailKeyOf([said("one"), said("two")])).toBe("two");
+  // Its answer on the way, and a browser at work for it, leave it the last thing said.
+  expect(tailKeyOf([said("one"), said("two"), working, browser])).toBe("two");
+  // A card or an event after it is newer than what was said: nothing says a time there.
+  expect(tailKeyOf([said("one"), { kind: "event", key: "event" } as unknown as Row])).toBeNull();
 });
 
 const reads = { t: await translator("pt-BR"), language: "pt-BR", myHandle: "ada", names: false };
@@ -106,30 +120,90 @@ describe("opening directly on the unread line", () => {
   });
 });
 
+describe("a request sure to be out of view as a conversation opens at its end", () => {
+  const look = {
+    style: "comfortable" as const,
+    tone: "light" as const,
+    fill: null,
+    names: true,
+    faces: true,
+    text: PAGE_TEXT.md,
+  };
+  const at = { room: 600, width: 390, fontScale: 1, meId: "me", look };
+  const said = (id: string, body: string, over: Partial<Row> = {}): Row =>
+    ({ kind: "message", key: id, message: message({ id, body }), grouped: false, ...over }) as Row;
+  const ask = (id: string, messageId: string) => ({ id, messageId });
+  // Two lines each on a phone, a name over them and the air of a turn.
+  const after = (n: number, over?: Partial<Row>) =>
+    Array.from({ length: n }, (_, i) => said(`after${i}`, "Ficou pronto agora. ".repeat(4), over));
+
+  test("what came after it fills the room by itself, or the look at the placed list says", () => {
+    const asked = said("asks", "Posso fazer o merge?");
+    expect(asksOverEnd([ask("a1", "asks")], [asked, ...after(8)], at)).toEqual(["a1"]);
+    expect(asksOverEnd([ask("a1", "asks")], [asked, ...after(3)], at)).toEqual([]);
+    expect(asksOverEnd([ask("a1", "asks")], [...after(8), asked], at)).toEqual([]);
+    // A larger room or smaller words show more of the conversation.
+    expect(asksOverEnd([ask("a1", "asks")], [asked, ...after(8)], { ...at, room: 1200 })).toEqual([]);
+    expect(asksOverEnd([ask("a1", "asks")], [asked, ...after(3)], { ...at, fontScale: 2 })).toEqual(["a1"]);
+  });
+
+  test("each request by its own message, and one with no message here is never said", () => {
+    const rows = [said("one", "Pode?"), ...after(8), said("two", "E este?")];
+    expect(asksOverEnd([ask("a1", "one"), ask("a2", "one"), ask("b", "two"), ask("c", "gone")], rows, at)).toEqual([
+      "a1",
+      "a2",
+    ]);
+    expect(asksOverEnd([], rows, at)).toEqual([]);
+  });
+
+  test("a row counts for the least it can take: what isn't drawn as words counts for nothing", () => {
+    const asked = said("asks", "Posso fazer o merge?");
+    const link = Array.from({ length: 6 }, (_, i) => said(`l${i}`, `[nota](https://example.com/${"x".repeat(900)})`));
+    expect(asksOverEnd([ask("a1", "asks")], [asked, ...link], at)).toEqual([]);
+    // Lines of a report and events are short whatever they hold, and what an agent is doing comes and goes.
+    expect(asksOverEnd([ask("a1", "asks")], [asked, ...after(20, { stack: "line" } as Partial<Row>)], at)).toEqual([]);
+    const events = after(20).map((r) =>
+      r.kind === "message" ? { ...r, message: { ...r.message, meta: { bodyCode: "call_recap" } } } : r,
+    );
+    expect(asksOverEnd([ask("a1", "asks")], [asked, ...events], at)).toEqual([]);
+    const live = Array.from({ length: 20 }, (_, i) => ({ kind: "wait", key: `w${i}` }) as unknown as Row);
+    expect(asksOverEnd([ask("a1", "asks")], [asked, ...live], at)).toEqual([]);
+    // One endless message may show only its start.
+    expect(asksOverEnd([ask("a1", "asks")], [asked, said("long", "a ".repeat(20_000))], at)).toEqual([]);
+  });
+});
+
 describe("sizing the first viewport of a chat", () => {
   const phone = { width: 390, height: 844 };
+  const bubbles = { style: "bubbles", text: null } as const;
   const history = (body: string) =>
     Array.from({ length: 32 }, (_, i) => ({ ...row(i), message: message({ id: String(i), body }) }));
   const small = history("ok");
   const replies = history("A paragraph of an answer. ".repeat(8));
 
   test("short messages, short chats and views without a measured size keep the usual allocation", () => {
-    expect(openingRowSize(small, phone, 1, null)).toBe(72);
-    expect(openingRowSize(replies.slice(-3), phone, 1, null)).toBe(72);
-    expect(openingRowSize(replies, null, 1, null)).toBe(72);
-    expect(openingRowSize([], phone, 1, null)).toBe(72);
-    expect(openingRowSize(replies, { ...phone, height: 0 }, 1, null)).toBe(72);
+    expect(openingRowSize(small, phone, 1, bubbles)).toBe(72);
+    expect(openingRowSize(replies.slice(-3), phone, 1, bubbles)).toBe(72);
+    expect(openingRowSize(replies, null, 1, bubbles)).toBe(72);
+    expect(openingRowSize([], phone, 1, bubbles)).toBe(72);
+    expect(openingRowSize(replies, { ...phone, height: 0 }, 1, bubbles)).toBe(72);
   });
 
   test("only the tail changes the opening, including explicit line breaks, text size and available width", () => {
-    const size = openingRowSize(replies, phone, 1, null);
+    const size = openingRowSize(replies, phone, 1, bubbles);
     expect(size).toBeGreaterThan(144);
-    expect(openingRowSize([...replies, ...small], phone, 1, null)).toBe(72);
-    expect(openingRowSize([...small, ...replies], phone, 1, null)).toBe(size);
-    expect(openingRowSize(history("one\ntwo\nthree\nfour"), phone, 1, null)).toBeGreaterThan(72);
-    expect(openingRowSize(replies, { ...phone, width: 720 }, 1, null)).toBeLessThan(size);
-    expect(openingRowSize(replies, phone, 1.3, null)).toBeGreaterThan(size);
-    expect(openingRowSize(replies, phone, 1, { fontSize: 12, lineHeight: 17 })).toBeLessThan(size);
+    expect(openingRowSize([...replies, ...small], phone, 1, bubbles)).toBe(72);
+    expect(openingRowSize([...small, ...replies], phone, 1, bubbles)).toBe(size);
+    expect(openingRowSize(history("one\ntwo\nthree\nfour"), phone, 1, bubbles)).toBeGreaterThan(72);
+    expect(openingRowSize(replies, { ...phone, width: 720 }, 1, bubbles)).toBeLessThan(size);
+    expect(openingRowSize(replies, phone, 1.3, bubbles)).toBeGreaterThan(size);
+    expect(openingRowSize(replies, phone, 1, { ...bubbles, text: CHAT_TEXT.xs })).toBeLessThan(size);
+  });
+
+  test("a page's words run wider than a bubble's, so the same reply is expected shorter", () => {
+    const text = CHAT_TEXT.md;
+    const page = openingRowSize(replies, phone, 1, { style: "comfortable", text });
+    expect(page).toBeLessThan(openingRowSize(replies, phone, 1, { style: "bubbles", text }));
   });
 
   test("huge replies and markers keep room for other rows, even with accessibility text", () => {
@@ -140,17 +214,17 @@ describe("sizing the first viewport of a chat", () => {
       },
     };
     const big = history("x".repeat(100_000));
-    const size = openingRowSize([old, ...big], phone, 3, null);
+    const size = openingRowSize([old, ...big], phone, 3, bubbles);
     expect(size).toBe(240);
-    expect(openingRowSize([...big, { kind: "unseen", key: "unread" }], phone, 1, null)).toBeLessThan(size);
-    expect(openingRowSize([old, ...small], { ...phone, height: 2000 }, 1, null)).toBe(72);
+    expect(openingRowSize([...big, { kind: "unseen", key: "unread" }], phone, 1, bubbles)).toBeLessThan(size);
+    expect(openingRowSize([old, ...small], { ...phone, height: 2000 }, 1, bubbles)).toBe(72);
   });
 
   test("sample the unread viewport first, then fill above it when the last messages fit", () => {
-    const size = openingRowSize(replies, phone, 1, null);
-    expect(openingRowSize([...small, ...replies, ...small], phone, 1, null, small.length)).toBe(size);
-    expect(openingRowSize([...small, ...replies], phone, 1, null, 0)).toBe(72);
-    expect(openingRowSize([...replies, ...small.slice(-1)], phone, 1, null, replies.length)).toBeGreaterThan(72);
+    const size = openingRowSize(replies, phone, 1, bubbles);
+    expect(openingRowSize([...small, ...replies, ...small], phone, 1, bubbles, small.length)).toBe(size);
+    expect(openingRowSize([...small, ...replies], phone, 1, bubbles, 0)).toBe(72);
+    expect(openingRowSize([...replies, ...small.slice(-1)], phone, 1, bubbles, replies.length)).toBeGreaterThan(72);
   });
 });
 
@@ -170,7 +244,7 @@ function idleQueue() {
 }
 
 describe("preparing messages during idle time", () => {
-  test("pick up late launch pages just once, without fetching anything or watching other workspaces", () => {
+  test("each page as it comes in, without fetching anything or watching other workspaces", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, structuralSharing: false } } });
     const { idle, flush, pending } = idleQueue();
     const seen = new Set<string>();
@@ -191,21 +265,20 @@ describe("preparing messages during idle time", () => {
     flush();
     expect([...seen]).toEqual(["cached"]);
     page("elsewhere", "b", "other");
-    page("home", "a", "changed");
     page("home", "z", "unrelated");
     expect(pending.size).toBe(0);
-    page("home", "c", "third");
     page("home", "b", "second");
+    page("home", "a", "news");
     expect(pending.size).toBe(1);
     expect([...seen]).toEqual(["cached"]);
     flush();
-    expect([...seen]).toEqual(["cached", "second", "third"]);
+    expect([...seen].sort()).toEqual(["cached", "news", "second"]);
     page("home", "d", "fourth");
     leave();
     page("home", "d", "changed-again");
     expect(pending.size).toBe(0);
     flush();
-    expect([...seen]).toEqual(["cached", "second", "third"]);
+    expect(seen.size).toBe(3);
     qc.clear();
   });
 

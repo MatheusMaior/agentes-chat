@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { PubSub } from "@agenteschat/adapters";
 import { and, asc, type Database, type Executor, eq, ne, schema, sql } from "@agenteschat/db";
 import { caches } from "../cache";
+import { dropMeetingGoogle } from "../calls/meeting-proof";
 import { sha256 } from "../crypto";
 import { emailLocale, queueEmail } from "../email";
 import { ConflictError, NotFoundError } from "../errors";
@@ -20,7 +21,7 @@ import { githubLogin, rememberGitHubLogin } from "./signature";
 
 const { accounts, users, sessions, verifications, organizationMembers, organizationSettings } = schema;
 
-/** How long the "linked" email's "This wasn't me" works. */
+/** How long the "linked" email's "This wasn't me" works, a Google account's for meetings too (`calls/google-link.ts`). */
 export const GITHUB_UNDO_MS = 7 * 86_400_000;
 const undoId = (token: string) => `github-undo:${sha256(token)}`;
 const lockAccount = (tx: Executor, accountId: string) =>
@@ -133,7 +134,7 @@ export async function linkGitHubAccount(
     const { publicUrl } = deps.notice;
     if (publicUrl) {
       const undo: Undo = { userId, accountId, previous: before?.accountId ?? null, login: github.login };
-      await queueLinkedEmail(tx, publicUrl, undo, now);
+      await queueLinkedEmail(tx, publicUrl, "github", undo, now);
     }
     return true;
   });
@@ -152,6 +153,8 @@ export async function linkGitHubAccount(
  * that links another one moves the person's own (`linkGitHubAccount`).
  */
 interface Undo {
+  /** A Google account the person is known by in meetings; absent: a GitHub one. `login` is its address. */
+  google?: true;
   userId: string;
   accountId: string;
   previous: string | null;
@@ -165,7 +168,13 @@ function undoValue(value: string): Undo | null {
       typeof v.accountId === "string" &&
       typeof v.login === "string" &&
       (v.previous === null || typeof v.previous === "string")
-      ? { userId: v.userId, accountId: v.accountId, previous: v.previous, login: v.login }
+      ? {
+          userId: v.userId,
+          accountId: v.accountId,
+          previous: v.previous,
+          login: v.login,
+          ...(v.google === true ? { google: true } : {}),
+        }
       : null;
   } catch {
     return null;
@@ -173,7 +182,13 @@ function undoValue(value: string): Undo | null {
 }
 
 /** The "linked" email, in the person's language and time zone (their first workspace's), with its undo token. */
-async function queueLinkedEmail(tx: Executor, publicUrl: string, undo: Undo, now: Date) {
+export async function queueLinkedEmail(
+  tx: Executor,
+  publicUrl: string,
+  kind: "github" | "google",
+  undo: Undo,
+  now = new Date(),
+) {
   const [person] = await tx
     .select({
       email: users.email,
@@ -191,22 +206,22 @@ async function queueLinkedEmail(tx: Executor, publicUrl: string, undo: Undo, now
   await tx.insert(verifications).values({
     id: randomUUID(),
     identifier: undoId(token),
-    value: JSON.stringify(undo),
+    value: JSON.stringify(kind === "google" ? { ...undo, google: true } : undo),
     expiresAt: new Date(now.getTime() + GITHUB_UNDO_MS),
     createdAt: now,
     updatedAt: now,
   });
   await queueEmail(tx, {
     orgId: null,
-    key: `github-linked:${sha256(token)}`,
+    key: `${kind}-linked:${sha256(token)}`,
     to: [person.email],
     template: {
-      kind: "github_linked",
+      kind: `${kind}_linked`,
       locale: emailLocale(person.locale),
       login: undo.login,
       at: now.toISOString(),
       timeZone: person.timeZone,
-      url: `${publicUrl.replace(/\/$/, "")}/email-undo?kind=github&token=${token}`,
+      url: `${publicUrl.replace(/\/$/, "")}/email-undo?kind=${kind}&token=${token}`,
     },
   });
 }
@@ -214,8 +229,8 @@ async function queueLinkedEmail(tx: Executor, publicUrl: string, undo: Undo, now
 /**
  * "This wasn't me" from the "linked" email, through the undo page: once, within `GITHUB_UNDO_MS`. The GitHub account
  * it named is unlinked (the one the person had before comes back, unless someone else has it now) and every session
- * of the person ends, the one that linked it too. `unlinked` false: it was already unlinked. Throws
- * `github_link.undo_gone` when used, run out or unknown.
+ * of the person ends, the one that linked it too. A Google account connected for meetings the same way. `unlinked`
+ * false: it was already unlinked. Throws `github_link.undo_gone` when used, run out or unknown.
  */
 export async function undoGitHubLink(db: Database, token: string, now = new Date()) {
   const done = await db.transaction(async (tx) => {
@@ -226,6 +241,18 @@ export async function undoGitHubLink(db: Database, token: string, now = new Date
       .returning();
     const undo = row && row.expiresAt > now ? undoValue(row.value) : null;
     if (!undo) throw new NotFoundError("This link expired or was already used", "github_link.undo_gone");
+    if (undo.google) {
+      const [now] = await tx
+        .select({ id: users.meetingGoogleId })
+        .from(users)
+        .where(eq(users.id, undo.userId))
+        .for("update");
+      // Whichever is connected now: who connected this one may have put another in its place since.
+      const linked = Boolean(now?.id);
+      if (linked) await dropMeetingGoogle(tx, undo.userId);
+      await tx.delete(sessions).where(eq(sessions.userId, undo.userId));
+      return { unlinked: linked, login: undo.login };
+    }
     await lockAccount(tx, undo.accountId);
     const mine = and(
       eq(accounts.userId, undo.userId),

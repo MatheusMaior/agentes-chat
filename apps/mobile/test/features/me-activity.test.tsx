@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { asked, ORG_ID, phone, press, seedState, show } from "../render";
 
 const { MeScreen } = await import("../../src/features/me/MeScreen");
-const { default: ActivityRoute } = await import("../../app/(app)/(main,sheet)/me/activity");
+const { default: ActivityRoute } = await import("../../app/(app)/(main)/me/activity");
 
 test("what agents did under each reply is a row of my page; its switch is there", async () => {
   const state = seedState();

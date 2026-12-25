@@ -83,11 +83,12 @@ describe("who can't act gets an honest line and no button that fails", () => {
   test("Aplicativos without manage_connectors: their own to add on Pessoal, the team's to look at", async () => {
     await go(fresh(["read"]), "settings/connectors");
     expect(title()).toBe("Conecte suas próprias contas");
-    expect(buttons().map((b) => b.textContent)).toEqual(["Abrir a loja de apps"]);
+    const store = () => screen().queryByRole("button", { name: "Abrir a loja de apps" });
+    expect(store()).toBeTruthy();
     await act(async () => fireEvent.click(screen().getByRole("radio", { name: /Equipe/ })));
     await settle(2);
     expect(title()).toBe("Veja o que os agentes podem usar");
-    expect(buttons()).toEqual([]);
+    expect(store()).toBeNull();
   });
 
   test("an agent that doesn't answer me: its files say what they are, with nothing to ask", async () => {
@@ -280,9 +281,9 @@ describe("the right words for the right empty", () => {
       await renderApp(`/org/${ORG_ID}/settings/usage?tab=accounts`, { api });
       await settle(8);
       // One way in: the page's own button while something is listed, the empty place's while nothing is.
-      expect(screen().getAllByRole("button", { name: "Adicionar IA" })).toHaveLength(1);
+      expect(screen().getAllByRole("button", { name: "Conectar uma IA" })).toHaveLength(1);
       if (key) expect(document.querySelector(".ac-empty")).toBeNull();
-      else expect(within(empty()).getByRole("button", { name: "Adicionar IA" })).toBeDefined();
+      else expect(within(empty()).getByRole("button", { name: "Conectar uma IA" })).toBeDefined();
       cleanup();
     }
   });
@@ -302,7 +303,7 @@ describe("the right words for the right empty", () => {
 describe("gone: the line is the page's own, never a box framed on an empty page", () => {
   test("a channel, a thread and an agent's DM that are no longer there", async () => {
     await go(seedState(), "c/00000000-0000-4000-8000-0000000000ff");
-    expect(empty().textContent).toContain("Este canal não existe");
+    expect(empty().textContent).toContain("Canal não encontrado");
     expect(empty().classList.contains("ac-empty--page")).toBe(true);
     cleanup();
     await go(seedState(), "threads/nope");

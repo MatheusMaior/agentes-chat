@@ -102,10 +102,36 @@ export const SecretForVault: StoryObj = page("secret");
 /** An agent asked for a site's password: sealed here to its computer, and kept in the Vault unless unticked. */
 export const SecretForRequest: StoryObj = page("secret", { secret: SECRET_FOR_REQUEST });
 
-/** Connecting an AI from the chat: the app's own picker, every plan's sign-in on the workspace's computer, or a key. */
+/** Connecting an AI from the chat: the app's own choices, as onboarding lists them. */
 export const ConnectAi: StoryObj = page("connect_ai");
 
-/** The same, offered as a key: the key's steps under the picker. */
+/** What the person already has, used in one tap, over those choices. */
+export const ConnectAiWithSome: StoryObj = page("connect_ai", {
+  connectAi: {
+    ...CONNECT_AI,
+    have: {
+      accounts: [],
+      account: null,
+      canUseOthersPlans: false,
+      keys: [
+        {
+          id: "key-1",
+          provider: "openai",
+          label: "Team OpenAI",
+          keyHint: "9f2c",
+          createdAt: "2026-11-01T10:00:00.000Z",
+          revokedAt: null,
+        },
+      ],
+      ownerId: null,
+    },
+  },
+});
+
+/** A plan picked: its sign-in on the workspace's computer, with the way back to the choices. */
+export const ConnectAiPlan: StoryObj = page("connect_ai", { connectAi: { ...CONNECT_AI, what: "claude" } });
+
+/** Offered as a key: the key's steps. */
 export const ConnectAiKey: StoryObj = page("connect_ai", {
   connectAi: { ...CONNECT_AI, what: "api_key", provider: "openai" },
 });

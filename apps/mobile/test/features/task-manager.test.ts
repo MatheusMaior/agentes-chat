@@ -394,7 +394,7 @@ describe("why a task waits", () => {
     const paused = routine("r1", true);
     expect(taskStateWords(t, "pt-BR", paused, rowState(paused, NONE), now)).toEqual({
       state: "Pausada: plano a 95% da semana",
-      next: "Volta sáb às 18:00",
+      next: "Volta sáb\u00a0às\u00a018:00",
     });
   });
 
@@ -403,7 +403,7 @@ describe("why a task waits", () => {
     const [group] = taskWaitGroups([routine("r1", true), routine("r2", false)]);
     if (!group) throw new Error("no group");
     expect(taskWaitGroupText(t, "pt-BR", group, now)).toBe(
-      "2 rotinas pausadas: o plano do Claude está em 95% da semana e volta sáb às 18:00. O restante fica para as conversas.",
+      "2 rotinas pausadas: o plano do Claude está em 95% da semana e volta sáb\u00a0às\u00a018:00. O restante fica para as conversas.",
     );
     expect(group.continuable).toEqual(["r1"]);
   });

@@ -1,4 +1,4 @@
-import { and, asc, type Database, type Executor, eq, inArray, isNull, or, schema } from "@agenteschat/db";
+import { and, asc, type Database, type Executor, eq, inArray, isNotNull, isNull, or, schema } from "@agenteschat/db";
 import { getAgent } from "./agents";
 import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
@@ -15,12 +15,13 @@ import { CONNECTOR_CATALOG } from "./connectors/catalog";
 import { connectorGrantValidator, toolPrefixOfConnection } from "./connectors/connections";
 import { classifiedTools, customScope, isCustom, type ToolAccess } from "./connectors/custom";
 import { exposedToolName } from "./connectors/mcp";
-import { othersLabel, othersPersonal, seesOthersOnAgent } from "./connectors/personal";
+import { auditLabel, othersLabel, othersPersonal, seesOthersOnAgent } from "./connectors/personal";
 import { activeService } from "./connectors/transport";
 import { sha256 } from "./crypto";
 import { APPS_TOOLS } from "./desktop/person-apps";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { requirePermission } from "./organizations";
+import { place } from "./places";
 import { isRightHand, isRightHandId, RIGHT_HAND_COMPUTER_GRANTS, RIGHT_HAND_GRANTS } from "./right-hand";
 import { isSensitive } from "./tools/gateway";
 import {
@@ -1433,12 +1434,20 @@ const UNLISTED_REASONS: Record<UnlistedWhy, string> = {
   unreachable: `connected and enabled for you, but its server didn't answer or refused the sign-in when listing its tools; ${ASK_ADMIN}`,
 };
 
+/** The same for the own connection of the person behind the run, whom the agent asks instead of an admin. */
+const UNLISTED_OWN_REASONS: Record<UnlistedWhy, string> = {
+  sign_in: `the connection of the person you work for here, enabled for you, but its sign-in stopped working; ask them to reconnect it in ${place("connectors")}`,
+  github_app: `the connection of the person you work for here, enabled for you, but none of its tools reached this run; ask them to check it in ${place("connectors")}`,
+  unreachable: `the connection of the person you work for here, enabled for you, but its server didn't answer or refused the sign-in when listing its tools; ask them to check it in ${place("connectors")}`,
+};
+
 /**
  * Connectors the org has that this agent can't use in this run, and why, by the same grants (`grantedScopeKeys`,
  * `toolAccess`) the tool gateway and the Access tab read: no permission; or granted, with the switch that held its
  * tools back (the source's `unlisted` reason, or the run's policy in `heldBack`). A custom MCP server with no tool on
  * (tools come in working, ADR 0016 addendum of 2026-12-09) says so. The prompt lists them so the agent says what's
  * missing and who can fix it, instead of "I don't have it", and never "not enabled" while its page shows it on.
+ * A person's own connection is named only when this run may use it (the source asked it for tools, `unlisted`).
  */
 export async function pendingConnectors(
   db: Database,
@@ -1451,10 +1460,25 @@ export async function pendingConnectors(
     .from(connectorConnections)
     .where(and(activeService(orgId), isNull(connectorConnections.ownerUserId)))
     .limit(1);
-  if (!any) return [];
+  const own = held.unlisted?.size
+    ? await db
+        .select()
+        .from(connectorConnections)
+        .where(
+          and(
+            activeService(orgId),
+            isNotNull(connectorConnections.ownerUserId),
+            inArray(connectorConnections.id, [...held.unlisted.keys()]),
+          ),
+        )
+    : [];
+  const out: PendingConnector[] = own.flatMap((c) => {
+    const why = held.unlisted?.get(c.id);
+    return why ? [{ label: auditLabel(c), reason: UNLISTED_OWN_REASONS[why] }] : [];
+  });
+  if (!any) return out;
   const [catalog, keys] = await Promise.all([orgToolCatalog(db, orgId), grantedScopeKeys(db, orgId, held.agentId)]);
   const heldBack = new Set(held.heldBack);
-  const out: PendingConnector[] = [];
   for (const c of catalog) {
     const tools = c.scopes.flatMap((s) => s.tools.map((t) => ({ ...t, scope: s.scope, connectionId: c.connectionId })));
     if (tools.length === 0) {

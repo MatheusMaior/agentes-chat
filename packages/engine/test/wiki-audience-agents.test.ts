@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { schema } from "@agenteschat/db";
+import { eq, schema } from "@agenteschat/db";
 import {
   createAgent,
   createRole,
   createWikiPage,
+  createWikiToolSource,
   deleteWikiPage,
   getWikiFolderAudience,
   getWikiPage,
   importWikiPages,
+  insertMessage,
   moveWikiPage,
   NotFoundError,
   removeMember,
@@ -305,6 +307,50 @@ describe("who edits a wiki page", () => {
     expect((await write(forAna(f.agent.id), page.id, view.version)).version).toBe(view.version + 1);
     expect((await getWikiPage(f.db, agent(other.id), f.org.id, page.id)).canEdit).toBe(false);
     expect((await getWikiPage(f.db, agent(f.agent.id), f.org.id, page.id)).canEdit).toBe(true);
+  });
+
+  test("an agent off the list hears which agents can edit, only those its person may talk to, and who changes it", async () => {
+    const { deps, other, bia, page } = await workspace();
+    const hidden = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Reservado", handle: "reservado", role: "Outro", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    await f.db.update(schema.agents).set({ audienceMode: "owner" }).where(eq(schema.agents.id, hidden.id));
+    await setWikiPageAudience(deps, f.owner.id, f.org.id, page.id, null, null, {
+      editors: null,
+      agentEditorIds: [other.id, hidden.id],
+    });
+    const asked = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: bia.id },
+      body: "@dev anota isso na página",
+    });
+    const place = { channelId: f.general.id, threadRootId: asked.id, triggerMessageId: asked.id };
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({ orgId: f.org.id, agentId: f.agent.id, ...place, trigger: "mention", hop: 0 })
+      .returning();
+    const ctx = { db: f.db, orgId: f.org.id, agentId: f.agent.id, runId: run?.id ?? "", ...place };
+    const tools = await createWikiToolSource({ pubsub: f.pubsub, search: f.context }).tools(ctx);
+    const append = async () =>
+      tools
+        .find((t) => t.name === "update_wiki_page")
+        ?.execute({ page: "margens", mode: "append", content: "Vale para 2027." }, ctx);
+    const refused = await append();
+    expect(refused?.isError).toBe(true);
+    expect(refused?.content).toContain("These can: @infra. ");
+    expect(refused?.content).toContain("an administrator");
+    expect(refused?.content).not.toContain("reservado");
+    // On the agents' list, but the person isn't on the people's.
+    await setWikiPageAudience(deps, f.owner.id, f.org.id, page.id, null, null, {
+      editors: { roleIds: [], userIds: [f.owner.id] },
+      agentEditorIds: [f.agent.id],
+    });
+    expect((await append())?.content).toContain("the person you work for isn't among the people who can edit");
   });
 
   test("seeing still comes first: an editor outside the audience gets no access", async () => {

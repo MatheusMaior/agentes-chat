@@ -1,24 +1,38 @@
 import { usePinMessage, useResolveComment, useToggleReaction } from "@agenteschat/client";
 import {
-  Blur,
+  BlendMode,
   Canvas,
   Group,
   LinearGradient,
   Mask,
   Rect,
+  RoundedRect,
+  rect,
   type SkImage,
+  Skia,
   Image as SkiaImage,
   vec,
 } from "@shopify/react-native-skia";
 import { useQueryClient } from "@tanstack/react-query";
 import { BlurView } from "expo-blur";
-import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { BackHandler, type LayoutChangeEvent, Platform, ScrollView, StyleSheet, View } from "react-native";
+import {
+  BackHandler,
+  Keyboard,
+  type LayoutChangeEvent,
+  Platform,
+  ScrollView,
+  type StyleProp,
+  StyleSheet,
+  View,
+  type ViewStyle,
+} from "react-native";
 import { GestureDetector, useTapGesture } from "react-native-gesture-handler";
 import Animated, {
   Easing,
   interpolate,
+  Keyframe,
   type SharedValue,
   useAnimatedProps,
   useAnimatedReaction,
@@ -28,27 +42,66 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { scheduleOnRN } from "react-native-worklets";
-import { CHROME_MAX_SCALE, Glass, haptics, Icon, type IconName, PressScale, Text, useTheme, useToast } from "@/ui";
+import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
+import {
+  CHROME_MAX_SCALE,
+  Glass,
+  haptics,
+  Icon,
+  type IconName,
+  motion,
+  PressScale,
+  Text,
+  useTheme,
+  useToast,
+} from "@/ui";
+import { BarFade } from "@/ui/BarFade";
 import { withAlpha } from "@/ui/palette";
 import { RowPressable } from "@/ui/RowPressable";
+import { ANDROID_MENU_CORNER } from "@/ui/rhythm";
 import { useSaveAll } from "../../files/actions";
 import { useOrgId } from "../../shared/hooks";
 import { QUICK_REACTIONS } from "../logic";
-import { type MessageAction, messageActionsOf } from "../sheets";
+import { type MessageAction, messageActionsOf, reactionToggleOf } from "../sheets";
+import { PILL_EMOJI_X } from "./flight";
 import {
   albumActionsOf,
   albumWordOf,
+  barCutAt,
+  barFadeAt,
+  HOLD_GROUND,
+  HOLD_VEIL,
   type HoldBox,
+  type HoldEdge,
+  type HoldLift,
+  type HoldPress,
   type HoldTarget,
+  headBox,
+  holdBehindOf,
   holdMenuOf,
   holdMostOf,
   holdRowsFor,
+  liftedBox,
+  onItsWay,
   placeHold,
   placeMore,
+  pressShift,
+  restOf,
 } from "./logic";
-import { snapshotOf } from "./snapshot";
-import { endHold, type Held, holdHover, holdTargets, type NativeView, setHoldPicker } from "./store";
+import {
+  endHold,
+  flyReaction,
+  type Held,
+  holdHover,
+  holdIn,
+  holdTargets,
+  holdTurn,
+  type NativeView,
+  setHoldPicker,
+  useFlight,
+} from "./store";
+
+export { ReactionFlight } from "./ReactionFlight";
 
 const ANDROID = Platform.OS === "android";
 const AnimatedBlur = Animated.createAnimatedComponent(BlurView);
@@ -59,11 +112,23 @@ const REACTIONS = ANDROID
   : { height: 52, pad: 6, size: 42, apart: 2, plus: 36, plusApart: 4, plusIcon: 22 };
 /**
  * The menu as each system draws its own: iOS's (24 corners, 7 above and under its rows of 44, the icon 18 in and 13
- * from its words, a hairline 18 in with 6 around it) and Material 3's (4 corners, 8 above and under its rows of 48,
+ * from its words, a hairline 18 in with 6 around it) and Material 3's (16 corners, 8 above and under its rows of 48,
  * 12 in and between, a full-width divider with 8 around it).
  */
 const MENU = ANDROID
-  ? { radius: 4, pad: 8, row: 48, start: 12, end: 12, apart: 12, icon: 24, rule: 8, ruleSide: 0, min: 248, max: 280 }
+  ? {
+      radius: ANDROID_MENU_CORNER,
+      pad: 8,
+      row: 48,
+      start: 12,
+      end: 12,
+      apart: 12,
+      icon: 24,
+      rule: 8,
+      ruleSide: 0,
+      min: 248,
+      max: 280,
+    }
   : { radius: 24, pad: 7, row: 44, start: 18, end: 20, apart: 13, icon: 22, rule: 6, ruleSide: 18, min: 250, max: 300 };
 const RULE = ANDROID ? 1 : StyleSheet.hairlineWidth;
 /** Between the reactions, the message and the menu, and from the screen's sides and its bars. */
@@ -77,12 +142,35 @@ const PREVIEW_LINES = 8;
 const SPRING_IN = { mass: 0.75, damping: 300, stiffness: 1200, overshootClamping: true };
 const OUT = { duration: 180, easing: Easing.out(Easing.cubic) };
 const QUIET = { duration: 120 };
-/** The conversation's picture under the menu, blurred on Android (iOS blurs the screen itself). */
-const BLUR = 18;
-/** The veil over the blur, in the theme's ground: the menu reads over any conversation. */
-const VEIL = { light: 0.32, dark: 0.38 };
-/** The blur's strength once in, in each theme (iOS). */
+/** When the row is measured again on the way back to it, and how the lifted message follows it there. */
+const SETTLES = [40, 100];
+const SETTLE = { duration: 80 };
+/** Every how long a message that is back looks whether its row is there too, and how many times at most. */
+const LOOK = 32;
+const LOOKS = 12;
+/** Where a pill that is not there yet will likely be: its middle under the row, and from my bubble's end. */
+const PILL_UNDER = 25;
+const PILL_AWAY = 30;
+/** How much a reaction grows under a finger that slides onto it. */
+const GROWN = 1.25;
+/** The reactions come one after the other, from the side the message stands on, each a little past its size and back. */
+const POP = 360;
+const popOf = (order: number) =>
+  new Keyframe({
+    0: { opacity: 0, transform: [{ translateY: 12 }, { scale: 0.2 }] },
+    62: { opacity: 1, transform: [{ translateY: -3 }, { scale: 1.16 }], easing: motion.easeOut },
+    100: { opacity: 1, transform: [{ translateY: 0 }, { scale: 1 }], easing: motion.easeOut },
+  })
+    .duration(POP)
+    .delay(50 + order * 18);
+const POPS = Array.from({ length: QUICK_REACTIONS.length + 1 }, (_, i) => popOf(i));
+/** The veil over the screens, which blur under it: Android's in `HoldBehind`, the iPhone's in the menu's material. */
+const VEIL = HOLD_VEIL[holdBehindOf(Platform.OS, Number(Platform.Version))];
+/** The material's strength once in, in each theme (iOS). */
 const BLURRED = { light: 40, dark: 50 };
+/** Drawn over a ground, what is darker than it is left to it. */
+const LIGHTER = Skia.Paint();
+LIGHTER.setBlendMode(BlendMode.Lighten);
 /** The menu under "More": what of its rows still shows, and how much they blur (iOS), as the system's submenus do. */
 const DIMMED = 0.35;
 const DIM_BLUR = 20;
@@ -96,11 +184,61 @@ type Lit = {
 };
 type Card = "reactions" | "menu";
 
+/** How long the menu waits for the lifted copy's drawing at most: it comes in without it rather than not at all. */
+const DRAWN_BY = 500;
+/** In how many frames a canvas's own surface shows what it drew, at the latest (Android, `CopyCanvas`). */
+const SURFACE_BY = 12;
+
+/** Written before `rise`, which takes it along to the UI thread as it is made. */
+const dismissKeyboard = () => Keyboard.dismiss();
+
+/**
+ * The lifted copy, drawn by now (`CopyCanvas`), stands over its row for two frames before the row goes and the copy
+ * rises: with the row gone at once the message blinked.
+ */
+function rise(id: number, row: SharedValue<number>, pressed: SharedValue<number>, quiet: boolean) {
+  "worklet";
+  globalThis.requestAnimationFrame(() =>
+    globalThis.requestAnimationFrame(() => {
+      if (holdTurn.value !== id) return;
+      row.value = 0;
+      holdIn.value = quiet ? withTiming(1, QUIET) : withSpring(1, SPRING_IN);
+      pressed.value = quiet ? 0 : withSpring(0, SPRING_IN);
+      // Not before: the list goes down with the keyboard, and the row with it, from under its copy.
+      scheduleOnRN(dismissKeyboard);
+    }),
+  );
+}
+
+/**
+ * The lifted copy reaches its row's place (`to`, which may have moved since it was last read), and gives way to it in
+ * one frame: a later one left the words twice where the row had moved meanwhile. Its views go two frames after, for
+ * taken away at once they left the place empty for a blink.
+ */
+function giveBack(
+  to: number | null,
+  landing: SharedValue<number | null>,
+  row: SharedValue<number>,
+  taken: SharedValue<number>,
+  done: () => void,
+) {
+  "worklet";
+  const show = () => {
+    "worklet";
+    row.value = 1;
+    taken.value = 0;
+    globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(() => scheduleOnRN(done)));
+  };
+  const at = landing.value;
+  if (to === null || at === null || Math.abs(to - at) < 1) show();
+  else landing.value = withTiming(to, SETTLE, show);
+}
+
 /**
  * A held message lifted (ADR 0310): over the blurred conversation, where it was, moved only as far as its reactions
  * above and its menu under it need; a tap outside, Back or a pick closes it, and it lands back in its row.
  */
-export function HoldView({ held, behind }: { held: Held; behind: RefObject<NativeView | null> | null }) {
+export function HoldView({ held }: { held: Held }) {
   const { t } = useTranslation();
   const { colors, scheme, reducedMotion, shadows } = useTheme();
   const insets = useSafeAreaInsets();
@@ -109,8 +247,9 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
   const orgId = useOrgId();
   const m = held.context.message;
   const toggle = useToggleReaction(orgId, m.id).mutate;
-  const pin = usePinMessage(orgId).mutate;
-  const resolve = useResolveComment(orgId).mutate;
+  // Asked of the promise: the menu is gone before either is answered.
+  const pin = usePinMessage(orgId).mutateAsync;
+  const resolve = useResolveComment(orgId).mutateAsync;
   const saveAll = useSaveAll();
   const root = useRef<NativeView>(null);
   const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
@@ -119,36 +258,95 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
   const [moreSize, setMoreSize] = useState<{ width: number; height: number } | null>(null);
   const [previewHeight, setPreviewHeight] = useState<number | null>(null);
   const [more, setMore] = useState(false);
-  const [backdrop, setBackdrop] = useState<SkImage | null>(null);
-  const progress = useSharedValue(0);
+  /** How far pressed in it still is: it starts as its row is under the finger and grows to its size as it rises. */
+  const pressed = useSharedValue(held.press ? 1 : 0);
+  /** 1 once the lifted message stands over its row, drawn: the row goes right after (`rise`). */
+  const taken = useSharedValue(0);
   /** Where the lifted message lands as it closes: the row's place then. */
   const landing = useSharedValue<number | null>(null);
+  /** On the way back: its row as that began, how far its list stood from its end, and where the row rests (`restOf`). */
+  const way = useRef<{ from: HoldBox; toEnd: number | null; rest: HoldBox } | null>(null);
+  /** How much of its foot leaves on the way: a reaction taken back goes with the room of its pill. */
+  const lost = useSharedValue(0);
+  /** Its row changes over its words, not under them: a pin's line comes or goes there. */
+  const above = useRef(false);
+  const risen = useRef(false);
+  /** How many of the lifted copy's canvases have their drawing. */
+  const drawn = useRef(0);
   const closing = useRef(false);
+  /** On its way out: the conversation under it takes the touches again. */
+  const [leaving, setLeaving] = useState(false);
+  const settling = useRef<ReturnType<typeof setTimeout>[]>([]);
   const after = useRef<(() => void)[]>([]);
 
   const finish = useCallback(() => {
     endHold(held.id);
     for (const then of after.current.splice(0)) then();
   }, [held.id]);
+  /** Where the lifted message stands over its row, with the row there. */
+  const over = (row: HoldBox) => {
+    const y = liftedBox(row, held.lift).y - (origin?.y ?? 0);
+    return above.current && way.current ? y + row.height - way.current.from.height : y;
+  };
+  /**
+   * Where its row rests, by how it reads now: the lifted message is sent there each time that is another place. Says
+   * whether the row is still on its way.
+   */
+  const aim = (now: HoldBox) => {
+    const on = way.current;
+    if (!on) return false;
+    // A finger may have taken the list since.
+    const rest = restOf(on.from, now, held.toEnd() === null ? null : on.toEnd);
+    if (rest.y !== on.rest.y || rest.height !== on.rest.height) {
+      on.rest = rest;
+      landing.value = withTiming(over(rest), SETTLE);
+      const shorter = held.frame.height - rest.height;
+      if (shorter >= 1 && !above.current) lost.value = withTiming(shorter + held.lift.reach, SETTLE);
+    }
+    return onItsWay(on.from.y, now.y, rest.y);
+  };
+  const land = useLatestCallback((looks: number = LOOKS) => {
+    settling.current.forEach(clearTimeout);
+    const there = (now: HoldBox | null) => {
+      // The list is still making room for a reaction's pill: the words wait where their row is going.
+      if (now && looks > 0 && aim(now)) settling.current = [setTimeout(() => land(looks - 1), LOOK)];
+      else scheduleOnUI(giveBack, now && over(now), landing, held.row, taken, finish);
+    };
+    held.measure().then(there, () => there(null));
+  });
   // Closes it, then runs `then` once the menu is gone from the screen (the words to select, a sheet to open). The
   // lifted message lands where its row is then: the keyboard going down may have moved it.
   const close = useLatestCallback((then?: () => void) => {
     if (then) after.current.push(then);
     if (closing.current) return;
     closing.current = true;
+    setLeaving(true);
+    holdTurn.value = 0;
     setHoldPicker(null);
     holdTargets.value = [];
     holdHover.value = null;
+    const how = reducedMotion ? QUIET : OUT;
     const out = () => {
-      progress.value = withTiming(0, reducedMotion ? QUIET : OUT, (done) => {
-        if (done) scheduleOnRN(finish);
+      // One shown by its start has nothing to land: its row comes back as the start leaves.
+      if (!held.image) held.row.value = withTiming(1, how);
+      holdIn.value = withTiming(0, how, (done) => {
+        if (done) scheduleOnRN(land);
       });
     };
+    const toEnd = held.toEnd();
     held.measure().then((now) => {
-      if (now && origin) landing.value = now.y + held.top - origin.y;
+      if (now && origin) {
+        way.current = { from: now, toEnd, rest: held.frame };
+        landing.value = over(now);
+        // A reaction's pill makes the row taller, and the list may move it: it lands where the row ends up.
+        settling.current = SETTLES.map((ms) =>
+          setTimeout(() => void held.measure().then((then) => then && aim(then)), ms),
+        );
+      }
       out();
     }, out);
   });
+  useEffect(() => () => settling.current.forEach(clearTimeout), []);
 
   const actions = messageActionsOf(held.context, close, {
     t,
@@ -184,6 +382,9 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
   );
   const all = [...actions.groups.flat(), ...albumActions];
   const reactions = !m.local;
+  // The reaction picked leaves the capsule itself: its place there is empty while it flies.
+  const flight = useFlight();
+  const flown = flight && !flight.landed && flight.messageId === m.id ? flight.emoji : null;
 
   // Measured again each time it opens.
   const closeMore = () => {
@@ -191,10 +392,34 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
     setMoreSize(null);
   };
   const run = useLatestCallback((key: string) => {
+    // On its way out it takes no second tap: a double one did the action twice.
+    if (closing.current) return;
     if (key.startsWith("react:")) {
       const emoji = key.slice("react:".length);
       if (emoji !== "+") {
+        const { reaction, on } = reactionToggleOf(qc, orgId, m, held.meId, emoji);
+        const from = boxes.current.get(key)?.box;
+        const scale = holdHover.value === key ? GROWN : 1;
+        const joins = held.hasPill(reaction);
         actions.react(emoji);
+        // It flies to its pill, which stands under the message's words, at its side.
+        if (!on || !from || !place || !origin || reducedMotion) return;
+        const across = held.mine ? right - PILL_AWAY : left + HOLD_GROUND.reach + PILL_EMOJI_X;
+        flyReaction({
+          host: held.host,
+          messageId: m.id,
+          reaction,
+          emoji,
+          joins,
+          from: {
+            x: place.reactions.x + from.x + from.width / 2,
+            y: place.reactions.y + from.y + from.height / 2,
+            scale,
+          },
+          guess: { x: across, y: frame.y + frame.height + PILL_UNDER },
+          find: () =>
+            held.pillOf(reaction).then((pill) => pill && { ...pill, x: pill.x - origin.x, y: pill.y - origin.y }),
+        });
         return;
       }
       const others = held.context.onMoreReactions;
@@ -203,6 +428,8 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
     }
     if (key === "more") {
       haptics.selection();
+      // A finger that slid onto it left it lit, still so once "More" closes.
+      holdHover.value = null;
       setMore(true);
       return;
     }
@@ -212,6 +439,7 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
     }
     const action = all.find((a) => a.key === key);
     if (!action) return;
+    above.current = key === "pin";
     action.onPress?.();
     // An action that opens what takes its place (a reminder's sheet, a mission) leaves the menu to go now.
     close();
@@ -227,41 +455,19 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
     root.current?.measureInWindow((x, y) => setOrigin({ x, y }));
   }, []);
 
-  // Android: the app under the menu, drawn once and blurred, faded in as soon as it's there.
-  useEffect(() => {
-    if (!ANDROID || !behind) return;
-    let live = true;
-    snapshotOf(behind)
-      .then((image) => {
-        if (live && image) setBackdrop(image);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [behind]);
-
-  const frame: HoldBox | null = origin
-    ? { x: held.frame.x - origin.x, y: held.frame.y - origin.y, width: held.frame.width, height: held.frame.height }
-    : null;
-  const left = held.anchor.left - (origin?.x ?? 0);
-  const right = held.anchor.right - (origin?.x ?? 0);
+  // Known from the first drawing, but for the host's own place (the window's corner, but on a sheet): the lifted copy's
+  // canvases are drawn while the menu is still measured.
+  const frame: HoldBox = { ...held.frame, x: held.frame.x - (origin?.x ?? 0), y: held.frame.y - (origin?.y ?? 0) };
+  const left = held.lift.anchor.left - (origin?.x ?? 0);
+  const right = held.lift.anchor.right - (origin?.x ?? 0);
   // A long message's start, as wide as its bubble (inside the screen).
   const previewWidth = area ? Math.min(right - left, area.width - 2 * GAP, PREVIEW_MAX) : 0;
   const previewX = held.mine ? right - previewWidth : left;
-  // Without the face beside someone's bubble and the empty gap above the row.
-  const lifted: HoldBox | null = frame
-    ? held.image
-      ? {
-          x: frame.x + held.crop,
-          y: frame.y + held.top,
-          width: frame.width - held.crop,
-          height: frame.height - held.top,
-        }
-      : previewHeight !== null
-        ? { x: previewX, y: frame.y + held.top, width: previewWidth, height: previewHeight }
-        : null
-    : null;
+  const lifted: HoldBox | null = held.image
+    ? liftedBox(frame, held.lift)
+    : area && previewHeight !== null
+      ? { x: previewX, y: frame.y + held.lift.top, width: previewWidth, height: previewHeight }
+      : null;
   // As many actions before "More" as leave the whole message in sight (fewer for a tall one), once it is measured.
   const most =
     lifted && area
@@ -280,7 +486,7 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
   // a large text size.
   const widest = area && !ANDROID ? Math.max(MENU.max, area.width - 2 * GAP) : MENU.max;
   const place =
-    lifted && area && menuSize && most !== null
+    lifted && origin && area && menuSize && most !== null
       ? placeHold({
           screen: area,
           clear,
@@ -307,12 +513,29 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
         })
       : null;
 
-  // In once placed: the row's own copy goes as the lifted one is there.
+  // The line that names who said a page's words stays where it is, and fades as they leave it.
+  const headAt = held.image && held.lift.head > 0 ? headBox(frame, held.lift) : null;
+  const canvases = held.image ? (headAt ? 2 : 1) : 0;
+  // In once placed, with its copy drawn there.
+  const goUp = useLatestCallback(() => {
+    if (risen.current) return;
+    risen.current = true;
+    taken.value = 1;
+    scheduleOnUI(rise, held.id, held.row, pressed, reducedMotion);
+  });
+  const onDrawn = useCallback(() => {
+    drawn.current += 1;
+    if (drawn.current >= canvases) goUp();
+  }, [canvases, goUp]);
   useEffect(() => {
     if (!placed) return;
-    held.hide();
-    progress.value = reducedMotion ? withTiming(1, QUIET) : withSpring(1, SPRING_IN);
-  }, [placed, held, progress, reducedMotion]);
+    if (canvases === 0) {
+      goUp();
+      return;
+    }
+    const late = setTimeout(goUp, DRAWN_BY);
+    return () => clearTimeout(late);
+  }, [placed, canvases, goUp]);
 
   // Back, a tap outside and the screen reader's escape close it (or close "More" first).
   const back = useLatestCallback(() => {
@@ -321,6 +544,8 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
   });
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      // On its way out it is the conversation's, as a touch is.
+      if (closing.current) return false;
       back();
       return true;
     });
@@ -372,25 +597,53 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
 
   const fromY = lifted?.y ?? 0;
   const toY = place?.rowY ?? 0;
+  /** How much of it shows as it is lifted, and whether that is all of it. */
+  const shown = place?.shown ?? lifted?.height ?? 0;
+  const whole = shown === lifted?.height;
   const preview = !held.image;
+  const scale = held.press?.scale ?? 1;
+  const press = held.press && inHost(held.press, origin);
+  const still = { x: 0, y: 0 };
+  const shift = press && lifted ? pressShift({ ...lifted, height: shown }, press) : still;
+  const headShift = press && headAt ? pressShift(headAt, press) : still;
   const strength = BLURRED[scheme];
-  const veil = useAnimatedStyle(() => ({ opacity: progress.value }));
-  const blurProps = useAnimatedProps(() => ({ intensity: progress.value * strength }));
+  // Each part wears its animated style from the start, unseen by its opacity: one given to a view already there comes
+  // on without its values, and the menu showed whole, the message at the top of the screen, for a frame.
+  const veil = useAnimatedStyle(() => ({ opacity: holdIn.value }));
+  const blurProps = useAnimatedProps(() => ({ intensity: holdIn.value * strength }));
   const lift = useAnimatedStyle(() => {
     // A long message's start comes in where it shows; a message lifted whole rises from its row and lands back there.
     const from = preview ? toY : (landing.value ?? fromY);
+    const p = preview ? 0 : pressed.value;
     return {
-      opacity: preview ? progress.value : 1,
-      transform: [{ translateY: from + (toY - from) * progress.value }],
+      opacity: preview ? holdIn.value : taken.value,
+      transform: [
+        { translateX: shift.x * p },
+        { translateY: from + (toY - from) * holdIn.value + shift.y * p },
+        { scale: 1 - (1 - scale) * p },
+      ],
     };
   });
+  const headOut = useAnimatedStyle(() => {
+    const p = pressed.value;
+    return {
+      opacity: taken.value * (1 - holdIn.value),
+      transform: [
+        { translateX: headShift.x * p },
+        // Over its row, wherever it is by now (the keyboard going down took the list along).
+        { translateY: (landing.value ?? fromY) - fromY + headShift.y * p },
+        { scale: 1 - (1 - scale) * p },
+      ],
+    };
+  });
+  const foot = useAnimatedStyle(() => ({ height: shown - (whole ? lost.value : 0) }));
   const reactionsIn = useAnimatedStyle(() => ({
-    opacity: progress.value,
-    transform: [{ scale: interpolate(progress.value, [0, 1], [0.6, 1]) }],
+    opacity: holdIn.value,
+    transform: [{ scale: interpolate(holdIn.value, [0, 1], [0.6, 1]) }],
   }));
   const menuIn = useAnimatedStyle(() => ({
-    opacity: progress.value,
-    transform: [{ scale: interpolate(progress.value, [0, 1], [0.7, 1]) }],
+    opacity: holdIn.value,
+    transform: [{ scale: interpolate(holdIn.value, [0, 1], [0.7, 1]) }],
   }));
   const side = held.mine ? "right" : "left";
   const shadow = ANDROID ? shadows.e2 : shadows.e3;
@@ -409,6 +662,7 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
     <View
       ref={root}
       collapsable={false}
+      pointerEvents={leaving ? "none" : "auto"}
       onLayout={onRoot}
       style={StyleSheet.absoluteFill}
       accessibilityViewIsModal
@@ -422,15 +676,7 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
           accessibilityRole="button"
           accessibilityLabel={t("mobile.common.close")}
         >
-          {ANDROID ? (
-            backdrop && area ? (
-              <Canvas style={StyleSheet.absoluteFill}>
-                <SkiaImage image={backdrop} x={0} y={0} width={area.width} height={area.height} fit="cover">
-                  <Blur blur={BLUR} mode="clamp" />
-                </SkiaImage>
-              </Canvas>
-            ) : null
-          ) : (
+          {ANDROID ? null : (
             <AnimatedBlur
               animatedProps={blurProps}
               tint={scheme === "dark" ? "systemUltraThinMaterialDark" : "systemUltraThinMaterialLight"}
@@ -442,28 +688,62 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
       </GestureDetector>
 
       {/* The message, where it was, moved only as far as its reactions and its menu need. */}
-      {frame && lifted && held.image ? (
-        <Animated.View
-          pointerEvents="none"
-          importantForAccessibility="no-hide-descendants"
-          accessibilityElementsHidden
-          style={[
-            styles.at,
-            { left: lifted.x, top: 0, width: lifted.width, height: place?.shown ?? lifted.height },
-            place ? lift : styles.unseen,
-          ]}
+      {lifted && held.image ? (
+        <UnderBar
+          edge={held.edge && { ...held.edge, at: held.edge.at - (origin?.y ?? 0) }}
+          box={lifted}
+          top={headAt?.y ?? lifted.y}
+          landing={landing}
+          taken={taken}
         >
-          <Lifted
-            image={held.image}
-            crop={held.crop}
-            top={held.top}
-            row={frame}
-            width={lifted.width}
-            shown={place?.shown ?? lifted.height}
-          />
-        </Animated.View>
+          {headAt ? (
+            <Animated.View
+              style={[
+                styles.at,
+                { left: headAt.x, top: headAt.y, width: headAt.width, height: headAt.height },
+                styles.cut,
+                headOut,
+              ]}
+            >
+              <CopyCanvas style={StyleSheet.absoluteFill} placed={placed} onDrawn={onDrawn}>
+                <SkiaImage
+                  image={held.image}
+                  x={0}
+                  y={held.lift.head - held.lift.top}
+                  width={headAt.width}
+                  height={frame.height}
+                  fit="fill"
+                />
+              </CopyCanvas>
+            </Animated.View>
+          ) : null}
+          <Animated.View style={[styles.at, { left: lifted.x, top: 0, width: lifted.width, height: shown }, lift]}>
+            {held.lift.reach > 0 ? (
+              <Animated.View
+                style={[StyleSheet.absoluteFill, { borderRadius: HOLD_GROUND.radius, boxShadow: shadow }, veil]}
+              />
+            ) : null}
+            <Animated.View style={[styles.cut, foot]}>
+              <Lifted
+                image={held.image}
+                row={frame}
+                lift={held.lift}
+                width={lifted.width}
+                height={lifted.height}
+                shown={shown}
+                ground={colors.raised}
+                // The page's own black under a table or a fold's fade would read as a patch on the ground: only what is
+                // lighter than the ground is drawn over it. A picture keeps its own dark.
+                lighter={scheme === "dark" && !held.album}
+                progress={holdIn}
+                placed={placed}
+                onDrawn={onDrawn}
+              />
+            </Animated.View>
+          </Animated.View>
+        </UnderBar>
       ) : null}
-      {frame && !held.image && held.preview ? (
+      {area && !held.image && held.preview ? (
         // A message too tall to lift whole: who wrote it and its start, measured unseen first (its height places it).
         <Animated.View
           pointerEvents="none"
@@ -472,7 +752,7 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
             styles.at,
             styles.preview,
             { left: previewX, top: 0, width: previewWidth, backgroundColor: colors.raised },
-            place ? lift : styles.unseen,
+            lift,
           ]}
         >
           <Text variant="footnote" tone="ink2" numberOfLines={1}>
@@ -518,8 +798,13 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
               onPress={() => run(`react:${emoji}`)}
               onLayout={target(`react:${emoji}`, "reactions")}
               apart={i > 0 ? REACTIONS.apart : 0}
+              order={held.mine ? QUICK_REACTIONS.length - i : i}
             >
-              <Text variant="display2" maxFontSizeMultiplier={CHROME_MAX_SCALE} style={styles.emoji}>
+              <Text
+                variant="display2"
+                maxFontSizeMultiplier={CHROME_MAX_SCALE}
+                style={[styles.emoji, flown === emoji && styles.flown]}
+              >
                 {emoji}
               </Text>
             </Reaction>
@@ -532,6 +817,7 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
               onLayout={target("react:+", "reactions")}
               size={REACTIONS.plus}
               apart={REACTIONS.plusApart}
+              order={held.mine ? 0 : QUICK_REACTIONS.length}
               plate
             >
               <Icon name="smile" size={REACTIONS.plusIcon} color={colors.ink} />
@@ -556,7 +842,7 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
               maxWidth: widest,
               transformOrigin: `${side} top`,
             },
-            place ? menuIn : styles.unseen,
+            menuIn,
           ]}
         >
           <MenuCard dim={more} shadow={shadow}>
@@ -591,7 +877,7 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
           widest={widest}
           tallest={area.height - clear.top - clear.bottom}
           shadow={shadow}
-          progress={progress}
+          progress={holdIn}
           onSize={(size) => setMoreSize((s) => (s && s.width === size.width && s.height === size.height ? s : size))}
           onBack={() => run("less")}
           onRun={run}
@@ -600,6 +886,13 @@ export function HoldView({ held, behind }: { held: Held; behind: RefObject<Nativ
     </View>
   );
 }
+
+/** A pressed point of the window, in the host's own coordinates. */
+const inHost = (press: HoldPress, origin: { x: number; y: number } | null): HoldPress => ({
+  ...press,
+  x: press.x - (origin?.x ?? 0),
+  y: press.y - (origin?.y ?? 0),
+});
 
 /** A function that keeps its identity and runs what the latest render made. */
 function useLatestCallback<A extends unknown[], R>(fn: (...args: A) => R) {
@@ -620,41 +913,176 @@ function litOf(a: MessageAction): Lit {
 }
 
 /**
- * The held row's picture, without the face beside someone's bubble and the gap above it; a tall one's start, fading at
- * its foot.
+ * The lifted copies stand over every screen, the conversation's bar too, which their row goes under (`edge`): what of
+ * them was under it lit up over its title. They come out from under it as they rise and go back as they land, cut and
+ * faded as their row is, by views that move in step with theirs: what a canvas draws shows a frame after its view
+ * moves. `box` and `top`: where they stand over their row.
+ */
+function UnderBar({
+  edge,
+  box,
+  top,
+  landing,
+  taken,
+  children,
+}: {
+  edge: HoldEdge | null;
+  box: HoldBox;
+  top: number;
+  landing: SharedValue<number | null>;
+  taken: SharedValue<number>;
+  children: ReactNode;
+}) {
+  const { colors } = useTheme();
+  const { at, reach } = edge ?? { at: 0, reach: 0 };
+  const from = box.y;
+  const cut = useAnimatedStyle(() => ({ transform: [{ translateY: barCutAt(at, holdIn.value) }] }));
+  const still = useAnimatedStyle(() => ({ transform: [{ translateY: -barCutAt(at, holdIn.value) }] }));
+  const fade = useAnimatedStyle(() => ({
+    opacity: taken.value * barFadeAt({ at, reach }, top + (landing.value ?? from) - from, holdIn.value),
+  }));
+  return (
+    <Animated.View
+      pointerEvents="none"
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+      style={[StyleSheet.absoluteFill, styles.cut, cut]}
+    >
+      <Animated.View style={[StyleSheet.absoluteFill, still]}>{children}</Animated.View>
+      {reach > 0 ? (
+        <Animated.View style={[styles.at, { left: box.x, top: 0, width: box.width, height: reach }, fade]}>
+          <BarFade color={colors.bg} bar={0} reach={reach} />
+        </Animated.View>
+      ) : null}
+    </Animated.View>
+  );
+}
+
+/**
+ * A canvas of the lifted copy, which says when it has the drawing it leaves its row with (`onDrawn`): Skia reads what
+ * a canvas holds in tasks of its own, after the screen has the canvas, and on a busy phone the row went from under an
+ * empty one. On Android its surface may show the drawing some frames later still (`SURFACE_BY`): until then it is
+ * painted into the screen itself under that surface, and no longer, for what is half see-through comes out gray there.
+ */
+function CopyCanvas({
+  placed,
+  onDrawn,
+  style,
+  children,
+}: {
+  placed: boolean;
+  onDrawn: () => void;
+  style: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const [drawn, setDrawn] = useState(false);
+  const [surfaced, setSurfaced] = useState(!ANDROID);
+  useEffect(() => {
+    if (drawn) onDrawn();
+  }, [drawn, onDrawn]);
+  useEffect(() => {
+    if (!drawn || surfaced) return;
+    let left = SURFACE_BY;
+    let frame = requestAnimationFrame(function next() {
+      left -= 1;
+      if (left > 0) frame = requestAnimationFrame(next);
+      else setSurfaced(true);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [drawn, surfaced]);
+  // The same drawing whatever this canvas goes through: Skia records it again for new children.
+  const drawing = useMemo(
+    () => (
+      <>
+        {children}
+        <Handed when={placed} to={setDrawn} />
+      </>
+    ),
+    [children, placed],
+  );
+  return (
+    <Canvas style={style} androidWarmup={drawn && !surfaced}>
+      {drawing}
+    </Canvas>
+  );
+}
+
+/** Drawn with the rest of its canvas, whose drawing is handed over as Skia ends that commit: the next task has it. */
+function Handed({ when, to }: { when: boolean; to: (handed: true) => void }) {
+  useLayoutEffect(() => {
+    if (!when) return;
+    const next = setTimeout(() => to(true), 0);
+    return () => clearTimeout(next);
+  }, [when, to]);
+  return null;
+}
+
+/**
+ * The held row's picture without what is left out of it (`lift`), on its ground when it has one, which comes in as the
+ * message rises and goes as it lands; a tall one's start, fading at its foot.
  */
 function Lifted({
   image,
-  crop,
-  top,
   row,
+  lift,
   width,
+  height,
   shown,
+  ground,
+  lighter,
+  progress,
+  placed,
+  onDrawn,
 }: {
   image: SkImage;
-  crop: number;
-  top: number;
   row: HoldBox;
+  lift: HoldLift;
   width: number;
+  /** The whole of it, and how much of it shows. */
+  height: number;
   shown: number;
+  ground: string;
+  /** On its ground, only what is lighter than it shows. */
+  lighter: boolean;
+  progress: SharedValue<number>;
+  placed: boolean;
+  onDrawn: () => void;
 }) {
-  const picture = <SkiaImage image={image} x={-crop} y={-top} width={row.width} height={row.height} fit="fill" />;
+  const { crop, top, reach } = lift;
+  const picture = (
+    <Group clip={rect(0, reach, width, height)}>
+      <SkiaImage image={image} x={-crop.start} y={reach - top} width={row.width} height={row.height} fit="fill" />
+    </Group>
+  );
   return (
-    <Canvas style={{ width, height: shown }}>
-      {shown < row.height - top ? (
-        <Mask
-          mask={
-            <Rect x={0} y={0} width={width} height={shown}>
-              <LinearGradient start={vec(0, shown - FADE)} end={vec(0, shown)} colors={["black", "transparent"]} />
-            </Rect>
-          }
-        >
-          {picture}
-        </Mask>
-      ) : (
-        <Group>{picture}</Group>
-      )}
-    </Canvas>
+    <CopyCanvas style={{ width, height: shown }} placed={placed} onDrawn={onDrawn}>
+      {reach > 0 ? (
+        <RoundedRect
+          x={0}
+          y={0}
+          width={width}
+          height={shown}
+          r={HOLD_GROUND.radius}
+          color={ground}
+          opacity={progress}
+        />
+      ) : null}
+      <Group layer={reach > 0 && lighter ? LIGHTER : false}>
+        {shown < height ? (
+          <Mask
+            mask={
+              <Rect x={0} y={0} width={width} height={shown}>
+                <LinearGradient start={vec(0, shown - FADE)} end={vec(0, shown)} colors={["black", "transparent"]} />
+              </Rect>
+            }
+          >
+            {picture}
+          </Mask>
+        ) : (
+          picture
+        )}
+      </Group>
+    </CopyCanvas>
   );
 }
 
@@ -765,7 +1193,7 @@ function MoreCard({
       style={[
         styles.at,
         { left: at?.x ?? 0, top: at?.y ?? 0, minWidth: MENU.min, maxWidth: widest, maxHeight: tallest },
-        placed ? style : styles.unseen,
+        style,
       ]}
     >
       <MenuCard dim={false} frosted shadow={shadow}>
@@ -849,7 +1277,7 @@ function Rule() {
   );
 }
 
-/** A reaction in the capsule: grows under a finger that slides onto it. */
+/** A reaction in the capsule: pops in at its turn (`order`), grows under a finger that slides onto it. */
 function Reaction({
   hoverKey,
   label,
@@ -857,6 +1285,7 @@ function Reaction({
   onLayout,
   size = REACTIONS.size,
   apart,
+  order,
   plate = false,
   children,
 }: {
@@ -866,30 +1295,34 @@ function Reaction({
   onLayout: (e: LayoutChangeEvent) => void;
   size?: number;
   apart: number;
+  order: number;
   plate?: boolean;
   children: ReactNode;
 }) {
-  const { colors } = useTheme();
+  const { colors, reducedMotion } = useTheme();
+  const pop = reducedMotion ? undefined : POPS[order];
   const grown = useAnimatedStyle(() => ({
-    transform: [{ scale: withSpring(holdHover.value === hoverKey ? 1.25 : 1, { damping: 18, stiffness: 320 }) }],
+    transform: [{ scale: withSpring(holdHover.value === hoverKey ? GROWN : 1, { damping: 18, stiffness: 320 }) }],
   }));
   return (
     <Animated.View onLayout={onLayout} style={[{ marginLeft: apart }, grown]}>
-      <PressScale
-        to={0.88}
-        haptic={false}
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        style={{ width: size, height: size, borderRadius: size / 2 }}
-        contentStyle={[
-          styles.center,
-          { width: size, height: size, borderRadius: size / 2 },
-          plate ? { backgroundColor: colors.tonal } : null,
-        ]}
-      >
-        {children}
-      </PressScale>
+      <Animated.View {...(pop ? { entering: pop } : {})}>
+        <PressScale
+          to={0.88}
+          haptic={false}
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          style={{ width: size, height: size, borderRadius: size / 2 }}
+          contentStyle={[
+            styles.center,
+            { width: size, height: size, borderRadius: size / 2 },
+            plate ? { backgroundColor: colors.tonal } : null,
+          ]}
+        >
+          {children}
+        </PressScale>
+      </Animated.View>
     </Animated.View>
   );
 }
@@ -898,11 +1331,12 @@ const PREVIEW_PAD = { x: 16, y: 12, lines: 4 };
 
 const styles = StyleSheet.create({
   at: { position: "absolute" },
-  unseen: { opacity: 0 },
   capsule: { flexDirection: "row", alignItems: "center" },
   emoji: { textAlign: "center" },
+  flown: { opacity: 0 },
   center: { alignItems: "center", justifyContent: "center" },
   card: { overflow: "hidden", flexShrink: 1 },
+  cut: { overflow: "hidden" },
   shrink: { flexShrink: 1 },
   row: { flexDirection: "row", alignItems: "center" },
   label: { flexShrink: 1 },

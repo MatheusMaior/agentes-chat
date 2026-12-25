@@ -1,11 +1,25 @@
-import { keys, useChannels, useControlTakenOver, useDms } from "@agenteschat/client";
+import {
+  callRingEndedOf,
+  callRingingOf,
+  callRingOf,
+  callRingOverOf,
+  keys,
+  type Me,
+  useChannels,
+  useControlTakenOver,
+  useDms,
+} from "@agenteschat/client";
+import { canTalk } from "@agenteschat/client/lib/audience";
 import { inCallWords } from "@agenteschat/client/lib/call-card";
+import { rejoinIsOver } from "@agenteschat/client/lib/call-reconnect";
 import { callSeats, seatedIn } from "@agenteschat/client/lib/call-seat";
 import { answerWithin, errorText } from "@agenteschat/client/lib/errors";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
+import { pushOpens } from "@/lib/org-choice";
+import { clearShownPushes } from "@/lib/push";
 import { useRealtime } from "@/providers/realtime";
 import { Button, FacePile, type HeaderMenuItem, LineIcon, liquidHere, Text, TOOL_H, useTheme, useToast } from "@/ui";
 import { ComposerBackdrop } from "@/ui/Composer";
@@ -18,19 +32,31 @@ import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { useSurface } from "../shared/parts";
 import { useCallAiBefore } from "./CallAi";
 import {
+  clockStart,
   homeCalls,
   inElsewhere,
   JOIN_LIMIT_MS,
   liveCallIn,
   offersCall,
-  ringEventOf,
+  ringOfCall,
+  ringsHere,
   roomIdentities,
   stripFaces,
 } from "./logic";
 import { callKeys, useCall, useCallPresence, useCalls, useCallsAvailable, useLiveCalls } from "./queries";
 import { RecordingDotSaid } from "./RecordingMark";
 import { isCapturing, liveRecordingOf } from "./recording";
-import { callLeft, callNow, joinCall, ringBackWhile, useCallSession } from "./session";
+import {
+  endRing,
+  endUnnamedRing,
+  isCallOnScreen,
+  type RingHeard,
+  ringsUp,
+  setInCallOn,
+  startRing,
+  useRing,
+} from "./rings";
+import { callLeft, callNow, joinCall, noteOngoing, ringBackWhile, useCallSession, useInCall } from "./session";
 import type { CallView } from "./types";
 
 /**
@@ -78,6 +104,20 @@ export function useCallPlace(channelId: string | undefined, guest = false): stri
   if (dm) return dm.with.name;
   const channel = channels.data?.find((c) => c.id === channelId);
   return channel ? `#${channel.name}` : guest ? t("call.guestName") : "";
+}
+
+/** Tells the ongoing notification of this phone's call its name, once the lists that hold it are here, and its clock. */
+export function OngoingCallNotice() {
+  const session = useCallSession();
+  const meId = useMeId() ?? "";
+  const place = useCallPlace(session?.channelId, session?.guest);
+  const call = useCall(session && session.status !== "ended" ? session.callId : null).data;
+  const joined = session?.startedAt ?? 0;
+  const line = callSeats(call, roomIdentities(session?.members ?? []), meId);
+  const since = line.ringing ? 0 : clockStart(line, joined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the next join is told again, of this same call too.
+  useEffect(() => noteOngoing(place, since), [joined, place, since]);
+  return null;
 }
 
 /** "In a call" (or "In a call in #standup" where that channel is mine to see) for a profile; null when not in one. */
@@ -161,14 +201,21 @@ export function useJoinCall() {
   const { t, i18n } = useTranslation();
   const [pending, setPending] = useState(false);
   const join = useCallback(
-    async (callId: string, channelId: string) => {
+    async (callId: string, channelId?: string) => {
       if (pending || !meId) return;
       setPending(true);
       try {
         await callLeft();
+        const queryKey = callKeys.call(orgId, callId);
+        // A guest's ring doesn't say which conversation the call is of: the call does.
+        const call = channelId
+          ? qc.getQueryData<CallView>(queryKey)
+          : await answerWithin(qc.fetchQuery({ queryKey, queryFn: () => calls.get(orgId, callId) }), JOIN_LIMIT_MS);
+        const on = channelId ?? call?.channelId;
+        if (!on) return;
         const answer = await answerWithin(calls.token(orgId, callId), JOIN_LIMIT_MS);
-        const guest = qc.getQueryData<CallView>(callKeys.call(orgId, callId))?.guest;
-        await joinCall({ calls, orgId, callId, channelId, meId, join: answer, guest, realtime: connection });
+        const guest = call?.guest;
+        await joinCall({ calls, orgId, callId, channelId: on, meId, join: answer, guest, realtime: connection });
       } catch (error) {
         toast({ title: errorText(t, error, i18n.language), icon: "x" });
       } finally {
@@ -182,7 +229,7 @@ export function useJoinCall() {
 
 /**
  * The conversation's "Call" in its bar's "…" menu (first among what has no room on the bar), or null where it has none:
- * calls off for the workspace, a thread, a channel that isn't a voice one.
+ * calls off for the workspace, a thread, a channel that isn't a voice one, an agent that doesn't answer me.
  */
 export function useCallEntry(o: {
   channelId: string;
@@ -195,7 +242,9 @@ export function useCallEntry(o: {
   const { t } = useTranslation();
   const available = useCallsAvailable();
   const { start } = useStartCall();
-  const shown = offersCall({ available, thread: o.thread, dm: o.dm, voice: o.voice });
+  // An agent that doesn't answer me takes no call of mine either.
+  const answersMe = canTalk(useDirectory().agentById.get(o.agentId ?? ""));
+  const shown = answersMe && offersCall({ available, thread: o.thread, dm: o.dm, voice: o.voice });
   const live = liveCallIn(useLiveCalls(shown).data, o.channelId);
   const cantAnswer = useCallAiBefore(shown && Boolean(o.agentId));
   // Lodi is in an outside meeting from here: its card has the way out, and nobody joins that call.
@@ -346,29 +395,108 @@ function StripFaces({ call }: { call: CallView }) {
 }
 
 /**
- * A call ringing for this person while the app is open: its screen comes up (Answer, Message, Decline), the way a push
- * opens it when the app is away. Not over a call this phone is already in.
+ * The ring of a call whose screen is up, over once it stopped: as this phone heard it (`rings.ts`), or as the call says
+ * where nothing else did (a push opened the screen). `called`: the call says it rings me, put away here or not.
+ */
+export function useCallRing(
+  callId: string,
+  { data, error, dataUpdatedAt, errorUpdatedAt }: ReturnType<typeof useCall>,
+): { ring: RingHeard | null; rings: boolean; called: boolean } {
+  const orgId = useOrgId();
+  const meId = useMeId() ?? "";
+  const ring = useRing(callId);
+  /** Refused: a guest taken out while it rang, or whose call ended. The last answer stays in the cache. */
+  const gone = rejoinIsOver(error);
+  const said = useMemo(
+    () => (data && !gone && ringsHere(data, meId) ? ringOfCall(data, orgId, meId) : null),
+    [data, gone, orgId, meId],
+  );
+  const readAt = Math.max(dataUpdatedAt, errorUpdatedAt);
+  useEffect(() => {
+    if (said && (!ring || (ring.over && readAt > ring.stopAt))) startRing(said);
+    // An older server names no ring, and its word of the end is lost on an app that was away: the call read since has it.
+    if (!said && (data || gone) && ring && !ring.ringId && readAt > ring.at) endRing(ring);
+  }, [data, gone, said, ring, readAt]);
+  const called = said !== null;
+  return { ring: ring ?? said, rings: ring ? !ring.over : called, called };
+}
+
+/**
+ * A call ringing for this person while the app is open: its screen comes up (Answer, Decline), whichever workspace of
+ * theirs it is in, the way a push opens it when the app is away. Not over a call this phone is already in: what still
+ * rings comes up as that one ends. What rang before the live connection was there is asked for each time it comes.
  */
 export function useCallRings() {
   const { connection } = useRealtime();
+  const calls = useCalls();
   const orgId = useOrgId();
   const qc = useQueryClient();
-  const shown = useRef<string | null>(null);
+  const inCall = useInCall();
+  useEffect(() => {
+    setInCallOn(inCall ? orgId : null);
+    return () => setInCallOn(null);
+  }, [inCall, orgId]);
   useEffect(() => {
     if (!connection) return;
-    return connection.onUserEvent((event) => {
-      const ring = ringEventOf(event);
-      if (!ring) return;
-      void qc.invalidateQueries({ queryKey: callKeys.call(orgId, ring.callId) });
-      void qc.invalidateQueries({ queryKey: callKeys.live(orgId) });
-      void qc.invalidateQueries({ queryKey: keys.notifications(orgId) });
-      if (ring.type !== "ringing" || shown.current === ring.callId) return;
-      const here = callNow();
-      if (here && here.status !== "ended") return;
-      shown.current = ring.callId;
-      router.push(`/call/${ring.callId}`);
-    });
-  }, [connection, orgId, qc]);
+    let gone = false;
+    const show = (ring: RingHeard) => {
+      const orgs = qc.getQueryData<Me | null>(keys.me)?.organizations ?? [];
+      // One the app doesn't open yet, as its owner still sets it up. In a call it isn't started: its push still shows.
+      if (inCall || !pushOpens(orgs, ring.orgId) || !startRing(ring)) return;
+      // Joined since this phone last asked: Answer has to find it.
+      if (!orgs.some((o) => o.id === ring.orgId)) void qc.invalidateQueries({ queryKey: keys.me });
+      if (ring.orgId !== orgId) void qc.invalidateQueries({ queryKey: callKeys.call(ring.orgId, ring.callId) });
+      if (!isCallOnScreen(ring.callId)) router.push(`/call/${ring.callId}`);
+    };
+    const ask = async () => {
+      const up = ringsUp();
+      // An older server can't say: nothing more rings than what its events told.
+      const read = (ringId?: string) => calls.ringing(ringId).catch(() => null);
+      const said = await Promise.all(up.length ? up.map((ring) => read(ring.ringId)) : [read()]);
+      if (gone) return;
+      for (const [i, ring] of up.entries()) if (said[i]?.over) endRing(ring);
+      for (const ring of said.findLast((now) => now)?.rings ?? []) show(ring);
+    };
+    const offs = [
+      connection.onUserEvent((event) => {
+        const ring = callRingOf(event);
+        // Past its end by this phone's clock: come late, or the clock is off. The server knows.
+        if (ring) return void (Date.parse(ring.endsAt) > Date.now() ? show(ring) : ask());
+        const over = callRingOverOf(event);
+        if (over) {
+          endRing(over);
+          void clearShownPushes(() => [over.ringId]);
+          return;
+        }
+        // The same two from any server, in the workspace on screen alone.
+        const ringing = callRingingOf(event);
+        const ended = callRingEndedOf(event);
+        const callId = ringing?.callId ?? ended;
+        if (!callId) return;
+        void qc.invalidateQueries({ queryKey: callKeys.call(orgId, callId) });
+        void qc.invalidateQueries({ queryKey: callKeys.live(orgId) });
+        void qc.invalidateQueries({ queryKey: keys.notifications(orgId) });
+        if (ringing) {
+          const from = { ...ringing.from, name: "", image: null };
+          show({ ...ringing, orgId, orgName: "", kind: ringing.kind ?? "dm", from });
+        } else endUnnamedRing(callId);
+      }),
+      connection.onCatchUp(() => void ask()),
+    ];
+    // A first connection has no catch-up. In a call nothing would come up: it is asked as that ends, when this runs again.
+    let opened = inCall;
+    const first = (status: string) => {
+      if (opened || status !== "open") return;
+      opened = true;
+      void ask();
+    };
+    first(connection.status);
+    offs.push(connection.onStatus(first));
+    return () => {
+      gone = true;
+      for (const off of offs) off();
+    };
+  }, [connection, calls, orgId, qc, inCall]);
 }
 
 /** The strip's corner: its button's (a 32 control's) plus the padding between them, concentric with it. */

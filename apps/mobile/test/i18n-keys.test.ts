@@ -8,7 +8,7 @@ import { uncodedCommands } from "../../../packages/i18n/test/command-code";
 import identical from "../../../packages/i18n/test/identical.json";
 import { leaves as entries } from "../../../packages/i18n/test/leaves";
 import { filesNamingMakers } from "../../../packages/i18n/test/maker-words";
-import { unplainLeaves } from "../../../packages/i18n/test/plain-marks";
+import { EMAIL_WITHOUT_HYPHEN, unplainLeaves } from "../../../packages/i18n/test/plain-marks";
 import { misplaced, staleLines } from "../../../packages/i18n/test/setups";
 import appConfig from "../app.config";
 import nativeEn from "../assets/locales/en.json";
@@ -93,6 +93,11 @@ test("Claude and ChatGPT, not their makers, in what the phone shows", () => {
 test("no semicolon, no em dash in what the phone shows", () => {
   const trees = [featureKeysEn, featureKeysPtBR, mobileEn, mobilePtBR, nativeEn, nativePtBR];
   expect(trees.flatMap((tree) => unplainLeaves(tree))).toEqual([]);
+});
+
+test("Portuguese spells it e-mail", () => {
+  const trees = [featureKeysPtBR, mobilePtBR, nativePtBR];
+  expect(trees.flatMap((tree) => unplainLeaves(tree, EMAIL_WITHOUT_HYPHEN))).toEqual([]);
 });
 
 test("every command, path and setting the phone shows is code", () => {

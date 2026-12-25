@@ -26,7 +26,7 @@ const pageWindow = () => {
 describe("the support chat on the phone", () => {
   test("Contact us is a sheet of the whole screen over the app, not a page pushed under Você", () => {
     expect(existsSync(join(SRC, "app", "(app)", "support-chat.tsx"))).toBe(true);
-    expect(existsSync(join(SRC, "app", "(app)", "(main,sheet)", "me", "support-chat.tsx"))).toBe(false);
+    expect(existsSync(join(SRC, "app", "(app)", "(main)", "me", "support-chat.tsx"))).toBe(false);
   });
 
   test("the page's own new token reaches the app; what the app tells the page does not come back", () => {

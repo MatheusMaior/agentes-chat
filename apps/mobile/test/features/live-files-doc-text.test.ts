@@ -94,6 +94,17 @@ describe("typing into a block", () => {
     expect(runsOf(code.element)).toEqual([{ text: "a = 1\nb = 2" }]);
   });
 
+  test("a link to anything but a page or an email is read as plain words", () => {
+    const { element } = docWith([para([{ text: "site" }])]);
+    const words = element.get(0) as Y.XmlText;
+    for (const href of ["app-settings:", "javascript:alert(1)", "file:///etc/hosts"]) {
+      words.format(0, 4, { link: { href } });
+      expect(runsOf(element)).toEqual([{ text: "site" }]);
+    }
+    words.format(0, 4, { link: { href: "mailto:ana@example.com" } });
+    expect(runsOf(element)).toEqual([{ text: "site", link: "mailto:ana@example.com" }]);
+  });
+
   test("a link goes on inside it, never right after it", () => {
     const { doc, element } = docWith([para([{ text: "ver " }, { text: "site", link: "https://x.y" }])]);
     type(doc, element, "ver site", "ver site!");

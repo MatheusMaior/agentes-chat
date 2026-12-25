@@ -34,6 +34,17 @@ const pick = async (label: string, option: string) => {
   await act(async () => fireEvent.keyDown(field, { key: "Enter" }));
   await click(screen().getByRole("option", { name: option }));
 };
+/** A setor with no supervisor yet: its "…" brings the row that picks one. */
+const setSupervisor = async (sector: string) => {
+  const button = screen().getByRole("button", { name: `Opções de ${sector}` });
+  button.focus();
+  await act(async () => {
+    fireEvent.keyDown(button, { key: "Enter" });
+    fireEvent.keyUp(button, { key: "Enter" });
+  });
+  await settle(2);
+  await click(screen().getByRole("menuitem", { name: "Definir supervisor" }));
+};
 /** A drag the browser would make: the data the handlers set, kept for the drop. */
 const transfer = () => {
   const data = new Map<string, string>();
@@ -101,6 +112,25 @@ describe("Responde a, by clicking (ADR 0148 addendum)", () => {
     expect(chip.textContent).toContain("acompanha tudo com você");
   });
 
+  test("Organograma: a long line widens its column, never narrows its cards", async () => {
+    const state = lined();
+    const ada = state.agents.find((a) => a.id === ADA_ID) as Agent;
+    for (const [i, id] of ["c1", "c2", "c3", "c4"].entries())
+      state.agents.push({
+        ...ada,
+        id,
+        name: `Analista ${i + 1}`,
+        handle: `analista-${i + 1}`,
+        role: "Vendas e contratos",
+        reportsToAgentId: i === 0 ? ADA_ID : `c${i}`,
+      });
+    await team(state, "chart");
+    expect(document.querySelectorAll(".team-line .team-line .team-line .team-line .team-line")).toHaveLength(2);
+    const css = await Bun.file(new URL("../src/pages/team.css", import.meta.url)).text();
+    expect(css).toMatch(/\.team-tree__col \{[^}]*\n {2}width: min-content;\n {2}min-width: 180px;/);
+    expect(css).toMatch(/\.team-tree__agents \.team-node \{[^}]*min-width: 220px;/);
+  });
+
   test("Organograma: dragging an agent onto another makes it report there, onto a person clears it", async () => {
     const state = await team(withRightHand(seedState()), "chart");
     const node = (id: string) => document.querySelector(`.team-tree [data-agent-row="${id}"]`) as HTMLElement;
@@ -161,6 +191,7 @@ describe("Responde a, by clicking (ADR 0148 addendum)", () => {
     const state = withRightHand(seedState());
     state.agentGroups = [{ id: "g-int", name: "Integrations", agentIds: [ADA_ID, ATLAS_ID] }];
     await team(state, "sectors");
+    await setSupervisor("Integrations");
     await pick("Supervisor de Integrations", "Atlas");
     expect(calls(state, "agents.setLines")).toEqual([[[{ agentId: ADA_ID, reportsToAgentId: ATLAS_ID }]]]);
     expect(document.body.textContent).toContain("1 agente de Integrations agora responde a Atlas");
@@ -248,6 +279,7 @@ describe("Reports to, under an agent the key doesn't reach", () => {
     const state = unreached();
     state.agentGroups = [{ id: "g-int", name: "Integrations", agentIds: [ADA_ID, BIA] }];
     await team(state, "sectors");
+    await setSupervisor("Integrations");
     const field = screen().getByRole("combobox", { name: "Supervisor de Integrations" });
     field.focus();
     await act(async () => fireEvent.keyDown(field, { key: "Enter" }));

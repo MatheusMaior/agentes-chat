@@ -172,8 +172,10 @@ export const desktopPtBR = {
     refusedBody: "Reconecte para voltar com os mesmos agentes e permissões.",
     reconnectMac: "Reconectar este {{device}}",
     incompatibleTitle: "Instale o app de novo",
-    appTooOldLine: "Precisa de uma versão mais nova deste app.",
-    serverTooOldLine: "Precisa de uma atualização para funcionar com este app.",
+    appTooOldTitle: "Atualize este app para usar {{host}}",
+    serverTooOldTitle: "{{host}} precisa de uma atualização",
+    appTooOldLine: "O servidor precisa de uma versão mais nova do app.",
+    serverTooOldLine: "Peça para quem cuida do servidor atualizar.",
     incompatibleBody: "Uma parte do app não combina com a outra. Baixe a versão mais nova em agentes.chat.",
     requests: "Pedidos",
     wantsFolder: "{{agent}} quer usar uma pasta",
@@ -207,8 +209,6 @@ export const desktopPtBR = {
     thisDevice: "Este {{device}}",
     settings: "Configurações deste {{device}}",
     essential: {
-      turnOn: "Ligar",
-      turnOnAgain: "Ligar de novo",
       fix: "Resolver",
       launchAtLogin: {
         title: "O agentes.chat não abre sozinho ao iniciar a sessão",
@@ -297,9 +297,9 @@ export const desktopPtBR = {
       tailscaleFailed: "Não foi possível acessar o Tailscale. Tente de novo ou use só este aparelho.",
       installOnly: "Instalar só neste {{device}}",
       startLocal: "Iniciar só neste {{device}}",
-      installShared: "Instalar e ativar acesso",
-      startShared: "Iniciar e ativar acesso",
-      enable: "Ativar acesso",
+      installShared: "Instalar e ligar o acesso",
+      startShared: "Iniciar e ligar o acesso",
+      enable: "Ligar o acesso",
       approve: "Ative o HTTPS no Tailscale",
       waitForApproval: "Aguardando autorização no Tailscale",
       /** "Enable" is the label on Tailscale’s HTTPS page. */
@@ -307,9 +307,8 @@ export const desktopPtBR = {
       continueLocal: "Continuar só neste {{device}}",
       wrongServer: "O endereço leva a outro servidor",
       wrongHelp:
-        "O agentes.chat já funciona neste {{device}}. Confira o destino do túnel ou proxy antes de ativar o acesso.",
+        "O agentes.chat já funciona neste {{device}}. Confira o destino do túnel ou proxy antes de ligar o acesso.",
       changeAddress: "Mudar o endereço",
-      correct: "Corrigir endereço",
       doneTitle: "Entrar no seu celular",
       qrPrivate: "Este código abre sua conta. Use só no seu celular e não compartilhe a imagem.",
       phone1: "Instale o app agentes.chat",
@@ -405,7 +404,7 @@ export const desktopPtBR = {
     unreachableHere: "Nada responde em {{host}} neste {{device}}. Inicie o agentes.chat aqui e tente de novo.",
     certificate: "O certificado de {{host}} não é válido. Fale com quem cuida do servidor.",
     notAgentes: "{{host}} não é um servidor do agentes.chat. Confira o endereço.",
-    serverTooOld: "{{host}} precisa de uma atualização para funcionar com este app.",
+    serverTooOld: "{{host}} precisa de uma atualização. Peça para quem cuida dele.",
     appTooOld: "Atualize o app para usar {{host}}.",
   },
   /** "Neste computador" (FirstRun.tsx): the form, getting it ready, and what already runs here. */
@@ -416,7 +415,7 @@ export const desktopPtBR = {
     nameNeeded: "Escreva o seu nome.",
     email: "Seu e-mail",
     emailNeeded: "Escreva o seu e-mail, como ana@exemplo.com.",
-    reach: "Acessar pelo celular e pela equipe",
+    reach: "Acesso de outros aparelhos",
     reachText:
       "Pelo Tailscale, uma rede particular e grátis dos seus aparelhos, ou por um endereço seu: o seu celular e quem você convidar abrem o agentes.chat de qualquer lugar.",
     /** What turning access on or off is doing while it takes. */
@@ -440,7 +439,7 @@ export const desktopPtBR = {
       start: "Iniciando o servidor",
       account: "Criando a sua conta",
       computer: "Conectando este {{device}} aos seus agentes",
-      reach: "Ativando o acesso de outros aparelhos",
+      reach: "Ligando o acesso de outros aparelhos",
     },
     /** Each step's state in words, for screen readers (the marks are drawn). */
     stepState: {
@@ -470,6 +469,9 @@ export const desktopPtBR = {
     operatorRun: "Dê essa permissão uma vez, no terminal:",
     turnOn: "Ligar",
     copyDetails: "Copiar os detalhes",
+    otherApp:
+      "{{folder}} tem dados de outro app. Use esses dados no agentes.chat ou comece com um banco de dados novo.",
+    keepData: "Usar esses dados",
     foreign: "{{folder}} tem um banco de dados criado por outro app. O agentes.chat não mexe nele.",
     newDatabase: "Começar com um banco de dados novo",
     help: "Precisa de ajuda? <report>Envie um relatório</report> ou <issues>pergunte no GitHub</issues>.",
@@ -550,7 +552,7 @@ export const desktopPtBR = {
     phoneOff: "Ligue o acesso primeiro.",
     showQr: "Mostrar o QR code",
     usageRestart: "Mudar reinicia o agentes.chat por um instante.",
-    jev: "Jev",
+    jev: "Modelo rápido (Jev)",
     jevText:
       "Um modelo rápido da TypeSafe que escolhe quem responde, organiza a memória e deixa os agentes enxergarem a tela. Opcional, com uma chave sua.",
     reachFailed: "O acesso pelos aparelhos não ligou: {{reason}}.",
@@ -560,8 +562,7 @@ export const desktopPtBR = {
     revealFiles: "Mostrar nos arquivos",
     start: "Iniciar",
     stop: "Parar",
-    restart: "Reiniciar",
-    stopHere: "Parar de rodar aqui",
+    restart: "Reiniciar o agentes.chat",
     stopHereTitle: "Parar o agentes.chat neste {{device}}?",
     stopHereBody: "Ele para agora e não liga mais com o app. Os dados continuam em {{path}}.",
     stopHereConfirm: "Parar",
@@ -582,7 +583,6 @@ export const desktopPtBR = {
     help: "Ajuda",
     gotIt: "Entendi",
     notHere: "Não está rodando aqui. Os dados continuam em {{path}}.",
-    startHere: "Iniciar aqui",
     stoppedBanner: "O agentes.chat parou neste {{device}}",
     stoppedBody: "Ninguém consegue usar até ele iniciar de novo.",
     failingBanner: "O agentes.chat não está iniciando neste {{device}}",
@@ -648,8 +648,7 @@ export const desktopPtBR = {
     body: "{{host}} pediu. Os agentes terão comandos, navegador e ferramentas de código daqui. Pastas vêm depois, nas Configurações.",
     allow: "Permitir",
     notNow: "Agora não",
-    offerOnlyIf:
-      "Só se você quiser que este {{device}} também faça trabalho dos agentes. Com Agora não, você continua usando {{org}} aqui normalmente.",
+    offerOnlyIf: "Opcional. Você pode usar {{org}} aqui sem isso.",
     canDo: "O que os agentes podem fazer aqui",
     linkTitle: "Conectar este {{device}} a {{org}}?",
     connectTitle: "Conectar este {{device}}?",
@@ -857,7 +856,6 @@ export const desktopPtBR = {
   },
   notch: {
     label: "Agentes no notch",
-    here: "Neste {{device}}",
     needs: "{{agent}} precisa de você",
     inBrowser: "{{agent}} no navegador",
     done: "{{agent}} terminou",
@@ -944,6 +942,7 @@ export const desktopPtBR = {
         "Só eu quer dizer você, e os agentes que trabalham para você. Os agentes de outras pessoas rodam como {{user}} aqui e podem ler os seus arquivos.",
       phoneWho: "{{who}} pode usar",
       signedOut: "Entre em {{server}} no app para ver quem pode usar este {{device}}.",
+      phonesSignedOut: "Entre em {{server}} no app para ver os celulares neste {{device}}.",
       unreachable: "Não deu para falar com {{server}}. Confira a conexão e tente de novo.",
       placeHere: "Neste {{device}}",
       placeCloud: "agentes.chat Cloud",
@@ -977,7 +976,7 @@ export const desktopPtBR = {
       org: "Workspace",
       thisMac: "Conta deste {{device}}",
       thisMacHint: "A que está no {{tool}}",
-      noEmail: "Conta sem email",
+      noEmail: "Conta sem e-mail",
       help: "Cada agente escolhe a conta na página dele. As contas ficam só neste {{device}}.",
       helpOrg: "Cada agente de {{org}} escolhe a conta na página dele. As contas ficam só neste {{device}}.",
       add: "Adicionar conta",
@@ -1004,6 +1003,7 @@ export const desktopPtBR = {
       failedExpired: "O tempo para entrar acabou. Tente de novo.",
       failedLogin: "A entrada não terminou. Tente de novo.",
       failedError: "Não deu para começar a entrada agora. Tente de novo.",
+      loadFailed: "Não deu para carregar as contas.",
     },
     updates: {
       title: "Atualizações",
@@ -1101,6 +1101,7 @@ export const desktopPtBR = {
         "Quantas ficam abertas em cada workspace. Mais conversas abertas respondem mais rápido, mas usam mais memória.",
       brainIdle: "Fechar conversa parada depois de",
       mixed: "Diferente em cada workspace: {{values}}. Uma mudança aqui vale para todos.",
+      loadFailed: "Não deu para carregar estes limites.",
       folder: "Pasta dos agentes",
       folderDesc: "Uma pasta por workspace, com uma pasta para cada agente.",
     },
@@ -1137,11 +1138,10 @@ export const desktopPtBR = {
       optional: "Ajustes opcionais",
       active: "Ajustes ativos",
       turnOn: "Ligar",
-      turnOnAgain: "Ligar de novo",
       permissions: "Permissões do macOS",
       permissionsOff: "Falta permitir {{names}}.",
       launchAtLogin: "Abrir o app ao iniciar a sessão neste {{device}}",
-      reach: "Acesso de qualquer lugar",
+      reach: "Acesso de outros aparelhos",
       reachDown: "O Tailscale não está conectado neste {{device}}.",
       reachApprove: "O Tailscale espera o HTTPS ser ligado na sua rede.",
       reachAddress: "O seu endereço não leva até aqui agora.",
@@ -1165,8 +1165,7 @@ export const desktopPtBR = {
       backupsOff: "O backup de toda noite está desligado",
       headLocal: "Rodando, só neste {{device}}",
       headStuck: "Rodando, mas ninguém de fora chega",
-      localLine:
-        "Ninguém de fora chega aqui ainda. Ligue o acesso para usar no celular, em outro computador e com a equipe.",
+      localLine: "Ligue o acesso para usar no celular, em outro computador e com a equipe.",
       wayTailscaleLine: "Pelo Tailscale, com cadeado: só os aparelhos da sua rede chegam aqui.",
       wayAddressLine: "Pelo seu próprio endereço.",
       failingLine: "Inicie de novo. Se continuar parando, os registros mostram por quê.",
@@ -1250,8 +1249,9 @@ export const desktopPtBR = {
   },
   /** The main window's cover (cover/main.ts): the server can't be reached (it tries again by itself), or the server here's state. */
   cover: {
-    offline: "Sem conexão com a internet · tentando de novo…",
-    unreachable: "Sem acesso a {{host}} · tentando de novo…",
+    offline: "Sem conexão com a internet",
+    unreachable: "Sem acesso a {{host}}",
+    trying: "Tentando de novo…",
     starting: "Iniciando o agentes.chat neste {{device}}…",
     migrating: "Atualizando o agentes.chat neste {{device}}…",
     stopped: "O agentes.chat parou neste {{device}}",
@@ -1262,7 +1262,7 @@ export const desktopPtBR = {
     retry: "Tentar de novo",
     openTailscale: "Abrir o Tailscale",
     otherServer: "Usar outro servidor",
-    stuck: "A página não abriu.",
+    stuck: "A página não abriu",
     /** Something other than agentes.chat answers at the server's address (another program, an error page). */
     notAppTitle: "{{host}} não está respondendo como agentes.chat",
     showAnyway: "Mostrar assim mesmo",
@@ -1279,7 +1279,6 @@ export const desktopPtBR = {
     privateMissing: "O Tailscale ainda não está neste {{device}}.",
     privateTray: "O Tailscale está desligado neste {{device}}. Ligue pelo ícone dele na barra de tarefas.",
     privateElsewhere: "O Tailscale está desligado neste {{device}}. Ligue.",
-    useOther: "Usar outro workspace",
     getTailscale: "Baixar o Tailscale",
   },
   /** The menu bar (menus.rs) and the tray's own menu on Windows and Linux (tray.rs): one label per item id. */
@@ -1310,7 +1309,6 @@ export const desktopPtBR = {
   menu: {
     about: "Sobre o agentes.chat",
     updates: "Procurar atualizações",
-    prefs: "Preferências do app",
     orgSettings: "Configurações do workspace",
     services: "Serviços",
     hide: "Ocultar agentes.chat",
@@ -1358,5 +1356,6 @@ export const desktopPtBR = {
     sendFeedback: "Enviar feedback",
     whatsNew: "Novidades",
     downloaded: "Download concluído",
+    downloadFailed: "O download falhou",
   },
 } satisfies LocaleStrings;

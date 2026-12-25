@@ -18,7 +18,7 @@ export const ptBR: Words = {
     headline: "Confirme seu e-mail",
     body: "Falta um passo: confirmar que este endereço é seu.",
     button: "Confirmar e-mail",
-    small: "O link vale por uma hora. Se não foi você que se cadastrou, pode ignorar este e-mail.",
+    small: "O link vale por uma hora. Se não foi você, ignore este e-mail.",
     why: (host) =>
       host
         ? atHost("Você recebeu este e-mail porque este endereço foi usado para criar uma conta", "em", host)
@@ -30,7 +30,7 @@ export const ptBR: Words = {
     headline: "Escolha uma senha nova",
     body: "Recebemos um pedido para redefinir a senha deste endereço.",
     button: "Escolher senha nova",
-    small: "O link vale por uma hora. Não pediu isso? Ignore este e-mail.",
+    small: "O link vale por uma hora. Se não foi você, ignore este e-mail.",
     why: (host) =>
       host
         ? atHost("Você recebeu este e-mail porque alguém pediu para redefinir a senha deste endereço", "em", host)
@@ -62,14 +62,14 @@ export const ptBR: Words = {
   },
   inviteRequest: {
     subject: "Pediram um novo convite",
-    preheader: "O convite expirou. Dá para mandar um novo em Membros.",
+    preheader: "O convite expirou. Dá para mandar um novo.",
     headline: "Pediram um novo convite",
     body: (email, org) =>
       email
         ? [{ b: email }, " abriu um convite vencido da ", { b: org }, " e pediu um novo."]
         : ["Alguém com um link de convite vencido da ", { b: org }, " pediu um novo."],
-    next: "Se você espera essa pessoa, mande um novo convite em Membros.",
-    button: "Abrir Membros",
+    next: "Se você espera essa pessoa, mande um novo convite.",
+    button: "Mandar um novo convite",
     why: (org) => `Você recebeu este e-mail porque criou este convite, ou cuida dos membros da ${org}.`,
     personal: {
       body: (email) =>
@@ -100,7 +100,7 @@ export const ptBR: Words = {
         ? ["Recebemos um pedido para colocar ", { b: email }, " na lista de espera do agentes.chat."]
         : "Recebemos um pedido para colocar este endereço na lista de espera do agentes.chat.",
     button: "Confirmar meu e-mail",
-    small: "O link vale por 48 horas. Não foi você? Ignore este e-mail.",
+    small: "O link vale por 48 horas. Se não foi você, ignore este e-mail.",
     why: "Você recebeu este e-mail porque este endereço foi informado na lista de espera do agentes.chat.",
   },
   earlyAccess: {
@@ -146,8 +146,7 @@ export const ptBR: Words = {
     preheader: "Peça a um agente para apagar o que ninguém usa mais.",
     used: (used, size, computer, org) =>
       `${used} de ${size} em uso em ${computer} (${org}). Quando enche, os agentes não conseguem salvar mais nada.`,
-    fills:
-      "O que costuma encher: arquivos e projetos dos agentes, caches de gerenciadores de pacotes, navegadores e ferramentas de build, pastas node_modules e imagens de contêiner. Peça a um agente para limpar caches e arquivos temporários e apagar o que ninguém usa mais.",
+    fills: "Peça a um agente para apagar caches e arquivos que ninguém usa.",
     bigger: (gb) => `Outro plano vem com ${gb} de armazenamento.`,
     button: "Ver o que ocupa o espaço",
     why: (org) => `Você recebeu este e-mail porque é dono ou admin da ${org}.`,
@@ -181,7 +180,7 @@ export const ptBR: Words = {
   ready: {
     subject: "O computador dos seus agentes está pronto",
     preheader: {
-      ai: "Agora: conecte sua IA, para os agentes pensarem.",
+      ai: "Agora: conecte uma IA, para os agentes pensarem.",
       task: "Agora: passe a primeira tarefa aos agentes.",
       create: "Agora: crie o primeiro agente.",
     },
@@ -191,7 +190,7 @@ export const ptBR: Words = {
     next: "Próximos passos",
     steps: {
       ai: [
-        "Conecte sua IA.",
+        "Conecte uma IA.",
         "Entre com o seu plano do Claude ou do ChatGPT, com o plano de código de outra IA, ou com uma chave de API. É com ela que os agentes pensam.",
       ],
       task: ["Passe a primeira tarefa.", "No #general, chame um agente com @ e diga do que precisa."],
@@ -201,7 +200,7 @@ export const ptBR: Words = {
       ],
       create: ["Crie um agente.", "Ele trabalha neste computador desde o começo."],
     },
-    button: { ai: "Conectar sua IA", task: "Passar a primeira tarefa", create: "Criar um agente" },
+    button: { ai: "Conectar uma IA", task: "Passar a primeira tarefa", create: "Criar um agente" },
     why: (org) => `Você recebeu este e-mail porque é dono da ${org} no agentes.chat.`,
     personal: {
       body: () => "O computador dos seus agentes está ligado e configurado, com um usuário só para cada agente.",
@@ -213,7 +212,7 @@ export const ptBR: Words = {
   },
   joinRequest: {
     subject: "Alguém pede para entrar no seu workspace",
-    preheader: "Aprove ou recuse em Membros. Nada acontece até você responder.",
+    preheader: "Aprove ou recuse. Nada acontece até você responder.",
     headline: "Um pedido para entrar espera por você",
     body: (org) => ["Essa pessoa abriu o link de convite da ", { b: org }, " e pediu para entrar."],
     outside: (by) => [
@@ -271,7 +270,7 @@ export const ptBR: Words = {
   joinCode: {
     subject: (code) => `${code} é seu código do agentes.chat`,
     preheader: "Digite na página para pedir para entrar. Vale por 10 minutos.",
-    headline: "Seu código",
+    headline: "Pedir para entrar",
     body: (org) => ["Digite este código na página para pedir para entrar na ", { b: org }, "."],
     small: ["Vale por 10 minutos. Se não foi você, ", { nobr: "ignore este e-mail." }],
     why: (org) =>
@@ -293,7 +292,7 @@ export const ptBR: Words = {
     ],
     whyReset: (org) => `Você recebeu este e-mail porque sua conta pediu para recomeçar ${org} no agentes.chat.`,
     preheader: "Digite no agentes.chat para confirmar. Vale por 10 minutos.",
-    headline: "Seu código",
+    headline: { account: "Apagar sua conta", workspace: "Apagar um workspace", reset: "Recomeçar um workspace" },
     workspace: (org) => [
       "Digite este código para apagar o workspace ",
       { b: org },
@@ -332,7 +331,7 @@ export const ptBR: Words = {
     code: {
       subject: (code) => `${code} é seu código para mudar seu e-mail`,
       preheader: "Digite no agentes.chat para confirmar. Vale por 10 minutos.",
-      headline: "Seu código",
+      headline: "Trocar seu e-mail",
       body: (email, newEmail) => [
         "Digite este código para mudar o e-mail da conta ",
         { b: email },
@@ -348,7 +347,7 @@ export const ptBR: Words = {
       headline: "Confirme seu novo e-mail",
       body: "Falta um passo: confirmar que este endereço é seu. Daí em diante, sua conta entra com ele.",
       button: "Confirmar novo e-mail",
-      small: "O link vale por uma hora. Se não foi você que pediu, pode ignorar este e-mail.",
+      small: "O link vale por uma hora. Se não foi você, ignore este e-mail.",
       why: "Você recebeu este e-mail porque alguém pediu para usar este endereço numa conta do agentes.chat.",
     },
     changed: {
@@ -612,6 +611,18 @@ export const ptBR: Words = {
     button: "Não fui eu",
     why: "Você recebeu este e-mail porque uma conta do GitHub foi vinculada à sua conta do agentes.chat.",
   },
+  googleLinked: {
+    subject: "Uma conta do Google foi vinculada à sua conta do agentes.chat",
+    headline: "Uma conta do Google foi vinculada",
+    body: (login, day, time) => [
+      "A conta do Google ",
+      { b: login },
+      ` foi conectada à sua conta em ${day} às ${time}. Agora o Lodi reconhece você por ela no Google Meet. Não dá para entrar na sua conta com ela.`,
+    ],
+    notYou:
+      "Não foi você? Aperte o botão em até 7 dias. A conta do Google é desvinculada e todas as sessões da sua conta são encerradas.",
+    why: "Você recebeu este e-mail porque uma conta do Google foi vinculada à sua conta do agentes.chat.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} foi vinculado à sua conta do agentes.chat`,
@@ -630,10 +641,11 @@ export const ptBR: Words = {
     },
     unlinked: {
       subject: (surface) => `${surface} foi desvinculado da sua conta do agentes.chat`,
-      preheader: "A identidade mudou. Vincule de novo em Configurações se foi você.",
+      preheader: "A identidade mudou. Se foi você, vincule de novo.",
       headline: (surface) => `${surface} foi desvinculado`,
       body: (surface, display) => [{ b: display }, ` no ${surface} foi desvinculado porque a identidade mudou.`],
-      small: "Vincule de novo em Configurações se foi você.",
+      next: "Se foi você, vincule de novo.",
+      button: "Vincular de novo",
       why: (surface) => `Você recebeu este e-mail porque ${surface} estava vinculado à sua conta do agentes.chat.`,
       picture: "Seu assistente, não mais no seu celular",
     },
@@ -662,6 +674,7 @@ export const ptBR: Words = {
       why: (surface) => `Você recebeu este e-mail porque ${surface} está vinculado à sua conta do agentes.chat.`,
     },
     code: {
+      headline: "Criar sua conta",
       preheader: "Digite na conversa para criar sua conta. Vale por 10 minutos.",
       body: (surface, display) => [
         { b: display },
@@ -672,6 +685,7 @@ export const ptBR: Words = {
         `Você recebeu este e-mail porque alguém no ${surface} digitou este endereço para criar uma conta do agentes.chat.`,
     },
     codeAccount: {
+      headline: "Vincular sua conta",
       preheader: "Digite na conversa para vincular sua conta. Vale por 10 minutos.",
       body: (surface, display) => [
         { b: display },

@@ -222,10 +222,12 @@ export function AddAccountDialog({
     if (mark) onConnected?.(mark);
   };
   const finish = async () => {
-    if (who.count === 0) {
-      const used = who.rows.some((r) => r.on);
-      toast.show(t(used ? "aiFlow.connected" : "aiFlow.spareSaved", { name }));
-    } else if (!(await who.finish())) return;
+    if (await who.finish()) end();
+  };
+  // Just added, and left as it is: a backup, or its agents (a sign-in made again) go on with it.
+  const used = who.rows.some((r) => r.on);
+  const leaveIt = () => {
+    toast.show(t(used ? "aiFlow.connected" : "aiFlow.spareSaved", { name }));
     end();
   };
   // What saving a key came to: that it was there already, that its maker didn't answer, and who thinks with it where
@@ -274,23 +276,25 @@ export function AddAccountDialog({
         ) : (
           screen === "who" && (
             <DialogFooter bar>
-              {there && (
-                <Button disabled={who.saving} onClick={onClose}>
-                  {t("common.cancel")}
+              {!there && used && who.count === 0 ? (
+                <Button variant="primary" onClick={leaveIt}>
+                  {t("connectAi.done")}
                 </Button>
+              ) : (
+                <>
+                  <Button disabled={who.saving} onClick={there ? onClose : leaveIt}>
+                    {t(there ? "common.cancel" : "arrival.connect.later")}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    disabled={who.loading || who.saving || who.count === 0}
+                    loading={who.saving}
+                    onClick={() => void finish()}
+                  >
+                    {who.action}
+                  </Button>
+                </>
               )}
-              <Button
-                variant="primary"
-                disabled={who.loading || who.saving || (there && who.count === 0)}
-                loading={who.saving}
-                onClick={() => void finish()}
-              >
-                {there || who.loading || who.count > 0
-                  ? who.action
-                  : who.rows.some((r) => r.on)
-                    ? t("connectAi.done")
-                    : t("aiFlow.spare")}
-              </Button>
             </DialogFooter>
           )
         )

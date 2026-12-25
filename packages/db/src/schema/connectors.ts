@@ -284,6 +284,8 @@ export const customTools = pgTable(
     sensitive: boolean().notNull().default(false),
     /** A person set the level of an ambiguous tool (until then the apps mark it new). */
     confirmedAt: timestamp({ withTimezone: true }),
+    /** What the server says of its own sessions on the tool that lists them, to name one with `#` (ADR 0320). */
+    sessions: jsonb().$type<unknown>(),
   },
   (t) => [unique().on(t.connectionId, t.name), index().on(t.orgId)],
 );

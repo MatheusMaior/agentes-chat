@@ -262,7 +262,7 @@ export const PlanLimitNote: StoryObj = screen(ENG, {
   }),
   play: async () => {
     await noteMenu();
-    await expect(await page().findByRole("menuitem", { name: "Add AI" }, { timeout: 5000 })).toBeVisible();
+    await expect(await page().findByRole("menuitem", { name: "Connect an AI" }, { timeout: 5000 })).toBeVisible();
   },
 });
 

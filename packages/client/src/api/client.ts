@@ -78,6 +78,11 @@ import type {
   AgentDatabase,
   AgentDatabaseInput,
   AgentDetail,
+  AgentEmailConversation,
+  AgentEmailFilter,
+  AgentEmailInput,
+  AgentEmailPage,
+  AgentEmailSettings,
   AgentForYou,
   AgentGroup,
   AgentGroupPatch,
@@ -195,6 +200,7 @@ import type {
   DriveLinkInspection,
   DriveLinkTarget,
   EmailChange,
+  EmailDomain,
   EndpointCheck,
   EndpointModel,
   EndpointStyle,
@@ -278,6 +284,7 @@ import type {
   MailImapInput,
   MailProviders,
   Me,
+  MeetingGoogle,
   Member,
   Memory,
   Message,
@@ -465,6 +472,8 @@ import type {
   WorkspaceActionCardView,
   WorkspaceBoot,
   WorkspaceBootPart,
+  WorkspaceEmail,
+  WorkspaceEmailInput,
   WorkspaceLimits,
   WorkspaceMode,
   WorkThreadResult,
@@ -702,6 +711,21 @@ export interface ApiClient {
     approval(session: string): Promise<ViewApproval>;
     /** Approves or refuses the page's request, and ends the page. */
     decide(session: string, input: { decision: "approve" | "refuse"; reason?: string }): Promise<{ status: string }>;
+  };
+  /** The Google account Lodi knows me by in a Google Meet (ADR 0298). Per person, for all my workspaces. */
+  meetingGoogle: {
+    get(): Promise<MeetingGoogle>;
+    /**
+     * Google's page to open. Back as a connector's sign-in: `connected=meeting-google` on `returnTo`, or
+     * `connector_error=meeting_google.taken`; the phone app and the desktop app's window finish it with
+     * `connectors.completeOAuth(orgId)`. `meeting_google.off` (404).
+     */
+    start(orgId: string, returnTo?: string): Promise<{ authorizeUrl: string }>;
+    unlink(): Promise<void>;
+    /** Which card of a Google Meet offers it to me, by the meeting's call. */
+    offer(orgId: string, callId: string): Promise<{ on: "meeting" | "recap" | null }>;
+    /** Not now, beside that call's meeting: `offer` ends with the second. */
+    skip(orgId: string, callId: string): Promise<void>;
   };
   /** Linking an outside chat surface to my account (ADR 0187). Per person, not per organization. */
   surfaces: {
@@ -1347,6 +1371,8 @@ export interface ApiClient {
         liveRef?: LiveRefInput;
         /** "Citar": the passages quoted in `body`, in order, each with its message or file. Stored as `meta.quotes`. */
         quotes?: { text: string; messageId?: string; artifactId?: string }[];
+        /** Coding sessions of mine `body` names as `#handle`. The server stores the ones it links in `meta.codingRefs`. */
+        codingRefs?: { handle: string; connectionId: string; sessionId: string }[];
       },
     ): Promise<Message>;
     reactions(orgId: string, messageId: string): Promise<ReactionCount[]>;
@@ -1462,7 +1488,8 @@ export interface ApiClient {
       orgId: string,
       input: { state: string; code: string; iss?: string },
     ): Promise<{
-      connectionId: string;
+      /** Absent for `meeting-google` (`meetingGoogle`), which makes no connection. */
+      connectionId?: string;
       connector: string;
       /** Absent from an older server. */
       outcome?: ConnectOutcome;
@@ -1861,7 +1888,8 @@ export interface ApiClient {
     makeTeam(orgId: string, memoryId: string): Promise<Memory>;
     /** "Forget all" on the right hand's Memory tab: what it learned from me on its own, for me alone. */
     forgetRightHandLearned(orgId: string): Promise<{ forgotten: number }>;
-    edit(orgId: string, memoryId: string, text: string): Promise<Memory>;
+    /** Its text and its title (`summary`) together: a new text sent alone clears the title. */
+    edit(orgId: string, memoryId: string, to: { text: string; title: string }): Promise<Memory>;
     setPinned(orgId: string, memoryId: string, pinned: boolean): Promise<Memory>;
     setArchived(orgId: string, memoryId: string, archived: boolean): Promise<Memory>;
     /** Confirmar (ADR 0167): trusted and verified, by who may edit it or the person who said it. */
@@ -2751,6 +2779,26 @@ export interface ApiClient {
     restart(orgId: string, agentId: string): Promise<void>;
   };
   /**
+   * The agents' own email addresses (ADR 0333), where the workspace has them (`OrgSummary.agentMail`); 404
+   * `agent_mail.off` elsewhere. Only who edits an agent (`Agent.canEdit`) reads and sets its email (403 otherwise).
+   * Optional so older fakes type-check (`createHttpApi` has it).
+   */
+  agentEmail?: {
+    list(
+      orgId: string,
+      agentId: string,
+      query?: { filter?: AgentEmailFilter; q?: string; cursor?: string },
+    ): Promise<AgentEmailPage>;
+    /** 404 `agent_mail.thread_not_found`. */
+    thread(orgId: string, agentId: string, threadId: string): Promise<AgentEmailConversation>;
+    settings(orgId: string, agentId: string): Promise<AgentEmailSettings>;
+    /** 422 `agent_mail.rule` (`params.entry`: the one that is neither an address nor a domain); nothing is saved. */
+    update(orgId: string, agentId: string, input: AgentEmailInput): Promise<AgentEmailSettings>;
+    /** The workspace's, for who may `configure`. */
+    workspace(orgId: string): Promise<WorkspaceEmail>;
+    updateWorkspace(orgId: string, input: WorkspaceEmailInput): Promise<WorkspaceEmail>;
+  };
+  /**
    * Proxies for agents (ADR 0262): the workspace's and each computer's own, never with their user or password. A
    * computer's own wins there; either comes before a person's lent internet and the usual way.
    */
@@ -2763,6 +2811,24 @@ export interface ApiClient {
     test(orgId: string, input: { machineId: string | null; url?: string }): Promise<AgentProxyTest>;
     /** Saves the proxy an agent's card offers, then tests it. */
     fromCard(orgId: string, messageId: string): Promise<{ proxy: AgentProxyView; test: AgentProxyTest }>;
+  };
+  /**
+   * The workspace's own domain for its agents' email (ADR 0333), for who may configure it. 404 `agent_mail.off` where
+   * agents have no email; each call answers how the domain is now, null without one.
+   */
+  emailDomain?: {
+    get(orgId: string): Promise<EmailDomain | null>;
+    /**
+     * Also starts an expired one again. 400 `agent_mail.domain_invalid`; 409 `agent_mail.domain_taken`,
+     * `agent_mail.domain_exists`, `agent_mail.domain_has_email` (`params.suggestion`: a name to use instead); 429
+     * `agent_mail.domain_limit`.
+     */
+    add(orgId: string, domain: string): Promise<EmailDomain | null>;
+    /** Looks for its records now. */
+    check(orgId: string): Promise<EmailDomain | null>;
+    /** Puts the agents' addresses on it, or back. 409 `agent_mail.domain_not_ready`. */
+    use(orgId: string, inUse: boolean): Promise<EmailDomain | null>;
+    remove(orgId: string): Promise<EmailDomain | null>;
   };
   /**
    * Browser profiles (ADR 0110): named, shared logins on one computer. Everyone sees the list; creating, choosing

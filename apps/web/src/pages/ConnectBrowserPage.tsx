@@ -8,8 +8,8 @@ import { isHandheld } from "@agenteschat/client/lib/machines";
 import { Button, Icon, useNow } from "@agenteschat/ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar } from "@/components/AgentAvatar";
-import { AuthShell } from "@/components/AuthLayout";
+import { AuthSays, AuthShell, OpenAgentesButton } from "@/components/AuthLayout";
+import { OpenAppButton } from "@/components/BackToApp";
 import { CommandBlock, useCopy } from "@/components/machine-bits";
 import {
   appLink,
@@ -48,9 +48,7 @@ export function ConnectBrowserPage() {
         text: t("devices.browser.page.appText"),
         body: (
           <>
-            <Button asChild variant="primary" size="lg" block>
-              <a href={appLink({ server, open: "browser" })}>{t("auth.desktop.openApp")}</a>
-            </Button>
+            <OpenAppButton link={appLink({ server, open: "browser" })} />
             <Button asChild variant="link" className="auth__quiet">
               <a href={`/login?${new URLSearchParams({ redirect: CONNECT_BROWSER_PATH })}`}>
                 {t("devices.browser.page.signIn")}
@@ -68,9 +66,7 @@ export function ConnectBrowserPage() {
         happy: true,
         body: app && (
           <>
-            <Button asChild variant="primary" size="lg" block>
-              <a href={agent ? appLink({ server, org, agent }) : APP_FRONT_LINK}>{t("auth.desktop.openApp")}</a>
-            </Button>
+            <OpenAppButton link={agent ? appLink({ server, org, agent }) : APP_FRONT_LINK} />
             <Button asChild variant="link" className="auth__quiet">
               <a href={chat}>{t("auth.desktop.openHere")}</a>
             </Button>
@@ -82,11 +78,7 @@ export function ConnectBrowserPage() {
       return {
         title: t("auth.desktop.expired"),
         text: t("auth.desktop.refusedLead"),
-        body: app && (
-          <Button asChild size="lg" block>
-            <a href={APP_FRONT_LINK}>{t("auth.desktop.openApp")}</a>
-          </Button>
-        ),
+        body: app ? <OpenAppButton link={APP_FRONT_LINK} /> : <OpenAgentesButton />,
       };
     if (!isChromium(navigator.userAgent) || isHandheld(navigator.userAgent))
       return {
@@ -111,7 +103,7 @@ export function ConnectBrowserPage() {
             title: t("devices.browser.busy"),
             text: t("devices.browser.busyText"),
             body: (
-              <Button size="lg" block {...{ [EXTENSION_OPENS]: "" }}>
+              <Button variant="primary" size="lg" block {...{ [EXTENSION_OPENS]: "" }}>
                 {t("devices.browser.open")}
               </Button>
             ),
@@ -120,13 +112,7 @@ export function ConnectBrowserPage() {
             title: t(asked ? "devices.browser.confirmHere" : "devices.browser.page.title"),
             text: t(asked ? "devices.browser.confirmText" : "devices.browser.private"),
             body: (
-              <Button
-                variant={asked ? "default" : "primary"}
-                size="lg"
-                block
-                {...{ [EXTENSION_OPENS]: "" }}
-                onClick={() => setAsked(true)}
-              >
+              <Button variant="primary" size="lg" block {...{ [EXTENSION_OPENS]: "" }} onClick={() => setAsked(true)}>
                 {t(asked ? "devices.browser.open" : "devices.browser.go")}
               </Button>
             ),
@@ -134,7 +120,7 @@ export function ConnectBrowserPage() {
     // An extension from before it told the page: its menu and the code, by hand.
     if (installed)
       return {
-        title: t("devices.browser.confirm"),
+        title: t("devices.browser.page.paste"),
         text: t("devices.browser.paste"),
         body: (
           <div data-private="">
@@ -166,13 +152,7 @@ export function ConnectBrowserPage() {
         className="auth__form"
         {...(pairing ? { [EXTENSION_PAIRING]: pairing, "data-workspace": invite?.workspace } : {})}
       >
-        <header className="auth__ask">
-          <AgentAvatar name="agentes.chat" size="lg" expression={happy ? "happy" : undefined} />
-          <div className="auth__bubble" aria-live="polite">
-            <h1 className="auth__title">{title}</h1>
-            {text && <p className="auth__lead">{text}</p>}
-          </div>
-        </header>
+        <AuthSays title={title} lead={text} expression={happy ? "happy" : undefined} />
         {body && <div className="auth__step">{body}</div>}
       </div>
     </AuthShell>

@@ -69,8 +69,9 @@ const resolveBase = (context, moduleName, platform) => {
   // The web app's camera backgrounds, named by its package.json `imports` (which Metro doesn't read): reached only when
   // the timing builds bundle the web's fakes, and never run on the phone.
   if (moduleName === "#segmenter" || moduleName === "#segmenter-runtime") return { type: "empty" };
-  // A Vite asset address (`?url`: the web's strong noise suppression files), reached the same way and never run here.
-  if (moduleName.endsWith("?url")) return { type: "empty" };
+  // A Vite asset address (`?url`: the web's strong noise suppression files) or worker (`?worker`: the one that cuts a
+  // person out of the camera's picture), reached the same way and never run here.
+  if (moduleName.endsWith("?url") || moduleName.endsWith("?worker")) return { type: "empty" };
   const singleton = SINGLETONS.some((name) => moduleName === name || moduleName.startsWith(`${name}/`));
   if (singleton && context.originModulePath !== fromApp) {
     return context.resolveRequest({ ...context, originModulePath: fromApp }, moduleName, platform);

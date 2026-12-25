@@ -63,3 +63,12 @@ The default ACL covers only what is created in the folder. A file moved in keeps
 - The same `du` also passes each agent's home (`/home/<its user>`, from the runner's `agents.json`) on its own, before the folders that hold it, so its line is what the kinds left in it. Each agent's figure is the sum of every line inside its home: its checkouts, caches and tools as well as the rest. No second walk of the disk, at the same priority and schedule.
 - `pong.load.diskAgents` carries it (GB by agent id, the largest 200, `DISK_AGENTS_MAX`), with no protocol number; a measure kept from before this had none and is taken again at once. The view's `disk` gains `agents`: only the agents the reader is shown on that computer (as its `agents`), and the right hand's seats (ADR 0175), each its own home and id, added up under the right hand's id, so no seat's, that is one person's, figure goes out.
 - Settings › Storage, web and phone, shows a card under the workspace computer's: each agent with its face and what it keeps, the largest first, five, then all of them. Agents the reader doesn't see, and agents removed since the measure, aren't listed.
+
+## Addendum (2026-12-23): an organization's folder is named by the random end of its machine id
+
+Replaces the names on the server's own computer in decision 1. Machine ids are UUIDv7, whose first 8 characters are only the time they were made: organizations created within about a minute of each other got one folder and one group, and their agents read and wrote each other's files.
+
+- The folder is `/srv/agentes/shared-<last 12 of the machine id>` and the group `agentes-sh-<the same 12>` (`orgShared`). An old name has 8, so the two never meet.
+- A runner keeps its old folder and group only when that folder is there, the new one isn't, and every other organization's home beside its own says another first 8. A home that can't be read means the new name.
+- Otherwise each agent's user leaves the old group at its first request after the runner starts, and `~/shared` is made again, as the agent, where it is exactly the link to the old folder.
+- Nothing in the old folder is deleted, moved or copied: it may hold several organizations' files, so what goes where is the administrator's to say. An organization whose home was removed by hand before the update can't be seen, and the one it shared with keeps the old folder.

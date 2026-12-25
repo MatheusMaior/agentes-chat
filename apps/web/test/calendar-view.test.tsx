@@ -254,6 +254,34 @@ describe("the schedule", () => {
     expect(document.querySelector(".shell")?.textContent).toContain("3 na chamada");
   });
 
+  test("Lodi in an outside meeting sent from the event's channel is nobody in its call", async () => {
+    await go({
+      events: [event("a", "Lançamento", at(11, 30), at(13), { call: true, channelId: ENG_ID })],
+      prepare: (state) => {
+        state.voiceCalls = fakeVoiceCalls({
+          available: true,
+          live: [
+            {
+              id: "c1",
+              channelId: ENG_ID,
+              kind: "channel",
+              state: "live",
+              meetingId: "m1",
+              startedAt: at(11, 30).toISOString(),
+              endedAt: null,
+              endReason: null,
+              participants: [{ kind: "agent", id: ADA_ID, state: "in", voice: "on" }],
+            } as never,
+          ],
+        });
+      },
+    });
+    const now = row("Lançamento");
+    expect(now.textContent).toContain("Agora");
+    expect(now.textContent).not.toContain("na chamada");
+    expect((within(now).getByRole("button", { name: "Entrar, Lançamento" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   test("on a server without calls, an event held in one is still there with no way in and nothing broken", async () => {
     await go({ events: [event("a", "Lançamento", at(11, 30), at(13), { call: true, channelId: ENG_ID })] });
     expect(within(row("Lançamento")).queryByRole("button", { name: /^Entrar/ })).toBeNull();

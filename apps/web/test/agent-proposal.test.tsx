@@ -5,6 +5,7 @@ setupDom();
 
 import type { AgentDraft, AgentInput, AgentProposalCard, MailAccount, Message } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { openMenu } from "./catalog";
 import {
   ATLAS_ID,
   createFakeApi,
@@ -146,7 +147,8 @@ describe("an agent's proposal of a new agent, in the chat", () => {
     await click(within(dialog).getByRole("button", { name: "Cancelar" }));
     expect(screen().queryByRole("dialog", { name: "Criar agente" })).toBeNull();
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
-    await click(within(card).getByRole("button", { name: "Recusar" }));
+    await openMenu("Mais opções", card);
+    await click(screen().getByRole("menuitem", { name: "Agora não" }));
     expect(state.calls.some((c) => c.method === "agents.denyProposal" && c.args[1] === "p-1")).toBe(true);
     // Decided: the same card says who decided where its buttons were.
     const after = screen().getByRole("group", { name: "Atlas propõe um novo agente" });
@@ -154,7 +156,7 @@ describe("an agent's proposal of a new agent, in the chat", () => {
     expect(after.querySelector(".rq__wt b")?.textContent).toBe("Nina");
     expect(after.querySelector(".rq__result-text")?.textContent).toBe("Recusado por você");
     expect(after.querySelector(".rq__result-mark")).toBeNull();
-    expect(within(after).queryByRole("button", { name: "Recusar" })).toBeNull();
+    expect(within(after).queryByRole("button", { name: "Mais opções" })).toBeNull();
     expect(document.querySelector('[data-ask-id="p-1"]')).toBeNull();
   });
 
@@ -201,7 +203,7 @@ describe("an agent's proposal of a new agent, in the chat", () => {
     // Not the viewer's to decide: the bar never brings it back.
     expect(open?.hasAttribute("data-ask-mine")).toBe(false);
     expect(within(open as HTMLElement).queryByRole("link", { name: "Revisar" })).toBeNull();
-    expect(within(open as HTMLElement).queryByRole("button", { name: "Recusar" })).toBeNull();
+    expect(within(open as HTMLElement).queryByRole("button", { name: "Mais opções" })).toBeNull();
     const [made] = cardOf("Otto");
     expect(made?.textContent).toContain("Criado");
     expect(made?.querySelector(".rq__result")?.getAttribute("data-tone")).toBe("ok");

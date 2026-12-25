@@ -171,8 +171,10 @@
     "refusedBody": "Aynı ajanlar ve izinlerle geri dönmek için yeniden bağlanın.",
     "reconnectMac": "Bu {{device}} bağlantısını yeniden kur",
     "incompatibleTitle": "Uygulamayı yeniden yükleyin",
-    "appTooOldLine": "Bu uygulamanın daha yeni bir sürümü gerekiyor.",
-    "serverTooOldLine": "Bu uygulamayla çalışması için güncellenmesi gerekiyor.",
+    "appTooOldTitle": "{{host}} için bu uygulamayı güncelleyin",
+    "serverTooOldTitle": "{{host}} için güncelleme gerekiyor",
+    "appTooOldLine": "Sunucu, uygulamanın daha yeni bir sürümünü istiyor.",
+    "serverTooOldLine": "Bu sunucuyu yöneten kişiden güncellemesini isteyin.",
     "incompatibleBody": "Uygulamanın bir parçası diğeriyle uyuşmuyor. En son sürümü agentes.chat adresinden indirin.",
     "requests": "İstekler",
     "wantsFolder": "{{agent}} bir klasörü kullanmak istiyor",
@@ -204,8 +206,6 @@
     "thisDevice": "Bu {{device}}",
     "settings": "Bu {{device}} ayarları",
     "essential": {
-      "turnOn": "Aç",
-      "turnOnAgain": "Yeniden aç",
       "fix": "Düzelt",
       "launchAtLogin": {
         "title": "agentes.chat oturum açılınca açılmıyor",
@@ -309,7 +309,6 @@
       "wrongServer": "Adres başka bir sunucuya gidiyor",
       "wrongHelp": "agentes.chat bu {{device}} üzerinde çalışıyor. Erişimi açmadan önce tünelin veya vekil sunucunun hedefini denetleyin.",
       "changeAddress": "Adresi değiştir",
-      "correct": "Adresi düzelt",
       "doneTitle": "Telefonunuzda oturum açın",
       "qrPrivate": "Bu kod hesabınızı açar. Yalnızca kendi telefonunuzda kullanın ve kimseyle paylaşmayın.",
       "phone1": "agentes.chat uygulamasını yükleyin",
@@ -402,7 +401,7 @@
     "unreachableHere": "Bu {{device}} üzerinde {{host}} adresinde yanıt veren yok. agentes.chat'i burada başlatın, sonra tekrar deneyin.",
     "certificate": "{{host}} sertifikası geçerli değil. Sunucuyu yöneten kişiyle konuşun.",
     "notAgentes": "{{host}} bir agentes.chat sunucusu değil. Adresi kontrol edin.",
-    "serverTooOld": "{{host}} bu uygulamayla çalışmak için güncellenmeli.",
+    "serverTooOld": "{{host}} için güncelleme gerekiyor. Sunucuyu yöneten kişiden isteyin.",
     "appTooOld": "{{host}} sunucusunu kullanmak için uygulamayı güncelleyin."
   },
   "here": {
@@ -412,7 +411,7 @@
     "nameNeeded": "Adınızı yazın.",
     "email": "E-postanız",
     "emailNeeded": "E-postanızı yazın, ör. ana@example.com.",
-    "reach": "Telefonunuzdan ve ekip arkadaşlarınızdan erişin",
+    "reach": "Diğer cihazlardan erişim",
     "reachText": "Cihazlarınız için ücretsiz özel bir ağ olan Tailscale ya da size ait bir adres üzerinden: telefonunuz ve davet ettiğiniz kişiler agentes.chat'i her yerden açar.",
     "reachStage": {
       "sharing": "Tailscale'den paylaşması isteniyor…",
@@ -460,6 +459,8 @@
     "operatorRun": "Bu izni terminalde bir kez verin:",
     "turnOn": "Aç",
     "copyDetails": "Ayrıntıları kopyala",
+    "otherApp": "{{folder}} başka bir uygulamanın verilerini içeriyor. Bunları agentes.chat'te kullan veya yeni bir veritabanıyla başla.",
+    "keepData": "Bu verileri kullan",
     "foreign": "{{folder}} başka bir uygulamanın oluşturduğu bir veritabanı içeriyor. agentes.chat ona dokunmaz.",
     "newDatabase": "Yeni bir veritabanıyla başla",
     "help": "Yardım mı lazım? <report>Rapor gönder</report> ya da <issues>GitHub'da sor</issues>.",
@@ -534,7 +535,7 @@
     "phoneOff": "Önce erişimi açın.",
     "showQr": "QR kodu göster",
     "usageRestart": "Değiştirmek agentes.chat'i kısa bir süre yeniden başlatır.",
-    "jev": "Jev",
+    "jev": "Hızlı model (Jev)",
     "jevText": "TypeSafe'in hızlı bir modeli: kimin yanıt vereceğini seçer, belleği düzenli tutar ve ajanların ekranı görmesini sağlar. İsteğe bağlı, kendi anahtarınızla.",
     "reachFailed": "Cihazlarınızdan erişim açılmadı: {{reason}}.",
     "backup": "Şimdi yedekle",
@@ -543,8 +544,7 @@
     "revealFiles": "Dosyalarda göster",
     "start": "Başlat",
     "stop": "Durdur",
-    "restart": "Yeniden başlat",
-    "stopHere": "Burada çalıştırmayı durdur",
+    "restart": "agentes.chat'i yeniden başlat",
     "stopHereTitle": "agentes.chat bu {{device}} üzerinde durdurulsun mu?",
     "stopHereBody": "Hemen durur ve artık uygulamayla birlikte başlamaz. Verileri {{path}} konumunda kalır.",
     "stopHereConfirm": "Durdur",
@@ -564,7 +564,6 @@
     "help": "Yardım",
     "gotIt": "Anladım",
     "notHere": "Burada çalışmıyor. Verileri hâlâ {{path}} konumunda.",
-    "startHere": "Burada başlat",
     "stoppedBanner": "agentes.chat bu {{device}} üzerinde durdu",
     "stoppedBody": "Yeniden başlayana kadar kimse kullanamaz.",
     "failingBanner": "agentes.chat bu {{device}} üzerinde başlamıyor",
@@ -620,7 +619,7 @@
     "body": "{{host}} istedi. Ajanlar burada komutları, tarayıcıyı ve kodlama araçlarını kullanır. Klasörler sonra, Ayarlar'da.",
     "allow": "İzin ver",
     "notNow": "Şimdi değil",
-    "offerOnlyIf": "Yalnızca bu {{device}} cihazının da ajanların işini yapmasını istiyorsan. Şimdi değil dersen {{org}} alanını burada her zamanki gibi kullanmaya devam edersin.",
+    "offerOnlyIf": "İsteğe bağlı. {{org}} alanını burada bu olmadan da kullanabilirsin.",
     "canDo": "Ajanların burada yapabilecekleri",
     "linkTitle": "Bu {{device}} cihazı {{org}} ile bağlansın mı?",
     "connectTitle": "Bu {{device}} bağlansın mı?",
@@ -815,7 +814,6 @@
   },
   "notch": {
     "label": "Çentikteki ajanlar",
-    "here": "Bu {{device}} üzerinde",
     "needs": "{{agent}} size ihtiyaç duyuyor",
     "inBrowser": "{{agent}} tarayıcıda",
     "done": "{{agent}} işini bitirdi",
@@ -897,6 +895,7 @@
       "wider": "Yalnızca ben, siz ve sizin için çalışan ajanlar demektir. Başkalarının ajanları burada {{user}} olarak çalışır ve dosyalarınızı okuyabilir.",
       "phoneWho": "{{who}} kullanabilir",
       "signedOut": "Bu {{device}} cihazını kimlerin kullanabileceğini görmek için uygulamada {{server}} sunucusunda oturum açın.",
+      "phonesSignedOut": "Bu {{device}} cihazındaki telefonları görmek için uygulamada {{server}} sunucusunda oturum açın.",
       "unreachable": "{{server}} sunucusuna ulaşılamadı. Bağlantıyı kontrol edip tekrar deneyin.",
       "placeHere": "Bu {{device}} üzerinde",
       "placeCloud": "agentes.chat Cloud",
@@ -954,7 +953,8 @@
       "failedTitle": "Hesap eklenmedi",
       "failedExpired": "Giriş süresi doldu. Tekrar deneyin.",
       "failedLogin": "Giriş tamamlanmadı. Tekrar deneyin.",
-      "failedError": "Giriş şu anda başlatılamadı. Tekrar deneyin."
+      "failedError": "Giriş şu anda başlatılamadı. Tekrar deneyin.",
+      "loadFailed": "Hesaplar yüklenemedi."
     },
     "updates": {
       "title": "Güncellemeler",
@@ -1053,6 +1053,7 @@
       "brainMaxDesc": "Her çalışma alanında kaç tanesinin açık kalacağı. Daha fazlası daha hızlı yanıt verir ama daha çok bellek kullanır.",
       "brainIdle": "Boştaki sohbeti şu süreden sonra kapat",
       "mixed": "Her yerde aynı değil: {{values}}. Buradaki değişiklik hepsine uygulanır.",
+      "loadFailed": "Bu sınırlar yüklenemedi.",
       "folder": "Ajanların klasörü",
       "folderDesc": "Her çalışma alanı için bir klasör, içinde her ajan için bir klasör."
     }
@@ -1089,11 +1090,10 @@
       "optional": "İsteğe bağlı ayarlar",
       "active": "Etkin ayarlar",
       "turnOn": "Aç",
-      "turnOnAgain": "Yeniden aç",
       "permissions": "macOS izinleri",
       "permissionsOff": "Hâlâ kapalı: {{names}}.",
       "launchAtLogin": "{{device}} açılınca açılır",
-      "reach": "Her yerden erişim",
+      "reach": "Diğer cihazlardan erişim",
       "reachDown": "Tailscale bu {{device}} üzerinde bağlı değil.",
       "reachApprove": "Tailscale, ağınızda HTTPS'nin açılmasını bekliyor.",
       "reachAddress": "Adresiniz şu an buraya yönlendirmiyor.",
@@ -1117,7 +1117,7 @@
       "backupsOff": "Gece yedekleri kapalı",
       "headLocal": "Çalışıyor, yalnızca bu {{device}} üzerinde",
       "headStuck": "Çalışıyor ama dışarıdan kimse ulaşamıyor",
-      "localLine": "Dışarıdan henüz kimse ulaşamıyor. Telefonunuzda, başka bir bilgisayarda ve ekibinizle kullanmak için erişimi açın.",
+      "localLine": "Telefonunuzda, başka bir bilgisayarda ve ekibinizle kullanmak için erişimi açın.",
       "wayTailscaleLine": "Tailscale üzerinden, kilitli: yalnızca ağınızdaki cihazlar ulaşabilir.",
       "wayAddressLine": "Kendi adresiniz üzerinden.",
       "failingLine": "Yeniden başlatın. Durmaya devam ederse kayıtlar nedenini gösterir.",
@@ -1197,8 +1197,9 @@
     "progress": "iPhone kurulumu"
   },
   "cover": {
-    "offline": "İnternet bağlantısı yok · yeniden deneniyor…",
-    "unreachable": "{{host}} sunucusuna ulaşılamıyor · yeniden deneniyor…",
+    "offline": "İnternet bağlantısı yok",
+    "unreachable": "{{host}} sunucusuna ulaşılamıyor",
+    "trying": "Yeniden deneniyor…",
     "starting": "agentes.chat bu {{device}} üzerinde başlatılıyor…",
     "migrating": "agentes.chat bu {{device}} üzerinde güncelleniyor…",
     "stopped": "agentes.chat bu {{device}} üzerinde durdu",
@@ -1209,7 +1210,7 @@
     "retry": "Tekrar deneyin",
     "openTailscale": "Tailscale'i aç",
     "otherServer": "Başka bir sunucu kullan",
-    "stuck": "Sayfa açılmadı.",
+    "stuck": "Sayfa açılmadı",
     "notAppTitle": "{{host}} agentes.chat olarak yanıt vermiyor",
     "showAnyway": "Yine de göster",
     "copyFailed": "Kopyalanamadı",
@@ -1223,7 +1224,6 @@
     "privateMissing": "Tailscale henüz bu {{device}} üzerinde yok.",
     "privateTray": "Tailscale bu {{device}} üzerinde kapalı. Görev çubuğundaki simgesinden açın.",
     "privateElsewhere": "Tailscale bu {{device}} üzerinde kapalı. Açın.",
-    "useOther": "Başka bir çalışma alanı kullan",
     "getTailscale": "Tailscale'i indir"
   },
   "report": {
@@ -1252,7 +1252,6 @@
   "menu": {
     "about": "agentes.chat hakkında",
     "updates": "Güncellemeleri denetle",
-    "prefs": "Uygulama tercihleri",
     "orgSettings": "Çalışma alanı ayarları",
     "services": "Servisler",
     "hide": "agentes.chat'i gizle",
@@ -1299,6 +1298,7 @@
     "helpCenter": "Yardım merkezi",
     "sendFeedback": "Geri bildirim gönder",
     "whatsNew": "Yenilikler",
-    "downloaded": "İndirme tamamlandı"
+    "downloaded": "İndirme tamamlandı",
+    "downloadFailed": "İndirme başarısız oldu"
   }
 }

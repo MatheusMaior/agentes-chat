@@ -224,6 +224,11 @@ agent can't use yet, the card lists it first: one press shares it with that agen
 (`vault_item_id`, nothing sent to the computer), and "Type another one" opens the fields. One the Vault already shares
 with the agent opens no card at all: the agent hears to use it, once per run, and a second ask opens the card.
 
+*Amended 2026-12-24:* the card also offers, after those, a key whose name differs only by generic endings (API, KEY,
+TOKEN, SECRET, ACCESS: `ACME_TOKEN` for `ACME_API_KEY`), including one the agent may already use. Its title carries the
+key's own name, since it may be the other half of a pair. It is never used without the press, and the agent then hears
+that name.
+
 *Amended 2026-12-08:* a value now gets in a third way, besides Settings, Vault and the request card: a page opened
 from a link in an outside chat (ADR 0187 §12, the `secret` view). For the Vault, the right hand names what is saved
 (a login or a key, its site or variable name, personal or the team's, the agents) and the person types only the value

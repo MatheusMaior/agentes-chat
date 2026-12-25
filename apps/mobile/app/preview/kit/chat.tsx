@@ -1,24 +1,27 @@
+import type { LiveRun } from "@agenteschat/client";
 import { useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { type ComponentRef, useRef, useState } from "react";
+import { type ComponentRef, useMemo, useRef, useState } from "react";
 import { Platform, Text as RNText, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ONE_A_SIDE } from "@/features/chat/bar-layout";
 import { ChatPeek } from "@/features/chat/ChatPeek";
 import { ChatWallpaper } from "@/features/chat/ChatWallpaper";
 import { PEEK_AT } from "@/features/chat/peek";
+import { backGrows } from "@/features/chat/pill-room";
 import { DockBox } from "@/features/chat/screen/ChatDock";
 import { MenuBar } from "@/features/chat/screen/ChatHeader";
 import { DOCK_SIDE } from "@/features/chat/screen/constants";
-import { MemberButton } from "@/features/chat/screen/HeaderWho";
-import { ChannelName, ChannelWho } from "@/features/chat/screen/pills";
-import { nameDropOf, nameTopOf, TOP_EDGE_REACH } from "@/features/chat/screen/who-logic";
+import { ChannelPill } from "@/features/chat/screen/pills";
 import { useTour } from "@/features/preview/tour";
 import { PushedHeader } from "@/features/shared/parts";
 import { SheetHostProvider } from "@/features/shared/SheetHost";
 import { Composer, SCREEN_X, Text } from "@/ui";
-import { ChatEdgeScope, chatScrollAnchor, EdgeBlur } from "@/ui/EdgeBlur";
+import { BarFade } from "@/ui/BarFade";
+import { barFade } from "@/ui/bar-fade";
+import { ChatEdgeScope, chatScrollAnchor } from "@/ui/EdgeBlur";
 import { ToastAnchorInView } from "@/ui/Toast";
 import { useTheme } from "@/ui/theme";
 
@@ -32,6 +35,9 @@ export default function PreviewKitChat() {
 }
 
 const noop = () => {};
+const NO_RUNS: LiveRun[] = [];
+/** One item a side, the back button's count beside its arrow. */
+const SIDES = { ...ONE_A_SIDE, back: backGrows("3") };
 const sample = [
   "No resumo da manhã, separei os gráficos por região e coloquei a evolução das vendas logo abaixo.",
   "Podemos abrir a apresentação com os resultados do trimestre e deixar as perguntas para o final.",
@@ -51,8 +57,7 @@ function HeaderPreview() {
   const [paper, setPaper] = useState(false);
   const [largeGroup, setLargeGroup] = useState(false);
   const wallpaper = { kind: "drawings", color: "mist" } as const;
-  const height = bar + nameDropOf(safe.top, bar, true);
-  const band = height + TOP_EDGE_REACH;
+  const { band } = barFade(bar);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   useTour([
     { name: "header-rest", ms: 500 },
@@ -68,17 +73,30 @@ function HeaderPreview() {
     { name: "large-group", ms: 500, run: () => setLargeGroup(true) },
     { name: "done", ms: 0 },
   ]);
-  const members = (
-    <ChannelWho
-      face={{
-        agentIds: largeGroup
-          ? ["preview-agent", "preview-two", "preview-three", "preview-four"]
-          : ["preview-agent", "preview-two", "preview-three"],
-        personIds: [],
-        count: largeGroup ? 7 : 3,
-      }}
-      runs={[]}
-    />
+  const pill = useMemo(
+    () => (
+      <ChannelPill
+        title={largeGroup ? "Planejamento de campanhas e parcerias" : "Equipe"}
+        locked={largeGroup}
+        face={{
+          agentIds: largeGroup
+            ? ["preview-agent", "preview-two", "preview-three", "preview-four"]
+            : ["preview-agent", "preview-two", "preview-three"],
+          personIds: [],
+          count: largeGroup ? 7 : 3,
+        }}
+        runs={NO_RUNS}
+        inView
+        label="Equipe"
+        extraActions={0}
+        leadRoom={0}
+        sides={SIDES}
+        onPress={noop}
+        onHold={noop}
+        holdHint="Opções"
+      />
+    ),
+    [largeGroup],
   );
   return (
     <SheetHostProvider>
@@ -88,7 +106,8 @@ function HeaderPreview() {
         ) : null}
         <MenuBar
           title="Equipe"
-          pill={<MemberButton onPress={noop} onHold={noop} />}
+          pill={pill}
+          back="3"
           label="Opções"
           work={[]}
           waiting={0}
@@ -117,21 +136,9 @@ function HeaderPreview() {
           lift={0}
         >
           <ChatPeek agentId="preview-agent" pull={pull} />
-          <Composer liquid placeholder="Mensagem em #Equipe" onSend={noop} onPlus={noop} />
+          <Composer liquid placeholder="Mensagem em Equipe" onSend={noop} onPlus={noop} />
         </DockBox>
-        <EdgeBlur edge="top" color={colors.bg} hold={safe.top / band} style={{ top: 0, height: band }} />
-        <ChannelName
-          title={largeGroup ? "Planejamento de campanhas e parcerias" : "Equipe"}
-          subtitle={largeGroup ? "8 membros" : "4 membros"}
-          locked={false}
-          group={false}
-          portraits={members}
-          top={nameTopOf(safe.top, true)}
-          label="Equipe"
-          onPress={noop}
-          onHold={noop}
-          holdHint="Opções"
-        />
+        <BarFade color={colors.bg} bar={bar} />
       </ChatEdgeScope>
     </SheetHostProvider>
   );

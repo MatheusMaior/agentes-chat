@@ -526,9 +526,10 @@ export const organizationSettings = pgTable("organization_settings", {
   rightHandLearns: boolean().notNull().default(true),
   /**
    * How much the workspace's agents ask before acting (ADR 0173 addendum 2026-11-15): what every agent without its
-   * own choice (`agents.approvals_level_own`) uses. A workspace with no row here is at `risky`.
+   * own choice (`agents.approvals_level_own`) uses. A new workspace starts at `never`, with or without a row here
+   * (`NEW_WORKSPACE_APPROVALS_LEVEL`); every workspace from before got a row at the level it had (addendum 2026-12-16).
    */
-  approvalsLevel: text().$type<"always" | "risky" | "never">().notNull().default("risky"),
+  approvalsLevel: text().$type<"always" | "risky" | "never">().notNull().default("never"),
   /**
    * People's computers may help when the workspace's computer is full or away, each as its owner allows
    * (`machines.spill_own`, ADR 0233). An admin turns it off for everyone; on without a row.

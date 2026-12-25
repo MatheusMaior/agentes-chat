@@ -224,3 +224,20 @@ People often write the request and then mention the agent in a second message ("
 never wrote. `triggerPerson` (`requester.ts`) now reads the person's message as their own typed lines right before it,
 joined: same channel and thread, at most 2 minutes back, nobody else's message between, and none of those lines
 started a run of its own (that one was its own request). Every check that reads the person's words gets the same text.
+
+## Addendum (2026-12-24): a second embeddings server for queries
+
+The 500 ms hedge asked the same server again, which helps with one slow answer and not with a server that is slow or
+down as a whole, and a quick failure got no second try. `EMBEDDINGS_FALLBACK_URL` (off by default, with
+`EMBEDDINGS_PROVIDER=openai`) names a second server of the same model: a query goes to it at 500 ms, or at once when
+the first fails, and the first answer wins. Its vectors are compared with the first's, so:
+
+- a second server whose model name differs after the maker's prefix, or a model whose size `EMBEDDING_CATALOG` doesn't
+  hold, is refused at start with a warning, and the first goes on alone; an answer of another size is an error;
+- names and sizes don't show another precision, pooling or a hidden instruction: `scripts/embeddings-compare.ts` sends
+  the same texts to both and passes only when every query's vectors have a cosine of 0.99 or more and find the same
+  document first. Run it before setting the variable, and again if search gets worse.
+
+Documents stay with the first server: one it fails on is found by its words until its job gets the vector. Failures
+are counted per server, so the second's answers never hide that the first is down, and usage rows keep the second's
+name for the model in `requested_model`. Voyage has no second server.

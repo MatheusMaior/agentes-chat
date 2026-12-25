@@ -3,10 +3,11 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
+import { toChannelName } from "@agenteschat/client/lib/channel-refs";
 import { modelChoices } from "@agenteschat/client/lib/providers";
 import { applyStyles, kitCss, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { channelNameError, toChannelName } from "@/components/NewChannelDialog";
+import { channelNameError, typedName } from "@/components/NewChannelDialog";
 import { ADA_ID, ATLAS_ID, comfortable, createFakeApi, ENG_ID, ORG_ID, seedDm, seedState } from "./fake-api";
 import { proceed, startAs } from "./new-agent-flow";
 import { endExit, exitsLast, openChannelSettings, renderApp, screen, settle } from "./render";
@@ -146,6 +147,12 @@ describe("Criar canal", () => {
   test("name rules", () => {
     expect(toChannelName("Marketing Brasil")).toBe("marketing-brasil");
     expect(toChannelName("Ação!")).toBe("acao");
+    expect(toChannelName("마케팅 회의!")).toBe("마케팅-회의");
+    expect(channelNameError("마케팅-회의", new Set())).toBeNull();
+    // Mid-composition the text stays: "か" is typed as "ｋ" first.
+    const composing = new InputEvent("input", { isComposing: true });
+    expect(typedName("ｋ", composing, false)).toBe("ｋ");
+    expect(typedName("営業 １", null, false)).toBe("営業-1");
     expect(channelNameError("eng", new Set(["eng"]))).toBe("taken");
     expect(channelNameError("-x", new Set())).toBe("invalid");
     expect(channelNameError("vendas", new Set(["eng"]))).toBeNull();
@@ -161,8 +168,8 @@ describe("Criar canal", () => {
     await type(name, "Vendas Sul");
     expect((name as HTMLInputElement).value).toBe("vendas-sul");
     await type(within(dialog).getByLabelText("Descrição"), "Leads e propostas");
-    // "Quem pode entrar" is a dropdown.
-    const access = within(dialog).getByRole("combobox", { name: "Quem pode entrar" });
+    // "Quem vê" is a dropdown.
+    const access = within(dialog).getByRole("combobox", { name: "Quem vê" });
     access.focus();
     await act(async () => fireEvent.keyDown(access, { key: "Enter" }));
     await click(screen().getByRole("option", { name: /^Só quem for adicionado/ }));

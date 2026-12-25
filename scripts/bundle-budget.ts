@@ -25,10 +25,12 @@ export const BUDGET = {
    */
   startCss: 120,
   /**
-   * Any one script of the app, a page's or a library's (not the diagram frame's own files). The biggest is the
-   * conversation's page.
+   * Any one script of the app, a page's or a library's (not the diagram frame's own files). The biggest is what the
+   * app's pages share (238: the notifications of agents' own email, and its addresses shown with no unseen character,
+   * ADR 0333; its pages load on their own; 239: a routine that waits for its agent's AI and not for the computer, a few
+   * lines on code that already filled 238).
    */
-  chunk: 237,
+  chunk: 239,
   /**
    * One language's words (loaded with the app, the person's language only; 365: the widgets' six kinds, ADR 0135; 366:
    * an AI account its provider put on hold, a state of its own, and product analytics' note and switch, ADR 0274; 367:
@@ -49,11 +51,15 @@ export const BUDGET = {
    * browser named for the computer it runs on, the list's "Other browsers" and each browser's count of agents; 392:
    * the line under a reply that went ahead without asking, its Undo and the way back to cards, ADR 0173 (391.5); 395:
    * an outside meeting's card with every way it can end, the page its guest films and the refusals to join one, ADR
-   * 0298; 396: a GIF that is gone, stickers with no agents yet, and an account sign-in's refusal that says why; 398:
-   * people brought into a direct call as its guests, what marks them and what they are refused, and how fast an agent
-   * speaks in calls, ADR 0298.
+   * 0298; 396: a GIF that is gone, stickers with no agents yet, an account sign-in's refusal that says why, and what an
+   * agent does in that meeting and who was there, ADR 0298; 398: people brought into a direct call as its guests, what
+   * marks them and what they are refused, and how fast an agent speaks in calls, ADR 0298, and a computer where agents
+   * can't run anything, its line, its page's notice and what to do, ADR 0096; 400: the agents' own email, its page,
+   * settings, notices and a domain's records with each way they can fail, ADR 0333; 401: what an app's connection, a
+   * long read and a file say when they stop, four sentences on words that already filled 400; 402: a coding session in
+   * the chat, its card, steps, files, review and merge, and naming one with #, ADR 0320.
    */
-  locale: 398,
+  locale: 402,
 } as const;
 
 const kib = (bytes: number) => Math.round(bytes / 1024);

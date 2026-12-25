@@ -24,6 +24,7 @@ import {
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
+import type { AppColors, Scheme } from "@/ui/palette";
 import { os } from "@/ui/Text";
 import { weightOn, weights } from "@/ui/type-scale";
 import { useColors } from "../shared/hooks";
@@ -40,6 +41,15 @@ const TOKEN = {
   light: { keyword: "#7a3fd1", string: "#1f7a45", number: "#b05a00", function: "#0b62c9" },
   dark: { keyword: "#c29bff", string: "#7fd4a0", number: "#f0b35a", function: "#79b8ff" },
 } as const;
+
+/** A piece of code's color, on the page in either theme. None for plain words: they keep the line's own. */
+export function codeTokenColor(c: Pick<AppColors, "faint" | "ok" | "danger">, scheme: Scheme, kind: CodeTokenKind) {
+  if (kind === "plain") return undefined;
+  if (kind === "comment") return c.faint;
+  if (kind === "inserted") return c.ok;
+  if (kind === "deleted") return c.danger;
+  return TOKEN[scheme][kind === "property" ? "function" : kind];
+}
 
 /** Cards' shown lines kept by their code (most recently used last): a card scrolled back into view isn't read again. */
 const KEPT_CARDS = 100;
@@ -226,19 +236,7 @@ export function CodeText({
   const { scheme } = useTheme();
   // In a conversation, the person's Tamanho do texto, as the words around it; full screen keeps its own size.
   const sized = useRowLook().text;
-  const colors = TOKEN[scheme];
-  const color = (kind: CodeTokenKind) =>
-    kind === "plain"
-      ? undefined
-      : kind === "comment"
-        ? c.faint
-        : kind === "inserted"
-          ? c.ok
-          : kind === "property"
-            ? colors.function
-            : kind === "deleted"
-              ? c.danger
-              : colors[kind];
+  const color = (kind: CodeTokenKind) => codeTokenColor(c, scheme, kind);
   const gutter = String(lines.length).length;
   return (
     <RNText

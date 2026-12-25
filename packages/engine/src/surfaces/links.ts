@@ -18,6 +18,7 @@ import {
 } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import { maskEmail } from "@agenteschat/i18n/format";
+import { dropMeetingGoogle } from "../calls/meeting-proof";
 import { CODE_ALPHABET, newConfirmationCode } from "../codes";
 import { sha256 } from "../crypto";
 import { emailAssistant, emailLocale, queueEmail } from "../email";
@@ -933,7 +934,7 @@ export async function unlinkExternal(
             locale: emailLocale(user.locale),
             surface: surface.name,
             display: shownAs(link),
-            url: deps.publicUrl,
+            url: link.orgId ? `${deps.publicUrl.replace(/\/$/, "")}/org/${link.orgId}/settings/links` : deps.publicUrl,
           },
         });
       }
@@ -1084,11 +1085,13 @@ async function tellShared(deps: LinkDeps, link: SenderLink) {
 }
 
 /**
- * Every link of the account, on every surface: what cuts off its AI apps (a new password, "This wasn't me") and a
- * block cut these off too. Inside the caller's transaction; the apps are told by the sign-out that comes with it.
+ * Every link of the account, on every surface, and the Google account it is known by in meetings: what cuts off its AI
+ * apps (a new password, "This wasn't me") and a block cut these off too. Inside the caller's transaction; the apps are
+ * told by the sign-out that comes with it.
  */
 export async function unlinkAllFor(db: Executor, userId: string): Promise<void> {
   await db.delete(surfaceLinks).where(eq(surfaceLinks.userId, userId));
+  await dropMeetingGoogle(db, userId);
 }
 
 async function viewsOf(db: Executor, where: SQL | undefined): Promise<SurfaceLinkView[]> {

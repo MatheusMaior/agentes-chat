@@ -65,7 +65,7 @@ describe("the approval card in a conversation", () => {
     if (!access) throw new Error("Missing connector access preview");
     expect(approvalTitle(pt, access)).toContain("GitHub");
     expect(approvalDetail(access, { t: pt })).toBe(
-      "O acesso inclui todas as ferramentas deste conector e vale até ser revogado. As regras de aprovação continuam valendo.",
+      "O agente pode usar tudo neste app até você desligar. As regras de aprovação continuam valendo.",
     );
     // The Drive permission notice also appears in the conversation. It names the public audience and duration
     // without exposing the identifiers or approval snapshot that the server needs to run the request.

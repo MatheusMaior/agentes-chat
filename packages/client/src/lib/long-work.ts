@@ -479,9 +479,42 @@ export function workContinuable(meta: Record<string, unknown> | undefined) {
   };
 }
 
+/**
+ * An answer cut off midway: its AI's program stopped after its tools ran (`meta.brainInterrupted`), or the server
+ * restarted (`meta.interrupted`). Continuar goes on from there, once. Null where the server didn't say it can go on
+ * (`continuable`: an older answer, or work handed between agents), and for a long work's end, which has its own.
+ */
+export function cutAnswer(meta: Record<string, unknown> | undefined) {
+  const cut = (meta?.brainInterrupted ?? meta?.interrupted) as
+    | { continuable?: unknown; continuedRunId?: unknown }
+    | undefined;
+  if (cut?.continuable !== true || meta?.workEnd) return null;
+  return { code: undefined, continuedRunId: typeof cut.continuedRunId === "string" ? cut.continuedRunId : null };
+}
+
+/** What ended with no person stopping it and Continuar can go on from: a long work's end, or an answer cut off. */
+export const failedContinuable = (
+  meta: Record<string, unknown> | undefined,
+): { code?: string | undefined; params?: Record<string, unknown>; continuedRunId: string | null } | null =>
+  workContinuable(meta) ?? cutAnswer(meta);
+
 /** Who asked for a stopped job, even when its report is at the top level or the thread's root belongs to
- * someone else. The server checks the person again. Only a report and its own work card identify the asker. */
+ * someone else. The server checks the person again. Only a report and its own work card identify the asker; a cut
+ * answer's is whoever wrote last before it, where it is. */
 export function workRequester(report: Message, loaded: readonly Message[]) {
+  if (cutAnswer(report.meta)) {
+    let asked: Message | undefined;
+    for (const m of loaded)
+      if (
+        m.author.type === "person" &&
+        m.channelId === report.channelId &&
+        (m.id === report.threadId || (m.threadId ?? null) === (report.threadId ?? null)) &&
+        m.createdAt <= report.createdAt &&
+        (!asked || m.createdAt > asked.createdAt)
+      )
+        asked = m;
+    return asked?.author.id ?? null;
+  }
   const end = report.meta?.workEnd as { id?: unknown; status?: unknown } | undefined;
   if (
     report.author.type !== "agent" ||

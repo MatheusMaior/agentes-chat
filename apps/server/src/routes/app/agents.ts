@@ -1,10 +1,12 @@
 import {
   type AgentBrainSummary,
+  type AgentEmailLine,
   type Agent as AgentRow,
   type AudienceInput,
   adjustTeamAgent,
   agentBrainLines,
   agentBudgetsThisMonth,
+  agentEmails,
   agentRights,
   agentStatuses,
   agentView,
@@ -163,20 +165,21 @@ export const endpointChecks = (deps: AppDeps, userId: string, orgId: string, cre
 /** `GET …/agents` as this person reads it: the recording view draws the same tiles from it. */
 export async function agentList(db: AppDeps["db"], actor: string, orgId: string) {
   const list = await listAgents(db, actor, orgId);
-  const [seesCost, budgets, brains, viewer, old, rooms] = await Promise.all([
+  const [seesCost, budgets, brains, viewer, old, rooms, emails] = await Promise.all([
     canViewCost(db, actor, orgId),
     agentBudgetsThisMonth(db, orgId),
     agentBrainLines(db, actor, orgId, list),
     getMembership(db, actor, orgId),
     oldHandlesByAgent(db, orgId),
     cameraScenes(db, orgId),
+    agentEmails(db, orgId),
   ]);
   const percent = (id: string) => {
     const b = budgets.get(id);
     return b ? budgetPercent(b.spentNanoUsd, b.budgetNanoUsd) : 0;
   };
   return list.map((a) => ({
-    ...toAgent(a, actor, seesCost, percent(a.id), brains.get(a.id), viewer),
+    ...toAgent(a, actor, seesCost, percent(a.id), brains.get(a.id), viewer, emails),
     cameraScene: rooms.get(a.id) ?? null,
     previousHandles: old.get(a.id) ?? [],
   }));
@@ -191,10 +194,14 @@ const toAgent = (
   brain: AgentBrainSummary | undefined,
   /** The viewer's membership: the audience rule (ADR 0085) and whether they see how it works. */
   viewer: Membership | null,
+  /** The agents' own addresses (`agentEmails`): who sees the agent sees its own. */
+  emails: ReadonlyMap<string, AgentEmailLine>,
 ) => {
   const v = agentView(a);
   const { monthlyBudgetNanoUsd, ...rest } = v;
   const seesDetails = seesAgentDetails(a, viewerId, viewer);
+  const listed = listsAgentTo(a, viewerId, viewer);
+  const email = listed ? emails.get(a.id) : undefined;
   return {
     ...rest,
     instructions: seesDetails ? rest.instructions : "",
@@ -211,7 +218,8 @@ const toAgent = (
     ...agentRights(a, viewerId, viewer),
     editors: seesDetails ? editorsOf(a) : { userIds: [], roleIds: [] },
     factsOnly: seesAgentFactsOnly(a, viewerId, viewer),
-    listed: listsAgentTo(a, viewerId, viewer),
+    listed,
+    ...(email ? { email } : {}),
   };
 };
 
@@ -1227,6 +1235,10 @@ export function agentRoutes(deps: AppDeps) {
               description:
                 "The Autonomia it starts with (ADR 0094, the last setup's). Default: low_risk_auto. Whoever may create it may set it: an admin, or its owner (without Manage agents, only your own agent).",
             }),
+            email: z.boolean().optional().openapi({
+              description:
+                "Whether its own email address starts on. Off keeps the address for it. Default: the workspace's `newAgents` (`GET …/email`). Ignored where agents have no email.",
+            }),
             setup: z
               .object({
                 role: z
@@ -1290,8 +1302,12 @@ export function agentRoutes(deps: AppDeps) {
       // Born on the workspace's own computer: it lists its agents again.
       if (agent.machineId) await publishMachineAgentsChanged(adapters.pubsub, orgId);
       const userId = c.get("user").id;
-      const [seesCost, viewer] = await Promise.all([canViewCost(db, userId, orgId), getMembership(db, userId, orgId)]);
-      return c.json(toAgent(agent, userId, seesCost, undefined, undefined, viewer), 201);
+      const [seesCost, viewer, emails] = await Promise.all([
+        canViewCost(db, userId, orgId),
+        getMembership(db, userId, orgId),
+        agentEmails(db, orgId, agent.id),
+      ]);
+      return c.json(toAgent(agent, userId, seesCost, undefined, undefined, viewer, emails), 201);
     },
   );
 
@@ -1389,6 +1405,7 @@ export function agentRoutes(deps: AppDeps) {
             undefined,
             undefined,
             await getMembership(db, userId, orgId),
+            await agentEmails(db, orgId, made.agent.id),
           ),
           proposal: made.proposal,
           ai: made.ai,
@@ -1813,16 +1830,17 @@ export function agentRoutes(deps: AppDeps) {
         await publishMachineAgentsChanged(adapters.pubsub, orgId);
       }
       const aiBefore = was ? aiBeforeOwnerChange(was, agent) : null;
-      const [seesCost, brains, viewer, old, rooms] = await Promise.all([
+      const [seesCost, brains, viewer, old, rooms, emails] = await Promise.all([
         canViewCost(db, actor, orgId),
         agentBrainLines(db, actor, orgId, [agent]),
         getMembership(db, actor, orgId),
         oldHandlesByAgent(db, orgId),
         cameraScenes(db, orgId),
+        agentEmails(db, orgId, agent.id),
       ]);
       return c.json(
         {
-          ...toAgent(agent, actor, seesCost, undefined, brains.get(agent.id), viewer),
+          ...toAgent(agent, actor, seesCost, undefined, brains.get(agent.id), viewer, emails),
           cameraScene: rooms.get(agent.id) ?? null,
           previousHandles: old.get(agent.id) ?? [],
           ...(aiBefore ? { aiBefore } : {}),
@@ -1880,14 +1898,15 @@ export function agentRoutes(deps: AppDeps) {
     await publishAgentsChanged(adapters.pubsub, orgId);
     const agent = await getAgent(db, orgId, agentId);
     if (!agent) throw new NotFoundError("Agent not found");
-    const [seesCost, brains, viewer, old] = await Promise.all([
+    const [seesCost, brains, viewer, old, emails] = await Promise.all([
       canViewCost(db, actor, orgId),
       agentBrainLines(db, actor, orgId, [agent]),
       getMembership(db, actor, orgId),
       oldHandlesByAgent(db, orgId),
+      agentEmails(db, orgId, agent.id),
     ]);
     return {
-      ...toAgent(agent, actor, seesCost, undefined, brains.get(agent.id), viewer),
+      ...toAgent(agent, actor, seesCost, undefined, brains.get(agent.id), viewer, emails),
       previousHandles: old.get(agent.id) ?? [],
     };
   }

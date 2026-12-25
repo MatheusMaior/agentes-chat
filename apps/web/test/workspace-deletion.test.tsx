@@ -127,7 +127,7 @@ describe("deleting a workspace (Configurações › Geral)", () => {
     await settle(4);
     const dialog = screen().getByRole("dialog", { name: "Apagar Ac\u200bme?" });
     expect(dialog.textContent).toContain("Qualquer dono pode restaurar até");
-    expect(dialog.textContent).toContain("Todos passam a só ler e recebem um email");
+    expect(dialog.textContent).toContain("Todos passam a só ler e recebem um e-mail");
     expect(dialog.textContent).toContain(`Vamos mandar um código para ${email} para confirmar que é você.`);
     const send = within(dialog).getByRole("button", { name: "Enviar código" });
     expect(send.hasAttribute("disabled")).toBe(true);
@@ -147,7 +147,7 @@ describe("deleting a workspace (Configurações › Geral)", () => {
     const submit = within(dialog).getByRole("button", { name: "Apagar workspace" });
     expect(submit.hasAttribute("disabled")).toBe(true);
     // Pasted with its space: the digits are what count.
-    await type(within(dialog).getByLabelText("Código do email"), "482 913");
+    await type(within(dialog).getByLabelText("Código do e-mail"), "482 913");
     expect(submit.hasAttribute("disabled")).toBe(false);
     await click(submit);
     await settle(6);
@@ -169,11 +169,11 @@ describe("deleting a workspace (Configurações › Geral)", () => {
     await type(within(dialog).getByLabelText("Digite Acme para confirmar"), "Acme");
     await click(within(dialog).getByRole("button", { name: "Enviar código" }));
     await settle(4);
-    await type(within(dialog).getByLabelText("Código do email"), "111111");
+    await type(within(dialog).getByLabelText("Código do e-mail"), "111111");
     await click(within(dialog).getByRole("button", { name: "Apagar workspace" }));
     await settle(6);
     expect(dialog.textContent).toContain("Código errado. Tente de novo.");
-    expect((within(dialog).getByLabelText("Código do email") as HTMLInputElement).value).toBe("");
+    expect((within(dialog).getByLabelText("Código do e-mail") as HTMLInputElement).value).toBe("");
     expect(within(dialog).queryByRole("alert", { name: /Código errado/ })).toBeNull();
   });
 
@@ -201,7 +201,7 @@ describe("deleting a workspace (Configurações › Geral)", () => {
     await open(`/org/${ORG_ID}/settings/general?delete=1`, { state: none });
     dialog = screen().getByRole("dialog", { name: "Apagar Acme?" });
     expect(dialog.textContent).toContain(
-      "Este servidor não manda email. Adicione uma senha para confirmar que é você.",
+      "Este servidor não manda e-mail. Adicione uma senha para confirmar que é você.",
     );
     expect(within(dialog).queryByRole("button", { name: "Apagar workspace" })).toBeNull();
     await click(within(dialog).getByRole("button", { name: "Adicionar uma senha" }));
@@ -263,9 +263,9 @@ describe("a workspace being deleted opens as ever, read-only, under a line on to
 
   test("what would change it is greyed out or gone, and the line stays on top in Criar agente; the person's own stays", async () => {
     const frozen = () => document.querySelector("fieldset.settings__frozen");
-    // Início's header: Organizar and + Widget, as a board's page has them.
-    const pill = () => screen().queryByRole("button", { name: "Organizar" });
-    // As ever first: Novo agente under the agents, Organizar and Widget on Início, Geral's fields.
+    // Início's header: + Widget, as a board's page has it.
+    const pill = () => screen().queryByRole("button", { name: "Adicionar widget" });
+    // As ever first: Novo agente under the agents, + Widget on Início, Geral's fields.
     await open(`/org/${ORG_ID}`);
     expect(document.querySelector(".sidebar__new-agent")).toBeTruthy();
     expect(pill()).toBeTruthy();
@@ -645,11 +645,7 @@ describe("deleting your account (Configurações › Sua conta)", () => {
     const cards = document.querySelectorAll(".settings__body .ac-tabpanel > .ac-card");
     expect(cards[cards.length - 1]).toBe(card);
     expect(card.classList.contains("settings-danger")).toBe(true);
-    const row = card.querySelector("details.danger-row") as HTMLElement;
-    await act(async () => {
-      row.setAttribute("open", "");
-    });
-    await click(within(row).getByRole("button", { name: "Apagar conta" }));
+    await click(within(card).getByRole("button", { name: /^Apagar conta/ }));
     await settle(6);
     // Kept in the address: a sign-in again comes back to it.
     expect(router.state.location.search).toMatchObject({ account: "delete" });
@@ -802,9 +798,8 @@ describe("deleting your account (Configurações › Sua conta)", () => {
   test("Sua conta keeps deleting the account alone; resetting and deleting the workspace are one fold on Geral", async () => {
     await open(`/org/${ORG_ID}/settings/account`);
     const card = screen().getByRole("region", { name: "Apagar conta" });
-    expect(Array.from(card.querySelectorAll("details.danger-row summary")).map((r) => r.textContent)).toEqual([
-      "Apagar contaApaga a sua conta em 7 dias, em todos os workspaces.",
-    ]);
+    expect(within(card).getAllByRole("button").length).toBe(1);
+    expect(card.textContent).toBe("Apagar contaApaga a sua conta em 7 dias, em todos os workspaces.");
     expect(screen().queryByRole("button", { name: "Apagar workspace" })).toBeNull();
     cleanup();
     const { router } = await open(`/org/${ORG_ID}/settings/general`);
@@ -821,8 +816,7 @@ describe("deleting your account (Configurações › Sua conta)", () => {
   test("someone who can't delete the workspace gets the account's row alone, under its own name", async () => {
     await open(`/org/${ORG_ID}/settings/account`, { role: "member" });
     const card = screen().getByRole("region", { name: "Apagar conta" });
-    expect(card.querySelectorAll(".danger-row").length).toBe(1);
-    expect(Array.from(card.querySelectorAll(".ac-btn")).map((b) => b.textContent)).toEqual(["Apagar conta"]);
+    expect(card.textContent).toBe("Apagar contaApaga a sua conta em 7 dias, em todos os workspaces.");
     expect(within(card).queryAllByRole("link")).toEqual([]);
   });
 
@@ -845,7 +839,7 @@ describe("deleting your account (Configurações › Sua conta)", () => {
     expect(state.calls.some((c) => c.method === "orgs.deletionCode")).toBe(false);
     const submit = within(dialog).getByRole("button", { name: "Recomeçar workspace" });
     expect(submit.hasAttribute("disabled")).toBe(true);
-    await type(within(dialog).getByLabelText("Código do email"), "482913");
+    await type(within(dialog).getByLabelText("Código do e-mail"), "482913");
     expect(submit.hasAttribute("disabled")).toBe(false);
     await click(submit);
     await settle(6);
@@ -962,7 +956,7 @@ describe("deleting your account (Configurações › Sua conta)", () => {
     expect(state.calls.filter((c) => c.method === "account.deletionCode")).toHaveLength(1);
     const submit = within(dialog).getByRole("button", { name: "Apagar conta" });
     expect(submit.hasAttribute("disabled")).toBe(true);
-    await type(within(dialog).getByLabelText("Código do email"), "482913");
+    await type(within(dialog).getByLabelText("Código do e-mail"), "482913");
     await click(submit);
     await settle(8);
     expect(state.calls.find((c) => c.method === "account.delete")?.args).toEqual([{ code: "482913" }]);
@@ -1163,7 +1157,7 @@ describe("an invitation into a workspace being deleted", () => {
     state.me = null;
     await renderApp("/invite/tok", { api: createFakeApi(state) });
     await settle(6);
-    expect(screen().getByRole("heading", { level: 1 }).textContent).toBe("Este link não funciona mais");
+    expect(screen().getByRole("heading", { level: 1 }).textContent).toBe("Este link não funciona mais.");
     expect(document.body.textContent).toContain("Peça um novo a quem mandou.");
     expect(screen().queryByLabelText("Seu nome")).toBeNull();
   });

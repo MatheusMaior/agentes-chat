@@ -1,0 +1,1 @@
+ALTER TABLE "agent_mail_items" ADD COLUMN "flags" text[] DEFAULT '{}'::text[] NOT NULL;

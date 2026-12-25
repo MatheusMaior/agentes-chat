@@ -3,7 +3,16 @@
  * workspace) and whether something needs the person (the workspaces are listed below, the version in App settings); then
  * "Always ready", what keeps agents working here without anyone looking, and workspace access.
  */
-import { Button, ComputerPortrait, Icon, Input, Section, SkeletonList, useUnsavedInDialog } from "@agenteschat/ui";
+import {
+  Button,
+  ComputerPortrait,
+  EmptyState,
+  Icon,
+  Input,
+  Section,
+  SkeletonList,
+  useUnsavedInDialog,
+} from "@agenteschat/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useStore } from "../../app";
@@ -63,6 +72,8 @@ export function Overview({ ctx }: { ctx: SettingsContext }) {
   };
 
   const needs = essentials.needs;
+  // With no workspace here, or the open one out of reach, "All set" would deny what the page says beside it.
+  const settled = ctx.siteThere && !empty;
   const access = t("desktop.settings.overview.who");
   const cancelRename = () => {
     setName(current);
@@ -124,7 +135,7 @@ export function Overview({ ctx }: { ctx: SettingsContext }) {
               )}
             </h2>
           )}
-          {essentials.read && offers !== null && (
+          {essentials.read && offers !== null && (needs > 0 || settled) && (
             <p className={needs > 0 ? "dk-sx__warn" : "dk-sx__ok"} aria-live="polite">
               <Icon name={needs > 0 ? "alert" : "check"} tone={needs > 0 ? "warn" : "muted"} size={16} />
               {needs > 0 ? t("desktop.settings.nav.needs", { count: needs }) : t("desktop.settings.overview.allSet")}
@@ -159,7 +170,7 @@ export function Overview({ ctx }: { ctx: SettingsContext }) {
           {offers === null && !homes.length ? (
             <SkeletonList count={2} label={t("common.loading")} />
           ) : empty ? (
-            <p className="dk-pagelead">{t("desktop.settings.overview.empty")}</p>
+            <EmptyState size="inline" title={t("desktop.settings.overview.empty")} />
           ) : (
             <WhoUses homes={homes} offers={offers ?? []} primary={needs === 0} />
           )}

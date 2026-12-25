@@ -1,4 +1,4 @@
-import { boolean, index, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, index, pgTable, smallint, text, timestamp } from "drizzle-orm/pg-core";
 
 /**
  * Tables owned by Better Auth (people signing in). Columns mirror Better
@@ -57,6 +57,15 @@ export const users = pgTable("users", {
    * choice, nothing is sent about them. False: on without one. Not a Better Auth field.
    */
   productAnalyticsAsk: boolean().notNull().default(true),
+  /**
+   * The Google account (its id, and its address for the person alone) they are known by in an outside Google Meet, when
+   * it isn't the one they sign in with: it never signs anybody in, and Google vouched for it (ADR 0298). Not Better Auth
+   * fields.
+   */
+  meetingGoogleId: text(),
+  meetingGoogleEmail: text(),
+  /** How many times they put off connecting one: from the second on, nothing offers it but the settings. Not a Better Auth field. */
+  meetingGoogleSkips: smallint().notNull().default(0),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createFakeVoiceService } from "@agenteschat/adapters";
+import { createFakeMillionSend, createFakeVoiceService } from "@agenteschat/adapters";
 import { and, eq, isNull, schema } from "@agenteschat/db";
 import {
   type ActionServices,
+  AGENT_MAIL_DOMAIN_JOB,
   actionsFor,
   addChannelMember,
   createCalendarEvent,
@@ -15,6 +16,7 @@ import {
   createToolGateway,
   createWikiPage,
   decideWorkspaceAction,
+  drainOutbox,
   forgetVoiceConfig,
   insertMessage,
   linkRunActions,
@@ -22,6 +24,7 @@ import {
   postPersonMessage,
   RIGHT_HAND,
   saveSkill,
+  setAgentMailServer,
   type ToolContext,
   undoAgentAction,
   undoMessageActions,
@@ -367,6 +370,45 @@ describe("the workspace", () => {
     });
     expect(hers.content).toContain("They can't make this change");
     expect((await org())?.accent).toBeNull();
+  });
+
+  test("the agents' own email domain: asked for, used and stopped at once with Undo; removing it is a card", async () => {
+    f = await setup({ rightHand: true });
+    const ctx = await lodiRun(f, f.owner.id, "usa example.org para o e-mail dos agentes");
+    const mail = (input: Record<string, unknown>) => act(f, ctx, { action: "set_email_domain", input });
+    expect((await mail({ op: "add", domain: "example.org" })).content).toContain("no email domain of its own");
+    const ms = createFakeMillionSend();
+    setAgentMailServer(ms.mail, null, { orgs: null, appHost: "chat.example.net", dns: ms.resolver });
+    try {
+      expect((await mail({ op: "show" })).content).toContain("no domain of its own");
+      expect((await mail({ op: "use" })).isError).toBe(true);
+      // Refused before the change is tried, with the name to use instead.
+      ms.dns.mx.set("example.edu", [{ host: "mx.mail.example.info", priority: 1 }]);
+      expect((await mail({ op: "add", domain: "example.edu" })).content).toContain("agents.example.edu");
+      expect((await mail({ op: "add", domain: "example.org" })).content).toContain("Done at once");
+      // The provider is asked by a job: the change could still be rolled back with its receipt.
+      expect(ms.calls.some((c) => c.method === "POST")).toBe(false);
+      await drainOutbox(f.db, { [AGENT_MAIL_DOMAIN_JOB]: f.handlers[AGENT_MAIL_DOMAIN_JOB] as never });
+      const { records } = JSON.parse((await mail({ op: "show" })).content);
+      ms.publish(records);
+      expect((await mail({ op: "use" })).content).toContain("not all there");
+      await f.db.update(schema.agentMailDomains).set({ checkedAt: null });
+      expect(JSON.parse((await mail({ op: "check" })).content).state).toBe("ready");
+      expect((await mail({ op: "use" })).content).toContain("Done at once");
+      const now = async () => (await f.db.select().from(schema.agentMailDomains))[0];
+      expect((await now())?.inUse).toBe(true);
+      expect((await mail({ op: "remove" })).content).toContain("Posted a card");
+      expect(await now()).toBeDefined();
+      const posted = await lastCard(f);
+      await undoAll(f, ctx);
+      expect(await now()).toBeUndefined();
+      // Its domain went meanwhile: the card's click changes nothing.
+      await expect(
+        decideWorkspaceAction({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, posted?.id ?? "", "apply"),
+      ).rejects.toThrow();
+    } finally {
+      setAgentMailServer(null);
+    }
   });
 
   test("their own cover and handle at once; a card of theirs is applied by them alone", async () => {

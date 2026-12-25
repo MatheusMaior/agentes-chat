@@ -26,6 +26,12 @@ test("an organization's logo shows whole, on the web's plate: only where the sur
   expect(rule('[data-theme="dark"] .dk-org--logo[data-ink="light"]')).toContain("background: none;");
 });
 
+test("a command in a line wraps: it is never cut, nor past its row's edge", async () => {
+  const css = await Bun.file(new URL("../src/styles.css", import.meta.url).pathname).text();
+  expect(css.match(/\.dk-code-inline \{[^}]*overflow-wrap: anywhere;/)).toBeTruthy();
+  for (const [rule] of css.matchAll(/\.dk-code-inline \{[^}]*\}/g)) expect(rule).not.toMatch(/nowrap|ellipsis/);
+});
+
 describe("This Mac is the kit's dialog (DK-02, DK-09)", () => {
   const src = (path: string) => Bun.file(new URL(`../src/${path}`, import.meta.url).pathname).text();
   const thisMac = [

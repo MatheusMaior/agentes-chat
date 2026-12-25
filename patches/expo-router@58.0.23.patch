@@ -20,11 +20,136 @@ index 54629aa..11b76d1 100644
          };
      }, [
          enqueue,
+diff --git a/build/link/preview/usePreviewActivationPath.js b/build/link/preview/usePreviewActivationPath.js
+index 7fa36f9..0d90f2e 100644
+--- a/build/link/preview/usePreviewActivationPath.js
++++ b/build/link/preview/usePreviewActivationPath.js
+@@ -16,8 +16,42 @@ function _react() {
+     return data;
+ }
+ const _internalNavigationEvents = require("../../global-state/internalNavigationEvents");
++const _navigationRef = require("../../global-state/navigationRef");
+ const _hooks = require("../../hooks");
++const _navigationParams = require("../../navigationParams");
+ const _utils = require("./utils");
++// agentes: the screen a stack makes ready for a tap on the preview was only ever used or replaced by the next one of its
++// kind. Previewed and left, it stayed after the active screens, drawn and updating, and in the way of whoever reads the
++// stack. It goes once the preview is over, after a tap's own navigation and the preview's way back to its row.
++const PREVIEW_ENDS_MS = 600;
++function findPrepared(state, id) {
++    for(let i = 0; i < state.routes.length; i++){
++        const route = state.routes[i];
++        if (i > (state.index ?? 0) && (0, _navigationParams.getInternalExpoRouterParams)(route.params)[_navigationParams.INTERNAL_EXPO_ROUTER_PREVIEW_ID_PARAM_NAME] === id) {
++            return {
++                target: state.key,
++                key: route.key
++            };
++        }
++        const within = route.state && findPrepared(route.state, id);
++        if (within) return within;
++    }
++    return undefined;
++}
++function discardPrepared(id) {
++    setTimeout(()=>{
++        const state = _navigationRef.navigationRef.current?.getRootState();
++        const prepared = state && findPrepared(state, id);
++        if (!prepared) return;
++        (0, _react().startTransition)(()=>_navigationRef.navigationRef.current?.dispatchSync({
++                type: 'DISCARD_PRELOADED',
++                target: prepared.target,
++                payload: {
++                    key: prepared.key
++                }
++            }));
++    }, PREVIEW_ENDS_MS);
++}
+ function usePreviewActivationPath() {
+     const router = (0, _hooks.useRouter)();
+     const linkId = (0, _react().useId)();
+@@ -26,7 +60,12 @@ function usePreviewActivationPath() {
+     const [activationPath, setActivationPath] = (0, _react().useState)();
+     const onRoutePreloaded = (0, _react().useEffectEvent)(({ routeKey, state })=>{
+         const id = previewId.current;
+-        if (id === undefined) return;
++        if (id === undefined) {
++            // agentes: ready only now, for a preview that is over already.
++            const over = `${linkId}:${attempt.current}`;
++            if (attempt.current > 0 && findPrepared(state, over)) discardPrepared(over);
++            return;
++        }
+         const nextActivationPath = (0, _utils.findPreviewActivationPath)(state, routeKey, id);
+         if (nextActivationPath) {
+             // Give react-native-screens time to mount the preloaded route before native code
+@@ -40,9 +79,14 @@ function usePreviewActivationPath() {
+     });
+     (0, _react().useEffect)(()=>_internalNavigationEvents.internalNavigationEvents.addListener('routePreloaded', onRoutePreloaded), []);
+     const cancel = (0, _react().useCallback)(()=>{
++        if (previewId.current !== undefined) discardPrepared(previewId.current);
+         previewId.current = undefined;
+         setActivationPath(undefined);
+     }, []);
++    // agentes: a row that leaves the list with its preview open.
++    (0, _react().useEffect)(()=>()=>{
++            if (previewId.current !== undefined) discardPrepared(previewId.current);
++        }, []);
+     const prefetch = (0, _react().useCallback)((href)=>{
+         setActivationPath(undefined);
+         const id = `${linkId}:${++attempt.current}`;
+diff --git a/build/native-tabs/NativeTabsView.android.js b/build/native-tabs/NativeTabsView.android.js
+index 76c7a15..7459408 100644
+--- a/build/native-tabs/NativeTabsView.android.js
++++ b/build/native-tabs/NativeTabsView.android.js
+@@ -86,15 +86,17 @@ function Screen(props) {
+         contentRenderer: contentRenderer
+     });
+     const wrappedContent = (0, _react().useMemo)(()=>{
+-        if (!options.disableAutomaticContentInsets && !tabBarHidden) {
++        if (!options.disableAutomaticContentInsets) {
+             return /*#__PURE__*/ (0, _jsxruntime().jsx)(_experimental().SafeAreaView, {
+                 // https://github.com/software-mansion/react-native-screens/issues/2662#issuecomment-2757735088
+                 collapsable: false,
+                 style: {
+                     flex: 1
+                 },
++                // agentes: kept with the bar hidden, taking no room. Without it a bar that comes back (a foldable opened)
++                // put every tab's screen under a new parent, which mounted them all again.
+                 edges: {
+-                    bottom: true
++                    bottom: !tabBarHidden
+                 },
+                 children: content
+             });
+diff --git a/build/native-tabs/NativeTabsView.shared.js b/build/native-tabs/NativeTabsView.shared.js
+index cefb047..a8087ca 100644
+--- a/build/native-tabs/NativeTabsView.shared.js
++++ b/build/native-tabs/NativeTabsView.shared.js
+@@ -108,7 +108,7 @@ function _interop_require_wildcard(obj, nodeInterop) {
+     return newObj;
+ }
+ const TabsScreen = _reactnativescreens().Tabs.Screen;
+-function useSelectedScreenKey({ focusedIndex, provenance, tabs }) {
++function useSelectedScreenKey({ focusedIndex, provenance, tabs, hidden }) {
+     const stableState = (0, _react().useMemo)(()=>({
+             focusedIndex,
+             provenance
+@@ -116,7 +116,10 @@ function useSelectedScreenKey({ focusedIndex, provenance, tabs }) {
+         focusedIndex,
+         provenance
+     ]);
+-    const { focusedIndex: deferredFocusedIndex, provenance: deferredProvenance } = (0, _react().useDeferredValue)(stableState);
++    const deferredState = (0, _react().useDeferredValue)(stableState);
++    // agentes: the deferral is for the system's own bar, which has already switched when this hears of it. With that bar
++    // hidden the app's own asks for the tab, and nothing shows until the native side has it: it goes in this render.
++    const { focusedIndex: deferredFocusedIndex, provenance: deferredProvenance } = hidden ? stableState : deferredState;
+     // We need to check if the deferred index is not out of bounds
+     // This can happen when the focused index is the last tab, and user removes that tab
+     // In that case the deferred index will still point to the last tab, but after re-render
 diff --git a/build/react-navigation/native-stack/views/NativeStackView.native.js b/build/react-navigation/native-stack/views/NativeStackView.native.js
-index 8de3043..11d6e5a 100644
+index 8de3043..7aadd24 100644
 --- a/build/react-navigation/native-stack/views/NativeStackView.native.js
 +++ b/build/react-navigation/native-stack/views/NativeStackView.native.js
-@@ -95,7 +95,9 @@ function _interop_require_wildcard(obj, nodeInterop) {
+@@ -95,7 +95,12 @@ function _interop_require_wildcard(obj, nodeInterop) {
      }
      return newObj;
  }
@@ -32,9 +157,53 @@ index 8de3043..11d6e5a 100644
 +// agentes: the app's Android toolbar is Material 3's 64dp small app bar, so the first frame's header height and the
 +// out-of-order fix below (a height without the status bar gets it added) both start from 64.
 +const ANDROID_DEFAULT_HEADER_HEIGHT = 64;
++// agentes: from iOS 26 an iPhone's upright navigation bar is 54 points under the whole safe area. The library's first
++// guess (44 under a shortened one) laid every pushed screen out twice, the second time once UIKit said the bar's height.
++const IOS_GLASS_HEADER_HEIGHT = _reactnative().Platform.OS === 'ios' && parseInt(String(_reactnative().Platform.Version), 10) >= 26 ? 54 : null;
  const useNativeDriver = _reactnative().Platform.OS !== 'web';
  const SceneView = ({ index, focused, route, descriptor, previousDescriptor, nextDescriptor, isPresentationModal, isPreloaded, isRemovalPrevented, onWillDisappear, onWillAppear, onAppear, onDisappear, onDismissed, onHeaderBackButtonClicked, onNativeDismissCancelled, onGestureCancel, onSheetDetentChanged })=>{
      const { navigation, options, render } = descriptor;
+@@ -145,7 +150,7 @@ const SceneView = ({ index, focused, route, descriptor, previousDescriptor, next
+             // So our `getDefaultHeaderHeight` doesn't return the correct value
+             // So we hardcode the value here for now until screens is updated
+             android: ANDROID_DEFAULT_HEADER_HEIGHT + topInset,
+-            default: (0, _elements.getDefaultHeaderHeight)(frame, isModal, topInset)
++            default: IOS_GLASS_HEADER_HEIGHT !== null && isIPhone && !isModal && !isLandscape ? IOS_GLASS_HEADER_HEIGHT + topInset : (0, _elements.getDefaultHeaderHeight)(frame, isModal, topInset)
+         }));
+     const [headerHeight, setHeaderHeight] = _react().useState(defaultHeaderHeight);
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+@@ -214,6 +219,10 @@ const SceneView = ({ index, focused, route, descriptor, previousDescriptor, next
+         listener: (e)=>{
+             if (e.nativeEvent && typeof e.nativeEvent === 'object' && 'headerHeight' in e.nativeEvent && typeof e.nativeEvent.headerHeight === 'number') {
+                 const headerHeight = e.nativeEvent.headerHeight;
++                // agentes: pushed over a screen without a bar, UIKit still has the bar hidden as this one is first laid
++                // out and says 0, then the real height a moment later. The page went up under the bar and came back, a
++                // whole layout each way. A screen that shows a bar keeps the height it has until UIKit says the next.
++                if (_reactnative().Platform.OS === 'ios' && headerHeight === 0 && headerShown !== false) return;
+                 // Only debounce if header has large title or search bar
+                 // As it's the only case where the header height can change frequently
+                 const doesHeaderAnimate = _reactnative().Platform.OS === 'ios' && (options.headerLargeTitleEnabled || options.headerSearchBarOptions);
+diff --git a/build/react-navigation/routers/StackRouter.js b/build/react-navigation/routers/StackRouter.js
+index 4f96514..988bda7 100644
+--- a/build/react-navigation/routers/StackRouter.js
++++ b/build/react-navigation/routers/StackRouter.js
+@@ -358,6 +358,16 @@ function stackRouterExtension({ baseRouter, nextKey, options: { initialRouteName
+                             affectedRouteKey: focusedRoute.key
+                         };
+                     }
++                // agentes: a screen made ready for a preview that nobody tapped. By its key, and only while it still
++                // waits after the active ones: one opened meanwhile stays.
++                case 'DISCARD_PRELOADED':
++                    {
++                        const kept = preloadedRoutes.filter((route)=>route.key !== action.payload.key);
++                        return {
++                            state: kept.length === preloadedRoutes.length ? state : reconcileStackRoutes(state, activeRoutes, kept),
++                            affectedRouteKey: activeRoutes[state.index]?.key
++                        };
++                    }
+                 case 'POP':
+                     {
+                         const currentIndex = action.target === state.key && action.source ? activeRoutes.findIndex((r)=>r.key === action.source) : state.index;
 diff --git a/ios/LinkPreview/LinkPreviewNativeActionView.swift b/ios/LinkPreview/LinkPreviewNativeActionView.swift
 index 28b0c28..7ba8dc4 100644
 --- a/ios/LinkPreview/LinkPreviewNativeActionView.swift
@@ -54,31 +223,114 @@ index 28b0c28..7ba8dc4 100644
    }
  
    func updateMenu() {
+diff --git a/ios/LinkPreview/LinkPreviewNativeNavigation.swift b/ios/LinkPreview/LinkPreviewNativeNavigation.swift
+index 3955bf0..099e89f 100644
+--- a/ios/LinkPreview/LinkPreviewNativeNavigation.swift
++++ b/ios/LinkPreview/LinkPreviewNativeNavigation.swift
+@@ -107,6 +107,9 @@ internal class LinkPreviewNativeNavigation {
+ 
+   func clearPreloadedView() { selection = nil }
+ 
++  // agentes: whether the last walk of the path found the prepared screen.
++  var hasScreen: Bool { selection?.screenId != nil }
++
+   func captureActivation() -> LinkPreviewActivation? {
+     let activation = selection
+     committedActivation = activation
+diff --git a/ios/LinkPreview/LinkPreviewNativePreviewView.swift b/ios/LinkPreview/LinkPreviewNativePreviewView.swift
+index 951540c..0c97f54 100644
+--- a/ios/LinkPreview/LinkPreviewNativePreviewView.swift
++++ b/ios/LinkPreview/LinkPreviewNativePreviewView.swift
+@@ -2,8 +2,22 @@ import ExpoModulesCore
+ 
+ class NativeLinkPreviewContentView: RouterViewWithLogger {
+   var preferredContentSize: CGSize = .zero
++  // agentes: the preferred size this view last heard its real size for.
++  private var sizedFor: CGSize?
+ 
+   func setInitialSize(bounds: CGRect) {
++    sizedFor = preferredContentSize
+     self.setShadowNodeSize(Float(bounds.width), height: Float(bounds.height))
+   }
++
++  // agentes: the content is drawn as UIKit asks for the menu, and its size comes only once the preview has appeared.
++  // Laid out with none it was as tall as what it holds, and Fabric gave the view that height, so the size read later
++  // was wrong too: the first look at a conversation, which opens at its end, stopped short of it. The size asked for
++  // stands until the real one comes.
++  func setExpectedSize() {
++    guard preferredContentSize.width > 0, preferredContentSize.height > 0, sizedFor != preferredContentSize else {
++      return
++    }
++    self.setShadowNodeSize(Float(preferredContentSize.width), height: Float(preferredContentSize.height))
++  }
+ }
 diff --git a/ios/LinkPreview/LinkPreviewNativeView.swift b/ios/LinkPreview/LinkPreviewNativeView.swift
-index 1b7d9be178..9289d1fcb6 100644
+index 1b7d9be..9beb865 100644
 --- a/ios/LinkPreview/LinkPreviewNativeView.swift
 +++ b/ios/LinkPreview/LinkPreviewNativeView.swift
-@@ -6,6 +6,7 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+@@ -1,11 +1,17 @@
+ import ExpoModulesCore
+ import RNScreens
++import UIKit.UIGestureRecognizerSubclass
+ 
+ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDelegate,
+   RNSDismissibleModalProtocol, LinkPreviewMenuUpdatable
  {
    private var preview: NativeLinkPreviewContentView?
    private var interaction: UIContextMenuInteraction?
 +  private weak var menuBubble: UIView?
++  // agentes: a press UIKit has asked a menu for, and whether it is the menu's by now (`takePressForMenu`).
++  private let pressWatcher = MenuPressWatcher()
++  private var isMenuAsked = false
++  private var isPressMenus = false
    var directChild: UIView?
    var previewActivationPath: PreviewActivationPathPayload? {
      didSet {
-@@ -113,6 +114,11 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+@@ -28,6 +34,7 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+   required init(appContext: AppContext? = nil) {
+     super.init(appContext: appContext)
+     self.interaction = UIContextMenuInteraction(delegate: self)
++    pressWatcher.onTaken = { [weak self] in self?.takePressForMenu() }
+   }
+ 
+   // MARK: - LinkPreviewModalDismissable
+@@ -70,6 +77,7 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+         } else {
+           childComponentView.addInteraction(interaction)
+         }
++        interaction.view?.addGestureRecognizer(pressWatcher)
+       }
+       super.mountChildComponentView(childComponentView, index: index)
+     }
+@@ -96,6 +104,7 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+           } else {
+             directChild.removeInteraction(interaction)
+           }
++          pressWatcher.view?.removeGestureRecognizer(pressWatcher)
+         }
+         super.unmountChildComponentView(child, index: index)
+       } else {
+@@ -113,8 +122,18 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
      _ interaction: UIContextMenuInteraction,
      configurationForMenuAtLocation location: CGPoint
    ) -> UIContextMenuConfiguration? {
+-    cancelReactNativeTouches()
 +    // agentes: a press that lands on a control with a hold of its own (hold to approve, inside a message) opens no
 +    // menu and keeps its touch. The menu starts before such a hold ends and cancelled it, so it could never finish.
 +    if startsOnOwnHold(interaction, at: location) {
 +      return nil
 +    }
-     cancelReactNativeTouches()
++    // agentes: UIKit asks for the menu early in a press, well before the press is one. React Native keeps the touch
++    // until then (`takePressForMenu`): a finger lifted in between is a tap, as on a row of the system's own lists.
++    isMenuAsked = true
++    isPressMenus = false
++    pressWatcher.forgetFinger()
      linkPreviewNativeNavigation.beginInteraction()
++    preview?.setExpectedSize()
      onWillPreviewOpen()
-@@ -132,6 +138,9 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+     return UIContextMenuConfiguration(
+       identifier: nil,
+@@ -132,6 +151,9 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
      configuration: UIContextMenuConfiguration,
      highlightPreviewForItemWithIdentifier identifier: any NSCopying
    ) -> UITargetedPreview? {
@@ -88,22 +340,69 @@ index 1b7d9be178..9289d1fcb6 100644
      if let superview, let directChild {
        let triggerView: UIView =
          (directChild as? LinkPreviewIndirectTriggerProtocol)?.indirectTrigger ?? directChild
-@@ -151,3 +160,11 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
-   func contextMenuInteraction(
-     _ interaction: UIContextMenuInteraction,
+@@ -148,6 +170,14 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+     return nil
+   }
+ 
++  func contextMenuInteraction(
++    _ interaction: UIContextMenuInteraction,
 +    configuration: UIContextMenuConfiguration,
 +    dismissalPreviewForItemWithIdentifier identifier: any NSCopying
 +  ) -> UITargetedPreview? {
 +    return bubblePreview()
 +  }
 +
-+  func contextMenuInteraction(
-+    _ interaction: UIContextMenuInteraction,
+   func contextMenuInteraction(
+     _ interaction: UIContextMenuInteraction,
      willDisplayMenuFor configuration: UIContextMenuConfiguration,
-@@ -194,6 +211,46 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+@@ -156,6 +186,13 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+     // This happens when preview starts to become visible.
+     // It is not yet fully extended at this moment though
+     self.onDidPreviewOpen()
++    if !isPressMenus && pressWatcher.fingerLifted {
++      // agentes: the finger lifted while the app was busy, and its tap has gone: the menu that comes after it closes.
++      isMenuAsked = false
++      DispatchQueue.main.async { interaction.dismissMenu() }
++    } else {
++      takePressForMenu()
++    }
+     animator?.addCompletion {
+       // This happens around a second after the preview is opened and thus gives us no real value
+       // User could have already interacted with preview beforehand
+@@ -167,6 +204,7 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+     willEndFor configuration: UIContextMenuConfiguration,
+     animator: UIContextMenuInteractionAnimating?
+   ) {
++    isMenuAsked = false
+     onPreviewWillClose()
+     animator?.addCompletion { [weak self] in
+       self?.onPreviewDidClose()
+@@ -179,6 +217,12 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+     animator: UIContextMenuInteractionCommitAnimating
+   ) {
+     if preview != nil {
++      // agentes: the path to the prepared screen often comes in one batch with the screen itself, and React Native sets
++      // a view's props before it adds the batch's new views. The walk the path starts found no screen then, and the tap
++      // closed the menu, left the list standing and slid the screen in. By the tap the screen is in its stack.
++      if !linkPreviewNativeNavigation.hasScreen {
++        performUpdateOfPreloadedView()
++      }
+       let activation = linkPreviewNativeNavigation.captureActivation()
+       if let screenId = activation?.screenId {
+         self.onPreviewTapped(["screenId": screenId])
+@@ -194,9 +238,58 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
      }
    }
  
++  // agentes: from here on the press is the menu's, never a tap as well. The menu shows now, or as the finger lifts.
++  private func takePressForMenu() {
++    guard isMenuAsked, !isPressMenus else {
++      return
++    }
++    isPressMenus = true
++    cancelReactNativeTouches()
++  }
++
 +  // agentes: leave the transparent row around the bubble on the screen. Fabric draws asymmetric
 +  // corners with a mask on the background layer. Use that same outline for the lift and its shadow.
 +  private func bubblePreview() -> UITargetedPreview? {
@@ -145,8 +444,101 @@ index 1b7d9be178..9289d1fcb6 100644
 +  }
 +
    // A press released before the menu fully presents is still recognized as a tap by
-   // react-native, so cancel in-flight touches on the nearest surface when the interaction
-   // starts. Unlike rnscreens_cancelTouches, `reset` is omitted deliberately: the press is
+-  // react-native, so cancel in-flight touches on the nearest surface when the interaction
+-  // starts. Unlike rnscreens_cancelTouches, `reset` is omitted deliberately: the press is
++  // react-native, so cancel in-flight touches on the nearest surface when the press
++  // becomes the menu's. Unlike rnscreens_cancelTouches, `reset` is omitted deliberately: the press is
+   // still active and UIKit delivers touchesCancelled after this returns — resetting first
+   // desyncs the touch registry (NSAssert in -[RCTSurfaceTouchHandler _updateTouches:]).
+   private func cancelReactNativeTouches() {
+@@ -249,6 +342,53 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+   }
+ }
+ 
++// agentes: hears UIKit take a press for the menu. UIKit asks for the menu at about 0.16 s of a press and takes the press
++// at about 0.42 s, yet says `willDisplayMenuFor` only as the menu shows: when the finger lifts, or at about 0.75 s. The
++// moment between has no callback, and a finger lifted after it opened the menu and tapped the row as well. It does reach
++// every other recognizer on the menu's view, as UIKit asks each whether the menu may prevent it: this one never
++// recognizes anything, and is there only to be asked. The same on iOS 18, 26 and 27.
++private final class MenuPressWatcher: UIGestureRecognizer {
++  var onTaken: (() -> Void)?
++  /// The finger lifted since the menu was asked for. A pointer's click, or VoiceOver's own way to a menu, lifts none.
++  private(set) var fingerLifted = false
++
++  init() {
++    super.init(target: nil, action: nil)
++    cancelsTouchesInView = false
++    delaysTouchesEnded = false
++  }
++
++  func forgetFinger() {
++    fingerLifted = false
++  }
++
++  override func canPrevent(_ other: UIGestureRecognizer) -> Bool {
++    return false
++  }
++
++  override func canBePrevented(by other: UIGestureRecognizer) -> Bool {
++    // A pan on the same view is a drag that took the press, not a menu.
++    if other.view === view, !(other is UIPanGestureRecognizer) {
++      onTaken?()
++    }
++    return true
++  }
++
++  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
++    // A second finger's tap on the row: the one that holds it is still down.
++    let down = event.touches(for: self)?.contains { $0.phase != .ended && $0.phase != .cancelled } ?? false
++    if down {
++      return
++    }
++    fingerLifted = touches.contains { $0.type == .direct }
++    state = .failed
++  }
++
++  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
++    state = .failed
++  }
++}
++
+ class PreviewViewController: UIViewController {
+   private let linkPreviewNativePreview: NativeLinkPreviewContentView
+   init(linkPreviewNativePreview: NativeLinkPreviewContentView) {
+@@ -256,8 +396,32 @@ class PreviewViewController: UIViewController {
+     super.init(nibName: nil, bundle: nil)
+   }
+ 
++  // agentes: the preview stands in a view of this controller's own. A row has one preview view for good and each hold
++  // makes a controller, while UIKit keeps the last one until its menu has closed. A row held again before that gave the
++  // same view to a second controller, and UIKit closes the app for it ("A view can only be associated with at most one
++  // view controller at a time").
+   override func loadView() {
+-    self.view = linkPreviewNativePreview
++    self.view = UIView()
++  }
++
++  override func viewDidLoad() {
++    super.viewDidLoad()
++    // The menu still closing keeps a picture of what it showed.
++    if let closing = linkPreviewNativePreview.superview,
++      let picture = linkPreviewNativePreview.snapshotView(afterScreenUpdates: false)
++    {
++      picture.frame = linkPreviewNativePreview.frame
++      closing.addSubview(picture)
++    }
++    view.addSubview(linkPreviewNativePreview)
++  }
++
++  override func viewDidLayoutSubviews() {
++    super.viewDidLayoutSubviews()
++    // A hold after this one may have taken it.
++    if linkPreviewNativePreview.superview === view {
++      linkPreviewNativePreview.frame = view.bounds
++    }
+   }
+ 
+   @available(*, unavailable)
 diff --git a/ios/Toolbar/RouterToolbarHostView.swift b/ios/Toolbar/RouterToolbarHostView.swift
 index b10810d..da0f6b9 100644
 --- a/ios/Toolbar/RouterToolbarHostView.swift

@@ -18,6 +18,7 @@ import { capitalize, joinNames, lowerFirst, shortTarget } from "./format";
 import { workDuration } from "./long-work";
 import { MAIL_BRANDS } from "./mail";
 import { catalogLabel, connectorToolWords, toolKey } from "./tool-labels";
+import { readingSites } from "./web-sites";
 
 /**
  * Whether a finished reply shows what the agent did ("Usou 4 ferramentas"): only for a person who turned it on in this
@@ -29,7 +30,7 @@ export const showsActivity = (org: Pick<OrgSummary, "showActivity"> | null | und
 export const toolLabel = (name: string) => name.replace(/[_-]+/g, " ").trim();
 
 /** A tool in "Usou a ferramenta …": the catalog's words, else its own name in words, without the app it starts with. */
-function toolWords(t: TFunction, tool: string, locale?: string) {
+export function toolWords(t: TFunction, tool: string, locale?: string) {
   const worded = catalogLabel(t, tool);
   return worded ? lowerFirst(worded, locale) : toolLabel(toolKey(tool).key || tool);
 }
@@ -1006,10 +1007,13 @@ export function waitStep(
  */
 export function barStep(
   t: TFunction,
-  run: Pick<LiveRun, "status" | "work" | "step" | "startedAt" | "workingSince" | "intent" | "phase">,
+  run: Pick<LiveRun, "status" | "work" | "step" | "startedAt" | "workingSince" | "intent" | "phase" | "web">,
   locale?: string,
   now = Date.now(),
 ): string {
+  // The sites it reads stand under the line: it says how many.
+  const reading = readingSites(t, run);
+  if (reading) return reading;
   const calling = (run.work ?? []).some((w) => w.kind === "call" && w.running);
   if (!calling && run.status === "running")
     return run.intent ? `${lowerFirst(run.intent, locale)}…` : `${activityVerb(t, { kind: "writing" })}…`;

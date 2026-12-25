@@ -33,6 +33,7 @@ export type AppHref =
   | `/file/${string}`
   | `/file/${string}?m=${string}`
   | `/coding/${string}`
+  | `/session/${string}`
   | `/routines/${string}`
   | `/settings/computers/${string}`
   | `/settings/devices/${string}`
@@ -48,6 +49,7 @@ export type AppHref =
   | "/me/account"
   | "/settings/right-hand"
   | "/settings/storage"
+  | "/settings/email"
   | "/settings/computers"
   | "/settings/devices"
   | "/settings/skills"
@@ -364,6 +366,8 @@ export function notificationHref(
   if (n.kind === "org_standing") return isSafeId(s.agentId) ? `/agent/${s.agentId}` : null;
   // The month's Composio calls are counted in Uso.
   if (n.kind === "composio_limit") return "/usage";
+  // Sending email stopped for the whole workspace, or its own domain went (ADR 0333).
+  if (n.kind === "mail_paused" || n.kind === "mail_domain") return "/settings/email";
   // Small decisions refused past the platform AI (ADR 0079): Uso, where the month's AI is (no purchase on the phone).
   if (n.kind === "platform_ai_refused") return "/usage";
   // A person's monthly limit (ADR 0141): IA e uso › Pessoas, where the people's months and one's own are.

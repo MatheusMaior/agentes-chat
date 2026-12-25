@@ -20,7 +20,20 @@ import {
   waitsOnYou,
 } from "@agenteschat/client/lib/task-manager";
 import { callLogo } from "@agenteschat/client/lib/work";
-import { Button, Chip, cx, Icon, Input, PixelStop, Popover, ProviderLogo, Spinner, Tip } from "@agenteschat/ui";
+import {
+  Button,
+  Chip,
+  cx,
+  Dialog,
+  DialogBody,
+  DialogFooter,
+  Icon,
+  Input,
+  PixelStop,
+  ProviderLogo,
+  Spinner,
+  Tip,
+} from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import {
@@ -29,11 +42,10 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useContext,
-  useEffect,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar, WorkingFace } from "@/components/AgentAvatar";
+import { WorkingFace } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { WaitMark } from "@/components/RequestCard";
 import { useCallLogo } from "@/components/ToolCalls";
@@ -546,84 +558,61 @@ function ReasonInput({
 }
 
 /**
- * "Parar tudo de Dev": a card under the button with the agent's face, what happens ("O que já foi feito fica guardado,
- * e Dev fica sabendo"), an optional reason the agent reads, Cancelar and "Parar 3". `helpers`: one task and the agents
- * it asked, stopped together ("Parar Dev e 3 ajudantes?").
+ * "Parar tudo de Dev": what happens ("O que já foi feito fica guardado, e Dev fica sabendo"), an optional reason the
+ * agent reads, Cancelar and "Parar 3". `helpers`: one task and the agents it asked, stopped together ("Parar Dev e 3
+ * ajudantes?").
  */
 export function StopAllConfirm({
   agentId,
   runIds,
   helpers = 0,
-  open,
-  onOpenChange,
+  onClose,
   onStop,
-  trigger,
-  anchor = false,
 }: {
   agentId: string;
   runIds: string[];
   helpers?: number;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onStop: (runIds: string[], reason: string) => void;
-  trigger: ReactNode;
-  /** `trigger` only places the card: an item of its menu opens it (a row's ⋯). */
-  anchor?: boolean;
+  onClose: () => void;
+  onStop: (reason: string) => void;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const name = dir.anyAgent(agentId)?.name ?? t("channel.unknownAgent");
   const [reason, setReason] = useState("");
-  useEffect(() => {
-    if (!open) setReason("");
-  }, [open]);
   const count = runIds.length + helpers;
-  const title = helpers
-    ? t("taskManager.confirm.chainTitle", { count: helpers, name })
-    : t("taskManager.confirm.title", { count, name });
   const confirm = () => {
-    onOpenChange(false);
-    onStop(runIds, reason);
+    onClose();
+    onStop(reason);
   };
   return (
-    <Popover
-      open={open}
-      onOpenChange={onOpenChange}
-      trigger={trigger}
-      label={title}
-      side="bottom"
-      align="end"
-      className="tm-confirm"
-      anchor={anchor}
+    <Dialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={
+        helpers
+          ? t("taskManager.confirm.chainTitle", { count: helpers, name })
+          : t("taskManager.confirm.title", { count, name })
+      }
+      description={helpers ? t("taskManager.confirm.chainBody") : t("taskManager.confirm.body", { name })}
+      closeLabel={t("common.close")}
+      size="sm"
     >
-      <div className="tm-confirm__head ac-mediarow ac-mediarow--row">
-        <span className="ac-mediarow__face">
-          <AgentAvatar agentId={agentId} name={name} size="sm" />
-        </span>
-        <span className="ac-mediarow__head">
-          <b className="tm-confirm__title">{title}</b>
-        </span>
-        <p className="ac-mediarow__body tm-confirm__text">
-          {helpers ? t("taskManager.confirm.chainBody") : t("taskManager.confirm.body", { name })}
-        </p>
-      </div>
-      <ReasonInput
-        value={reason}
-        onChange={setReason}
-        onEnter={confirm}
-        placeholder={t("taskManager.confirm.reason")}
-      />
-      <div className="tm-confirm__acts">
-        <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
-          {t("common.cancel")}
-        </Button>
-        <Button size="sm" variant="primary" disabled={count === 0} onClick={confirm}>
-          <PixelStop size={12} />
+      <DialogBody>
+        <ReasonInput
+          value={reason}
+          onChange={setReason}
+          onEnter={confirm}
+          placeholder={t("taskManager.confirm.reason")}
+        />
+      </DialogBody>
+      <DialogFooter>
+        <Button onClick={onClose}>{t("common.cancel")}</Button>
+        <Button variant="danger" onClick={confirm}>
           {t("taskManager.confirm.stop", { count })}
         </Button>
-      </div>
-    </Popover>
+      </DialogFooter>
+    </Dialog>
   );
 }
 
@@ -680,7 +669,7 @@ export function StopAllInline({
         <Button size="sm" variant="ghost" onClick={onCancel}>
           {t("common.cancel")}
         </Button>
-        <Button size="sm" variant="primary" disabled={count === 0} onClick={confirm}>
+        <Button size="sm" variant="danger" disabled={count === 0} onClick={confirm}>
           <PixelStop size={12} />
           {t("taskManager.confirm.stop", { count })}
         </Button>
@@ -709,20 +698,23 @@ export const rowTip = (title: string, lines: string[]) => (
  * A row's words and its press (the task manager's rows, Agora's): the title, then what it is about in quiet type, on
  * one line that ends in "…" when it doesn't fit. Whole in its tip (a resting pointer, the keys' focus, a long press)
  * and, for screen readers, in the button's description: `tip` is what the row leaves out or cuts. `children` draws the
- * title (a name in bold, a face), `title` says it.
+ * title (a name in bold, a face), `title` says it. `state`: how it stands (its mark, its words), on a line of its own
+ * where the task manager has no room for its columns.
  */
 export function RowName({
   title,
   sub,
+  state,
   tip,
   children,
   ...button
-}: { title: string; sub?: string | null; tip: string[] } & ButtonHTMLAttributes<HTMLButtonElement>) {
+}: { title: string; sub?: string | null; state?: ReactNode; tip: string[] } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <Tip button look="ac-msg__tip tm-tip" tip={rowTip(title, tip)}>
       <button type="button" className="tm-hit" aria-label={title} aria-description={tip.join(". ")} {...button}>
         {children ?? title}
         {sub && <small>{sub}</small>}
+        {state && <small className="tm-hit__state">{state}</small>}
       </button>
     </Tip>
   );

@@ -29,6 +29,7 @@ import {
 } from "@agenteschat/client/lib/agent-setup";
 import { accountInLine } from "@agenteschat/client/lib/ai-accounts";
 import type { AiChoice } from "@agenteschat/client/lib/ai-choice";
+import { sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
 import { thinksWith } from "@agenteschat/client/lib/brain";
 import {
   type BrainPickOption,
@@ -71,7 +72,6 @@ import {
   Logo,
   modKey,
   overLimit,
-  ProviderLogo,
   prefersReducedMotion,
   randomAppearance,
   Segmented,
@@ -622,18 +622,16 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
           : (modelInfo?.label ?? model);
   const apiProvider = apiProviderOf(model, models.data?.models ?? []);
   const keys = keyOptions(t, credentials.data ?? [], settings.data?.defaultCredentialId ?? null, apiProvider);
-  // The key's maker: the one picked, else the workspace's default key, else the model's.
-  const keyProvider =
-    (credentials.data ?? []).find((c) => c.id === (key === DEFAULT_KEY ? settings.data?.defaultCredentialId : key))
-      ?.provider ?? apiProvider;
   const keyLabel = keys.find((k) => k.value === key)?.label ?? t("newAgent.defaultKey");
   const granted = connectedList.filter((i) => (levels[i.id] ?? "none") !== "none");
   const grantedMail = mailboxes.filter((a) => (mailLevels[a.id] ?? "none") !== "none");
-  const mailAsks = MAIL_ACTIONS.approval.map((a) => t(`mail.action.${a}.name`));
+  // A new agent follows the workspace's approvals level: at "never" nothing it may do asks first.
+  const asking = sensitiveAsks(settings.data?.approvalsLevel);
+  const mailAsks = asking ? MAIL_ACTIONS.approval.map((a) => t(`mail.action.${a}.name`)) : [];
   const skills = (library.data ?? []).filter((s) => skillIds?.has(s.id));
   const joined = myChannels.filter((c) => channelIds.has(c.id));
   const asksOf = (item: ConnectedItem) =>
-    (item.def?.scopes ?? []).filter((s) => s.sensitive).map((s) => scopeText(t, s).label);
+    asking ? (item.def?.scopes ?? []).filter((s) => s.sensitive).map((s) => scopeText(t, s).label) : [];
 
   const scrollTop = () => {
     try {
@@ -1266,10 +1264,10 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
                 </Button>
               )}
             </span>
-            <span className="newag__count ac-num">
-              <span aria-hidden="true">{instructions.length}</span>
-              <span className="ac-visually-hidden">{t("newAgent.characters", { count: instructions.length })}</span>
+            <span className="newag__count ac-num" aria-hidden="true">
+              {instructions.length}
             </span>
+            <span className="ac-visually-hidden">{t("newAgent.characters", { count: instructions.length })}</span>
           </div>
           <InstructionTips
             helper={me.user.name.split(/\s+/)[0] ?? me.user.name}
@@ -1483,7 +1481,6 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
             </div>
             <Card as="div" className="newag__card">
               <AudienceChoice
-                compact
                 value={audience}
                 onChange={setAudience}
                 ownerUserId={ownerId}
@@ -1514,36 +1511,38 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
               <Switch id="ag-autonomy" checked={withAutonomy} onCheckedChange={setWithAutonomy} />
             </SettingRow>
           )}
-          <BrainPickSelect
-            options={brainOptions}
-            value={brainValue}
-            fallback={modelLabel}
-            onChange={(o: BrainPickOption) => {
-              const p = o.pick;
-              setAiPicked(true);
-              mood.react(/opus|fable/i.test(o.value) ? "star" : "happy", 800);
-              if (p.kind === "model") {
-                setModel(p.model);
-                setPlan(null);
+          <Field label={t("agentPage.work.brain.planModel")} group>
+            <BrainPickSelect
+              options={brainOptions}
+              value={brainValue}
+              fallback={modelLabel}
+              onChange={(o: BrainPickOption) => {
+                const p = o.pick;
+                setAiPicked(true);
+                mood.react(/opus|fable/i.test(o.value) ? "star" : "happy", 800);
+                if (p.kind === "model") {
+                  setModel(p.model);
+                  setPlan(null);
+                  setConnectPlan(null);
+                  return;
+                }
+                // A plan thinks on its computer: the agent's own model there, Automático carried onto it.
+                setModel(AUTO);
+                if (p.kind === "connect") {
+                  setPlan(null);
+                  setConnectPlan(p.choice);
+                  return;
+                }
                 setConnectPlan(null);
-                return;
-              }
-              // A plan thinks on its computer: the agent's own model there, Automático carried onto it.
-              setModel(AUTO);
-              if (p.kind === "connect") {
-                setPlan(null);
-                setConnectPlan(p.choice);
-                return;
-              }
-              setConnectPlan(null);
-              setPlan({
-                kind: p.kind,
-                machineId: p.machineId,
-                ...(p.accountId ? { accountId: p.accountId, label: p.account } : {}),
-                model: p.model,
-              });
-            }}
-          />
+                setPlan({
+                  kind: p.kind,
+                  machineId: p.machineId,
+                  ...(p.accountId ? { accountId: p.accountId, label: p.account } : {}),
+                  model: p.model,
+                });
+              }}
+            />
+          </Field>
           {connectPlan && <SettingNote icon="key">{brainChosen?.description}</SettingNote>}
           {brainChosen?.needs && <SettingNote icon="info">{t(`brain.modelHow.${brainChosen.needs}`)}</SettingNote>}
           {plan && (
@@ -1563,20 +1562,16 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
             </span>
           )}
           {errorLine(errorOf("model"))}
-          <div className="newag__sect">
-            <h2>
-              {keyProvider ? <ProviderLogo id={keyProvider} size="xs" /> : <Icon name="key" />}
-              {t("newAgent.key")}
-            </h2>
-          </div>
-          <KeySelect
-            value={key}
-            onChange={(v) => {
-              setKey(v);
-              setAiPicked(true);
-            }}
-            options={keys}
-          />
+          <Field label={t("agentPage.work.brain.account")} className="newag__account">
+            <KeySelect
+              value={key}
+              onChange={(v) => {
+                setKey(v);
+                setAiPicked(true);
+              }}
+              options={keys}
+            />
+          </Field>
           <div className="newag__sect">
             <div className="ac-hintline">
               <h2>
@@ -1590,22 +1585,13 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
           </div>
           <Card as="div" className="newag__card">
             {managesAgents ? (
-              <>
-                <BudgetField
-                  id="ag-budget"
-                  value={budget}
-                  onChange={setBudget}
-                  defaultBudget={defaultBudget}
-                  error={errorOf("budget") ? errorText(errorOf("budget") as DraftError) : undefined}
-                />
-                {!errorOf("budget") && (
-                  <span className="small muted">
-                    {defaultBudget === undefined
-                      ? t("agent.budgetDefaultHelp")
-                      : t("agent.budgetDefaultHelpAmount", { amount: usd(t, locale, defaultBudget) })}
-                  </span>
-                )}
-              </>
+              <BudgetField
+                id="ag-budget"
+                value={budget}
+                onChange={setBudget}
+                defaultBudget={defaultBudget}
+                error={errorOf("budget") ? errorText(errorOf("budget") as DraftError) : undefined}
+              />
             ) : (
               // More than the workspace's default is an admin's to give (the server's rule): no field to raise it.
               <span className="small muted">
@@ -1655,18 +1641,19 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
               "identity",
               "person",
               t("newAgent.name"),
-              <>
-                <span>
-                  <b>{displayName}</b> <span className="muted">@{handle}</span>
-                </span>
-                <span className="small muted">
+              <span className="newag__rv-who">
+                <AgentAvatar name={displayName} appearance={look} size="lg" />
+                <span className="ac-visually-hidden">
                   {[
                     t(`look.colors.${colorKey(look.color)}`),
                     t(`look.eyesNames.${look.eyes}`),
                     ...(look.accessory !== "none" ? [t(`look.accessories.${look.accessory}`)] : []),
                   ].join(" · ")}
                 </span>
-              </>,
+                <span>
+                  <b>{displayName}</b> <span className="muted">@{handle}</span>
+                </span>
+              </span>,
             )}
             {row(
               "instructions",
@@ -1748,6 +1735,8 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
   // Never an all-empty preview: it comes with a role's template or the first thing typed.
   const showPreview =
     !importing &&
+    // The last step says all of it.
+    !last &&
     ((role !== null && role !== "custom") || Boolean(roleText.trim() || name.trim() || instructions.trim()));
   const footErrors = errors.map(errorText);
 

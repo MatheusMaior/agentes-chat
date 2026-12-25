@@ -49,6 +49,7 @@ import type { FirstAgentOption } from "./first-agents";
 import { dayAndTime } from "./format";
 import { adminIds } from "./gateway";
 import { publicHostAddress, type ResolveHost, resolveHostDns } from "./net-guard";
+import { noticeCategoryOn, noticePrefsOf } from "./notice-prefs";
 import type { MemberRole } from "./organizations";
 import { enqueue, type OutboxJob, PermanentJobError } from "./outbox";
 import { billingHold } from "./standing";
@@ -147,7 +148,7 @@ export type EmailTemplate =
   | { kind: "invite_request"; locale?: EmailLocale; orgName: string; email: string; url: string; personal?: true }
   /**
    * Someone asks to join through the workspace's invitation link (ADR 0068), to its owners and admins at most
-   * once an hour. Approve and Deny open the request in the app: a link in an email never acts by itself, because
+   * once an hour. Approve and Refuse open the request in the app: a link in an email never acts by itself, because
    * mail scanners open every link. The note the person typed never goes out.
    */
   | {
@@ -234,9 +235,17 @@ export type EmailTemplate =
   | { kind: "email_changed"; locale: EmailLocale; email: string; newEmail: string; url: string }
   /**
    * A GitHub account, `login`, was linked to the account at `at` (ISO), shown in the reader's `timeZone`: `url` is "This
-   * wasn't me", a page whose button unlinks it for 7 days (`GITHUB_UNDO_MS`).
+   * wasn't me", a page whose button unlinks it for 7 days (`GITHUB_UNDO_MS`). Or a Google account, `login` its address,
+   * was connected for the person to be known by in meetings.
    */
-  | { kind: "github_linked"; locale: EmailLocale; login: string; at: string; timeZone: string; url: string }
+  | {
+      kind: "github_linked" | "google_linked";
+      locale: EmailLocale;
+      login: string;
+      at: string;
+      timeZone: string;
+      url: string;
+    }
   /**
    * An outside chat surface was linked to the account (ADR 0187): `display` is how the surface shows the sender, `url`
    * the undo page that unlinks it, for 7 days.
@@ -279,7 +288,7 @@ export type EmailTemplate =
    * nothing was linked, and an admin can change it. `url`: the app.
    */
   | ({ kind: "surface_unavailable"; locale: EmailLocale; surface: string; display: string; url: string } & Beside)
-  /** The surface unlinked the account because the sender's identity there changed. `url`: the server, for the pictures. */
+  /** The surface unlinked the account because the sender's identity there changed. `url`: the app's linked accounts. */
   | ({ kind: "surface_unlinked"; locale: EmailLocale; surface: string; display: string; url: string } & Beside)
   /**
    * Double opt-in for the landing page's waiting list, in the language they
@@ -1012,14 +1021,14 @@ function docOf(t: EmailTemplate, sender: string | null, help?: EmailHelp): Email
         return doc(
           c.subjectReset(t.code),
           c.preheader,
-          c.headline,
+          c.headline.reset,
           [{ p: c.reset(org) }, { code: t.code }, { small: help }],
           c.whyReset(org),
         );
       return doc(
         org === null ? c.subjectAccount(t.code) : c.subjectWorkspace(t.code),
         c.preheader,
-        c.headline,
+        org === null ? c.headline.account : c.headline.workspace,
         [{ p: org === null ? c.account(inertText(t.email)) : c.workspace(org) }, { code: t.code }, { small: help }],
         org === null ? c.whyAccount : c.whyWorkspace(org),
       );
@@ -1077,8 +1086,9 @@ function docOf(t: EmailTemplate, sender: string | null, help?: EmailHelp): Email
         c.why,
       );
     }
-    case "github_linked": {
-      const c = w.githubLinked;
+    case "github_linked":
+    case "google_linked": {
+      const c = { ...w.githubLinked, ...(t.kind === "google_linked" ? w.googleLinked : {}) };
       const { day, time } = dayAndTime(new Date(t.at), t.timeZone, lang);
       return doc(
         c.subject,
@@ -1147,7 +1157,7 @@ function docOf(t: EmailTemplate, sender: string | null, help?: EmailHelp): Email
       return doc(
         w.joinCode.subject(t.code),
         c.preheader,
-        w.joinCode.headline,
+        c.headline,
         [{ p: c.body(t.surface, inertSender(t.display)) }, { code: t.code }, { small: c.small }],
         c.why(t.surface),
       );
@@ -1175,7 +1185,12 @@ function docOf(t: EmailTemplate, sender: string | null, help?: EmailHelp): Email
         c.subject(t.surface),
         c.preheader,
         c.headline(t.surface),
-        [{ p: c.body(t.surface, inertSender(t.display)) }, { small: c.small }],
+        [
+          { p: c.body(t.surface, inertSender(t.display)) },
+          { p: c.next },
+          { button: c.button, url: t.url },
+          fallback(t.url),
+        ],
         c.why(t.surface),
         { crew: surfaceCrew(t.assistant), phone: { alt: c.picture, on: false } },
       );
@@ -2014,7 +2029,7 @@ export async function queueAccountOpenedEmail(
 /**
  * Worker: approvals pending longer than `afterHours` get one digest email per
  * person told about them (`notifiedIds`: the agent's owner, else the admins), and are marked so nobody is
- * emailed twice about the same request.
+ * emailed twice about the same request. Who turned that email off in this workspace (`waitingEmail`) gets none.
  */
 export async function queueApprovalDigests(db: Database, publicUrl: string, afterHours: number, now = new Date()) {
   const due = await db
@@ -2046,8 +2061,17 @@ export async function queueApprovalDigests(db: Database, publicUrl: string, afte
     const people = new Map(
       (byUser.size
         ? await db
-            .select({ id: users.id, email: users.email, locale: users.locale })
+            .select({
+              id: users.id,
+              email: users.email,
+              locale: users.locale,
+              prefs: schema.organizationMembers.noticePrefs,
+            })
             .from(users)
+            .innerJoin(
+              schema.organizationMembers,
+              and(eq(schema.organizationMembers.orgId, orgId), eq(schema.organizationMembers.userId, users.id)),
+            )
             .where(inArray(users.id, [...byUser.keys()]))
         : []
       ).map((u) => [u.id, u]),
@@ -2055,7 +2079,7 @@ export async function queueApprovalDigests(db: Database, publicUrl: string, afte
     await db.transaction(async (tx) => {
       for (const [userId, items] of byUser) {
         const person = people.get(userId);
-        if (!person) continue;
+        if (!person || !noticeCategoryOn(noticePrefsOf(person.prefs), "waitingEmail")) continue;
         await queueEmail(tx, {
           orgId,
           key: `approval-digest:${userId}:${items

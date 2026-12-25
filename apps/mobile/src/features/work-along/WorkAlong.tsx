@@ -6,15 +6,25 @@ import { useIsFocused } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useMemo, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { AppState, Platform, Pressable, StyleSheet, View } from "react-native";
+import { AppState, Platform, StyleSheet, View } from "react-native";
 import Animated, { Easing, SlideInDown, SlideOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LivePause } from "@/agent/live";
-import { haptics, Text, useReducedMotion, useTheme, weights } from "@/ui";
-import { Glass } from "@/ui/Glass";
+import {
+  CHROME_MAX_SCALE,
+  FADE_OUT,
+  haptics,
+  POP_IN,
+  Pressable,
+  PressScale,
+  Text,
+  TextCap,
+  useReducedMotion,
+  useTheme,
+  weights,
+} from "@/ui";
 import { router } from "@/ui/navigation";
 import { rippleOf } from "@/ui/ripple";
-import { TOOLBAR_MARGIN } from "@/ui/toolbar-glass";
 import { CallLine, useCallOn } from "../calls/CallLine";
 import { useWaitingItems } from "../chats/useWaitingItems";
 import { chooseAction } from "../settings/parts";
@@ -23,7 +33,6 @@ import { useDirectory, useOrgId } from "../shared/hooks";
 import { useActiveWork } from "../shared/queries";
 import { askToStop, useStopper } from "../task-manager/hooks";
 import {
-  ALONG_LINE,
   alongHref,
   alongRunId,
   alongStrip,
@@ -32,7 +41,6 @@ import {
   alongWork,
   givesWay,
   runMenuItems,
-  TOOLBAR_RISE,
   workAlong,
 } from "./logic";
 
@@ -50,9 +58,6 @@ export const STRIP_HEIGHT = alongStrip(Platform.OS);
  */
 const STRIP_IN = SlideInDown.duration(300).easing(Easing.bezier(0.05, 0.7, 0.1, 1));
 const STRIP_OUT = SlideOutDown.duration(200).easing(Easing.bezier(0.3, 0, 0.8, 0.15));
-
-/** "esperando você" in the line: Material's strongest label weight on Android (Medium), semibold on iOS. */
-const WAITING_WEIGHT = ANDROID ? weights.medium : weights.semibold;
 
 /**
  * One clock for the line and for whether there is one: the tabs' layout and the line read the same moment, so the
@@ -125,8 +130,8 @@ export function useHasWorkAlong(): boolean {
 
 /**
  * The line that goes with you, the phone's Agora: who works and on what ("Atlas · ajudando a Ada"), with the orbit in
- * their tones, or "Theo · esperando você" in amber (its darker ink, which keeps 4.5:1 on the light bars); "+2" when more
- * are at it. A tap opens that work's place, or the task manager when there are several. A long press offers "Ver
+ * their tones, or "Theo · esperando você" a weight heavier, in the ink as Conversas' own rows (ADR 0084 §40);
+ * "+2" when more are at it. A tap opens that work's place, or the task manager when there are several. A long press offers "Ver
  * passos" and "Parar" for a run the task manager shows the reader, else opens its place. `inline`: the short copy
  * beside iOS 26's folded tab bar. On Android it is Material's list item: 16 between the face and the words, the
  * system's ripple when pressed.
@@ -150,38 +155,38 @@ export function WorkAlongLine({ lead, others, inline = false }: { lead: WorkItem
   const runId = alongRunId(lead);
   return (
     <LivePause paused={!focused}>
-      <Pressable
-        onPress={() => router.push(alongHref(lead, others))}
-        onLongPress={runId ? () => void runMenu(lead, runId, words) : undefined}
-        accessibilityRole="button"
-        accessibilityLabel={others > 0 ? `${words}, ${t("mobile.along.more", { count: others })}` : words}
-        android_ripple={rippleOf(colors.ripple)}
-        style={({ pressed }) => [styles.row, inline && styles.inline, pressed && !ANDROID && styles.pressed]}
-      >
-        <AgentFace agentId={lead.agentId} size={24} mode={lead.waiting ? "idle" : "run"} live />
-        <View style={styles.words}>
-          {pieces.map((p, i) => (
-            <Text
-              // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one sentence, in order
-              key={i}
-              variant="subhead"
-              numberOfLines={1}
-              style={[
-                givesWay(p) ? styles.give : styles.keep,
-                lead.waiting ? { color: colors.amberInk, fontWeight: WAITING_WEIGHT } : null,
-              ]}
-            >
-              {p.text}
+      {/* The strip's height is its own at every text size: its words stop growing with it. */}
+      <TextCap max={CHROME_MAX_SCALE}>
+        <Pressable
+          onPress={() => router.push(alongHref(lead, others))}
+          onLongPress={runId ? () => void runMenu(lead, runId, words) : undefined}
+          accessibilityRole="button"
+          accessibilityLabel={others > 0 ? `${words}, ${t("mobile.along.more", { count: others })}` : words}
+          android_ripple={rippleOf(colors.ripple)}
+          style={({ pressed }) => [styles.row, inline && styles.inline, pressed && !ANDROID && styles.pressed]}
+        >
+          <AgentFace agentId={lead.agentId} size={24} mode={lead.waiting ? "idle" : "run"} live />
+          <View style={styles.words}>
+            {pieces.map((p, i) => (
+              <Text
+                // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one sentence, in order
+                key={i}
+                variant="subhead"
+                numberOfLines={1}
+                style={[givesWay(p) ? styles.give : styles.keep, lead.waiting && styles.waits]}
+              >
+                {p.text}
+              </Text>
+            ))}
+          </View>
+          {/* Its face in its aura says it works (ADR 0084 §26): after the words, only how many more. */}
+          {!inline && others > 0 ? (
+            <Text variant="footnote" tone="muted" style={styles.count}>
+              {t("mobile.along.more", { count: others })}
             </Text>
-          ))}
-        </View>
-        {/* Its face in its aura says it works (ADR 0084 §26): after the words, only how many more. */}
-        {!inline && others > 0 ? (
-          <Text variant="footnote" tone="muted" style={styles.count}>
-            {t("mobile.along.more", { count: others })}
-          </Text>
-        ) : null}
-      </Pressable>
+          ) : null}
+        </Pressable>
+      </TextCap>
     </LivePause>
   );
 }
@@ -230,25 +235,46 @@ export function AlongStrip() {
   );
 }
 
+/** The face's side in the bar's field, and how much more a finger has around it. */
+const FACE_IN_BAR = 28;
+const FACE_REACH = 8;
+
 /**
- * On the iPhone where the system's bottom toolbar stands in the tab bar's place (`features/dock/SectionBar`): the same
- * line in a capsule of the system's glass over the toolbar, as wide as the toolbar's items (its margins,
- * `TOOLBAR_MARGIN`), so its ends line up with the places button and the search field under it. It is simply there,
- * with no fade: the system's glass is not drawn at all under a view that starts at no opacity. It stands over the
- * toolbar's glass by the screen's bottom edge, as the system places the toolbar (`TOOLBAR_RISE`), not by the bottom
- * safe area. It reads the line itself, so its clock redraws only it; the lists keep its room at their end
- * (`ALONG_OVER_TOOLBAR`).
+ * In the bar at the tabs' foot (`features/tabs`), the line is the face alone of who is at work, in the aura that says so
+ * (ADR 0084 §26), at the end of the search's field: a tap opens the work, or the task manager when there are several,
+ * and a long press its steps and "Parar", as the line's own. What waits on you isn't work going on: the list and the
+ * Inbox's dot say it. Nothing when nobody is at work. It reads its own clock, so its ticks redraw only it.
  */
-export function AlongOverToolbar() {
-  const along = useWorkAlong();
-  const call = useCallOn();
-  if (!along && !call) return null;
+export function AlongFace() {
+  const { t } = useTranslation();
+  const dir = useDirectory();
+  const runMenu = useRunMenu();
+  const reduced = useReducedMotion();
+  const focused = useIsFocused();
+  const pool = useAlongPool();
+  const working = useMemo(() => pool.filter((w) => !w.waiting), [pool]);
+  const along = workAlong(working, useSyncExternalStore(alongClock.subscribe, alongClock.now));
+  if (!along) return null;
+  const { lead, others } = along;
+  const name = dir.anyAgent(lead.agentId)?.name ?? t("mobile.along.agent");
+  const words = alongWords(t, lead, name, lead.forAgentId ? dir.anyAgent(lead.forAgentId)?.name : undefined);
+  const runId = alongRunId(lead);
   return (
-    <View pointerEvents="box-none" style={[styles.over, { bottom: TOOLBAR_RISE }]}>
-      <Glass liquid interactive={false} style={styles.capsule}>
-        {call ? <CallLine session={call} /> : along ? <WorkAlongLine lead={along.lead} others={along.others} /> : null}
-      </Glass>
-    </View>
+    <LivePause paused={!focused}>
+      <Animated.View entering={reduced ? undefined : POP_IN} exiting={reduced ? undefined : FADE_OUT}>
+        <PressScale
+          to={0.92}
+          onPress={() => router.push(alongHref(lead, others))}
+          onLongPress={runId ? () => void runMenu(lead, runId, words) : undefined}
+          hitSlop={FACE_REACH}
+          accessibilityRole="button"
+          accessibilityLabel={others > 0 ? `${words}, ${t("mobile.along.more", { count: others })}` : words}
+          ripple={{ borderless: true, radius: FACE_IN_BAR / 2 + FACE_REACH / 2 }}
+        >
+          <AgentFace agentId={lead.agentId} size={FACE_IN_BAR} mode="run" live />
+        </PressScale>
+      </Animated.View>
+    </LivePause>
   );
 }
 
@@ -305,12 +331,11 @@ const styles = StyleSheet.create({
   words: { flex: 1, minWidth: 0, flexDirection: "row" },
   give: { flexShrink: 1 },
   keep: { flexShrink: 0 },
+  waits: { fontWeight: ANDROID ? weights.medium : weights.semibold },
   count: { fontVariant: ["tabular-nums"] },
   // Clips the strip while it slides up from behind the tab bar.
   room: { position: "absolute", left: 0, right: 0, height: STRIP_HEIGHT, overflow: "hidden" },
   strip: ANDROID
     ? { height: STRIP_HEIGHT, flexDirection: "row" }
     : { height: STRIP_HEIGHT, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: "row" },
-  over: { position: "absolute", left: TOOLBAR_MARGIN, right: TOOLBAR_MARGIN },
-  capsule: { height: ALONG_LINE, borderRadius: ALONG_LINE / 2, flexDirection: "row", overflow: "hidden" },
 });

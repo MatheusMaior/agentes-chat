@@ -68,7 +68,8 @@
   position: relative;
   align-self: stretch;
   min-width: 0;
-  padding: 16px 20px;
+  --bubble-pad: 20px;
+  padding: var(--space-4) var(--bubble-pad);
   border-radius: 6px var(--radius-section) var(--radius-section) var(--radius-section);
   background: linear-gradient(180deg, var(--card-face-top), var(--surface-raised) 64px);
   box-shadow: var(--card-shadow);
@@ -217,6 +218,7 @@
   background: none;
   font-size: var(--text-sm);
   font-weight: 500;
+  text-decoration: none;
   color: var(--muted);
 }
 .auth__quiet:hover {

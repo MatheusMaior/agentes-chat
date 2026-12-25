@@ -115,11 +115,11 @@ test("the setup of an account keeps its computer, a default key is the workspace
   expect(whoSetup({ key: { ...key, isDefault: false } })).toMatchObject({ key: "k1", ...only });
 });
 
-test("an agent's line: uses it, where it goes, why it can't, or what it thinks with now", () => {
+test("an agent's line: nothing while it stays, where it goes, why it can't, or what it thinks with now", () => {
   const lines = (over: Partial<WhoInput>) =>
     Object.fromEntries(whoRows(input(over)).map((r) => [r.agent.id, whoLine(t, r, { now: "now" })]));
   expect(lines({})).toEqual({
-    ana: "aiFlow.uses",
+    ana: "",
     bia: "now",
     caio: "now",
     davi: 'agentPage.work.brain.copy.reasons.other_computer {"computer":"Mac"}',
@@ -153,7 +153,9 @@ test("the team's right hand says whose choice it is: the viewer's on an account,
   expect(whoLine(t, stays, { now: "now", hand: "mine" })).toBe("aiFlow.onlyAi");
   expect(whoLine(t, stays, { now: "now" })).toBe("aiHub.detail.cantMove");
   // The workspace's AI for it on this account: any agent's line.
-  expect(whoLine(t, on, { now: "now" })).toBe("aiFlow.uses");
+  expect(whoLine(t, on, { now: "now" })).toBe("");
+  // Checked for good: its check can't say why it takes no press.
+  expect(whoLine(t, { ...on, fixed: true }, { now: "now" })).toBe("aiFlow.uses");
 });
 
 test("the button says what it saves, and saving says what it did", () => {

@@ -19,6 +19,7 @@ import { chatHref } from "../links/logic";
 import { useColors, useOrgId } from "../shared/hooks";
 import { SheetTitle } from "../shared/PromptForm";
 import { useSheetIfAny } from "../shared/SheetHost";
+import { LinkWords } from "./LinkWords";
 import { useRowEnv } from "./row-env";
 
 const NO_CHANNELS: Channel[] = [];
@@ -36,7 +37,7 @@ export function ChannelRefText({
 }: {
   name: string;
   text: string;
-  refs?: Record<string, string>;
+  refs?: Record<string, string> | undefined;
   /** Over a solid bubble of mine: the bubble's words' color, in place of the page's ink that vanished there. */
   ink?: string | undefined;
 }) {
@@ -53,7 +54,9 @@ export function ChannelRefText({
   const ref = resolved.data === undefined ? resolveChannelRef(name, refs, NO_CHANNELS) : resolved.data;
   const lookup = useChannelCard(orgId, ref?.id ?? "", Boolean(ref && !ref.known));
   if (!ref || (!ref.known && !lookup.data)) return <RNText>{text}</RNText>;
-  const shown = ref.known?.name ?? lookup.data?.name ?? name;
+  const shown = ref.known?.name ?? lookup.data?.name ?? ref.name;
+  // Words written right after the name ("#마케팅에서"): text after the link, in the message's own style.
+  const rest = text.slice(1 + ref.name.length);
   const id = ref.id;
   const archived = !ref.known && lookup.data?.archived === true;
   const openCard = () => {
@@ -66,29 +69,33 @@ export function ChannelRefText({
         onAccessibilityAction: openCard,
       }
     : {};
-  if (archived) {
-    return (
-      <RNText
-        accessibilityRole="button"
-        accessibilityLabel={t("mobile.channelRef.archivedA11y", { name: shown })}
-        onPress={() => toast({ title: t("mobile.channelRef.archived", { name: shown }), icon: "archive" })}
-        {...card}
-        style={[styles.ref, styles.archived, { color: ink ?? c.muted }]}
-      >
-        #{shown}
-      </RNText>
-    );
-  }
-  return (
-    <RNText
-      accessibilityRole="link"
+  const link = archived ? (
+    <LinkWords
+      accessibilityRole="button"
+      accessibilityLabel={t("mobile.channelRef.archivedA11y", { name: shown })}
+      onPress={() => toast({ title: t("mobile.channelRef.archived", { name: shown }), icon: "archive" })}
+      {...card}
+      style={[styles.ref, styles.archived, { color: ink ?? c.muted }]}
+    >
+      #{shown}
+    </LinkWords>
+  ) : (
+    <LinkWords
       accessibilityLabel={t("mobile.channelRef.a11y", { name: shown })}
       onPress={() => router.push(chatHref(id))}
       {...card}
       style={[styles.ref, { color: ink ?? c.ink }]}
     >
       #{shown}
+    </LinkWords>
+  );
+  return rest ? (
+    <RNText>
+      {link}
+      {rest}
     </RNText>
+  ) : (
+    link
   );
 }
 

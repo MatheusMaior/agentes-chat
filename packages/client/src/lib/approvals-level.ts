@@ -9,6 +9,40 @@ export const APPROVALS_LEVELS: readonly ApprovalsLevel[] = ["always", "risky", "
 export const approvalsLevelOf = (agent: Pick<Agent, "approvalsLevel"> | null | undefined): ApprovalsLevel =>
   agent?.approvalsLevel ?? "risky";
 
+/**
+ * Whether a sensitive action waits for a person at this level (ADR 0173): at "never" nothing does, merge, deploy and
+ * payments included. A level an older server doesn't send asks for what is risky.
+ */
+export const sensitiveAsks = (level: ApprovalsLevel | null | undefined) => level !== "never";
+
+/**
+ * What a line says instead of promising sensitive actions ask, at "never": they don't, and where that changes. With the
+ * agent concerned: its own page when it has its own level, else Settings › General, where the workspace's is.
+ */
+export const actsAloneLine = (t: TFunction, agent?: Pick<Agent, "name" | "approvalsLevelOwn"> | null) => {
+  if (!agent) return t("approvalsLevel.actsAlone");
+  return t(agent.approvalsLevelOwn ? "approvalsLevel.actsAloneOwn" : "approvalsLevel.actsAloneAgent", {
+    name: agent.name,
+  });
+};
+
+/** A line that promises sensitive actions ask (`asks`), as the level has it (`actsAloneLine` at "never"). */
+export const asksLine = (
+  t: TFunction,
+  asks: string,
+  level: ApprovalsLevel | null | undefined,
+  agent?: Pick<Agent, "name" | "approvalsLevelOwn"> | null,
+) => (sensitiveAsks(level) ? asks : actsAloneLine(t, agent));
+
+/**
+ * A service's capability line that promises asking (`connectors.can.<id>.ask`, a plugin's `can.ask`) at the workspace's
+ * level: marked as asking (`asks`, its shield) only while it does.
+ */
+export const askingCapability = (t: TFunction, text: string, level: ApprovalsLevel | null | undefined) => ({
+  text: asksLine(t, text, level),
+  asks: sensitiveAsks(level),
+});
+
 /** The level while a change is on its way: what was asked for, else what is saved. */
 export const shownApprovalsLevel = (
   agent: Pick<Agent, "approvalsLevel"> | null | undefined,

@@ -5,7 +5,7 @@
  *
  * `?server=` picks what the window opens: `private` (the default: a workspace on a Tailscale address, out of reach),
  * `other` (a server on the internet, out of reach: "Can't reach…") or `here` (the server on this computer,
- * `?phase=starting|updating|stopped|failing|foreign`). For `private`: `?tailscale=off|missing|on` (the system's Tailscale, the
+ * `?phase=starting|updating|stopped|failing|foreign`, `&keepable=1` with `foreign`: another app's data). For `private`: `?tailscale=off|missing|on` (the system's Tailscale, the
  * only one, ADR 0265 §4; off by default; `&app=0` a Mac with only its command-line tool), `?org=` (the workspace's
  * name, Acme by default; empty: several workspaces),
  * `?platform=mac|windows|linux` (the cover reads it from the browser's user agent). Dark: the browser's own dark
@@ -45,6 +45,7 @@ const local = {
   run: kind === "here",
   installed: kind === "here" ? "app" : null,
   phase: kind === "here" ? phase : "off",
+  keepable: params.get("keepable") === "1",
   url: HERE,
   localUrl: kind === "here" ? HERE : null,
   publicUrl: null,
@@ -71,6 +72,9 @@ async function answer(command: string, args: Record<string, unknown> = {}): Prom
       return null;
     case "layer_show":
       console.info("[fake cover] opens the app layer:", args.route);
+      return null;
+    case "local_server_keep_folder":
+      local.phase = "starting";
       return null;
     case "local_server_new_folder":
       return "/Users/voce/Library/Application Support/chat.agentes.desktop/server";

@@ -51,8 +51,9 @@ export function AgentsBulkBar({
   const { t } = useTranslation();
   const toast = useUndoToast();
   const [open, setOpen] = useState<Open | null>(null);
-  const button = (key: Open, icon: "bulb" | "members" | "person") => (
-    <Button size="sm" variant="ghost" icon={icon} onClick={() => setOpen(key)}>
+  // In words alone: with icons a phone's bar folds them to icons nobody can tell apart.
+  const button = (key: Open) => (
+    <Button size="sm" variant="ghost" onClick={() => setOpen(key)}>
       {t(`team.list.bulk.${key}`)}
     </Button>
   );
@@ -65,9 +66,9 @@ export function AgentsBulkBar({
         clear={{ label: t("team.list.bulk.clear"), onClear }}
         container={workArea()}
       >
-        {button("ai", "bulb")}
-        {groups.length > 0 && button("sector", "members")}
-        {button("owner", "person")}
+        {button("ai")}
+        {groups.length > 0 && button("sector")}
+        {button("owner")}
       </BulkBar>
       {open === "ai" && (
         <AgentsAiDialog picked={picked} names={names} onClose={() => setOpen(null)} onReopen={() => setOpen("ai")} />

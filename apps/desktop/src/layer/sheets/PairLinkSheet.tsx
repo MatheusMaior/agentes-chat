@@ -18,6 +18,7 @@ import { useOpenPrefs } from "../../hooks";
 import { useThisComputerShape } from "../../ui/bits";
 import { needsPrepare } from "../../ui/permissions";
 import { CardTitle, hintFor, PrefRow } from "../../ui/settings";
+import { useFailed } from "../../ui/Toast";
 import { ConnectArt, Sheet, SheetIcon, SheetWaiting } from "./SheetFrame";
 
 /**
@@ -105,6 +106,7 @@ const isFailure = (code: string): code is LinkFailure =>
 export function PairLinkSheet({ server, code, onClose }: { server: string; code: string; onClose: () => void }) {
   const { t } = useTranslation();
   const host = useHost();
+  const failed = useFailed();
   const shape = useThisComputerShape();
   const store = useStore();
   const [state, setState] = useState<LinkState>({ kind: "checking" });
@@ -172,7 +174,6 @@ export function PairLinkSheet({ server, code, onClose }: { server: string; code:
 
   // Every button but the forward one is bordered: one primary per sheet (ADR 0265).
   const cancel = <Button onClick={onClose}>{t("desktop.common.cancel")}</Button>;
-  const notNow = <Button onClick={onClose}>{t("desktop.pair.notNow")}</Button>;
   const close = (primary: boolean) => (
     <Button variant={primary ? "primary" : "default"} autoFocus={primary} onClick={onClose}>
       {t("desktop.common.close")}
@@ -185,7 +186,7 @@ export function PairLinkSheet({ server, code, onClose }: { server: string; code:
       <Button
         variant="primary"
         autoFocus
-        onClick={() => void host.openExternal(`${server}/?open=devices`).catch(() => {})}
+        onClick={() => void host.openExternal(`${server}/?open=devices`).catch(failed)}
       >
         {t("desktop.pair.openDevices")}
       </Button>
@@ -292,7 +293,7 @@ export function PairLinkSheet({ server, code, onClose }: { server: string; code:
           lead={state.code === "network" ? t("desktop.pair.unreachableLead") : t("desktop.common.error")}
           acts={
             <>
-              {notNow}
+              {cancel}
               {retry(() => void connect(info))}
             </>
           }
@@ -320,7 +321,7 @@ export function PairLinkSheet({ server, code, onClose }: { server: string; code:
       lead={t("desktop.pair.linkBody")}
       acts={
         <>
-          {notNow}
+          <Button onClick={onClose}>{t("desktop.pair.notNow")}</Button>
           {/* Never focused first: a page can open this link while the person types elsewhere, and Enter isn't a yes. */}
           <Button variant="primary" onClick={() => void connect(info)}>
             {t("desktop.link.connect")}

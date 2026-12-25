@@ -53,7 +53,7 @@ export function ConversationSwitcher({
   const leading = (r: Conversation) =>
     r.kind === "channel" ? (
       r.face ? (
-        <GroupFace agentIds={r.face.agentIds} personIds={r.face.personIds} count={r.face.count} size={30} />
+        <GroupFace agentIds={r.face.agentIds} personIds={r.face.personIds} size={30} />
       ) : (
         <ChannelTile channelId={r.channelId} size={30} />
       )

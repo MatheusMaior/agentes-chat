@@ -73,7 +73,7 @@ const openSettings = async () => {
   const menu = await openMenu();
   await click(within(menu).getByRole("menuitem", { name: /Configurações da missão/ }));
   await settle(6);
-  return screen().getByRole("dialog", { name: "Configurações" });
+  return screen().getByRole("dialog", { name: "Configurações da missão" });
 };
 
 const calls = (state: ReturnType<typeof seedState>, method: string) =>
@@ -92,10 +92,10 @@ describe("the mission's ⋯ menu: actions only", () => {
       "Fechar missão",
       "Configurações da missão",
     ]);
-    expect(items[1]?.textContent).toContain("Interrompe as tarefas rodando e pausa a missão.");
+    expect(items[1]?.textContent).toContain("Interrompe as sessões rodando e pausa a missão.");
     // Their names say the rest: no line under them.
     for (const k of [0, 2, 3]) expect(items[k]?.querySelector(".ac-menu__desc")).toBeNull();
-    expect(items[4]?.querySelector(".ac-menu__hint")?.textContent).toBe("Só o que é arriscado");
+    expect(items[4]?.querySelector(".ac-menu__hint")?.textContent).toBe("Só o arriscado");
     // No settings inside the menu any more.
     expect(within(menu).queryAllByRole("menuitemradio")).toHaveLength(0);
     expect(menu.textContent).not.toContain("Pedir aprovação");
@@ -104,26 +104,20 @@ describe("the mission's ⋯ menu: actions only", () => {
 });
 
 describe("Configurações da missão", () => {
-  test("the sections: Autonomia with pixel illustrations, the example, the stats; rules; the agent's default; Mais opções", async () => {
+  test("the sections: Autonomia with the names of the agent's approvals, the example, the stats; rules; the agent's default; Mais opções", async () => {
     const { api } = await missionThread((s) => ({ ...s, stats: { auto: 14, asked: 3, blocked: 0 } }));
     await render(api);
     const dialog = await openSettings();
-    expect(dialog.textContent).toContain("Missão");
     expect(dialog.textContent).toContain("App mobile");
     const group = within(dialog).getByRole("radiogroup", { name: "Autonomia" });
     const radios = within(group).getAllByRole("radio");
     expect(radios.map((r) => r.querySelector(".ac-optrow__title")?.firstChild?.textContent)).toEqual([
-      "Pergunta sempre",
-      "Só o que é arriscado",
-      "Não pergunta",
+      "Sempre perguntar",
+      "Só o arriscado",
+      "Nunca perguntar",
     ]);
     expect(radios[1]?.getAttribute("aria-checked")).toBe("true");
-    expect(radios[1]?.textContent).toContain("Recomendado");
     expect(radios[1]?.textContent).toContain("Faz o simples sozinho e pergunta no resto.");
-    // Each row leads with the agent's pixel illustration; only the chosen one is alive.
-    const pixels = [...group.querySelectorAll(".ac-autonomy")];
-    expect(pixels.map((c) => c.getAttribute("data-kind"))).toEqual(["always", "low_risk_auto", "never"]);
-    expect(pixels.map((c) => c.hasAttribute("data-alive"))).toEqual([false, true, false]);
     expect(dialog.textContent).toContain("apagar arquivos fora da pasta da missão pergunta");
     expect(dialog.textContent).toContain("Publicar e mexer na versão principal sempre pedem você.");
     expect(dialog.textContent).toContain("Nesta missão: 14 liberados automaticamente · 3 perguntados · 0 bloqueados");
@@ -159,19 +153,19 @@ describe("Configurações da missão", () => {
     // Nothing allowed, asked or blocked yet: no line of zeros.
     expect(dialog.textContent).not.toContain("Nesta missão:");
     const group = within(dialog).getByRole("radiogroup", { name: "Autonomia" });
-    await click(within(group).getByRole("radio", { name: /^Pergunta sempre/ }));
+    await click(within(group).getByRole("radio", { name: /^Sempre perguntar/ }));
     await settle(6);
     expect(calls(state, "missions.setCommandApproval").map((a) => a[2])).toEqual(["always"]);
     expect(
       within(group)
-        .getByRole("radio", { name: /^Pergunta sempre/ })
+        .getByRole("radio", { name: /^Sempre perguntar/ })
         .getAttribute("aria-checked"),
     ).toBe("true");
     expect(dialog.textContent).toContain("instalar algo ou rodar os testes espera você");
     expect(dialog.textContent).toContain("Salvo agora");
     const toast = document.querySelector(".ac-toasts .ac-toast") as HTMLElement;
     expect(toast.textContent).toContain("Salvo");
-    expect(toast.textContent).toContain("Autonomia: Pergunta sempre");
+    expect(toast.textContent).toContain("Autonomia: Sempre perguntar");
     await click(within(toast).getByRole("button", { name: "Desfazer" }));
     await settle(6);
     expect(calls(state, "missions.setCommandApproval").map((a) => a[2])).toEqual(["always", "low_risk_auto"]);
@@ -201,12 +195,12 @@ describe("Configurações da missão", () => {
     const { api, state } = await missionThread();
     await render(api);
     let dialog = await openSettings();
-    expect(dialog.textContent).toContain("Começar com “Só o que é arriscado”");
+    expect(dialog.textContent).toContain("Começar com “Só o arriscado”");
     expect(dialog.textContent).toContain("Já é o padrão da Ada.");
     expect(dialog.querySelector(".ac-setrow .ac-chip")?.textContent).toBe("Padrão");
-    await click(within(dialog).getByRole("radio", { name: /^Não pergunta/ }));
+    await click(within(dialog).getByRole("radio", { name: /^Nunca perguntar/ }));
     await settle(6);
-    expect(dialog.textContent).toContain("Hoje começam com “Só o que é arriscado”. As atuais não mudam.");
+    expect(dialog.textContent).toContain("Hoje começam com “Só o arriscado”. As atuais não mudam.");
     await click(within(dialog).getByRole("button", { name: "Usar como padrão" }));
     await settle(8);
     expect(calls(state, "missions.setAgentDefault")).toEqual([[ORG_ID, ADA_ID, "never"]]);

@@ -55,7 +55,6 @@ const card = (shown: CallMeetingCard["shown"] = null): CallMeetingCard => ({
   state: "in",
   reason: null,
   shown,
-  asks: [],
   startedAt: "2026-12-22T10:00:00.000Z",
   stateAt: "2026-12-22T10:01:00.000Z",
   joinedAt: "2026-12-22T10:01:00.000Z",

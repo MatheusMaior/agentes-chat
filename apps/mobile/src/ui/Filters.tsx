@@ -1,14 +1,15 @@
-import { type ReactNode, useCallback, useContext, useEffect, useRef } from "react";
-import { Platform, Pressable, Text as RNText, ScrollView, type ScrollViewInstance, View } from "react-native";
+import { type ReactNode, useCallback, useEffect, useRef } from "react";
+import { Platform, Text as RNText, ScrollView, type ScrollViewInstance, View } from "react-native";
 import { Count } from "./Count";
 import { filterSurface } from "./field-surface";
 import { FILTER_CHIP as CHIP, revealFilter } from "./filter-layout";
 import { haptics } from "./haptics";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons.data";
-import { InSectionSheet } from "./inSectionSheet";
+import { Pressable } from "./Pressable";
+import { useRowSize } from "./RoomyPage";
 import { controlRadius } from "./radius";
-import { SCREEN_X, TOOL_H, TOUCH } from "./rhythm";
+import { TOOL_H, TOUCH } from "./rhythm";
 import { rippleOf } from "./ripple";
 import { systemText } from "./Text";
 import { useTheme } from "./theme";
@@ -17,7 +18,7 @@ import { CHROME_MAX_SCALE, weights } from "./type-scale";
 const ANDROID = Platform.OS === "android";
 const CHIP_RADIUS = controlRadius(TOOL_H);
 const SLOP = (TOUCH - TOOL_H) / 2;
-const LABEL_LARGE = { ...systemText("subhead", weights.medium), letterSpacing: 0.1 };
+const LABEL_LARGE = systemText("subhead", weights.medium);
 
 export interface FilterItem {
   key: string;
@@ -44,7 +45,7 @@ export interface FiltersProps {
  */
 export function Filters({ items, value, onChange }: FiltersProps) {
   const { colors, reducedMotion, fieldEdges } = useTheme();
-  const inSheet = useContext(InSectionSheet);
+  const { side } = useRowSize();
   const row = useRef<ScrollViewInstance>(null);
   const boxes = useRef(new Map<string, { x: number; width: number }>());
   const offset = useRef(0);
@@ -53,12 +54,12 @@ export function Filters({ items, value, onChange }: FiltersProps) {
     (animated: boolean) => {
       const box = boxes.current.get(value);
       if (!box) return;
-      const x = revealFilter(box, offset.current, viewport.current, SCREEN_X);
+      const x = revealFilter(box, offset.current, viewport.current, side);
       if (x === null) return;
       offset.current = x;
       row.current?.scrollTo({ x, animated: animated && !reducedMotion });
     },
-    [value, reducedMotion],
+    [value, reducedMotion, side],
   );
   useEffect(() => reveal(true), [reveal]);
   const measure = (key: string, box: { x: number; width: number }) => {
@@ -81,13 +82,13 @@ export function Filters({ items, value, onChange }: FiltersProps) {
       }}
       showsHorizontalScrollIndicator={false}
       // The horizontal list must pass the first tap on a filter through too (LargeTitleScreen).
-      keyboardShouldPersistTaps={inSheet ? "always" : "handled"}
+      keyboardShouldPersistTaps="handled"
       // A ScrollView grows and shrinks by default: in a screen's column beside another one, the chips took half the
       // height, and under a list that fills the rest (the tasks board) they were squeezed and cut at the bottom.
       // A touch never reaches past its scroll view, so the row takes in the pills' whole target above and below
       // (`SLOP`) and gives it back in its margins: it sits and spaces the screen as the 32 pills with 4 under them.
       style={{ flexGrow: 0, flexShrink: 0, marginTop: -SLOP, marginBottom: 4 - SLOP }}
-      contentContainerStyle={{ gap: 8, paddingHorizontal: SCREEN_X, paddingVertical: SLOP }}
+      contentContainerStyle={{ gap: 8, paddingHorizontal: side, paddingVertical: SLOP }}
     >
       {items.map((item) => {
         const on = item.key === value;

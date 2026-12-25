@@ -37,6 +37,7 @@ export function AiChoiceDialog({
   disabled = false,
   list = false,
   extra,
+  accountNote,
   onAdd,
   onAgain,
   children,
@@ -57,6 +58,8 @@ export function AiChoiceDialog({
   onAgain?: (accountId: string) => void;
   list?: boolean;
   extra?: readonly AiChoiceExtra[];
+  /** Under the account: what stops it now, with its way out. */
+  accountNote?: ReactNode;
   /** Notes over the picker (a billing hold, what the AI can't do now). */
   children?: ReactNode;
 }) {
@@ -79,6 +82,7 @@ export function AiChoiceDialog({
           links={links}
           disabled={disabled}
           list={list}
+          accountNote={accountNote}
           onClose={onClose}
           {...(extra ? { extra } : {})}
           {...(onAdd ? { onAdd } : {})}
@@ -100,6 +104,7 @@ function Body({
   disabled,
   list,
   extra,
+  accountNote,
   onClose,
   onAdd,
   onAgain,
@@ -113,6 +118,7 @@ function Body({
   disabled: boolean;
   list: boolean;
   extra?: readonly AiChoiceExtra[];
+  accountNote?: ReactNode;
   onClose: () => void;
   onAdd?: () => void;
   onAgain?: (accountId: string) => void;
@@ -157,6 +163,7 @@ function Body({
               state={state}
               disabled={disabled}
               open={list}
+              accountNote={accountNote}
               {...(extra ? { extra } : {})}
               {...(onAgain
                 ? {

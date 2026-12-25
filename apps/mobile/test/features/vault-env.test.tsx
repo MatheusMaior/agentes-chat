@@ -3,7 +3,7 @@ import type { ApiClient, VaultKeysImportInput } from "@agenteschat/client";
 import { field, phone, press, pressable, Stacked, show, swipeBack, type, words } from "../render";
 
 const { VaultEnvScreen } = await import("../../src/features/vault/VaultEnvScreen");
-const { default: ReviewRoute } = await import("../../app/(app)/(main,sheet)/settings/vault-env-review");
+const { default: ReviewRoute } = await import("../../app/(app)/(main)/settings/vault-env-review");
 
 const REVIEW = "/settings/vault-env-review";
 

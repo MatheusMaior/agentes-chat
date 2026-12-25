@@ -34,6 +34,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AppOnlyRepos } from "@/components/AppOnlyRepos";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
@@ -261,7 +262,7 @@ function Setup({ orgId, busy, submit, back }: Controls & { orgId: string }) {
                   value={form.repoPath || undefined}
                   onValueChange={form.setRepoPath}
                   options={form.repositories.map((path) => ({ value: path, label: path }))}
-                  placeholder={t("repos.search")}
+                  placeholder={t("wiki.gitSync.choose")}
                   labels={{
                     search: t("repos.search"),
                     searchPlaceholder: t("repos.search"),
@@ -295,6 +296,7 @@ function Setup({ orgId, busy, submit, back }: Controls & { orgId: string }) {
                 />
               )}
             </Field>
+            {form.account?.connector === "github" && <AppOnlyRepos />}
             <div className="wiki-git__pair">
               <Field label={t("wiki.gitSync.branch")}>
                 <Input

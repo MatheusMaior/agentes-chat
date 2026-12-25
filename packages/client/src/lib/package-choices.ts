@@ -2,7 +2,9 @@ import { type PackageAgentEdit, type PackageChoices, renameMentions } from "@age
 import type { TFunction } from "i18next";
 import type { PackageCard, PackageDetails } from "../api/types";
 import { formatBytes } from "./files";
+import { formatWallTime, keepWhole } from "./format";
 import { freeHandle, handleAfterRename } from "./new-agent";
+import { timezoneName } from "./routines";
 
 type PackageAgent = PackageCard["agents"][number];
 
@@ -133,8 +135,8 @@ export function packageChoices(card: PackageCard, choice: PackageChoice, taken: 
 const WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 
 /**
- * When a package's routine runs, as the review says it ("Mon 09:00 (America/Sao_Paulo)"): its days, its time on the
- * named zone's clock, and the zone. A number and the word beside it never split across two lines.
+ * When a package's routine runs, as the review says it ("Mon 9:00 AM · Brasília time"): its days, its time on the
+ * named zone's clock, and the zone. The time never splits from its day across two lines.
  */
 export function routineWhen(
   t: TFunction,
@@ -145,7 +147,8 @@ export function routineWhen(
   const days = routine.weekdays.length
     ? routine.weekdays.map((code) => weekday.format(new Date(Date.UTC(2024, 0, 1 + WEEKDAYS.indexOf(code))))).join(", ")
     : t("agentPackage.daily");
-  return `${`${days} ${routine.time}`.replace(/(\S) (?=\d)|(\d) (?=\S)/g, "$1$2\u00a0")} (${routine.timezone})`;
+  const at = keepWhole(formatWallTime(locale, routine.time));
+  return `${days}\u00a0${at} · ${timezoneName(routine.timezone, locale)}`;
 }
 
 /** A skill's whole text in the review: its body as it will be written, then each of its files with its size. */

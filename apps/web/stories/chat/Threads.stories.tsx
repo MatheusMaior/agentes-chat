@@ -113,6 +113,24 @@ export const ThreadPanel: StoryObj = screen(`/org/${ORG_ID}/c/${ENG_ID}?thread=m
   },
 });
 
+/** Replies in the thread that are for me: its line under the message wears the red count. */
+export const ThreadUnread: StoryObj = {
+  ...screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
+    prepare: async (api) => {
+      await api.chat.post(ORG_ID, ENG_ID, { threadId: "m-1", body: "Checking now.", openThread: true });
+      const inChannel = api.threads.inChannel.bind(api.threads);
+      api.threads.inChannel = async (...args) => {
+        const page = await inChannel(...args);
+        return { ...page, threads: page.threads.map((t) => ({ ...t, unread: 2 })) };
+      };
+    },
+    play: async () => {
+      await expect(await page().findByRole("img", { name: "2 for you" }, { timeout: 5000 })).toBeVisible();
+    },
+  }),
+  tags: ["narrow"],
+};
+
 const threadLink = {
   layout: "fullscreen",
   covers: { route: "/org/$orgId/threads/$threadId" },
@@ -185,6 +203,23 @@ export const MissionThread: StoryObj = {
   }),
   parameters: threadLink,
 };
+
+/** The ended missions couldn't be read: the active one stays, what happened and Try again under it. */
+export const MissionsEndedFailed: StoryObj = screen(`/org/${ORG_ID}/threads?tab=missions`, {
+  prepare: async (api) => {
+    await api.missions.create(ORG_ID, {
+      agentId: ADA_ID,
+      title: "Fix the login refresh",
+      goal: "Find why login answers 401 after the deploy and fix the token refresh.",
+      channelId: ENG_ID,
+    });
+    const list = api.missions.list;
+    api.missions.list = async (orgId, query) => {
+      if (query?.status === "closed") throw new Error("offline");
+      return list(orgId, query);
+    };
+  },
+});
 
 /** A link to a thread that is gone, or not this person's to read. */
 export const ThreadGone: StoryObj = {

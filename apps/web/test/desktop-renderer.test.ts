@@ -69,8 +69,11 @@ test("a Windows app says when its window can be seen; one that doesn't is out of
     app({ platform: "windows" });
     followWindowSeen();
     expect(sight()).toBe("hidden");
+    setWindowSeen(true);
     app({ platform: "windows", seen: true });
     followWindowSeen();
+    // Not said yet: a window made hidden at login.
+    expect(sight()).toBe("hidden");
     page.__agentesSeen?.(true);
     expect(sight()).toBe("away");
     page.__agentesSeen?.(false);

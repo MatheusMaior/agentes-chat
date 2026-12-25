@@ -20,20 +20,21 @@ async function graphql(http: GitHubHttp, token: string, query: string, variables
 const PR_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) { id mergeQueueEntry { position } } }
 }`;
-const ENQUEUE = `mutation($id: ID!) { enqueuePullRequest(input: { pullRequestId: $id }) { mergeQueueEntry { position } } }`;
+const ENQUEUE = `mutation($id: ID!, $head: GitObjectID) { enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head }) { mergeQueueEntry { position } } }`;
 // On a merge-queue branch, auto-merge adds the pull request to the queue once its own checks pass.
-const AUTO_MERGE = `mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id }) { pullRequest { id } } }`;
+const AUTO_MERGE = `mutation($id: ID!, $head: GitObjectID) { enablePullRequestAutoMerge(input: { pullRequestId: $id, expectedHeadOid: $head }) { pullRequest { id } } }`;
 
 const MERGES_LATER = "It merges when the queue's checks pass; if they fail, GitHub takes it out of the queue.";
 
 /**
  * Puts a pull request in its branch's merge queue, for a merge GitHub refused because the branch requires one: in
- * the queue now when it is ready, else auto-merge, which queues it once its checks pass. Returns what the agent reads.
+ * the queue now when it is ready, else auto-merge, which queues it once its checks pass. With `head`, only while the
+ * pull request is still at that commit. Returns what the agent reads.
  */
 export async function enqueueMerge(
   http: GitHubHttp,
   token: string,
-  pr: { owner: string; repo: string; pullNumber: number },
+  pr: { owner: string; repo: string; pullNumber: number; head?: string },
 ): Promise<{ text: string; isError: boolean }> {
   const named = `PR #${pr.pullNumber} in ${pr.owner}/${pr.repo}`;
   try {
@@ -47,14 +48,14 @@ export async function enqueueMerge(
     });
     if (found.mergeQueueEntry) return queuedAt(found.mergeQueueEntry.position);
     try {
-      const queued = await graphql(http, token, ENQUEUE, { id: found.id });
+      const queued = await graphql(http, token, ENQUEUE, { id: found.id, head: pr.head });
       const entry = (queued.enqueuePullRequest as { mergeQueueEntry?: { position: number } } | undefined)
         ?.mergeQueueEntry;
       if (entry) return queuedAt(entry.position);
     } catch {
       // Not ready for the queue yet (checks still running): auto-merge queues it when they pass.
     }
-    await graphql(http, token, AUTO_MERGE, { id: found.id });
+    await graphql(http, token, AUTO_MERGE, { id: found.id, head: pr.head });
     return {
       text: `${named} joins the merge queue once its own checks pass (auto-merge is on): its branch requires a queue, so it wasn't merged directly. ${MERGES_LATER}`,
       isError: false,

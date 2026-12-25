@@ -3,6 +3,7 @@ import { eq, schema } from "@agenteschat/db";
 import {
   type Brain,
   type BrainEvent,
+  type BrainIO,
   type BrainTurn,
   enqueue,
   getMessage,
@@ -51,15 +52,15 @@ export async function computerAgent(fx: Fixture, over: Partial<typeof schema.age
 
 /** A Claude Code stand-in that replays a script per turn and keeps what each turn received. */
 export function scriptedComputerBrain(
-  script: (n: number, turn: BrainTurn) => AsyncIterable<BrainEvent> | BrainEvent[],
+  script: (n: number, turn: BrainTurn, io: BrainIO) => AsyncIterable<BrainEvent> | BrainEvent[],
 ) {
   const seen: BrainTurn[] = [];
   const brain: Brain = {
     kind: "claude_code",
-    async *run(turn) {
+    async *run(turn, io) {
       const n = seen.length;
       seen.push({ ...turn, system: "", messages: [] });
-      yield* script(n, turn) as AsyncIterable<BrainEvent>;
+      yield* script(n, turn, io) as AsyncIterable<BrainEvent>;
     },
   };
   return { brain, seen };

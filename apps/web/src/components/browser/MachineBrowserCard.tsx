@@ -162,7 +162,7 @@ export function MachineBrowserCard({ machine: m, onTurnOff }: { machine: Machine
           </div>
         </div>
       )}
-      {ready && (
+      {ready && (uses.length > 0 || handoffs.every((q) => q.data !== undefined)) && (
         <>
           <h3 className="brw-gh">{t("browser.machine.inUse")}</h3>
           {uses.length === 0 ? (
@@ -248,7 +248,7 @@ export function MachineBrowserCard({ machine: m, onTurnOff }: { machine: Machine
           )}
         </>
       )}
-      {m.canManage && (
+      {m.canManage && (allowed.length > 0 || scopes.every((q) => q.data)) && (
         <>
           <h3 className="brw-gh">{t("browser.machine.who")}</h3>
           <span className="small muted">{t("browser.machine.whoHelp")}</span>

@@ -326,6 +326,13 @@ describe("Conectar GitHub: the agentes.chat app first", () => {
     expect(toasts()).toEqual(["Abrindo a página do GitHub…"]);
   });
 
+  test("through the app alone, connecting again replaces no sign-in", async () => {
+    const { dialog } = await service(
+      seedState({ connections: [appOnly("acme")], githubApp: { installable: true, installations: [ACME] } }),
+    );
+    expect(dialog.textContent).not.toContain("Substitui o login");
+  });
+
   test("its advanced settings: the app is the recommended way, installed on GitHub's page; an account is the other, with its key", async () => {
     const left: string[] = [];
     setNavigateAway((url) => left.push(url));
@@ -346,7 +353,7 @@ describe("Conectar GitHub: the agentes.chat app first", () => {
     );
     expect(flow.textContent).toContain("Você escolhe as contas e os repositórios no GitHub e volta para cá.");
     // The account's key is the account's other way in: not offered for the app, nor anything else to set.
-    expect(within(flow).queryByRole("button", { name: "Configurações avançadas" })).toBeNull();
+    expect(within(flow).queryByText("Configurações avançadas")).toBeNull();
     expect(within(flow).queryByRole("radiogroup", { name: "Como entrar" })).toBeNull();
     await click(within(flow).getByRole("button", { name: "Instalar o app agentes.chat" }));
     await settle(4);
@@ -359,7 +366,7 @@ describe("Conectar GitHub: the agentes.chat app first", () => {
     await click(account as HTMLElement);
     expect(within(flow).queryByRole("button", { name: "Instalar o app agentes.chat" })).toBeNull();
     // Opened from "Configurações avançadas", the account's own settings are in sight at once.
-    expect(within(flow).getByRole("button", { name: "Ocultar configurações avançadas" })).toBeTruthy();
+    expect(flow.querySelector(".cflow-adv")).toBeTruthy();
     expect(
       within(within(flow).getByRole("radiogroup", { name: "Como entrar" }))
         .getAllByRole("radio")

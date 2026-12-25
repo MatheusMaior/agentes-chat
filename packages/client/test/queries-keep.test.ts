@@ -6,7 +6,8 @@ import { expect, test } from "bun:test";
  */
 const KEEP_PREVIOUS = ["useSetupPreview", "useRuleParse", "useProblemReportPreview", "useApps"];
 
-const source = await Bun.file(new URL("../src/api/queries.ts", import.meta.url).pathname).text();
+const read = (file: string) => Bun.file(new URL(`../src/api/${file}`, import.meta.url).pathname).text();
+const source = (await Promise.all(["queries.ts", "apps.ts"].map(read))).join("\n");
 
 /** The body of the exported hook `name`, up to the next export. */
 const hook = (name: string) => {

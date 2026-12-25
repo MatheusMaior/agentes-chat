@@ -33,6 +33,7 @@ import { HANDOFF_KEEPALIVE_MS } from "./browser/live";
 import { agentPicture } from "./browser/pictures";
 import { cachesEnabled, TtlCache } from "./cache";
 import { peopleOfControl, seesControl, watchesControl } from "./calls/control";
+import { watchesInCall } from "./calls/screen-watch";
 import { auditPhoneStream, authorizePhoneStream, recheckPhoneStream } from "./devices";
 import { ForbiddenError, NotFoundError } from "./errors";
 import { agentHolds, type HoldView, holdView, liveHold, releaseHold } from "./machine-holds";
@@ -134,30 +135,37 @@ async function runsCommands(db: Database, orgId: string, agentId: string) {
 /**
  * Whether the person may have this stream now, as `authorizeStream` decides and the broker checks again
  * every 30 s while it is open: watching follows the desktop's rule, control and the terminal its computer's
- * driver. While someone controls the desktop, or the browser showing the same window, nobody else sees it but the
- * people of the call it was taken from (`watchesControl`); control is only theirs, on the desktop's own handoff
- * (`control`: its id; `callId`: the call it was taken from). Nobody has one in a closed
+ * driver. Who has no right to watch does while the agent shares its screen in a live call they are in
+ * (`watchesInCall`; `viaCall`: that call). While someone controls the desktop, or the browser showing the same
+ * window, nobody else sees it but the people of the call it was taken from (`watchesControl`); control is only theirs,
+ * on the desktop's own handoff (`control`: its id; `callId`: the call it was taken from). Nobody has one in a closed
  * workspace (suspended, or being deleted: `closedRefusal`).
  */
 async function streamAccess(
   db: Database,
   input: Pick<StreamInput, "userId" | "orgId" | "agentId" | "request" | "shared" | "recording">,
 ): Promise<
-  { refused: number; reason: string } | { driven: string | null; control: string | null; callId?: string | null }
+  | { refused: number; reason: string }
+  | { driven: string | null; control: string | null; callId?: string | null; viaCall?: string }
 > {
   const { userId, orgId, agentId, request } = input;
   const shared = input.shared === true;
   const closed = closedRefusal(await orgStanding(db, orgId));
   if (closed) return refused(STREAM_CLOSE.forbidden, closed instanceof OrgDeletingError ? "deleting" : "suspended");
   let driven: string | null = null;
+  let viaCall: string | undefined;
   try {
     if (request.kind === "terminal" || request.mode === "control") {
       driven = (await requireComputerDriver(db, userId, orgId, agentId, shared)).id;
     } else await requireDesktopAccess(db, userId, orgId, agentId, shared);
   } catch (error) {
-    if (error instanceof ForbiddenError) return refused(STREAM_CLOSE.forbidden, "forbidden");
     if (error instanceof NotFoundError) return refused(STREAM_CLOSE.notFound, "not_found");
-    throw error;
+    if (!(error instanceof ForbiddenError)) throw error;
+    const watch = request.kind === "desktop" && request.mode === "watch" ? await watchesInCall(db, input) : null;
+    if (!watch) return refused(STREAM_CLOSE.forbidden, "forbidden");
+    // The apps try again on this one: the share may be on its way here, or the confidential work over.
+    if (watch.now !== "shown") return refused(STREAM_CLOSE.forbidden, "not_shown");
+    viaCall = watch.callId;
   }
   if (request.kind !== "desktop") return { driven, control: null };
   const open = await openHandoffOn(db, orgId, agentId, "desktop", viewerSeat(input));
@@ -166,7 +174,7 @@ async function streamAccess(
     const sees = request.mode === "watch" && (await watchesControl(db, open, input));
     if (!sees) return refused(STREAM_CLOSE.hidden, "someone_in_control");
   }
-  if (request.mode === "watch") return { driven, control: null };
+  if (request.mode === "watch") return { driven, control: null, ...(viaCall ? { viaCall } : {}) };
   // The browser's handoff too, its window on this screen: who may drive the computer (checked above) helps there.
   if (!open || controller !== userId) return refused(STREAM_CLOSE.controlEnded, "not_in_control");
   return { driven, control: open.id, callId: open.callId };
@@ -222,7 +230,11 @@ export async function authorizeStream(deps: StreamPolicyDeps, input: StreamInput
       shared: input.shared === true,
     }).catch(() => {});
   }
-  const opened = access.callId ? { ...target, callId: access.callId } : target;
+  const opened = {
+    ...target,
+    ...(access.callId ? { callId: access.callId } : {}),
+    ...(access.viaCall ? { viaCall: access.viaCall } : {}),
+  };
   if (input.request.kind === "desktop" && (await standingRefusal(deps.db, input.orgId, input.agentId))) {
     return { ...opened, held: true };
   }
@@ -243,15 +255,18 @@ export async function reauthorizeStream(db: Database, stream: Stream, mode: Desk
     if (await standingRefusal(db, stream.orgId, stream.agentId)) return refused(STREAM_CLOSE.refused, "held");
     if (access.control) await touchControl(db, access.control, stream.userId, new Date(), true).catch(() => {});
   }
+  stream.viaCall = access.viaCall;
   return access.callId ? { callId: access.callId } : null;
 }
 
 /**
  * The broker's `recheck`: the stream's close when its person lost it (`streamAccess`) or signed out (the
  * session it was opened with is gone or expired, read from the database); a control stream still open keeps
- * its holder's control alive (`touchControl`).
+ * its holder's control alive (`touchControl`). `soon`: between two of those, whether a stream open only through a call
+ * still is (`viaCall`); where it isn't, everything is asked, as the person may have a right of their own by now.
  */
-export async function recheckStream(db: Database, stream: Stream) {
+export async function recheckStream(db: Database, stream: Stream, soon = false) {
+  if (soon && (await watchesInCall(db, stream))?.now === "shown") return null;
   if (stream.sessionToken) {
     const [alive] = await db
       .select({ id: sessions.id })
@@ -261,7 +276,13 @@ export async function recheckStream(db: Database, stream: Stream) {
   }
   if (stream.request.kind === "phone") return recheckPhoneStream(db, stream);
   const access = await streamAccess(db, stream);
-  if ("refused" in access) return access;
+  if ("refused" in access) {
+    // Seen through a call until now: no refusal to say, the agent's face is back on its tile.
+    return stream.viaCall && access.refused === STREAM_CLOSE.forbidden ? { ...access, reason: "not_shown" } : access;
+  }
+  stream.viaCall = access.viaCall;
+  // As one opened through the call: it gives its place up when the desktop is full.
+  if (access.viaCall) stream.preview = true;
   if (access.control) await touchControl(db, access.control, stream.userId).catch(() => {});
   return null;
 }
@@ -308,6 +329,8 @@ export async function auditStream(db: Database, s: Stream) {
       bytesOut: s.bytesOut,
       // A browser card's view of this screen (ADR 0058 §7): watch only.
       ...(s.preview ? { preview: true } : {}),
+      // With no right of their own to this computer: the call whose people watched it.
+      ...(s.viaCall ? { callId: s.viaCall } : {}),
       ...sharedSeatDetail(s),
     },
   });
@@ -335,7 +358,10 @@ const NO_SCREEN = ["no_agent", "no_desktop", "no_computer", "no_home", "not_allo
  * do. Not running is not "off": opening a stream starts it, and then it stays on (ADR 0058 §1).
  */
 export interface DesktopStatus {
-  /** Whether it can be shown now, else why (a stream's refusal reason: `not_allowed`, `offline`…). */
+  /**
+   * Whether it can be shown now, else why (a stream's refusal reason: `not_allowed`, `offline`…). `browser_only` while
+   * it can: on its tile in a call only (`desktopStatus`).
+   */
   available: boolean;
   reason: string | null;
   /** What the computer says it lacks (what to install). */
@@ -357,11 +383,15 @@ export interface DesktopStatus {
   held: boolean;
   /** The agent's browser runs on this desktop (ADR 0058 §7): its browser card shows this screen. */
   browserOnDesktop: boolean;
+  /** This person watches it only while the agent shares it in a call they are in: no other view of the computer opens. */
+  viaCall?: true;
 }
 
 /**
  * `GET …/agents/{agentId}/desktop`: for whoever may watch it. Who may see the agent's browser but whose roles don't
- * give them its whole computer gets a screen that can't be shown (`browser_only`), so the apps show the browser. The
+ * give them its whole computer gets a screen that can't be shown (`browser_only`), so the apps show the browser. Either
+ * watches it all the same while the agent shares it in a call they are in, and hears nothing else of it: `viaCall`, or
+ * `browser_only` with `available` for who has its browser, for the call's tile alone. The
  * apps ask it while a view of the computer is open: that keeps the workspace's own computer wanted, and wakes it from
  * standby (ADR 0161). `peek`: only said on a card, a header or a profile, which never wake one.
  */
@@ -380,7 +410,14 @@ export async function desktopStatus(
   const wake = (served: StreamTarget) => {
     if (!peek && "machineId" in served) void deps.hub?.wake?.(served.machineId, "view").catch(() => {});
   };
-  if ((await screenAccess(db, userId, orgId, agentId, undefined, "desktop", shared)).refusal === "level") {
+  const { refusal } = await screenAccess(db, userId, orgId, agentId, undefined, "desktop", shared);
+  const watch = refusal ? await watchesInCall(db, { userId, orgId, agentId, shared, recording }) : null;
+  const viaCall = watch !== null && watch.now !== "soon";
+  // Whoever has its browser keeps it whatever the call shows: only the screen on its tile is new to them.
+  const browser =
+    refusal === "level" &&
+    (!viaCall || (await screenAccess(db, userId, orgId, agentId, undefined, "browser", shared)).refusal === null);
+  const browserOnly = async (): Promise<DesktopStatus> => {
     await requireBrowserAccess(db, userId, orgId, agentId, undefined, "browser", shared);
     const served = await desktopTarget(db, ANYWHERE, orgId, agentId, "desktop", userId, undefined, false, shared);
     wake(served);
@@ -401,8 +438,9 @@ export async function desktopStatus(
       held: await standingRefusal(db, orgId, agentId).then((refusal) => refusal !== null),
       browserOnDesktop: false,
     };
-  }
-  await requireDesktopAccess(db, userId, orgId, agentId, shared);
+  };
+  if (browser && watch?.now !== "shown") return browserOnly();
+  if (!viaCall) await requireDesktopAccess(db, userId, orgId, agentId, shared);
   const [served, open, controlRefusal, held, onDesk, uses] = await Promise.all([
     desktopTarget(db, ANYWHERE, orgId, agentId, "desktop", userId, undefined, false, shared),
     openHandoffOn(db, orgId, agentId, "desktop", viewerSeat({ userId, shared })),
@@ -467,7 +505,7 @@ export async function desktopStatus(
   }
   const controller = open?.status === "active" ? open.controllerUserId : null;
   const viewer = { userId, ...(recording ? { recording } : {}) };
-  return {
+  const status: DesktopStatus = {
     available: "machineId" in desktop,
     reason: reasonOf(desktop),
     detail,
@@ -483,6 +521,17 @@ export async function desktopStatus(
     controlRefusal,
     held,
     browserOnDesktop: "machineId" in desktop && onDesk,
+  };
+  if (!viaCall) return status;
+  if (browser && !status.available) return browserOnly();
+  return {
+    ...status,
+    ...(watch.now === "hidden" ? { available: false, reason: "busy_elsewhere", running: false, startedAt: null } : {}),
+    detail: null,
+    handoff: null,
+    canControl: false,
+    browserOnDesktop: false,
+    ...(browser ? { reason: "browser_only", controlRefusal: "role" as const } : { viaCall: true as const }),
   };
 }
 
@@ -514,9 +563,10 @@ const pictureAudits = new TtlCache<true>(PICTURE_AUDIT_MS);
 
 /**
  * `GET …/agents/{agentId}/desktop/picture`: a recent picture of an agent's screen, for whoever may watch it now (a
- * watching stream's own check, so someone else in control hides it too). It never starts a screen nor wakes a
- * computer: where no screen runs (a Mac, standby, offline), or for a person with its browser alone, it is the last one
- * kept of its browser (ADR 0040 §22). A capture marks a running one used, as a viewer keeps it from being parked.
+ * watching stream's own check, so someone else in control hides it too), never through a call alone. It never starts a
+ * screen nor wakes a computer: where no screen runs (a Mac, standby, offline), or for a person with its browser alone,
+ * it is the last one kept of its browser (ADR 0040 §22). A capture marks a running one used, as a viewer keeps it from
+ * being parked.
  */
 export async function desktopPicture(
   deps: DesktopDeps,
@@ -539,6 +589,8 @@ export async function desktopPicture(
     if (access.refused === STREAM_CLOSE.notFound) throw new NotFoundError("Agent not found");
     return keptPicture(db, userId, orgId, agentId, shared, "unavailable");
   }
+  // A call shows the live screen alone.
+  if (access.viaCall) return keptPicture(db, userId, orgId, agentId, shared, "unavailable");
   const served = await desktopTarget(db, ANYWHERE, orgId, agentId, "desktop", userId, undefined, false, shared);
   if ("refused" in served || !hub) return keptPicture(db, userId, orgId, agentId, shared, "unavailable");
   if (!served.agent) return { picture: null, reason: "stopped" };

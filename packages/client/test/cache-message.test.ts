@@ -9,6 +9,7 @@ import {
   catchUpChannel,
   keys,
   loadThreadRange,
+  MESSAGES_PAGE,
   messagesQuery,
   outbox,
   refreshRepliedThread,
@@ -464,4 +465,25 @@ test("catching up a channel adds what its open lists lack and keeps what they ho
   }
   expect(qc.getQueryData<Message[]>(keys.messages("o1", "c1"))?.at(-1)).toBe(live);
   for (const off of open) off();
+});
+
+test("a call missed before a full page's first message waits for the page above, never a row with a gap under it", () => {
+  const qc = new QueryClient();
+  const key = keys.messages("org", "c1");
+  const at = (minute: number) => new Date(Date.UTC(2026, 9, 16, 4, minute)).toISOString();
+  const page = Array.from({ length: MESSAGES_PAGE }, (_, i) => msg({ id: `m${i}`, createdAt: at(i + 10) }));
+  const missed = (minute: number) =>
+    msg({ id: "missed", meta: { bodyCode: "call_missed" } as Message["meta"], createdAt: at(minute) });
+  const ids = () => qc.getQueryData<Message[]>(key)?.map((m) => m.id);
+  qc.setQueryData(key, page);
+  cacheMessage(qc, "org", missed(5));
+  expect(ids()).toEqual(page.map((m) => m.id));
+  // The whole conversation is on screen: nothing is above it.
+  qc.setQueryData(key, page.slice(0, 2));
+  cacheMessage(qc, "org", missed(5));
+  expect(ids()).toEqual(["missed", "m0", "m1"]);
+  qc.setQueryData(key, page);
+  cacheMessage(qc, "org", missed(11));
+  expect(ids()?.slice(0, 4)).toEqual(["m0", "m1", "missed", "m2"]);
+  qc.clear();
 });

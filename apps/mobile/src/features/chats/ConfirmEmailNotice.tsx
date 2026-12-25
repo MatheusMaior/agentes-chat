@@ -2,7 +2,7 @@ import { useMe } from "@agenteschat/client";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { Button, LineIcon, Text, useToast } from "@/ui";
+import { Button, LineIcon, PAGE_X, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { sendConfirmationLink } from "../onboarding/ConfirmEmail";
 import { useColors } from "../shared/hooks";
@@ -70,7 +70,7 @@ export function ConfirmEmailNotice() {
 }
 
 const styles = StyleSheet.create({
-  list: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 8 },
+  list: { paddingHorizontal: PAGE_X, paddingTop: 4, paddingBottom: 8 },
   card: { borderRadius: 20, paddingHorizontal: 14, paddingVertical: 12, gap: 10 },
   line: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   tx: { flex: 1, minWidth: 0 },

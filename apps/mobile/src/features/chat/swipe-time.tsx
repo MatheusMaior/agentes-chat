@@ -10,10 +10,12 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { swipeInsets } from "@/ui/swipe";
+import { holdFrom, SWIPE_OFF, swipeInsets, swipeSlop } from "@/ui/swipe";
 import { giveWay, pullOf, returnVelocity, timeShown } from "./pull";
 
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const ANDROID = Platform.OS === "android";
+const START = swipeSlop(ANDROID, false);
 
 /** The conversation's pull to the left (0 at rest), on the UI thread: rows read it to slide and show their times. */
 export const SwipeTimeContext = createContext<SharedValue<number>>(makeMutable(0));
@@ -36,23 +38,33 @@ const PullStyles = createContext<ReturnType<typeof usePullStyles> | null>(null);
  * left, anywhere on it, my own bubbles and every compact row slide over and every message's time (with what became of
  * mine, in bubbles) comes in at the screen's right edge, one to one with the finger on the UI thread, resisting past
  * `TIME_REVEAL`; let go, it springs back with the finger's speed (a short ease with Reduce Motion). Leftward only and
- * failed by 8 points to the right or up or down first: a reply's swipe (to the right) and the scroll (up and down)
- * keep theirs.
+ * failed by a move to the right or up or down first: a reply's swipe (to the right) and the scroll (up and down) keep
+ * theirs.
  */
 export function useSwipeTimePan(pull: SharedValue<number>, enabled: boolean, reduced: boolean) {
+  const down = useSharedValue(0);
+  const from = useSharedValue(0);
   // One config for the screen's life: a new one each render sent the gesture's settings to the native side again.
   const config = useMemo(
     (): PanGestureConfig => ({
       enabled,
-      // Offsets are [start, end]: it takes the conversation 20 points to the left, never to the right.
-      activeOffsetX: [-20, 1e6],
-      failOffsetX: [-1e6, 8],
-      failOffsetY: [-8, 8],
+      // Offsets are [start, end]: it takes the conversation to the left, never to the right.
+      activeOffsetX: [-START, 1e6],
+      failOffsetX: [-1e6, SWIPE_OFF],
+      failOffsetY: [-SWIPE_OFF, SWIPE_OFF],
       maxPointers: 1,
-      hitSlop: swipeInsets(Platform.OS === "android"),
+      hitSlop: swipeInsets(ANDROID),
+      onBegin: (e) => {
+        "worklet";
+        down.value = e.absoluteX;
+      },
+      onActivate: (e) => {
+        "worklet";
+        from.value = holdFrom(0, e.absoluteX - down.value, e.translationX, START);
+      },
       onUpdate: (e) => {
         "worklet";
-        pull.value = pullOf(-e.translationX);
+        pull.value = pullOf(-(from.value + e.translationX));
       },
       onDeactivate: (e) => {
         "worklet";
@@ -66,7 +78,7 @@ export function useSwipeTimePan(pull: SharedValue<number>, enabled: boolean, red
             });
       },
     }),
-    [enabled, reduced, pull],
+    [enabled, reduced, pull, down, from],
   );
   return usePanGesture(config);
 }
@@ -238,13 +250,19 @@ export function useGiveWay(spare: number, fullWidth: boolean) {
 
 /**
  * A message's time (and what became of mine) at the screen's right edge, on its row's middle: out of sight at rest,
- * coming in with the pull and fully there at `TIME_REVEAL`. Takes no touch.
+ * coming in with the pull and fully there at `TIME_REVEAL`. Takes no touch. `said`: the row shows it elsewhere too, and
+ * a screen reader hears it there alone.
  */
-export function SwipeTime({ children }: { children: ReactNode }) {
+export function SwipeTime({ said, children }: { said: boolean; children: ReactNode }) {
   const shown = useContext(PullStyles)?.shown;
   if (!shown) return null;
   return (
-    <Animated.View pointerEvents="none" style={[styles.time, shown]}>
+    <Animated.View
+      pointerEvents="none"
+      accessibilityElementsHidden={said}
+      importantForAccessibility={said ? "no-hide-descendants" : "auto"}
+      style={[styles.time, shown]}
+    >
       {children}
     </Animated.View>
   );

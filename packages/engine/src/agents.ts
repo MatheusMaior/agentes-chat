@@ -24,6 +24,7 @@ import {
 } from "@agenteschat/providers";
 import { isIdHandle } from "@agenteschat/ui/names";
 import type { ArchiveChoices, ArchiveHandover } from "./agent-handover";
+import { addressForNewAgent, renameInboxes } from "./agent-mail/addresses";
 import { type AgentAppearance, type AppearanceInput, setAgentAppearance } from "./appearance";
 import { dropAgentRules } from "./approval-rules";
 import { cancelAgentApprovals, publishApproval, releaseUnasked } from "./approvals";
@@ -113,13 +114,17 @@ export function freeHandle(base: string, taken: Set<string>) {
   }
 }
 
+/** Said beside a taken handle: who holds it may be nowhere in sight. */
+export const HANDLES_KEPT = "archived and renamed agents keep their old handle";
+
 /** "@ada is taken", with the first free one (`ada-2`) for the apps to offer. */
 const handleTaken = (handle: string, taken: Set<string>) => {
   const suggestion = freeHandle(handle, taken);
-  return new ConflictError(`@${handle} is already taken. How about @${suggestion}?`, "agent.handle_taken", {
-    handle,
-    suggestion,
-  });
+  return new ConflictError(
+    `@${handle} is already taken (${HANDLES_KEPT}). How about @${suggestion}?`,
+    "agent.handle_taken",
+    { handle, suggestion },
+  );
 };
 
 export interface AgentInput {
@@ -353,6 +358,8 @@ export async function createAgent(
      * card (ADR 0164): how it introduced itself, the personal starter it began as and the apps it was made to use.
      */
     setup?: { role: string | null } & SetupExtras;
+    /** Whether it starts with its email address on, where agents have one; left out: as the workspace's new agents do. */
+    email?: boolean;
   },
   defaults: { model: string },
   /**
@@ -370,7 +377,7 @@ export async function createAgent(
   } = {},
 ): Promise<Agent> {
   const membership = await requirePermission(db, actorId, orgId, "create_agents");
-  const { autonomy, audienceMode, audience, editors, appearance, setup, approvalsLevel, ...fields } = input;
+  const { autonomy, audienceMode, audience, editors, appearance, setup, approvalsLevel, email, ...fields } = input;
   // `create_agents` makes the creator's own agent (ADR 0085 §5): another owner, or none, is for who edits any agent.
   // So whoever gets this far may also set its Autonomia (ADR 0094): an admin or the new agent's owner.
   if (
@@ -536,6 +543,7 @@ export async function createAgent(
       // Every agent has a budget (its own or the org's default): the month's counter exists
       // from the start, so the first call reserves in one statement.
       await ensureBudgetCounter(tx, orgId, made.id);
+      await addressForNewAgent(tx, made, email);
       await recordOperatorEvent(tx, { type: "agent.created", orgId, userId: actorId, data: { agentId: made.id } });
       // A model or key the creator picked is their latest choice; "Automático" with the default key is no choice.
       if (options.remember && (!isAutoModel(made.model) || made.credentialId)) {
@@ -819,6 +827,7 @@ export async function updateAgent(
     caches.agents.delete(`${orgId}:old-handles`);
     caches.channelMembers.deletePrefix(`${orgId}:`);
   }
+  if (agent.name !== current.name) await renameInboxes(db, orgId, agentId);
   if (before && "brain" in handover) {
     await recordAudit(db, {
       orgId,

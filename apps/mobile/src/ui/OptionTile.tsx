@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { Platform, Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import { Platform, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { haptics } from "./haptics";
 import { Icon } from "./Icon";
+import { Pressable } from "./Pressable";
 import { rippleOf } from "./ripple";
 import { useTheme } from "./theme";
 

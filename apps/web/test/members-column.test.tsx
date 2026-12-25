@@ -565,7 +565,7 @@ test("on the phone's sheet the pins and the threads open as sheets of their own,
   expect(document.querySelector(".thread-pop.ac-popover")).toBeNull();
 });
 
-test("the threads' sheet: each row's title and state on the kind tile's top line, what it holds under the title", async () => {
+test("the threads' sheet: each row's title beside its author's face, what it holds under the title, a state only when it isn't open", async () => {
   widthIs(COMPACT_QUERY);
   const state = withRightHand(seedState());
   const api = createFakeApi(state);
@@ -592,9 +592,9 @@ test("the threads' sheet: each row's title and state on the kind tile's top line
   expect(rows).toHaveLength(2);
   for (const r of rows) {
     expect(r.classList.contains("ac-mediarow--beside")).toBe(true);
-    // The variant's first line: the title and its state chip, which keeps the line from rising (the chip's rule).
     expect(r.querySelector(":scope > .ac-mediarow__head.ac-captop")).toBeTruthy();
-    expect(r.querySelector(":scope > .ac-mediarow__end.ac-captop > .ac-chip")).toBeTruthy();
+    // An open thread nobody works on is the usual one: no chip says it.
+    expect(r.querySelector(":scope > .ac-mediarow__end")).toBeNull();
     expect(r.querySelector(":scope > .ac-mediarow__body")?.textContent).toMatch(/mensage/);
   }
 });
@@ -990,4 +990,25 @@ describe("the column's Threads", () => {
     await settle(2);
     expect(threads.querySelector(".side-sec__body")).toBeTruthy();
   });
+});
+
+test("the threads that couldn't be read say so with Try again, never that there are none", async () => {
+  widthIs(COMPACT_QUERY);
+  const api = createFakeApi(withRightHand(seedState()));
+  const { inChannel } = api.threads;
+  api.threads.inChannel = async () => {
+    throw new Error("offline");
+  };
+  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+  await settle(6);
+  await act(async () => fireEvent.click(toggle()));
+  await settle(2);
+  await act(async () => fireEvent.click(within(sheet() as HTMLElement).getByRole("button", { name: /^Threads/ })));
+  await settle(3);
+  const list = within(screen().getByRole("dialog", { name: "Threads em #eng" }));
+  expect(list.queryByText("Nenhuma thread neste canal.")).toBeNull();
+  api.threads.inChannel = inChannel;
+  await act(async () => fireEvent.click(list.getByRole("button", { name: "Tentar de novo" })));
+  await settle(3);
+  expect(list.queryByRole("button", { name: "Tentar de novo" })).toBeNull();
 });

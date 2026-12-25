@@ -171,6 +171,10 @@ describe("relay sending", () => {
     const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
     await relaySend(deps, instance, [msg(1, { ring: true, ttlSeconds: 45 }), iphone(2, { ttlSeconds: 40 }), msg(3)]);
     expect(sender.sent).toEqual([msg(1, { ring: true, ttlSeconds: 45 }), iphone(2, { ttlSeconds: 40 }), msg(3)]);
+    // The end of a ring shows nothing: all it says is in its data.
+    const over = msg(5, { title: "", body: "", data: { kind: "call_ring_over", ringId: "r1" }, ttlSeconds: 1 });
+    await relaySend(deps, instance, [over]);
+    expect(sender.sent.at(-1)).toEqual(over);
     for (const ttlSeconds of [0, 1.5, 86_401, "45" as unknown as number]) {
       await expect(relaySend(deps, instance, [msg(4, { ttlSeconds })])).rejects.toMatchObject({
         code: "invalid_request",

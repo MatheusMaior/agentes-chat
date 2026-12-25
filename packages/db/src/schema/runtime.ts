@@ -741,7 +741,7 @@ export const approvals = pgTable(
     why: text().notNull().default(""),
     /**
      * Asked while nobody was watching (ADR 0053): `{ kind: "routine" | "unattended", routineId?,
-     * routineName? }`. The card and the notification say so. Null when a person was behind the run.
+     * routineName?, answersTo? }`. The card and the notification say so. Null when a person was behind the run.
      */
     origin: jsonb().$type<Record<string, unknown>>(),
     status: approvalStatusEnum().notNull().default("pending"),

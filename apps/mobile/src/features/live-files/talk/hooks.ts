@@ -402,8 +402,7 @@ export function useOpenLiveRef() {
           (ref.kind === "pdf" && selection.page !== undefined))
       )
         revealOnOpen(ref.artifactId, selection, messageId);
-      const routes = navigation.getState()?.routes as { name: string; params?: object }[] | undefined;
-      if (fileUnder(routes, ref.artifactId) && router.canGoBack()) router.back();
+      if (fileUnder(navigation.getState(), ref.artifactId) && router.canGoBack()) router.back();
       else if (isMediaKind(ref.kind)) void openFile({ id: ref.artifactId, kind: "file", title: ref.title });
       else router.push(liveRoute(ref.kind, ref.artifactId));
     },

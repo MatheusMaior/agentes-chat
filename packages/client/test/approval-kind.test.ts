@@ -21,6 +21,7 @@ import {
   actionName,
   aheadEndLine,
   alwaysRoutineName,
+  approvalAsked,
   approvalAskLine,
   approvalDoing,
   approvalGroupWaitsFor,
@@ -298,6 +299,24 @@ describe("an approval's title", () => {
     expect(approvalTitle(pt, { ...merge, ...edit, params: body })).toBe("Atualizar a descrição do PR #128");
     const code = { tool: "run_code", connector: null, title: "Run python code", params: { language: "python" } };
     expect(approvalTitle(pt, { ...merge, ...code })).toBe("Executar um comando");
+  });
+
+  test("after a lead, our own words go on in lower case; the agent's and the server's stay as written", () => {
+    const merge = { tool: "github_merge_pull_request", connector: "github", email: null };
+    const params = { pullNumber: 42, owner: "acme", repo: "app" };
+    const asked = { ...merge, title: "Merge PR #42 in acme/app", params };
+    expect(approvalAsked(pt, asked, "pt-BR")).toBe("fazer merge do PR #42");
+    expect(approvalAsked(en, asked, "en")).toBe("merge PR #42");
+    // A mission's request, in our words around its target.
+    const own = { tool: "request_approval", email: null, connector: null };
+    const deploy = { ...own, title: "Deploy the shop", params: { action: "deploy", target: "the shop" } };
+    expect(approvalAsked(en, deploy, "en")).toBe("deploy the shop");
+    // The agent's own summary leads with a name.
+    const summary = "Bia Example gets the refund she asked for";
+    expect(approvalAsked(en, { ...own, title: summary, params: { summary } }, "en")).toBe(summary);
+    // A title only the server knows.
+    const server = { tool: "atlas_weekly", title: "Atlas weekly digest", params: {}, email: null, connector: null };
+    expect(approvalAsked(en, server, "en")).toBe(approvalTitle(en, server));
   });
 
   test("what the server named in English reads in the person's words", () => {

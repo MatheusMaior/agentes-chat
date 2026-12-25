@@ -16,7 +16,7 @@ import {
   REAUTH_SIGN_IN,
 } from "@agenteschat/client/lib/errors";
 import { CODE_LENGTH, typedCode } from "@agenteschat/client/lib/join-requests";
-import { browserTimezone, isTimeZone, timezoneName, zoneDisplayName } from "@agenteschat/client/lib/routines";
+import { browserTimezone, isTimeZone } from "@agenteschat/client/lib/routines";
 import { isEmail } from "@agenteschat/client/lib/text";
 import {
   AffixInput,
@@ -29,7 +29,6 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
-  Disclosure,
   Field,
   Icon,
   Input,
@@ -43,13 +42,12 @@ import {
 } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import type { AuthResult } from "@/auth/client";
 import { useAuth } from "@/auth/context";
 import { ChangeAvatarDialog } from "@/components/AvatarBuilder";
-import { DeletionLine } from "@/components/DeleteWorkspace";
 import { OpenOnPhoneDialog } from "@/components/OpenOnPhone";
 import { useOrg } from "@/components/org-context";
 import { MyFace } from "@/components/ProfilePhoto";
@@ -66,10 +64,10 @@ import { useToast } from "@/lib/toast";
 import { LanguageSelect } from "./LanguageSelect";
 
 /**
- * Configurações › Sua conta: your profile in this workspace, your e-mail, time zone and language, whether agents' work
- * shows under their replies, where the app opens, whether your browsers send usage data, opening the phone app and a
- * password for an account without one, your plans' limits (ADR 0063 §5), and last, deleting the account. How the app
- * and conversations look is Aparência's (`AppearanceSettings.tsx`, ADR 0159 addendum of 2026-12-13).
+ * Configurações › Sua conta: your profile in this workspace (its time zone too), your e-mail and language, whether
+ * agents' work shows under their replies, where the app opens, whether your browsers send usage data, opening the
+ * phone app and a password for an account without one, your plans' limits (ADR 0063 §5), and last, deleting the
+ * account. How the app and conversations look is Aparência's (`AppearanceSettings.tsx`, ADR 0159 addendum of 2026-12-13).
  */
 export function AccountSection() {
   const { t, i18n } = useTranslation();
@@ -86,13 +84,12 @@ export function AccountSection() {
   useEffect(() => {
     void api.machines.refreshAccountUsage(org.id).catch(() => undefined);
   }, [api, org.id]);
-  const [profile, setProfile] = useState<"name" | "timezone" | null>(null);
+  const [profile, setProfile] = useState(false);
   const [phone, setPhone] = useState(false);
   // The e-mail, adding a password and deleting the account: their dialogs are the account button's, kept in the address
   // so a sign-in again comes back to them, as deleting the workspace is (`?delete=1`).
   const [, setAccount] = useOpenParam("account");
   const mine = dir.memberById.get(me.user.id);
-  const zone = mine?.timezone || browserTimezone() || "UTC";
   return (
     <>
       <Card aria-label={t("shell.profile")}>
@@ -100,20 +97,15 @@ export function AccountSection() {
           <SettingRow
             id="account-profile"
             lead={<MyFace className="account-face" />}
-            title={t("shell.profile")}
-            onOpen={() => setProfile("name")}
+            title={me.user.name}
+            value={mine?.handle && `@${mine.handle}`}
+            onOpen={() => setProfile(true)}
           />
           <SettingRow
             id="account-email"
             title={t("shell.email.label")}
             status={me.user.email}
             onOpen={() => setAccount("email")}
-          />
-          <SettingRow
-            id="account-zone"
-            title={t("shell.timezone")}
-            status={zoneDisplayName(zone, i18n.language) ?? timezoneName(zone, i18n.language)}
-            onOpen={() => setProfile("timezone")}
           />
           <SettingRow id="account-language" title={t("shell.language")}>
             <LanguageSelect
@@ -183,17 +175,16 @@ export function AccountSection() {
         </Card>
       )}
       <Card aria-label={t("deleteAccount.menu")} className="settings-danger">
-        <DangerRow title={t("deleteAccount.menu")} text={t("deleteAccount.card.text")}>
-          <ul className="deletion-lines">
-            <DeletionLine icon="person">{t("deleteAccount.intro")}</DeletionLine>
-            <DeletionLine icon="message">{t("deleteAccount.messages")}</DeletionLine>
-          </ul>
-          <Button size="sm" variant="danger" onClick={() => setAccount("delete")}>
-            {t("deleteAccount.menu")}
-          </Button>
-        </DangerRow>
+        <SettingRows>
+          <SettingRow
+            id="account-delete"
+            title={t("deleteAccount.menu")}
+            status={t("deleteAccount.card.text")}
+            onOpen={() => setAccount("delete")}
+          />
+        </SettingRows>
       </Card>
-      <ProfileDialog focus={profile} onClose={() => setProfile(null)} />
+      <ProfileDialog open={profile} onClose={() => setProfile(false)} />
       <OpenOnPhoneDialog
         open={phone}
         onClose={() => setPhone(false)}
@@ -203,26 +194,6 @@ export function AccountSection() {
         }}
       />
     </>
-  );
-}
-
-/**
- * Deleting the account, Sua conta's last card: closed, its title with the kit's chevron and its line under it; open,
- * what it does and its button, from the row's edge.
- */
-function DangerRow({ title, text, children }: { title: string; text: string; children: ReactNode }) {
-  return (
-    <Disclosure
-      className="danger-row"
-      summary={
-        <span className="danger-row__head">
-          <b>{title}</b>
-          <span className="danger-row__text">{text}</span>
-        </span>
-      }
-    >
-      {children}
-    </Disclosure>
   );
 }
 
@@ -429,8 +400,8 @@ export function EmailDialog({ open, onClose }: { open: boolean; onClose: () => v
   );
 }
 
-/** "Perfil" and "Fuso horário": my name (the account's, the same in every workspace), photo, handle and time zone here. */
-export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" | null; onClose: () => void }) {
+/** My name (the account's, the same in every workspace), photo, handle and time zone here. */
+export function ProfileDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const api = useApi();
@@ -447,13 +418,13 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
   const [error, setError] = useState<string | null>(null);
   const [ask, setAsk] = useState(false);
   useEffect(() => {
-    if (!focus) return;
+    if (!open) return;
     setName(me.user.name);
     setHandle(mine?.handle ?? "");
     setZone(mine?.timezone || browserTimezone() || "UTC");
     setUseOrgZone(false);
     setError(null);
-  }, [focus, mine, me.user.name]);
+  }, [open, mine, me.user.name]);
   const zoneOk = useOrgZone || isTimeZone(zone.trim());
   const nameOk = name.trim() !== "";
   const save = useMutation({
@@ -479,7 +450,7 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
   });
   return (
     <Dialog
-      open={focus !== null}
+      open={open}
       onOpenChange={(o) => !o && onClose()}
       title={t("shell.profileTitle")}
       closeLabel={t("common.close")}
@@ -502,12 +473,7 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
               </Button>
             </div>
             <Field label={t("auth.yourName")} id="me-name" error={nameOk ? undefined : t("shell.nameEmpty")}>
-              <Input
-                autoComplete="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                autoFocus={focus === "name"}
-              />
+              <Input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
             </Field>
             <Field label={t("shell.handle")} id="me-handle">
               <AffixInput prefix="@" value={handle} onChange={(e) => setHandle(e.target.value)} />

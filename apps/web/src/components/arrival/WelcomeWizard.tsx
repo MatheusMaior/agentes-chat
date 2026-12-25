@@ -86,14 +86,8 @@ export function WelcomeWizard({ onDone }: { onDone: (handOff: boolean) => void }
     role: mine[0]?.role.trim() ?? "",
     personal,
   };
-  const left = board.rows.filter((r) => !r.done).length;
-  const readyText = !board.ready
-    ? ""
-    : board.ownNoAi && own
-      ? t("arrival.welcome.ready.noAi", agentGrammar(own.name))
-      : left === 0
-        ? ""
-        : t("arrival.welcome.ready.left", { count: left });
+  const left = board.ready ? board.rows.filter((r) => !r.done).length : 0;
+  const readyText = board.ready && board.ownNoAi && own ? t("arrival.welcome.ready.noAi", agentGrammar(own.name)) : "";
   const words: Record<WelcomeStep, { title: string; text: string }> = {
     hello: {
       title: first
@@ -112,7 +106,10 @@ export function WelcomeWizard({ onDone }: { onDone: (handOff: boolean) => void }
     },
     memory: { title: t("arrival.welcome.memory.title"), text: t("arrival.welcome.memory.text") },
     routines: { title: t("arrival.welcome.routines.title"), text: t("arrival.welcome.routines.text") },
-    ready: { title: t("arrival.welcome.ready.title"), text: readyText },
+    ready: {
+      title: left > 0 ? t("arrival.welcome.ready.left", { count: left }) : t("arrival.welcome.ready.title"),
+      text: readyText,
+    },
   };
   const step = STEPS[at] ?? "hello";
   const last = at === STEPS.length - 1;

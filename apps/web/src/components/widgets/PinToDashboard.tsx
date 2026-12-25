@@ -98,7 +98,6 @@ export function PinToDashboard({
       open
       onOpenChange={(open) => !open && onClose()}
       title={t("widgets.pin.label")}
-      description={t("widgets.pin.subtitle")}
       closeLabel={t("common.close")}
       size="sm"
       className="wpin"
@@ -133,15 +132,8 @@ export function PinToDashboard({
             />
           </Field>
           <div className="wpin__keep">
-            <Switch id={`${id}-keep`} checked={keep} onCheckedChange={setKeep} aria-describedby={`${id}-keep-hint`} />
-            <span className="wpin__keep-text">
-              <label htmlFor={`${id}-keep`}>{t("dashboards.newWidget.keepUpdated")}</label>
-              <small id={`${id}-keep-hint`}>
-                {keep
-                  ? t("dashboards.newWidget.steps.redoes", { name, schedule: t(`widgets.schedulesInline.${schedule}`) })
-                  : t("dashboards.newWidget.steps.noRedoHint")}
-              </small>
-            </span>
+            <Switch id={`${id}-keep`} checked={keep} onCheckedChange={setKeep} />
+            <label htmlFor={`${id}-keep`}>{t("dashboards.newWidget.keepUpdated")}</label>
           </div>
           {keep && (
             <Field label={t("dashboards.newWidget.updates")} group>

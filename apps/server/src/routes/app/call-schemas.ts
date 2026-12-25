@@ -273,6 +273,35 @@ export const CallPresence = z
   })
   .openapi("CallPresence");
 
+const CallRing = z
+  .object({
+    ringId: z.uuid().openapi({
+      description: "One ring of one person: being rung again is another. The ring's push has it as `notificationId`.",
+    }),
+    callId: z.uuid(),
+    orgId: z.uuid(),
+    orgName: z.string(),
+    channelId: z.uuid().optional().openapi({ description: "Absent for a guest: the conversation isn't theirs." }),
+    kind: z.enum(["dm", "channel"]),
+    from: z.object({ kind: Who, id: z.string().max(64), name: z.string(), image: z.string().nullable() }),
+    endsAt: Iso.openapi({ description: "When it stops by itself, unanswered." }),
+  })
+  .openapi("CallRing");
+
+export const CallsRinging = z
+  .object({
+    rings: z.array(CallRing),
+    over: z
+      .enum(["answered", "declined", "missed", "ended", "removed"])
+      .nullable()
+      .openapi({
+        description:
+          "How the ring asked about (`ring`) ended. Null: it goes on, or none was asked about. `ended`: the call was over " +
+          "first, or no such ring is the person's.",
+      }),
+  })
+  .openapi("CallsRinging");
+
 export const CallsAvailable = z
   .object({
     available: z.boolean().openapi({
@@ -307,6 +336,12 @@ export const CallUtterance = z
       description:
         "`cut`: an agent's line cut short by someone talking (`text` is what played); `hand`, `hand_down`: a raised hand going up or down (`text` is empty).",
     }),
+    name: z.string().max(80).optional().openapi({
+      description: "In an outside meeting, the name it showed as this was said. Absent: nobody could tell who spoke.",
+    }),
+    outside: z.literal(true).optional().openapi({
+      description: "Said by someone of that meeting who isn't known to be of the workspace.",
+    }),
   })
   .openapi("CallUtterance");
 
@@ -340,6 +375,13 @@ export const CallRecapCard = z
       .max(30),
     words: z.number().int(),
     state: z.enum(["writing", "posted", "tasks_made", "failed"]),
+    outsiders: z
+      .array(z.object({ name: z.string().max(80) }))
+      .max(100)
+      .optional()
+      .openapi({
+        description: "People of an outside meeting who aren't known to be of the workspace, by the name it showed.",
+      }),
   })
   .openapi("CallRecapCard");
 

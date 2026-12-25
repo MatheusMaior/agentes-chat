@@ -1,11 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
-import { Button, SwapLabel } from "../src/components/Button";
+import { BusyRow, Button, SwapLabel } from "../src/components/Button";
 
 const meta = {
   title: "Kit/Actions/Button",
   component: Button,
-  subcomponents: { SwapLabel },
+  subcomponents: { BusyRow, SwapLabel },
   parameters: { layout: "centered" },
   args: { children: "Save changes", onClick: fn() },
 } satisfies Meta<typeof Button>;
@@ -115,6 +115,24 @@ export const VariantsLoading: Story = {
       <Button {...args} variant="ghost" loading>
         Ghost
       </Button>
+    </div>
+  ),
+};
+/** A row with one job at a time: while a button works, the others are off. */
+export const RowBusy: Story = {
+  name: "Row with one working",
+  parameters: { layout: "padded" },
+  render: (args) => (
+    <div style={ROW}>
+      <BusyRow>
+        <Button {...args}>Skip Atlas</Button>
+        <Button {...args} loading>
+          Use walter@example.com anyway
+        </Button>
+        <Button {...args} variant="primary" icon="refresh">
+          Try again
+        </Button>
+      </BusyRow>
     </div>
   ),
 };

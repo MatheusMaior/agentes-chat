@@ -13,6 +13,7 @@ import {
   GENERAL_ID,
   meWithRole,
   ORG_ID,
+  seedDm,
   seedState,
   withRightHand,
 } from "./fake-api";
@@ -48,6 +49,39 @@ describe("@mention autocomplete", () => {
     expect(mentionQuery("@", 1)).toEqual({ start: 0, query: "" });
     expect(mentionQuery("joao@acme", 9)).toBeNull();
     expect(mentionQuery("@ada ", 5)).toBeNull();
+  });
+
+  test("a DM between people, and a thread in it, offer people only; a DM with an agent offers agents too", async () => {
+    const state = seedState();
+    const joao = seedDm(state, { type: "person", id: "u-joao" });
+    seedDm(state, { type: "agent", id: ADA_ID });
+    const names = async (field: HTMLTextAreaElement) => {
+      await typeIn(field, "@");
+      const options = within(screen().getByRole("listbox", { name: "Pessoas e agentes" })).getAllByRole("option");
+      return options.map((o) => o.textContent ?? "").join("|");
+    };
+    await go("dm/person/u-joao", state);
+    expect(await names(composer())).toContain("João");
+    expect(await names(composer())).not.toContain("Ada");
+    cleanup();
+    state.messages.push({
+      id: "dm-1",
+      channelId: joao,
+      threadId: null,
+      author: { type: "person", id: "u-joao" },
+      body: "Oi",
+      mentionedAgentIds: [],
+      agentRunId: null,
+      meta: {},
+      createdAt: new Date().toISOString(),
+    });
+    await go("dm/person/u-joao?thread=dm-1", state);
+    await settle(8);
+    const reply = screen().getByRole("combobox", { name: "Responder na thread" }) as HTMLTextAreaElement;
+    expect(await names(reply)).not.toContain("Ada");
+    cleanup();
+    await go(`dm/agent/${ADA_ID}`, state);
+    expect(await names(composer())).toContain("Atlas");
   });
 
   test("channel members first, filter as you type, arrows and Enter insert @handle + space", async () => {

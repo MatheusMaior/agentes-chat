@@ -509,6 +509,10 @@ describe("system lines", () => {
     expect(isSystemLine(recap)).toBe(true);
     expect(isSystemLine(capped)).toBe(true);
     expect(isEventLine(recap)).toBe(true);
+    // As the server writes a missed call: a notice with no text, which is its system line and not a notice's.
+    const missed = { bodyCode: "call_missed", notice: { kind: "call_missed" } };
+    expect(noticeOf(missed)).toBeNull();
+    expect(isSystemLine(missed)).toBe(true);
     // An agent's own words in the server's language are its voice.
     expect(isSystemLine({ bodyCode: "lodi_slowed" })).toBe(false);
     expect(isSystemLine(undefined)).toBe(false);

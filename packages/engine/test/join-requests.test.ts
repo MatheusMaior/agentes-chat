@@ -1164,7 +1164,7 @@ describe("words", () => {
   test("the admins' email: our words up top; the typed name inert and cut in the body; the address copies whole; both actions", () => {
     const name = `<script> ${"Souza ".repeat(20)}`.trim();
     for (const [locale, subject, deny] of [
-      ["en", "Someone asks to join your workspace", "Deny"],
+      ["en", "Someone asks to join your workspace", "Refuse"],
       ["pt-BR", "Alguém pede para entrar no seu workspace", "Recusar"],
     ] as const) {
       const e = renderEmail({
@@ -1239,7 +1239,10 @@ describe("words", () => {
 
   test("the push: who asks and where, in the phone's language", () => {
     const input = { kind: "join_request", waiting: true, title: "Ana Souza", label: "Acme" };
-    expect(renderPush("en", input)).toEqual({ title: "Ana Souza asks to join Acme", body: "Tap to approve or deny." });
+    expect(renderPush("en", input)).toEqual({
+      title: "Ana Souza asks to join Acme",
+      body: "Tap to approve or refuse.",
+    });
     expect(renderPush("pt-BR", input)).toEqual({
       title: "Ana Souza pede para entrar na Acme",
       body: "Toque para aprovar ou recusar.",

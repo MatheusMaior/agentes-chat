@@ -3,7 +3,7 @@ import { HELP } from "../src/help/index";
 import { helpEn } from "../src/help/pages.en";
 import { helpPtBR } from "../src/help/pages.pt-BR";
 import { en, ptBR } from "../src/index";
-import { unplainCalls, unplainLeaves } from "./plain-marks";
+import { EMAIL_WITHOUT_HYPHEN, unplainCalls, unplainLeaves } from "./plain-marks";
 
 test("the app's words and the help pages: no semicolon, no em dash", () => {
   expect([en, ptBR, helpEn, helpPtBR].flatMap((tree) => unplainLeaves(tree))).toEqual([]);
@@ -11,6 +11,11 @@ test("the app's words and the help pages: no semicolon, no em dash", () => {
 
 test("English quotes a name with “ ”, never the « » other languages use", () => {
   expect([en, helpEn].flatMap((tree) => unplainLeaves(tree, /[«»]/))).toEqual([]);
+});
+
+test("Portuguese spells it e-mail", () => {
+  expect([ptBR, helpPtBR].flatMap((tree) => unplainLeaves(tree, EMAIL_WITHOUT_HYPHEN))).toEqual([]);
+  expect(["Email", "Ler emails"].filter((text) => EMAIL_WITHOUT_HYPHEN.test(text))).toHaveLength(2);
 });
 
 // A dash is grammar in some languages (Russian writes "X — Y" for "X is Y"); a semicolon is not, in any of them.

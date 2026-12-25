@@ -133,7 +133,7 @@ export function ConnectAiProvider({
   const open = useCallback((next: ConnectAiRequest) => {
     setRequest((current) => (current && next.auto ? current : { ...next, n: (current?.n ?? 0) + 1 }));
   }, []);
-  // A link that asks for it (the computer ready email's "Connect your AI"): open once, then drop it from the address.
+  // A link that asks for it (the computer ready email's "Connect an AI"): open once, then drop it from the address.
   const [asked, clearAsked] = useOpenParam("connect");
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per link
   useEffect(() => {

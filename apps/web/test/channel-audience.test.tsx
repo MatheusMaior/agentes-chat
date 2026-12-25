@@ -17,9 +17,9 @@ const go = async (channel: string) => {
   await settle(8);
   return state;
 };
-/** "Quem pode entrar" is a dropdown: open it and pick. */
+/** "Quem vê" is a dropdown: open it and pick. */
 const access = async (dialog: HTMLElement, option: RegExp) => {
-  const trigger = within(dialog).getByRole("combobox", { name: "Quem pode entrar" });
+  const trigger = within(dialog).getByRole("combobox", { name: "Quem vê" });
   trigger.focus();
   await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
   await click(screen().getByRole("option", { name: option }));
@@ -76,7 +76,7 @@ describe("a channel for departments or roles (ADR 0125)", () => {
     await openChannelSettings();
     await settle(3);
     const dialog = screen().getByRole("dialog", { name: "#eng" });
-    // "Quem pode entrar" lives under Permissões (ADR 0134).
+    // "Quem vê" lives under Permissões (ADR 0134).
     await click(within(dialog).getByRole("button", { name: /^Permissões/ }));
     await settle(2);
     await access(dialog, /^Só alguns cargos/);
@@ -138,13 +138,13 @@ describe("a group conversation in a personal workspace (ADR 0159)", () => {
 
   test("alone, who can join stays open to everyone here, out of sight; the same channel is created", async () => {
     const dialog = await openDialog(true);
-    expect(within(dialog).queryByRole("combobox", { name: "Quem pode entrar" })).toBeNull();
+    expect(within(dialog).queryByRole("combobox", { name: "Quem vê" })).toBeNull();
     expect(dialog.textContent).toContain("Quem participa");
   });
 
   test("with family, plain words and no roles to pick: Admin already sees every group conversation", async () => {
     const dialog = await openDialog(false);
-    const trigger = within(dialog).getByRole("combobox", { name: "Quem pode entrar" });
+    const trigger = within(dialog).getByRole("combobox", { name: "Quem vê" });
     trigger.focus();
     await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
     const options = screen()

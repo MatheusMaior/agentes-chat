@@ -62,6 +62,7 @@
     "./emoji-data": "./src/emoji-data.ts",
     "./file-name": "./src/file-name.ts",
     "./format": "./src/format.ts",
+    "./handle-end": "./src/handle-end.ts",
     "./markdown": "./src/markdown.ts",
     "./media-grid": "./src/media-grid.ts",
     "./meeting-link": "./src/meeting-link.ts",

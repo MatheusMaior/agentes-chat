@@ -56,7 +56,7 @@ import {
   planOfAccount,
   planOfKind,
 } from "@agenteschat/client/lib/no-ai";
-import { planWord, roomWord } from "@agenteschat/client/lib/plan-usage";
+import { planWord } from "@agenteschat/client/lib/plan-usage";
 import { brainPlan } from "@agenteschat/client/lib/plans";
 import { AUTO, isAuto, keyLine, keyName, keyThinks } from "@agenteschat/client/lib/providers";
 import { isRightHand, keyResult, type SavedKey, sceneTeam } from "@agenteschat/client/lib/right-hand";
@@ -477,7 +477,7 @@ export function existingRows(
     }
     const a = row.choice.login;
     const state = a.usage ? planState(a.usage, Date.now(), a.mine) : null;
-    const word = a.mine ? planWord(t, locale, state) : roomWord(t, locale, state);
+    const word = a.mine || state?.state !== "ok" ? planWord(t, locale, state) : t("connectAi.have.plenty");
     return {
       key: a.id,
       row,

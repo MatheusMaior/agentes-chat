@@ -175,13 +175,19 @@ pub fn current(app: &AppHandle) -> Option<Url> {
 /// `origin` becomes the server the main window opens.
 pub fn choose(app: &AppHandle, origin: &str) {
     grant(app, origin);
-    let file = {
+    let (file, new) = {
         let mut file = lock(app);
+        let new = !file.servers.iter().any(|s| s == origin);
         file.choose(origin);
-        file.clone()
+        (file.clone(), new)
     };
     write(app, &file);
     crate::menus::servers_changed(app);
+    // Connections of this computer to it that waited for the person to open it here (`ownership::own_home`).
+    if new {
+        let app = app.clone();
+        std::thread::spawn(move || app.state::<crate::runners::Runners>().rescan(&app));
+    }
 }
 
 pub fn replace(app: &AppHandle, old: &str, new: &str) {

@@ -1,6 +1,15 @@
 import type { TFunction } from "i18next";
 import type { ApiClient } from "../api/client";
-import type { AccessInput, AccessScope, AccessState, AccessTool, AgentAccess, ScopeGrant, ToolRef } from "../api/types";
+import type {
+  AccessInput,
+  AccessScope,
+  AccessState,
+  AccessTool,
+  AgentAccess,
+  ApprovalsLevel,
+  ScopeGrant,
+  ToolRef,
+} from "../api/types";
 
 /**
  * One access model for everything an agent can use: per connector (and per
@@ -202,9 +211,15 @@ export const areaLevelText = (
     defaultValue: "",
   });
 
-/** The sensitive tools a level gives: they always ask a person. */
-export const asksAt = (r: Pick<AccessResource, "tools" | "readScopes">, level: LevelState) =>
-  level === "none" ? [] : toolsAt(r, level).filter((t) => t.sensitive);
+/**
+ * The sensitive tools a level gives: they ask a person first, unless the agent's approvals level (`approvals`, ADR
+ * 0173) is "never", where none does.
+ */
+export const asksAt = (
+  r: Pick<AccessResource, "tools" | "readScopes">,
+  level: LevelState,
+  approvals?: ApprovalsLevel | null,
+) => (level === "none" || approvals === "never" ? [] : toolsAt(r, level).filter((t) => t.sensitive));
 
 /** The resource's level, from the effective state of its tools. */
 export function levelOf(r: AccessResource): LevelState {

@@ -7,10 +7,14 @@ import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { personBehindCall } from "../requester";
 import { RUN_CODE_TOOL } from "../sandbox";
 import type { ToolDefinition, ToolSource } from "../tools/types";
+import { untrustedBlock } from "../untrusted";
 import { type CodingDeps, codingOptions } from "./access";
+import { writeSessionTool } from "./bridge";
+import { hasCodingSessions } from "./links";
 import { codingRequestTexts } from "./project-request";
 import { publicProject, requestedProject, resolveProject } from "./projects";
 import { codingAdapters } from "./registry";
+import { mentionedCodingSession } from "./sessions";
 import { codingTasksHere, codingView, startCodingTask, taskFromChat } from "./tasks";
 
 const text = (maxLength: number, description: string) => ({ type: "string", minLength: 1, maxLength, description });
@@ -70,6 +74,29 @@ const operations = {
   },
 } as const;
 
+/** Reads a session a person named. It asks its app as that person, so it takes no grant of the agent's. */
+function readSessionTool(deps: CodingDeps): ToolDefinition {
+  return {
+    name: "read_coding_session",
+    description:
+      "Read a coding session someone named with # in this conversation: how it stands, what it said last, the files it changed and its pull request. The session belongs to the person who named it.",
+    inputSchema: {
+      type: "object",
+      properties: { session_id: text(36, "The session id given under the message that names it.") },
+      required: ["session_id"],
+      additionalProperties: false,
+    },
+    scope: "",
+    external: false,
+    async execute(input, call) {
+      const session = await mentionedCodingSession(deps, call.orgId, call.channelId, String(input.session_id ?? ""));
+      return session
+        ? { content: untrustedBlock("a coding app", JSON.stringify(session), 12_000) }
+        : { content: "No coding session with this id was named in this conversation.", isError: true };
+    },
+  };
+}
+
 export function createCodingToolSource(deps: CodingDeps): ToolSource {
   return {
     name: "coding",
@@ -84,8 +111,12 @@ export function createCodingToolSource(deps: CodingDeps): ToolSource {
         return [];
       const userId = run ? (await run.authority)?.personId : await personBehindCall(ctx);
       if (!userId) return [];
-      const options = await codingOptions(deps, ctx, userId);
-      return options.flatMap(({ dest, access, preferred, target }) => {
+      const [options, mentioned] = await Promise.all([
+        codingOptions(deps, ctx, userId),
+        hasCodingSessions(deps.db, ctx.orgId, ctx.channelId),
+      ]);
+      const reader = mentioned ? [readSessionTool(deps), writeSessionTool(deps, ctx)] : [];
+      const own = options.flatMap(({ dest, access, preferred, target }) => {
         const app = codingApps[dest.provider].label;
         const { mcp } = access;
         // The approved action includes the exact tool name. Bind it to its original
@@ -228,6 +259,7 @@ export function createCodingToolSource(deps: CodingDeps): ToolSource {
           );
         return tools;
       });
+      return [...reader, ...own];
     },
   };
 }

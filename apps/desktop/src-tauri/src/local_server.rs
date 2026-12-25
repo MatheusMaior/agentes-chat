@@ -126,6 +126,15 @@ impl Folder {
     fn lock(&self) -> PathBuf {
         self.0.join("server.lock")
     }
+    /// The web page of the copy of the server that ran last.
+    fn page(&self) -> Option<PathBuf> {
+        current_version(self).map(|v| self.copy(&v).join("web").join("index.html"))
+    }
+    /// The web pages of the copies of the server there, the one that ran last included.
+    fn pages(&self) -> Vec<PathBuf> {
+        let Ok(copies) = fs::read_dir(self.apps()) else { return Vec::new() };
+        copies.flatten().map(|copy| copy.path().join("web").join("index.html")).collect()
+    }
     /// The server's entry in a version's copy (`scripts/native-package.ts`).
     pub fn entry(&self, version: &str) -> PathBuf {
         self.copy(version).join("server").join("native.js")
@@ -232,7 +241,7 @@ fn write_env(folder: &Folder, entries: &[(&str, String)]) -> io::Result<()> {
     write_private(&folder.env(), next.as_bytes(), true)
 }
 
-const ENV_HEADER: &str = "# agentes.chat on this computer, run by the agentes.chat app. Help:\n\
+pub(crate) const ENV_HEADER: &str = "# agentes.chat on this computer, run by the agentes.chat app. Help:\n\
 # https://agentes.chat/docs/run-on-your-computer. AGENTES_SECRET encrypts the keys stored in the database: it\n\
 # travels with the folder in a backup, and changing it makes them unreadable.\n";
 
@@ -374,6 +383,14 @@ fn telemetry_on(value: Option<&str>) -> bool {
 /// The first port of the range nothing listens on.
 pub fn free_port() -> Option<u16> {
     PORTS.into_iter().find(|p| port_free(*p))
+}
+
+/// The port a new folder takes, or a server whose port is taken moves to: a free one that no connection left on this
+/// computer names. Another app's server that ran there would otherwise share its address with this one: its agents'
+/// connections, and what its pages kept in the window.
+fn new_port(app: &AppHandle) -> Option<u16> {
+    let left = crate::runners::host_ports(app);
+    PORTS.into_iter().find(|p| !left.contains(p) && port_free(*p)).or_else(free_port)
 }
 
 /// Free as the server judges it (it exits 5 when something answers on 127.0.0.1 there), and bindable. A bind alone
@@ -947,8 +964,9 @@ pub enum Phase {
     Restarting,
     /// Starts keep failing.
     Failing,
-    /// Its folder's database was migrated by another app or build (`exit::MISMATCH`): nothing in it was changed, and
-    /// the person chooses a new folder (`local_server_new_folder`) or quits.
+    /// Its folder is another app's (`others`), or its database was migrated by another app or build
+    /// (`exit::MISMATCH`): nothing in it was changed, and the person chooses a new folder (`local_server_new_folder`),
+    /// to use what is there where this build can read it (`local_server_keep_folder`), or to quit.
     Foreign,
 }
 
@@ -1078,6 +1096,8 @@ pub struct LocalServer {
     cancel: AtomicBool,
     /// The person stopped waiting for HTTPS to be allowed in their tailnet.
     reach_stop: AtomicBool,
+    /// The person chose to use the data another app left in the folder: this app's from its next start.
+    keep: AtomicBool,
     /// "Erase and start over" runs: nothing starts the server on the folder it is moving.
     erasing: AtomicBool,
     /// The data folder when it isn't `~/.agentes` (`HereFile::dir`), behind a lock of its own: `folder` is read while
@@ -1115,6 +1135,28 @@ pub fn folder(app: &AppHandle) -> Option<Folder> {
 /// app built on agentes.chat doesn't share the way it may share `~/.agentes`.
 fn new_folder(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|d| d.join("server"))
+}
+
+/// Whether the folder holds another app's data, which nothing here opens until the person says to use it.
+fn others(app: &AppHandle, folder: &Folder) -> bool {
+    let id = &app.config().identifier;
+    !app.state::<LocalServer>().keep.load(SeqCst)
+        && folder.db().is_dir()
+        && crate::ownership::others_server(&folder.0, &folder.env(), folder.page().as_deref(), &folder.pages(), id)
+}
+
+/// The app's version of the server in the folder, which is this app's from here on. Data another app left, and the
+/// person chose to use, never runs with that app's copy of the server, not even one of the same version.
+fn take_folder(app: &AppHandle, folder: &Folder, bundle: &Path, version: &str) -> io::Result<Copied> {
+    let keep = &app.state::<LocalServer>().keep;
+    if keep.load(SeqCst) && folder.copy(version).exists() {
+        not_held(folder)?;
+        fs::remove_dir_all(folder.copy(version))?;
+    }
+    let copied = install_version(folder, bundle, version)?;
+    crate::ownership::stamp(&folder.0, &app.config().identifier)?;
+    keep.store(false, SeqCst);
+    Ok(copied)
 }
 
 /// The app's copy of the server's files (its resources); None in a build without them.
@@ -1290,6 +1332,8 @@ pub struct Status {
     run: bool,
     owner: bool,
     phase: Phase,
+    /// `Phase::Foreign` over data another app left that this build may read: the person can choose to use it.
+    keepable: bool,
     /// Its loopback address (a terminal install's too, from its `server.json`).
     url: Option<String>,
     /// The address the window on this computer opens: the app's own server's loopback one (ADR 0265 §5).
@@ -1469,13 +1513,14 @@ pub fn status(app: &AppHandle, welcome: bool) -> Status {
         run,
         owner: here.owner,
         phase,
+        keepable: phase == Phase::Foreign && folder.as_ref().is_some_and(|f| others(app, f)),
         url: port.map(loopback_url).or_else(|| ready.as_ref().and_then(|r| r["url"].as_str().map(str::to_string))),
         local_url: port.filter(|_| run).map(loopback_url),
         reach,
         public_url: public.filter(|_| reach),
         way,
         // Before any setup (no `.env` yet), the port a setup would take now, for the tunnel to point at.
-        port: port.or_else(|| (installed == Installed::None).then(free_port).flatten()),
+        port: port.or_else(|| (installed == Installed::None).then(|| new_port(app)).flatten()),
         reach_health: health,
         usage: telemetry_on(env_get(&env, "TELEMETRY").as_deref()),
         installed_version,
@@ -1534,6 +1579,13 @@ fn failed(app: &AppHandle) {
     crate::cover::over_server_here(app);
 }
 
+/// Its folder isn't this app's to open: it doesn't start, and the cover offers what to do.
+fn foreign(app: &AppHandle) {
+    set_phase(app, Phase::Foreign);
+    notify(app, "hereFailing", "hereFailingBody", None);
+    crate::cover::over_server_here(app);
+}
+
 fn note(app: &AppHandle, line: String) {
     let mut inner = state(app);
     if inner.lines.len() >= STDERR_LINES {
@@ -1572,11 +1624,17 @@ pub fn start(app: &AppHandle) {
 
 fn start_now(app: &AppHandle) -> Result<(), String> {
     let folder = folder(app).ok_or("no home folder")?;
+    if others(app, &folder) {
+        note(app, format!("{} holds another app's data", folder.0.display()));
+        foreign(app);
+        return Ok(());
+    }
+    let kept = app.state::<LocalServer>().keep.load(SeqCst);
     let version = app.package_info().version.to_string();
     let current = current_version(&folder);
     // This version's server didn't start before, and it went back: it stays back until the next version.
     let skipped = state(app).here.skip.as_deref() == Some(version.as_str());
-    if let Some(back) = current.clone().filter(|c| skipped && *c != version && folder.entry(c).is_file()) {
+    if let Some(back) = current.clone().filter(|c| skipped && !kept && *c != version && folder.entry(c).is_file()) {
         state(app).back_to = Some(back);
         set_phase(app, Phase::Starting);
         stop_leftover(app, &folder);
@@ -1588,9 +1646,14 @@ fn start_now(app: &AppHandle) -> Result<(), String> {
     // Before the database is copied aside: never while a server runs on it.
     stop_leftover(app, &folder);
     let bundle = bundle(app).ok_or("this build doesn't carry the server")?;
-    let copied = install_version(&folder, &bundle, &version).map_err(|e| e.to_string())?;
+    let copied = take_folder(app, &folder, &bundle, &version).map_err(|e| e.to_string())?;
     let saved = state(app).here.updating_from.clone();
-    let from = update_from_after(&copied, saved.as_deref(), &version, |v| folder.entry(v).is_file());
+    // Never back to another app's copy of the server: its database was copied aside all the same.
+    let from = if kept {
+        None
+    } else {
+        update_from_after(&copied, saved.as_deref(), &version, |v| folder.entry(v).is_file())
+    };
     set_update_from(app, from.clone());
     spawn(app, if from.is_some() { Phase::Updating } else { Phase::Starting })
 }
@@ -1796,11 +1859,7 @@ fn watch(app: &AppHandle, mut child: Child, generation: u64, port: u16, folder: 
         Next::GiveUp => {
             failed(app);
         }
-        Next::Foreign => {
-            set_phase(app, Phase::Foreign);
-            notify(app, "hereFailing", "hereFailingBody", None);
-            crate::cover::over_server_here(app);
-        }
+        Next::Foreign => foreign(app),
     }
 }
 
@@ -1831,7 +1890,7 @@ fn upgrade(app: &AppHandle, from: Option<&str>) -> Result<(), String> {
 
 /// Its port `old` is taken by something else: the next free one, and the address with it.
 fn move_port(app: &AppHandle, folder: &Folder, old: u16) -> Result<u16, String> {
-    let port = free_port().ok_or("no free port between 4310 and 4329")?;
+    let port = new_port(app).ok_or("no free port between 4310 and 4329")?;
     let reach = reached(app);
     let mut entries = vec![("PORT", port.to_string())];
     if !reach {
@@ -2067,6 +2126,9 @@ fn fresh_start(app: &AppHandle) {
 }
 
 fn restart(app: &AppHandle) -> Result<(), String> {
+    if folder(app).is_some_and(|f| others(app, &f)) {
+        return Err("another app's data".into());
+    }
     stop(app, false);
     fresh_start(app);
     spawn(app, Phase::Starting)?;
@@ -2340,6 +2402,12 @@ fn install(app: &AppHandle, choice: &Choice) -> Result<(), String> {
     let version = app.package_info().version.to_string();
     let bundle = bundle(app).ok_or_else(|| fail("database", "this build doesn't carry the server".into()))?;
     let bun = runner_binary().ok_or_else(|| fail("database", "the app's runner binary isn't there".into()))?;
+    // Data another app left here (uninstalling it doesn't take the folder) may well open in this build: signing the
+    // person in there would show them that app's workspaces as if they were this one's.
+    if others(app, &folder) {
+        let failed = fail("database", format!("{} holds another app's data", folder.0.display()));
+        return Err(if failed == "cancelled" { failed } else { "otherApp".into() });
+    }
     // A setup that never finished (a crash, a power cut) left its database: it goes first.
     discard_unowned(&folder);
     // A database another app (one built on agentes.chat) or another build migrated in this folder is never written
@@ -2363,8 +2431,8 @@ fn install(app: &AppHandle, choice: &Choice) -> Result<(), String> {
             }
         }
     }
-    let first = prepare(&folder, choice.usage, free_port)
-        .and_then(|_| install_version(&folder, &bundle, &version))
+    let first = prepare(&folder, choice.usage, || new_port(app))
+        .and_then(|_| take_folder(app, &folder, &bundle, &version))
         .map_err(|e| fail("database", format!("setting up {}: {e}", folder.0.display())))?;
     if first == Copied::First || !folder.db().is_dir() {
         if !folder.db().is_dir() {
@@ -2793,7 +2861,7 @@ pub fn nightly(app: &AppHandle) {
         std::thread::sleep(Duration::from_secs(60));
         let wanted = {
             let inner = state(&app);
-            inner.here.nightly.unwrap_or(true) && inner.setting_up.is_none()
+            inner.here.nightly.unwrap_or(true) && inner.setting_up.is_none() && inner.phase != Some(Phase::Foreign)
         };
         if !wanted || !runs(&app) {
             continue;
@@ -2824,6 +2892,9 @@ pub fn nightly(app: &AppHandle) {
 /// backup that doesn't start puts the folder back as it was. Its address and port stay this computer's.
 fn restore(app: &AppHandle, file: &str) -> Result<(), String> {
     let folder = folder(app).ok_or("no folder")?;
+    if others(app, &folder) {
+        return Err("another app's data".into());
+    }
     let file = PathBuf::from(file);
     if !backup_files(&folder.backups()).iter().any(|(_, p)| *p == file) {
         return Err("not one of its backups".into());
@@ -3023,6 +3094,21 @@ fn addresses(app: &AppHandle) -> Vec<String> {
     all
 }
 
+/// The addresses of a folder the app no longer runs leave the list: nothing answers there, so a setup left halfway
+/// would open the window on a refused page at the next start instead of on the first run. A window that was on one of
+/// them loads the server open now, under whatever screen of the app's is over it.
+fn leave_addresses(app: &AppHandle, addresses: &[String]) {
+    let before = crate::servers::current(app);
+    for origin in addresses {
+        crate::servers::remove(app, origin);
+    }
+    crate::workspaces::trigger(app);
+    let now = crate::servers::current(app);
+    if let (true, Some(url), Some(page)) = (now != before, now, app.get_webview(crate::main_window::LABEL)) {
+        let _ = page.navigate(url);
+    }
+}
+
 /// The server here's addresses leave the list, and the main window goes to the server open now, or hides when none is
 /// left.
 fn leave_list(app: &AppHandle, addresses: &[String]) {
@@ -3185,7 +3271,8 @@ fn set_up(app: &AppHandle, choice: &Choice) -> Result<(), String> {
     state(app).setting_up = Some(Instant::now());
     let result = install(app, choice);
     if result.is_err() {
-        let pending = folder.pending().is_file();
+        // Another app's unfinished setup isn't this one's to undo.
+        let pending = folder.pending().is_file() && !others(app, &folder);
         if pending {
             // Its owner lived in that database.
             state(app).here.owner = false;
@@ -3333,8 +3420,11 @@ pub async fn local_server_new_folder(app: AppHandle, webview: tauri::Webview) ->
             return Err("setting up".to_string());
         }
         let dir = new_folder(&app).ok_or("no app data folder")?;
+        // Read while its folder is still the server here's: they live in its `.env`.
+        let left = addresses(&app);
         // Nothing of the other folder's server runs here any more: no start, no Tailscale share, no homes.
         stop_by_hand(&app, true);
+        server.keep.store(false, SeqCst);
         *server.dir.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir.clone());
         let here = {
             let mut inner = state(&app);
@@ -3348,8 +3438,31 @@ pub async fn local_server_new_folder(app: AppHandle, webview: tauri::Webview) ->
         };
         save_here(&app, &here);
         note(&app, format!("a new data folder: {}", dir.display()));
+        leave_addresses(&app, &left);
         emit_status(&app);
         Ok(dir.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// "Use this data" after another app's was found in the folder (`others`): the folder is this app's from here on. The
+/// server starts on it now when the app runs it here; in a setup, the person's next try goes on with it.
+#[tauri::command]
+pub async fn local_server_keep_folder(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
+    app_window(&webview, ANY)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if setting_up(&app) || erasing(&app) {
+            return Err("busy".to_string());
+        }
+        if !folder(&app).is_some_and(|f| others(&app, &f)) {
+            return Err("not another app's data".into());
+        }
+        app.state::<LocalServer>().keep.store(true, SeqCst);
+        if runs(&app) {
+            start(&app);
+        }
+        Ok(())
     })
     .await
     .map_err(|e| e.to_string())?

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
+import { splitRow } from "@agenteschat/ui/markdown";
 import type { PdfImage } from "./office/pdf-images";
 import { parseTrueType, type TrueTypeFont } from "./ttf";
 
@@ -229,13 +230,6 @@ export type MarkdownBlock =
   | { type: "table"; rows: string[][] }
   | { type: "rule" };
 
-const cells = (line: string) =>
-  line
-    .trim()
-    .replace(/^\||\|$/g, "")
-    .split("|")
-    .map((c) => c.trim());
-
 /** Block-level Markdown, enough for reports and plans. */
 export function parseMarkdown(markdown: string): MarkdownBlock[] {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
@@ -267,9 +261,9 @@ export function parseMarkdown(markdown: string): MarkdownBlock[] {
       continue;
     }
     if (line.trim().startsWith("|") && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] ?? "")) {
-      const rows = [cells(line)];
+      const rows = [splitRow(line)];
       i += 2;
-      while (i < lines.length && (lines[i] ?? "").trim().startsWith("|")) rows.push(cells(lines[i++] ?? ""));
+      while (i < lines.length && (lines[i] ?? "").trim().startsWith("|")) rows.push(splitRow(lines[i++] ?? ""));
       blocks.push({ type: "table", rows });
       continue;
     }

@@ -112,14 +112,16 @@ export const featureKeysEn = {
     search: "Search",
     withCount: "{{label}}, {{count}}",
   },
-  /** The iPhone's bottom toolbar (iOS 26 on): the button whose menu opens the places, each in a sheet. */
-  dock: {
-    goTo: "Go to",
-    /**
-     * The button's name for VoiceOver with what waits on you ("Go to, 3 waiting for you"): `label` is goTo, `waiting`
-     * the count in words (mission.waitingYou). The separator is the language's own, as in tabs.withCount.
-     */
-    goToWaiting: "{{label}}, {{waiting}}",
+  /** The menu under Conversas: the workspaces, the places of the one open and you. */
+  menu: {
+    /** Read aloud with what opens it: the workspace's name over the list. */
+    title: "Menu",
+    close: "Close menu",
+    /** The row that unfolds the rest of the places. */
+    more: "More",
+    /** Under the workspaces, when there are more than it lists. */
+    allWorkspaces: "See all",
+    unreadElsewhere: "Unread in other workspaces",
   },
   home: {
     greeting: {
@@ -221,6 +223,8 @@ export const featureKeysEn = {
     },
     /** Conversas' strip of the person's Favoritos (the web sidebar's, ADR 0260), under Início's widgets. */
     favorites: "Favorites",
+    /** The home's widgets before there is one: the row that adds it. */
+    firstWidget: "Add your first widget",
     /** Conversas' one list: every chat by its latest activity, with no grouping. */
     recent: "Recent",
     /**
@@ -239,6 +243,8 @@ export const featureKeysEn = {
     seeAll: "See all chats",
     /** On a large screen (the iPhone Duo open), where the open chat stands beside the list while there is none yet. */
     splitEmpty: "Your chats open here.",
+    /** A row whose field still holds words I typed and didn't send, before them. */
+    draft: "Draft:",
     wait: {
       verb: {
         approval: "needs your ok",
@@ -281,8 +287,28 @@ export const featureKeysEn = {
     channelPlaceholderPersonal: "Name, e.g. travel",
     createChannelPersonal: "Create group conversation",
     waitIn: "in {{where}}",
-    /** A conversation's row swiped left: the pane beside Pin, short so the word fits the pane. */
-    swipe: { mute: "Mute", unmute: "Unmute" },
+    /** A conversation's row swiped left: what each round key under it does, in a word that fits below it. */
+    swipe: {
+      mute: "Mute",
+      unmute: "Unmute",
+      /** One word both ways: the star, or the star crossed out, says which. */
+      favorite: "Favorite",
+      read: "Read",
+      unread: "Unread",
+      /** An archived agent back to work, a done notice back in the inbox: the key's one short word (10 letters). */
+      restore: "Restore",
+    },
+    /** Read aloud after the name of a channel you muted (the crossed speaker beside it). */
+    mutedMark: "muted",
+    /** Over the list: which of the chats show, and what it says when none is left. */
+    filter: {
+      label: "Which chats to show",
+      all: "All",
+      unread: "Unread",
+      waiting: "Waiting",
+      noUnread: "You're all caught up",
+      noWaiting: "Nothing is waiting on you",
+    },
     first: {
       title: "Start with your first agent",
       subtitle: "Give it a name and say what it does. It shows up here, as a chat.",
@@ -414,9 +440,6 @@ export const featureKeysEn = {
     headerAgent: "{{who}}. Open the profile",
     headerChannel: "{{who}}. Options",
     headerMembers: "{{who}}. See who is here",
-    inPortrait: "In the picture",
-    otherParticipants: "Other participants ({{count}})",
-    seeParticipants: "See all participants ({{count}})",
     switchHint: "Hold to switch conversations",
     switchTitle: "Switch conversation",
     switchSearch: "Search conversations",
@@ -1107,6 +1130,8 @@ export const featureKeysEn = {
       computer_back_other: "A computer is back",
       app_created_one: "An AI app created things for you",
       app_created_other: "An AI app created things for you",
+      /** A notification this version of the app has no words for, with nobody behind it. */
+      unknown: "Update the app to see this notification",
     },
     markRead: "Mark as read",
     markUnread: "Mark as unread",
@@ -1173,6 +1198,7 @@ export const featureKeysEn = {
     placeholder: "Search settings",
     workspace: "Workspace settings",
     words: {
+      email: "address, domain, inbox, mail",
       status: "away, busy, presence, online",
       account: "name, photo, email, time zone, password, handle",
       deleteAccount: "delete, remove, close account",
@@ -1217,6 +1243,8 @@ export const featureKeysEn = {
     top: "At the top",
     field: "{{name}}'s field",
     fieldHint: "To talk to {{name}} under the title",
+    /** Under Favorites, whose switch says where they stand: on their strip, or (off) leading the list. */
+    favoritesHint: "On a strip of faces, not at the top of the list",
     parts: "What shows",
     reset: "Back to default",
     /** What VoiceOver says a row's handle does. */
@@ -1485,6 +1513,8 @@ export const featureKeysEn = {
       todo: "To do",
       doneToday: "Done today",
     },
+    /** A section over the list and the board: tasks with unread messages that neither shows below. */
+    unreadElsewhere: "Unread, not shown below",
     filters: "Filter tasks",
     section: {
       todo: "To do",
@@ -1821,6 +1851,20 @@ export const featureKeysEn = {
       approval: "waiting for you",
       question: "waits for your answer",
       mission: "waits for your review",
+    },
+    /**
+     * The start of a row's line when something there waits on you, before the thing itself: "Needs your OK: merge PR
+     * #131". In an agent's own chat its name is the row's; in a channel or a thread the line says who asks.
+     */
+    waitLead: {
+      approval: "Needs your OK:",
+      question: "Asks:",
+      mission: "Needs your review:",
+    },
+    waitLeadBy: {
+      approval: "{{name}} needs your OK:",
+      question: "{{name}} asks:",
+      mission: "{{name}} needs your review:",
     },
     doingLabel: "working: {{what}}",
     first: {
@@ -2212,9 +2256,9 @@ export const featureKeysEn = {
       header: "Asking to join",
       title: "{{name}} wants to join {{org}}",
       allow: "Let it join",
-      deny: "Deny",
+      deny: "Refuse",
       joined: "{{name}} joined",
-      denied: "{{name}} was denied",
+      denied: "{{name}} was refused",
     },
     connect: {
       title: "Connect a device",
@@ -2404,7 +2448,6 @@ export const featureKeysEn = {
     connected: "Connected",
     /** A category's shelf: its whole list, on a screen of its own. */
     seeAll: "See all",
-    soon: "Soon",
     adminsOnly: "Only an admin of {{org}} connects apps. Ask one of them.",
     /** In a personal workspace (ADR 0159): its owner and whoever helps run it, never "an admin of Personal". */
     adminsOnlyPersonal: "Only whoever runs this workspace connects apps. Ask them.",

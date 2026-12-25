@@ -241,7 +241,7 @@ export function secretRoutes(deps: AppDeps) {
       security,
       summary: "What you already keep in the Vault that answers a request, to share in one press",
       description:
-        "Logins for its site or keys with its name that you manage and the agent that asked can't use yet. Empty once it is closed, and for a file or a code. Never a value.",
+        "Logins for its site or keys with its name that you manage and the agent that asked can't use yet, then keys whose name differs only by a generic ending (API, KEY, TOKEN, SECRET, ACCESS). Empty once it is closed, and for a file or a code. Never a value.",
       request: { params: RequestParams },
       responses: { 200: json(z.object({ items: z.array(SavedItem) })), ...errors },
     }),

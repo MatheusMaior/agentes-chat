@@ -95,7 +95,10 @@ export const LIST_WIDTH = { min: 220, max: 460, start: 296 } as const;
 export const TALK_WIDTH = { min: 360, max: 1100, start: 620 } as const;
 
 /** A phone's narrow window: every section starts folded there, for the page only (a live screen costs data). */
-const NARROW_WINDOW = "(max-width: 640px)";
+export const NARROW_WINDOW = "(max-width: 640px)";
+
+/** Where the window has no room for the overview beside the conversation (code.css): it is a tab of the session's. */
+export const STACKED = "(max-width: 960px)";
 
 // ── The arrangement ─────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -588,6 +591,9 @@ export function useSessionPanel(layout: CodeLayout): SessionPanel {
     show: () => ref.current.reveal("screen:computer"),
     showPhone: (phoneId) => ref.current.reveal(phoneSectionKey(phoneId)),
     openMedia: (media) => ref.current.tabs.openMedia(media),
+    front: () => {
+      if (matchesNow(STACKED)) ref.current.tabs.show(OVERVIEW_TAB);
+    },
   }));
   return panel;
 }
@@ -596,6 +602,8 @@ export function useSessionPanel(layout: CodeLayout): SessionPanel {
 
 /** The main conversation's tab. No file is named so: a path never starts with a colon. */
 export const TALK_TAB = ":talk";
+/** The overview's, where the window has no room for it beside the conversation (`STACKED`). */
+export const OVERVIEW_TAB = ":overview";
 
 const TERMINAL_PREFIX = ":term:";
 const CAPTURE_PREFIX = ":capture:";

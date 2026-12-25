@@ -14,6 +14,8 @@
   min-height: 44px;
 }
 .newag__marks > .imp-mark {
+  width: 28px;
+  height: 28px;
   margin: 0;
   box-shadow:
     inset 0 0 0 1px var(--line),
@@ -58,6 +60,19 @@
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
+}
+/* The name beside its face, as it was picked: the row centres on the face. */
+.newag__rv:has(.newag__rv-who) {
+  align-items: center;
+}
+.newag__rv-who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.newag__rv-who > :last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 /* A narrow review (a phone, or the flow beside the app's sidebar and its own preview on a laptop): the name of what is
    reviewed and its Editar (or switch) on one line, the value under them at the row's whole width, never a column

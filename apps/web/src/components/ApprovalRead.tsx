@@ -49,10 +49,13 @@ export function ApprovalRead({
   approval: row,
   agent,
   members,
+  more = true,
 }: {
   approval: Approval;
   agent: Agent | undefined;
   members: Map<string, Member>;
+  /** Off where the page holds its ⋯ (the inbox's open item). */
+  more?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
@@ -161,7 +164,7 @@ export function ApprovalRead({
                   <Button size="sm" onClick={() => setRefusing(true)}>
                     {t("approval.refuse")}
                   </Button>
-                  <ApprovalMore approval={approval} agent={agent} />
+                  {more && <ApprovalMore approval={approval} agent={agent} />}
                 </div>
               )}
             </Locked>

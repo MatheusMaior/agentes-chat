@@ -9,6 +9,7 @@ import {
   type RoleId,
 } from "@agenteschat/client/lib/new-agent";
 import type { TFunction } from "i18next";
+import { routesUp, type StackNow } from "../links/landing";
 
 /**
  * "Criar agente" on the phone, the pure part: the web's three steps (ADR 0164, addendum of 2026-12-13) on pushed
@@ -127,10 +128,9 @@ const FLOW_FIRST = "new-agent/index";
  * to its first screen (or the first screen that isn't the flow's, for an import opened on its own). A flow under it
  * stays.
  */
-export function flowDepth(routeNames: readonly string[]): number {
+export function flowDepth(stack: StackNow<{ name: string }> | undefined): number {
   let depth = 0;
-  for (let i = routeNames.length - 1; i >= 0; i--) {
-    const name = routeNames[i] ?? "";
+  for (const { name } of [...routesUp(stack)].reverse()) {
     if (!name.startsWith(FLOW_ROUTE)) break;
     depth++;
     if (name === FLOW_FIRST) break;

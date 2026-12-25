@@ -13,6 +13,7 @@ import {
   deviceRows,
   phoneLine,
   rowLine,
+  shownStatus,
 } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -58,7 +59,7 @@ export const openThisPhone = (machineId?: string) =>
 /**
  * Configurações › Dispositivos, as the web's: computers with the phones plugged into them nested under each (status
  * chip and words), the workspace's own computer first; the computers asking to join on top for whoever made their
- * link, with Let it join / Deny; Connect a device and this phone's own guide; which computer each agent uses.
+ * link, with Let it join / Refuse; Connect a device and this phone's own guide; which computer each agent uses.
  */
 export function DevicesScreen() {
   const { t, i18n } = useTranslation();
@@ -239,7 +240,7 @@ function DeviceList({ data, pairs }: { data: DevicesList | undefined; pairs: boo
                 label={name(d)}
                 labelLines={2}
                 sub={rowLine(computerKindText(t, d), access(d))}
-                below={<StatusLine status={d.status} />}
+                below={<StatusLine status={shownStatus(d)} />}
                 chevron
                 {...(childAfter(part, i) ? { tree: "host" as const } : {})}
                 onPress={() => openComputer(d.id)}

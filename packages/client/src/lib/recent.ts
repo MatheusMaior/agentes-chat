@@ -2,26 +2,32 @@ import type { Channel, DirectMessage } from "../api/types";
 import { hiddenDm } from "./audience";
 
 /**
- * The conversations to load as soon as the app opens: unread ones first, then
- * the latest activity (channels I'm in and DMs), at most `count` channel ids.
+ * A conversation and the newest message its row in the lists names; null when its page never holds that one, a reply
+ * inside a thread.
+ */
+export interface RecentRow {
+  id: string;
+  lastId: string | null;
+}
+
+/**
+ * The conversations most likely to be opened next: unread ones first, then the latest activity (channels I'm in and
+ * DMs), at most `count`.
  */
 export function recentConversations(
   channels: readonly Channel[],
   dms: readonly DirectMessage[],
   count: number,
-): string[] {
-  const all = new Map<string, { at: string; unread: number }>();
-  for (const c of channels) {
+): RecentRow[] {
+  const all: { id: string; last: { id: string; threadId?: string; createdAt: string }; unread: number }[] = [];
+  for (const c of channels)
     if (c.isMember && c.lastMessage)
-      all.set(c.id, { at: c.lastMessage.createdAt, unread: c.muted ? 0 : (c.unreadCount ?? 0) });
-  }
-  for (const d of dms) {
-    if (d.lastMessage) all.set(d.channelId, { at: d.lastMessage.createdAt, unread: d.unread });
-  }
-  return [...all]
-    .sort(([, a], [, b]) => Number(b.unread > 0) - Number(a.unread > 0) || b.at.localeCompare(a.at))
+      all.push({ id: c.id, last: c.lastMessage, unread: c.muted ? 0 : (c.unreadCount ?? 0) });
+  for (const d of dms) if (d.lastMessage) all.push({ id: d.channelId, last: d.lastMessage, unread: d.unread });
+  return all
+    .sort((a, b) => Number(b.unread > 0) - Number(a.unread > 0) || b.last.createdAt.localeCompare(a.last.createdAt))
     .slice(0, count)
-    .map(([id]) => id);
+    .map(({ id, last }) => ({ id, lastId: last.threadId ? null : last.id }));
 }
 
 /** Where a DM sorts: its latest message, or when it began while it has none, so a new DM lands on top. */

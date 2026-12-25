@@ -274,17 +274,18 @@ class SelectableWordsView(context: Context, appContext: AppContext) : ExpoView(c
         "code" -> look.codeLine
         else -> look.line
       }
+      val markerIndent = paragraph.optDouble("markerIndent", 0.0)
       var indent = paragraph.optDouble("indent", 0.0)
       paragraph.optString("marker").takeIf { it.isNotEmpty() }?.let {
-        indent = max(indent, ceil(bodyPaint.measureText(it) / density + look.markerGap))
+        indent = max(indent, markerIndent + ceil(bodyPaint.measureText(it) / density + look.markerGap))
       }
       val gap = paragraph.optDouble("gap", 0.0)
       if (end <= start) continue
       out.setSpan(ParagraphLineSpan(px(line), px(gap)), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
       if (indent > 0) {
-        val first = if (paragraph.optBoolean("hang")) 0 else px(indent)
+        val first = if (paragraph.optBoolean("hang")) px(markerIndent) else px(indent)
         out.setSpan(LeadingMarginSpan.Standard(first, px(indent)), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        out.setSpan(TabStopSpan.Standard(px(indent)), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.setSpan(TabStopSpan.Standard(px(indent - markerIndent)), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
       }
     }
     return out

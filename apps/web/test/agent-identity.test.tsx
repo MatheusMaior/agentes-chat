@@ -63,7 +63,7 @@ describe("the agent's identity as a card", () => {
     expect(screen().getByRole("button", { name: /^Editar menções/ }).textContent).toBe("@adalovelace");
     expect(card().textContent).toContain("As menções passam a ser por @adalovelace. @ada continua funcionando.");
     expect(card().querySelector(".agp-id__was")?.textContent).toContain("Ada");
-    expect(saveBar()?.textContent).toContain("Nome e Menções");
+    expect(saveBar()?.textContent).toContain("2 alteraçõesIdentidade e jeito");
 
     // Leaving the field keeps what was typed; nothing typed keeps the name.
     await click(nameButton());
@@ -139,7 +139,7 @@ describe("the agent's identity as a card", () => {
     await act(async () => fireEvent.blur(roleField()));
     expect(roleButton().textContent).toBe("Suporte N2");
     expect(card().querySelector(".agp-id__was")?.textContent).toContain("Dev");
-    expect(saveBar()?.textContent).toContain("Função");
+    expect(saveBar()?.textContent).toContain("Identidade e jeito");
 
     await save();
     expect(updates(state)).toEqual([{ role: "Suporte N2" }]);

@@ -277,6 +277,62 @@ describe("offer_connect_app", () => {
   });
 });
 
+test("offer_connect_app: an app already connected and working posts no card and says the way out", async () => {
+  f = await setup();
+  const bia = await addMember(f.db, f.org.id, "member", "bia");
+  const connect = async (values: { connector: string; serverUrl: string; ownerUserId?: string }) => {
+    const [c] = await f.db
+      .insert(schema.connectorConnections)
+      .values({
+        orgId: f.org.id,
+        toolPrefix: values.connector.replace(":", "_"),
+        label: values.connector,
+        authType: "none",
+        ...values,
+      })
+      .returning();
+    if (!c) throw new Error("no connection");
+    return c;
+  };
+  const why = "Para ler as issues.";
+  await f.db.delete(schema.agentScopes).where(eq(schema.agentScopes.scope, "*"));
+  const linear = await connect({ connector: "linear", serverUrl: "https://linear.example.com/mcp" });
+  const ctx = await runFor(f, f.owner.id, "conecta o linear");
+  const off = await call(f, ctx, "offer_connect_app", { app: "Linear", why });
+  expect(off.isError).toBe(true);
+  expect(off.content).toContain(`Linear is already connected. It isn't on for you`);
+  expect(off.content).toContain(`request_permission (connector:${linear.id})`);
+  expect(off.content).toContain("Another account");
+  await f.db
+    .insert(schema.agentScopes)
+    .values({ orgId: f.org.id, agentId: f.agent.id, connectionId: linear.id, scope: "*" });
+  expect((await call(f, ctx, "offer_connect_app", { app: "Linear", why })).content).toContain("use its tools");
+
+  // A server by its address, the slash and case aside.
+  await connect({ connector: "custom:crm", serverUrl: "https://mcp.acme.example.com/mcp" });
+  const crm = await call(f, ctx, "offer_connect_app", { url: "https://mcp.acme.example.com/MCP/", why });
+  expect(crm.content).toContain("mcp.acme.example.com is already connected.");
+  expect(await cards(f)).toEqual([]);
+
+  // Someone's own connection is theirs alone: they hear it, anyone else gets the card.
+  await connect({ connector: "sentry", serverUrl: "https://sentry.example.com/mcp", ownerUserId: bia.id });
+  const hers = await runFor(f, bia.id, "conecta o sentry");
+  expect((await call(f, hers, "offer_connect_app", { app: "Sentry", why })).content).toContain(
+    "as the person's own. It isn't on for you: the person gives it to you",
+  );
+  const other = await call(f, ctx, "offer_connect_app", { app: "Sentry", why });
+  expect(other.isError).toBeUndefined();
+  expect(other.content).not.toContain("already");
+
+  // Its sign-in stopped working: the card signs it in again.
+  await f.db
+    .update(schema.connectorConnections)
+    .set({ status: "needs_reconnect" })
+    .where(eq(schema.connectorConnections.id, linear.id));
+  expect((await call(f, ctx, "offer_connect_app", { app: "Linear", why })).isError).toBeUndefined();
+  expect((await cards(f)).length).toBe(2);
+});
+
 test("offer_connect_app: a mailbox or a database says where it's connected; a service this server can't connect posts nothing", async () => {
   f = await setup();
   const server = { oauthApps: {} };
@@ -510,7 +566,7 @@ describe("create_channel", () => {
     const ctx = await runFor(f, f.owner.id, "cria canais");
     expect(await call(f, ctx, "create_channel", { name: "Lançamento Q4" })).toMatchObject({
       isError: true,
-      content: "Failed: channel name: lower-case letters, digits, - or _ (max 80)",
+      content: "Failed: channel name: lower-case letters (Latin ones without accents), digits, - or _ (max 80)",
     });
     expect(await call(f, ctx, "create_channel", { name: "general" })).toMatchObject({
       isError: true,

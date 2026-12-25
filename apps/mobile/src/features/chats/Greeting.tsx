@@ -1,21 +1,12 @@
-import { memo, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import {
-  AgentAvatar,
-  Button,
-  CARD_PAD,
-  GroupedHeader,
-  GroupedList,
-  GroupedRow,
-  SCREEN_X,
-  Sky,
-  Text,
-  WorkspaceSky,
-} from "@/ui";
+import { AgentAvatar, Button, CARD_PAD, GroupedHeader, GroupedList, GroupedRow, PAGE_X, Sky, Text } from "@/ui";
 import { router } from "@/ui/navigation";
+import { SPACE } from "@/ui/rhythm";
 import { mayCreate } from "../new/logic";
+import { ASK_HEIGHT } from "../right-hand/Pin";
 import { FirstUse } from "../shared/FirstUse";
 import { useSurface } from "../shared/parts";
 import { FIRST_AGENT_EXAMPLES } from "./examples";
@@ -24,26 +15,13 @@ import { FIRST_AGENT_EXAMPLES } from "./examples";
 export const NEWBORN = { color: "indigo", eyes: "round" } as const;
 
 /**
- * The workspace's sky behind Conversas' bar and large title: faint, so the title and the right hand's field lead, and
- * gone before the field. It takes nothing from the home: the home draws again at every message and step, and the sky
- * (its theme and server are its own to follow) stays as it is.
+ * Under Conversas' bar, scrolling away with the list: only the way to ask the right hand (`RightHandAsk`), on the sky.
+ * No greeting and no line of news over it: the home stays clean, and the list below says who works and what changed.
+ * `room`: its place is kept while the conversations are still on their way, so it never pushes them down as it comes.
  */
-export const GreetingSky = memo(function GreetingSky() {
-  return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.sky]}>
-      <WorkspaceSky fade={0.22} style={StyleSheet.absoluteFill} />
-    </View>
-  );
-});
-
-/**
- * Under Conversas' large title, scrolling away with the list: only the way to ask the right hand (`RightHandAsk`), on
- * the sky. No greeting and no line of news over it: the home stays clean, and the list below says who works and what
- * changed.
- */
-export function Greeting({ after }: { after?: ReactNode }) {
-  if (!after) return null;
-  return <View style={styles.mini}>{after}</View>;
+export function Greeting({ after, room = false }: { after?: ReactNode; room?: boolean }) {
+  if (!after && !room) return null;
+  return <View style={[styles.mini, after ? null : styles.room]}>{after}</View>;
 }
 
 /**
@@ -104,10 +82,11 @@ export function FirstAgentEmpty() {
 /** The empty state's card: its padding, which the sky runs past to the card's edges. */
 const EMPTY_PAD = CARD_PAD;
 const styles = StyleSheet.create({
-  sky: { opacity: 0.5 },
-  // At the screen's sides, as the list; a step under the large title. The first section's own 28 above it is the
-  // room under the field (one step between the home's blocks).
-  mini: { paddingHorizontal: SCREEN_X, paddingTop: 12 },
+  // On the list's margins, a step under the bar. With the first section's own room over it (12), what follows stands 24
+  // under the field, as far as the field from the workspace's mark: a pill and a card's corners so close read as one
+  // shape gone wrong.
+  mini: { paddingHorizontal: PAGE_X, paddingTop: SPACE[2], paddingBottom: SPACE[3] },
+  room: { height: SPACE[2] + ASK_HEIGHT + SPACE[3] },
   empty: {
     marginHorizontal: 16,
     marginTop: 6,
@@ -126,6 +105,6 @@ const styles = StyleSheet.create({
   center: { textAlign: "center" },
   emptyText: { marginTop: 6, marginBottom: 20 },
   acts: { gap: 8 },
-  ideas: { paddingHorizontal: 16, paddingTop: 4 },
+  ideas: { paddingHorizontal: PAGE_X, paddingTop: 4 },
   bold: { fontWeight: "600" },
 });

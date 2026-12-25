@@ -1411,7 +1411,8 @@ async function cardOf(db: Executor, p: Proposal) {
 
 /**
  * Tells the agent that proposed a card what people decided: a proposal suspends no run, so nothing else wakes
- * it (ADR 0092 §6). One notice per card, when its last open row is decided, in the conversation it proposed in.
+ * it (ADR 0092 §6). One notice per outcome of a card, when its last open row is decided, in the conversation it
+ * proposed in: a person applying what the review left out changes the outcome, so it is told again.
  * A card that only went stale changed nothing to tell, unless another change ended it (`overtaken`): nobody clicked it,
  * so only this says it. After the commit.
  */
@@ -1437,6 +1438,7 @@ async function tellProposer(deps: { db: Database; pubsub?: PubSub }, p: Proposal
       .from(agentRuns)
       .where(and(eq(agentRuns.orgId, p.orgId), eq(agentRuns.id, runId)));
     if (!run || run.agentId !== p.proposedByAgentId) return null;
+    const outcome = rows.map((r) => `${r.id}:${r.status}`).join(",");
     const [sent] = await tx
       .select({ id: messages.id })
       .from(messages)
@@ -1446,6 +1448,7 @@ async function tellProposer(deps: { db: Database; pubsub?: PubSub }, p: Proposal
           eq(messages.channelId, run.channelId),
           eq(messages.authorAgentId, run.agentId),
           sql`${messages.meta}->'notice'->'refs'->>'proposalCardId' = ${key}`,
+          sql`${messages.meta}->'notice'->'refs'->>'proposalOutcome' = ${outcome}`,
         ),
       )
       .limit(1);
@@ -1455,7 +1458,7 @@ async function tellProposer(deps: { db: Database; pubsub?: PubSub }, p: Proposal
       from: "Your proposed change",
       text: await cardResult(tx, run.agentId, rows, via),
       // `runId`: the run that proposed it, so what comes next is that run's work, for whoever is behind it.
-      refs: { proposalCardId: key, runId },
+      refs: { proposalCardId: key, proposalOutcome: outcome, runId },
     });
   });
   if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});

@@ -112,6 +112,38 @@ describe("while it works the conversation's last row says it, as a reply on its 
     expect(bar().querySelector(".ac-typing__tok, .ac-avatar")).toBeNull();
   });
 
+  test("reading the web: how many sites it reads, their names under the line, and both stay until it answers", async () => {
+    const { ev } = await open();
+    await started(ev);
+    const web = (first: string, second: string) =>
+      ev({
+        type: "agent.web",
+        ...ids,
+        toolUseId: "w1",
+        looks: [
+          { site: "www.guia.example", state: first },
+          { site: "blog.example", state: second },
+        ],
+      });
+    const names = () =>
+      within(within(tail()).getByRole("list", { name: "Sites que olhou" }))
+        .getAllByRole("listitem")
+        .map((li) => li.querySelector(".web-sites__name")?.textContent);
+    await ev({ type: "agent.tool", ...ids, tool: "web_fetch", toolUseId: "w1" });
+    await web("open", "open");
+    await settle(3);
+    expect(line().querySelector(".ac-typing__text")?.textContent).toBe("Ada lendo 2 sites…");
+    // One already read: the number is the call's, so the line doesn't turn at each page.
+    await web("done", "open");
+    await settle(3);
+    expect(line().querySelector(".ac-typing__text")?.textContent).toBe("Ada lendo 2 sites…");
+    await web("done", "failed");
+    await ev({ type: "agent.tool", ...ids, tool: null, toolUseId: "w1" });
+    await settle(3);
+    expect(line().querySelector(".ac-typing__text")?.textContent).not.toContain("lendo 2 sites");
+    expect(names()).toEqual(["guia.example", "blog.example"]);
+  });
+
   test("only what it does now: no trail of what it did under its line, the line level with its face", async () => {
     const { ev } = await open();
     await started(ev);

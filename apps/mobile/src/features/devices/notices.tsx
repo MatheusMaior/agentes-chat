@@ -38,7 +38,7 @@ export function useNoticePerson(n: Pick<AppNotification, "kind" | "source" | "la
 
 /**
  * A device notification waiting on the viewer, as Atividade's cards: a computer asking to join (its card with Let it
- * join / Deny), or an agent asking to use their device (Allow once / No, and "Always allow Rui" under them).
+ * join / Refuse), or an agent asking to use their device (Allow once / No, and "Always allow Rui" under them).
  */
 export function DeviceNoticeCard({ item: n, first }: { item: AppNotification; first: boolean }) {
   const d = deviceNoticeOf(n);

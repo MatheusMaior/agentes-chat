@@ -1,17 +1,347 @@
+diff --git a/keyboard.d.ts b/keyboard.d.ts
+index 4e52743..212547b 100644
+--- a/keyboard.d.ts
++++ b/keyboard.d.ts
+@@ -349,6 +349,8 @@ declare function useKeyboardScrollToEnd({ freeze: freezeProp, listRef }: UseKeyb
+ };
+ declare const KeyboardAwareLegendList: <ItemT>(props: Omit<AnimatedLegendListProps<ItemT>, "anchoredEndSpace" | "contentInsetEndAdjustment" | "renderScrollComponent"> & KeyboardChatScrollViewPropsUnique & {
+     anchoredEndSpace?: AnchoredEndSpaceConfig;
++    /** agentes: the room kept under the rows at the least, whatever `contentInsetEndAdjustment` and the keyboard ask. */
++    blankSpace?: SharedValue<number>;
+     contentInsetEndAdjustment?: SharedValue<number>;
+     keyboardOffset?: number;
+ } & React.RefAttributes<LegendListRef>) => React.ReactElement | null;
+diff --git a/keyboard.js b/keyboard.js
+index d810cff..95d2aa0 100644
+--- a/keyboard.js
++++ b/keyboard.js
+@@ -172,6 +172,7 @@ var KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList2(
+   const {
+     anchoredEndSpace,
+     applyWorkaroundForContentInsetHitTestBug,
++    blankSpace: blankSpaceProp,
+     contentInsetEndAdjustment,
+     freeze,
+     keyboardLiftBehavior,
+@@ -183,7 +184,10 @@ var KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList2(
+   const combinedRef = useCombinedRef(forwardedRef, refLegendList);
+   const staticContentInsetRef = React.useRef(rest.contentInset);
+   staticContentInsetRef.current = rest.contentInset;
+-  const blankSpace = Reanimated.useSharedValue(0);
++  // agentes: the room kept under the rows at the least, from the app too. Below it the end changes with no shift of the
++  // list, so a glide already on its way there is the only one that moves it.
++  const ownBlankSpace = Reanimated.useSharedValue(0);
++  const blankSpace = blankSpaceProp != null ? blankSpaceProp : ownBlankSpace;
+   const scrollRef = Reanimated.useAnimatedRef();
+   const combinedScrollRef = useCombinedRef(scrollRef, refScrollView);
+   const scrollOffset = Reanimated.useScrollViewOffset(scrollRef);
+@@ -232,10 +236,10 @@ var KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList2(
+     [contentInsetEndAdjustment, isHorizontal, keyboard, keyboardOffset, reportViewabilityInset]
+   );
+   React.useEffect(() => {
+-    if (!anchoredEndSpace) {
++    if (!anchoredEndSpace && !blankSpaceProp) {
+       setOnUI(blankSpace, 0);
+     }
+-  }, [anchoredEndSpace, blankSpace]);
++  }, [anchoredEndSpace, blankSpace, blankSpaceProp]);
+   const anchoredEndSpaceWithBlankSpace = React.useMemo(() => {
+     if (!anchoredEndSpace) {
+       return void 0;
+@@ -262,9 +266,14 @@ var KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList2(
+   const onContentInsetChange = React.useCallback(
+     (insets) => {
+       var _a2, _b2, _c, _d, _e, _f, _g, _h, _i;
++      // agentes: a word of the room older than the app's own waited for this thread while the list was opening. Taken,
++      // the list went to that end and back, with the conversation still hidden behind it.
++      const { current: told } = refLegendList;
++      if (told && told.isOldRoomInternal && told.isOldRoomInternal(insets.at)) return;
+       const staticInset = staticContentInsetRef.current;
+       if (reactNative$1.Platform.OS !== "ios" && staticInset) {
+         insets = {
++          at: insets.at,
+           bottom: Math.max(0, ((_a2 = insets.bottom) != null ? _a2 : 0) - ((_b2 = staticInset.bottom) != null ? _b2 : 0)),
+           left: Math.max(0, ((_c = insets.left) != null ? _c : 0) - ((_d = staticInset.left) != null ? _d : 0)),
+           right: Math.max(0, ((_e = insets.right) != null ? _e : 0) - ((_f = staticInset.right) != null ? _f : 0)),
+diff --git a/keyboard.mjs b/keyboard.mjs
+index c7d63f8..4aaa7b8 100644
+--- a/keyboard.mjs
++++ b/keyboard.mjs
+@@ -148,6 +148,7 @@ var KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList2(
+   const {
+     anchoredEndSpace,
+     applyWorkaroundForContentInsetHitTestBug,
++    blankSpace: blankSpaceProp,
+     contentInsetEndAdjustment,
+     freeze,
+     keyboardLiftBehavior,
+@@ -159,7 +160,10 @@ var KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList2(
+   const combinedRef = useCombinedRef(forwardedRef, refLegendList);
+   const staticContentInsetRef = useRef(rest.contentInset);
+   staticContentInsetRef.current = rest.contentInset;
+-  const blankSpace = useSharedValue(0);
++  // agentes: the room kept under the rows at the least, from the app too. Below it the end changes with no shift of the
++  // list, so a glide already on its way there is the only one that moves it.
++  const ownBlankSpace = useSharedValue(0);
++  const blankSpace = blankSpaceProp != null ? blankSpaceProp : ownBlankSpace;
+   const scrollRef = useAnimatedRef();
+   const combinedScrollRef = useCombinedRef(scrollRef, refScrollView);
+   const scrollOffset = useScrollViewOffset(scrollRef);
+@@ -208,10 +212,10 @@ var KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList2(
+     [contentInsetEndAdjustment, isHorizontal, keyboard, keyboardOffset, reportViewabilityInset]
+   );
+   useEffect(() => {
+-    if (!anchoredEndSpace) {
++    if (!anchoredEndSpace && !blankSpaceProp) {
+       setOnUI(blankSpace, 0);
+     }
+-  }, [anchoredEndSpace, blankSpace]);
++  }, [anchoredEndSpace, blankSpace, blankSpaceProp]);
+   const anchoredEndSpaceWithBlankSpace = useMemo(() => {
+     if (!anchoredEndSpace) {
+       return void 0;
+@@ -238,9 +242,14 @@ var KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList2(
+   const onContentInsetChange = useCallback(
+     (insets) => {
+       var _a2, _b2, _c, _d, _e, _f, _g, _h, _i;
++      // agentes: a word of the room older than the app's own waited for this thread while the list was opening. Taken,
++      // the list went to that end and back, with the conversation still hidden behind it.
++      const { current: told } = refLegendList;
++      if (told && told.isOldRoomInternal && told.isOldRoomInternal(insets.at)) return;
+       const staticInset = staticContentInsetRef.current;
+       if (Platform.OS !== "ios" && staticInset) {
+         insets = {
++          at: insets.at,
+           bottom: Math.max(0, ((_a2 = insets.bottom) != null ? _a2 : 0) - ((_b2 = staticInset.bottom) != null ? _b2 : 0)),
+           left: Math.max(0, ((_c = insets.left) != null ? _c : 0) - ((_d = staticInset.left) != null ? _d : 0)),
+           right: Math.max(0, ((_e = insets.right) != null ? _e : 0) - ((_f = staticInset.right) != null ? _f : 0)),
+diff --git a/react-native.d.ts b/react-native.d.ts
+index 4c3bc01..45fe0be 100644
+--- a/react-native.d.ts
++++ b/react-native.d.ts
+@@ -602,6 +602,8 @@ type LegendListState$1 = {
+     /** Distance to the physical scroll edge, including the trailing inset. */
+     distanceFromEnd: number;
+     isFollowingEnd: boolean;
++    /** agentes: on its way to its end, or starting to on the next frame. */
++    isGlidingToEnd: boolean;
+     isAtEnd: boolean;
+     isAtStart: boolean;
+     isNearEnd: boolean;
+@@ -614,6 +616,8 @@ type LegendListState$1 = {
+     listen: {
+         <T extends Exclude<LegendListListenerType, "isFollowingEnd">>(listenerType: T, callback: (value: Pick<ListenerTypeValueMap, LegendListListenerType>[T]) => void): () => void;
+         <T extends LegendListListenerType>(listenerType: T, callback: (value: Pick<ListenerTypeValueMap, LegendListListenerType>[T]) => void): () => void;
++        /** agentes: a glide to the end is about to take its aim (how many so far). */
++        (listenerType: "endGlide", callback: (glides: number) => void): () => void;
+     };
+     listenToPosition: (key: string, callback: (value: number) => void) => () => void;
+     positionAtIndex: (index: number) => number;
 diff --git a/react-native.js b/react-native.js
-index 87720de..d869c61 100644
+index 87720de..f1c1e23 100644
 --- a/react-native.js
 +++ b/react-native.js
-@@ -4960,6 +4960,8 @@ function schedulePendingDataChangeLayout(ctx) {
+@@ -563,6 +563,19 @@ function getContentInsetTop(ctx) {
+ function getScrollRangeEnd(ctx, contentSize = getContentSize(ctx)) {
+   return Math.max(0 - getContentInsetTop(ctx), contentSize - ctx.state.scrollLength);
+ }
++// agentes: what is left to ask of a move of `diff` back, never past the start: the scroll view comes back by itself as
++// its content gets shorter, before what is asked for is added (React Native leaves that to UIKit on iOS, and keeps the
++// list where it is under a person's finger there).
++function agentesAfterClamp(ctx, diff) {
++  const state = ctx.state;
++  if (Platform.OS === "ios" && (state.isDragging || state.userScrollContentSize !== void 0)) return diff;
++  const nativeScroll = Math.min(state.scroll, getScrollRangeEnd(ctx));
++  const start = Math.min(nativeScroll, 0 - getContentInsetTop(ctx));
++  const left = Math.min(0, Math.max(state.scroll + diff, start) - nativeScroll);
++  state.scroll = nativeScroll;
++  state.scrollPending = nativeScroll;
++  return left;
++}
+ function clampScrollOffset(ctx, offset, scrollTarget) {
+   var _a3;
+   const state = ctx.state;
+@@ -1949,6 +1962,19 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+   const previousIndexByKey = dataChanged ? (_b = state.previousIndexByKey) != null ? _b : indexByKey : indexByKey;
+   const prevScroll = state.scroll;
+   const prevTotalSize = getContentSize(ctx);
++  // agentes: while the end is glided to (a follow from the moment it is due, or a glide the list was asked for), the
++  // row at the top of what shows keeps its place, and the glide goes on from there. What changed height above it moves
++  // nothing. Unpatched, a follow left all of it to the glide: a conversation just opened, whose rows above were being
++  // measured as a message came, fell by as much and climbed back.
++  const agentesGlides = !isWeb && (state.maintainingScrollAtEnd === "pending-animated" || state.maintainingScrollAtEnd === "animated" || isEndGlide(scrollingTo));
++  const agentesShown = [];
++  if (agentesGlides && shouldMVCP) {
++    for (const id of idsInView) {
++      const index = previousIndexByKey.get(id);
++      const position = index === void 0 ? void 0 : positions[index];
++      if (position !== void 0) agentesShown.push({ id, position });
++    }
++  }
+   if (shouldMVCP) {
+     if (!isWeb && state.pendingNativeMVCPAdjust && scrollTarget === void 0) {
+       maybeApplyPredictedNativeMVCPAdjust(ctx);
+@@ -2039,7 +2065,7 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+           if ((scrollingTo == null ? void 0 : scrollingTo.key) === targetId) scrollingTo.index = targetIndex;
+           const totalSize = getContentSize(ctx);
+           let diff = newPosition - prevPosition;
+-          if (diff !== 0 && isEndAnchoredScrollTarget && state.scroll + state.scrollLength > totalSize) {
++          if (diff !== 0 && !agentesGlides && isEndAnchoredScrollTarget && state.scroll + state.scrollLength > totalSize) {
+             if (diff > 0) {
+               diff = Math.max(0, totalSize - state.scroll - state.scrollLength);
+             } else {
+@@ -2078,6 +2104,17 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+           scrollingTo.itemSize = newSize;
+         }
+       }
++      if (agentesGlides) {
++        positionDiff = 0;
++        for (const { id, position } of agentesShown) {
++          const index = indexByKey.get(id);
++          const newPosition = index === void 0 ? void 0 : positions[index];
++          if (newPosition !== void 0) {
++            positionDiff = newPosition - position;
++            break;
++          }
++        }
++      }
+       updateAnchorLock(state, {
+         anchorId: anchorIdForLock,
+         anchorPosition: anchorPositionForLock,
+@@ -2095,7 +2132,12 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+         }
+         positionDiff = endOffset - state.scroll;
+       }
+-      if (Platform.OS === "android" && !dataChanged && scrollTarget === void 0) {
++      // agentes: on iOS too, only what the scroll view didn't do by itself, also while the end is glided to. Unpatched, a
++      // row that got shorter over the last one took the list past its end by as much again, and it glided back.
++      if (Platform.OS === "ios" && !dataChanged && (scrollTarget === void 0 || agentesGlides) && positionDiff < 0) {
++        positionDiff = agentesAfterClamp(ctx, positionDiff);
++      }
++      if (Platform.OS === "android" && !dataChanged && (scrollTarget === void 0 || agentesGlides)) {
+         const maxScroll = getScrollRangeEnd(ctx);
+         if (state.scroll > maxScroll + MVCP_POSITION_EPSILON) {
+           const targetScroll = Math.max(0, Math.min(state.scroll + positionDiff, maxScroll));
+@@ -2115,7 +2157,7 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+         return;
+       }
+       if (Math.abs(positionDiff) > MVCP_POSITION_EPSILON) {
+-        const shouldSkipAdjustForMaintainedEnd = (state.maintainingScrollAtEnd === "pending-animated" || state.maintainingScrollAtEnd === "animated") && peek$(ctx, "isWithinMaintainScrollAtEndThreshold") || // Web following retains ownership between animation requests, even when
++        const shouldSkipAdjustForMaintainedEnd = !agentesGlides && (state.maintainingScrollAtEnd === "pending-animated" || state.maintainingScrollAtEnd === "animated") && peek$(ctx, "isWithinMaintainScrollAtEndThreshold") || // Web following retains ownership between animation requests, even when
+         // streaming growth moves the end beyond the threshold before the next frame.
+         isWeb && ((_b2 = props.maintainScrollAtEnd) == null ? void 0 : _b2.animated) && (state.pendingMaintainScrollAtEnd || (dataChanged ? shouldMaintainScrollAtEndOnDataChange(state) : adjustmentSource === "item-size" && props.maintainScrollAtEnd.onItemLayout)) && state.didFinishInitialScroll && !state.endFollowInterrupted && peek$(ctx, "isFollowingEnd") && (!state.scrollingTo || state.scrollingTo.isScrollToEnd) && !((_c2 = ctx.scrollRequestTracker) == null ? void 0 : _c2.isWaitingToRun());
+         if (!shouldSkipAdjustForMaintainedEnd) {
+@@ -2449,6 +2491,29 @@ function reissueClampedNativeEndScroll(ctx) {
+     }
+   }
+ }
++// agentes: a glide to the end that runs, one the list was asked for or its own as it follows.
++function isEndGlide(target) {
++  return !!target && !!target.animated && !!target.isScrollToEnd && !target.isInitialScroll;
++}
++// agentes: a glide to the end heads for where the end is now: what changes it on the way (a second message, the room
++// under the rows) is taken into the same glide, on the next frame. Unpatched, the glide landed at the old end and went
++// on to the new one half a second later. `cut`: the system ended it at an adjustment, so it goes on in any case.
++function reaimEndGlide(ctx, cut) {
++  const state = ctx.state;
++  if (Platform.OS === "web" || !isEndGlide(state.scrollingTo)) return;
++  if (cut) state.agentesGlideCut = true;
++  if (state.scheduledWork.has("agentesReaimEndGlide")) return;
++  state.scheduledWork.frame(() => {
++    const target = state.scrollingTo;
++    const wasCut = state.agentesGlideCut;
++    state.agentesGlideCut = false;
++    if (!isEndGlide(target) || state.isDragging) return;
++    const offset = getCurrentTargetOffset(ctx, target);
++    if (!wasCut && target.targetOffset !== void 0 && Math.abs(offset - target.targetOffset) <= 1) return;
++    target.targetOffset = offset;
++    scrollToFallbackOffset(ctx, offset, true);
++  }, "agentesReaimEndGlide");
++}
+ function doMaintainScrollAtEnd(ctx, options) {
+   var _a3, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o;
+   const state = ctx.state;
+@@ -2517,6 +2582,7 @@ function doMaintainScrollAtEnd(ctx, options) {
+       return true;
+     }
+     state.pendingMaintainScrollAtEnd = true;
++    reaimEndGlide(ctx);
+     return false;
+   }
+   state.pendingMaintainScrollAtEnd = false;
+@@ -2749,7 +2815,11 @@ function checkFinishedScrollFallback(ctx) {
+       );
+       const completionState = getResolvedScrollCompletionState(ctx, isStillScrollingTo);
+       const canFinishAfterSilentNativeDispatch = Platform.OS === "android" && silentInitialDispatch && completionState.isAtResolvedTarget;
+-      const shouldRetrySilentInitialNativeScroll = canFinishAfterSilentNativeDispatch && !initialScrollCompletion.didRetrySilentInitialScroll(state);
++      // agentes: a list that opens at its top is there as it mounts: no scroll comes to say so, and nothing can cut one
++      // short, so there is none to ask for again (a short conversation stood ready behind its skeleton for two more
++      // rounds of a busy thread).
++      const opensAtTop = completionState.clampedTargetOffset <= INITIAL_SCROLL_COMPLETION_TARGET_EPSILON;
++      const shouldRetrySilentInitialNativeScroll = canFinishAfterSilentNativeDispatch && !opensAtTop && !initialScrollCompletion.didRetrySilentInitialScroll(state);
+       const shouldFinishAfterObservedScroll = state.hasScrolled && (!isStillScrollingTo.isInitialScroll || completionState.isAtResolvedTarget);
+       const shouldRetryUnalignedInitialScroll = isStillScrollingTo.isInitialScroll && !completionState.isAtResolvedTarget;
+       const shouldRetryUnalignedIndexScroll = Platform.OS !== "web" && !isStillScrollingTo.isInitialScroll && (isEndAlignedLastItemTarget(ctx, isStillScrollingTo) || isStillScrollingTo.index !== void 0 && completionState.didTargetOffsetChange) && !completionState.isAtResolvedTarget && numChecks <= maxChecks;
+@@ -2924,7 +2994,7 @@ function getTargetViewportRenderRange(ctx, targetOffset, targetIndex) {
+   return { end, start };
+ }
+ function scrollTo(ctx, params) {
+-  var _a3, _b, _c;
++  var _a3, _b, _c, _d;
+   const state = ctx.state;
+   cancelNativeScrollToStart(ctx);
+   const { noScrollingTo, forceScroll, ...scrollTarget } = params;
+@@ -2937,6 +3007,9 @@ function scrollTo(ctx, params) {
+   const shouldPreserveRawInitialOffsetRequest = !!isInitialScroll && ((_a3 = state.initialScrollSession) == null ? void 0 : _a3.kind) === "offset";
+   const targetOffset = (_b = getMaintainedWebEndOffset(ctx, scrollTarget)) != null ? _b : clampScrollOffset(ctx, requestedOffset, scrollTarget);
+   const offset = shouldPreserveRawInitialOffsetRequest ? requestedOffset : targetOffset;
++  // agentes: already where it is asked to go, no native scroll comes to say it got there. It ends on the next frame, as an
++  // animated one does, and not after the silent checks (0.6 s or more, with whatever waits for it held back).
++  const staysPut = !animated && !isInitialScroll && !noScrollingTo && state.didFinishInitialScroll && Math.abs(state.scroll - targetOffset) <= 1 && Math.abs(((_d = state.lastNativeScroll) != null ? _d : state.scroll) - targetOffset) <= 1;
+   state.scrollHistory.length = 0;
+   if (!noScrollingTo) {
+     if (isInitialScroll) {
+@@ -2971,6 +3044,7 @@ function scrollTo(ctx, params) {
+   }
+   if (forceScroll || !isInitialScroll || Platform.OS === "android") {
+     doScrollTo(ctx, { animated, horizontal, isInitialScroll, offset });
++    if (staysPut) checkFinishedScroll(ctx);
+   } else {
+     state.scroll = targetOffset;
+   }
+@@ -4960,6 +5034,31 @@ function schedulePendingDataChangeLayout(ctx) {
      }
    }, "dataChangeLayout");
  }
 +// agentes: how many rows the range reaches far past the screen mount in one pass (`calculateItemsInView`).
 +var AGENTES_MOUNT_CAP = 3;
++// agentes: on iOS, whether the list still has something to hear: the heights of the rows it mounted last, on a list at
++// rest, or a move asked of the scroll view (its own way back to an end that came closer among them). Rows measured above
++// in two goes can reach it as one change, where the content that got longer and then shorter never got shorter: it
++// didn't come back to its end, and the conversation stood past it for some frames (UIKit takes any offset it is given,
++// Android's scroll view keeps it in its range). Never waited for longer than this.
++var AGENTES_HEARD_MS = 400;
++function agentesUnheard(state) {
++  if (Platform.OS !== "ios" || state.scrollingTo && !state.maintainingScrollAtEnd) return false;
++  if (state.lastNativeScroll === void 0) return false;
++  if (Math.abs(state.scroll - state.lastNativeScroll) <= 1 && !agentesMeasures(state)) {
++    state.agentesUnheardAt = void 0;
++    return false;
++  }
++  const now = Date.now();
++  if (state.agentesUnheardAt === void 0) state.agentesUnheardAt = now;
++  return now - state.agentesUnheardAt < AGENTES_HEARD_MS;
++}
++// agentes: whether a row that is mounted has its height still to come, on a list no finger or fling moves.
++function agentesMeasures(state) {
++  if (state.isDragging || state.isMomentumScrolling) return false;
++  for (const id of state.containerItemKeys.keys()) if (!state.sizesKnown.has(id)) return true;
++  return false;
++}
  function calculateItemsInView(ctx, params = {}) {
    const state = ctx.state;
    if (state.didDataChange && !state.isFirst && !params.dataChanged && state.previousIndexByKey !== state.indexByKey) {
-@@ -5289,6 +5291,38 @@ function calculateItemsInView(ctx, params = {}) {
+@@ -5289,6 +5388,41 @@ function calculateItemsInView(ctx, params = {}) {
            needNewContainers.push(i);
          }
        }
@@ -19,8 +349,11 @@ index 87720de..d869c61 100644
 +      // nearest first, instead of all in the frame that reached them (a turn of the scroll's direction or a wider
 +      // reach takes in a screen of rows at once); the rest mount on the next frames, long before they show. Rows on
 +      // the screen or within half a screen of it always mount at once, and a data change, a programmatic scroll, an
-+      // anchor correction and the first placement are never capped.
-+      if (needNewContainers.length > AGENTES_MOUNT_CAP && !dataChanged && !forceFullItemPositions && !doMVCP && !suppressInitialScrollSideEffects && !hasActiveInitialScroll(state) && !state.scrollingTo && !state.pendingNativeMVCPAdjust && peek$(ctx, "readyToRender")) {
++      // anchor correction and the first placement are never capped. The far ones wait, too, for the ones before them to
++      // be measured and for the scroll view to be where these left the list (`agentesUnheard`).
++      const agentesWaits = needNewContainers.length > 0 && agentesUnheard(state);
++      const agentesCaps = needNewContainers.length > AGENTES_MOUNT_CAP && !doMVCP && !state.scrollingTo;
++      if ((agentesWaits || agentesCaps) && !dataChanged && !forceFullItemPositions && !suppressInitialScrollSideEffects && !hasActiveInitialScroll(state) && !state.pendingNativeMVCPAdjust && peek$(ctx, "readyToRender")) {
 +        const nearTop = scroll - scrollLength / 2;
 +        const nearBottom = scrollBottom + scrollLength / 2;
 +        const nearIndices = [];
@@ -33,7 +366,7 @@ index 87720de..d869c61 100644
 +          if (top === void 0 || top + size > nearTop && top < nearBottom) nearIndices.push(i);
 +          else farIndices.push({ i, distance: top >= nearBottom ? top - nearBottom : nearTop - (top + size) });
 +        }
-+        const room = Math.max(0, AGENTES_MOUNT_CAP - nearIndices.length);
++        const room = agentesWaits ? 0 : Math.max(0, AGENTES_MOUNT_CAP - nearIndices.length);
 +        if (farIndices.length > room) {
 +          farIndices.sort((a, b) => a.distance - b.distance);
 +          for (let k = room; k < farIndices.length; k++) needNewContainersSet.delete(farIndices[k].i);
@@ -50,7 +383,140 @@ index 87720de..d869c61 100644
        for (const index of alwaysRenderIndicesArr) {
          addPinnedIndex(index);
        }
-@@ -9410,6 +9444,11 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+@@ -6978,14 +7112,30 @@ function shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, nextHeaderSize
+   const previousHeaderEnd = (leadingPadding || 0) + previousHeaderSize;
+   return Platform.OS === "web" && props.maintainVisibleContentPosition.size && didContainersLayout && didFinishInitialScroll && !scrollingTo && scroll >= previousHeaderEnd - SCROLL_ADJUST_EPSILON && Math.abs(sizeDiff) > SCROLL_ADJUST_EPSILON;
+ }
++// agentes: what grows or shrinks over the first row moves no row: not while it is out of view above (as 3.10.0 does),
++// nor while the list stands at its end. How far the list goes for it. Unpatched, a message pinned took its whole
++// conversation down by the line that says so over its start, until the list followed its end again.
++function agentesHeaderShift(ctx, previousHeaderSize, size, previousPadding) {
++  const { didContainersLayout, didFinishInitialScroll, props, scroll, scrollingTo } = ctx.state;
++  if (!props.maintainVisibleContentPosition.size || !didContainersLayout || !didFinishInitialScroll) return 0;
++  if (scrollingTo && !isEndGlide(scrollingTo)) return 0;
++  const isOver = scroll > 0 - getContentInsetTop(ctx) && scroll >= (props.stylePaddingTop || 0) + previousHeaderSize - SCROLL_ADJUST_EPSILON;
++  if (!isOver && !peek$(ctx, "isAtEnd")) return 0;
++  const shift = size - previousHeaderSize + getAlignItemsAtEndPadding(ctx) - previousPadding;
++  return shift < 0 ? agentesAfterClamp(ctx, shift) : Math.min(shift, Math.max(0, getScrollRangeEnd(ctx) - scroll));
++}
+ function setHeaderSize(ctx, size) {
+   const { state } = ctx;
+   const previousHeaderSize = peek$(ctx, "headerSize") || 0;
+   const didChange = previousHeaderSize !== size;
+   const hasMeasuredOrEstimatedHeaderBaseline = state.didMeasureHeader || previousHeaderSize > SCROLL_ADJUST_EPSILON;
+   if (didChange) {
++    const previousPadding = getAlignItemsAtEndPadding(ctx);
+     set$(ctx, "headerSize", size);
+     updateContentMetricsState(ctx);
++    if (Platform.OS !== "web" && hasMeasuredOrEstimatedHeaderBaseline) {
++      requestAdjust(ctx, agentesHeaderShift(ctx, previousHeaderSize, size, previousPadding), "item-size");
++    }
+     if (hasMeasuredOrEstimatedHeaderBaseline && shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, size)) {
+       requestAdjust(ctx, size - previousHeaderSize);
+     }
+@@ -7042,7 +7192,8 @@ function useStableRenderComponent(renderComponent, mapProps) {
+ var LayoutView = ({ onLayoutChange, refView, ...rest }) => {
+   const localRef = React2.useRef(null);
+   const ref = refView != null ? refView : localRef;
+-  const { onLayout } = useOnLayoutSync({ onLayoutChange, ref });
++  // agentes: measured in the commit that changes what is in it, so the rows keep their place in that same frame.
++  const { onLayout } = useOnLayoutSync({ onLayoutChange, ref }, [rest.children]);
+   return /* @__PURE__ */ React2__namespace.createElement(ReactNative.View, { ...rest, onLayout, ref });
+ };
+ var enabled = false;
+@@ -7774,6 +7925,7 @@ function onScroll(ctx, event, notify = true) {
+   }
+   const previousNativeScroll = state.lastNativeScroll;
+   state.lastNativeScroll = newScroll;
++  state.agentesUnheardAt = void 0;
+   state.lastNativeScrollTime = Date.now();
+   if (state.scheduledWork.has("appScrollRearm")) armAppScrollRearm(ctx);
+   if (!state.props.hasExternalScroll && state.scrollingTo && !state.scrollingTo.animated && state.scrollingTo.offset >= newScroll) {
+@@ -7912,7 +8064,9 @@ var ScrollAdjustHandler = class {
+   }
+   requestAdjust(add) {
+     const scrollingTo = this.ctx.state.scrollingTo;
+-    if (PlatformAdjustBreaksScroll && (scrollingTo == null ? void 0 : scrollingTo.animated) && !scrollingTo.isInitialScroll) {
++    // agentes: a glide to the end takes it at once and is aimed again (`reaimEndGlide`): kept for later, as for other
++    // glides, it was given back in one jump as the glide landed.
++    if (PlatformAdjustBreaksScroll && (scrollingTo == null ? void 0 : scrollingTo.animated) && !scrollingTo.isInitialScroll && !isEndGlide(scrollingTo)) {
+       this.pendingAdjust += add;
+       set$(this.ctx, "scrollAdjustPending", this.pendingAdjust);
+     } else {
+@@ -7920,6 +8074,7 @@ var ScrollAdjustHandler = class {
+       if (Platform.OS === "web") this.webAdjustSignal = this.appliedAdjust;
+       set$(this.ctx, "scrollAdjust", this.appliedAdjust);
+     }
++    reaimEndGlide(this.ctx, true);
+     if (this.ctx.state.scrollingTo) {
+       checkFinishedScroll(this.ctx);
+     }
+@@ -7979,6 +8134,9 @@ function scrollToEnd(ctx, options) {
+   if (index === -1) {
+     return false;
+   }
++  // agentes: a glide to the end is about to take its aim (`getState().listen("endGlide")`): what else moves the end (a
++  // chat's composer) says its new room first, so one glide covers both.
++  if (options == null ? void 0 : options.animated) set$(ctx, "endGlide", (peek$(ctx, "endGlide") || 0) + 1);
+   const paddingBottom = getStylePaddingEnd(state.props);
+   const footerSize = peek$(ctx, "footerSize") || 0;
+   scrollToIndex(ctx, {
+@@ -8357,9 +8515,17 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+     (_b = state.triggerCalculateItemsInView) == null ? void 0 : _b.call(state, { doMVCP: mode === "sizes", forceFullItemPositions: true });
+   };
+   const reportContentInset = (inset, follow = true) => {
++    // agentes: the app's own word of its room. What the keyboard's list says from the UI thread carries when it was so.
++    if (inset && inset.at === void 0) state.roomToldAt = Date.now();
+     const didChange = setContentInsetOverride(ctx, inset);
+     updateScroll(ctx, state.scroll, true, { markHasScrolled: false });
+     if (didChange && follow) {
++      // agentes: once placed, the scroll view moves the list for its own room, frame by frame on the UI thread
++      // (`KeyboardChatScrollView`). A follow glided after it to an end already past, and pulled the list back.
++      if (state.didFinishInitialScroll) {
++        reaimEndGlide(ctx);
++        return;
++      }
+       const didRetargetInitial = retargetActiveInitialScrollAtEnd(ctx);
+       if (!didRetargetInitial) doMaintainScrollAtEnd(ctx);
+     }
+@@ -8412,6 +8578,8 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+       isAtStart: peek$(ctx, "isAtStart"),
+       isEndReached: state.isEndReached,
+       isFollowingEnd: !!peek$(ctx, "isFollowingEnd"),
++      // agentes: on its way to its end, or starting to on the next frame.
++      isGlidingToEnd: state.maintainingScrollAtEnd === "pending-animated" || isEndGlide(state.scrollingTo),
+       isNearEnd: peek$(ctx, "isNearEnd"),
+       isNearStart: peek$(ctx, "isNearStart"),
+       isStartReached: state.isStartReached,
+@@ -8433,6 +8601,12 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+     }),
+     reportContentInset,
+     reportContentInsetForScrollInternal: (inset) => reportContentInset(inset, false),
++    // agentes: the room the UI thread said before the app's own last word of it, heard only now. (A clock put back
++    // meanwhile makes no word old for longer than ten seconds.)
++    isOldRoomInternal: (at) => {
++      const late = (state.roomToldAt || 0) - at;
++      return late > 0 && late < 1e4;
++    },
+     reportViewabilityInsetEndInternal: (inset) => {
+       var _a3;
+       const next = Number.isFinite(inset) ? Math.max(0, inset) : 0;
+@@ -9151,10 +9325,14 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     set$(ctx, "lastItemKeys", memoizedLastItemKeys);
+     set$(ctx, "numColumns", numColumnsProp);
+     const prevPaddingTop = peek$(ctx, "stylePaddingTop");
++    const prevAlignPadding = peek$(ctx, "alignItemsAtEndPadding") || 0;
+     setPaddingTop(ctx, { stylePaddingTop: stylePaddingTopState });
+     refState.current.props.stylePaddingBottom = stylePaddingBottomState;
+     updateContentMetricsState(ctx);
+     let paddingDiff = stylePaddingTopState - prevPaddingTop;
++    // agentes: rows shorter than the list rest at its end, so what the top padding takes the room over them gives back
++    // and no row moves. The scroll follows only what did move: following the padding alone left them past their end.
++    if (paddingDiff) paddingDiff += getAlignItemsAtEndPadding(ctx) - prevAlignPadding;
+     if (shouldAdjustPadding && maintainVisibleContentPositionConfig.size && paddingDiff && prevPaddingTop !== void 0 && Platform.OS === "ios") {
+       const distanceFromStart = state.scroll + getContentInsetTop(ctx);
+       if (distanceFromStart < 0) {
+@@ -9410,6 +9588,11 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
        if ((_b2 = state.props.maintainScrollAtEnd) == null ? void 0 : _b2.onItemLayout) doMaintainScrollAtEnd(ctx);
      }
    }, [!!getFixedItemSize, extraData]);
@@ -63,19 +529,210 @@ index 87720de..d869c61 100644
      var _a4;
      set$(ctx, "extraData", extraData);
 diff --git a/react-native.mjs b/react-native.mjs
-index 90faccd..368f1bd 100644
+index 90faccd..256b00a 100644
 --- a/react-native.mjs
 +++ b/react-native.mjs
-@@ -4939,6 +4939,8 @@ function schedulePendingDataChangeLayout(ctx) {
+@@ -542,6 +542,19 @@ function getContentInsetTop(ctx) {
+ function getScrollRangeEnd(ctx, contentSize = getContentSize(ctx)) {
+   return Math.max(0 - getContentInsetTop(ctx), contentSize - ctx.state.scrollLength);
+ }
++// agentes: what is left to ask of a move of `diff` back, never past the start: the scroll view comes back by itself as
++// its content gets shorter, before what is asked for is added (React Native leaves that to UIKit on iOS, and keeps the
++// list where it is under a person's finger there).
++function agentesAfterClamp(ctx, diff) {
++  const state = ctx.state;
++  if (Platform.OS === "ios" && (state.isDragging || state.userScrollContentSize !== void 0)) return diff;
++  const nativeScroll = Math.min(state.scroll, getScrollRangeEnd(ctx));
++  const start = Math.min(nativeScroll, 0 - getContentInsetTop(ctx));
++  const left = Math.min(0, Math.max(state.scroll + diff, start) - nativeScroll);
++  state.scroll = nativeScroll;
++  state.scrollPending = nativeScroll;
++  return left;
++}
+ function clampScrollOffset(ctx, offset, scrollTarget) {
+   var _a3;
+   const state = ctx.state;
+@@ -1928,6 +1941,19 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+   const previousIndexByKey = dataChanged ? (_b = state.previousIndexByKey) != null ? _b : indexByKey : indexByKey;
+   const prevScroll = state.scroll;
+   const prevTotalSize = getContentSize(ctx);
++  // agentes: while the end is glided to (a follow from the moment it is due, or a glide the list was asked for), the
++  // row at the top of what shows keeps its place, and the glide goes on from there. What changed height above it moves
++  // nothing. Unpatched, a follow left all of it to the glide: a conversation just opened, whose rows above were being
++  // measured as a message came, fell by as much and climbed back.
++  const agentesGlides = !isWeb && (state.maintainingScrollAtEnd === "pending-animated" || state.maintainingScrollAtEnd === "animated" || isEndGlide(scrollingTo));
++  const agentesShown = [];
++  if (agentesGlides && shouldMVCP) {
++    for (const id of idsInView) {
++      const index = previousIndexByKey.get(id);
++      const position = index === void 0 ? void 0 : positions[index];
++      if (position !== void 0) agentesShown.push({ id, position });
++    }
++  }
+   if (shouldMVCP) {
+     if (!isWeb && state.pendingNativeMVCPAdjust && scrollTarget === void 0) {
+       maybeApplyPredictedNativeMVCPAdjust(ctx);
+@@ -2018,7 +2044,7 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+           if ((scrollingTo == null ? void 0 : scrollingTo.key) === targetId) scrollingTo.index = targetIndex;
+           const totalSize = getContentSize(ctx);
+           let diff = newPosition - prevPosition;
+-          if (diff !== 0 && isEndAnchoredScrollTarget && state.scroll + state.scrollLength > totalSize) {
++          if (diff !== 0 && !agentesGlides && isEndAnchoredScrollTarget && state.scroll + state.scrollLength > totalSize) {
+             if (diff > 0) {
+               diff = Math.max(0, totalSize - state.scroll - state.scrollLength);
+             } else {
+@@ -2057,6 +2083,17 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+           scrollingTo.itemSize = newSize;
+         }
+       }
++      if (agentesGlides) {
++        positionDiff = 0;
++        for (const { id, position } of agentesShown) {
++          const index = indexByKey.get(id);
++          const newPosition = index === void 0 ? void 0 : positions[index];
++          if (newPosition !== void 0) {
++            positionDiff = newPosition - position;
++            break;
++          }
++        }
++      }
+       updateAnchorLock(state, {
+         anchorId: anchorIdForLock,
+         anchorPosition: anchorPositionForLock,
+@@ -2074,7 +2111,12 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+         }
+         positionDiff = endOffset - state.scroll;
+       }
+-      if (Platform.OS === "android" && !dataChanged && scrollTarget === void 0) {
++      // agentes: on iOS too, only what the scroll view didn't do by itself, also while the end is glided to. Unpatched, a
++      // row that got shorter over the last one took the list past its end by as much again, and it glided back.
++      if (Platform.OS === "ios" && !dataChanged && (scrollTarget === void 0 || agentesGlides) && positionDiff < 0) {
++        positionDiff = agentesAfterClamp(ctx, positionDiff);
++      }
++      if (Platform.OS === "android" && !dataChanged && (scrollTarget === void 0 || agentesGlides)) {
+         const maxScroll = getScrollRangeEnd(ctx);
+         if (state.scroll > maxScroll + MVCP_POSITION_EPSILON) {
+           const targetScroll = Math.max(0, Math.min(state.scroll + positionDiff, maxScroll));
+@@ -2094,7 +2136,7 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+         return;
+       }
+       if (Math.abs(positionDiff) > MVCP_POSITION_EPSILON) {
+-        const shouldSkipAdjustForMaintainedEnd = (state.maintainingScrollAtEnd === "pending-animated" || state.maintainingScrollAtEnd === "animated") && peek$(ctx, "isWithinMaintainScrollAtEndThreshold") || // Web following retains ownership between animation requests, even when
++        const shouldSkipAdjustForMaintainedEnd = !agentesGlides && (state.maintainingScrollAtEnd === "pending-animated" || state.maintainingScrollAtEnd === "animated") && peek$(ctx, "isWithinMaintainScrollAtEndThreshold") || // Web following retains ownership between animation requests, even when
+         // streaming growth moves the end beyond the threshold before the next frame.
+         isWeb && ((_b2 = props.maintainScrollAtEnd) == null ? void 0 : _b2.animated) && (state.pendingMaintainScrollAtEnd || (dataChanged ? shouldMaintainScrollAtEndOnDataChange(state) : adjustmentSource === "item-size" && props.maintainScrollAtEnd.onItemLayout)) && state.didFinishInitialScroll && !state.endFollowInterrupted && peek$(ctx, "isFollowingEnd") && (!state.scrollingTo || state.scrollingTo.isScrollToEnd) && !((_c2 = ctx.scrollRequestTracker) == null ? void 0 : _c2.isWaitingToRun());
+         if (!shouldSkipAdjustForMaintainedEnd) {
+@@ -2428,6 +2470,29 @@ function reissueClampedNativeEndScroll(ctx) {
+     }
+   }
+ }
++// agentes: a glide to the end that runs, one the list was asked for or its own as it follows.
++function isEndGlide(target) {
++  return !!target && !!target.animated && !!target.isScrollToEnd && !target.isInitialScroll;
++}
++// agentes: a glide to the end heads for where the end is now: what changes it on the way (a second message, the room
++// under the rows) is taken into the same glide, on the next frame. Unpatched, the glide landed at the old end and went
++// on to the new one half a second later. `cut`: the system ended it at an adjustment, so it goes on in any case.
++function reaimEndGlide(ctx, cut) {
++  const state = ctx.state;
++  if (Platform.OS === "web" || !isEndGlide(state.scrollingTo)) return;
++  if (cut) state.agentesGlideCut = true;
++  if (state.scheduledWork.has("agentesReaimEndGlide")) return;
++  state.scheduledWork.frame(() => {
++    const target = state.scrollingTo;
++    const wasCut = state.agentesGlideCut;
++    state.agentesGlideCut = false;
++    if (!isEndGlide(target) || state.isDragging) return;
++    const offset = getCurrentTargetOffset(ctx, target);
++    if (!wasCut && target.targetOffset !== void 0 && Math.abs(offset - target.targetOffset) <= 1) return;
++    target.targetOffset = offset;
++    scrollToFallbackOffset(ctx, offset, true);
++  }, "agentesReaimEndGlide");
++}
+ function doMaintainScrollAtEnd(ctx, options) {
+   var _a3, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o;
+   const state = ctx.state;
+@@ -2496,6 +2561,7 @@ function doMaintainScrollAtEnd(ctx, options) {
+       return true;
+     }
+     state.pendingMaintainScrollAtEnd = true;
++    reaimEndGlide(ctx);
+     return false;
+   }
+   state.pendingMaintainScrollAtEnd = false;
+@@ -2728,7 +2794,11 @@ function checkFinishedScrollFallback(ctx) {
+       );
+       const completionState = getResolvedScrollCompletionState(ctx, isStillScrollingTo);
+       const canFinishAfterSilentNativeDispatch = Platform.OS === "android" && silentInitialDispatch && completionState.isAtResolvedTarget;
+-      const shouldRetrySilentInitialNativeScroll = canFinishAfterSilentNativeDispatch && !initialScrollCompletion.didRetrySilentInitialScroll(state);
++      // agentes: a list that opens at its top is there as it mounts: no scroll comes to say so, and nothing can cut one
++      // short, so there is none to ask for again (a short conversation stood ready behind its skeleton for two more
++      // rounds of a busy thread).
++      const opensAtTop = completionState.clampedTargetOffset <= INITIAL_SCROLL_COMPLETION_TARGET_EPSILON;
++      const shouldRetrySilentInitialNativeScroll = canFinishAfterSilentNativeDispatch && !opensAtTop && !initialScrollCompletion.didRetrySilentInitialScroll(state);
+       const shouldFinishAfterObservedScroll = state.hasScrolled && (!isStillScrollingTo.isInitialScroll || completionState.isAtResolvedTarget);
+       const shouldRetryUnalignedInitialScroll = isStillScrollingTo.isInitialScroll && !completionState.isAtResolvedTarget;
+       const shouldRetryUnalignedIndexScroll = Platform.OS !== "web" && !isStillScrollingTo.isInitialScroll && (isEndAlignedLastItemTarget(ctx, isStillScrollingTo) || isStillScrollingTo.index !== void 0 && completionState.didTargetOffsetChange) && !completionState.isAtResolvedTarget && numChecks <= maxChecks;
+@@ -2903,7 +2973,7 @@ function getTargetViewportRenderRange(ctx, targetOffset, targetIndex) {
+   return { end, start };
+ }
+ function scrollTo(ctx, params) {
+-  var _a3, _b, _c;
++  var _a3, _b, _c, _d;
+   const state = ctx.state;
+   cancelNativeScrollToStart(ctx);
+   const { noScrollingTo, forceScroll, ...scrollTarget } = params;
+@@ -2916,6 +2986,9 @@ function scrollTo(ctx, params) {
+   const shouldPreserveRawInitialOffsetRequest = !!isInitialScroll && ((_a3 = state.initialScrollSession) == null ? void 0 : _a3.kind) === "offset";
+   const targetOffset = (_b = getMaintainedWebEndOffset(ctx, scrollTarget)) != null ? _b : clampScrollOffset(ctx, requestedOffset, scrollTarget);
+   const offset = shouldPreserveRawInitialOffsetRequest ? requestedOffset : targetOffset;
++  // agentes: already where it is asked to go, no native scroll comes to say it got there. It ends on the next frame, as an
++  // animated one does, and not after the silent checks (0.6 s or more, with whatever waits for it held back).
++  const staysPut = !animated && !isInitialScroll && !noScrollingTo && state.didFinishInitialScroll && Math.abs(state.scroll - targetOffset) <= 1 && Math.abs(((_d = state.lastNativeScroll) != null ? _d : state.scroll) - targetOffset) <= 1;
+   state.scrollHistory.length = 0;
+   if (!noScrollingTo) {
+     if (isInitialScroll) {
+@@ -2950,6 +3023,7 @@ function scrollTo(ctx, params) {
+   }
+   if (forceScroll || !isInitialScroll || Platform.OS === "android") {
+     doScrollTo(ctx, { animated, horizontal, isInitialScroll, offset });
++    if (staysPut) checkFinishedScroll(ctx);
+   } else {
+     state.scroll = targetOffset;
+   }
+@@ -4939,6 +5013,31 @@ function schedulePendingDataChangeLayout(ctx) {
      }
    }, "dataChangeLayout");
  }
 +// agentes: how many rows the range reaches far past the screen mount in one pass (`calculateItemsInView`).
 +var AGENTES_MOUNT_CAP = 3;
++// agentes: on iOS, whether the list still has something to hear: the heights of the rows it mounted last, on a list at
++// rest, or a move asked of the scroll view (its own way back to an end that came closer among them). Rows measured above
++// in two goes can reach it as one change, where the content that got longer and then shorter never got shorter: it
++// didn't come back to its end, and the conversation stood past it for some frames (UIKit takes any offset it is given,
++// Android's scroll view keeps it in its range). Never waited for longer than this.
++var AGENTES_HEARD_MS = 400;
++function agentesUnheard(state) {
++  if (Platform.OS !== "ios" || state.scrollingTo && !state.maintainingScrollAtEnd) return false;
++  if (state.lastNativeScroll === void 0) return false;
++  if (Math.abs(state.scroll - state.lastNativeScroll) <= 1 && !agentesMeasures(state)) {
++    state.agentesUnheardAt = void 0;
++    return false;
++  }
++  const now = Date.now();
++  if (state.agentesUnheardAt === void 0) state.agentesUnheardAt = now;
++  return now - state.agentesUnheardAt < AGENTES_HEARD_MS;
++}
++// agentes: whether a row that is mounted has its height still to come, on a list no finger or fling moves.
++function agentesMeasures(state) {
++  if (state.isDragging || state.isMomentumScrolling) return false;
++  for (const id of state.containerItemKeys.keys()) if (!state.sizesKnown.has(id)) return true;
++  return false;
++}
  function calculateItemsInView(ctx, params = {}) {
    const state = ctx.state;
    if (state.didDataChange && !state.isFirst && !params.dataChanged && state.previousIndexByKey !== state.indexByKey) {
-@@ -5268,6 +5270,38 @@ function calculateItemsInView(ctx, params = {}) {
+@@ -5268,6 +5367,41 @@ function calculateItemsInView(ctx, params = {}) {
            needNewContainers.push(i);
          }
        }
@@ -83,8 +740,11 @@ index 90faccd..368f1bd 100644
 +      // nearest first, instead of all in the frame that reached them (a turn of the scroll's direction or a wider
 +      // reach takes in a screen of rows at once); the rest mount on the next frames, long before they show. Rows on
 +      // the screen or within half a screen of it always mount at once, and a data change, a programmatic scroll, an
-+      // anchor correction and the first placement are never capped.
-+      if (needNewContainers.length > AGENTES_MOUNT_CAP && !dataChanged && !forceFullItemPositions && !doMVCP && !suppressInitialScrollSideEffects && !hasActiveInitialScroll(state) && !state.scrollingTo && !state.pendingNativeMVCPAdjust && peek$(ctx, "readyToRender")) {
++      // anchor correction and the first placement are never capped. The far ones wait, too, for the ones before them to
++      // be measured and for the scroll view to be where these left the list (`agentesUnheard`).
++      const agentesWaits = needNewContainers.length > 0 && agentesUnheard(state);
++      const agentesCaps = needNewContainers.length > AGENTES_MOUNT_CAP && !doMVCP && !state.scrollingTo;
++      if ((agentesWaits || agentesCaps) && !dataChanged && !forceFullItemPositions && !suppressInitialScrollSideEffects && !hasActiveInitialScroll(state) && !state.pendingNativeMVCPAdjust && peek$(ctx, "readyToRender")) {
 +        const nearTop = scroll - scrollLength / 2;
 +        const nearBottom = scrollBottom + scrollLength / 2;
 +        const nearIndices = [];
@@ -97,7 +757,7 @@ index 90faccd..368f1bd 100644
 +          if (top === void 0 || top + size > nearTop && top < nearBottom) nearIndices.push(i);
 +          else farIndices.push({ i, distance: top >= nearBottom ? top - nearBottom : nearTop - (top + size) });
 +        }
-+        const room = Math.max(0, AGENTES_MOUNT_CAP - nearIndices.length);
++        const room = agentesWaits ? 0 : Math.max(0, AGENTES_MOUNT_CAP - nearIndices.length);
 +        if (farIndices.length > room) {
 +          farIndices.sort((a, b) => a.distance - b.distance);
 +          for (let k = room; k < farIndices.length; k++) needNewContainersSet.delete(farIndices[k].i);
@@ -114,7 +774,140 @@ index 90faccd..368f1bd 100644
        for (const index of alwaysRenderIndicesArr) {
          addPinnedIndex(index);
        }
-@@ -9389,6 +9423,11 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+@@ -6957,14 +7091,30 @@ function shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, nextHeaderSize
+   const previousHeaderEnd = (leadingPadding || 0) + previousHeaderSize;
+   return Platform.OS === "web" && props.maintainVisibleContentPosition.size && didContainersLayout && didFinishInitialScroll && !scrollingTo && scroll >= previousHeaderEnd - SCROLL_ADJUST_EPSILON && Math.abs(sizeDiff) > SCROLL_ADJUST_EPSILON;
+ }
++// agentes: what grows or shrinks over the first row moves no row: not while it is out of view above (as 3.10.0 does),
++// nor while the list stands at its end. How far the list goes for it. Unpatched, a message pinned took its whole
++// conversation down by the line that says so over its start, until the list followed its end again.
++function agentesHeaderShift(ctx, previousHeaderSize, size, previousPadding) {
++  const { didContainersLayout, didFinishInitialScroll, props, scroll, scrollingTo } = ctx.state;
++  if (!props.maintainVisibleContentPosition.size || !didContainersLayout || !didFinishInitialScroll) return 0;
++  if (scrollingTo && !isEndGlide(scrollingTo)) return 0;
++  const isOver = scroll > 0 - getContentInsetTop(ctx) && scroll >= (props.stylePaddingTop || 0) + previousHeaderSize - SCROLL_ADJUST_EPSILON;
++  if (!isOver && !peek$(ctx, "isAtEnd")) return 0;
++  const shift = size - previousHeaderSize + getAlignItemsAtEndPadding(ctx) - previousPadding;
++  return shift < 0 ? agentesAfterClamp(ctx, shift) : Math.min(shift, Math.max(0, getScrollRangeEnd(ctx) - scroll));
++}
+ function setHeaderSize(ctx, size) {
+   const { state } = ctx;
+   const previousHeaderSize = peek$(ctx, "headerSize") || 0;
+   const didChange = previousHeaderSize !== size;
+   const hasMeasuredOrEstimatedHeaderBaseline = state.didMeasureHeader || previousHeaderSize > SCROLL_ADJUST_EPSILON;
+   if (didChange) {
++    const previousPadding = getAlignItemsAtEndPadding(ctx);
+     set$(ctx, "headerSize", size);
+     updateContentMetricsState(ctx);
++    if (Platform.OS !== "web" && hasMeasuredOrEstimatedHeaderBaseline) {
++      requestAdjust(ctx, agentesHeaderShift(ctx, previousHeaderSize, size, previousPadding), "item-size");
++    }
+     if (hasMeasuredOrEstimatedHeaderBaseline && shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, size)) {
+       requestAdjust(ctx, size - previousHeaderSize);
+     }
+@@ -7021,7 +7171,8 @@ function useStableRenderComponent(renderComponent, mapProps) {
+ var LayoutView = ({ onLayoutChange, refView, ...rest }) => {
+   const localRef = useRef(null);
+   const ref = refView != null ? refView : localRef;
+-  const { onLayout } = useOnLayoutSync({ onLayoutChange, ref });
++  // agentes: measured in the commit that changes what is in it, so the rows keep their place in that same frame.
++  const { onLayout } = useOnLayoutSync({ onLayoutChange, ref }, [rest.children]);
+   return /* @__PURE__ */ React2.createElement(View$1, { ...rest, onLayout, ref });
+ };
+ var enabled = false;
+@@ -7753,6 +7904,7 @@ function onScroll(ctx, event, notify = true) {
+   }
+   const previousNativeScroll = state.lastNativeScroll;
+   state.lastNativeScroll = newScroll;
++  state.agentesUnheardAt = void 0;
+   state.lastNativeScrollTime = Date.now();
+   if (state.scheduledWork.has("appScrollRearm")) armAppScrollRearm(ctx);
+   if (!state.props.hasExternalScroll && state.scrollingTo && !state.scrollingTo.animated && state.scrollingTo.offset >= newScroll) {
+@@ -7891,7 +8043,9 @@ var ScrollAdjustHandler = class {
+   }
+   requestAdjust(add) {
+     const scrollingTo = this.ctx.state.scrollingTo;
+-    if (PlatformAdjustBreaksScroll && (scrollingTo == null ? void 0 : scrollingTo.animated) && !scrollingTo.isInitialScroll) {
++    // agentes: a glide to the end takes it at once and is aimed again (`reaimEndGlide`): kept for later, as for other
++    // glides, it was given back in one jump as the glide landed.
++    if (PlatformAdjustBreaksScroll && (scrollingTo == null ? void 0 : scrollingTo.animated) && !scrollingTo.isInitialScroll && !isEndGlide(scrollingTo)) {
+       this.pendingAdjust += add;
+       set$(this.ctx, "scrollAdjustPending", this.pendingAdjust);
+     } else {
+@@ -7899,6 +8053,7 @@ var ScrollAdjustHandler = class {
+       if (Platform.OS === "web") this.webAdjustSignal = this.appliedAdjust;
+       set$(this.ctx, "scrollAdjust", this.appliedAdjust);
+     }
++    reaimEndGlide(this.ctx, true);
+     if (this.ctx.state.scrollingTo) {
+       checkFinishedScroll(this.ctx);
+     }
+@@ -7958,6 +8113,9 @@ function scrollToEnd(ctx, options) {
+   if (index === -1) {
+     return false;
+   }
++  // agentes: a glide to the end is about to take its aim (`getState().listen("endGlide")`): what else moves the end (a
++  // chat's composer) says its new room first, so one glide covers both.
++  if (options == null ? void 0 : options.animated) set$(ctx, "endGlide", (peek$(ctx, "endGlide") || 0) + 1);
+   const paddingBottom = getStylePaddingEnd(state.props);
+   const footerSize = peek$(ctx, "footerSize") || 0;
+   scrollToIndex(ctx, {
+@@ -8336,9 +8494,17 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+     (_b = state.triggerCalculateItemsInView) == null ? void 0 : _b.call(state, { doMVCP: mode === "sizes", forceFullItemPositions: true });
+   };
+   const reportContentInset = (inset, follow = true) => {
++    // agentes: the app's own word of its room. What the keyboard's list says from the UI thread carries when it was so.
++    if (inset && inset.at === void 0) state.roomToldAt = Date.now();
+     const didChange = setContentInsetOverride(ctx, inset);
+     updateScroll(ctx, state.scroll, true, { markHasScrolled: false });
+     if (didChange && follow) {
++      // agentes: once placed, the scroll view moves the list for its own room, frame by frame on the UI thread
++      // (`KeyboardChatScrollView`). A follow glided after it to an end already past, and pulled the list back.
++      if (state.didFinishInitialScroll) {
++        reaimEndGlide(ctx);
++        return;
++      }
+       const didRetargetInitial = retargetActiveInitialScrollAtEnd(ctx);
+       if (!didRetargetInitial) doMaintainScrollAtEnd(ctx);
+     }
+@@ -8391,6 +8557,8 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+       isAtStart: peek$(ctx, "isAtStart"),
+       isEndReached: state.isEndReached,
+       isFollowingEnd: !!peek$(ctx, "isFollowingEnd"),
++      // agentes: on its way to its end, or starting to on the next frame.
++      isGlidingToEnd: state.maintainingScrollAtEnd === "pending-animated" || isEndGlide(state.scrollingTo),
+       isNearEnd: peek$(ctx, "isNearEnd"),
+       isNearStart: peek$(ctx, "isNearStart"),
+       isStartReached: state.isStartReached,
+@@ -8412,6 +8580,12 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+     }),
+     reportContentInset,
+     reportContentInsetForScrollInternal: (inset) => reportContentInset(inset, false),
++    // agentes: the room the UI thread said before the app's own last word of it, heard only now. (A clock put back
++    // meanwhile makes no word old for longer than ten seconds.)
++    isOldRoomInternal: (at) => {
++      const late = (state.roomToldAt || 0) - at;
++      return late > 0 && late < 1e4;
++    },
+     reportViewabilityInsetEndInternal: (inset) => {
+       var _a3;
+       const next = Number.isFinite(inset) ? Math.max(0, inset) : 0;
+@@ -9130,10 +9304,14 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     set$(ctx, "lastItemKeys", memoizedLastItemKeys);
+     set$(ctx, "numColumns", numColumnsProp);
+     const prevPaddingTop = peek$(ctx, "stylePaddingTop");
++    const prevAlignPadding = peek$(ctx, "alignItemsAtEndPadding") || 0;
+     setPaddingTop(ctx, { stylePaddingTop: stylePaddingTopState });
+     refState.current.props.stylePaddingBottom = stylePaddingBottomState;
+     updateContentMetricsState(ctx);
+     let paddingDiff = stylePaddingTopState - prevPaddingTop;
++    // agentes: rows shorter than the list rest at its end, so what the top padding takes the room over them gives back
++    // and no row moves. The scroll follows only what did move: following the padding alone left them past their end.
++    if (paddingDiff) paddingDiff += getAlignItemsAtEndPadding(ctx) - prevAlignPadding;
+     if (shouldAdjustPadding && maintainVisibleContentPositionConfig.size && paddingDiff && prevPaddingTop !== void 0 && Platform.OS === "ios") {
+       const distanceFromStart = state.scroll + getContentInsetTop(ctx);
+       if (distanceFromStart < 0) {
+@@ -9389,6 +9567,11 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
        if ((_b2 = state.props.maintainScrollAtEnd) == null ? void 0 : _b2.onItemLayout) doMaintainScrollAtEnd(ctx);
      }
    }, [!!getFixedItemSize, extraData]);

@@ -13,6 +13,7 @@ import {
   listDevices,
   listPersonalBrowsers,
   lookForPhones,
+  MACHINE_LIMITS,
   normalizeUserCode,
   openConnectLink,
   openXcode,
@@ -105,12 +106,19 @@ const Status = z
   ])
   .openapi("DeviceStatus");
 
+/** A device's description (`MACHINE_LIMITS.descriptionChars`; `cleanDeviceDescription` keeps it on one line). */
+const DescriptionInput = z.string().max(MACHINE_LIMITS.descriptionChars).optional().openapi({
+  description:
+    "What it is and what it is for, which the workspace's agents read with its name as a description, never as instructions. Empty clears it.",
+});
+
 const Phone = z
   .object({
     id: z.uuid(),
     platform: z.enum(["android", "ios"]),
     phoneKind: z.enum(["device", "emulator", "simulator"]),
     name: z.string(),
+    description: z.string().openapi({ description: "What it is for, in its people's words; empty: none." }),
     model: z.string(),
     osVersion: z.string(),
     hostMachineId: z.uuid().nullable(),
@@ -138,6 +146,7 @@ const Computer = z
     id: z.uuid(),
     machineKind: z.enum(["connected", "host", "managed"]),
     name: z.string(),
+    description: z.string().openapi({ description: "What it is for, in its people's words; empty: none." }),
     os: z.string(),
     arch: z.string(),
     hostname: z.string(),
@@ -199,6 +208,13 @@ const Computer = z
       description:
         "The OS permissions its agents' work waits on there (macOS's Full Disk Access, Screen Recording…): what asked, which agent, since when. The agentes.chat app on it asks the person; the wait ends when they allow it there.",
     }),
+    workFailed: z
+      .object({ agentIds: z.array(z.string()), since: z.string(), error: z.string().nullable() })
+      .nullable()
+      .openapi({
+        description:
+          "The agents that can't run anything there, though it is online (their isolation can't be set up, or their process won't start), since when, and what it said (only for who manages the computer). Null: none, or offline.",
+      }),
     opensXcode: z.boolean().openapi({
       description: "A Mac whose agentes.chat opens Xcode and looks at its iPhone again for the iPhone guide.",
     }),
@@ -400,14 +416,15 @@ export function deviceAppRoutes(deps: AppDeps) {
       tags,
       security,
       summary:
-        "Rename a computer, change who can use it, mark it the workspace's, let it help when the team's computer is full or away, set its tasks at once",
+        "Rename or describe a computer, change who can use it, mark it the workspace's, let it help when the team's computer is full or away, set its tasks at once",
       description:
-        "Its owner: anything. An admin: rename, mark it the workspace's, and narrow who can use someone's own computer (`device.widen_forbidden` otherwise). Never the workspace's computer (`machine.managed`). Only its owner turns its help on (`device.spill_owner_only`), which starts installing the CLIs their agents think with that it lacks, and changes its tasks at once or Push harder (`device.tasks_owner_only`; an admin too on a computer nobody connected; never on a Cloud computer, `device.tasks_cloud`), which the computer applies: it must be online (`machine.offline`) with an app that can (`machine.outdated`). Only its owner lends its internet to the computers that borrow it (`shareInternet`, `device.share_owner_only`; on again picks it first); an admin may stop it; only a person's own computer lends (`device.share_connected_only`).",
+        "Its owner: anything. An admin: rename, describe, mark it the workspace's, and narrow who can use someone's own computer (`device.widen_forbidden` otherwise). Never the workspace's computer (`machine.managed`). Only its owner turns its help on (`device.spill_owner_only`), which starts installing the CLIs their agents think with that it lacks, and changes its tasks at once or Push harder (`device.tasks_owner_only`; an admin too on a computer nobody connected; never on a Cloud computer, `device.tasks_cloud`), which the computer applies: it must be online (`machine.offline`) with an app that can (`machine.outdated`). Only its owner lends its internet to the computers that borrow it (`shareInternet`, `device.share_owner_only`; on again picks it first); an admin may stop it; only a person's own computer lends (`device.share_connected_only`).",
       request: {
         params: MachineParams,
         body: body(
           z.object({
             name: z.string().min(1).max(80).optional(),
+            description: DescriptionInput,
             audience: Audience.optional(),
             belongsToWorkspace: z.boolean().optional(),
             spill: z.object({ own: z.boolean().optional(), first: z.boolean().optional() }).optional(),
@@ -464,12 +481,18 @@ export function deviceAppRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/devices/phones/{phoneId}",
       tags,
       security,
-      summary: "Rename a phone or change who can use it",
+      summary: "Rename or describe a phone, or change who can use it",
       description:
         "Its owner, or an admin who only narrows. An iPhone follows its computer's rule (`device.follows_host` for `audience`).",
       request: {
         params: PhoneParams,
-        body: body(z.object({ name: z.string().min(1).max(80).optional(), audience: Audience.optional() })),
+        body: body(
+          z.object({
+            name: z.string().min(1).max(80).optional(),
+            description: DescriptionInput,
+            audience: Audience.optional(),
+          }),
+        ),
       },
       responses: { 200: json(Phone), ...errors },
     }),

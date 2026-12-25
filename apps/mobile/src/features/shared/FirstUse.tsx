@@ -17,10 +17,13 @@ export function useEmptyLook(): StickerLook | true {
 /** A failed page gets its own space and one retry. A row among other useful results stays compact. */
 export function LoadFailed({
   onRetry,
+  busy = false,
   size,
   title,
 }: {
   onRetry: () => void;
+  /** The retry is on its way. */
+  busy?: boolean;
   size?: EmptyStateProps["size"];
   title?: string;
 }) {
@@ -32,7 +35,16 @@ export function LoadFailed({
       icon="cloud"
       title={title ?? t(failure.title)}
       {...(failure.subtitle ? { subtitle: t(failure.subtitle) } : {})}
-      action={<Button variant={failure.variant} size="sm" wrap label={t("mobile.common.retry")} onPress={onRetry} />}
+      action={
+        <Button
+          variant={failure.variant}
+          size="sm"
+          wrap
+          label={t("mobile.common.retry")}
+          loading={busy}
+          onPress={onRetry}
+        />
+      }
     />
   );
 }

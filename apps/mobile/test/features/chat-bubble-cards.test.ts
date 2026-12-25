@@ -4,7 +4,9 @@ import {
   bubbleFaceAt,
   CHAT_TEXT,
   CHAT_TEXT_MAX_SCALE,
+  chatQuietOf,
   chatTitleOf,
+  PAGE_TEXT,
   workCardTop,
 } from "../../src/features/chat/logic";
 
@@ -31,4 +33,27 @@ test("in bubbles, a stopped reply's line with no bubble behind it starts where t
   for (const run of ["solo", "start", "end"] as const) expect(bareLineInset(bubbleFaceAt(run), bubbleX)).toBe(bubbleX);
   // No bubbles, or no faces: the words' edge itself.
   expect(bareLineInset(null, bubbleX)).toBe(0);
+});
+
+test("a request's title and its quiet lines follow the words they stand among: a bubble's, or a page's larger ones", () => {
+  // The default size of each look: 16 on 23 in bubbles, 17 on 26 on a page.
+  expect([chatTitleOf(CHAT_TEXT.md), chatQuietOf(CHAT_TEXT.md)]).toEqual([
+    { fontSize: 16, lineHeight: 21 },
+    { fontSize: 15, lineHeight: 20 },
+  ]);
+  expect([chatTitleOf(PAGE_TEXT.md, true), chatQuietOf(PAGE_TEXT.md, true)]).toEqual([
+    { fontSize: 17, lineHeight: 23 },
+    { fontSize: 15, lineHeight: 21 },
+  ]);
+  // At every size a person picks, the title leads the quiet lines and never stands on a line looser than the words'.
+  for (const [texts, page] of [
+    [CHAT_TEXT, false],
+    [PAGE_TEXT, true],
+  ] as const)
+    for (const text of Object.values(texts)) {
+      const [title, quiet] = [chatTitleOf(text, page), chatQuietOf(text, page)];
+      expect(title.fontSize).toBeGreaterThan(quiet.fontSize);
+      expect(title.lineHeight).toBeLessThan(text.lineHeight);
+      expect(quiet.lineHeight / quiet.fontSize).toBeGreaterThan(1.25);
+    }
 });

@@ -16,6 +16,8 @@ import {
   Icon,
   List,
   Locked,
+  MenuItem,
+  MoreMenu,
   SearchField,
   Toolbar,
 } from "@agenteschat/ui";
@@ -100,7 +102,7 @@ export const mailTitle = (t: TFunction, lost: readonly RoleMailLoss[]) => {
 };
 
 /**
- * A cargo's Pessoas (W9): who holds it, each with Tirar (Desfazer in its toast; on oneself, a question first), and
+ * A cargo's Pessoas (W9): who holds it, each with Tirar in its ⋯ (a question first, Desfazer in its toast), and
  * Adicionar pessoas. Someone above the viewer only shows. An agent found by the search says agents have no cargo.
  */
 export function RolePeople({
@@ -122,7 +124,7 @@ export function RolePeople({
   const give = useGiveRole();
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
-  const [self, setSelf] = useState(false);
+  const [taking, setTaking] = useState<Person | null>(null);
   const holders = peopleWith(role, people);
   const name = roleName(t, role);
   const lock = roleLock(org, role) !== null;
@@ -204,14 +206,11 @@ export function RolePeople({
                     <Chip icon="lock">{t("rolesPage.aboveYou")}</Chip>
                   ) : (
                     gives && (
-                      <Button
-                        size="sm"
+                      <RemoveMenu
+                        person={p}
                         disabled={set.isPending && set.variables?.userId === p.userId}
-                        aria-label={t("rolesPage.removeOf", { person: p.name, name })}
-                        onClick={() => (mine ? setSelf(true) : take(p))}
-                      >
-                        {t("rolesPage.remove")}
-                      </Button>
+                        onRemove={() => setTaking(p)}
+                      />
                     )
                   )}
                 </PersonRow>
@@ -235,29 +234,74 @@ export function RolePeople({
           return true;
         }}
       />
-      <Dialog
-        open={self}
-        onOpenChange={setSelf}
-        title={t("rolesPage.holders.selfTitle", { name })}
-        description={t("rolesPage.holders.selfText", { name })}
-        closeLabel={t("common.close")}
-        size="sm"
-      >
-        <DialogFooter>
-          <Button onClick={() => setSelf(false)}>{t("common.cancel")}</Button>
-          <Button
-            variant="danger"
-            onClick={() => {
-              setSelf(false);
-              const p = people.find((x) => x.userId === me.user.id);
-              if (p) take(p);
-            }}
-          >
-            {t("rolesPage.remove")}
-          </Button>
-        </DialogFooter>
-      </Dialog>
+      <RemoveDialog person={taking} role={name} onClose={() => setTaking(null)} onRemove={take} />
     </div>
+  );
+}
+
+/** The ⋯ at the end of a holder's row: taking the role from them. */
+export function RemoveMenu({
+  person,
+  disabled,
+  onRemove,
+}: {
+  person: Person;
+  disabled: boolean;
+  onRemove: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <MoreMenu label={t("members.moreOf", { name: person.name })}>
+      <MenuItem icon="trash" danger disabled={disabled} onSelect={onRemove}>
+        {t("rolesPage.remove")}
+      </MenuItem>
+    </MoreMenu>
+  );
+}
+
+/** The one question before a role is taken from someone; on oneself it says what is lost. */
+export function RemoveDialog({
+  person,
+  role,
+  onClose,
+  onRemove,
+}: {
+  person: Person | null;
+  role: string;
+  onClose: () => void;
+  onRemove: (person: Person) => void;
+}) {
+  const { t } = useTranslation();
+  const { me } = useOrg();
+  // Kept while it closes: its exit plays over the same words.
+  const p = useHeldWhile(person, person === null);
+  const mine = p?.userId === me.user.id;
+  return (
+    <Dialog
+      open={person !== null}
+      onOpenChange={(open) => !open && onClose()}
+      title={
+        mine
+          ? t("rolesPage.holders.selfTitle", { name: role })
+          : t("rolesPage.holders.title", { person: p?.name ?? "", name: role })
+      }
+      description={t(mine ? "rolesPage.holders.selfText" : "rolesPage.holders.text", { name: role })}
+      closeLabel={t("common.close")}
+      size="sm"
+    >
+      <DialogFooter>
+        <Button onClick={onClose}>{t("common.cancel")}</Button>
+        <Button
+          variant="danger"
+          onClick={() => {
+            onClose();
+            if (person) onRemove(person);
+          }}
+        >
+          {t("rolesPage.remove")}
+        </Button>
+      </DialogFooter>
+    </Dialog>
   );
 }
 

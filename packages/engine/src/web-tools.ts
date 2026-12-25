@@ -1,4 +1,4 @@
-import { decodeEntities, htmlToText } from "@agenteschat/adapters";
+import { decodeEntities, htmlToText, type PubSub } from "@agenteschat/adapters";
 import { bytesToBase64, type ToolImage } from "@agenteschat/providers";
 import { type ArtifactActor, type ArtifactDeps, createFileArtifact } from "./artifacts";
 import { MODEL_IMAGE_BYTES } from "./avatars";
@@ -10,8 +10,15 @@ import { fetchWebPicture } from "./live/web-pictures";
 import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "./net-guard";
 import { outboundRefusal } from "./outbound";
 import { replyThreadOf } from "./runs";
-import { SCRIPT_RESULT_CHARS, type ToolContext, type ToolDefinition, type ToolSource } from "./tools/types";
+import {
+  SCRIPT_RESULT_CHARS,
+  type ToolContext,
+  type ToolDefinition,
+  type ToolOutput,
+  type ToolSource,
+} from "./tools/types";
 import { withoutTrailingSlashes } from "./url-text";
+import { lookTeller, pageLook } from "./web-looks";
 
 /** The usage rows of web calls (no tokens, no model): readers of model calls leave them out. */
 export const WEB_USAGE_PROVIDER = "web";
@@ -35,6 +42,8 @@ export const WEB_FETCH_TOOL = "web_fetch";
  * shows the model the first ones' thumbnails, fetched through the same guard as a picture.
  */
 export const IMAGE_SEARCH_TOOL = "image_search";
+/** The tools here that only read the public web: an agent may call several of them at the same time. */
+export const WEB_READ_TOOLS: ReadonlySet<string> = new Set([WEB_SEARCH_TOOL, WEB_FETCH_TOOL, IMAGE_SEARCH_TOOL]);
 /**
  * A picture from the public web shown in the conversation (ADR 0217): the server downloads it through the same guard
  * as a live file's picture and saves it as a picture file where the run posts, so it goes on the reply as a picture
@@ -87,6 +96,10 @@ export interface WebToolDeps {
    * the tool's. A search service (Brave, SearXNG) never uses it.
    */
   lent?: (orgId: string) => Promise<{ fetch: Fetch; only: boolean } | null>;
+  /** Where the people watching hear which sites it looks at (`agent.web`). */
+  pubsub?: PubSub;
+  /** A page of these hosts was read: their icons may be fetched (`SiteIcons.name`). */
+  nameSites?: (hosts: string[]) => void;
   /** Where `show_image` saves its pictures; absent: the tool isn't offered. */
   artifacts?: ArtifactDeps | null;
   usage?: {
@@ -107,12 +120,39 @@ export interface WebToolDeps {
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_PAGE_CHARS = 20_000;
+/** Pages one `web_fetch` opens at the same time, and the text they share: a result holds `MAX_RESULT_CHARS`. */
+const PAGES_PER_CALL = 10;
+const PAGES_CHARS = 44_000;
 /** `find`: characters kept on each side of a match, and passages one call returns. */
 const FIND_CONTEXT = 300;
 const FIND_PASSAGES = 6;
 const MAX_REDIRECTS = 5;
-const RECENT_PAGES = 8;
+/** Text of recent pages kept in all, in characters: many ordinary pages, or a few of the largest. */
+const RECENT_CHARS = 16_000_000;
 const RECENT_PAGE_MS = 5 * 60_000;
+
+/** Searches one run makes at once on DuckDuckGo's page: a burst from one address gets a bot check. */
+const DUCKDUCKGO_AT_ONCE = 4;
+
+/** Runs at most `size` works at once for each key; the others wait their turn, and one canceled meanwhile never starts. */
+function atMost(size: number) {
+  const lines = new Map<string, { running: number; waiting: (() => void)[] }>();
+  return async <T>(key: string, signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> => {
+    const line = lines.get(key) ?? { running: 0, waiting: [] };
+    lines.set(key, line);
+    if (line.running < size) line.running++;
+    // Whoever ends hands its place over, so `running` stays as it is.
+    else await new Promise<void>((go) => line.waiting.push(go));
+    try {
+      signal?.throwIfAborted();
+      return await work();
+    } finally {
+      const next = line.waiting.shift();
+      if (next) next();
+      else if (--line.running === 0) lines.delete(key);
+    }
+  };
+}
 
 type Page = { ok: true; text: string; url: string; status: number; partial: boolean };
 const USER_AGENT = "Mozilla/5.0 (compatible; agentes.chat; +https://agentes.chat)";
@@ -273,12 +313,12 @@ export function parseBingRss(xml: string): SearchResult[] {
  * words. Offsets count characters of the same text, so a cut's or a passage's offset reads on from there. A cut always
  * says what is left: a model that isn't told the page goes on takes the part for the whole.
  */
-function pageExcerpt(text: string, offset: number, find: string): string {
+function pageExcerpt(text: string, offset: number, find: string, most = MAX_PAGE_CHARS): string {
   const total = text.length;
   if (offset >= total) return `(the text has ${total} characters: offset ${offset} is past its end)`;
   if (find) return findPassages(text, offset, find);
   const start = /[\uDC00-\uDFFF]/.test(text.charAt(offset)) ? offset + 1 : offset;
-  const shown = cutText(text.slice(start), MAX_PAGE_CHARS);
+  const shown = cutText(text.slice(start), most);
   const end = start + shown.length;
   const from = start > 0 ? `(characters ${start} to ${end} of ${total})\n` : "";
   const rest =
@@ -286,6 +326,80 @@ function pageExcerpt(text: string, offset: number, find: string): string {
       ? `\n\n[page continues: ${total - end} characters more; call again with offset ${end} to read on, or with find: <words> for the passages that mention them]`
       : "";
   return `${from}${shown}${rest}`;
+}
+
+/** What each of several texts gets of `total` characters: the short ones whole, the long ones an equal part of the rest. */
+export function fairShares(lengths: readonly number[], total: number): number[] {
+  const shares = lengths.map(() => 0);
+  let left = total;
+  const shortest = lengths.map((length, i) => ({ length, i })).sort((a, b) => a.length - b.length);
+  for (const [n, { length, i }] of shortest.entries()) {
+    const share = Math.min(length, Math.floor(left / (lengths.length - n)));
+    shares[i] = share;
+    left -= share;
+  }
+  return shares;
+}
+
+/** The addresses a `web_fetch` call asks for, each once. */
+const askedPages = (input: Record<string, unknown>): string[] => [
+  ...new Set(
+    [input.url, ...(Array.isArray(input.urls) ? input.urls : [])]
+      .map((u) => (typeof u === "string" ? u.trim().replace(/^http:\/\//i, "https://") : ""))
+      .filter(Boolean),
+  ),
+];
+
+type ReadPage = { refused: ToolOutput } | { url: string; got: Page | { ok: false; text: string } };
+
+/** `web_fetch`'s answer for one page. */
+function onePage(read: ReadPage, how: { offset: number; find: string; ctx: ToolContext }): ToolOutput {
+  if ("refused" in read) return read.refused;
+  const { got: page, url } = read;
+  if (!page.ok) return { content: page.text, isError: true, data: { url } };
+  const { offset, find, ctx } = how;
+  const line = ctx.background && find && !offset && !page.partial ? uniquePageLine(page.text, find) : null;
+  // A routine's script reads the whole text, a JSON answer whole for its `json()` (ADR 0317); a model an excerpt.
+  const whole = ctx.byScript === true && !offset && !find;
+  return {
+    content: whole ? page.text : `Page: ${page.url}\n${pageExcerpt(page.text, offset, find)}`,
+    data: {
+      url: page.url,
+      status: page.status,
+      urls: [url, page.url],
+      ...(page.partial || (!find && page.text.length > (whole ? SCRIPT_RESULT_CHARS : MAX_PAGE_CHARS))
+        ? { partial: true }
+        : {}),
+      ...(line ? { widgetLine: line } : {}),
+    },
+  };
+}
+
+/**
+ * `web_fetch`'s answer for several pages: each under its address, sharing `PAGES_CHARS`; a failed one says why and the
+ * others stand. A refused address is told by its place alone: an address in a web result counts as seen, and the agent
+ * could open it next.
+ */
+function severalPages(reads: readonly ReadPage[], find: string): ToolOutput {
+  const refused = reads.flatMap((r) => ("refused" in r ? [r.refused] : []));
+  if (refused.length === reads.length) return refused[0] as ToolOutput;
+  const shares = fairShares(
+    reads.map((r) => ("got" in r && r.got.ok ? r.got.text.length : 0)),
+    PAGES_CHARS,
+  );
+  const urls: string[] = [];
+  const parts = reads.map((r, i) => {
+    if ("refused" in r) return `Page ${i + 1} of the list was not opened: ${r.refused.content}`;
+    if (!r.got.ok) return `Not read: ${r.url}\n${r.got.text}`;
+    urls.push(r.url, r.got.url);
+    return `Page: ${r.got.url}\n${pageExcerpt(r.got.text, 0, find, Math.min(shares[i] ?? 0, MAX_PAGE_CHARS))}`;
+  });
+  const read = reads.filter((r) => "got" in r && r.got.ok).length;
+  return {
+    content: parts.join("\n\n---\n\n"),
+    ...(read === 0 ? { isError: true } : {}),
+    data: { pages: reads.length, read, urls: [...new Set(urls)] },
+  };
 }
 
 /**
@@ -438,18 +552,20 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
       },
     });
   }
+  const duckDuckGoLine = atMost(DUCKDUCKGO_AT_ONCE);
   providers.push({
     id: "duckduckgo",
-    async search(query, _limit, ctx) {
-      const open = await lentFirst(ctx.orgId, http);
-      const res = await open(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
-        headers: { "user-agent": USER_AGENT, accept: "text/html" },
-        signal: timeout(ctx.signal),
-      });
-      const html = await res.text();
-      if (!res.ok || blockedPage(html)) throw new Error(res.ok ? "showed a bot check" : `answered ${res.status}`);
-      return { results: parseDuckDuckGoHtml(html) };
-    },
+    search: (query, _limit, ctx) =>
+      duckDuckGoLine(ctx.runId, ctx.signal, async () => {
+        const open = await lentFirst(ctx.orgId, http);
+        const res = await open(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+          headers: { "user-agent": USER_AGENT, accept: "text/html" },
+          signal: timeout(ctx.signal),
+        });
+        const html = await res.text();
+        if (!res.ok || blockedPage(html)) throw new Error(res.ok ? "showed a bot check" : `answered ${res.status}`);
+        return { results: parseDuckDuckGoHtml(html) };
+      }),
   });
   if (corvusWebSearchFallbackEnabled()) {
     providers.push({
@@ -475,24 +591,27 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
 
   const browser = deps.browser;
   if (browser) {
+    // One tab, watched by people: two searches at once would open over each other.
+    const browserLine = atMost(1);
     providers.push({
       id: "browser",
-      async search(query, _limit, ctx) {
-        const q = encodeURIComponent(query);
-        for (const engine of [
-          `https://www.google.com/search?q=${q}`,
-          `https://www.bing.com/search?q=${q}`,
-          `https://html.duckduckgo.com/html/?q=${q}`,
-        ]) {
-          const page = await browser(ctx, engine);
-          if (!page) throw new Error("no browser for this agent");
-          const wall = blockedPage(page.text) || /\/sorry\/|\/\/consent\./.test(page.url ?? "");
-          if (!wall && listsResults(page.text, engine)) {
-            return { page: page.text, url: page.url ?? engine };
+      search: (query, _limit, ctx) =>
+        browserLine(ctx.agentId, ctx.signal, async () => {
+          const q = encodeURIComponent(query);
+          for (const engine of [
+            `https://www.google.com/search?q=${q}`,
+            `https://www.bing.com/search?q=${q}`,
+            `https://html.duckduckgo.com/html/?q=${q}`,
+          ]) {
+            const page = await browser(ctx, engine);
+            if (!page) throw new Error("no browser for this agent");
+            const wall = blockedPage(page.text) || /\/sorry\/|\/\/consent\./.test(page.url ?? "");
+            if (!wall && listsResults(page.text, engine)) {
+              return { page: page.text, url: page.url ?? engine };
+            }
           }
-        }
-        throw new Error("no search engine showed results in the browser (a captcha, a block or an empty page)");
-      },
+          throw new Error("no search engine showed results in the browser (a captcha, a block or an empty page)");
+        }),
     });
   }
   const record = (ctx: ToolContext, model: string) =>
@@ -515,7 +634,7 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
     scope: "",
     external: true,
     description:
-      "Search the public web: titles, links and snippets. When you have a web search of your own (WebSearch, web_search built into your model), use that first; this one is for when it fails. Read a result with web_fetch. When it finds nothing useful, change the words (shorter, other terms, another language) or the source before concluding.",
+      "Search the public web: titles, links and snippets. Use a web search of your own first (WebSearch, loaded with ToolSearch `select:WebSearch` when deferred, or your model's web_search); this one is for when it fails. Read results with web_fetch, never an address you guess. When nothing useful comes, change the words (shorter, another language) or the source.",
     inputSchema: {
       type: "object",
       properties: {
@@ -558,7 +677,7 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
         };
       }
       return {
-        content: `Nothing found for "${query}" (${failed.join("; ")}). Change the words or the language, or open a site you know with web_fetch.`,
+        content: `Nothing found for "${query}" (${failed.join("; ")}). Use your own web search (WebSearch, loaded with ToolSearch when it is deferred) if you have one; otherwise change the words or the language, or open a site you know with web_fetch. Guessed page addresses mostly don't exist.`,
         data: { provider: null, failed },
       };
     },
@@ -575,65 +694,92 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
     scope: "",
     external: true,
     description:
-      "Read a public web page or file by its address (GET only): its text, 20,000 characters a call. For a long page, `find` is cheaper than reading it all. When a site blocks you or shows a captcha, try another source or a search.",
+      "Read public web pages or files (GET only): one, 20,000 characters a call, or up to 10 at once as `urls`, sharing 44,000. In a long page, `find` is cheaper.",
     inputSchema: {
       type: "object",
       properties: {
         url: { type: "string", minLength: 1, maxLength: 2048, description: "Full address (https://…)." },
+        urls: {
+          type: "array",
+          items: { type: "string", maxLength: 2048 },
+          maxItems: PAGES_PER_CALL,
+          description: "Several addresses, instead of `url`.",
+        },
         offset: {
           type: "integer",
           minimum: 0,
-          description: "Character of the text to start from, as a cut or passage named.",
+          description: "Character to start from, with `url` only.",
         },
         find: {
           type: "string",
           minLength: 1,
           maxLength: 200,
-          description: "Words to look for: returns only the passages that mention them, with their offsets.",
+          description: "Returns only the passages with these words, and their offsets.",
         },
       },
-      required: ["url"],
+      // One of `url` and `urls`, checked below: not every provider takes a schema that says "either".
       additionalProperties: false,
     },
     async execute(input, ctx) {
-      const asked = String(input.url ?? "")
-        .trim()
-        .replace(/^http:\/\//i, "https://");
-      const refused = await outboundRefusal(ctx, asked);
-      if (refused) return refused;
+      const asked = askedPages(input);
       const offset = typeof input.offset === "number" && input.offset > 0 ? Math.floor(input.offset) : 0;
       const find = typeof input.find === "string" ? input.find.trim() : "";
-      const key = `${ctx.runId} ${asked}`;
-      const kept = recentPages.get(key);
-      let page: Page;
-      if ((offset || find) && kept && Date.now() - kept.at < RECENT_PAGE_MS) page = kept.page;
-      else {
-        const got = await getPage(asked, ctx);
-        await record(ctx, "fetch");
-        if (!got.ok) return { content: got.text, isError: true, data: { url: asked } };
-        page = got;
-        recentPages.delete(key);
-        recentPages.set(key, { at: Date.now(), page });
-        // ponytail: bounded by count, not size (8 pages of at most 2 MB of text); weigh by length if memory matters.
-        for (const old of recentPages.keys()) if (recentPages.size > RECENT_PAGES) recentPages.delete(old);
+      if (asked.length === 0)
+        return { content: "Give the page's address as `url`, or several as `urls`.", isError: true };
+      if (asked.length > PAGES_PER_CALL) {
+        return { content: `At most ${PAGES_PER_CALL} pages a call: ask for the rest in the next one.`, isError: true };
       }
-      const line = ctx.background && find && !offset && !page.partial ? uniquePageLine(page.text, find) : null;
-      // A routine's script reads the whole text, a JSON answer whole for its `json()` (ADR 0317); a model an excerpt.
-      const whole = ctx.byScript === true && !offset && !find;
-      return {
-        content: whole ? page.text : `Page: ${page.url}\n${pageExcerpt(page.text, offset, find)}`,
-        data: {
-          url: page.url,
-          status: page.status,
-          urls: [asked, page.url],
-          ...(page.partial || (!find && page.text.length > (whole ? SCRIPT_RESULT_CHARS : MAX_PAGE_CHARS))
-            ? { partial: true }
-            : {}),
-          ...(line ? { widgetLine: line } : {}),
-        },
-      };
+      if (asked.length > 1 && offset) {
+        return { content: "offset reads on in one page: give that page alone as `url`.", isError: true };
+      }
+      const refusals = new Map<string, ToolOutput>();
+      for (const url of asked) {
+        const refused = await outboundRefusal(ctx, url);
+        if (refused) refusals.set(url, refused);
+      }
+      // What an outbound check refused is never shown: its address may carry what must not leave.
+      const looks = new Map(asked.flatMap((url) => (refusals.has(url) ? [] : [[url, pageLook(url, "open")] as const])));
+      const tell = lookTeller(deps.pubsub, ctx);
+      tell([...looks.values()]);
+      const pages = await Promise.all(
+        asked.map(async (url): Promise<ReadPage> => {
+          const refused = refusals.get(url);
+          if (refused) return { refused };
+          const got = await readPage(url, ctx, Boolean(offset || find)).catch((error) => {
+            ctx.signal?.throwIfAborted();
+            return { ok: false as const, text: `Couldn't read it (${errorText(error)}).` };
+          });
+          looks.set(url, pageLook(url, got.ok ? "done" : "failed"));
+          tell([...looks.values()]);
+          if (got.ok) deps.nameSites?.([new URL(got.url).hostname]);
+          return { url, got };
+        }),
+      );
+      const [first] = pages;
+      if (pages.length === 1 && first) return onePage(first, { offset, find, ctx });
+      return severalPages(pages, find);
     },
   };
+
+  /** A page's text, for a part of it (`again`) as this run last read it. */
+  async function readPage(asked: string, ctx: ToolContext, again: boolean): ReturnType<typeof getPage> {
+    const key = `${ctx.runId} ${asked}`;
+    const kept = recentPages.get(key);
+    if (again && kept && Date.now() - kept.at < RECENT_PAGE_MS) return kept.page;
+    const got = await getPage(asked, ctx);
+    await record(ctx, "fetch");
+    if (!got.ok) return got;
+    recentPages.delete(key);
+    recentPages.set(key, { at: Date.now(), page: got });
+    let total = 0;
+    for (const { page: p } of recentPages.values()) total += p.text.length;
+    for (const [old, { page: p }] of recentPages) {
+      if (total <= RECENT_CHARS) break;
+      recentPages.delete(old);
+      total -= p.text.length;
+    }
+    return got;
+  }
 
   /**
    * One GET through the public-URL guard on every hop, at most `MAX_BYTES`, as its whole text. A redirect's target

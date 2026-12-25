@@ -6,10 +6,31 @@ import { calls } from "./calls";
 import { artifacts } from "./storage";
 import { organizations } from "./tenancy";
 
-/** Something asked in the meeting that Lodi doesn't answer by itself, as said there: its sender decides. */
-export type MeetingAsk = { id: string; text: string; at: string };
-/** A file, or the screen of the agent `id`, that people in a meeting may be shown; `by`: whose rights it is shown with. */
-export type MeetingShowable = { kind: "file" | "screen"; id: string; by: string };
+/** What says a tile is a member's, never its name. `google`: Google says the account behind it is theirs. */
+export type MeetingProof = "google";
+/**
+ * Someone the meeting's page shows, one per tile: `key` is the tile's own all meeting long. `sure`: what says now that it
+ * is `userId`'s, a member of the workspace; null: nothing does, and `userId` is only who it was last, for the recap.
+ */
+export type MeetingPerson = {
+  key: string;
+  name: string;
+  userId: string | null;
+  sure: MeetingProof | null;
+  here: boolean;
+  /** Google Meet's own number of the device behind it: with it, Google can say whose it is. */
+  session?: number;
+  /**
+   * Refused before, so heard already that connecting a Google account makes Lodi know them. `asked`: something of the
+   * workspace, and nothing more of it.
+   */
+  told?: true | "asked";
+};
+/**
+ * A file, or the screen of the agent `id`, that people in a meeting were shown; `by`: whose rights it is shown with; `at`:
+ * asked for in the meeting itself, so it goes when they do, and where the agent worked for them; absent: from the app.
+ */
+export type MeetingShowable = { kind: "file" | "screen"; id: string; by: string; at?: string };
 export type MeetingPlatform = "meet" | "teams";
 export type MeetingState = "starting" | "waiting" | "in" | "ended";
 export type MeetingReason =
@@ -63,13 +84,19 @@ export const callMeetings = pgTable(
     /** The agent whose screen the meeting sees; null: none. At most one of the two is set. */
     shownAgentId: uuid().references(() => agents.id, { onDelete: "set null" }),
     /**
-     * What anyone there may ask to see: named as Lodi was sent, or shown since by someone of the workspace, and not
-     * stopped by one. What is shown now is always in it.
+     * What it was shown, and with whose rights (`by`). What is shown now is always in it.
      */
     mayShow: jsonb().$type<MeetingShowable[]>().notNull().default([]),
-    /** What waits for its sender's yes or no, oldest first; none once it ended. */
-    asks: jsonb().$type<MeetingAsk[]>().notNull().default([]),
-    /** Every ask taken in this meeting, decided ones too: the voice service may send one twice. */
+    /**
+     * Who the meeting's page shows, those who left too; `total`: how many it says are in. `fresh`: its voice service
+     * tells its tiles apart well enough to prove who one is. `asked`: somebody no tile is known for was refused something
+     * of the workspace, and nothing more of it. `closed`: the members who closed the offer to connect Google on its cards.
+     * Null, or without `total`, until the page says.
+     */
+    people: jsonb().$type<{ total?: number; fresh?: true; asked?: true; closed?: string[]; items: MeetingPerson[] }>(),
+    /** No longer written. */
+    asks: jsonb().$type<unknown[]>().notNull().default([]),
+    /** No longer written. */
     askIds: text().array().notNull().default(sql`'{}'::text[]`),
     /** Its card in the call's conversation. */
     messageId: uuid(),

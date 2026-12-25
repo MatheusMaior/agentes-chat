@@ -12,7 +12,7 @@ import { DesktopStore, pairedHomes } from "../src/control/store";
 import { createFakeHost, type FakeHost } from "../src/host/fake";
 import type { LayerRoute } from "../src/host/types";
 import { createDesktopI18n } from "../src/i18n";
-import { Phones, WhoUses } from "../src/layer/settings/ThisMac";
+import { PeoplePicker, Phones, WhoUses } from "../src/layer/settings/ThisMac";
 import { ToastProvider } from "../src/ui/Toast";
 import { WindowView } from "../src/WindowView";
 import { until } from "./until";
@@ -20,8 +20,14 @@ import { until } from "./until";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 /** The app layer (ADR 0265) on `route`, with `view` drawn in it. */
-async function mount(route: LayerRoute, view: ReactNode, check: (el: HTMLElement, host: FakeHost) => Promise<void>) {
+async function mount(
+  route: LayerRoute,
+  view: ReactNode,
+  check: (el: HTMLElement, host: FakeHost) => Promise<void>,
+  prepare?: (host: FakeHost) => void,
+) {
   const host = createFakeHost("app", "selfhost", { route });
+  prepare?.(host);
   const store = new DesktopStore(host, {});
   const stop = store.start();
   const el = document.body.appendChild(document.createElement("div"));
@@ -43,6 +49,15 @@ async function mount(route: LayerRoute, view: ReactNode, check: (el: HTMLElement
     stop();
     for (const runner of host.runners.values()) runner.stop();
   }
+}
+
+/** The workspaces' servers don't answer while `down()`. */
+function unreachable(host: FakeHost, down: () => boolean) {
+  const ask = host.siteFetch;
+  host.siteFetch = async (...args) => {
+    if (down()) throw new Error("unreachable");
+    return ask(...args);
+  };
 }
 
 const SETTINGS: LayerRoute = { screen: "settings" };
@@ -161,7 +176,59 @@ describe("Settings › This Mac: who uses it, and its phones", () => {
         "Sign in to agentes.tail1234.ts.net in the app to see who can use this Mac.",
       );
       expect(button(rowOf(dialog() as HTMLElement, "Acme"), "Open")).toBeTruthy();
+      // The phones' section says the same of its own.
+      const phones = el.querySelector<HTMLElement>('[data-focus="phone"]') as HTMLElement;
+      await until(() => rowOf(phones, "Acme"));
+      expect(rowOf(phones, "Acme")?.querySelector("small")?.textContent).toBe(
+        "Sign in to agentes.tail1234.ts.net in the app to see the phones on this Mac.",
+      );
+      expect(button(rowOf(phones, "Acme"), "Open")).toBeTruthy();
     }));
+
+  test("a server out of reach: the phones' section stays, says so and tries again", () => {
+    let down = true;
+    return mount(
+      SETTINGS,
+      <OneWorkspace />,
+      async (el) => {
+        const phones = () => el.querySelector<HTMLElement>('[data-focus="phone"]') as HTMLElement;
+        await until(() => phones() && rowOf(phones(), "Acme"));
+        expect(rowOf(phones(), "Acme")?.querySelector("small")?.textContent).toBe(
+          "Couldn't reach agentes.tail1234.ts.net. Check the connection and try again.",
+        );
+        down = false;
+        await act(async () => button(rowOf(phones(), "Acme"), "Try again")?.click());
+        await until(() => rowOf(phones(), "Pixel 8"));
+        expect(rowOf(phones(), "Acme")).toBeUndefined();
+      },
+      (host) => unreachable(host, () => down),
+    );
+  });
+
+  test("people and roles that couldn't be read: Try again reads them in the same dialog", () => {
+    let down = true;
+    return mount(
+      SETTINGS,
+      <PeoplePicker
+        server="https://agentes.tail1234.ts.net"
+        orgId="org_acme"
+        ownerUserId="u_sam"
+        value={{ mode: "people", userIds: [], roleIds: [] }}
+        saving={false}
+        onCancel={() => {}}
+        onSave={() => {}}
+      />,
+      async () => {
+        await until(() => button(dialog(), "Try again"));
+        expect(dialog()?.textContent).not.toContain("Ana Costa");
+        down = false;
+        await act(async () => button(dialog(), "Try again")?.click());
+        await until(() => dialog()?.textContent?.includes("Ana Costa"));
+        expect(button(dialog(), "Try again")).toBeUndefined();
+      },
+      (host) => unreachable(host, () => down),
+    );
+  });
 });
 
 describe("the iPhone setup window", () => {
@@ -309,6 +376,35 @@ describe("the iPhone setup window", () => {
       });
       await until(() => step()?.textContent?.includes("The iPhone is back. Unlock it, tap Turn On"));
     });
+  });
+
+  test("Xcode or the App Store that didn't open says so", async () => {
+    await mount(
+      IPHONE,
+      layer,
+      async (el) => {
+        await until(() => button(el, "Get Xcode"));
+        await act(async () => button(el, "Get Xcode")?.click());
+        await until(() => document.querySelector(".dk-toast")?.textContent === "Something went wrong. Try again.");
+      },
+      (host) => {
+        for (const runner of host.runners.values()) {
+          runner.iphone = { ...runner.iphone, xcode: null };
+          const handle = runner.handle.bind(runner);
+          runner.handle = (line) => {
+            const msg = JSON.parse(line);
+            if (msg.type !== "iphone.open") return handle(line);
+            // As the runner answers when macOS's `open` failed.
+            (runner as unknown as { write: (out: unknown) => void }).write({
+              type: "reply",
+              id: msg.id,
+              ok: true,
+              data: { opened: false },
+            });
+          };
+        }
+      },
+    );
   });
 
   test("Back goes to this computer's settings, Cancel steps the layer aside", () =>

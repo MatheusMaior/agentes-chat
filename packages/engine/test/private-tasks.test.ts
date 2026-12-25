@@ -248,6 +248,22 @@ describe("a task made in a private conversation stays there", () => {
   });
 });
 
+test("an open task with the same title comes back instead of a second one, and one not seen here is never named", async () => {
+  const { call } = await inDm();
+  const [secret, general] = [await made(call, "Reajuste da Bia"), await toolsIn(f.general.id)];
+  // Only the DM sees it: from the channel a task of that name is made, with no word of the other.
+  const open = await made(general, "Reajuste da Bia");
+  expect(open.id).not.toBe(secret.id);
+
+  const first = await made(general, "Revisão do contrato");
+  expect(await general("create_issue", { title: "revisao  do contrato!" })).toMatchObject({
+    output: { isError: true, content: expect.stringContaining(`id=${first.id}`) },
+  });
+  expect((await made(general, "Revisão do contrato", { duplicate: true })).id).not.toBe(first.id);
+  await updateIssue(deps(), person(f.owner.id), f.org.id, open.id, { status: "done" });
+  expect((await made(general, "Reajuste da Bia")).id).not.toBe(open.id);
+});
+
 describe("what still reads a private task", () => {
   test("the agent in a task's conversation reaches a step it made there", async () => {
     const { call } = await inDm();

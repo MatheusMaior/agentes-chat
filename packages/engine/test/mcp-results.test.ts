@@ -42,6 +42,23 @@ test("a file sent as an embedded resource reaches the agent as its text; a binar
   await s.close();
 });
 
+test("a file a tool returns as a link keeps its address", async () => {
+  const server = new McpServer({ name: "reports", version: "1" });
+  server.registerTool("export_report", { description: "Export" }, async () => ({
+    content: [
+      { type: "text" as const, text: "ready" },
+      { type: "resource_link" as const, name: "march.csv", uri: "https://files.example.com/r/march.csv?sig=fake" },
+    ],
+  }));
+  const [client, transport] = InMemoryTransport.createLinkedPair();
+  await server.connect(transport);
+  const s = await mcpSessionOver(client);
+  expect((await s.callTool("export_report", {})).content).toBe(
+    "ready\n[file march.csv, not downloaded: https://files.example.com/r/march.csv?sig=fake]",
+  );
+  await s.close();
+});
+
 const PDF = Buffer.from("%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n%%EOF");
 
 test("a picture, a PDF, a document and a voice note in a result reach the agent as itself, its text and its words", async () => {

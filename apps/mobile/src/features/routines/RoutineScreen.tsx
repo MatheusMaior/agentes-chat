@@ -51,6 +51,7 @@ import Animated, { FadeIn, FadeOut, LayoutAnimationConfig, LinearTransition } fr
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
 import {
+  CodeWords,
   GROUPED_ROW,
   GroupedFooter,
   GroupedHeader,
@@ -382,7 +383,9 @@ function Details({ routine: r, refetch }: { routine: Routine; refetch: () => Pro
 
           <Section title={t("routines.panel.when")}>
             <Block>
-              <Text variant="body">{whenText(r)}</Text>
+              <Text variant="body">
+                <CodeWords text={whenText(r)} />
+              </Text>
               {trouble ? (
                 <Text variant="footnote" style={{ color: c.amberInk }}>
                   {trouble === "error" ? t("mail.routine.error") : t("mail.routine.needsReconnect")}

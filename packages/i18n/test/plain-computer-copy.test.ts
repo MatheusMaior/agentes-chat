@@ -113,7 +113,6 @@ const CLOUD_EXTRA = [
   "desktop.keyboard.label",
   ...["got", "copied", "tooLong", "textOnly"].map((k) => `desktop.clipboard.${k}`),
   "computers.about",
-  "agentPage.work.cell.computer",
   "agentPage.work.offlineCloud",
   "agentPage.work.brain.add.stepOneHint",
   "aiAccounts.page.hint",
@@ -143,7 +142,6 @@ const CLOUD_EXTRA = [
   "access.areaText.browser.write",
   "missions.subtitle",
   "threads.empty.missions",
-  "missions.share.lendText",
   "missions.waitingCloud",
 ];
 

@@ -22,7 +22,7 @@ import { renderApp, screen, settle } from "./render";
 
 /*
  * IA e uso (ADR 0061, addendum of 2026-12-21): Contas lists every AI with who uses it on its button, which opens
- * "Quem usa?"; what needs a press is a note on top; Agentes is the same from the agents' side, several at once.
+ * "Quem usa?"; what needs a press is on its own row; Agentes is the same from the agents' side, several at once.
  */
 
 afterEach(() => cleanup());
@@ -179,10 +179,10 @@ const who = (box: HTMLElement) =>
 const check = (box: HTMLElement, name: RegExp) => click(within(box).getByRole("checkbox", { name }));
 
 describe("Contas: who uses each AI is its row's button", () => {
-  test("an account nobody uses says Usar; Selecionar todos moves everyone to it, each keeping how it thinks", async () => {
+  test("an account nobody uses says Adicionar agentes; Selecionar todos moves everyone to it, each keeping how it thinks", async () => {
     const { state } = await hub();
     expect(rowUses(row("Trabalho")).textContent).toContain("2 agentes");
-    expect(rowUses(row("Pessoal")).textContent).toBe("Usar");
+    expect(rowUses(row("Pessoal")).textContent).toBe("Adicionar agentes");
     await click(rowUses(row("Pessoal")));
     const box = dialog();
     expect(within(box).getByRole("heading", { name: "Quem usa Pessoal?" })).toBeTruthy();
@@ -200,7 +200,7 @@ describe("Contas: who uses each AI is its row's button", () => {
     ]);
     expect(screen().queryAllByRole("dialog")).toHaveLength(0);
     expect(rowUses(row("Pessoal")).textContent).toContain("2 agentes");
-    expect(rowUses(row("Trabalho")).textContent).toBe("Usar");
+    expect(rowUses(row("Trabalho")).textContent).toBe("Adicionar agentes");
     // One Desfazer puts both back.
     await click(screen().getByRole("button", { name: "Desfazer" }));
     expect(rowUses(row("Trabalho")).textContent).toContain("2 agentes");
@@ -208,7 +208,9 @@ describe("Contas: who uses each AI is its row's button", () => {
 
   test("its name and its state open the same detail: the row is one press", async () => {
     await hub();
-    const name = within(row("Trabalho") as HTMLElement).getByRole("button", { name: /^Trabalho Max 5h 40%/ });
+    const name = within(row("Trabalho") as HTMLElement).getByRole("button", {
+      name: /^Trabalho Max 5 horas 40% usado/,
+    });
     await click(name);
     expect(within(dialog()).getByRole("heading", { name: /Trabalho/ })).toBeTruthy();
     await click(button(dialog(), "Fechar"));
@@ -221,7 +223,7 @@ describe("Contas: who uses each AI is its row's button", () => {
     const { state } = await hub();
     await click(rowUses(row("Trabalho")));
     const box = dialog();
-    expect(who(box).map((r) => r[1])).toEqual(["Já usa", "Já usa"]);
+    expect(who(box).map((r) => r[1])).toEqual([undefined, undefined]);
     await check(box, /^Ada/);
     expect(who(box)[0]).toEqual(["Ada", "Passa para Pessoal", false]);
     await click(button(box, "Salvar 1 mudança"));
@@ -237,7 +239,7 @@ describe("Contas: who uses each AI is its row's button", () => {
     const box = dialog();
     expect(within(box).getByRole("heading", { name: "Quem usa Claude da Acme?" })).toBeTruthy();
     await check(box, /^Atlas/);
-    expect(rowUses(key)?.textContent).toBe("Usar");
+    expect(rowUses(key)?.textContent).toBe("Adicionar agentes");
     state.credentials = state.credentials.map((c) => ({ ...c, usedBy: [{ id: ATLAS_ID, name: "Atlas" }] }));
     for (const a of state.agents) if (a.id === ATLAS_ID) a.brain = { kind: "model", model: null };
     await click(button(box, "Usar em 1 agente"));
@@ -252,11 +254,11 @@ describe("Contas: who uses each AI is its row's button", () => {
     const { state } = await hub({ keyed: ["Ada", "Atlas"] });
     const key = () => row("Claude da Acme");
     // Both still hold it, for when the plan ends: it is the plan they think with.
-    expect(rowUses(key())?.textContent).toBe("Usar");
+    expect(rowUses(key())?.textContent).toBe("Adicionar agentes");
     expect(rowUses(row("Trabalho")).textContent).toContain("2 agentes");
     const more = within(key() as HTMLElement).getByRole("button", { name: "Ações de Claude da Acme" });
     await act(async () => fireEvent.pointerDown(more, { button: 0, pointerType: "mouse" }));
-    await click(screen().getByRole("menuitem", { name: "Apagar" }));
+    await click(screen().getByRole("menuitem", { name: "Desconectar" }));
     expect(dialog().textContent).toContain("Nenhum agente pensa com ela.");
     await click(button(dialog(), "Cancelar"));
     await click(rowUses(key()));
@@ -270,8 +272,8 @@ describe("Contas: who uses each AI is its row's button", () => {
     expect(applied(state).map((x) => [x.agentIds, x.setup.brain])).toEqual([[[ATLAS_ID], "model"]]);
   });
 
-  test("Adicionar IA is on the page once: in the empty state with no AI at all, else on the header, a key alone too", async () => {
-    const adds = () => screen().getAllByRole("button", { name: "Adicionar IA" });
+  test("Conectar uma IA is on the page once: in the empty state with no AI at all, else on the header, a key alone too", async () => {
+    const adds = () => screen().getAllByRole("button", { name: "Conectar uma IA" });
     const invite = () => screen().queryByText("Use o plano de IA que você já paga");
     await hub({ accounts: [] });
     expect(adds().map((b) => b.closest(".settings__head-acts") !== null)).toEqual([true]);
@@ -286,8 +288,8 @@ describe("Contas: who uses each AI is its row's button", () => {
 
   test("Começar grátis asks for no key: the free models go straight to who uses them, all in one press", async () => {
     const { state } = await hub({ free: true });
-    await click(button(document.body, "Adicionar IA"));
-    await click(button(dialog(), "Começar grátis"));
+    await click(button(document.body, "Conectar uma IA"));
+    await click(button(dialog(), "Começar grátis com o OpenCode"));
     expect(within(dialog()).queryByText("Cole a chave aqui")).toBeNull();
     await click(button(dialog(), "Modelos grátis do OpenCode"));
     expect(within(dialog()).getByRole("heading", { name: "Quem usa os modelos grátis do OpenCode?" })).toBeTruthy();
@@ -403,7 +405,7 @@ describe("Contas: who uses each AI is its row's button", () => {
     const both = await hub({ accounts: on, hand: { workspace: "acct_home", mine: "acct_home" } });
     await click(rowUses(row("Pessoal")));
     box = dialog();
-    expect(who(box)[0]).toEqual(["Lodi", "Já usa", true]);
+    expect(who(box)[0]).toEqual(["Lodi", undefined, true]);
     await check(box, /^Lodi/);
     await click(button(box, "Salvar 1 mudança"));
     expect(calls(both.state, "machines.releaseAccountAgents")).toHaveLength(1);
@@ -411,11 +413,11 @@ describe("Contas: who uses each AI is its row's button", () => {
     expect(screen().getByText("1 agente mudou.")).toBeTruthy();
   });
 
-  test("the agents with no AI are a row of their own, and Conectar uma IA gives them one that is here", async () => {
+  test("the agents with no AI are a row of their own, and Escolher uma IA gives them one that is here", async () => {
     await hub({ accounts: [{ ...WORK, usedBy: ["Ada"] }, HOME], idle: [ATLAS_ID] });
     const idle = row("Sem IA") as HTMLElement;
     expect(idle.textContent).toContain("Atlas");
-    await click(button(idle, "Conectar uma IA"));
+    await click(button(idle, "Escolher uma IA"));
     expect(within(dialog()).getByRole("combobox", { name: "Conta" })).toBeTruthy();
   });
 
@@ -452,19 +454,22 @@ test("the tab is in the address: a reload stays on it, and a link to the page op
   expect(shown()).toBe("Contas");
 });
 
-describe("what needs a press on an account its agents use is a note on top", () => {
+describe("what needs a press on an account its agents use is on its own row", () => {
   test("signed out: the way back in, in the one dialog", async () => {
     const { state } = await hub({ accounts: [{ ...WORK, status: "signed_out" }, HOME] });
-    const note = screen().getByText("Trabalho", { selector: ".ai-notes b" }).closest(".ac-setnote-line") as HTMLElement;
-    expect(note.textContent).toContain("Desconectado");
-    await click(button(note, "Entrar de novo"));
+    const line = row("Trabalho") as HTMLElement;
+    expect(line.textContent).toContain("Sessão encerrada");
+    expect(line.querySelector(".ai-uses")).toBeNull();
+    await click(button(line, "Entrar de novo"));
     expect(dialog().classList.contains("arrival")).toBe(true);
     expect(calls(state, "machines.beginAccountLogin")).toEqual([]);
   });
 
   test("at its limit: its agents move to the one with the most room, already checked", async () => {
     const { state } = await hub({ accounts: [{ ...WORK, usage: usage(100) }, HOME] });
-    await click(screen().getByRole("button", { name: "Passar 2 agentes para Pessoal" }));
+    const move = button(row("Trabalho") as HTMLElement, "Passar 2 agentes para Pessoal");
+    expect(move.textContent).toBe("Passar 2 agentes");
+    await click(move);
     const box = dialog();
     expect(within(box).getByRole("heading", { name: "Quem usa Pessoal?" })).toBeTruthy();
     expect(who(box).map((r) => r[2])).toEqual([true, true]);
@@ -475,8 +480,8 @@ describe("what needs a press on an account its agents use is a note on top", () 
 
   test("at its limit with nowhere to go: said, with no way that leads nowhere", async () => {
     await hub({ accounts: [{ ...WORK, usage: usage(100) }] });
-    expect(document.querySelector(".ai-notes")?.textContent).toContain("Trabalho");
-    expect(document.querySelector(".ai-notes button")).toBeNull();
+    expect(rowUses(row("Trabalho"))).toBeTruthy();
+    expect(screen().queryByRole("button", { name: /^Passar \d/ })).toBeNull();
   });
 });
 

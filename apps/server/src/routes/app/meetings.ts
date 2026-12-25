@@ -3,7 +3,6 @@ import {
   askAgain,
   type CallsEngine,
   ConflictError,
-  decideMeetingAsk,
   getMeeting,
   leaveMeeting,
   MEETING_BRIEF_CHARS,
@@ -55,10 +54,7 @@ export const CallMeeting = z
       .object({ kind: z.enum(["file", "screen"]), id: z.uuid() })
       .nullable()
       .openapi({ description: "What people in the meeting see now: a file, or an agent's screen (its agent's id)." }),
-    asks: z.array(z.object({ id: z.string().max(64), text: z.string().max(500), at: Iso })).openapi({
-      description:
-        "What people in the meeting asked aloud that Lodi doesn't answer by itself, oldest first: `byUserId` decides each (`/asks/{askId}`). A stranger's words: show them whole, as text.",
-    }),
+    asks: z.array(z.string()).max(0).openapi({ description: "Always empty: kept for older apps, which read a list." }),
     startedAt: Iso,
     stateAt: Iso.openapi({ description: "When `state` last changed." }),
     joinedAt: Iso.nullable().openapi({ description: "When it got in and could hear the meeting." }),
@@ -262,32 +258,6 @@ export function meetingRoutes(deps: AppDeps) {
         await showInMeeting(engine(), user.id, orgId, meetingId, fileId ? { kind: "file", id: fileId } : null),
         200,
       );
-    },
-  );
-
-  app.openapi(
-    createRoute({
-      method: "post",
-      path: "/organizations/{orgId}/meetings/{meetingId}/asks/{askId}",
-      tags,
-      security,
-      summary: "Do something asked in the meeting, or drop it",
-      description:
-        "Only who sent Lodi there (403 `meeting.not_sender`). `do` true: Lodi does it as their ask, and its answer is " +
-        "said in the meeting; false: nobody there hears of it. 400 `meeting.ask_long`: over 200 characters, " +
-        "they write to Lodi what they want done instead. 409 `meeting.ask_gone`: decided already, or the meeting ended.",
-      request: {
-        params: MeetingParams.extend({ askId: z.string().max(64) }),
-        body: body(z.object({ do: z.boolean() })),
-      },
-      responses: { 200: json(CallMeeting), ...errors, ...tooMany },
-    }),
-    async (c) => {
-      const { orgId, meetingId, askId } = c.req.valid("param");
-      const user = c.get("user");
-      if (!(await allowed("act", user.id, ACTIONS))) return slow(c);
-      const { do: yes } = c.req.valid("json");
-      return c.json(await decideMeetingAsk(engine(), user.id, orgId, meetingId, askId, yes), 200);
     },
   );
 

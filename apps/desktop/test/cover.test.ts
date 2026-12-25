@@ -62,7 +62,6 @@ describe("a workspace on a private network this computer can't reach (ADR 0265)"
         cover.privateMissing,
         cover.privateTray,
         cover.privateElsewhere,
-        cover.useOther,
         cover.openTailscale,
         cover.getTailscale,
       ]) {
@@ -73,7 +72,6 @@ describe("a workspace on a private network this computer can't reach (ADR 0265)"
     expect(desktopEn.cover.getTailscale).toBe("Download Tailscale");
     expect(desktopPtBR.cover.getTailscale).toBe("Baixar o Tailscale");
     expect(desktopPtBR.cover.openTailscale).toBe("Abrir o Tailscale");
-    expect(desktopPtBR.cover.useOther).toBe("Usar outro workspace");
   });
 });
 

@@ -35,7 +35,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { AgentAvatar, Button, Icon, LineIcon, ProviderLogo, Text, useTheme } from "@/ui";
+import { AgentAvatar, Button, CodeWords, Icon, LineIcon, ProviderLogo, Text, useTheme } from "@/ui";
 import { router } from "@/ui/navigation";
 import { openConnectAi } from "../ai/NoAiCard";
 import { ASK_FACE, type AskAnswer, AskButtons, AskCard, AskFoot, useAskStore } from "../chat/asks";
@@ -420,7 +420,7 @@ function Lines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDraft }) {
             <View style={styles.mark}>{l.given ? <Icon name="check" size={13} color={colors.success} /> : icon}</View>
             <View style={styles.fill}>
               <Text variant="footnote" tone="ink2">
-                {text}
+                <CodeWords text={text} />
                 {/* Someone else gives it: it doesn't wait on the viewer, so no amber. */}
                 {who ? <Text style={{ color: colors.muted }}>{` · ${who}`}</Text> : null}
               </Text>

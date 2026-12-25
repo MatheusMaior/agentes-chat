@@ -42,6 +42,8 @@ export interface NewAgentDraft {
   /** My own mailboxes a proposal asked for, at its level (only a mailbox's owner gives an agent access to it). */
   mailLevels: Record<string, Level>;
   withRoutine: boolean;
+  /** Whether it gets an email address of its own; null: what the workspace gives new agents. */
+  email: boolean | null;
   /** Who thinks, chosen in "Quem pensa" (the one AI choice); null: what it starts on (ADR 0094). */
   aiPick: AiChoice | null;
   /** "Conectar uma IA" from the card: the choices before it opened, so a plan connected there is what it thinks with. */
@@ -107,6 +109,7 @@ export function newAgentDraft(start: NewAgentStart, id: number): NewAgentDraft {
     channelIds: proposed ? new Set(proposed.channelIds) : null,
     mailLevels: start.mail,
     withRoutine: Boolean(proposed?.routine),
+    email: null,
     aiPick: null,
     optionsBefore: null,
     touched: Boolean(start.what),

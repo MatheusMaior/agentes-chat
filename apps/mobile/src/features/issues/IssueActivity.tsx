@@ -32,7 +32,7 @@ export function IssueActivityFeed({ issue }: { issue: Issue }) {
   const fade = reduced ? {} : { entering: FadeIn.duration(160), layout: LinearTransition.duration(220) };
   return (
     <>
-      <SectionHeader title={t("issues.activity")} count={list.length} />
+      <SectionHeader title={t("issues.activity")} {...(activity.data ? { count: list.length } : {})} />
       {activity.isError && !activity.data ? (
         <LoadFailed onRetry={() => void activity.refetch()} />
       ) : activity.isSuccess && list.length === 0 ? (

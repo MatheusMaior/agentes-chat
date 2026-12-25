@@ -30,7 +30,6 @@ import {
   useTheme,
   useToast,
 } from "@/ui";
-import { TINT_TEXT } from "@/ui/Button";
 import { COMPOSER_FIELD, FIELD_COLUMNS } from "@/ui/Composer";
 import { voiceSurface } from "@/ui/field-surface";
 import { withOpacity } from "../chat/turn";
@@ -43,17 +42,17 @@ import { PixelWave } from "./VoiceBars";
 
 /*
  * The ruler of a take in the composer (the field's own numbers, `Composer`'s `COMPOSER_FIELD` and `FIELD_COLUMNS`):
- *   capsule   the field's height (50 on iOS), fully round, the field's surface, the whole row's width, 8 above the
+ *   capsule   the field's height (52), fully round, the field's surface, the whole row's width, 8 above the
  *             field, which stays usable under it; the field's own send sends the take, the words and the files.
- *   inset     8 on every side: each 34 control sits 8 from the top, the bottom and the end it is near.
- *   controls  34 round, one size, the glyph alone; the trash in red.
+ *   inset     8 on every side: each 36 control sits 8 from the top, the bottom and the end it is near.
+ *   controls  36 round, one size, the glyph alone; the trash in red.
  *   text      the clock starts 14 from the capsule's left edge.
  *   gaps      12 on each side of the wave; 8 between a time and a control, and between two controls.
  *   times     15/20 (subhead), muted, tabular figures; "0:04" until listened to, then "0:02 / 0:04".
- *   hands free  [ 8 | 6 clock | 12 | wave | 12 | pause 34 | 8 | trash 34 | 8 ]
- *   paused      [ 8 | play 34 | 12 | wave | 12 | time | 8 | mic 34 | 8 | trash 34 | 8 ]
- * Android, as the field's buttons there: a 52dp capsule, controls Material's 40dp icon buttons with 24dp glyphs, 6
- * from its edges, the clock still 14 from its left edge.
+ *   hands free  [ 8 | 6 clock | 12 | wave | 12 | pause 36 | 8 | trash 36 | 8 ]
+ *   paused      [ 8 | play 36 | 12 | wave | 12 | time | 8 | mic 36 | 8 | trash 36 | 8 ]
+ * Android, as the field's buttons there: controls Material's 40dp icon buttons with 24dp glyphs, 6 from the capsule's
+ * edges, the clock still 14 from its left edge.
  * Holding the mic keeps the field (the gesture lives on its mic) with the live wave drawn over it.
  */
 const ANDROID = Platform.OS === "android";
@@ -161,13 +160,11 @@ export function useVoiceComposer(
     enabled: boolean;
     /** The agent this conversation is with, if one: its face listens in the field and its tones color the wave. */
     agentId?: string | null;
-    /** The mic's fill, the field's send button's (`ComposerProps.accent`): the ink when left out. */
-    accent?: string | undefined;
     /** The held take and the hands-free row both follow the field's Liquid Glass setting. */
     glass?: boolean;
   },
 ): ComposerVoice | null {
-  const { enabled, agentId = null, accent, glass = false, ...rest } = input;
+  const { enabled, agentId = null, glass = false, ...rest } = input;
   const { t } = useTranslation();
   const c = useColors();
   const { scheme, reducedMotion } = useTheme();
@@ -186,9 +183,6 @@ export function useVoiceComposer(
 
   const agent = agentId ? dir.agentById.get(agentId) : undefined;
   const surface = voiceSurface(c, glass);
-  // The mic is the field's one filled circle while nothing is typed: the send button's fill and glyph color.
-  const micFill = accent ?? c.ink;
-  const micInk = accent ? TINT_TEXT : c.bg;
   // The agent's sky, deep inside and light at the ends; in the dark the light tone and a paler one. Ink without one.
   const tones: readonly [string, string] = (() => {
     if (!agent) return [c.ink, c.ink];
@@ -327,12 +321,12 @@ export function useVoiceComposer(
           accessibilityLabel={t("voice.holdToRecord")}
           // The gestures' slop counts only for a touch that reaches this view: on iOS the view's own takes it there.
           hitSlop={MIC_SLOP}
-          // The capsule's one filled circle, the one that acts, at rest and held alike (send takes its place once
-          // words are typed).
-          style={[styles.button, { backgroundColor: micFill }, micStyle]}
+          // The capsule's one filled circle, the one that acts, at rest and held alike, in the send button's ink (send
+          // takes its place once words are typed).
+          style={[styles.button, { backgroundColor: c.ink }, micStyle]}
         >
           <View style={styles.center}>
-            <Icon name="mic" size={GLYPH} color={micInk} />
+            <Icon name="mic" size={GLYPH} color={c.bg} />
           </View>
         </Animated.View>
       </GestureDetector>

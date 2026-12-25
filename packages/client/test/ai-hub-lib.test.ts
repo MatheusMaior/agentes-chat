@@ -73,8 +73,8 @@ test("a row's button says who uses it, offers it to nobody it can't take, and it
   expect(usesButton(t, { name: "Work", count: 2, usable: false })?.label).toBe('aiFlow.agents {"count":2}');
   expect(usesButton(t, { name: "Work", count: 2, usable: true })?.said).toContain('aiFlow.agents {"count":2}');
   expect(usesButton(t, { name: "Work", count: 0, usable: true })).toEqual({
-    label: "aiFlow.use",
-    said: 'aiFlow.useIt {"name":"Work"}',
+    label: "aiFlow.addAgents",
+    said: 'aiFlow.who {"name":"Work"} aiFlow.addAgents',
   });
 });
 

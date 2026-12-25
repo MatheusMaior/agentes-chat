@@ -210,7 +210,7 @@ describe("the invite dialog, one screen", () => {
     expect((await openInvite()).textContent).not.toContain(NOTE);
   });
 
-  test("E-mail or Link on top, then Para, Cargo, Canais and Agentes: each label and its ⓘ over its field", async () => {
+  test("E-mail or Link on top, then Para and Cargo, the rest behind one press: each label and its ⓘ over its field", async () => {
     await members(withSupport());
     const invite = await openInvite();
     // No steps, no host asking.
@@ -225,8 +225,12 @@ describe("the invite dialog, one screen", () => {
       "Cargo",
       "Canais",
       "Agentes",
+      "Recado no e-mail",
     ]);
     for (const f of fields) expect(f.querySelector(".ac-hint")).toBeNull();
+    const fold = invite.querySelector("details") as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    expect(fields.map((f) => fold.contains(f))).toEqual([false, false, true, true, true]);
     // Todos' "Membro" with no cargo; #general and Lodi stay, each saying why.
     expect(within(invite).getByRole("button", { name: /^Cargo/ }).textContent).toBe("Membro");
     expect(tokensOf("invite-channels")).toEqual(["general"]);
@@ -636,11 +640,11 @@ describe("People › Convites", () => {
     ];
     await members(state, "invites");
     const links = screen().getByRole("region", { name: "Links" });
-    const sup = within(links).getByRole("group", { name: "Link Suporte" });
-    expect(sup.querySelector(".members-row__name")?.textContent).toBe("Suporte");
+    const sup = within(links).getByRole("group", { name: "Link de Suporte" });
+    expect(sup.querySelector(".members-row__name")?.textContent).toBe("Link de Suporte");
     expect(sup.querySelector(".members-row__sub")?.textContent).toBe("#general e #suporte · Max");
     expect(sup.querySelector(".members-row__state")?.textContent).toMatch(/^0 de 1 pessoa · expira em \d dias$/);
-    const plain = within(links).getByRole("group", { name: "Link Membro" });
+    const plain = within(links).getByRole("group", { name: "Link de Membro" });
     expect(plain.querySelector(".members-row__sub")?.textContent).toBe("#general");
     expect(plain.querySelector(".members-row__state")?.textContent).toBe("4 pessoas entraram · não expira · de Ana");
 
@@ -766,7 +770,8 @@ describe("People › Convites", () => {
     undoWindow.ms = 40;
     const old = row("old@acme.com");
     expect(old.querySelector(".members-row__state")?.textContent).toMatch(/^Expirou em \d+ \S+$/);
-    await click(within(old).getByRole("button", { name: "Tirar" }));
+    await openFrom(within(old).getByRole("button", { name: "Mais ações para old@acme.com" }));
+    await click(screen().getByRole("menuitem", { name: "Tirar" }));
     expect(text()).toContain("old@acme.com saiu da lista.");
     await wait(120);
     await settle(4);
@@ -833,7 +838,9 @@ describe("People › Convites", () => {
 
     await click(within(row("velho@example.com")).getByRole("button", { name: "Renovar" }));
     await settle(2);
-    expect(off(within(row("velho@example.com")).getByRole("button", { name: "Tirar" }))).toBe(true);
+    expect(
+      off(within(row("velho@example.com")).getByRole("button", { name: "Mais ações para velho@example.com" })),
+    ).toBe(true);
     await resend.release();
 
     const links = screen().getByRole("region", { name: "Links" });

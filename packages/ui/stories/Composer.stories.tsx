@@ -370,6 +370,12 @@ export const CommandsOpen: Story = {
       list: [
         { key: "report", label: "/report", description: "Ada builds a document" },
         { key: "plan", label: "/plan", description: "Atlas drafts a plan" },
+        {
+          key: "release-notes",
+          label: "/release-notes",
+          description:
+            "Reads the merged changes since the last release, groups them by what a person notices, and writes the notes in the team's voice. Use when somebody asks what changed or a release is about to go out.",
+        },
       ],
     },
   },

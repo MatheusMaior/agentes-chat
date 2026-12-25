@@ -982,7 +982,7 @@ describe("the agent's own MCP servers a run left out", () => {
     expect(work.leftOut.map((l) => leftOutLine(i18n.t, l))).toEqual([
       "Left out: acme (the routine doesn't lend ACME_API_KEY). Add it under Vault keys it uses in the routine.",
       "Left out: notes (See the Vault is off for this agent). Turn on See the Vault in the agent's tools.",
-      "Left out: the computer owner's MCP servers (an integration app's message started this run)",
+      "Left out: the computer owner's MCP servers (an integration's message started this run)",
       "Left out: tracker (the routine's creator no longer has Create routines). Give them a role with Create routines.",
     ]);
     expect(work.steps).toEqual([]);

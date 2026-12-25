@@ -63,6 +63,9 @@ describe("one level per connector and built-in area", () => {
     expect(toolsAt(github, "read").map((t) => t.name)).toEqual(["github_list_pull_requests"]);
     expect(asksAt(github, "read")).toEqual([]);
     expect(asksAt(github, "write").map((t) => t.name)).toEqual(["github_merge_pull_request"]);
+    // An agent that never asks: nothing it is given asks first.
+    expect(asksAt(github, "write", "never")).toEqual([]);
+    expect(asksAt(github, "write", "risky").map((t) => t.name)).toEqual(["github_merge_pull_request"]);
     expect(levelsOf(access)).toMatchObject({
       "connector:conn-gh": "none",
       "area:context": "write",
@@ -199,7 +202,7 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
   const saves = (state: FakeState) => state.calls.filter((c) => c.method === "access.set");
   const lastSaved = (state: FakeState) => saves(state).at(-1)?.args[2] as AccessInput;
 
-  test("one line an agent: its name, what it does and the apps it uses, the ones past the third counted", async () => {
+  test("one line an agent: its name, what it does and the apps it uses, the ones past the second counted", async () => {
     const state = seedState();
     const api = createFakeApi(state);
     const [linear, notion, drive, desk] = await connect(api, ["Linear", "Notion", "Google Drive", "Support desk"]);
@@ -214,7 +217,7 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
     await openAgent(/^Atlas/);
     await pick("Support desk", "Sem acesso");
     await settle(6);
-    expect(rows()[1]).toEqual(["Atlas", "Ops", "GitHub, Linear, Notion, Google\u00a0Drive"]);
+    expect(rows()[1]).toEqual(["Atlas", "Ops", "GitHub, Linear e mais 2"]);
   });
 
   test("a click opens the agent at its address, closing goes back to the list and Back leaves the page", async () => {
@@ -263,7 +266,7 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
     await pick("GitHub", "Ler e escrever");
     await settle(6);
     expect(lastSaved(state).connectors["conn-gh"]).toBe(true);
-    expect(dialog().getByText("Pede aprovação: Fazer merge de um PR")).toBeTruthy();
+    expect(dialog().getByText("Pede aprovação: Fazer merge de um PR").closest("[hidden]")).toBeNull();
     await pick("Linear", "Ler e escrever");
     await settle(6);
     const toast = screen().getByText("Ada agora lê e escreve em GitHub.").closest(".ac-toast") as HTMLElement;
@@ -273,6 +276,19 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
     // Atlas was never touched.
     expect(saves(state).every((c) => c.args[1] === ADA_ID)).toBe(true);
     expect(rows()[1]).toEqual(["Atlas", "Ops", "Nenhum app ainda"]);
+  });
+
+  test("an agent that never asks: no level says it asks for approval", async () => {
+    const state = seedState();
+    const ada = state.agents.find((a) => a.id === ADA_ID);
+    if (!ada) throw new Error("ada");
+    ada.approvalsLevel = "never";
+    await goAccess(state);
+    await openAgent(/^Ada/);
+    await pick("GitHub", "Ler e escrever");
+    await settle(6);
+    expect(levelNow("GitHub")).toBe("Ler e escrever");
+    expect(dialog().queryByText(/Pede aprovação/)).toBeNull();
   });
 
   test("levels picked one right after another are all saved", async () => {
@@ -288,7 +304,7 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
     expect(["GitHub", "Linear", "Notion"].map(levelNow)).toEqual(Array(3).fill("Ler e escrever"));
     await settle(12);
     expect(["GitHub", "Linear", "Notion"].map(levelNow)).toEqual(Array(3).fill("Ler e escrever"));
-    expect(rows()[0]).toEqual(["Ada", "Dev", "GitHub, Linear, Notion"]);
+    expect(rows()[0]).toEqual(["Ada", "Dev", "Todos os 3 apps"]);
   });
 
   test("a level that couldn't be saved says so and is back where it was", async () => {
@@ -384,7 +400,7 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
       input({ connectors: Object.fromEntries(["conn-gh", ...ids].slice(0, 4).map((id) => [id, true as const])) }),
     );
     await goAccess(state, { api });
-    expect(rows()[1]).toEqual([name, role, `GitHub, ${servers[0]}, ${servers[1]}, Google\u00a0Drive`]);
+    expect(rows()[1]).toEqual([name, role, `GitHub, ${servers[0]} e mais 2`]);
     const open = await openAgent(/^Atlas/);
     expect(open.getByText(role)).toBeTruthy();
     for (const server of servers) expect(open.getByRole("radiogroup", { name: `Nível em ${server}` })).toBeTruthy();

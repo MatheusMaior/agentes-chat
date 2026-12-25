@@ -126,13 +126,6 @@ export function waitingText(t: TFunction, m: Pick<Mission, "pending" | "canAct">
 }
 
 /** "1 h 25", "14 min", "40 s": a span in the person's language. */
-/** How often an elapsed label must tick: 1 s under a minute, 15 s under an hour, then a minute. */
-export function tickFor(ageSeconds: number): number {
-  if (ageSeconds < 60) return 1000;
-  if (ageSeconds < 3600) return 15_000;
-  return 60_000;
-}
-
 export function formatSpan(t: TFunction, seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
   if (s < 60) return t("missions.span.s", { s });

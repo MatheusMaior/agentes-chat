@@ -6,8 +6,10 @@ setupDom();
 import { localMeta, quoteExcerpt, replyOf } from "@agenteschat/client/lib/reply";
 import { installTitleTips, TITLE_TIP_ID, TITLE_TIP_OPEN_MS } from "@agenteschat/ui";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { objectUrls } from "@/components/artifacts/FileView";
-import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState, withChatPrefs } from "./fake-api";
+import { queryVisible } from "@/lib/activity-dom";
+import { forgetComposerFiles } from "@/lib/composer-files";
+import { objectUrls } from "@/lib/object-urls";
+import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState, withChatPrefs } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => {
@@ -320,6 +322,67 @@ describe("attachments", () => {
     expect(post?.args[2]).toMatchObject({ attachments: [expect.any(String)] });
   });
 
+  test("a folder dropped on the box attaches the files in it; one with more than fits attaches none and says to zip it", async () => {
+    const { state } = await open();
+    const drop = async (names: string[], unreadable?: string) => {
+      const files = names.map((name) => ({
+        name,
+        isFile: true,
+        file: (ok: (f: File) => void, no: (e: Error) => void) =>
+          name === unreadable ? no(new Error("denied")) : ok(new File(["x"], name)),
+      }));
+      const folder = {
+        name: "notes",
+        isDirectory: true,
+        createReader: () => ({ readEntries: (ok: (e: unknown[]) => void) => ok(files.splice(0)) }),
+      };
+      const items = [{ kind: "file", webkitGetAsEntry: () => folder }];
+      await act(async () => fireEvent.drop(composer(), { dataTransfer: { types: ["Files"], files: [], items } }));
+      await settle(4);
+    };
+    const sent = () => state.calls.filter((c) => c.method === "artifacts.upload").map((c) => c.args[1]);
+    await drop(Array.from({ length: 11 }, (_, i) => `${i}.txt`));
+    expect(sent()).toEqual([]);
+    expect(document.body.textContent).toContain("Esta pasta tem mais arquivos do que cabem aqui.");
+    await drop([]);
+    expect(document.body.textContent).toContain("Não há arquivos para adicionar nesta pasta.");
+    await drop(["a.md", "b.md"], "b.md");
+    expect(sent()).toEqual([]);
+    expect(document.body.textContent).toContain("Não deu para ler tudo nesta pasta, então nada foi adicionado.");
+    await drop(["a.md", "b.md"]);
+    expect(sent()).toEqual(["a.md", "b.md"]);
+  });
+
+  test('"/" in an agent\'s DM lists the skills it has on; picking one writes the ask', async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    const [skill, other] = await api.skills.list(ORG_ID);
+    if (!skill || !other) throw new Error("no skills");
+    await api.skills.setForAgent(ORG_ID, ADA_ID, [
+      { skillId: skill.id, enabled: true },
+      { skillId: other.id, enabled: false },
+    ]);
+    // Someone else's personal skill, on for the agent: a run of this person's doesn't have it.
+    const { forAgent } = api.skills;
+    api.skills.forAgent = async (...args) => {
+      const list = await forAgent(...args);
+      return [
+        ...list,
+        { ...skill, id: "theirs", name: "theirs", ownerUserId: "someone", enabled: true, agentWeekUses: 0 },
+      ];
+    };
+    await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api });
+    await settle(8);
+    const box = screen().getByRole("combobox", { name: "Mensagem para Ada" }) as HTMLTextAreaElement;
+    await act(async () => fireEvent.change(box, { target: { value: "/" } }));
+    await settle(4);
+    const list = screen().getByRole("listbox", { name: "Comandos" });
+    expect(list.textContent).not.toContain(`/${other.name}`);
+    expect(list.textContent).not.toContain("/theirs");
+    await act(async () => fireEvent.click(within(list).getByRole("option", { name: new RegExp(`^/${skill.name}`) })));
+    expect(box.value).toBe(`use a skill “${skill.title ?? skill.name}” para `);
+  });
+
   test("the chat hints only for files, clears on leave and takes a compositor drop once", async () => {
     const { state } = await open();
     const box = composer();
@@ -431,6 +494,93 @@ describe("attachments", () => {
       expect(tiles[1]?.textContent).toMatch(/notas\.txt\s*TXT\s·\s2\s?(byte|B)/);
       await act(async () => fireEvent.click(screen().getByRole("button", { name: "Remover foto.png" })));
       expect(revoked).toEqual(["blob:local-1"]);
+    } finally {
+      objectUrls.create = realCreate;
+      objectUrls.revoke = realRevoke;
+    }
+  });
+
+  test("the page asks before it closes while a large file goes up, from another conversation too", async () => {
+    const api = createFakeApi(seedState());
+    const upload = api.artifacts.upload;
+    let arrive = () => {};
+    const held = new Promise<void>((done) => {
+      arrive = done;
+    });
+    api.artifacts.upload = async (orgId, file, ...rest) => {
+      await held;
+      return upload(orgId, new File(["x"], file.name, { type: file.type }), ...rest);
+    };
+    const asks = () => {
+      const e = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(6);
+    expect(asks()).toBe(false);
+    const film = new File(["film"], "show.mp4", { type: "video/mp4" });
+    Object.defineProperty(film, "size", { value: 200 * 1024 ** 2 });
+    await act(async () => fireEvent.paste(composer(), { clipboardData: { files: [film] } }));
+    await settle(4);
+    expect(asks()).toBe(true);
+    const other: string = `/org/${ORG_ID}/c/${GENERAL_ID}`;
+    await act(async () => r.router.navigate({ to: other }));
+    await settle(6);
+    expect(asks()).toBe(true);
+    arrive();
+    await settle(4);
+    expect(asks()).toBe(false);
+    act(forgetComposerFiles);
+  });
+
+  test("files wait in their own conversation while another is open, and one still going up lands there", async () => {
+    const realCreate = objectUrls.create;
+    const realRevoke = objectUrls.revoke;
+    const revoked: string[] = [];
+    objectUrls.create = () => "blob:local-1";
+    objectUrls.revoke = (url) => {
+      revoked.push(url);
+    };
+    try {
+      const state = seedState();
+      const api = createFakeApi(state);
+      const upload = api.artifacts.upload;
+      let arrive = () => {};
+      const held = new Promise<void>((done) => {
+        arrive = done;
+      });
+      api.artifacts.upload = async (...args) => {
+        await held;
+        return upload(...args);
+      };
+      const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+      await settle(6);
+      const go = async (id: string, search = {}) => {
+        await act(async () => r.router.navigate({ to: `/org/${ORG_ID}/c/${id}`, search }));
+        await settle(6);
+      };
+      const shot = new File(["png"], "foto.png", { type: "image/png" });
+      await act(async () => fireEvent.paste(composer(), { clipboardData: { files: [shot] } }));
+      await settle(4);
+      const card = () => queryVisible(".ac-composer__file");
+      expect(card()?.dataset.status).toBe("uploading");
+      await go(GENERAL_ID);
+      expect(composer().getAttribute("aria-label")).toBe("Mensagem para #general");
+      expect(card() === null).toBe(true);
+      arrive();
+      await settle(4);
+      expect([card() === null, revoked]).toEqual([true, []]);
+      // A jump to one of its messages opens the conversation again, none of its last state kept.
+      await go(ENG_ID, { m: "m-1" });
+      expect(card()?.dataset.status).toBe("done");
+      expect(card()?.querySelector("img")?.getAttribute("src")).toBe("blob:local-1");
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Enviar" })));
+      await settle(4);
+      const post = state.calls.find((c) => c.method === "chat.post");
+      expect(post?.args[1]).toBe(ENG_ID);
+      expect(post?.args[2]).toMatchObject({ attachments: [expect.any(String)] });
+      expect([card() === null, revoked]).toEqual([true, ["blob:local-1"]]);
     } finally {
       objectUrls.create = realCreate;
       objectUrls.revoke = realRevoke;

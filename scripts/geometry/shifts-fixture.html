@@ -31,6 +31,9 @@
   - bad-settle--churn: a mark that changes its class every 100 ms, forever: the page never settles, and the check says
     what kept changing.
   - good-settle--churn: it changes five times, then rests.
+  Said by `stuck` (what a hung step was doing):
+  - bad-stuck--loop: a script that keeps the page for 14 s, longer than `stuck` takes.
+  - good-stuck--loop: it ends at once.
   Read by `SCROLL` (scrolled up a wheel's worth a frame), as a browser with no scroll anchoring:
   - bad-scroll--edge: a list whose tall rows stand at a placeholder's height until they reach the screen, as Safari
     draws skipped rows: each grows as it crosses the top edge and pushes what is on screen down.
@@ -223,6 +226,12 @@
           left -= 1;
           if (left <= 0) clearInterval(tick);
         }, 100);
+      } else if (twin?.endsWith("-stuck--loop")) {
+        const spin = (ms) => {
+          const end = performance.now() + ms;
+          while (performance.now() < end);
+        };
+        later(() => spin(twin === "bad-stuck--loop" ? 14000 : 0));
       } else {
         const list = document.createElement("section");
         list.className = "channel__messages";

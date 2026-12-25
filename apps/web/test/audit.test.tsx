@@ -105,7 +105,7 @@ describe("Configurações → Auditoria", () => {
     await go();
     expect(titles()).toEqual([
       "Atlas usou o Railway",
-      "Ada usou a ferramenta drive delete",
+      "Ada tentou usar a ferramenta drive delete",
       "Ada consultou o Sentry",
       "Ada criou uma tarefa",
       "Walter criou uma rotina",
@@ -151,7 +151,7 @@ describe("Configurações → Auditoria", () => {
     await go();
     await click(within(section()).getByRole("radio", { name: "Problemas" }));
     await settle(4);
-    expect(titles()).toEqual(["Ada usou a ferramenta drive delete"]);
+    expect(titles()).toEqual(["Ada tentou usar a ferramenta drive delete"]);
     await click(within(section()).getByRole("radio", { name: "Esperando" }));
     await settle(4);
     expect(titles()).toEqual(["Atlas usou o Railway"]);
@@ -178,7 +178,7 @@ describe("Configurações → Auditoria", () => {
     expect(titles()).toHaveLength(5);
     await act(async () => land());
     await settle(4);
-    expect(titles()).toEqual(["Ada usou a ferramenta drive delete"]);
+    expect(titles()).toEqual(["Ada tentou usar a ferramenta drive delete"]);
     expect(kept.hasAttribute("aria-busy")).toBe(false);
     expect(within(kept).queryByRole("progressbar")).toBeNull();
   });

@@ -10,7 +10,10 @@ export const MAX_MENU_LABEL = 120;
  */
 export function menuLabels(t: TFunction): Record<string, string> {
   return {
-    ...(t("desktop.menu", { returnObjects: true }) as Record<string, string>),
+    // A group's key: only with a `defaultValue` does `t` take one its types don't list (patches/i18next@26.4.5.patch).
+    ...(t("desktop.menu", { returnObjects: true, defaultValue: "" }) as unknown as Record<string, string>),
+    // ⌘, opens the same page as the tray's item (menus.rs `prefs`).
+    prefs: t("desktop.tray.thisMac"),
     serversAdd: t("desktop.servers.add"),
     serversManage: t("desktop.servers.manage"),
     trayOpen: t("desktop.tray.open"),

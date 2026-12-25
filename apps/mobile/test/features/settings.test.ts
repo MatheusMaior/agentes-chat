@@ -51,7 +51,7 @@ import {
 import { pushedByDefault } from "../main-stack";
 import { translator } from "./fixtures";
 
-const APP = join(import.meta.dir, "..", "..", "app", "(app)", "(main,sheet)");
+const APP = join(import.meta.dir, "..", "..", "app", "(app)", "(main)");
 const NOW = new Date(2026, 9, 28, 15, 0);
 
 const machine = (over: Partial<Machine> & { id: string }): Machine => ({
@@ -106,7 +106,11 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
       "manage_roles",
       "manage_connectors",
     ];
-    expect(visibleSections(as("owner", all)).length).toBe(SETTINGS_SECTIONS.length);
+    // Email (ADR 0333) is there only where the server gives agents an address.
+    const agentMail = { domain: "agents.example.com", suffix: null, newAgents: true, ownDomain: false };
+    expect(visibleSections({ ...as("owner", all), agentMail }).length).toBe(SETTINGS_SECTIONS.length);
+    expect(ids(all)).not.toContain("email");
+    expect(visibleSections({ ...as("member", ["read"]), agentMail }).map((s) => s.id)).not.toContain("email");
     // Integration apps (ADR 0251): only for who manages connectors.
     expect(ids(["read", "manage_connectors"])).toContain("integrations");
     // No Geral (what the agents know of the workspace) or GIFs: those are the workspace's, for admins. Uso stays:
@@ -288,6 +292,9 @@ describe("Agentes e acesso: what a row of an agent's access says under its name"
     expect(at("write")).toEqual({ line: "Pede aprovação", hint: null });
     expect(at("read")).toEqual({ line: "", hint: null });
     expect(at("none")).toEqual({ line: "", hint: null });
+    // An agent that never asks: the same level says nothing of approval.
+    expect(accessFacts(t, app(), "write", "model", "pt-BR", "never").line).toBe("");
+    expect(accessFacts(t, app(), "write", "model", "pt-BR", "risky").line).toBe("Pede aprovação");
   });
 
   test("an app of the person's own says so first, and when it works behind its ⓘ", async () => {

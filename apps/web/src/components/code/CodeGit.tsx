@@ -91,7 +91,8 @@ export function GitPane({
   const { org } = useOrg();
   const ready = session.worktree.state === "ready";
   const log = useCodeGitLog(org.id, session.id, ready, session.work === "working");
-  if (!ready) return <NotReady session={session} />;
+  // Failed, the conversation's alert says so, with what to do.
+  if (!ready) return session.worktree.state === "failed" ? null : <NotReady session={session} />;
   const base = session.baseBranch ?? "main";
   const data = log.data;
   const ahead = data?.commits.length ?? 0;

@@ -260,7 +260,7 @@ export function ShareDialog({ artifact, onClose }: { artifact: Artifact; onClose
             void copyText(artifactLink(publicOrigin(), org.id, artifact.id), () => toast.show(t("share.copied")))
           }
         >
-          {t("publicLink.workspace")}
+          {t("share.copyLink")}
         </Button>
       }
       readOnly={readOnly}

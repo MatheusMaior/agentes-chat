@@ -1,9 +1,9 @@
 /**
  * Charts in messages: an agent writes a ```chart block with a
  * small JSON of data; the web and the phone app draw it, and the server draws it as a picture for a reply read
- * outside the apps. This is the shared half: reading and checking the block (data only, never code: anything off and
- * the block shows as plain code), formatting values, and the same data as a table (the card's "Tabela" and the full
- * screen).
+ * outside the apps. This is the shared half: reading and checking the block (data only, never code: what can't be
+ * drawn as written shows as a table of its data, `chartData`, and what holds none as plain code), formatting values,
+ * and the same data as a table (the card's "Tabela" and the full screen).
  */
 
 export type ChartType = "bar" | "line" | "pie" | "number";
@@ -38,20 +38,53 @@ const TYPES: readonly ChartType[] = ["bar", "line", "pie", "number"];
 const text = (v: unknown, max: number): string | null =>
   typeof v === "string" && v.trim() ? v.trim().slice(0, max) : typeof v === "number" ? String(v) : null;
 
-/** The block's JSON as a chart, or null when it isn't one we can draw honestly. */
-export function parseChart(source: string): ChartSpec | null {
-  let raw: unknown;
+/**
+ * A value as a number: one written as text too ("15", "6.7"), when it reads one way only. "1.500" is a thousand and a
+ * half or one and a half, "6,7" and "15%" are words: null.
+ */
+function numberOf(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v !== "string" || !/^-?(0|[1-9]\d*)(\.\d+)?$/.test(v.trim()) || /^-?[1-9]\d{0,2}\.\d{3}$/.test(v.trim()))
+    return null;
+  return Number(v);
+}
+
+/** The JSON's own fields, or null when it isn't an object. */
+function fieldsOf(source: string): Record<string, unknown> | null {
   try {
-    raw = JSON.parse(source);
+    const raw: unknown = JSON.parse(source);
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
   } catch {
     return null;
   }
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const o = raw as Record<string, unknown>;
+}
+
+/** A longer unit is a word that cut short would misread ("downloads" as "download"): the chart goes without it. */
+function unitOf(o: Record<string, unknown>): string | undefined {
+  const unit = text(o.unit, 9);
+  return unit && unit.length <= 8 ? unit : undefined;
+}
+
+/** The block's JSON as a chart, or null when it isn't one we can draw honestly. */
+export function parseChart(source: string): ChartSpec | null {
+  const o = fieldsOf(source);
+  if (!o) return null;
   const type = (o.type === "kpi" ? "number" : o.type) as ChartType;
   if (!TYPES.includes(type)) return null;
-  const title = text(o.title, 120);
-  if (!title) return null;
+  const own = text(o.title, 120);
+  const subtitle = text(o.subtitle, 160);
+  const unit = unitOf(o);
+  if (type === "number") {
+    const title = own ?? subtitle;
+    const value = numberOf(o.value);
+    if (!title || value === null) return null;
+    const spec: ChartSpec = { type, title, labels: [], series: [], value };
+    if (own && subtitle) spec.subtitle = subtitle;
+    if (unit) spec.unit = unit;
+    const delta = text(o.delta, 60);
+    if (delta) spec.delta = delta;
+    return spec;
+  }
   const labels = Array.isArray(o.labels) ? o.labels.map((l) => text(l, 60)) : [];
   if (labels.some((l) => l === null) || labels.length > CHART_MAX_POINTS) return null;
   const series: ChartSeries[] = [];
@@ -59,23 +92,18 @@ export function parseChart(source: string): ChartSpec | null {
     if (!s || typeof s !== "object") return null;
     const values = (s as { values?: unknown }).values;
     if (!Array.isArray(values) || values.length !== labels.length) return null;
-    if (!values.every((v) => typeof v === "number" && Number.isFinite(v))) return null;
-    series.push({ name: text((s as { name?: unknown }).name, 40) ?? "", values: values as number[] });
+    const numbers = values.map(numberOf);
+    if (numbers.includes(null)) return null;
+    series.push({ name: text((s as { name?: unknown }).name, 40) ?? "", values: numbers as number[] });
   }
   if (series.length > MAX_SERIES) return null;
+  // With no title of its own, what else it says it shows leads it.
+  const names = series.map((s) => s.name).filter(Boolean);
+  const title = own ?? subtitle ?? text(names.join(" · "), 120);
+  if (!title) return null;
   const spec: ChartSpec = { type, title, labels: labels as string[], series };
-  const subtitle = text(o.subtitle, 160);
-  if (subtitle) spec.subtitle = subtitle;
-  // A longer unit is a word that cut short would misread ("downloads" as "download"): the chart goes without it.
-  const unit = text(o.unit, 9);
-  if (unit && unit.length <= 8) spec.unit = unit;
-  if (type === "number") {
-    if (typeof o.value !== "number" || !Number.isFinite(o.value)) return null;
-    spec.value = o.value;
-    const delta = text(o.delta, 60);
-    if (delta) spec.delta = delta;
-    return spec;
-  }
+  if (own && subtitle) spec.subtitle = subtitle;
+  if (unit) spec.unit = unit;
   if (labels.length < 2 || series.length === 0) return null;
   if (type === "pie") {
     const values = series[0]?.values ?? [];
@@ -92,6 +120,58 @@ export function parseChart(source: string): ChartSpec | null {
       spec.stacked = true;
   }
   return spec;
+}
+
+/** A block's data as a table (`chartData`). */
+export interface ChartData {
+  title: string | null;
+  subtitle: string | null;
+  header: string[];
+  rows: string[][];
+}
+
+/**
+ * The data of a block `parseChart` turns down (too many points, a value missing or in words, a type we don't draw), as
+ * a table: every value as it is written, a missing one left empty. Null when the JSON holds no values, or one that a
+ * cell can't say: the code then shows it whole.
+ */
+export function chartData(source: string, locale: string, words: { item: string }): ChartData | null {
+  const o = fieldsOf(source);
+  if (!o) return null;
+  const unit = unitOf(o);
+  const title = text(o.title, 120);
+  const subtitle = text(o.subtitle, 160);
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  const cell = (v: unknown) => {
+    const n = numberOf(v);
+    return n === null ? (text(v, 200) ?? "") : formatChartValue(n, unit, locale);
+  };
+  const value = cell(o.value);
+  if (value) {
+    const delta = text(o.delta, 60);
+    return { title: null, subtitle, header: [title ?? words.item], rows: [[value], ...(delta ? [[delta]] : [])] };
+  }
+  const labels = list(o.labels);
+  const series = list(o.series).map((s) => {
+    const { name, values } = (s ?? {}) as { name?: unknown; values?: unknown };
+    return { name: text(name, 40) ?? words.item, values: list(values) };
+  });
+  const said = (v: unknown) => v === null || v === undefined || typeof v === "string" || typeof v === "number";
+  if (
+    !series.length ||
+    series.some((s) => !s.values.length) ||
+    ![labels, ...series.map((s) => s.values)].flat().every(said)
+  )
+    return null;
+  return {
+    title,
+    subtitle,
+    header: [words.item, ...series.map((s) => s.name)],
+    rows: Array.from({ length: Math.max(labels.length, ...series.map((s) => s.values.length)) }, (_, i) => [
+      text(labels[i], 60) ?? "",
+      ...series.map((s) => cell(s.values[i])),
+    ]),
+  };
 }
 
 /** One series' bar at one label, as shares of the chart's scale (0..1): it runs from `from` to `to`. */
@@ -165,9 +245,9 @@ export function chartShares(spec: ChartSpec): number[] {
 export function chartTable(
   spec: ChartSpec,
   locale: string,
-  words: { item: string; share: string },
+  words: { share: string },
 ): { header: string[]; rows: string[][] } {
-  const header = [words.item, ...spec.series.map((s) => s.name || words.item)];
+  const header = ["", ...spec.series.map((s) => s.name || "")];
   const shares = spec.type === "pie" ? chartShares(spec) : null;
   if (shares) header.push(words.share);
   const rows = spec.labels.map((label, i) => {

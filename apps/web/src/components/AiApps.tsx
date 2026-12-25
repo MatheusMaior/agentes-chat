@@ -25,10 +25,9 @@ import {
   OptionList,
   PixelSpinner,
   ProviderLogo,
+  Segmented,
   Select,
   SettingNote,
-  TabPanel,
-  Tabs,
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
@@ -37,6 +36,7 @@ import { HelpLink } from "@/components/HelpLink";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
+import { SettingsHeadActions } from "@/components/SettingsHead";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { useSignInAgain } from "@/hooks/useSignInAgain";
 import { TYPED_VALUES } from "@/i18n";
@@ -83,58 +83,45 @@ export function AiAppsSection() {
   const [creating, setCreating] = useState(false);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const data = list.data;
-  const body = (
-    <AppsBody
-      list={list.data}
-      loading={list.isLoading}
-      error={list.isError && !list.data ? list.error : null}
-      onRetry={() => void list.refetch()}
-      whole={view === "all"}
-      onConnect={() => setConnecting(true)}
-      onCreate={() => setCreating(true)}
-      onConfirm={setConfirm}
-    />
-  );
   return (
     <>
-      <Card aria-labelledby="apps-server" className="apps-server">
+      <SettingsHeadActions>
+        <Button variant="primary" icon="plus" onClick={() => setConnecting(true)}>
+          {t("apps.connect")}
+        </Button>
+      </SettingsHeadActions>
+      <Card aria-labelledby="apps-server">
         {/* The settings cards' one title, its help and the one-workspace rule behind its ⓘ. */}
-        <div className="apps-server__text">
-          <CardHeader
-            id="apps-server"
-            title={t("apps.server")}
-            hint={{
-              name: t("common.about", { label: t("apps.server") }),
-              text: t("common.joinSentences", { a: t("apps.serverHelp"), b: t("apps.footer") }),
-            }}
-          />
-        </div>
-        <div className="apps-server__address">
-          {data ? <CommandBlock command={data.serverUrl} copied={t("apps.serverCopied")} /> : <LoadingList count={1} />}
-        </div>
-        {/* The empty list below takes over this button: one way in, in the middle of the page. */}
-        {!(isAppsEmpty(data) && view === "mine") && (
-          <Button className="apps-server__connect" variant="primary" icon="plus" onClick={() => setConnecting(true)}>
-            {t("apps.connect")}
-          </Button>
-        )}
+        <CardHeader
+          id="apps-server"
+          title={t("apps.server")}
+          hint={{
+            name: t("common.about", { label: t("apps.server") }),
+            text: t("common.joinSentences", { a: t("apps.serverHelp"), b: t("apps.footer") }),
+          }}
+        />
+        {data ? <CommandBlock command={data.serverUrl} copied={t("apps.serverCopied")} /> : <LoadingList count={1} />}
       </Card>
-      {admin ? (
-        <Tabs
+      {admin && (
+        <Segmented
+          label={t("apps.view.label")}
           value={view}
           onValueChange={setView}
-          label={t("apps.view.label")}
-          items={[
+          options={[
             { value: "mine", label: t("apps.view.mine") },
             { value: "all", label: t("apps.view.all") },
           ]}
-        >
-          <TabPanel value="mine">{view === "mine" && body}</TabPanel>
-          <TabPanel value="all">{view === "all" && body}</TabPanel>
-        </Tabs>
-      ) : (
-        body
+        />
       )}
+      <AppsBody
+        list={list.data}
+        loading={list.isLoading}
+        error={list.isError && !list.data ? list.error : null}
+        onRetry={() => void list.refetch()}
+        whole={view === "all"}
+        onCreate={() => setCreating(true)}
+        onConfirm={setConfirm}
+      />
       <p className="page__note">
         <HelpLink slug="apps-de-ia">{t("apps.help")}</HelpLink>
       </p>
@@ -161,7 +148,6 @@ function AppsBody({
   error,
   onRetry,
   whole,
-  onConnect,
   onCreate,
   onConfirm,
 }: {
@@ -170,7 +156,6 @@ function AppsBody({
   error: unknown;
   onRetry: () => void;
   whole: boolean;
-  onConnect: () => void;
   onCreate: () => void;
   onConfirm: (c: Confirm) => void;
 }) {
@@ -185,16 +170,7 @@ function AppsBody({
   return (
     <>
       {isAppsEmpty(list) && !whole ? (
-        <EmptyState
-          size="panel"
-          agent={look}
-          title={t("apps.emptyTitle")}
-          actions={
-            <Button variant="primary" icon="plus" onClick={onConnect}>
-              {t("apps.connect")}
-            </Button>
-          }
-        >
+        <EmptyState size="panel" agent={look} title={t("apps.emptyTitle")}>
           {t("apps.empty")}
         </EmptyState>
       ) : (
@@ -246,7 +222,7 @@ function AppRow({ app, onDisconnect }: { app: ConnectedApp; onDisconnect: () => 
   const { t, i18n } = useTranslation();
   const facts = appFacts(t, i18n.language, app);
   return (
-    <div className="ac-list__row app-row ac-mediarow ac-mediarow--row">
+    <div className="ac-list__row ac-mediarow ac-mediarow--row ac-mediarow--control">
       <span className="ac-mediarow__face">
         <AppMark app={app} />
       </span>
@@ -268,7 +244,7 @@ function TokenRow({ token, onRevoke }: { token: PersonalToken; onRevoke: () => v
   const { t, i18n } = useTranslation();
   const facts = tokenFacts(t, i18n.language, token);
   return (
-    <div className="ac-list__row app-row ac-mediarow ac-mediarow--row">
+    <div className="ac-list__row ac-mediarow ac-mediarow--row ac-mediarow--control">
       <span className="ac-mediarow__face">
         <span className="ac-brand ac-brand--sm ac-brand--mono" aria-hidden="true">
           <Icon name="key" />
@@ -298,15 +274,12 @@ function AccessChip({ access }: { access: AppAccess }) {
 function RowMenu({ name, label, onSelect }: { name: string; label: string; onSelect: () => void }) {
   const { t } = useTranslation();
   const menu = t("apps.actions", { name });
-  // On the name's line, risen with it, never in the middle of the name and its facts.
   return (
-    <span className="ac-captail ac-captop">
-      <MoreMenu label={menu}>
-        <MenuItem icon="block" danger onSelect={onSelect}>
-          {label}
-        </MenuItem>
-      </MoreMenu>
-    </span>
+    <MoreMenu label={menu}>
+      <MenuItem icon="block" danger onSelect={onSelect}>
+        {label}
+      </MenuItem>
+    </MoreMenu>
   );
 }
 

@@ -380,7 +380,14 @@ export function prepareAgentsInBackground(
     limit = PREPARE_LANES,
     deadlineMs = PREPARE_DEADLINE_MS,
     signal = new AbortController().signal,
-  }: { limit?: number; deadlineMs?: number; signal?: AbortSignal } = {},
+    onFailed,
+  }: {
+    limit?: number;
+    deadlineMs?: number;
+    signal?: AbortSignal;
+    /** An agent's check said no (one that didn't end in time said nothing). */
+    onFailed?: (agentId: string, err: unknown) => void;
+  } = {},
 ): (agentId: string) => Promise<void> {
   const failed = (user: AgentUser, err: unknown) =>
     log(`couldn't prepare ${user.user}: ${err instanceof Error ? err.message : String(err)}`);
@@ -395,6 +402,7 @@ export function prepareAgentsInBackground(
       if (signal.aborted) return false;
       if (!retry && err instanceof PolicyNotInForce) return true;
       failed(user, err);
+      onFailed?.(user.id, err);
     }
     return false;
   };

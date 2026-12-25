@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Pressable, Text as RNText, StyleSheet, TextInput, type TextInputInstance, View } from "react-native";
+import { focusField } from "./focus-field";
 import { haptics } from "./haptics";
 import { systemText } from "./Text";
 import { useTheme } from "./theme";
@@ -54,7 +55,7 @@ export function CodeInput({
   // Twelve boxes still fit a card on a small phone: narrower gaps for long codes.
   const gap = length > 8 ? 4 : 8;
   return (
-    <Pressable onPress={() => input.current?.focus()} accessible={false} style={styles.wrap}>
+    <Pressable onPress={() => focusField(input.current)} accessible={false} style={styles.wrap}>
       <View style={[styles.row, { gap }]} pointerEvents="none">
         {Array.from({ length }, (_, i) => {
           const char = digits[i] ?? "";

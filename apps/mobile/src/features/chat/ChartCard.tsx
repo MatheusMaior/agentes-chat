@@ -25,13 +25,14 @@ import {
 import { Canvas, Circle, DashPathEffect, Group, Path, Skia } from "@shopify/react-native-skia";
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type LayoutChangeEvent, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, View } from "react-native";
+import { type LayoutChangeEvent, ScrollView, type ScrollViewInstance, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, useDerivedValue, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ChartAxis,
   EmptyState,
   motion,
+  Pressable,
   SheetBar,
   Text,
   useReducedMotion,
@@ -230,7 +231,6 @@ function ChartTable({ spec }: { spec: ChartSpec }) {
   const c = useColors();
   const { t, i18n } = useTranslation();
   const { header, rows } = chartTable(spec, i18n.language, {
-    item: t("mobile.chart.item"),
     share: t("mobile.chart.share"),
   });
   const cell = (text: string): Inline[] => [{ kind: "text", text }];

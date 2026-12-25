@@ -17,6 +17,7 @@ export function MessageBody({
   resolveMention,
   mentionTone,
   renderMention,
+  renderRef,
   wikiLink,
   channelRefs,
   accent = "sky",
@@ -30,6 +31,8 @@ export function MessageBody({
   mentionTone?: (handle: string) => AgentColor | undefined;
   /** Replaces the plain chip (e.g. a chip that opens the profile card). */
   renderMention?: (handle: string, key: string) => ReactNode;
+  /** What a `#name` is here besides a channel (a coding session). Null: a channel's. */
+  renderRef?: (name: string, text: string, key: string) => ReactNode | null;
   /** `[[Título]]`: wiki link chips (with a preview on hover). */
   wikiLink?: WikiLinkRenderer;
   /** The message's `meta.channelRefs`: the channel each `#name` meant when written (a renamed one still links). */
@@ -55,8 +58,9 @@ export function MessageBody({
     [resolveMention, mentionTone, renderMention],
   );
   const channel = useCallback<ChannelRenderer>(
-    (name, text, key) => <ChannelRef key={key} name={name} text={text} refs={channelRefs} />,
-    [channelRefs],
+    (name, text, key) =>
+      renderRef?.(name, text, key) ?? <ChannelRef key={key} name={name} text={text} refs={channelRefs} />,
+    [channelRefs, renderRef],
   );
   return (
     <ChartAccent.Provider value={accent}>

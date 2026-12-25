@@ -11,11 +11,9 @@ const ANDROID = Platform.OS === "android";
 const ROW_H = 32;
 
 /**
- * Its words: a footnote in semibold on iOS; on Android Material's text button label (Label Large: 14/20, 500, +0.1).
+ * Its words: a footnote in semibold on iOS; on Android Material's text button label (Label Large: 14/20, 500).
  */
-const WORDS: TextStyle = ANDROID
-  ? { ...systemText("subhead", weights.medium), letterSpacing: 0.1 }
-  : systemText("footnote", weights.semibold);
+const WORDS: TextStyle = ANDROID ? systemText("subhead", weights.medium) : systemText("footnote", weights.semibold);
 
 /**
  * A row's action beside a line (Abrir on a team check, "Deixar Ana falar com ela" under a mention's reach): words

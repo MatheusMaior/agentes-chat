@@ -11,6 +11,7 @@ import { weightOn, weights } from "@/ui/type-scale";
 import { useOpenFile } from "../files/open";
 import { appLinkFromUrl } from "../links/app-links";
 import { useColors } from "../shared/hooks";
+import { LinkWords } from "./LinkWords";
 import { refLook } from "./logic";
 import { useRowEnv } from "./row-env";
 import { UnreachableRef } from "./UnreachableRef";
@@ -47,14 +48,9 @@ export function FilePillText({
     if (other && "href" in other) router.push(other.href as Href);
   };
   return (
-    <RNText
-      accessibilityRole="link"
-      accessibilityLabel={t("share.fileRef", { title })}
-      onPress={open}
-      style={[styles.ref, look]}
-    >
+    <LinkWords accessibilityLabel={t("share.fileRef", { title })} onPress={open} style={[styles.ref, look]}>
       <Icon name="file" size={14} color={look.color} /> {title}
-    </RNText>
+    </LinkWords>
   );
 }
 

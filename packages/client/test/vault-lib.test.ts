@@ -6,6 +6,7 @@ import {
   envImportInput,
   envReview,
   isReservedKeyName,
+  ownKeyFirst,
   parseEnvFile,
   savedKeyNames,
   VAULT_KEY_NAME,
@@ -163,6 +164,18 @@ const item = (patch: Partial<VaultItem>): VaultItem =>
     can: { edit: true, delete: true },
     ...patch,
   }) as VaultItem;
+
+test("a person's own key goes before the team's of the same name, only while agents can use both", () => {
+  const access = { everyone: true, roleIds: [], userIds: [], allAgents: true, agentIds: [] };
+  const team = item({ id: "team", keyName: "ACME_API_KEY", hasSecret: true, missing: false, access });
+  const own: VaultItem = { ...team, id: "own", scope: "personal" };
+  expect(ownKeyFirst(team, [team, own])).toBe(true);
+  expect(ownKeyFirst(own, [team, own])).toBe(true);
+  expect(ownKeyFirst(team, [team, { ...team, id: "team-2" }])).toBe(false);
+  expect(ownKeyFirst(team, [team, { ...own, keyName: "OTHER_KEY" }])).toBe(false);
+  expect(ownKeyFirst(team, [team, { ...own, access: { ...access, allAgents: false } }])).toBe(false);
+  expect(ownKeyFirst(item({ kind: "login" }), [team, own])).toBe(false);
+});
 
 describe("the review list", () => {
   const items = [

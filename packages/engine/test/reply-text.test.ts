@@ -28,6 +28,8 @@ describe("an agent's message spoken to another agent", () => {
     expect(opensWith("  @theo, @ada vejam isso", "ada")).toBe(true);
     expect(opensWith("Achei dois pontos. A @ada pode ajustar depois.", "ada")).toBe(false);
     expect(opensWith("@adam oi", "ada")).toBe(false);
+    expect(opensWith("@João, pode ver?", "jo")).toBe(false);
+    expect(opensWith("@joさん", "jo")).toBe(true);
   });
 });
 

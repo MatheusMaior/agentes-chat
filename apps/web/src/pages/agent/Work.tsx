@@ -47,6 +47,7 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
+  EmptyState,
   Icon,
   type IconName,
   Input,
@@ -97,6 +98,7 @@ export function useBrainLine() {
   const work = useWork();
   const aiStatus = useAiStatus(org.id);
   const noAi = aiStateOf(aiStatus.data, agent.id) === "no_ai";
+  const stopped = aiStatus.data?.agents.find((a) => a.agentId === agent.id)?.signedOut?.label;
   const held = usePlanHold() !== null;
   const view = work.brain.data;
   const kind: BrainKind = view?.brain ?? agent.brain?.kind ?? "model";
@@ -168,6 +170,8 @@ export function useBrainLine() {
   const limit = ai === "key" ? null : planWord(t, i18n.language, usage);
   return {
     noAi,
+    /** With no AI because its own account is signed out or on hold: that account's name. */
+    stopped,
     held,
     /** "Pensa com Claude": on a plan the title names it. */
     label:
@@ -564,11 +568,42 @@ function ComputerForm({ onClose }: { onClose: () => void }) {
         ))}
       </div>
     ) : undefined;
+  const connects = (primary: boolean) =>
+    thisMacFree ? (
+      <ThisMacButton orgId={org.id} canPair onConnected={setChoice} />
+    ) : (
+      connect &&
+      canDo(org, "pair_computers") && (
+        <Button
+          variant={primary ? "primary" : "link"}
+          icon={primary ? undefined : "plus"}
+          onClick={connect.pairComputer}
+        >
+          {t(primary ? "devices.connectComputer" : "agentPage.work.computer.connect")}
+        </Button>
+      )
+    );
+  // Nothing to choose between: the one thing to do is to connect a computer.
+  if (listed.length === 0 && none === "none")
+    return (
+      <Dialog
+        open
+        onOpenChange={(o) => !o && onClose()}
+        title={t("agentPage.ficha.computer")}
+        closeLabel={t("common.close")}
+      >
+        <DialogBody>
+          <EmptyState size="panel" icon="computer" title={noComputer.label(none)} actions={connects(true)}>
+            {t("computer.target.noneText")}
+          </EmptyState>
+        </DialogBody>
+      </Dialog>
+    );
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t("agentPage.work.computer.title", g)}
+      title={t("agentPage.ficha.computer")}
       description={t("agentPage.work.computer.sub", g)}
       closeLabel={t("common.close")}
       className="agp-wdlg"
@@ -588,7 +623,9 @@ function ComputerForm({ onClose }: { onClose: () => void }) {
                       leading: (
                         <span className="machine-row__pic">
                           {none === "none" ? (
-                            <Icon name="dash" size={20} />
+                            <span className="agp-wdlg__key">
+                              <Icon name="dash" size={20} />
+                            </span>
                           ) : (
                             <ComputerPortrait
                               kind={WORKSPACE_COMPUTER_KIND}
@@ -619,18 +656,7 @@ function ComputerForm({ onClose }: { onClose: () => void }) {
         </DialogBody>
       </Locked>
       <Footer
-        note={
-          thisMacFree ? (
-            <ThisMacButton orgId={org.id} canPair folders={false} onConnected={setChoice} />
-          ) : (
-            connect &&
-            canDo(org, "pair_computers") && (
-              <Button variant="link" icon="plus" onClick={connect.pairComputer}>
-                {t("agentPage.work.computer.connect")}
-              </Button>
-            )
-          )
-        }
+        note={connects(false)}
         disabled={choice === work.machineId}
         busy={busy}
         primary={
@@ -836,16 +862,18 @@ function BrowserForm({ onClose }: { onClose: () => void }) {
               </SettingNote>
             )}
             {noComputer && (
-              <SettingNote icon="alert">
+              <SettingNote
+                icon="alert"
+                action={
+                  blocked && inDesktopApp() && <ThisMacButton orgId={org.id} canPair={canDo(org, "pair_computers")} />
+                }
+              >
                 {edition === "cloud"
                   ? t("agentPage.work.browserDialog.noComputerCloud", {
                       computer: t(modeKey(org, "computerSetup.titleInSentence"), { org: org.name }),
                     })
                   : t("agentPage.work.browserDialog.noComputer")}
               </SettingNote>
-            )}
-            {blocked && inDesktopApp() && (
-              <ThisMacButton orgId={org.id} canPair={canDo(org, "pair_computers")} folders={false} />
             )}
             {on && (moveTo ? !ready(moveTo) : work.browser.data?.reason === "switched_off") && (
               <BrowserSteps

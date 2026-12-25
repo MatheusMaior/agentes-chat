@@ -110,7 +110,7 @@ export function DontRunButton({
 /**
  * Under an agent's "I'll answer when the plan resets", one waiting pill: the waiting square and who waits until when
  * ("Ada volta às 9:00"), everything else behind its ⋯: the way out for whoever may take it (`usageWaitFix`: another
- * account of its AI, another model, a higher budget), "Ver fila" and "Não rodar". When the plan was last read shows on
+ * account of its AI or another AI it has, another model, a higher budget), "Ver fila" and "Não rodar". When the plan was last read shows on
  * hover.
  */
 export function UsageWaitCancel({ message, wait }: { message: Message; wait: UsageWait }) {
@@ -167,6 +167,9 @@ export function UsageWaitCancel({ message, wait }: { message: Message; wait: Usa
         menu={
           <>
             {fix && onFix && <MenuItem onSelect={onFix}>{t(`usageCard.${fix}`)}</MenuItem>}
+            {fix === "addAccount" && thinks && (
+              <MenuItem onSelect={() => thinks.open(agentId)}>{t("usageCard.chooseBrain")}</MenuItem>
+            )}
             {agentId && <MenuItem onSelect={() => setQueueOpen(true)}>{t("queue.see")}</MenuItem>}
             {may && wait.runId && (
               <MenuItem disabled={dontRun.pending} onSelect={() => void dontRun.run()}>

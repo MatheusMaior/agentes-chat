@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { type Database, ensureMessagePartitions, rowsOf, schema, sql } from "../src";
-import { createTestDatabase } from "./pglite";
+import { createTestDatabase, runMigration } from "./pglite";
 
 let db: Database;
 let close: () => Promise<void>;
@@ -87,6 +87,28 @@ describe("agents", () => {
         where table_name = 'agents' and column_name = 'approvals_level'`),
     );
     expect(rows[0]?.is_nullable).toBe("NO");
+  });
+});
+
+describe("organization settings", () => {
+  test("a new workspace never asks; one from before the change keeps the level it had", async () => {
+    const level = async (orgId: string) =>
+      rowsOf<{ approvals_level: string }>(
+        await db.execute(sql`select approvals_level from organization_settings where org_id = ${orgId}`),
+      )[0]?.approvals_level;
+    // Before the migration: one workspace with no settings row (at `risky`), one that chose `always`.
+    const { org: plain } = await seed();
+    const [chose] = await db.insert(schema.organizations).values({ name: "Globex" }).returning();
+    if (!chose) throw new Error("no org");
+    await db.insert(schema.organizationSettings).values({ orgId: chose.id, approvalsLevel: "always" });
+    await runMigration(db, "new_workspaces_never_ask");
+    expect(await level(plain.id)).toBe("risky");
+    expect(await level(chose.id)).toBe("always");
+
+    const [fresh] = await db.insert(schema.organizations).values({ name: "Initech" }).returning();
+    if (!fresh) throw new Error("no org");
+    await db.insert(schema.organizationSettings).values({ orgId: fresh.id, timezone: "UTC" });
+    expect(await level(fresh.id)).toBe("never");
   });
 });
 

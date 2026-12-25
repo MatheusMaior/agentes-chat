@@ -8,6 +8,7 @@ import { Button, Checkbox, CodeInput, Field, Input, Segmented } from "@agentesch
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SecretInput } from "@/components/SecretInput";
 import { savesToVault } from "@/components/vault/VaultSave";
 import { navigateAway } from "@/lib/navigate";
 import { Said } from "./Said";
@@ -195,16 +196,15 @@ function SecretForm({
               disabled={busy}
             />
           ) : (
-            <Input
-              type="password"
+            <SecretInput
               // A login lets the phone's password manager fill or keep it; a key is nobody's saved password.
               autoComplete={login ? (draft ? "new-password" : "current-password") : "off"}
-              spellCheck={false}
               value={value}
               placeholder={t("secret.placeholder")}
               invalid={Boolean(problem)}
               disabled={busy}
-              onChange={(e) => setValue(e.target.value)}
+              onValue={setValue}
+              lines={request?.target.kind === "file"}
               autoFocus
             />
           )}
@@ -238,9 +238,8 @@ function SecretForm({
             {draft ? t("surface.view.secret.save") : t("surface.view.secret.send")}
           </Button>
           <Button
-            type="button"
-            size="lg"
-            block
+            variant="link"
+            className="auth__quiet"
             loading={decline.isPending}
             disabled={send.isPending}
             onClick={() => decline.mutate()}

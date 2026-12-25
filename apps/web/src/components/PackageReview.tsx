@@ -283,6 +283,7 @@ function AgentItem({
           )}
           <bdi>@{as.handle}</bdi>
           {skills.length > 0 && <> · {t("agentPackage.skillsOf", { names: skills.join(", ") })}</>}
+          {last && <> · {t("agentPackage.lastAgent")}</>}
         </>
       }
       lead={<AgentAvatar agent={agent} name={as.name} size="sm" />}

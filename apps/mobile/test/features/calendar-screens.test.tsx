@@ -125,6 +125,17 @@ test("an outside meeting on now opens its own address; one later has no Join in 
   expect(pressable("Join")).toBeNull();
 });
 
+test("Lodi in an outside meeting sent from the event's channel: nobody is in its call, and no Join into that meeting", async () => {
+  const state = bothIn(withCalls());
+  Object.assign(state.voiceCalls?.live[0] ?? {}, { meetingId: "m1" });
+  await show(<CalendarScreen />, { state, server: calendarIs([event(inCall)]) });
+  expect(words()).toContain("NowLaunch review");
+  expect(words()).not.toContain("in the call");
+  expect(pressable("Join")).toBeNull();
+  await eventPage(state, event(inCall));
+  expect(pressable("Join")).toBeNull();
+});
+
 test("a server from before calls in the calendar, or with none: the event shows, nothing to join", async () => {
   await show(<CalendarScreen />, { state: withCalls(), server: calendarIs([event({ channelId: ENG_ID })]) });
   expect(words()).toContain("Event, 45 min");

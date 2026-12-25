@@ -6,6 +6,7 @@ import { PLAN_ANSWER_TOOL } from "./ai-accounts/reply";
 import { openApprovalCard, publishApproval, replacedApprovals, supersedeApprovals } from "./approvals";
 import { authorityOfRun } from "./authority";
 import type { BrainTool, ToolResult } from "./brains/types";
+import { withCallSignal } from "./cancel";
 import { readableChannelIds } from "./channels";
 import { codeSessionContext } from "./code-sessions";
 import { type CodeSuggestion, codeSuggestionOf } from "./code-suggestions";
@@ -45,7 +46,8 @@ import { artifactToolDetail, promptAnswer, promptPoll, toolCode, toolCommand, to
 import { directoryRole, HARNESS_PREFIX, ON_DEMAND_USE, resolveDirectoryTool } from "./tools/directory";
 import { type Approval, type InvokeResult, isSensitive, TASK_CANT_ASK, type ToolGateway } from "./tools/gateway";
 import { WIDGET_UP_FRONT_MAX, widgetUpFront, withWhy } from "./tools/run-policy";
-import type { ToolContext, ToolDefinition, ToolOutput } from "./tools/types";
+import type { LeftCommand, ToolContext, ToolDefinition, ToolOutput } from "./tools/types";
+import { WEB_READ_TOOLS } from "./web-tools";
 import { withWikiLinks } from "./wiki-links";
 import { lockWorkPlace } from "./work-thread";
 
@@ -708,12 +710,13 @@ export async function invokeWithChip(
   const words = takeStepWords(where.runId);
   // The agent's browser, desktop and phones are ours on every brain (a computer brain's open names its site too, its
   // phone call the phone), and so is the computer's permission check, which only exists on the bridge: its line says
-  // the command it checked.
+  // the command it checked. The public web's tools are ours too: a connected app's names carry its own prefix.
   const screen = screenTool(use.name)?.tool;
+  const own = use.name === PERMISSION_TOOL || WEB_READ_TOOLS.has(use.name);
   const prompt = use.name === PERMISSION_TOOL;
   const detail = screen
     ? toolDetail(screen, input)
-    : prompt
+    : own
       ? toolDetail(use.name, input)
       : builtIn
         ? (toolDetail(use.name, input) ??
@@ -964,7 +967,9 @@ export async function invokeToolForRun(
   const where = run ? runWhere(run) : null;
   const use = { id: call.id, name: call.name, input };
   const outcome = where
-    ? await invokeWithChip({ deps, tools, ctx, where, turnTools: null }, use)
+    ? await withCallSignal(where.runId, (signal) =>
+        invokeWithChip({ deps, tools, ctx: { ...ctx, signal }, where, turnTools: null }, use),
+      )
     : await tools.invoke(ctx, { toolUseId: call.id, name: call.name, input });
   if (run && where) await recordBridgeEffects(deps, run, where, use, outcome);
   const wait = outcome.type === "result" && !outcome.output.isError ? waitOf(outcome.output.data) : null;
@@ -994,6 +999,35 @@ export async function invokeToolForRun(
     return { result: { content: "This call can't wait for a person here.", isError: true }, code: "tool.not_allowed" };
   }
   return suspend(outcome, run);
+}
+
+/**
+ * The end of a call (`invokeToolForRun`) whose process is gone, from the command it left running, now over: its result
+ * and effects on the run, and its line in the chat ended. Null: the run has no such call open.
+ */
+export async function finishToolForRun(
+  deps: RunToolsDeps,
+  id: BridgeIdentity,
+  call: { id: string; name: string; input: unknown },
+  left: LeftCommand,
+  read?: RunRow,
+): Promise<BridgeCallResult | null> {
+  const { ctx, run } = await locate(deps.db, id, read);
+  const outcome = run ? await deps.tools?.finishLeft(ctx, call.id, left) : null;
+  if (!run || outcome?.type !== "result") return null;
+  const { output } = outcome;
+  await publishChannelEvent(deps.pubsub, {
+    type: "agent.tool",
+    ...runWhere(run),
+    tool: null,
+    toolUseId: call.id,
+    ...endFields({ failed: output.isError === true }),
+  });
+  await recordBridgeEffects(deps, run, runWhere(run), call, outcome);
+  return {
+    result: { content: output.content, ...(output.isError ? { isError: true } : {}) },
+    ...(output.isError ? { code: codeOf(output.content, output.data) } : {}),
+  };
 }
 
 /**

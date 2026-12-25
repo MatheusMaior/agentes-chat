@@ -90,9 +90,10 @@ p.uso-status,
 }
 .uso-say__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-1) var(--space-4);
 }
 .uso-say__of {
   min-width: 0;
@@ -504,7 +505,7 @@ html:not([data-pointer]) .uso-cut:focus-visible {
 .uso-week__row > i:hover {
   outline: 1px solid var(--ink);
 }
-.uso-week__hours > span + span {
+.uso-week__hours > span:where(:not(:first-child)) {
   grid-column: span 6;
 }
 

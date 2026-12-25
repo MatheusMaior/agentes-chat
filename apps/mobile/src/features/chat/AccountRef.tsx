@@ -7,8 +7,9 @@ import {
   runAccountName,
 } from "@agenteschat/client/lib/ai-accounts";
 import { Trans, useTranslation } from "react-i18next";
-import { Text as RNText, StyleSheet } from "react-native";
+import { StyleSheet } from "react-native";
 import { ProviderLogo, Text } from "@/ui";
+import { TapText } from "@/ui/TapText";
 import { useColors, useOrgId } from "../shared/hooks";
 import { SheetTitle } from "../shared/PromptForm";
 import { useSheetIfAny } from "../shared/SheetHost";
@@ -29,7 +30,7 @@ export function AccountRefText({ account }: { account: RunAccount }) {
   // A computer's own sign-in has no account to show: its name alone.
   const card = sheet !== null && !ownSignInRun(account);
   return (
-    <RNText
+    <TapText
       {...(card
         ? {
             accessibilityRole: "button" as const,
@@ -41,7 +42,7 @@ export function AccountRefText({ account }: { account: RunAccount }) {
       style={[styles.ref, { color: c.ink }]}
     >
       {name}
-    </RNText>
+    </TapText>
   );
 }
 

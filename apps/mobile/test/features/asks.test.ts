@@ -7,7 +7,9 @@ import {
   AskStore,
   approvalMayWait,
   askEndedAt,
+  asksAtEnd,
   cardShows,
+  cardsWaiting,
   changeCardsOf,
   lastDecidedAt,
   MAX_TIMER_MS,
@@ -15,6 +17,8 @@ import {
   mayAsk,
   type PendingAsk,
   SHOWN_MIN_PX,
+  saidAway,
+  scrolledSince,
   secretRequestOf,
   timerDelay,
 } from "../../src/features/chat/ask-store";
@@ -57,6 +61,93 @@ describe("the requests waiting in a conversation", () => {
     store.setHidden(["late", "early"]);
     expect(store.getAway()?.ask.id).toBe("early");
     expect(store.getAway()?.more).toBe(1);
+  });
+
+  test("sent to its end, the list takes what shows there as in view from the touch until it lands", () => {
+    const store = new AskStore();
+    store.put(ask("up", 1));
+    store.put(ask("last", 9));
+    store.setHidden(["up", "last"]);
+    let told = 0;
+    store.subscribe(() => {
+      told += 1;
+    });
+    store.headFor(["last"]);
+    expect(store.getAway()).toEqual({ ask: ask("up", 1), more: 0 });
+    // The looks on the way still find both out of view: nothing comes back.
+    store.setHidden(["up", "last"], true);
+    expect(store.getAway()).toEqual({ ask: ask("up", 1), more: 0 });
+    // Landed, with the last one in view: nothing more to say.
+    store.setHidden(["up"]);
+    expect(told).toBe(1);
+    // Read up again, it is out of view as ever.
+    store.setHidden(["up", "last"], true);
+    expect(store.getAway()).toEqual({ ask: ask("up", 1), more: 1 });
+  });
+
+  test("a list that never got there, or that the person took on the way, says the request is out of view again", () => {
+    const store = new AskStore();
+    store.put(ask("a", 1));
+    store.setHidden(["a"]);
+    store.headFor(["a"]);
+    expect(store.getAway()).toBeNull();
+    // The same answer as before the touch, and still news: the list no longer goes there.
+    store.setHidden(["a"]);
+    expect(store.getAway()?.ask.id).toBe("a");
+  });
+
+  test("in use, a request in view is said to be out of it only when two looks in a row find it so", () => {
+    const store = new AskStore();
+    store.put(ask("a", 1));
+    store.setHidden([]);
+    // The keyboard came up and the list has not said it moved: one more look is owed, and nothing said.
+    expect(store.look(["a"], false)).toBe(true);
+    expect(store.getAway()).toBeNull();
+    expect(store.look([], false)).toBe(false);
+    // Read up for good.
+    expect(store.look(["a"], false)).toBe(true);
+    expect(store.look(["a"], false)).toBe(false);
+    expect(store.getAway()?.ask.id).toBe("a");
+    // Back in view: at once.
+    expect(store.look([], false)).toBe(false);
+    expect(store.getAway()).toBeNull();
+  });
+
+  test("sent to its end, a list that rests short of a request says so at its second look there", () => {
+    const store = new AskStore();
+    store.put(ask("a", 1));
+    store.setHidden(["a"]);
+    store.headFor(["a"]);
+    // On the way it is no news, however often it is looked at.
+    expect(store.look(["a"], true)).toBe(false);
+    expect(store.look(["a"], true)).toBe(false);
+    expect(store.look(["a"], false)).toBe(true);
+    expect(store.getAway()).toBeNull();
+    expect(store.look(["a"], false)).toBe(false);
+    expect(store.getAway()?.ask.id).toBe("a");
+  });
+
+  test("a card shows at the list's end when what comes after its message leaves 40 points of it", () => {
+    const bottoms: Record<string, number | null> = { "m-near": 1000, "m-far": 300, "m-unmeasured": null };
+    const at = { bottomOf: (id: string) => bottoms[id] ?? null, end: 1200, room: 500 };
+    const asks = [ask("near", 1), ask("far", 2), ask("unmeasured", 3), ask("gone", 4)];
+    expect(asksAtEnd(asks, at)).toEqual(["near"]);
+    // The last message itself, over the keyboard's short room; and one the line of who works could cover.
+    expect(asksAtEnd([ask("near", 1)], { ...at, end: 1000, room: 200 })).toEqual(["near"]);
+    expect(asksAtEnd([ask("near", 1)], { ...at, room: 300 })).toEqual([]);
+  });
+
+  test("a card is looked at where the list is now, not where React Native last heard it was", () => {
+    // Put at its end 2400 down as it opens: React Native still places what is in it as if it were at its top.
+    const since = scrolledSince({ frame: 0, content: 0, scroll: 2400 });
+    const band = { top: 116, bottom: 700 };
+    expect(cardShows(2900, 180, band)).toBe(false);
+    expect(cardShows(2900 - since, 180, band)).toBe(true);
+    // One near the top of what is loaded is measured in the band, and is far above it.
+    expect(cardShows(300, 180, band)).toBe(true);
+    expect(cardShows(300 - since, 180, band)).toBe(false);
+    // Once it has heard, the places are the list's own (a list that starts under something else on the screen too).
+    expect(scrolledSince({ frame: 60, content: 60 - 2400, scroll: 2400 })).toBe(0);
   });
 
   test("out of view, back in view, out again", () => {
@@ -223,6 +314,20 @@ describe("the request dock over the composer", () => {
     expect(store.getDock().front).toBe("m-a");
   });
 
+  test("what the dock said is not said again by the card that comes back to its message", () => {
+    // Docked while it waits, and for the moment its card says how it went.
+    let said = saidAway(false, true, true);
+    said = saidAway(said, true, false);
+    expect(said).toBe(true);
+    // The dock let it go: its message shows how it ended, with nothing to play.
+    said = saidAway(said, false, false);
+    expect(said).toBe(true);
+    // The decision didn't go through and it waits in its message: decided there, its key says it.
+    said = saidAway(said, false, true);
+    expect(said).toBe(false);
+    expect(saidAway(said, false, false)).toBe(false);
+  });
+
   test("its steps go round the stack, and a stub brings its card forward, open", () => {
     const store = new AskStore(true);
     for (const [id, order] of [
@@ -265,6 +370,83 @@ describe("the request dock over the composer", () => {
     expect(store.getDock().folded).toBe(false);
   });
 
+  test("a folded one stays folded as the first request of its card is decided, the others still waiting", () => {
+    const store = new AskStore(true);
+    store.put(ask("a", 1));
+    store.put(ask("b", 1, { messageId: "m-a" }));
+    store.fold(true);
+    store.settle("a");
+    expect(store.getDock()).toMatchObject({ folded: true, entries: [{ messageId: "m-a", ids: ["b"] }] });
+  });
+
+  test("an older request that loads goes behind the card a finger is on, whatever was written in it", () => {
+    const store = new AskStore(true);
+    store.put(ask("b", 5));
+    store.hold();
+    store.put(ask("a", 2));
+    expect(store.getDock().front).toBe("m-b");
+    expect(ids(store)).toEqual(["m-a", "m-b"]);
+    store.settle("b");
+    expect(store.getDock().front).toBe("m-a");
+  });
+
+  describe("answered, the front one stays a moment while its card says how it went", () => {
+    const STAYS = 20;
+    const stack = (...list: string[]) => {
+      const store = new AskStore(true, STAYS);
+      for (const [i, id] of list.entries()) store.put(ask(id, i + 1));
+      return store;
+    };
+
+    test("in its place, its message still a stub, then the next one comes forward", async () => {
+      const store = stack("a", "b");
+      store.settle("a");
+      expect(ids(store)).toEqual(["m-a", "m-b"]);
+      expect(store.getDock().front).toBe("m-a");
+      expect(store.docked(["a"])).toBe(true);
+      expect(store.waitingOf(["a"])?.what).toBe("Enviar o relatório a");
+      // It asks for nothing any more: only the one after it waits.
+      expect(store.waiting().map((a) => a.id)).toEqual(["b"]);
+      await Bun.sleep(STAYS * 2);
+      expect(ids(store)).toEqual(["m-b"]);
+      expect(store.getDock().front).toBe("m-b");
+      expect(store.docked(["a"])).toBe(false);
+      expect(store.waitingOf(["a"])).toBeNull();
+    });
+
+    test("one from another conversation too, which leaves its list as it is decided", async () => {
+      const store = new AskStore(false, STAYS);
+      store.setElsewhere([{ messageId: "other", id: "o" }]);
+      store.setElsewhere([]);
+      expect(store.getDock().front).toBe("other");
+      await Bun.sleep(STAYS * 2);
+      expect(store.getDock().front).toBeNull();
+    });
+
+    test("taken back (the server refused the decision), it waits again and nothing takes it away", async () => {
+      const store = stack("a", "b");
+      store.drop("a");
+      store.put(ask("a", 1));
+      await Bun.sleep(STAYS * 2);
+      expect(ids(store)).toEqual(["m-a", "m-b"]);
+      expect(store.getDock().front).toBe("m-a");
+    });
+
+    test("one behind it, one folded away and a change that is made leave at once: no card says how they went", () => {
+      const behind = stack("a", "b");
+      behind.settle("b");
+      expect(ids(behind)).toEqual(["m-a"]);
+      const folded = stack("a", "b");
+      folded.fold(true);
+      folded.settle("a");
+      expect(ids(folded)).toEqual(["m-b"]);
+      const change = new AskStore(true, STAYS);
+      change.put(ask("p", 1, { kind: "proposal" }));
+      change.settle("p");
+      expect(ids(change)).toEqual([]);
+    });
+  });
+
   test("its listeners hear only a change", () => {
     const store = new AskStore(true);
     let heard = 0;
@@ -273,6 +455,58 @@ describe("the request dock over the composer", () => {
     store.put(ask("a", 1));
     store.fold(false);
     expect(heard).toBe(1);
+  });
+});
+
+describe("a conversation opened again with a request that waited over its field", () => {
+  const front = (store: AskStore) => store.getDock().front;
+  /** Opened, the request heard from its probe, and closed with it waiting still. */
+  const visit = (place: string) => {
+    const store = new AskStore(true, 900, place);
+    store.put(ask("a", 3));
+    expect(store.heard()).toBe(true);
+    store.drop("a", true);
+  };
+
+  test("it is there from the first drawing, and its probe saying so again draws nothing", () => {
+    visit("again");
+    const store = new AskStore(true, 900, "again");
+    expect(front(store)).toBe("m-a");
+    // Older messages are loaded by now: it sits further down, and is the same request.
+    store.put(ask("a", 8));
+    expect(store.heard()).toBe(false);
+    expect(front(store)).toBe("m-a");
+  });
+
+  test("decided meanwhile, it is gone as the probes speak, with nothing to say on its way out", () => {
+    visit("decided");
+    const told = new AskStore(true, 900, "decided");
+    told.drop("a");
+    expect(told.getDock().entries).toEqual([]);
+    expect(told.heard()).toBe(true);
+    // No probe speaks of one whose message is no longer loaded.
+    visit("unloaded");
+    const silent = new AskStore(true, 900, "unloaded");
+    expect(silent.heard()).toBe(true);
+    expect(silent.getDock().entries).toEqual([]);
+    expect(front(new AskStore(true, 900, "unloaded"))).toBeNull();
+  });
+
+  test("answered there it isn't recalled, nor in another conversation, nor where requests stay in their messages", () => {
+    visit("here");
+    expect(front(new AskStore(true, 900, "elsewhere"))).toBeNull();
+    expect(new AskStore(false, 900, "here").waiting()).toEqual([]);
+    const store = new AskStore(true, 0, "here");
+    store.put(ask("a", 3));
+    store.settle("a");
+    expect(front(new AskStore(true, 0, "here"))).toBeNull();
+  });
+
+  test("with its requests in their messages, the screen is drawn again when one waits", () => {
+    const store = new AskStore(false);
+    expect(store.heard()).toBe(false);
+    store.put(ask("a", 1));
+    expect(store.heard()).toBe(true);
   });
 });
 
@@ -382,6 +616,26 @@ describe("an approval's age", () => {
   test("a time it can't read never hides a request", () => {
     expect(approvalMayWait("not a date", now)).toBe(true);
   });
+
+  test("a request that joined the card of an older message waits there, until its own deadline", () => {
+    const at = (messageId: string | null, over: { status?: "pending" | "approved"; expiresAt?: string } = {}) => ({
+      messageId,
+      status: over.status ?? ("pending" as const),
+      expiresAt: over.expiresAt ?? "2026-11-01T09:00:00.000Z",
+    });
+    const waiting = cardsWaiting(
+      [
+        at("days-ago", { status: "approved" }),
+        at("days-ago"),
+        at("decided", { status: "approved" }),
+        at("run-out", { expiresAt: "2026-10-31T12:00:00.000Z" }),
+        at(null),
+      ],
+      now,
+    );
+    expect([...waiting]).toEqual(["days-ago"]);
+    expect(cardsWaiting(undefined, now).size).toBe(0);
+  });
 });
 
 describe("a timer to an expiry", () => {
@@ -419,6 +673,10 @@ describe("a request beside the working line", () => {
     expect(awayAskNotice(t, local, "Ada").label).toBe(`Ada espera uma resposta. ${t("ask.bar.see")}`);
     const approval = { ask: ask("a1", 1), more: 0, workTitle: "Outra tarefa" };
     expect(awayAskNotice(t, approval, "Ada").label).toBe(`Ada espera sua aprovação. ${t("ask.bar.see")}`);
+    // With more waiting behind it, a screen reader hears how many, as the pill shows.
+    expect(awayAskNotice(t, { ...approval, more: 2 }, "Ada").label).toBe(
+      `Ada espera sua aprovação, +2. ${t("ask.bar.see")}`,
+    );
   });
 
   test("a thread gets one short link from the first render, with the full question for a screen reader", async () => {

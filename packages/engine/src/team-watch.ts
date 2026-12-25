@@ -310,6 +310,7 @@ export async function enqueueTeamWatches(db: Database, now: Date = new Date()): 
     {
       from: sql`routines rt where rt.org_id = organizations.id and not rt.active and rt.paused_reason = 'failing'
         and rt.trigger_type = 'schedule' and rt.deleted_at is null
+        and rt.target->>'type' is distinct from 'widget'
         and rt.updated_at < ${ago(ROUTINE_RESUME_AFTER_MS)} and rt.updated_at > ${ago(RESUME_WITHIN_MS)}`,
     },
     {
@@ -420,7 +421,8 @@ export async function runTeamWatch(deps: JobDeps, orgId: string, now: Date = new
 /**
  * Scheduled routines that paused themselves as `failing`: one whose last failures were all for causes outside it
  * (`outsideRoutineFailure`) and whose agent can think now is resumed, once between two good runs. A routine that
- * fails for its own reasons, or pauses again after this, stays paused: its pause notice already told its people.
+ * fails for its own reasons, or pauses again after this, stays paused: its pause notice already told its people. A
+ * widget's has one try of its own instead, late enough for a long outage to pass (`retryStoppedWidgets`).
  */
 async function resumeCleared(deps: JobDeps, orgId: string, lodi: Agent, now: Date): Promise<number> {
   const { db } = deps;
@@ -436,6 +438,7 @@ async function resumeCleared(deps: JobDeps, orgId: string, lodi: Agent, now: Dat
         isNull(routines.deletedAt),
         lt(routines.updatedAt, new Date(now.getTime() - ROUTINE_RESUME_AFTER_MS)),
         gt(routines.updatedAt, new Date(now.getTime() - RESUME_WITHIN_MS)),
+        sql`${routines.target} ->> 'type' is distinct from 'widget'`,
       ),
     );
   let resumed = 0;
@@ -559,7 +562,7 @@ async function problemsOf(db: Database, orgId: string, now: Date): Promise<TeamW
   // (they left) whoever may set the workspace up. Since its last sign-in or turn, not since its row last moved: every
   // usage report of its computer rewrites the row of a plan that is still signed out.
   const plans = rowsOf<AccountNameRow & { id: string; by: string | null; since: string; ends: string | null }>(
-    await db.execute(sql`select ma.id, ma.kind, ma.label, ma.provider, ma.plan, ma.email, ma.created_by as "ownerId",
+    await db.execute(sql`select ma.id, ma.kind, ma.label, ma.named, ma.provider, ma.plan, ma.email, ma.created_by as "ownerId",
         ma.created_by as by, ${planSince} as since,
         case when ${planOut} then null else ${tokenEnds} end as ends
       from machine_accounts ma
@@ -604,7 +607,7 @@ async function problemsOf(db: Database, orgId: string, now: Date): Promise<TeamW
   // A plan its provider holds (on hold, restricted) while an agent thinks with it: whose plan it is and the owners of
   // the agents on it hear it, each able to do one of the ways out (appeal, or switch the agents to another account).
   const held = rowsOf<AccountNameRow & { id: string; by: string | null; since: string; owners: string[] | null }>(
-    await db.execute(sql`select ma.id, ma.kind, ma.label, ma.provider, ma.plan, ma.email, ma.created_by as "ownerId",
+    await db.execute(sql`select ma.id, ma.kind, ma.label, ma.named, ma.provider, ma.plan, ma.email, ma.created_by as "ownerId",
         ma.created_by as by, ${heldSince} as since,
         array(select distinct a.owner_user_id from agents a where a.org_id = ma.org_id and a.brain_account_id = ma.id
           and a.archived_at is null and a.owner_user_id is not null) as owners

@@ -14,7 +14,7 @@ const TEAM: OrgSummary = {
 };
 
 /**
- * Measuring builds only (`app/preview/(dock)`): a sheet of the app's drawn on stand-in data, its agents and people
+ * Measuring builds only (`app/preview/(app)`): a sheet of the app's drawn on stand-in data, its agents and people
  * (`me-stand-in`) in a team workspace, with a cache of its own and an API that never answers: nothing reaches a server.
  */
 export function SheetStandIn({ children }: { children: ReactNode }) {

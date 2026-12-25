@@ -99,9 +99,12 @@
     "search": "検索",
     "withCount": "{{label}}、{{count}}"
   },
-  "dock": {
-    "goTo": "移動",
-    "goToWaiting": "{{label}}、{{waiting}}"
+  "menu": {
+    "title": "メニュー",
+    "close": "メニューを閉じる",
+    "more": "その他",
+    "allWorkspaces": "すべて表示",
+    "unreadElsewhere": "他のワークスペースに未読があります"
   },
   "home": {
     "greeting": {
@@ -191,6 +194,7 @@
       "kept": "アプリにすでにあった内容を表示しています。"
     },
     "favorites": "お気に入り",
+    "firstWidget": "最初のウィジェットを追加しましょう",
     "recent": "最近",
     "view": {
       "title": "会話の表示",
@@ -201,6 +205,7 @@
     },
     "seeAll": "すべてのチャットを表示",
     "splitEmpty": "チャットはここに表示されます。",
+    "draft": "下書き：",
     "wait": {
       "verb": {
         "approval": "があなたのOKを待っています",
@@ -242,7 +247,20 @@
     "waitIn": "{{where}}で",
     "swipe": {
       "mute": "ミュート",
-      "unmute": "ミュート解除"
+      "unmute": "ミュート解除",
+      "favorite": "お気に入り",
+      "read": "既読",
+      "unread": "未読",
+      "restore": "戻す"
+    },
+    "mutedMark": "ミュート中",
+    "filter": {
+      "label": "表示するチャット",
+      "all": "すべて",
+      "unread": "未読",
+      "waiting": "対応待ち",
+      "noUnread": "すべて既読です",
+      "noWaiting": "対応待ちはありません"
     },
     "first": {
       "title": "最初のエージェントから始めましょう",
@@ -350,9 +368,6 @@
     "headerAgent": "{{who}}。プロフィールを開く",
     "headerChannel": "{{who}}。オプション",
     "headerMembers": "{{who}}。参加者を見る",
-    "inPortrait": "グループ画像のメンバー",
-    "otherParticipants": "その他のメンバー（{{count}}人）",
-    "seeParticipants": "メンバー全員を表示（{{count}}人）",
     "switchHint": "長押しで会話を切り替え",
     "switchTitle": "会話を切り替え",
     "switchSearch": "会話を検索",
@@ -918,7 +933,8 @@
       "computer_no_chrome_other": "コンピューターにGoogle Chromeが必要です。google.com/chromeからダウンロードしてください",
       "computer_down_other": "コンピューターが応答していません",
       "computer_back_other": "コンピューターが復旧しました",
-      "app_created_other": "AIアプリがあなたのために作成しました"
+      "app_created_other": "AIアプリがあなたのために作成しました",
+      "unknown": "この通知を見るにはアプリを更新してください"
     },
     "markRead": "既読にする",
     "markUnread": "未読にする",
@@ -979,6 +995,7 @@
     "placeholder": "設定を検索",
     "workspace": "ワークスペースの設定",
     "words": {
+      "email": "アドレス、ドメイン、受信箱、mail",
       "status": "不在, 取り込み中, 在席, オンライン",
       "account": "名前, 写真, メール, タイムゾーン, パスワード, ハンドル",
       "deleteAccount": "削除, 消去, アカウントを閉じる",
@@ -1022,6 +1039,7 @@
     "top": "上部",
     "field": "{{name}}の入力欄",
     "fieldHint": "タイトルのすぐ下で{{name}}と話せます",
+    "favoritesHint": "リストの先頭ではなく、顔の並びで表示します",
     "parts": "表示する項目",
     "reset": "デフォルトに戻す",
     "move": "{{name}}を移動",
@@ -1237,6 +1255,7 @@
       "todo": "未着手",
       "doneToday": "今日完了"
     },
+    "unreadElsewhere": "未読（下に表示されていないもの）",
     "filters": "タスクを絞り込む",
     "section": {
       "todo": "未着手",
@@ -1496,6 +1515,16 @@
       "approval": "あなたの対応待ち",
       "question": "があなたの回答を待っています",
       "mission": "があなたのレビューを待っています"
+    },
+    "waitLead": {
+      "approval": "承認待ち：",
+      "question": "質問：",
+      "mission": "レビュー待ち："
+    },
+    "waitLeadBy": {
+      "approval": "{{name}}が承認待ち：",
+      "question": "{{name}}からの質問：",
+      "mission": "{{name}}がレビュー待ち："
     },
     "doingLabel": "作業中: {{what}}",
     "first": {
@@ -2040,7 +2069,6 @@
     "search": "検索、またはアドレスを貼り付け",
     "connected": "接続済み",
     "seeAll": "すべて表示",
-    "soon": "近日公開",
     "adminsOnly": "アプリを接続できるのは{{org}}の管理者だけです。管理者に頼んでください。",
     "adminsOnlyPersonal": "アプリを接続できるのは、このワークスペースを管理している人だけです。その人に頼んでください。",
     "asks": "{{text}} · あなたの承認が必要",

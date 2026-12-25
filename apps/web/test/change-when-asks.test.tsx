@@ -139,11 +139,11 @@ describe("Mudar quando perguntar", () => {
     await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(4);
     await click(document.querySelector('.ib-row[data-n="n-merge"]') as HTMLElement);
-    // The inbox's own read of the request (ADR 0273): the ⋯ after its decision.
+    // The inbox's own read of the request (ADR 0273): the ⋯ is the open item's, over it, and the decision has no other.
     const open = document.querySelector(".ib-read .rqp") as HTMLElement;
     expect(open.querySelector("[data-approve]")?.getAttribute("data-approve")).toBe("ap-merge");
-    expect(open.querySelector(".rqp__acts > .ap-more")).toBeTruthy();
-    const dialog = await openChoices(open);
+    expect(open.querySelector(".ap-more")).toBeNull();
+    const dialog = await openChoices(document.querySelector(".ib-read__more") as HTMLElement);
     await click(within(dialog).getByRole("radio", { name: /Sempre perguntar/ }));
     expect(calls(state, "agents.update")).toEqual([[ORG_ID, ADA_ID, { approvalsLevel: "always" }]]);
   });

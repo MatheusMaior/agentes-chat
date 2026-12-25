@@ -37,7 +37,7 @@ function checkXref(pdf: string) {
 
 test("markdown blocks: headings, lists, code, tables, quotes, rules", () => {
   const blocks = parseMarkdown(
-    "# Título\n\nUm parágrafo\ncontinua aqui.\n\n- um\n- dois\n\n1. primeiro\n2. segundo\n\n```\nconst x = 1;\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n> citação\n\n---",
+    "# Título\n\nUm parágrafo\ncontinua aqui.\n\n- um\n- dois\n\n1. primeiro\n2. segundo\n\n```\nconst x = 1;\n```\n\n| a | b |\n|---|---|\n| 1 | 2 \\| 3 |\n\n> citação\n\n---",
   );
   expect(blocks.map((b) => b.type)).toEqual(["heading", "paragraph", "list", "list", "code", "table", "quote", "rule"]);
   expect(blocks[1]).toEqual({ type: "paragraph", text: "Um parágrafo continua aqui." });
@@ -46,7 +46,7 @@ test("markdown blocks: headings, lists, code, tables, quotes, rules", () => {
     type: "table",
     rows: [
       ["a", "b"],
-      ["1", "2"],
+      ["1", "2 | 3"],
     ],
   });
 });

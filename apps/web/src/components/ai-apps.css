@@ -1,39 +1,5 @@
 /* Configurações → Apps de IA and the consent page (ADR 0119). */
 
-/*
- * The server's card: its title and line with "Conectar um app" on the right, the address under both. On a phone the
- * button goes under the address, so "Cole no app…" sits right above what it names.
- */
-.ac-card.apps-server {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3) 12px;
-}
-.apps-server__text {
-  grid-area: 1 / 1;
-  min-width: 0;
-}
-.apps-server__connect {
-  grid-area: 1 / 2;
-}
-.apps-server__address {
-  grid-column: 1 / -1;
-  min-width: 0;
-  display: grid;
-  gap: var(--space-2);
-}
-@media (max-width: 640px) {
-  .ac-card.apps-server {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  /* Its lone main button takes the card's width (rule 23). */
-  .apps-server__connect {
-    grid-area: 3 / 1;
-    justify-self: stretch;
-  }
-}
-
 /* A label and what it names, stacked (a list-col grows in a column, this one doesn't). */
 .apps-field {
   display: flex;
@@ -42,9 +8,6 @@
 }
 
 /* A MediaRow: the mark, the name and its access on one line with the menu at its end, the facts under them. */
-.app-row {
-  padding-block: var(--row-py);
-}
 .app-row__name {
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -153,40 +116,11 @@ html:not([data-pointer]) .apps-client:focus-visible {
   gap: var(--form-gap);
 }
 
-/* The consent page. */
-.consent-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-.consent {
-  display: flex;
-  flex-direction: column;
-  gap: var(--form-gap);
-}
-/* What the app asks, at the column's width (its mark is on the band above). */
-.consent__app {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-/* A name is shown whole (64 characters at most): with no space in it, it breaks where it must, in the title and under it. */
-.consent__names {
-  display: flex;
-  flex-direction: column;
-  align-self: stretch;
-  gap: var(--space-1);
-  min-width: 0;
+/* The consent page: the sign-in screen's bubble, a night-sky band across its top. A name is shown whole (64 characters
+   at most): with no space in it, it breaks where it must, in the title and under it. */
+.consent__title,
+.consent__second {
   overflow-wrap: anywhere;
-}
-.consent__title {
-  margin: 0;
-  font-size: var(--text-h2);
-  line-height: 26px;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
 }
 /* The name or address moves to the next line whole (never split at its hyphen), and breaks only when it can't fit. */
 .consent__title b {
@@ -200,9 +134,9 @@ html:not([data-pointer]) .apps-client:focus-visible {
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-1) var(--space-2);
-  margin: 0;
+  margin: var(--space-3) 0 0;
 }
-/* An address with no break in it breaks where it must at 320 instead of running out of the card. */
+/* An address with no break in it breaks where it must at 320 instead of running out of the bubble. */
 .consent__account > span {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -213,9 +147,6 @@ html:not([data-pointer]) .apps-client:focus-visible {
   flex-direction: column;
   gap: var(--space-1);
 }
-.consent__never {
-  margin: 0;
-}
 /* The one quiet note before the buttons: when to go on, and where the browser goes back. `pretty`: a program's name
    never leaves its last word alone on a line ("Claude / Code."). */
 .consent__note {
@@ -223,32 +154,17 @@ html:not([data-pointer]) .apps-client:focus-visible {
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
-/* The team and the app's mark on the night sky, across the card's top edge to edge. */
+/* Edge to edge: out by the bubble's padding, under its corners. */
 .consent__band {
   height: 112px;
-  margin: calc(-1 * var(--card-pad)) calc(-1 * var(--card-pad)) 0;
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--bubble-pad)) var(--space-4);
   overflow: hidden;
-  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+  border-radius: var(--radius-sm) var(--radius-section) 0 0;
 }
 .consent__workspace {
   color: var(--ink);
   font-weight: 600;
   overflow-wrap: anywhere;
-}
-.consent__outcome {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-.consent__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-.consent__lang {
-  display: flex;
-  justify-content: center;
-  gap: var(--space-1);
 }
 
 /* Settings › Integrations (ADR 0251): a channel and what the app does there, on one row. */

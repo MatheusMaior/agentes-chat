@@ -55,7 +55,7 @@ import { addUsualDirs } from "../../runner/login-path";
 import { CODEX_MCP_SERVER } from "../../runner/mcp";
 import { antigravityUsage, resetFromWords } from "../../runner/plan-usage";
 import type { Spawn } from "../../runner/scope-gate";
-import { removeDirs, tempDir, waitFor } from "./helpers";
+import { LINUX_ARGUMENT_BYTES, LONG_INSTRUCTIONS, longestArgument, removeDirs, tempDir, waitFor } from "./helpers";
 
 const dirs: string[] = [];
 const managers: AccountManager[] = [];
@@ -757,6 +757,50 @@ test.skipIf(!posix)(
 );
 
 test.skipIf(!posix)(
+  "a conversation the CLI refused for quota is never resumed: a new one reads the whole conversation",
+  async () => {
+    const root = tempDir("brain-agy-");
+    dirs.push(root);
+    const { ctx: bare, home, accountDir } = turnContext(root);
+    const chats = new CodexThreads(antigravityChatsFile(home));
+    const ctx = { ...bare, chats };
+    signIn(accountDir);
+    const log = path.join(root, "agy.log");
+    process.env.FAKE_AGY_LOG = log;
+    const resumed = (n: string, prompt: string) =>
+      run(
+        ctx,
+        turn({
+          runId: RUN.replace(/1$/, n),
+          session: { id: SESSION, resume: true },
+          prompt,
+          promptFresh: `So far: hi. ${prompt}`,
+        }),
+      );
+    const refusal = await run(ctx, turn({ prompt: "LIMIT" }));
+    expect(refusal.at(-1)).toMatchObject({ type: "error", code: "plan_limit" });
+    expect((await resumed("2", "one")).at(-1)).toMatchObject({ type: "done" });
+    expect(logOf(log)).toHaveLength(2);
+    expect(logOf(log).at(-1)?.args).not.toContain("--conversation");
+
+    // One refused before: its first turn goes again on a new conversation, told once.
+    chats.set(`${ACCOUNT}:${SESSION}`, FIRST);
+    const again = await resumed("3", "two");
+    expect(again.at(-1)).toMatchObject({ type: "done" });
+    expect(again.some((e) => e.type === "limit" || e.type === "error")).toBe(false);
+    expect(again.filter((e) => e.type === "session_fresh")).toHaveLength(1);
+    const [old, fresh] = logOf(log).slice(2);
+    expect(old?.args).toContain(FIRST);
+    expect(fresh?.args[1]).toEndWith("So far: hi. two");
+
+    // Out of quota for real: asked twice at most, then the plan's limit.
+    expect((await resumed("4", "LIMIT")).at(-1)).toMatchObject({ code: "plan_limit" });
+    expect(logOf(log)).toHaveLength(6);
+  },
+  20_000,
+);
+
+test.skipIf(!posix)(
   "an account's turn: none or gone refused, signed out is not_logged_in, a quota is plan_limit, elsewhere than Linux refused",
   async () => {
     const root = tempDir("brain-agy-");
@@ -1282,4 +1326,23 @@ test.skipIf(!posix)(
     expect((await m.list()).find((a) => a.id === offline.id)).toMatchObject({ loggedIn: true, shared: true });
   },
   45_000,
+);
+
+test.skipIf(!posix)(
+  "200 KB of instructions: Antigravity starts, with their beginning and their end",
+  async () => {
+    const root = tempDir("brain-agy-");
+    dirs.push(root);
+    const { ctx, accountDir } = turnContext(root);
+    signIn(accountDir);
+    const log = path.join(root, "agy.log");
+    process.env.FAKE_AGY_LOG = log;
+    const events = await run(ctx, turn({ system: LONG_INSTRUCTIONS }));
+    expect(events.at(-1)).toMatchObject({ type: "done" });
+    const args = logOf(log)[0]?.args ?? [];
+    expect(longestArgument(args)).toBeLessThan(LINUX_ARGUMENT_BYTES);
+    expect(args[1]?.startsWith("Rule 0:")).toBe(true);
+    expect(args[1]?.endsWith(`${LONG_INSTRUCTIONS.slice(-200)}\n\nrun the tests`)).toBe(true);
+  },
+  20_000,
 );

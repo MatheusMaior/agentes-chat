@@ -50,7 +50,7 @@ Addendum 2026-11-05. Chat and the Drive take files up to 50 MB, while a `write` 
 A new artifact kind `file` (migration adds the enum value): any bytes, with the original name, MIME type, size and SHA-256 in the version row.
 
 - Limit: 50 MB per file version (`ARTIFACT_LIMITS.fileBytes`).
-- Always `untrusted`: downloaded as an attachment with `nosniff`, never rendered on the app's origin. The app previews only raster images (`png`, `jpeg`, `gif`, `webp`) and PDF from a download URL, and plays videos (`mp4`, `webm`, `mov`) in its own player straight from the download, which answers `Range` requests (a media element never runs the file as a page); an HTML file (`text/html`, or `.html`/`.htm` under a generic type) opens as a page, only in the frame an agent's page runs in (ADR 0019: sandboxed with no `allow-same-origin`, behind a policy with no network): drawn on its card with its scripts off (a sandbox with no flags), so a file's code, an e-mail's attachment's included, runs only once someone opens it in the viewer; the phone already drew it as a page; `svg` and everything else is download-only.
+- Always `untrusted`: downloaded as an attachment with `nosniff`, never rendered on the app's origin. The app previews only raster images (`png`, `jpeg`, `gif`, `webp`) and PDF from a download URL, and plays videos (`mp4`, `webm`, `mov`) in its own player straight from the download, which answers `Range` requests (a media element never runs the file as a page); an HTML file (`text/html`, or `.html`/`.htm` under a generic type) opens as a page, only in the frame an agent's page runs in (ADR 0019: sandboxed with no `allow-same-origin`, behind a policy with no network): drawn on its card with its scripts off (a sandbox with no flags), so a file's code, an e-mail's attachment's included, runs only once someone opens it in the viewer; the phone already drew it as a page; an `svg` opens in the web viewer as a picture, only as an `<img>` of a `data:` address (it runs no script, loads nothing and, opened alone, has no origin of ours); everything else is download-only.
 - Search indexes the title and file name only.
 - `read_artifact` returns the metadata (and the text of small UTF-8 text files); `import_file` copies the bytes back into a computer.
 - Versions work like other kinds (`upload_file` with `artifact_id`).
@@ -113,7 +113,7 @@ Runner protocol 5 (`MISSION_PROTOCOL`, runner 0.5.0) lets a task work for a miss
 
 - **`task.start { …, mission: { id, rules } }`.** For an executor task the runner makes a random per-task token (in the journal and `tasks/<taskId>/mcp-token`, mode 600) and gives the executor our MCP server. Claude Code: `--mcp-config tasks/<taskId>/mcp.json` (one stdio server `agentes`: this runtime running `agentes-runner mcp --task <taskId>`, with `AGENTES_MCP_TOKEN` and `AGENTES_MCP_SOCKET` in its env), `--allowedTools mcp__agentes` (`-p` can't ask for permission) and `--append-system-prompt <rules>`. No `--strict-mcp-config`: the person's own MCP servers stay. Codex: repeatable `-c mcp_servers.agenteschat_agentes.*` overrides (token, socket and runner home passed by name through `env_vars`, never on the command line), and the rules as `developer_instructions` on the first turn (ADR 0029, "Codex"). The rules and paths are single shell arguments (plain characters only for the rules).
 - **`agentes-runner mcp --task <id>`**: a small stdio MCP server (JSON-RPC lines; `initialize`, `tools/list`, `tools/call`, `ping`; no SDK). Each call goes over a local endpoint of the running daemon: `<runner home>/mcp.sock` (a named pipe `\\.\pipe\agentes-runner-<hash>` on Windows), one JSON line per request with `{ taskId, token, tool, args }`. The daemon checks the token against the task (constant-time), that the task still runs, and the tool name, then relays.
-- **Frames.** Runner → server `mcp.call { callId, taskId, tool, args }` (args ≤ 64 KB); server → runner `mcp.result { callId, ok, text | error }`. Calls in flight fail when the connection drops (the executor may retry); a call waits at most 6 minutes (uploads).
+- **Frames.** Runner → server `mcp.call { callId, taskId, tool, args }` (args ≤ 64 KB); server → runner `mcp.result { callId, ok, text | error }`. Calls in flight fail when the connection drops (the executor may retry); a call waits at most 6 minutes (uploads), plus the command's own `timeout_seconds` when it runs one (`toolCallTimeoutMs`: an hour at most; 10 minutes when it gives none), and its turn isn't taken for a silent one meanwhile.
 - **Server.** The replica holding the socket runs the call without blocking other frames: the task must be this machine's and belong to an open mission on this machine; the input is validated against the tool's JSON Schema (`MISSION_MCP_TOOLS` in `machine-protocol.ts`, shared). Older runners get no mission features ("run agentes-runner update").
 
 ### 5c. Protocol 6: a task's output
@@ -189,3 +189,20 @@ and only the terminal said it had moved, in English, after the fact.
    earlier follow it on each move, so every workspace it left can still bring it back. A come-back's
    confirm that is never collected keeps the row, as any reconnect.
 4. **Still one connection.** Several workspaces on one computer remain the app's (one home each) or a second runner home.
+
+## Addendum (2026-12-24): agents' work goes behind the person's own programs
+
+Several agents building, testing and browsing on somebody's laptop left its owner nothing to work with. Where agents
+work as the person who brought the computer (every runner outside system mode), the runner now starts their processes
+below normal priority (`behindPerson`, `runner/exec.ts`), so the person's programs come first when the processor is
+short. Nothing queues and nothing is capped: with the processor free, agents run as fast as before.
+
+- **What goes behind**: the AI programs, the agents' commands, background tasks, terminals, MCP servers with Vault keys,
+  git clones and the agents' Chrome. Whatever they start is as low: macOS and Linux hand the value down, Windows its
+  below-normal class.
+- **What stays at normal**: the runner itself (its link to the server), an answer spoken in a live call, the agents'
+  screens and phones, sign-ins and installs.
+- **Never worse than before**: a priority is only ever lowered, which needs no administrator, and one that can't be set
+  is left as it is.
+- **System mode is out**: a server's agents already share the processor by slice (`agentLimits`), and nobody sits at it.
+- **No setting**: on for every such computer.

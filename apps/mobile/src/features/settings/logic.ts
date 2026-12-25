@@ -1,5 +1,6 @@
 import type {
   Agent,
+  ApprovalsLevel,
   Machine,
   MachineAccessReduce,
   MachineOs,
@@ -38,6 +39,7 @@ export type SettingsSection =
   | "apps"
   | "integrations"
   | "general"
+  | "email"
   | "members"
   | "invites"
   | "roles"
@@ -95,6 +97,14 @@ export interface SettingsEntry {
 export const SETTINGS_SECTIONS: readonly SettingsEntry[] = [
   // The workspace itself (its name, logo, zone, what every agent knows of it): who configures it.
   { id: "general", group: "org", icon: "home", href: "/settings/general", allowed: (o) => can(o, "configure") },
+  // The agents' own email (ADR 0333), where the server gives them one.
+  {
+    id: "email",
+    group: "org",
+    icon: "mail",
+    href: "/settings/email",
+    allowed: (o) => Boolean(o?.agentMail) && can(o, "configure"),
+  },
   // GIFs and stickers in chat (ADR 0091): who configures the workspace.
   { id: "media", group: "org", icon: "sticker", href: "/settings/media", allowed: (o) => can(o, "configure") },
   // Everyone, as on the web: who invites finds the requests there, a member who may not suggests someone (ADR 0090).
@@ -263,7 +273,8 @@ export const zoneLabel = (zone: string, locale: string) =>
 
 /**
  * What a row of an agent's access says besides its level, at the level it shows. Under the name (`line`): that the app
- * is the person's own, that something the level gives asks for approval, and what running code leaves an agent that
+ * is the person's own, that something the level gives asks for approval
+ * (never at the agent's "never", `approvals`), and what running code leaves an agent that
  * thinks with a coding program (`runCodeNote`). Behind an ⓘ (`hint`): when a personal app works, or what
  * "Personalizado" is.
  */
@@ -273,10 +284,11 @@ export function accessFacts(
   level: LevelState,
   brain: Parameters<typeof runCodeNote>[2],
   locale: string,
+  approvals?: ApprovalsLevel | null,
 ): { line: string; hint: string | null } {
   const facts = [
     r.personal ? t("vault.tab.personal") : null,
-    asksAt(r, level).length > 0 ? t("access.asksLegend") : null,
+    asksAt(r, level, approvals).length > 0 ? t("access.asksLegend") : null,
     runCodeNote(t, r.area, brain, level),
   ];
   return {

@@ -115,7 +115,7 @@ export function PeopleAccessDialog({
     ...sortRoles((roles.data?.roles ?? []).filter((r) => !isEveryone(r))).map((r) => ({
       id: `r:${r.id}`,
       name: r.name,
-      detail: t("vault.access.roleDetail"),
+      detail: t("channel.memberCount", { count: r.people }),
       group: t("vault.access.roles"),
       lead: <RoleMark color={r.color} icon={r.icon} size={24} />,
     })),

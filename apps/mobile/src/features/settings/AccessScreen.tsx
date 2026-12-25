@@ -158,7 +158,7 @@ export function AgentAccessScreen({ agentId }: { agentId: string }) {
     const item = r.connectionId ? items.get(r.connectionId) : undefined;
     // While a level is on its way, the one asked for.
     const level = quick.asked[r.id] ?? levelOf(r);
-    const { line, hint } = accessFacts(t, r, level, agent?.brain?.kind, i18n.language);
+    const { line, hint } = accessFacts(t, r, level, agent?.brain?.kind, i18n.language, agent?.approvalsLevel);
     return (
       <GroupedRow
         key={r.id}

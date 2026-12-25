@@ -19,6 +19,7 @@ import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LevelRow, RulesToggle } from "@/components/AccessLevels";
+import { ErrorState } from "@/components/Loading";
 import { MailIcon } from "@/components/MailConnect";
 import { MailRulesPanel, rulesCount } from "@/components/MailRules";
 import { useOrg } from "@/components/org-context";
@@ -62,8 +63,9 @@ export function MailAccessCard() {
             : undefined
         }
       />
+      {mail.isError && !mail.data && <ErrorState error={mail.error} onRetry={() => void mail.refetch()} />}
       <ul className="level-list" aria-label={t("mail.agent.title")}>
-        {list.map((account) => {
+        {(mail.isError && !mail.data ? [] : list).map((account) => {
           const name = account.address || mailboxName(t, account);
           const may = mailAccessOf(account, { userId: me.user.id, talks: canTalk(agent), managesAgent: can("levels") });
           return account.status === "pending" ? (

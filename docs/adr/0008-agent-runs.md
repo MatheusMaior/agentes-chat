@@ -74,10 +74,10 @@ doesn't say and the text names the person behind the run, or the last person to 
 nobody else in the conversation, it is theirs (`impliedAddressee`), on every path through `postPauseCards`. A name alone
 is no proof, so a question naming anyone else stays with the room.
 
-Someone else's message answers nothing and doesn't wait behind the question: it leaves the run for a run of its own
-(`holdsMessages` with the writer). If the person leaves the conversation or the workspace, or deletes their account, the
-question goes back to the room and to the person behind the run (`releaseQuestionsOf`), since nobody could answer it
-otherwise.
+Someone else's message, another agent's mention included, answers nothing and doesn't wait behind the question: it
+leaves the run for a run of its own (`holdsMessages` with the writer), sent before the question or after it. In a DM between agents only, it waits its turn as
+before. If the person leaves the conversation or the workspace, or deletes their account, the question goes back to the
+room and to the person behind the run (`releaseQuestionsOf`), since nobody could answer it otherwise.
 
 ## Addendum (2026-11-10): how long the work it is doing now has taken
 

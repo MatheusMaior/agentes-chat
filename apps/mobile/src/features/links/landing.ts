@@ -9,9 +9,14 @@ export const TAB_ROOTS = ["/", "/drive", "/agents", "/activity", "/search"] as c
 /** The signed-out side's start: like the tabs, it sits at the bottom of its stack. */
 export const SIGN_IN = "/sign-in";
 
-/** `href`'s path, its query and hash left out, and its route groups (`/(main)`): a group names no place of its own. */
+/**
+ * `href`'s path: its query and hash left out, the app's scheme (`agenteschat://drive`) and its route groups (`/(main)`),
+ * which name no place of their own.
+ */
 const pathOf = (href: string | { pathname?: string }) =>
-  ((typeof href === "string" ? href : (href.pathname ?? "")).split(/[?#]/)[0] ?? "").replace(/\/\([^/]*\)/g, "") || "/";
+  ((typeof href === "string" ? href : (href.pathname ?? "")).split(/[?#]/)[0] ?? "")
+    .replace(/^[a-z][a-z\d+.-]*:\/{2,3}/i, "/")
+    .replace(/\/\([^/]*\)/g, "") || "/";
 
 /**
  * Whether `href` is a place already at the bottom of a stack (a tab's root, the sign-in): a screen leaving for it goes
@@ -21,6 +26,12 @@ const pathOf = (href: string | { pathname?: string }) =>
 export function landsOnRoot(href: string | { pathname?: string }): boolean {
   const path = pathOf(href);
   return path === SIGN_IN || (TAB_ROOTS as readonly string[]).includes(path);
+}
+
+/** Whether `href` names one of the places at the tabs' foot: its own list is what the person expects to see. */
+export function namesPlace(href: string | { pathname?: string }): boolean {
+  const path = pathOf(href);
+  return path !== "/search" && (TAB_ROOTS as readonly string[]).includes(path);
 }
 
 /** A pushed screen shown in place, without its slide (the start screen restored at launch, ADR 0108): its param. */
@@ -38,6 +49,29 @@ export interface StackRoute {
   key: string;
   name: string;
   params?: object;
+}
+
+/** What a stack's navigator says of it (`navigation.getState()`), as much of it as is read here. */
+export interface StackNow<R> {
+  index?: number;
+  routes: readonly R[];
+}
+
+/**
+ * The screens of a stack that are up, the one in front last. expo-router keeps others after it, made ready for a tap on
+ * an iPhone's preview: they are on no screen, and nothing goes back through them.
+ */
+export const routesUp = <R>(stack: StackNow<R> | undefined): readonly R[] =>
+  stack ? stack.routes.slice(0, (stack.index ?? stack.routes.length - 1) + 1) : [];
+
+/**
+ * Whether the screen `key` of a stack stands right over its tabs. A stack that doesn't hold it yet (what a screen being
+ * pushed reads as it is first drawn) is about to: what is on top now will be under it.
+ */
+export function overTabs(stack: StackNow<Pick<StackRoute, "key" | "name">> | undefined, key: string): boolean {
+  const routes = routesUp(stack);
+  const at = routes.findIndex((r) => r.key === key);
+  return (at < 0 ? routes.at(-1) : routes[at - 1])?.name === "(tabs)";
 }
 
 /**

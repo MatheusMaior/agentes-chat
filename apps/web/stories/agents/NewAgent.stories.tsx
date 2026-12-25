@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { type FakeState, withRightHand } from "../../test/fake-api";
+import { type FakeState, fakeAgentEmailOf, withRightHand } from "../../test/fake-api";
 import { ORG_ID, screen } from "../app";
 
 const meta = {
@@ -140,6 +140,12 @@ export const DialogSetupNoAi: StoryObj = screen(`/org/${ORG_ID}/team`, {
 
 /** The third step, QA's fields beside its stage: its agent in the headset, the sky's glow light in either theme. */
 export const DialogQa: StoryObj = screen(`/org/${ORG_ID}/team`, {
+  play: async () => void (await dialogAt(/^Iris/, 1)),
+});
+
+/** Where agents have email, its address follows its name, with a switch to leave it without one. */
+export const DialogEmail: StoryObj = screen(`/org/${ORG_ID}/team`, {
+  prepare: (api) => void fakeAgentEmailOf.get(api)?.on(),
   play: async () => void (await dialogAt(/^Iris/, 1)),
 });
 

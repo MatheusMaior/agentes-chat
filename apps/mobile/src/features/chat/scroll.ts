@@ -1,6 +1,7 @@
 import type { Message } from "@agenteschat/client";
 import { mentionsReader } from "@agenteschat/client/lib/everyone";
 import { isMediaAfterReply } from "@agenteschat/client/lib/media";
+import { isMissedCall } from "@agenteschat/client/lib/notices";
 import type { Row } from "./screen/rows";
 
 /**
@@ -23,9 +24,17 @@ const INSTANT = { animated: false } as const;
 /** Stable options for the list and for explicit jumps. Reduced motion still follows a conversation at its end. */
 export const scrollMotion = (reduced: boolean) => (reduced ? INSTANT : GLIDE);
 
-/** A native push already brings the placed rows in. Fade only when the list appears on a stationary screen. */
-export const listRevealMs = (motion: ReturnType<typeof scrollMotion>, sliding: boolean) =>
-  motion.animated && !sliding ? 80 : 0;
+/** How long the words take to come in, most of it in their first half (`withTiming`'s ease out). */
+export const LIST_REVEAL_MS = 160;
+/** Placed this soon after the screen was committed (ms), the words are there before the page moves. */
+const AT_ONCE_MS = 50;
+
+/**
+ * How long the words take to come in, placed `after` ms from the screen's commit: at once before the page moves, else
+ * softly, also while it still slides. All at once in the middle of the slide, they read as the screen blinking.
+ */
+export const listRevealMs = (motion: ReturnType<typeof scrollMotion>, after: number) =>
+  motion.animated && after > AT_ONCE_MS ? LIST_REVEAL_MS : 0;
 
 /** While the first rows are being measured, an estimated height changing above the viewport
  * is a layout correction. Animating it can pull the entire conversation down and then back up. */
@@ -73,6 +82,87 @@ export function afterLayout(
   };
   frame(next);
 }
+
+/** How many frames a list opening at its end is waited for, and every how many it is taken there again. */
+const END_FRAMES = 12;
+const END_AGAIN = 3;
+
+/**
+ * Takes a list that opens at its latest message to its end, and says once it rests there: at once when it already does,
+ * else as soon as the system says so. What it is told can be a frame or two early: the list says it is placed before
+ * iOS's last adjustment (Legend List #600), and Android stops it short of a room under the last message that hasn't
+ * reached it yet. So it is taken there again every few frames, and let be where it is after `END_FRAMES`.
+ */
+export function whenAtEnd(
+  { gap, go, there }: { gap: () => number | undefined; go: () => void; there: () => void },
+  frame: (run: () => void) => void = requestAnimationFrame,
+) {
+  let looks = 0;
+  const look = () => {
+    const at = gap();
+    if (at === undefined || Math.abs(at) < 1 || looks === END_FRAMES) {
+      there();
+      return;
+    }
+    if (looks % END_AGAIN === 0) go();
+    looks++;
+    frame(look);
+  };
+  look();
+}
+
+/** How many frames a list is waited for as it comes down over a room at its end (`passRoom`): longer than its glide. */
+const PASS_FRAMES = 60;
+
+/**
+ * Takes a list that rests at its end down over `room` points there which are about to go, and says when they may: at
+ * once when its end is that far down already. Taken away under it, the system stops the list short, and the whole
+ * conversation dropped by as much in one frame. `over`: how much of the list is above the screen. With less than the
+ * room there (a few messages, all in sight) it has nothing to come down by, and was waited for a second with the room
+ * open under it. Returns what calls it off.
+ */
+export function passRoom(
+  room: number,
+  {
+    over,
+    gap,
+    go,
+    there,
+  }: { over: () => number | undefined; gap: () => number | undefined; go: () => void; there: () => void },
+  frame: (run: () => void) => void = requestAnimationFrame,
+): () => void {
+  if ((over() ?? 0) < room) {
+    there();
+    return () => {};
+  }
+  let on = true;
+  let looks = 0;
+  const look = () => {
+    if (!on) return;
+    const down = gap();
+    if (down === undefined || room - down < 1 || looks === PASS_FRAMES) {
+      there();
+      return;
+    }
+    if (looks === 0) go();
+    looks++;
+    frame(look);
+  };
+  look();
+  return () => {
+    on = false;
+  };
+}
+
+/** How long after the finger let the list go a glide that begins is still that finger's (ms): both are told at once. */
+const FLING_BEGINS_MS = 100;
+
+/**
+ * Whether a glide that begins is the person's own fling. Android tells the same of every glide the app starts (a
+ * message sent or arriving takes the list to its end), and that one is nobody's scroll: the day showed over each
+ * message sent, and what came meanwhile was treated as if a finger held the list.
+ */
+export const isFling = (now: number, letGoAt: number) => now - letGoAt <= FLING_BEGINS_MS;
 
 /** How far before the screen opened a message may be dated and still be one arriving now (the clocks differ). */
 export const ARRIVING_SLACK_MS = 2000;
@@ -149,7 +239,7 @@ export function scrollRowReader(meId: string | null, myHandle: string | null) {
       kind: "message",
       id: m.id,
       mine: m.author.type === "person" && m.author.id === meId,
-      silent: isMediaAfterReply(m.meta),
+      silent: isMediaAfterReply(m.meta) || isMissedCall(m.meta),
       mentionsMe: m.author.id !== meId && mentionsReader(m, myHandle),
       who: m.author.id ? `${m.author.type}:${m.author.id}` : undefined,
       at: m.createdAt,

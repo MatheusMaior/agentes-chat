@@ -132,7 +132,7 @@ describe("/desktop/handover", () => {
       window.history.pushState(null, "", url);
       await renderApp(url, { api: createFakeApi(seedState({ me: null })), auth });
       await settle(6);
-      expect(screen().getByRole("heading").textContent).toBe("GitHub não terminou");
+      expect(screen().getByRole("heading").textContent).toBe("GitHub não terminou.");
       expect(screen().getByText("O servidor não respondeu.")).toBeTruthy();
       await act(async () => fireEvent.click(screen().getByRole("button", { name: "Voltar" })));
       expect(back).toHaveBeenCalledTimes(1);
@@ -168,7 +168,7 @@ describe("/desktop/handover", () => {
       await act(async () => fireEvent.click(screen().getByRole("button", { name: "Cancelar" })));
       expect(back).toHaveBeenCalledTimes(1);
       await act(async () => waits.at(-1)?.());
-      expect(screen().getByRole("heading").textContent).toBe("GitHub não terminou");
+      expect(screen().getByRole("heading").textContent).toBe("GitHub não terminou.");
       expect(screen().getByText("Nada voltou em 3 minutos.")).toBeTruthy();
       // Signed in already: Try again goes on to GitHub's page once more.
       await act(async () => fireEvent.click(screen().getByRole("button", { name: "Tentar de novo" })));

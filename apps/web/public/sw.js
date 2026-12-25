@@ -29,7 +29,7 @@ function inAppUrl(url) {
 /** An id that goes in a path as it is (`ID` in apps/web/src/lib/push-open.ts). */
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const isId = (value) => typeof value === "string" && ID.test(value);
-const PLACE_KEYS = ["channelId", "threadId", "approvalId", "missionId", "handoffId"];
+const PLACE_KEYS = ["channelId", "threadId", "approvalId", "missionId", "handoffId", "callId"];
 
 /** The push's `data` (which notification, in which workspace), checked; `null` without one to open. */
 function readOpenData(raw) {
@@ -81,6 +81,93 @@ async function lookingAtApp() {
   return windows.some((client) => client.visibilityState === "visible" && client.focused);
 }
 
+// ── A call's ring ───────────────────────────────────────────────────────────
+// The server never says a ring is over with a push (see "Clear on read" below): while its notification is up, this asks
+// (`GET /api/app/calls/ringing`), and closes it once the call was answered elsewhere, declined, missed or hung up.
+
+/** How long a ring lasts (the server's `RING_MS`), and how often this asks about one. */
+const RING_MS = 45_000;
+const RING_ASK_MS = 2000;
+/**
+ * Safari gives a push's work 10 s and may count one that never finished as a push that showed nothing, which ends the
+ * subscription after a few: there this stops asking well before. Its notification then goes with a click, with the
+ * missed call's own, or with a page of the app.
+ */
+const SAFARI_ASK_MS = 8000;
+const isSafari = () => {
+  const agent = self.navigator.userAgent ?? "";
+  return agent.includes("AppleWebKit/") && !agent.includes("Chrome/");
+};
+
+/** What the server answers this page's session within `ms`: null when it gave none. */
+async function askServer(path, ms) {
+  try {
+    return await fetch(path, {
+      credentials: "same-origin",
+      headers: { accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(Math.max(1, ms)),
+    });
+  } catch {
+    return null;
+  }
+}
+
+const jsonOf = (res) => (res?.ok ? res.json().catch(() => null) : null);
+const askRing = (ringId, ms) => askServer(`/api/app/calls/ringing?ring=${encodeURIComponent(ringId)}`, ms);
+
+/** Closes the ring's notification when it ends. Never throws: a push's work must end well. */
+async function followRing(open, tag) {
+  const shown = () => self.registration.getNotifications({ tag });
+  const giveUp = isSafari() ? Date.now() + SAFARI_ASK_MS : Number.POSITIVE_INFINITY;
+  let endsAt = Date.now() + RING_MS;
+  const left = () => Math.min(endsAt, giveUp) - Date.now();
+  const wait = (ms) => new Promise((done) => setTimeout(done, Math.max(0, Math.min(ms, left()))));
+  while (left() > 0) {
+    // Clicked, put away, or closed by a page of the app.
+    if ((await shown()).length === 0) return;
+    const res = await askRing(open.notificationId, left());
+    // A server from before, or nobody signed in: nothing will say, so it goes at the ring's own end.
+    if (res?.status === 404 || res?.status === 401) {
+      await wait(RING_MS);
+      continue;
+    }
+    const answer = await jsonOf(res);
+    // The browser signed in with several accounts: asked as another one, a ring that isn't theirs reads as `ended`.
+    const asker =
+      answer?.over === "ended" && open.user
+        ? (await jsonOf(await askServer("/api/app/me", left())))?.user?.id
+        : open.user;
+    if (asker && asker !== open.user) {
+      await wait(RING_MS);
+      continue;
+    }
+    if (answer?.over && asker === open.user) {
+      endsAt = 0;
+      break;
+    }
+    const ring = answer?.rings?.find?.((r) => r.ringId === open.notificationId);
+    if (ring) {
+      // By the server's clock where it says it: this device's may be off.
+      const now = Date.parse(res.headers.get("date") ?? "") || Date.now();
+      const rest = Date.parse(ring.endsAt) - now;
+      if (rest > 0) endsAt = Math.min(endsAt, Date.now() + rest);
+    }
+    await wait(RING_ASK_MS);
+  }
+  if (Date.now() >= endsAt) for (const notification of await shown()) notification.close();
+}
+
+/** The missed call's notice takes the place of its ring's, never of a newer ring of the same call or another account's. */
+async function closeRingsOf({ callId, user }) {
+  for (const notification of await self.registration.getNotifications()) {
+    const open = notification.data?.open;
+    if (open?.kind !== "call_incoming" || open.callId !== callId || open.user !== user) continue;
+    const answer = await jsonOf(await askRing(open.notificationId, RING_ASK_MS));
+    if (!answer?.rings?.some?.((r) => r.ringId === open.notificationId)) notification.close();
+  }
+}
+
 self.addEventListener("push", (event) => {
   const payload = readPayload(event);
   if (!payload) return;
@@ -93,10 +180,12 @@ self.addEventListener("push", (event) => {
         data: { url: payload.url, open: payload.open },
         renotify: false,
       };
-      // A call ringing stays on screen until it is answered or it stops (the page closes it then): the system's own
-      // notices go away in seconds, before a person away from the tab looks.
-      if (payload.open?.kind === "call_incoming") options.requireInteraction = true;
+      // A call ringing stays on screen until it is answered or it stops (`followRing`): the system's own notices go
+      // away in seconds, before a person away from the tab looks.
+      const ring = payload.open?.kind === "call_incoming" ? payload.open : null;
+      if (ring) options.requireInteraction = true;
       if (payload.tag) options.tag = payload.tag;
+      if (ring) options.tag ??= ring.notificationId;
       if (await lookingAtApp()) {
         // The person is in the app, which already shows this (the inbox, the badge, the chat). Browsers want
         // a notification for every push (`userVisibleOnly`): Safari ends a subscription after a few pushes
@@ -107,9 +196,10 @@ self.addEventListener("push", (event) => {
         await self.registration.showNotification(payload.title, { ...options, tag, silent: true });
         const shown = await self.registration.getNotifications({ tag });
         for (const notification of shown) notification.close();
-        return;
-      }
-      await self.registration.showNotification(payload.title, options);
+      } else await self.registration.showNotification(payload.title, options);
+      const missed = payload.open?.kind === "call_missed" ? payload.open : null;
+      if (missed?.callId) await closeRingsOf(missed).catch(() => {});
+      if (ring) await followRing(ring, options.tag).catch(() => {});
     })(),
   );
 });

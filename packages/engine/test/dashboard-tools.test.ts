@@ -484,7 +484,7 @@ describe("share_dashboard and list_dashboards", () => {
     expect(listed).toContain("«Vendas» (yours, only when someone asks, failing: «O relatório de exemplo veio vazio.»)");
     expect(listed).toContain("«Leads» (yours, only when someone asks, failing (no_update))");
     expect(listed).toContain(
-      "«Caixa» (yours, only when someone asks, failing: «O site example.com respondeu 503.»; stopped after failing in a row, until a person clicks Resolve)",
+      "«Caixa» (yours, only when someone asks, failing: «O site example.com respondeu 503.»; stopped after failing in a row: Resolve starts it again)",
     );
   });
 

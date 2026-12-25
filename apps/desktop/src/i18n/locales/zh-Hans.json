@@ -169,8 +169,10 @@
     "refusedBody": "重新连接后，智能体和权限保持不变。",
     "reconnectMac": "重新连接这台 {{device}}",
     "incompatibleTitle": "重新安装应用",
-    "appTooOldLine": "需要更新版本的此应用。",
-    "serverTooOldLine": "需要更新后才能与此应用配合使用。",
+    "appTooOldTitle": "更新此应用以使用 {{host}}",
+    "serverTooOldTitle": "{{host}} 需要更新",
+    "appTooOldLine": "该服务器需要更新版本的应用。",
+    "serverTooOldLine": "请联系此服务器的管理者进行更新。",
     "incompatibleBody": "应用的某个部分与其他部分不匹配。请在 agentes.chat 下载最新版本。",
     "requests": "请求",
     "wantsFolder": "{{agent}} 想使用一个文件夹",
@@ -201,8 +203,6 @@
     "thisDevice": "这台 {{device}}",
     "settings": "这台 {{device}} 的设置",
     "essential": {
-      "turnOn": "开启",
-      "turnOnAgain": "重新开启",
       "fix": "去解决",
       "launchAtLogin": {
         "title": "登录时 agentes.chat 不会自动打开",
@@ -296,17 +296,16 @@
       "tailscaleFailed": "无法连接 Tailscale。请重试或仅在本机上使用。",
       "installOnly": "安装后仅在这台{{device}}上使用",
       "startLocal": "仅在这台{{device}}上启动",
-      "installShared": "安装并允许访问",
-      "startShared": "启动并允许访问",
-      "enable": "允许访问",
+      "installShared": "安装并开启访问",
+      "startShared": "启动并开启访问",
+      "enable": "开启访问",
       "approve": "在 Tailscale 中开启 HTTPS",
       "waitForApproval": "正在等待 Tailscale 授权",
       "askLine": "在打开的 Tailscale 页面上点击 <b>Enable</b>。",
       "continueLocal": "仅在这台{{device}}上继续",
       "wrongServer": "此地址指向另一台服务器",
-      "wrongHelp": "agentes.chat 已在这台{{device}}上运行。允许访问前，请检查隧道或代理的目标地址。",
+      "wrongHelp": "agentes.chat 已在这台{{device}}上运行。开启访问前，请检查隧道或代理的目标地址。",
       "changeAddress": "更改地址",
-      "correct": "更正地址",
       "doneTitle": "在手机上登录",
       "qrPrivate": "此二维码可直接登录你的账号。请仅在自己的手机上使用，切勿分享。",
       "phone1": "安装 agentes.chat 应用",
@@ -399,7 +398,7 @@
     "unreachableHere": "这台 {{device}} 上的 {{host}} 没有响应。请先在这里启动 agentes.chat，然后重试。",
     "certificate": "{{host}} 的证书无效。请联系服务器的管理者。",
     "notAgentes": "{{host}} 不是 agentes.chat 服务器。请检查地址。",
-    "serverTooOld": "{{host}} 需要更新才能配合此应用使用。",
+    "serverTooOld": "{{host}} 需要更新。请联系服务器的管理者。",
     "appTooOld": "请更新应用以使用 {{host}}。"
   },
   "here": {
@@ -409,7 +408,7 @@
     "nameNeeded": "请填写你的名字。",
     "email": "你的邮箱",
     "emailNeeded": "请填写你的邮箱，例如 ana@example.com。",
-    "reach": "从你的手机和队友那里访问",
+    "reach": "其他设备的访问",
     "reachText": "通过 Tailscale（一个供你的设备使用的免费私有网络）或你自己的地址，你的手机和你邀请的人可以在任何地方打开 agentes.chat。",
     "reachStage": {
       "sharing": "正在请求 Tailscale 共享…",
@@ -429,7 +428,7 @@
       "start": "正在启动服务器",
       "account": "正在创建你的账号",
       "computer": "正在将这台{{device}}连接到你的智能体",
-      "reach": "正在允许其他设备访问"
+      "reach": "正在开启其他设备的访问"
     },
     "stepState": {
       "active": "进行中",
@@ -457,6 +456,8 @@
     "operatorRun": "请在终端中授予一次该权限：",
     "turnOn": "开启",
     "copyDetails": "复制详细信息",
+    "otherApp": "{{folder}} 中有其他应用的数据。可以在 agentes.chat 中使用这些数据，也可以使用新数据库开始。",
+    "keepData": "使用这些数据",
     "foreign": "{{folder}} 中有另一个应用创建的数据库。agentes.chat 不会改动它。",
     "newDatabase": "使用新数据库开始",
     "help": "需要帮助？<report>发送报告</report>或<issues>在 GitHub 上提问</issues>。",
@@ -531,7 +532,7 @@
     "phoneOff": "请先开启访问。",
     "showQr": "显示二维码",
     "usageRestart": "更改此项会让 agentes.chat 短暂重启。",
-    "jev": "Jev",
+    "jev": "快速模型（Jev）",
     "jevText": "TypeSafe 推出的快速模型，负责决定由谁回答、整理记忆，并让智能体看到屏幕。可选，需使用你自己的密钥。",
     "reachFailed": "从你的设备访问未能开启：{{reason}}。",
     "backup": "立即备份",
@@ -540,8 +541,7 @@
     "revealFiles": "在“文件”中显示",
     "start": "启动",
     "stop": "停止",
-    "restart": "重启",
-    "stopHere": "停止在这里运行",
+    "restart": "重启 agentes.chat",
     "stopHereTitle": "停止这台 {{device}} 上的 agentes.chat？",
     "stopHereBody": "它会立即停止，并且不再随应用启动。数据保留在 {{path}} 中。",
     "stopHereConfirm": "停止",
@@ -561,7 +561,6 @@
     "help": "帮助",
     "gotIt": "知道了",
     "notHere": "未在这里运行。数据仍在 {{path}} 中。",
-    "startHere": "在这里启动",
     "stoppedBanner": "agentes.chat 已在这台 {{device}} 上停止",
     "stoppedBody": "在它重新启动之前，任何人都无法使用。",
     "failingBanner": "agentes.chat 无法在这台 {{device}} 上启动",
@@ -617,7 +616,7 @@
     "body": "{{host}} 发起了请求。智能体可以在这里运行命令、使用浏览器和编程工具。文件夹稍后在设置中添加。",
     "allow": "允许",
     "notNow": "以后再说",
-    "offerOnlyIf": "仅当你希望这台 {{device}} 也承担智能体的工作时才需要。选择“以后再说”，你仍可以照常在这里使用 {{org}}。",
+    "offerOnlyIf": "可选。不开启也可以在这里使用 {{org}}。",
     "canDo": "智能体在这里能做什么",
     "linkTitle": "将这台 {{device}} 连接到 {{org}}？",
     "connectTitle": "要连接这台 {{device}} 吗？",
@@ -812,7 +811,6 @@
   },
   "notch": {
     "label": "刘海中的智能体",
-    "here": "在这台 {{device}} 上",
     "needs": "{{agent}} 需要你",
     "inBrowser": "{{agent}} 在浏览器中",
     "done": "{{agent}} 已完成",
@@ -893,6 +891,7 @@
       "wider": "“仅我”指你，以及为你工作的智能体。其他人的智能体在这里以 {{user}} 的身份运行，可以读取你的文件。",
       "phoneWho": "{{who}}可以使用",
       "signedOut": "在应用中登录 {{server}}，即可查看谁可以使用这台 {{device}}。",
+      "phonesSignedOut": "在应用中登录 {{server}}，即可查看这台 {{device}} 上的手机。",
       "unreachable": "无法连接 {{server}}。请检查网络后重试。",
       "placeHere": "在这台 {{device}} 上",
       "placeCloud": "agentes.chat Cloud",
@@ -950,7 +949,8 @@
       "failedTitle": "账号未添加",
       "failedExpired": "登录超时了，请重试。",
       "failedLogin": "登录没有完成，请重试。",
-      "failedError": "暂时无法开始登录，请重试。"
+      "failedError": "暂时无法开始登录，请重试。",
+      "loadFailed": "账号未能加载。"
     },
     "updates": {
       "title": "更新",
@@ -1049,6 +1049,7 @@
       "brainMaxDesc": "每个工作区中保持打开的对话数量。越多回复越快，但会占用更多内存。",
       "brainIdle": "空闲对话关闭时间",
       "mixed": "各工作区不一致：{{values}}。在这里更改会应用到所有工作区。",
+      "loadFailed": "这些限制未能加载。",
       "folder": "智能体文件夹",
       "folderDesc": "每个工作区一个文件夹，其中每个智能体各有一个文件夹。"
     }
@@ -1084,11 +1085,10 @@
       "optional": "可选设置",
       "active": "已启用的设置",
       "turnOn": "开启",
-      "turnOnAgain": "重新开启",
       "permissions": "macOS 权限",
       "permissionsOff": "仍未开启：{{names}}。",
       "launchAtLogin": "{{device}} 启动时打开",
-      "reach": "随处访问",
+      "reach": "其他设备的访问",
       "reachDown": "这台 {{device}} 上的 Tailscale 未连接。",
       "reachApprove": "Tailscale 正在等你在网络中开启 HTTPS。",
       "reachAddress": "你的地址现在没有指向这里。",
@@ -1112,7 +1112,7 @@
       "backupsOff": "每晚备份已关闭",
       "headLocal": "运行中，仅限这台 {{device}}",
       "headStuck": "运行中，但外部无法访问",
-      "localLine": "外部还无法访问。开启访问后，就能在手机和其他电脑上使用，也能和团队一起用。",
+      "localLine": "开启访问后，就能在手机和其他电脑上使用，也能和团队一起用。",
       "wayTailscaleLine": "通过 Tailscale，带锁：只有你网络中的设备能访问。",
       "wayAddressLine": "通过你自己的地址。",
       "failingLine": "再启动一次。如果它一直停止，日志里会写明原因。",
@@ -1192,8 +1192,9 @@
     "progress": "iPhone 设置"
   },
   "cover": {
-    "offline": "没有网络连接 · 正在重试…",
-    "unreachable": "无法连接到 {{host}} · 正在重试…",
+    "offline": "没有网络连接",
+    "unreachable": "无法连接到 {{host}}",
+    "trying": "正在重试…",
     "starting": "正在这台 {{device}} 上启动 agentes.chat…",
     "migrating": "正在这台 {{device}} 上更新 agentes.chat…",
     "stopped": "agentes.chat 已在这台 {{device}} 上停止",
@@ -1204,7 +1205,7 @@
     "retry": "重试",
     "openTailscale": "打开 Tailscale",
     "otherServer": "使用其他服务器",
-    "stuck": "页面没有打开。",
+    "stuck": "页面没有打开",
     "notAppTitle": "{{host}} 没有以 agentes.chat 的身份响应",
     "showAnyway": "仍然显示",
     "copyFailed": "无法复制",
@@ -1218,7 +1219,6 @@
     "privateMissing": "这台 {{device}} 上还没有 Tailscale。",
     "privateTray": "这台 {{device}} 上的 Tailscale 已关闭。请从任务栏中的图标开启它。",
     "privateElsewhere": "这台 {{device}} 上的 Tailscale 已关闭。请开启它。",
-    "useOther": "使用另一个工作区",
     "getTailscale": "下载 Tailscale"
   },
   "report": {
@@ -1247,7 +1247,6 @@
   "menu": {
     "about": "关于 agentes.chat",
     "updates": "检查更新",
-    "prefs": "应用偏好设置",
     "orgSettings": "工作区设置",
     "services": "服务",
     "hide": "隐藏 agentes.chat",
@@ -1294,6 +1293,7 @@
     "helpCenter": "帮助中心",
     "sendFeedback": "发送反馈",
     "whatsNew": "新功能",
-    "downloaded": "下载完成"
+    "downloaded": "下载完成",
+    "downloadFailed": "下载失败"
   }
 }

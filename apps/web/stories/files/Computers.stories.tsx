@@ -41,11 +41,11 @@ const pairMac = async (api: ApiClient) => {
 /** The same agent on a connected MacBook, with a browser. */
 export const AgentOnMac: StoryObj = screen(agent, { prepare: (api) => pairMac(api) });
 
-/** Change where the agent works: its row in How it works. */
+/** Change where the agent works: the chevron on its Computer row. */
 export const ChangeComputerDialog: StoryObj = screen(agent, {
   prepare: (api) => pairMac(api),
   play: async () => {
-    await pressRow("Works on");
+    await press("Change computer");
     await dialogOpen();
   },
 });

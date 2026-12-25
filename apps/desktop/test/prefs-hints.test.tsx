@@ -84,6 +84,15 @@ async function pane(
   }
 }
 
+/** The runners don't answer requests of `type` while `down()`. */
+function refuse(host: FakeHost, type: string, down: () => boolean) {
+  const send = host.send;
+  host.send = async (home, line) => {
+    if (down() && JSON.parse(line).type === type) throw new Error("Offline");
+    await send(home, line);
+  };
+}
+
 /** What an element is described by, each description in order (a hint's text is in the page while it's closed). */
 const describedBy = (el: Element | null | undefined) =>
   (el?.getAttribute("aria-describedby") ?? "")
@@ -434,7 +443,9 @@ describe("Settings › This computer › Overview", () => {
         expect(row(always, "macOS permissions")?.line).toBe(
           "Still off: Notifications, Screen Recording, and Full Disk Access.",
         );
-        expect(rowEl(always, "macOS permissions")?.querySelector(".ac-setrow__end button")?.textContent).toBe("Allow");
+        expect(rowEl(always, "macOS permissions")?.querySelector(".ac-setrow__end button")?.textContent).toBe(
+          "Turn on",
+        );
         expect(rowEl(always, "macOS permissions")?.closest("details")).toBeNull();
         const launch = rowEl(always, "Opens when the Mac starts");
         expect(launch?.closest("details")?.open).toBe(false);
@@ -446,7 +457,7 @@ describe("Settings › This computer › Overview", () => {
         expect(rowEl(who, "Another workspace")).toBeUndefined();
         expect(who.querySelector(".ac-section__action")?.textContent).toBe("Add a workspace");
         // One filled button on the screen: the fix of what needs the person, not the workspaces to allow.
-        expect(primaries(el)).toEqual(["Allow"]);
+        expect(primaries(el)).toEqual(["Turn on"]);
         expect(rowEl(always, "macOS permissions")?.querySelector(".ac-btn--primary")).not.toBeNull();
       },
     ));
@@ -500,10 +511,10 @@ describe("Settings › This computer › Overview", () => {
     pane(
       "here",
       <Settings />,
-      (el) => row(el, "Reach from anywhere") && rowEl(el, "Backup every night")?.closest("details"),
+      (el) => row(el, "Access from other devices") && rowEl(el, "Backup every night")?.closest("details"),
       (el) => {
-        const reach = rowEl(el, "Reach from anywhere");
-        expect(row(el, "Reach from anywhere")?.line).toBeNull();
+        const reach = rowEl(el, "Access from other devices");
+        expect(row(el, "Access from other devices")?.line).toBeNull();
         expect(reach?.querySelector(".ac-setrow__end button")?.textContent).toBe("Turn on");
         expect(reach?.closest("details")?.querySelector("summary")?.textContent).toContain("Optional settings");
         expect(rowEl(el, "Backup every night")?.closest("details")?.querySelector("summary")?.textContent).toContain(
@@ -518,9 +529,9 @@ describe("Settings › This computer › Overview", () => {
     pane(
       "here",
       <Settings />,
-      (el) => rowEl(el, "Reach from anywhere")?.querySelector(".ac-setrow__end button"),
+      (el) => rowEl(el, "Access from other devices")?.querySelector(".ac-setrow__end button"),
       async (el) => {
-        const reach = rowEl(el, "Reach from anywhere") as HTMLElement;
+        const reach = rowEl(el, "Access from other devices") as HTMLElement;
         await act(async () => reach.closest("details")?.querySelector("summary")?.click());
         await act(async () => buttonIn(reach, "Turn on")?.click());
         await until(() => el.querySelector(".dk-sx__choose .dk-way"));
@@ -607,7 +618,7 @@ describe("Settings › This computer › Server on this computer", () => {
         expect(head(el)).toEqual({
           title: "Running, only on this Mac",
           address: null,
-          line: "Nobody outside reaches it yet. Turn on access to use it on your phone, on another computer and with your team.",
+          line: "Turn on access to use it on your phone, on another computer and with your team.",
           actions: [],
         });
         expect(el.querySelector(".dk-sx__top .ac-chip, .dk-sx__ok")).toBeNull();
@@ -630,10 +641,10 @@ describe("Settings › This computer › Server on this computer", () => {
         // Restart and what stops it, in the head's menu: the two that end it here in the danger colour.
         const items = await serverMenu(el);
         expect(items.map((m) => m.textContent)).toEqual([
-          "Restart",
+          "Restart agentes.chat",
           "Stop",
           "Copy details",
-          "Stop running it here",
+          "Don't start it with the app",
           "Erase and start over",
         ]);
         expect(items.map((m) => m.classList.contains("ac-menu__item--danger"))).toEqual([
@@ -662,11 +673,11 @@ describe("Settings › This computer › Server on this computer", () => {
         // Turning access off, in the head's menu with what ends it here (it asks first).
         const items = await serverMenu(el);
         expect(items.map((m) => m.textContent)).toEqual([
-          "Restart",
+          "Restart agentes.chat",
           "Stop",
           "Copy details",
           "Turn off access from other devices",
-          "Stop running it here",
+          "Don't start it with the app",
           "Erase and start over",
         ]);
         expect(items.map((m) => m.classList.contains("ac-menu__item--danger"))).toEqual([
@@ -876,7 +887,7 @@ describe("Settings › This computer › Server on this computer", () => {
           title: "Not starting",
           address: null,
           line: "Start it again. If it keeps stopping, its logs say why.",
-          actions: ["Start it", "Show the logs"],
+          actions: ["Show the logs", "Start it"],
         });
         expect(primaries(el)).toEqual(["Start it"]);
         expect(el.querySelector(".dk-sx__choose")).toBeNull();
@@ -939,7 +950,7 @@ describe("Settings › This computer › Server on this computer", () => {
       (el) => head(el).title === "Running, only on this Mac",
       async (el, host) => {
         const items = await serverMenu(el);
-        expect(items.map((m) => m.textContent)).toContain("Stop running it here");
+        expect(items.map((m) => m.textContent)).toContain("Don't start it with the app");
         await act(async () => items.find((m) => m.textContent === "Erase and start over")?.click());
         await until(() => document.querySelector('[role="dialog"]:not(.dk-sx)'));
         const dialog = document.querySelector('[role="dialog"]:not(.dk-sx)') as HTMLElement;
@@ -967,20 +978,20 @@ describe("Settings › This computer › Server on this computer", () => {
       },
     ));
 
-  test("stopped running here: Start it here, and a folder that couldn't move says so in its dialog", () =>
+  test("stopped running here: Start it, and a folder that couldn't move says so in its dialog", () =>
     pane(
       "here",
       <Settings section="server" />,
       (el) => el.querySelector('.ac-dialog__acts button[aria-label="More options"]') && head(el).title,
       async (el) => {
-        // Where its data is, Start it here beside it; its menu holding what is left: erasing it.
+        // Where its data is, Start it beside it; its menu holding what is left: erasing it.
         expect(head(el)).toEqual({
           title: "Stopped",
           address: null,
           line: "Not running here. Its data is still in ~/.agentes.",
-          actions: ["Start it here"],
+          actions: ["Start it"],
         });
-        expect(primaries(el)).toEqual(["Start it here"]);
+        expect(primaries(el)).toEqual(["Start it"]);
         const items = await serverMenu(el);
         expect(items.map((m) => m.textContent)).toEqual(["Erase and start over"]);
         await act(async () => items[0]?.click());
@@ -1061,6 +1072,8 @@ describe("Settings › This computer › Folders and tools", () => {
     const target = rowEl(el, name);
     return target && buttonIn(target, action);
   };
+  /** What stands where Install would, in words: never a button that can't be pressed. */
+  const installState = (el: HTMLElement, name: string) => rowEl(el, name)?.querySelector(".dk-tool-state")?.textContent;
   const permission = (el: HTMLElement, name: string) =>
     rowEl(el, name)?.querySelector(":scope > .ac-setrow__end > .ac-setrow__value")?.textContent;
 
@@ -1082,10 +1095,10 @@ describe("Settings › This computer › Folders and tools", () => {
         expect(download(el, "Developer tools")).toBeDefined();
         expect(row(card, "Virtual desktop for agents")).toBeUndefined();
         await act(async () => download(el, "Codex")?.click());
-        await until(() => download(card, "Codex", "Installed")?.disabled);
+        await until(() => installState(card, "Codex") === "Installed");
         expect(el.querySelector(".dk-toast")?.textContent).toBe("Installed Codex.");
         expect(download(el, "Codex")).toBeUndefined();
-        expect(download(el, "Codex", "Installed")?.disabled).toBe(true);
+        expect(installState(el, "Codex")).toBe("Installed");
         expect(download(el, "Claude Code")).toBeDefined();
       },
       { programs: "missing", here: { pace: 1 } },
@@ -1101,7 +1114,7 @@ describe("Settings › This computer › Folders and tools", () => {
         expect(card.classList.contains("ac-section--aligned")).toBe(true);
         expect(card.textContent).toContain("Installing a tool doesn't change permissions.");
         expect(card.querySelector(".dk-tool-columns")?.textContent).toContain("Agent access");
-        expect(download(card, "Commands", "Built in")?.disabled).toBe(true);
+        expect(installState(card, "Commands")).toBe("Built in");
         expect(permission(card, "Commands")).toBe("Allowed");
         expect(permission(card, "Developer tools")).toBe("Not applicable");
         expect(row(card, "Developer tools")?.hint).toContain("no separate permission");
@@ -1134,7 +1147,7 @@ describe("Settings › This computer › Folders and tools", () => {
         await until(() => desktop?.disabled === false);
         expect(desktop?.getAttribute("aria-checked")).toBe("false");
         expect(permission(card, "Virtual desktop for agents")).toBe("Blocked");
-        expect(download(card, "Virtual desktop for agents", "Installed")?.disabled).toBe(true);
+        expect(installState(card, "Virtual desktop for agents")).toBe("Installed");
         expect(download(card, "Virtual desktop for agents")).toBeUndefined();
         expect(download(card, "Developer tools")).toBeDefined();
       },
@@ -1211,7 +1224,7 @@ describe("Settings › This computer › Folders and tools", () => {
         const button = buttonIn(el, "Copy install command");
         expect(button?.title).toBe("sudo apt-get install ripgrep");
         expect(download(el, "Developer tools")).toBeUndefined();
-        expect(download(el, "Virtual desktop for agents", "Manual setup")?.disabled).toBe(true);
+        expect(installState(el, "Virtual desktop for agents")).toBe("Manual setup");
       },
       {
         host: (host) => {
@@ -1235,7 +1248,7 @@ describe("Settings › This computer › Folders and tools", () => {
         expect(download(el, "Virtual desktop for agents")).toBeDefined();
         await act(async () => download(el, "Codex")?.click());
         await until(() => download(el, "Codex", "Try again"));
-        expect(download(el, "Codex", "Installed")).toBeUndefined();
+        expect(installState(el, "Codex")).toBeUndefined();
         expect(row(el, "Codex")?.line).toContain("still unavailable");
         expect(el.querySelector(".dk-toast")?.textContent).toBe("");
         await act(async () => download(el, "Claude Code")?.click());
@@ -1244,7 +1257,7 @@ describe("Settings › This computer › Folders and tools", () => {
         const read = host.appPrograms;
         host.appPrograms = async (install) => (install.length ? [{ id: "codex", state: "ready" }] : read([]));
         await act(async () => download(el, "Codex", "Try again")?.click());
-        await until(() => download(el, "Codex", "Installed")?.disabled);
+        await until(() => installState(el, "Codex") === "Installed");
         expect(el.querySelector(".dk-toast")?.textContent).toBe("Installed Codex.");
       },
       { programs: "failed", here: { pace: 1 } },
@@ -1382,7 +1395,7 @@ describe("Settings › This computer › Folders and tools", () => {
       (el) => el.querySelector("#tool-devin"),
       (el) => {
         const devin = el.querySelector("#tool-devin")?.closest(".ac-setrow") as HTMLElement;
-        expect(buttonIn(devin, "Unavailable")?.disabled).toBe(true);
+        expect(devin.querySelector(".dk-tool-state")?.textContent).toBe("Unavailable");
         expect(devin.textContent).toContain(
           "Devin doesn't run on Windows yet: here its CLI can't keep each account's sign-in apart.",
         );
@@ -1407,6 +1420,53 @@ describe("Settings › This computer › Folders and tools", () => {
         );
       },
     ));
+
+  test("accounts that couldn't be read say so, and Try again brings them back", () => {
+    let down = true;
+    return pane(
+      "selfhost",
+      <Settings section="folders" />,
+      (el) => rowEl(el, "Couldn't load the accounts."),
+      async (el) => {
+        // The cards stay, with nothing to add to until the list is known.
+        expect(cardUnder(el, "Claude accounts")).toBeTruthy();
+        expect((buttonIn(el, "Add account") as HTMLButtonElement).disabled).toBe(true);
+        down = false;
+        await act(async () => buttonIn(rowEl(el, "Couldn't load the accounts.") as HTMLElement, "Try again")?.click());
+        await until(() => !(buttonIn(el, "Add account") as HTMLButtonElement).disabled);
+        expect(rowEl(el, "Couldn't load the accounts.")).toBeUndefined();
+      },
+      { host: (h) => refuse(h, "accounts.list", () => down) },
+    );
+  });
+
+  test("another workspace picked after a failed read isn't said to have failed before it answers", () => {
+    let hang = false;
+    return pane(
+      "selfhost",
+      <Settings section="folders" />,
+      (el) => rowEl(el, "Couldn't load the accounts."),
+      async (el) => {
+        hang = true;
+        const other = [...el.querySelectorAll<HTMLElement>('.dk-orgpick [role="radio"]')].find(
+          (r) => r.getAttribute("aria-checked") === "false",
+        );
+        expect(other).toBeTruthy();
+        await act(async () => other?.click());
+        expect(!!rowEl(el, "Couldn't load the accounts.")).toBe(false);
+        expect(cardUnder(el, "Claude accounts")).toBeTruthy();
+      },
+      {
+        host: (h) => {
+          const send = h.send;
+          h.send = async (home, line) => {
+            if (JSON.parse(line).type !== "accounts.list") return send(home, line);
+            if (!hang) throw new Error("Offline");
+          };
+        },
+      },
+    );
+  });
 });
 
 describe("Settings › This computer › Activity", () => {
@@ -1483,6 +1543,41 @@ describe("Settings › This computer › Activity", () => {
 });
 
 describe("Settings › This computer › App settings", () => {
+  const jev = (el: HTMLElement) => rowEl(el, "Fast model (Jev)");
+  const openOf = (el: HTMLElement) => jev(el)?.querySelector<HTMLButtonElement>(".ac-setrow__end button");
+
+  test("the server here leads to Jev's key in its Settings, with no state of its own", () =>
+    pane(
+      "here",
+      <Settings section="app" />,
+      (el) => openOf(el)?.disabled === false,
+      async (el, _host, opened) => {
+        // Its title's ⓘ says what it is and where its key goes, no line under it, and only Open at the end.
+        expect(jev(el)?.querySelector("button.ac-hint")?.getAttribute("aria-label")).toBe("About Fast model (Jev)");
+        expect(jev(el)?.querySelector(".ac-setrow__text > small")).toBeNull();
+        expect(jev(el)?.querySelector(".ac-chip")).toBeNull();
+        expect(openOf(el)?.textContent).toBe("Open");
+        await act(async () => openOf(el)?.click());
+        // Its card on the server here, at the address people use, in the main window.
+        expect(opened).toEqual(["https://ana-mac.tail1234.ts.net/?open=jev"]);
+      },
+      { here: { reach: true } },
+    ));
+
+  test("Jev's key while the server here doesn't run: nothing answers there yet, so Open waits", () =>
+    pane("here", <Settings section="app" />, jev, (el) => expect(openOf(el)?.disabled).toBe(true), {
+      here: { phase: "stopped" },
+    }));
+
+  test("a server that no longer runs here: nothing about Jev's key", () =>
+    pane(
+      "here",
+      <Settings section="app" />,
+      (el) => el.textContent?.includes("Based on agentes.chat"),
+      (el) => expect(jev(el)).toBeUndefined(),
+      { here: { run: false } },
+    ));
+
   test("notifications, then the app's own choices, each on one line, its ⓘ where it has something to say", () =>
     pane(
       "selfhost",
@@ -1536,7 +1631,7 @@ describe("Settings › This computer › App settings", () => {
       <Settings section="app" />,
       (el) =>
         row(el, "Send anonymous usage statistics to agentes.chat") &&
-        row(el, "Reach it from your phone and teammates")?.line === null,
+        row(el, "Access from other devices")?.line === null,
       (el) => {
         expect(row(el, "Send anonymous usage statistics to agentes.chat")).toEqual({
           title: "Send anonymous usage statistics to agentes.chat",
@@ -1554,7 +1649,7 @@ describe("Settings › This computer › App settings", () => {
       <Settings section="app" />,
       (el) => el.querySelector("#here-reach"),
       async (el) => {
-        const reach = () => row(el, "Reach it from your phone and teammates");
+        const reach = () => row(el, "Access from other devices");
         const toggle = () => el.querySelector("#here-reach") as HTMLElement;
         expect(reach()?.hint).toBe(
           "Through Tailscale, a free private network for your devices, or through an address of your own: your phone and the people you invite open agentes.chat from anywhere.",
@@ -1574,33 +1669,15 @@ describe("Settings › This computer › App settings", () => {
       },
     ));
 
-  test("About: no version rows (they are in Copy details), and Jev's key a button away", () =>
+  test("About: only the license's attribution and legal notices, no version rows (they are in Copy details)", () =>
     pane(
       "here",
       <About />,
-      (el) => rowEl(el, "Jev"),
-      async (el, _host, opened) => {
-        expect(row(el, "Installed package version")).toBeUndefined();
-        expect(row(el, "Internal server version")).toBeUndefined();
-        // Jev's key is the server's: its card on the web, at the address the server has now.
-        const jev = rowEl(el, "Jev");
-        expect(jev?.querySelector("button.ac-hint")?.getAttribute("aria-label")).toBe("About Jev");
-        expect(jev?.querySelector(".ac-setrow__text > small")).toBeNull();
-        await act(async () => jev?.querySelector<HTMLButtonElement>(".ac-setrow__end button")?.click());
-        expect(opened).toEqual(["http://127.0.0.1:4310/?open=jev"]);
-        // The license's attribution and legal notices, always.
-        expect(el.textContent).toContain("Based on agentes.chat by AGENTESCHAT, LLC");
-        expect(el.textContent).toContain("Copyright © 2026 AGENTESCHAT, LLC and contributors");
-      },
-    ));
-
-  test("About without the server here: only the legal notices", () =>
-    pane(
-      "selfhost",
-      <About />,
       (el) => el.textContent?.includes("Based on agentes.chat"),
       (el) => {
-        expect(row(el, "Jev")).toBeUndefined();
+        expect(rows(el)).toEqual([]);
+        expect(el.textContent).toContain("Based on agentes.chat by AGENTESCHAT, LLC");
+        expect(el.textContent).toContain("Copyright © 2026 AGENTESCHAT, LLC and contributors");
       },
     ));
 });
@@ -1741,6 +1818,24 @@ describe("App settings › Updates", () => {
 });
 
 describe("App settings › Advanced", () => {
+  test("limits that couldn't be read never show the defaults as the saved ones", () => {
+    let down = true;
+    return pane(
+      "selfhost",
+      <Advanced />,
+      (el) => rowEl(el, "Couldn't load these limits."),
+      async (el) => {
+        expect(el.querySelector('[role="radiogroup"], .dk-stepper')).toBeNull();
+        expect((buttonIn(el, "Back to defaults") as HTMLButtonElement).disabled).toBe(true);
+        down = false;
+        await act(async () => buttonIn(el, "Try again")?.click());
+        await until(() => rowEl(el, "At the same time"));
+        expect(rowEl(el, "Couldn't load these limits.")).toBeUndefined();
+      },
+      { host: (h) => refuse(h, "config.get", () => down) },
+    );
+  });
+
   test("workspaces at different limits: the row says each one's number until a change sets all", () =>
     pane(
       "selfhost",

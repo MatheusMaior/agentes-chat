@@ -340,15 +340,10 @@ function ConnectionRow({
                 {t("vault.connections.syncNow")}
               </Button>
             )}
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={t("vault.connections.accessTitle", { label: c.label })}
-              onClick={onAccess}
-            >
-              {t("vault.connections.access")}
-            </Button>
             <MoreMenu label={t("vault.connections.actionsName", { name: c.name })}>
+              <MenuItem icon="audiencePeople" onSelect={onAccess}>
+                {t("vault.connections.access")}
+              </MenuItem>
               <MenuItem icon="refresh" onSelect={onReconnect}>
                 {t("vault.connections.reconnect")}
               </MenuItem>

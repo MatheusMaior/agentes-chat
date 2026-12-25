@@ -1,5 +1,6 @@
 import {
   type SidebarPins,
+  type SidebarView,
   useAgentGroups,
   useChannels,
   useDms,
@@ -14,16 +15,19 @@ import {
   favoriteKey,
   favoritesOf,
   type PinKind,
-  toggleFavorite,
 } from "@agenteschat/client/lib/sidebar-view";
 import { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
 import { useToast } from "@/ui";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
+import { starred } from "./logic";
 
 /** A row's kind of pin, as a favorite's (ADR 0260). */
 const KIND: Record<PinKind, FavoriteKind> = { agents: "agent", channels: "channel", people: "person" };
+
+/** Whether the person chose their favorites (false: day one's default stands). */
+const isChosen = (view: SidebarView | undefined) => view?.favorites != null || view?.pins != null;
 
 /** Whether two lists hold the same keys in the same order. */
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((k, i) => k === b[i]);
@@ -40,6 +44,7 @@ export function usePins(): {
   pins: SidebarPins;
   /** The person chose these favorites (false: day one's default, the agents they made, nothing they did). */
   chosen: boolean;
+  /** Whether it is a favorite of the person's own choosing, as the home's strip shows them. */
   isPinned: (kind: PinKind, id: string) => boolean;
   toggle: (kind: PinKind, id: string) => void;
 } {
@@ -88,27 +93,27 @@ export function usePins(): {
     };
   }, [dms, dir.agents, dir.memberById, org, meId, groups, channels, view]);
   // `toggle` reads the latest of these: one function for every render.
-  const latest = useRef({ shown, setView, t, toast });
-  latest.current = { shown, setView, t, toast };
+  const chosen = isChosen(view);
+  const latest = useRef({ shown, chosen, setView, t, toast });
+  latest.current = { shown, chosen, setView, t, toast };
   const toggle = useCallback((kind: PinKind, id: string) => {
     const at = latest.current;
     const key = favoriteKey(KIND[kind], id);
-    if (!toggleFavorite(at.shown.favorites, key)) {
+    if (!starred(at.shown.favorites, key, at.chosen)) {
       at.toast({ title: at.t("sidebarFavorites.full"), icon: "star" });
       return;
     }
     at.setView((now) => {
       const from = favoritesOf(now, at.shown.dayOne, at.shown.known);
-      return { ...now, favorites: toggleFavorite(from, key) ?? from };
+      return { ...now, favorites: starred(from, key, isChosen(now)) ?? from };
     });
   }, []);
-  const chosen = view?.favorites != null || view?.pins != null;
   return useMemo(
     () => ({
       favorites: shown.favorites,
       pins: shown.pins,
       chosen,
-      isPinned: (kind: PinKind, id: string) => shown.favorites.includes(favoriteKey(KIND[kind], id)),
+      isPinned: (kind: PinKind, id: string) => chosen && shown.favorites.includes(favoriteKey(KIND[kind], id)),
       toggle,
     }),
     [shown.favorites, shown.pins, chosen, toggle],

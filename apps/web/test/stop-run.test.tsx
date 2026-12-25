@@ -135,7 +135,7 @@ describe("Parar is immediate", () => {
   test("Esc in a field of the agent's page in the panel stops nothing under it", async () => {
     const { state, ev } = await open();
     await ev({ type: "agent.run", ...ids, status: "running" });
-    await act(async () => requestAgentPanel(ADA_ID, "settings"));
+    await act(async () => requestAgentPanel(ADA_ID, "instructions"));
     await settle(6);
     const panel = screen().getByRole("complementary", { name: "Perfil da Ada" });
     const field = panel.querySelector("input, textarea") as HTMLElement;

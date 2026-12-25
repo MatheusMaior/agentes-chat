@@ -11,8 +11,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { type LayoutChangeEvent, StyleSheet, useWindowDimensions, View } from "react-native";
-import Animated, { type SharedValue } from "react-native-reanimated";
+import { type LayoutChangeEvent, StyleSheet, useWindowDimensions, View, type ViewStyle } from "react-native";
+import Animated, { type AnimatedStyle, type SharedValue } from "react-native-reanimated";
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "./Button";
 import { BAR_SUBTITLE, BAR_TITLE, useScrollFade } from "./cover";
@@ -67,6 +67,8 @@ export interface PaneHeaderSpec {
   right?: ReactNode;
   /** The screen's own view first among `actions`, in their group (a count beside a mark). */
   lead?: ReactNode;
+  /** The screen's own view at the bar's end, past `actions` and out of their group (you, on a tab's root). */
+  tail?: ReactNode;
   /**
    * Buttons at the bar's end, our icon buttons on every platform (in one glass capsule on iOS, side by side on
    * Android's app bar). A `menu` on Android is Material 3's menu from the button itself (`BarMenu`), as the native bar's
@@ -122,6 +124,7 @@ export interface PaneBarState {
   left: HeaderSlotStore | null;
   right: HeaderSlotStore | null;
   lead: HeaderSlotStore | null;
+  tail: HeaderSlotStore | null;
   actions: BarButton[];
   leftActions: BarButton[];
   word: { label: string; disabled: boolean; busy: boolean; onPress: () => void } | null;
@@ -197,11 +200,12 @@ export function useReadableSide(): number {
 
 /**
  * A screen's content in the readable column: its own paddings inside, the margins of a large screen around it (none on
- * a phone). Art that runs edge to edge (a cover's sky) stays outside it.
+ * a phone). Art that runs edge to edge (a cover's sky) stays outside it. `moves`: it all moves by that style, always or
+ * never.
  */
-export function ReadableColumn({ children }: { children?: ReactNode }) {
-  const side = useReadableSide();
-  return <View style={{ paddingHorizontal: side }}>{children}</View>;
+export function ReadableColumn({ children, moves }: { children?: ReactNode; moves?: AnimatedStyle<ViewStyle> }) {
+  const side = { paddingHorizontal: useReadableSide() };
+  return moves ? <Animated.View style={[side, moves]}>{children}</Animated.View> : <View style={side}>{children}</View>;
 }
 
 /**
@@ -288,12 +292,13 @@ const describe = (list: HeaderAction[] | undefined): Described[] =>
  */
 export function usePaneHeader(spec: PaneHeaderSpec) {
   const bar = usePane()?.bar ?? null;
-  const { title, left, right, lead } = spec;
+  const { title, left, right, lead, tail } = spec;
   const titleView = title != null && typeof title !== "string" ? title : null;
   const titleSlot = useHeaderSlot(titleView);
   const leftSlot = useHeaderSlot(left ?? null);
   const rightSlot = useHeaderSlot(right ?? null);
   const leadSlot = useHeaderSlot(lead ?? null);
+  const tailSlot = useHeaderSlot(tail ?? null);
   const latest = useRef(spec);
   useLayoutEffect(() => {
     latest.current = spec;
@@ -308,7 +313,7 @@ export function usePaneHeader(spec: PaneHeaderSpec) {
     text: typeof title === "string" ? title : "",
     subtitle: spec.subtitle || null,
     subtitleColor: spec.subtitleColor ?? null,
-    views: [titleView !== null, left != null, right != null, lead != null],
+    views: [titleView !== null, left != null, right != null, lead != null, tail != null],
     actions: describe(spec.actions),
     leftActions: describe(spec.leftActions),
     word: spec.word
@@ -322,12 +327,12 @@ export function usePaneHeader(spec: PaneHeaderSpec) {
       text: string;
       subtitle: string | null;
       subtitleColor: string | null;
-      views: [boolean, boolean, boolean, boolean];
+      views: [boolean, boolean, boolean, boolean, boolean];
       actions: Described[];
       leftActions: Described[];
       word: { label: string; disabled: boolean; busy: boolean } | null;
     };
-    const [hasTitle, hasLeft, hasRight, hasLead] = p.views;
+    const [hasTitle, hasLeft, hasRight, hasLead, hasTail] = p.views;
     return {
       over: p.over,
       tone: p.tone,
@@ -338,6 +343,7 @@ export function usePaneHeader(spec: PaneHeaderSpec) {
       left: hasLeft ? leftSlot : null,
       right: hasRight ? rightSlot : null,
       lead: hasLead ? leadSlot : null,
+      tail: hasTail ? tailSlot : null,
       actions: p.actions.map((a, i) => ({
         ...a,
         onPress: () => latest.current.actions?.[i]?.onPress(),
@@ -351,7 +357,7 @@ export function usePaneHeader(spec: PaneHeaderSpec) {
       word: p.word ? { ...p.word, onPress: () => latest.current.word?.onPress() } : null,
       scroll: scrollY ? { y: scrollY, from: scrollFrom, to: scrollTo } : null,
     };
-  }, [plain, titleSlot, leftSlot, rightSlot, leadSlot, scrollY, scrollFrom, scrollTo]);
+  }, [plain, titleSlot, leftSlot, rightSlot, leadSlot, tailSlot, scrollY, scrollFrom, scrollTo]);
   useLayoutEffect(() => {
     if (!bar) return;
     bar.set(state);
@@ -384,6 +390,10 @@ function PaneBackdrop({ scroll, tone }: { scroll: PaneScroll; tone: string }) {
 /** How much of the page's tone lies over the blur: enough that text under it doesn't read through. */
 const BACKDROP_TONE = 0.6;
 
+/** Whether anything stands at the bar's end. */
+const endsBar = (s: PaneBarState) =>
+  s.right !== null || s.lead !== null || s.tail !== null || s.actions.length > 0 || s.word !== null;
+
 /**
  * The pane's bar on iOS: its title (words, or the screen's view) and line centred on the pane, our icon buttons in a
  * glass capsule at its end and whatever the screen puts at its start; no back button. Its empty parts let touches
@@ -397,7 +407,7 @@ function PaneBar({ state, top, width }: { state: PaneBarState; top: number; widt
     setEnds((was) => (was[side] === w ? was : { ...was, [side]: w }));
   };
   const hasStart = state.left !== null || state.leftActions.length > 0;
-  const hasEnd = state.right !== null || state.lead !== null || state.actions.length > 0 || state.word !== null;
+  const hasEnd = endsBar(state);
   // Centred on the pane: the title keeps clear of the wider end on both sides.
   const room = paneTitleRoom(width, Math.max(hasStart ? ends.start : 0, hasEnd ? ends.end : 0));
   return (
@@ -442,6 +452,7 @@ function PaneBar({ state, top, width }: { state: PaneBarState; top: number; widt
             ) : state.lead || state.actions.length > 0 ? (
               <PaneButtons buttons={state.actions} lead={state.lead} />
             ) : null}
+            {state.tail ? <HeaderSlot slot={state.tail} /> : null}
             {state.word ? (
               <Button
                 size="bar"
@@ -471,7 +482,7 @@ function PaneBar({ state, top, width }: { state: PaneBarState; top: number; widt
 function MaterialPaneBar({ state, top }: { state: PaneBarState; top: number }) {
   const { colors } = useTheme();
   const hasStart = state.left !== null || state.leftActions.length > 0;
-  const hasEnd = state.right !== null || state.lead !== null || state.actions.length > 0 || state.word !== null;
+  const hasEnd = endsBar(state);
   return (
     <View
       pointerEvents="box-none"
@@ -522,6 +533,7 @@ function MaterialPaneBar({ state, top }: { state: PaneBarState; top: number }) {
             ) : state.lead || state.actions.length > 0 ? (
               <PaneButtons buttons={state.actions} lead={state.lead} />
             ) : null}
+            {state.tail ? <HeaderSlot slot={state.tail} /> : null}
             {state.word ? (
               // Its own box, as the native bar's word: the button sits centred on the row, not at its top.
               <View>

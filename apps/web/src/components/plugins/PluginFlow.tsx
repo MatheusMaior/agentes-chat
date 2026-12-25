@@ -394,7 +394,9 @@ function Underway({
         </Waiting>
       </DialogBody>
       <DialogFooter bar note={beforeCode ? t("plugins.flow.codeSoon") : t("plugins.flow.goesOn")}>
-        <Button onClick={onCancel}>{t("common.cancel")}</Button>
+        <Button stops onClick={onCancel}>
+          {t("common.cancel")}
+        </Button>
       </DialogFooter>
     </>
   );
@@ -430,7 +432,9 @@ function Scan({
           {error && <Alert>{error}</Alert>}
         </DialogBody>
         <DialogFooter bar>
-          <Button onClick={onCancel}>{t("common.cancel")}</Button>
+          <Button stops onClick={onCancel}>
+            {t("common.cancel")}
+          </Button>
           <Button variant="primary" loading={restart.isPending} onClick={() => again(row.detail.phone)}>
             {t("plugins.whatsappFlow.newCode")}
           </Button>
@@ -527,7 +531,9 @@ function Scan({
         )}
       </DialogBody>
       <DialogFooter bar note={row.detail.qr ? t("plugins.flow.whenScanned") : t("plugins.flow.codeSoon")}>
-        <Button onClick={onCancel}>{t("common.cancel")}</Button>
+        <Button stops onClick={onCancel}>
+          {t("common.cancel")}
+        </Button>
       </DialogFooter>
     </>
   );
@@ -572,7 +578,9 @@ function SignIn({
           {error && <Alert>{error}</Alert>}
         </DialogBody>
         <DialogFooter bar>
-          <Button onClick={onCancel}>{t("common.cancel")}</Button>
+          <Button stops onClick={onCancel}>
+            {t("common.cancel")}
+          </Button>
           <Button variant="primary" loading={restart.isPending} onClick={() => restart.mutate({ id: row.id })}>
             {t("plugins.xFlow.again")}
           </Button>
@@ -587,7 +595,9 @@ function SignIn({
           <Waiting recipe={recipe} agentId={agentId} agentName={agentName} step="signIn" />
         </DialogBody>
         <DialogFooter bar note={t("plugins.flow.goesOn")}>
-          <Button onClick={onCancel}>{t("common.cancel")}</Button>
+          <Button stops onClick={onCancel}>
+            {t("common.cancel")}
+          </Button>
         </DialogFooter>
       </>
     );
@@ -598,7 +608,9 @@ function SignIn({
         <p className="muted cflow__text">{t("plugins.xFlow.signInText")}</p>
       </DialogBody>
       <DialogFooter bar note={t("plugins.flow.whenAllowed")}>
-        <Button onClick={onCancel}>{t("common.cancel")}</Button>
+        <Button stops onClick={onCancel}>
+          {t("common.cancel")}
+        </Button>
         <Button asChild variant="primary">
           <a href={url}>{t("plugins.xFlow.continue")}</a>
         </Button>
@@ -642,7 +654,9 @@ function Invite({
         <LockLine recipe={recipe} agentName={agentName} />
       </DialogBody>
       <DialogFooter bar note={t(api ? "plugins.flow.whenApiOn" : "plugins.flow.whenInvited")}>
-        <Button onClick={onCancel}>{t("common.cancel")}</Button>
+        <Button stops onClick={onCancel}>
+          {t("common.cancel")}
+        </Button>
       </DialogFooter>
     </>
   );
@@ -681,7 +695,9 @@ function DeviceSignIn({
           {error && <Alert>{error}</Alert>}
         </DialogBody>
         <DialogFooter bar>
-          <Button onClick={onCancel}>{t("common.cancel")}</Button>
+          <Button stops onClick={onCancel}>
+            {t("common.cancel")}
+          </Button>
           <Button variant="primary" loading={restart.isPending} onClick={() => restart.mutate({ id: row.id })}>
             {t("plugins.deviceFlow.newCode")}
           </Button>
@@ -697,7 +713,9 @@ function DeviceSignIn({
           <Waiting recipe={recipe} agentId={agentId} agentName={agentName} step="device" />
         </DialogBody>
         <DialogFooter bar note={t("plugins.flow.codeSoon")}>
-          <Button onClick={onCancel}>{t("common.cancel")}</Button>
+          <Button stops onClick={onCancel}>
+            {t("common.cancel")}
+          </Button>
         </DialogFooter>
       </>
     );
@@ -721,7 +739,9 @@ function DeviceSignIn({
         </div>
       </DialogBody>
       <DialogFooter bar note={t("plugins.flow.whenTyped")}>
-        <Button onClick={onCancel}>{t("common.cancel")}</Button>
+        <Button stops onClick={onCancel}>
+          {t("common.cancel")}
+        </Button>
         {url && (
           <Button asChild variant="primary">
             <a href={url} target="_blank" rel="noreferrer" onClick={() => copy("code", code)}>

@@ -15,6 +15,16 @@ export function dockFade({ lead, glass }: { lead: boolean; glass: boolean }) {
 }
 
 /**
+ * Where the way back's circle stands: its bottom edge over the composer's box, whose field starts `boxTop` down. With a
+ * pill on the field (`DockPill`, `touch` tall and `gap` over it) the circle is on the pill's row, beside it (so the
+ * number goes below zero). It is as far over the field either way: a pill coming or going never moves it.
+ */
+export function jumpRise(at: { pill: boolean; touch: number; jump: number; boxTop: number; gap: number }): number {
+  const overField = at.gap + (at.touch - at.jump) / 2;
+  return overField - at.boxTop - (at.pill ? at.touch + at.gap : 0);
+}
+
+/**
  * The conversation's dock height (the composer's box with the lines over it), kept outside the screen's state: what is
  * drawn from it (the keyboard's gesture area, an empty conversation's greeting, the skeleton) redraws alone when it
  * changes, never the whole conversation, which a field growing a line or the working line coming and going redrew each
@@ -27,19 +37,34 @@ export interface DockHeight {
   subscribe(listener: () => void): () => void;
 }
 
-/** The dock's height as last laid out in any conversation (0 before the first). */
+/** The dock's height as last laid out in any conversation with nothing waiting in it (0 before the first). */
 let lastDock = 0;
+/** The same in each conversation where something waits, by its place: a request's card is as tall as what it asks. */
+const askedDock = new Map<string, number>();
 
 /**
- * What a conversation opening now starts its dock's height at: the one laid out last, or a one-line composer over the
- * home indicator (`resting`). The list places its end above the dock before the dock has measured itself.
+ * What a conversation opening now starts its dock's height at: its own as it was last open, with a request waiting in
+ * it, else the one laid out last anywhere, or a one-line composer over the home indicator (`resting`). The list places
+ * its end above the dock before the dock has measured itself. Peeked at from the list there is no dock, and nothing
+ * would ever correct the guess: its last message ends the plate.
  */
-export function openingDockHeight(resting: number): number {
-  return lastDock > 0 ? lastDock : resting;
+export function openingDockHeight(resting: number, peeking = false, place = ""): number {
+  if (peeking) return 0;
+  return askedDock.get(place) ?? (lastDock > 0 ? lastDock : resting);
 }
 
-export function rememberDockHeight(height: number): void {
-  if (height > 0) lastDock = height;
+/**
+ * One with `requests` waiting in it, or a pill for one, isn't what the next conversation opens with: most have none. It
+ * is what this one (`place`) opens with again.
+ */
+export function rememberDockHeight(height: number, requests = 0, place = ""): void {
+  if (height <= 0) return;
+  if (requests > 0) {
+    if (place) askedDock.set(place, height);
+    return;
+  }
+  lastDock = height;
+  askedDock.delete(place);
 }
 
 export function createDockHeight(): DockHeight {

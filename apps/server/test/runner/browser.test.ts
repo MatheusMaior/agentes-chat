@@ -98,8 +98,9 @@ interface Logged {
  * itself (`close`, what its DevTools' `Browser.close` does). What it finds in
  * its profile as it starts follows Chrome's own rules, as measured on Chrome for Testing 155: the cookies of the
  * sites' sessions (`session`) stay only with `--restore-last-session`, and with it the tabs it saved come back
- * beside the page it starts on. The profile's `Default/cookies.json` and `Default/Sessions/tabs.json` stand for
- * what Chrome keeps there.
+ * beside the page it starts on. The profile's `Default/cookies.json` and a `tabs.json` in `Default/Sessions` and
+ * `Default/Sessions_Encrypted` (Chrome 159 writes both, and either brings the tabs back) stand for what Chrome keeps
+ * there.
  */
 interface FakeChrome {
   exe: string;
@@ -117,14 +118,24 @@ interface FakeChrome {
   tabs: string[];
 }
 
+const TAB_FOLDERS = ["Sessions", "Sessions_Encrypted"];
+
+/** The tabs Chrome saved itself, in each folder it keeps them in. */
+function saveTabs(profile: string, tabs: string[]) {
+  for (const folder of TAB_FOLDERS) {
+    mkdirSync(path.join(profile, "Default", folder), { recursive: true });
+    writeFileSync(path.join(profile, "Default", folder, "tabs.json"), JSON.stringify(tabs));
+  }
+}
+
 function chromeStartsWith(profile: string, args: string[]) {
   const restore = args.includes("--restore-last-session");
   const jar = path.join(profile, "Default", "cookies.json");
   const all = existsSync(jar) ? (JSON.parse(readFileSync(jar, "utf8")) as { name: string; session?: boolean }[]) : [];
   const kept = restore ? all : all.filter((c) => !c.session);
   if (existsSync(jar)) writeFileSync(jar, JSON.stringify(kept));
-  const saved = path.join(profile, "Default", "Sessions", "tabs.json");
-  const restored = restore && existsSync(saved) ? (JSON.parse(readFileSync(saved, "utf8")) as string[]) : [];
+  const saved = TAB_FOLDERS.map((f) => path.join(profile, "Default", f, "tabs.json")).find((f) => existsSync(f));
+  const restored = restore && saved ? (JSON.parse(readFileSync(saved, "utf8")) as string[]) : [];
   return { cookies: kept.map((c) => c.name), tabs: [...restored, args.at(-1) ?? ""] };
 }
 
@@ -2790,14 +2801,10 @@ test.if(posix)(
     await t.act("open", ["https://shop.example.com/login"]);
     const profile = t.chromes[0]?.profile ?? "";
     // Signed in without "remember me": a session cookie. Chrome saved its tabs meanwhile too.
-    mkdirSync(path.join(profile, "Default", "Sessions"), { recursive: true });
+    saveTabs(profile, ["https://shop.example.com/cart", "https://shop.example.com/orders"]);
     writeFileSync(
       path.join(profile, "Default", "cookies.json"),
       JSON.stringify([{ name: "shop_session", session: true }, { name: "shop_prefs" }]),
-    );
-    writeFileSync(
-      path.join(profile, "Default", "Sessions", "tabs.json"),
-      JSON.stringify(["https://shop.example.com/cart", "https://shop.example.com/orders"]),
     );
     now += 61_000;
     await t.manager.sweep();
@@ -4529,8 +4536,7 @@ test.if(posix)(
       chromes.started[0]?.close();
       await Bun.sleep(20);
       const profile = chromes.started[0]?.profile ?? "";
-      mkdirSync(path.join(profile, "Default", "Sessions"), { recursive: true });
-      writeFileSync(path.join(profile, "Default", "Sessions", "tabs.json"), JSON.stringify(["https://pile.example/"]));
+      saveTabs(profile, ["https://pile.example/"]);
 
       boot = "boot-b";
       await t.act("open", ["https://shop.example.com/cart"]);

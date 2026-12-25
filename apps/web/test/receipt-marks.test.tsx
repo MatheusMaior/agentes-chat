@@ -279,7 +279,7 @@ describe("its words stay reachable", () => {
 });
 
 describe("an agent's message that mentions agents (ADR 0089)", () => {
-  test("its mark lists whom it mentioned: one the judge read as no hand-off is 'Só mencionado', with 'Mencionar um agente'", async () => {
+  test("its mark lists whom it mentioned: one the judge read as no hand-off is 'Responde quando mencionado', with 'Mencionar um agente'", async () => {
     const state = comfortable(seedState());
     state.messages = [
       said("a1", "Valeu @ada, por agora basta.", 2, {
@@ -297,7 +297,7 @@ describe("an agent's message that mentions agents (ADR 0089)", () => {
     await act(async () => fireEvent.click(check));
     await settle(2);
     const popover = screen().getByRole("dialog", { name: "Agentes" });
-    expect(within(popover).getByText("Só mencionado")).toBeTruthy();
+    expect(within(popover).getByText("Responde quando mencionado")).toBeTruthy();
     expect(within(popover).getByRole("button", { name: "Mencionar um agente" })).toBeTruthy();
   });
 });

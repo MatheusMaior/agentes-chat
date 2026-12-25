@@ -6,7 +6,7 @@ import { checkLocale } from "@agenteschat/i18n/testing";
 import identical from "../../../packages/i18n/test/identical.json";
 import { leaves as entries } from "../../../packages/i18n/test/leaves";
 import { filesNamingMakers } from "../../../packages/i18n/test/maker-words";
-import { unplainLeaves } from "../../../packages/i18n/test/plain-marks";
+import { EMAIL_WITHOUT_HYPHEN, unplainLeaves } from "../../../packages/i18n/test/plain-marks";
 import { misplaced, staleLines } from "../../../packages/i18n/test/setups";
 import {
   createDesktopI18n,
@@ -70,6 +70,10 @@ describe("desktop strings", () => {
 
   test("no semicolon, no em dash", () => {
     expect([desktopEn, desktopPtBR].flatMap((tree) => unplainLeaves(tree))).toEqual([]);
+  });
+
+  test("Portuguese spells it e-mail", () => {
+    expect(unplainLeaves(desktopPtBR, EMAIL_WITHOUT_HYPHEN)).toEqual([]);
   });
 
   test("words true in every setup", () => {

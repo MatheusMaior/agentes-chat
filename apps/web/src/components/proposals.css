@@ -57,7 +57,7 @@
   padding: 8px 0;
 }
 /* What an agent's instructions say (a rule card): who, then their line. As wide as its words: the card is a bubble. */
-.rq--ask .proposal-rows {
+.rq[data-ask-kind="question"] .proposal-rows {
   container-type: normal;
 }
 .proposal-row__who {

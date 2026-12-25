@@ -124,7 +124,10 @@ export function heldTakeoversHere(
 /** A held take over's open handoff is read again at most this often (its realtime event keeps it current). */
 export const HELD_STALE_MS = 60_000;
 
-/** The open handoff of each of these agents (cached per agent, kept current by the realtime events). */
+/**
+ * The open handoff of each of these agents: null with none, undefined until it is known (cached per agent, kept
+ * current by the realtime events).
+ */
 export function useAgentsBrowserHandoffs(orgId: string, agentIds: readonly string[], enabled = true) {
   const api = useApi();
   return useQueries({
@@ -135,5 +138,5 @@ export function useAgentsBrowserHandoffs(orgId: string, agentIds: readonly strin
       retry: false,
       staleTime: HELD_STALE_MS,
     })),
-  }).map((q) => q.data ?? null);
+  }).map((q) => q.data);
 }

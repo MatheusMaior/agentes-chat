@@ -214,7 +214,8 @@ interface ApprovalContext {
 
 /** The stored origin (`approvals.origin`), read safely: its card and its notification say it. */
 export function approvalOriginOf(value: Approval["origin"]): ApprovalOrigin | null {
-  if (value?.kind === "unattended") return { kind: "unattended" };
+  if (value?.kind === "unattended")
+    return { kind: "unattended", ...(typeof value.answersTo === "string" ? { answersTo: value.answersTo } : {}) };
   if (value?.kind === "routine" && typeof value.routineId === "string") {
     return {
       kind: "routine",
@@ -1824,7 +1825,11 @@ export async function withdrawApproval(
           : `You withdrew this request yourself${reason ? ` (${reason})` : ""}, in your newer turn here, which answers the person: it was not done and nobody waits on it. Go on without it only with work left to do; otherwise ${quietEnd(run)}.`;
         await tx
           .update(agentRuns)
-          .set({ transcript: withMootRequest(canceled.id, text, !mail) })
+          .set({
+            transcript: mail
+              ? sql`${withMootRequest(canceled.id, text)} - 'requestMoot'`
+              : withMootRequest(canceled.id, text, true),
+          })
           .where(eq(agentRuns.id, canceled.runId));
       }
     }

@@ -21,7 +21,7 @@ import { shownText } from "./hint";
 import { renderApp, screen, settle } from "./render";
 
 /*
- * "Adicionar IA" (ADR 0061, addendum of 2026-12-21): the one flow, in one dialog. Which AI, its sign-in or its key,
+ * "Conectar uma IA" (ADR 0061, addendum of 2026-12-21): the one flow, in one dialog. Which AI, its sign-in or its key,
  * then "Quem usa?" with every agent and "Selecionar todos". A sign-in is one click and one paste (the paste is the
  * sign-in's own field), with no tab left open.
  */
@@ -110,7 +110,7 @@ function withHand(state: ReturnType<typeof seedState>, hand: HandState | undefin
   );
 }
 
-/** Settings opened on the computer both agents are on, and Adicionar IA pressed. */
+/** Settings opened on the computer both agents are on, and Conectar uma IA pressed. */
 async function opened(state: ReturnType<typeof seedState>, accounts: AiAccounts["accounts"]) {
   const api = createFakeApi(state);
   const { brain } = api.agents;
@@ -127,12 +127,12 @@ async function opened(state: ReturnType<typeof seedState>, accounts: AiAccounts[
   machines?.setAiAccounts({ accounts, computers: [MAC] });
   await renderApp(`/org/${ORG_ID}/settings/keys`, { api });
   await settle(6);
-  await click(screen().getByRole("button", { name: "Adicionar IA" }));
+  await click(screen().getByRole("button", { name: "Conectar uma IA" }));
   const dialog = screen().getAllByRole("dialog").at(-1) as HTMLElement;
   return { state, api, machines, dialog };
 }
 
-/** Walter opens Adicionar IA: his agents all think with his first Claude account, but the `idle` ones, with none. */
+/** Walter opens Conectar uma IA: his agents all think with his first Claude account, but the `idle` ones, with none. */
 async function addAccount(idle: readonly string[] = [], hand?: HandState) {
   const state = seedState();
   for (const a of state.agents) {
@@ -186,11 +186,11 @@ const who = (dialog: HTMLElement) =>
 
 const calls = (state: ReturnType<typeof seedState>, method: string) => state.calls.filter((c) => c.method === method);
 
-describe("Adicionar IA: which AI, its sign-in or its key, then who uses it", () => {
+describe("Conectar uma IA: which AI, its sign-in or its key, then who uses it", () => {
   test("the makers one line each, a new sign-in (never the one already there), the tab closed, then who uses it", async () => {
     const { state, machines, dialog } = await addAccount();
-    expect(within(dialog).getByRole("heading", { name: "Adicionar IA" })).toBeTruthy();
-    expect(dialog.querySelector(".arrival-opts .ac-optrow__desc, .arrival-opts .ac-optrow__side")).toBeNull();
+    expect(within(dialog).getByRole("heading", { name: "Conectar uma IA" })).toBeTruthy();
+    expect(dialog.querySelector(".arrival-opts .ac-optrow__side")).toBeNull();
     await click(within(dialog).getByRole("button", { name: "Claude" }));
     // Never "Sign in again" to the one already there: this is one more. Claude takes the browser's account, said once.
     expect(within(dialog).queryByRole("button", { name: "Entrar de novo" })).toBeNull();
@@ -210,7 +210,7 @@ describe("Adicionar IA: which AI, its sign-in or its key, then who uses it", () 
       ["Atlas", "Hoje: Claude · walt1@example.com", false],
     ]);
     expect(within(dialog).queryByRole("button", { name: "Voltar" })).toBeNull();
-    await click(within(dialog).getByRole("button", { name: "Deixar de reserva" }));
+    await click(within(dialog).getByRole("button", { name: "Agora não" }));
     expect(screen().queryAllByRole("dialog")).toHaveLength(0);
     expect(document.body.textContent).toContain("walt2@example.com ficou de reserva.");
     expect(calls(state, "agents.applySetup").filter((c) => !(c.args[1] as { preview?: boolean }).preview)).toEqual([]);
@@ -238,7 +238,7 @@ describe("Adicionar IA: which AI, its sign-in or its key, then who uses it", () 
   test("whom they answer on the person's plan is said there, and opened to the team in place", async () => {
     const { state, machines, dialog } = await addAccount();
     await signIn(dialog, machines, claude(2));
-    expect(shownText(dialog)).toContain("Com a sua assinatura, eles respondem só a você.");
+    expect(shownText(dialog)).toContain("Com o seu plano, eles respondem só a você.");
     await click(within(dialog).getByRole("button", { name: "Liberar para o time" }));
     await settle(6);
     expect(calls(state, "machines.setAccountPermissions").map((c) => c.args)).toEqual([
@@ -269,7 +269,7 @@ describe("Adicionar IA: which AI, its sign-in or its key, then who uses it", () 
     await click(within(dialog).getByRole("button", { name: "Chave de API" }));
     // The same dialog, on the key's steps.
     expect(screen().getAllByRole("dialog")).toHaveLength(1);
-    expect(within(dialog).getByRole("heading", { name: "Adicionar uma chave de API" })).toBeTruthy();
+    expect(within(dialog).getByRole("heading", { name: "Conectar uma chave de API" })).toBeTruthy();
     expect(within(dialog).getByRole("combobox", { name: "Provedor" })).toBeTruthy();
     // Back leads to the choices, and the key again to its steps.
     await click(within(dialog).getByRole("button", { name: "Voltar" }));
@@ -303,7 +303,7 @@ describe("Adicionar IA: which AI, its sign-in or its key, then who uses it", () 
     expect(within(dialog).getByRole("heading", { name: "A chave não funcionou" })).toBeTruthy();
     const why = within(dialog).getByRole("alert");
     expect(why.textContent).toContain("Claude diz que esta chave está sem crédito.");
-    expect(why.textContent).toContain("Claude disse: credit balance is too low");
+    expect(why.textContent).not.toContain("credit balance is too low");
     expect(within(why).getByRole("link", { name: "Abrir platform.claude.com" }).getAttribute("href")).toBe(
       "https://platform.claude.com/settings/billing",
     );
@@ -312,14 +312,14 @@ describe("Adicionar IA: which AI, its sign-in or its key, then who uses it", () 
     expect(within(dialog).queryByRole("button", { name: "Voltar" })).toBeNull();
     expect(state.credentials).toHaveLength(before);
     await click(within(dialog).getByRole("button", { name: "Tentar de novo" }));
-    expect(within(dialog).getByRole("heading", { name: "Adicionar uma chave de API" })).toBeTruthy();
+    expect(within(dialog).getByRole("heading", { name: "Conectar uma chave de API" })).toBeTruthy();
     expect((within(dialog).getByPlaceholderText(/^sk-ant-/) as HTMLInputElement).value).toBe("");
     expect(within(dialog).getByRole("combobox", { name: "Provedor" }).textContent).toBe("Claude");
   });
 
   test("with no AI at all, the same flow: every agent checked, and its button wakes the team", async () => {
     const { machines, dialog } = await firstAi();
-    expect(within(dialog).getByRole("heading", { name: "Adicionar IA" })).toBeTruthy();
+    expect(within(dialog).getByRole("heading", { name: "Conectar uma IA" })).toBeTruthy();
     await signIn(dialog, machines, claude(1));
     expect(within(dialog).getByRole("heading", { name: "Quem usa walt1@example.com?" })).toBeTruthy();
     expect(who(dialog).map((r) => r[2])).toEqual([true, true]);

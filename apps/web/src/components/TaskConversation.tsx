@@ -73,18 +73,27 @@ export function TaskConversationButton({
 
 /**
  * Where "Discussão" was: one line that opens the conversation. Who took part, "6 mensagens", "Trabalhando" while
- * an agent is at it, when it last moved; nobody yet: "Conversar sobre a tarefa".
+ * an agent is at it, when it last moved; nobody yet: "Conversar sobre a tarefa". While something there is unread it
+ * says that instead of the total, in ink, with the red count of mentions of me.
  */
 export function TaskConversationSummary({ issue, onOpen }: { issue: Issue; onOpen: () => void }) {
   const { t } = useTranslation();
   const line = conversationLine(issue);
   const working = useTaskLive(issue);
+  const { org } = useOrg();
+  const { unread } = useTaskUnread(org.id, issue.id);
   return (
-    <button type="button" className="task-talk__summary" onClick={onOpen}>
+    <button
+      type="button"
+      className="task-talk__summary"
+      data-unread={(line && unread > 0) || undefined}
+      onClick={onOpen}
+    >
       <Icon name="message" size={16} />
       {line ? (
         <>
-          <ConversationLineBody line={line} working={working} />
+          <ConversationLineBody line={line} working={working} unread={unread} />
+          <TaskMentions issue={issue} />
           <span className="task-talk__open">{t("issues.conversation.open")}</span>
         </>
       ) : (
@@ -98,15 +107,19 @@ export function TaskConversationSummary({ issue, onOpen }: { issue: Issue; onOpe
 function ConversationLineBody({
   line,
   working,
+  unread,
 }: {
   line: NonNullable<ReturnType<typeof conversationLine>>;
   working: boolean;
+  unread: number;
 }) {
   const { t } = useTranslation();
   return (
     <ThreadLineBody
       people={line.people}
-      label={t("issues.conversation.messages", { count: line.count })}
+      label={
+        unread > 0 ? t("shell.unread", { count: unread }) : t("issues.conversation.messages", { count: line.count })
+      }
       work={working ? { state: "working" } : null}
       at={line.lastAt}
     />

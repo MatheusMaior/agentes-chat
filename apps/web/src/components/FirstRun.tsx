@@ -12,7 +12,9 @@ import {
   useMessages,
   useSettings,
   useUpdateSettings,
+  useWorkspaceApprovalsLevel,
 } from "@agenteschat/client";
+import { actsAloneLine, sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { emailName, joinNames } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
@@ -442,6 +444,7 @@ function AppsDialog({ team, onClose }: { team: Agent[]; onClose: () => void }) {
   const openStore = useOpenAppStore();
   const catalog = useCatalog();
   const connections = useConnections(org.id);
+  const asks = sensitiveAsks(useWorkspaceApprovalsLevel(org.id));
   const [flow, setFlow] = useState<FlowState | null>(null);
   const connected = new Set((connections.data ?? []).filter((c) => !c.revokedAt).map((c) => c.connector));
   const list = firstRunAppList(catalog.data?.connectors ?? [], connected, team);
@@ -449,7 +452,14 @@ function AppsDialog({ team, onClose }: { team: Agent[]; onClose: () => void }) {
     <>
       <StepDialog
         title={t(modeKey(org, "agentSetup.firstRun.apps.title"))}
-        description={t(modeKey(org, "agentSetup.firstRun.apps.desc"))}
+        description={
+          asks
+            ? t(modeKey(org, "agentSetup.firstRun.apps.desc"))
+            : t("common.joinSentences", {
+                a: t(modeKey(org, "agentSetup.firstRun.apps.read")),
+                b: actsAloneLine(t),
+              })
+        }
         ok={t("common.close")}
         cancel={false}
         busy={false}

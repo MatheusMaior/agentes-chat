@@ -56,7 +56,10 @@ describe("Excluir tarefa", () => {
     cleanup();
     await renderApp(`/org/${ORG_ID}/issues/128`, { api: createFakeApi(seedState()) });
     await settle(8);
-    expect(screen().getByRole("button", { name: "Excluir tarefa" })).toBeTruthy();
+    const pageMore = document.querySelector(".issue-page__tools [aria-label='Mais opções']") as HTMLElement;
+    await act(async () => fireEvent.keyDown(pageMore, { key: "Enter" }));
+    await settle(2);
+    expect(within(screen().getByRole("menu")).getByRole("menuitem", { name: "Excluir tarefa" })).toBeTruthy();
   });
 
   test("Cancelar keeps it", async () => {

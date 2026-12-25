@@ -14,8 +14,9 @@ import type { CallsEngine } from "./bridge";
 import { CALENDAR_JOINS_JOB, inviteAgent } from "./calls";
 import { AT_ONCE, LEASE_MS, PASSES, refusalOf, SENT_MS, SOON_MS } from "./meeting-invites";
 import { liveMeetings, meetingPlatforms, startMeeting } from "./meetings";
+import { heldHere } from "./seats";
 
-const { agents, calendarAttendees, calendarEvents, callMeetings, callParticipants, calls } = schema;
+const { agents, calendarAttendees, calendarEvents, callParticipants, calls } = schema;
 
 const nowOf = (deps: Pick<CallsEngine, "now">) => deps.now?.() ?? new Date();
 
@@ -209,7 +210,7 @@ async function guestsToBring(deps: CallsEngine, callId?: string) {
         sql`exists (select 1 from ${callParticipants} where ${callParticipants.callId} = ${calls.id} and ${callParticipants.kind} = 'person' and ${callParticipants.state} = 'in')`,
         sql`not exists (select 1 from ${callParticipants} where ${callParticipants.callId} = ${calls.id} and ${seat})`,
         // Only the right hand is in an outside meeting's.
-        sql`not exists (select 1 from ${callMeetings} where ${callMeetings.callId} = ${calls.id})`,
+        heldHere,
       ),
     );
   const dates = await datesOf(db, rows, now, soon);
@@ -226,6 +227,7 @@ async function guestsToBring(deps: CallsEngine, callId?: string) {
         eq(callParticipants.state, "left"),
         gte(callParticipants.leftAt, new Date(Math.min(...dates.map(opened)))),
         lt(callParticipants.leftAt, calls.endedAt),
+        heldHere,
       ),
     );
   const bring = new Map<string, () => Promise<unknown>>();

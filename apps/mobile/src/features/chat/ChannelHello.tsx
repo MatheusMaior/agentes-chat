@@ -199,7 +199,7 @@ export function ChannelHello({
             <View style={styles.crew}>
               {group ? (
                 <Animated.View style={faceIn[0]}>
-                  <GroupFace agentIds={group.agentIds} count={group.count} size={GROUP_FACE} />
+                  <GroupFace agentIds={group.agentIds} size={GROUP_FACE} />
                 </Animated.View>
               ) : (
                 crew.map((m, i) => (

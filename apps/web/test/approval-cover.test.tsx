@@ -36,14 +36,14 @@ describe("Configurações › Avançado › Aprovações (ADR 0139)", () => {
     const { state } = await go();
     const nav = screen().getByRole("navigation", { name: "Seções das configurações" });
     // The first line of Advanced, open by its address: the list marks it, and Sua conta has no tab for it.
-    expect(within(nav).getByRole("link", { name: "Aprovações" }).getAttribute("aria-current")).toBe("page");
-    expect(screen().queryByRole("tab", { name: "Aprovações" })).toBeNull();
+    expect(within(nav).getByRole("link", { name: "Quem aprova por mim" }).getAttribute("aria-current")).toBe("page");
+    expect(screen().queryByRole("tab", { name: "Quem aprova por mim" })).toBeNull();
     expect(section().getByRole("region", { name: "Quem aprova por mim" })).toBeTruthy();
     // No one yet: only the person to pick, and what never leaves you.
     expect(section().queryByRole("switch", { name: "Merge, deploy e outras ações de risco" })).toBeNull();
     expect(section().getByText(/Sempre com você: dinheiro/)).toBeTruthy();
 
-    await pick("Pessoa", joao(state));
+    await pick("Aprova por mim", joao(state));
     expect(last(state, "approvals.setCover")).toEqual([
       ORG_ID,
       { userId: "u-joao", mode: "while_out", risky: false, endsAt: null },
@@ -54,7 +54,7 @@ describe("Configurações › Avançado › Aprovações (ADR 0139)", () => {
     await pick("Quando", "Sempre");
     expect(last(state, "approvals.setCover")?.[1]).toMatchObject({ mode: "always", risky: true });
 
-    await pick("Pessoa", "Ninguém");
+    await pick("Aprova por mim", "Ninguém");
     expect(last(state, "approvals.endCover")).toEqual([ORG_ID, state.me?.user.id]);
   });
 

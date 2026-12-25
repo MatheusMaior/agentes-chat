@@ -32,9 +32,9 @@ export {
   type SendHow,
 } from "./Composer";
 export { Count, type CountProps } from "./Count";
-export { DECISION_CLEAR, DecisionEdges, DecisionKeys, DecisionRow } from "./Decision";
-export { DecisionMore } from "./DecisionMore";
+export { DECISION_CLEAR, DecisionRow, useDecisionMade } from "./Decision";
 export { DiffView } from "./DiffView";
+export { DecisionEdges, DecisionKeys, DecisionMade, type DecisionOutcome } from "./decision-context";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export {
   EventPill,
@@ -45,9 +45,10 @@ export {
   EventPillText,
   EventPillUnderName,
 } from "./EventPill";
-export { CLICK_IN, FADE_IN, FADE_OUT, RISE_IN } from "./entrances";
+export { CLICK_IN, FADE_IN, FADE_OUT, POP_IN, RISE_IN } from "./entrances";
 export { FacePile } from "./FacePile";
 export { type FilterItem, Filters, type FiltersProps } from "./Filters";
+export { focusField } from "./focus-field";
 export {
   besideFold,
   FOLD_GAP,
@@ -58,6 +59,7 @@ export {
   type WindowFold,
 } from "./fold-room";
 export { Glass, type GlassProps, liquidHere } from "./Glass";
+export { type GlassTab, GlassTabs, type GlassTabsProps } from "./GlassTabs";
 export {
   GroupedField,
   GroupedFooter,
@@ -75,7 +77,6 @@ export {
   HeaderCapsule,
   type HeaderMenuItem,
   type SFSymbolName,
-  SheetClose,
   useHeaderActionOptions,
 } from "./headerActions";
 export { Icon, type IconName, type IconProps, type IconWeight } from "./Icon";
@@ -88,7 +89,13 @@ export { ItemRows } from "./ItemRows";
 export { ICON_NAMES } from "./icons.data";
 export { SF_SYMBOLS, sfSymbolOf, TILE_TINTS, type TileTint } from "./icons.sf";
 export { LargeTitleHead, useLargeTitleScroll } from "./LargeTitleHead";
-export { LargeTitleScreen, type LargeTitleScreenProps, TabFoot } from "./LargeTitleScreen";
+export {
+  type ArtPlace,
+  LargeTitleScreen,
+  type LargeTitleScreenProps,
+  type ListSight,
+  type PullPlace,
+} from "./LargeTitleScreen";
 export { LineIcon, type LineIconProps } from "./LineIcon";
 export {
   LIST_AVATAR,
@@ -123,12 +130,22 @@ export { OPTION_ROW } from "./option-row";
 export { PictureCarousel, type PictureCarouselProps } from "./PictureCarousel";
 export { PictureEdge } from "./PictureEdge";
 export { PresenceBadge, type PresenceBadgeProps, WithPresence } from "./PresenceBadge";
-export { PRESS_IN, PRESS_OUT, PressScale, type PressScaleProps, ROW_PRESS_DELAY } from "./PressScale";
+export { Pressable } from "./Pressable";
+export {
+  PRESS_DELAY,
+  PRESS_IN,
+  PRESS_OUT,
+  PressScale,
+  type PressScaleProps,
+  ROW_PRESS_DELAY,
+} from "./PressScale";
 export { ProviderLogo, type ProviderLogoProps, ProviderStack } from "./ProviderLogo";
-export { PULL_TINT, PullOrbit } from "./PullOrbit";
+export { PullOrbit } from "./PullOrbit";
+export { PAGE_X } from "./page";
 export { type BadgePresence, badgeCell } from "./presence-badge";
 export { RefreshControl } from "./RefreshControl";
 export { RoleMark } from "./RoleMark";
+export { RoomyPage, useRowSize } from "./RoomyPage";
 export { Row, type RowProps } from "./Row";
 export { ROW_CARD_INSET, RowAction } from "./RowAction";
 export { CheckMark, Disclosure, MenuMark, ROW_MARK } from "./RowMarks";
@@ -148,6 +165,7 @@ export {
 } from "./rhythm";
 export { roleMarkFit, roleMarkIcon } from "./role-mark";
 export { SearchField, type SearchFieldProps } from "./SearchField";
+export { SecretInput, type SecretInputProps } from "./SecretInput";
 export { Section, type SectionProps } from "./Section";
 export { SectionHeader, type SectionHeaderProps } from "./SectionHeader";
 export { Segmented, type SegmentedProps } from "./Segmented";
@@ -170,6 +188,7 @@ export { Refreshing, SkeletonList, SkeletonOver, SkeletonRow, useFirstLoad, useP
 export { type SwipeAction, SwipeRow } from "./SwipeRow";
 export { searchCancelVisible, searchShowsResults } from "./searchMode";
 export { Tag } from "./Tag";
+export { StepsAside, TakesOver } from "./TakesOver";
 export {
   fieldText,
   systemText,
@@ -185,7 +204,8 @@ export { ToastHost, type ToastInput, useToast } from "./Toast";
 export { Toggle, type ToggleProps, ToggleSwitch } from "./Toggle";
 export { TOKEN_GAP, TOKEN_H, Token, type TokenProps, TokenWrap } from "./Token";
 export { DuoProvider, TwoPane, useFoldRoom, useWide, useWindowFold } from "./TwoPane";
-export { TextScaleProvider, useFontScale, useTextScale } from "./text-scale";
+export { TabFoot, useOwnFoot } from "./tab-foot";
+export { TextCap, TextScaleProvider, useFontScale, useTextScale } from "./text-scale";
 export {
   type AppColors,
   boxShadow,
@@ -208,3 +228,5 @@ export {
   useTransitionDone,
 } from "./transition";
 export { CHROME_MAX_SCALE, countStyle, type TypeStyle, typeScale } from "./type-scale";
+export { useChanges } from "./useChanges";
+export { useLeaving } from "./useLeaving";

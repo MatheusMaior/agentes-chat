@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import type { Agent, DirectMessage, OrgSummary } from "../src/api/types";
-import { ADVANCED_SECTIONS, AGENT_SECTIONS, sameEditors } from "../src/lib/agent-edit";
+import { AGENT_SECTIONS, sameEditors } from "../src/lib/agent-edit";
 import {
   agentListTag,
   canEditAudience,
@@ -113,7 +113,7 @@ describe("Who can edit: what it names", () => {
   });
 
   test("its summary: its owner first, then the people and roles, as the audience's; nobody else named", () => {
-    expect(editorsSummary(t, iara(), nameOf)).toBe("Only who looks after it");
+    expect(editorsSummary(t, iara(), nameOf)).toBe("Only whoever looks after it");
     expect(editorsSummary(t, iara({ editors: { userIds: ["u-bruno"], roleIds: [] } }), nameOf)).toBe(
       "Ana Souza and Bruno Lima",
     );
@@ -137,7 +137,7 @@ describe("Who can edit: what it names", () => {
       "Ana Souza and Bruno Lima",
     );
     expect(editorsSummary(t, iara({ editors: { userIds: ["u-gone"], roleIds: [] } }), nameOf)).toBe(
-      "Only who looks after it",
+      "Only whoever looks after it",
     );
     // With no owner: the people alone.
     expect(editorsSummary(t, iara({ ownerUserId: null, editors: { userIds: ["u-bruno"], roleIds: [] } }), nameOf)).toBe(
@@ -145,9 +145,8 @@ describe("Who can edit: what it names", () => {
     );
   });
 
-  test("Settings has its section right after Who can talk, in Advanced for a personal workspace", () => {
+  test("Settings has its section right after Who can talk", () => {
     expect(AGENT_SECTIONS.indexOf("editors")).toBe(AGENT_SECTIONS.indexOf("audience") + 1);
-    expect(ADVANCED_SECTIONS).toContain("editors");
   });
 });
 

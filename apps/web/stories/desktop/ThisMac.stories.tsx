@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { type FakeState, fakeBrowserOf, fakeDevicesOf, fakeMachinesOf, NOW } from "../../test/fake-api";
 import type { FakeDevices } from "../../test/fakes/devices";
-import { acmeDevices, acmeState, MAC } from "../../test/fixtures/devices";
+import { acmeDevices, acmeState, MAC, SAM } from "../../test/fixtures/devices";
 import { ADA_ID, ENG_ID, ORG_ID, screen } from "../app";
 import type { DesktopApp } from "../desktop";
 import { inEng } from "../files/page";
@@ -36,7 +36,7 @@ const meta = {
         "pages/InvitePage.tsx#EmailInvitation",
         "components/missions/MissionCards.tsx#TaskNoticeLine",
         "components/devices/ConnectPhone.tsx#WifiSteps",
-        "pages/agent/brain/BrainDialog.tsx#BrainFlow",
+        "components/ai/ProgramWayOut.tsx#ProgramWayOut",
       ],
     },
   },
@@ -94,6 +94,65 @@ export const ConnectThisMac: StoryObj = screen(`/org/${ORG_ID}/settings/devices`
 });
 ConnectThisMac.name = "Connect a device with this Mac first";
 
+/** Connecting Orca from the store, on a Mac connected already: `commands` allowed on it or not yet. */
+const orcaHere = (commands: boolean, after?: () => Promise<void>): StoryObj =>
+  screen(`/org/${ORG_ID}/settings/connectors?apps=store&app=coding:orca`, {
+    state: () => acmeState(),
+    prepare: (api) => {
+      const list = acmeDevices(NOW);
+      const mac = list.devices.find((d) => d.id === MAC);
+      if (mac) mac.commandsAllowed = commands;
+      fakeDevicesOf.get(api)?.set(list);
+      fakeMachinesOf.get(api)?.pair({
+        id: MAC,
+        name: "Sam's MacBook Pro",
+        os: "darwin",
+        accessAllow: true,
+        pairedBy: { id: SAM, name: "Sam Rivera" },
+        access: { folders: [], tools: { claude: true, codex: true, commands } },
+      });
+    },
+    desktop: here(MAC),
+    play: async () => {
+      await press("Connect Orca");
+      await dialogOpen("Connect Orca");
+      await after?.();
+    },
+  });
+/** Its commands are off: allowed right there. */
+export const OrcaNeedsCommands: StoryObj = orcaHere(false, async () => {
+  await expect(
+    await within(document.body).findByRole("button", { name: "Allow and connect" }, { timeout: 5000 }),
+  ).toBeVisible();
+});
+OrcaNeedsCommands.name = "Connect Orca, commands off on this Mac";
+/** Orca isn't on it. */
+export const OrcaMissing: StoryObj = orcaHere(true, async () => {
+  await expect(await within(document.body).findByRole("link", { name: "Get Orca" }, { timeout: 5000 })).toBeVisible();
+});
+OrcaMissing.name = "Connect Orca, not found on this Mac";
+/** Orca was found while the dialog was open: it ends on its own. */
+export const OrcaConnected: StoryObj = screen(`/org/${ORG_ID}/settings/connectors?apps=store&app=coding:orca`, {
+  state: () => acmeState(),
+  prepare: (api) => {
+    const list = acmeDevices(NOW);
+    const mac = list.devices.find((d) => d.id === MAC);
+    if (mac) mac.commandsAllowed = true;
+    // Orca is there from the first look after the dialog showed it missing.
+    const shown = () => within(document.body).queryByRole("link", { name: "Get Orca" });
+    api.devices.list = async () => {
+      if (mac && shown()) mac.toolchains = { ...mac.toolchains, orca: "present" };
+      return structuredClone(list);
+    };
+  },
+  desktop: here(MAC),
+  play: async () => {
+    await press("Connect Orca");
+    await dialogOpen("Orca is connected");
+  },
+});
+OrcaConnected.name = "Connect Orca, connected";
+
 /**
  * The code to paste into the browser where the person installed the extension, for when the page the app opens in their
  * browser (kept closed here) is not enough.
@@ -145,17 +204,11 @@ export const AgentOnThisMacOffline: StoryObj = screen(agent, {
 AgentOnThisMacOffline.name = "Agent on this Mac, offline";
 
 /** The agent's computer settings, this Mac offline there: reconnect it from here too. */
-export const ComputerSettingsOffline: StoryObj = screen(`${agent}?tab=advanced`, {
+export const ComputerSettingsOffline: StoryObj = screen(`${agent}?tab=settings&sec=computer`, {
   prepare: adaOnThisMac({ online: false }),
   desktop: here(THIS_MAC, "offline"),
-  // The section brought to the top of the page's own scroller, at once: the page's way to it scrolls smoothly, which a
-  // picture could catch moving, and `scrollIntoView` would scroll the catalog's page too.
   play: async () => {
     await within(document.body).findByRole("button", { name: "Reconnect" }, { timeout: 5000 });
-    const section = document.getElementById("agp-sec-computer");
-    let box = section?.parentElement;
-    while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
-    if (section && box) box.scrollTop += section.getBoundingClientRect().top - box.getBoundingClientRect().top - 16;
   },
 });
 ComputerSettingsOffline.name = "The agent's computer settings, this Mac offline";
@@ -164,7 +217,7 @@ ComputerSettingsOffline.name = "The agent's computer settings, this Mac offline"
 export const ChangeComputer: StoryObj = screen(agent, {
   desktop: {},
   play: async () => {
-    await pressRow("Works on");
+    await pressRow("Computer");
     await dialogOpen();
   },
 });

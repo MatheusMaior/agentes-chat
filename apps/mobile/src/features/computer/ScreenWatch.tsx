@@ -1,6 +1,8 @@
 import { type DesktopViewState, keys } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { DEFAULT_DESKTOP, fitScale, type Size } from "@agenteschat/client/lib/screen-view";
+import { screenId } from "@agenteschat/client/lib/seat";
+import { useSeat } from "@agenteschat/client/lib/seat-context";
 import { useQueryClient } from "@tanstack/react-query";
 import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -55,6 +57,7 @@ export function ScreenWatch({
   const server = useServer();
   const orgId = useOrgId();
   const qc = useQueryClient();
+  const seat = useSeat(agentId);
   const agent = useDirectory().agentById.get(agentId);
   const { color } = agentLook(agent);
   const g = agentGrammar(agent?.name ?? "");
@@ -148,7 +151,7 @@ export function ScreenWatch({
               setDesk({ width: event.width, height: event.height });
               onShape?.(event.width / event.height);
             } else if (event.type === "changed") {
-              void qc.invalidateQueries({ queryKey: keys.agentDesktop(orgId, agentId) });
+              void qc.invalidateQueries({ queryKey: keys.agentDesktop(orgId, screenId(agentId, seat)) });
             }
           }}
           onGone={restart}

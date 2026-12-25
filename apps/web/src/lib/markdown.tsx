@@ -400,7 +400,15 @@ export function Markdown({
         item(b.items[j] ?? "", `${k}-${j}`, () => {
           if (last === sub) return null;
           const L = b.nest?.[sub]?.ordered ? "ol" : "ul";
-          return <L>{items(b, k, sub, last, depth + 1)}</L>;
+          const start = b.nest?.[sub]?.start;
+          return (
+            <L
+              start={start}
+              style={message && start !== undefined ? { counterReset: `md-ol ${start - 1}` } : undefined}
+            >
+              {items(b, k, sub, last, depth + 1)}
+            </L>
+          );
         }),
       );
       j = end;

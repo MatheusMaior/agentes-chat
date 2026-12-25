@@ -25,6 +25,7 @@ import { openFileConversation } from "../live/conversation";
 import { createLiveFile } from "../live/create";
 import { openAsLive } from "../live/office";
 import { resolveComment } from "../live/resolve";
+import { fileLink } from "../message-links";
 import { setSkillTitle } from "../skill-library";
 import {
   approveSkillUpdate,
@@ -66,7 +67,6 @@ import {
 } from "../wiki";
 import type { AppPrincipal } from "./grants";
 import type { AppsToolDeps, RegisterTool } from "./tools";
-import { appsUrls } from "./urls";
 import { appWrites, areaInput, asData, confirmed, fieldsOf, givenFields, needArgs, needKey, services } from "./writes";
 
 /**
@@ -225,7 +225,6 @@ export const KNOWLEDGE_FIELDS = z
   .strict();
 
 export function registerKnowledgeTools(deps: AppsToolDeps, p: AppPrincipal, tool: RegisterTool) {
-  const base = `${appsUrls(deps.publicUrl).issuer}/org/${p.orgId}`;
   const person = { type: "person" as const, userId: p.userId };
   const wikiActor: WikiActor = { type: "person", userId: p.userId };
   const { act } = appWrites(deps, p);
@@ -241,14 +240,14 @@ export function registerKnowledgeTools(deps: AppsToolDeps, p: AppPrincipal, tool
       ...extra,
     };
   };
-  const fileOut = (file: { id: string }) => data(file, { url: `${base}/files/${file.id}` });
+  const fileOut = (file: { id: string }) => data(file, { url: fileLink(p.orgId, file.id) });
 
   tool(
     "knowledge",
     {
       scope: "manage",
       title: "Manage the wiki, skills and files",
-      description: `Wiki pages, skills, Drive files, folders and live files, as ${p.personName}. wiki_*: slug (or slugs), with title, folder, on, locked, everyone or role_ids, user_ids, agent_ids, editors, agent_editor_ids. wiki_save_message and wiki_append_message: channel_id, message_id. skill_*: skill, with title, locked, auto_update, agents_improve, url, step. file_*: file_id (or file_ids), with title, text or base64 and mime, folder_id, sharing, access. folder_*: file_id is the folder, name, folder_id its parent. live_*: file_id, with kind, title, version, text, agent. Purges, deletes and wiki_bulk_trash need confirm. The fields of each action go in fields, and describe_actions lists them.`,
+      description: `Wiki pages, skills, Drive files, folders and live files, as ${p.personName}. wiki_*: slug (or slugs), with title, folder, on, locked, everyone or role_ids, user_ids, agent_ids, editors, agent_editor_ids. wiki_save_message and wiki_append_message: channel_id, message_id. skill_*: skill, with title, locked, auto_update, agents_improve, url, step. file_*: file_id (or file_ids), with title, text (Markdown) or base64 and mime, folder_id, sharing, access. folder_*: file_id is the folder, name, folder_id its parent. live_*: file_id, with kind, title, version, text, agent. Purges, deletes and wiki_bulk_trash need confirm. Each action's fields go in fields, listed by describe_actions.`,
       input: areaInput(ACTIONS),
       readOnly: false,
       destructive: true,

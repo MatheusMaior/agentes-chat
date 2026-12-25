@@ -2,7 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appLinkFromUrl, ownLinkHref } from "../src/features/links/app-links";
-import { isStill, landsOnRoot, STILL_PARAM, stillHref, withConversationUnder } from "../src/features/links/landing";
+import {
+  isStill,
+  landsOnRoot,
+  overTabs,
+  STILL_PARAM,
+  stillHref,
+  withConversationUnder,
+} from "../src/features/links/landing";
 import { MAIN, mainLayout, ownOptionsOf } from "./main-stack";
 
 const ROOT = join(import.meta.dir, "..");
@@ -61,16 +68,16 @@ describe("leaving for a tab never stacks a second copy of the tabs", () => {
 
   test("the screens that leave for a tab go through it", () => {
     for (const file of [
-      "app/(app)/(main,sheet)/link.tsx",
-      "app/(app)/(main,sheet)/handoff/[id].tsx",
+      "app/(app)/(main)/link.tsx",
+      "app/(app)/(main)/handoff/[id].tsx",
       "app/+not-found.tsx",
       "app/connect.tsx",
     ])
       expect({ file, lands: read(file).includes("landOn(") }).toEqual({ file, lands: true });
     for (const file of [
-      "app/(app)/(main,sheet)/conversations/[kind].tsx",
-      "app/(app)/(main,sheet)/channel-sector.tsx",
-      "app/(app)/(main,sheet)/folder/[id].tsx",
+      "app/(app)/(main)/conversations/[kind].tsx",
+      "app/(app)/(main)/channel-sector.tsx",
+      "app/(app)/(main)/folder/[id].tsx",
       "app/(app)/file-share.tsx",
       "app/signup.tsx",
     ])
@@ -95,7 +102,7 @@ describe("the start screen at launch", () => {
     expect(isStill(undefined)).toBe(false);
     expect(mainLayout()).toContain('if (isStill(route.params)) return { ...options, animation: "none" };');
     expect(read("src/features/me/useStart.ts")).toContain("router.push(stillHref(href) as never)");
-    expect(read("app/(app)/(main,sheet)/chat/[channelId].tsx")).toContain("useSettleStill(params);");
+    expect(read("app/(app)/(main)/chat/[channelId].tsx")).toContain("useSettleStill(params);");
     expect(read("src/ui/navigation.tsx")).toContain("router.setParams({ [STILL_PARAM]: undefined })");
   });
 });
@@ -145,5 +152,24 @@ describe("a thread opened from anywhere else has its conversation under it", () 
     const channel = { key: "c", name: CHAT, params: { channelId: "c1", m: "x" } };
     expect(withConversationUnder([tabs, channel, thread], "t", "c1", "r1")).toBeNull();
     expect(withConversationUnder([tabs, thread], "gone", "c1", "r1")).toBeNull();
+  });
+
+  test("only a conversation right over the tabs goes back to a list", () => {
+    const channel = { key: "c", name: CHAT, params: { channelId: "c1" } };
+    expect(overTabs({ routes: [tabs, channel] }, "c")).toBe(true);
+    // Its thread goes back to it, and one opened from a profile goes back there.
+    expect(overTabs({ routes: [tabs, channel, thread] }, "t")).toBe(false);
+    expect(overTabs({ routes: [tabs, { key: "p", name: "agent/[id]" }, channel] }, "c")).toBe(false);
+    // Nothing under it (a link opened cold).
+    expect(overTabs({ routes: [channel] }, "c")).toBe(false);
+  });
+
+  test("a conversation being pushed isn't in the stack its first draw reads: what is on top will be under it", () => {
+    const channel = { key: "c", name: CHAT, params: { channelId: "c1" } };
+    expect(overTabs({ routes: [tabs] }, "new")).toBe(true);
+    expect(overTabs({ routes: [tabs, channel] }, "new")).toBe(false);
+    expect(overTabs(undefined, "new")).toBe(false);
+    // One made ready for an iPhone's preview waits after the tabs, on no screen: they are still what is on top.
+    expect(overTabs({ index: 0, routes: [tabs, channel] }, "new")).toBe(true);
   });
 });

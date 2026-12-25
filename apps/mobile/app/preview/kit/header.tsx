@@ -8,7 +8,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { barLayout, isBarVariant, workRows } from "@/features/chat/bar-layout";
 import { centredRoom, pillRoom } from "@/features/chat/pill-room";
 import { MenuBar } from "@/features/chat/screen/ChatHeader";
-import { createValueStore } from "@/features/chat/screen/hooks";
 import { DmPill } from "@/features/chat/screen/pills";
 import { useTour } from "@/features/preview/tour";
 import { DmQueueButton } from "@/features/queue/QueueSheet";
@@ -45,13 +44,11 @@ interface Stage {
   queue: number;
   /** It works in this conversation (a run here). */
   here: boolean;
-  /** A long name and a long line. */
+  /** A long name. */
   long: boolean;
-  /** Reading far up the conversation: the pill closes to the face. */
-  far: boolean;
 }
 
-const REST: Stage = { tasks: 4, working: 0, you: 0, queue: 0, here: false, long: false, far: false };
+const REST: Stage = { tasks: 4, working: 0, you: 0, queue: 0, here: false, long: false };
 
 /** The walk, each step from `REST`; a picture is taken after each. */
 const WALK: [string, Partial<Stage>][] = [
@@ -59,7 +56,7 @@ const WALK: [string, Partial<Stage>][] = [
   ["rest", {}],
   // One of them runs elsewhere: the aura on the face, on both bars (today's tasks count beside it, no mark of work).
   ["working", { working: 1 }],
-  // It runs here: the pill takes its whole slot, the sky sweeps, the line says the step.
+  // It runs here: its aura, and nothing else moves (the step is the conversation's own working line).
   ["here", { working: 1, here: true }],
   // One waits on the reader: "…" carries it in amber (today: the waiting mark).
   ["you", { you: 1 }],
@@ -69,10 +66,8 @@ const WALK: [string, Partial<Stage>][] = [
   ["queue", { tasks: 0, queue: 3 }],
   // Tasks and turns waiting for the computer at once: today draws both counts side by side.
   ["tasks-queue", { queue: 3 }],
-  // How the slot cuts a long name and line.
+  // How the slot cuts a long name.
   ["long", { long: true }],
-  // The pill closed to its face while a task runs: the aura in the circle, still in the middle.
-  ["far", { far: true, working: 1 }],
 ];
 
 /**
@@ -98,10 +93,6 @@ export default function PreviewKitHeader() {
     ...WALK.map(([name, change]) => ({ name, ms: 3000, run: () => setStage({ ...REST, ...change }) })),
     { name: "done", ms: 0 },
   ]);
-  const [far] = useState(() => createValueStore(false));
-  useEffect(() => {
-    far.set(stage.far);
-  }, [far, stage.far]);
 
   // Where the agent's things stand, as the conversation's bar lays them out.
   const bar = barLayout(v, {
@@ -200,8 +191,6 @@ export default function PreviewKitHeader() {
           runs={runs}
           consults={NO_CONSULTS}
           consultData={undefined}
-          far={far}
-          quietBelow
           extraActions={extraActions}
           leadRoom={leadRoom}
           sides={sides}
@@ -213,7 +202,7 @@ export default function PreviewKitHeader() {
         />
       </View>
     ),
-    [name, roleLine, runs, far, extraActions, leadRoom, sides, aura, holdHint],
+    [name, roleLine, runs, extraActions, leadRoom, sides, aura, holdHint],
   );
 
   // Where the slot stands once the bar has laid it out: its middle less the screen's.

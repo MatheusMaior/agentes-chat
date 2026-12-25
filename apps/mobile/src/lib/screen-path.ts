@@ -4,7 +4,7 @@ const NAME = /^[a-z][a-z-]{0,30}$/;
 
 /**
  * A screen as product analytics says it (ADR 0274): its route's template from expo-router's segments, groups left out
- * (`["(app)", "(main,sheet)", "c", "[channelId]"]` → `/c/[channelId]`), never the address with its ids. A param of
+ * (`["(app)", "(main)", "chat", "[channelId]"]` → `/chat/[channelId]`), never the address with its ids. A param of
  * `NAMED` with a plain name keeps it (`/onboarding/name`): the first run's steps are its funnel.
  */
 export function screenPath(segments: readonly string[], params: Record<string, string | string[] | undefined>): string {

@@ -79,12 +79,20 @@ describe("a routine's runs", () => {
       fallback: "routines.outcome.failed",
     });
     expect(say(run({ status: "failed", code: "provider_no_credit" })).key).toBe("routines.outcome.failed");
+    // The AI program on the computer: which one and what it said; without them, its plain words.
+    const cli = { brain: "Codex", error: "cli_failed", detail: "cannot fork" };
+    expect(say(run({ status: "failed", code: "cli_failed", codeParams: cli }))).toEqual({
+      key: "agentPage.activity.errors.cli_failed",
+      values: cli,
+      fallback: "routines.code.cli_failed",
+    });
     // A run that told people says so, whatever its code (its final text became the report).
     expect(say(run({ status: "reported", code: "auto_report" })).key).toBe("routines.outcome.reported");
     expect(say(run({ status: "silent" })).key).toBe("routines.outcome.silent");
     expect(say(run({ status: "queued" })).key).toBe("routines.outcome.queued");
     expect(say(run({ status: "waiting", approvalId: "ap" })).key).toBe("routines.outcome.waitingApproval");
     expect(say(run({ status: "waiting", code: "waiting_computer" })).key).toBe("routines.outcome.waitingComputer");
+    expect(say(run({ status: "waiting", code: "waiting_ai" })).key).toBe("routines.outcome.waitingAi");
     expect(say(run({ status: "waiting" })).key).toBe("routines.outcome.waiting");
     expect(say(run({ status: "skipped", code: "previous_running" }))).toEqual({
       key: "routines.code.previous_running",
@@ -92,6 +100,7 @@ describe("a routine's runs", () => {
       fallback: "routines.outcome.skipped",
     });
     expect(say(run({ status: "superseded", code: "superseded" })).key).toBe("routines.code.superseded");
+    expect(say(run({ status: "superseded", code: "waiting_ai" })).key).toBe("routines.code.waiting_ai");
     expect(say(run({ status: "missed", code: "stale" })).key).toBe("routines.code.stale");
     expect(say(run({ status: "failed", code: "budget_exceeded" })).key).toBe("routines.code.budget_exceeded");
     expect(say(run({ status: "failed", code: "no_report" })).key).toBe("routines.code.no_report");
@@ -258,6 +267,11 @@ describe("a routine's state and its one-tap fix", () => {
       key: "routines.state.waitingAnyComputerSince",
       values: { since: "08:00" },
     });
+    // The computer is there and the agent's AI can't run on it: that, never the computer.
+    const there = { ...mac, ai: true };
+    expect(routineStateWords(state({ state: "waiting_computer", waitingFor: there }), "08:00", true).key).toBe(
+      "routines.outcome.waitingAi",
+    );
     expect(routineStateWords(state({ state: "waiting_computer" }), "", true).key).toBe(
       "routines.state.waitingAnyComputer",
     );
@@ -492,4 +506,8 @@ test("a simple cron reads as the rule the server would keep, to say it in words;
   expect(cronRule("0 10 30 12 *", "UTC")).toMatchObject({ freq: "yearly", byMonth: [12], byMonthDay: [30] });
   expect(cronRule("*/15 * * * *", "UTC")).toBeNull();
   expect(cronRule("0 9 1 * 1", "UTC")).toBeNull();
+  // February 30 never comes; the 29th does, and so does a list's one real day.
+  expect(cronRule("0 9 30 2 *", "UTC")).toBeNull();
+  expect(cronRule("0 9 29 2 *", "UTC")).toMatchObject({ freq: "yearly", byMonth: [2], byMonthDay: [29] });
+  expect(cronRule("0 9 31 4,5 *", "UTC")).toMatchObject({ freq: "yearly", byMonth: [4, 5], byMonthDay: [31] });
 });

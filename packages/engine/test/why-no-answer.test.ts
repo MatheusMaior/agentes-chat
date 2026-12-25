@@ -6,6 +6,7 @@ import {
   DEFAULT_ROUTER_POLICY,
   insertMessage,
   type MachineStatus,
+  noRunReason,
   RouterSkip,
   type RouterStrategy,
   routeMessage,
@@ -60,6 +61,28 @@ test("why_no_answer says what routing decided and each agent's way out, never th
   expect(out.content).toContain("Nothing in this workspace reads messages that mention nobody");
   expect(out.content).toContain('@ada: answers here only when mentioned. Way out: mention it, or turn on "On its own"');
   expect(out.content).not.toContain("certificado");
+
+  // An app that waits on it hears of the agent it was sent to alone, and of who may talk to that agent only as the
+  // message's author.
+  expect(await noRunReason(f.db, asked, ada.id, f.owner.id)).toBeNull();
+  await f.db.update(schema.agents).set({ archivedAt: new Date() }).where(eq(schema.agents.id, f.agent.id));
+  expect(await noRunReason(f.db, asked, ada.id, f.owner.id)).toBeNull();
+  expect(await noRunReason(f.db, asked, f.agent.id, f.owner.id)).toBe(`@${f.agent.handle} is archived.`);
+  await f.db.update(schema.agents).set({ archivedAt: null }).where(eq(schema.agents.id, f.agent.id));
+  const from = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: bia.id },
+    body: "@ada pode ver?",
+  });
+  await f.db
+    .update(schema.agents)
+    .set({ ownerUserId: f.owner.id, audienceMode: "owner" })
+    .where(eq(schema.agents.id, ada.id));
+  expect(await noRunReason(f.db, from, ada.id, bia.id)).toBe(
+    "@ada is not open to messages from the person who sent this.",
+  );
+  expect(await noRunReason(f.db, from, ada.id, f.owner.id)).toBeNull();
 
   // A routine's run (nobody behind it) gets nothing, nor a message of another workspace or none at all.
   const report = await insertMessage(f.db, {

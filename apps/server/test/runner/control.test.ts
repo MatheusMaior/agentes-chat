@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import {
@@ -814,6 +815,23 @@ test("jobs and the activity log: each request is a job while it runs and a line 
   await waitFor(() => c.events("activity").some((e) => e.kind === "activity" && e.entry.result === "refused"));
 });
 
+test.skipIf(process.platform === "win32")("agents' work goes behind the person's own programs", async () => {
+  const { home } = pairedHome({
+    exec: true,
+    access: { folders: [], tools: { claude: false, codex: false, commands: true } },
+  });
+  const c = control(home);
+  const s = await c.connect();
+  // A process the command starts, once it runs.
+  const command = "sleep 0.2; ps -o nice= -p $$; sh -c 'ps -o nice= -p $$'";
+  s.frame({ type: "request", id: "x1", op: "exec", command, timeoutSeconds: 10, stream: false, agent: AGENT });
+  await waitFor(() => s.sent.some((f) => f.id === "x1"));
+  const { data } = s.sent.find((f) => f.id === "x1") as { data: { stdout: string } };
+  expect(data.stdout.split("\n").filter(Boolean).map(Number)).toEqual([10, 10]);
+  // The runner itself, which keeps the link to the server, stays where it was.
+  expect(os.getPriority()).toBeLessThan(10);
+});
+
 test("run_code's own script stays out of the activity, and its command reads as its language and first line", async () => {
   const { home } = pairedHome();
   const c = control(home);
@@ -838,6 +856,21 @@ test("run_code's own script stays out of the activity, and its command reads as 
     ["bash: ls -la", "bash: ls -la"],
   ]);
   expect(c.events("job.started").map((e) => e.kind === "job.started" && e.job.id)).toEqual(["x1"]);
+});
+
+test("the desktop also shows Accessibility waits for its local server's host runner", async () => {
+  const { home } = pairedHome({ managedBy: "host" });
+  const fail = 'console.log(JSON.stringify({ok:false,error:{code:"PERM_DENIED",message:"denied"}}))';
+  const c = control(home, { platform: "darwin", appCommand: [process.execPath, "-e", fail, "--"] });
+  const s = await c.connect();
+  s.frame({ type: "request", id: "a1", op: "apps.run", agent: AGENT, command: "snapshot", args: ["--app", "Finder"] });
+  await waitFor(() => s.sent.some((f) => f.id === "a1"));
+  expect(s.sent.find((f) => f.id === "a1")).toMatchObject({ data: { ok: false, error: { code: "PERM_DENIED" } } });
+  const wait = { permission: "accessibility", agentId: AGENT.id, trigger: "agent-desktop snapshot" };
+  expect(await c.data({ type: "status" })).toMatchObject({ permissions: [wait] });
+  expect(s.of("permissions.changed")).toMatchObject([{ permissions: [wait] }]);
+  expect(await c.data({ type: "permission.clear", permission: "accessibility" })).toEqual({ cleared: true });
+  expect(s.of("permissions.changed").at(-1)).toMatchObject({ permissions: [], allowed: ["accessibility"] });
 });
 
 test("a command macOS refused: the reply names the permission, the app and the server hear the wait until it's allowed", async () => {

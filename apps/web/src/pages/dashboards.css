@@ -122,7 +122,7 @@ html:not([data-pointer]) .db-card:focus-visible {
 
 /* An agent's request to publish the board (ADR 0135 §11): a line in its tone above the grid. */
 /* A MediaRow: the agent's face and what it asks on one line, its two buttons at that line's end (under the words in a
-   banner under 480px), for whom and why under them. */
+   banner under 440px), for whom and why under them. */
 .db-proposal {
   padding: 12px 14px;
   border-radius: 16px;
@@ -148,145 +148,6 @@ html:not([data-pointer]) .db-card:focus-visible {
   flex-direction: column;
   gap: var(--form-gap);
   overflow: auto;
-}
-.db-f {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-.db-lbl {
-  display: block;
-  font-size: var(--text-sm);
-  font-weight: 650;
-  color: var(--ink2);
-}
-.db-hint {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--muted);
-}
-.db-grow {
-  flex: 1;
-}
-.db-opts {
-  display: flex;
-  flex-direction: column;
-  border-radius: 14px;
-  box-shadow: inset 0 0 0 1px var(--line);
-  overflow: hidden;
-}
-.db-opts > :where(:not(:first-child)) {
-  border-top: 1px solid var(--line);
-}
-/* Each a MediaRow: the audience's tile, its name and its radio on one line, who it covers under them. */
-.db-opt {
-  padding: 10px 14px;
-  cursor: pointer;
-}
-.db-opt:hover {
-  background: color-mix(in srgb, var(--tray, var(--sunken)) 45%, transparent);
-}
-.db-opt[data-state="checked"] {
-  background: color-mix(in srgb, var(--tray, var(--sunken)) 70%, transparent);
-}
-.db-opt[data-disabled] {
-  cursor: default;
-  opacity: 0.5;
-}
-.db-opt__icon {
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  background: var(--plate);
-  color: var(--ink2);
-}
-.db-opt .db-opt__title {
-  font-weight: 650;
-}
-.db-opt__hint {
-  font-size: var(--text-sm);
-  color: var(--muted);
-}
-.db-roles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 4px 14px 14px;
-  background: color-mix(in srgb, var(--tray, var(--sunken)) 70%, transparent);
-}
-.db-opts > .db-roles {
-  border-top: 0;
-}
-.db-role {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 10px 5px 6px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--ink);
-  cursor: pointer;
-}
-.db-role .ac-rolemark {
-  opacity: 0.4;
-}
-.db-role small {
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--muted);
-}
-.db-role[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 1.5px var(--ink);
-}
-.db-role[aria-pressed="true"] .ac-rolemark {
-  opacity: 1;
-}
-html:not([data-pointer]) :is(.db-role, .db-sug, .db-pick):focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-/* An `.ac-iconline`: its icon sits on the first line's capitals' middle. */
-.db-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0;
-  font-size: var(--text-sm);
-  line-height: 19px;
-  color: var(--muted);
-}
-.db-people {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-radius: 14px;
-  box-shadow: inset 0 0 0 1px var(--line);
-  max-height: 280px;
-  overflow: auto;
-}
-/* Each a MediaRow: the face, the name and its roles on one line, what they may do at its end. */
-.db-people li {
-  padding: 9px 14px;
-}
-.db-people li + li {
-  border-top: 1px solid var(--line);
-}
-.db-people li[data-on="false"] {
-  opacity: 0.5;
-}
-.db-people__can {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--ink2);
 }
 
 /*
@@ -397,10 +258,10 @@ html:not([data-pointer]) .nw-quiet:focus-visible {
   flex-direction: column;
   gap: 10px;
 }
+/* Its words still read: the notice over it says it changed since. */
 .nwc[data-stale] .nwc-content,
 .nwc-was[data-stale] {
-  opacity: 0.38;
-  filter: grayscale(0.7);
+  filter: grayscale(1);
 }
 .nwc[data-stale] .wg__bleed {
   opacity: 0.38;
@@ -563,6 +424,7 @@ html:not([data-pointer]) .nwc-ask:focus-visible {
 }
 .nwc-row > .nwc-asked {
   flex: 1 1 200px;
+  margin-inline-end: 0;
 }
 /* An icon is a box one line tall, so it stays on the ask's first line when the ask wraps. */
 .nwc-asked .ac-icon {
@@ -933,14 +795,6 @@ html:not([data-pointer]) .nw-picks > .nw-pick:focus-visible {
 @media (max-width: 640px) {
   .nw-stage {
     padding: 14px 10px;
-  }
-  .nw-dest > label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 }
 @media (prefers-reduced-motion: reduce) {

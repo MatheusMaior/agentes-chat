@@ -17,6 +17,8 @@ export class GoogleAuthError extends Error {
   constructor(
     message: string,
     readonly retryable: boolean,
+    /** Google's; 0: it gave none. */
+    readonly status = 0,
   ) {
     super(message);
     this.name = "GoogleAuthError";
@@ -109,6 +111,7 @@ export function createGoogleTokens(options: {
       throw new GoogleAuthError(
         `Google refused the ${named} (${res.status})${why}`,
         res.status === 429 || res.status >= 500,
+        res.status,
       );
     }
     const seconds = typeof payload.expires_in === "number" ? payload.expires_in : 3600;

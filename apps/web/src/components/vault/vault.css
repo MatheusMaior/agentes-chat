@@ -17,6 +17,9 @@
   gap: 12px;
   min-width: 0;
 }
+.vlt-body > .ac-tabpanel {
+  gap: 12px;
+}
 .vlt-kind {
   min-width: 150px;
 }
@@ -61,6 +64,8 @@
    subgrids, so the columns line up row after row and who and when are as wide as their widest words: the name takes
    the rest. Narrow, who and when go on one line under the name. */
 .vlt-body .vlt-list {
+  /* Where a row's words start: after the tile and its gap. */
+  --vlt-words: calc(36px + var(--space-4));
   container-type: inline-size;
   overflow: hidden;
   display: grid;
@@ -110,25 +115,20 @@ html:not([data-pointer]) .vlt-list .vlt-row:focus-visible {
    the name wraps to: centred on a name and its line it was already, and on a long name it would sink to its middle. A
    name alone centres on the tile. */
 @supports (top: 1lh) {
-  .vlt-list .vlt-row:has(.vlt-row__sub:not(:empty)) > .vlt-tile {
+  .vlt-list .vlt-row:has(> .vlt-row__text:not([data-long]) > .vlt-row__sub:not(:empty)) > .vlt-tile {
     align-self: start;
     margin-block-start: calc(0.5lh - var(--cap-top));
   }
 }
-/* Wide, a name is one line of the list's widest column (the whole in its tooltip); narrow, it wraps whole, its end is
-   what tells two items apart. */
+/* A name and an address wrap whole: their end is what tells two items apart. */
 .vlt-row__title {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: var(--text-md);
   font-weight: 650;
 }
 .vlt-row__sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: var(--text-sm);
   color: var(--muted);
 }
@@ -157,15 +157,70 @@ html:not([data-pointer]) .vlt-list .vlt-row:focus-visible {
 .vlt-row__chev {
   color: var(--faint);
 }
-/* Narrow, who may use it and when it was last used share one line under the tile and the name, at the row's width: the
-   tile never owns a column beside more lines, and the chevron's column stays as narrow as the chevron. */
+/* A long name rises to the tile's top (`.ac-captop`), so the tile starts there too. */
+@supports (top: 1lh) {
+  .vlt-list .vlt-row:has(> .vlt-row__text[data-long]) > .vlt-tile {
+    align-self: start;
+  }
+}
+/* Words too long for a name and one line beside who and when take their columns: who and when go under them, from the
+   name's edge. From 800 the columns leave room for the shorter of those words (`data-long="some"`). */
+@container (min-width: 641px) {
+  .vlt-row__text[data-long] {
+    grid-column: 2 / 5;
+  }
+  .vlt-row__text[data-long] + .vlt-row__meta {
+    grid-area: 2 / 1 / auto / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    padding-inline-start: var(--vlt-words);
+  }
+  .vlt-row__text[data-long] + .vlt-row__meta > .vlt-row__used::before {
+    content: "\00a0·\00a0";
+  }
+}
+@container (min-width: 800px) {
+  .vlt-row__text[data-long="some"] {
+    grid-column: 2;
+  }
+  .vlt-row__text[data-long="some"] + .vlt-row__meta {
+    display: contents;
+  }
+  .vlt-row__text[data-long="some"] + .vlt-row__meta > .vlt-row__used::before {
+    content: none;
+  }
+  /* Laid out as the rows around it, not risen to the tile. */
+  @supports (top: 1lh) {
+    .vlt-row__text[data-long="some"] > .vlt-row__name {
+      margin-block-start: 0;
+    }
+    .vlt-list .vlt-row:has(> .vlt-row__text[data-long="some"]) > .vlt-tile {
+      margin-block-start: calc(0.5lh - var(--cap-top));
+    }
+  }
+}
+/* Narrow, who may use it and when it was last used share one line under the tile and the name, at the row's width, and
+   so does a long line of words: the tile never owns a column beside more lines, and the chevron's column stays as
+   narrow as the chevron. */
 @container (max-width: 640px) {
   .vlt-list .vlt-row {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
-  .vlt-row__title {
-    white-space: normal;
-    overflow-wrap: anywhere;
+  .vlt-row__text[data-long] {
+    display: contents;
+  }
+  .vlt-row__text[data-long] > .vlt-row__name {
+    grid-area: 1 / 2;
+  }
+  .vlt-row__text[data-long] > .vlt-row__sub {
+    grid-area: 2 / 1 / auto / -1;
+  }
+  .vlt-row__text[data-long] > .vlt-row__sub:empty {
+    display: none;
+  }
+  .vlt-row__text[data-long]:has(> .vlt-row__sub:not(:empty)) + .vlt-row__meta {
+    margin-block-start: var(--space-1);
   }
   .vlt-row__meta {
     grid-column: 1 / -1;
@@ -185,6 +240,17 @@ html:not([data-pointer]) .vlt-list .vlt-row:focus-visible {
   .vlt-row__pick {
     grid-column: 3;
     grid-row: 1;
+  }
+}
+/* A long name there, its line under the tile: of one line it centres on the tile, one that wraps starts its capitals at
+   the tile's top. Its box is as tall as one line's centring needs, its words at its foot: a second line outgrows it. */
+@container (max-width: 640px) {
+  @supports (top: 1lh) {
+    .vlt-row__text[data-long] > .vlt-row__name {
+      align-self: start;
+      align-content: flex-end;
+      min-height: calc(18px + 1lh - var(--cap-top));
+    }
   }
 }
 /* Code in a line of words: a key's variable name. */

@@ -697,6 +697,36 @@ describe("folders and tools on the machine (protocol 10)", () => {
     expect(later.some((m) => m.meta.bodyCode === "machine_access_expired")).toBe(true);
   });
 
+  test("request_folder_access with computer: another computer of the person the run works for, never someone else's", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["Ok"] }) });
+    const paired = await pairMachine(deps(), f.owner.id, f.org.id, COMPUTER);
+    const laptop = await pairMachine(deps(), f.owner.id, f.org.id, { ...COMPUTER, name: "Laptop" });
+    const sam = await addMember(f.db, f.org.id, "member", "Sam Rivera");
+    const sams = await pairMachine(deps(), sam.id, f.org.id, { ...COMPUTER, name: "Sam's Mac" });
+    await f.db.update(schema.machines).set({ audienceMode: "everyone" }).where(eq(schema.machines.id, sams.machineId));
+    await grantScopes(f.db, f.org.id, f.agent.id, SANDBOX);
+    await setAgentComputerTarget(deps(), f.owner.id, f.org.id, f.agent.id, paired.machineId);
+    for (const m of [laptop, sams]) {
+      await fakeRunner(f.machineHub as MachineHub, (req) =>
+        req.op === "access.request" ? { ok: true, data: { requestId: req.requestId, status: "pending" } } : undefined,
+      ).hello(m.token, { access: ACCESS });
+    }
+    const ctx = await runCtx();
+    const input = { path: "/Users/ana/Projects", reason: "the site" };
+    const theirs = await invoke(ctx, "request_folder_access", { ...input, computer: "laptop" });
+    expect(theirs.content).toContain("Asked the owner of Laptop for /Users/ana/Projects");
+    const other = await invoke(ctx, "request_folder_access", { ...input, computer: "Sam's Mac" });
+    expect(other.isError).toBe(true);
+    expect(other.content).toContain("Sam's Mac isn't a computer of the person you work for");
+    // The workspace's own computer: nobody is at it to allow a folder.
+    await f.db.insert(schema.machines).values({ orgId: f.org.id, kind: "managed", name: "Acme cloud computer" });
+    const managed = await invoke(ctx, "request_folder_access", { ...input, computer: "Acme cloud computer" });
+    expect(managed.content).toContain("Nobody can allow folders on Acme cloud computer");
+    expect(await f.db.select().from(schema.machineAccessRequests)).toMatchObject([
+      { machineId: laptop.machineId, path: input.path, status: "pending" },
+    ]);
+  });
+
   test("a folder an agent waits for waits in the computer owner's inbox, and the answer ends it", async () => {
     f = await setup({ machines: true, reply: () => ({ chunks: ["Ok"] }) });
     const hub = f.machineHub as MachineHub;
@@ -913,7 +943,7 @@ describe("folders and tools on the machine (protocol 10)", () => {
     expect(notAllowedMessage("Box", "Grok is turned off", "/srv", true)).toBe("Grok is turned off. Tell the people.");
   });
 
-  test("a person's computer used as a device: folders and tools are that person's to allow, never request_folder_access", () => {
+  test("a person's computer used as a device: folders and tools are that person's to allow, asked for only when the run works for them", () => {
     const detail = "/Users/sam/Projects is outside your folder (ask for it with request_folder_access)";
     const mac = { os: "darwin", executors: {} };
     expect(notAllowedMessage("Sam's Mac", detail, "/Users/sam/Projects", false, mac)).toBe(
@@ -924,6 +954,10 @@ describe("folders and tools on the machine (protocol 10)", () => {
     );
     expect(notAllowedMessage("Sam's Mac", "Cursor is turned off on this computer", undefined, false, mac)).toBe(
       "Cursor is turned off on this computer. On Sam's Mac, only the person at it can allow folders or turn tools on: tell them.",
+    );
+    // The run works for Sam: Sam can be asked from the conversation.
+    expect(notAllowedMessage("Sam's Mac", detail, "/Users/sam/Projects", false, mac, true)).toBe(
+      '/Users/sam/Projects is outside your folder. Ask the person for it with request_folder_access (path, a short reason and computer "Sam\'s Mac"), or work inside your own folder.',
     );
   });
 

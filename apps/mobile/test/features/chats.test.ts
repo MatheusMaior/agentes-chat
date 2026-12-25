@@ -4,6 +4,7 @@ import { previewBody, serverBody } from "@agenteschat/client/lib/message-body";
 import { resources } from "@agenteschat/i18n";
 import i18next from "i18next";
 import {
+  agentStarters,
   appBadgeCount,
   buildConversations,
   closedUnread,
@@ -426,11 +427,12 @@ describe("the home's Recentes", () => {
     expect(parseCollapsed(null)).toEqual([]);
     expect(parseCollapsed("{oops")).toEqual([]);
     expect(parseCollapsed('{"a":1}')).toEqual([]);
-    // The home's own keys, in its order; the sections it no longer has (Agentes, a category) are dropped.
-    expect(parseCollapsed('["recent","x","agents","category:mkt","widgets"]')).toEqual(["widgets", "recent"]);
+    // The home's own keys, in its order; the sections it no longer has (Agentes, a category) are dropped, and the list
+    // of conversations, which no longer closes, comes back open for who had closed it.
+    expect(parseCollapsed('["pinned","recent","x","agents","category:mkt","widgets"]')).toEqual(["widgets", "pinned"]);
     expect(toggleCollapsed([], "pinned")).toEqual(["pinned"]);
-    expect(toggleCollapsed(["recent"], "widgets")).toEqual(["widgets", "recent"]);
-    expect(toggleCollapsed(["widgets", "recent"], "widgets")).toEqual(["recent"]);
+    expect(toggleCollapsed(["pinned"], "widgets")).toEqual(["widgets", "pinned"]);
+    expect(toggleCollapsed(["widgets", "pinned"], "widgets")).toEqual(["pinned"]);
   });
 
   test("collapsed groups of agents take any ids: one workspace's stay when another's change", () => {
@@ -442,11 +444,16 @@ describe("the home's Recentes", () => {
     expect(parseCollapsed('["a1",2,null]', null)).toEqual(["a1"]);
   });
 
-  test("with Favoritos' strip hidden, the favorites lead Recentes in their order by activity, then the rest", () => {
+  test("with Favoritos' strip off, the favorites lead by activity, then one never talked to, then the rest", () => {
     const recent = recentRows(rows);
     // Ana (a person), the channel and E are favorites; a key for a conversation that isn't listed changes nothing.
     const keys = favoritesFirst(recent, ["channel:c1", "agent:a-E", "person:u-Ana", "agent:a-Z"]).map((r) => r.key);
     expect(keys).toEqual(["d:p1", "d:d4", "c:c1", "d:d0", "d:d1", "d:d2", "d:d3", "d:d5", "d:d6"]);
+    // E has its conversation, so only Z, never talked to, comes as one to start; Y isn't a favorite.
+    const team = ["E", "Z", "Y"].map((n) => ({ id: `a-${n}`, name: n, handle: n, canTalk: true, canManage: true }));
+    const led = favoritesFirst(recent, ["agent:a-Z", "agent:a-E"], agentStarters(team)).map((r) => r.key);
+    expect(led.slice(0, 3)).toEqual(["d:d4", "a:a-Z", "d:d0"]);
+    expect(led).toHaveLength(recent.length + 1);
     expect(favoritesFirst(recent, []).map((r) => r.key)).toEqual(recent.map((r) => r.key));
   });
 });
@@ -766,6 +773,20 @@ describe("Conversas by my own sections (a team's Seções, ADR 0260)", () => {
     expect(homeViewOf("sectors")).toBe("sectors");
     expect(homeViewOf(null)).toBe("recent");
     expect(homeViewOf("anything")).toBe("recent");
+  });
+
+  test("the favorites lead in a part of their own, in the person's order, and leave the one they would sit in", () => {
+    const rows = [dm("atlas", "agent", "3"), dm("bruno", "person", "2"), channel("seo", "5"), channel("geral", "4")];
+    const [atlas, , seo] = rows;
+    const sections = sectorSections(rows, [{ id: "s1", name: "Marketing", channelIds: ["seo"] }], null, [
+      atlas,
+      seo,
+    ] as typeof rows);
+    expect(sections.map((s) => [s.key, s.rows.map((r) => r.key)])).toEqual([
+      ["favorites", ["dm:atlas", "ch:seo"]],
+      ["channels", ["ch:geral"]],
+      ["dms", ["dm:bruno"]],
+    ]);
   });
 
   test("closed, a section keeps its unread channels in sight and counts what is for me as one", () => {

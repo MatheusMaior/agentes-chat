@@ -6,6 +6,7 @@ export * from "./pin";
 export * from "./press";
 export * from "./proposals";
 export * from "./refresh";
+export * from "./retry";
 export * from "./service";
 export * from "./suggestions";
 export * from "./tools";

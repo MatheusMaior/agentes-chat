@@ -15,8 +15,14 @@ const { channels, channelMembers, routineRuns } = schema;
  * (`agentSearchChannels` keeps only a run's own channel, public ones and, for a routine's run, where it reports).
  * Created the first time.
  */
-export async function openRoutineRoom(tx: Executor, orgId: string, agentId: string, routineId: string) {
-  const dmKey = routineRoomKey(agentId, routineId);
+export const openRoutineRoom = (tx: Executor, orgId: string, agentId: string, routineId: string) =>
+  openHiddenRoom(tx, { orgId, agentId, dmKey: routineRoomKey(agentId, routineId), name: "routine" });
+
+/** The room of `dmKey` (`isHiddenRoomKey`), the agent its only member; opened again when it was archived. */
+export async function openHiddenRoom(
+  tx: Executor,
+  { orgId, agentId, dmKey, name }: { orgId: string; agentId: string; dmKey: string; name: "routine" | "mail" },
+) {
   const existing = async () =>
     (
       await tx
@@ -33,7 +39,7 @@ export async function openRoutineRoom(tx: Executor, orgId: string, agentId: stri
     .insert(channels)
     .values({
       orgId,
-      name: `routine-${sha256(`${orgId}|${dmKey}`).slice(0, 20)}`,
+      name: `${name}-${sha256(`${orgId}|${dmKey}`).slice(0, 20)}`,
       visibility: "private",
       kind: "dm",
       dmKey,
@@ -46,7 +52,7 @@ export async function openRoutineRoom(tx: Executor, orgId: string, agentId: stri
     return channel;
   }
   const raced = await existing(); // a concurrent firing opened it first
-  if (!raced) throw new Error("could not open the routine's room");
+  if (!raced) throw new Error(`could not open the ${name} room`);
   return raced;
 }
 

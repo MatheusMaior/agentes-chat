@@ -13,6 +13,7 @@ import {
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { clockAt, formatUsd, joinNames } from "@agenteschat/client/lib/format";
+import { serverBody } from "@agenteschat/client/lib/message-body";
 import { can } from "@agenteschat/client/lib/permissions";
 import { reviewWords } from "@agenteschat/client/lib/proposals";
 import { isRightHand, RIGHT_HAND_DEFAULT } from "@agenteschat/client/lib/right-hand";
@@ -48,7 +49,7 @@ import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { isReviewing, ProposalAction, proposalOutcome } from "@/components/ChatCards";
 import { useOrg } from "@/components/org-context";
-import { WaitMark } from "@/components/RequestCard";
+import { RequestFoot, WaitMark } from "@/components/RequestCard";
 import { RequestDockProvider } from "@/components/RequestDock";
 import { CardApproval } from "@/components/RightHandApprovalsCard";
 import { TeamWeekSchedule } from "@/components/TeamWeekSchedule";
@@ -184,10 +185,11 @@ export function TeamWeekCardView({ message, card }: { message: Message; card: Te
       role="group"
       aria-label={t(teamWeekTitleKey(card))}
     >
-      <div className="rq__head">
-        <span className="rq__top-words">{t(teamWeekTitleKey(card))}</span>
+      <div className="rq__head ac-tailrow">
+        {/* The message's own words, with its dates. */}
+        <span className="rq__top-words">{serverBody(t, message.body, message.meta ?? undefined, locale)}</span>
         {suggested.length > 0 && !dismissed && (
-          <span className="rq__state">
+          <span className="rq__state ac-tail">
             <WaitMark />
             {t("teamWeek.suggestions", { count: suggested.length })}
           </span>
@@ -246,7 +248,7 @@ export function TeamWeekCardView({ message, card }: { message: Message; card: Te
           </section>
         )
       )}
-      <div className="rq__foot ac-tailrow">
+      <RequestFoot>
         {!dismissed && marked.length > 0 && (
           <Button
             size="sm"
@@ -272,7 +274,7 @@ export function TeamWeekCardView({ message, card }: { message: Message; card: Te
         <span className="rq__end ac-tail tw__when">
           <TeamWeekWhen period={card.period ?? "week"} />
         </span>
-      </div>
+      </RequestFoot>
     </div>
   );
 }

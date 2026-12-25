@@ -13,6 +13,7 @@ const view = (over: Partial<MessageView> = {}): MessageView => ({
   meta: {},
   clientId: null,
   createdAt: "2026-11-24T10:00:00.000Z",
+  editedAt: null,
   ...over,
 });
 

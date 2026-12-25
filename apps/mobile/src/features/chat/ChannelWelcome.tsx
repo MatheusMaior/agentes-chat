@@ -1,7 +1,7 @@
 import { type Message, useChannels, useMe, useMembers, useOverview, useSidebarView } from "@agenteschat/client";
 import { namesText, whenAt } from "@agenteschat/client/lib/format";
 import { agentActivitySince, dayPart, isNewDay, welcomeClock } from "@agenteschat/client/lib/welcome";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type GestureResponderEvent, StyleSheet, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
@@ -112,6 +112,7 @@ export function ChannelWelcome({
   top = 0,
   touched,
   onRead,
+  onShown,
 }: {
   place: "bar" | "dock";
   channelId: string;
@@ -123,6 +124,8 @@ export function ChannelWelcome({
   touched: boolean;
   /** "Ler": goes to a message of this conversation, found among its rows or read from the server around it. */
   onRead?: (messageId: string) => void;
+  /** Told as it comes onto the screen and once it is gone: most channels have none, and it alone knows. */
+  onShown?: (shown: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const orgId = useOrgId();
@@ -153,6 +156,11 @@ export function ChannelWelcome({
   const [closed, setClosed] = useState(greeting.closed ?? false);
   const greets = !arriving && greeting.show && greeting.channelId === channelId && !closed && greeting.last !== null;
   const shows = Boolean(me) && (dock ? greets && messages !== undefined : arriving);
+  useLayoutEffect(() => {
+    if (!shows || !onShown) return;
+    onShown(true);
+    return () => onShown(false);
+  }, [shows, onShown]);
 
   // Under the bar it drops in from above it; on the composer it rises from the box.
   const y = useSharedValue(reduced ? 0 : dock ? 16 : -12);

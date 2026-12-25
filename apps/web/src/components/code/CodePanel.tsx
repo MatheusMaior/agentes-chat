@@ -13,6 +13,7 @@ import { statusPill } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { can } from "@agenteschat/client/lib/permissions";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   Button,
@@ -28,13 +29,14 @@ import {
   ResizeHandle,
   useMatchMedia,
 } from "@agenteschat/ui";
-import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import type { ConnectStart } from "@/components/devices/ConnectDialog";
 import { useDevices } from "@/components/devices/queries";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { lazyDialog } from "@/lib/lazy-dialog";
 import { useToast } from "@/lib/toast";
 import { CommandsPane, useCommandsLine } from "./CodeCommands";
 import { FilesPane } from "./CodeFiles";
@@ -50,6 +52,7 @@ import {
   SECTION_HEAD,
   type Section,
   type SectionKey,
+  STACKED,
   sectionPhoneId,
 } from "./layout";
 import { useCodeKey } from "./shortcuts";
@@ -65,6 +68,8 @@ import {
 import { endKeptTerminal, TerminalPane } from "./TerminalPane";
 import "./code-overview.css";
 
+const ConnectDialog = lazyDialog(() => import("@/components/devices/ConnectDialog").then((m) => m.ConnectDialog));
+
 /**
  * Under these widths the overview gives way: "+ Screen" keeps only its icon and an open section drops its line; then a
  * screen's buttons keep only theirs, so its title stays whole; then a folded section's line keeps only its state word.
@@ -72,12 +77,6 @@ import "./code-overview.css";
 const ROW_NARROW = 440;
 const ROW_COMPACT = 420;
 const ROW_TIGHT = 350;
-
-/**
- * Where the window stacks the columns (code.css): each open section takes a set share of the window and none drags,
- * which the stylesheet reads from `data-stacked` (one query for both).
- */
-const STACKED = "(max-width: 960px)";
 
 /** The panel's width, read as it changes (a drag of its gutter, the window). */
 function useWidth(el: HTMLElement | null) {
@@ -161,7 +160,6 @@ export function CodeOverview({
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
-  const navigate = useNavigate();
   const dir = useDirectory(org.id);
   const agent = dir.agentById.get(session.agentId) ?? null;
   const { sections, tabs } = layout;
@@ -174,6 +172,7 @@ export function CodeOverview({
   const narrow = width > 0 && width < ROW_NARROW;
   const compact = width > 0 && width < ROW_COMPACT;
   const tight = width > 0 && width < ROW_TIGHT;
+  // One column: each open section takes a set share of the window and none drags.
   const stacked = useMatchMedia(STACKED);
   const [stack, setStack] = useState<HTMLDivElement | null>(null);
   const heights = useHeights(stack);
@@ -289,8 +288,7 @@ export function CodeOverview({
   const removePhone = (phoneId: string) =>
     remove.mutate(phoneId, { onError: (error) => toast.show(errorText(t, error), "error") });
   // None to add: where phones are connected.
-  const connectPhone = () =>
-    void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "devices" }, search: {} });
+  const [connecting, setConnecting] = useState<ConnectStart | null>(null);
   // Its shell ends now, and the Terminal folds away until it is opened again here.
   const closeTerminal = () => {
     endKeptTerminal(drawerKeep);
@@ -534,7 +532,7 @@ export function CodeOverview({
             onOpen={() => setMenuOpen(true)}
             onClosed={() => setMenuOpen(false)}
             onAdd={addPhone}
-            onConnect={connectPhone}
+            onConnect={can(org, "pair_computers") ? () => setConnecting({ step: "choose" }) : undefined}
           />
           <MoreMenu label={t("codeSessions.overview.more")}>
             <MenuItem onSelect={layout.collapseAll}>{t("codeSessions.overview.collapseAll")}</MenuItem>
@@ -578,6 +576,11 @@ export function CodeOverview({
         {said.text}
         {said.n % 2 ? "\u00a0" : ""}
       </p>
+      {connecting && (
+        <Suspense fallback={null}>
+          <ConnectDialog start={connecting} onClose={() => setConnecting(null)} />
+        </Suspense>
+      )}
     </section>
   );
 }
@@ -607,7 +610,8 @@ function AddPhoneMenu({
   onOpen: () => void;
   onClosed: () => void;
   onAdd: (phoneId: string) => void;
-  onConnect: () => void;
+  /** Absent for who may not connect one. */
+  onConnect: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
   const label = t("codeSessions.overview.addScreenLabel");
@@ -645,9 +649,11 @@ function AddPhoneMenu({
       ) : phones.length === 0 ? (
         <>
           <MenuNote>{t("codeSessions.overview.noPhones")}</MenuNote>
-          <MenuItem icon="plus" onSelect={onConnect}>
-            {t("codeSessions.overview.connectPhone")}
-          </MenuItem>
+          {onConnect && (
+            <MenuItem icon="plus" onSelect={onConnect}>
+              {t("codeSessions.overview.connectPhone")}
+            </MenuItem>
+          )}
         </>
       ) : (
         <>

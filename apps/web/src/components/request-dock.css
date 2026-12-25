@@ -16,6 +16,8 @@
   z-index: -1;
   /* Follow the field's inset. At phone widths this leaves room for the source and all three controls. */
   margin-inline: var(--composer-side, var(--space-6));
+  /* The card's width among the messages. */
+  max-width: var(--msgcard-w);
 }
 /* Pulled up by the composer, not pushed down by the tray: a read-only notice in its place leaves the tray whole. */
 .rq-dock--on ~ [data-docked-field] {

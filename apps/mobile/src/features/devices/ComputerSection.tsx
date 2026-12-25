@@ -19,8 +19,9 @@ import { Button, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, useToast
 import { router } from "@/ui/navigation";
 import { chooseAction, Gap } from "../settings/parts";
 import { useMeId, useOrgId } from "../shared/hooks";
+import { successHaptic } from "../shared/parts";
 import { openPhone } from "./DevicesScreen";
-import { DevicePortrait, StatusLine, useAudienceText } from "./parts";
+import { DeviceDescriptionField, DevicePortrait, StatusLine, useAudienceText } from "./parts";
 import { useDeviceMutation, useDevices } from "./queries";
 
 /**
@@ -53,6 +54,9 @@ export function ComputerSection({ device: d, name }: { device: ComputerDevice; n
   );
   const share = useDeviceMutation((api, orgId, on: boolean) =>
     api.devices.updateComputer(orgId, d.id, { shareInternet: on }),
+  );
+  const describe = useDeviceMutation((api, orgId, description: string) =>
+    api.devices.updateComputer(orgId, d.id, { description }),
   );
   const shareOnly = useDeviceMutation((api, orgId, on: boolean) =>
     api.devices.updateComputer(orgId, d.id, { internetOnly: on }),
@@ -116,6 +120,14 @@ export function ComputerSection({ device: d, name }: { device: ComputerDevice; n
         <>
           <Gap />
           <GroupedList>
+            {d.mayManage || d.description ? (
+              <DeviceDescriptionField
+                key={d.description}
+                description={d.description}
+                mayManage={d.mayManage}
+                onSave={(description, done) => describe.mutate(description, { onSuccess: successHaptic, ...done })}
+              />
+            ) : null}
             <GroupedRow
               label={t("mobile.devices.audience.label")}
               value={audienceText(d.audience, d.ownerUserId)}

@@ -77,8 +77,89 @@ export function SelectAllRow({
   );
 }
 
+/** One agent of a list to pick from; `line`: the words under its name. */
+export interface PickableAgent {
+  agent: { id: string; name: string };
+  checked: boolean;
+  fixed?: boolean;
+}
+
 /**
- * The agents with a check each, "Selecionar todos" over them with how many are checked: those that use the AI first,
+ * Agents with a check each, "Select all" over them with how many are checked; many get a search, and "Select all" is
+ * then for the ones it shows (`all`: how many of those it reaches, and whether any can change).
+ */
+export function AgentCheckList<R extends PickableAgent>({
+  rows,
+  label,
+  line,
+  all,
+  onToggle,
+  onAll,
+}: {
+  rows: readonly R[];
+  /** What the list asks, for a screen reader. */
+  label?: string;
+  line?: (row: R) => string;
+  all: (shown: R[]) => { count: number; total: number; free: boolean };
+  onToggle: (agentId: string, on: boolean) => void;
+  onAll: (shown: R[], on: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const [q, setQ] = useState("");
+  const query = q.trim().toLowerCase();
+  const shown = rows.filter((r) => !query || r.agent.name.toLowerCase().includes(query));
+  const reach = all(shown);
+  return (
+    <div className="who-list" {...(label ? { role: "group", "aria-label": label } : {})}>
+      {rows.length >= WHO_SEARCH_FROM && (
+        <SearchField
+          size="sm"
+          aria-label={t("agentPage.work.brain.copy.search")}
+          placeholder={t("agentPage.work.brain.copy.search")}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+      )}
+      {shown.length === 0 ? (
+        <p className="plan-empty">{t("common.noMatch", { q })}</p>
+      ) : (
+        <div className="who-list__rows">
+          {reach.total > 1 && (
+            <SelectAllRow
+              id="who-all"
+              count={reach.count}
+              total={reach.total}
+              disabled={!reach.free}
+              onChange={(on) => onAll(shown, on)}
+            />
+          )}
+          {shown.map((r) => {
+            const id = `who-${r.agent.id}`;
+            const under = line?.(r);
+            return (
+              <label key={r.agent.id} htmlFor={id} className="scope-row" data-off={r.fixed || undefined}>
+                <Checkbox
+                  id={id}
+                  checked={r.checked}
+                  disabled={r.fixed}
+                  onCheckedChange={(on) => onToggle(r.agent.id, on === true)}
+                />
+                <AgentAvatar agentId={r.agent.id} name={r.agent.name} size="sm" />
+                <span className="scope-row__text">
+                  <span>{r.agent.name}</span>
+                  {under && <span className="small muted">{under}</span>}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Who uses an AI, to check and uncheck (`AgentCheckList`): those that use it first,
  * then those that start checked, the others that can and, dimmed with why, those that can't (`whoRows`). Under each name
  * what it thinks with now, or where it goes once unchecked. `uses`: an agent's line while it stays on it (its part of
  * the account's week).
@@ -88,7 +169,6 @@ export function WhoList({ who, uses }: { who: WhoListState; uses?: (agentId: str
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const aiOf = useAgentAi(org.id);
-  const [q, setQ] = useState("");
   if (who.loading)
     return (
       <div className="who-list" aria-busy>
@@ -97,9 +177,6 @@ export function WhoList({ who, uses }: { who: WhoListState; uses?: (agentId: str
     );
   if (who.error) return <SettingNote icon="alert">{errorText(t, who.error)}</SettingNote>;
   if (who.rows.length === 0) return <p className="plan-empty">{t("aiFlow.noAgents")}</p>;
-  const query = q.trim().toLowerCase();
-  const shown = who.rows.filter((r) => !query || r.agent.name.toLowerCase().includes(query));
-  const all = who.all(shown);
   const line = (r: WhoRow) => {
     const a = r.agent;
     const owner = a.ownerUserId ? dir.memberById.get(a.ownerUserId)?.name : undefined;
@@ -113,50 +190,7 @@ export function WhoList({ who, uses }: { who: WhoListState; uses?: (agentId: str
   };
   return (
     <Locked when={who.saving}>
-      <div className="who-list">
-        {who.rows.length >= WHO_SEARCH_FROM && (
-          <SearchField
-            size="sm"
-            aria-label={t("agentPage.work.brain.copy.search")}
-            placeholder={t("agentPage.work.brain.copy.search")}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-        )}
-        {shown.length === 0 ? (
-          <p className="plan-empty">{t("common.noMatch", { q })}</p>
-        ) : (
-          <div className="who-list__rows">
-            {all.total > 1 && (
-              <SelectAllRow
-                id="who-all"
-                count={all.count}
-                total={all.total}
-                disabled={!all.free}
-                onChange={(on) => who.setAll(shown, on)}
-              />
-            )}
-            {shown.map((r) => {
-              const id = `who-${r.agent.id}`;
-              return (
-                <label key={r.agent.id} htmlFor={id} className="scope-row" data-off={r.fixed || undefined}>
-                  <Checkbox
-                    id={id}
-                    checked={r.checked}
-                    disabled={r.fixed}
-                    onCheckedChange={(on) => who.toggle(r.agent.id, on === true)}
-                  />
-                  <AgentAvatar agentId={r.agent.id} name={r.agent.name} size="sm" />
-                  <span className="scope-row__text">
-                    <span>{r.agent.name}</span>
-                    <span className="small muted">{line(r)}</span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      <AgentCheckList rows={who.rows} line={line} all={who.all} onToggle={who.toggle} onAll={who.setAll} />
     </Locked>
   );
 }

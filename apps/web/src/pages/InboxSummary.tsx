@@ -48,7 +48,7 @@ interface SummaryProps {
 
 export function InboxSummary({ brief, today, dir, channelName, onSelect, onBack, onWaiting }: SummaryProps) {
   const { t, i18n } = useTranslation();
-  const { first, pending, updates, groups } = brief;
+  const { first, updates, groups } = brief;
   const row = (n: AppNotification) => {
     const question = briefQuestion(n, i18n.language);
     const subject = question?.title || messageSubject(t, n) || <Headline n={n} dir={dir} channelName={channelName} />;
@@ -88,7 +88,7 @@ export function InboxSummary({ brief, today, dir, channelName, onSelect, onBack,
           </span>
           {first && (
             <Button size="sm" variant="primary" wrap onClick={() => onSelect(first)}>
-              {t("notifications.brief.review", { count: pending })}
+              {t("notifications.brief.review")}
               <Icon name="arrowRight" size={16} />
             </Button>
           )}
@@ -109,7 +109,7 @@ export function InboxSummary({ brief, today, dir, channelName, onSelect, onBack,
                     ? t("notifications.brief.workspace")
                     : channel
                       ? t("notifications.source.channel", { name: channel })
-                      : t("notifications.brief.attention")}
+                      : t("notifications.wait.title")}
                 </h3>
                 {items.map(row)}
               </div>
@@ -123,7 +123,7 @@ export function InboxSummary({ brief, today, dir, channelName, onSelect, onBack,
           )}
           {updates.length > 0 && (
             <div>
-              <h3>{t("notifications.brief.changed")}</h3>
+              <h3>{t("notifications.brief.follow")}</h3>
               {updates.map(row)}
             </div>
           )}

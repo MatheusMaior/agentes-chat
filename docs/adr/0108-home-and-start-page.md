@@ -15,7 +15,7 @@ Everything such a page needs is already loaded somewhere: the inbox (approvals, 
 1. **Início, a page of its own** (`/org/{orgId}/home`, first in the sidebar). One column that answers, top to bottom, "what needs me, what are my agents doing, what got done":
    - **The greeting** ("Boa tarde, Heitor") and one line: how many things wait on you and how many agents work, or "Tudo em dia".
    - **Peça a um agente**: a composer with the agent in a picker (the agents that answer me, the one I talked to last first). Sending opens that DM (made if new) with the message already sent, the agent at work in front of me.
-   - **Esperando você**: the inbox's waiting items (approvals, agents' questions, help in a browser, requests to join), missions with a decision, review or command for me, and unread mentions. Each row says who and what, then the exact request, where and when, and has one button (Revisar, Responder, Abrir) that opens it where the inbox would.
+   - **Esperando você**: the inbox's waiting items (approvals, agents' questions, help in a browser, requests to join), missions with a decision, review or command for me (and unread mentions, until the addendum of 2026-12-24). Each row says who and what, then the exact request, where and when, and has one button (Revisar, Responder, Abrir) that opens it where the inbox would.
    - **Trabalhando agora**: each agent at work (runs in the conversations I'm in, active missions), with its line (ADR 0084) or else what it works on, where and since when. It opens the conversation.
    - **Desde a sua última visita**: what agents finished that I haven't seen (unread `mission_finished`, `routine_finished`, `agent_reply`, and a task moved to done), from the last 7 days. Unread is the inbox's own "you haven't seen it", read on any device, so no visit time is kept for it.
    - **Próximas rotinas**: the next three runs of active scheduled routines, with the agent and when ("hoje 18:00", "amanhã 09:00").
@@ -60,3 +60,7 @@ purpose, often by the very place it named.
   the index route marks the landing (`landStart` in `apps/web/src/lib/start.ts`) and `WereAt` reads it once
   (`landedByStart`). A page reached any other way says nothing, and a later mount on the same page (a workspace switched
   back to) is no opening. The phone already worked this way (`useOpenStart`, never over a notification or a link).
+
+## Addendum (2026-12-24): a mention doesn't wait on anyone
+
+"Esperando você" counted unread mentions on Início and not in the inbox's filter of the same name, so one said 5 and the other nobody. A mention is news: work goes on without its reader. Início now counts and lists only what is stopped until the person acts (requests, questions, missions, a widget to resolve), and "Ver tudo" opens the inbox on that filter. Mentions stay in the inbox, its count and the conversations.

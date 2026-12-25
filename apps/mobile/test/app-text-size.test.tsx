@@ -1,7 +1,8 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { createElement, type ReactNode } from "react";
 import { createFakeApi } from "../../web/test/fake-api";
-import { controls, seedState, settle, show } from "./render";
+import { styleOf } from "./native";
+import { controls, on, seedState, settle, show } from "./render";
 
 type Native = { [prop: string]: unknown; children?: ReactNode };
 const native = await import("react-native");
@@ -27,7 +28,7 @@ let server: unknown;
 mock.module("../src/lib/api", () => ({ createApi: () => server, refreshCookieOnRefusal: () => nothing }));
 mock.module("../src/features/home-widgets/HomeWidgetWork", () => ({ HomeWidgetWork: nothing }));
 const { AppProviders } = await import("../src/providers/AppProviders");
-const { Button, HoldButton } = await import("../src/ui");
+const { Button, HoldButton, LineIcon } = await import("../src/ui");
 const { Text } = await import("../src/ui/Text");
 const { TextScaleProvider } = await import("../src/ui/text-scale");
 
@@ -70,6 +71,22 @@ test("the whole app is drawn in the text size the person chose", async () => {
   );
   await settle(8);
   expect(texts).toEqual({ words: [21, 27, undefined] });
+});
+
+test("an icon before a conversation's words stays on their first line, whose size already carries the step", async () => {
+  const heights = async (size: "xs" | "md" | "xl", text: { fontSize: number; lineHeight: number }) => {
+    await show(
+      <TextScaleProvider size={size}>
+        <LineIcon variant="small" text={text} grown size={14}>
+          <Text>mark</Text>
+        </LineIcon>
+      </TextScaleProvider>,
+    );
+    return styleOf(on().getByText("mark").parentElement as Element).height;
+  };
+  expect(await heights("md", { fontSize: 17, lineHeight: 26 })).toBe(26);
+  expect(await heights("xl", { fontSize: 21, lineHeight: 32 })).toBe(32);
+  expect(await heights("xs", { fontSize: 13, lineHeight: 20 })).toBe(20);
 });
 
 test("a small button's touch target is a finger's 44 points, held or pressed", async () => {

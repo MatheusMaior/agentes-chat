@@ -1,8 +1,6 @@
 /**
- * Where Connectors' screens stand: routes under `/connectors`, pushed over the app's screens (from You, an agent's
- * page, a card in a conversation). From the iPhone's toolbar Connectors opens in a section sheet (`features/dock`),
- * whose stack holds the same screens: the same links from a screen inside it land inside it, expo-router ranking the
- * sheet's copy of a route first there.
+ * Where Connectors' screens stand: routes under `/connectors`, pushed over the app's screens (from You, the menu under
+ * Conversas, an agent's page, a card in a conversation).
  */
 export const CONNECTORS = "/connectors";
 

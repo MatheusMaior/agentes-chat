@@ -1,8 +1,8 @@
 {
-  "apps/desktop/src/layer/sheets/PairLinkSheet.tsx": 5,
+  "apps/desktop/src/layer/sheets/PairLinkSheet.tsx": 2,
   "apps/desktop/src/layer/sheets/PrepareSheet.tsx": 1,
   "apps/desktop/src/layer/sheets/ReadySheet.tsx": 1,
-  "apps/desktop/src/layer/sheets/sheets.css": 10,
+  "apps/desktop/src/layer/sheets/sheets.css": 6,
   "apps/desktop/src/styles.css": 8,
   "apps/web/src/components/live/canvas/Canvas.tsx": 1
 }

@@ -6,7 +6,7 @@
  * A site's password becomes a login for that site, a variable a key with its name. A file and a one-time code are
  * never kept. Saving the same login (same scope, website and username) or the same key name again replaces its value.
  */
-import { vaultRule, vaultRuleMatches } from "@agenteschat/adapters";
+import { SECRET_NAME, vaultRule, vaultRuleMatches } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, gt, schema, sql } from "@agenteschat/db";
 import { recordAudit } from "../audit";
 import { UUID } from "../authority";
@@ -60,10 +60,24 @@ function answers(item: ItemRow, asked: Asked): boolean {
   return !asked.username || !item.username || asked.username.toLowerCase() === item.username.toLowerCase();
 }
 
+/** A key's name without its generic endings (`ACME_API_KEY` and `ACME_TOKEN` are both `ACME`). */
+const keyStem = (name: string) => name.replace(/((^|_)(API|KEY|TOKEN|SECRET|ACCESS))+$/, "");
+
+/** A saved key under almost the name asked: only for the person to pick on the card, never used without them. */
+const nearlyAnswers = (item: ItemRow, asked: Asked) =>
+  !asked.site &&
+  item.kind === "key" &&
+  !item.missing &&
+  hasValue(item) &&
+  SECRET_NAME.test(item.keyName ?? "") &&
+  keyStem(asked.name) !== "" &&
+  keyStem(item.keyName ?? "") === keyStem(asked.name);
+
 /**
  * The Vault's items that answer a request: `shared`, the agent may already use them for this person; `offered`, it may
- * once this person, who manages them, shares them with it. Neither for an agent without the Vault's tools, or a run
- * the Vault doesn't count as this person's.
+ * once this person, who manages them, shares them with it, then the keys under almost that name (`access` null: the
+ * agent may use it already). Neither for an agent without the Vault's tools, or a run the Vault doesn't count as this
+ * person's.
  */
 async function savedFor(db: Database, asked: Asked) {
   const granted = await grantedScopeKeys(db, asked.orgId, asked.agentId);
@@ -74,19 +88,23 @@ async function savedFor(db: Database, asked: Asked) {
   const viewer = { userId: person.personId, roleIds: person.roleIds, manages: person.manages };
   const state = await loadVault(db, asked.orgId);
   const shared: ItemRow[] = [];
-  const offered: { item: ItemRow; access: ReturnType<typeof effectiveColumns> }[] = [];
+  const offered: { item: ItemRow; access: ReturnType<typeof effectiveColumns> | null }[] = [];
+  const near: typeof offered = [];
   for (const item of state.items) {
-    if (!answers(item, asked)) continue;
+    const exact = answers(item, asked);
+    if (!exact && !nearlyAnswers(item, asked)) continue;
     const now = effectiveColumns(item, connectionOf(state, item));
     const access = { ...now, agentIds: [...now.agentIds, asked.agentId] };
-    if (runAccess(item.ownerUserId, now, person, asked.agentId) === "use") shared.push(item);
-    else if (
+    if (runAccess(item.ownerUserId, now, person, asked.agentId) === "use") {
+      if (exact) shared.push(item);
+      else near.push({ item, access: null });
+    } else if (
       viewerManages(item.ownerUserId, viewer) &&
       runAccess(item.ownerUserId, access, person, asked.agentId) === "use"
     )
-      offered.push({ item, access });
+      (exact ? offered : near).push({ item, access });
   }
-  return { shared, offered };
+  return { shared, offered: [...offered, ...near] };
 }
 
 /**
@@ -126,6 +144,31 @@ const askedItem = (row: SecretRequestRow, item: schema.SecretRequestItem): Asked
   username: item.username,
 });
 
+/**
+ * What the card offers for each unanswered item: never a key that another of its items names or was answered with, and
+ * each saved item once, on the first it answers, since a press names only the saved item.
+ */
+async function offersOf(db: Database, row: SecretRequestRow) {
+  if (!offerable(row)) return [];
+  if (!row.items) return [{ index: null, offered: (await savedFor(db, row)).offered.slice(0, MAX_OFFERED) }];
+  const offers: { index: number; offered: Awaited<ReturnType<typeof savedFor>>["offered"] }[] = [];
+  for (const [index, asked] of row.items.entries()) {
+    if (asked.state) continue;
+    const others = row.items.filter((other) => other !== asked);
+    const offered = (await savedFor(db, askedItem(row, asked))).offered.filter(
+      ({ item }) =>
+        !offers.some((o) => o.offered.some((before) => before.item.id === item.id)) &&
+        (item.kind !== "key" || !others.some((o) => o.name === item.keyName || o.itemId === item.id)),
+    );
+    offers.push({ index, offered: offered.slice(0, MAX_OFFERED) });
+  }
+  return offers;
+}
+
+/** A key under another name than the one asked shows its own beside its title: it may be the other half of a pair. */
+const savedTitle = ({ kind, title, keyName }: ItemRow, asked: string) =>
+  kind === "key" && keyName && keyName !== asked && keyName !== title ? `${title} (${keyName})` : title;
+
 /** What the person asked already keeps in the Vault that answers the request, for them to share in one press. */
 export async function savedForSecretRequest(
   db: Database,
@@ -134,33 +177,21 @@ export async function savedForSecretRequest(
   requestId: string,
 ): Promise<SecretRequestSaved[]> {
   const row = await loadForRequester(db, userId, orgId, requestId);
-  if (secretRequestView(row).status !== "pending" || !offerable(row)) return [];
-  const shown = (item: ItemRow, index?: number) => ({
-    id: item.id,
-    title: item.title,
-    username: item.username,
-    ...(index === undefined ? {} : { index }),
-  });
-  if (!row.items) return (await savedFor(db, row)).offered.slice(0, MAX_OFFERED).map(({ item }) => shown(item));
-  const offers: SecretRequestSaved[] = [];
-  for (const [index, asked] of row.items.entries()) {
-    if (asked.state) continue;
-    const { offered } = await savedFor(db, askedItem(row, asked));
-    offers.push(...offered.slice(0, MAX_OFFERED).map(({ item }) => shown(item, index)));
-  }
-  return offers;
+  if (secretRequestView(row).status !== "pending") return [];
+  return (await offersOf(db, row)).flatMap(({ index, offered }) =>
+    offered.map(({ item }) => ({
+      id: item.id,
+      title: savedTitle(item, (index === null ? undefined : row.items?.[index]?.name) ?? row.name),
+      username: item.username,
+      ...(index === null ? {} : { index }),
+    })),
+  );
 }
 
-/** Which of a request's unanswered items `itemId` answers, and the access that shares it with the agent. */
+/** Which of a request's unanswered items `itemId` answers, and the access that shares it with the agent (null: it has it). */
 async function offeredItem(db: Database, row: SecretRequestRow, itemId: string) {
-  if (!offerable(row)) return undefined;
-  if (!row.items) {
-    const found = (await savedFor(db, row)).offered.find((o) => o.item.id === itemId);
-    return found && { ...found, index: null };
-  }
-  for (const [index, asked] of row.items.entries()) {
-    if (asked.state) continue;
-    const found = (await savedFor(db, askedItem(row, asked))).offered.find((o) => o.item.id === itemId);
+  for (const { index, offered } of await offersOf(db, row)) {
+    const found = offered.find((o) => o.item.id === itemId);
     if (found) return { ...found, index };
   }
   return undefined;
@@ -185,7 +216,7 @@ export async function shareSavedWithRequest(
   const { item, access, index } = found;
   const settled = await db.transaction(async (tx) => {
     const done = index === null ? await settleWithVaultItem(tx, row, item.id) : await markItem(tx, row, index, item.id);
-    if (!done) return null;
+    if (!done || !access) return done;
     await tx
       .update(vaultItems)
       .set({

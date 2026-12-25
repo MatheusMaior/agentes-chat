@@ -12,6 +12,7 @@ import {
   consultationConversation,
   consultationNotice,
   consultationsIn,
+  continueRun,
   createChannel,
   createChatToolSource,
   createSayNowToolSource,
@@ -29,6 +30,7 @@ import {
   openDm,
   PLAN_ANSWER_TOOL,
   postPersonMessage,
+  RUN_STALE_MS,
   recoverStaleRuns,
   setAgentComputerTarget,
   type ToolContext,
@@ -114,6 +116,16 @@ describe("ask_agent", () => {
     expect(events).toContainEqual(
       expect.objectContaining({ type: "agent.consulted", agentId: f.agent.id, consultedAgentId: infra.id }),
     );
+  });
+
+  test("an answer too long to pass on whole says it was cut", async () => {
+    f = await setup({ askAgent: true, reply: consultReply(() => answer("Step by step. ".repeat(1500))) });
+    await addInfra();
+    await post("@dev how do we deploy to staging?");
+    await drainOutbox(f.db, f.handlers);
+    const [c] = await consultations();
+    expect(c?.status).toBe("answered");
+    expect(c?.answer).toEndWith("…");
   });
 
   test("the consulted run has no tool that posts on its own; its answer goes back to the asker, which relays it", async () => {
@@ -1119,10 +1131,33 @@ describe("ask_agent", () => {
     const long = new Date(Date.now() - 10 * 60_000);
     await f.db
       .update(schema.agentRuns)
-      .set({ status: "running", startedAt: long, heartbeatAt: long })
+      .set({
+        status: "running",
+        startedAt: long,
+        heartbeatAt: long,
+        // It had begun, and a call was cut in half.
+        transcript: {
+          messages: [
+            { role: "user", content: "Is staging free?" },
+            { role: "assistant", content: [{ type: "text", text: "Checking staging." }] },
+          ],
+        },
+      })
       .where(eq(schema.agentRuns.id, target.id));
+    await addRunStep(f.db, target, "tool_call", { toolUseId: "toolu_cut", name: "check", input: {} });
 
-    expect((await recoverStaleRuns({ db: f.db })).failed).toEqual([target.id]);
+    const later = new Date(Date.now() + 2 * RUN_STALE_MS);
+    expect((await recoverStaleRuns({ db: f.db }, { now: later })).failed).toEqual([target.id]);
+    // The asker has its own way on: no Continuar on the notice, which would do the work a second time.
+    const [failed] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, target.id));
+    const [cut] = await f.db
+      .select()
+      .from(schema.messages)
+      .where(eq(schema.messages.id, failed?.replyMessageId ?? ""));
+    expect(cut?.meta.interrupted).toEqual({ reason: "deploy", text: "Checking staging." });
+    await expect(continueRun({ db: f.db }, f.owner.id, f.org.id, target.id)).rejects.toMatchObject({
+      code: "run.not_continuable",
+    });
     await drainOutbox(f.db, handlers);
     expect((await consultations())[0]?.status).toBe("failed");
     expect((await runs()).filter((r) => r.agentId === f.agent.id).every((r) => r.status === "done")).toBe(true);

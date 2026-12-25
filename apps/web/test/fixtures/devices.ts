@@ -61,6 +61,7 @@ const onlyOwner = { mode: "owner" as const, userIds: [], roleIds: [] };
 
 const computer = (d: Partial<ComputerDevice> & Pick<ComputerDevice, "id" | "name" | "os">): ComputerDevice => ({
   machineKind: "connected",
+  description: "",
   arch: "arm64",
   hostname: d.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
   cpus: 8,
@@ -84,6 +85,7 @@ const phone = (
   d: Partial<PhoneDevice> & Pick<PhoneDevice, "id" | "name" | "platform" | "hostMachineId">,
 ): PhoneDevice => ({
   phoneKind: "device",
+  description: "",
   model: d.name,
   osVersion: "16",
   ownerUserId: SAM,

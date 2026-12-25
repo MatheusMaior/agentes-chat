@@ -1,16 +1,21 @@
-import type { Message } from "@agenteschat/client";
-import { recapStateOf } from "@agenteschat/client/lib/call-card";
+import { type Message, useAiStatus } from "@agenteschat/client";
+import { recapWhy } from "@agenteschat/client/lib/call-ai";
+import { recapPeople, recapStateOf } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import { Button, FacePile, ItemRows, PixelOrbit, Text, textLineOf, useTheme, useToast } from "@/ui";
+import { useOrg } from "@/providers/org";
+import { Button, FacePile, ItemRows, PersonAvatar, PixelOrbit, Text, textLineOf, useTheme, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
+import { openConnectAi } from "../ai/NoAiCard";
 import { AskButtons } from "../chat/asks";
 import { Face } from "../shared/Face";
-import { useDirectory } from "../shared/hooks";
+import { useDirectory, useMeId } from "../shared/hooks";
 import { callMinutes, callRecapOf, mayMakeTasks } from "./logic";
+import { MeetingGoogleOffer } from "./MeetingGoogle";
 import { useMakeTasks } from "./queries";
 import type { CallRecapCard } from "./types";
 
@@ -83,12 +88,17 @@ export function RecapFaces({
   size?: number;
   max?: number;
 }) {
-  const shown = card.participants.slice(0, max);
+  const people = recapPeople(card);
+  const shown = people.slice(0, max);
   return (
-    <FacePile size={size} ground={ground} more={card.participants.length - shown.length}>
-      {shown.map((p) => (
-        <Face key={`${p.kind}:${p.id}`} who={{ type: p.kind, id: p.id }} size={size} live={false} />
-      ))}
+    <FacePile size={size} ground={ground} more={people.length - shown.length}>
+      {shown.map((p) =>
+        p.id === null ? (
+          <PersonAvatar key={`outside:${p.name}`} name={p.name} size={size} />
+        ) : (
+          <Face key={`${p.kind}:${p.id}`} who={{ type: p.kind, id: p.id }} size={size} live={false} />
+        ),
+      )}
     </FacePile>
   );
 }
@@ -117,7 +127,8 @@ export function ownerName(
  * A call's recap in its conversation (ADR 0297), posted with no sender (`isSystemLine`): there the moment the call
  * ends, writing, then its title wrapping whole, when, the call's length and who was in it, their faces under that line,
  * action items with who they are for, "Make tasks" once for everyone and the whole recap with its transcript a tap away,
- * side by side. A recap that couldn't be written opens on the transcript.
+ * side by side. A recap that couldn't be written says why, with an AI to connect while that is what it lacks, and opens
+ * on the transcript.
  */
 export function RecapCard({ message, time }: { message: Message; time?: string }) {
   const { t, i18n } = useTranslation();
@@ -125,13 +136,30 @@ export function RecapCard({ message, time }: { message: Message; time?: string }
   const toast = useToast();
   const posted = callRecapOf(message.meta);
   const make = useMakeTasks(posted?.callId ?? "");
+  const dir = useDirectory();
+  const { org } = useOrg();
+  const meId = useMeId() ?? "";
+  const status = useAiStatus(org?.id ?? "", posted?.ai?.code === "no_ai").data;
   // "Make tasks" answers with the card as it is now (its task numbers): shown at once, before the message's update.
   const card = (make.data ? callRecapOf({ callRecap: make.data }) : null) ?? posted;
   if (!card) return null;
   const state = recapStateOf(card);
+  const agent = dir.agentById.get(card.ai?.agentId ?? "");
+  const why =
+    state === "failed" ? recapWhy(t, card, agent, meId, org, aiStateOf(status, card.ai?.agentId ?? "")) : null;
   const items = card.actionItems.slice(0, ITEMS_ON_CARD);
   const rest = card.actionItems.length - items.length;
   const open = () => openRecap(card);
+  const readIt = (
+    <Button
+      variant="secondary"
+      size="card"
+      wide
+      label={state === "failed" ? t("mobile.phoneCall.recap.readTranscript") : t("mobile.phoneCall.recap.open")}
+      disabled={state === "writing"}
+      onPress={open}
+    />
+  );
   return (
     <View style={[styles.card, { backgroundColor: colors.raised, borderColor: colors.line }]}>
       <View style={styles.head}>
@@ -140,7 +168,7 @@ export function RecapCard({ message, time }: { message: Message; time?: string }
           {[
             time,
             card.outside ? t("mobile.phoneCall.recap.outside") : "",
-            t("mobile.phoneCall.recap.meta", { count: callMinutes(card.durationMs), people: card.participants.length }),
+            t("mobile.phoneCall.recap.meta", { count: callMinutes(card.durationMs), people: recapPeople(card).length }),
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -154,9 +182,9 @@ export function RecapCard({ message, time }: { message: Message; time?: string }
             {t("mobile.phoneCall.recap.writing")}
           </Text>
         </View>
-      ) : state === "failed" ? (
+      ) : why ? (
         <Text variant="subhead" tone="muted" accessibilityLiveRegion="polite">
-          {t("mobile.phoneCall.recap.failed")}
+          {why.text}
         </Text>
       ) : null}
       {items.length > 0 ? (
@@ -176,6 +204,7 @@ export function RecapCard({ message, time }: { message: Message; time?: string }
           ) : null}
         </View>
       ) : null}
+      <MeetingGoogleOffer card={card} />
       {mayMakeTasks(card) ? (
         <AskButtons
           primary={
@@ -196,15 +225,21 @@ export function RecapCard({ message, time }: { message: Message; time?: string }
             <Button variant="secondary" size="card" wide label={t("mobile.phoneCall.recap.open")} onPress={open} />
           }
         />
-      ) : (
-        <Button
-          variant="secondary"
-          size="card"
-          wide
-          label={state === "failed" ? t("mobile.phoneCall.recap.readTranscript") : t("mobile.phoneCall.recap.open")}
-          disabled={state === "writing"}
-          onPress={open}
+      ) : why?.connect && agent ? (
+        <AskButtons
+          primary={
+            <Button
+              variant="primary"
+              size="card"
+              wide
+              label={t("connectAi.title.any")}
+              onPress={() => openConnectAi({ agentId: agent.id })}
+            />
+          }
+          secondary={readIt}
         />
+      ) : (
+        readIt
       )}
     </View>
   );

@@ -10,7 +10,7 @@ import { planOf } from "@agenteschat/client/lib/plans";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { BrainIcon, Button, cx, EventPill, EventPillAction, Icon, ProviderLogo } from "@agenteschat/ui";
 
-import { type ReactElement, type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, type RefObject, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { usePlanHold } from "@/components/ai/plan-hold";
 import { useConnectAi } from "@/components/connect-ai-context";
@@ -66,9 +66,12 @@ export function ModelPickerButton(
      * stands by the agent's name.
      */
     saysNoAi?: boolean;
+    /** Opened from elsewhere (a phone header's ⋯): it draws no button and hands over how it opens. */
+    opener?: RefObject<(() => void) | null> | undefined;
   },
 ) {
-  const { agent, size = "sm", className, after, saysNoAi = false, form = "full" } = props;
+  const { opener, ...button } = props;
+  const { agent, size = "sm", className, after, saysNoAi = false, form = "full" } = button;
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const thinks = useAgentThinks(agent);
@@ -87,7 +90,9 @@ export function ModelPickerButton(
   const text = none ? t("noAi.chip") : thinks.text;
   const short = none ? null : thinks.short;
   // The right hand's DM uses the viewer's own picker instead of changing the agent for everyone.
-  if (!mayPickModel(agent, me.user.id, managesAgent(agent)))
+  const may = mayPickModel(agent, me.user.id, managesAgent(agent));
+  if (opener && !may) return null;
+  if (!may)
     return (
       <span
         className={cx("mp-label", className)}
@@ -114,9 +119,12 @@ export function ModelPickerButton(
   return (
     <ModelPickerPopover
       agent={agent}
-      trigger={(open, onOpen) => (
-        <ModelPickerTrigger {...props} open={open} onOpen={onOpen} mark={mark} text={text} short={short} />
-      )}
+      trigger={(open, onOpen) => {
+        if (opener) opener.current = onOpen;
+        return opener ? null : (
+          <ModelPickerTrigger {...button} open={open} onOpen={onOpen} mark={mark} text={text} short={short} />
+        );
+      }}
     />
   );
 }
@@ -172,7 +180,7 @@ function ModelPickerPopover({
   trigger,
 }: {
   agent: Agent;
-  trigger: (open: boolean, onOpen: () => void) => ReactElement;
+  trigger: (open: boolean, onOpen: () => void) => ReactElement | null;
 }) {
   const [open, setOpen] = useState(false);
   return (

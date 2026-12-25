@@ -6,7 +6,7 @@ import { caches } from "./cache";
 import { ValidationError } from "./errors";
 import { publishAgentsChanged } from "./events";
 import { requirePermission } from "./organizations";
-import { APPROVALS_LEVELS, type ApprovalsLevel, DEFAULT_APPROVALS_LEVEL } from "./tools/run-policy";
+import { APPROVALS_LEVELS, type ApprovalsLevel, NEW_WORKSPACE_APPROVALS_LEVEL } from "./tools/run-policy";
 
 const { agents, organizationSettings } = schema;
 
@@ -16,7 +16,7 @@ export async function workspaceApprovalsLevel(db: Executor, orgId: string): Prom
     .select({ level: organizationSettings.approvalsLevel })
     .from(organizationSettings)
     .where(eq(organizationSettings.orgId, orgId));
-  return row?.level ?? DEFAULT_APPROVALS_LEVEL;
+  return row?.level ?? NEW_WORKSPACE_APPROVALS_LEVEL;
 }
 
 /** How many of the workspace's agents hold their own level, so a workspace change leaves them alone. */

@@ -3,7 +3,7 @@ import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import type { Issue, IssueWork } from "../src/api/types";
 import { dueLabel, dueTone, toYmd } from "../src/lib/format";
-import { cardKeeps, cardState, cardStateText, cardWaits } from "../src/lib/issues";
+import { cardKeeps, cardState, cardStateText, cardWaits, stoppedAgentId } from "../src/lib/issues";
 
 const t = (() => {
   const instance = i18next.createInstance();
@@ -36,6 +36,16 @@ describe("a task's one state", () => {
     expect(words(task({ work: work("waiting_input") }))).toBe("Pergunta algo");
     expect(words(task({ work: work("running") }))).toBe("Trabalhando");
     expect(words(task({ work: work("stalled") }))).toBe("Parado há 2 dias");
+  });
+
+  test("stopped work names its agent when the task is someone else's", () => {
+    const has = (...assignees: Issue["assignees"]) => stoppedAgentId({ assignees, work: work("stalled") });
+    expect(has({ type: "person", id: "u-joao" })).toBe("agent-ada");
+    expect(has()).toBe("agent-ada");
+    expect(has({ type: "agent", id: "agent-ada" })).toBeNull();
+    expect(stoppedAgentId({ assignees: [], work: work("running") })).toBeNull();
+    const state = cardState(task({ work: work("stalled") }));
+    expect(state && cardStateText(t, state, now, "Atlas")).toBe("O Atlas parou há 2 dias");
   });
 
   test("the work wins over a turn live in its conversation: one state, never two", () => {

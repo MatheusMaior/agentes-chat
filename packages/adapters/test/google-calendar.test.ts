@@ -6,17 +6,9 @@ import {
   GOOGLE_CALENDAR_URL,
   GOOGLE_TOKEN_URL,
 } from "../src";
+import { serviceAccount } from "./service-account";
 
-const pair = await crypto.subtle.generateKey(
-  { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
-  true,
-  ["sign", "verify"],
-);
-const der = Buffer.from(await crypto.subtle.exportKey("pkcs8", pair.privateKey)).toString("base64");
-const account = {
-  clientEmail: "calendar@example-project.iam.gserviceaccount.com",
-  privateKey: `-----BEGIN PRIVATE KEY-----\n${der}\n-----END PRIVATE KEY-----`,
-};
+const account = await serviceAccount("calendar@example-project.iam.gserviceaccount.com");
 
 function google(answer: (url: URL, init: RequestInit) => Response) {
   const calls: { url: URL; init: RequestInit }[] = [];

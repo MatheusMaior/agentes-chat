@@ -9,7 +9,6 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
-  EmptyState,
   Locked,
   LogoMark,
   Menu,
@@ -22,7 +21,6 @@ import { useTranslation } from "react-i18next";
 import {
   LevelRow,
   levelText,
-  NoConnectors,
   PersonalTag,
   ResourceIcon,
   resourceName,
@@ -33,7 +31,6 @@ import { useOpenAppStore } from "@/components/app-store-context";
 import { ConnectorIcon, hasOwnMark } from "@/components/ConnectorIcon";
 import { LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
-import { lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
 import { CardHead, useAgentEdit } from "./context";
 import { useRepoWords } from "./Repos";
@@ -51,7 +48,7 @@ export function AppsCard() {
   const { t } = useTranslation();
   const toast = useToast();
   const { org } = useOrg();
-  const { agent, g, saved, can, resources, accessState, changeOf, revert } = useAgentEdit();
+  const { agent, g, viewer, saved, can, resources, accessState, changeOf, revert } = useAgentEdit();
   const items = useConnectedById();
   const quick = useQuickLevels(org.id, agent.id);
   const repos = useRepoWords();
@@ -105,7 +102,7 @@ export function AppsCard() {
         area={r.area}
         name={name}
         hint={personalOf(r) ? t("connectors.personal.worksWhenAsked") : levelText(t, r, now, g)}
-        asks={asksAt(r, now).map((x) => toolLabel(t, r, x))}
+        asks={asksAt(r, now, agent.approvalsLevel).map((x) => toolLabel(t, r, x))}
         levels={r.levels}
         value={now}
         onChange={editable ? (l) => setLevel(r, l) : undefined}
@@ -126,22 +123,14 @@ export function AppsCard() {
         id="ov-apps"
         icon="plug"
         title={t("agentPage.tabs.access")}
-        lock="levels"
-        action={editable && shown.length > 0 ? <AddApp free={free} onAdd={add} /> : undefined}
+        // A member reads who edits it once, over the cards.
+        lock={viewer === "member" ? undefined : "levels"}
+        action={editable && accessState === "ready" ? <AddApp free={free} onAdd={add} /> : undefined}
       />
       {accessState === "loading" ? (
         <LoadingLine width={200} />
-      ) : connectors.length === 0 ? (
-        <NoConnectors look={lookOf(agent) ?? true} />
       ) : shown.length === 0 ? (
-        <EmptyState
-          size="panel"
-          agent={lookOf(agent) ?? true}
-          title={t("agentPage.overview.noAppsTitle", g)}
-          actions={editable && <AddApp free={free} onAdd={add} primary />}
-        >
-          {editable ? t("agentPage.overview.noAppsText", g) : null}
-        </EmptyState>
+        <p className="muted">{t("agentPage.overview.noAppsTitle", g)}</p>
       ) : null}
       {accessState === "ready" && (shown.length > 0 || builtins.length > 0) && (
         <ul className="level-list" aria-label={t("access.kind.connectors")}>
@@ -177,15 +166,7 @@ export function AppsCard() {
  * "Adicionar app": the workspace's apps the agent doesn't use yet, each given at once at its first level, then the store
  * for one the workspace hasn't connected, for who may connect apps.
  */
-function AddApp({
-  free,
-  onAdd,
-  primary = false,
-}: {
-  free: AccessResource[];
-  onAdd: (r: AccessResource) => void;
-  primary?: boolean;
-}) {
+function AddApp({ free, onAdd }: { free: AccessResource[]; onAdd: (r: AccessResource) => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const items = useConnectedById();
@@ -198,7 +179,7 @@ function AddApp({
       label={label}
       align="end"
       trigger={
-        <Button size={primary ? "md" : "sm"} variant={primary ? "primary" : undefined} icon="plus">
+        <Button size="sm" icon="plus">
           {label}
         </Button>
       }
@@ -288,7 +269,7 @@ function BuiltinsDialog({
                   area={r.area}
                   name={name}
                   hint={levelText(t, r, now, g)}
-                  asks={asksAt(r, now).map((x) => toolLabel(t, r, x))}
+                  asks={asksAt(r, now, agent.approvalsLevel).map((x) => toolLabel(t, r, x))}
                   levels={r.levels}
                   value={now}
                   onChange={editable ? (l) => setDraft((d) => ({ ...d, [r.id]: l })) : undefined}

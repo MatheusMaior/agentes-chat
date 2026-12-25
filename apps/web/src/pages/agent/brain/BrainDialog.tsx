@@ -1,6 +1,5 @@
 import type { AgentBrain, AgentBrainInput, BrainKind, MachineAccount, MachineAccountKind } from "@agenteschat/client";
 import { useAgents, useAiChoice, useAiStatus, useApi, useSetComputerTarget, useUpdateAgent } from "@agenteschat/client";
-import { CLI_OF_BRAIN } from "@agenteschat/client/lib/activity";
 import { type BrainLink, brainLinkParts } from "@agenteschat/client/lib/agent-edit";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { accountInLine, limitOrderText } from "@agenteschat/client/lib/ai-accounts";
@@ -11,7 +10,6 @@ import { type Advanced, advancedDefaults } from "@agenteschat/client/lib/brain-a
 import { contextSize } from "@agenteschat/client/lib/context-limits";
 import { keyRefusal, saveErrorText } from "@agenteschat/client/lib/errors";
 import { heldWhole, namesText } from "@agenteschat/client/lib/format";
-import { brainTool, cliCommandWayOut, installableCli } from "@agenteschat/client/lib/machines";
 import {
   type AiChoice,
   aiStateOf,
@@ -43,17 +41,14 @@ import { NO_COMPUTER } from "@/components/AgentComputer";
 import { DEFAULT_KEY } from "@/components/AgentFields";
 import { AddAccount, OpenPage } from "@/components/ai/AddAccountFlow";
 import { type AiChoiceExtra, AiChoiceFields } from "@/components/ai/AiChoice";
-import { CliFetchLine } from "@/components/ai/CliFetchLine";
-import { CliMissing } from "@/components/ai/CliMissing";
+import { ProgramWayOut } from "@/components/ai/ProgramWayOut";
 import { PlanHold, usePlanHold } from "@/components/ai/plan-hold";
 import { UseOnAgentsDialog } from "@/components/ai/UseOnAgents";
 import { WhoThinksDialog } from "@/components/ai/WhoThinksDialog";
 import { TeamScene, useDawn } from "@/components/arrival/TeamScene";
 import { type ConnectAiRequest, useConnectAi } from "@/components/connect-ai-context";
-import { ToolOffWayOut } from "@/components/devices/ToolOneClick";
 import { useOrg } from "@/components/org-context";
 import { useWidenAsk } from "@/components/ReachLines";
-import { ToolsOffHereNote, useIsThisMac } from "@/components/ThisMac";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useAdminsLock } from "@/hooks/usePersonalView";
 import { modelLimitText } from "@/lib/plan-usage";
@@ -746,8 +741,6 @@ function BrainFlow({
   const copyOn = copyFrom !== null && hasOthers && !thinksWithNothing;
 
   // ── what the screens say ──
-  const toolOffHere =
-    useIsThisMac(org.id, view.computer?.machineId ?? "") && view.options.some((o) => o.reason === "tool_off");
   const modelLimit = modelLimitText(t, i18n.language, s.usage, s.savedCard, s.shownModel);
   // Where its plan would think, when that says something the row in use doesn't (offline, no computer has it). With
   // no computer for it, why not and what to do (its panel's words) come before the bare "no computer has it".
@@ -757,24 +750,6 @@ function BrainFlow({
       : s.homeOf(s.savedCard)
         ? s.side(s.savedCard)
         : { icon: "block" as IconName, text: s.reason(s.savedCard) ?? s.side(s.savedCard)?.text ?? "" };
-  // Its CLI off on its computer: the row in use says so, its way out goes under it (ADR 0036 §8).
-  const offBrain =
-    view.brain !== "model" && view.options.find((o) => o.kind === view.brain)?.reason === "tool_off"
-      ? view.brain
-      : null;
-  const offOn = work.machines.data?.find((x) => x.id === view.computer?.machineId) ?? null;
-  const offTool = offBrain && offOn && offOn.kind !== "managed" ? brainTool(offBrain) : null;
-  // Its CLI not on its computer, there and failing to start, or too old: installed (or updated) from here, or looked
-  // for again.
-  const missingReason = view.brain !== "model" ? view.options.find((o) => o.kind === view.brain)?.reason : undefined;
-  const missingCli =
-    view.brain !== "model" &&
-    (missingReason === "not_installed" || missingReason === "cant_start" || missingReason === "cli_outdated") &&
-    offOn &&
-    offOn.kind !== "managed" &&
-    (installableCli(view.brain) || cliCommandWayOut(t, view.brain, offOn, missingReason, offOn.name))
-      ? { kind: view.brain, reason: missingReason, machine: offOn }
-      : null;
   // No AI to think with at all (nothing signed in, no key): the first screen offers to add one.
   const empty =
     !switched &&
@@ -932,20 +907,13 @@ function BrainFlow({
         {s.kind !== "model" && !view.canUsePlans && ownerFirst && (
           <SettingNote icon="info">{t("agentPage.work.brain.accountWho", { ...g, owner: ownerFirst })}</SettingNote>
         )}
-        {missingCli ? (
-          <CliMissing
-            machine={missingCli.machine}
-            kind={missingCli.kind}
-            computer={missingCli.machine.name}
-            reason={missingCli.reason}
-          />
-        ) : (
-          savedSide?.text && <SettingNote icon={savedSide.icon}>{savedSide.text}</SettingNote>
-        )}
         {s.savedCard === "gemini" && geminiPersonal(s.currentAccount) && (
           <SettingNote icon="alert">{t("connectAi.plan.gemini.warning")}</SettingNote>
         )}
-        {offTool && offOn ? <ToolOffWayOut machine={offOn} tool={offTool} /> : toolOffHere && <ToolsOffHereNote />}
+        <ProgramWayOut
+          view={view}
+          line={savedSide?.text && <SettingNote icon={savedSide.icon}>{savedSide.text}</SettingNote>}
+        />
       </>
     );
   };
@@ -969,7 +937,6 @@ function BrainFlow({
             disabled={busy || !can("brain")}
           />
           {accountNotes()}
-          {offOn && view.brain !== "model" && <CliFetchLine machine={offOn} cli={CLI_OF_BRAIN[view.brain]} />}
           {!empty && <AiChoiceFields state={choice} parts={["model", "effort"]} disabled={busy || !can("brain")} />}
           {modelLimit && (
             <SettingNote icon="alert" live>

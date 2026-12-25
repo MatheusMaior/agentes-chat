@@ -598,38 +598,30 @@ export function FolderRow(props: FolderItemProps) {
 function Crumb({
   id,
   name,
-  current,
   onOpen,
   onDrop,
 }: {
   id: string | null;
   name: string;
-  current: boolean;
   onOpen: (id: string | null) => void;
   onDrop: (drag: DriveDrag, id: string | null) => void;
 }) {
   const drop = useDropTarget((drag) => onDrop(drag, id));
   return (
     <li className="drive-crumbs__step">
-      {current ? (
-        <span className="drive-crumbs__here" aria-current="page">
-          {name}
-        </span>
-      ) : (
-        <button
-          type="button"
-          className={cx("drive-crumbs__link", drop.over && "drive-crumbs__link--over")}
-          onClick={() => onOpen(id)}
-          {...drop.props}
-        >
-          {name}
-        </button>
-      )}
+      <button
+        type="button"
+        className={cx("drive-crumbs__link", drop.over && "drive-crumbs__link--over")}
+        onClick={() => onOpen(id)}
+        {...drop.props}
+      >
+        {name}
+      </button>
     </li>
   );
 }
 
-/** "Drive › Reports › 2026": where the person is, each step a way back and a place to drop items. */
+/** "Drive / Reports" under the title of a folder in Reports: the way back up, each step a place to drop items too. */
 export function DriveCrumbs({
   trail,
   onOpen,
@@ -643,9 +635,9 @@ export function DriveCrumbs({
   return (
     <nav aria-label={t("drive.path")}>
       <ol className="drive-crumbs">
-        <Crumb id={null} name={t("drive.title")} current={trail.length === 0} onOpen={onOpen} onDrop={onDrop} />
-        {trail.map((f, i) => (
-          <Crumb key={f.id} id={f.id} name={f.name} current={i === trail.length - 1} onOpen={onOpen} onDrop={onDrop} />
+        <Crumb id={null} name={t("drive.title")} onOpen={onOpen} onDrop={onDrop} />
+        {trail.slice(0, -1).map((f) => (
+          <Crumb key={f.id} id={f.id} name={f.name} onOpen={onOpen} onDrop={onDrop} />
         ))}
       </ol>
     </nav>

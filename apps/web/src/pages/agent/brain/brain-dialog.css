@@ -102,18 +102,6 @@
   }
 }
 
-/* The bars fill from empty as the screen comes in. */
-@media (prefers-reduced-motion: no-preference) {
-  .bd .arrival-have__meter i {
-    animation: bd-fill 640ms var(--out) both;
-  }
-}
-@keyframes bd-fill {
-  from {
-    width: 0;
-  }
-}
-
 /* ---------- a line per setting ---------- */
 /* Its name at the start, its value at the end before the way in (a settings list's row); the chevrons share one edge. */
 .bd-lines {

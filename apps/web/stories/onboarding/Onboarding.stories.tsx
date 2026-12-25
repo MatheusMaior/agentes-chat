@@ -95,7 +95,7 @@ export const BringYourAi: StoryObj = screen("/onboarding", {
 export const BringYourAiAskedToLeave: StoryObj = screen("/onboarding", {
   state: () => withoutAi(settingUp({ area: "support", step: "agents" })),
   play: async () => {
-    await click("Connect later");
+    await click("Not now");
     await expect(await page().findByRole("dialog", {}, { timeout: 5000 })).toBeVisible();
   },
 });

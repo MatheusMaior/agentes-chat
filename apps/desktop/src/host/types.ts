@@ -290,7 +290,7 @@ export interface Host {
   /**
    * "Run agentes.chat on this computer": sets it up, starts it, makes the owner, makes this computer its agents'
    * computer, turns reach on when asked, and opens the main window there, signed in. Rejects with the step that
-   * failed, or "cancelled" after `cancelLocalSetup`; each step's progress arrives at `onSetupStep`.
+   * failed, "foreign" or "otherApp" (whose data is in the folder), or "cancelled" after `cancelLocalSetup`; each step's progress arrives at `onSetupStep`.
    */
   installLocalServer(choice: LocalChoice): Promise<void>;
   /** Cancel while it is set up: what it started stops and the database it made goes, then it rejects. */
@@ -346,6 +346,11 @@ export interface Host {
    * of the app's own, empty until the first run sets it up there. The other folder isn't touched. The new folder.
    */
   newLocalFolder(): Promise<string>;
+  /**
+   * "Use this data": what another app left in the data folder is this app's from here on. The server starts on it when
+   * the app runs it here; after a setup that stopped on it, setting up again goes on with it.
+   */
+  keepLocalFolder(): Promise<void>;
   /** The server here's homes again, with new tokens for the organizations in `rotate`. */
   syncLocalHomes(rotate: string[]): Promise<void>;
   /** The system's Tailscale on this computer (cheap: the first run reads it every 2 s while it waits for it). */

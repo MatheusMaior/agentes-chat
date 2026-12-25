@@ -121,16 +121,14 @@ describe("Rotinas: editar, duplicar, apagar", () => {
     });
   });
 
-  test("When has one cancel action in the header and keeps the saved schedule on cancel", async () => {
+  test("When keeps the saved schedule on Cancelar", async () => {
     const { state } = await open();
     await menu("Resumo da semana", "Editar");
     const page = screen().getByRole("dialog", { name: "Resumo da semana" });
     await quando(page);
     const dialog = within(screen().getByRole("dialog", { name: "Quando" }));
     await pick(dialog.getByRole("combobox", { name: "Quando" }), /^Quando o webhook for chamado/);
-    const cancel = dialog.getByRole("button", { name: "Cancelar" });
-    expect(cancel.textContent).toBe("");
-    await click(cancel);
+    await click(dialog.getByRole("button", { name: "Cancelar" }));
     await settle(3);
     expect(screen().queryByRole("dialog", { name: "Quando" })).toBeNull();
     expect(page.textContent).toContain("Toda segunda às 09:00");
@@ -390,7 +388,7 @@ describe("Rotinas: the routine's page, edited where it is", () => {
     expect(within(dialog).queryByRole("textbox", { name: "O que fazer" })).toBeNull();
     expect(within(dialog).queryByRole("combobox", { name: "Quem faz" })).toBeNull();
     expect(within(dialog).getByRole("button", { name: "Rodar agora" })).toBeTruthy();
-    expect(within(dialog).getByRole("switch", { name: "No ar" })).toBeTruthy();
+    expect(within(dialog).getByRole("switch", { name: "Ativa" })).toBeTruthy();
   });
 
   test("renaming in place: Enter saves it and Salvo shows in the bar", async () => {
@@ -542,14 +540,14 @@ describe("Rotinas: the routine's page, edited where it is", () => {
     expect(within(dialog).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
   });
 
-  test("No ar in the bar pauses the routine and says what that means", async () => {
+  test("Ativa in the bar pauses the routine and says what that means", async () => {
     const { state } = await open();
     const dialog = await page();
     expect(dialog.textContent).toContain("Roda sozinha quando chega a hora");
-    await click(within(dialog).getByRole("switch", { name: "No ar" }));
+    await click(within(dialog).getByRole("switch", { name: "Ativa" }));
     await settle(5);
     expect(state.calls.some((c) => c.method === "routines.setActive" && c.args[1] === false)).toBe(true);
-    expect(within(dialog).getByRole("switch", { name: "No ar" }).getAttribute("aria-checked")).toBe("false");
+    expect(within(dialog).getByRole("switch", { name: "Ativa" }).getAttribute("aria-checked")).toBe("false");
     expect(dialog.textContent).toContain("Não roda até você ligar");
     expect(screen().getByText(/Rotina pausada\./)).toBeTruthy();
   });

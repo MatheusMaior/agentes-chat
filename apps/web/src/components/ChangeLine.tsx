@@ -178,7 +178,7 @@ function ChangeBubble({ rows }: { rows: Proposal[] }) {
     </div>
   );
   // The agent asking a person, as every request: its one button the kit's own, the bubble's one strong button, and
-  // Dismiss beside it, so a change nobody wants never stays waiting on them.
+  // "Not now" beside it, so a change nobody wants never stays waiting on them.
   const make = asking && (
     <>
       <Button

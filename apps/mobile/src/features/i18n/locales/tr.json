@@ -105,9 +105,12 @@
     "search": "Ara",
     "withCount": "{{label}}, {{count}}"
   },
-  "dock": {
-    "goTo": "Git",
-    "goToWaiting": "{{label}}, {{waiting}}"
+  "menu": {
+    "title": "Menü",
+    "close": "Menüyü kapat",
+    "more": "Daha fazla",
+    "allWorkspaces": "Tümünü gör",
+    "unreadElsewhere": "Diğer çalışma alanlarında okunmamış mesaj var"
   },
   "home": {
     "greeting": {
@@ -197,6 +200,7 @@
       "kept": "Uygulamada zaten olanlar gösteriliyor."
     },
     "favorites": "Favoriler",
+    "firstWidget": "İlk widget'ınızı ekleyin",
     "recent": "Son sohbetler",
     "view": {
       "title": "Sohbetleri göster",
@@ -207,6 +211,7 @@
     },
     "seeAll": "Tüm sohbetleri gör",
     "splitEmpty": "Sohbetlerin burada açılır.",
+    "draft": "Taslak:",
     "wait": {
       "verb": {
         "approval": "onayınızı bekliyor",
@@ -250,7 +255,20 @@
     "waitIn": "yer: {{where}}",
     "swipe": {
       "mute": "Sessize al",
-      "unmute": "Sesi aç"
+      "unmute": "Sesi aç",
+      "favorite": "Favori",
+      "read": "Okundu",
+      "unread": "Okunmadı",
+      "restore": "Geri al"
+    },
+    "mutedMark": "sessize alındı",
+    "filter": {
+      "label": "Gösterilecek sohbetler",
+      "all": "Tümü",
+      "unread": "Okunmamış",
+      "waiting": "Bekleyen",
+      "noUnread": "Hepsini okudunuz",
+      "noWaiting": "Sizi bekleyen bir şey yok"
     },
     "first": {
       "title": "İlk ajanınızla başlayın",
@@ -364,9 +382,6 @@
     "headerAgent": "{{who}}. Profili aç",
     "headerChannel": "{{who}}. Seçenekler",
     "headerMembers": "{{who}}. Kimlerin burada olduğunu gör",
-    "inPortrait": "Grup resmindekiler",
-    "otherParticipants": "Diğer katılımcılar ({{count}})",
-    "seeParticipants": "Tüm katılımcıları gör ({{count}})",
     "switchHint": "Sohbet değiştirmek için basılı tutun",
     "switchTitle": "Sohbet değiştir",
     "switchSearch": "Sohbetlerde ara",
@@ -1001,7 +1016,8 @@
       "computer_back_one": "Bir bilgisayar geri geldi",
       "computer_back_other": "Bir bilgisayar geri geldi",
       "app_created_one": "Bir yapay zeka uygulaması sizin için bir şeyler oluşturdu",
-      "app_created_other": "Bir yapay zeka uygulaması sizin için bir şeyler oluşturdu"
+      "app_created_other": "Bir yapay zeka uygulaması sizin için bir şeyler oluşturdu",
+      "unknown": "Bu bildirimi görmek için uygulamayı güncelle"
     },
     "markRead": "Okundu olarak işaretle",
     "markUnread": "Okunmadı olarak işaretle",
@@ -1062,6 +1078,7 @@
     "placeholder": "Ayarlarda ara",
     "workspace": "Workspace ayarları",
     "words": {
+      "email": "adres, alan adı, gelen kutusu, posta, mail",
       "status": "uzakta, meşgul, durum, çevrimiçi",
       "account": "ad, fotoğraf, e-posta, saat dilimi, şifre, kullanıcı adı",
       "deleteAccount": "sil, kaldır, hesabı kapat",
@@ -1105,6 +1122,7 @@
     "top": "En üstte",
     "field": "{{name}} alanı",
     "fieldHint": "Başlığın altından {{name}} ile konuşmak için",
+    "favoritesHint": "Listenin başında değil, bir yüz şeridinde",
     "parts": "Görünenler",
     "reset": "Varsayılana dön",
     "move": "{{name}} öğesini taşı",
@@ -1328,6 +1346,7 @@
       "todo": "Yapılacak",
       "doneToday": "Bugün tamamlananlar"
     },
+    "unreadElsewhere": "Okunmamış, aşağıda görünmeyenler",
     "filters": "Görevleri filtrele",
     "section": {
       "todo": "Yapılacak",
@@ -1596,6 +1615,16 @@
       "approval": "sizi bekliyor",
       "question": "yanıtınızı bekliyor",
       "mission": "incelemenizi bekliyor"
+    },
+    "waitLead": {
+      "approval": "Onayınızı bekliyor:",
+      "question": "Soruyor:",
+      "mission": "İncelemenizi bekliyor:"
+    },
+    "waitLeadBy": {
+      "approval": "{{name}} onayınızı bekliyor:",
+      "question": "{{name}} soruyor:",
+      "mission": "{{name}} incelemenizi bekliyor:"
     },
     "doingLabel": "çalışıyor: {{what}}",
     "first": {
@@ -2150,7 +2179,6 @@
     "search": "Arayın veya bir adres yapıştırın",
     "connected": "Bağlı",
     "seeAll": "Tümünü gör",
-    "soon": "Yakında",
     "adminsOnly": "Uygulamaları yalnızca {{org}} yöneticileri bağlayabilir. Birinden isteyin.",
     "adminsOnlyPersonal": "Uygulamaları yalnızca bu çalışma alanını yöneten kişi bağlayabilir. Ondan isteyin.",
     "asks": "{{text}} · onayınızı ister",

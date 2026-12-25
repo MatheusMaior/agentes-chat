@@ -1,0 +1,55 @@
+/* The agent's Email tab. A row's plate reaches out by its padding, so its face stays on the edge of what is above it. */
+.agp-mail {
+  margin-inline: calc(-1 * var(--space-3));
+  container-type: inline-size;
+}
+.agp-mail__address,
+.agp-mail__subject,
+.agp-mail__people,
+.agp-mail__line {
+  overflow-wrap: anywhere;
+}
+.agp-mail__when {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.agp-mail__subject {
+  color: var(--ink);
+}
+/* The start of the last email, two lines of it: the rest is one press away. */
+.agp-mail__line {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--muted);
+}
+.agp-mail__ours {
+  margin-inline-end: var(--space-1);
+  vertical-align: -2px;
+}
+.agp-mail__back {
+  align-self: flex-start;
+}
+.agp-mail__thread {
+  gap: var(--space-6);
+  container-type: inline-size;
+}
+.agp-mail__people,
+.agp-mail__fact {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.agp-mail__text {
+  margin: 0;
+  font-size: var(--text-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.agp-mail__files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

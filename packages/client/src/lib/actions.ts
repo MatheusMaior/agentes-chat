@@ -202,7 +202,19 @@ export function actionTextValues(
 
 /** A catalog action's sentence with its variant when it has one (`archive_channel_back`, `set_action_check_on`). */
 export const workspaceActionContext = (action: string, words: Record<string, string>) =>
-  words.variant ? `${action}_${words.variant}` : action;
+  // Whom the saved list lets write, when the change names nobody.
+  action === "set_agent_email" && words.variant === "list" && !words.list
+    ? "set_agent_email_listed"
+    : words.variant
+      ? `${action}_${words.variant}`
+      : action;
+
+/** The mark of a workspace change that threw something away or brought it back, whatever it was; null for any other. */
+export function removalIcon(a: Pick<AgentAction, "kind" | "params">): "trash" | "undo" | null {
+  if (a.kind !== "workspace.changed") return null;
+  const done = `${workspaceActionContext(str(a.params.action), { variant: str(a.params.variant) })}_`;
+  return done.includes("delete_") ? "trash" : done.includes("restore_") ? "undo" : null;
+}
 
 /**
  * A catalog action's words in the reader's language: what the server can't say (a bare availability, a kind of

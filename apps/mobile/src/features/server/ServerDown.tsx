@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import { Modal, StyleSheet, View } from "react-native";
 import { signOut } from "@/features/account";
 import { useNow } from "@/features/shared/hooks";
-import { SERVER_GIVE_UP_MS, SERVER_STUCK_MS, serverDownOf } from "@/lib/org-choice";
+import { SERVER_GIVE_UP_MS, SERVER_STUCK_MS, serverDownOf, stillDown } from "@/lib/org-choice";
 import { accountLabel, followServerMove, serverUrl, setServer, useServerToReturn } from "@/lib/server";
 import { useOrgGate } from "@/providers/org";
 import { Fuse } from "@/sky/Fuse";
@@ -39,8 +39,9 @@ export interface ServerDown {
  * Whether the server the app is signed in to can't be opened (`serverDownOf`): the account failed to load with
  * nothing cached, or it is still loading after `SERVER_STUCK_MS` and the server doesn't answer. Without this a
  * failed load read as "no organization" and opened the first run. Past `SERVER_GIVE_UP_MS` it counts as failed
- * whatever the server says, and from `SERVER_STUCK_MS` on the account is asked for again, which replaces a request
- * that hung: nobody waits on a screen with no way out. `active`: signed in, the session read.
+ * whatever the server says, and from `SERVER_STUCK_MS` on the account is asked for again, in place of a request that
+ * hung or waits for its next try (`askNow`): nobody waits on a screen with no way out. What it says stays through every
+ * new try, until the app can open. `active`: signed in, the session read.
  */
 export function useServerDown(active: boolean): ServerDown | null {
   const org = useOrgGate();
@@ -49,6 +50,7 @@ export function useServerDown(active: boolean): ServerDown | null {
   const [check, setCheck] = useState<ServerCheck | null>(null);
   const [checking, setChecking] = useState(false);
   const [nextRetryAt, setNextRetryAt] = useState(0);
+  const [said, setSaid] = useState<Pick<ServerDown, "problem" | "server"> | null>(null);
 
   const waiting = active && org.loading;
   useEffect(() => {
@@ -78,7 +80,11 @@ export function useServerDown(active: boolean): ServerDown | null {
     };
   }, [asking]);
 
-  const problem = active ? serverDownOf(org.unreachable || gaveUp, stuck, check) : null;
+  const problem = serverDownOf(org.unreachable || gaveUp, stuck, check);
+  const failed = problem ? { problem, server: check?.server ?? serverUrl() } : null;
+  const down = active && (org.loading || org.unreachable) ? stillDown(said, failed, check !== null) : null;
+  if (down?.problem !== said?.problem || down?.server !== said?.server) setSaid(down);
+
   const orgRetry = org.retry;
   const retry = useCallback(() => {
     setChecking(true);
@@ -91,18 +97,23 @@ export function useServerDown(active: boolean): ServerDown | null {
   }, [orgRetry]);
 
   // Every try, by hand or on its own, starts the wait for the next one over.
+  const waits = down !== null || stuck;
   useEffect(() => {
-    if (!problem && !stuck) return;
+    if (!waits) return;
     setNextRetryAt(Date.now() + RETRY_EVERY_MS);
-    const timer = setInterval(() => {
+    return () => setNextRetryAt(0);
+  }, [waits]);
+  useEffect(() => {
+    // A last try by hand can come as the server answers, its button on the way out: nothing waits any more.
+    if (!waits || !nextRetryAt) return;
+    const timer = setTimeout(() => {
       setNextRetryAt(Date.now() + RETRY_EVERY_MS);
       void orgRetry();
-    }, RETRY_EVERY_MS);
-    return () => clearInterval(timer);
-  }, [problem, stuck, orgRetry]);
+    }, nextRetryAt - Date.now());
+    return () => clearTimeout(timer);
+  }, [waits, nextRetryAt, orgRetry]);
 
-  if (!problem) return null;
-  return { problem, server: check?.server ?? serverUrl(), checking, nextRetryAt, retry };
+  return down && { ...down, checking, nextRetryAt, retry };
 }
 
 /**
@@ -157,10 +168,13 @@ export function ServerDownPanel({ down }: { down: ServerDown }) {
         <AuthLink label={t("mobile.org.signOut")} onPress={() => void signOut()} />
       </View>
       {/* Over the splash, which covers the navigator: the address screen comes up whole, as a window of its own that
-          Cancel (or the system's back on Android) closes. */}
+          Cancel (or the system's back on Android) closes. The app stays in its window under it (`overFullScreen`): it
+          can open there, once the server answers, and an iPhone takes a screen out of its window for the other kind,
+          where the bar over Conversas has no height yet and the list stood under it from then on. */}
       <Modal
         visible={switching}
         animationType="slide"
+        presentationStyle="overFullScreen"
         supportedOrientations={["portrait", "landscape"]}
         onRequestClose={() => setSwitching(false)}
       >

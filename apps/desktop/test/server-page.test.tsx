@@ -123,4 +123,13 @@ describe("Settings › Server on this Mac", () => {
       expect(document.querySelector('[role="tab"]')).toBeNull();
       expect(made()).toBe(0);
     }));
+
+  test("another app's data in its folder: the same choice the cover gives, and nothing that opens that folder", () =>
+    serverPage({ phase: "foreign", keepable: true }, async () => {
+      await until(() => buttonNamed("Start with a new database"));
+      expect(buttonNamed("Start")).toBeUndefined();
+      expect(buttonNamed("Back up now")).toBeUndefined();
+      await press("Use this data");
+      await until(() => text(".dk-sx__top h2") === "Running, only on this Mac");
+    }));
 });

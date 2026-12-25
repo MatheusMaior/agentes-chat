@@ -231,3 +231,14 @@ Code: phone `features/chats/logic.ts` (`sectorSections`, its `sectors` from `lis
 Code: `apps/web/src/calls/VoicePanel.tsx`, kit `VoicePanel.tsx` (`VoiceToggle`, `VoiceConnection`), `CallProvider.tsx`
 (`toggleDeafen`, `setDevice`, `rtt`), `media-room.ts` and `media-sfu.ts` (`setDevice`, `rtt`), phone `session.ts`
 (`setDeafened`).
+
+## Addendum (2026-12-22): the phone's strip shows the favorites a person chose
+
+§8's strip opened with day one's favorites, the agents the person made. Each of them is a row right under it, so on
+most phones the strip said the list twice. The strip now shows only once the person starred something
+(`usePins().chosen`), and the star beside a row's name follows the same rule. The favorites themselves don't change:
+starring from a row still starts from day one's list, and the web's sidebar shows it as before.
+
+The strip itself starts off (ADR 0035, addendum of the same day): the chosen favorites lead Conversas, each with its pin,
+and in Seções and Setores they are a part of their own over the others and leave the one they would sit in, as on the
+web (§3). Você › Personalizar Conversas puts them on their strip of faces instead.

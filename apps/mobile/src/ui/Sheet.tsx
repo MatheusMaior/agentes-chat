@@ -16,6 +16,7 @@ import { SheetLists } from "./Grouped";
 import { hintBack } from "./hints";
 import { sheetColors } from "./palette";
 import { SHEET_GAP, SHEET_X } from "./rhythm";
+import { closeWaitingRows } from "./swipe-open";
 import { ThemeColorsOverride, useTheme } from "./theme";
 
 /** A sheet's own height: its content's, up to the screen's. */
@@ -234,6 +235,8 @@ export function useSheetProps({
   useEffect(() => {
     // A sheet that presents as it mounts starts shown: `open` turning false still takes it away.
     if (open) {
+      // A row waiting open on its swipe under the sheet closes, or the first tap in here would be taken for it.
+      closeWaitingRows();
       if (shown.current) return;
       shown.current = true;
       // The screen's own field (the composer) lets go of the keyboard first. Kept, iOS gave the keyboard back when

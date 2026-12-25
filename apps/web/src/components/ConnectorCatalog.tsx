@@ -1,4 +1,13 @@
-import type { CodingProvider, ConnectorCategory, ConnectorDef, PluginId, PluginRecipe } from "@agenteschat/client";
+import {
+  type ApprovalsLevel,
+  type CodingProvider,
+  type ConnectorCategory,
+  type ConnectorDef,
+  type PluginId,
+  type PluginRecipe,
+  useWorkspaceApprovalsLevel,
+} from "@agenteschat/client";
+import { askingCapability, sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
 import { type BrandLook, brandLook } from "@agenteschat/client/lib/brand-look";
 import { codingStoreApps, codingStoreDetails, codingStoreSearch } from "@agenteschat/client/lib/coding-store";
 import { composioOffText, hiddenWithoutComposio } from "@agenteschat/client/lib/composio";
@@ -128,7 +137,8 @@ export interface CatalogEntry {
   look: BrandLook;
   /** How it connects; a plugin says it in its own words (`plugins.<id>.how`). */
   how: string | null;
-  who: string;
+  /** Who gets it once connected; null for one connected already, whose own page says who uses it. */
+  who: string | null;
   /** What agents could do there; `asks` = it always asks a person first. */
   can: { text: string; asks: boolean }[];
   /**
@@ -160,19 +170,25 @@ const safeId = (id: string) => id.replace(/[^a-zA-Z0-9]/g, "_");
 
 /**
  * The capability lines of a service: our plain-language lines (`connectors.can.<id>`: "1", "2", "3",
- * and "ask" for what always asks approval), or else its scopes.
+ * and "ask" for what asks approval), or else its scopes; what asks, at the workspace's level.
  */
-function capabilities(t: TFunction, exists: (key: string) => boolean, id: string, def?: ConnectorDef) {
+function capabilities(
+  t: TFunction,
+  exists: (key: string) => boolean,
+  level: ApprovalsLevel | undefined,
+  id: string,
+  def?: ConnectorDef,
+) {
   const tt = t as unknown as (key: string) => string;
   const base = `connectors.can.${safeId(id)}`;
   if (exists(`${base}.1`)) {
     const lines = (["1", "2", "3"] as const)
       .filter((n) => exists(`${base}.${n}`))
       .map((n) => ({ text: tt(`${base}.${n}`), asks: false }));
-    if (exists(`${base}.ask`)) lines.push({ text: tt(`${base}.ask`), asks: true });
+    if (exists(`${base}.ask`)) lines.push(askingCapability(t, tt(`${base}.ask`), level));
     return lines;
   }
-  return (def?.scopes ?? []).map((s) => ({ text: scopeText(t, s).label, asks: s.sensitive }));
+  return (def?.scopes ?? []).map((s) => ({ text: scopeText(t, s).label, asks: s.sensitive && sensitiveAsks(level) }));
 }
 
 /**
@@ -216,6 +232,7 @@ const ROW = 4;
 export function useCatalogEntries({
   connectors,
   connected,
+  replaces,
   onPick,
   onAdvanced,
   hasChoices,
@@ -227,6 +244,8 @@ export function useCatalogEntries({
   connectors: ConnectorDef[];
   /** Catalog ids already connected. */
   connected: Set<string>;
+  /** What connecting a catalog connector again replaces, in words; null where it adds an account. */
+  replaces?: (id: string) => string | null;
   /** Starts a service's connect flow; none where the list only shows the store's services (Settings' band). */
   onPick?: (def: ConnectorDef) => void;
   /** Its connect form instead, where `hasChoices` says there is something to choose. */
@@ -245,6 +264,7 @@ export function useCatalogEntries({
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
+  const level = useWorkspaceApprovalsLevel(org.id);
   const exists = (key: string) => i18n.exists(key);
   const categoryName = (c: StoreCategory) => t(`connectors.category.${c}`);
   // The search's words of a service the catalog doesn't list (a mailbox, the database, a plugin).
@@ -315,7 +335,7 @@ export function useCatalogEntries({
         brandColor: c === "gmail" ? "#EA4335" : c === "icloud" ? "#3693F3" : null,
         look: brandLook(MAIL_BRANDS[c]?.iconUrl, MAIL_BRANDS[c]?.brandColor),
         how: t(`connectors.howShort.${mailAuthKind(c)}`),
-        can: capabilities(t, exists, `mail-${c}`),
+        can: capabilities(t, exists, level, `mail-${c}`),
         after: null,
         who: t("connectors.store.whoChoose"),
         again: "add",
@@ -325,7 +345,7 @@ export function useCatalogEntries({
           mailChoiceName(t, c),
           t(`mail.choice.${c}.text`),
           "email",
-          capabilities(t, exists, `mail-${c}`),
+          capabilities(t, exists, level, `mail-${c}`),
         ),
       }),
     ),
@@ -344,7 +364,7 @@ export function useCatalogEntries({
             brandColor: null,
             look: brandLook(POSTGRES_MARK, null),
             how: t("connectors.howShort.addressPassword"),
-            can: capabilities(t, exists, "database"),
+            can: capabilities(t, exists, level, "database"),
             after: null,
             who: t("connectors.store.whoChoose"),
             again: "add",
@@ -354,7 +374,7 @@ export function useCatalogEntries({
               t("database.name"),
               t("database.cardText"),
               "dev",
-              capabilities(t, exists, "database"),
+              capabilities(t, exists, level, "database"),
             ),
           } satisfies CatalogEntry,
         ]
@@ -376,7 +396,7 @@ export function useCatalogEntries({
           brandColor: d.brandColor,
           look: brandLook(d.iconUrl, d.brandColor),
           how: t(`connectors.howShort.${authKind(d)}`),
-          can: capabilities(t, exists, d.id, d),
+          can: capabilities(t, exists, level, d.id, d),
           // As the server does: a first connection is every agent's (the strip says so); then an MCP server takes
           // another account (no agent yet) and a catalog connector a new sign-in (who uses it stays).
           after:
@@ -384,8 +404,10 @@ export function useCatalogEntries({
               ? t("connectors.needsApp", { name: connectorName(t, d) })
               : !connected.has(d.id)
                 ? null
-                : t(d.kind === "remote_mcp" ? "connectors.detail.accountsText" : "connectors.detail.replaceText"),
-          who: t(!connected.has(d.id) && !d.needsApp ? "connectors.store.whoAll" : "connectors.store.whoChoose"),
+                : d.kind === "remote_mcp"
+                  ? t("connectors.detail.accountsText")
+                  : (replaces?.(d.id) ?? null),
+          who: connected.has(d.id) ? null : t(d.needsApp ? "connectors.store.whoChoose" : "connectors.store.whoAll"),
           again: d.kind === "remote_mcp" ? "add" : "reconnect",
           pick: () => onPick?.(d),
           secondary:
@@ -411,7 +433,7 @@ export function useCatalogEntries({
         brandColor: recipe.brandColor,
         look: brandLook(pluginMark(recipe).iconUrl, recipe.brandColor),
         how: null,
-        can: pluginCapabilities(t, exists, recipe.id),
+        can: pluginCapabilities(t, exists, recipe.id, level),
         after: null,
         who: t("connectors.store.whoChoose"),
         again: "add",
@@ -556,35 +578,6 @@ export function StoreFeatured({
   );
 }
 
-/**
- * Settings › Connectors' way to the store: a few services' marks (the suggestions first), how many this server
- * connects and "Browse connectors", on one line between hairlines. The marks say which: no line of their names.
- */
-export function StoreBand({ entries, onOpen }: { entries: CatalogEntry[]; onOpen: () => void }) {
-  const { t } = useTranslation();
-  const ready = entries.filter((e) => e.available && !e.connected);
-  if (ready.length === 0) return null;
-  const shown = [
-    ...SUGGESTED.map((k) => ready.find((e) => e.key === k)).filter((e): e is CatalogEntry => !!e),
-    ...ready.filter((e) => !SUGGESTED.includes(e.key)),
-  ].slice(0, 5);
-  return (
-    <div className="store-band">
-      <span className="store-band__marks" aria-hidden="true">
-        {shown.map((e) => (
-          <span key={e.key}>{e.icon("md")}</span>
-        ))}
-      </span>
-      <span className="store-band__text">
-        <b>{t("connectors.store.bandTitle", { count: ready.length })}</b>
-      </span>
-      <Button variant="primary" size="sm" onClick={onOpen}>
-        {t("connectors.store.browse")}
-      </Button>
-    </div>
-  );
-}
-
 /** A connection's line while the list loads: the mark, its name and what's under it, who uses it. */
 function SkeletonLine({ seed }: { seed: number }) {
   return (
@@ -599,27 +592,11 @@ function SkeletonLine({ seed }: { seed: number }) {
   );
 }
 
-/** Settings › Connectors loading: the band's line (who may add), the list's heading and three lines, sized as they come. */
-export function ConnectedSkeleton({ band }: { band: boolean }) {
+/** Settings › Connectors loading: the list's heading and three lines, sized as they come. */
+export function ConnectedSkeleton() {
   const { t } = useTranslation();
   return (
     <SkeletonGroup label={t("common.loadingList")} className="store-skeleton">
-      {band && (
-        <div className="store-band">
-          <span className="store-band__marks">
-            {[0, 1, 2, 3, 4].map((i) => (
-              <span key={i}>
-                <Skeleton shape="block" width={34} height={34} className="store-skeleton__mark" />
-              </span>
-            ))}
-          </span>
-          <span className="store-band__text">
-            <Skeleton width={180} height={14} />
-            <Skeleton width={260} height={10} />
-          </span>
-          <Skeleton shape="block" width={116} height={32} />
-        </div>
-      )}
       <Skeleton width={120} height={20} />
       <ul className="store-list">
         {[0, 1, 2].map((i) => (
@@ -694,7 +671,7 @@ export function StoreRows({ entries, onOpen }: { entries: CatalogEntry[]; onOpen
             !e.available && (
               <span className="store-state" data-s="soon">
                 <Icon name="lock" size={14} />
-                {t("connectors.soon")}
+                {t("common.soon")}
               </span>
             )
           )}
@@ -816,10 +793,12 @@ export function ServiceDialog({
                 <dt>{t("connectors.store.howLabel")}</dt>
                 <dd>{entry.how}</dd>
               </div>
-              <div>
-                <dt>{t("connectors.who")}</dt>
-                <dd>{entry.who}</dd>
-              </div>
+              {entry.who && (
+                <div>
+                  <dt>{t("connectors.who")}</dt>
+                  <dd>{entry.who}</dd>
+                </div>
+              )}
             </dl>
             <EntryCan entry={entry} title={t("connectors.detail.can")} />
             {entry.after && (
@@ -864,7 +843,7 @@ export function ServiceDialog({
               </Button>
             ) : (
               <Button variant="primary" disabled>
-                {t("connectors.soon")}
+                {t("common.soon")}
               </Button>
             )}
           </DialogFooter>
@@ -960,20 +939,6 @@ function PluginDialog({
     >
       <DialogBody className="store-dialog__body">
         <PluginNotice recipe={plugin.recipe} onOther={other && onOpenKey ? () => onOpenKey(other) : undefined} />
-        <dl className="store-strip">
-          <div>
-            <dt>{t("connectors.store.howLabel")}</dt>
-            <dd>{t(`plugins.${words}.how`)}</dd>
-          </div>
-          <div>
-            <dt>{t("connectors.who")}</dt>
-            <dd>{t("plugins.whoOne")}</dd>
-          </div>
-          <div>
-            <dt>{t("connectors.store.asksLabel")}</dt>
-            <dd>{t(`plugins.${words}.asks`)}</dd>
-          </div>
-        </dl>
         <EntryCan entry={entry} title={g ? t("plugins.canTitle", g) : t("connectors.detail.can")} />
         <section>
           <h4>{t("plugins.needsTitle")}</h4>

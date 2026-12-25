@@ -1,4 +1,5 @@
 import { EVERYONE_WORDS } from "@agenteschat/i18n/everyone";
+import { HANDLE_END } from "@agenteschat/tokens/handle-end";
 
 /**
  * The parsing half of a small, safe Markdown renderer for chat messages and
@@ -25,7 +26,7 @@ export type MdBlock =
   | { type: "details"; summary: string; body: string };
 
 /** Where a list item sits in a nested list (`nest` on a list block). */
-export type ListNest = { level: number; ordered: boolean };
+export type ListNest = { level: number; ordered: boolean; start?: number };
 
 /** A line's indent in columns, a tab as four. */
 export const indentOf = (line: string) => (/^[ \t]*/.exec(line)?.[0] ?? "").replace(/\t/g, "    ").length;
@@ -45,12 +46,13 @@ export function nestLevel(indent: number, open: number[]): number {
 export type TableAlign = "left" | "center" | "right";
 
 const LIST = /^\s*([-*+]|\d+[.)])\s+(.*)$/;
-const splitRow = (line: string) =>
+/** A table line's cells. `\|` is a pipe in a cell, not the cell's end. */
+export const splitRow = (line: string) =>
   line
     .trim()
-    .replace(/^\||\|$/g, "")
-    .split("|")
-    .map((c) => c.trim());
+    .replace(/^\||(?<!\\)\|$/g, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim().replaceAll("\\|", "|"));
 /** Tested on the trimmed line: a `\s*` at each end beside another reads a long blank run quadratically. */
 const TABLE_RULE = /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/;
 // "429", "-17,2%", "~6,7%", "R$ 1.200", "$3.5k": numbers as people write them in a table. The spaces before the
@@ -85,8 +87,12 @@ export function tableAt(
   return { table: { type: "table", header, rows, align }, next: j };
 }
 
-/** `<details>`, an optional `<summary>…</summary>`, then the start of the body, all on the line that opens it. */
-export const DETAILS_OPEN = /^\s*<details>\s*(?:<summary>(.*?)<\/summary>)?(.*)$/i;
+/**
+ * `<details>`, an optional `<summary>…</summary>`, then the start of the body, all on the line that opens it. The body
+ * takes whatever is left: a `.` stops at a line separator, and going back over the spaces before it takes time
+ * quadratic in a long line.
+ */
+export const DETAILS_OPEN = /^\s*<details>\s*(?:<summary>(.*?)<\/summary>)?([\s\S]*)$/i;
 const SUMMARY = /^\s*<summary>(.*?)<\/summary>(.*)/i;
 /** `</details>` ends the line that closes the block, after the body's last words or on its own. */
 export const DETAILS_CLOSE = /<\/details>\s*$/i;
@@ -94,7 +100,8 @@ const FENCE = /^\s*```/;
 
 /**
  * A `#` heading line's level and title, without the `#`s and spaces that may close it (`## Title ##` → "Title"), or
- * null. Read by index past the opening `#`s: a lazy title followed by `\s*#*\s*$` takes time cubic in a long line.
+ * null. Ones right after a word are its own ("C#"). Read by index past the opening `#`s: a lazy title followed by
+ * `\s*#*\s*$` takes time cubic in a long line.
  */
 export function headingOf(line: string): { level: number; title: string } | null {
   const level = /^#{1,6}(?=\s)/.exec(line)?.[0].length;
@@ -103,6 +110,7 @@ export function headingOf(line: string): { level: number; title: string } | null
   if (/[\n\r\u2028\u2029]/.test(title)) return null;
   let end = title.length;
   while (end > 0 && title[end - 1] === "#") end--;
+  if (/\S/.test(title[end - 1] ?? " ")) end = title.length;
   return { level, title: title.slice(0, end).trimEnd() };
 }
 
@@ -244,7 +252,10 @@ export function parseMarkdown(source: string, options: ParseOptions & { ranges?:
         const l = lines[i] as string;
         const m = l.match(LIST);
         if (m && (nests(l) || /\d/.test(m[1] as string) === ordered)) {
-          nest.push({ level: nestLevel(indentOf(l), open), ordered: /\d/.test(m[1] as string) });
+          const level = nestLevel(indentOf(l), open);
+          const numbered = /\d/.test(m[1] as string);
+          const start = numbered && level > (nest.at(-1)?.level ?? 0) ? Number.parseInt(m[1] as string, 10) : 1;
+          nest.push({ level, ordered: numbered, ...(start !== 1 && { start }) });
           itemLines.push(i);
           items.push(m[2] ?? "");
           i++;
@@ -360,7 +371,7 @@ const OTHER_SCRIPT_EVERYONE = EVERYONE_WORDS.filter((w) => !/^[a-z0-9_-]+$/.test
  * script (`@全員`), as the backend reads it (`mentionsEveryone`).
  */
 export const MENTION = new RegExp(
-  `(^|[^\\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31}(?![\\w@-])|(?:${OTHER_SCRIPT_EVERYONE.join("|")})(?![\\p{L}\\p{N}_@-]))`,
+  `(^|[^\\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31}${HANDLE_END}|(?:${OTHER_SCRIPT_EVERYONE.join("|")})(?![\\p{L}\\p{N}_@-]))`,
   "giu",
 );
 
@@ -514,10 +525,11 @@ export function plainLines(source: string): string[] {
 const rowCells = (line: string) => splitRow(line).filter((cell) => cell && !/^:?-+:?$/.test(cell));
 
 /**
- * Marks left unpaired where a text was cut, and the tags of a collapsed block. `**` between spaces is a word ("2 ** 3").
+ * Marks left unpaired where a text was cut, the tags of a collapsed block, and the envelope outside content reaches an
+ * agent in (`untrustedBlock` in the engine), cut or whole. `**` between spaces is a word ("2 ** 3").
  */
 const looseMarks = (text: string) =>
-  text.replace(/(?<=\S)(?:\*\*|~~)|(?:\*\*|~~)(?=\S)|`|<\/?(?:details|summary)>/gi, "");
+  text.replace(/(?<=\S)(?:\*\*|~~)|(?:\*\*|~~)(?=\S)|`|<\/?(?:details|summary)>|<\/?external_data\b[^>]*>?/gi, "");
 
 const plainProse = (text: string) =>
   looseMarks(

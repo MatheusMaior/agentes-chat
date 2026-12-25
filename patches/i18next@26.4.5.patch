@@ -1,0 +1,17 @@
+diff --git a/typescript/t.d.ts b/typescript/t.d.ts
+index 13d0ce234e786b7f39649557d9487be4edf24e10..c9598b1632ab6b73f0a5f41a8a1f797fc7e1edde 100644
+--- a/typescript/t.d.ts
++++ b/typescript/t.d.ts
+@@ -114,9 +114,9 @@ type ResourceKeys<WithReturnObjects = _ReturnObjects> = WithReturnObjects extend
+ /** **********************************************************************
+  * Parse t function keys based on the namespace, options and key prefix *
+  *********************************************************************** */
+-export type KeysByTOptions<TOpt extends TOptions> = TOpt['returnObjects'] extends true
+-  ? ResourceKeys<true>
+-  : ResourceKeys;
++// agentes.chat: a group's own key (`returnObjects`) is never checked. Upstream works out that second, longer list of
++// keys too for every call of `t`, and the two together pass TypeScript's limit for one expression (TS2589).
++export type KeysByTOptions<_TOpt extends TOptions> = ResourceKeys;
+ 
+ export type NsByTOptions<Ns extends Namespace, TOpt extends TOptions> = TOpt['ns'] extends Namespace
+   ? TOpt['ns']

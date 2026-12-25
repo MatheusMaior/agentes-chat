@@ -66,6 +66,7 @@ export function InboxImprovements({
           <Button
             variant="secondary"
             size="sm"
+            centered
             label={t("mobile.proposals.more")}
             onPress={() => setShown((n) => n + PAGE)}
           />

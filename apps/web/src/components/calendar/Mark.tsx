@@ -64,6 +64,6 @@ export function useCallPeople(event: Pick<CalItem, "call" | "channelId" | "inCal
   const live = useLiveCalls(org.id, asked).data;
   if (!asked) return [];
   if (!live) return event.inCall ?? [];
-  const call = live.find((c) => c.channelId === event.channelId && c.state === "live");
+  const call = live.find((c) => c.channelId === event.channelId && c.state === "live" && !c.meetingId);
   return (call?.participants ?? []).filter((p) => p.state === "in").map((p) => ({ type: p.kind, id: p.id }));
 }

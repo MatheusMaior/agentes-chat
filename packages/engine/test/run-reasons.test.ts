@@ -144,6 +144,12 @@ test("a CLI's failure says who failed it: the provider as a key's failure reads,
     errorParams: { brain: "Claude Code", detail: "ENOSPC: no space left on device, write 'abc.jsonl'" },
   });
   expect(routineFailureCode(full)).toBe("cli_failed");
+  // Its session couldn't hold the work: never its advice to type a command nobody here can.
+  const thrashing = "Autocompact is thrashing: a file is too large.";
+  expect(runErrorDetail(cliFailureText(cli(thrashing, { cause: "unknown" })))).toEqual({
+    errorCode: "run.cli_full",
+    errorParams: { brain: "Claude Code" },
+  });
   // Ended without its answer: its error line when it left one, else how it ended.
   const crashed = cliFailureText(
     cli("Claude Code ended without an answer (exit 1): TypeError: Cannot read properties of undefined (reading 'x')"),

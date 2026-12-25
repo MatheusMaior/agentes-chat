@@ -277,6 +277,12 @@ test("notification prefs: every category with its default, one switched per call
   type Prefs = { categories: { id: string; on: boolean }[]; phones: number };
   const first = (await (await api("/notification-prefs")).json()) as Prefs;
   expect(first.phones).toBe(0);
+  // An app from before the newer categories gets those it has words for; `all=1` brings the rest.
+  const all = async () =>
+    ((await (await api("/notification-prefs?all=1")).json()) as Prefs).categories.map((c) => c.id).slice(0, 5);
+  expect(await all()).toEqual(["waiting", "waitingEmail", "replies", "mentions", "agentMentions"]);
+  Object.assign(t.email, { delivers: false });
+  expect(await all()).not.toContain("waitingEmail");
   expect(first.categories.map((c) => [c.id, c.on])).toEqual([
     ["waiting", true],
     ["replies", true],
@@ -292,6 +298,15 @@ test("notification prefs: every category with its default, one switched per call
   expect(((await res.json()) as Prefs).categories.find((c) => c.id === "threads")?.on).toBe(true);
   const again = (await (await api("/notification-prefs")).json()) as Prefs;
   expect(again.categories.find((c) => c.id === "threads")?.on).toBe(true);
+  // An older app's one mentions switch turns the agents' with it; `all=1` turns people's alone.
+  const mentions = async (query: string, on: boolean) => {
+    await api(`/notification-prefs${query}`, { method: "PUT", json: { category: "mentions", on } });
+    const { categories } = (await (await api("/notification-prefs?all=1")).json()) as Prefs;
+    return ["mentions", "agentMentions"].map((id) => categories.find((c) => c.id === id)?.on);
+  };
+  expect(await mentions("", false)).toEqual([false, false]);
+  expect(await mentions("", true)).toEqual([true, true]);
+  expect(await mentions("?all=1", false)).toEqual([false, true]);
   const bad = await api("/notification-prefs", { method: "PUT", json: { category: "everything", on: true } });
   expect(bad.status).toBe(400);
   // Not a member: refused, as for the inbox.

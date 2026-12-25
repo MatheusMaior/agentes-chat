@@ -358,18 +358,19 @@ function WorkRow({ home, work, now }: { home: Home | undefined; work: NotchWork;
   const agent = work.agent ? agentOf(home, work.agent) : null;
   const what = saidText(t, work, (iso) => clock(iso, i18n.language, new Date()));
   const started = work.startedAt ? Date.parse(work.startedAt) : Number.NaN;
-  const title = work.browser
-    ? t("desktop.notch.inBrowser", { agent: agent?.name || t("desktop.notch.someAgent") })
-    : agent
-      ? `${agent.name} · ${what}`
-      : what;
   return (
     <div className="dk-notch__row">
       {/* The face at work in its aura says it works (ADR 0084 §26): no spinner beside it. */}
       {agent ? <AgentFace agent={agent} size="sm" state="writing" /> : <BrandFace size="sm" state="writing" />}
       {/* Where it works; the command it runs, on hover. */}
       <span className="dk-notch__text" title={work.command || undefined}>
-        <b>{title}</b>
+        {work.browser ? (
+          <b>{t("desktop.notch.inBrowser", { agent: agent?.name || t("desktop.notch.someAgent") })}</b>
+        ) : (
+          <span className="dk-notch__what">
+            {agent && <b>{agent.name}</b>} {what}
+          </span>
+        )}
         {work.where && (
           <small>
             <span>{work.where}</span>
@@ -393,7 +394,7 @@ function OpenList({ homes, state, done, now }: { homes: Home[]; state: NotchStat
   return (
     <>
       <div className="dk-notch__head">
-        {t("desktop.notch.here")} <Count n={state.work.length + state.help.length} />
+        {t("desktop.tray.now")} <Count n={state.work.length + state.help.length} />
       </div>
       {state.kind === "paused" && (
         <div className="dk-notch__row">

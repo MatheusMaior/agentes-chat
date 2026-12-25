@@ -16,7 +16,9 @@ import {
   toggleRepo,
 } from "@agenteschat/client/lib/repos";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { setNavigateAway } from "@/lib/navigate";
+import { openMenu } from "./catalog";
+import { ADA_ID, createFakeApi, ENG_ID, meWithRole, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -119,6 +121,35 @@ describe('"Pode fazer merge sem perguntar"', () => {
 });
 
 describe("agent page: GitHub repositories", () => {
+  test("GitHub through the app alone: the picker says why others are missing, and connects an account", async () => {
+    const note = /^Do GitHub, só aparecem aqui os repositórios onde o app agentes\.chat está instalado/;
+    const pick = async (authType: string, permissions?: string[]) => {
+      cleanup();
+      const state = withRepos(["acme/app"]);
+      const [connection] = state.connections;
+      if (!connection) throw new Error("no GitHub");
+      connection.authType = authType as typeof connection.authType;
+      if (permissions) meWithRole(state, permissions);
+      await go("?tab=access", state);
+      const github = screen().getByRole("radiogroup", { name: "Nível em GitHub" });
+      await click(within(github).getByRole("radio", { name: "Ler e escrever" }));
+      await click(within(github.closest("li") as HTMLElement).getByRole("button", { name: "Mudar" }));
+      return { state, dialog: screen().getByRole("dialog", { name: "Repositórios da Ada" }) };
+    };
+    expect(within((await pick("oauth")).dialog).queryByText(note)).toBeNull();
+    const member = within((await pick("github_app", ["manage_agents"])).dialog);
+    expect(member.getByText(note).textContent).toContain("peça a quem gerencia os apps");
+    expect(member.queryByRole("button", { name: "Conectar uma conta do GitHub" })).toBeNull();
+    const left: string[] = [];
+    setNavigateAway((url) => left.push(url));
+    const { state, dialog } = await pick("github_app");
+    expect(within(dialog).getByText(note)).toBeTruthy();
+    await click(within(dialog).getByRole("button", { name: "Conectar uma conta do GitHub" }));
+    await settle(4);
+    expect(state.calls.find((c) => c.method === "connectors.startOAuth")?.args.slice(0, 2)).toEqual([ORG_ID, "github"]);
+    expect(left[0]).toStartWith("https://github.com/login/oauth/authorize");
+  });
+
   test("under GitHub: the chips, Mudar opens the picker, Usar estes goes to the save bar, Salvar sends the list", async () => {
     const { state } = await go("?tab=access", withRepos(["acme/app"]));
     const github = screen().getByRole("radiogroup", { name: "Nível em GitHub" });
@@ -162,8 +193,9 @@ describe("agent page: GitHub repositories", () => {
     // Nothing that still exists is chosen: the dialog's button says so and can't be used.
     expect(within(dialog).getByRole("button", { name: "Escolha pelo menos um" }).hasAttribute("disabled")).toBe(true);
     await click(within(dialog).getByRole("button", { name: "Cancelar" }));
-    // The one that no longer exists stays until someone removes it.
-    expect(row.textContent).toContain("acme/legacy não existe mais");
+    // The one that no longer exists stays until someone removes it, and its menu says what may have happened to it.
+    const gone = within(row).getByRole("button", { name: /^acme\/legacy não existe mais/ });
+    expect((await openMenu(gone)).textContent).toContain("saiu do GitHub conectado");
   });
 
   test("a refused repository in Atividade: Liberar opens the picker with it checked", async () => {

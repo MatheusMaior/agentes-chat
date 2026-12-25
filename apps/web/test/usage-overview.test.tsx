@@ -259,7 +259,7 @@ test("a long list folds past five rows and opens whole, with a search and what e
   expect(agents.getAllByRole("listitem")).toHaveLength(1);
   expect(text(agents.getByText("Jade").closest("li"))).toContain("1% · ≈ US$ 0,77");
   await act(async () => fireEvent.change(search, { target: { value: "zzzz" } }));
-  expect(agents.getByText("Nada com esse nome.")).toBeTruthy();
+  expect(agents.getByText("Nada encontrado com “zzzz”.")).toBeTruthy();
   await press(agents.getByRole("button", { name: "Fechar" }));
   expect(screen().queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(more);
@@ -302,7 +302,7 @@ test("a member sees shares and no amount, and searches a long list of raw model 
   expect(text(dialog.getByRole("listitem"))).not.toContain("$");
 });
 
-test("a plan that runs out says when, offers another account and opens its own limits", async () => {
+test("a plan that runs out says when, leaves connecting another to the page header and opens its own limits", async () => {
   const state = seedState();
   state.usageOverview = (money, period) => {
     const view = fakeUsageOverview(money, period);
@@ -313,7 +313,7 @@ test("a plan that runs out says when, offers another account and opens its own l
   };
   await openUsage(createFakeApi(state));
   expect(text(status())).toMatch(/^Vai faltar .+ chega ao limite .+, por volta das .+ Só renova /);
-  expect(within(status()).getByRole("button", { name: "Adicionar IA" })).toBeTruthy();
+  expect(within(status()).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
   // The plans cover it all: no amount paid by a key.
   expect(text(document.querySelector(".uso-facts > div:last-child"))).toBe("Preço na API≈ US$ 77,00");
   await press(within(status()).getByRole("button", { name: "Ver detalhes" }));
@@ -389,7 +389,9 @@ test("at the limit: every account says where it stands, one seat's logins as one
   const limits = screen().getByRole("region", { name: "Limites agora" });
   const who = within(limits).getByRole("list", { name: "Quem usou até agora" });
   expect(within(who).getAllByRole("listitem").map(text)).toEqual(["Mila 62%", "Sol 30%", "Didi 8%"]);
-  expect(text(limits)).toContain("No limite");
+  // The line over the page says it is at the limit and until when: its limits don't say it again.
+  expect(text(status())).toMatch(/^No limite .+ renovar/);
+  expect(text(limits)).not.toContain("No limite");
 });
 
 test("the first day: what a square of its column is worth, and no numbers to compare yet", async () => {

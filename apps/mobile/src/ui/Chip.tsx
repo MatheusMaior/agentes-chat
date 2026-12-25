@@ -22,12 +22,9 @@ export interface ChipProps {
 }
 
 /**
- * Its words: 12/16 semibold on iOS; on Android Material's LabelMedium (12/16, medium, 0.5 of tracking), the type of a
- * static tag there.
+ * Its words: 12/16 semibold on iOS; on Android Material's LabelMedium (12/16, medium), the type of a static tag there.
  */
-const LABEL = ANDROID
-  ? { ...systemText("caption", weights.medium), letterSpacing: 0.5 }
-  : systemText("caption", weights.semibold);
+const LABEL = systemText("caption", ANDROID ? weights.medium : weights.semibold);
 const LINE = LABEL.lineHeight ?? 16;
 const HEIGHT = 24;
 /** Its corners: the 24 pill on iOS; Material's small corner (8) on Android, as its chips have. */

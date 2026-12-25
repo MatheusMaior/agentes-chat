@@ -39,7 +39,10 @@ export function Cover({
   const kept = useDialogHead()?.last;
   const last = clear ? null : kept;
   return (
-    <div className={cx("brw-dim", (sky || last) && "brw-dim--sky", clear && "is-clear", className)}>
+    <div
+      className={cx("brw-dim", (sky || last) && "brw-dim--sky", clear && "is-clear", className)}
+      data-coming={sky || spinner || undefined}
+    >
       {last ? (
         <img className={cx("brw-dim__last", !sky && "is-dim")} src={last} alt="" draggable={false} />
       ) : (

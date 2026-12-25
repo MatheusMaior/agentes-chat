@@ -138,6 +138,8 @@ export const callUtterances = pgTable(
       .notNull()
       .references(() => calls.id, { onDelete: "cascade" }),
     speaker: text().notNull(),
+    /** Who said it as an outside meeting's page names them, whose sound is one speaker (`u:meet_<id>`). */
+    speakerName: text(),
     userId: text().references(() => users.id, { onDelete: "cascade" }),
     agentId: uuid().references(() => agents.id, { onDelete: "set null" }),
     startMs: integer().notNull(),

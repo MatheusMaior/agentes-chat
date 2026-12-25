@@ -2,16 +2,19 @@ import { type AgentQuestion, useApi } from "@agenteschat/client";
 import { questionWaitsOn } from "@agenteschat/client/lib/agent-questions";
 import { whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { useQueryClient } from "@tanstack/react-query";
 import * as Location from "expo-location";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
-import { Button, LineIcon, Text, useToast } from "@/ui";
+import { Linking, StyleSheet, View } from "react-native";
+import { Button, LineIcon, Pressable, Text, useToast } from "@/ui";
 import { os } from "@/ui/Text";
 import { weightOn, weights } from "@/ui/type-scale";
 import { useColors, useOrgId } from "../shared/hooks";
 import { successHaptic } from "../shared/parts";
+import { useInDock } from "./ask-dock-parts";
 import { type AskAnswer, AskButtons, AskCard, AskFoot, useAskStore } from "./asks";
+import { cacheQuestion } from "./live";
 import { accuracyMeters, addressLine, isApproximate, locationOutcome } from "./location-place";
 import { useRowDirectory, useRowMeId } from "./row-data";
 
@@ -44,21 +47,37 @@ export function LocationCard({ question }: { question: AgentQuestion }) {
   const meId = useRowMeId();
   const dir = useRowDirectory();
   const toast = useToast();
+  const qc = useQueryClient();
   const asks = useAskStore();
-  // What this phone did to it (the message's copy changes only when the server says so).
+  const inDock = useInDock();
+  // What this phone did to it.
   const [answered, setAnswered] = useState<AgentQuestion | null>(null);
-  // Refused because it ended meanwhile (answered in words, its run stopped): the card closes here, even with no event.
+  // Refused because it ended meanwhile (answered in words, its run stopped): the card closes here, even with no event,
+  // and over the field the message's own closes with it.
   const [taken, setTaken] = useState(false);
   const [busy, setBusy] = useState<"share" | "decline" | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const q = answered ?? question;
   const agentName = dir.anyAgent(q.agentId)?.name ?? t("channel.unknownAgent");
 
+  const close = (res: AgentQuestion) => {
+    asks?.settle(q.id);
+    setAnswered(res);
+    cacheQuestion(qc, orgId, q.channelId, res);
+  };
   const ended = (err: unknown, failed: string) => {
     if ((err as { status?: number }).status !== 409) return toast({ title: failed, icon: "x" });
     asks?.settle(q.id);
     setTaken(true);
-    setAnswered({ ...q, status: "answered", answer: null, answeredByUserId: null, sharedLocation: null });
+    const over: AgentQuestion = {
+      ...q,
+      status: "answered",
+      answer: null,
+      answeredByUserId: null,
+      sharedLocation: null,
+    };
+    setAnswered(over);
+    if (inDock) cacheQuestion(qc, orgId, q.channelId, over);
   };
 
   const share = async () => {
@@ -95,9 +114,8 @@ export function LocationCard({ question }: { question: AgentQuestion }) {
         address: place,
         approximate,
       });
-      asks?.settle(q.id);
       successHaptic();
-      setAnswered({ ...res, sharedLocation: res.sharedLocation ?? { address: place, approximate } });
+      close({ ...res, sharedLocation: res.sharedLocation ?? { address: place, approximate } });
     } catch (err) {
       ended(err, t("question.location.failed"));
     } finally {
@@ -110,10 +128,7 @@ export function LocationCard({ question }: { question: AgentQuestion }) {
     setBusy("decline");
     api.questions
       .dismiss(orgId, q.id)
-      .then((res) => {
-        asks?.settle(q.id);
-        setAnswered(res);
-      })
+      .then(close)
       .catch((err: unknown) => ended(err, t("question.location.declineFailed")))
       .finally(() => setBusy(null));
   };

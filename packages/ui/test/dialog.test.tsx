@@ -35,6 +35,27 @@ function Harness() {
 const body = () => within(document.body);
 
 describe("Dialog", () => {
+  test("its footer runs one job at a time: Cancel is off meanwhile, but one that stops the job stays", () => {
+    const dialog = (loading: boolean, stops = false) => (
+      <Dialog open onOpenChange={() => {}} title="Remover chave" closeLabel="Fechar">
+        <DialogFooter>
+          <Button stops={stops}>Cancelar</Button>
+          <Button loading={loading}>Remover</Button>
+        </DialogFooter>
+      </Dialog>
+    );
+    const { rerender } = render(dialog(false));
+    const off = (name: string) => (body().getByRole("button", { name }) as HTMLButtonElement).disabled;
+    expect(off("Cancelar")).toBe(false);
+    rerender(dialog(true));
+    expect(off("Cancelar")).toBe(true);
+    expect(off("Fechar")).toBe(false);
+    rerender(dialog(true, true));
+    expect(off("Cancelar")).toBe(false);
+    rerender(dialog(false));
+    expect(off("Cancelar")).toBe(false);
+  });
+
   test("opens as a labelled modal and moves focus inside", async () => {
     render(<Harness />);
     const trigger = body().getByRole("button", { name: "Ajustar orçamento" });

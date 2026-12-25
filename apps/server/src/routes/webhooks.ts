@@ -1,8 +1,10 @@
-import { ComposioSignatureError, type RateLimiter } from "@agenteschat/adapters";
+import { AgentMailSignatureError, ComposioSignatureError, type RateLimiter } from "@agenteschat/adapters";
 import { connectorOAuthApps } from "@agenteschat/config";
 import {
   addGitHubRepoHook,
+  agentMailServer,
   createWebhookEndpoint,
+  enqueue,
   ensureWebhookEndpoint,
   ForbiddenSignatureError,
   HOOK_LIMIT_PER_IP,
@@ -10,6 +12,7 @@ import {
   handleMetaCallback,
   handleTelegramWebhook,
   handleWebhook,
+  mailEventJob,
   NotFoundError,
   openConnectorMedia,
   receiveRoutineHook,
@@ -51,11 +54,15 @@ const HOOK_REFUSALS = {
  * A webhook call before its target is looked up. Senders are shared pools (Telegram, Zapier, Make, GitHub: one address
  * calls for every workspace), so it counts against its client address and the target it names, never the address
  * alone. It also takes from the address's bucket for bad calls (unknown target, bad signature), given back by `good()`
- * once the call proves good, so a client trying targets is still stopped. Null: refused (429).
+ * once the call proves good, so a client trying targets is still stopped. Null: refused (429). `target` null: one
+ * sender calls for the whole server, so only its bad calls count.
  */
-async function admitHook(limiter: RateLimiter, kind: string, ip: string, target: string) {
+async function admitHook(limiter: RateLimiter, kind: string, ip: string, target: string | null) {
   const bad = `${kind}-hook-bad:${ip}`;
-  if (!(await limiter.consume(`${kind}-hook-ip:${ip}:${sha256(target).slice(0, 16)}`, HOOK_LIMIT_PER_IP)).allowed) {
+  if (
+    target !== null &&
+    !(await limiter.consume(`${kind}-hook-ip:${ip}:${sha256(target).slice(0, 16)}`, HOOK_LIMIT_PER_IP)).allowed
+  ) {
     return null;
   }
   if (!(await limiter.consume(bad, HOOK_LIMIT_PER_IP)).allowed) return null;
@@ -87,6 +94,32 @@ export function registerWebhookReceiver(api: OpenAPIHono, deps: AppDeps) {
       if (error instanceof SyntaxError) return c.json({ error: "invalid body" }, 400);
       throw error;
     }
+  });
+  // Agents' own email (ADR 0333): what arrived, and what became of what they sent. A job does the rest: it reads the
+  // email back, so nothing here trusts more than an id.
+  api.post("/webhooks/agent-mail", async (c) => {
+    const mail = agentMailServer()?.mail;
+    if (!mail) return c.json({ error: "not found" }, 404);
+    const ip = requestLimitIp(c.req.raw.headers, deps.config.TRUSTED_PROXIES);
+    const admitted = await admitHook(deps.adapters.rateLimiter, "agent-mail", ip, null);
+    if (!admitted) return c.json({ error: "rate limited" }, 429);
+    const raw = await readWebhookText(c.req.raw, 1_000_000);
+    if (raw === null) return c.json({ error: "too large" }, 413);
+    try {
+      const job = mailEventJob(mail.readWebhook(c.req.raw.headers, raw));
+      if (job) {
+        await enqueue(deps.db, job);
+        deps.wakeWorkers?.();
+      }
+    } catch (error) {
+      if (error instanceof AgentMailSignatureError) return c.json({ error: "invalid signature" }, 401);
+      if (error instanceof SyntaxError) return c.json({ error: "invalid body" }, 400);
+      // A failure on our side is no bad call.
+      await admitted.good();
+      throw error;
+    }
+    await admitted.good();
+    return c.json({ ok: true }, 202);
   });
   // A person removed this server's Threads or Meta Ads app on Meta's side (ADR 0170 §8): a form with `signed_request`.
   for (const kind of ["deauthorize", "data-deletion"] as const) {

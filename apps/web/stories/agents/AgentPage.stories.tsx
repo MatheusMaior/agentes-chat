@@ -1,7 +1,9 @@
-import type { AgentSignedOut } from "@agenteschat/client";
+import type { AgentSignedOut, ApiClient } from "@agenteschat/client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { type FakeState, LODI_ID, seedDm, withRightHand } from "../../test/fake-api";
+import { type FakeState, fakeAgentEmailOf, LODI_ID, seedDm, withRightHand } from "../../test/fake-api";
+import { EMAIL_HEALTH, type FakeAgentEmail } from "../../test/fakes/agent-email";
+import { sampleAgentEmail } from "../../test/fakes/agent-email-sample";
 import { ADA_ID, ORG_ID, screen } from "../app";
 import { onPage } from "../plays";
 
@@ -17,13 +19,14 @@ const meta = {
         "pages/agent/InstructionsTab.tsx",
         "pages/agent/AccessTab.tsx",
         "pages/agent/SkillsTab.tsx",
+        "pages/agent/EmailTab.tsx",
+        "pages/agent/EmailDialog.tsx",
         "pages/agent/MemoryTab.tsx",
         "pages/agent/FilesTab.tsx",
         "pages/agent/UsageTab.tsx",
         "pages/agent/ActivityTab.tsx",
         "pages/agent/SettingsTab.tsx",
         "pages/agent/CodingSettings.tsx",
-        "pages/agent/AdvancedTab.tsx",
         "pages/agent/PublicCard.tsx",
         "pages/agent/brain/BrainDialog.tsx",
       ],
@@ -89,11 +92,18 @@ export const ToolsAndAccessDrive: StoryObj = screen(page("?tab=access"), {
 export const Skills: StoryObj = screen(page("?tab=skills"));
 export const Memory: StoryObj = screen(page("?tab=memory"));
 export const Activity: StoryObj = screen(page("?tab=activity"));
+/** Under the runs, the month's and the week's numbers, unfolded. */
+export const ActivityPerformance: StoryObj = screen(page("?tab=activity"), {
+  play: async () => {
+    await userEvent.click(await onPage(".ac-disclosure__summary"));
+    (await body().findByText("runs per day", {}, { timeout: 5000 })).scrollIntoView({ block: "center" });
+  },
+});
 export const Files: StoryObj = screen(page("?tab=files"));
 export const Usage: StoryObj = screen(page("?tab=usage"));
 /**
- * The chosen tab from More, at the bar's end: whole on the narrowest phone and in German, the tabs that don't fit in
- * More. The sections' strip under it fades where it goes on.
+ * One section at a time, the first until one is chosen. On the narrowest phone and in German the chosen tab stays whole
+ * and the tabs that don't fit are in More; the sections' strip under it fades where it goes on.
  */
 export const Settings: StoryObj = { ...screen(page("?tab=settings")), tags: ["long-text", "narrow"] };
 /** In a headset, on a light color: its look tile is its own gradient in either theme, the band reads on it. */
@@ -153,7 +163,9 @@ export const SettingsBudget: StoryObj = screen(page("?tab=settings&sec=budget"))
 export const SettingsOwner: StoryObj = screen(page("?tab=settings&sec=owner"));
 export const SettingsAudience: StoryObj = screen(page("?tab=settings&sec=audience"));
 export const SettingsEditors: StoryObj = screen(page("?tab=settings&sec=editors"));
-/** A section far along the strip: the page opens at its card, the tab bar held on top. */
+/** What it may start by itself: a section of its own. */
+export const SettingsBrakes: StoryObj = screen(page("?tab=settings&sec=brakes"));
+/** A section far along the strip, slid to the middle of it. */
 export const SettingsChannels: StoryObj = {
   ...screen(page("?tab=settings&sec=channels")),
   tags: ["long-text", "narrow"],
@@ -170,10 +182,17 @@ export const RightHandInstructions: StoryObj = screen(page("?tab=instructions", 
   state: (state) => withRightHand(state),
 });
 
-/** A personal workspace's page: Skills and Memory in the bar, the hard parts in Advanced. */
+/** A personal workspace's page: the same tabs as a team's; its Apps keep the built-in tools and rules under one fold. */
 export const PersonalWorkspace: StoryObj = screen(page(), { state: personal });
-export const PersonalAdvanced: StoryObj = screen(page("?tab=advanced"), { state: personal });
-export const PersonalCanUse: StoryObj = screen(page("?tab=access"), { state: personal });
+export const PersonalSettings: StoryObj = screen(page("?tab=settings&sec=owner"), { state: personal });
+export const PersonalApps: StoryObj = screen(page("?tab=access"), { state: personal });
+export const PersonalAppsTools: StoryObj = screen(page("?tab=access"), {
+  state: personal,
+  play: async () => {
+    await userEvent.click(await body().findByText("Tools and rules", {}, { timeout: 5000 }));
+    await expect(await body().findByText("Built into agentes", {}, { timeout: 5000 })).toBeVisible();
+  },
+});
 
 /** Someone who neither owns nor manages the agent: the public card, with its ask for access. */
 export const AsMember: StoryObj = screen(page(), { state: asMember });
@@ -274,9 +293,13 @@ export const NothingSetUp: StoryObj = screen(page(), {
   },
 });
 
-/** The bar's More menu, with the tabs that do not fit the bar; on a phone the bar slides until More shows. */
+/** The bar's More menu on a phone, with the tabs that do not fit the bar; on a desktop they all fit, and there is none. */
 export const MoreTabsMenu: StoryObj = screen(page(), {
   play: async () => {
+    if (window.innerWidth > 640) {
+      await expect((await body().findAllByRole("tab", { name: "Settings" }, { timeout: 5000 }))[0]).toBeVisible();
+      return;
+    }
     const more = (await body().findAllByRole("button", { name: "More" }, { timeout: 5000 })).at(-1) as HTMLElement;
     more.scrollIntoView({ block: "nearest", inline: "nearest" });
     await userEvent.click(more);
@@ -316,4 +339,55 @@ export const WhoCanTalkDialog: StoryObj = dialog(/^Who can talk/);
 export const WhoCanEditDialog: StoryObj = dialog(/^Who can edit/);
 export const ChannelsDialog: StoryObj = dialog(/^Channels/);
 export const RoutinesDialog: StoryObj = dialog(/^Routines/);
-export const ChangeWhereItWorks: StoryObj = dialog(/^Works on/);
+export const ChangeWhereItWorks: StoryObj = dialog(/^Computer/);
+
+/** The workspace's agents have email, and Ada's holds one conversation in each state. */
+const mail = (change?: (fake: FakeAgentEmail) => void) => (api: ApiClient) => {
+  const fake = fakeAgentEmailOf.get(api);
+  if (!fake) throw new Error("this fake server has no agents' email");
+  fake.on();
+  sampleAgentEmail(fake, ADA_ID);
+  change?.(fake);
+};
+const turned = (fake: FakeAgentEmail, state: "creating" | "off") => {
+  fake.threads.clear();
+  const settings = fake.settings.get(ADA_ID);
+  if (settings) Object.assign(settings, { state, enabled: state !== "off" });
+};
+
+export const Email: StoryObj = { ...screen(page("?tab=email"), { prepare: mail() }), tags: ["long-text"] };
+/** Its plan answers nobody outside the team, and many of the workspace's emails come back. */
+export const EmailNotices: StoryObj = screen(page("?tab=email"), {
+  prepare: mail((fake) => {
+    fake.notice = "plan";
+    fake.health = EMAIL_HEALTH.bounceWarning;
+  }),
+});
+export const EmailEmpty: StoryObj = screen(page("?tab=email"), { prepare: mail((fake) => fake.threads.clear()) });
+export const EmailOff: StoryObj = screen(page("?tab=email"), { prepare: mail((fake) => turned(fake, "off")) });
+export const EmailCreating: StoryObj = screen(page("?tab=email"), {
+  prepare: mail((fake) => turned(fake, "creating")),
+});
+export const EmailThread: StoryObj = screen(page("?tab=email&mail=quote"), { prepare: mail() });
+/** It waits for the person's answer: said once, with the way to it. */
+export const EmailThreadWaiting: StoryObj = screen(page("?tab=email&mail=demo"), { prepare: mail() });
+/** Emails that bounced, are still on their way, were held back or went unanswered, markup shown as the text it is. */
+export const EmailThreadTroubles: StoryObj = screen(page("?tab=email&mail=long"), { prepare: mail() });
+/** Who may write to it, as a list. */
+export const EmailSettings: StoryObj = {
+  ...screen(page("?tab=email"), {
+    prepare: mail((fake) => {
+      const settings = fake.settings.get(ADA_ID);
+      if (settings)
+        Object.assign(settings, {
+          writers: "list",
+          writerRules: ["@northwind.example.com", "bartholomew.fitzgerald@northwind-industries-holdings.example.com"],
+        });
+    }),
+    play: async () => {
+      await click("Email settings");
+      await expect(await body().findByRole("dialog", { name: "Ada's email" }, { timeout: 5000 })).toBeVisible();
+    },
+  }),
+  tags: ["long-text"],
+};

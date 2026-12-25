@@ -47,7 +47,7 @@ import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { type QueryClient, QueryObserver, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, type TextStyle, View } from "react-native";
+import { StyleSheet, type TextStyle, View } from "react-native";
 import Animated, {
   css,
   cubicBezier,
@@ -69,6 +69,7 @@ import {
   PixelFail,
   PixelOrbit,
   PixelStopped,
+  Pressable,
   ROW_PRESS_DELAY,
   Text,
   TOUCH,

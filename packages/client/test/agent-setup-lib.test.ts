@@ -17,7 +17,7 @@ import {
 const t = ((key: string, o?: Record<string, unknown>) =>
   o && Object.keys(o).length ? `${key} ${JSON.stringify(o)}` : key) as unknown as TFunction;
 const W = "agentPage.work.brain.copy";
-const A = "missions.commandApproval";
+const A = "approvalsLevel";
 
 describe("Usar em outros agentes", () => {
   const results: AgentSetupResult[] = [
@@ -73,12 +73,12 @@ describe("Usar em outros agentes", () => {
     expect(sortedResults(withAutonomy).map((r) => r.agentId)).toEqual(["e", "c", "f", "b", "a"]);
     expect(takers(withAutonomy)).toEqual(["f", "e", "c"]);
     const line = (r: AgentSetupResult) => setupResultLine(t, r, { now: "Automático" });
-    const change = (from: string, to: string) => `${W}.autonomy {"from":"${A}.${from}","to":"${A}.${to}"}`;
+    const change = (from: string, to: string) => `${W}.autonomy {"from":"${A}.${from}.title","to":"${A}.${to}.title"}`;
     expect(line({ agentId: "e", status: "same", autonomy: { from: "always", to: "never" } })).toBe(
       `${W}.same · ${change("always", "never")}`,
     );
     expect(line({ agentId: "c", status: "applied", autonomy: { from: "low_risk_auto", to: "never" } })).toBe(
-      `${W}.now {"brain":"Automático"} · ${change("low_risk_auto", "never")}`,
+      `${W}.now {"brain":"Automático"} · ${change("risky", "never")}`,
     );
     expect(line({ agentId: "f", status: "skipped", ...onPc, autonomy: { from: "always", to: "never" } })).toBe(
       `${W}.reasons.other_computer {"computer":"PC"} · ${change("always", "never")}`,
@@ -256,7 +256,7 @@ describe("a new agent starts with the last setup", () => {
     expect(say(glm, "zai")).toBe(glmLine);
     expect(say(glm)).toBe('brain.line.claude {"model":"sonnet","plan":"aiAccounts.connect.claude_code"}');
     // Then its Autonomia.
-    const autonomy = (a: string) => `${A}.changed {"value":"${A}.${a}"}`;
+    const autonomy = (a: string) => `missions.commandApproval.changed {"value":"${A}.${a}.title"}`;
     expect(say({ brain: "model", model: "claude-opus-5-5", key: null, contextTokens: null, autonomy: "never" })).toBe(
       `Claude Opus 5.5 · ${autonomy("never")}`,
     );

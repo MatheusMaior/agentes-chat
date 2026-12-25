@@ -6,6 +6,7 @@ import {
   GIT_STATELESS_TOKEN_PROTOCOL,
   type GitSyncRepo,
   MACHINE_PROTOCOL_VERSION,
+  type MachineRequest,
   type ServerFrame,
 } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
@@ -30,12 +31,16 @@ import {
   issueGitToken,
   MACHINE_CLONE_SECONDS,
   MACHINE_CLONE_WAIT_SECONDS,
+  type MachineCaller,
+  type MachineCallOptions,
   type MachineHub,
+  MachineRequestError,
   machineGitSetup,
   namedRepo,
   pkt,
   postPersonMessage,
   prepareAgentCode,
+  prepareCodeSession,
   repositoriesPrompt,
   requestTimeoutMs,
   runPermissionPrompt,
@@ -48,6 +53,7 @@ import {
   verifyGitToken,
   ZERO_OID,
 } from "../src";
+import { BASE_SHA, codeSession, sessionNow } from "./code-session-helpers";
 import { addMember, type Fixture, SECRET, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
@@ -492,6 +498,43 @@ describe("git on a connected machine through the proxy (ADR 0024 addendum)", () 
     expect(w.runner.syncs().at(-1)?.existing).toBeUndefined();
     expect((await push(7)).status).toBe(200);
     expect(upstream.calls.filter((u) => u.endsWith("/git-receive-pack"))).toHaveLength(1);
+  });
+});
+
+describe("a code session whose repository couldn't be cloned", () => {
+  const FOLDER_GONE = "The folder repos/acme/app doesn't exist";
+  /** The world's computer, whose sync answers as told and which makes a worktree only when `made`. */
+  const prepared = async (sync: Partial<GitSyncRepo>, made: boolean) => {
+    const w = await world();
+    w.answers.fn = (req) => req.repos.map((r) => ({ repo: r.repo, dir: r.dir, status: "failed", ...sync }));
+    const row = await codeSession(f, { machineId: w.paired.machineId, worktreeState: "preparing" });
+    const hub: MachineCaller = {
+      status: (id) => w.hub.status(id),
+      call: (async (machineId: string, req: MachineRequest, options?: MachineCallOptions) => {
+        if (req.op === "git.sync") return w.hub.call(machineId, req, options);
+        if (req.op !== "mission.worktree") return { exitCode: 0, stdout: "", stderr: "", timedOut: false };
+        if (!made) throw new MachineRequestError("not_found", FOLDER_GONE);
+        return { path: req.path, branch: req.branch, baseBranch: "main", baseSha: BASE_SHA };
+      }) as MachineCaller["call"],
+    };
+    await prepareCodeSession({ db: f.db, pubsub: f.pubsub, hub, git: w.git }, row.id);
+    return sessionNow(f, row.id);
+  };
+
+  test("says the clone's own reason, not that its folder is missing", async () => {
+    const row = await prepared({ message: "git clone failed: the proxy refused acme/app" }, false);
+    expect(row).toMatchObject({
+      worktreeState: "failed",
+      worktreeError: "git clone failed: the proxy refused acme/app",
+    });
+  });
+
+  test("a checkout that is there but couldn't be updated still gives a worktree, and keeps the worktree's own reason", async () => {
+    const stale = { head: "abc1234", message: "git fetch failed" };
+    expect((await prepared(stale, true)).worktreeState).toBe("ready");
+    await f.machineHub?.stop();
+    await f.close();
+    expect((await prepared(stale, false)).worktreeError).toBe(FOLDER_GONE);
   });
 });
 

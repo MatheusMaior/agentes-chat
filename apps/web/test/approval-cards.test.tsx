@@ -140,7 +140,7 @@ describe("The inbox: the request beside the list", () => {
     const state = withComment();
     await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(6);
-    const list = screen().getByRole("region", { name: "Precisa da sua atenção" });
+    const list = screen().getByRole("region", { name: "Esperando você" });
     expect(list.contains(row("ap-merge"))).toBe(true);
     expect(list.contains(row("ap-deploy"))).toBe(true);
     await click(row("ap-merge"));

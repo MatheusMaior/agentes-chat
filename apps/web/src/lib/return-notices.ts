@@ -10,6 +10,12 @@ const OAUTH_ERRORS = ["connector_error", "github_app_error", "github_link_error"
 const GITHUB_APP_DONE = { installed: "githubApp.installed", created: "githubApp.server.created" } as const;
 
 /**
+ * The Google account Lodi knows the person by in meetings, among the connectors' returns: no app of theirs. Mirror:
+ * `MEETING_GOOGLE_STATE` in packages/engine/src/calls/google-link.ts.
+ */
+export const MEETING_GOOGLE = "meeting-google";
+
+/**
  * The code a callback's return is said by: its own, or for `misconfigured` (a provider refused this server's own app)
  * the API's, the GitHub App's or a connector's. The address names the connector by its id (`connector`): only a name
  * the app knows is said, any other keeps the plain "couldn't connect".
@@ -28,8 +34,9 @@ function returnCode(
 /**
  * What a provider's return said in the address, as a toast once the app opens, on whatever page it lands: why a
  * connector or the GitHub App didn't connect (a cancel at the provider, and that the GitHub account's owner was asked
- * to install, are news, not errors), that the GitHub App was installed or made, and Gmail's or Outlook's failure that
- * found no workspace (`/?mail=failed`). Takes only its own parameters out of the address.
+ * to install, are news, not errors), that the GitHub App was installed or made or the meetings' Google account
+ * connected, and Gmail's or Outlook's failure that found no workspace (`/?mail=failed`). Takes only its own parameters
+ * out of the address.
  */
 export function showReturnNotices(t: TFunction, show: ToastStore["show"], location: Location = window.location) {
   const url = new URL(location.href);
@@ -46,7 +53,10 @@ export function showNoticesIn(t: TFunction, show: ToastStore["show"], url: URL) 
     const code =
       (param === "signin_link_error" ? url.searchParams.get("error") : url.searchParams.get(param)) ?? "failed";
     const said = returnCode(param, code, url.searchParams.get("connector"));
-    show(oauthReturnText(t, said.code, said.params), code === "requested" || cancelledReturn(code) ? "info" : "error");
+    show(
+      oauthReturnText(t, said.code, said.params),
+      cancelledReturn(code) ? "neutral" : code === "requested" ? "info" : "error",
+    );
     url.searchParams.delete(param);
     if (param === "connector_error") url.searchParams.delete("connector");
     if (param === "signin_link_error") url.searchParams.delete("error");
@@ -58,6 +68,11 @@ export function showNoticesIn(t: TFunction, show: ToastStore["show"], url: URL) 
     if (url.searchParams.get(param) !== "linked") continue;
     show(t(key));
     url.searchParams.delete(param);
+  }
+  if (url.searchParams.get("connected") === MEETING_GOOGLE) {
+    show(t("meetingGoogle.connected"));
+    url.searchParams.delete("connected");
+    url.searchParams.delete("outcome");
   }
   const done = url.searchParams.get("github_app");
   if (done !== null && Object.hasOwn(GITHUB_APP_DONE, done)) {

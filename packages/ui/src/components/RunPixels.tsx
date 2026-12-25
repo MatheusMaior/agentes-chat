@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { bodyTones, gradientOf, mixHex } from "../agent/engine.js";
 import { cx } from "../cx";
 import { outOfSight } from "../sight";
+import { motionHeld } from "../sky/engine";
 import { PAINT_ATTRS } from "../theme";
 import type { AgentColor } from "./AgentLook";
 
@@ -21,8 +22,9 @@ export interface RunPixel {
 export const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 export const CELL = 2;
 
+/** Still: reduced motion, or an app that paints in software (`holdSkies`), where each frame is a repaint on the CPU. */
 export const reduced = () =>
-  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches === true;
+  motionHeld() || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches === true);
 
 /** The pixel art's clock in seconds: 0 with reduced motion, so a still art shows its first frame on every load. */
 export const artTime = (still = reduced()) => (still ? 0 : performance.now() / 1000);

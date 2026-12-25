@@ -129,8 +129,8 @@ describe("Quem pensa: the one picker", () => {
     // The one in use: its plate and a check at its end.
     expect(rows[0]?.getAttribute("aria-selected")).toBe("true");
     expect(rows.map((o) => o.querySelector(".ac-tz__check")?.childElementCount ?? 0)).toEqual([1, 0, 0, 0, 0]);
-    // Under the list, whatever is typed: Adicionar IA and Gerenciar contas.
-    expect(screen().getByRole("button", { name: /^Adicionar IA/ })).toBeTruthy();
+    // Under the list, whatever is typed: Conectar uma IA and Gerenciar contas.
+    expect(screen().getByRole("button", { name: /^Conectar uma IA/ })).toBeTruthy();
     expect(screen().getByRole("button", { name: "Gerenciar contas" })).toBeTruthy();
   });
 
@@ -331,7 +331,7 @@ describe("Quem pensa: the one picker", () => {
     expect(picker.textContent).toBe("GLM-5.3");
     expect(mark()).toBe("zai");
     await click(picker);
-    const dialog = screen().getByRole("dialog", { name: "Quem pensa pelo Lodi para você" });
+    const dialog = screen().getByRole("dialog", { name: "A IA do Lodi nesta conversa" });
     expect(within(dialog).queryByRole("combobox", { name: "Modelo" })).toBeNull();
     const accounts = await options(within(dialog).getByRole("combobox", { name: "Conta" }));
     await click(accounts.find((o) => name(o) === WORK.label) as Element);
@@ -399,7 +399,7 @@ describe("Quem pensa: the one picker", () => {
     await renderApp(`/org/${ORG_ID}/agents/${LODI_ID}`, { api });
     await settle(8);
     await click(screen().getByRole("button", { name: /^Sua IA/ }));
-    const dialog = screen().getByRole("dialog", { name: "Quem pensa pelo Lodi para você" });
+    const dialog = screen().getByRole("dialog", { name: "A IA do Lodi nesta conversa" });
     expect(within(dialog).getByRole("combobox", { name: "Conta" })).toBeTruthy();
     expect(within(dialog).queryByRole("button", { name: "Sobre Conta" })).toBeNull();
   });
@@ -435,7 +435,7 @@ describe("Contas de IA: an account's permissions and the order's switch", () => 
     return screen().getByRole("dialog", { name: title });
   };
 
-  const PERMISSIONS = ["Quem gerencia", "Quem pode colocar agentes", "Quem os agentes atendem"];
+  const PERMISSIONS = ["Quem gerencia", "Quem pode colocar agentes", "Quem eles atendem"];
   const rowOf = (d: HTMLElement, name: string) => within(d).queryByRole("button", { name: new RegExp(`^${name}`) });
 
   test("its limits, then a row for its agents and each permission, each opening its page", async () => {

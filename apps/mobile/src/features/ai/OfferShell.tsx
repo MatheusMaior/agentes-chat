@@ -15,6 +15,7 @@ export function OfferShell({
   done,
   action,
   onAction,
+  loading,
   blocked,
   ask,
   doneNote,
@@ -26,6 +27,8 @@ export function OfferShell({
   done: string | null;
   action: string | null;
   onAction: () => void;
+  /** The action is on its way: its button waits. */
+  loading?: boolean;
   blocked: string;
   ask?: { label: string; onPress: () => void; disabled: boolean; loading: boolean };
   doneNote?: string;
@@ -50,7 +53,7 @@ export function OfferShell({
       words={title}
       actions={
         action ? (
-          <EventPillAction key="act" primary label={action} onPress={onAction} />
+          <EventPillAction key="act" primary label={action} onPress={onAction} loading={loading} />
         ) : ask ? (
           <EventPillAction
             key="ask"

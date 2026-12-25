@@ -210,3 +210,14 @@ never when to @mention a person, and a routine's note to its own agent rang whoe
 No model judges a mention. A missed request costs far more than one ping too many, and a judge would silence some, delay
 the ping and take back a red number already shown. `eval/behavior-cases.json` (`person-mention-*`) checks both sides of
 rule 6; every case that needs the person must reach her in every run before those words change.
+
+## Amendment (2026-12-24): agents' mentions, and the waiting approvals email (§8)
+
+1. **Agents' mentions and DMs are a category of their own** (`agentMentions`, on by default), told by who wrote the
+   notification (`noticeCategoryOf`), so a person can keep people's and quiet the agents'. A DM an agent sends for
+   someone (`latest.onBehalfOf`) is that person's. What waits on the person stays `waiting`. Who had turned mentions
+   off keeps hearing neither until they choose (`noticeCategoryOn`).
+2. **The email about approvals still waiting is a choice too** (`waitingEmail`, on by default), kept with the others
+   and read as the email is queued (`queueApprovalDigests`). The settings leave it out where the server sends no email.
+3. **Older phone apps** have no words for either, so `notification-prefs` lists them only for `all=1`. Without it,
+   `mentions` turns the agents' with it: it is the only switch those apps have for both.

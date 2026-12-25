@@ -27,6 +27,7 @@ import { firstArrival } from "@/ui/picture-carousel";
 import { SPACE } from "@/ui/rhythm";
 import { useFailed } from "../routines/hooks";
 import { SettingsPage } from "../settings/parts";
+import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useOrgId } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
 import { stopPlayback } from "../voice/playback";
@@ -179,6 +180,8 @@ export function VoicePickScreen({ agentId }: { agentId: string }) {
     <SettingsPage title={title}>
       {voices.isPending ? (
         <SkeletonList rows={8} />
+      ) : voices.isError && !voices.data ? (
+        <LoadFailed onRetry={() => void voices.refetch()} />
       ) : !voices.data?.length ? (
         <EmptyState icon="sound" title={t("mobile.phoneCall.voice.none")} />
       ) : (

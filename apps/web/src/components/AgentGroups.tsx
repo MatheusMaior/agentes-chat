@@ -102,7 +102,7 @@ export function GroupNameDialog({ purpose, onClose }: { purpose: GroupDialogFor;
               />
             </Field>
             {looks && (
-              <div className="agent-group-look">
+              <Field label={t("rolesPage.color")} group>
                 <div className="roles-colors" role="radiogroup" aria-label={t("rolesPage.color")}>
                   {looks.colors.map((c) => (
                     // biome-ignore lint/a11y/useSemanticElements: a swatch button in a radio group
@@ -118,6 +118,10 @@ export function GroupNameDialog({ purpose, onClose }: { purpose: GroupDialogFor;
                     />
                   ))}
                 </div>
+              </Field>
+            )}
+            {looks && (
+              <Field label={t("rolesPage.icon")} group>
                 <div className="roles-icons" role="radiogroup" aria-label={t("rolesPage.icon")}>
                   {looks.icons.map((n) => (
                     // biome-ignore lint/a11y/useSemanticElements: an icon button in a radio group
@@ -134,7 +138,7 @@ export function GroupNameDialog({ purpose, onClose }: { purpose: GroupDialogFor;
                     </button>
                   ))}
                 </div>
-              </div>
+              </Field>
             )}
           </DialogBody>
         </Locked>
@@ -262,6 +266,8 @@ interface GroupChoices {
   onRename: () => void;
   onMerge?: () => void;
   onDelete: () => void;
+  /** More of its own, after Editar. */
+  more?: MenuEntry[];
 }
 
 /** A group's choices (owners and admins): rename, move among the groups, merge, delete. Its "…" and its header's right click. */
@@ -269,10 +275,11 @@ export function useGroupEntries() {
   const { t } = useTranslation();
   const { org } = useOrg();
   const action = useAgentGroupAction(org.id);
-  return ({ group, index, count, onRename, onMerge, onDelete }: GroupChoices): MenuEntry[] => {
+  return ({ group, index, count, onRename, onMerge, onDelete, more = [] }: GroupChoices): MenuEntry[] => {
     const move = (to: number) => action.mutate({ type: "update", groupId: group.id, index: to });
     return [
       { kind: "item", id: "rename", label: t("agentGroups.rename"), icon: "edit", run: onRename },
+      ...more,
       ...(count > 1
         ? ([
             {

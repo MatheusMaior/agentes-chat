@@ -30,7 +30,7 @@ import { detectExecutors, opencodeModelsArgs, parseOpencodeModels } from "../../
 import { handleRequest } from "../../runner/handlers";
 import { CODEX_MCP_SERVER } from "../../runner/mcp";
 import type { Spawn } from "../../runner/scope-gate";
-import { removeDirs, tempDir } from "./helpers";
+import { LINUX_ARGUMENT_BYTES, LONG_INSTRUCTIONS, longestArgument, removeDirs, tempDir } from "./helpers";
 
 const dirs: string[] = [];
 const managers: AccountManager[] = [];
@@ -973,4 +973,23 @@ async function waitFor(check: () => boolean, ms = 10_000) {
     if (Date.now() > until) throw new Error("timed out waiting");
     await new Promise((r) => setTimeout(r, 20));
   }
+}
+
+for (const version of VERSIONS) {
+  test.skipIf(!posix)(
+    `OpenCode ${version}: 200 KB of instructions reach it whole, never in an argument`,
+    async () => {
+      process.env.FAKE_OPENCODE_VERSION = version;
+      const root = tempDir("brain-opencode-");
+      dirs.push(root);
+      const { ctx } = turnContext(root);
+      const log = path.join(root, "opencode.log");
+      process.env.FAKE_OPENCODE_LOG = log;
+      const { final } = await runTurn(ctx, turn({ system: LONG_INSTRUCTIONS }));
+      expect(final).toMatchObject({ type: "done", text: "All good." });
+      expect(longestArgument(logOf(log)[0]?.args)).toBeLessThan(LINUX_ARGUMENT_BYTES);
+      expect(prompts(log)).toEqual([`${LONG_INSTRUCTIONS}\n\nrun the tests`]);
+    },
+    20_000,
+  );
 }

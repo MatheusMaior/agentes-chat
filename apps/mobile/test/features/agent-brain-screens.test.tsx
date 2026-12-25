@@ -20,7 +20,7 @@ import {
 
 const { AgentAiScreen, AgentModelScreen } = await import("../../src/features/ai/AgentAiScreen");
 const { AgentAdvancedScreen } = await import("../../src/features/ai/AgentAdvancedScreen");
-const { default: AgentSetupRoute } = await import("../../app/(app)/(main,sheet)/agent-setup/[id]");
+const { default: AgentSetupRoute } = await import("../../app/(app)/(main)/agent-setup/[id]");
 const { AiChoiceFields } = await import("../../src/features/ai/AiChoice");
 const { EffortRow } = await import("../../src/features/ai/EffortRow");
 
@@ -371,7 +371,7 @@ describe("Use on other agents", () => {
   test("the autonomy goes along only while its switch is on, which says whose it is", async () => {
     for (const along of [true, false]) {
       const { state } = await open();
-      expect(words()).toContain("Doesn't ask, as on this agent. Off: each keeps its own.");
+      expect(words()).toContain("Never ask, as on this agent. Off: each keeps its own.");
       const toggle = () => pressable(/^Include the autonomy/)?.getAttribute("aria-checked");
       expect(toggle()).toBe("true");
       if (!along) {

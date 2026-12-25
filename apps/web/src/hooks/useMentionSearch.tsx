@@ -19,10 +19,15 @@ type Row = ComposerSuggestion & { inChannel: boolean; rank: number; hay: string 
  * "@" suggestions: the channel's members first (people and agents), then the
  * rest of the workspace. Agents outside the channel say so (`note`).
  * Without `members` (an issue) or in a DM (no channel to be in), everyone is one list with no note.
- * `kind`: a channel's or a DM's (`mentionReaches`).
+ * `kind`: a channel's or a DM's (`mentionReaches`); between people only people are offered: an @mention reaches no
+ * agent there (ADR 0137).
  * `everyone`: the person may mention everyone here (`offersEveryone`), so `@todos`, in their language, comes first.
  */
-export function useMentionSearch(members?: ChannelMember[], kind: "channel" | "dm" = "channel", everyone = false) {
+export function useMentionSearch(
+  members?: ChannelMember[],
+  kind: "channel" | "dm" | "people" = "channel",
+  everyone = false,
+) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -34,8 +39,8 @@ export function useMentionSearch(members?: ChannelMember[], kind: "channel" | "d
         !members || members.some((m) => m.type === type && m.id === id);
       const rows: Row[] = [
         // Agents that don't answer me aren't offered (the server would skip them anyway).
-        ...dir.agents.filter(canTalk).map((a) => {
-          const here = inChannel("agent", a.id) || mentionReaches(a, kind);
+        ...(kind === "people" ? [] : dir.agents.filter(canTalk)).map((a) => {
+          const here = inChannel("agent", a.id) || (kind !== "people" && mentionReaches(a, kind));
           return {
             key: `agent:${a.id}`,
             insert: a.handle,

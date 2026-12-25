@@ -186,7 +186,8 @@ pub fn update(app: &AppHandle, change: impl FnOnce(&mut Saved)) {
 }
 
 /// The frame as it is now. Full screen or minimized frames aren't kept (the window comes back as it was
-/// before); a maximized one keeps its last normal frame. `throttle`: coalesced off the main thread.
+/// before), nor one that never showed yet (started at login): Linux maximizes a window only as it shows. A maximized
+/// one keeps its last normal frame. `throttle`: coalesced off the main thread.
 pub fn remember(window: &tauri::Window, throttle: bool) {
     let app = window.app_handle();
     if throttle {
@@ -197,8 +198,9 @@ pub fn remember(window: &tauri::Window, throttle: bool) {
         }
         *at = Some(Instant::now());
     }
-    // Full screen, minimized or floating small for a call: not the frame to come back to.
-    if crate::main_window::in_full_screen(window)
+    // Not shown yet, full screen, minimized or floating small for a call: not the frame to come back to.
+    if crate::cover::never_shown(app)
+        || crate::main_window::in_full_screen(window)
         || window.is_minimized().unwrap_or(false)
         || crate::call_float::is_on(app)
     {

@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import { fakeDashboardsOf } from "../../test/fake-api";
 import { ADA_ID, ENG_ID, GENERAL_ID, NOW, ORG_ID, screen } from "../app";
-import { dialogOpen, press } from "../plays";
+import { dialogOpen, onPage, press } from "../plays";
 
 const meta = {
   title: "Web/Files/Home",
@@ -94,8 +94,9 @@ export const ConfirmDefault: StoryObj = screen(home, {
     if (fake) fake.homeDashboardId = "team";
   },
   play: async () => {
-    const picker = await openPicker();
-    await userEvent.click(picker.getByRole("option", { name: "Set as default for everyone" }));
+    const head = await onPage(".ac-pagehead");
+    await userEvent.click(await within(head).findByRole("button", { name: "More options" }, { timeout: 5000 }));
+    await press("Set as default for everyone", "menuitem");
     await dialogOpen("Team overview");
   },
 });
@@ -105,7 +106,7 @@ export const Folded: StoryObj = screen(home, {
   state: { recents },
   play: async () => {
     await press("Pick up where you left off");
-    await press("Waiting on you");
+    await press("Waiting for you");
     await press("Working now");
   },
 });

@@ -236,6 +236,7 @@ describe("reading a custom widget", () => {
   test("places, addresses and initials", () => {
     expect(parseGoTarget("@Ada")).toEqual({ kind: "agent", handle: "ada" });
     expect(parseGoTarget("#suporte-n1")).toEqual({ kind: "channel", name: "suporte-n1" });
+    expect(parseGoTarget("#영업")).toEqual({ kind: "channel", name: "영업" });
     expect(parseGoTarget("# x")).toBeNull();
     expect(safeOpenUrl(" https://example.com/a?b=1 ")).toBe("https://example.com/a?b=1");
     expect(safeOpenUrl("https://localhost")).toBeNull();

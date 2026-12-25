@@ -243,6 +243,31 @@ describe("one run at a time", () => {
     expect((await notificationsOf(f, "routine_stalled"))[0]?.doneAt).not.toBeNull();
   });
 
+  test("waiting on a computer that is there but can't run the agent's AI: the replaced run says that, not the computer", async () => {
+    f = await setup();
+    const routine = await channelRoutine(f);
+    const [machine] = await f.db.insert(schema.machines).values({ orgId: f.org.id, name: "Acme Mac" }).returning();
+    const parkOn = async (agentRunId: string | null, code: string) =>
+      f.db
+        .update(schema.agentRuns)
+        .set({
+          status: "waiting_input",
+          waitingMachineId: machine?.id,
+          transcript: { messages: [], waitingForBrain: { code, waitId: "w1" } },
+        })
+        .where(eq(schema.agentRuns.id, agentRunId ?? ""));
+    const first = await fire(f, routine.id, minutesFromNow(-180), "schedule");
+    await parkOn(first.agentRunId, "not_logged_in");
+    const second = await fire(f, routine.id, minutesFromNow(-120), "schedule");
+    expect(await routineRunRow(f, first.id)).toMatchObject({ status: "superseded", code: "waiting_ai" });
+    expect((await notificationsOf(f, "routine_stalled")).map((n) => n.latest)).toEqual([
+      { title: routine.name, text: "Acme Mac", reason: "waiting_ai" },
+    ]);
+    await parkOn(second.agentRunId, "machine_paused");
+    await fire(f, routine.id, minutesFromNow(-60), "schedule");
+    expect(await routineRunRow(f, second.id)).toMatchObject({ status: "superseded", code: "waiting_computer" });
+  });
+
   test("in line for room on a full computer: it keeps its place, the next slot gives way and nobody hears of a stall", async () => {
     f = await setup();
     const routine = await channelRoutine(f);

@@ -108,7 +108,7 @@ function itemLine(item: VaultItemForAgent, owner: string): string {
       ])}`;
     case "key":
       // The variable name goes in run_code's `keys`; the id in vault_save, to change its description.
-      return `- ${item.keyName ?? "(no variable name)"} (${scope}, id ${item.id}):\n${itemBlock([quoted(item.title), ...about])}`;
+      return `- ${item.keyName ?? "(no variable name)"} (${scope}, id ${item.id}${item.behindOwn ? `; not the one a command gets: ${owner}'s own key of this name goes first, so if that one is refused, ${owner} updates or deletes it in the Vault` : ""}):\n${itemBlock([quoted(item.title), ...about])}`;
     default: {
       const fields = CONTACT_FIELDS.flatMap((k) => {
         const v = item.contact?.[k];

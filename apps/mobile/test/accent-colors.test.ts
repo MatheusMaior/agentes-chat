@@ -6,7 +6,7 @@ import { appColors, paintSky, sheetColors, skyAccent, withAccent } from "../src/
 import { ditherPaths } from "../src/ui/role-mark";
 
 describe("a workspace's accent on the phone (ADR 0193)", () => {
-  test("its agent colors take the place of the theme's, in both themes, and nothing else moves", () => {
+  test("its agent colors and my bubble's tint take the place of the theme's, in both themes, and nothing else moves", () => {
     for (const scheme of ["light", "dark"] as const) {
       const base = appColors(scheme);
       const painted = withAccent(base, scheme, "#F97316");
@@ -17,13 +17,9 @@ describe("a workspace's accent on the phone (ADR 0193)", () => {
         want.agentSoft,
         want.onAgent,
       ]);
-      expect({ ...painted, agent: "", agent2: "", agentSoft: "", onAgent: "" }).toEqual({
-        ...base,
-        agent: "",
-        agent2: "",
-        agentSoft: "",
-        onAgent: "",
-      });
+      const moved = { agent: "", agent2: "", agentSoft: "", onAgent: "", bubble: "" };
+      expect({ ...painted, ...moved }).toEqual({ ...base, ...moved });
+      expect(painted.bubble).not.toBe(base.bubble);
       // Readable on the phone's own pages and sheets, the native light white included.
       expect(contrastRatio(painted.agent, painted.bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(painted.agent, sheetColors(painted, scheme).bg)).toBeGreaterThanOrEqual(4.5);

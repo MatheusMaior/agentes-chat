@@ -763,7 +763,10 @@ export class DelegatedTools {
       if (timeout) {
         setTimeout(() => this.stop(shell), Math.min(Math.max(timeout, 1), BACKGROUND_MAX_MS)).unref();
       }
-      const after = r.s.scope.oneShot ? "Check on it with TaskOutput." : "You will be notified when it completes.";
+      // A turn the CLI runs on its own for a late end is heard by nobody (`strayTurn`, brain.ts).
+      const after = r.s.scope.oneShot
+        ? "Check on it with TaskOutput."
+        : "You will be notified if it completes during this turn. Once your turn ends nobody hears of it: if its result matters, wait for it with TaskOutput before you reply.";
       return result(
         `Command running in background with ID: ${shell.id}. Output is being written to: ${shell.file}. ${after}`,
       );

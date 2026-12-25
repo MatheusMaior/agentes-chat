@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { CallParticipant, CallView } from "@agenteschat/client";
+import { ApiError, type CallParticipant, type CallView } from "@agenteschat/client";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
@@ -361,4 +361,31 @@ test("a call that ended before this tab was in it leaves no conversation ringing
   if (!notice) throw new Error("the failed call says nothing");
   await click(within(notice).getByRole("button", { name: "Fechar" }));
   expect(document.querySelectorAll(".call-strip")).toHaveLength(0);
+});
+
+test("a call the server refuses says why, and never blames the connection", async () => {
+  const state = seedState();
+  seedDm(state, { type: "agent", id: ADA_ID });
+  state.voiceCalls = fakeVoiceCalls();
+  const api = createFakeApi(state);
+  api.calls.start = async () => {
+    throw new ApiError(403, "audience.only", "Ada answers only its team", { agentName: "Ada", names: ["Maya Demo"] });
+  };
+  await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api });
+  await settle(8);
+  await click(screen().getByRole("button", { name: "Ligar para Ada" }), 16);
+  expect(document.body.textContent).toContain("Maya Demo");
+  expect(document.querySelector(".call-notice")).toBeNull();
+});
+
+test("no call to an agent that doesn't answer me", async () => {
+  const state = seedState();
+  seedDm(state, { type: "agent", id: ADA_ID });
+  state.voiceCalls = fakeVoiceCalls();
+  const ada = state.agents.find((a) => a.id === ADA_ID);
+  Object.assign(ada ?? {}, { audience: { mode: "owner" }, ownerUserId: "u-maya" });
+  await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api: createFakeApi(state) });
+  await settle(8);
+  expect(document.body.textContent).toContain("Ada");
+  expect(screen().queryAllByRole("button", { name: "Ligar para Ada" })).toHaveLength(0);
 });

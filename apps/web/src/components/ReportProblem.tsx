@@ -131,6 +131,17 @@ export function ReportProblemDialog({
     off && t("problemReport.off"),
   ].filter((n): n is string => Boolean(n));
 
+  const copyReport = (
+    <Button
+      variant={off ? "primary" : "default"}
+      size={off ? undefined : "sm"}
+      disabled={!data || busy}
+      onClick={() => data && copy("report", problemReportCopy(data.text, note, replyTo))}
+    >
+      {copied === "report" ? t("problemReport.copied") : t("problemReport.copy")}
+    </Button>
+  );
+
   return (
     <Dialog
       open
@@ -185,6 +196,7 @@ export function ReportProblemDialog({
         {data && (
           <Disclosure summary={t("problemReport.showAll")} className="report-problem__all">
             <pre className="report-problem__text">{problemReportCopy(data.text, note, replyTo)}</pre>
+            {!off && copyReport}
           </Disclosure>
         )}
       </DialogBody>
@@ -200,14 +212,9 @@ export function ReportProblemDialog({
         <Button onClick={onClose} disabled={busy}>
           {t("problemReport.cancel")}
         </Button>
-        <Button
-          variant={off ? "primary" : "default"}
-          disabled={!data || busy}
-          onClick={() => data && copy("report", problemReportCopy(data.text, note, replyTo))}
-        >
-          {copied === "report" ? t("problemReport.copied") : t("problemReport.copy")}
-        </Button>
-        {!off && (
+        {off ? (
+          copyReport
+        ) : (
           <Button
             variant="primary"
             disabled={!data || busy || emailBad || note.trim().length > NOTE_MAX}

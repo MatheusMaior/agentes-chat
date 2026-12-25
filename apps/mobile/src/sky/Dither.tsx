@@ -4,7 +4,7 @@ import { type LayoutChangeEvent, type StyleProp, View, type ViewStyle } from "re
 import { type SharedValue, useDerivedValue } from "react-native-reanimated";
 import { useLivePaused } from "@/agent/live";
 import { useReducedMotion } from "@/ui/theme";
-import { drawingFps, useDrawingClock } from "./clock";
+import { drawingFps, drawingRests, useDrawingClock } from "./clock";
 import { paletteUniform } from "./math";
 import { type DitherKind, shaderSource } from "./shaders";
 
@@ -94,7 +94,7 @@ export function Dither({
   const leftFrom = fadeLeft?.[0] ?? 0;
   const leftTo = fadeLeft?.[1] ?? 0;
   const timed = animated && !reduced;
-  const clock = useDrawingClock(timed && !paused, drawingFps(kind));
+  const clock = useDrawingClock(timed && !paused, drawingFps(kind), drawingRests(kind));
   const base = useMemo(
     () => ({
       size: [size.width, size.height],

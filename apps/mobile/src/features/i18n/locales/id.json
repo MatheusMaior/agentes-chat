@@ -99,9 +99,12 @@
     "search": "Cari",
     "withCount": "{{label}}, {{count}}"
   },
-  "dock": {
-    "goTo": "Pergi ke",
-    "goToWaiting": "{{label}}, {{waiting}}"
+  "menu": {
+    "title": "Menu",
+    "close": "Tutup menu",
+    "more": "Lainnya",
+    "allWorkspaces": "Lihat semua",
+    "unreadElsewhere": "Belum dibaca di ruang kerja lain"
   },
   "home": {
     "greeting": {
@@ -191,6 +194,7 @@
       "kept": "Menampilkan yang sudah ada di aplikasi."
     },
     "favorites": "Favorit",
+    "firstWidget": "Tambahkan widget pertamamu",
     "recent": "Terbaru",
     "view": {
       "title": "Tampilkan percakapan",
@@ -201,6 +205,7 @@
     },
     "seeAll": "Lihat semua obrolan",
     "splitEmpty": "Obrolanmu terbuka di sini.",
+    "draft": "Draf:",
     "wait": {
       "verb": {
         "approval": "butuh persetujuanmu",
@@ -242,7 +247,20 @@
     "waitIn": "di {{where}}",
     "swipe": {
       "mute": "Bisukan",
-      "unmute": "Bunyikan"
+      "unmute": "Bunyikan",
+      "favorite": "Favorit",
+      "read": "Dibaca",
+      "unread": "Blm dibaca",
+      "restore": "Pulihkan"
+    },
+    "mutedMark": "dibisukan",
+    "filter": {
+      "label": "Chat yang ditampilkan",
+      "all": "Semua",
+      "unread": "Belum dibaca",
+      "waiting": "Menunggu",
+      "noUnread": "Semua sudah dibaca",
+      "noWaiting": "Tidak ada yang menunggumu"
     },
     "first": {
       "title": "Mulai dengan agen pertamamu",
@@ -350,9 +368,6 @@
     "headerAgent": "{{who}}. Buka profil",
     "headerChannel": "{{who}}. Opsi",
     "headerMembers": "{{who}}. Lihat siapa saja di sini",
-    "inPortrait": "Di foto grup",
-    "otherParticipants": "Peserta lainnya ({{count}})",
-    "seeParticipants": "Lihat semua peserta ({{count}})",
     "switchHint": "Tahan untuk berganti percakapan",
     "switchTitle": "Ganti percakapan",
     "switchSearch": "Cari percakapan",
@@ -918,7 +933,8 @@
       "computer_no_chrome_other": "Komputer memerlukan Google Chrome. Unduh di google.com/chrome",
       "computer_down_other": "Sebuah komputer tidak merespons",
       "computer_back_other": "Sebuah komputer sudah kembali",
-      "app_created_other": "Aplikasi AI membuat sesuatu untukmu"
+      "app_created_other": "Aplikasi AI membuat sesuatu untukmu",
+      "unknown": "Perbarui aplikasi untuk melihat notifikasi ini"
     },
     "markRead": "Tandai sudah dibaca",
     "markUnread": "Tandai belum dibaca",
@@ -979,6 +995,7 @@
     "placeholder": "Cari di pengaturan",
     "workspace": "Pengaturan workspace",
     "words": {
+      "email": "alamat, domain, kotak masuk, surel, mail",
       "status": "tidak di tempat, sibuk, kehadiran, online",
       "account": "nama, foto, email, zona waktu, kata sandi, nama pengguna",
       "deleteAccount": "hapus, buang, tutup akun",
@@ -1022,6 +1039,7 @@
     "top": "Di atas",
     "field": "Kolom {{name}}",
     "fieldHint": "Untuk bicara dengan {{name}} di bawah judul",
+    "favoritesHint": "Di deretan wajah, bukan di atas daftar",
     "parts": "Yang tampil",
     "reset": "Kembali ke default",
     "move": "Pindahkan {{name}}",
@@ -1237,6 +1255,7 @@
       "todo": "Akan dikerjakan",
       "doneToday": "Selesai hari ini"
     },
+    "unreadElsewhere": "Belum dibaca, tidak tampil di bawah",
     "filters": "Saring tugas",
     "section": {
       "todo": "Akan dikerjakan",
@@ -1496,6 +1515,16 @@
       "approval": "menunggumu",
       "question": "menunggu jawabanmu",
       "mission": "menunggu tinjauanmu"
+    },
+    "waitLead": {
+      "approval": "Butuh persetujuanmu:",
+      "question": "Bertanya:",
+      "mission": "Butuh tinjauanmu:"
+    },
+    "waitLeadBy": {
+      "approval": "{{name}} butuh persetujuanmu:",
+      "question": "{{name}} bertanya:",
+      "mission": "{{name}} butuh tinjauanmu:"
     },
     "doingLabel": "sedang bekerja: {{what}}",
     "first": {
@@ -2040,7 +2069,6 @@
     "search": "Cari atau tempel alamat",
     "connected": "Terhubung",
     "seeAll": "Lihat semua",
-    "soon": "Segera",
     "adminsOnly": "Hanya admin {{org}} yang bisa menghubungkan aplikasi. Minta ke salah satunya.",
     "adminsOnlyPersonal": "Hanya yang mengelola ruang kerja ini yang bisa menghubungkan aplikasi. Minta ke orang itu.",
     "asks": "{{text}} · meminta persetujuanmu",

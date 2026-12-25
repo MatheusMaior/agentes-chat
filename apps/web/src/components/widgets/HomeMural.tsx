@@ -1,8 +1,8 @@
 import type { Dashboard, HomeTile } from "@agenteschat/client";
 import { frozenBoard, homeDashboardPicker, useHomeBoard, useSetHomeDashboard } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { Button, Icon, Select } from "@agenteschat/ui";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { MenuItem, MoreMenu, Select } from "@agenteschat/ui";
+import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDefaultDashboardAction } from "@/components/dashboards/DefaultDashboard";
@@ -54,7 +54,10 @@ export function useHomeMural(orgId: string) {
 
 export type HomeMuralState = ReturnType<typeof useHomeMural>;
 
-/** Switch in place. The full list (including New dashboard) stays reachable even on a workspace's first visit. */
+/**
+ * Switch in place, and "+ Widget"; behind the ⋯, Organize, the workspace's default and the full list (with New
+ * dashboard), reachable even on a workspace's first visit.
+ */
 export function HomeMuralActions({ orgId, mural }: { orgId: string; mural: HomeMuralState }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -77,31 +80,8 @@ export function HomeMuralActions({ orgId, mural }: { orgId: string; mural: HomeM
           disabled={choose.isPending}
           value={picker.value}
           renderValue={() => picker.title}
-          options={[
-            ...picker.options,
-            ...(workspaceDefault
-              ? [
-                  {
-                    value: "set-default",
-                    label: workspaceDefault.label,
-                    action: true,
-                    leading: <Icon name="globe" size={16} />,
-                  },
-                ]
-              : []),
-            {
-              value: "all",
-              label: t("dashboards.seeAllBoards"),
-              action: true,
-              leading: <Icon name="grid" size={16} />,
-            },
-          ]}
+          options={picker.options}
           onValueChange={(value) => {
-            if (value === "all") {
-              void navigate({ to: "/org/$orgId/dashboards", params: { orgId } });
-              return;
-            }
-            if (value === "set-default") return workspaceDefault?.ask();
             mural.setArranging(false);
             choose.mutate(value === "home" ? null : value, {
               onError: (error) => toast.show(errorText(t, error), "error"),
@@ -113,17 +93,25 @@ export function HomeMuralActions({ orgId, mural }: { orgId: string; mural: HomeM
       {mural.editable && (
         <BoardActions
           arranging={mural.arranging}
-          onArrange={() => mural.setArranging(!mural.arranging)}
+          onDone={() => mural.setArranging(false)}
           onAdd={!mural.chosen || mural.chosen.canEdit ? () => mural.setAddingTo(chosenId) : undefined}
         />
       )}
-      {!picker && (
-        <Button asChild size="sm">
-          <Link to="/org/$orgId/dashboards" params={{ orgId }}>
-            {t("dashboards.title")}
-          </Link>
-        </Button>
-      )}
+      <MoreMenu>
+        {mural.editable && !mural.arranging && (
+          <MenuItem icon="grid" onSelect={() => mural.setArranging(true)}>
+            {t("widgets.organize.start")}
+          </MenuItem>
+        )}
+        {workspaceDefault && (
+          <MenuItem icon="globe" onSelect={workspaceDefault.ask}>
+            {workspaceDefault.label}
+          </MenuItem>
+        )}
+        <MenuItem icon="list" onSelect={() => void navigate({ to: "/org/$orgId/dashboards", params: { orgId } })}>
+          {t("dashboards.seeAllBoards")}
+        </MenuItem>
+      </MoreMenu>
     </>
   );
 }

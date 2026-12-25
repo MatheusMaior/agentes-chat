@@ -4,7 +4,7 @@ import { personAgentDmKey } from "../dms";
 
 /** Who is in a call, read by what loads before the call engine (`calls.ts`). */
 
-const { agentRuns, calls, callParticipants, channels, users } = schema;
+const { agentRuns, calls, callMeetings, callParticipants, channels, users } = schema;
 
 /**
  * A call whose last person dropped (the voice service saw them go, they never pressed Leave) stays live this long, so
@@ -20,6 +20,9 @@ export const JOIN_GRACE_MS = 60_000;
 /** A row that counts as in the call at `now`: connected, or on its way for less than `graceMs`. */
 export const present = (now: Date, graceMs: number) =>
   sql`(${callParticipants.state} = 'in' or (${callParticipants.state} = 'joining' and ${callParticipants.updatedAt} > ${new Date(now.getTime() - graceMs).toISOString()}::timestamptz))`;
+
+/** Not an outside meeting's call, which nobody joins from here. */
+export const heldHere = sql`not exists (select 1 from ${callMeetings} where ${callMeetings.callId} = ${calls.id})`;
 
 /** Whether they were brought into this call from outside its conversation. */
 export async function isGuest(db: Executor, callId: string, userId: string): Promise<boolean> {
@@ -54,16 +57,26 @@ export async function guestsHere(db: Executor, callId: string, now: Date): Promi
 export const guestHere = async (db: Executor, callId: string, now: Date) =>
   (await guestsHere(db, callId, now)).length > 0;
 
-/** The conversations the agent's work for this call may be in: the call's own, and each guest's with the agent. */
+/**
+ * The conversations the agent's work for this call may be in: the call's own, and with the agent, each guest's and, of an
+ * outside meeting, each member's who was there (`askPlace`).
+ */
 export async function workChannels(db: Executor, callId: string, agentId: string): Promise<string[]> {
   const rows = await db
-    .select({ orgId: calls.orgId, channelId: calls.channelId, guestId: callParticipants.userId })
+    .select({
+      orgId: calls.orgId,
+      channelId: calls.channelId,
+      guestId: callParticipants.userId,
+      people: callMeetings.people,
+    })
     .from(calls)
+    .leftJoin(callMeetings, eq(callMeetings.callId, calls.id))
     .leftJoin(callParticipants, and(eq(callParticipants.callId, calls.id), eq(callParticipants.guest, true)))
     .where(eq(calls.id, callId));
   const [call] = rows;
   if (!call) return [];
-  const keys = rows.flatMap((r) => (r.guestId ? [personAgentDmKey(r.guestId, agentId)] : []));
+  const theirs = [...rows.map((r) => r.guestId), ...(call.people?.items ?? []).map((p) => p.userId)];
+  const keys = [...new Set(theirs)].flatMap((id) => (id ? [personAgentDmKey(id, agentId)] : []));
   if (keys.length === 0) return [call.channelId];
   const dms = await db
     .select({ id: channels.id })

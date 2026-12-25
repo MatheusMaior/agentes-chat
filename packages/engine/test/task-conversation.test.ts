@@ -36,6 +36,12 @@ afterEach(async () => {
 });
 
 const person = (userId: string) => ({ type: "person" as const, userId });
+/** How the unread list names a task. */
+const named = (i: { id: string; number: number; title: string }) => ({
+  issueId: i.id,
+  number: i.number,
+  title: i.title,
+});
 const repliesIn = async (channelId: string) =>
   (await f.db.select().from(schema.messages).where(eq(schema.messages.channelId, channelId)))
     .filter((m) => m.threadId)
@@ -388,7 +394,7 @@ describe("a task's conversation (ADR 0145)", () => {
     });
     expect(asked.mentionedUserIds).toEqual([bia.id]); // caio isn't in #secreto
     expect(await unreadTaskConversations(f.db, bia.id, f.org.id)).toEqual([
-      { issueId: issue.id, unread: 1, mentions: 1 },
+      { ...named(issue), unread: 1, mentions: 1 },
     ]);
     expect(await unreadTaskConversations(f.db, caio.id, f.org.id)).toEqual([]);
     // My own message is never unread for me; the task's creator follows its conversation (its root is theirs).
@@ -397,7 +403,7 @@ describe("a task's conversation (ADR 0145)", () => {
     // A plain reply after: Bia doesn't follow the conversation, so only the mention counts; the creator sees it.
     await postPersonMessage(deps, bia.id, f.org.id, at.channelId, { body: "Confiro hoje", threadId: at.rootId });
     expect(await unreadTaskConversations(f.db, f.owner.id, f.org.id)).toEqual([
-      { issueId: issue.id, unread: 1, mentions: 0 },
+      { ...named(issue), unread: 1, mentions: 0 },
     ]);
 
     // Read there, it's gone.
@@ -409,6 +415,30 @@ describe("a task's conversation (ADR 0145)", () => {
     expect((await unreadTaskConversations(f.db, bia.id, f.org.id)).map((u) => u.mentions)).toEqual([1]);
     await f.db.delete(schema.channelMembers).where(eq(schema.channelMembers.userId, bia.id));
     expect(await unreadTaskConversations(f.db, bia.id, f.org.id)).toEqual([]);
+  });
+
+  test("comments from before the conversation existed are not unread; a reply after them is", async () => {
+    f = await setup();
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const issue = await createIssue(deps, person(bia.id), f.org.id, { title: "Exportar CSV" });
+    // As an older version kept them: in the task's activity, where Bia read them.
+    await f.db.insert(schema.issueActivity).values({
+      orgId: f.org.id,
+      issueId: issue.id,
+      authorType: "person",
+      authorId: f.owner.id,
+      kind: "comment",
+      text: "Feito",
+      createdAt: new Date("2026-10-01T10:00:00Z"),
+    });
+    expect(await moveIssueComments(f.db)).toBe(1);
+    // Bia follows the conversation (the task is hers) and never opened it: nothing in it is new to her.
+    expect(await unreadTaskConversations(f.db, bia.id, f.org.id)).toEqual([]);
+    await commentIssue(deps, person(f.owner.id), f.org.id, issue.id, "Faltou o cabeçalho");
+    expect(await unreadTaskConversations(f.db, bia.id, f.org.id)).toEqual([
+      { ...named(issue), unread: 1, mentions: 0 },
+    ]);
   });
 
   test("Marcar tudo como lido reads the tasks' conversations I see too; a new reply counts again", async () => {
@@ -439,11 +469,11 @@ describe("a task's conversation (ADR 0145)", () => {
     const agent = { type: "agent" as const, agentId: f.agent.id, channelId: f.general.id };
     await commentIssue(deps, agent, f.org.id, issue.id, "@bia pode revisar o texto?");
     expect(await unreadTaskConversations(f.db, bia.id, f.org.id)).toEqual([
-      { issueId: issue.id, unread: 1, mentions: 1 },
+      { ...named(issue), unread: 1, mentions: 1 },
     ]);
     // The task's creator follows its conversation: the agent's reply is unread for them, with no mention.
     expect(await unreadTaskConversations(f.db, f.owner.id, f.org.id)).toEqual([
-      { issueId: issue.id, unread: 1, mentions: 0 },
+      { ...named(issue), unread: 1, mentions: 0 },
     ]);
   });
 

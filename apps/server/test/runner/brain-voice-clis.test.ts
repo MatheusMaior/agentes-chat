@@ -1,9 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { type SpawnOptions, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { MachineRequest, RunnerFrame, WireBrainEvent } from "@agenteschat/adapters/machine-protocol";
 import { VoiceBrains } from "../../runner/brain-voice";
+import { agentsGoLast } from "../../runner/exec";
 import { type HandlerContext, handleRequest } from "../../runner/handlers";
 import type { Spawn } from "../../runner/scope-gate";
 import { removeDirs, tempDir, waitFor } from "./helpers";
@@ -192,4 +194,23 @@ test("a CLI that starts for each answer has nothing to open at the join", async 
   const warm = { op: "brain.warm", kind: "codex", agent: AGENT, voice: { callId: "c", system: "" } };
   const scope = { signal: t.stop.signal, output: () => {} };
   expect(await handleRequest(t.ctx, warm as unknown as MachineRequest, scope)).toEqual({ open: false, started: false });
+});
+
+test.if(posix)("on a person's own computer, an answer spoken in a call isn't put behind their programs", async () => {
+  const t = setup("codex");
+  const bin = path.join(t.runnerHome, "bin");
+  const said = path.join(t.runnerHome, "nice");
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "codex"), `#!/bin/sh\nsleep 0.2\nps -o nice= -p $$ > '${said}'\n`, { mode: 0o755 });
+  delete t.ctx.codex?.spawn;
+  const PATH = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${PATH}`;
+  agentsGoLast(true);
+  try {
+    await t.say("WORDS");
+  } finally {
+    agentsGoLast(false);
+    process.env.PATH = PATH;
+  }
+  expect(Number(readFileSync(said, "utf8"))).toBe(os.getPriority());
 });

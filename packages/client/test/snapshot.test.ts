@@ -49,6 +49,7 @@ test("keeps the lists and the latest messages of a chat, without anything off th
   qc.setQueryData(keys.me, me("u1"));
   qc.setQueryData(keys.channels("o1"), [{ id: "c1" }]);
   qc.setQueryData(keys.sidebarItems("o1"), { wiki: "always" });
+  qc.setQueryData(keys.sidebarView("o1"), { favorites: ["agent:a1"] });
   qc.setQueryData(keys.overview("o1"), { approvalsWaitingForMe: 2 });
   const waiting = keys.missionList("o1", JSON.stringify(MISSIONS_WAITING_COUNT));
   qc.setQueryData(waiting, { missions: [], counts: { waitingYou: 1 } });
@@ -66,6 +67,7 @@ test("keeps the lists and the latest messages of a chat, without anything off th
   // Where I put the sidebar's tools and the counts that list one "when there's something": none moves in when the
   // server answers. The Missões tab's lists aren't kept.
   expect(next.getQueryData(keys.sidebarItems("o1"))).toEqual({ wiki: "always" });
+  expect(next.getQueryData<unknown>(keys.sidebarView("o1"))).toEqual({ favorites: ["agent:a1"] });
   expect(next.getQueryData(keys.overview("o1"))).toEqual({ approvalsWaitingForMe: 2 });
   expect(next.getQueryData(waiting)).toEqual({ missions: [], counts: { waitingYou: 1 } });
   expect(next.getQueryData(missoes)).toBeUndefined();
@@ -199,10 +201,10 @@ test("an old or other-version snapshot is ignored and dropped", async () => {
 
 test("recent conversations: unread first, then the latest activity, channels I'm in and DMs", () => {
   const channel = (id: string, at: string, over: object = {}) =>
-    ({ id, isMember: true, unreadCount: 0, lastMessage: { createdAt: at }, ...over }) as never;
+    ({ id, isMember: true, unreadCount: 0, lastMessage: { id: `in ${id}`, createdAt: at }, ...over }) as never;
   const dm = (channelId: string, at: string, unread = 0) =>
-    ({ channelId, unread, lastMessage: { createdAt: at } }) as never;
-  const ids = recentConversations(
+    ({ channelId, unread, lastMessage: { id: `in ${channelId}`, createdAt: at } }) as never;
+  const recent = recentConversations(
     [
       channel("old", "2026-10-01T00:00:00Z"),
       channel("new", "2026-10-20T00:00:00Z"),
@@ -213,7 +215,14 @@ test("recent conversations: unread first, then the latest activity, channels I'm
     [dm("dm", "2026-10-19T00:00:00Z")],
     3,
   );
-  expect(ids).toEqual(["unread", "new", "dm"]);
+  expect(recent).toEqual([
+    { id: "unread", lastId: "in unread" },
+    { id: "new", lastId: "in new" },
+    { id: "dm", lastId: "in dm" },
+  ]);
+  // A reply inside a thread is never on the conversation's own page: nothing to look for there.
+  const inThread = { channelId: "dm", unread: 0, lastMessage: { id: "r9", threadId: "m1", createdAt: "" } } as never;
+  expect(recentConversations([], [inThread], 3)).toEqual([{ id: "dm", lastId: null }]);
 });
 
 test("a chat's agents' questions and thread links are kept with its messages: opened from the snapshot, its rows are whole", async () => {
@@ -255,6 +264,29 @@ test("the conversation list's threads are kept, their first page only: a launch 
   const next = new QueryClient();
   expect(await createSnapshot(next, store).restore()).toBe(true);
   expect(next.getQueryData(list)).toEqual({ pages: [{ threads: [{ id: "t1" }], nextCursor: "a" }], pageParams: [""] });
+});
+
+test("the widgets the home shows are kept: my own board, or the one chosen for the home, and no other", async () => {
+  const kept = async (homeDashboardId: string | null) => {
+    const qc = new QueryClient();
+    const store = memory();
+    qc.setQueryData(keys.me, me("u1"));
+    qc.setQueryData(keys.dashboardList("o1"), {
+      home: null,
+      dashboards: [{ id: "d1" }, { id: "d2" }],
+      homeDashboardId,
+    });
+    qc.setQueryData(keys.dashboardHome("o1"), { id: "mine" });
+    qc.setQueryData(keys.dashboard("o1", "d1"), { id: "d1" });
+    qc.setQueryData(keys.dashboard("o1", "d2"), { id: "d2" });
+    await createSnapshot(qc, store).flush();
+    const next = new QueryClient();
+    await createSnapshot(next, store).restore();
+    const boards = [keys.dashboardHome("o1"), keys.dashboard("o1", "d1"), keys.dashboard("o1", "d2")];
+    return boards.flatMap((key) => next.getQueryData<{ id: string }>(key)?.id ?? []);
+  };
+  expect(await kept(null)).toEqual(["mine"]);
+  expect(await kept("d2")).toEqual(["d2"]);
 });
 
 test("a kept chat's cards are kept with what they show: opened from the snapshot, a card draws whole, never a file's tile first", async () => {
@@ -564,6 +596,45 @@ test("an indexed cold chat reads once, never overtakes fresh messages and cannot
   pending[2]?.();
   await tick();
   expect(next.getQueryData(keys.messages("o1", "c3"))).toBeUndefined();
+});
+
+test("a chat whose page left the memory unopened is shown from the device again at the next tap", async () => {
+  let shell: string | null = null;
+  const chatBlobs = new Map<string, string>();
+  const store: SnapshotStorage = {
+    read: async () => shell,
+    readNow: () => shell,
+    write: async (v) => {
+      shell = v;
+    },
+    remove: async () => {
+      shell = null;
+    },
+    chats: {
+      readNow: (chat) => chatBlobs.get(chat) ?? null,
+      write: async (chat, v) => {
+        chatBlobs.set(chat, v);
+      },
+      remove: async (chat) => {
+        chatBlobs.delete(chat);
+      },
+    },
+  };
+  const before = new QueryClient();
+  before.setQueryData(keys.me, me("u1"));
+  before.setQueryData(keys.messages("o1", "c1"), [msg("m1", { channelId: "c1" })]);
+  await createSnapshot(before, store, { maxChats: 2 }).flush();
+
+  const qc = new QueryClient();
+  const saved = createSnapshot(qc, store, { maxChats: 2, revalidate: "stale" });
+  saved.restoreSaved(readSnapshot(shell) as NonNullable<ReturnType<typeof readSnapshot>>);
+  const stop = saved.start();
+  // Read ahead of any tap, then let go as a page no screen asked for is.
+  expect(saved.hydrateChat("o1", "c1")).toBe(true);
+  qc.removeQueries({ queryKey: keys.messages("o1", "c1") });
+  expect(saved.hydrateChat("o1", "c1")).toBe(true);
+  expect(qc.getQueryData<Message[]>(keys.messages("o1", "c1"))?.map((m) => m.id)).toEqual(["m1"]);
+  stop();
 });
 
 test("tiered snapshot keeps the startup shell lightweight and hydrates each chat synchronously on demand", async () => {

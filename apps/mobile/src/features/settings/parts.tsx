@@ -249,10 +249,10 @@ function CompactPage({
 }
 
 /**
- * Leaving a form with changes not saved asks first (back, the edge swipe, a replace, a flick on its section's sheet),
- * as editing an agent does: the changes go only when the person says so. In a split's detail pane (ADR 0212) another
- * row of the list replacing the form asks the same (`useSplitGuard`). Returns `leave`, which a finished save calls
- * before it goes on, so it isn't asked about what it just saved.
+ * Leaving a form with changes not saved asks first (back, the edge swipe, a replace), as editing an agent does: the
+ * changes go only when the person says so. In a split's detail pane (ADR 0212) another row of the list replacing the
+ * form asks the same (`useSplitGuard`). Returns `leave`, which a finished save calls before it goes on, so it isn't
+ * asked about what it just saved.
  */
 export function useUnsavedGuard(dirty: boolean): () => void {
   const { t } = useTranslation();

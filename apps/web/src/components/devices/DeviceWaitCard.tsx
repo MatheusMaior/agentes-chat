@@ -3,7 +3,7 @@ import { type DeviceWait, waitDecider, waitEndedText, waitText, waitTitle } from
 import { errorText } from "@agenteschat/client/lib/errors";
 import { clockAt, firstName } from "@agenteschat/client/lib/format";
 import { computerShape } from "@agenteschat/client/lib/machines";
-import { ComputerIcon, EventPillAction, Icon, MenuItem, MenuNote, MenuSub, ProviderLogo } from "@agenteschat/ui";
+import { ComputerIcon, EventPillAction, Icon, MenuItem, MenuNote, MenuSub } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { useChannelActions } from "@/components/channel-actions";
 import { useOrg } from "@/components/org-context";
@@ -104,7 +104,13 @@ export function DeviceWaitCard({ wait, message }: { wait: DeviceWait; message: P
             </MenuItem>
             <MenuSub label={t("devices.wait.useAnother")}>
               {others.length === 0 ? (
-                <MenuNote>{t("devices.wait.noOther")}</MenuNote>
+                <MenuNote>
+                  {devices.data
+                    ? t("devices.wait.noOther")
+                    : devices.isError
+                      ? errorText(t, devices.error)
+                      : t("common.loading")}
+                </MenuNote>
               ) : (
                 others.map((d) => (
                   <MenuItem
@@ -137,12 +143,7 @@ export function DeviceWaitCard({ wait, message }: { wait: DeviceWait; message: P
       }
       below={
         // The way to allow an OS permission is the person's own, on that computer: said to them alone.
-        wait.reason === "permission" && !decides ? undefined : (
-          <p className="ac-iconline">
-            {wait.platform && <ProviderLogo id={wait.platform === "ios" ? "apple" : "android"} size="xs" />}
-            {waitText(t, i18n.language, wait, { owner })}
-          </p>
-        )
+        wait.reason === "permission" && !decides ? undefined : <p>{waitText(t, i18n.language, wait, { owner })}</p>
       }
     >
       {title}

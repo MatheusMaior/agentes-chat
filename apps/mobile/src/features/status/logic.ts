@@ -4,6 +4,7 @@ import {
   type AgentFace,
   type AgentLineShown,
   type AgentStatusIcon,
+  agentFaceWord,
   clearsText,
   type UntilChoice,
   untilFor,
@@ -100,6 +101,23 @@ export function dmAgentLine(
       (presence === "waiting" && (work.wait === "answer" || work.wait === "approval")));
   const text = single ? work.subject : line.text;
   return text ? { lead: `${face} · `, icon: line.icon, text } : face;
+}
+
+/**
+ * What a DM's header says under an agent's name (ADR 0084, addendum of 2026-12-22): only what its face can't. Its own
+ * line (`set_status`), and why no answer comes now: it waits for you, it is out of office, it has no AI. Never that it
+ * is free nor what it is doing: its badge, its aura and the conversation's own working line say those.
+ */
+export function agentHeaderLine(
+  t: TFunction,
+  a: { presence: AgentFace; line: AgentLineShown | null; status: { status: AgentStatusLine | null } | undefined },
+): StatusWords | undefined {
+  const own = a.status?.status ?? null;
+  if (a.presence === "waiting" || a.presence === "out" || a.presence === "offline") {
+    const face = agentFaceWord(t, a.presence);
+    return a.line ? dmAgentLine(t, a.presence, face, a.line, own) : face;
+  }
+  return a.line && own?.by === "self" ? { lead: "", icon: a.line.icon, text: a.line.text } : undefined;
 }
 
 /** The line as words alone: what a screen reader says and what a changed line is told apart by. */

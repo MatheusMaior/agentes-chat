@@ -54,6 +54,7 @@ const FOLDED: Readonly<Record<string, string>> = {
   credential_wrong_provider: NEEDS_AI,
   computer_timeout: "timeout",
   stale: "waiting_computer",
+  waiting_ai: NEEDS_AI,
   waiting_plan_late: "waiting_plan",
   waiting_budget_late: "waiting_budget",
 };
@@ -264,6 +265,7 @@ async function recordUpdateCost(db: Executor, orgId: string, routineRunId: strin
 /** Ends that say something is in the way of the widget's agent (not the routine failing): shown, never counted. */
 const WAITING_ENDS = new Set([
   "waiting_computer",
+  "waiting_ai",
   "waiting_plan",
   "waiting_budget",
   "stale",

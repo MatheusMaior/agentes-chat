@@ -1,12 +1,19 @@
 /** Public metadata shared by the API, web and phone. Credentials, native tool names and
  * access checks live with the server adapters. Only these ids are valid on the wire. */
 type CodingApp = { label: string; setup: string; aliases?: readonly string[] } & (
-  | { target: "mcp"; access: string }
+  | { target: "mcp"; access: string; steps?: boolean }
   | { target: "computer"; paired: true }
   | { target: "computer"; paired: false; toolchains: { linux: string; darwin: string } }
 );
 export const codingApps = {
-  t3: { label: "T3 Code", target: "mcp", setup: "coding.t3Setup", access: "coding.t3Access", aliases: ["t3code"] },
+  t3: {
+    label: "T3 Code",
+    target: "mcp",
+    setup: "coding.t3Setup",
+    access: "coding.t3Access",
+    aliases: ["t3code"],
+    steps: true,
+  },
   // The bare orca executable on Linux is a screen reader.
   orca: {
     label: "Orca",
@@ -31,6 +38,9 @@ export const codingAppIds = Object.keys(codingApps) as CodingAppId[];
 export function isCodingApp(value: unknown): value is CodingAppId {
   return typeof value === "string" && Object.hasOwn(codingApps, value);
 }
+
+/** Apps that report each step of a session (ADR 0320). The others only say how its turn stands. */
+export const reportsSteps = (id: CodingAppId) => "steps" in codingApps[id];
 
 /** Direct apps use a computer ID. Paired apps require a separate, revocable connection on that computer. */
 type ComputerAppId<Paired extends boolean> = {

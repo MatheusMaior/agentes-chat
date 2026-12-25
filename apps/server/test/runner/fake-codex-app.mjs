@@ -181,7 +181,17 @@ function appServer() {
           return send({ id, error: { code: -32601, message: `unknown method ${method}` } });
         return ok({
           data: [
-            { id: "gpt-9-nova", model: "gpt-9-nova", displayName: "GPT-9 Nova", hidden: false, isDefault: true },
+            {
+              id: "gpt-9-nova",
+              model: "gpt-9-nova",
+              displayName: "GPT-9 Nova",
+              hidden: false,
+              isDefault: true,
+              supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max", "ultra"].map((reasoningEffort) => ({
+                reasoningEffort,
+                description: "",
+              })),
+            },
             { id: "gpt-9-hidden", model: "gpt-9-hidden", displayName: "Hidden", hidden: true },
             { id: "gpt-9-nova-mini", displayName: "GPT-9 Nova Mini" },
           ],

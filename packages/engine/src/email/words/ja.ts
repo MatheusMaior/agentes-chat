@@ -25,7 +25,7 @@ export const words: EmailWords = {
     headline: "メールアドレスを確認してください",
     body: "あと一歩です。このアドレスがあなたのものか確認してください。",
     button: "メールアドレスを確認",
-    small: "リンクの有効期限は1時間です。登録した覚えがない場合は、このメールを無視してください。",
+    small: "リンクの有効期限は1時間です。心当たりがない場合は、このメールを無視してください。",
     why: (host) =>
       host
         ? ["このアドレスで ", { nobr: host }, " に登録があったため、このメールをお送りしています。"]
@@ -72,14 +72,14 @@ export const words: EmailWords = {
   },
   inviteRequest: {
     subject: "新しい招待のリクエストが届きました",
-    preheader: "招待の期限が切れています。メンバーページから新しい招待を送れます。",
+    preheader: "招待の期限が切れています。新しい招待を送れます。",
     headline: "新しい招待のリクエストが届きました",
     body: (email, org) =>
       email
         ? [{ b: email }, " が ", { b: org }, " への期限切れの招待を開き、新しい招待をリクエストしました。"]
         : [{ b: org }, " への期限切れの招待リンクを持つ人が、新しい招待をリクエストしました。"],
-    next: "心当たりのある人なら、メンバーページから新しい招待を送ってください。",
-    button: "メンバーを開く",
+    next: "心当たりのある人なら、新しい招待を送ってください。",
+    button: "新しい招待を送る",
     why: (org) => `この招待を作成したか、${org} のメンバーを管理しているため、このメールをお送りしています。`,
     personal: {
       body: (email) =>
@@ -160,8 +160,7 @@ export const words: EmailWords = {
     preheader: "誰も使っていないものを消すよう、エージェントに頼んでください。",
     used: (used, size, computer, org) =>
       `${computer}（${org}）で${size}のうち${used}を使用中です。いっぱいになると、エージェントは何も保存できません。`,
-    fills:
-      "よく容量を使うもの: エージェントのファイルやプロジェクト、パッケージマネージャー・ブラウザ・ビルドツールのキャッシュ、node_modules フォルダー、コンテナイメージ。キャッシュと一時ファイルを消し、誰も使っていないものを削除するよう、エージェントに頼んでください。",
+    fills: "キャッシュや誰も使っていないファイルを消すよう、エージェントに頼んでください。",
     bigger: (gb) => `別のプランには${gb}のストレージが付いています。`,
     button: "容量を使っているものを見る",
     why: (org) => `${org} のオーナーまたは管理者のため、このメールが届きました。`,
@@ -222,7 +221,7 @@ export const words: EmailWords = {
   },
   joinRequest: {
     subject: "ワークスペースへの参加リクエストが届きました",
-    preheader: "メンバーページで承認または却下してください。返答するまで何も起こりません。",
+    preheader: "承認または却下してください。返答するまで何も起こりません。",
     headline: "参加リクエストがあなたの対応を待っています",
     body: (org) => [{ b: org }, " の招待リンクを開いた人が、参加をリクエストしました。"],
     outside: (by) => [{ b: by }, " の外部協力者として参加をリクエストしました。プランの席は使いません。"],
@@ -277,7 +276,7 @@ export const words: EmailWords = {
   joinCode: {
     subject: (code) => `agentes.chat の確認コード: ${code}`,
     preheader: "ページに入力すると参加をリクエストできます。有効期限は10分です。",
-    headline: "確認コード",
+    headline: "参加のリクエスト",
     body: (org) => ["このコードをページに入力すると、", { b: org }, " への参加をリクエストできます。"],
     small: "有効期限は10分です。心当たりがない場合は、このメールを無視してください。",
     why: (org) =>
@@ -300,7 +299,7 @@ export const words: EmailWords = {
     whyReset: (org) =>
       `このメールは、あなたのアカウントが agentes.chat の ${org} のリセットをリクエストしたため送信されました。`,
     preheader: "agentes.chat に入力して確定してください。有効期限は10分です。",
-    headline: "確認コード",
+    headline: { account: "アカウントの削除", workspace: "ワークスペースの削除", reset: "ワークスペースのリセット" },
     workspace: (org) => [
       "このコードを入力すると、ワークスペース ",
       { b: org },
@@ -341,7 +340,7 @@ export const words: EmailWords = {
     code: {
       subject: (code) => `メールアドレス変更の確認コード: ${code}`,
       preheader: "agentes.chat に入力して確定してください。有効期限は10分です。",
-      headline: "確認コード",
+      headline: "メールアドレスの変更",
       body: (email, newEmail) => [
         "このコードを入力すると、アカウント ",
         { b: email },
@@ -610,6 +609,18 @@ export const words: EmailWords = {
     button: "自分ではありません",
     why: "agentes.chat アカウントに GitHub アカウントが連携されたため、このメールをお送りしています。",
   },
+  googleLinked: {
+    subject: "agentes.chat アカウントに Google アカウントが連携されました",
+    headline: "Google アカウントが連携されました",
+    body: (login, day, time) => [
+      "Google アカウント ",
+      { b: login },
+      `が ${day} ${time} にあなたのアカウントに連携されました。Google Meet で Lodi があなたを見分けられるようになります。このアカウントでサインインすることはできません。`,
+    ],
+    notYou:
+      "心当たりがない場合は、7 日以内にボタンを押してください。Google アカウントの連携が解除され、あなたのアカウントのすべてのセッションがサインアウトされます。",
+    why: "agentes.chat アカウントに Google アカウントが連携されたため、このメールをお送りしています。",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} が agentes.chat アカウントに連携されました`,
@@ -629,10 +640,11 @@ export const words: EmailWords = {
     },
     unlinked: {
       subject: (surface) => `${surface} と agentes.chat アカウントの連携が解除されました`,
-      preheader: "相手側の ID が変わりました。ご自身なら設定からもう一度連携してください。",
+      preheader: "相手側の ID が変わりました。ご自身ならもう一度連携してください。",
       headline: (surface) => `${surface} の連携が解除されました`,
       body: (surface, display) => [{ b: display }, `（${surface}）は ID が変わったため連携が解除されました。`],
-      small: "ご自身なら設定からもう一度連携してください。",
+      next: "ご自身ならもう一度連携してください。",
+      button: "もう一度連携",
       why: (surface) => `${surface} が agentes.chat アカウントに連携されていたため、このメールをお送りしています。`,
       picture: "スマートフォンからは外れたアシスタント",
     },
@@ -666,22 +678,24 @@ export const words: EmailWords = {
       why: (surface) => `${surface} が agentes.chat アカウントに連携されているため、このメールをお送りしています。`,
     },
     code: {
+      headline: "アカウントの作成",
       preheader: "チャットに入力するとアカウントを作成できます。有効期限は10分です。",
       body: (surface, display) => [
         { b: display },
         `（${surface}）が、このアドレスで agentes.chat アカウントの作成を依頼しました。ご本人であれば、そちらのチャットにこのコードを入力してください。`,
       ],
-      small: "有効期限は10分です。誰にも教えないでください。心当たりがなければ、このメールは無視してください。",
+      small: "有効期限は10分です。誰にも教えないでください。心当たりがない場合は、このメールを無視してください。",
       why: (surface) =>
         `${surface} でどなたかが agentes.chat アカウントを作成するためにこのアドレスを入力したため、このメールをお送りしています。`,
     },
     codeAccount: {
+      headline: "アカウントの連携",
       preheader: "チャットに入力するとアカウントが連携されます。有効期限は 10 分です。",
       body: (surface, display) => [
         { b: display },
         `（${surface}）が、あなたとしてアシスタントと話せるよう依頼しました。ご自身の場合は、そちらのチャットにこのコードを入力してください。`,
       ],
-      small: "有効期限は 10 分です。誰にも教えないでください。心当たりがなければ、このメールは無視してください。",
+      small: "有効期限は 10 分です。誰にも教えないでください。心当たりがない場合は、このメールを無視してください。",
       why: (surface) =>
         `${surface} でどなたかが agentes.chat アカウントの連携を依頼したため、このメールをお送りしています。`,
     },

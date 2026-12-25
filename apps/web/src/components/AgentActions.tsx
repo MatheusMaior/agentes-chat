@@ -9,6 +9,7 @@ import {
   receiptRows,
   receiptTip,
   receiptUnder,
+  removalIcon,
   unaskedPeople,
 } from "@agenteschat/client/lib/actions";
 import { managesRoutinesOf } from "@agenteschat/client/lib/audience";
@@ -63,7 +64,7 @@ export const RECEIPT_ICONS: Record<AgentAction["kind"], IconName> = {
 const iconOf = ({ actions: [a], refs }: ReceiptRow): IconName =>
   !refs && a?.kind === "issue.updated" && Array.isArray(a.params.fields) && a.params.fields.join() === "priority"
     ? "flag"
-    : ((a && RECEIPT_ICONS[a.kind]) ?? "check");
+    : ((a && (removalIcon(a) ?? RECEIPT_ICONS[a.kind])) ?? "check");
 
 /** A memory's words in its row, opening that memory: a link in the sentence's own weight. */
 const WORDS_LINK = { className: "ag-rc__target ag-rc__target--words", plain: true } as const;

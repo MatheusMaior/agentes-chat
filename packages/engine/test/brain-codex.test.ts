@@ -13,17 +13,19 @@ import {
   OPENCODE_ACP_PROTOCOL,
   type WireBrainEvent,
 } from "@agenteschat/adapters";
+import { defaultBrainModel } from "../src/brain-settings";
 import {
   type BrainTurnRequest,
   CodexBrain,
   type ComputerBrainLink,
   GrokBrain,
   hubBrainLink,
+  listedCodexEffort,
   OpencodeBrain,
 } from "../src/brains/codex";
 import { computerPrompt } from "../src/brains/prompt";
 import type { BrainEvent, BrainTurn } from "../src/brains/types";
-import { MachineRequestError } from "../src/machine-hub";
+import { MachineRequestError, TurnLeftError } from "../src/machine-hub";
 import { MachineDroppedError } from "../src/machines";
 
 const SESSION = "0193aaaa-0000-7000-8000-00000000c0de";
@@ -52,6 +54,7 @@ function link(opts: {
   version?: string | null;
   online?: boolean;
   events?: BrainEvent[];
+  models?: { id: string; efforts?: string[] }[];
   fail?: Error;
   protocol?: number;
   os?: string;
@@ -65,7 +68,15 @@ function link(opts: {
         execAllowed: true,
         ...(opts.protocol !== undefined ? { protocol: opts.protocol } : {}),
         ...(opts.os ? { os: opts.os } : {}),
-        executors: opts.version === null ? {} : { codex: { version: opts.version ?? "codex-cli 0.170.0" } },
+        executors:
+          opts.version === null
+            ? {}
+            : {
+                codex: {
+                  version: opts.version ?? "codex-cli 0.170.0",
+                  ...(opts.models ? { models: opts.models } : {}),
+                },
+              },
       };
     },
     async turn(_machineId, request, { onEvent }) {
@@ -88,6 +99,33 @@ async function collect(it: AsyncIterable<BrainEvent>) {
   for await (const e of it) out.push(e);
   return out;
 }
+
+test("a turn asks for the effort its computer's Codex lists for the model, else at most high", async () => {
+  const models = [
+    { id: "gpt-9", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
+    { id: "gpt-9-mini", efforts: ["low", "medium", "high", "xhigh"] },
+    { id: "gpt-9-old" },
+  ];
+  const sent = async (model: string | undefined, over: Parameters<typeof link>[0]) => {
+    const l = link({ ...over, events: [{ type: "done", text: "ok" }] });
+    await collect(
+      new CodexBrain({ link: l, mcp: async () => ({ token: "t" }) }).run(turn({ model, effort: "max" }), io()),
+    );
+    return l.sent[0]?.effort;
+  };
+  expect(await sent("gpt-9", { models })).toBe("max");
+  expect(await sent("gpt-9-mini", { models })).toBe("xhigh");
+  expect(await sent("gpt-9-old", { models })).toBe("high");
+  // An older runner lists no efforts.
+  expect(await sent("gpt-9", {})).toBe("high");
+  // Nobody picked a model: the levels of the default the picker shows.
+  const byDefault = [...models, { id: defaultBrainModel("codex") ?? "", efforts: ["medium", "high", "xhigh", "max"] }];
+  expect(await sent(undefined, { models: byDefault })).toBe("max");
+  expect(await sent(undefined, { models })).toBe("high");
+  expect(listedCodexEffort("xhigh", "gpt-9", models)).toBe("xhigh");
+  expect(listedCodexEffort("medium", undefined, models)).toBe("medium");
+  expect(listedCodexEffort(undefined, "gpt-9", models)).toBeUndefined();
+});
 
 test("on Windows a runner before CODEX_WINDOWS_PROTOCOL refuses every Codex turn: too old there, nothing sent", async () => {
   const brain = (l: ComputerBrainLink) => new CodexBrain({ link: l, mcp: async () => ({ token: "t" }) });
@@ -352,8 +390,8 @@ test("accounts (ADR 0041): account and effort go to a runner that knows them; a 
     collect(new CodexBrain({ link: l, mcp: async () => ({ token: "t" }) }).run(t, io()));
 
   const current = link({ protocol: 13, events: [{ type: "done", text: "ok" }] });
-  await run(current, turn({ account, effort: "max" }));
-  expect(current.sent[0]).toMatchObject({ kind: "codex", account: ACCOUNT, effort: "max" });
+  await run(current, turn({ account, effort: "high" }));
+  expect(current.sent[0]).toMatchObject({ kind: "codex", account: ACCOUNT, effort: "high" });
 
   // An older runner: the effort is dropped, an account can't run there.
   const old = link({ protocol: 12, events: [{ type: "done", text: "ok" }] });
@@ -481,6 +519,59 @@ test("a runner before CODEX_FOLDER_PROTOCOL: the turn stays in the agent's folde
   });
 });
 
+test("Codex and the rest: a turn another worker started is taken over at the first ask; not there, `TurnGoneError`", async () => {
+  const pubsub = createMemoryPubSub();
+  const runId = turn().runId;
+  const calls: MachineRequest[] = [];
+  let held = true;
+  const hub = {
+    status: async () => ({ online: true, protocol: HELD_TURN_PROTOCOL, lastSeenAt: new Date().toISOString() }) as never,
+    call: async (_machineId: string, request: MachineRequest) => {
+      calls.push(request);
+      if (!held) throw new MachineRequestError("not_found", "The turn stopped on the computer");
+      await pubsub.publish(brainTopic(runId), {
+        type: "brain.event",
+        machineId: "m1",
+        event: { type: "done", text: "Done." },
+      });
+      await pubsub.publish(brainTopic(runId), { type: "brain.done", machineId: "m1" });
+      return { runId, final: { type: "done", text: "Done." } } as never;
+    },
+  };
+  const events: unknown[] = [];
+  const take = () =>
+    hubBrainLink({ hub, pubsub, finalGraceMs: 20, heldTurnWaitMs: 2_000 }).turn(
+      "m1",
+      {
+        runId,
+        kind: "codex",
+        session: { id: SESSION, resume: true },
+        cwd: "",
+        system: "",
+        prompt: "hi",
+        mcp: { token: "t" },
+      },
+      { signal: new AbortController().signal, onEvent: (e) => events.push(e), reattach: true },
+    );
+  await take();
+  expect(events.at(-1)).toEqual(expect.objectContaining({ type: "done", text: "Done." }));
+  held = false;
+  expect(await take().catch((e: unknown) => (e as Error).name)).toBe("TurnGoneError");
+  expect(calls.map((r) => (r as { reattach?: unknown }).reattach)).toEqual([true, true]);
+});
+
+test("Codex and the rest: this server stopping leaves the turn running; one to take over is asked of a computer dialing back", async () => {
+  const stopping = link({ online: false, protocol: HELD_TURN_PROTOCOL, fail: new TurnLeftError() });
+  const brain = new CodexBrain({ link: stopping, mcp: async () => ({ token: "t" }) });
+  expect(await collect(brain.run(turn({ reattach: true }), io()))).toEqual([
+    expect.objectContaining({ type: "error", code: "turn_left", retryable: true }),
+  ]);
+  expect(stopping.sent).toHaveLength(1);
+  // One to start there is refused at once, as before.
+  expect(await collect(brain.run(turn(), io()))).toMatchObject([{ type: "error", code: "machine_offline" }]);
+  expect(stopping.sent).toHaveLength(1);
+});
+
 test("Codex, Antigravity and the rest: a turn the link cut mid-way is taken over on the computer, not failed", async () => {
   const pubsub = createMemoryPubSub();
   const runId = turn().runId;
@@ -519,4 +610,122 @@ test("Codex, Antigravity and the rest: a turn the link cut mid-way is taken over
   );
   expect(events.at(-1)).toEqual(expect.objectContaining({ type: "done", text: "On it: done." }));
   expect(calls.map((r) => (r as { reattach?: boolean }).reattach === true)).toEqual([false, true]);
+});
+
+/**
+ * A computer whose run had a turn stopped a moment ago (a restart of ours handed the run to this process): that turn
+ * still says it was canceled, on the run's stream, while this one has just gone out. `own`: how this turn's request ends.
+ */
+function stillStopping(pubsub: ReturnType<typeof createMemoryPubSub>, own: "done" | Error) {
+  return {
+    status: async () => ({ online: true, protocol: HELD_TURN_PROTOCOL }) as never,
+    call: async (_machineId: string, request: MachineRequest) => {
+      const { runId } = request as { runId: string };
+      const say = (event: WireBrainEvent) =>
+        pubsub.publish(brainTopic(runId), { type: "brain.event", machineId: "m1", event });
+      await say({ type: "error", code: "canceled", message: "The turn was canceled." });
+      await pubsub.publish(brainTopic(runId), { type: "brain.done", machineId: "m1" });
+      if (own !== "done") throw own;
+      const final = { type: "done", text: "Finished." } as const;
+      await say({ type: "text_delta", text: "Finished." });
+      await say(final);
+      await pubsub.publish(brainTopic(runId), { type: "brain.done", machineId: "m1" });
+      return { runId, final } as never;
+    },
+  };
+}
+
+const COMPUTER_CLIS = ["codex", "cursor", "opencode", "grok", "antigravity", "devin"] as const;
+
+test.each(COMPUTER_CLIS)("%s: the end of the turn our restart stopped doesn't end the run's next one", async (kind) => {
+  const pubsub = createMemoryPubSub();
+  const run = async (own: "done" | Error, signal = new AbortController().signal) => {
+    const events: BrainEvent[] = [];
+    const sent = hubBrainLink({ hub: stillStopping(pubsub, own), pubsub, finalGraceMs: 20 }).turn(
+      "m1",
+      {
+        runId: turn().runId,
+        kind,
+        session: { id: SESSION, resume: true },
+        cwd: "",
+        system: "",
+        prompt: "hi",
+        mcp: { token: "t" },
+      },
+      { signal, onEvent: (e) => events.push(e) },
+    );
+    const failed = await sent.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    return { events, failed };
+  };
+  expect((await run("done")).events).toEqual([
+    { type: "text_delta", text: "Finished." },
+    { type: "done", text: "Finished." },
+  ]);
+  // The computer canceled this one by itself: its request says so, never the other turn's words.
+  const own = new MachineRequestError("internal", "Canceled");
+  expect(await run(own)).toEqual({ events: [], failed: own });
+  // Canceled by a person: the turn's own signal, so the word is this turn's.
+  const person = new AbortController();
+  person.abort(new Error("run canceled"));
+  expect((await run(own, person.signal)).events).toEqual([
+    { type: "error", code: "canceled", message: "The turn was canceled." },
+  ]);
+});
+
+test("instructions longer than Linux takes in one argument: Codex starts again with their end in the prompt, once", async () => {
+  // 200 KB with accents and quotes, which take more bytes than characters; every line its own, to tell a lost one.
+  const line = (i: number) => `${i}. Responda à "cliente" com atenção, sem suposições.`;
+  const lines = Array.from({ length: 4_000 }, (_, i) => line(i));
+  const system = lines.join("\n");
+  expect(Buffer.byteLength(system)).toBeGreaterThan(200_000);
+  const tooLong: BrainEvent = {
+    type: "error",
+    code: "codex_failed",
+    message: "E2BIG: argument list too long, posix_spawn 'sh'",
+  };
+  const answers = (first: BrainEvent[], then: BrainEvent[]) => {
+    const l = link({ protocol: FRESH_PROMPT_PROTOCOL });
+    l.turn = async (_machine, request, { onEvent }) => {
+      l.sent.push(request);
+      for (const e of l.sent.length === 1 ? first : then) onEvent(e);
+    };
+    return l;
+  };
+  const run = (l: ComputerBrainLink, over: Partial<BrainTurn> = {}) =>
+    collect(new CodexBrain({ link: l, mcp: async () => ({ token: "t" }) }).run(turn({ system, ...over }), io()));
+  const done: BrainEvent = { type: "done", text: "ok" };
+
+  const l = answers([tooLong], [done]);
+  expect(await run(l)).toEqual([{ type: "done", text: "ok", session: { id: SESSION } }]);
+  expect(l.sent).toHaveLength(2);
+  // As always first: a Codex that takes them another way (its app-server) gets them whole.
+  expect(l.sent[0]?.system).toBe(system);
+  const [whole, again] = l.sent as [BrainTurnRequest, BrainTurnRequest];
+  expect(Buffer.byteLength(`developer_instructions=${JSON.stringify(again.system)}`)).toBeLessThan(131_072);
+  const kept = [...again.system.split("\n"), ...again.prompt.split("\n")].filter((s) => /^\d+\. /.test(s));
+  expect(kept).toEqual(lines);
+  expect(again.prompt.endsWith(whole.prompt)).toBe(true);
+
+  // A resumed session whose thread the computer lost: the new thread's prompt has them, and the fresh start shows once.
+  const resumed = answers([{ type: "session_fresh" }, tooLong], [{ type: "session_fresh" }, done]);
+  const session = { id: SESSION, resume: true, machineId: "m1", cwd: "app" };
+  expect((await run(resumed, { session, reattach: true })).map((e) => e.type)).toEqual(["session_fresh", "done"]);
+  expect(resumed.sent[1]?.prompt).toBe(resumed.sent[0]?.prompt as string);
+  expect(resumed.sent[1]?.promptFresh).toContain(lines.at(-1) as string);
+
+  // Refused again: that failure is the turn's, with no third try.
+  const never = answers([tooLong], [tooLong]);
+  expect(await run(never)).toEqual([tooLong]);
+  expect(never.sent).toHaveLength(2);
+
+  // Another failure, one after it began, or another CLI's: as it came.
+  const other = answers([{ type: "error", code: "codex_failed", message: "boom" }], [done]);
+  await run(other);
+  expect(other.sent).toHaveLength(1);
+  const late = answers([{ type: "text_delta", text: "Let me see" }, tooLong], [done]);
+  await run(late);
+  expect(late.sent).toHaveLength(1);
 });

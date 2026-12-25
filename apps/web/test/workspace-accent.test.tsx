@@ -141,31 +141,22 @@ describe("Configurações › Workspace › Cor de destaque", () => {
   };
   const popover = () => screen().getByRole("dialog", { name: "Cor de destaque" });
 
-  test("pick a suggestion, see it before saving, save it: the page takes it at once", async () => {
+  test("a suggestion picked applies at once, for the page and the row; there is no Save", async () => {
     const state = twoWorkspaces(null);
     await open(state);
     expect(screen().queryByRole("button", { name: "Usar a padrão" })).toBeNull();
     await click(screen().getByRole("button", { name: "Trocar cor" }));
-    const save = () => within(popover()).getByRole("button", { name: "Salvar cor" }) as HTMLButtonElement;
-    // The default blue is the first suggestion, picked; nothing to save yet.
     const suggestions = within(popover()).getAllByRole("button", { pressed: true });
     expect(suggestions.map((b) => b.getAttribute("aria-label"))).toEqual(["Céu"]);
-    expect(save().disabled).toBe(true);
+    expect(within(popover()).queryByRole("button", { name: /Salvar/ })).toBeNull();
 
     await click(within(popover()).getByRole("button", { name: "Violeta" }));
-    const sample = popover().querySelector<HTMLElement>("[data-testid=accent-sample]");
-    expect(sample?.style.getPropertyValue("--agent")).toBe(accentPalette("#6e45d1").light.agent);
-    expect(sample?.textContent).toContain("@Agente");
-    expect(agentVar()).toBe("");
-
-    await click(save());
     expect(state.calls).toContainEqual({ method: "orgs.setAccent", args: [ORG_ID, "#6e45d1"] });
-    expect(document.body.textContent).toContain("Cor de destaque atualizada.");
     expect(agentVar()).toBe(accentPalette("#6e45d1").light.agent);
     expect(screen().getByRole("button", { name: "Usar a padrão" })).toBeTruthy();
   });
 
-  test("a hex typed in the picker; while it saves the row's controls are off; back to the default", async () => {
+  test("a hex typed in the picker applies once it rests; while it saves the controls are off; back to the default", async () => {
     const state = twoWorkspaces(PURPLE);
     let release: () => void = () => {};
     state.setAccentGate = new Promise((r) => {
@@ -176,8 +167,13 @@ describe("Configurações › Workspace › Cor de destaque", () => {
     const hex = within(popover()).getByRole("textbox") as HTMLInputElement;
     expect(hex.value).toBe(PURPLE);
     await act(async () => fireEvent.change(hex, { target: { value: "#F97316" } }));
-    await click(within(popover()).getByRole("button", { name: "Salvar cor" }));
-    expect((within(popover()).getByRole("button", { name: "Salvar cor" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(state.calls.some((c) => c.method === "orgs.setAccent")).toBe(false);
+    // A mention and a link already wear it, before it is saved for everyone.
+    expect(within(popover()).getByTestId("accent-sample").style.getPropertyValue("--agent")).toBe(
+      accentPalette("#f97316").light.agent,
+    );
+    await act(async () => new Promise((r) => setTimeout(r, 450)));
+    await settle(2);
     expect((screen().getByRole("button", { name: "Usar a padrão" }) as HTMLButtonElement).disabled).toBe(true);
     for (const b of within(popover()).getAllByRole("button", { name: /Céu|Violeta/ }))
       expect((b as HTMLButtonElement).disabled).toBe(true);

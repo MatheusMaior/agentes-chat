@@ -113,7 +113,7 @@ import { pastes } from "@/lib/keys";
 import { useToast } from "@/lib/toast";
 import { useBrowserLive, useConnectionStatus, useStreams } from "@/realtime/context";
 import { AgentWho } from "../AgentAvatar";
-import { AskActions, HandBackFoot, TakeOnPicture, useAskControl } from "../computer/control";
+import { AskActions, HandBackFoot, useAskControl } from "../computer/control";
 import { useOpensComputer } from "../computer/facts";
 import { DialogFoot, DialogHead, FullButton, FullScreenButton, useDialogHead, useSayFailed } from "../computer/head";
 import { markFrom, morph } from "../computer/morph";
@@ -1072,14 +1072,11 @@ export function BrowserCard({
           : null;
   // Watching in the dialog, a click, a key or a paste on the page asks before control (`useAskControl`).
   const offer = surface && canTakeOver && !inControl && !otherInControl && Boolean(frame) && !blocker && !switchingTo;
-  // Idle: Take control is on the picture, and a click there takes it.
-  const onPicture = offer && mayDrive && !atWork;
-  const asking = useAskControl(offer, onPicture && takeover);
+  // Idle: a click on the page takes it at once; at work it asks first.
+  const asking = useAskControl(offer, offer && mayDrive && !atWork && takeover);
 
   // The agent's own request is open and mine: its card (under the request) is the control, not this one.
   if (!given && handoff?.kind === "ask" && inControl) return null;
-
-  const handBackLabel = handoff?.kind === "takeover" ? t("browser.inCard.handBack") : t("browser.inCard.done");
 
   if (profile && handedProfile && !inControl) {
     return (
@@ -1127,7 +1124,7 @@ export function BrowserCard({
             <span className="brw-ac__acts">
               {inControl && handoff && (
                 <Button size="sm" variant="primary" icon="check" loading={actions.done.isPending} onClick={finish}>
-                  {handBackLabel}
+                  {t("browser.inCard.handBack")}
                 </Button>
               )}
               {onFold && (
@@ -1216,12 +1213,11 @@ export function BrowserCard({
   // Watching: Assumir (a labelled, tactile button) and Parar (quiet, with a confirmation), never a lone red square.
   // A closed browser has nothing to stop: the button that opens it, into the person's control, is on its sky.
   const watchActs = surface ? (
-    // The dialog's page: Assumir alone (the dialog holds full screen), once there is a page; while the agent is idle it
-    // is on the page, and a stopped browser has it on its sky.
+    // The dialog's page: Assumir alone (the dialog holds full screen), once there is a page; a stopped browser has it on
+    // its sky.
     Boolean(frame) &&
     !otherInControl &&
     !blocker &&
-    !onPicture &&
     mayDrive && (
       <Button size="sm" icon="person" className="cmp-take" loading={actions.takeover.isPending} onClick={takeover}>
         <span className="cmp-act-label">{t("desktop.takeover")}</span>
@@ -1623,8 +1619,7 @@ export function BrowserCard({
               )}
             </span>
           )}
-          {!shows &&
-            (cover ?? (onPicture && <TakeOnPicture label={t("desktop.takeover")} pending={false} onTake={takeover} />))}
+          {!shows && cover}
           {framed && !inControl && !otherInControl && (!shows || screenState === "live") && (
             <span className={confirmStop ? "brw-mf__over is-pinned" : "brw-mf__over"}>
               {watchActs}
@@ -1790,9 +1785,9 @@ export function BrowserCard({
                 ? profile.agentIds.length > 0
                   ? t("browser.profiles.backWhen", { count: profile.agentIds.length })
                   : t("browser.profiles.backWhenNone")
-                : t("browser.inCard.backTitle", g)
+                : undefined
             }
-            label={profile ? t("browser.profiles.handBack") : handBackLabel}
+            label={t(profile ? "browser.profiles.handBack" : "browser.inCard.handBack")}
             grammar={g}
             {...(profile
               ? {}

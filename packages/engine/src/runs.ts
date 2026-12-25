@@ -4,7 +4,7 @@ import { serverText } from "@agenteschat/i18n";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import { PROVIDERS, type ProviderCause, ProviderError, providerCause } from "@agenteschat/providers";
 import { wakeLineOfRun } from "./approval-order";
-import { emptyAnswer } from "./brains/failure-causes";
+import { contextFull, emptyAnswer } from "./brains/failure-causes";
 import { BRAIN_NAMES, type ComputerBrainKind, planName, SYSTEM_REFUSED } from "./brains/types";
 import { kickSignInLine } from "./computer-queue";
 import { UNREADABLE_KEY } from "./errors";
@@ -118,6 +118,10 @@ const COMPUTER_AWAY: ReadonlySet<string> = new Set([
   "lent_stalled",
   "no_internet",
 ]);
+
+/** A run parked on its computer waits for the computer itself (away, dropped, full), not for its AI to work there. */
+export const waitsForComputer = (code: string | null | undefined) =>
+  !code || code === "busy" || code === "machine_dropped" || COMPUTER_AWAY.has(code);
 
 /** A model its plan refuses for good (`refusalScope`): no reset ends it. */
 const NEVER_RESETS: ReadonlySet<string> = new Set(["region", "off", "inactive"]);
@@ -362,7 +366,8 @@ export function cliWords(failure: CliFailure): string {
  * A CLI's failure as its run stores it (`runErrorDetail` reads it back): the provider's as a key's
  * (`provider_error: cause@Claude: …`, `gave_up: …` after the outage's waits), else `cli_failed: Claude Code: what it
  * said`, `cli_sandbox: Grok Build` when its sandbox didn't start, `cli_empty: Codex` when it ended its turn with nothing
- * in it, or `cli_closed: Claude Code: exit 1` when it ended without a word. Null for any other code.
+ * in it, `cli_full: Claude Code` when its session couldn't hold the work, or `cli_closed: Claude Code: exit 1` when it
+ * ended without a word. Null for any other code.
  */
 export function cliFailureText(
   failure: CliFailure,
@@ -379,6 +384,7 @@ export function cliFailureText(
   }
   if (SANDBOX_FAILED.test(failure.message)) return `cli_sandbox: ${of.brain}`;
   // It ended its turn with nothing in it: a CLI that answers nothing says why nowhere, so the line says what to do.
+  if (contextFull(failure.message)) return `cli_full: ${of.brain}`;
   if (emptyAnswer({ message: failure.message, cause: failure.provider?.cause })) return `cli_empty: ${of.brain}`;
   if (of.words) return `cli_failed: ${of.brain}: ${of.words}`;
   return of.ended ? `cli_closed: ${of.brain}: ${of.ended}` : `cli_failed: ${of.brain}`;
@@ -399,7 +405,7 @@ export function brainFailureText(failure: CliFailure, kind: ComputerBrainKind): 
 }
 
 /** `cli_failed: Claude Code: what it said` (`cliFailureText`); `cli_closed` when it ended without a word. */
-const CLI_FAILURE = /^cli_(failed|closed|sandbox|system|empty): ([^:]+?)(?:: ([\s\S]*))?$/;
+const CLI_FAILURE = /^cli_(failed|closed|sandbox|system|empty|full): ([^:]+?)(?:: ([\s\S]*))?$/;
 
 /** A run that stopped on an error of ours that kept repeating (`gave up` in the executor): its stored text's start. */
 export const OUR_ERROR = "Stopped after an error";
@@ -641,6 +647,7 @@ export const SYSTEM_STOP_REASONS = [
   "routine_waiting_plan",
   "routine_waiting_budget",
   "routine_waiting_computer",
+  "routine_waiting_ai",
   "routine_stalled",
   "routine_stale",
   "routine_waiting_plan_late",

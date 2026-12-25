@@ -99,7 +99,11 @@ StorageServerHere.name = "Storage on the server this Mac runs";
 export const DeleteAccountServerHere: StoryObj = screen(settings("account"), {
   state: ownerOnThisMac,
   desktop: { status: { local: true } },
-  play: dangerDialog("Delete account", "Delete account"),
+  play: async () => {
+    const [row] = await page().findAllByRole("button", { name: /^Delete account/ }, { timeout: 5000 });
+    await userEvent.click(row as HTMLElement);
+    await dialogOpen();
+  },
 });
 DeleteAccountServerHere.name = "Delete account on the server this Mac runs";
 

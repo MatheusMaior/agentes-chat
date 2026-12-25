@@ -10,7 +10,6 @@ import {
   noSectorsCopy,
   reportsOf,
   reportsTo,
-  sectorGap,
   sectorLineChanges,
   sectorReach,
   sectorSupervisor,
@@ -111,15 +110,12 @@ describe("Equipe's views (ADR 0148)", () => {
     expect(mapColumns([agent("X", { channelIds: ["c-secret"] })], ["c-eng"]).map((c) => c.channelId)).toEqual([null]);
   });
 
-  test("a setor's people, channels and what it is missing", () => {
+  test("a setor's agents, people and channels", () => {
     expect(sectorReach({ ...eng, backupUserId: "u-amara" }, [ada, kai, milo])).toEqual({
       agents: [kai, ada],
       people: ["u-lukas", "u-amara"],
       channelIds: ["c-eng", "c-ops"],
     });
-    expect(sectorGap({ ...eng, leadUserId: null })).toBe("noLead");
-    expect(sectorGap(eng)).toBe("noBackup");
-    expect(sectorGap({ ...eng, backupUserId: "u-amara" })).toBeNull();
   });
 });
 

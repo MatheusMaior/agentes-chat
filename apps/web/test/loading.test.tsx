@@ -6,7 +6,7 @@ setupDom();
 import { ApiError, type Message } from "@agenteschat/client";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { stepAt } from "@/components/Loading";
-import { createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -89,6 +89,34 @@ describe("loading states", () => {
     expect(screen().getByText("Este agente não existe ou foi arquivado.")).toBeTruthy();
     expect(document.body.textContent).not.toContain("Agent not found");
     expect(screen().queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+  });
+
+  // The page, the read that never answers there, and the words that need its answer.
+  type Api = ReturnType<typeof createFakeApi>;
+  const unknown: [string, string, (api: Api) => object, string, RegExp][] = [
+    ["Tarefas", "issues", (api) => api.issues, "list", /em aberto/],
+    ["Equipe", "team", (api) => api.agentGroups, "list", /\d setor/],
+    ["an agent's budget", `agents/${ADA_ID}?tab=settings&sec=budget`, (api) => api.agents, "detail", /0 execuç/],
+    ["an agent's memory", `agents/${ADA_ID}?tab=memory`, (api) => api.memory, "list", /0 verificado/],
+    [
+      "a role's channels",
+      "settings/roles/everyone?tab=channels",
+      (api) => api.chat,
+      "channels",
+      /Só existe o #general/,
+    ],
+  ];
+  test.each(unknown)("%s: no zero and no nothing-here before the answer", async (_name, path, part, method, words) => {
+    const never = () => new Promise(() => {});
+    const refused = () => Promise.reject(new ApiError(500, "internal", "Down"));
+    for (const read of [never, refused]) {
+      const api = createFakeApi(seedState());
+      Object.assign(part(api), { [method]: read });
+      await renderApp(`/org/${ORG_ID}/${path}`, { api });
+      await settle(10);
+      expect(document.body.textContent).not.toMatch(words);
+      cleanup();
+    }
   });
 
   test("long actions: the step follows the clock (fake time)", () => {

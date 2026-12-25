@@ -586,7 +586,7 @@ describe("a widget's states", () => {
     expect(article.querySelector(".wg__rest")).toBeNull();
   });
 
-  test("a failure: one short line in the agent's balloon, the reason on hover, the way out beside it", () => {
+  test("a failure: one short line in the agent's balloon, the reason behind its ⓘ, the way out beside it", () => {
     const reason =
       "O Stripe continua sem acesso para mim: precisa ser reconectado e um admin precisa ativar as ferramentas.";
     let resolved = 0;
@@ -607,10 +607,11 @@ describe("a widget's states", () => {
     );
     const say = view.getByRole("status");
     expect(say.classList.contains("wg__say")).toBe(true);
-    // The short line, never the reason's paragraph; the whole reason only as the balloon's hover text.
+    // The short line, never the reason's paragraph; the whole reason behind its ⓘ, which touch and the keyboard open.
     expect(say.querySelector(".wg__line")?.textContent).toBe("Não consegui atualizar");
-    expect(say.textContent).not.toContain("reconectado");
-    expect(say.querySelector(".wg__saybub")?.getAttribute("title")).toBe(reason);
+    expect(view.queryByRole("tooltip")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Não consegui atualizar" }));
+    expect(view.getByRole("tooltip").textContent).toBe(reason);
     // The note it had gives way; the way out sits beside the balloon.
     expect(view.container.textContent).not.toContain("Estável.");
     fireEvent.click(view.getByRole("button", { name: "Resolver" }));
@@ -619,10 +620,10 @@ describe("a widget's states", () => {
     expect(view.container.querySelector(".wg__foot")).toBeNull();
   });
 
-  test("a failure with no detail: its line is the hover text; a wait's foot wins over it", () => {
+  test("a failure with no detail: its line alone; a wait's foot wins over it", () => {
     const view = card({ kind: "kpi", value: 1 }, { status: "failed", failure: { line: "Não consegui atualizar" } });
-    expect(view.container.querySelector(".wg__saybub")?.getAttribute("title")).toBe("Não consegui atualizar");
-    expect(view.container.querySelector(".wg__sayact")).toBeNull();
+    expect(view.container.querySelector(".wg__line")?.textContent).toBe("Não consegui atualizar");
+    expect(view.container.querySelector(".wg__say .ac-hint, .wg__sayact")).toBeNull();
     view.rerender(
       <WidgetCard
         title="Vendas hoje"

@@ -1,4 +1,5 @@
-import { type ArtifactRef, useMaxFileBytes } from "@agenteschat/client";
+import { useMaxFileBytes } from "@agenteschat/client";
+import { createDraftFiles } from "@agenteschat/client/lib/draft-files";
 import { withServerTries } from "@agenteschat/client/lib/errors";
 import {
   byPercent,
@@ -10,37 +11,21 @@ import {
   previewKind,
   previewKindOfName,
 } from "@agenteschat/client/lib/files";
-import { ComposerFile, type IconName } from "@agenteschat/ui";
-import { useEffect, useRef, useState } from "react";
+import { ComposerFile, type DroppedFolder } from "@agenteschat/ui";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
-import { objectUrls } from "@/components/artifacts/FileView";
 import { PdfCover } from "@/components/artifacts/PdfCover";
 import { useUploadFailed } from "@/components/Limits";
 import { useOrg } from "@/components/org-context";
-import { useLeaveGuard } from "@/lib/leave-guard";
+import { useFolderRefused } from "@/hooks/useFileDrop";
+import { boxes, freeLooks, type PendingFile, sending, withoutLooks } from "@/lib/composer-files";
+import { holdPage } from "@/lib/leave-guard";
+import { objectUrls } from "@/lib/object-urls";
 import { useToast } from "@/lib/toast";
 
 /** Files one message or comment takes: the server's limit (`MAX_MESSAGE_ATTACHMENTS`). */
 export const MAX_ATTACHMENTS = 10;
-
-/** A file picked for the next message or comment: uploading, uploaded (with its Drive ref) or failed. */
-export interface PendingFile {
-  key: string;
-  name: string;
-  icon: IconName;
-  size: number;
-  /** An image's local thumbnail (an object URL, revoked when the file leaves the box). */
-  preview?: string;
-  /** A video or a PDF as a local object URL, for its still or its first page on the card (revoked like `preview`). */
-  media?: { kind: "video" | "pdf"; url: string };
-  status: "uploading" | "done" | "failed";
-  /** The share sent so far, 0 to 1, once the upload reports it. */
-  progress?: number;
-  ref?: ArtifactRef;
-  /** The file itself until it is uploaded, to send it again after a failure. */
-  file?: File;
-}
 
 /**
  * What a picked file shows on its card, from the file itself: a picture as its thumbnail, a video for its still, a PDF
@@ -56,51 +41,42 @@ function localLooks(file: File): Pick<PendingFile, "preview" | "media"> {
   return shown === "image" ? { preview: url } : { media: { kind: shown, url } };
 }
 
-const localUrls = (f: PendingFile) => [f.preview, f.media?.url].filter((url): url is string => Boolean(url));
-
 /**
  * The files of a composer: each one goes to the Drive right away (in `channelId`, or the org's Drive), sending waits
  * for them, and one that failed goes again from the card. Gives the composer its `attachments` and `onFiles`, and the
- * chat what a voice take takes away and puts back (`drop`, `putBack`).
+ * chat what a voice take takes away and puts back (`drop`, `putBack`). With `draftKey` (whose, and which conversation)
+ * they wait there while another is open, as its unsent text does; without it they go with the box.
  */
-export function useComposerFiles(channelId: string | null, focus?: () => void) {
+export function useComposerFiles(channelId: string | null, focus?: () => void, draftKey?: string) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const api = useApi();
   const toast = useToast();
   const failed = useUploadFailed();
+  const folderRefused = useFolderRefused();
   const maxBytes = useMaxFileBytes();
-  const [files, setFiles] = useState<PendingFile[]>([]);
-  // Thumbnails and the files behind stills and first pages are object URLs: freed when a file leaves the box and when
-  // the box goes.
-  const urls = useRef(new Set<string>());
-  // What is on its way, by its key: a file taken out of the box stops going up.
-  const sending = useRef(new Map<string, AbortController>());
-  // A large file takes a while, and closing the page stops it: ask first.
-  useLeaveGuard(files.some((f) => f.status === "uploading" && f.file && goesInParts(f.file)));
+  const [own] = useState(() => createDraftFiles<PendingFile>());
+  const store = draftKey ? boxes : own;
+  const box = draftKey ?? "";
+  const files = store.use(box);
+  const setFiles = (next: (now: readonly PendingFile[]) => readonly PendingFile[]) => store.set(box, next);
   const drop = (keep: (f: PendingFile) => boolean) => {
-    for (const f of files) {
+    for (const f of store.get(box)) {
       if (keep(f)) continue;
-      sending.current.get(f.key)?.abort();
-      for (const url of localUrls(f)) {
-        objectUrls.revoke(url);
-        urls.current.delete(url);
-      }
+      sending.get(f.key)?.abort();
+      freeLooks(f);
     }
     setFiles((prev) => prev.filter(keep));
   };
-  useEffect(() => {
-    const made = urls.current;
-    return () => {
-      for (const url of made) objectUrls.revoke(url);
-      made.clear();
-    };
-  }, []);
+  // This also runs as a kept page hides (`<Activity>`): the files stay in the box, drawn as their papers after.
+  useEffect(() => () => own.set("", (now) => now.map(withoutLooks)), [own]);
   const send = (key: string, file: File) => {
     const update = (patch: Partial<PendingFile>) =>
       setFiles((prev) => prev.map((f) => (f.key === key ? { ...f, ...patch } : f)));
     const stop = new AbortController();
-    sending.current.set(key, stop);
+    sending.set(key, stop);
+    // A large file takes a while, and closing the page stops it: ask first, whichever conversation is open by then.
+    const letGo = goesInParts(file) ? holdPage() : undefined;
     // A failure of the server's own (a 5xx, its busy limit) goes again by itself before the card says it failed.
     withServerTries(() =>
       api.artifacts.upload(org.id, file, channelId ? { channelId } : {}, {
@@ -116,14 +92,18 @@ export function useComposerFiles(channelId: string | null, focus?: () => void) {
         update({ status: "failed" });
         failed(error);
       })
-      .finally(() => sending.current.delete(key));
+      .finally(() => {
+        sending.delete(key);
+        letGo?.();
+      });
   };
   const retry = (key: string, file: File) => {
     setFiles((prev) => prev.map((f) => (f.key === key ? { ...f, status: "uploading", progress: undefined } : f)));
     send(key, file);
   };
-  const add = (list: File[]) => {
-    const room = MAX_ATTACHMENTS - files.length;
+  const add = (list: File[], folder?: DroppedFolder) => {
+    const room = MAX_ATTACHMENTS - store.get(box).length;
+    if (folderRefused(folder, list.length, room)) return;
     if (list.length > room) toast.show(t("channel.tooManyFiles", { max: MAX_ATTACHMENTS }), "error");
     for (const file of list.slice(0, Math.max(0, room))) {
       if (!fitsUpload(file, maxBytes)) {
@@ -131,17 +111,15 @@ export function useComposerFiles(channelId: string | null, focus?: () => void) {
         continue;
       }
       const key = `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const looks = localLooks(file);
       const pending: PendingFile = {
         key,
         name: file.name,
         icon: fileIcon(file.name, file.type),
         size: file.size,
-        ...looks,
+        ...localLooks(file),
         status: "uploading",
         file,
       };
-      for (const url of localUrls(pending)) urls.current.add(url);
       setFiles((prev) => [...prev, pending]);
       send(key, file);
     }
@@ -158,7 +136,7 @@ export function useComposerFiles(channelId: string | null, focus?: () => void) {
     /** Files a voice take carried, back at the box's start: drawn as their papers, their thumbnails were freed. */
     putBack: (back: PendingFile[]) => {
       if (back.length === 0) return;
-      setFiles((now) => [...back.map((f) => ({ ...f, preview: undefined, media: undefined })), ...now]);
+      setFiles((now) => [...back.map(withoutLooks), ...now]);
     },
     uploading: files.some((f) => f.status === "uploading"),
     onFiles: add,

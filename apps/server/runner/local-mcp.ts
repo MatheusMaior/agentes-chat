@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import type { EventEmitter } from "node:events";
 import type { Socket } from "node:net";
@@ -13,6 +13,7 @@ import {
   localToolNames,
 } from "@agenteschat/adapters/machine-protocol";
 import { parseSecretBox, redactSecrets } from "@agenteschat/adapters/secret-box";
+import { spawnBehind } from "./exec";
 import { readSmallJson, writeJson } from "./json-file";
 import { type RunnerVault, VaultOpening } from "./vault";
 
@@ -289,7 +290,7 @@ export function hidden(secrets: { name: string; value: string }[]) {
  * may print its config there.
  */
 export function serveLocal(socket: Socket, spawnDef: LocalSpawn, cwd: string, rest: string): ChildProcess {
-  const child = spawn(spawnDef.command, spawnDef.args, {
+  const child = spawnBehind(spawnDef.command, spawnDef.args, {
     cwd,
     env: { ...process.env, ...spawnDef.env },
     stdio: ["pipe", "pipe", "ignore"],

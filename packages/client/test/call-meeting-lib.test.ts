@@ -10,6 +10,10 @@ import {
   meetingClock,
   meetingInviteOf,
   meetingWay,
+  recapPeople,
+  transcriptCsv,
+  transcriptText,
+  transcriptTurns,
 } from "../src/lib/call-card";
 
 const card = {
@@ -22,7 +26,6 @@ const card = {
   state: "ended" as const,
   reason: "not_admitted" as const,
   shown: null,
-  asks: [{ id: "q1", text: "How many red chairs are left?", at: "2026-12-22T15:05:00.000Z" }],
   startedAt: "2026-12-22T15:00:00.000Z",
   stateAt: "2026-12-22T15:10:00.000Z",
   joinedAt: null,
@@ -40,9 +43,9 @@ test("a meeting's card is read whole; one from a newer server keeps what this bu
   expect(
     callMeetingOf({ callMeeting: { ...card, reason: "a_new_reason", shown: { kind: "video", id: "x" } } }),
   ).toEqual({ ...card, reason: null });
-  const { asks: _, ...older } = card;
-  expect(callMeetingOf({ callMeeting: older })?.asks).toEqual([]);
-  expect(callMeetingOf({ callMeeting: { ...card, asks: [...card.asks, { id: 3 }, null] } })?.asks).toEqual(card.asks);
+  // An older server still sends what was asked there, for a yes nothing here gives any more.
+  const asks = [{ id: "q1", text: "How many red chairs are left?", at: "2026-12-22T15:05:00.000Z" }];
+  expect(callMeetingOf({ callMeeting: { ...card, asks } })).toEqual(card);
   for (const broken of [{ state: "dancing" }, { platform: "zoom" }, { meetingId: 3 }]) {
     expect(callMeetingOf({ callMeeting: { ...card, ...broken } })).toBeNull();
   }
@@ -60,6 +63,45 @@ test("a recap says it is of an outside meeting", () => {
   const recap = { callId: "c1", startedAt: card.startedAt, endedAt: card.endedAt };
   expect(callRecapOf({ callRecap: { ...recap, outside: true } })?.outside).toBe(true);
   expect(callRecapOf({ callRecap: recap })?.outside).toBeUndefined();
+});
+
+test("a recap names who was there from outside after the workspace's own; an older one names none", () => {
+  const recap = { callId: "c1", startedAt: card.startedAt, endedAt: card.endedAt };
+  const participants = [{ kind: "agent", id: "a1", name: "Lodi" }];
+  const read = (outsiders?: unknown) => callRecapOf({ callRecap: { ...recap, participants, outsiders } });
+  expect([read()?.outsiders, read("Rui")?.outsiders]).toEqual([[], []]);
+  const some = read([{ name: "R" }, { name: "" }, null, { name: 3 }, { name: "Rui Prado" }]);
+  expect(some && recapPeople(some)).toEqual([
+    { kind: "agent", id: "a1", name: "Lodi" },
+    { kind: "person", id: null, name: "R" },
+    { kind: "person", id: null, name: "Rui Prado" },
+  ]);
+});
+
+test("in the transcript a meeting's people are told apart by name, on screen and in both files", () => {
+  const at = (startMs: number) => ({
+    speaker: "u:meet_1",
+    startMs,
+    endMs: startMs + 500,
+    lang: null,
+    outside: true as const,
+  });
+  const turns = transcriptTurns([
+    { ...at(0), name: "Rui Prado", text: "The dates" },
+    { ...at(600), name: "Rui Prado", text: "look good." },
+    { ...at(1200), name: "Bia Lemos", text: "I agree." },
+    { ...at(1800), text: "Who was that?" },
+  ]);
+  expect(turns.map((t) => [t.name, t.text])).toEqual([
+    ["Rui Prado", "The dates look good."],
+    ["Bia Lemos", "I agree."],
+    [undefined, "Who was that?"],
+  ]);
+  const nameOf = (t: { name?: string }) => t.name ?? "Someone";
+  expect(transcriptText("Catalog", turns, nameOf)).toContain(
+    "[0:00] Rui Prado: The dates look good.\n[0:01] Bia Lemos: I agree.",
+  );
+  expect(transcriptCsv(["At", "Who", "Words"], turns, nameOf)).toContain("Someone,Who was that?");
 });
 
 test("a meeting's card has one way on in every state", () => {

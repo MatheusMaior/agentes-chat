@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import type { Agent } from "../src/api/types";
@@ -11,6 +11,7 @@ import {
   callAiLine,
   callAiShort,
   callAiSilent,
+  recapWhy,
 } from "../src/lib/call-ai";
 import type { can } from "../src/lib/permissions";
 
@@ -27,6 +28,48 @@ const admin = { permissions: ["manage_credentials"] } as unknown as Org;
 const ada = { id: "ada", name: "Ada", ownerUserId: "ana" } as Agent;
 const lodi = { id: "lodi", name: "Lodi", builtin: "right_hand" } as Agent;
 const nameOf = (id: string) => ({ ana: "Ana Example", bo: "Bo Example" })[id];
+
+describe("why a call's recap has no summary", () => {
+  const why = (ai: CallAgentAi | null, state: "writing" | "failed" = "failed", me = "ana", org = member, agent = ada) =>
+    recapWhy(t, { state, ...(ai ? { ai: { ...ai, agentId: "ada" } } : {}) }, agent, me, org, now);
+  let now: Parameters<typeof recapWhy>[5];
+  afterEach(() => {
+    now = undefined;
+  });
+
+  test("an AI connected since is no longer the reason, nor is one offered", () => {
+    now = "no_ai";
+    expect(why({ code: "no_ai", reason: "no_key" }).connect).toBe(true);
+    for (now of ["ready", "waiting"] as const)
+      expect(why({ code: "no_ai", reason: "no_key" })).toEqual({
+        text: "The recap couldn't be written",
+        connect: false,
+      });
+    now = "ready";
+    expect(why({ code: "limit" }).text).toBe("No recap: the agents' AI reached its limit.");
+  });
+
+  test("no AI or its limit: said in one sentence, and connecting one is offered to who may", () => {
+    const none = "No recap: no agent in the call has an AI connected.";
+    expect(why({ code: "no_ai", reason: "no_key" })).toEqual({ text: none, connect: true });
+    expect(why({ code: "no_ai", reason: "not_signed_in" }, "failed", "bo")).toEqual({ text: none, connect: false });
+    expect(why({ code: "limit" }).text).toBe("No recap: the agents' AI reached its limit.");
+    expect(why({ code: "limit" }, "writing")).toEqual({
+      text: "The recap comes when the agents' AI limit resets.",
+      connect: true,
+    });
+  });
+
+  test("anything else is only that it couldn't be written; a computer that is away, while it is waited for", () => {
+    const failed = { text: "The recap couldn't be written", connect: false };
+    expect(why(null)).toEqual(failed);
+    for (const ai of [{ code: "offline" }, { code: "budget" }, { code: "no_ai", reason: "runner_outdated" }] as const)
+      expect(why(ai)).toEqual(failed);
+    expect(why({ code: "offline", reason: "computer_away" }, "writing").text).toBe(
+      "Ada can't answer now: the computer the plan is signed in on is away.",
+    );
+  });
+});
 
 describe("why an agent's AI can't answer in a call", () => {
   test("a cause with people is theirs alone; without, everyone's, and only then the agent goes silent", () => {

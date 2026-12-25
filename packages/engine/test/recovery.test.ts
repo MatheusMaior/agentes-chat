@@ -4,6 +4,8 @@ import type { FakeReply } from "@agenteschat/providers/testing";
 import {
   activeRunsIn,
   addRunStep,
+  continueRun,
+  createAgent,
   createOutboxPump,
   decideApproval,
   drainLocalRuns,
@@ -488,6 +490,31 @@ describe("server restarts", () => {
     expect(await activeRunsIn(f.db, f.org.id, f.general.id)).toEqual([]);
   });
 
+  for (const cut of [false, true])
+    test(`one that died before its first transcript was saved ${cut ? "after a tool began fails" : "starts over"}`, async () => {
+      const { run } = await interruptedRun();
+      await orphan(run.id);
+      await f.db.update(schema.agentRuns).set({ transcript: null }).where(eq(schema.agentRuns.id, run.id));
+      const steps = eq(schema.agentRunSteps.runId, run.id);
+      if (!cut) await f.db.delete(schema.agentRunSteps).where(steps);
+      const swept = await recoverStaleRuns({ db: f.db, pubsub: f.pubsub });
+      expect(swept).toEqual({ resumed: cut ? [] : [run.id], failed: cut ? [run.id] : [], requeued: [] });
+      await drainOutbox(f.db, f.handlers);
+      expect((await runRow(run.id))?.status).toBe(cut ? "failed" : "done");
+    });
+
+  test("nor does a computer's run need one to start over", async () => {
+    const { run } = await interruptedRun();
+    await orphan(run.id);
+    await f.db.delete(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, run.id));
+    await f.db
+      .update(schema.agentRuns)
+      .set({ transcript: null, brain: "claude_code" })
+      .where(eq(schema.agentRuns.id, run.id));
+    expect((await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).resumed).toEqual([run.id]);
+    expect(await runRow(run.id)).toMatchObject({ status: "running", transcript: null });
+  });
+
   test("a dead worker's run whose job lease ran out is left to the sweep: a tool cut in half never runs again", async () => {
     const { run, ran } = await interruptedRun();
     await orphan(run.id);
@@ -677,6 +704,73 @@ describe("server restarts", () => {
     expect((await f.db.select().from(schema.approvals))[0]?.status).toBe("canceled");
     await drainOutbox(f.db, f.handlers);
     expect(f.provider.calls).toHaveLength(1);
+
+    // Continuar goes on from it, and never says the cut call didn't run.
+    const { runId } = await continueRun({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, run.id);
+    expect((await listMessages(f.db, f.owner.id, f.org.id, f.general.id)).at(-1)?.meta.interrupted).toMatchObject({
+      continuedRunId: runId,
+    });
+    const next = JSON.stringify((await runRow(runId))?.transcript);
+    expect(next).toContain("You were cut off by a server restart");
+    expect(next).not.toContain("a person stopped you before it ran");
+  });
+
+  test("a run cut off tells the person behind it once, by its notice", async () => {
+    const { run } = await interruptedRun();
+    await orphan(run.id);
+    await addRunStep(f.db, run, "tool_call", { toolUseId: "toolu_cut", name: "long_task", input: {} });
+    expect((await sweepLater()).failed).toEqual([run.id]);
+    await drainOutbox(f.db, f.handlers);
+    expect((await f.db.select().from(schema.notifications)).map((n) => [n.kind, n.userId])).toEqual([
+      ["agent_reply", f.owner.id],
+    ]);
+  });
+
+  test("an agent whose mention woke the run cut off hears that it couldn't finish", async () => {
+    const { run } = await interruptedRun();
+    const ops = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Ops", handle: "ops", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    const own = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: ops.id, runId: null, hop: 1, stretchId: null },
+      body: "The nightly batch is ready.",
+    });
+    const [asker] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: ops.id,
+        channelId: f.general.id,
+        threadRootId: own.id,
+        triggerMessageId: own.id,
+        trigger: "mention",
+        hop: 1,
+        status: "done",
+      })
+      .returning();
+    const mention = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: ops.id, runId: asker?.id ?? "", hop: 1 },
+      body: "@dev run the long task",
+    });
+    await f.db.update(schema.agentRuns).set({ triggerMessageId: mention.id }).where(eq(schema.agentRuns.id, run.id));
+    await orphan(run.id);
+    await addRunStep(f.db, run, "tool_call", { toolUseId: "toolu_cut", name: "long_task", input: {} });
+    expect((await sweepLater()).failed).toEqual([run.id]);
+
+    const told = (await f.db.select().from(schema.messages)).map((m) => m.meta.notice as { text?: string } | undefined);
+    expect(told.filter((n) => n?.text?.startsWith("It couldn't finish what your mention handed it"))).toHaveLength(1);
+    // Nobody is behind what an agent wrote on its own: its owner hears it, once.
+    expect(
+      (await f.db.select().from(schema.notifications)).filter((n) => n.kind === "run_failed").map((n) => n.userId),
+    ).toEqual([f.owner.id]);
   });
 
   test("a call begun after the worker's last beat keeps its run out of the sweep until it is answered", async () => {

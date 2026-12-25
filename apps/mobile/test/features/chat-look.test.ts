@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CHAT_TEXT_SIZES, facesShown } from "@agenteschat/client/lib/chat-look";
+import { CHAT_TEXT_SIZES, chatLookOf, facesShown, mineOnRight, phoneLookOf } from "@agenteschat/client/lib/chat-look";
 import { AGENT_GRADIENTS, type AgentColorName, contrastOf } from "@agenteschat/ui/agent/engine";
 import {
   BUBBLE_LEAD,
@@ -7,17 +7,26 @@ import {
   bubbleFill,
   bubbleInk,
   CHAT_TEXT,
+  CHAT_TEXT_MAX_SCALE,
   chatCellOf,
   chatCodeOf,
+  chatHeadingOf,
   chatNameOf,
   chatTimeOf,
+  isPage,
   MSG_INSET,
-  MSG_TEXT,
   nameInk,
+  PAGE_FACE,
+  PAGE_TEXT,
+  PAGE_X,
+  pageHeadOf,
+  pageNameOf,
+  pageTimeOf,
   quietInset,
   ROW_BODY_INSET,
   rowBodyInset,
   showBubbleAuthor,
+  textOf,
 } from "../../src/features/chat/logic";
 import { voiceTones } from "../../src/features/voice/logic";
 import { appColors } from "../../src/ui/palette";
@@ -77,21 +86,45 @@ describe("the rows follow the same choice as the web", () => {
     expect(showBubbleAuthor(true, false)).toBe(true);
   });
 
+  test("with nothing chosen a phone's conversation is a page, mine on the right, the face only in a group", () => {
+    for (const dm of [true, false]) {
+      const { style, tone } = phoneLookOf(undefined, dm);
+      expect(isPage(style)).toBe(true);
+      expect(tone).toBe("light");
+      expect(mineOnRight(style)).toBe(true);
+      expect(facesShown(style, dm)).toBe(!dm);
+    }
+    expect(mineOnRight("left")).toBe(false);
+  });
+
+  test("a look the person chose, on any device, is the phone's too", () => {
+    for (const style of ["comfortable", "left", "bubbles", "compact"] as const) {
+      expect(phoneLookOf({ channelStyle: style }, false)).toEqual(chatLookOf({ channelStyle: style }, false));
+      expect(phoneLookOf({ dmStyle: style }, true)).toEqual(chatLookOf({ dmStyle: style }, true));
+      // The one for channels says nothing of DMs.
+      expect(phoneLookOf({ channelStyle: style }, true)).toEqual(phoneLookOf(undefined, true));
+    }
+  });
+
   test("a DM whose sides say who spoke has no face: its bodies and quiet rows start at the rows' own padding", () => {
-    const dm = (style: "comfortable" | "bubbles") => ({ style, faces: facesShown(style, true) });
-    expect(rowBodyInset(dm("bubbles"))).toEqual({ left: BUBBLES_EDGE, right: ROW_BODY_INSET.bubbles.right });
-    expect(rowBodyInset(dm("comfortable"))).toEqual({ left: MSG_INSET, right: ROW_BODY_INSET.comfortable.right });
-    expect(quietInset(dm("bubbles"))).toBe(BUBBLES_EDGE);
+    const dm = { style: "bubbles", faces: facesShown("bubbles", true) } as const;
+    expect(rowBodyInset(dm)).toEqual({ left: BUBBLES_EDGE, right: ROW_BODY_INSET.bubbles.right });
+    expect(quietInset(dm)).toBe(BUBBLES_EDGE);
     expect(rowBodyInset({ style: "bubbles", faces: true }).left).toBe(BUBBLES_EDGE + BUBBLE_LEAD);
-    expect(quietInset(dm("comfortable"))).toBe(MSG_INSET);
+    expect(rowBodyInset({ style: "compact", faces: false }).left).toBe(MSG_INSET);
     // A channel, and a DM in a look with everyone on the left, keep the face and the words' column.
     for (const style of ["comfortable", "bubbles", "left", "compact"] as const) {
       expect(rowBodyInset({ style, faces: facesShown(style, false) })).toEqual(ROW_BODY_INSET[style]);
-      expect(quietInset({ style, faces: facesShown(style, false) })).toBe(
-        style === "bubbles" ? BUBBLES_EDGE + BUBBLE_LEAD : MSG_TEXT,
-      );
+      expect(quietInset({ style, faces: facesShown(style, false) })).toBe(ROW_BODY_INSET[style].left);
     }
-    expect(quietInset({ style: "left", faces: facesShown("left", true) })).toBe(MSG_TEXT);
+  });
+
+  test("a page's words have one edge on each side, in a channel and in a DM: no column is kept for a face", () => {
+    for (const style of ["comfortable", "left"] as const)
+      for (const faces of [true, false]) {
+        expect(rowBodyInset({ style, faces })).toEqual({ left: PAGE_X, right: PAGE_X });
+        expect(quietInset({ style, faces })).toBe(PAGE_X);
+      }
   });
 });
 
@@ -117,6 +150,23 @@ describe("Tamanho do texto on the phone", () => {
       expect(chatCodeOf(CHAT_TEXT[step])).toEqual({ fontSize: fontSize - 2, lineHeight: lineHeight - 1 });
     });
 
+  for (const step of CHAT_TEXT_SIZES)
+    test(`${step} on a page: a point larger, on a line of one and a half, the name under the words and the time under it`, () => {
+      const page = PAGE_TEXT[step];
+      for (const style of ["comfortable", "left"] as const) expect(textOf(style, step)).toBe(page);
+      for (const style of ["bubbles", "compact"] as const) expect(textOf(style, step)).toBe(CHAT_TEXT[step]);
+      expect(page.fontSize).toBe(CHAT_TEXT[step].fontSize + 1);
+      expect(page.lineHeight / page.fontSize).toBeGreaterThanOrEqual(1.45);
+      expect(page.lineHeight / page.fontSize).toBeLessThanOrEqual(1.55);
+      const [name, time] = [pageNameOf(page), pageTimeOf(page)];
+      expect(name.fontSize).toBeLessThan(page.fontSize);
+      expect(time.fontSize).toBeLessThan(name.fontSize);
+      expect(time.fontSize).toBeGreaterThanOrEqual(11);
+      expect(time.lineHeight).toBe(name.lineHeight);
+      // A page has the room for a title that reads as one.
+      expect(chatHeadingOf(page, true).fontSize).toBeGreaterThan(chatHeadingOf(page).fontSize);
+    });
+
   test("a table's cells grow and shrink with the words, by the same points, the default table as it is", async () => {
     for (const os of ["ios", "android"] as const) {
       const { subhead, footnote } = typeScale(os);
@@ -134,5 +184,17 @@ describe("Tamanho do texto on the phone", () => {
     const spans = await read("chat/MessageSpans.tsx");
     expect(spans).toContain('sized ? chatCellOf(variantStyle(head ? "label" : "subhead"), sized) : null');
     expect(spans).toContain("maxFontSizeMultiplier={sized ? CHAT_TEXT_MAX_SCALE : undefined}");
+  });
+
+  test("a page's default is the system's own reading size, a speaker's face as tall as its line", () => {
+    expect(PAGE_TEXT.md.fontSize).toBe(typeScale("ios").body.fontSize);
+    // The face and the name share one middle at every text size: the smaller of the two stands in.
+    const line = pageNameOf(PAGE_TEXT.md).lineHeight;
+    for (const scale of [1, 1.3, 1.5, 2, 3]) {
+      const { face, words } = pageHeadOf(line, scale);
+      const middle = words + (line * Math.min(scale, CHAT_TEXT_MAX_SCALE)) / 2;
+      expect(face + PAGE_FACE / 2).toBeCloseTo(middle, 5);
+      expect(Math.min(face, words)).toBe(0);
+    }
   });
 });

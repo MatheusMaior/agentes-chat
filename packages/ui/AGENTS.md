@@ -33,8 +33,9 @@ commit it sits on). [advisory]: nothing fails yet. [judgment]: a reviewer decide
 - An icon button shows its plate on hover, held down and while on (`aria-pressed`), in a header too: never only its
   icon's colour, but for two on purpose, a sidebar row's actions (over the row's own plate) and the toast's × (no plate
   fits its corner). [geometry `headplate`, in a `header`, the sidebar's top and a dialog's or details' head]
-- Pending: `Locked` turns off every control inside it; `Button loading` keeps its width. Loading: `Skeleton*`. Empty:
-  `EmptyState`. [`test/locked-composites.test.tsx`, `test/loading.test.tsx`]
+- Pending: `Locked` turns off every control inside it; `Button loading` keeps its width, and in a dialog's or a form's
+  footer (`BusyRow`) the other buttons are off with it, but a Cancel that really `stops` the job. Loading: `Skeleton*`.
+  Empty: `EmptyState`. [`test/locked-composites.test.tsx`, `test/dialog.test.tsx`, `test/loading.test.tsx`]
 - Words come from the app (`KitWords`); no literal text in `src/`. [`test/kit-frames.test.tsx`,
   `apps/web/test/i18n-guard.test.ts`]
 

@@ -1,8 +1,9 @@
 import { afterEach, expect, mock, test } from "bun:test";
+import type { DesktopStatus } from "@agenteschat/client";
 import { NO_MARKS } from "@agenteschat/client/lib/call-room";
 import { act, useEffect } from "react";
 import { fakeBrowserOf } from "../../../web/test/fake-api";
-import { ADA_ID, press, pressAction, pressable, seedState, show, until } from "../render";
+import { ADA_ID, press, pressAction, pressable, seedState, settle, show, until, words } from "../render";
 
 /** The stream's page, live from its first moment, and how many were opened. */
 let opened = 0;
@@ -59,8 +60,9 @@ const at = () => {
 };
 const fire = (gesture: Gesture, on: string, e: object) => act(async () => gesture[on]?.(e));
 
-async function shared() {
+async function shared(desktop: Partial<DesktopStatus> = {}) {
   opened = 0;
+  const gone = mock(() => {});
   const watched: string[] = [];
   const member = {
     identity: `a:${ADA_ID}`,
@@ -76,24 +78,19 @@ async function shared() {
   if (!tile) throw new Error("no tile");
   const state = seedState();
   await show(
-    <SharedScreen
-      tile={tile}
-      viewer="u:u-walter"
-      onWatch={(id) => watched.push(id)}
-      onLive={() => {}}
-      onGone={() => {}}
-    />,
+    <SharedScreen tile={tile} viewer="u:u-walter" onWatch={(id) => watched.push(id)} onLive={() => {}} onGone={gone} />,
     {
       state,
       server: (api) =>
         void fakeBrowserOf
           .get(api)
-          ?.desktops.set(ADA_ID, { available: true, reason: null, running: true, canControl: true }),
+          ?.desktops.set(ADA_ID, { available: true, reason: null, running: true, canControl: true, ...desktop }),
     },
   );
   const name = "Watch Ada's screen";
-  await until(() => expect(pressable(name)).not.toBeNull());
-  return { watched, name };
+  if (desktop.viaCall) await until(() => expect(words()).toContain("Ada"));
+  else await until(() => expect(pressable(name)).not.toBeNull());
+  return { watched, name, gone };
 }
 
 test("a double tap zooms the shared screen in where it lands and back; one tap still opens the agent's computer", async () => {
@@ -111,6 +108,20 @@ test("a double tap zooms the shared screen in where it lands and back; one tap s
   expect(at()).toEqual({ x: 0, y: 0, scale: 1 });
   await press(name);
   expect(watched).toEqual([ADA_ID, ADA_ID]);
+});
+
+test("a screen seen only through the call zooms too, and a tap opens no computer; hidden there, the tiles have the stage", async () => {
+  const { watched, name, gone } = await shared({ canControl: false, viaCall: true });
+  await until(() => expect(opened).toBe(1));
+  await settle();
+  expect(pressable(name)).toBeNull();
+  await fire(gestures.tap, "onDeactivate", { x: 10, y: 10 });
+  expect(watched).toEqual([]);
+  await fire(gestures.double, "onDeactivate", { x: 0, y: 0 });
+  expect(at().scale).toBe(2);
+  expect(gone).not.toHaveBeenCalled();
+  const hidden = await shared({ available: false, reason: "busy_elsewhere", canControl: false, viaCall: true });
+  await until(() => expect(hidden.gone).toHaveBeenCalled());
 });
 
 test("a pinch goes from the whole picture to 4 times it, and one finger moves it only once zoomed", async () => {

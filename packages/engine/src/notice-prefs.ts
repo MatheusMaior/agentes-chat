@@ -1,5 +1,5 @@
 import { and, type Database, eq, schema, sql } from "@agenteschat/db";
-import type { NotificationKind } from "./notifications";
+import type { NotificationActor, NotificationKind, NotificationLatest } from "./notifications";
 import { requirePermission } from "./organizations";
 
 const { organizationMembers, pushDevices } = schema;
@@ -8,12 +8,15 @@ const { organizationMembers, pushDevices } = schema;
  * What reaches a person's devices as a notification (ADR 0071 §8): the phone's and the browser's pushes and the
  * desktop app's banners. Kinds come in categories the person reads, each on or off per person in each workspace
  * (`organization_members.notice_prefs`). The inbox keeps everything either way. The defaults are what pushed
- * before anyone could choose.
+ * before anyone could choose. `waitingEmail` is no device's: it is the email about approvals still waiting
+ * (`queueApprovalDigests`).
  */
 export const NOTICE_CATEGORIES = [
   "waiting",
+  "waitingEmail",
   "replies",
   "mentions",
+  "agentMentions",
   "threads",
   "tasks",
   "routines",
@@ -22,11 +25,16 @@ export const NOTICE_CATEGORIES = [
 ] as const;
 export type NoticeCategory = (typeof NOTICE_CATEGORIES)[number];
 
-/** The kinds of each category. Anything waiting on the person is `waiting`, whatever its kind. */
+/**
+ * The kinds of each category. Anything waiting on the person is `waiting`, whatever its kind, and a mention or DM an
+ * agent wrote is `agentMentions`, unless a person sent it through the agent (`noticeCategoryOf`).
+ */
 export const NOTICE_KINDS: Record<NoticeCategory, readonly NotificationKind[]> = {
   waiting: ["approval", "agent_question", "browser_handoff", "secret_request", "join_request"],
+  waitingEmail: [],
   replies: ["agent_reply", "run_failed"],
   mentions: ["mention", "dm", "call_incoming", "call_missed"],
+  agentMentions: [],
   threads: ["thread_reply"],
   tasks: ["issue_assigned", "issue_comment", "issue_status"],
   routines: [
@@ -52,8 +60,10 @@ export const NOTICE_KINDS: Record<NoticeCategory, readonly NotificationKind[]> =
 
 export const NOTICE_DEFAULTS: Record<NoticeCategory, boolean> = {
   waiting: true,
+  waitingEmail: true,
   replies: true,
   mentions: true,
+  agentMentions: true,
   threads: false,
   tasks: false,
   routines: true,
@@ -67,15 +77,34 @@ const isCategory = (value: unknown): value is NoticeCategory =>
   typeof value === "string" && (NOTICE_CATEGORIES as readonly string[]).includes(value);
 
 /** The category a notification falls in; null for kinds that never notify a device (the inbox shows them). */
-export function noticeCategoryOf(kind: string, waiting: boolean): NoticeCategory | null {
+export function noticeCategoryOf(
+  kind: string,
+  waiting: boolean,
+  actors: readonly NotificationActor[] = [],
+  latest?: Pick<NotificationLatest, "onBehalfOf">,
+): NoticeCategory | null {
   if (waiting) return "waiting";
+  if ((kind === "mention" || kind === "dm") && actors[0]?.type === "agent" && !latest?.onBehalfOf)
+    return "agentMentions";
   return NOTICE_CATEGORIES.find((c) => (NOTICE_KINDS[c] as readonly string[]).includes(kind)) ?? null;
 }
 
+/** The person's choice for a category. Who turned mentions off when they held the agents' too hears neither. */
+export const noticeCategoryOn = (prefs: NoticePrefs, category: NoticeCategory): boolean =>
+  prefs[category] ?? (category === "agentMentions" ? prefs.mentions : undefined) ?? NOTICE_DEFAULTS[category];
+
 /** Whether this notification reaches the person's devices, given their choices. */
-export function noticeOn(prefs: NoticePrefs, kind: string, waiting: boolean): boolean {
-  const category = noticeCategoryOf(kind, waiting);
-  return category !== null && (prefs[category] ?? NOTICE_DEFAULTS[category]);
+export function noticeOn(
+  prefs: NoticePrefs,
+  row: {
+    kind: string;
+    waiting: boolean;
+    actors?: readonly NotificationActor[];
+    latest?: Pick<NotificationLatest, "onBehalfOf">;
+  },
+): boolean {
+  const category = noticeCategoryOf(row.kind, row.waiting, row.actors, row.latest);
+  return category !== null && noticeCategoryOn(prefs, category);
 }
 
 /** Only known categories with a boolean: what a row holds is never trusted as is. */
@@ -109,12 +138,12 @@ export async function noticePrefsView(db: Database, orgId: string, userId: strin
     .from(pushDevices)
     .where(and(eq(pushDevices.userId, userId), sql`${pushDevices.platform} <> 'web'`));
   return {
-    categories: NOTICE_CATEGORIES.map((id) => ({ id, on: prefs[id] ?? NOTICE_DEFAULTS[id] })),
+    categories: NOTICE_CATEGORIES.map((id) => ({ id, on: noticeCategoryOn(prefs, id) })),
     phones: phones?.n ?? 0,
   };
 }
 
-/** Turns one category on or off for the person in this workspace (one key of the row's JSON). */
+/** Turns one category on or off for the person in this workspace. */
 export async function setNoticePref(
   db: Database,
   orgId: string,
@@ -123,10 +152,15 @@ export async function setNoticePref(
   on: boolean,
 ): Promise<NoticePrefsView> {
   await requirePermission(db, userId, orgId, "read");
+  // People's mentions change alone: the agents' choice, never made, stays what it was.
+  const kept: NoticePrefs =
+    category === "mentions"
+      ? { agentMentions: noticeCategoryOn(await readNoticePrefs(db, orgId, userId), "agentMentions") }
+      : {};
   await db
     .update(organizationMembers)
     .set({
-      noticePrefs: sql`${organizationMembers.noticePrefs} || jsonb_build_object(${category}::text, ${on}::boolean)`,
+      noticePrefs: sql`${organizationMembers.noticePrefs} || ${JSON.stringify({ ...kept, [category]: on })}::jsonb`,
     })
     .where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.userId, userId)));
   return noticePrefsView(db, orgId, userId);

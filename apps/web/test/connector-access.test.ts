@@ -372,15 +372,14 @@ describe("an agent's apps on one line", () => {
     expect(inUse(builtins)).toHaveLength(1);
   });
 
-  test("the names, those past three counted, every app by its number, or none yet", () => {
+  test("the names, those past two counted, every app by its number, or none yet", () => {
     const i18n = createI18n("pt-BR");
     const t = i18n.t.bind(i18n);
     const say = (names: string[], total = 9) => appsInUseText(t, names, total).replaceAll("\u00a0", " ");
     expect(say([])).toBe("Nenhum app ainda");
     expect(say(["GitHub"])).toBe("GitHub");
-    // A fourth name takes the room "e mais 1" would.
-    expect(say(["GitHub", "Linear", "Sentry", "Notion"])).toBe("GitHub, Linear, Sentry, Notion");
-    expect(say(["GitHub", "Linear", "Sentry", "Notion", "Stripe"])).toBe("GitHub, Linear, Sentry e mais 2");
+    expect(say(["GitHub", "Linear", "Sentry"])).toBe("GitHub, Linear e mais 1");
+    expect(say(["GitHub", "Linear", "Sentry", "Notion", "Stripe"])).toBe("GitHub, Linear e mais 3");
     // Every app, by its number only when the line couldn't name them.
     expect(say(["GitHub", "Linear"], 2)).toBe("GitHub, Linear");
     expect(say(["GitHub", "Linear", "Sentry", "Notion", "Stripe"], 5)).toBe("Todos os 5 apps");

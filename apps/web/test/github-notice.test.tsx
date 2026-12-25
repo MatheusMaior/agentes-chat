@@ -121,7 +121,7 @@ test("a GitHub comment opens and closes inside its card, with one way to request
   expect(state.calls.filter((c) => c.method === "chat.answerGitHub").map((c) => c.args)).toEqual([[ORG_ID, "m-new"]]);
 });
 
-test("a failed check can open its details, a reply can stand alone and an event without controls stays a line", async () => {
+test("a failed check can open its details, a reply can stand alone and an event without controls is the same card without them", async () => {
   const state = seedState({
     messages: [
       notice("check", { check: "Build" }, 3, "Build failed", "github_check"),
@@ -142,8 +142,8 @@ test("a failed check can open its details, a reply can stand alone and an event 
       .getAllByRole("button")
       .map((b) => b.textContent),
   ).toEqual(["Pedir resposta"]);
-  expect(row("plain").querySelector(".cn-github")).toBeNull();
-  expect(row("plain").querySelector(".ac-eventpill__time")).toBeTruthy();
+  expect(row("plain").querySelector(".cn-github__main .cn-github__time")).toBeTruthy();
+  expect(within(row("plain")).queryByRole("button")).toBeNull();
 });
 
 test("Compact keeps the GitHub mark and clock in its event columns and the controls in the card", async () => {

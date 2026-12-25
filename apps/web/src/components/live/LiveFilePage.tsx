@@ -502,7 +502,6 @@ export function LiveFilePage({
                       onAsk={previewing ? undefined : ask}
                       onQuote={previewing ? undefined : quote}
                       reveal={previewing ? null : reveal}
-                      onVersions={() => setVersionsOpen((o) => !o)}
                     />
                   </div>
                 ) : (
@@ -645,8 +644,6 @@ export function EditorSkeleton({ kind, label }: { kind: LiveKind | null; label: 
         <>
           <span className="lf-skel__bar" />
           <span className="lf-skel__page">
-            <Skeleton shape="block" width="55%" height={44} />
-            <Skeleton shape="block" width="40%" height={16} />
             <Skeleton shape="block" width="100%" height={14} />
             <Skeleton shape="block" width="92%" height={14} />
             <Skeleton shape="block" width="96%" height={14} />

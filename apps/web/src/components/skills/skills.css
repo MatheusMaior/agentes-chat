@@ -24,14 +24,6 @@
 .sk-page {
   gap: 20px;
 }
-.sk-for {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.sk-search {
-  width: 210px;
-}
 .sk-list {
   --sk-rest: minmax(0, 1fr) 132px 84px 132px;
   --sk-cols: 44px var(--sk-rest);
@@ -202,16 +194,6 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
 .sk-row[data-in-group] > .connector-icon {
   justify-self: end;
 }
-.sk-none {
-  margin: 12px 0 0;
-}
-.sk-foot {
-  margin: 0;
-}
-/* The last link keeps its full stop: never a "." alone on a line. */
-.sk-foot__end {
-  white-space: nowrap;
-}
 @media (max-width: 760px) {
   .sk-list,
   .sk-list:has(.sk-row[data-for]) {
@@ -243,9 +225,6 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
   .sk-row > .sk-faces,
   .sk-row > .sk-num {
     display: none;
-  }
-  .sk-search {
-    width: 160px;
   }
 }
 
@@ -434,7 +413,7 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
   padding: 14px 22px;
   min-width: 0;
 }
-.sk-strip > div + div {
+.sk-strip > div:where(:not(:first-child)) {
   box-shadow: inset 1px 0 0 var(--line);
 }
 .sk-strip > div:first-child {
@@ -703,7 +682,7 @@ html:not([data-pointer]) .sk-line__open:focus-visible {
   .sk-strip > div {
     padding: 12px 16px 12px 0;
   }
-  .sk-strip > div + div {
+  .sk-strip > div:where(:not(:first-child)) {
     box-shadow: none;
   }
 }
@@ -780,31 +759,6 @@ html:not([data-pointer]) .sk-line__open:focus-visible {
 .sk-agent__group {
   margin-top: 6px;
   margin-bottom: calc(-1 * var(--space-1));
-}
-.sk-agent__self {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 12px;
-  align-items: start;
-  margin-top: 4px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
-.sk-agent__self .ac-switch {
-  margin-top: 1px;
-}
-.sk-agent__self label {
-  display: block;
-  font-size: var(--text-base);
-  line-height: 21px;
-  font-weight: 600;
-  color: var(--ink);
-}
-.sk-agent__self small {
-  display: block;
-  font-size: var(--text-md);
-  line-height: 20px;
-  color: var(--ink-muted);
 }
 
 /* A phone: a smaller tile beside the title alone (its capitals at the tile's top); when to use it goes under both, at

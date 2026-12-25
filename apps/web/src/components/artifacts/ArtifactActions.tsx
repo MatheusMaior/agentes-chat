@@ -128,6 +128,7 @@ export function useArtifactDownload() {
   const { t } = useTranslation();
   const { org } = useOrg();
   const api = useApi();
+  const toast = useToast();
   const original = async (a: Downloadable, version?: number, content?: ArtifactContent) => {
     // A live file's version holds its document: what it downloads as is written by the server (ADR 0198).
     if (isLiveFileKind(a.kind)) {
@@ -144,7 +145,9 @@ export function useArtifactDownload() {
     fileSaver.save(url, fileName(a.title, content ?? { kind: a.kind }));
   };
   const save = async (a: Downloadable, format?: DownloadFormat, version?: number, content?: ArtifactContent) => {
-    if (!format) return original(a, version, content);
+    // The browser shows nothing until the server answers, and it may first have a PDF or a Word file to make.
+    toast.show(t("artifacts.downloading"), "info", undefined, undefined, "download");
+    if (!format) return original(a, version, content).catch((err) => toast.show(errorText(t, err), "error"));
     fileSaver.save(
       api.artifacts.fileUrl(org.id, a.id, { version, format }),
       fileName(a.title, content ?? { kind: a.kind }).replace(/\.[a-z0-9]+$/i, `.${format}`),
@@ -237,7 +240,7 @@ export function useArtifactEntries() {
     {
       kind: "item",
       id: "copy-link",
-      label: t("publicLink.workspace"),
+      label: t("share.copyLink"),
       icon: "link",
       run: () => share.copyLink(artifact),
     },

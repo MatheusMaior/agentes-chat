@@ -9,7 +9,7 @@ import { rippleOf } from "@/ui/ripple";
 import { AgentFace } from "../shared/Face";
 import { useDirectory, useMeId } from "../shared/hooks";
 import { useCallPlace } from "./entry";
-import { callClock, callDropWords, identityOf, roomIdentities } from "./logic";
+import { callClock, callDropWords, clockStart, identityOf, roomIdentities } from "./logic";
 import { useCall } from "./queries";
 import { RecordingDotSaid } from "./RecordingMark";
 import { isCapturing, liveRecordingOf } from "./recording";
@@ -49,7 +49,7 @@ export function CallLine({ session, inline = false }: { session: CallSession; in
     ? t(drop)
     : line.ringing
       ? t("call.ringing")
-      : callClock(Date.now() - (line.since ? Date.parse(line.since) : session.startedAt));
+      : callClock(Date.now() - clockStart(line, session.startedAt));
   const recording = isCapturing(liveRecordingOf(call));
   const words =
     who && session.status === "connected"

@@ -4,7 +4,7 @@
  * mapping. No sockets here, so all of it is unit-tested without a server.
  */
 import type { MessageStructureObject, SearchObject } from "imapflow";
-import { type AddressObject, type EmailAddress, simpleParser } from "mailparser";
+import { type AddressObject, type EmailAddress, type ParsedMail, simpleParser } from "mailparser";
 import { htmlToText } from "./html-text";
 import {
   type MailAddress,
@@ -386,6 +386,37 @@ function deliveredOf(headers: Map<string, unknown>): { deliveredTo?: string[] } 
   return out.size > 0 ? { deliveredTo: [...out] } : {};
 }
 
+/**
+ * The HTML part when there is one: it's what people see, and a text/plain part can say something else (hidden
+ * instructions). Only mail without HTML falls back to mailparser's text.
+ */
+function wordsOf(parsed: ParsedMail): string {
+  const plain = typeof parsed.html === "string" ? htmlText(parsed.html) : (parsed.text ?? "");
+  return capText(plain.replace(/\r\n/g, "\n").trim());
+}
+
+/** An email saved as a file (`.eml`): its headers, its words and the files in it. */
+export async function readEmailFile(source: Uint8Array) {
+  const parsed = await simpleParser(Buffer.from(source), {
+    skipImageLinks: true,
+    skipTextToHtml: true,
+    skipHtmlToText: true,
+  });
+  return {
+    from: flattenParsed(parsed.from),
+    to: flattenParsed(parsed.to),
+    cc: flattenParsed(parsed.cc),
+    subject: parsed.subject ?? "",
+    date: parsed.date && !Number.isNaN(parsed.date.getTime()) ? parsed.date : null,
+    text: wordsOf(parsed),
+    attachments: parsed.attachments.map((a) => ({
+      filename: a.filename ?? "",
+      contentType: a.contentType,
+      bytes: new Uint8Array(a.content),
+    })),
+  };
+}
+
 /** Full MIME source → MailMessage. Attachments come from the IMAP structure (ids = part numbers). */
 export async function parseMessage(
   source: Uint8Array,
@@ -394,10 +425,7 @@ export async function parseMessage(
   uidValidity: number,
 ): Promise<MailMessage> {
   const parsed = await simpleParser(Buffer.from(source), { skipImageLinks: true, skipTextToHtml: true });
-  // The HTML part when there is one: it's what people see, and a text/plain part can say something else
-  // (hidden instructions). Only mail without HTML falls back to mailparser's text.
-  const plain = typeof parsed.html === "string" ? htmlText(parsed.html) : (parsed.text ?? "");
-  const text = capText(plain.replace(/\r\n/g, "\n").trim());
+  const text = wordsOf(parsed);
   const references = parsed.references
     ? (Array.isArray(parsed.references) ? parsed.references : parsed.references.split(/\s+/)).filter(Boolean)
     : undefined;

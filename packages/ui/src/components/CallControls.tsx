@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cx } from "../cx";
+import { reserveRoom } from "./BulkBar";
 import { Button } from "./Button";
 import { MenuCheckboxItem, MenuItem, MoreMenu } from "./Menu";
 
@@ -133,7 +134,11 @@ export function CallControls({
   const records = onRecord && recording && recordWords;
   const more = !compact && (records || onInvite || toggles.some((x) => x.run && x.label));
   return (
-    <div className={cx("ac-call-controls", compact && "ac-call-controls--sm", className)}>
+    // The full bar is at the foot of the call's page.
+    <div
+      ref={compact ? undefined : reserveRoom}
+      className={cx("ac-call-controls", compact && "ac-call-controls--sm", className)}
+    >
       <div className="ac-call-controls__row">
         {start !== undefined && <div className="ac-call-controls__start">{start}</div>}
         {/* biome-ignore lint/a11y/useSemanticElements: a group of the call's controls, not a form's fieldset */}
@@ -227,7 +232,7 @@ export function CallControls({
           {more && (
             // What I hear is off: the ⋯ that holds it says so, as its own button does on a wide bar.
             <div className="ac-call-controls__more" data-off={deafened ? "" : undefined}>
-              <MoreMenu plain side="top" disabled={connecting}>
+              <MoreMenu plain side="top" disabled={connecting} loading={recording === "starting"}>
                 {toggles.map(
                   (x) =>
                     x.run &&

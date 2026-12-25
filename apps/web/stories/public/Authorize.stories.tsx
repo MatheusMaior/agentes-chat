@@ -165,7 +165,7 @@ export const UnknownApp: StoryObj = screen("/autorizar?erro=app_desconhecido", {
 export const UnknownAppHow: StoryObj = screen("/autorizar?erro=app_desconhecido", {
   state: out(),
   play: async () => {
-    await userEvent.click(await page().findByRole("button", { name: "About We don't recognize this app" }));
+    await userEvent.click(await page().findByRole("button", { name: "About We don't recognize this app." }));
     await expect(await page().findByRole("tooltip")).toBeVisible();
   },
 });

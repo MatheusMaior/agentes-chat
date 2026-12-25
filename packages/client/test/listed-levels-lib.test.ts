@@ -41,7 +41,7 @@ test("a provider refusing the tool count is fixed by choosing tools, for who may
   expect(failedRunFix(code, { keys: true, admin: false, owner: false })).toBeNull();
 });
 
-test("a computer brain's levels are the ones its CLI listed for the model, Codex's within high", () => {
+test("a computer brain's levels are the ones its CLI listed for the model", () => {
   const option = (kind: BrainOption["kind"], efforts: BrainOption["models"][number]["efforts"]): BrainOption => ({
     kind,
     available: true,
@@ -53,5 +53,6 @@ test("a computer brain's levels are the ones its CLI listed for the model, Codex
     "low",
     "medium",
     "high",
+    "xhigh",
   ]);
 });

@@ -9,7 +9,6 @@ import {
   useGitHubApp,
   useMailAccounts,
   useMailAction,
-  useMailProviders,
   useServerDatabases,
   useTakeConnectionOffAgent,
 } from "@agenteschat/client";
@@ -18,12 +17,10 @@ import { codingTiles, computerAppOpeners } from "@agenteschat/client/lib/coding-
 import { composioUsageText, nearComposioLimit } from "@agenteschat/client/lib/composio";
 import {
   type ConnectedItem,
-  connectedIds,
   connectedItems,
   connectionActs,
   connectionTabs,
   itemName,
-  personalAllowed,
   reconnectAddsText,
 } from "@agenteschat/client/lib/connected";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -51,6 +48,8 @@ import {
   List,
   MenuItem,
   MoreMenu,
+  Segmented,
+  SettingNote,
 } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -59,14 +58,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { useAppStore } from "@/components/app-store-context";
 import { ConnectedRow } from "@/components/ConnectedRow";
 import { ConnectFlow, type FlowState, useConnectorReturn } from "@/components/ConnectFlow";
-import {
-  ConnectedSkeleton,
-  StoreBack,
-  StoreBand,
-  StoreFoot,
-  StoreItemOpen,
-  useCatalogEntries,
-} from "@/components/ConnectorCatalog";
+import { ConnectedSkeleton, StoreBack, StoreFoot, StoreItemOpen } from "@/components/ConnectorCatalog";
 import { AgentFaces, ConnectorDialog, DisconnectDialog, whoUsesText } from "@/components/ConnectorDialog";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import {
@@ -94,12 +86,12 @@ import {
   MailIcon,
   MailReconnectDialog,
   mailChoiceName,
-  mailChoices,
 } from "@/components/MailConnect";
 import { CommandBlock } from "@/components/machine-bits";
-import { type OwnerTab, OwnerTabs, PersonalOf } from "@/components/OwnerScope";
+import { type OwnerTab, PersonalOf } from "@/components/OwnerScope";
 import { useOrg } from "@/components/org-context";
 import { PluginsSection } from "@/components/plugins/PluginsSection";
+import { SettingsHeadActions } from "@/components/SettingsHead";
 import { useAgentsAccess } from "@/hooks/useAgentsAccess";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useFocusHome } from "@/hooks/useFocusHome";
@@ -109,6 +101,7 @@ import { navigateAway } from "@/lib/navigate";
 import { softBreaks } from "@/lib/soft-breaks";
 import { useToast } from "@/lib/toast";
 import "./connectors.css";
+import { ErrorState } from "@/components/Loading";
 
 /** One connection as the Connected tab and its page show it, whatever its kind (a service, a mailbox, a database). */
 interface Linked {
@@ -123,7 +116,7 @@ interface Linked {
   sub: string[];
   /** What it needs from a person, and the button that settles it (`name`: the button's name for screen readers). */
   need: { text: string; label?: string; name?: string; run?: () => void } | null;
-  /** Who uses it; null where agents don't use it (this server's GitHub app). */
+  /** Who uses it; null where agents don't use it (this server's GitHub app), and until it is known. */
   using: Agent[] | null;
   /** The viewer may change it (its own, or the team's for who manages connectors). */
   mayChange: boolean;
@@ -197,7 +190,6 @@ export function ConnectorsSection({
   const [removingApp, setRemovingApp] = useState(false);
   const [removing, setRemoving] = useState<ConnectedItem | null>(null);
   const toast = useToast();
-  const mailProviders = useMailProviders(org.id);
   const mailAccounts = useMailAccounts(org.id, true, others);
   const { connectComposio } = useMailAction(org.id);
   const [mailFlow, setMailFlow] = useState<MailFlowState | null>(null);
@@ -271,6 +263,12 @@ export function ConnectorsSection({
     ownerScopeOf(item, me.user.id) === "others"
       ? agentList.filter((a) => item.agentIds.includes(a.id))
       : agentList.filter((a) => levelIn(access.byAgent.get(a.id), `connector:${item.id}`) !== "none");
+  /** `using` once it is known: null while it loads, and for "nobody" when an agent's access couldn't be read. */
+  const knownUsing = (item: ConnectedItem) => {
+    const list = using(item);
+    if (!agents.data || access.loading) return null;
+    return list.length > 0 || access.byAgent.size === agentList.length ? list : null;
+  };
 
   // Back from OAuth: as connecting ends (the routine, one notice with Ajustar).
   useConnectorReturn({ connected, outcome, review, onFlow: setFlow, onPersonal: () => setPicked("personal") });
@@ -294,7 +292,7 @@ export function ConnectorsSection({
   const whoLine = (list: Agent[], name: string, run: () => void) => ({
     id: "who",
     title: t("connectors.who"),
-    text: whoText(list),
+    text: agents.data ? whoText(list) : "",
     end: faces(list),
     action: act(t("connectors.store.change"), t("connectors.whoName", { name }), run),
   });
@@ -320,7 +318,7 @@ export function ConnectorsSection({
           : item.toolsError
             ? { text: t("connectors.noToolsNow") }
             : null,
-      using: using(item),
+      using: knownUsing(item),
       mayChange: acts.change && !item.viaGithubApp,
       lines: [],
       more: [],
@@ -346,7 +344,7 @@ export function ConnectorsSection({
           : box.status === "pending"
             ? { text: t("mail.status.pending") }
             : null,
-      using: list,
+      using: agents.data ? list : null,
       mayChange: connectionActs(box, me.user.id, admin).change,
       lines: [
         whoLine(list, name, () => setMailFlow({ step: 2, account: box })),
@@ -402,7 +400,7 @@ export function ConnectorsSection({
               run: signIn,
             }
           : null,
-      using: list,
+      using: agents.data ? list : null,
       mayChange: admin,
       lines: [
         whoLine(list, name, () => setDbFlow({ step: 2, connection: db })),
@@ -645,6 +643,7 @@ export function ConnectorsSection({
       });
     }
   }
+  const failed = [connections, servers, mailAccounts, databases, catalog].find((q) => q.isError && !q.data);
   // Nothing connected yet shows the empty state; this server's GitHub app still lists under it.
   const noneYet =
     loaded &&
@@ -661,21 +660,10 @@ export function ConnectorsSection({
 
   // The app store opens over this page; a service by its address connects in the dialog right here.
   const appStore = useAppStore();
-  const openStore = () => appStore?.();
-  const { entries } = useCatalogEntries({
-    connectors: personal ? defs.filter((d) => personalAllowed(d.id)) : defs,
-    connected: connectedIds(items),
-    coding: Object.fromEntries(
-      coding
-        .filter((app) => canPair || app.target === "mcp")
-        .map((app) => [app.provider, { connected: app.connected }]),
-    ),
-    mail: { choices: mailChoices(mailProviders.data), connected: new Set(accounts.map(choiceOf)) },
-    database: personal ? undefined : { connected: dbList.length > 0 },
-  });
-  // One skeleton until the list, the mailboxes, the databases and the catalog (the band's count) are all in.
+  // One skeleton until the list, the mailboxes, the databases and the catalog are all in.
   const loading =
-    !loaded ||
+    connections.isLoading ||
+    servers.isLoading ||
     devices.isLoading ||
     maestri.isLoading ||
     mailAccounts.isLoading ||
@@ -792,23 +780,37 @@ export function ConnectorsSection({
         </div>
       ) : (
         <>
-          {/* The split covers the band and the list, as the Vault's covers its whole list. */}
+          {mayAdd && (
+            <SettingsHeadActions>
+              <Button variant="primary" icon="apps" onClick={() => appStore?.()}>
+                {t("connectors.store.browse")}
+              </Button>
+            </SettingsHeadActions>
+          )}
+          {/* A filter, not tabs: the page's own tabs stand right over it. It covers the list. */}
           {tabs.shown && loaded && (
-            <OwnerTabs
-              label={t("connectors.title")}
-              value={scope}
-              onValueChange={setPicked}
-              team={tabs.team}
-              personal={tabs.mine}
-              note={!loading && items.length > 0 ? t("connectors.personal.note") : undefined}
-            />
+            <div>
+              <Segmented<OwnerTab>
+                label={t("connectors.title")}
+                value={scope}
+                onValueChange={setPicked}
+                options={[
+                  { value: "team", label: t(modeKey(org, "vault.tab.team")), count: tabs.team },
+                  { value: "personal", label: t("vault.tab.personal"), count: tabs.mine },
+                ]}
+              />
+              {personal && !loading && items.length > 0 && (
+                <SettingNote icon="lock">{t("connectors.personal.note")}</SettingNote>
+              )}
+            </div>
           )}
           {composio.data && nearComposioLimit(composio.data) && (
             <p className="small muted">{composioUsageText(t, i18n.language, composio.data)}</p>
           )}
+          {!loading && failed && <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />}
           {loading ? (
-            <ConnectedSkeleton band={mayAdd} />
-          ) : noneYet ? (
+            <ConnectedSkeleton />
+          ) : noneYet && !failed ? (
             <EmptyState
               size="panel"
               agent={look}
@@ -819,19 +821,10 @@ export function ConnectorsSection({
                     ? modeKey(org, "connectors.noneTitle")
                     : "access.noConnectorsViewerTitle",
               )}
-              actions={
-                mayAdd && (
-                  <Button variant="primary" onClick={() => openStore()}>
-                    {t("connectors.store.browse")}
-                  </Button>
-                )
-              }
             >
               {personal ? t("connectors.personal.emptyText") : admin ? null : t("access.noConnectorsViewer")}
             </EmptyState>
-          ) : (
-            mayAdd && <StoreBand entries={entries} onOpen={() => openStore()} />
-          )}
+          ) : null}
           {!loading && ownMail.length > 0 && (
             <section className="store-sec" aria-labelledby="sec-own-mail">
               <div className="store-sec__head">

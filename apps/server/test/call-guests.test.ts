@@ -238,6 +238,23 @@ test("a guest's socket can't follow the conversation, and what is written there 
   await Promise.race([server.stop(true), Bun.sleep(500)]);
 });
 
+test("the call's recording names its guests, from their ring to after they left, and nobody else of the workspace", async () => {
+  const other = await joinByInvitation(t, owner, org.orgId, "other@example.com");
+  const otherId = await meOf(other);
+  expect((await owner(api(`/calls/${id.call}/recordings`), { json: {} })).status).toBe(202);
+  const named = async () => {
+    const res = await t.app.request("/api/recorder/v1/session", {
+      headers: { authorization: `Bearer ${voice.recordings[0]?.token}` },
+    });
+    const { people } = (await res.json()) as { people: { id: string; name: string }[] };
+    return Object.fromEntries(people.map((p) => [p.id, p.name.split(" ")[0]]));
+  };
+  expect(await named()).toEqual({ [id.owner]: "owner", [id.guest]: "guest" });
+  expect((await guest(api(`/calls/${id.call}/leave`), { json: {} })).status).toBeLessThan(300);
+  expect((await invite(owner, otherId)).status).toBe(200);
+  expect(await named()).toEqual({ [id.owner]: "owner", [id.guest]: "guest", [otherId]: "other" });
+});
+
 test("once it ends the call is gone for them, with its recap, its recording and its transcript", async () => {
   await endCall(calls(), id.call, "empty");
   const [recording] = await t.db

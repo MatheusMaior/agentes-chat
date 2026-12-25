@@ -218,7 +218,9 @@ const RoutineRun = z
       description:
         "Why it was skipped, missed, failed or stopped (`previous_running`, `waiting_computer`, `stopped`, `budget_exceeded`…): the app translates it.",
     }),
-    codeParams: z.record(z.string(), z.string()).optional().openapi({ description: "`stopped`: `by` (a name)." }),
+    codeParams: z.record(z.string(), z.string()).optional().openapi({
+      description: "`stopped`: `by` (a name). `cli_failed`: `brain`, `error` and `detail` (what it said).",
+    }),
     summary: z.string().openapi({
       description: "Its record or report, cut in a routine's `recentRuns`; empty when you may not read it.",
     }),
@@ -422,9 +424,12 @@ const Routine = z
           "`needs_webhook`: its event comes through a webhook this workspace doesn't have yet. `usage_paused`: its run waits on its plan or budget, paused near the limit or stopped at it (`usagePause`).",
       }),
     waitingFor: z
-      .object({ machineId: z.uuid(), machineName: z.string(), since: z.string() })
+      .object({ machineId: z.uuid(), machineName: z.string(), since: z.string(), ai: z.boolean() })
       .nullable()
-      .openapi({ description: "Its run waits for the agent's computer since then." }),
+      .openapi({
+        description:
+          "Its run waits for the agent's computer since then. `ai`: the computer is there and the agent's AI can't run on it (signed out, turned off or out of date).",
+      }),
     usagePause: z
       .object({
         source: z.enum(["plan", "budget"]),

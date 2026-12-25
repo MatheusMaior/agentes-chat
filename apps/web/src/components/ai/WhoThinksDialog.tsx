@@ -1,7 +1,9 @@
+import { useAgentBrain } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useOpenAgentPanel } from "@/components/agent-panel-context";
+import { ProgramNotes } from "@/components/ai/ProgramWayOut";
 import { PlanHold, usePlanHold } from "@/components/ai/plan-hold";
 import { useConnectAi } from "@/components/connect-ai-context";
 import { useOrg } from "@/components/org-context";
@@ -38,6 +40,7 @@ export function WhoThinksDialog({
   const { org } = useOrg();
   const connect = useConnectAi();
   const hold = usePlanHold();
+  const brain = useAgentBrain(org.id, agent.id, open).data;
   const beside = useOpenAgentPanel();
   const over = useWhoThinks();
   const navigate = useNavigate();
@@ -61,6 +64,7 @@ export function WhoThinksDialog({
       title={t("agentPage.work.brain.v2.title", agentGrammar(agent.name))}
       note={t("brain.picker.applies")}
       list={list}
+      accountNote={brain && !hold && <ProgramNotes view={brain} />}
       {...(extra ? { extra } : {})}
       {...(connect && !hold
         ? {

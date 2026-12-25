@@ -14,6 +14,8 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
+import { agentMailFor } from "./agent-mail/addresses";
+import { agentEmailHealth } from "./agent-mail/views";
 import { AUDIENCE_MODES } from "./audience";
 import { connectorKeyOf } from "./connector-usage";
 import { CUSTOM_PREFIX } from "./connectors/custom";
@@ -46,7 +48,9 @@ import { systemStopReason } from "./runs";
  */
 
 const {
+  agentAddresses,
   agentConsultations,
+  agentMailItems,
   agentQuestions,
   approvals,
   auditLog,
@@ -61,6 +65,53 @@ const {
   routines,
   secretRequests,
 } = schema;
+
+// ── Agents' own email ────────────────────────────────────────────────────────
+
+export const OPERATOR_AGENT_MAIL_DAYS = 7;
+
+/**
+ * How many addresses the workspace's agents have, by state, and what became of the emails of the last days: counts,
+ * never an address. Null where agents have no email (ADR 0333).
+ */
+export async function agentMailCounts(db: Database, orgId: string) {
+  if (!agentMailFor(orgId)) return null;
+  const n = (where: SQL) => sql<number>`(count(*) filter (where ${where}))::int`;
+  const { state, enabled, isCurrent } = agentAddresses;
+  const items = agentMailItems;
+  const sent = sql`${items.direction} = 'out' and ${items.state} in ('sent', 'delivered', 'bounced', 'complained')`;
+  const [[addresses], [emails], health] = await Promise.all([
+    db
+      .select({
+        on: n(sql`${enabled} and ${state} = 'ready'`),
+        off: n(sql`not ${enabled}`),
+        creating: n(sql`${enabled} and ${state} = 'creating'`),
+        failed: n(sql`${enabled} and ${state} = 'failed'`),
+      })
+      .from(agentAddresses)
+      .where(and(eq(agentAddresses.orgId, orgId), isCurrent)),
+    db
+      .select({
+        received: n(sql`${items.direction} = 'in'`),
+        held: n(sql`${items.direction} = 'in' and ${items.state} = 'held'`),
+        sent: n(sent),
+        sent2Days: n(sql`${sent} and ${items.at} > now() - interval '2 days'`),
+        bounced: n(sql`${items.direction} = 'out' and ${items.state} = 'bounced'`),
+        complained: n(sql`${items.direction} = 'out' and ${items.state} = 'complained'`),
+      })
+      .from(agentMailItems)
+      .where(
+        and(
+          eq(items.orgId, orgId),
+          inArray(items.direction, ["in", "out"]),
+          gt(items.at, sql`now() - make_interval(days => ${OPERATOR_AGENT_MAIL_DAYS})`),
+        ),
+      ),
+    agentEmailHealth(db, orgId),
+  ]);
+  if (!addresses || !emails) return null;
+  return { addresses, emails, health };
+}
 
 // ── Connections ──────────────────────────────────────────────────────────────
 

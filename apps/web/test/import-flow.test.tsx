@@ -266,7 +266,7 @@ describe("Configurações → Importar e exportar", () => {
     expect(document.querySelector(".imp-drop")).toBeNull();
     expect(screen().queryByLabelText("Ou cole um link do GitHub ou a resposta do outro app")).toBeNull();
     await click(button("Tenho um arquivo ou link"), 4);
-    const sheet = sheetOf("Trazer de um arquivo ou link");
+    const sheet = sheetOf("Importar agentes de um arquivo ou link");
     expect(sheet.querySelector(".imp-drop__area")?.textContent).toBe(
       "Solte aqui a pasta, o arquivo ou o .zipou clique para escolher",
     );

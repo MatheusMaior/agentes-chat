@@ -77,7 +77,11 @@ export const MACHINE_STALE_MS = 3 * HEARTBEAT_MS;
  */
 export const TASK_OFFLINE_GRACE_MS = 2 * 60_000;
 
-export const MACHINE_LIMITS = { nameChars: 80 };
+/**
+ * `descriptionChars`: a device's description (`machines.description`, `machine_phones.description`), kept short
+ * because the prompt of every agent in the workspace names it, and `promptDescriptionChars` of it does there.
+ */
+export const MACHINE_LIMITS = { nameChars: 80, descriptionChars: 280, promptDescriptionChars: 140 };
 
 /**
  * Server-side signals (never forwarded to clients), for whichever replica
@@ -491,6 +495,21 @@ export const cleanMachineName = (name: string | undefined | null) =>
     .replace(/[\p{Cc}]/gu, " ")
     .trim()
     .slice(0, MACHINE_LIMITS.nameChars);
+
+/**
+ * A device's description as it is kept: one line (it is named on one line of the prompt), with no control characters,
+ * within `MACHINE_LIMITS.descriptionChars` (`device.description_too_long` past it). Empty clears it.
+ */
+export function cleanDeviceDescription(text: string) {
+  const clean = text.replace(/[\p{Cc}\s]+/gu, " ").trim();
+  if (clean.length > MACHINE_LIMITS.descriptionChars) {
+    throw new ValidationError(
+      `Keep the description to ${MACHINE_LIMITS.descriptionChars} characters`,
+      "device.description_too_long",
+    );
+  }
+  return clean;
+}
 
 /** `machine.status { machineId, online }` to every member of the org. */
 export async function publishMachineStatus(

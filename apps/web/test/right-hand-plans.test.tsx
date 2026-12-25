@@ -40,7 +40,7 @@ const lodiOnPlan = (reason: string) => {
   return state;
 };
 
-test("its plan's computer away: one plain line in its DM, and Usar uma chave de API opens Adicionar IA on the key", async () => {
+test("its plan's computer away: one plain line in its DM, and Usar uma chave de API opens Conectar uma IA on the key", async () => {
   await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api: createFakeApi(lodiOnPlan("computer_away")) });
   await settle(8);
   const card = document.querySelector(".rq-open") as HTMLElement;
@@ -50,7 +50,7 @@ test("its plan's computer away: one plain line in its DM, and Usar uma chave de 
   expect(within(card).queryByRole("button", { name: "Conectar" })).toBeNull();
   await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Usar uma chave de API" })));
   await settle(6);
-  const dialog = screen().getByRole("dialog", { name: "Adicionar uma chave de API" });
+  const dialog = screen().getByRole("dialog", { name: "Conectar uma chave de API" });
   expect(within(dialog).getByRole("combobox", { name: "Provedor" })).toBeTruthy();
   // Every plan, as for any agent: Codex's and Cursor's too (ADR 0137 §4, the owner's accepted risk).
   const press = async (name: string) => {

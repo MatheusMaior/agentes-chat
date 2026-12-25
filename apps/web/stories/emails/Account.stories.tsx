@@ -16,6 +16,7 @@ export const EmailChangeLink = email("email_change_link");
 export const SignInCode = email("sign_in_code");
 export const EmailChanged = email("email_changed");
 export const GithubLinked = email("github_linked");
+export const GoogleLinked = email("google_linked");
 export const AppConnected = email("app_connected");
 export const DeletionCode = email("deletion_code");
 export const DeletionCodeWorkspace = email("deletion_code-workspace");

@@ -983,6 +983,41 @@ describe("live memory cards", () => {
     store.apply({ type: "message.created", channelId: "c1", messageId: "a1", message: reply } as ChannelEvent);
     expect(store.get().memory.c1).toEqual([]);
   });
+
+  const card = (runId: string) =>
+    ({ type: "memory.updated", channelId: "c1", threadId: "m1", agentId: "nova", runId, update }) as ChannelEvent;
+  const ending = (e: Record<string, unknown>) =>
+    ({ channelId: "c1", threadId: "m1", agentId: "nova", runId: "r1", ...e }) as unknown as ChannelEvent;
+
+  test("a run that ends takes its card with it, also with no message; one that waits keeps it", () => {
+    for (const end of [
+      ending({ type: "run.finished", status: "failed" }),
+      ending({ type: "agent.run", status: "done" }),
+      ending({ type: "run.canceled" }),
+    ]) {
+      const store = createStreamsStore();
+      store.apply(card("r1"));
+      store.apply(card("r2"));
+      store.apply(ending({ type: "run.finished", status: "waiting_input" }));
+      expect(store.get().memory.c1).toHaveLength(2);
+      store.apply(end);
+      expect(store.get().memory.c1?.map((c) => c.key)).toEqual(["r2:i1"]);
+    }
+  });
+
+  test("a card whose run ended while we weren't listening goes with the next list of active runs", () => {
+    let at = 1000;
+    const store = createStreamsStore(undefined, () => at);
+    store.apply(card("r1"));
+    // Asked before the card came: that list can't know its run.
+    store.reconcile("c1", [], 500);
+    store.reconcile("c1", [{ runId: "r1", agentId: "nova", channelId: "c1", status: "running" } as ActiveRun], 1500);
+    store.reconcile("c2", [], 1500);
+    expect(store.get().memory.c1).toHaveLength(1);
+    at = 2000;
+    store.reconcile("c1", []);
+    expect(store.get().memory.c1).toEqual([]);
+  });
 });
 
 describe("receipt ticks: clock, one, two", () => {

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { Icon, Text, useReducedMotion, useTheme } from "@/ui";
+import { Icon, Pressable, Text, useReducedMotion, useTheme } from "@/ui";
 import { REVEAL, useRowGrows } from "./ClippedMessage";
 import { keepOpen, keepSize, keptOpen, keptSize, PAST_RULE } from "./kept-sizes";
 import { useLayoutKey } from "./look";

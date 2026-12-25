@@ -29,7 +29,7 @@ import {
   setAgentScopes,
   updateAgent,
 } from "../src";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, indexedMeanwhile, setup } from "./fixtures";
 import { fakeRunner, pairMachine, RUNNER } from "./machine-fixtures";
 
 /** ADR 0082: deleting an agent for good, leaving a tombstone that names what it left behind. */
@@ -314,6 +314,29 @@ describe("deleting an agent", () => {
       .from(schema.auditLog)
       .where(and(eq(schema.auditLog.action, "agent.deleted"), eq(schema.auditLog.targetId, agentId)));
     expect(audit).toMatchObject({ actorId: f.owner.id, details: { name: "Dev", handle: "dev" } });
+  });
+
+  test("a memory's document stored while its deletion was open leaves search too", async () => {
+    f = await setup();
+    const [memory] = await f.db
+      .insert(schema.contextItems)
+      .values({
+        orgId: f.org.id,
+        kind: "note",
+        scopeType: "agent",
+        scopeId: f.agent.id,
+        agentId: f.agent.id,
+        content: "Deploys go out on Mondays.",
+        channelIds: [f.general.id],
+      })
+      .returning();
+    const db = indexedMeanwhile(f, memory?.id ?? "", [f.general.id]);
+    await deleteAgent({ db, pubsub: f.pubsub, hub: f.machineHub }, f.owner.id, f.org.id, f.agent.id);
+    const found = () =>
+      f.db.select().from(schema.searchDocuments).where(eq(schema.searchDocuments.kind, "context_item"));
+    expect(await found()).toHaveLength(1);
+    await drainOutbox(f.db, f.handlers);
+    expect(await found()).toEqual([]);
   });
 
   test("its old messages still name it: the tombstone gives its name and look", async () => {

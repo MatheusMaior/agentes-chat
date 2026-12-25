@@ -80,6 +80,51 @@ function installedDevices(provider: DirectCodingAppId, devices: readonly Compute
 
 export const orcaDevices = (devices: readonly ComputerDevice[]) => installedDevices("orca", devices);
 
+/**
+ * What a connected computer still needs before agents work in Orca on it, one thing at a time: to be on, its commands
+ * allowed, or Orca itself found there.
+ */
+export type OrcaNeed = "online" | "commands" | "app";
+export interface OrcaSetup {
+  /** The person's own computers that can run Orca (a Mac or Linux), and `here`, the one the app runs on. */
+  waiting: { device: ComputerDevice; need: OrcaNeed }[];
+  ready: ComputerDevice[];
+}
+
+/** Connecting a computer is only the first step: where each connected one stands, so the setup never ends there. */
+export function orcaSetup(
+  devices: readonly ComputerDevice[],
+  userId: string | undefined,
+  here?: string | null,
+): OrcaSetup {
+  const able = devices.filter(
+    (d) =>
+      d.machineKind === "connected" &&
+      d.mayUse &&
+      (d.os === "darwin" || d.os === "linux") &&
+      ((!!userId && d.ownerUserId === userId) || d.id === here),
+  );
+  const ready = orcaDevices(able);
+  const waiting = able
+    .filter((d) => !ready.includes(d))
+    .map((device) => ({
+      device,
+      need: (device.status.kind === "offline" ? "online" : device.commandsAllowed ? "app" : "commands") as OrcaNeed,
+    }))
+    // The computer the person is on comes first.
+    .sort((a, b) => Number(b.device.id === here) - Number(a.device.id === here));
+  return { waiting, ready };
+}
+
+/** The line that says what a computer still needs for Orca. */
+export const orcaNeedText = (t: TFunction, { device, need }: OrcaSetup["waiting"][number]) =>
+  need === "app"
+    ? t(device.os === "darwin" ? "coding.orcaNeed.appMac" : "coding.orcaNeed.appLinux")
+    : t(`coding.orcaNeed.${need}`);
+
+/** Where a person gets Orca. */
+export const ORCA_SITE = "https://orca.dev";
+
 export type CodingTile = CodingStoreApp & {
   connected: boolean;
   targets: { id: string; name: string; reconnect?: boolean }[];

@@ -175,12 +175,17 @@ html:not([data-pointer]) button.wg__title:focus-visible {
   }
 }
 /* The corner is as wide as the two buttons that take the time's place, so the title never wraps anew under the
-   pointer. */
+   pointer. With no time the title has the whole line, and fades out where the buttons come over its end. */
 .wg__head:has(> .wg__acts) > .wg__time {
   min-width: calc(2 * var(--control-h-sm));
 }
-.wg__head:has(> .wg__acts):not(:has(> .wg__time)) > .wg__title {
-  padding-inline-end: calc(2 * var(--control-h-sm));
+@media (hover: hover) {
+  .wg:is(:hover, :focus-within, :has(.wg__acts [data-state="open"]))
+    .wg__head:has(> .wg__acts):not(:has(> .wg__time))
+    > .wg__title {
+    --acts: calc(2 * var(--control-h-sm));
+    mask-image: linear-gradient(to left, transparent var(--acts), #000 calc(var(--acts) + var(--space-4)));
+  }
 }
 /* Its menu open, focus and the pointer are in the menu, off the card: the buttons stay, so the time stays away too. */
 .wg:hover .wg__time,
@@ -284,8 +289,18 @@ html:not([data-pointer]) button.wg__title:focus-visible {
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-/* After a failure, the way out beside the balloon (Resolve, Connect) on its words' baseline and in their type, never
-   wrapping: the balloon gives way first. */
+/* After a failure, the ⓘ with its why, beside the balloon on its first line: as far down as the balloon's own padding. */
+.wg__saybub > .ac-hint {
+  position: relative;
+  align-self: flex-start;
+  margin-inline: 0;
+}
+/* After a failure, the way out beside the balloon (Resolve, Connect) on its words' baseline and in their type, its own
+   words never wrapping: with no room for both on one line, it goes under the balloon. */
+.wg__say:has(> .wg__sayact) {
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+}
 .wg__sayact {
   flex: none;
   margin-left: var(--space-2);
@@ -410,7 +425,6 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 
 /* Failed: the last data greys out. */
 .wg[data-state="failed"] .wg__body {
-  opacity: 0.5;
   filter: grayscale(1);
 }
 /*
@@ -741,15 +755,21 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
+  box-sizing: border-box;
   min-width: 0;
   height: 100%;
+  /* Its number's line and the 3 under it: kept over every bar, so the tallest has room for its own. */
+  --wk-bar-v: 25px;
+  padding-top: var(--wk-bar-v);
   transition: opacity 0.12s;
 }
-/* Only the number, whole: never cut, even when it is wider than its bar. */
+/* Only the number, whole: never cut, even when it is wider than its bar. It takes nothing of the bar's height (its
+   margin gives its line back): a bar is as tall as its value, so 33 beside 41 never stands as tall as 41. */
 .wk-bar__v {
-  margin-bottom: 3px;
+  margin: calc(-1 * var(--wk-bar-v)) 0 3px;
   font-size: var(--text-sm);
   font-weight: 700;
+  line-height: 22px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1659,6 +1679,9 @@ html:not([data-pointer]) .wg__toggle:focus-visible {
   border-radius: var(--radius-xs) var(--radius-lg) var(--radius-lg);
   background: color-mix(in srgb, var(--ink) 5%, var(--wg-bg));
 }
+.wg[data-anchored] .wg__saybub > .ac-hint {
+  top: var(--space-1);
+}
 /* A number without controls can give its agent a second line. Reserve that line for all neighbours
    with a note and balance it at the foot so their figures stay level when a sentence wraps. */
 .wg[data-anchored]:is([data-board-reading], [data-kind="goal"]) > .wg__say:has(+ .wg__body:last-child) .wg__saybub {
@@ -1698,6 +1721,9 @@ html:not([data-pointer]) .wg__toggle:focus-visible {
   border-radius: var(--radius-section) var(--radius-section) var(--radius-section) var(--radius-xs);
   background: color-mix(in srgb, var(--ink) 11%, var(--wg-bg));
   color: var(--ink);
+}
+.wg:is([data-lit]:not([data-anchored]), [data-panel]) .wg__saybub > .ac-hint {
+  top: var(--space-2);
 }
 /* Alone or in its panel a widget has the room: the whole note. */
 .wg:is([data-lit]:not([data-anchored], [data-capped]), [data-panel]) .wg__line {
@@ -2579,6 +2605,7 @@ html:not([data-pointer]) .wlp__ground:focus-visible {
 }
 .wlp__ground:disabled {
   cursor: default;
+  opacity: 0.5;
 }
 .wlp__voice[data-voice="display"] {
   font-family: var(--font-brand, var(--font-sans));

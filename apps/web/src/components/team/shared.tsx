@@ -5,7 +5,7 @@ import { topRole } from "@agenteschat/client/lib/member-groups";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { noSectorsCopy } from "@agenteschat/client/lib/team-views";
-import { Button, EmptyState, Icon, RoleMark, spriteTone } from "@agenteschat/ui";
+import { Button, cx, EmptyState, Icon, RoleMark, spriteTone } from "@agenteschat/ui";
 import { type CSSProperties, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { NoAiChip } from "@/components/NoAi";
@@ -51,7 +51,7 @@ export function PersonRole({ member }: { member: Pick<Member, "role" | "roleIds"
   const { org } = useOrg();
   const role = topRole(member, useRoles(org.id).data?.roles ?? []);
   return (
-    <span className="muted team-sector">
+    <span className={cx("muted", role && "ac-iconline")}>
       {role ? (
         <>
           <RoleMark color={role.color} icon={role.icon} size={14} />

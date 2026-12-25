@@ -293,6 +293,71 @@ describe("the recording view", () => {
     expect(attached.sort()).toEqual(["u:u-ana camera", "u:u-bo screen"]);
   });
 
+  test("a guest brought into a direct call while it is filmed has their name from the first ring", async () => {
+    const connect: ConnectCallMedia = async (_join, options) => {
+      queueMicrotask(() => options.on.members(members.slice(0, 2)));
+      return {
+        setMic: async () => {},
+        setCamera: async () => {},
+        setScreen: async () => {},
+        setBackground: async () => {},
+        previewCamera: async () => () => {},
+        setCameraDevice: async () => {},
+        attachVideo: () => () => {},
+        level: () => ({ current: 0 }),
+        setVolume: () => {},
+        setHand: async () => {},
+        setAgentCamera: async () => {},
+        disconnect: () => {},
+      };
+    };
+    window.__agentesRecorder = { token: "secret" };
+    let happens = (_event: { type: string }) => {};
+    const client = {
+      ...createRecorderClient("secret", async () => new Response("{}")),
+      events: async (listener: typeof happens) => {
+        happens = listener;
+      },
+    };
+    const direct: CallView = { ...call, id: "call-dm", kind: "dm", participants: call.participants.slice(0, 2) };
+    const ringing: CallView = {
+      ...direct,
+      participants: [
+        ...direct.participants,
+        { kind: "person", id: "u-caio", state: "ringing", voice: null, guest: true },
+        // Gone and no longer of the workspace: no answer names them, and none is asked for.
+        { kind: "person", id: "u-gone", state: "left", voice: null },
+      ],
+    };
+    const queryClient = recorderQueryClient();
+    const api = recorderApi(client);
+    let asked = 0;
+    // The server's answer, seeded and drawn as the page's boot does.
+    const again = () => {
+      asked += 1;
+      const guest = { id: "u-caio", name: "Caio Example", image: null };
+      queueMicrotask(() => page.rerender(film({ ...session, call: ringing, people: [...people, guest] })));
+    };
+    const film = (s: RecorderSession) => {
+      seedRecorderSession(queryClient, api, s);
+      return (
+        <I18nextProvider i18n={createI18n("en")}>
+          <CallMediaContext.Provider value={connect}>
+            <RecordingViewRoot session={s} client={client} api={api} queryClient={queryClient} onSession={again} />
+          </CallMediaContext.Provider>
+        </I18nextProvider>
+      );
+    };
+    const page = render(film({ ...session, call: direct }), { wrapper: Page });
+    await settle(8);
+    await act(async () => happens({ type: "call.updated", call: ringing } as never));
+    await settle(8);
+    const tile = document.querySelector('[data-call-identity="u:u-caio"]');
+    expect(tile?.textContent).toContain("Caio Example");
+    await act(async () => happens({ type: "call.updated", call: ringing } as never));
+    expect(asked).toBe(1);
+  });
+
   test("a tile that fails to draw never blanks the film", async () => {
     let disconnected = 0;
     const connect: ConnectCallMedia = async (_join, options) => {

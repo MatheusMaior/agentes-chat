@@ -260,9 +260,11 @@ function AnchorLine({
   const steps = working ? workNow(t, run, i18n.language) : null;
   const ways = [
     here && destination.pending && actions?.jumpTo && (
-      <WorkLineAction key="pending" onClick={() => actions.jumpTo?.(destination.pending as string)}>
-        {t(destination.label)}
-      </WorkLineAction>
+      <span key="pending" className="work-card__ask">
+        <WorkLineAction onClick={() => actions.jumpTo?.(destination.pending as string)}>
+          {t(destination.label)}
+        </WorkLineAction>
+      </span>
     ),
     !inThread &&
       view.threadId &&

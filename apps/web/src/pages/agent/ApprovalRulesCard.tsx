@@ -5,6 +5,7 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { Card, CloseButton } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { ResourceIcon, useConnectedById } from "@/components/AccessLevels";
+import { ErrorState } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
@@ -25,7 +26,8 @@ export function ApprovalRulesCard() {
   const items = useConnectedById();
   const toast = useToast();
   const list = rules.data ?? [];
-  if (list.length === 0) return null;
+  const failed = rules.isError && !rules.data;
+  if (list.length === 0 && !failed) return null;
   const mayRemove = can(org, "approve_actions") || viewer === "owner";
   return (
     <Card as="section" className="agp-card" aria-labelledby="ac-always">
@@ -35,6 +37,7 @@ export function ApprovalRulesCard() {
         title={t("agentPage.access.always.title")}
         action={<span className="small muted">{t("agentPage.access.always.help")}</span>}
       />
+      {failed && <ErrorState error={rules.error} onRetry={() => void rules.refetch()} />}
       <ul className="level-list" aria-label={t("agentPage.access.always.title")}>
         {list.map((rule) => {
           const what = approvalRuleWords(t, rule);

@@ -75,7 +75,7 @@ export function WikiWhoSeesDialog({ page, onClose }: { page: WikiPage; onClose: 
       saving={action.isPending}
       extra={
         can(org, "manage_roles") ? (
-          <Button variant="ghost" onClick={() => setAdvanced(true)}>
+          <Button variant="ghost" disabled={action.isPending} onClick={() => setAdvanced(true)}>
             {t("whoSees.moreOptions")}
           </Button>
         ) : null
@@ -118,7 +118,9 @@ function PageForm({
       saving={action.isPending}
       extra={
         page.folder ? (
-          <Button onClick={() => onFolder(page.folder)}>{t("wiki.audienceUseFolder", { folder: page.folder })}</Button>
+          <Button disabled={action.isPending} onClick={() => onFolder(page.folder)}>
+            {t("wiki.audienceUseFolder", { folder: page.folder })}
+          </Button>
         ) : null
       }
       onClose={onClose}

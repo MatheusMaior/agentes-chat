@@ -467,7 +467,7 @@ export const AgentCameraMenu: StoryObj = screen(ENG, {
 });
 
 /** Settings › Camera on the agent's page: every room by kind, the one in use checked and moving. */
-export const AgentCameraSettings: StoryObj = screen(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings`, {
+export const AgentCameraSettings: StoryObj = screen(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings&sec=calls`, {
   state: (s) => {
     s.voiceCalls = fakeVoiceCalls();
     return rooms(s);
@@ -893,6 +893,29 @@ export const RingingInvited: StoryObj = screen(ENG, {
   },
 });
 
+/** A call from another workspace of mine: who calls, by the name the ring brought, and the workspace under it. */
+export const RingingElsewhere: StoryObj = screen(ENG, {
+  state: (s) => {
+    s.voiceCalls = fakeVoiceCalls();
+    return s;
+  },
+  play: async (context) => {
+    await onPage(".ac-msg");
+    serverSays(context as never, "user", {
+      type: "call.ring",
+      ringId: "ring-elsewhere",
+      callId: "call-elsewhere",
+      orgId: "org-elsewhere",
+      orgName: "Northwind Industries Holdings",
+      channelId: "dm-elsewhere",
+      kind: "dm",
+      from: { kind: "person", id: "u-noor", name: "Aleksandra Wiśniewska-Kowalczyk", image: null },
+      endsAt: new Date(Date.now() + 45_000).toISOString(),
+    });
+    await dialogOpen(/is calling/);
+  },
+});
+
 /**
  * Who is in a call, seen from #general: João and Ada in #eng's call ("In a call in #eng"), Atlas in a DM's call that
  * is never named ("In a call").
@@ -1032,6 +1055,18 @@ export const RecapFailed: StoryObj = screen(ENG, {
   },
 });
 
+/** No agent of the call had an AI to write it with: it says so, with one to connect and the transcript. */
+export const RecapNoAi: StoryObj = screen(ENG, {
+  state: (s) => {
+    withRecap("failed")(s);
+    const card = s.messages.find((m) => m.id === "m-recap")?.meta?.callRecap as CallRecapCard | undefined;
+    const ai = { agentId: ADA_ID, code: "no_ai", reason: "no_key" };
+    if (card) Object.assign(card, { actionItems: [], decisions: [], sections: [], ai });
+    s.aiStatus = { any: true, agents: [{ agentId: ADA_ID, state: "no_ai" }] };
+    return s;
+  },
+});
+
 /** Tasks made: each item names its task. */
 export const RecapTasksMade: StoryObj = screen(ENG, { state: withRecap("tasks_made"), play: recapShown });
 
@@ -1092,6 +1127,37 @@ export const VoiceTimeLine: StoryObj = screen(ENG, {
   play: async () => void (await onPage('[data-message-id="m-capped"]')),
 });
 
+/** João's direct conversation, where a call `from` one of the two rang out. */
+const missedCall = (from: string): StoryObj =>
+  screen(`/org/${ORG_ID}/dm/person/u-joao`, {
+    state: (s) => {
+      s.voiceCalls = fakeVoiceCalls();
+      s.messages.push({
+        id: "m-missed",
+        channelId: seedDm(s, { type: "person", id: "u-joao" }),
+        threadId: null,
+        author: { type: "person", id: from },
+        body: "Missed call",
+        mentionedAgentIds: [],
+        agentRunId: null,
+        meta: {
+          bodyCode: "call_missed",
+          callMissed: { v: 1, callId: "call-missed", from: { kind: "person", id: from, name: "João" } },
+          notice: { kind: "call_missed" },
+        },
+        createdAt: at(-2),
+      } as Message);
+      return s;
+    },
+    play: async () => void (await onPage('[data-message-id="m-missed"]')),
+  });
+
+/** A call I missed: one line of the conversation's own, with Call back. */
+export const MissedCallLine: StoryObj = missedCall("u-joao");
+
+/** The same line as who called reads it: No answer, with Call again. */
+export const NoAnswerLine: StoryObj = missedCall("u-walter");
+
 /** The recap opened whole, on its Transcript tab. */
 export const RecapTranscript: StoryObj = screen(ENG, {
   state: withRecap("posted"),
@@ -1103,7 +1169,7 @@ export const RecapTranscript: StoryObj = screen(ENG, {
 });
 
 /** Ada's settings: Voice and calls, with a sample of each voice and how much the face reacts. */
-export const AgentVoice: StoryObj = screen(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings`, {
+export const AgentVoice: StoryObj = screen(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings&sec=calls`, {
   state: (s) => {
     s.voiceCalls = fakeVoiceCalls();
     const ada = s.agents.find((a) => a.id === ADA_ID);
@@ -1245,6 +1311,24 @@ export const RecapRecorded: StoryObj = screen(ENG, {
   },
   play: recapShown,
 });
+
+/** The recap of a Google Meet where somebody Lodi didn't recognise was refused: connect Google, for who it may have been. */
+export const RecapConnectGoogle: StoryObj = {
+  ...screen(ENG, {
+    state: (s) => {
+      withRecap("posted")(s);
+      const card = s.messages.find((m) => m.id === "m-recap")?.meta?.callRecap as CallRecapCard | undefined;
+      if (card) {
+        Object.assign(card, { outside: true, endedAt: new Date().toISOString() });
+        s.meetingGoogleOn = { [card.callId]: "recap" };
+      }
+      s.meetingGoogle = { available: true, signsIn: false, email: null, offer: true };
+      return s;
+    },
+    play: recapShown,
+  }),
+  tags: ["phone-widths"],
+};
 
 /**
  * The voice panel at the sidebar's foot, out of a call: the person, then the microphone (muted here, in red) and the

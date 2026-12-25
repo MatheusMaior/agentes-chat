@@ -10,7 +10,7 @@ import { isSlideLayout, isThemeId } from "@agenteschat/live/slides";
 import { useNearScreen } from "@agenteschat/ui";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { objectUrls } from "@/components/artifacts/FileView";
+import { objectUrls } from "@/lib/object-urls";
 import { Scaled, SlideBody, SlideImages, type SlideImageUrl, themeFrom } from "./render";
 import { useBoxSize } from "./useBoxSize";
 

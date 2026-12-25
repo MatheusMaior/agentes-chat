@@ -1,5 +1,5 @@
 import { parseMarkdown, plainInline } from "@agenteschat/ui/markdown";
-import { type Block, blockGap, blocksOf, type Inline, TEXT_RHYTHM } from "./logic";
+import { type Block, blockGap, blocksOf, type Inline, LIST_DEPTH_INDENT, PAGE_TEXT_RHYTHM, TEXT_RHYTHM } from "./logic";
 
 /**
  * "Select text" in a message's menu (ADR 0310, addendum of 2026-12-16): the message alone in a sheet, its words drawn
@@ -43,7 +43,9 @@ export interface WordsParagraph {
    * one column at any text size. Only on a list item's lines.
    */
   marker?: string;
-  /** Its first line starts at the edge: a list item's mark stands there, a tab taking its words to the indent. */
+  /** The room before a nested list item's mark, as in the conversation. */
+  markerIndent?: number;
+  /** The mark hangs before the words' indent, and a tab takes its words to that indent. */
   hang?: true;
   /** Its line's height: the words', a heading's or code's. */
   line: "body" | "heading" | "code";
@@ -66,18 +68,22 @@ type Shape = Omit<WordsParagraph, "start" | "end" | "gap">;
 
 const BODY: Shape = { indent: 0, line: "body" };
 
-/** A message's words as the sheet's text view draws them: one text, its runs and its paragraphs. */
-export function selectWordsOf(body: string): SelectWords {
+/**
+ * A message's words as the sheet's text view draws them: one text, its runs and its paragraphs, with a page's room
+ * between them when the conversation is one (`isPage`).
+ */
+export function selectWordsOf(body: string, page = false): SelectWords {
   const out: SelectWords = { text: "", runs: [], paragraphs: [] };
-  addBlocks(out, blocksOf(body), 0);
+  addBlocks(out, blocksOf(body), 0, page);
   return out;
 }
 
 /** `blocks` one after the other, the first `first` points under what came before (nothing above the text's first). */
-function addBlocks(out: SelectWords, blocks: Block[], first: number) {
+function addBlocks(out: SelectWords, blocks: Block[], first: number, page: boolean) {
+  const rhythm = page ? PAGE_TEXT_RHYTHM : TEXT_RHYTHM;
   blocks.forEach((b, i) => {
     const before = blocks[i - 1];
-    const gap = before ? blockGap(before.kind, b.kind) : first;
+    const gap = before ? blockGap(before.kind, b.kind, page) : first;
     switch (b.kind) {
       case "paragraph":
         write(out, gap, BODY, () => spans(out, b.inline, {}));
@@ -88,9 +94,18 @@ function addBlocks(out: SelectWords, blocks: Block[], first: number) {
         );
         return;
       case "bullet": {
-        const marker = widestMark(blocks, i);
-        write(out, gap, { indent: WORDS_LIST_INDENT, marker, hang: true, line: "body" }, () => {
-          mark(out, b.ordinal ? `${b.ordinal}.` : "•", { tone: "faint" });
+        const depth = b.depth ?? 0;
+        const marker = widestMark(blocks, i, depth);
+        const markerIndent = depth * LIST_DEPTH_INDENT;
+        const shape = {
+          indent: markerIndent + WORDS_LIST_INDENT,
+          marker,
+          ...(markerIndent > 0 && { markerIndent }),
+          hang: true,
+          line: "body",
+        } as const;
+        write(out, gap, shape, () => {
+          mark(out, b.ordinal !== null ? `${b.ordinal}.` : "•", { tone: "faint" });
           out.text += "\t";
           spans(out, b.inline, {});
         });
@@ -104,7 +119,7 @@ function addBlocks(out: SelectWords, blocks: Block[], first: number) {
         return;
       case "table":
         [b.header, ...b.rows].forEach((row, r) => {
-          write(out, r === 0 ? gap : TEXT_RHYTHM.item, BODY, () =>
+          write(out, r === 0 ? gap : rhythm.item, BODY, () =>
             row.forEach((cell, c) => {
               if (c > 0) mark(out, WORDS_CELL_GAP, { tone: "faint" });
               spans(out, cell, r === 0 ? { bold: true } : {});
@@ -115,7 +130,7 @@ function addBlocks(out: SelectWords, blocks: Block[], first: number) {
       case "details":
         write(out, gap, BODY, () => spans(out, b.summary, { bold: true }));
         // Open here: its words under its summary, as the conversation shows them once tapped.
-        addBlocks(out, blocksOf(b.body), TEXT_RHYTHM.intoList);
+        addBlocks(out, blocksOf(b.body), rhythm.intoList, page);
         return;
     }
   });
@@ -178,15 +193,20 @@ function markOf(s: Inline): Mark {
   }
 }
 
-/** The longest mark of the list `blocks[at]` is in (its items next to each other). */
-function widestMark(blocks: Block[], at: number): string {
+/** The longest mark among siblings, skipping any of their nested items. */
+function widestMark(blocks: Block[], at: number, depth: number): string {
   let from = at;
-  while (blocks[from - 1]?.kind === "bullet") from--;
+  while (from > 0) {
+    const before = blocks[from - 1];
+    if (before?.kind !== "bullet" || (before.depth ?? 0) < depth) break;
+    from--;
+  }
   let widest = "•";
   for (let i = from; i < blocks.length; i++) {
     const b = blocks[i];
-    if (b?.kind !== "bullet") break;
-    const m = b.ordinal ? `${b.ordinal}.` : "•";
+    if (b?.kind !== "bullet" || (b.depth ?? 0) < depth) break;
+    if ((b.depth ?? 0) !== depth) continue;
+    const m = b.ordinal !== null ? `${b.ordinal}.` : "•";
     if (m.length > widest.length) widest = m;
   }
   return widest;
@@ -214,8 +234,22 @@ export function selectableText(body: string): string {
       case "paragraph":
       case "heading":
         return [plain(b.text)];
-      case "list":
-        return [b.items.map((item, i) => `${b.ordered ? `${(b.start ?? 1) + i}.` : "•"} ${plain(item)}`).join("\n")];
+      case "list": {
+        const next: number[] = [];
+        return [
+          b.items
+            .map((text, i) => {
+              const item = b.nest?.[i];
+              const level = item?.level ?? 0;
+              next.length = level + 1;
+              const ordinal = next[level] ?? (level === 0 ? b.start : item?.start) ?? 1;
+              next[level] = ordinal + 1;
+              const marker = (item?.ordered ?? b.ordered) ? `${ordinal}.` : "•";
+              return `${"  ".repeat(level)}${marker} ${plain(text)}`;
+            })
+            .join("\n"),
+        ];
+      }
       case "quote":
         return [b.lines.map(plain).join("\n")];
       case "code":

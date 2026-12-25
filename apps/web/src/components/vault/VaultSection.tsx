@@ -12,21 +12,22 @@ import {
   MenuItem,
   MoreMenu,
   SearchField,
-  Segmented,
   Select,
+  SettingNote,
+  TabPanel,
+  Tabs,
   Toolbar,
 } from "@agenteschat/ui";
 import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorState, LoadingList } from "@/components/Loading";
-import { PersonalLock } from "@/components/OwnerScope";
 import { useOrg } from "@/components/org-context";
 import { SettingsHeadActions } from "@/components/SettingsHead";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { useToast } from "@/lib/toast";
 import { workArea } from "@/lib/work-area";
-import { hostOf, matchesQuery, sortItems } from "./lib";
+import { hostOf, longWords, matchesQuery, sortItems } from "./lib";
 import { AgentFaces } from "./VaultAccess";
 import { VaultBulkAccessDialog, VaultBulkDeleteDialog } from "./VaultBulk";
 import { VaultConnections } from "./VaultConnections";
@@ -99,16 +100,15 @@ function VaultRow({ item, onOpen, picked }: { item: VaultItem; onOpen: () => voi
   const body = (
     <>
       <VaultTile kind={item.kind} website={item.website} />
-      <span className="vlt-row__text">
-        <span className="vlt-row__name">
-          <span className="vlt-row__title" title={item.title}>
-            {item.title}
-          </span>
+      <span className="vlt-row__text" data-long={longWords(item)}>
+        <span className={longWords(item) ? "vlt-row__name ac-captop" : "vlt-row__name"}>
+          <span className="vlt-row__title">{item.title}</span>
           <ItemChips item={item} />
         </span>
         <Subtitle item={item} />
       </span>
-      {/* Who may use it and when it was last used: two columns of the list, or one line under the name when narrow. */}
+      {/* Who may use it and when it was last used: two columns of the list, or one line under the name when
+          narrow or beside a long one. */}
       <span className="vlt-row__meta">
         <span className="vlt-row__who">
           {agents ? (
@@ -181,8 +181,6 @@ export function VaultSection() {
   // The kind filter only where it can narrow something: a view that holds more than one kind.
   const kinds = new Set(inTab.map((i) => i.kind)).size;
   const open = (which: "new" | "import" | "env") => () => setDialog(which);
-  const addsInList =
-    !!data && current !== "connections" && inTab.length === 0 && (current === "personal" || canManageTeam);
   // Only who edits this view's items chooses them: their own, or the team's with the permission.
   const choosable = current === "personal" || (current === "team" && canManageTeam);
   const chosen = picked ? shown.filter((i) => picked.has(i.id)) : [];
@@ -230,17 +228,12 @@ export function VaultSection() {
             </Button>
           }
         >
-          {t("vault.list.noMatch")}
+          {query.trim() ? t("common.noMatch", { q: query.trim() }) : t("vault.list.noMatch")}
         </EmptyState>
       );
-    const adds = (
-      <Button variant="primary" icon="plus" onClick={open("new")}>
-        {t("vault.new.open")}
-      </Button>
-    );
     if (current === "personal")
       return (
-        <EmptyState size="page" agent={look} title={t("vault.list.personalEmpty")} actions={adds}>
+        <EmptyState size="page" agent={look} title={t("vault.list.personalEmpty")}>
           {t("vault.list.personalEmptyText")}
         </EmptyState>
       );
@@ -249,7 +242,6 @@ export function VaultSection() {
         size="page"
         agent={look}
         title={canManageTeam ? t(modeKey(org, "vault.list.teamEmpty")) : t("vault.list.sharedEmpty")}
-        actions={canManageTeam && adds}
       >
         {canManageTeam ? t("vault.list.teamEmptyText") : t(modeKey(org, "vault.list.sharedEmptyText"))}
       </EmptyState>
@@ -268,12 +260,9 @@ export function VaultSection() {
             {t("vault.env.open")}
           </MenuItem>
         </MoreMenu>
-        {/* The empty list takes over this button: one way in, in the middle of the page. */}
-        {!addsInList && (
-          <Button variant="primary" icon="plus" onClick={open("new")}>
-            {t("vault.new.open")}
-          </Button>
-        )}
+        <Button variant="primary" icon="plus" onClick={open("new")}>
+          {t("vault.new.open")}
+        </Button>
       </SettingsHeadActions>
       {vault.isPending ? (
         <LoadingList count={4} trailing />
@@ -281,102 +270,105 @@ export function VaultSection() {
         <ErrorState error={vault.error} onRetry={() => void vault.refetch()} />
       ) : (
         <div className="vlt-body">
-          <div className="owner-tabs">
-            <Segmented<Tab>
-              label={t("vault.tab.label")}
-              value={current}
-              onValueChange={pickTab}
-              options={[
-                { value: "team", label: teamTab, count: team.length },
-                { value: "personal", label: t("vault.tab.personal"), count: personal.length },
-                { value: "connections", label: t("vault.tab.connections"), count: data.connections.length },
-              ]}
-            />
-            {current === "personal" && personal.length > 0 && <PersonalLock text={t("vault.list.personalNote")} />}
-          </div>
-          {current === "connections" ? (
-            <VaultConnections overview={data} />
-          ) : (
-            <>
-              {inTab.length > 0 && (
-                <Toolbar
-                  search={
-                    <SearchField
-                      value={query}
-                      placeholder={t("vault.list.search")}
-                      aria-label={t("vault.list.search")}
-                      onChange={(e) => setQuery(e.target.value)}
-                      onClear={() => setQuery("")}
-                      clearLabel={t("vault.list.clearSearch")}
-                    />
-                  }
-                  actions={
-                    <>
-                      {choosable && shown.length > 0 && (
-                        <Button
-                          size="sm"
-                          icon={picked ? "close" : "checks"}
-                          onClick={() => setPicked(picked ? null : new Set())}
-                        >
-                          {picked ? t("vault.bulk.clear") : t("vault.bulk.select")}
-                        </Button>
-                      )}
-                      {(kinds > 1 || kind !== "all") && (
-                        <Select<KindFilter>
-                          size="sm"
-                          className="vlt-kind"
-                          value={kind}
-                          onValueChange={setKind}
-                          aria-label={t("vault.list.kind")}
-                          align="end"
-                          options={[
-                            { value: "all", label: t("vault.list.kindAll") },
-                            { value: "login", label: t("vault.kindPlural.loginTitle") },
-                            { value: "key", label: t("vault.kindPlural.keyTitle") },
-                            { value: "contact", label: t("vault.kindPlural.contactTitle") },
-                          ]}
+          <Tabs
+            label={t("vault.tab.label")}
+            value={current}
+            onValueChange={pickTab}
+            items={[
+              { value: "team", label: teamTab, count: team.length },
+              { value: "personal", label: t("vault.tab.personal"), count: personal.length },
+              { value: "connections", label: t("vault.tab.connections"), count: data.connections.length },
+            ]}
+          >
+            <TabPanel value={current}>
+              {current === "personal" && personal.length > 0 && (
+                <SettingNote icon="lock">{t("vault.list.personalNote")}</SettingNote>
+              )}
+              {current === "connections" ? (
+                <VaultConnections overview={data} />
+              ) : (
+                <>
+                  {inTab.length > 0 && (
+                    <Toolbar
+                      search={
+                        <SearchField
+                          value={query}
+                          placeholder={t("vault.list.search")}
+                          aria-label={t("vault.list.search")}
+                          onChange={(e) => setQuery(e.target.value)}
+                          onClear={() => setQuery("")}
+                          clearLabel={t("vault.list.clearSearch")}
                         />
-                      )}
-                    </>
-                  }
-                />
+                      }
+                      actions={
+                        <>
+                          {choosable && shown.length > 0 && (
+                            <Button
+                              size="sm"
+                              icon={picked ? "close" : "checks"}
+                              onClick={() => setPicked(picked ? null : new Set())}
+                            >
+                              {picked ? t("vault.bulk.clear") : t("vault.bulk.select")}
+                            </Button>
+                          )}
+                          {(kinds > 1 || kind !== "all") && (
+                            <Select<KindFilter>
+                              size="sm"
+                              className="vlt-kind"
+                              value={kind}
+                              onValueChange={setKind}
+                              aria-label={t("vault.list.kind")}
+                              align="end"
+                              options={[
+                                { value: "all", label: t("vault.list.kindAll") },
+                                { value: "login", label: t("vault.kindPlural.loginTitle") },
+                                { value: "key", label: t("vault.kindPlural.keyTitle") },
+                                { value: "contact", label: t("vault.kindPlural.contactTitle") },
+                              ]}
+                            />
+                          )}
+                        </>
+                      }
+                    />
+                  )}
+                  {list()}
+                  {picked && (
+                    <BulkBar
+                      label={t("vault.bulk.selection")}
+                      count={t("vault.bulk.selected", { count: chosen.length })}
+                      selectAll={{
+                        label: t("vault.bulk.selectAll", { count: shown.length }),
+                        checked: chosen.length === 0 ? false : chosen.length < shown.length ? "indeterminate" : true,
+                        onToggle: () => setPicked(new Set(chosen.length < shown.length ? shown.map((i) => i.id) : [])),
+                      }}
+                      clear={{ label: t("vault.bulk.clear"), onClear: () => setPicked(null) }}
+                      container={workArea()}
+                    >
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon="audiencePeople"
+                        disabled={chosen.length === 0}
+                        onClick={() => setBulk("access")}
+                      >
+                        {t("vault.bulk.access")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon="trash"
+                        className="ac-btn--danger"
+                        disabled={chosen.length === 0}
+                        onClick={() => setBulk("delete")}
+                      >
+                        {t("vault.bulk.delete")}
+                      </Button>
+                    </BulkBar>
+                  )}
+                </>
               )}
-              {list()}
-              {picked && (
-                <BulkBar
-                  label={t("vault.bulk.selection")}
-                  count={t("vault.bulk.selected", { count: chosen.length })}
-                  selectAll={{
-                    label: t("vault.bulk.selectAll", { count: shown.length }),
-                    checked: chosen.length === 0 ? false : chosen.length < shown.length ? "indeterminate" : true,
-                    onToggle: () => setPicked(new Set(chosen.length < shown.length ? shown.map((i) => i.id) : [])),
-                  }}
-                  clear={{ label: t("vault.bulk.clear"), onClear: () => setPicked(null) }}
-                  container={workArea()}
-                >
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon="audiencePeople"
-                    disabled={chosen.length === 0}
-                    onClick={() => setBulk("access")}
-                  >
-                    {t("vault.bulk.access")}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon="trash"
-                    className="ac-btn--danger"
-                    disabled={chosen.length === 0}
-                    onClick={() => setBulk("delete")}
-                  >
-                    {t("vault.bulk.delete")}
-                  </Button>
-                </BulkBar>
-              )}
-            </>
-          )}
+            </TabPanel>
+          </Tabs>
           {openId && <VaultItemDialog key={openId} itemId={openId} overview={data} onClose={() => setOpenId(null)} />}
         </div>
       )}

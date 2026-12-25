@@ -105,9 +105,12 @@
     "search": "Zoeken",
     "withCount": "{{label}}, {{count}}"
   },
-  "dock": {
-    "goTo": "Ga naar",
-    "goToWaiting": "{{label}}, {{waiting}}"
+  "menu": {
+    "title": "Menu",
+    "close": "Menu sluiten",
+    "more": "Meer",
+    "allWorkspaces": "Alles bekijken",
+    "unreadElsewhere": "Ongelezen in andere werkruimtes"
   },
   "home": {
     "greeting": {
@@ -197,6 +200,7 @@
       "kept": "Je ziet wat al in de app stond."
     },
     "favorites": "Favorieten",
+    "firstWidget": "Voeg je eerste widget toe",
     "recent": "Recent",
     "view": {
       "title": "Gesprekken tonen",
@@ -207,6 +211,7 @@
     },
     "seeAll": "Alle gesprekken bekijken",
     "splitEmpty": "Je gesprekken openen hier.",
+    "draft": "Concept:",
     "wait": {
       "verb": {
         "approval": "heeft je akkoord nodig",
@@ -250,7 +255,20 @@
     "waitIn": "in {{where}}",
     "swipe": {
       "mute": "Dempen",
-      "unmute": "Ontdempen"
+      "unmute": "Ontdempen",
+      "favorite": "Favoriet",
+      "read": "Gelezen",
+      "unread": "Ongelezen",
+      "restore": "Herstel"
+    },
+    "mutedMark": "gedempt",
+    "filter": {
+      "label": "Welke chats je ziet",
+      "all": "Alle",
+      "unread": "Ongelezen",
+      "waiting": "Wacht op jou",
+      "noUnread": "Je bent helemaal bij",
+      "noWaiting": "Niets wacht op jou"
     },
     "first": {
       "title": "Begin met je eerste agent",
@@ -364,9 +382,6 @@
     "headerAgent": "{{who}}. Open het profiel",
     "headerChannel": "{{who}}. Opties",
     "headerMembers": "{{who}}. Bekijk wie er is",
-    "inPortrait": "Op de groepsafbeelding",
-    "otherParticipants": "Andere deelnemers ({{count}})",
-    "seeParticipants": "Alle deelnemers bekijken ({{count}})",
     "switchHint": "Ingedrukt houden om van gesprek te wisselen",
     "switchTitle": "Van gesprek wisselen",
     "switchSearch": "Gesprekken zoeken",
@@ -1001,7 +1016,8 @@
       "computer_back_one": "Een computer is terug",
       "computer_back_other": "Een computer is terug",
       "app_created_one": "Een AI-app heeft dingen voor je aangemaakt",
-      "app_created_other": "AI-apps hebben dingen voor je aangemaakt"
+      "app_created_other": "AI-apps hebben dingen voor je aangemaakt",
+      "unknown": "Werk de app bij om deze melding te zien"
     },
     "markRead": "Markeren als gelezen",
     "markUnread": "Markeren als ongelezen",
@@ -1062,6 +1078,7 @@
     "placeholder": "Zoeken in instellingen",
     "workspace": "Workspace-instellingen",
     "words": {
+      "email": "adres, domein, postvak, inbox, mail",
       "status": "afwezig, bezet, aanwezigheid, online",
       "account": "naam, foto, e-mail, tijdzone, wachtwoord, gebruikersnaam",
       "deleteAccount": "verwijderen, wissen, account sluiten",
@@ -1105,6 +1122,7 @@
     "top": "Bovenaan",
     "field": "Veld voor {{name}}",
     "fieldHint": "Om met {{name}} te praten onder de titel",
+    "favoritesHint": "Op een strook met gezichten in plaats van boven aan de lijst",
     "parts": "Wat er staat",
     "reset": "Terug naar standaard",
     "move": "{{name}} verplaatsen",
@@ -1328,6 +1346,7 @@
       "todo": "Te doen",
       "doneToday": "Vandaag afgerond"
     },
+    "unreadElsewhere": "Ongelezen, niet hieronder",
     "filters": "Taken filteren",
     "section": {
       "todo": "Te doen",
@@ -1596,6 +1615,16 @@
       "approval": "wacht op jou",
       "question": "wacht op je antwoord",
       "mission": "wacht tot je het nakijkt"
+    },
+    "waitLead": {
+      "approval": "Wacht op je akkoord:",
+      "question": "Vraagt:",
+      "mission": "Wacht op je controle:"
+    },
+    "waitLeadBy": {
+      "approval": "{{name}} wacht op je akkoord:",
+      "question": "{{name}} vraagt:",
+      "mission": "{{name}} wacht op je controle:"
     },
     "doingLabel": "aan het werk: {{what}}",
     "first": {
@@ -2150,7 +2179,6 @@
     "search": "Zoek of plak een adres",
     "connected": "Verbonden",
     "seeAll": "Alles bekijken",
-    "soon": "Binnenkort",
     "adminsOnly": "Alleen een beheerder van {{org}} koppelt apps. Vraag het een van hen.",
     "adminsOnlyPersonal": "Alleen wie deze werkruimte beheert, koppelt apps. Vraag het aan die persoon.",
     "asks": "{{text}} · vraagt om je goedkeuring",

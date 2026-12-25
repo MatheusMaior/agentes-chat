@@ -15,6 +15,7 @@ import type { ChatAgentList } from "@agenteschat/client/lib/chat-look";
 import { type GroupFaceMembers, groupFaceOf } from "@agenteschat/client/lib/group-conversations";
 import { dmActivityAt } from "@agenteschat/client/lib/recent";
 import type { ServerCheck, ServerProblem } from "@agenteschat/client/lib/server";
+import { toggleFavorite } from "@agenteschat/client/lib/sidebar-view";
 import { looksUnread, unreadTotal } from "@agenteschat/client/lib/unread";
 import { previewOf } from "../shared/logic";
 
@@ -309,17 +310,23 @@ export function appBadgeCount(input: {
 
 /**
  * Conversas' collapsible sections, in order, remembered on the phone: "Continuar de onde parou", Início's widgets, the
- * pinned strip, Recentes, and the channels an administrator reads but isn't in.
+ * pinned strip, and the channels an administrator reads but isn't in. The list of conversations never closes.
  */
-export const HOME_SECTIONS = ["continue", "widgets", "pinned", "recent", "otherChannels"] as const;
+export const HOME_SECTIONS = ["continue", "widgets", "pinned", "otherChannels"] as const;
 export type HomeSection = (typeof HOME_SECTIONS)[number];
 /** The kinds of rows: DMs with agents, channels, DMs with people, and threads and missions (their own tab). */
 export type RowKind = "agents" | "channels" | "people" | "threads";
 /** A pushed list of conversations: Recentes in full, its "See all" (threads and missions are a tab). */
 export const LIST_KINDS = ["recent"] as const;
 export type ListKind = (typeof LIST_KINDS)[number];
-/** Rows Recentes shows on the home before "See all". */
-export const RECENT_MAX = 20;
+/** Rows the home's list opens with: a tall phone's screen of them, under what stands over the list. */
+export const LIST_FIRST = 12;
+/** Rows it grows by each time its end comes near. */
+const LIST_STEP = 12;
+/** Rows it grows to: every one is a view the home keeps, so past them "See all" opens the list that draws only the near ones. */
+export const LIST_MAX = 60;
+/** How many rows the list may hold once its end comes near. */
+export const moreRows = (held: number) => Math.min(held + LIST_STEP, LIST_MAX);
 
 export const isListKind = (v: unknown): v is ListKind => LIST_KINDS.includes(v as ListKind);
 
@@ -348,16 +355,32 @@ export function favoriteKeyOf(r: ConversationRow): string | null {
 }
 
 /**
- * Recentes while the strip of Favoritos is hidden (Você › Personalizar Conversas): the favorites lead, each in its
- * place by activity, then the rest, so what the person pinned stays on top.
+ * Favoritos after a star on a row, `from` what they are now; null when they are full. Day one's (`chosen` false, the
+ * agents the person made) don't show as favorites on the phone's home, so a star on one of them makes the list theirs as
+ * it is, and never takes it off.
  */
-export function favoritesFirst(rows: readonly ConversationRow[], favorites: readonly string[]): ConversationRow[] {
+export const starred = (from: readonly string[], key: string, chosen: boolean): string[] | null =>
+  chosen || !from.includes(key) ? toggleFavorite(from, key) : [...from];
+
+/**
+ * The list while the strip of Favoritos is off (it starts so; Você › Personalizar Conversas): the favorites lead, each
+ * in its place by activity, then the ones never talked to (of `starters`), then the rest. What the person pinned stays
+ * on top, and nobody stands twice on the screen.
+ */
+export function favoritesFirst(
+  rows: readonly ConversationRow[],
+  favorites: readonly string[],
+  starters: readonly ConversationRow[] = [],
+): ConversationRow[] {
   const on = new Set(favorites);
   const isFav = (r: ConversationRow) => {
     const key = favoriteKeyOf(r);
     return key !== null && on.has(key);
   };
-  return [...rows.filter(isFav), ...rows.filter((r) => !isFav(r))];
+  const lead = rows.filter(isFav);
+  const there = new Set(lead.map(favoriteKeyOf));
+  const toStart = starters.filter((r) => isFav(r) && !there.has(favoriteKeyOf(r)));
+  return [...lead, ...toStart, ...rows.filter((r) => !isFav(r))];
 }
 
 /**
@@ -618,14 +641,14 @@ export function listedSectors<T>(agentsApart: boolean, sectors: readonly T[] | u
 }
 
 /**
- * One part of Seções: one of the person's channel sections, the channels in none, the direct messages; with the agents
- * apart, Agentes and each sector too.
+ * One part of Seções: Favoritos, one of the person's channel sections, the channels in none, the direct messages; with
+ * the agents apart, Agentes and each sector too.
  */
 export interface HomeSectorSection {
-  /** Remembered collapsed by it: `section:<id>`, `sector:<id>`, or `channels`, `agents`, `dms`. */
+  /** Remembered collapsed by it: `section:<id>`, `sector:<id>`, or `favorites`, `channels`, `agents`, `dms`. */
   key: string;
-  kind: "section" | "channels" | "agents" | "sector" | "dms";
-  /** The section's or the sector's own (its name); null for the other three. */
+  kind: "favorites" | "section" | "channels" | "agents" | "sector" | "dms";
+  /** The section's or the sector's own (its name); null for the others. */
   group: { id: string; name: string } | null;
   rows: ConversationRow[];
 }
@@ -635,27 +658,31 @@ export interface HomeSectorSection {
  * the channels in none, then Mensagens diretas with people and agents together, by latest activity. In Setores
  * (`sectors`: the workspace's sectors in their order, from `listedSectors`, ADR 0260's addendum of 2026-12-17) the DMs
  * with agents leave Mensagens diretas, as on the web with the agents apart: Agentes holds the ones in no sector, then
- * each sector its own, each by latest activity, and Mensagens diretas the people. Threads and missions stay in
- * Recentes and Threads. An empty part is left out.
+ * each sector its own, each by latest activity, and Mensagens diretas the people. `favorites` (the strip's rows, while
+ * the strip is off) lead in a part of their own and leave the one they would sit in, as there. Threads and missions stay
+ * in Recentes and Threads. An empty part is left out.
  */
 export function sectorSections(
   rows: readonly ConversationRow[],
   sections: readonly { id: string; name: string; channelIds: readonly string[] }[],
   sectors: readonly { id: string; name: string; agentIds: readonly string[] }[] | null = null,
+  favorites: readonly ConversationRow[] = [],
 ): HomeSectorSection[] {
-  const ordered = recentRows([...rows]);
+  const led = new Set(favorites.map((r) => r.key));
+  const ordered = recentRows([...rows]).filter((r) => !led.has(r.key));
   const channelRows = ordered.filter((r) => r.kind === "channel");
   const byId = new Map(channelRows.map((r) => [r.kind === "channel" ? r.channelId : "", r]));
   const placed = new Set<string>();
-  const parts: HomeSectorSection[] = sections.map((g) => {
+  const parts: HomeSectorSection[] = [{ key: "favorites", kind: "favorites", group: null, rows: [...favorites] }];
+  for (const g of sections) {
     const mine = g.channelIds.flatMap((id) => {
       const r = byId.get(id);
       if (!r || placed.has(id)) return [];
       placed.add(id);
       return [r];
     });
-    return { key: `section:${g.id}`, kind: "section", group: { id: g.id, name: g.name }, rows: mine };
-  });
+    parts.push({ key: `section:${g.id}`, kind: "section", group: { id: g.id, name: g.name }, rows: mine });
+  }
   parts.push({
     key: "channels",
     kind: "channels",

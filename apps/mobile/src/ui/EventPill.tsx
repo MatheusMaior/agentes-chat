@@ -12,7 +12,6 @@ import {
 import {
   ActivityIndicator,
   type LayoutChangeEvent,
-  Pressable,
   type StyleProp,
   StyleSheet,
   View,
@@ -24,6 +23,7 @@ import { Button } from "./Button";
 import { haptics } from "./haptics";
 import { Icon, type IconName } from "./Icon";
 import { LineIcon } from "./LineIcon";
+import { Pressable } from "./Pressable";
 import { PRESS_DELAY } from "./PressScale";
 import { RADIUS } from "./radius";
 import { SPACE, TOUCH } from "./rhythm";

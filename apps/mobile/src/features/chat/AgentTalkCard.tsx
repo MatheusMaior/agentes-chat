@@ -10,7 +10,7 @@ import { weightOn, weights } from "@/ui/type-scale";
 import { BubblePartContext } from "../shared/bubble-part";
 import { AgentFace } from "../shared/Face";
 import { agentLook } from "../shared/logic";
-import { liftedEdge, plateInset, RowPartContext, useMessageCardFrame, useQuietInset, useRowLook } from "./look";
+import { liftedEdge, plateInset, RowPartContext, useMessageCardFrame, useRowLook } from "./look";
 import { useRowDirectory } from "./row-data";
 
 /** The faces before the names, in points. */
@@ -53,7 +53,6 @@ export function AgentTalkCard({
   below?: ReactNode;
 }) {
   const look = useRowLook();
-  const quiet = useQuietInset();
   // Under an agent's words (a hand-off it made, who it reached) the card is a part of that message's body, which already
   // stands on the column: only on its own among the rows does it take the column's inset. Taken twice, it started a
   // bubble's inset in from the bubble and ended as far short of its end, too narrow for "Ada › Teo" on one line.
@@ -68,7 +67,7 @@ export function AgentTalkCard({
     [bubbled, lifted, scheme, c.raised],
   );
   return (
-    <View style={[inBody ? null : plateInset(look, quiet), styles.column]}>
+    <View style={[inBody ? null : plateInset(look), styles.column]}>
       <BubblePartContext.Provider value={part}>
         <RowPartContext.Provider value={0}>
           <Card

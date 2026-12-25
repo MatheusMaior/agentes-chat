@@ -1,3 +1,5 @@
+import { type SQL, sql } from "@agenteschat/db";
+
 /**
  * An integration app's message (ADR 0251): `meta.app`, written by the server at post time, never by a client. The
  * name and color are the app's then; `sender` is the outside person's display name the app passed, if any.
@@ -35,6 +37,10 @@ export const authorIdOf = (m: {
     : m.authorType === "app"
       ? (appAuthorOf(m.meta)?.id ?? null)
       : m.authorAgentId;
+
+const TEAM_ONLY_META = ["approvalId", "secretRequestId", "actionCard", "deviceWait", "pauseLead"] as const;
+
+export const teamOnlySql = (meta: SQL): SQL => sql`(${meta} ?| ${`{${TEAM_ONLY_META.join(",")}}`}::text[])`;
 
 /** The webhook job of an agent's message where an app reads (queued by the message's own insert). */
 export const INTEGRATION_DELIVERY_JOB = "integration_app.deliver";

@@ -434,8 +434,7 @@ export function agentImportRoutes(deps: AppDeps) {
       tags,
       security,
       summary: "Download this workspace as an import bundle (admins)",
-      description:
-        "Agents, skills (SKILL.md), public channels with their agents, scheduled routines and the memory everyone can see. Never keys, connections, computers, runs, usage, audit or messages.",
+      description: `Agents, skills (SKILL.md), public channels with their agents, scheduled routines and the memory marked verified and not disputed, from the team and public channels (up to ${IMPORT_LIMITS.notes} entries). Never keys, connections, computers, runs, usage, audit or messages.`,
       request: { params: OrgParams },
       responses: { 200: json(Bundle), ...errors },
     }),

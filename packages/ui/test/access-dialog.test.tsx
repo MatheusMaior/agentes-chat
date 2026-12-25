@@ -48,10 +48,13 @@ const pick = async (name: string, option: string) => {
 };
 
 describe("AccessDialog", () => {
-  const setup = (over: { listed?: Record<string, string>; closed?: string[]; readOnly?: boolean } = {}) => {
+  const setup = (
+    over: { listed?: Record<string, string>; closed?: string[]; readOnly?: boolean; saving?: boolean } = {},
+  ) => {
     const onLevelChange = mock();
     const onSave = mock();
     const onBase = mock();
+    const onClose = mock();
     const listed = over.listed ?? { ana: "view" };
     render(
       <AccessDialog
@@ -72,12 +75,22 @@ describe("AccessDialog", () => {
         onLevelChange={onLevelChange}
         labels={labels}
         readOnly={over.readOnly}
+        saving={over.saving}
         onSave={onSave}
-        onClose={() => {}}
+        onClose={onClose}
       />,
     );
-    return { onLevelChange, onSave, onBase };
+    return { onLevelChange, onSave, onBase, onClose };
   };
+
+  test("while it saves, no way out looks like undoing it: Cancel and the × are off, and Esc does nothing", () => {
+    const { onClose } = setup({ saving: true });
+    const d = within(body().getByRole("dialog"));
+    for (const name of ["Cancelar", "Fechar"])
+      expect(d.getByRole<HTMLButtonElement>("button", { name }).disabled).toBe(true);
+    fireEvent.keyDown(body().getByRole("dialog"), { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+  });
 
   test("a row is always there; others show once they're on the list", () => {
     setup();

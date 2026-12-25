@@ -46,8 +46,7 @@ const BAR_EDGE = 4;
  * The bar of a task sheet (the code or the chart opened whole, New, Share, a picker): the close at the left,
  * the title centered, an optional action at the right; one height and one padding on every sheet. On iOS the close is
  * the system's bar button where the system's own bar puts it (`SHEET_BAR`: on iOS 26 its 44 circle 16 under the
- * sheet's top edge and 16 from its side; before it the symbol alone from the 16, on the middle line of a 56 bar), so a
- * task sheet's × and a section sheet's (the native bar's, `SheetClose`) are the same button in the same place; the
+ * sheet's top edge and 16 from its side; before it the symbol alone from the 16, on the middle line of a 56 bar); the
  * title sits on its middle line. A menu of actions has no bar: its title leads its list (`SheetTitle`), and the scrim
  * or a flick down closes it.
  *

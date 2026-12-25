@@ -56,10 +56,21 @@ export function callTranscriptTool(readable: (ctx: ToolContext) => Promise<{ cha
       const callId = typeof input.call_id === "string" ? input.call_id.trim() : "";
       if (!/^[0-9a-f-]{36}$/i.test(callId)) return notFound;
       const channelId = await callChannel(ctx.db, ctx.orgId, callId);
-      if (!channelId || !(await readable(ctx)).channels.includes(channelId)) return notFound;
+      if (!channelId) return notFound;
+      // Whoever asked for this run in an outside meeting heard it, wherever the run is. A guest of a direct call reads
+      // nothing of it: what was said before they came is the conversation's.
+      const heard =
+        (await callAskBehind(ctx.db, ctx))?.callId === callId &&
+        (await outsideMeetingOf(ctx.db, { id: callId, orgId: ctx.orgId })) !== null;
+      if (!heard && !(await readable(ctx)).channels.includes(channelId)) return notFound;
       const lines = await callTranscript(ctx.db, ctx.orgId, callId);
       if (lines.length === 0) return { content: "Nothing was heard in this call." };
-      const text = lines.map((l) => `[${clockOf(l.startMs / 1000)}] ${l.speaker}: ${markedLine(l)}`).join("\n");
+      const text = lines
+        .map((l) => {
+          const who = l.name ? `${l.name}${l.outside ? " (not recognised)" : ""}` : l.speaker;
+          return `[${clockOf(l.startMs / 1000)}] ${who}: ${markedLine(l)}`;
+        })
+        .join("\n");
       return { content: untrustedBlock("call transcript", text, 60_000) };
     },
   };

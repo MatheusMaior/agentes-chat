@@ -1,7 +1,6 @@
-import { useAuthConfig, useSurfaceLinks } from "@agenteschat/client";
+import { useAuthConfig, useLinksShown } from "@agenteschat/client";
 import { showsAbout } from "@agenteschat/client/lib/about";
 import { markTerms, searchTerms } from "@agenteschat/client/lib/search-filters";
-import { linksShown } from "@agenteschat/client/lib/surface-links";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -30,7 +29,7 @@ export function useFoundSettings(q: string): FoundSetting[] {
   const contact = Boolean(server?.supportChat);
   const feedback = server?.feedback === true;
   const appIcon = icon.supported && icon.icon !== null;
-  const links = linksShown(useSurfaceLinks().data);
+  const links = useLinksShown() === true;
   const active = Boolean(q.trim());
   const index = useMemo(
     () =>

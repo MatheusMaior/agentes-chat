@@ -1,19 +1,27 @@
-import { RECENT_PREFETCH, type ReadyToSend, useBoot, usePrefetchRecent, useSendWaiting } from "@agenteschat/client";
+import {
+  type ReadyToSend,
+  useBoot,
+  useReadAhead,
+  useSendWaiting,
+  useWorkspaceApprovalsLevel,
+} from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { Sheet } from "@lodev09/react-native-true-sheet/navigation/expo-router";
-import type { ErrorBoundaryProps } from "expo-router";
-import { type ComponentRef, useEffect, useMemo, useRef } from "react";
+import { type ErrorBoundaryProps, usePathname } from "expo-router";
+import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, View } from "react-native";
 import { useArrival } from "@/features/arrival/useArrival";
 import { usePlanTurnedOn } from "@/features/billing/PaidMoment";
-import { CallerRing, ControlTakenOver, useCallRings } from "@/features/calls/entry";
+import { CallerRing, ControlTakenOver, OngoingCallNotice, useCallRings } from "@/features/calls/entry";
 import { useCallRecordingSignals } from "@/features/calls/RecordingMark";
-import { HoldMenu } from "@/features/chat/hold/HoldMenu";
+import { HoldBehind, HoldMenu } from "@/features/chat/hold/HoldMenu";
 import { readyLocalFiles } from "@/features/chat/send-files";
 import { localFilesOf } from "@/features/files/local-files";
 import { NoticeIsland } from "@/features/island/NoticeIsland";
 import { AfterLaunch } from "@/features/launch/after-launch";
+import { useShown } from "@/features/launch/launched";
+import { whenFree } from "@/features/launch/tab-root";
 import { Lightbox } from "@/features/lightbox/Lightbox";
 import { noteWorkspaceOnScreen } from "@/features/links/on-screen";
 import { LiveActivityWork } from "@/features/live-activity/LiveActivityWork";
@@ -29,6 +37,8 @@ import { useVaultEvents } from "@/features/vault/live";
 import { useVoiceOutbox } from "@/features/voice/useVoiceOutbox";
 import { useWatchLink } from "@/features/watch/link";
 import { afterLaunch } from "@/lib/after-launch";
+import { warmHaptics } from "@/lib/app-perf";
+import { hydrateSavedChat } from "@/lib/snapshot";
 import { useSounds } from "@/lib/sounds";
 import { useOrg, useOrgGate } from "@/providers/org";
 import { useRouteSheetOptions } from "@/ui/Sheet";
@@ -44,30 +54,37 @@ export function ErrorBoundary(props: ErrorBoundaryProps) {
 }
 
 /**
- * The signed-in app: its screens (`(main)`: the native tabs and the screens pushed over them), and the sheets that
- * present over whatever is on screen: requests, "New" (the "+" of the tabs) and the forms it opens, a message's code
- * or chart opened whole, and on the iPhone a section from its toolbar (`(sheet)`: the same screens, in a sheet). Every
- * sheet is the system's own through TrueSheet, as the sheets the screens open themselves (`Sheet`): routes here, so a
- * link or a notification opens one.
+ * The signed-in app: its screens (`(main)`: the tabs and the screens pushed over them), and the sheets that present
+ * over whatever is on screen: requests, "New" (the "+" of the tabs) and the forms it opens, a message's code or chart
+ * opened whole. Every sheet is the system's own through TrueSheet, as the sheets the screens open themselves (`Sheet`):
+ * routes here, so a link or a notification opens one.
  */
 export default function AppLayout() {
   const { colors } = useTheme();
   const org = useOrgGate();
-  // The app's screens, which a held message's menu blurs under it on Android (a picture of them).
-  const screens = useRef<ComponentRef<typeof View>>(null);
+  const shown = useShown();
   // Signed in, the organization not known yet (the splash or `Entering` covers this) or none (the first run's steps, pushed over this, cover it):
-  // the screens need one, so they mount once it's chosen, at the URL the app opened with.
-  if (!org.state) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+  // the screens need one, so they mount once it's chosen, at the URL the app opened with. Never before the opening's
+  // first frame is up: the launch image would stand still while they are drawn.
+  if (!org.state || !shown) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        {org.state ? <FirstRead orgId={org.state.orgId} /> : null}
+      </View>
+    );
+  }
   return (
     <>
-      <View ref={screens} collapsable={false} style={styles.screens}>
+      <HoldBehind collapsable={false} style={styles.screens}>
         <AppSheets />
-      </View>
+      </HoldBehind>
       <AppWork />
+      <ArrivalWork />
       <CallerRing />
+      <OngoingCallNotice />
       <ControlTakenOver />
       {/* A message held still, lifted over the conversation with its reactions and its actions (ADR 0310). */}
-      <HoldMenu behind={screens} />
+      <HoldMenu />
       {/* A message's pictures and videos, grown out of their tiles over every screen (a sheet that shows messages has
           its own, as it presents over this). Mounted at once (it draws nothing while closed): mounted later, it would
           register after a sheet's own and open pictures behind that sheet. */}
@@ -87,6 +104,15 @@ export default function AppLayout() {
       <ShareInbox />
     </>
   );
+}
+
+/**
+ * The first screen's lists (`useBoot`), on their way while the opening comes up. The app opened on a conversation asks
+ * for its words before them, so there they wait for it to be drawn.
+ */
+function FirstRead({ orgId }: { orgId: string }) {
+  useBoot(usePathname() === "/" ? orgId : "");
+  return null;
 }
 
 /**
@@ -119,9 +145,6 @@ function AppWork() {
   }, [orgId]);
   // The moment a plan turned on since this phone last looked (ADR 0079): the web's, after paying.
   usePlanTurnedOn();
-  // Someone who just arrived here, or a plan that just turned on: the welcome's sheets, one after the other (ADR 0264's
-  // addendum).
-  useArrival();
   // What I sent while the connection was down goes out once it's back, whatever screen is open: a message's photos and
   // files still on the phone go up first.
   const { t, i18n } = useTranslation();
@@ -132,6 +155,16 @@ function AppWork() {
     (error) => toast({ title: errorText(t, error, i18n.language), icon: "x" }),
     readyWaiting,
   );
+  return null;
+}
+
+/**
+ * Someone who just arrived here, or a plan that just turned on: the welcome's sheets, one after the other (ADR 0264's
+ * addendum). A leaf of its own: it follows the screen in front, and in `AppWork` each screen opened drew all of that
+ * again.
+ */
+function ArrivalWork() {
+  useArrival();
   return null;
 }
 
@@ -166,10 +199,16 @@ const warmChatScreen = () => {
  */
 function AfterLaunchWork() {
   const { orgId } = useOrg();
-  // The unread and latest conversations load while the app is idle, each with what its rows wait for before it shows
-  // (`prefetchConversation`: the threads' links, the agents' questions): opening one is instant.
-  usePrefetchRecent(orgId, RECENT_PREFETCH, { whole: true });
+  // The unread and latest conversations are read while the app is idle, now and each time something is said in one:
+  // opening one finds its words, the new ones too.
+  const saved = useCallback((channelId: string) => hydrateSavedChat(orgId, channelId), [orgId]);
+  useReadAhead(orgId, { saved, whenFree });
+  // Read now: a line that says whether sensitive actions ask (`asksLine`) then shows the workspace's level at once,
+  // never a promise it takes back as the settings arrive.
+  useWorkspaceApprovalsLevel(orgId);
   useEffect(() => afterLaunch(warmChatScreen), []);
+  // On the main thread for a moment: never with something moving under a finger.
+  useEffect(() => whenFree(warmHaptics), []);
   return null;
 }
 
@@ -209,8 +248,8 @@ function AppSheets() {
       {/* Another workspace (ADR 0154): a short sheet fitted to its rows. */}
       <Sheet.Screen name="me/add-workspace" options={auto} />
       <Sheet.Screen name="push-ask" options={auto} />
-      {/* A request to approve, sized to what it holds, over any screen or a section's sheet; its details and the whole
-          of what it changes over it, each a sheet of its own (a sheet sized to its content holds no stack). */}
+      {/* A request to approve, sized to what it holds, over any screen; its details and the whole of what it changes
+          over it, each a sheet of its own (a sheet sized to its content holds no stack). */}
       <Sheet.Screen name="approval/[id]" options={auto} />
       <Sheet.Screen name="approval-details/[id]" options={full} />
       <Sheet.Screen name="approval-text/[id]" options={full} />
@@ -232,9 +271,6 @@ function AppSheets() {
       <Sheet.Screen name="chart" options={full} />
       {/* A call (ADR 0297): the whole screen; pulled down, it goes on in the line over the tabs. */}
       <Sheet.Screen name="call/[callId]" options={full} />
-      {/* A section from the iPhone's toolbar (Drive, Agents, Inbox, Connectors): the app's screens again, inside a
-          sheet with a stack of its own, the section's first (`(main,sheet)/_layout`: the `(sheet)` copy). */}
-      <Sheet.Screen name="(sheet)" options={full} />
     </Sheet>
   );
 }

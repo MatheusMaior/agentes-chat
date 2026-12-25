@@ -7,22 +7,23 @@ import {
   shadows as tokenShadows,
 } from "@agenteschat/tokens";
 import { accentPalette, accentSky, isAccentHex } from "@agenteschat/tokens/accent";
-import { setSkyColors } from "@agenteschat/ui/agent/engine";
+import { mixHex, setSkyColors } from "@agenteschat/ui/agent/engine";
 import type { OS } from "./type-scale";
 
 /**
- * The phone app's colors (pure: no React Native import, so it is unit-tested). The design system's tokens,
- * with the light theme made native like iOS: white lists and
- * chat, the grouped gray only where iOS groups (profile, Atividade, sheets) with white cards on it, lighter
- * fills, darker secondary text and lighter hairlines. The dark theme stays the tokens'. On Android, Material 3's roles
- * where iOS's system colors and edges would be (`appColors`, `appShadows` with the `os`).
+ * The phone app's colors (pure: no React Native import, so it is unit-tested). The design system's tokens, made native
+ * in both themes (ADR 0035, addendum of 2026-12-22): a bare page, white in light and black in dark, as the screen's own
+ * glass; what stands on it one quiet, cool step away; the ink a hair off pure black or white; and color left to faces,
+ * to what is mine (`bubble`) and to links. The grouped gray only where iOS groups (profile, Atividade, sheets) with
+ * white cards on it. On Android, Material 3's roles where iOS's system colors and edges would be (`appColors`,
+ * `appShadows` with the `os`).
  */
 export type Scheme = "light" | "dark";
 
 export interface AppColors extends ThemeColors {
   /** The grouped background (Settings-like screens, Atividade, sheets); white cards sit on it. */
   grouped: string;
-  /** My own message bubble. */
+  /** My own message's bubble where the others' words stand on the page: a whisper of the workspace's color (`myBubble`). */
   bubble: string;
   /** The only color for "waits on you" (requests, questions, what expires). */
   amber: string;
@@ -30,10 +31,7 @@ export interface AppColors extends ThemeColors {
   amberInk: string;
   /** A small tag's fill (chips, states). */
   chip: string;
-  /**
-   * Unread: the row's dot, the same red as the tab bar's badge (the system red; on Android the theme's danger,
-   * Material 3's Error).
-   */
+  /** The system's red (on Android the theme's danger, Material 3's Error): the calendar's line of now. */
   badge: string;
   /** A sheet's grabber where we draw it (Android; iOS draws its own), the system's tone for it. */
   grabber: string;
@@ -69,25 +67,67 @@ const NATIVE_LIGHT: Partial<ThemeColors> = {
   bg: "#ffffff",
   raised: "#ffffff",
   raised2: "#ffffff",
-  sunken: "#f2f2f5",
+  sunken: "#f5f5f7",
   glass: "rgba(255, 255, 255, 0.78)",
-  glassSolid: "#f9f9f9",
-  line: "rgba(60, 60, 67, 0.08)",
-  line2: "rgba(60, 60, 67, 0.14)",
-  ink: "#000000",
-  ink2: "#1c1c1e",
-  muted: "#48484d",
-  faint: "#6c6c70",
+  glassSolid: "#f9f9fa",
+  line: "rgba(13, 13, 15, 0.07)",
+  line2: "rgba(13, 13, 15, 0.12)",
+  ink: "#0d0d0f",
+  ink2: "#26262b",
+  muted: "#64646b",
+  faint: "#6c6c73",
   plate: "rgba(120, 120, 128, 0.1)",
   plateSoft: "rgba(120, 120, 128, 0.06)",
   surface: "#ffffff",
   surfaceRaised: "#ffffff",
-  surfaceSunken: "#f2f2f5",
-  inkMuted: "#48484d",
-  action: "#000000",
+  surfaceSunken: "#f5f5f7",
+  inkMuted: "#64646b",
+  action: "#0d0d0f",
   onAction: "#ffffff",
-  success: "#000000",
+  success: "#0d0d0f",
 };
+
+/**
+ * Dark, native: a black page (an iPhone's and most Android phones' pixels are off there, so the screen has no edge of
+ * its own) and cool grays a step apart on it. `sunken` is what holds something on the page or inside a card (a
+ * picture's place while it loads, a code plate): off the page and off a card alike, never a hole in either.
+ */
+const NATIVE_DARK: Partial<ThemeColors> = {
+  bg: "#000000",
+  raised: "#18181b",
+  raised2: "#202024",
+  sunken: "#0e0e10",
+  pane: "#121214",
+  glass: "rgba(27, 27, 29, 0.84)",
+  glassSolid: "#1c1c1f",
+  line: "rgba(255, 255, 255, 0.11)",
+  line2: "rgba(255, 255, 255, 0.17)",
+  lineStrong: "#7c7c83",
+  ink: "#f1f1f3",
+  ink2: "#cdcdd3",
+  muted: "#9d9da4",
+  faint: "#8e8e95",
+  plate: "rgba(120, 120, 128, 0.16)",
+  plateSoft: "rgba(120, 120, 128, 0.1)",
+  msgBubble: "#202024",
+  surface: "#000000",
+  surfaceRaised: "#18181b",
+  surfaceSunken: "#0e0e10",
+  inkMuted: "#9d9da4",
+  action: "#f1f1f3",
+  onAction: "#0b0b0c",
+  success: "#f1f1f3",
+  focusColor: "#7c7c83",
+  msgCardFace: "#202024",
+  msgCardWell: "#000000",
+};
+
+/**
+ * My own bubble on a bare page: the workspace's soft color (`agentSoft`, ADR 0193) quieted, so a long message of mine
+ * is a tint and never a block of color.
+ */
+const myBubble = (agentSoft: string, scheme: Scheme) =>
+  scheme === "dark" ? mixHex(agentSoft, "#242426", 0.4) : mixHex(agentSoft, "#ffffff", 0.2);
 
 /**
  * The app's colors in `scheme` on `os`. On Android, Material 3's roles where iOS's system colors stood
@@ -121,15 +161,16 @@ const ANDROID_LIGHT_TONAL = "rgba(120, 120, 128, 0.28)";
 
 function systemColors(scheme: Scheme): AppColors {
   if (scheme === "dark") {
+    const base = { ...darkTokens, ...NATIVE_DARK };
     return {
-      ...darkTokens,
-      glass: "rgba(28, 28, 27, 0.86)",
-      grouped: darkTokens.bg,
-      bubble: darkTokens.raised,
+      ...base,
+      grouped: base.bg,
+      bubble: myBubble(base.agentSoft, scheme),
       amber: "#e8ac4c",
       amberInk: "#e8ac4c",
-      // The web's tray (the ink at 10%): dark's sunken tone is darker than the page, where a chip read as a hole.
-      chip: withAlpha(darkTokens.ink, 0.1),
+      // The web's tray (the ink at 10%): a step up from whatever it stands on, where a chip in the sunken tone vanished
+      // inside a card.
+      chip: withAlpha(base.ink, 0.1),
       badge: "#ff453a",
       grabber: "rgba(235, 235, 245, 0.3)",
       outline: "#7c7c80",
@@ -137,17 +178,16 @@ function systemColors(scheme: Scheme): AppColors {
       label2: "rgba(235, 235, 245, 0.6)",
       label3: "rgba(235, 235, 245, 0.3)",
       rowLit: "#3a3a3c",
-      tonal: "rgba(127, 127, 127, 0.24)",
-      chrome: darkTokens.raised,
-      ripple: "rgba(239, 239, 236, 0.2)",
+      tonal: "rgba(120, 120, 128, 0.26)",
+      chrome: base.raised,
+      ripple: "rgba(241, 241, 243, 0.2)",
     };
   }
   const base = { ...lightTokens, ...NATIVE_LIGHT };
   return {
     ...base,
     grouped: "#f2f2f7",
-    // My gray bubble in the comfortable look.
-    bubble: "#f1f1f0",
+    bubble: myBubble(base.agentSoft, scheme),
     // 4.5:1 on the white page and on the grouped gray, as small words need (#b26a00 came to 4.2 on white).
     amber: "#a05f00",
     amberInk: "#8a5200",
@@ -160,14 +200,16 @@ function systemColors(scheme: Scheme): AppColors {
     label3: "rgba(60, 60, 67, 0.3)",
     rowLit: "#d1d1d6",
     tonal: "rgba(120, 120, 128, 0.14)",
-    chrome: "#f2f2f5",
+    chrome: "#f5f5f7",
     ripple: "rgba(0, 0, 0, 0.2)",
   };
 }
 
-/** The workspace's accent (ADR 0193) in place of the agent colors; the theme's own without one. */
+/** The workspace's accent (ADR 0193) in place of the agent colors, my bubble in it too; the theme's own without one. */
 export function withAccent(colors: AppColors, scheme: Scheme, accent: string | null | undefined): AppColors {
-  return isAccentHex(accent) ? { ...colors, ...accentPalette(accent)[scheme] } : colors;
+  if (!isAccentHex(accent)) return colors;
+  const tokens = accentPalette(accent)[scheme];
+  return { ...colors, ...tokens, bubble: myBubble(tokens.agentSoft, scheme) };
 }
 
 let sky: string | null = null;
@@ -182,7 +224,7 @@ export function paintSky(color: string | null) {
 }
 
 /** A card inside a dark sheet: one step above the sheet, as the sheet is one above the screen. */
-const DARK_SHEET_CARD = "#292928";
+const DARK_SHEET_CARD = "#26262a";
 
 /**
  * The colors inside a form sheet. In dark the sheet is lifted one step above the screen behind it (the dark
@@ -199,23 +241,36 @@ export function sheetColors(colors: AppColors, scheme: Scheme): AppColors {
     raised: DARK_SHEET_CARD,
     raised2: DARK_SHEET_CARD,
     surfaceRaised: DARK_SHEET_CARD,
-    // Someone else's bubble is the page's raised gray: on the lifted sheet it was the sheet's own color.
-    bubble: DARK_SHEET_CARD,
     // Android's "glass" plates (round buttons) are opaque: a card's tone, so they don't vanish into the sheet.
     glassSolid: DARK_SHEET_CARD,
   };
 }
 
-/** Light elevations are softer (a hairline and a short shadow, like iOS); dark keeps the tokens'. */
-const NATIVE_LIGHT_SHADOWS: Partial<Record<ShadowName, ShadowLayer[]>> = {
-  e1: [
-    { x: 0, y: 1, blur: 2, spread: 0, color: "rgba(0, 0, 0, 0.04)" },
-    { x: 0, y: 0, blur: 0, spread: 0.5, color: "rgba(60, 60, 67, 0.12)" },
-  ],
-  e2: [
-    { x: 0, y: 4, blur: 14, spread: -6, color: "rgba(0, 0, 0, 0.12)" },
-    { x: 0, y: 0, blur: 0, spread: 0.5, color: "rgba(60, 60, 67, 0.14)" },
-  ],
+/**
+ * Elevations softer than the tokens': a hairline and a short shadow in light, like iOS; in dark, where a shadow reads
+ * on nothing, the hairline alone does the work, so it is as thin as the system's own.
+ */
+const NATIVE_SHADOWS: Record<Scheme, Partial<Record<ShadowName, ShadowLayer[]>>> = {
+  light: {
+    e1: [
+      { x: 0, y: 1, blur: 2, spread: 0, color: "rgba(0, 0, 0, 0.04)" },
+      { x: 0, y: 0, blur: 0, spread: 0.5, color: "rgba(60, 60, 67, 0.12)" },
+    ],
+    e2: [
+      { x: 0, y: 4, blur: 14, spread: -6, color: "rgba(0, 0, 0, 0.12)" },
+      { x: 0, y: 0, blur: 0, spread: 0.5, color: "rgba(60, 60, 67, 0.14)" },
+    ],
+  },
+  dark: {
+    e1: [
+      { x: 0, y: 1, blur: 2, spread: 0, color: "rgba(0, 0, 0, 0.5)" },
+      { x: 0, y: 0, blur: 0, spread: 0.5, color: "rgba(255, 255, 255, 0.14)" },
+    ],
+    e2: [
+      { x: 0, y: 8, blur: 20, spread: -6, color: "rgba(0, 0, 0, 0.6)" },
+      { x: 0, y: 0, blur: 0, spread: 0.5, color: "rgba(255, 255, 255, 0.16)" },
+    ],
+  },
 };
 
 /** A layer that only spreads, with no blur: a ring, the hairline edge iOS draws around a raised surface. */
@@ -227,7 +282,7 @@ const isRing = (layer: ShadowLayer) => layer.blur === 0 && layer.spread > 0;
  * edge with a 1 dp outline where a component needs one.
  */
 export function appShadows(scheme: Scheme, os: OS = "ios"): Record<ShadowName, ShadowLayer[]> {
-  const shadows = scheme === "dark" ? tokenShadows.dark : { ...tokenShadows.light, ...NATIVE_LIGHT_SHADOWS };
+  const shadows = { ...tokenShadows[scheme], ...NATIVE_SHADOWS[scheme] };
   if (os !== "android") return shadows;
   const flat = (layers: ShadowLayer[]) => layers.filter((layer) => !isRing(layer));
   return { e1: flat(shadows.e1), e2: flat(shadows.e2), e3: flat(shadows.e3), top: [] };
@@ -266,8 +321,9 @@ export const withAlpha = (hex: string, alpha: number) =>
     .padStart(2, "0")}`;
 
 /**
- * Words that keep their room and aren't drawn (a button's while it works). Never "transparent": all zeros, which a text
- * on Android reads as no color of its own, so it drew them in black, or in the color of the words around them.
+ * Words that keep their room and aren't drawn (a button's while it works, a bubble's time at the end of its last line).
+ * Never "transparent": all zeros, which a text on Android reads as no color of its own, so it drew them in black, or in
+ * the color of the words around them.
  */
 export const UNDRAWN = "#ffffff00";
 

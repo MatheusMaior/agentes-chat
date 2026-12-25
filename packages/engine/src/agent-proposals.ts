@@ -22,6 +22,7 @@ import {
   createAgent,
   getAgent,
   HANDLE_PATTERN,
+  HANDLES_KEPT,
   NEW_AGENT_DEFAULTS,
   takenHandles,
   updateAgent,
@@ -523,7 +524,7 @@ export async function checkAgentDraft(
     throw new ValidationError("The handle must be 2–32 characters: lower-case letters, digits, - or _.");
   }
   if ((await takenHandles(db, orgId)).has(handle)) {
-    throw new ValidationError(`@${handle} is already taken: pick another handle.`);
+    throw new ValidationError(`@${handle} is already taken (${HANDLES_KEPT}): pick another handle.`);
   }
   const role = str(input.role);
   const instructions = str(input.instructions);

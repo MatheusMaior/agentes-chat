@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import type { EventEmitter } from "node:events";
 import { chmodSync, chownSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -14,7 +14,7 @@ import {
   type MachineReplies,
 } from "@agenteschat/adapters/machine-protocol";
 import { RunnerError } from "./errors";
-import { killTree } from "./exec";
+import { killTree, spawnBehind } from "./exec";
 import { CONFIG_LIST_ARGS, HARDENED_GIT_ARGS, unsafeConfigMessage, unsafeRepoConfig } from "./git-guard";
 import { resolveInWorkspace } from "./paths";
 
@@ -185,9 +185,9 @@ function runGit(
 ) {
   return new Promise<GitRun>((resolve) => {
     const ms = Math.max(1000, opts.deadline - Date.now());
-    let child: ReturnType<typeof spawn>;
+    let child: ChildProcess;
     try {
-      child = spawn(ctx.gitCommand ?? "git", [...HARDENED_GIT_ARGS, ...args], {
+      child = spawnBehind(ctx.gitCommand ?? "git", [...HARDENED_GIT_ARGS, ...args], {
         cwd: opts.cwd,
         env: {
           ...process.env,

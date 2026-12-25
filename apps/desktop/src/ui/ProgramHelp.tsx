@@ -3,7 +3,7 @@ import { Button } from "@agenteschat/ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost } from "../app";
-import { useToast } from "./Toast";
+import { useFailed, useToast } from "./Toast";
 
 /** Without a system installer, give the person the next step. Only these pages open outside the app. */
 export function ProgramHelp({
@@ -18,7 +18,7 @@ export function ProgramHelp({
   const { t } = useTranslation();
   const host = useHost();
   const toast = useToast();
-  const failed = () => toast(t("desktop.common.error"), "alert");
+  const failed = useFailed();
   const command = row.aptCommand;
   if (command) {
     const copy = () =>

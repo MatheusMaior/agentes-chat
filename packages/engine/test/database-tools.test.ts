@@ -4,6 +4,7 @@ import { eq, schema } from "@agenteschat/db";
 import {
   createDatabaseConnection,
   DATABASES_SQL,
+  databaseSettings,
   databaseSlugs,
   dropClient,
   getAgentDatabases,
@@ -72,6 +73,21 @@ test("private hosts, wrong passwords and bad addresses don't connect", async () 
     createDatabaseConnection(d.deps, member.id, d.f.org.id, { url: "postgres://u:p@db.example.com/app" }),
   ).rejects.toThrow();
   expect(await listDatabaseConnections(d.f.db, d.f.owner.id, d.f.org.id)).toEqual([]);
+});
+
+test("a password typed as it is in the address, or encoded, is read as the person has it", () => {
+  const read = (password: string) => {
+    const s = databaseSettings({ url: `postgres://reader:${password}@db.example.com:6543/app?sslmode=disable` });
+    expect(s).toMatchObject({ host: "db.example.com", port: 6543, username: "reader", database: "app" });
+    expect(s.sslmode).toBe("disable");
+    return s.password;
+  };
+  for (const typed of ["fake%pass", "fake-100%", "fake#pass", "fake/pa?ss", "12#fake", "fa@ke%", "fake%/#p@ss"]) {
+    expect(read(typed)).toBe(typed);
+  }
+  expect(read("fake%23pa%25ss")).toBe("fake#pa%ss");
+  expect(() => read("fake%ff")).toThrow("%25");
+  expect(() => databaseSettings({ url: "postgres://" })).toThrow();
 });
 
 test("tools follow the agent's access; never part of 'all tools' nor replaced by the agent's other grants", async () => {

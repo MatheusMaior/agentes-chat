@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { JoinRequest } from "@agenteschat/client";
 import { on, phone, press, pull, seedState, show, words } from "../render";
 
-const { default: JoinRequestsRoute } = await import("../../app/(app)/(main,sheet)/join-requests");
+const { default: JoinRequestsRoute } = await import("../../app/(app)/(main)/join-requests");
 
 const request = (id: string, name: string): JoinRequest => ({
   id,

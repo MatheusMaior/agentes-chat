@@ -10,6 +10,8 @@ import type {
   CallMeetingCard,
   CallRecapCard,
   CallRecordingView,
+  CallRing,
+  CallRingOverReason,
   CallsApi,
   CallTranscriptItem,
   CallView,
@@ -89,6 +91,9 @@ export interface FakeVoiceCalls {
   available: boolean;
   room?: FakeRoom;
   live: CallView[];
+  /** What rings me now, in any workspace (`GET /calls/ringing`), and how a ring asked about ended (`ended` unless said). */
+  rings?: CallRing[];
+  ringsOver?: Record<string, CallRingOverReason>;
   voices: CallVoiceOption[];
   transcripts: Record<string, CallTranscriptItem[]>;
   /** Recaps by call id: Make tasks numbers their items. */
@@ -163,6 +168,11 @@ export function createFakeCalls(
       ...(calls().guests === undefined ? {} : { guests: calls().guests }),
       ...(calls().ownAi && { ownAi: true }),
     }),
+    ringing: async (ringId) => {
+      const rings = calls().rings ?? [];
+      const on = rings.some((r) => r.ringId === ringId);
+      return { rings, over: ringId && !on ? (calls().ringsOver?.[ringId] ?? "ended") : null };
+    },
     live: async () => calls().live.filter((c) => c.state === "live"),
     presence: async () =>
       calls()
@@ -203,8 +213,11 @@ export function createFakeCalls(
     },
     token: async (_orgId, callId) => {
       record("calls.token", callId);
-      find(callId);
+      const call = find(callId);
       if (calls().room?.down) throw new ApiError(503, "call.service_down", "Calls aren't answering");
+      // As the server does: whoever asks takes a seat.
+      if (!call.participants.some((p) => p.kind === "person" && p.id === me()))
+        set(call, { participants: [...call.participants, { kind: "person", id: me(), state: "in", voice: null }] });
       return join();
     },
     media: async (_orgId, callId, request) => {
@@ -302,11 +315,6 @@ export function createFakeCalls(
     // Off unless a test gives `meetings`, as on a server that offers none.
     meetingWays: async () => ({ guest: calls().meetings ? ["meet", "teams"] : [] }),
     startMeeting: noMeetings,
-    decideMeetingAsk: async (_orgId, id, askId, yes) => {
-      record("calls.decideMeetingAsk", id, askId, yes);
-      const card = meeting(id);
-      return { ...card, asks: card.asks.filter((a) => a.id !== askId) };
-    },
     meeting: async (_orgId, id) => meeting(id),
     leaveMeeting: async (_orgId, id) => {
       record("calls.leaveMeeting", id);

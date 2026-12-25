@@ -12,9 +12,11 @@ import {
   FOLLOW_UP_JOB,
   FOLLOW_UP_TOOL,
   openDm,
+  postPersonMessage,
   routineRoomKey,
   runAuthority,
   runRoutineNow,
+  searchVisible,
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
 import {
@@ -127,6 +129,28 @@ test("a routine's room is read only by its own runs: other runs' searches never 
   const room = brief?.channelId ?? "";
   expect(await agentSearchChannels(f.db, f.org.id, f.agent.id, f.general.id)).toEqual([f.general.id]);
   expect(await agentSearchChannels(f.db, f.org.id, f.agent.id, room)).toContain(room);
+});
+
+test("search leaves out a routine's own instructions, written again at every firing", async () => {
+  f = await setup();
+  const routine = await channelRoutine(f);
+  for (let i = 0; i < 2; i++) {
+    await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+    await drainOutbox(f.db, f.handlers);
+  }
+  const said = await postPersonMessage(f, f.owner.id, f.org.id, f.general.id, {
+    body: "As avaliações novas não abrem.",
+  });
+  await drainOutbox(f.db, f.handlers);
+  const copies = await briefs(f);
+  expect(copies).toHaveLength(2);
+  const hits = await searchVisible(f.context, {
+    orgId: f.org.id,
+    text: "avaliações novas",
+    kinds: ["message"],
+    visibleChannelIds: [f.general.id, copies[0]?.channelId ?? ""],
+  });
+  expect(hits.map((h) => h.sourceId)).toEqual([said.id]);
 });
 
 test("a routine's run reads the private conversation it reports to while its creator is in it, never another", async () => {

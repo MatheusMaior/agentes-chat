@@ -89,3 +89,22 @@ test("the workspace's level: in its settings, set by who manages agents, followe
   });
   expect(pick(await agents(), atlas.id)).toEqual({ level: "always", own: false });
 });
+
+test("a new workspace never asks: its settings, its right hand and a new agent all follow `never`", async () => {
+  t = await createTestServer();
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const created = (await (await owner("/api/app/organizations", { json: { name: "Acme" } })).json()) as {
+    organization: { id: string };
+  };
+  const org = `/api/app/organizations/${created.organization.id}`;
+  expect(((await (await owner(`${org}/settings`)).json()) as { approvalsLevel: string }).approvalsLevel).toBe("never");
+  const ada = (await (await owner(`${org}/agents`, { json: { name: "Ada", handle: "ada" } })).json()) as Agent & {
+    approvalsLevelOwn: boolean;
+  };
+  expect({ level: ada.approvalsLevel, own: ada.approvalsLevelOwn }).toEqual({ level: "never", own: false });
+  const list = (await (await owner(`${org}/agents`)).json()) as { agents: (Agent & { approvalsLevelOwn: boolean })[] };
+  expect(list.agents.map((a) => [a.approvalsLevel, a.approvalsLevelOwn])).toEqual(
+    list.agents.map(() => ["never", false]),
+  );
+});

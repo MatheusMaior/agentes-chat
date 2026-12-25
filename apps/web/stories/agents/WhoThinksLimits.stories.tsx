@@ -8,7 +8,7 @@ import { macWith, planAccount, used } from "./limits";
 
 /*
  * "Who thinks" on the agent's page, under the account in use: what its runs do at the plan's limit (ADR 0041 §6). The
- * accounts they go on with, in order, or that it waits, with Add AI as the way out.
+ * accounts they go on with, in order, or that it waits, with Connect an AI as the way out.
  */
 const meta = {
   title: "Web/Agents/Who thinks at a limit",
@@ -65,7 +65,7 @@ export const GoesOnInOrder: StoryObj = {
   tags: ["long-text"],
 };
 
-/** One account: it waits at its limit, and Add AI is the way out. */
+/** One account: it waits at its limit, and Connect an AI is the way out. */
 export const Waits: StoryObj = {
   ...screen(agent, {
     prepare: onMac([work], { account: work.id }),
@@ -115,12 +115,12 @@ export const AtLimitWaits: StoryObj = {
   tags: ["long-text"],
 };
 
-/** Add AI, before any limit: the one flow, on Claude's sign-in, for one more account after its own. */
+/** Connect an AI, before any limit: the one flow, on Claude's sign-in, for one more account after its own. */
 export const AddAnotherAccount: StoryObj = screen(agent, {
   prepare: onMac([work], { account: work.id }),
   play: async () => {
     await opened();
-    await press("Add AI");
+    await press("Connect an AI");
     await dialogOpen(/Your Claude plan/);
   },
 });

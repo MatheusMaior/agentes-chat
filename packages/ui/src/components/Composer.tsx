@@ -30,7 +30,7 @@ import {
 import { useScrollSides } from "../hooks/useScrollSides";
 import { Icon, type IconName } from "../icons/Icon";
 import { selectionRect } from "../selection-rect";
-import { dragsFiles, pastedFiles, transferFiles } from "../transfer";
+import { type DroppedFolder, dragsFiles, pastedFiles, takeDrop } from "../transfer";
 import { typeInto } from "../type-into";
 import { Button } from "./Button";
 import { ComposerFiles } from "./ComposerFile";
@@ -212,8 +212,11 @@ export interface ComposerProps {
    */
   pickerTabs?: PickerTab[];
   pickerLabels?: { dialog: string; tabs: string };
-  /** Files picked with the attach button (when there is no `onAttach`), dropped on the box or pasted. */
-  onFiles?: (files: File[]) => void;
+  /**
+   * Files picked with the attach button (when there is no `onAttach`), dropped on the box or pasted. `folder`: they are
+   * what a dropped folder holds, none when it is empty or couldn't be read.
+   */
+  onFiles?: (files: File[], folder?: DroppedFolder) => void;
   /** Inside the card, above the text (e.g. "Respondendo a Ana" with the quoted line). */
   header?: ReactNode;
   /** Inside the card, above the text's row (e.g. files being uploaded, as `ComposerFile`). */
@@ -1306,8 +1309,7 @@ export function Composer({
                   if (!hasFiles(e)) return;
                   // Taken even when it can't be used: left alone, the browser opens the file in place of the app.
                   e.preventDefault();
-                  const dropped = transferFiles(e.dataTransfer);
-                  if (dropped.length > 0 && !disabled) onFiles(dropped);
+                  if (!disabled) takeDrop(e.dataTransfer, onFiles);
                 }
               : undefined
           }

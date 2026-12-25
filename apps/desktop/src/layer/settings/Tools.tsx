@@ -120,9 +120,10 @@ export function Tools() {
     return null;
   };
   const installState = (label: string, ready = false) => (
-    <Button className="dk-tool-install" size="sm" icon={ready ? "check" : undefined} disabled wrap>
+    <span className="dk-tool-install dk-tool-state">
+      {ready && <Icon name="check" size={16} />}
       {label}
-    </Button>
+    </span>
   );
   const installButton = (row?: AppProgramInfo) => {
     if (!row) return programs.checking ? null : installState(t("desktop.tools.unavailable"));

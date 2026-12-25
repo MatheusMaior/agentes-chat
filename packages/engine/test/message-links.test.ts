@@ -304,6 +304,80 @@ describe("read_conversation", () => {
     expect(await read(ctx, { channel: "general", message: ask.id })).toMatchObject({ isError: true });
   });
 
+  test("long messages: the newest stay, a cut one says how to read it whole, and what is left out is said", async () => {
+    f = await setup({ contextTools: true });
+    const at = Date.now();
+    const said: { id: string; createdAt: Date }[] = [];
+    for (let i = 0; i < 20; i++) {
+      said.push(
+        await insertMessage(f.db, {
+          orgId: f.org.id,
+          channelId: f.general.id,
+          author: { type: "person", userId: f.owner.id },
+          body: `start ${i}. ${"word ".repeat(400)}end ${i}.`,
+          createdAt: new Date(at - (20 - i) * 60_000),
+        }),
+      );
+    }
+    const [first, last] = [said[0], said[19]];
+    if (!first || !last) throw new Error("no messages");
+    const ctx = await runOn(f.general.id, last.id);
+    const latest = (await read(ctx, { limit: 20 })).content;
+    expect(latest).toContain("start 19.");
+    expect(latest).not.toContain("start 0.");
+    expect(latest.indexOf("start 18.")).toBeLessThan(latest.indexOf("start 19."));
+    expect(latest).toContain(`… [cut: expand ${last.id} opens it whole]`);
+    expect(latest).toMatch(/\[\d+ earlier left out for length/);
+    const expand = (await createContextToolSource(f.context).tools(ctx)).find((t) => t.name === "expand");
+    expect((await expand?.execute({ item_id: last.id }, ctx))?.content).toContain("end 19.");
+    // Around a message: that one stays, whichever side is long.
+    const around = (await read(ctx, { message: first.id, limit: 40 })).content;
+    expect(around).toContain("→ ana in #general");
+    expect(around).toContain("start 0.");
+    expect(around).toMatch(/\[\d+ later left out for length/);
+  });
+
+  test("a public channel the agent isn't in says so; a private one, or none, reads as not found", async () => {
+    f = await setup({ contextTools: true });
+    const say = (channelId: string, body: string) =>
+      insertMessage(f.db, { orgId: f.org.id, channelId, author: { type: "person", userId: f.owner.id }, body });
+    const open = await createChannel(f.db, f.owner.id, f.org.id, { name: "produto" });
+    const secret = await createChannel(f.db, f.owner.id, f.org.id, { name: "diretoria", visibility: "private" });
+    const old = await createChannel(f.db, f.owner.id, f.org.id, { name: "antigo" });
+    await f.db.update(schema.channels).set({ archivedAt: new Date() }).where(eq(schema.channels.id, old.id));
+    const [inOpen, inSecret] = [await say(open.id, "aberto"), await say(secret.id, "fechado")];
+    const ctx = await runOn(f.general.id, (await say(f.general.id, "@dev lê os canais")).id);
+    for (const input of [{ channel: "produto" }, { message: inOpen.id }, { thread_id: inOpen.id }]) {
+      const out = await read(ctx, input);
+      expect(out.isError).toBe(true);
+      expect(out.content).toContain("You aren't in #produto");
+      expect(out.content).not.toContain("aberto");
+    }
+    const missing = (await read(ctx, { channel: "nada" })).content;
+    expect(missing).toStartWith("Not found");
+    for (const input of [
+      { channel: "diretoria" },
+      { channel: "antigo" },
+      { message: inSecret.id },
+      { thread_id: inSecret.id },
+      { thread_id: secret.id },
+    ])
+      expect(await read(ctx, input)).toEqual({ content: missing, isError: true });
+  });
+
+  test("thread_id takes the id of a DM the agent may read here", async () => {
+    f = await setup({ contextTools: true });
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    const ask = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "o que eu pedi ontem?",
+    });
+    const ctx = await runOn(dm.id, ask.id);
+    expect((await read(ctx, { thread_id: dm.id })).content).toContain("o que eu pedi ontem?");
+  });
+
   test("search_context names who wrote a message, where, and its link", async () => {
     f = await setup({ contextTools: true });
     const m = await insertMessage(f.db, {

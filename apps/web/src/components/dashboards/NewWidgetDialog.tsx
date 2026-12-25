@@ -66,6 +66,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useMatchMedia } from "@/hooks/useMatchMedia";
 import { useToast } from "@/lib/toast";
 import "@/pages/dashboards.css";
+import { ErrorState, LoadingList } from "@/components/Loading";
 
 /** The destination select's value for the person's own home board ("My Home"). */
 const HOME = "home";
@@ -575,7 +576,11 @@ function NewWidgetBody({
   const blockPicks = (
     <>
       <p className="nw-hint">{t("dashboards.newWidget.pickFromChat")}</p>
-      {pinnable.isSuccess && blocks.length === 0 ? (
+      {pinnable.isLoading ? (
+        <LoadingList count={3} avatar={false} />
+      ) : pinnable.isError && !pinnable.data ? (
+        <ErrorState error={pinnable.error} onRetry={() => void pinnable.refetch()} />
+      ) : blocks.length === 0 ? (
         <p className="nw-hint">{t("dashboards.newWidget.noBlocks")}</p>
       ) : (
         <div className="nw-picks" role="radiogroup" aria-label={t("dashboards.newWidget.fromChat")}>
@@ -875,7 +880,7 @@ function NewWidgetBody({
           placeholder={
             mode === "pin" || compact || layout.w <= 2
               ? t("dashboards.newWidget.titleField")
-              : t("dashboards.newWidget.titlePlaceholder", { name })
+              : t("dashboards.newWidget.titlePlaceholder")
           }
           onChange={(e) => setTitleEdit(e.target.value)}
         />
@@ -987,7 +992,6 @@ function NewWidgetBody({
         note={
           destOptions.length > 1 ? (
             <span className="nw-dest">
-              <Icon name="grid" size={16} />
               <label htmlFor={`${id}-dest`}>{t("dashboards.newWidget.destination")}</label>
               <Locked when={busy}>
                 <Select id={`${id}-dest`} value={dest} onValueChange={setDest} options={destOptions} />
@@ -996,7 +1000,9 @@ function NewWidgetBody({
           ) : undefined
         }
       >
-        <Button onClick={onClose}>{t("common.cancel")}</Button>
+        <Button stops={phase === "testing"} onClick={onClose}>
+          {t("common.cancel")}
+        </Button>
         {primary}
       </DialogFooter>
       <AgentPickerDialog

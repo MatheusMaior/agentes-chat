@@ -148,6 +148,9 @@ describe("event form", () => {
       byWeekday: ["MO", "TU", "WE", "TH", "FR"],
     });
     expect(repeatEvent(custom, "yearly")).toMatchObject({ freq: "yearly", count: null });
+    const fridays = { ...fields.rule, freq: "yearly" as const, byMonth: [5], byWeekday: ["FR" as const] };
+    expect(eventPreset(fridays)).toBe("custom");
+    expect(eventPreset(repeatEvent(fridays, "yearly"))).toBe("yearly");
     expect(saveEvent({ ...fields, rule: repeatEvent(custom, "once") }, daily, owner.id).patch.rule).toBeNull();
   });
 

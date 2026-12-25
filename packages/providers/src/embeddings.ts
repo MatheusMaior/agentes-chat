@@ -18,6 +18,8 @@ export interface EmbeddingResult {
 export interface EmbeddingProvider {
   readonly id: string;
   readonly model: string;
+  /** What its server calls `model`, when that is another name. */
+  readonly servedAs?: string;
   embed(
     texts: string[],
     options: { apiKey: string; inputType: "document" | "query"; signal?: AbortSignal },
@@ -68,6 +70,18 @@ export const DEFAULT_OPENAI_EMBEDDING_MODEL = "Qwen/Qwen3-Embedding-0.6B";
 
 export const embeddingCostNanoUsd = (model: string, tokens: number) =>
   (EMBEDDING_CATALOG[model]?.pricePerToken ?? 0) * tokens;
+
+/**
+ * Why a second embeddings server can't answer for the first; null when it can. Vectors of two models can't be
+ * compared, so the names must agree after the maker's prefix (`Qwen/Qwen3-Embedding-0.6B` and
+ * `@cf/qwen/qwen3-embedding-0.6b`), and the size must be known, to check it on every answer (`servedAs`).
+ */
+export function embeddingFallbackRefusal(model = DEFAULT_OPENAI_EMBEDDING_MODEL, fallbackModel = model): string | null {
+  const name = (id: string) => id.slice(id.lastIndexOf("/") + 1).toLowerCase();
+  if (name(model) !== name(fallbackModel)) return `${fallbackModel} is not the same model as ${model}`;
+  if (!EMBEDDING_CATALOG[model]) return `the vector size of ${model} is not known here`;
+  return null;
+}
 
 /** Each input must have exactly one vector; sorting alone can silently attach a vector to the wrong text. */
 function orderedEmbeddings(data: unknown, count: number): { embedding: number[]; index: number }[] {
@@ -130,20 +144,23 @@ const OPENAI_BATCH = 16;
  * Embeddings from any server with OpenAI's embeddings API (ADR 0167): DeepInfra, OpenAI, or one of your own
  * (text-embeddings-inference, vLLM, llama.cpp, Ollama). `url` is the API's base: requests go to `/embeddings` under
  * it. A query starts with its model's `queryPrefix`. A shorter vector is padded with zeros, which keeps its cosine
- * similarities.
+ * similarities. `servedAs` is for a second server of `model` that may name it otherwise: its vectors are stored and
+ * compared as `model`'s, so one of another size than the catalog's is refused, never padded.
  */
 export function createOpenAIEmbeddings(options: {
   url: string;
   model?: string;
+  servedAs?: string;
   fetch?: typeof fetch;
 }): EmbeddingProvider {
-  const model = options.model ?? DEFAULT_OPENAI_EMBEDDING_MODEL;
+  const { servedAs, model = DEFAULT_OPENAI_EMBEDDING_MODEL } = options;
   const info = EMBEDDING_CATALOG[model];
   const http = options.fetch ?? fetch;
   const endpoint = `${options.url.replace(/\/+$/, "")}/embeddings`;
   return {
     id: "openai",
     model,
+    servedAs,
     async embed(texts, { apiKey, inputType, signal }) {
       const prefix = inputType === "query" ? (info?.queryPrefix ?? "") : "";
       const vectors: number[][] = [];
@@ -156,7 +173,7 @@ export function createOpenAIEmbeddings(options: {
             method: "POST",
             headers: { "content-type": "application/json", ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
             body: JSON.stringify({
-              model,
+              model: servedAs ?? model,
               input,
               ...(info?.asksDimensions ? { dimensions: EMBEDDING_DIMENSIONS } : {}),
             }),
@@ -178,6 +195,12 @@ export function createOpenAIEmbeddings(options: {
         };
         const data = orderedEmbeddings(body.data, input.length);
         for (const { embedding } of data) {
+          if (servedAs && embedding.length !== info?.dimensions) {
+            throw new ProviderError(
+              `${servedAs} returns ${embedding.length} numbers per vector, not the ${info?.dimensions} of ${model}`,
+              false,
+            );
+          }
           if (embedding.length > EMBEDDING_DIMENSIONS) {
             throw new ProviderError(
               `${model} returns ${embedding.length} numbers per vector, more than the ${EMBEDDING_DIMENSIONS} search keeps`,

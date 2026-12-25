@@ -854,7 +854,7 @@ async function loadItem(db: Database, orgId: string, itemId: string) {
 }
 
 /**
- * A person edits an item: content edits create a new version (history kept),
+ * A person edits an item: content and title edits create a new version (history kept),
  * pin and archive change it in place. An edit by a person is human evidence.
  */
 export async function editContextItem(
@@ -870,18 +870,22 @@ export async function editContextItem(
   const onlyConfirms =
     input.confirmed === true &&
     input.content === undefined &&
+    input.title === undefined &&
     input.pinned === undefined &&
     input.archived === undefined;
   if (!onlyConfirms || !(await saidBy(db, actorId, item))) await requireEdit(db, actorId, item);
+  const edited =
+    (input.content !== undefined && input.content !== item.content) ||
+    (input.title !== undefined && input.title !== item.title);
   // A rule passes `requireEdit` only for its giver, the agent's owner or an admin: people who may give it anyway.
-  if (input.content !== undefined && input.content !== item.content && item.kind !== "rule") {
-    await checkPermissionText(judge, orgId, `${input.title ?? item.title ?? ""}\n${input.content}`, {
+  if (edited && item.kind !== "rule") {
+    await checkPermissionText(judge, orgId, `${input.title ?? item.title}\n${input.content ?? item.content}`, {
       db,
       userId: actorId,
     });
   }
   let current = item;
-  if (input.content !== undefined && input.content !== item.content) {
+  if (edited) {
     current = await db.transaction((tx) =>
       supersede(tx, item, {
         orgId,

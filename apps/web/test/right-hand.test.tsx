@@ -137,15 +137,15 @@ describe("the right hand elsewhere", () => {
     const header = document.querySelector(".channel__header") as HTMLElement;
     // As the language writes it; the line's first letter goes up in CSS (no case change on translated text).
     const topic = header.querySelector(".channel__topic[data-right-hand]");
-    // What it is, then how it works: one line, whole in its tip.
-    expect(topic?.textContent).toBe("seu braço direito · age com os seus acessos, só lembra da sua conversa");
+    // What it is: its first message says how it works.
+    expect(topic?.textContent).toBe("seu braço direito");
     // Even with no AI yet, the header opens the viewer's own choice.
     const picker = within(header).getByRole("button", { name: "Mudar o modelo de Lodi" });
     expect(picker.textContent).toBe("Sua IA");
     expect(header.textContent).not.toContain("Computador");
     expect(screen().getByRole("combobox", { name: "Mensagem para Lodi" })).toBeTruthy();
     await click(picker);
-    expect(screen().getByRole("dialog", { name: "Quem pensa pelo Lodi para você" })).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: "A IA do Lodi nesta conversa" })).toBeTruthy();
   });
 
   test("its greeting's paragraphs sit in a typed message's Markdown wrapper, so its first line is where any message's is", async () => {
@@ -182,10 +182,11 @@ describe("the right hand elsewhere", () => {
     expect(card).not.toContain("quando chamado");
   });
 
-  test("its page says it is each person's own and how it works, before its settings", async () => {
+  test("its page says it is each person's own and opens how it works in a dialog", async () => {
     await go(withRightHand(seedState()), `agents/${LODI_ID}`);
     expect(document.querySelector(".page")?.textContent).toContain("O assistente de cada pessoa.");
-    const how = screen().getByRole("region", { name: "Como funciona" });
+    await click(screen().getByRole("button", { name: "Como funciona" }));
+    const how = screen().getByRole("dialog", { name: "Como funciona" });
     expect(how.textContent).toContain("Age como você, sem ir além");
     // Said once on the page: the AI picker and the whole workspace's group below say the rest.
     expect(how.textContent).not.toContain("Pensa com a sua IA");
@@ -361,9 +362,9 @@ describe("the right hand elsewhere", () => {
     expect(none.textContent).not.toContain("Configurações");
     await click(within(none).getByRole("button", { name: "Adicionar um computador" }));
     expect(screen().getByRole("dialog", { name: "Conectar um dispositivo" })).toBeTruthy();
-    // On a self-hosted server: no browser yet, and the guide to making this server the agents' computer.
+    // On a self-hosted server: the guide to making this server the agents' computer.
     const server = await page({ available: false, reason: "no_home" }, false);
-    expect(server.textContent).toContain("Ainda sem navegador.");
+    expect(server.textContent).toContain("Ainda sem computador. Configure");
     const guide = [...server.querySelectorAll("a")].find((a) => a.textContent?.startsWith("este servidor"));
     expect(guide?.getAttribute("href")).toContain("install-on-a-server");
     // A computer that runs every agent as one user still gives a place, and its line says what that keeps apart.

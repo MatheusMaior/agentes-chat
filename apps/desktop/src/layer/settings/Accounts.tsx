@@ -40,7 +40,7 @@ import { homeServer } from "../../control/server";
 import { type Home, orgName } from "../../control/store";
 import { OrgTile } from "../../ui/bits";
 import { hintFor } from "../../ui/settings";
-import { useToast } from "../../ui/Toast";
+import { useFailed, useToast } from "../../ui/Toast";
 
 /**
  * What changes between Claude Code and Codex (names stay in the strings; sites are not words). Cursor's accounts
@@ -63,7 +63,11 @@ const KINDS: Record<DesktopKind, { title: string; tool: string; signIn: string; 
   },
 };
 
-type Loaded = { state: "loading" } | { state: "ready"; accounts: RunnerAccountInfo[] } | { state: "hidden" };
+type Loaded =
+  | { state: "loading" }
+  | { state: "ready"; accounts: RunnerAccountInfo[] }
+  | { state: "failed"; homeId: string; retrying: boolean }
+  | { state: "hidden" };
 
 export function ToolAccounts({ homes, executors }: { homes: Home[]; executors: ControlStatus["executors"] }) {
   const { t } = useTranslation();
@@ -74,7 +78,8 @@ export function ToolAccounts({ homes, executors }: { homes: Home[]; executors: C
   const [adding, setAdding] = useState<DesktopKind | null>(null);
   const [removing, setRemoving] = useState<RunnerAccountInfo | null>(null);
   const [busy, setBusy] = useState(false);
-  /** Shown once a list came back: an older runner never shows the cards, switching organizations doesn't blink. */
+  const [attempt, setAttempt] = useState(0);
+  /** Shown once a list came back or failed: an older runner never shows the cards, switching organizations doesn't blink. */
   const seen = useRef(false);
   const home = homes.find((h) => h.homeId === picked) ?? homes[0];
   const homeId = home?.homeId;
@@ -88,27 +93,35 @@ export function ToolAccounts({ homes, executors }: { homes: Home[]; executors: C
         seen.current = true;
         setLoaded({ state: "ready", accounts: Array.isArray(accounts) ? accounts : [] });
       } catch (err) {
-        // An older runner doesn't know accounts; any other failure keeps what is on screen.
+        // An older runner doesn't know accounts; any other failure keeps the list on screen, or says so.
         if (!isCurrent()) return;
-        if (isUnsupported(err)) setLoaded({ state: "hidden" });
-        else setLoaded((prev) => (prev.state === "ready" ? prev : { state: "hidden" }));
+        if (isUnsupported(err)) {
+          setLoaded({ state: "hidden" });
+          return;
+        }
+        seen.current = true;
+        setLoaded((prev) => (prev.state === "ready" ? prev : { state: "failed", homeId: id, retrying: false }));
       }
     },
     [store],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` is Try again
   useEffect(() => {
     if (!homeId || !running) {
       setLoaded({ state: "hidden" });
       return;
     }
     let current = true;
-    setLoaded({ state: "loading" });
+    // Try again keeps the line while it asks; another workspace hasn't failed yet.
+    setLoaded((prev) =>
+      prev.state === "failed" && prev.homeId === homeId ? { ...prev, retrying: true } : { state: "loading" },
+    );
     void load(homeId, () => current);
     return () => {
       current = false;
     };
-  }, [homeId, running, load]);
+  }, [homeId, running, load, attempt]);
 
   const kinds = (["claude_code", "codex"] as const).filter((k) =>
     k === "claude_code" ? !!executors.claude : !!executors.codex,
@@ -155,6 +168,13 @@ export function ToolAccounts({ homes, executors }: { homes: Home[]; executors: C
             }))}
           />
         </div>
+      )}
+      {loaded.state === "failed" && (
+        <SettingRow fit title={t("desktop.prefs.accounts.loadFailed")}>
+          <Button size="sm" loading={loaded.retrying} onClick={() => setAttempt((n) => n + 1)}>
+            {t("desktop.common.retry")}
+          </Button>
+        </SettingRow>
       )}
       {kinds.map((kind) => (
         <div
@@ -267,6 +287,7 @@ function AddAccountDialog({
   const agentsUrl = server && orgId ? agentsPageUrl(server, orgId) : null;
   const { t, i18n } = useTranslation();
   const host = useHost();
+  const failed = useFailed();
   const store = useStore();
   const toast = useToast();
   const [view, setView] = useState<LoginView>({ phase: "starting" });
@@ -353,7 +374,7 @@ function AddAccountDialog({
           {agentsUrl && (
             <Button
               onClick={() => {
-                void host.openExternal(agentsUrl).catch(() => {});
+                void host.openExternal(agentsUrl).catch(failed);
                 onClose();
               }}
             >
@@ -479,10 +500,12 @@ function AddAccountDialog({
           ) : undefined
         }
       >
-        <Button onClick={onClose}>{t("desktop.common.cancel")}</Button>
+        <Button stops onClick={onClose}>
+          {t("desktop.common.cancel")}
+        </Button>
         {takesCode && (
           <Button type="submit" form={CODE_FORM} variant="primary" loading={sending} disabled={!codeOk || sending}>
-            {t("agentPage.work.brain.add.send", { computer })}
+            {t("desktop.link.connect")}
           </Button>
         )}
       </DialogFooter>

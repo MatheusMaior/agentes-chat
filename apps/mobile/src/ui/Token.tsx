@@ -1,7 +1,8 @@
 import { Children, type ReactElement, type ReactNode, useState } from "react";
-import { type AccessibilityActionEvent, Pressable, Text as RNText, StyleSheet, View } from "react-native";
+import { type AccessibilityActionEvent, Text as RNText, StyleSheet, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { Icon } from "./Icon";
+import { Pressable } from "./Pressable";
 import { withAlpha } from "./palette";
 import { controlRadius } from "./radius";
 import { TOUCH } from "./rhythm";

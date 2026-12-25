@@ -29,9 +29,11 @@ mod main_window;
 mod menus;
 mod notch;
 mod oauth_relay;
+mod ownership;
 mod prepare;
 mod problem_report;
 mod programs;
+mod ring;
 mod runners;
 #[cfg(target_os = "windows")]
 mod seen;
@@ -762,6 +764,24 @@ fn started_at_login(mut args: impl Iterator<Item = String>, reopened: bool) -> b
     !reopened && args.any(|a| a == AUTOSTART_ARG)
 }
 
+/// What the app opens with.
+#[derive(Debug, PartialEq, Eq)]
+enum Launch {
+    /// No server chosen yet.
+    FirstRun,
+    /// The main window on the server open now, hidden when started at login: its page runs as it does closed to the
+    /// tray (conversations live, notifications, the badge), and opening the app shows it already loaded.
+    Window { shown: bool },
+}
+
+fn launch(chosen: bool, at_login: bool) -> Launch {
+    if chosen {
+        Launch::Window { shown: !at_login }
+    } else {
+        Launch::FirstRun
+    }
+}
+
 /// Preferences' Reopen now: a setting that only takes effect when the app starts (Compatibility mode).
 #[tauri::command]
 fn app_reopen(app: AppHandle) {
@@ -836,6 +856,7 @@ pub fn run() {
         .manage(deep_link::PendingLink::default())
         .manage(main_window::Bridge::default())
         .manage(main_window::Notices::default())
+        .manage(ring::Ringing::default())
         .manage(workspaces::Workspaces::default())
         .manage(app_layer::Layer::default())
         .manage(main_window::HealthPublished::default())
@@ -897,6 +918,7 @@ pub fn run() {
             local_server::local_server_restore,
             local_server::local_server_erase,
             local_server::local_server_new_folder,
+            local_server::local_server_keep_folder,
             local_server::keep_running,
             local_server::open_system_settings,
             local_server::local_server_diagnostics,
@@ -958,6 +980,7 @@ pub fn run() {
             health::start(&handle);
             // Before the tray (it lists them).
             servers::load(&handle);
+            runners::settle(&handle);
             tray::create(&handle)?;
             #[cfg(target_os = "macos")]
             if let Some(ns) = handle.get_webview_window("popover").and_then(|w| w.ns_window().ok()) {
@@ -978,16 +1001,22 @@ pub fn run() {
                 });
             }
             deep_link::setup(&handle);
-            // Started at login: in the background (the popover, the tray). Opened by hand: the main window opens
-            // immediately BEFORE sidecar runners and background loops start so the site begins loading on frame 0.
+            // The main window is made BEFORE sidecar runners and background loops start so the site begins loading on
+            // frame 0: shown when opened by hand, hidden when started at login (the popover, the tray).
             let at_login = started_at_login(std::env::args(), reopened);
             let resume = prepare::resume(&handle, at_login);
-            if servers::current(&handle).is_none() {
-                let _ = app_layer::show(&handle, app_layer::Route::first_run(None));
-            } else if !at_login {
-                vitals::window_at_launch();
-                let page = bench::url().or_else(|| resume.as_ref().and_then(|r| r.page.clone()));
-                let _ = main_window::open(&handle, page);
+            match launch(servers::current(&handle).is_some(), at_login) {
+                Launch::FirstRun => {
+                    let _ = app_layer::show(&handle, app_layer::Route::first_run(None));
+                }
+                Launch::Window { shown: true } => {
+                    vitals::window_at_launch();
+                    let page = bench::url().or_else(|| resume.as_ref().and_then(|r| r.page.clone()));
+                    let _ = main_window::open(&handle, page);
+                }
+                Launch::Window { shown: false } => {
+                    let _ = main_window::load_hidden(&handle);
+                }
             }
             if let Some(resume) = resume {
                 let _ = app_layer::show(&handle, resume.route);
@@ -1086,6 +1115,7 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         }
         WindowEvent::Focused(true) if window.label() == main_window::LABEL => {
             health::set_active(true);
+            ring::focused(window.app_handle(), true);
             main_window::focused(window.app_handle());
             // The window came back (maybe from System Settings): this computer's essentials again (ADR 0265 §7).
             always_on::on_front(window.app_handle());
@@ -1093,6 +1123,7 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         }
         WindowEvent::Focused(false) if window.label() == main_window::LABEL => {
             health::set_active(false);
+            ring::focused(window.app_handle(), false);
             main_window::keep_lights(window.app_handle());
             title_bar::focused(window.app_handle(), false);
         }
@@ -1102,6 +1133,7 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
             api.prevent_close();
             if window.label() == main_window::LABEL {
                 health::set_active(false);
+                ring::taken(window.app_handle());
                 window_state::remember(window, false);
                 // Settings and sheets end with the window (a setup on screen too, `prepare.rs`); the first run stays
                 // in it, its setup going on (Cancel stops it), and opening the app brings it back.
@@ -1163,6 +1195,14 @@ mod tests {
         assert!(!started_at_login(args(&["agentes-chat", AUTOSTART_ARG]), true));
         assert!(!started_at_login(args(&["agentes-chat"]), false));
         assert!(!started_at_login(args(&["agentes-chat"]), true));
+    }
+
+    #[test]
+    fn a_start_at_login_loads_the_page_in_a_hidden_window() {
+        assert_eq!(launch(true, false), Launch::Window { shown: true });
+        assert_eq!(launch(true, true), Launch::Window { shown: false });
+        assert_eq!(launch(false, false), Launch::FirstRun);
+        assert_eq!(launch(false, true), Launch::FirstRun);
     }
 
     #[test]

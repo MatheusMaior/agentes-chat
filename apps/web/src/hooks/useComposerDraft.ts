@@ -1,6 +1,7 @@
 import { type ComposerDraft, readDraftBook, withDraft } from "@agenteschat/client/lib/composer-drafts";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AuthClient } from "@/auth/client";
+import { forgetComposerFiles } from "@/lib/composer-files";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 
 /** How long typing settles before the text is written down (the last change is also written when leaving). */
@@ -21,8 +22,9 @@ export function writeComposerDraft(userId: string, key: string, text: string) {
   else storage.set(name, JSON.stringify(next));
 }
 
-/** Every person's unsent texts in this browser, forgotten on sign-out. */
+/** Every person's unsent texts in this browser, and the files beside them, forgotten on sign-out. */
 export function forgetComposerDrafts() {
+  forgetComposerFiles();
   try {
     const prefix = `${STORAGE_KEYS.composerDrafts}.`;
     for (const name of Object.keys(localStorage)) if (name.startsWith(prefix)) storage.remove(name);

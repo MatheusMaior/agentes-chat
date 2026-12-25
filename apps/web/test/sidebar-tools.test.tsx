@@ -218,7 +218,7 @@ describe("the tools on top", () => {
     // Approvals is no longer a tool (ADR 0218): the inbox lists them.
     expect(within(dialog).queryByRole("radiogroup", { name: "Aprovações" })).toBeNull();
     expect(offered("Wiki")).toEqual(["Sempre", "Em Mais"]);
-    expect(offered("Rotinas")).toEqual(["Sempre", "Calendário"]);
+    expect(offered("Rotinas")).toEqual(["Sempre", "No Calendário"]);
     const reset = within(dialog).getByRole("button", { name: "Restaurar o padrão" }) as HTMLButtonElement;
     expect(reset.disabled).toBe(true);
 

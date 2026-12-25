@@ -273,8 +273,11 @@ export function skillUpdateWords(t: TFunction, lang: string, s: SkillDetail) {
   };
 }
 
-/** What removing a skill does: who loses it, that it leaves the workspace, and that there's no way back in the apps. */
-export function skillRemovalText(t: TFunction, users: readonly { name: string }[]) {
+/**
+ * What removing a skill does: who loses it and that it leaves the workspace. `theirs`: someone else's personal one, which
+ * only its person brings back, so whoever removes it has no way back.
+ */
+export function skillRemovalText(t: TFunction, users: readonly { name: string }[], { theirs = false } = {}) {
   const who =
     users.length > 0
       ? t("skills.removeAgents", {
@@ -285,7 +288,7 @@ export function skillRemovalText(t: TFunction, users: readonly { name: string }[
           ),
         })
       : t("skills.removeNone");
-  return t("common.joinSentences", { a: who, b: t("skills.removeGone") });
+  return t("common.joinSentences", { a: who, b: t(theirs ? "skills.removeGone" : "skills.removeLeaves") });
 }
 
 /**
@@ -297,6 +300,22 @@ export const skillScopes = ownerSplit;
 /** The skills a person may turn on for an agent: the team's and their own personal ones. */
 export const skillsToGive = <T extends Pick<Skill, "ownerUserId">>(skills: readonly T[], userId: string) =>
   skills.filter((s) => !s.ownerUserId || s.ownerUserId === userId);
+
+/**
+ * Of an agent's skills, those it has on when `userId` speaks to it: the team's and the person's own, whose own wins
+ * over a team one of the same name (mirror of `usableInRun` in the engine).
+ */
+export function skillsInRun<T extends Pick<Skill, "name" | "ownerUserId"> & { enabled: boolean }>(
+  skills: readonly T[],
+  userId: string,
+) {
+  const usable = skillsToGive(
+    skills.filter((s) => s.enabled),
+    userId,
+  );
+  const own = new Set(usable.filter((s) => s.ownerUserId).map((s) => s.name));
+  return usable.filter((s) => s.ownerUserId || !own.has(s.name));
+}
 
 /** Whether Skills shows "Equipe | Pessoal": a workspace of one person keeps one library, unless personal ones exist. */
 export const skillsSplit = ownerTabsShown;

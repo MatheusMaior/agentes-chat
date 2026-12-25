@@ -19,7 +19,7 @@ import { NO_PROJECT } from "@agenteschat/client/lib/issue-projects";
 import { handedFinished, issueEventText } from "@agenteschat/client/lib/issues";
 import { can } from "@agenteschat/client/lib/permissions";
 import { toggleTask } from "@agenteschat/client/lib/wiki";
-import { foldSteps, shownSteps } from "@agenteschat/client/lib/work";
+import { foldSteps } from "@agenteschat/client/lib/work";
 import {
   Button,
   Checkbox,
@@ -38,8 +38,10 @@ import {
   Input,
   LimitLine,
   Locked,
+  Menu,
   MenuItem,
   MenuSeparator,
+  MenuSub,
   MoreMenu,
   overLimit,
   Popover,
@@ -87,11 +89,11 @@ import {
   PRIORITIES,
   STATUS_ICON,
   STATUSES,
+  taskSteps,
   useAssigneeColor,
   useColumnTitle,
   useStageName,
   useStepText,
-  withoutOwnNumber,
 } from "@/lib/issues";
 import { Markdown } from "@/lib/markdown";
 import { useOpenParam } from "@/lib/open-param";
@@ -99,7 +101,7 @@ import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import { useIssueRealtime } from "@/realtime/context";
 import { AssigneeFaces, AssigneesField } from "./IssueAssignees";
-import { IssueDeleteButton, IssueDeleteProvider, useIssueDeleting } from "./IssueDelete";
+import { IssueDeleteMore, IssueDeleteProvider, useIssueDeleting } from "./IssueDelete";
 import { NEW_PROJECT, ProjectDialog, useProjectOptions } from "./IssueProjects";
 import { PRIORITY_ICON } from "./IssuesToolbar";
 import "./issues.css";
@@ -124,14 +126,14 @@ export function IssuePage({ number }: { number: number }) {
       <div className="page page--full">
         <div className="issue-page__main">
           <div className="issue-page__bar">
-            <Link to="/org/$orgId/issues" params={{ orgId: org.id }} className="ac-back">
+            <Link to="/org/$orgId/issues" params={{ orgId: org.id }} className="ac-back issue-page__back">
               <Icon name="chevronLeft" />
               {t("issues.back")}
             </Link>
             {i && (
               <span className="issue-page__tools">
-                <IssueDeleteButton issue={i} />
                 <TaskConversationButton issue={i} open={talk} onToggle={() => setTalk((v) => !v)} />
+                <IssueDeleteMore issue={i} />
               </span>
             )}
           </div>
@@ -212,16 +214,19 @@ export function IssueDialog({
   issue: i,
   onClose,
   focusMessageId,
+  startsTalking = false,
 }: {
   issue: Issue;
   onClose: () => void;
   /** A message of its conversation to open at (the board's `?m=`). */
   focusMessageId?: string;
+  /** Opened for what is unread in its conversation: that is on screen from the start. */
+  startsTalking?: boolean;
 }) {
   const { t } = useTranslation();
   // "Conversa 5" (variant B): the conversation as the dialog's right column.
   const focus = focusMessageId;
-  const [talk, setTalk] = useState(Boolean(focus));
+  const [talk, setTalk] = useState(Boolean(focus) || startsTalking);
   return (
     <IssueDeleteProvider onDeleted={onClose}>
       <DetailsDialog
@@ -406,6 +411,9 @@ export function IssueDetails({
           <IssueFiles issue={i} activity={list} adding={adding} />
         </TabPanel>
         <TabPanel value="history">
+          {activity.isError && !activity.data && (
+            <ErrorState error={activity.error} onRetry={() => void activity.refetch()} />
+          )}
           <History activity={list} loaded={activity.isSuccess} />
         </TabPanel>
       </Tabs>
@@ -726,7 +734,7 @@ function WorkBox({ issue: i }: { issue: Issue }) {
   const stalled = w.state === "stalled";
   const waiting = w.state === "waiting_approval" || w.state === "waiting_input";
   const when = relativeTime(t, i18n.language, w.since);
-  const steps = shownSteps(w.steps).map((s) => withoutOwnNumber(s, i.number));
+  const steps = taskSteps(w.steps, i.number);
   const last = steps.at(-1);
   const lines = foldSteps(steps, stepText);
   return (
@@ -793,7 +801,7 @@ function WorkBox({ issue: i }: { issue: Issue }) {
               return (
                 <li key={`${s.at}-${s.tool}`} className={cx(current && "is-current")}>
                   <span className="issue-work__dot" aria-hidden="true">
-                    <Icon name={s.outcome === "refused" ? "close" : current ? "play" : "check"} size={14} />
+                    <Icon name={s.outcome === "refused" ? "close" : current ? "bolt" : "check"} size={14} />
                   </span>
                   <span>{count > 1 ? `${text} ${t("chat.work.times", { count })}` : text}</span>
                   <time dateTime={s.at}>{whenAt(t, i18n.language, s.at)}</time>
@@ -866,8 +874,8 @@ function AskAgent({ issue }: { issue: Issue }) {
   const toast = useToast();
   const action = useIssueAction(org.id);
   const { avatar } = useActors();
-  const [agent, ...others] = useAgentChoices();
-  if (!agent) return null;
+  const agents = useAgentChoices().slice(0, 4);
+  if (agents.length === 0) return null;
   const ask = (a: { id: string; name: string }) => {
     const g = agentGrammar(a.name);
     action.mutate(
@@ -875,20 +883,16 @@ function AskAgent({ issue }: { issue: Issue }) {
       { onSuccess: () => toast.show(t("issues.asked", { context: g.context, name: a.name })) },
     );
   };
-  const g = agentGrammar(agent.name);
   // The buttons say it all: no box, no sentence about how an agent works.
   return (
     <section aria-label={t("issues.askSection")} className="issue-ask">
       <div className="issue-ask__actions">
         <Locked when={action.isPending}>
-          <Button variant="agent" icon="agent" size="sm" loading={action.isPending} onClick={() => ask(agent)}>
-            {t("issues.askButton", { context: g.context, name: agent.name })}
-          </Button>
-          {others.slice(0, 3).map((a) => (
-            <button key={a.id} type="button" className="issue-ask__other" onClick={() => ask(a)}>
+          {agents.map((a) => (
+            <Button key={a.id} size="sm" onClick={() => ask(a)}>
               {avatar({ type: "agent", id: a.id }, "xs")}
               {t("issues.askButton", { context: agentGrammar(a.name).context, name: a.name })}
-            </button>
+            </Button>
           ))}
         </Locked>
       </div>
@@ -955,8 +959,8 @@ function WaitingBox({ issue: i }: { issue: Issue }) {
   );
 }
 
-/** "Depois de" in the props line: the task this one waits on, picked from the open ones, or none. */
-function AfterField({ issue: i }: { issue: Issue }) {
+/** "Depois de" in the props line: the task this one waits on, picked from the open ones, or none. `open`: just added. */
+function AfterField({ issue: i, open }: { issue: Issue; open: boolean }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const action = useIssueAction(org.id);
@@ -976,6 +980,7 @@ function AfterField({ issue: i }: { issue: Issue }) {
     <SearchSelect
       className="ac-select--sm"
       aria-label={label}
+      defaultOpen={open}
       value={i.after?.id ?? ""}
       onValueChange={(v) => action.mutate({ type: "update", id: i.id, patch: { afterIssueId: v || null } })}
       options={options}
@@ -1123,9 +1128,10 @@ function useWhoSeesShown(i: Issue) {
 }
 
 /**
- * The task's fields as one strip under who made it, at every width: Projeto, Coluna, Responsável, Prioridade, Prazo and Quem
- * vê, each its icon or face and its value (its name on hover and to a screen reader), then on a line of their own its
- * pull requests, labels and GitHub link. With no link yet, "GitHub" opens the field to paste one.
+ * The task's fields as one strip under who made it, at every width: Coluna, Responsável, Prioridade and Prazo, and
+ * once set its Projeto, the task it waits on and who sees it, each its icon or face and its value (its name on hover
+ * and to a screen reader); "Adicionar" sets one of those. Then on a line of their own its pull requests, labels and
+ * GitHub link. With no link yet, "GitHub" opens the field to paste one.
  */
 function PropsLine({ issue: i }: { issue: Issue }) {
   const { t } = useTranslation();
@@ -1138,6 +1144,9 @@ function PropsLine({ issue: i }: { issue: Issue }) {
   const setProject = (projectId: string | null) => action.mutate({ type: "update", id: i.id, patch: { projectId } });
   const projectOptions = useProjectOptions(i.project, can(org, "post"));
   const whoSees = useWhoSeesShown(i);
+  const everyone = (i.audience?.mode ?? "everyone") === "everyone";
+  const [addingAfter, setAddingAfter] = useState(false);
+  const mayWait = isOpen(i) && !i.after && !addingAfter;
   const prop = (label: string, control: ReactNode) => (
     <span className="issue-prop" title={label}>
       {control}
@@ -1146,16 +1155,17 @@ function PropsLine({ issue: i }: { issue: Issue }) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled row of controls that change at once, not a form's fieldset
     <div className="ac-props issue-props" role="group" aria-label={t("issues.details")}>
-      {prop(
-        t("issues.projects.label"),
-        <Select
-          size="sm"
-          aria-label={t("issues.projects.label")}
-          value={i.project?.id ?? NO_PROJECT}
-          onValueChange={(v) => (v === NEW_PROJECT ? setNewProject(true) : setProject(v === NO_PROJECT ? null : v))}
-          options={projectOptions}
-        />,
-      )}
+      {i.project &&
+        prop(
+          t("issues.projects.label"),
+          <Select
+            size="sm"
+            aria-label={t("issues.projects.label")}
+            value={i.project.id}
+            onValueChange={(v) => (v === NEW_PROJECT ? setNewProject(true) : setProject(v === NO_PROJECT ? null : v))}
+            options={projectOptions}
+          />,
+        )}
       {newProject && <ProjectDialog onClose={() => setNewProject(false)} onDone={(p) => setProject(p.id)} />}
       {prop(
         t("issues.column"),
@@ -1195,13 +1205,52 @@ function PropsLine({ issue: i }: { issue: Issue }) {
           }
         />,
       )}
-      {isOpen(i) || i.after ? prop(t("issues.after.label"), <AfterField issue={i} />) : null}
-      {whoSees &&
+      {i.after || addingAfter
+        ? prop(t("issues.after.label"), <AfterField issue={i} open={addingAfter && !i.after} />)
+        : null}
+      {!everyone &&
         prop(
           t("whoSees.label"),
           <WhoSeesButton select value={i.audience ?? { mode: "everyone" }} onClick={() => setChoosing(true)} />,
         )}
       {choosing && <IssueWhoSeesDialog issue={i} onClose={() => setChoosing(false)} />}
+      {(!i.project || mayWait || (whoSees && everyone)) && (
+        <Menu
+          label={t("issues.addField")}
+          trigger={
+            <Button size="sm" variant="ghost" icon="plus">
+              {t("issues.addField")}
+            </Button>
+          }
+        >
+          {!i.project && (
+            <MenuSub icon="layers" label={t("issues.projects.label")}>
+              {projectOptions
+                .filter((o) => o.value !== NO_PROJECT)
+                .map((o) => (
+                  <MenuItem
+                    key={o.value}
+                    icon={"action" in o ? "plus" : undefined}
+                    leading={"leading" in o ? o.leading : undefined}
+                    onSelect={() => (o.value === NEW_PROJECT ? setNewProject(true) : setProject(o.value))}
+                  >
+                    {o.label}
+                  </MenuItem>
+                ))}
+            </MenuSub>
+          )}
+          {mayWait && (
+            <MenuItem icon="waiting" onSelect={() => setAddingAfter(true)}>
+              {t("issues.after.label")}
+            </MenuItem>
+          )}
+          {whoSees && everyone && (
+            <MenuItem icon="eye" onSelect={() => setChoosing(true)}>
+              {t("whoSees.label")}
+            </MenuItem>
+          )}
+        </Menu>
+      )}
       <span className="ac-props__sep" aria-hidden="true" />
       {i.pullRequests.map((pr) => (
         <a

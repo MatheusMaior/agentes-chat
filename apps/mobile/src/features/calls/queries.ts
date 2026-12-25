@@ -1,9 +1,11 @@
-import { keys, type MeetingPlatform, useApi } from "@agenteschat/client";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError, keys, type Me, type MeetingPlatform, useApi } from "@agenteschat/client";
+import { answerWithin } from "@agenteschat/client/lib/errors";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { useRealtime } from "@/providers/realtime";
 import { useOrgId } from "../shared/hooks";
 import { callsApiOf } from "./api";
+import { JOIN_LIMIT_MS } from "./logic";
 import type { AgentVoicePatch } from "./routes";
 import type { CallPresence, CallView } from "./types";
 
@@ -22,6 +24,14 @@ export const callKeys = {
 export function useCalls() {
   const api = useApi();
   return useMemo(() => callsApiOf(api), [api]);
+}
+
+/** The app can go to this workspace: one joined since this phone last asked for mine is asked for. Throws when it can't. */
+export async function findWorkspace(qc: QueryClient, orgId: string) {
+  const found = () => qc.getQueryData<Me | null>(keys.me)?.organizations.some((o) => o.id === orgId);
+  if (found()) return;
+  await answerWithin(qc.refetchQueries({ queryKey: keys.me, exact: true }, { throwOnError: true }), JOIN_LIMIT_MS);
+  if (!found()) throw new ApiError(404, "call.not_found", "The call's workspace isn't among this person's");
 }
 
 /** What the server says of this workspace's calls; undefined while unknown or refused. */

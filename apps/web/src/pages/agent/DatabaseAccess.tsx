@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { LevelRow, RulesToggle } from "@/components/AccessLevels";
 import { DatabaseIcon } from "@/components/DatabaseConnect";
 import { DatabaseRulesPanel } from "@/components/DatabaseRules";
+import { ErrorState } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
 import { CardHead, useAgentEdit } from "./context";
@@ -28,8 +29,9 @@ export function DatabaseAccessCard() {
   return (
     <Card as="section" className="agp-card" aria-labelledby="ac-databases">
       <CardHead id="ac-databases" icon="database" title={t("database.agent.title")} />
+      {saved.isError && !saved.data && <ErrorState error={saved.error} onRetry={() => void saved.refetch()} />}
       <ul className="level-list" aria-label={t("database.agent.title")}>
-        {list.map((connection) => (
+        {(saved.isError && !saved.data ? [] : list).map((connection) => (
           <DatabaseRowAccess
             key={connection.id}
             connection={connection}

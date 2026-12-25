@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { Approval } from "@agenteschat/client";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { message, openChat } from "../chat";
 import {
   ADA_ID,
   asked,
   controls,
+  ENG_ID,
   type FakeState,
   meAsAdmin,
   meWithRole,
@@ -17,7 +21,7 @@ import {
   until,
   words,
 } from "../render";
-import { approval, message } from "./fixtures";
+import { approval } from "./fixtures";
 
 const { ApprovalSheet } = await import("../../src/features/approvals/ApprovalSheet");
 const { ApprovalDetailsScreen } = await import("../../src/features/approvals/RequestScreens");
@@ -85,10 +89,51 @@ describe("deciding a request", () => {
     expect(asked(state, "approvals.approve")).toEqual([]);
   });
 
+  test("a request that joins the card during the hold is not approved with it", async () => {
+    let readAgain = () => {};
+    const Live = () => {
+      const client = useQueryClient();
+      readAgain = () => void client.invalidateQueries();
+      return null;
+    };
+    const { state } = await show([<Live key="live" />, inChat], { state: withApprovals(send(), merge()) });
+    setTimeout(() => {
+      state.approvals = [...state.approvals, send({ id: "late" })];
+      readAgain();
+    }, 200);
+    await press("Approve all", { hold: 800 });
+    const approved = asked(state, "approvals.decideMany").map((args) => new Set(args[1] as string[]));
+    expect(approved).toEqual([new Set(["send", "merge"])]);
+  });
+
+  test("a decision that fails after its sheet was closed still says so", async () => {
+    let fails = (_: Error) => {};
+    const Closes = () => {
+      const [open, setOpen] = useState(true);
+      return open ? <ApprovalSheet id="merge" onClose={() => setOpen(false)} /> : null;
+    };
+    await show(<Closes />, {
+      state: withApprovals(merge()),
+      server: (api) => {
+        api.approvals.approve = () => new Promise((_, no) => (fails = no));
+      },
+    });
+    await press("Approve");
+    await press("Close");
+    fails(new Error("offline"));
+    await until(() => expect(words()).toContain("That didn't work"));
+  });
+
   test("what can be undone is approved by a tap", async () => {
     const { state } = await show(<Sheet id="merge" />, { state: withApprovals(merge()) });
     await press("Approve");
     expect(asked(state, "approvals.approve").map((args) => args[1])).toEqual(["merge"]);
+  });
+
+  test("a finger that moved the conversation approves nothing with the button it began on", async () => {
+    const { state } = await show(<Card />, { state: withApprovals(merge()) });
+    await press("Approve", { slides: 40 });
+    expect(asked(state, "approvals.approve")).toEqual([]);
   });
 
   test("Always approve goes with the approval only when it is turned on", async () => {
@@ -110,6 +155,19 @@ describe("deciding a request", () => {
     await type(/Refuse/, "Not today");
     await press("Refuse");
     expect(asked(state, "approvals.refuse").map((args) => args.slice(1))).toEqual([["merge", "Not today"]]);
+  });
+
+  test.each([
+    ["card", <Card key="card" />],
+    ["sheet", <Sheet key="sheet" id="merge" />],
+  ])("on its %s, a switch an agent asks for is allowed or left off at once, with no reason asked", async (_, ui) => {
+    const github = { tool: "request_permission", scope: "", connector: null, title: "Turn on: GitHub" };
+    const { state } = await show(ui, {
+      state: withApprovals(merge({ ...github, params: { permission: "connector:conn-gh" } })),
+    });
+    expect(pressable("Allow")).not.toBeNull();
+    await press("Not now");
+    expect(asked(state, "approvals.refuse").map((args) => args.slice(1))).toEqual([["merge", undefined]]);
   });
 
   test("the card says what is asked, where and why before its buttons, and opens the whole request", async () => {
@@ -153,6 +211,30 @@ describe("deciding a request", () => {
     inOrder("Approves a future action: it runs by itself", "Hold to approve");
   });
 
+  test("a read an outsider's email asked for says where what it finds can go: card, card of several, sheet", async () => {
+    const line = "What this finds can go into the answer to marco@example.net, which is sent without asking again.";
+    const origin = { kind: "unattended" as const, answersTo: "marco@example.net" };
+    const read = (over: Partial<Approval> = {}) =>
+      send({
+        tool: "read_wiki_page",
+        scope: "wiki:read",
+        connector: null,
+        params: { slug: "prices" },
+        origin,
+        ...over,
+      });
+    for (const [ui, ...requests] of [
+      [inChat, read()],
+      [inChat, read(), read({ id: "other" })],
+      [<Sheet key="sheet" id="send" />, read()],
+    ] as const) {
+      await show(ui, { state: withApprovals(...requests) });
+      expect(words()).toContain(line);
+    }
+    await show(<Sheet id="send" />, { state: withApprovals(read({ status: "approved", canDecide: false })) });
+    expect(words()).not.toContain(line);
+  });
+
   test("who may not decide gets no buttons, and reads who can", async () => {
     const theirs = send({ canDecide: false, ownerUserId: "u-joao" });
     await show(<Sheet id="send" />, { state: withApprovals(theirs) });
@@ -166,6 +248,33 @@ describe("deciding a request", () => {
     nobodys.approvals = [{ ...theirs, ownerUserId: null }];
     await show(inChat, { state: nobodys });
     expect(controls()).toEqual(["See details"]);
+  });
+
+  // João's own access: only he decides them.
+  const joaos: Partial<Approval> = {
+    canDecide: false,
+    approvers: { label: "João", requestedByUserId: "u-joao", requesterDecides: true, askerOnly: true },
+  };
+  const inEng = (...approvals: Approval[]) => {
+    const state = withApprovals(...approvals.map((a) => ({ ...a, channelId: ENG_ID, threadId: null })));
+    state.messages = [message({ id: "m1", author: { type: "agent", id: ADA_ID }, meta: { approvalId: "merge" } })];
+    return openChat({ state });
+  };
+  test.each([
+    ["a request", [merge(joaos)], "“Merge PR #42”"],
+    ["a card of several", [merge(joaos), send(joaos)], "“Merge PR #42, "],
+  ])("%s only its asker decides says so, and the agent can be asked to ask me instead", async (_, requests, title) => {
+    const { state } = await inEng(...requests);
+    expect(words()).toContain("Waiting for João");
+    await press("Ask me instead");
+    const posted = asked(state, "chat.post").map((args) => [args[1], (args[2] as { body: string }).body]);
+    expect(posted).toEqual([[ENG_ID, expect.stringContaining(`@ada ask me instead to decide ${title}`)]]);
+  });
+
+  test("a card of several with one of them mine to decide has its buttons, and doesn't offer to ask me", async () => {
+    await inEng(merge(joaos), send());
+    expect(pressable("Hold to approve")).not.toBeNull();
+    expect(pressable("Ask me instead")).toBeNull();
   });
 });
 

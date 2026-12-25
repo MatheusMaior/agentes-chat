@@ -30,7 +30,8 @@ test("a shape names its four corners: a corner named earlier never wins over it"
   }
   // No bubble to join in the other looks: every corner as round as a bubble's.
   expect(MESSAGE_CARD_CORNERS).toEqual(corners(18, 18, 18, 18));
-  expect(MY_BUBBLE_CORNERS).toEqual(corners(24, 6, 24, 24));
+  // Mine on a page is one shape alone on its side, so every corner is as round.
+  expect(new Set(Object.values(MY_BUBBLE_CORNERS)).size).toBe(1);
   expect(BUBBLE_PART_CORNERS).toEqual(bubbleCorners("solo", false));
   expect(insetCorners(BUBBLE_PART_CORNERS, 5)).toEqual(corners(13, 13, 13, 13));
 });

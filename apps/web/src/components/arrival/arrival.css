@@ -361,37 +361,6 @@
   margin-inline-start: auto;
   font-size: var(--text-sm);
 }
-/* Whom of them: one row each, a long name whole (it wraps, never cut; ADR 0160 addendum) with the box and the face on
-   its first line. No box of its own: the dialog's body scrolls it, only when the window can't hold it, the foot in
-   sight. */
-.arrival-picks {
-  display: flex;
-  flex-direction: column;
-}
-.arrival-pick {
-  display: grid;
-  grid-template-columns: 18px 24px minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-  min-height: 44px;
-  padding: 10px 2px;
-  font-size: var(--text-base);
-  line-height: 24px;
-  border-top: 1px solid var(--line);
-  cursor: pointer;
-}
-.arrival-pick:first-child {
-  border-top: 0;
-}
-/* The box on the name's first line (`.ac-iconline` centres it on the row's 24px line): none of the kit's own nudge, and
-   that line as its own, which the centring measures. */
-.arrival-pick > .ac-check {
-  margin: 0;
-  line-height: inherit;
-}
-.arrival-pick__name {
-  overflow-wrap: anywhere;
-}
 /* One instruction at a time (one login per agent in turn, and who woke): how far along, what to do, the help under
    it, then every agent's face in order. Left on the title's edge. */
 .ai-turn,
@@ -604,9 +573,20 @@ html:not([data-pointer]) button.arrival-have__row[data-state="checked"]:focus-vi
 .arrival-have__row:has(> .ac-brand) :is(.arrival-have__line, .arrival-have__why) {
   grid-column: 1 / -1;
 }
-.arrival-have__row:has(> .ac-brand) > .arrival-have__room {
+.arrival-have__row > .aa-room {
+  line-height: 20px;
+}
+.arrival-have__row:has(> .ac-brand) > .aa-room {
   grid-row: 1;
   grid-column: 3;
+}
+/* On a phone it is a line of its own under the name's, which keeps its whole length. */
+@media (max-width: 640px) {
+  .arrival-have__row:has(> .ac-brand) > .aa-room {
+    grid-row: auto;
+    grid-column: 1 / -1;
+    margin-left: 0;
+  }
 }
 /* What tells one account from the next (its name, its email, whose it is) wraps whole, never cut. */
 .arrival-have__title,
@@ -665,45 +645,6 @@ html:not([data-pointer]) .arrival-have__edit:focus-visible {
 /* The state is the words; the colour only follows them. */
 .arrival-have__line[data-plan="almost"] {
   color: var(--attention);
-}
-/* The bar and its number share the title's line, so a row with no second line is still one line tall. */
-.arrival-have__room {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 20px;
-  color: var(--ink-muted);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-  line-height: 20px;
-}
-.arrival-have__pct {
-  min-width: 34px;
-  text-align: end;
-}
-.arrival-have__room[data-plan="almost"] .arrival-have__pct {
-  color: var(--attention);
-}
-.arrival-have__meter {
-  display: block;
-  width: 64px;
-  height: 6px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
-  overflow: hidden;
-}
-.arrival-have__meter i {
-  display: block;
-  width: var(--used);
-  height: 100%;
-  border-radius: 3px;
-  background: var(--ink-muted);
-}
-.arrival-have__room[data-plan="almost"] .arrival-have__meter i {
-  background: var(--attention);
-}
-.arrival-have__room[data-plan="limited"] .arrival-have__meter i {
-  background: var(--faint);
 }
 /* A way on from the list: every account, or another AI. */
 .arrival-have__link {

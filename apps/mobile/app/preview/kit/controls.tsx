@@ -6,9 +6,11 @@ import {
   Button,
   Chip,
   Count,
+  GlassTabs,
   GroupedList,
   GroupedRow,
   IconButton,
+  RowMenu,
   SCREEN_X,
   SectionHeader,
   Tag,
@@ -19,11 +21,13 @@ import {
 /**
  * Measuring builds only: a page pushed over the kit's root, with the system's bar, its back and two buttons in it
  * ("+" and the more menu), on the grouped gray: rows of every kind, the buttons, chips, a switch, icon buttons and
- * counts, then a toast.
+ * counts, the words over a list with their menu beside them, then a toast.
  */
 export default function PreviewKitControls() {
   const toast = useToast();
   const [on, setOn] = useState(false);
+  const [shown, setShown] = useState("unread");
+  const [seen, setSeen] = useState("recent");
   useTour([{ name: "controls-toast", ms: 2200, run: () => toast({ title: "Link copiado", icon: "check" }) }], 3000);
   return (
     <>
@@ -76,6 +80,28 @@ export default function PreviewKitControls() {
         <View style={styles.pad}>
           <Toggle value={on} onChange={setOn} label="Avisar quando um agente terminar" />
         </View>
+        <SectionHeader title="Palavras sobre uma lista" />
+        <GlassTabs
+          label="Quais conversas mostrar"
+          items={[
+            { key: "all", label: "Todas" },
+            { key: "unread", label: "Não lidas", count: 3 },
+            { key: "waiting", label: "Esperando", count: 12 },
+          ]}
+          value={shown}
+          onChange={setShown}
+          end={
+            <RowMenu
+              look="float"
+              icon="filter"
+              label="Modo de ver"
+              items={[
+                { label: "Recentes", icon: "clock", checked: seen === "recent", onPress: () => setSeen("recent") },
+                { label: "Seções", icon: "list", checked: seen === "sections", onPress: () => setSeen("sections") },
+              ]}
+            />
+          }
+        />
       </ScrollView>
     </>
   );

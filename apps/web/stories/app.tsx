@@ -116,6 +116,11 @@ async function startApp(path: string, options: ScreenOptions, globals: StoryCont
   await options.prepare?.(api);
   const i18n = await loadI18n(locale);
   openInDesktopApp(options.desktop, i18n, state);
+  // Whether it is agentes.chat Cloud is asked in more than one read: a story's answers agree.
+  state.authConfig = {
+    cloud: state.instance?.cloud ?? state.edition !== "selfhost",
+    ...state.authConfig,
+  };
   const toasts = createToastStore();
   const queryClient = createQueryClient({
     onUnauthorized: () => {},
@@ -161,6 +166,13 @@ export function serverSays(context: { loaded: Record<string, unknown> }, scope: 
   const { sockets } = context.loaded.app as App;
   for (const socket of sockets.sockets)
     if (socket.url.includes("/api/ws")) socket.push({ type: "event", scope, event });
+}
+
+/** The server tells a conversation something as it happens (an agent's step), as its socket would. */
+export function channelHears(context: { loaded: Record<string, unknown> }, channelId: string, event: object) {
+  const { sockets } = context.loaded.app as App;
+  for (const socket of sockets.sockets)
+    if (socket.url.includes("/api/ws")) socket.push({ type: "event", channelId, event: { channelId, ...event } });
 }
 
 /** Goes to another page of the app, as the sidebar would where it is open (a phone's is closed). */

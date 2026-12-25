@@ -1,9 +1,9 @@
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from "react-native-reanimated";
-import { EmptyState, haptics, Icon, Sky, Text, useTheme } from "@/ui";
+import { EmptyState, haptics, Icon, Pressable, Sky, Text, useTheme } from "@/ui";
 import { AgentFace } from "./Face";
 import { useColors, useDirectory } from "./hooks";
 

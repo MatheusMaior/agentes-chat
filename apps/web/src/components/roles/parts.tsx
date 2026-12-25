@@ -47,11 +47,10 @@ export function Names({ names, max = 2, bold = false }: { names: readonly string
 }
 
 /**
- * Who has something, as a row's chip: "Todos", or "Só Suporte e Ana" with their marks and faces (up to 3, then "+N").
+ * Who has something when that isn't everyone, as a row's chip: "Só Suporte e Ana" with their marks and faces (up to 3).
  * `onClick`: a chip that opens who may change it; `label`: its name for screen readers.
  */
 export function WhoChip({
-  everyone,
   roles = [],
   people = [],
   label,
@@ -60,7 +59,6 @@ export function WhoChip({
   icon,
   ...rest
 }: Omit<HTMLAttributes<HTMLElement>, "onClick"> & {
-  everyone?: boolean;
   roles?: readonly OrgRole[];
   people?: readonly { userId: string; name: string; image?: string | null }[];
   label?: string;
@@ -71,13 +69,10 @@ export function WhoChip({
 }) {
   const { t } = useTranslation();
   const names = [...roles.map((r) => r.name), ...people.map((p) => p.name)];
-  const text = everyone
-    ? t("rolesPage.everyoneName")
-    : icon === "lock"
-      ? t("channel.visibilityPrivate")
-      : t("rolesPage.only", { names: namesText(t, names, 2) });
+  const text =
+    icon === "lock" ? t("channel.visibilityPrivate") : t("rolesPage.only", { names: namesText(t, names, 2) });
   // Straight in the chip, no wrapper: a leading mark keeps the chip's round end.
-  const lead = everyone ? undefined : icon ? undefined : (
+  const lead = icon ? undefined : (
     <>
       {roles.slice(0, 3).map((r) => (
         <RoleMark key={r.id} color={r.color} icon={r.icon} size={18} />
@@ -87,15 +82,14 @@ export function WhoChip({
       ))}
     </>
   );
-  const iconName = everyone ? "audienceEveryone" : icon;
   if (onClick)
     return (
       <ChipButton
         {...rest}
         className="roles-who"
-        icon={iconName}
+        icon={icon}
         lead={lead}
-        aria-label={label ?? (everyone ? undefined : t("rolesPage.only", { names: joinNames(names, t) }))}
+        aria-label={label ?? t("rolesPage.only", { names: joinNames(names, t) })}
         onClick={onClick}
         disabled={disabled}
       >
@@ -106,7 +100,7 @@ export function WhoChip({
     <Chip
       {...rest}
       className="roles-who"
-      icon={iconName}
+      icon={icon}
       lead={lead}
       title={names.length > 2 ? joinNames(names, t) : undefined}
     >

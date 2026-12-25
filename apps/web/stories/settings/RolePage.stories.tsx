@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { ATLAS_ID, type FakeState, seedRoles } from "../../test/fake-api";
 import { ORG_ID } from "../app";
-import { dialogOpen, onPage, openMenu, press } from "../plays";
+import { dialogOpen, onPage, openMenu, openMenuInView, press } from "../plays";
 import { settingsScreen } from "./page";
 
 const meta = {
@@ -171,7 +171,7 @@ export const TurnOnAdministrator: StoryObj = role(SUPPORT, async () => {
 export const OpenChannel: StoryObj = role(
   SUPPORT,
   async () => {
-    await userEvent.click(await page().findByRole("checkbox", { name: /#board$/ }, { timeout: 5000 }));
+    await userEvent.click(await page().findByRole("checkbox", { name: /^board/ }, { timeout: 5000 }));
     await dialogOpen("Open #board to Support?");
   },
   "channels",
@@ -181,7 +181,7 @@ export const OpenChannel: StoryObj = role(
 export const WhoSeesChannel: StoryObj = role(
   SUPPORT,
   async () => {
-    await userEvent.click(await page().findByRole("checkbox", { name: /#eng$/ }, { timeout: 5000 }));
+    await userEvent.click(await page().findByRole("checkbox", { name: /^eng/ }, { timeout: 5000 }));
     await dialogOpen("Who sees #eng");
   },
   "channels",
@@ -207,6 +207,26 @@ export const AddPeople: StoryObj = role(
   "people",
 );
 
+/** A person's ⋯ in the role: taking it from them, the way out every list has. */
+export const PersonMenu: StoryObj = role(
+  SUPPORT,
+  async () => {
+    await openMenuInView("More for Carla");
+  },
+  "people",
+);
+
+/** Taking the role from someone asks once, saying what they lose. */
+export const RemovePerson: StoryObj = role(
+  SUPPORT,
+  async () => {
+    await openMenuInView("More for Carla");
+    await press("Remove", "menuitem");
+    await dialogOpen("Remove Carla from Support?");
+  },
+  "people",
+);
+
 /** Walter takes himself out of Support: it asks first, since only someone above gives it back. */
 export const RemoveYourself: StoryObj = settingsScreen(`/org/${ORG_ID}/settings/roles/${SUPPORT}?tab=people`, {
   state: (s) => {
@@ -216,7 +236,8 @@ export const RemoveYourself: StoryObj = settingsScreen(`/org/${ORG_ID}/settings/
     return s;
   },
   play: async () => {
-    await press("Remove Walter from Support");
+    await openMenuInView("More for Walter");
+    await press("Remove", "menuitem");
     await dialogOpen("Remove yourself from Support?");
   },
 });

@@ -20,7 +20,7 @@ test("nothing on agentes.chat itself", async () => {
   expect(screen().queryByRole("button", { name: "Enviar um relatório" })).toBeNull();
 });
 
-test("loading disables Send and Copy, the sent state shows the code", async () => {
+test("loading disables Send, the sent state shows the code", async () => {
   let release: (p: ProblemReportPreview) => void = () => {};
   const api = createFakeApi(
     seedState({
@@ -31,7 +31,6 @@ test("loading disables Send and Copy, the sent state shows the code", async () =
   await renderPage(<ReportProblem place="settings" />, { api, org: true });
   await click(button("Enviar um relatório"));
   expect(button("Enviar").hasAttribute("disabled")).toBe(true);
-  expect(button("Copiar relatório").hasAttribute("disabled")).toBe(true);
   await act(async () =>
     release({ report: { format: 1, source: "server", place: "settings" }, text: "{}", send: "on", missing: {} }),
   );

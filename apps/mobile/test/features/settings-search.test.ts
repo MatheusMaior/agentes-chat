@@ -42,16 +42,21 @@ describe("settings found by name (Você's magnifier, the Buscar tab)", () => {
   });
 
   test("every name, place and word it reads exists in both languages", () => {
-    const everything = settingsIndex({
-      org: org([...ALL, "manage_roles"], {
-        start: "home",
-        showActivity: true,
-        chatPrefs: {},
-        agentStyle: "simple",
-      } as never),
-      appIcon: true,
-      about: true,
-    });
+    const everything = (["team", "personal"] as const).flatMap((mode) =>
+      settingsIndex({
+        org: org([...ALL, "manage_roles"], {
+          mode,
+          start: "home",
+          showActivity: true,
+          chatPrefs: {},
+          agentStyle: "simple",
+          agentMail: { domain: "agents.example.com", suffix: null, newAgents: true, ownDomain: false },
+        } as never),
+        appIcon: true,
+        about: true,
+      }),
+    );
+    expect(everything.filter((e) => e.id === "email")).toHaveLength(2);
     for (const lng of ["pt-BR", "en"] as const) {
       const say = words(lng);
       const keys = everything.flatMap((e) => [e.label, ...e.path, ...(e.words ? [e.words] : [])]);

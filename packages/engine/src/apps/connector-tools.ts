@@ -631,7 +631,11 @@ export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool
       switch (args.what) {
         case "items": {
           const v = await listVault(services(deps).vault, p.userId, p.orgId);
-          return { items: v.items.map(({ contact: _c, ...i }) => i), connections: v.connections, url: `${base}/vault` };
+          return {
+            items: v.items.map(({ contact: _c, ...i }) => i),
+            connections: v.connections,
+            url: `${base}/settings/vault`,
+          };
         }
         case "item": {
           const { contact: _c, ...item } = await getVaultItem(

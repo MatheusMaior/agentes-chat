@@ -158,9 +158,8 @@ describe("the agent's computer without screens (a Mac): its browser's page, in t
     expect(within(dialog() as HTMLElement).queryByRole("button", { name: "Recolher" })).toBeNull();
     expect(within(dialog() as HTMLElement).queryByRole("button", { name: "Parar" })).toBeNull();
 
-    // Ada is idle: Assumir is on the picture, not in the head.
-    expect(card().querySelector(".brw-ac__stage > .cmp-over button")?.textContent).toBe("Assumir o controle");
-    expect(document.querySelector(".cmp-take")).toBeNull();
+    // Assumir is in the head, idle or at work.
+    expect(document.querySelector(".cmp-take")?.textContent).toBe("Assumir o controle");
 
     // Closed (the agent closed it, 15 unused minutes): it opens by itself, and nothing says closed or live meanwhile.
     await push({ type: "browser.ended", agentId: ADA_ID, reason: "closed" });
@@ -234,7 +233,7 @@ describe("the agent's computer without screens (a Mac): its browser's page, in t
     expect(card().classList.contains("is-control")).toBe(true);
     expect(document.querySelector(".cmp-asked")?.textContent).toBe("“Entrar no Stripe”");
     const view = within(dialog() as HTMLElement);
-    expect(view.getByRole("button", { name: "Pronto" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "Devolver" })).toBeTruthy();
     expect(view.getByRole("button", { name: "Não consegui" })).toBeTruthy();
   });
 

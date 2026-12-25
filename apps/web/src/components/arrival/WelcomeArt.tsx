@@ -333,7 +333,7 @@ function ArtRoutines({ s }: { s: Scene }) {
             <span>{t("arrival.welcome.routines.asks", { name: s.star.name })}</span>
           </span>
           <span className="wiz-card__acts">
-            <Button size="sm">{t("arrival.welcome.routines.refuse")}</Button>
+            <Button size="sm">{t("approval.refuse")}</Button>
             <Button size="sm" variant="primary" className="wiz-pulse">
               {t("arrival.welcome.routines.approve")}
             </Button>

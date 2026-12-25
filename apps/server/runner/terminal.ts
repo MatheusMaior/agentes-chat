@@ -18,6 +18,7 @@ import {
 import type { Launcher } from "./agent-users";
 import { type DesktopSystem, NOT_AS_ROOT, runnerEnv } from "./desktop-session";
 import { RunnerError } from "./errors";
+import { behindPerson } from "./exec";
 import { hasBunTerminal, runtimeName } from "./launch";
 import { agentFolderName, normalizeRequestPath, resolveInWorkspace } from "./paths";
 import { applySharedBin } from "./shared-folder";
@@ -153,6 +154,7 @@ const spawnPty: SpawnPty = (argv, o) => {
     env: o.env,
     terminal: { cols: o.cols, rows: o.rows, data: (_t, bytes) => o.data(bytes), exit: () => eof() },
   });
+  behindPerson(proc);
   const terminal = proc.terminal;
   if (!terminal) {
     proc.kill("SIGKILL");

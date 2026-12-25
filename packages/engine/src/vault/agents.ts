@@ -150,6 +150,7 @@ export async function listUsableVault(
   const person = given ?? (await vaultPersonOfRun(deps.db, run));
   const state = await loadVault(deps.db, run.orgId);
   let items = state.items.filter((item) => usable(item, connectionOf(state, item), person, run.agentId));
+  const ownNames = new Set(items.filter((item) => item.ownerUserId).map((item) => item.keyName));
   if (filter.kind) items = items.filter((item) => item.kind === filter.kind);
   const site = filter.site?.trim();
   if (site) items = items.filter((item) => forSite(item, site));
@@ -174,13 +175,14 @@ export async function listUsableVault(
     listed.filter((item) => item.kind === "contact").map((item) => item.id),
   );
   const inList = new Set(listed.map((item) => item.id));
-  return items.map((item) =>
-    agentView(
+  return items.map((item) => ({
+    ...agentView(
       item,
       inList.has(item.id) ? (contacts.get(item.id) ?? null) : null,
       placeOf(deps.sources, connectionOf(state, item)),
     ),
-  );
+    ...(item.keyName && !item.ownerUserId && ownNames.has(item.keyName) ? { behindOwn: true as const } : {}),
+  }));
 }
 
 /**

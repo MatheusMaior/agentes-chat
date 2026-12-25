@@ -230,25 +230,11 @@
 }
 .wpin__keep {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  font-size: var(--text-md);
+  align-items: center;
+  gap: var(--space-3);
 }
-.wpin__keep .ac-switch {
-  flex: none;
-  margin-top: 2px;
-}
-.wpin__keep-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.wpin__keep-text label {
+.wpin__keep label {
   font-weight: 600;
-}
-.wpin__keep-text small {
-  font-size: var(--text-sm);
-  color: var(--muted);
 }
 
 /* The widgets an agent made, in its reply (ADR 0324 §6): side by side while they fit, as a message's cards. */

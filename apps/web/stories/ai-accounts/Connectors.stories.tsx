@@ -209,7 +209,7 @@ export const ConnectByAddress: StoryObj = screen(STORE, { play: () => connectByA
 export const ConnectByAddressAdvanced: StoryObj = screen(STORE, {
   play: async () => {
     const dialog = await connectByAddress();
-    await userEvent.click(await dialog.findByRole("button", { name: "Advanced settings" }, { timeout: 5000 }));
-    await dialog.findByRole("button", { name: "Hide advanced settings" }, { timeout: 5000 });
+    await userEvent.click(await dialog.findByText("Advanced settings", {}, { timeout: 5000 }));
+    await dialog.findByRole("radiogroup", { name: "Who it's for" }, { timeout: 5000 });
   },
 });

@@ -28,6 +28,7 @@ import { ServerHere } from "./Server";
 import { SECTION_ICONS, SettingsSearch } from "./SettingsSearch";
 import { sectionFor, sectionsOf } from "./sections";
 import "./settings.css";
+import { useFailed } from "../../ui/Toast";
 
 /** The site's part of the layer's state, kept current (`layer://state`). Uses `AppLayer`'s live state when passed to avoid Frame-1 FOUC. */
 function useLayerSite(initial?: LayerState["site"]): LayerState["site"] {
@@ -90,6 +91,7 @@ export function Settings({
 }) {
   const { t } = useTranslation();
   const host = useHost();
+  const failed = useFailed();
   const snap = useSnapshot();
   const local = useLocalServer();
   const update = useUpdateCheck(false);
@@ -224,7 +226,7 @@ export function Settings({
   const awayName =
     (current && homes.find((h) => homeServer(h) === current && orgName(h))?.status?.org?.name) ||
     (current ? serverName(current) : null);
-  const siteGo = (path: string) => void host.siteGo(path).catch(() => {});
+  const siteGo = (path: string) => void host.siteGo(path).catch(failed);
   const show = (id: LayerSection, rowFocus?: string) => {
     setAsked({ section: id, focus: rowFocus });
   };
@@ -283,7 +285,7 @@ export function Settings({
         onEscapeKeyDown={(e) => {
           if (e.target instanceof Element && e.target.closest("[data-own-escape]")) e.preventDefault();
         }}
-        actions={HEAD_ACTIONS.has(open) ? <span ref={setActs} className="dk-sx__acts" /> : undefined}
+        actions={HEAD_ACTIONS.has(open) ? <span ref={setActs} className="ac-acts" /> : undefined}
       >
         <DialogSections
           label={t("desktop.settings.nav.label")}
@@ -313,7 +315,7 @@ export function Settings({
                     t("desktop.settings.away.body"),
                   )}
                 >
-                  <Button size="sm" onClick={() => current && void host.chooseServer(current).catch(() => {})}>
+                  <Button size="sm" onClick={() => current && void host.chooseServer(current).catch(failed)}>
                     {t("desktop.common.retry")}
                   </Button>
                 </SettingRow>

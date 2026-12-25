@@ -26,6 +26,7 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
+  Disclosure,
   Field,
   FormStack,
   Icon,
@@ -79,8 +80,9 @@ import "./invite.css";
 /**
  * One screen invites (ADR 0090 §5 as revised by ADR 0184), from Members, Convites, the workspace menu, ⌘K, a channel's
  * "Adicionar pessoa ou agente", a cargo's "Convidar com este cargo" and the right hand's card: E-mail or Link on top,
- * then Para (e-mail only), Cargo, Canais and Agentes, each a field with its label and ⓘ on top. A link carries the same
- * choices, plus how long it works and how many people it takes; it still only asks to join.
+ * then Para (e-mail only) and Cargo, and one fold with Canais, Agentes and the email's note, each a field with its label
+ * and ⓘ on top. A link carries the same choices, plus how long it works and how many people it takes; it still only asks
+ * to join.
  */
 
 /**
@@ -186,13 +188,15 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
   );
   const [chips, setChips] = useState<ChipAddress[]>(() => chipsFrom((request.emails ?? []).join(", "), []));
   const [draft, setDraft] = useState("");
-  // Null: no note yet, only its button.
-  const [note, setNote] = useState<string | null>(null);
+  // Channels, agents and the rest wait behind one press, unless the invitation was opened with some already chosen.
+  const [more, setMore] = useState(
+    Boolean(request.channelId || request.channelIds?.length || request.agentIds?.length),
+  );
+  const [note, setNote] = useState("");
   const noteLimit = useTextLimit(INVITE_NOTE_MAX);
-  const noteTooLong = overLimit(note ?? "", noteLimit);
+  const noteTooLong = overLimit(note, noteLimit);
   const [failure, setFailure] = useState<Failure | null>(null);
   const emails = useRef<HTMLInputElement>(null);
-  const noteField = useRef<HTMLTextAreaElement>(null);
   const send = useMutation({
     mutationFn: (input: InviteBatch) => api.orgs.inviteMany(org.id, input),
     meta: { silent: true },
@@ -249,7 +253,7 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
       results = await send.mutateAsync({
         emails: ready.map((c) => c.email),
         ...sending,
-        ...(note?.trim() ? { note: note.trim() } : {}),
+        ...(note.trim() ? { note: note.trim() } : {}),
       });
     } catch (e) {
       const said: Failure | null = noAnswer(e) ? { kind: "offline" } : inviteRefusal(e);
@@ -367,19 +371,6 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
                   )}
                 </Field>
                 <RoleField choices={choices} id="invite-role" />
-                <ChannelsField
-                  choices={choices}
-                  id="invite-channels"
-                  fromChannelId={request.channelId}
-                  refused={failure?.kind === "channel" ? failure : null}
-                />
-                <AgentsField
-                  choices={choices}
-                  id="invite-agents"
-                  live={open}
-                  refused={failure?.kind === "agent" ? failure : null}
-                  onGo={goTo}
-                />
                 {failure?.kind === "role" && (
                   <FieldLine tone="danger">
                     {choices.roleIds.length === 1
@@ -389,38 +380,51 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
                       : t("invites.refused.roleMany")}
                   </FieldLine>
                 )}
-                {note === null ? (
-                  <div className="invite-extra">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon="plus"
-                      onClick={() => {
-                        setNote("");
-                        requestAnimationFrame(() => noteField.current?.focus());
-                      }}
-                    >
-                      {t("members.dialog.note")}
-                    </Button>
-                  </div>
-                ) : (
-                  <Field label={t("members.dialog.note")} id="invite-note">
-                    <Textarea
-                      ref={noteField}
-                      autoGrow
-                      rows={2}
-                      className="invite-note"
-                      limit={noteLimit}
-                      value={note}
-                      placeholder={t(modeKey(org, "members.dialog.notePlaceholder"), { org: org.name })}
-                      onChange={(e) => setNote(e.target.value)}
+                {/* A refusal about what the fold holds opens it: its field says which. */}
+                <Disclosure
+                  summary={t("invites.more")}
+                  open={more || failure?.kind === "channel" || failure?.kind === "agent"}
+                  onOpenChange={setMore}
+                >
+                  <FormStack>
+                    <ChannelsField
+                      choices={choices}
+                      id="invite-channels"
+                      fromChannelId={request.channelId}
+                      refused={failure?.kind === "channel" ? failure : null}
                     />
-                  </Field>
-                )}
+                    <AgentsField
+                      choices={choices}
+                      id="invite-agents"
+                      live={open}
+                      refused={failure?.kind === "agent" ? failure : null}
+                      onGo={goTo}
+                    />
+                    <Field label={t("members.dialog.note")} id="invite-note">
+                      <Textarea
+                        autoGrow
+                        rows={2}
+                        className="invite-note"
+                        limit={noteLimit}
+                        value={note}
+                        placeholder={t(modeKey(org, "members.dialog.notePlaceholder"), { org: org.name })}
+                        onChange={(e) => setNote(e.target.value)}
+                      />
+                    </Field>
+                  </FormStack>
+                </Disclosure>
                 {failure?.kind === "offline" && <FieldLine tone="danger">{t("invites.offline")}</FieldLine>}
               </>
             ) : (
-              <LinkForm make={make} choices={choices} fromChannelId={request.channelId} live={open} onGo={goTo} />
+              <LinkForm
+                make={make}
+                choices={choices}
+                fromChannelId={request.channelId}
+                more={more}
+                onMore={setMore}
+                live={open}
+                onGo={goTo}
+              />
             )}
           </FormStack>
         </DialogBody>
@@ -467,12 +471,17 @@ function LinkForm({
   make,
   choices,
   fromChannelId,
+  more,
+  onMore,
   live,
   onGo,
 }: {
   make: UseMutationResult<InviteLinkMade, Error, LinkChoices>;
   choices: ReturnType<typeof useInviteChoices>;
   fromChannelId?: string;
+  /** The fold with the channels, the agents and the limits, open. */
+  more: boolean;
+  onMore: (open: boolean) => void;
   live: boolean;
   onGo: (agent: Agent) => void;
 }) {
@@ -564,14 +573,18 @@ function LinkForm({
         )}
       </Field>
       <RoleField choices={choices} id="invite-link-role" />
-      <ChannelsField choices={choices} id="invite-link-channels" fromChannelId={fromChannelId} />
-      <AgentsField choices={choices} id="invite-link-agents" live={live} onGo={onGo} />
-      <LinkLimits
-        expiresIn={expiresIn}
-        onExpiresIn={(v) => v !== "keep" && setExpiresIn(v)}
-        maxUses={maxUses}
-        onMaxUses={setMaxUses}
-      />
+      <Disclosure summary={t("invites.more")} open={more} onOpenChange={onMore}>
+        <FormStack>
+          <ChannelsField choices={choices} id="invite-link-channels" fromChannelId={fromChannelId} />
+          <AgentsField choices={choices} id="invite-link-agents" live={live} onGo={onGo} />
+          <LinkLimits
+            expiresIn={expiresIn}
+            onExpiresIn={(v) => v !== "keep" && setExpiresIn(v)}
+            maxUses={maxUses}
+            onMaxUses={setMaxUses}
+          />
+        </FormStack>
+      </Disclosure>
     </>
   );
 }

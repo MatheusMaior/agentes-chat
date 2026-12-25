@@ -103,7 +103,7 @@ export function WidgetPanel({
         onDone={() => setNaming(null)}
       />
     ) : widget?.canEdit ? (
-      // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a pointer shortcut; the menu also offers Rename by keyboard
+      // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a pointer shortcut; Edit widget names it by keyboard
       <span className="wd__title" onClick={startNaming}>
         {shown}
       </span>
@@ -131,14 +131,7 @@ export function WidgetPanel({
       className="wd"
       actions={
         widget?.canEdit && naming === null ? (
-          <WidgetPanelActions
-            key={widget.id}
-            orgId={orgId}
-            widget={widget}
-            onRename={startNaming}
-            onClose={onClose}
-            onArrange={onArrange}
-          />
+          <WidgetPanelActions key={widget.id} orgId={orgId} widget={widget} onClose={onClose} onArrange={onArrange} />
         ) : undefined
       }
     >
@@ -161,13 +154,11 @@ export function WidgetPanel({
 function WidgetPanelActions({
   orgId,
   widget,
-  onRename,
   onClose,
   onArrange,
 }: {
   orgId: string;
   widget: WidgetDetail;
-  onRename: () => void;
   onClose: () => void;
   onArrange?: (() => void) | undefined;
 }) {
@@ -198,9 +189,6 @@ function WidgetPanelActions({
           }
         >
           {t("widgets.menu.refresh")}
-        </MenuItem>
-        <MenuItem icon="edit" onSelect={onRename}>
-          {t("widgets.panel.rename")}
         </MenuItem>
         {onArrange && (
           <MenuItem
@@ -318,7 +306,7 @@ function HowItUpdates({
                 align="end"
                 aria-label={t("widgets.menu.schedule")}
                 value={widget.schedule}
-                options={WIDGET_SCHEDULES.map((s) => ({ value: s, label: t(`widgets.schedulesShort.${s}`) }))}
+                options={WIDGET_SCHEDULES.map((s) => ({ value: s, label: t(`widgets.schedules.${s}`) }))}
                 onValueChange={(schedule) =>
                   schedule !== widget.schedule && update.mutate({ widgetId: widget.id, schedule }, { onError: say })
                 }

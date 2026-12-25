@@ -67,7 +67,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ac-dialog.aa-order .plan-row__head > .aa-state {
+.ac-dialog.aa-order .plan-row__head > :is(.aa-state, .aa-room) {
   grid-column: 2;
 }
 .ac-dialog.aa-order .plan-row[data-skipped] .plan-row__title {
@@ -100,8 +100,9 @@
   .ac-dialog.aa-order .plan-row__facts {
     font-size: var(--text-sm);
   }
-  .ac-dialog.aa-order .plan-row__head > .aa-state {
+  .ac-dialog.aa-order .plan-row__head > :is(.aa-state, .aa-room) {
     grid-area: 2 / 2;
+    margin-inline-start: 0;
     justify-self: start;
     font-size: var(--text-sm);
     line-height: 20px;
@@ -112,20 +113,11 @@
   .ac-dialog.aa-order
     .plan-row--placed:not(:has(> .plan-row__place))
     > .plan-row__head
-    > :is(.plan-acct__name, .aa-state) {
+    > :is(.plan-acct__name, .aa-state, .aa-room) {
     grid-column: 1;
   }
 }
 
-/* What needs a press before the list: a signed-out account, one at its limit. */
-.ai-notes {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.ai-notes > * {
-  margin: 0;
-}
 /* IA e uso › Agentes: its search, then its list. */
 .ai-agents {
   display: flex;
@@ -216,6 +208,10 @@ label.ai-row__state {
 .ai-row__end > * {
   pointer-events: auto;
 }
+/* A row with no ⋯ (nothing there is the viewer's to change) keeps its place where others have one. */
+.ai-rows:has(.ai-row__end > .ac-btn--icon) .ai-row__end:not(:has(> .ac-btn--icon)) {
+  padding-inline-end: var(--control-h-sm);
+}
 
 /* Agentes: its check and its face, then its name and the AI on a button, under the name where both don't fit. */
 .ai-row__lead {
@@ -270,9 +266,20 @@ label.ai-row__text {
     grid-area: 2 / 3;
     min-width: 0;
   }
-  .ai-row__text + .ai-row__end,
-  .ai-row__state:empty + .ai-row__end {
-    grid-column: 1 / -1;
+  /* With no state to share that line, its button ends the words' where they fit beside it whole. */
+  .ai-rows .ai-row--ai:not(:has(> .ai-row__state:not(:empty))) {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .ai-row--ai:not(:has(> .ai-row__state:not(:empty))) > .ai-row__state {
+    display: none;
+  }
+  .ai-row--ai:not(:has(> .ai-row__state:not(:empty))) > .ai-row__text {
+    flex: 1 1 auto;
+    max-width: calc(100% - var(--control-h-sm) - var(--space-3));
+  }
+  .ai-row--ai:not(:has(> .ai-row__state:not(:empty))) > .ai-row__end {
+    margin-inline-start: auto;
   }
   .ai-row__end:empty {
     display: none;

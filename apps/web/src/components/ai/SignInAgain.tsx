@@ -1,14 +1,13 @@
 import type { MachineAccount } from "@agenteschat/client";
 import { keys, useAiAccounts, useMachines } from "@agenteschat/client";
-import { accountInLine, againLogin, groupPlans } from "@agenteschat/client/lib/ai-accounts";
+import { accountInLine, accountMark, againLogin, groupPlans } from "@agenteschat/client/lib/ai-accounts";
 import { type AiChoice, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { isPlanId, signInProviderOf } from "@agenteschat/client/lib/plans";
 import { isRightHand, sceneTeam } from "@agenteschat/client/lib/right-hand";
-import { AvatarStack } from "@agenteschat/ui";
+import { ProviderLogo } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar } from "@/components/AgentAvatar";
 import { PlanHold, usePlanHold } from "@/components/ai/plan-hold";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -17,9 +16,6 @@ import { AddAccount } from "./AddAccountFlow";
 import { BandDialog } from "./BandDialog";
 
 type Login = MachineAccount & { machineId: string; computer: string };
-
-/** Faces beside the account's name, under the sky that already draws them. */
-const FACES = 4;
 
 /**
  * "Entrar de novo" (a coding plan: its new key) on one of the person's accounts, from wherever it is said to be out: the
@@ -93,13 +89,7 @@ export function SignInAgain({
       ) : (
         <div className="arrival-main__steps">
           <div className="arrival-forline">
-            {agents.length > 0 && (
-              <AvatarStack>
-                {agents.slice(0, FACES).map((x) => (
-                  <AgentAvatar key={x.id} agentId={x.id} name={x.name} size="xs" />
-                ))}
-              </AvatarStack>
-            )}
+            <ProviderLogo id={accountMark(a)} size="xs" />
             <b>{accountInLine(t, a)}</b>
           </div>
           <AddAccount

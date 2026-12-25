@@ -99,7 +99,11 @@ function itemsHtml(b: Extract<MdRangedBlock, { type: "list" }>, from: number, to
     let end = j + 1;
     while (end < to && level(end) > depth) end++;
     const list = b.nest?.[j + 1]?.ordered ? "ol" : "ul";
-    const kids = end > j + 1 ? `<${list}>${itemsHtml(b, j + 1, end, depth + 1)}</${list}>` : "";
+    const start = b.nest?.[j + 1]?.start;
+    const kids =
+      end > j + 1
+        ? `<${list}${start !== undefined ? ` start="${start}"` : ""}>${itemsHtml(b, j + 1, end, depth + 1)}</${list}>`
+        : "";
     out += itemHtml(b.items[j] ?? "", kids);
     j = end;
   }
@@ -264,8 +268,8 @@ function inlineOf(n: Node, br: string): string {
   return inner;
 }
 
-/** A cell's text: one line, and no "|" that would split the row. */
-const cell = (el: Element | undefined) => (el ? inlineMarkdown(el).trim().replace(/\|/g, "∣") : "");
+/** A cell's text: one line, each "|" escaped so it doesn't split the row. */
+const cell = (el: Element | undefined) => (el ? inlineMarkdown(el).trim().replaceAll("|", "\\|") : "");
 
 function tableMarkdown(table: HTMLTableElement): string {
   const rows = Array.from(table.rows);

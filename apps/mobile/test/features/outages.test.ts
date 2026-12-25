@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Agent } from "@agenteschat/client";
 import { type OutageTargetLike, targetOptions, waitingComputerByAgent } from "@agenteschat/client/lib/machine-outages";
 import { teamLines, type WorkItem } from "../../src/features/agents/logic";
-import { indexAgentRows } from "../../src/features/chats/now";
+import { indexRowStates } from "../../src/features/chats/now";
 import {
   computerIcon,
   dismissedOutages,
@@ -165,14 +165,16 @@ describe("Computador desconectado (phone)", () => {
         since: "2026-10-18T20:00:00.000Z",
       } as WorkItem,
     ];
-    expect(indexAgentRows(work, [], offline)("ada", "d1")).toEqual({ kind: "computer", computer: "MacBook Air" });
-    // Waiting on your ok still wins.
-    expect(
-      indexAgentRows(work, [{ agentId: "ada", kind: "approval", title: "Merge" }], offline)("ada", "d1"),
-    ).toMatchObject({
-      kind: "waiting",
+    const row = { kind: "dm" as const, channelId: "d1", with: { type: "agent" as const, id: "ada" } };
+    const listed = new Set(["d1"]);
+    expect(indexRowStates({ work, waiting: [], offline, listed })(row)).toEqual({
+      kind: "computer",
+      computer: "MacBook Air",
     });
-    expect(indexAgentRows(work, [])("ada", "d1")).toMatchObject({ kind: "working" });
+    // Waiting on your ok still wins.
+    const ask = { agentId: "ada", kind: "approval" as const, title: "Merge", channelId: "d1", threadId: null };
+    expect(indexRowStates({ work, waiting: [ask], offline, listed })(row)).toMatchObject({ kind: "waiting" });
+    expect(indexRowStates({ work, waiting: [], listed })(row)).toMatchObject({ kind: "working" });
 
     const agent = (id: string, name: string) => ({ id, name, role: "", instructions: "" }) as unknown as Agent;
     const { working, free } = teamLines([agent("ada", "Ada"), agent("atlas", "Atlas")], work, [], [], offline);

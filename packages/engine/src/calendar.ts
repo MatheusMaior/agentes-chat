@@ -7,6 +7,7 @@ import { currentHandles, getAgent } from "./agents";
 import type { CallsEngine } from "./calls/bridge";
 import { callUnavailable, requireCallPlace } from "./calls/calls";
 import { meetingForbidden, meetingPlatforms } from "./calls/meetings";
+import { heldHere } from "./calls/seats";
 import { publicChannelIds } from "./channels";
 import { zonedParts, zonedTime } from "./cron";
 import { type EmailLocale, emailLocale, modeStamp, queueEmail } from "./email";
@@ -288,7 +289,7 @@ async function views(
         .select({ channelId: calls.channelId, userId: callParticipants.userId, agentId: callParticipants.agentId })
         .from(callParticipants)
         .innerJoin(calls, eq(calls.id, callParticipants.callId))
-        .where(and(inArray(calls.channelId, on), eq(calls.state, "live"), eq(callParticipants.state, "in")))
+        .where(and(inArray(calls.channelId, on), eq(calls.state, "live"), eq(callParticipants.state, "in"), heldHere))
         .orderBy(callParticipants.joinedAt)
     : [];
   return dates.map((d) => ({

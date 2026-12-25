@@ -94,7 +94,7 @@ export function LeaveChannelDialog() {
       size="sm"
     >
       <DialogFooter>
-        <Button variant="ghost" onClick={() => setChannel(null)} disabled={pending}>
+        <Button onClick={() => setChannel(null)} disabled={pending}>
           {t("common.cancel")}
         </Button>
         <Button

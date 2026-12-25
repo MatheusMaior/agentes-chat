@@ -120,7 +120,7 @@ export function fileFacts(name: string, size: number | undefined, locale: string
   const ext = extensionOf(name).toUpperCase();
   return [ext, size === undefined ? "" : formatBytes(locale, size)].filter(Boolean).join(" · ");
 }
-const TEXT_EXT = new Set(["txt", "log", "csv", "tsv", "json", "yml", "yaml", "toml", "xml", "ini", "env"]);
+const TEXT_EXT = new Set(["txt", "log", "csv", "tsv", "json", "yml", "yaml", "toml", "xml", "ini", "env", "mmd"]);
 
 /** Non-file artifacts: the extension their download gets (as the server names them). */
 const KIND_EXT: Record<Exclude<ArtifactKind, "file">, string> = {

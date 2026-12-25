@@ -46,7 +46,8 @@ export const FCM_CONCURRENCY = 10;
  * as a conversation with their face (modules/push-faces). Never a key FCM reserves (`from`, `notification`,
  * `message_type`, `google.*`, `gcm.*`): FCM refuses the whole message with a 400. A call that rings (`ring`) goes on
  * the app's calls channel, shown under its notification's id (`tag`, as expo-notifications reads it): the next push of
- * that ring replaces it instead of adding a line.
+ * that ring replaces it instead of adding a line, and so does its missed call, which names the ring as `line` in its
+ * data, since every relay passes the data on.
  *
  * The workspace's name (`workspace`, ADR 0071, addendum of 2026-12-23) goes in `subtitle`, which expo-notifications
  * writes in the notification's header, in every version of the app. Android leaves the header out of a conversation:
@@ -55,7 +56,8 @@ export const FCM_CONCURRENCY = 10;
 export function fcmMessage(m: PushMessage) {
   const from = m.from ? pushFromOf(m.from) : null;
   const workspace = pushWorkspaceOf(m.workspace);
-  const tag = m.ring && typeof m.data.notificationId === "string" ? m.data.notificationId : null;
+  const { line, notificationId } = m.data;
+  const tag = [line, m.ring && notificationId].find((id) => typeof id === "string");
   return {
     message: {
       token: m.to,

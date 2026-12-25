@@ -80,6 +80,34 @@ describe("CallControls", () => {
       expect((b as HTMLButtonElement).disabled).toBe(b.getAttribute("aria-label") !== words.leave);
   });
 
+  test("starting to record: the ⋯ that holds Record on a narrow bar is busy too", () => {
+    const { container } = render(
+      <CallControls
+        words={{ ...words, record: "Record" }}
+        muted={false}
+        onMute={noop}
+        recording="starting"
+        onRecord={noop}
+        onLeave={noop}
+      />,
+    );
+    const more = within(container).getByRole("button", { name: /More options/ });
+    expect(more.classList.contains("ac-btn--loading")).toBe(true);
+  });
+
+  test("toasts rise over the full bar at the screen's foot, never for a small one", () => {
+    const bar = (size: "md" | "sm") => (
+      <CallControls words={words} muted={false} onMute={noop} onLeave={noop} size={size} />
+    );
+    const marked = () => document.documentElement.hasAttribute("data-bulkbar");
+    render(bar("sm"));
+    expect(marked()).toBe(false);
+    const { unmount } = render(bar("md"));
+    expect(marked()).toBe(true);
+    unmount();
+    expect(marked()).toBe(false);
+  });
+
   test("a narrow bar's ⋯ holds everything but the microphone, the camera and leave, each saying whether it is on", async () => {
     const ran: string[] = [];
     const { container } = render(

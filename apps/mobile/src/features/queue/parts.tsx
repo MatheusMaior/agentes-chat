@@ -12,8 +12,10 @@ import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { Button, Chip, LineIcon, Text } from "@/ui";
-import { MSG_AVATAR, MSG_GAP, MSG_INSET, rowFrame } from "../chat/logic";
-import { useQuietInset, useRhythm, useRowLook } from "../chat/look";
+import { SPACE } from "@/ui/rhythm";
+import { BUBBLE_FACE_SIZE, BUBBLES_EDGE, isPage, PAGE_FACE, rowFrame } from "../chat/logic";
+import { lookRows, useQuietInset, useRhythm, useRowLook } from "../chat/look";
+import { PageHead, PageName } from "../chat/PageHead";
 import { useRowDirectory, useRowMeId } from "../chat/row-data";
 import { AgentFace } from "../shared/Face";
 import { useColors } from "../shared/hooks";
@@ -33,7 +35,8 @@ export const QueueWaitRow = memo(function QueueWaitRow({
   wait: ConversationWait;
 }) {
   const rhythm = useRhythm();
-  const { faces } = useRowLook();
+  const { faces, style } = useRowLook();
+  const page = isPage(style);
   const { t } = useTranslation();
   const dir = useRowDirectory();
   const meId = useRowMeId();
@@ -43,17 +46,25 @@ export const QueueWaitRow = memo(function QueueWaitRow({
   const w = waitingFor(queue, runId ? { runOf: { [agentId]: runId } } : undefined, agentId, channelId);
   const first = w?.people && w.purpose.kind === "person" && w.purpose.userId === meId;
   const c = useColors();
+  const who = name(agentId) ?? t("channel.unknownAgent");
   return (
-    <View style={[styles.turn, rowFrame(rhythm.block, rhythm.turn)]} accessibilityLiveRegion="polite">
-      {faces ? (
-        <View style={styles.avslot}>
-          <AgentFace agentId={agentId} size={MSG_AVATAR} mode="rest" />
-        </View>
+    <View
+      style={[page ? lookRows.pageRow : styles.turn, rowFrame(rhythm.block, rhythm.turn)]}
+      accessibilityLiveRegion="polite"
+    >
+      {page && faces ? (
+        <PageHead face={<AgentFace agentId={agentId} size={PAGE_FACE} mode="rest" />}>
+          <PageName name={who} />
+        </PageHead>
+      ) : faces ? (
+        <AgentFace agentId={agentId} size={BUBBLE_FACE_SIZE} mode="rest" />
       ) : null}
-      <View style={styles.body}>
-        <Text variant="footnote" tone="ink2" style={styles.name} numberOfLines={1}>
-          {name(agentId) ?? t("channel.unknownAgent")}
-        </Text>
+      <View style={page ? styles.pageBody : styles.body}>
+        {page ? null : (
+          <Text variant="footnote" tone="ink2" style={styles.name} numberOfLines={1}>
+            {who}
+          </Text>
+        )}
         <View style={styles.say}>
           <LineIcon name="wait" size={13} color={c.muted} variant="footnote" />
           <Text variant="footnote" tone="muted" style={styles.grow}>
@@ -116,14 +127,9 @@ export function FanStrip({ message: m, receipt }: { message: Message; receipt: M
 
 const styles = StyleSheet.create({
   // The turn a live row takes (MessageRow, LiveRows): its reply takes the same place.
-  turn: {
-    flexDirection: "row",
-    gap: MSG_GAP,
-    paddingLeft: MSG_INSET,
-    paddingRight: 16,
-  },
-  avslot: { width: MSG_AVATAR, alignItems: "center", paddingTop: 2 },
+  turn: { flexDirection: "row", gap: SPACE[2], paddingHorizontal: BUBBLES_EDGE },
   body: { flex: 1, minWidth: 0, gap: 4 },
+  pageBody: { gap: SPACE[1] },
   name: { fontWeight: "600" },
   say: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   grow: { flex: 1, minWidth: 0 },

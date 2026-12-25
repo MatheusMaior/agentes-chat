@@ -24,6 +24,13 @@ export const reachOf = (step: number, windowHeight: number) =>
       ? Math.max(OPEN_DRAW_DISTANCE, Math.round(windowHeight / 2))
       : Math.round(windowHeight);
 
+/**
+ * Whether the list has a scroll bar yet. Android shows it by itself each time code moves a list, so the one that takes
+ * the conversation to where it opens drew it beside a skeleton: none until the reach first grows, once the push has
+ * ended or at the first drag.
+ */
+export const showsBar = (os: string, step: number) => os !== "android" || step > 0;
+
 /** Only the unchanged tail of the opening page needs silent corrections. A drag settles
  * the reach at once, and a send or the jump button starts its own glide immediately. */
 export function placingEnd(step: number, first: string | undefined, last: string | undefined, glide: number) {

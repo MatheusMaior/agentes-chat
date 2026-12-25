@@ -1,6 +1,6 @@
 import type { DesktopRelease } from "@agenteschat/client";
 import { platformOf } from "@agenteschat/client/lib/machines";
-import { Button, Icon } from "@agenteschat/ui";
+import { Button, Disclosure, Icon } from "@agenteschat/ui";
 import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type DesktopDownload, DownloadButtons, useBuildName, useDesktopDownloads } from "@/components/devices/parts";
@@ -184,7 +184,7 @@ const ZOOM: Record<SceneId, number> = {
 };
 
 /**
- * The steps as frames under a download: why the system asks (beta), one drawing at a time with its line, moving on
+ * The steps as frames under a download, one line until it is opened: why the system asks (beta), one drawing at a time with its line, moving on
  * by themselves (a bar fills; hovering pauses it; the bars and arrows move it by hand), and the full page.
  */
 export function InstallFrames({ build, release }: { build: InstallBuild; release: DesktopRelease }) {
@@ -199,72 +199,74 @@ export function InstallFrames({ build, release }: { build: InstallBuild; release
   if (!step) return null;
   const name = buildName({ target: buildTarget(build).target, arm: arm && system !== "mac" });
   return (
-    <section className="ifr" aria-label={t("install.frames", { system: name })}>
-      <p className="ifr__lead ac-iconline">
-        <Icon name="info" size={16} />
-        <span>
-          <Trans i18nKey={why} components={{ b: <strong /> }} />
-        </span>
-      </p>
-      <div className="ifr__pic">
-        {steps.map((s, i) => (
-          <div key={s.scene} className="ifr__frame" data-on={i === at || undefined}>
-            <FitScene id={s.scene} version={release.version} file={file} zoom={ZOOM[s.scene]} />
-          </div>
-        ))}
+    <Disclosure summary={t("install.frames", { system: name })}>
+      <div className="ifr">
+        <p className="ifr__lead ac-iconline">
+          <Icon name="info" size={16} />
+          <span>
+            <Trans i18nKey={why} components={{ b: <strong /> }} />
+          </span>
+        </p>
+        <div className="ifr__pic">
+          {steps.map((s, i) => (
+            <div key={s.scene} className="ifr__frame" data-on={i === at || undefined}>
+              <FitScene id={s.scene} version={release.version} file={file} zoom={ZOOM[s.scene]} />
+            </div>
+          ))}
+        </div>
+        <div className="ifr__bars" style={{ "--n": steps.length } as CSSProperties}>
+          {steps.map((s, i) => (
+            <button
+              key={s.scene}
+              type="button"
+              className="ifr__bar"
+              aria-label={t("install.step", { n: i + 1 })}
+              aria-current={i === at ? "step" : undefined}
+              data-done={i < at || undefined}
+              data-on={i === at || undefined}
+              onClick={() => go(i)}
+            >
+              {/* A new key restarts the fill when the same step is shown again. */}
+              <i key={i === at ? `on-${at}` : "off"} onAnimationEnd={() => go(at + 1)} />
+            </button>
+          ))}
+        </div>
+        <div className="ifr__cap" aria-live="polite">
+          <span className="ifr__n">{at + 1}</span>
+          <span className="ifr__text">
+            {step.text}
+            {(step.short ?? step.sub) && <small>{step.short ?? step.sub}</small>}
+          </span>
+          <span className="ifr__nav">
+            <Button
+              size="sm"
+              variant="ghost"
+              iconOnly
+              icon="chevronLeft"
+              aria-label={t("install.previous")}
+              onClick={() => go(at - 1)}
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              iconOnly
+              icon="chevronRight"
+              aria-label={t("install.next")}
+              onClick={() => go(at + 1)}
+            />
+          </span>
+        </div>
+        <a
+          className="ifr__more ac-link"
+          href={`/download?system=${system}${arm && system !== "mac" ? "&arch=arm64" : ""}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {t("install.fullGuide")}
+          <Icon name="arrowRight" size={14} />
+        </a>
       </div>
-      <div className="ifr__bars" style={{ "--n": steps.length } as CSSProperties}>
-        {steps.map((s, i) => (
-          <button
-            key={s.scene}
-            type="button"
-            className="ifr__bar"
-            aria-label={t("install.step", { n: i + 1 })}
-            aria-current={i === at ? "step" : undefined}
-            data-done={i < at || undefined}
-            data-on={i === at || undefined}
-            onClick={() => go(i)}
-          >
-            {/* A new key restarts the fill when the same step is shown again. */}
-            <i key={i === at ? `on-${at}` : "off"} onAnimationEnd={() => go(at + 1)} />
-          </button>
-        ))}
-      </div>
-      <div className="ifr__cap" aria-live="polite">
-        <span className="ifr__n">{at + 1}</span>
-        <span className="ifr__text">
-          {step.text}
-          {(step.short ?? step.sub) && <small>{step.short ?? step.sub}</small>}
-        </span>
-        <span className="ifr__nav">
-          <Button
-            size="sm"
-            variant="ghost"
-            iconOnly
-            icon="chevronLeft"
-            aria-label={t("install.previous")}
-            onClick={() => go(at - 1)}
-          />
-          <Button
-            size="sm"
-            variant="ghost"
-            iconOnly
-            icon="chevronRight"
-            aria-label={t("install.next")}
-            onClick={() => go(at + 1)}
-          />
-        </span>
-      </div>
-      <a
-        className="ifr__more ac-link"
-        href={`/download?system=${system}${arm && system !== "mac" ? "&arch=arm64" : ""}`}
-        target="_blank"
-        rel="noreferrer"
-      >
-        {t("install.fullGuide")}
-        <Icon name="arrowRight" size={14} />
-      </a>
-    </section>
+    </Disclosure>
   );
 }
 
@@ -305,19 +307,17 @@ export function InstallSteps({ build, release }: { build: InstallBuild; release:
           <li key={s.scene} className="ist__step">
             <div className="ist__text">
               <span className="ist__n">{i + 1}</span>
-              <div>
-                <p className="ist__line">{s.long ?? s.text}</p>
-                {s.sub && <p className="ist__sub">{s.sub}</p>}
-                {s.cmd && <CommandBlock command={s.cmd} copied={t("install.copied")} />}
-                {s.settings && onMac && (
-                  <Button asChild size="sm">
-                    <a href={MAC_SECURITY}>
-                      <Icon name="settings" />
-                      {t("install.mac.openSettings")}
-                    </a>
-                  </Button>
-                )}
-              </div>
+              <p className="ist__line">{s.long ?? s.text}</p>
+              {s.sub && <p className="ist__sub">{s.sub}</p>}
+              {s.cmd && <CommandBlock command={s.cmd} copied={t("install.copied")} />}
+              {s.settings && onMac && (
+                <Button asChild size="sm">
+                  <a href={MAC_SECURITY}>
+                    <Icon name="settings" />
+                    {t("install.mac.openSettings")}
+                  </a>
+                </Button>
+              )}
             </div>
             <div className="ist__shot">
               <FitScene id={s.scene} version={version} file={file} />

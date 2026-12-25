@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Platform, Pressable, StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 import Animated, {
   interpolate,
   interpolateColor,
@@ -10,6 +10,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { haptics } from "./haptics";
 import { Icon } from "./Icon";
+import { Pressable } from "./Pressable";
 import { rippleOf } from "./ripple";
 import { Text } from "./Text";
 import { motion, useTheme } from "./theme";

@@ -293,6 +293,10 @@ export const managesAgent = (agent: { canManage?: boolean } | null | undefined) 
 /** Whether I edit how the agent works (the server's `canEdit`): its instructions, role, skills and routines. */
 export const editsAgent = (agent: { canEdit?: boolean } | null | undefined) => agent?.canEdit === true;
 
+/** Whether I read the agent's email and set who may write to it: it has an address, and I edit it. */
+export const readsAgentEmail = (agent: { email?: unknown; canEdit?: boolean } | null | undefined) =>
+  Boolean(agent?.email) && editsAgent(agent);
+
 /** Whether I set up and change the agent's routines (the server's `canManageRoutines`). */
 export const managesRoutinesOf = (agent: { canManageRoutines?: boolean } | null | undefined) =>
   agent?.canManageRoutines === true;

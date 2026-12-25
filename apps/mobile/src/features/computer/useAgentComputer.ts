@@ -1,8 +1,10 @@
 import {
-  ApiError,
+  desktopOffCall,
   isOpenHandoff,
   keys,
   type LiveRun,
+  opensComputer,
+  refusesComputer,
   useAgentAccess,
   useAgentBrowserSettings,
   useApi,
@@ -38,8 +40,8 @@ export function useAgentComputer(agentId: string, poll: number | false = false, 
   const edition = computerEdition(setupQ.data);
   const setup = setupView(setupQ.data, setupQ.dataUpdatedAt);
   const desktopQ = useDesktopStatus(orgId, agentId, { poll, wake });
-  const forbidden = desktopQ.error instanceof ApiError && desktopQ.error.status === 403;
-  const watches = desktopQ.isSuccess;
+  const forbidden = refusesComputer(desktopQ);
+  const watches = opensComputer(desktopQ);
   const machines = useMachines(orgId);
   const machine = machines.data?.find((m) => m.agents.some((a) => a.id === agentId)) ?? null;
   const browserQ = useAgentBrowserSettings(orgId, agentId, watches);
@@ -53,7 +55,7 @@ export function useAgentComputer(agentId: string, poll: number | false = false, 
   });
   // A run going now, as the web says it: an active mission between its runs isn't at work on the computer.
   const working = (useWorkingRuns(orgId).data ?? []).some((r) => r.agentId === agentId && r.status === "running");
-  const desktop = desktopQ.data ?? null;
+  const desktop = desktopOffCall(desktopQ.data);
   const browserOpen = handoffQ.data && isOpenHandoff(handoffQ.data) ? handoffQ.data : null;
   // The screen's own request or take over, or the browser's when its window is on the screen.
   const screenOpen = desktop?.handoff && isOpenHandoff(desktop.handoff) ? desktop.handoff : null;

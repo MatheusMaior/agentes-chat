@@ -343,6 +343,7 @@ export function accountRoutes(deps: AppDeps) {
           agentStyle: m.agentStyle ?? null,
           chatPrefs: m.chatPrefs ?? {},
           mode: m.mode ?? "team",
+          ...(m.agentMail ? { agentMail: m.agentMail } : {}),
           ...(m.standing
             ? { standing: { state: m.standing.state, reason: toldReason(m.standing), ...cloudNotice() } }
             : {}),

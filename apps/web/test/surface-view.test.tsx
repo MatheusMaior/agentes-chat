@@ -194,7 +194,7 @@ test("a reload goes on with the tab's session, and the same address in another t
 test("a busy server leaves the token in the address, so a reload still opens the link", async () => {
   const busy = await open(viewState("board", { openFails: new ApiError(503, "unavailable", "") }));
   expect(calls(busy.state, "views.open")).toHaveLength(1);
-  expect(screen().queryByRole("heading", { name: "This link ran out" })).toBeNull();
+  expect(screen().queryByRole("heading", { name: "This link ran out." })).toBeNull();
   expect(window.location.hash).toBe(`#t=${VIEW_TOKEN}`);
   cleanup();
   const { state } = await open(viewState("board"));
@@ -246,15 +246,15 @@ test("a task's own page shows that task, with no way to a board", async () => {
 
 test("no link, a link that ran out and one already used for what it is for each end on a page that says what next", async () => {
   await open(undefined, { token: null });
-  expect(screen().getByRole("heading", { name: "Este link expirou" })).toBeTruthy();
+  expect(screen().getByRole("heading", { name: "Este link expirou." })).toBeTruthy();
   cleanup();
   await open(undefined);
-  expect(screen().getByRole("heading", { name: "Este link expirou" })).toBeTruthy();
+  expect(screen().getByRole("heading", { name: "Este link expirou." })).toBeTruthy();
   // The way on is in the chat: the page says where a new link comes from.
   expect(document.querySelector(".auth__lead")?.textContent).toBe("Peça um link novo na conversa.");
   cleanup();
   await open(viewState("connect_ai", { done: true }), { path: "/v/connect-ai" });
-  expect(screen().getByRole("heading", { name: "Isso já foi feito por aqui" })).toBeTruthy();
+  expect(screen().getByRole("heading", { name: "Isso já foi feito por aqui." })).toBeTruthy();
   expect(document.querySelector(".auth__lead")?.textContent).toBe("Você já pode voltar para a conversa.");
 });
 
@@ -279,7 +279,7 @@ test("a link tapped again whose tab's session fails to load says so, and tries a
   cleanup();
   const tapped = await open({ ...view, meFails: new TypeError("Failed to fetch") });
   expect(calls(tapped.state, "views.open")).toEqual([]);
-  expect(screen().getByRole("heading", { name: "Esta página não carregou" })).toBeTruthy();
+  expect(screen().getByRole("heading", { name: "Esta página não carregou." })).toBeTruthy();
   expect(screen().getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
 });
 
@@ -319,7 +319,7 @@ test("an old session of this browser ending never leads the page to the sign-in"
   const gone = await open(undefined);
   await oldSessionEnds(gone.app);
   expect(gone.app.router.state.location.pathname).toBe("/v");
-  expect(screen().getByRole("heading", { name: "Este link expirou" })).toBeTruthy();
+  expect(screen().getByRole("heading", { name: "Este link expirou." })).toBeTruthy();
   expect(text()).not.toContain("Sua sessão terminou");
 });
 
@@ -343,7 +343,7 @@ test("a page whose link another page of it already used says so, not that it clo
     await app.services.queryClient.refetchQueries({ queryKey: ["surface-view", "data"] });
   });
   await settle(8);
-  expect(screen().getByRole("heading", { name: "Isso já foi feito por aqui" })).toBeTruthy();
+  expect(screen().getByRole("heading", { name: "Isso já foi feito por aqui." })).toBeTruthy();
 });
 
 test("a page whose person lost what it shows says it closed", async () => {
@@ -355,7 +355,7 @@ test("a page whose person lost what it shows says it closed", async () => {
     await app.services.queryClient.refetchQueries({ queryKey: ["surface-view", "data"] });
   });
   await settle(6);
-  expect(screen().getByRole("heading", { name: "Esta página fechou" })).toBeTruthy();
+  expect(screen().getByRole("heading", { name: "Esta página fechou." })).toBeTruthy();
   expect(document.querySelector(".sv-col")).toBeNull();
 });
 
@@ -477,7 +477,7 @@ test("back from paying, the page waits for the plan to start, then leads back to
   expect(app.router.state.location.pathname).toBe("/v/plan");
   expect(app.router.state.location.search).toMatchObject({ paid: true });
   expect(app.router.state.location.hash).toBe(`t=${VIEW_TOKEN}`);
-  expect(screen().getByRole("heading", { level: 1, name: "Payment received" })).toBeTruthy();
+  expect(screen().getByRole("heading", { level: 1, name: "Payment received." })).toBeTruthy();
   expect(text()).toContain("Starting Acme");
   // While it starts, the chat stays a way on.
   expect(screen().getByRole("button", { name: "Back to Example Chat" })).toBeTruthy();
@@ -531,7 +531,7 @@ test("a secret's page for the Vault: one password field, saved once, cleared, th
   await typeIn(field, "sk-test-FAKE-0000");
   await click(screen().getByRole("button", { name: "Save" }));
   expect(calls(state, "views.saveSecret")).toEqual([[{ value: "<typed>", scope: "personal" }]]);
-  expect(screen().getByRole("heading", { level: 1, name: "Saved in the Vault" })).toBeTruthy();
+  expect(screen().getByRole("heading", { level: 1, name: "Saved in the Vault." })).toBeTruthy();
   expect(document.querySelector("input")).toBeNull();
   expect(text()).not.toContain("sk-test-FAKE-0000");
   await click(screen().getByRole("button", { name: "Back to Example Chat" }));
@@ -561,7 +561,7 @@ test("a secret's page for an agent's request: sealed to its computer, kept in th
   ).toBe("true");
   await typeIn(field, "acme-Password-77");
   await click(screen().getByRole("button", { name: "Send" }));
-  await afterSealing(() => expect(screen().getByRole("heading", { level: 1, name: "Sent to Ada" })).toBeTruthy());
+  await afterSealing(() => expect(screen().getByRole("heading", { level: 1, name: "Sent to Ada." })).toBeTruthy());
   expect(calls(state, "views.answerSecret")).toEqual([[{ keep: true }]]);
   // The agent has it, but the Vault didn't keep it: the page says so.
   expect(text()).toContain("It wasn't saved in the Vault.");
@@ -632,32 +632,24 @@ async function withTab(run: () => Promise<void>) {
 const connectAiPage = (over: Partial<typeof CONNECT_AI> = {}) =>
   open(viewState("connect_ai", { connectAi: { ...CONNECT_AI, ...BACK, ...over } }), { path: "/v/connect-ai" });
 
+/** A row of the choices, by its name's start (a coding plan's carries its tier). */
+const pickAi = async (name: string) => {
+  const row = [...document.querySelectorAll(".arrival-opts button")].find((b) => b.textContent?.startsWith(name));
+  await click(row as Element);
+};
+
 test("a connect_ai page is the app's own Connect an AI: every plan the app offers, and every key with another endpoint", async () => {
   await connectAiPage();
   expect(screen().getByRole("heading", { level: 1, name: "Connect an AI" })).toBeTruthy();
   expect(text()).not.toContain("will think with it");
-  expect(screen().getByRole("radio", { name: "With a plan" })).toBeTruthy();
-  const plans = (await openAiSelect(document.body, "Plan" as "Plano")).map((o) => o.textContent);
-  for (const plan of ["Claude", "ChatGPT", "Gemini", "Grok", "Cursor", "Devin", "GLM Coding"]) {
-    expect(plans.some((p) => p?.startsWith(plan))).toBe(true);
+  // The same rows, in the same order, as onboarding's and the app's dialog.
+  const rows = () => [...document.querySelectorAll(".arrival-opts .ac-optrow__title")].map((o) => o.textContent);
+  expect(rows()).toEqual(["Claude", "ChatGPT", "Another plan", "API key", "Start free with OpenCode"]);
+  await click(screen().getByRole("button", { name: "Another plan" }));
+  for (const plan of ["Gemini", "Grok", "Cursor", "Devin", "GLM Coding"]) {
+    expect(rows().some((r) => r?.startsWith(plan))).toBe(true);
   }
-  // By what people call it: its maker, what it is sold as.
-  const search = screen().getByRole("combobox", { name: "Search providers" });
-  for (const [typed, plan] of [
-    ["openai", "ChatGPT"],
-    ["supergrok", "Grok"],
-    ["glm", "GLM Coding"],
-  ] as const) {
-    await act(async () => fireEvent.change(search, { target: { value: typed } }));
-    await settle(2);
-    expect(
-      screen()
-        .getAllByRole("option")
-        .map((o) => o.textContent),
-    ).toEqual([plan]);
-  }
-  await closeAiSelect();
-  await click(screen().getByRole("radio", { name: "With an API key" }));
+  await pickAi("API key");
   const makers = (await openAiSelect(document.body, "Provider" as "Provedor")).map((o) => o.textContent ?? "");
   expect(makers).toContain("OpenAI");
   expect(makers).toContain("OpenRouter");
@@ -667,7 +659,7 @@ test("a connect_ai page is the app's own Connect an AI: every plan the app offer
 
 test("a connect_ai page saves another provider's endpoint through the app's own form, on the page's session", async () => {
   const { state } = await connectAiPage({ agents: ["Ada"] });
-  await click(screen().getByRole("radio", { name: "With an API key" }));
+  await pickAi("API key");
   const makers = await openAiSelect(document.body, "Provider" as "Provedor");
   await click(makers.find((m) => m.textContent?.startsWith("Other provider")) as Element);
   await typeIn(screen().getByLabelText("Name"), "Gateway Norte");
@@ -688,7 +680,7 @@ test("a connect_ai page saves another provider's endpoint through the app's own 
 
 test("a connect_ai page's endpoint none of whose models passed a test stays open: its form again, filled in, to fix", async () => {
   const { state } = await connectAiPage({ agents: ["Ada"] });
-  await click(screen().getByRole("radio", { name: "With an API key" }));
+  await pickAi("API key");
   const makers = await openAiSelect(document.body, "Provider" as "Provedor");
   await click(makers.find((m) => m.textContent?.startsWith("Other provider")) as Element);
   await typeIn(screen().getByLabelText("Name"), "Gateway Sul");
@@ -833,7 +825,7 @@ test("a connect_ai page whose sign-in ends with the page, as another phone conne
   });
   await settle(8);
   expect(calls(state, "views.signInStatus").at(-1)).toEqual(["login-view"]);
-  expect(screen().getByRole("heading", { name: "This was already done here" })).toBeTruthy();
+  expect(screen().getByRole("heading", { name: "This was already done here." })).toBeTruthy();
 });
 
 test("a connect_ai page on a computer where someone else adds the accounts offers no sign-in there", async () => {
@@ -848,7 +840,7 @@ test("a page that can't reopen for lack of network says it didn't load and tries
     await app.services.queryClient.refetchQueries({ queryKey: ["surface-view", "data"] });
   });
   await settle(8);
-  expect(screen().getByRole("heading", { name: "This page didn't load" })).toBeTruthy();
+  expect(screen().getByRole("heading", { name: "This page didn't load." })).toBeTruthy();
   if (state.view) Object.assign(state.view, { ended: false, openFails: undefined });
   await click(screen().getByRole("button", { name: "Try again" }));
   await settle(8);
@@ -857,13 +849,14 @@ test("a page that can't reopen for lack of network says it didn't load and tries
 
 test("a connect_ai page signs in to Cursor, and with a coding plan's key, as the app does", async () => {
   const { state } = await connectAiPage({ canKey: false });
-  const rows = await openAiSelect(document.body, "Plan" as "Plano");
-  await click(rows.find((o) => o.textContent === "Cursor") as Element);
+  await pickAi("Another plan");
+  await pickAi("Cursor");
   await withTab(() => click(screen().getByRole("button", { name: "Sign in with Cursor" })));
   expect(calls(state, "views.beginSignIn")).toEqual([[{ kind: "cursor" }]]);
   // Another plan picked: the sign-in begun is stopped on the computer.
-  const again = await openAiSelect(document.body, "Plan" as "Plano");
-  await click(again.find((o) => o.textContent?.startsWith("GLM")) as Element);
+  await click(screen().getByRole("button", { name: "Back" }));
+  await pickAi("Another plan");
+  await pickAi("GLM");
   expect(calls(state, "views.cancelSignIn")).toEqual([["login-view"]]);
   // Its key goes sealed to the workspace's computer: the sign-in begins as the app's does, for that plan.
   await typeIn(document.querySelector("input[type=password]") as HTMLInputElement, "zai-test-FAKE-0123456789abcdef");

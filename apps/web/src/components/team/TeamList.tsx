@@ -9,6 +9,7 @@ import {
   Button,
   Card,
   Checkbox,
+  cx,
   EmptyState,
   FilterToggle,
   Icon,
@@ -17,9 +18,8 @@ import {
   MoreMenu,
   RoleMark,
   SearchField,
+  Segmented,
   Select,
-  TabPanel,
-  Tabs,
   Toolbar,
 } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
@@ -44,27 +44,27 @@ export function TeamList({ team, groups }: { team: Team; groups: AgentGroup[] })
   const look = useTeamLookups(groups);
   const agents = team.agents.filter((a) => !look.isLodi(a));
   const [tab, setTab] = useState<"agents" | "people">("agents");
-  return (
-    <Tabs
+  // In the list's own toolbar, so the list starts one row sooner.
+  const who = (
+    <Segmented
+      size="sm"
+      label={t("team.view.list")}
       value={tab}
       onValueChange={setTab}
-      label={t("team.view.list")}
-      items={[
+      options={[
         { value: "agents", label: t("team.list.agents"), count: agents.length },
         { value: "people", label: t("team.list.people"), count: look.dir.members.length },
       ]}
-    >
-      <TabPanel value="agents">
-        <AgentsTable agents={agents} groups={groups} />
-      </TabPanel>
-      <TabPanel value="people">
-        <PeopleTable agents={agents} groups={groups} />
-      </TabPanel>
-    </Tabs>
+    />
+  );
+  return tab === "agents" ? (
+    <AgentsTable agents={agents} groups={groups} who={who} />
+  ) : (
+    <PeopleTable agents={agents} groups={groups} who={who} />
   );
 }
 
-function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGroup[] }) {
+function AgentsTable({ agents, groups, who }: { agents: TeamAgent[]; groups: AgentGroup[]; who: ReactNode }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const look = useTeamLookups(groups);
@@ -162,11 +162,17 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
           </td>
         )}
         <td className="team-table__who">
-          <Link to="/org/$orgId/agents/$agentId" params={{ orgId: org.id, agentId: a.id }} className="team-who">
-            <AgentAvatar agentId={a.id} name={a.name} size="sm" running={a.busy} />
-            <span className="team-who__text">
+          <Link
+            to="/org/$orgId/agents/$agentId"
+            params={{ orgId: org.id, agentId: a.id }}
+            className="team-table__link ac-mediarow ac-mediarow--row"
+          >
+            <span className="ac-mediarow__face">
+              <AgentAvatar agentId={a.id} name={a.name} size="sm" running={a.busy} />
+            </span>
+            <span className="ac-mediarow__head">
               <b>{a.name}</b>
-              <span className="muted">
+              <span className={cx("ac-mediarow__meta", seesFactsOnly(a) && "team-table__private")}>
                 @{a.handle}
                 {seesFactsOnly(a) && (
                   <>
@@ -185,7 +191,7 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
         {showSector && (
           <td>
             {sector ? (
-              <span className="team-sector">
+              <span className="ac-iconline">
                 <SectorMark group={sector} size={14} />
                 {sector.name}
               </span>
@@ -358,8 +364,7 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
   );
   return (
     <>
-      {/* Group by ends the filters' row, so on a phone it scrolls with them instead of sitting alone on a row; with
-          no filter it is the toolbar's action, which takes that row whole. */}
+      {/* Group by ends the filters' row, so on a phone it scrolls with them instead of sitting alone on a row. */}
       <Toolbar
         label={t("team.list.filterLabel")}
         search={
@@ -372,23 +377,19 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
             aria-label={t("team.list.search")}
           />
         }
-        actions={shownFilters.length === 0 ? grouping : undefined}
       >
-        {shownFilters.length > 0 && (
-          <>
-            {shownFilters.map((f) => (
-              <FilterToggle
-                key={f}
-                pressed={filter === f}
-                onPressedChange={(on) => setFilter(on ? f : "all")}
-                count={counts[f]}
-              >
-                {t(`team.list.filter.${f}`)}
-              </FilterToggle>
-            ))}
-            {grouping}
-          </>
-        )}
+        {who}
+        {shownFilters.map((f) => (
+          <FilterToggle
+            key={f}
+            pressed={filter === f}
+            onPressedChange={(on) => setFilter(on ? f : "all")}
+            count={counts[f]}
+          >
+            {t(`team.list.filter.${f}`)}
+          </FilterToggle>
+        ))}
+        {grouping}
       </Toolbar>
       <Card className="pu-table-card team-table-card">
         <table className="pu-table team-table team-table--agents">
@@ -472,94 +473,99 @@ function OwnerRoleWho({ role, children }: { role: OrgRole | undefined; children:
   );
 }
 
-function PeopleTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGroup[] }) {
+function PeopleTable({ agents, groups, who }: { agents: TeamAgent[]; groups: AgentGroup[]; who: ReactNode }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const look = useTeamLookups(groups);
   const roles = useRoles(org.id).data?.roles ?? [];
   const people = [...look.dir.members].sort((a, b) => a.name.localeCompare(b.name));
   return (
-    <Card className="pu-table-card team-table-card">
-      <table className="pu-table team-table">
-        <thead>
-          <tr>
-            <th>{t("team.list.col.person")}</th>
-            <th>{t("team.list.col.roles")}</th>
-            <th>{t("team.list.col.caresFor")}</th>
-            <th>{t("team.view.sectors")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {people.map((m) => {
-            // The agents they answer for, themselves or through a role they hold (ADR 0085, addendum of 2026-11-21).
-            const mine = agents.filter((a) => ownsAgentAs(a, m.userId, m.roleIds ?? []));
-            const held = roles.filter((r) => m.roleIds?.includes(r.id));
-            const leads = groups.filter((g) => g.leadUserId === m.userId || g.backupUserId === m.userId);
-            return (
-              <tr key={m.userId} className="team-table__row">
-                <td>
-                  <span className="team-who">
-                    <PersonAvatar id={m.userId} name={m.name} size="sm" presence />
-                    <span className="team-who__text">
-                      <b>{m.name}</b>
-                      <span className="muted">{t(`roles.${m.role}`)}</span>
+    <>
+      <Toolbar>{who}</Toolbar>
+      <Card className="pu-table-card team-table-card">
+        <table className="pu-table team-table team-table--agents">
+          <thead>
+            <tr>
+              <th className="team-table__who">{t("team.list.col.person")}</th>
+              <th>{t("team.list.col.roles")}</th>
+              <th>{t("team.list.col.caresFor")}</th>
+              <th>{t("team.view.sectors")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {people.map((m) => {
+              // The agents they answer for, themselves or through a role they hold (ADR 0085, addendum of 2026-11-21).
+              const mine = agents.filter((a) => ownsAgentAs(a, m.userId, m.roleIds ?? []));
+              const held = roles.filter((r) => m.roleIds?.includes(r.id));
+              const leads = groups.filter((g) => g.leadUserId === m.userId || g.backupUserId === m.userId);
+              return (
+                <tr key={m.userId} className="team-table__row">
+                  <td className="team-table__who">
+                    <span className="ac-mediarow ac-mediarow--row">
+                      <span className="ac-mediarow__face">
+                        <PersonAvatar id={m.userId} name={m.name} size="sm" presence />
+                      </span>
+                      <span className="ac-mediarow__head">
+                        <b>{m.name}</b>
+                        <span className="ac-mediarow__meta">{t(`roles.${m.role}`)}</span>
+                      </span>
                     </span>
-                  </span>
-                </td>
-                <td>
-                  {held.length === 0 ? (
-                    <span className="muted">—</span>
-                  ) : (
-                    <span className="team-chips">
-                      {held.map((r) => (
-                        <span key={r.id} className="team-sector">
-                          <RoleMark color={r.color} icon={r.icon} size={14} />
-                          {r.name}
-                        </span>
-                      ))}
-                    </span>
-                  )}
-                </td>
-                <td>
-                  {mine.length === 0 ? (
-                    <span className="muted">—</span>
-                  ) : (
-                    <span className="team-chips">
-                      {mine.map((a) => (
-                        <Link
-                          key={a.id}
-                          to="/org/$orgId/agents/$agentId"
-                          params={{ orgId: org.id, agentId: a.id }}
-                          className="team-who"
-                        >
-                          <AgentAvatar agentId={a.id} name={a.name} size="xs" />
-                          {a.name}
-                        </Link>
-                      ))}
-                    </span>
-                  )}
-                </td>
-                <td>
-                  {leads.length === 0 ? (
-                    <span className="muted">—</span>
-                  ) : (
-                    <span className="team-chips">
-                      {leads.map((g) => (
-                        <span key={g.id} className="team-sector">
-                          <SectorMark group={g} size={14} />
-                          {t(g.leadUserId === m.userId ? "team.sectors.leads" : "team.sectors.covers", {
-                            name: g.name,
-                          })}
-                        </span>
-                      ))}
-                    </span>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </Card>
+                  </td>
+                  <td data-empty={held.length === 0 || undefined}>
+                    {held.length === 0 ? (
+                      <span className="muted">—</span>
+                    ) : (
+                      <span className="team-chips">
+                        {held.map((r) => (
+                          <span key={r.id} className="ac-iconline">
+                            <RoleMark color={r.color} icon={r.icon} size={14} />
+                            {r.name}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </td>
+                  <td data-empty={mine.length === 0 || undefined}>
+                    {mine.length === 0 ? (
+                      <span className="muted">—</span>
+                    ) : (
+                      <span className="team-chips">
+                        {mine.map((a) => (
+                          <Link
+                            key={a.id}
+                            to="/org/$orgId/agents/$agentId"
+                            params={{ orgId: org.id, agentId: a.id }}
+                            className="team-who"
+                          >
+                            <AgentAvatar agentId={a.id} name={a.name} size="xs" />
+                            {a.name}
+                          </Link>
+                        ))}
+                      </span>
+                    )}
+                  </td>
+                  <td data-empty={leads.length === 0 || undefined}>
+                    {leads.length === 0 ? (
+                      <span className="muted">—</span>
+                    ) : (
+                      <span className="team-chips">
+                        {leads.map((g) => (
+                          <span key={g.id} className="ac-iconline">
+                            <SectorMark group={g} size={14} />
+                            {t(g.leadUserId === m.userId ? "team.sectors.leads" : "team.sectors.covers", {
+                              name: g.name,
+                            })}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </Card>
+    </>
   );
 }

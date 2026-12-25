@@ -149,7 +149,7 @@ describe("a member's onboarding (ADR 0264)", () => {
     expect(screen().getByRole("dialog", { name: WIZARD })).toBeTruthy();
   });
 
-  test("the AI only when the workspace has none for the agent: Connect later asks, then their DM", async () => {
+  test("the AI only when the workspace has none for the agent: Not now asks, then their DM", async () => {
     const state = noAiYet(joined());
     const r = await welcome(state);
     await click(area("Marketing"), 20);
@@ -159,7 +159,7 @@ describe("a member's onboarding (ADR 0264)", () => {
     expect(eyebrow()).toBeUndefined();
     expect(lead()).toBeUndefined();
     expect(box().querySelector(".arrival-opts.ac-optlinks--flat")).not.toBeNull();
-    await click(button("Conectar depois"), 6);
+    await click(button("Agora não"), 6);
     const ask = screen().getByRole("dialog", { name: "Continuar sem uma IA?" });
     await click(within(ask).getByRole("button", { name: "Continuar sem IA" }), 16);
     const gabi = state.agents.find((a) => a.name === "Gabi")?.id;
@@ -260,26 +260,12 @@ describe("a member's onboarding (ADR 0264)", () => {
     expect(eyebrow()).toBe("Passo 2 de 2 · O seu primeiro agente");
   });
 
-  test("Not now, in words beside the logo: into the workspace with no agent of theirs yet, on the wizard alone", async () => {
+  test("Not now, at the step's foot: into the workspace with no agent of theirs yet, on the wizard alone", async () => {
     const state = joined();
     const r = await welcome(state);
-    const later = button("Agora não, entrar na Acme");
-    expect(later.textContent).toBe("Agora não");
-    await click(later, 16);
+    await click(button("Agora não"), 16);
     expect(calls(state, "firstAgents.start")).toEqual([]);
     expect(r.router.state.location.pathname.startsWith(`/org/${ORG_ID}`)).toBe(true);
-    expect(r.landed.at(-1)?.arrival).toBe("beta");
-  });
-
-  test("Not now once their agent exists: their DM with it, as every way out of here", async () => {
-    const state = noAiYet(joined());
-    const r = await welcome(state);
-    await click(area("Marketing"), 20);
-    await click(button(/^Continuar/), 24);
-    expect(heading()).toBe(AI);
-    await click(button("Agora não, entrar na Acme"), 16);
-    const gabi = state.agents.find((a) => a.name === "Gabi")?.id;
-    expect(r.router.state.location.pathname).toBe(`/org/${ORG_ID}/dm/agent/${gabi}`);
     expect(r.landed.at(-1)?.arrival).toBe("beta");
   });
 

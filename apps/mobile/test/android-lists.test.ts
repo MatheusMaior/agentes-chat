@@ -48,7 +48,8 @@ describe("Android's other lists and cards", () => {
     for (const os of ["android", "ios"] as const) {
       for (const fullWidth of [false, true]) {
         const link = { fullWidth, titleLines: 0, chevron: true, divider: true };
-        const marks = { showChevron: os === "ios", showDivider: os === "ios" };
+        // The air between two faces parts the rows: a hairline comes back only at the iPhone's largest text.
+        const marks = { showChevron: os === "ios", showDivider: os === "ios" && fullWidth };
         expect(listRowAccessories(os, link)).toEqual({ ...marks, separate: fullWidth });
         expect(listRowAccessories(os, { ...link, titleLines: 1 })).toEqual({ ...marks, separate: false });
         expect(listRowAccessories(os, { ...link, chevron: false, divider: false })).toEqual({

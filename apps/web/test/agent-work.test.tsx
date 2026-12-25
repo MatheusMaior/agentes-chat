@@ -408,6 +408,19 @@ describe("a thread's chip", () => {
     expect(tag).toBeGreaterThanOrEqual(184);
   });
 
+  test("replies for me not read there: the channel's red count on the thread's line, gone while it is open", async () => {
+    const api = await withThread({ unread: 2 });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    const count = within(chip()).getByRole("img", { name: "2 para você" });
+    expect(count.textContent).toBe("2");
+    expect(count.classList.contains("sidebar__unread")).toBe(true);
+    fireEvent.click(chip());
+    await settle(8);
+    expect(chip().getAttribute("aria-pressed")).toBe("true");
+    expect(within(chip()).queryByRole("img", { name: "2 para você" })).toBeNull();
+  });
+
   test("a return to come: 'Retorno às 00:32' with the quiet clock, its time in its words, no second clock", async () => {
     const at = new Date(Date.now() + 33 * 60_000).toISOString();
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: await withThread({ laterAt: at }) });

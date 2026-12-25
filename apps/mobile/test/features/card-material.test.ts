@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
+import { contrastOf } from "@agenteschat/ui/agent/engine";
 import { WALLPAPER_LIFT } from "@agenteschat/ui/sky/wallpaper";
 import { askKey, cardMaterial, incomingFill } from "../../src/features/chat/logic";
 import { appColors } from "../../src/ui/palette";
 
-// ADR 0259 and ADR 0273, addenda of 2026-12-14 (the second round): in bubbles the bubbles' own material, in the other
-// looks a white card with a ring.
+// ADR 0259 (addenda of 2026-12-14 and 2026-12-22) and ADR 0273: in bubbles the bubbles' own material, on a page and in
+// Compact a quiet tone with no line, away from a message the app's raised card.
 
 test("in bubbles a card in a message is someone else's bubble's gray, with no line, in both themes", () => {
   for (const scheme of ["light", "dark"] as const) {
@@ -16,8 +17,6 @@ test("in bubbles a card in a message is someone else's bubble's gray, with no li
     expect([scheme, card.well]).toEqual([scheme, colors.bg]);
     expect([scheme, card.well === card.fill]).toEqual([scheme, false]);
   }
-  expect(cardMaterial("bubbles", appColors("light"), "light").fill).toBe("#f2f2f5");
-  expect(cardMaterial("bubbles", appColors("dark"), "dark").fill).toBe("#242423");
 });
 
 test("over a background a bubble's card is lifted as the bubbles are", () => {
@@ -25,12 +24,18 @@ test("over a background a bubble's card is lifted as the bubbles are", () => {
     expect(cardMaterial("bubbles", appColors(scheme), scheme, true).fill).toBe(WALLPAPER_LIFT[scheme]);
 });
 
-test("in the looks without bubbles a message's card is a white card with a ring, its wells the plate's gray", () => {
+test("in the looks without bubbles a message's card is a quiet tone off the page, with no line, its wells a step on", () => {
   for (const scheme of ["light", "dark"] as const) {
     const colors = appColors(scheme);
-    expect(cardMaterial("lines", colors, scheme)).toEqual({ fill: colors.raised2, well: colors.plate, line: true });
+    const card = cardMaterial("lines", colors, scheme);
+    expect([scheme, card.line]).toEqual([scheme, false]);
+    // It reads as a card by its tone alone, and what it holds reads apart from it.
+    expect([scheme, card.fill === colors.bg]).toEqual([scheme, false]);
+    expect([scheme, card.well === card.fill]).toEqual([scheme, false]);
+    // Its words, muted ones too, are AA on it.
+    for (const words of [colors.ink, colors.muted])
+      expect([scheme, contrastOf(words, card.fill) >= 4.5]).toEqual([scheme, true]);
   }
-  expect(cardMaterial("lines", appColors("light"), "light").fill).toBe("#ffffff");
 });
 
 test("away from a message a card stays the app's raised card, its wells the sunken gray", () => {
@@ -40,16 +45,17 @@ test("away from a message a card stays the app's raised card, its wells the sunk
   }
 });
 
-test("on the agent's bubble a request's second button and its options are keys, flat on a white card", () => {
+test("in a message a request's second button and its options are keys, flat on a white card away from one", () => {
   const light = appColors("light");
   const dark = appColors("dark");
-  // White and lifted off the gray in light; a lighter plate in dark, where no shadow reads.
-  expect(askKey("bubbles", light, "light").fill).toBe("#ffffff");
-  expect(askKey("bubbles", light, "light").lift).not.toBeNull();
-  expect(askKey("bubbles", dark, "dark")).toEqual({ fill: dark.msgKey, lift: null });
+  // White and lifted off the card's gray in light; a lighter plate in dark, where no shadow reads.
+  for (const place of ["bubbles", "lines"] as const) {
+    expect(askKey(place, light, "light").fill).toBe("#ffffff");
+    expect(askKey(place, light, "light").lift).not.toBeNull();
+    expect(askKey(place, dark, "dark")).toEqual({ fill: dark.msgKey, lift: null });
+  }
   // Android's lift has no ring, as its elevations.
   expect(askKey("bubbles", light, "light", "android").lift).not.toContain("0.5px");
-  // On a white card, and away from a message, the plate's gray with no lift.
-  for (const place of ["lines", "away"] as const)
-    expect(askKey(place, light, "light")).toEqual({ fill: light.plate, lift: null });
+  // Away from a message its card is white: the plate's gray with no lift.
+  expect(askKey("away", light, "light")).toEqual({ fill: light.plate, lift: null });
 });

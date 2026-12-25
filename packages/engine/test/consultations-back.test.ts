@@ -1284,6 +1284,22 @@ describe("tell_agent: what comes of work handed off comes back by itself (ADR 00
     expect(await notesBack()).toHaveLength(1);
   });
 
+  test("a part too long to join the answer whole says it was cut", async () => {
+    f = await setup({ askAgent: true, judge: notesMatter });
+    await addInfra();
+    const ops = await addAgent("Ops");
+    const dev = await devRun("@dev pede ao infra");
+    await ended(dev.id);
+    await tell(dev, "@infra", "Cuida do deploy de staging.");
+    const infraRun = await runFor((await consultations())[0]);
+    await tell(infraRun, "@ops", "Limpa a fila de jobs.");
+    const opsRun = await runFor((await consultations()).find((c) => c.targetAgentId === ops.id));
+    await answered(opsRun, "Fila limpa. ".repeat(1500));
+    const joined = (await consultations()).find((c) => c.targetAgentId === infraRun.agentId)?.answer;
+    expect(joined).toStartWith("[@ops, to whom @infra handed part of it]: Fila limpa.");
+    expect(joined).toEndWith("…");
+  });
+
   test("people read a part handed on as that agent's words, and not one that couldn't be done; the agent reads both", async () => {
     f = await setup({ askAgent: true, judge: notesMatter });
     await addInfra();

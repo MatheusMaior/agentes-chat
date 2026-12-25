@@ -5,7 +5,9 @@ setupDom();
 
 import type { MachineTask, Mission } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { openMenu } from "./catalog";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { hintOf, shownText } from "./hint";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => {
@@ -105,25 +107,30 @@ const theHeader = () => {
 };
 
 describe("a mission's thread: the header is the mission's", () => {
-  test("title once, state, who programs, 'Missão · #eng', the strip, what runs, sessions; no floating card", async () => {
+  test("one title and one line: what runs, the items, '#eng'; who programs in its tip, the rest in ⋯", async () => {
     await missionThread();
     const header = theHeader();
     expect(within(header).getAllByText("App mobile")).toHaveLength(1);
     expect(within(header).getByRole("heading", { level: 1, name: "App mobile" })).toBeTruthy();
-    expect(header.textContent).toContain("Missão · #eng");
     expect(header.textContent).not.toContain("mensagem direta");
-    expect(header.textContent).toContain("Claude Code");
-    expect(header.textContent).toContain("1 de 3 itens");
-    expect(header.textContent).toContain("1 rodando");
-    // What runs is said by the agent's face in its aura (ADR 0084 §26): the pill is its words, no loader.
+    const line = header.querySelector(".mh__meta") as HTMLElement;
+    expect(line.textContent).toBe("1 rodando · 1 de 3 itens · #eng");
+    expect(line.title).toContain("Claude Code");
+    // What runs is said by the agent's face in its aura too (ADR 0084 §26).
     expect(header.querySelector(".mh__lead .ac-avatar--running")).toBeTruthy();
-    expect(header.querySelector(".mh__strip .ac-pixspin")).toBeNull();
-    expect(within(header).getByRole("button", { name: /3 sessões/ })).toBeTruthy();
     expect(within(header).getByRole("button", { name: "Arquivos" })).toBeTruthy();
     expect(document.querySelector(".mi-pinned")).toBeNull();
   });
 
-  test("a long title wraps whole: its state after its words, the header's buttons under them as one group", async () => {
+  test("the project couldn't be prepared: the line says so, why is behind its ⓘ, never only in a tooltip", async () => {
+    await missionThread({ worktreeState: "failed", worktreeError: "bun install\nerror: lockfile had changes\n" });
+    const line = theHeader().querySelector(".mh__meta") as HTMLElement;
+    expect(shownText(line)).toContain("Não deu para preparar o projeto");
+    expect(hintOf("App mobile", line).text).toContain("error: lockfile had changes");
+    expect(theHeader().querySelector(".mh__meta[title], .mh__meta [title]")).toBeNull();
+  });
+
+  test("a long title wraps whole: its line under it, the header's buttons after them as one group", async () => {
     const long = "Migrar o checkout para o novo provedor de pagamentos com reembolso automático";
     await missionThread({ title: long });
     const header = theHeader();
@@ -131,21 +138,20 @@ describe("a mission's thread: the header is the mission's", () => {
     const line = header.querySelector(".mh__row > .mh__main.ac-actline") as HTMLElement;
     expect(line).not.toBeNull();
     expect(line.firstElementChild?.matches(".mh__text")).toBe(true);
-    expect(line.lastElementChild?.matches(".mh__end")).toBe(true);
+    expect(line.lastElementChild?.matches(".ac-acts")).toBe(true);
     // The title is the heading's whole name: no tooltip stands in for words cut short.
     expect(header.querySelector(".mh__title")?.hasAttribute("title")).toBe(false);
   });
 
-  test("nothing running: no 'nada rodando' pill (it read as paused), no aura", async () => {
+  test("nothing running: the line says the state, never 'nada rodando' (it read as paused), no aura", async () => {
     await missionThread({ runningTasks: 0 }, ["done"]);
     const header = theHeader();
     expect(header.textContent).not.toContain("nada rodando");
     expect(header.textContent).not.toContain("rodando");
-    expect(header.querySelector(".mh__strip .ac-pixspin")).toBeNull();
     expect(header.querySelector(".mh__lead .ac-avatar--running")).toBeNull();
   });
 
-  test("no computer: the owner's note, its icon on the words' line and Escolher computador beside it", async () => {
+  test("no computer: the owner's note, its icon on the words' line and the way to connect one beside it", async () => {
     await missionThread({ needsComputer: true, role: "owner" });
     const header = theHeader();
     const note = header.querySelector(".mh__note") as HTMLElement;
@@ -154,19 +160,23 @@ describe("a mission's thread: the header is the mission's", () => {
     const line = note.querySelector(".ac-iconline") as HTMLElement;
     expect(line.firstElementChild?.matches("svg.ac-icon")).toBe(true);
     expect(line.textContent).toContain("A missão ficou sem computador");
-    const choose = within(note).getByRole("button", { name: "Escolher computador" });
-    expect(line.contains(choose)).toBe(false);
-    // The note says it: no "Sem computador" chip in the strip too.
-    expect(header.querySelector(".mh__strip")?.textContent).not.toContain("Sem computador");
+    // None of theirs to pick: the button connects one.
+    const connect = within(note).getByRole("button", { name: "Conectar computador" });
+    expect(line.contains(connect)).toBe(false);
+    await act(async () => fireEvent.click(connect));
+    await settle(6);
+    expect(screen().getByRole("dialog", { name: "Conectar um dispositivo" })).toBeTruthy();
+    // The note says it: the line doesn't too.
+    expect(header.querySelector(".mh__meta")?.textContent).not.toContain("Sem computador");
   });
 
-  test("N sessões opens the sessions dialog: filters with counts, a session opens O que mudou and Ver saída", async () => {
+  test("Sessões in ⋯ opens the sessions dialog: filters with counts, a session opens O que mudou and Ver saída", async () => {
     await missionThread();
-    const header = theHeader();
-    await act(async () => fireEvent.click(within(header).getByRole("button", { name: /3 sessões/ })));
+    await openMenu("Mais ações da missão");
+    await act(async () => fireEvent.click(screen().getByRole("menuitem", { name: /Sessões/ })));
     await settle(3);
     const dialog = screen().getByRole("dialog", { name: "Sessões" });
-    expect(dialog.textContent).toContain("Missão · App mobile");
+    expect(dialog.textContent).toContain("App mobile");
     const filters = within(dialog).getByRole("radiogroup", { name: "Mostrar sessões" });
     expect(within(filters).getByRole("radio", { name: /Rodando/ }).textContent).toContain("1");
     expect(within(dialog).getAllByRole("listitem")).toHaveLength(3);

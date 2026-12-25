@@ -129,10 +129,6 @@ p {
   padding: 0 5px;
   border-radius: 6px;
   background: var(--plate);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
 }
 /* An `.ac-link` that may carry an icon beside its words. */
 .dk-link {
@@ -570,6 +566,11 @@ body[data-window="popover"] {
   column-gap: var(--pop-gap);
   padding: var(--space-2) var(--pop-px);
   animation: dk-fade-up 0.25s var(--out) both;
+  /* How far a button reaches past the 20px line it stands on, above and below. */
+  --banner-reach: calc((var(--control-h-sm) - 20px) / 2);
+}
+.dk-banner:has(.dk-banner__acts) {
+  padding-block: calc(var(--space-2) + var(--banner-reach));
 }
 .dk-banner__lead {
   height: 20px;
@@ -581,8 +582,8 @@ body[data-window="popover"] {
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+  align-items: flex-start;
+  gap: calc(var(--space-2) + var(--banner-reach)) var(--space-2);
 }
 .dk-banner__text {
   flex: 1 1 10em;
@@ -599,7 +600,8 @@ body[data-window="popover"] {
   gap: var(--space-2);
   flex-wrap: wrap;
   align-items: center;
-  margin-inline-start: auto;
+  /* Its buttons centred on the title's first line, where the icon is, however many lines it takes. */
+  margin: calc(-1 * var(--banner-reach)) 0 calc(-1 * var(--banner-reach)) auto;
 }
 /* A folder request or pick (Popover.tsx): flat on the grid, who and the folder in the lead column, the rest from the
    text edge. */
@@ -861,7 +863,7 @@ body[data-window="popover"] {
 .dk-fr__cmd--inline {
   display: inline-flex;
   vertical-align: middle;
-  gap: 2px;
+  gap: var(--space-1);
   padding: 0 0 0 var(--space-2);
   border-radius: 8px;
 }
@@ -870,7 +872,7 @@ body[data-window="popover"] {
 }
 .dk-fr__cmd--inline .dk-iconbtn {
   width: 24px;
-  height: 22px;
+  height: 24px;
 }
 .dk-fr__ways {
   list-style: none;
@@ -1361,7 +1363,7 @@ body[data-window="popover"] {
   color: var(--muted);
 }
 .dk-acct-wait {
-  margin-top: var(--space-1);
+  margin-top: 0;
 }
 .dk-acct-code {
   display: flex;
@@ -1929,6 +1931,10 @@ body[data-window="notch"] {
 .dk-notch__text b {
   font-size: var(--text-sm);
   font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.dk-notch__what {
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 .dk-notch__text small {

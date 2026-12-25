@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import { type Approval, type Proposal, QUALITY_MEASURES, type QualityMeasure, type WaitingItem } from "../api/types";
-import { clockHour, durationText, formatInt, formatPercent, formatUsd, keepWhole } from "./format";
+import { clockHour, durationText, formatInt, formatPercent, formatShortDate, formatUsd, keepWhole } from "./format";
 import { agentGrammar } from "./grammar";
 
 /**
@@ -293,12 +293,9 @@ export function teamWeekRowPlace(row: TeamWeekRow): TeamWeekPlace | null {
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** "28 out." — a card's day, in the reader's language; the date is the workspace's, never shifted by the device. */
+/** "28 out" — a card's day, in the reader's language; the date is the workspace's, never shifted by the device. */
 export function weekDay(locale: string, ymd: string) {
-  const m = DATE.exec(ymd);
-  if (!m) return ymd;
-  const at = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12));
-  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" }).format(at);
+  return DATE.test(ymd) ? formatShortDate(locale, `${ymd}T12:00:00Z`, false, "UTC") : ymd;
 }
 
 /** "17:00" / "5:00 PM": an hour of the day in the reader's language. */

@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ErrorState, LoadingLine } from "@/components/Loading";
 import { useStreams } from "@/realtime/context";
 import { conversationName } from "./SessionTabs";
 import "./code-commands.css";
@@ -165,12 +166,19 @@ export function CommandsPane({
   agentName: string;
 }) {
   const lines = useSessionCommands(session, orgId);
+  const kept = useCodeCommands(orgId, session.id);
   const { t } = useTranslation();
   // Which conversation ran it, only while the session has more than one open.
   const open = (session.conversations ?? []).filter((c) => !c.closed);
   const names = new Map(open.map((c) => [c.rootId, conversationName(t, c)]));
   const conversationOf = (threadId: string | null) =>
     open.length > 1 && threadId ? (names.get(threadId) ?? null) : null;
+  if (lines.length === 0 && !kept.data)
+    return kept.isError ? (
+      <ErrorState error={kept.error} onRetry={() => void kept.refetch()} />
+    ) : (
+      <LoadingLine width={240} />
+    );
   return <CommandsLog lines={lines} agentName={agentName} conversationOf={conversationOf} />;
 }
 

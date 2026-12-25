@@ -5,11 +5,17 @@
  * store resolves by the channel's current name. Only channels the viewer can see become links.
  */
 
-import { CHANNEL_REF } from "@agenteschat/tokens/channel-refs";
+import { CHANNEL_REF, channelRefNames, hasChannelLetter } from "@agenteschat/tokens/channel-refs";
 import type { TFunction } from "i18next";
 import type { ChannelCard } from "../api/types";
 
-export { CHANNEL_REF, channelQuery, insertChannelRef } from "@agenteschat/tokens/channel-refs";
+export {
+  CHANNEL_NAME,
+  CHANNEL_REF,
+  channelQuery,
+  insertChannelRef,
+  toChannelName,
+} from "@agenteschat/tokens/channel-refs";
 
 /** A piece of text: words, or a `#name` reference (`name` lower case, as channels are named). */
 export type ChannelRefPart = { text: string; name?: undefined } | { text: string; name: string };
@@ -45,18 +51,21 @@ export function channelRefsOf(meta: Record<string, unknown> | null | undefined):
  * Which channel `#name` means: the one stored with the message, else the channel named so now (ignoring case).
  * `known`: the channel when the viewer's list has it; only `id` when the message names one the list doesn't
  * (archived, or private and not theirs: the card asks the server, which says nothing of the latter). Null:
- * plain text.
+ * plain text. `name`: the one it matched, shorter than what was written where words run on ("#마케팅에서"); the rest
+ * is text after the link.
  */
 export function resolveChannelRef<C extends { id: string; name: string }>(
   name: string,
   refs: Record<string, string> | undefined,
   channels: readonly C[],
-): { id: string; known: C | null } | null {
-  const key = name.toLowerCase();
-  const id = refs?.[key];
-  if (id) return { id, known: channels.find((c) => c.id === id) ?? null };
-  const known = channels.find((c) => c.name.toLowerCase() === key);
-  return known ? { id: known.id, known } : null;
+): { id: string; known: C | null; name: string } | null {
+  for (const key of channelRefNames(name)) {
+    const id = refs?.[key];
+    if (id) return { id, known: channels.find((c) => c.id === id) ?? null, name: key };
+    const known = channels.find((c) => c.name.toLowerCase() === key);
+    if (known) return { id: known.id, known, name: key };
+  }
+  return null;
 }
 
 /** How many channels the "#" picker shows. */
@@ -76,7 +85,7 @@ export function channelOptions<C extends { name: string; isMember: boolean }>(
   return (
     channels
       // A name of digits only would never link (`CHANNEL_REF`).
-      .filter((c) => c.name.includes(q) && /[a-z]/.test(c.name))
+      .filter((c) => c.name.includes(q) && hasChannelLetter(c.name))
       .sort((a, b) => rank(a) - rank(b) || Number(b.isMember) - Number(a.isMember) || a.name.localeCompare(b.name))
       .slice(0, limit)
   );

@@ -79,6 +79,8 @@ export const STORED = {
   toldPlaces: "told-places",
   /** Recent searches, newest first, per workspace (JSON by workspace id; ADR 0123). */
   searchRecent: "search-recent",
+  /** The words left unsent in the conversations' fields, one book per place (JSON, `lib/drafts.ts`). */
+  drafts: "drafts",
   /** Recent searches inside one conversation, newest first (JSON by `<workspace id>:<channel id>`). */
   conversationSearchRecent: "conversation-search-recent",
   /** The person has touched the trackpad: its lesson is over ("1"). */

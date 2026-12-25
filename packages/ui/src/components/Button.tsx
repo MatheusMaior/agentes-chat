@@ -6,7 +6,11 @@ import {
   forwardRef,
   type MouseEvent,
   type ReactNode,
+  useCallback,
   useContext,
+  useLayoutEffect,
+  useMemo,
+  useState,
 } from "react";
 import { cx } from "../cx";
 import { Icon, type IconName } from "../icons/Icon";
@@ -47,6 +51,11 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   kbd?: string[];
   /** An async action is running: inline spinner, same width, not clickable (`aria-busy`). */
   loading?: boolean;
+  /**
+   * It really stops what the `loading` button beside it runs (an upload's Cancel): it stays on in a `BusyRow`, whose
+   * other buttons are off meanwhile.
+   */
+  stops?: boolean;
   /** Render the child element (e.g. a router link) with the button styles; `disabled` switches it off too. */
   asChild?: boolean;
   /**
@@ -80,6 +89,20 @@ export function ButtonTint({
   return <TintContext.Provider value={ink ? INK : color}>{children}</TintContext.Provider>;
 }
 
+/** `null` in a dialog a row's button opened: a place of its own, where the row's state stops. */
+export const BusyRowContext = createContext<{ busy: boolean; report: (by: 1 | -1) => void } | null>(null);
+
+/**
+ * A row of actions (a dialog's footer, a form's) with one job at a time: while a button in it is `loading`, or `busy`,
+ * its other buttons are off, since a Cancel pressed then would look like it undid what is on its way.
+ */
+export function BusyRow({ busy = false, children }: { busy?: boolean; children?: ReactNode }) {
+  const [loading, setLoading] = useState(0);
+  const report = useCallback((by: 1 | -1) => setLoading((n) => n + by), []);
+  const row = useMemo(() => ({ busy: busy || loading > 0, report }), [busy, loading, report]);
+  return <BusyRowContext.Provider value={row}>{children}</BusyRowContext.Provider>;
+}
+
 /** Plain words, which a narrow place cuts with an ellipsis (`.ac-btn__label`); any element is left as it is written. */
 const isWords = (children: ReactNode) =>
   (Array.isArray(children) ? children : [children]).every((c) => typeof c === "string" || typeof c === "number") &&
@@ -101,12 +124,21 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     style,
     children,
     type = "button",
-    disabled,
+    disabled: asOff,
+    stops,
     ...rest
   },
   ref,
 ) {
   const place = useContext(TintContext);
+  const row = useContext(BusyRowContext);
+  const report = row?.report;
+  useLayoutEffect(() => {
+    if (!loading || !report) return;
+    report(1);
+    return () => report(-1);
+  }, [loading, report]);
+  const disabled = asOff || (row?.busy && !stops);
   // In a `ButtonTint` a decision's buttons are their words alone (ADR 0273, addendum of 2026-12-14): an icon would
   // make one of two buttons side by side wrap first. An icon button keeps its icon.
   const worded = !iconOnly && ((children != null && children !== false && children !== "") || Boolean(kbd));

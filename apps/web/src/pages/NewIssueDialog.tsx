@@ -1,5 +1,6 @@
 import type { Actor, Issue, IssueColumn, IssuePriority } from "@agenteschat/client";
 import { useIssueAction, useIssueProjects, useMaxFileBytes, useStartAgentOnTask } from "@agenteschat/client";
+import { approvalsLevelOf, asksLine } from "@agenteschat/client/lib/approvals-level";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
 import { formatBytes } from "@agenteschat/client/lib/files";
@@ -234,10 +235,13 @@ export function NewIssueDialog({
     <p className="issue-agent-note ac-iconline">
       <Icon name="shield" size={14} />
       <span>
-        {t(
-          files.items.length > 0 || wide ? "issues.form.agentStartsAll" : "issues.form.agentStarts",
-          agentGrammar(agent.name),
-        )}
+        {t("common.joinSentences", {
+          a: t(
+            files.items.length > 0 || wide ? "issues.form.agentStartsAll" : "issues.form.agentStarts",
+            agentGrammar(agent.name),
+          ),
+          b: asksLine(t, t("issues.form.asks"), approvalsLevelOf(agent), agent),
+        })}
       </span>
     </p>
   );

@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
+import { en, serverText } from "@agenteschat/i18n";
+import { helpDocument } from "@agenteschat/i18n/help";
+import { LOCALE_CODES } from "@agenteschat/i18n/locale";
 import { type ModelRequest, systemText } from "@agenteschat/providers";
 import {
   type Brain,
@@ -7,7 +10,10 @@ import {
   createJobHandlers,
   createProductHelpToolSource,
   drainOutbox,
+  IMPORT_LIMITS,
   insertMessage,
+  MAIL_LIMITS,
+  MAX_ACTIVE_ROUTINES,
   openPersonAgentDm,
   PRODUCT_TOUR,
   postPersonMessage,
@@ -16,6 +22,7 @@ import {
   RIGHT_HAND,
   type ToolContext,
 } from "../src";
+import { MAX_LINES } from "../src/routine-events";
 import { type Fixture, setup } from "./fixtures";
 
 let f: Fixture | undefined;
@@ -25,6 +32,12 @@ afterEach(async () => {
 });
 
 const links = (answer: string) => [...answer.matchAll(/^Link: (\S+)$/gm)].map((m) => m[1]);
+
+test("the tour names where roles, the Vault, the language and the theme are, by the settings' own names", () => {
+  const { roles, vault, account, appearance } = en.settings.section;
+  for (const place of [roles.toLowerCase(), `the ${vault}`, `language (${account})`, `theme (${appearance})`])
+    expect(PRODUCT_TOUR).toContain(place);
+});
 
 describe("product_help: the help pages for agents", () => {
   test("the .agentes extension finds the package skill, including in Portuguese", () => {
@@ -65,6 +78,45 @@ describe("product_help: the help pages for agents", () => {
     expect(links(productHelp("merge two duplicate departments", "en", "selfhost"))[0]).toBe(
       "https://agentes.chat/docs/overview#sectors",
     );
+  });
+
+  test("agents under a heading per department, deleting a workspace, a hold and shared limits each have their section", () => {
+    const first = (query: string) => links(productHelp(query, "en", "cloud"))[0];
+    expect(productHelp("agents under a heading per department in the sidebar", "en", "cloud")).toContain("**Apart**");
+    expect(first("delete a workspace")).toBe("https://agentes.chat/docs/overview#delete-workspace");
+    expect(first("the workspace is on hold")).toBe("https://agentes.chat/docs/overview#hold");
+    expect(first("limits the whole workspace shares")).toBe("https://agentes.chat/docs/overview#shared-limits");
+  });
+
+  test("listing agents by department is said for a personal workspace too, by its setting's name, in every language", () => {
+    for (const code of LOCALE_CODES) {
+      const page = JSON.stringify(helpDocument("overview", code));
+      const setting = `${serverText(code, "settings.title")}\u00a0›\u00a0${serverText(code, "settings.section.appearance")}`;
+      expect({ code, says: page.includes(`**${setting}**`) }).toEqual({ code, says: true });
+    }
+  });
+
+  test("the numbers the help and the settings say are the code's, in every language", () => {
+    const digits = (text: string) => text.replace(/(\d)[.,\s\u00a0\u202f](?=\d{3})/g, "$1");
+    for (const code of LOCALE_CODES) {
+      const shared = digits(
+        JSON.stringify(helpDocument("overview", code).sections.find((s) => s.id === "shared-limits")),
+      );
+      const { sentByWorkspace, newPeopleByWorkspace, sentByAgent, newPeopleByAgent } = MAIL_LIMITS;
+      const numbers = [sentByWorkspace, newPeopleByWorkspace, sentByAgent, newPeopleByAgent, MAX_ACTIVE_ROUTINES];
+      expect({ code, missing: numbers.filter((n) => !new RegExp(`\\b${n}(?!\\d)`).test(shared)) }).toEqual({
+        code,
+        missing: [],
+      });
+      const exported = digits(JSON.stringify(helpDocument("import", code).sections.find((s) => s.id === "export")));
+      expect({ code, notes: exported.includes(String(IMPORT_LIMITS.notes)) }).toEqual({ code, notes: true });
+      for (const key of ["routines.webhook.groupByHelp", "routines.webhook.groupByOn"])
+        expect({ code, key, lines: serverText(code, key).includes(String(MAX_LINES)) }).toEqual({
+          code,
+          key,
+          lines: true,
+        });
+    }
   });
 
   test("a page keeps the search to it, and links between pages become public addresses", () => {

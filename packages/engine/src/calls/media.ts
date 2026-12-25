@@ -47,9 +47,6 @@ export async function callMediaStep(
   // A join on its way (`joining`) takes its steps too: its first `open` is how it reaches the call.
   if (me?.state !== "in" && me?.state !== "joining") throw notInCall();
   const meeting = await outsideMeetingOf(deps.db, call);
-  // People from outside see that camera: only who sent the agent there turns it on, anyone here turns it off.
-  if (meeting && request.op === "agent_camera" && request.on && meeting.byUserId !== userId)
-    throw new ForbiddenError("Only who sent Lodi to this meeting can turn its camera on.", "meeting.not_sender");
   // From before the service is asked: whoever takes a seat meanwhile may not be on the list it answers with.
   const seatedBy = new Date((deps.now?.() ?? new Date()).getTime() - JOIN_GRACE_MS);
   const answer = await mediaStep(deps, call, {

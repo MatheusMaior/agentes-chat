@@ -78,6 +78,11 @@ test("the built-in request_approval may be asked from any run; the mission's sta
   expect(toolPolicy(routine, { name: "request_approval", scope: "sandbox:run" }).action).toBe("refuse");
 });
 
+test("the agent is told to put a text to approve whole in the request", async () => {
+  const [tool] = await createApprovalRequestToolSource().tools({} as ToolContext);
+  expect(JSON.stringify(tool?.inputSchema)).toContain("paste it whole");
+});
+
 test("a member's request goes to the agent's owner, never back to the member, and the decision wakes the agent", async () => {
   const { bia, results } = await memberAsks();
   await ask(bia.id);

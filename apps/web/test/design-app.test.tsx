@@ -353,7 +353,7 @@ describe("⌘K palette", () => {
     const input = screen().getByRole("combobox", { name: "Ir para, ou pedir a um agente" });
     await type(input, "Ada, resume a semana");
     const ask = within(screen().getByRole("listbox", { name: "Resultados" })).getByRole("option", {
-      name: /Ada, resume a semana/,
+      name: /Pedir a Ada: resume a semana/,
     });
     await click(ask);
     await settle(8);
@@ -384,6 +384,8 @@ describe("composer in a DM", () => {
       expect.stringContaining("/rotina"),
       expect.stringContaining("/pc"),
       expect.stringContaining("/mission"),
+      // The skills Ada has on, after the commands.
+      expect.stringContaining("/Revisão de PR"),
     ]);
     await act(async () => fireEvent.keyDown(composer, { key: "Enter" }));
     expect(composer.value).toBe("monte um relatório sobre ");

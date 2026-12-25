@@ -5,6 +5,7 @@ import { Button, Card, CardHeader, SettingRow, SettingRows } from "@agenteschat/
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/auth/context";
 import { useLinkGitHub } from "@/components/GitHubAppPanel";
+import { ErrorState } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { SocialMark } from "@/components/SocialButtons";
 import { useToast } from "@/lib/toast";
@@ -24,7 +25,8 @@ export function SignInMethods() {
   const unlink = useUnlinkSignIn();
   const linkGitHub = useLinkGitHub();
   const providers = list.data?.providers ?? [];
-  if (providers.length === 0) return null;
+  const failed = list.isError && !list.data;
+  if (providers.length === 0 && !failed) return null;
   const page = `/org/${org.id}/settings/account`;
   const link = (p: SignInMethod) => {
     if (p.link === "app") return linkGitHub.run(page);
@@ -35,6 +37,7 @@ export function SignInMethods() {
   return (
     <Card aria-labelledby="account-sign-ins">
       <CardHeader id="account-sign-ins" title={t("signIns.title")} />
+      {failed && <ErrorState error={list.error} onRetry={() => void list.refetch()} />}
       <SettingRows>
         {providers.map((p) => {
           const provider = SIGN_IN_NAMES[p.id];

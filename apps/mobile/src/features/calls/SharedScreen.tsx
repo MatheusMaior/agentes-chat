@@ -11,16 +11,19 @@ import { Cover } from "../computer/Cover";
 import { ScreenWatch } from "../computer/ScreenWatch";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { chipText, type Tile } from "./logic";
-import { CallVideo } from "./parts";
+import { CallVideo, useWatchable } from "./parts";
 import { videoOf } from "./session";
 import { ZoomScreen } from "./ZoomScreen";
 
 const RADIUS = SPACE[3];
+/** How long a screen that should show but didn't is left before it is tried again, out of sight. */
+const AGAIN_MS = 10_000;
 
 /**
  * A screen shared in the call, in the stage's main place: whole and in its own shape, with who shares it under the
- * picture, never on it. It zooms for this person alone. An agent's is its computer's live view, which a tap opens; it says to the stage when its picture
- * is up (`onLive`), and that this person can't watch it (`onGone`). `opening`: not in the main place yet, it opens over
+ * picture, never on it. It zooms for this person alone. An agent's is its computer's live view, which a tap opens for
+ * who may open that computer (`useWatchable`); it says to the stage when its picture is up (`onLive`), and that this
+ * person can't watch it (`onGone`). `opening`: not in the main place yet, it opens over
  * the same room out of sight and out of reach, so its picture is there the moment it shows.
  */
 export function SharedScreen({
@@ -45,6 +48,13 @@ export function SharedScreen({
   const name =
     dir.nameOf({ type: tile.kind, id: tile.id }) ||
     t(tile.kind === "agent" ? "channel.unknownAgent" : "channel.unknownPerson");
+  const { mayOpen, busy } = useWatchable(tile.id, tile.kind === "agent");
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  // Hidden for the agent's other work: the tiles have the stage at once, not after the stream has tried again.
+  useEffect(() => {
+    if (busy) gone.current();
+  }, [busy]);
   const front = useAppActive(INACTIVE_GRACE_MS);
   const focused = useIsFocused();
   const [room, setRoom] = useState({ width: 0, height: 0 });
@@ -65,8 +75,8 @@ export function SharedScreen({
           <ZoomScreen
             size={size}
             shape={shape}
-            label={t("mobile.phoneCall.watchScreen", { name })}
-            onPress={() => onWatch(tile.id)}
+            label={mayOpen ? t("mobile.phoneCall.watchScreen", { name }) : `${name}, ${t("call.roster.screen")}`}
+            onPress={mayOpen ? () => onWatch(tile.id) : undefined}
           >
             <ScreenWatch
               agentId={tile.id}
@@ -107,7 +117,8 @@ export function SharedScreen({
 
 /**
  * An agent's shared screen this phone couldn't show, out of the stage: its computer is asked for, which wakes it as the
- * web's call does, and `onBack` says it can show now though it couldn't a moment ago.
+ * web's call does, and `onBack` says it can show now though it couldn't a moment ago, or tries it again now and then
+ * where nothing says why it didn't (as many people watched it as its computer takes).
  */
 export function ScreenAgain({ agentId, onBack }: { agentId: string; onBack: () => void }) {
   const meId = useMeId() ?? "";
@@ -121,6 +132,9 @@ export function ScreenAgain({ agentId, onBack }: { agentId: string; onBack: () =
   useEffect(() => {
     if (before.current === false && shows) back.current();
     before.current = shows;
+    if (!shows) return;
+    const again = setTimeout(() => back.current(), AGAIN_MS);
+    return () => clearTimeout(again);
   }, [shows]);
   return null;
 }

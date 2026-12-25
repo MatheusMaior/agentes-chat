@@ -1,8 +1,10 @@
+import { and, eq, inArray, isNull, schema } from "@agenteschat/db";
 import { type ActionRecord, actWithUndo } from "./agent-actions";
 import { getAgentCached } from "./agents";
 import { agentRoom } from "./artifacts";
+import { canTalkTo, REACH_COLUMNS, speakerFor } from "./audience";
 import { runAuthorityById } from "./authority";
-import { NotFoundError } from "./errors";
+import { ForbiddenError, NotFoundError } from "./errors";
 import { cutText } from "./format";
 import { can, getMembership } from "./organizations";
 import { chosenAudience, personBehindCall, routineCreatorOfCall, visibleToField, wikiActorOfCall } from "./requester";
@@ -41,6 +43,10 @@ const failed = (error: unknown): ToolOutput => ({
 /** In place of "Page not found" when only this conversation's audience keeps the page from the run. */
 export const WIKI_PAGE_HIDDEN_HERE =
   "This wiki page exists, but it is hidden in this conversation: its audience is narrower than the people here. Don't say it doesn't exist or guess what it says. It can be read or edited from a conversation whose members are all in its audience, such as a DM with one of its owners.";
+
+/** The same words for a page that doesn't exist and one this run may not know of. */
+export const WIKI_PAGE_NOT_FOUND =
+  "No wiki page with that title or slug that you may read here. Look for it with search_wiki or list_wiki_pages, and don't ask for the same one again: if they don't show it, tell the person you can't find a page of that name.";
 
 /** Added to the index when pages of the folder exist that this conversation's audience keeps from the run. */
 export const WIKI_FOLDER_HIDDEN_HERE =
@@ -102,10 +108,32 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
     return { type: "agent", agentId: ctx.agentId, requestedByUserId: userId, channelId: ctx.channelId };
   }
 
-  const pageFailed = async (error: unknown, ctx: ToolContext, ref: string): Promise<ToolOutput> =>
-    error instanceof NotFoundError && (await wikiHiddenHere(ctx.db, await wikiActorOfCall(ctx), ctx.orgId, { ref }))
-      ? { content: WIKI_PAGE_HIDDEN_HERE, isError: true }
-      : failed(error);
+  const pageFailed = async (error: unknown, ctx: ToolContext, ref: string): Promise<ToolOutput> => {
+    if (error instanceof NotFoundError) {
+      const hidden = await wikiHiddenHere(ctx.db, await wikiActorOfCall(ctx), ctx.orgId, { ref });
+      return { content: hidden ? WIKI_PAGE_HIDDEN_HERE : WIKI_PAGE_NOT_FOUND, isError: true };
+    }
+    const actor = error instanceof ForbiddenError && error.code === "wiki.edit_limited" ? await writer(ctx) : null;
+    return actor ? { content: await editRefused(ctx, actor, ref), isError: true } : failed(error);
+  };
+
+  /** Why this run can't change a page it reads, and who can: the same lists the page shows to everyone who sees it. */
+  const editRefused = async (ctx: ToolContext, actor: Extract<WikiActor, { type: "agent" }>, ref: string) => {
+    const { agentEditorIds } = await getWikiPage(ctx.db, actor, ctx.orgId, ref);
+    const way = "Someone who may edit the page, or an administrator, changes that on the page, under who can edit it.";
+    if (!agentEditorIds || agentEditorIds.includes(ctx.agentId))
+      return `Not saved: the person you work for isn't among the people who can edit this page. ${way} Tell them, and don't try again until then.`;
+    const { agents } = schema;
+    const listed = agentEditorIds.length
+      ? await ctx.db
+          .select({ handle: agents.handle, ...REACH_COLUMNS })
+          .from(agents)
+          .where(and(eq(agents.orgId, ctx.orgId), inArray(agents.id, agentEditorIds), isNull(agents.archivedAt)))
+      : [];
+    const talks = await speakerFor(ctx.db, ctx.orgId, actor.requestedByUserId);
+    const names = listed.filter((a) => canTalkTo(a, actor.requestedByUserId, talks)).map((a) => `@${a.handle}`);
+    return `Not saved: you can read this page, but you aren't among the agents that can edit it. ${names.length ? `These can: ${names.join(", ")}. ` : ""}${way} Say so to the person, and don't try again until then.`;
+  };
 
   const tools: ToolDefinition[] = [
     {

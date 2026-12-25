@@ -1,6 +1,6 @@
 /*
- * A document's page (ADR 0200): the toolbar in the spreadsheet's look, then the Wiki's page (its title, its meta line,
- * its prose at the Wiki's reading width) that everyone edits at once, with others' carets, an agent's face where it
+ * A document's page (ADR 0200): the toolbar in the spreadsheet's look, then the Wiki's page (its prose at the Wiki's
+ * reading width) that everyone edits at once, with others' carets, an agent's face where it
  * writes, and "Ask Atlas" over a selection. Lists use the rich text's model (`data-list`, `data-level` on a
  * paragraph, the numbers in `data-n`). People's colors come in as `--peer` (`--peer-on` for words on them); the
  * person's own selection stays ink.
@@ -74,46 +74,6 @@
   margin: 0 auto;
   padding: calc(var(--space-8) + var(--space-1)) var(--space-8) calc(var(--space-8) * 2.5);
   box-sizing: border-box;
-}
-.lf-doc__page .lf-meta.wiki-meta {
-  margin: var(--space-3) 0 calc(var(--space-6) + var(--space-1));
-}
-
-/* The title: reads as the page's title, turns into its field under the pointer and the keys, wraps as it does. */
-.wiki-title.lf-doc__title {
-  display: grid;
-  margin-top: 0;
-}
-.lf-doc__title-mirror,
-.lf-doc__title-field {
-  grid-area: 1 / 1;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  font: inherit;
-  letter-spacing: inherit;
-  line-height: inherit;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.lf-doc__title-mirror {
-  visibility: hidden;
-}
-.lf-doc__title-field {
-  display: block;
-  width: 100%;
-  border: 0;
-  outline: none;
-  resize: none;
-  overflow: hidden;
-  background: transparent;
-  color: inherit;
-}
-.lf-doc__title-field::placeholder {
-  color: var(--faint);
-}
-.lf-doc__title--still {
-  display: block;
 }
 
 /* ── The text: the Wiki's prose, edited ─────────────────────────────────────────────────────────────────────────── */
@@ -416,12 +376,9 @@
   .lf-doc__page {
     padding: var(--space-6) var(--space-4) var(--space-8);
   }
-  .lf-doc__page .lf-meta.wiki-meta {
-    margin-bottom: var(--space-6);
-  }
 }
 
-/* Loading: the page's own shape (its title, its meta line, its first lines), under the toolbar's band. */
+/* Loading: the page's own shape (its first lines), under the toolbar's band. */
 .lf-skel__page {
   display: flex;
   flex-direction: column;
@@ -431,9 +388,6 @@
   margin: 0 auto;
   padding: calc(var(--space-8) + var(--space-1)) var(--space-8);
   box-sizing: border-box;
-}
-.lf-skel__page > :nth-child(2) {
-  margin-bottom: var(--space-6);
 }
 
 /* The document's own heading and text fonts (ADR 0220 §3), when it has them; code keeps its own. */

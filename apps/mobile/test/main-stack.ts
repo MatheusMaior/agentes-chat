@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** The app's screens (app/(app)/(main,sheet): the `(main)` copy under the sheets), its layout and its routes. */
-export const MAIN = join(import.meta.dir, "..", "app", "(app)", "(main,sheet)");
+/** The app's screens (app/(app)/(main)), its layout and its routes. */
+export const MAIN = join(import.meta.dir, "..", "app", "(app)", "(main)");
 
 export const mainLayout = () => readFileSync(join(MAIN, "_layout.tsx"), "utf8");
 
@@ -13,7 +13,7 @@ export function ownOptionsOf(name: string, layout = mainLayout()): string | null
 }
 
 /**
- * Whether the route `name` (under app/(app)/(main,sheet)) is pushed with the stack's default: its bar, the back button
+ * Whether the route `name` (under app/(app)/(main)) is pushed with the stack's default: its bar, the back button
  * and content scrolling under the bar. Every route is, unless the layout lists it among its own.
  */
 export function pushedByDefault(name: string): boolean {

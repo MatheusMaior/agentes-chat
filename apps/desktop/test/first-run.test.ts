@@ -277,6 +277,11 @@ describe("the menu bar and the labels Rust shows", () => {
         expect(labels.workspaceNewsMany).toContain("{count}");
         expect(labels.workspaceNewsOne).not.toContain("{count}");
         expect(labels.serversCloud).toBe("agentes.chat");
+        // ⌘, opens what the tray's item opens, under the same name.
+        expect(labels.prefs).toBe(labels.trayThisMac as string);
+        // A download that failed never reads as one that ended (menus.rs `downloaded`).
+        expect(labels.downloadFailed).toBeTruthy();
+        expect(labels.downloadFailed).not.toBe(labels.downloaded as string);
       }
     }
   });

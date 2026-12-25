@@ -1,9 +1,18 @@
 import type { HeaderAction } from "@/ui/headerActions";
-import { CHROME_MAX_SCALE } from "../../ui/type-scale";
+import { CHROME_MAX_SCALE, type OS } from "../../ui/type-scale";
 
 /** A tab's main action belongs in the bar, clear of previews, badges and file controls even at large text sizes. */
 export function tabCreateAction(action: Pick<HeaderAction, "label" | "onPress" | "disabled" | "menu">): HeaderAction {
   return { icon: "plus", sf: "plus", ...action };
+}
+
+/**
+ * Whether a tab's list keeps its own room under the bar: Conversas, whose title is drawn (`LargeTitleScreen`'s
+ * `drawnTitle`). On iOS the tabs' library hands the insets of a tab's first list to the system, which counted the bar's
+ * height again: back at its top, the list rested a whole bar too low. On Android the same word is about its own bar.
+ */
+export function keepsOwnInsets(os: OS, tab: string): boolean {
+  return os === "ios" && tab === "(chats)";
 }
 
 /**

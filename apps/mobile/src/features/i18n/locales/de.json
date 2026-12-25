@@ -105,9 +105,12 @@
     "search": "Suche",
     "withCount": "{{label}}, {{count}}"
   },
-  "dock": {
-    "goTo": "Gehe zu",
-    "goToWaiting": "{{label}}, {{waiting}}"
+  "menu": {
+    "title": "Menü",
+    "close": "Menü schließen",
+    "more": "Mehr",
+    "allWorkspaces": "Alle ansehen",
+    "unreadElsewhere": "Ungelesenes in anderen Workspaces"
   },
   "home": {
     "greeting": {
@@ -197,6 +200,7 @@
       "kept": "Du siehst, was schon in der App war."
     },
     "favorites": "Favoriten",
+    "firstWidget": "Füge dein erstes Widget hinzu",
     "recent": "Zuletzt",
     "view": {
       "title": "Unterhaltungen anzeigen",
@@ -207,6 +211,7 @@
     },
     "seeAll": "Alle Chats ansehen",
     "splitEmpty": "Deine Chats öffnen sich hier.",
+    "draft": "Entwurf:",
     "wait": {
       "verb": {
         "approval": "braucht dein Okay",
@@ -250,7 +255,20 @@
     "waitIn": "in {{where}}",
     "swipe": {
       "mute": "Stumm",
-      "unmute": "Ton an"
+      "unmute": "Ton an",
+      "favorite": "Favorit",
+      "read": "Gelesen",
+      "unread": "Ungelesen",
+      "restore": "Zurück"
+    },
+    "mutedMark": "stummgeschaltet",
+    "filter": {
+      "label": "Welche Chats zu sehen sind",
+      "all": "Alle",
+      "unread": "Ungelesen",
+      "waiting": "Wartet",
+      "noUnread": "Du hast alles gelesen",
+      "noWaiting": "Nichts wartet auf dich"
     },
     "first": {
       "title": "Starte mit deinem ersten Agenten",
@@ -364,9 +382,6 @@
     "headerAgent": "{{who}}. Profil öffnen",
     "headerChannel": "{{who}}. Optionen",
     "headerMembers": "{{who}}. Sehen, wer hier ist",
-    "inPortrait": "Im Gruppenbild",
-    "otherParticipants": "Weitere Mitglieder ({{count}})",
-    "seeParticipants": "Alle Mitglieder anzeigen ({{count}})",
     "switchHint": "Gedrückt halten, um die Unterhaltung zu wechseln",
     "switchTitle": "Unterhaltung wechseln",
     "switchSearch": "Unterhaltungen durchsuchen",
@@ -1001,7 +1016,8 @@
       "computer_back_one": "Ein Computer ist wieder da",
       "computer_back_other": "Ein Computer ist wieder da",
       "app_created_one": "Eine KI-App hat etwas für dich erstellt",
-      "app_created_other": "KI-Apps haben etwas für dich erstellt"
+      "app_created_other": "KI-Apps haben etwas für dich erstellt",
+      "unknown": "Aktualisiere die App, um diese Benachrichtigung zu sehen"
     },
     "markRead": "Als gelesen markieren",
     "markUnread": "Als ungelesen markieren",
@@ -1062,6 +1078,7 @@
     "placeholder": "Einstellungen durchsuchen",
     "workspace": "Workspace-Einstellungen",
     "words": {
+      "email": "Adresse, Domain, Posteingang, Mail",
       "status": "abwesend, beschäftigt, Präsenz, online",
       "account": "Name, Foto, E-Mail, Zeitzone, Passwort, Handle",
       "deleteAccount": "löschen, entfernen, Konto schließen",
@@ -1105,6 +1122,7 @@
     "top": "Oben",
     "field": "Feld für {{name}}",
     "fieldHint": "Um {{name}} unter dem Titel zu schreiben",
+    "favoritesHint": "Als Leiste mit Gesichtern statt oben in der Liste",
     "parts": "Was angezeigt wird",
     "reset": "Auf Standard zurücksetzen",
     "move": "{{name}} verschieben",
@@ -1328,6 +1346,7 @@
       "todo": "Zu erledigen",
       "doneToday": "Heute erledigt"
     },
+    "unreadElsewhere": "Ungelesen, unten nicht angezeigt",
     "filters": "Aufgaben filtern",
     "section": {
       "todo": "Zu erledigen",
@@ -1596,6 +1615,16 @@
       "approval": "wartet auf dich",
       "question": "wartet auf deine Antwort",
       "mission": "wartet auf deine Prüfung"
+    },
+    "waitLead": {
+      "approval": "Braucht dein Okay:",
+      "question": "Fragt:",
+      "mission": "Braucht deine Prüfung:"
+    },
+    "waitLeadBy": {
+      "approval": "{{name}} braucht dein Okay:",
+      "question": "{{name}} fragt:",
+      "mission": "{{name}} braucht deine Prüfung:"
     },
     "doingLabel": "arbeitet an: {{what}}",
     "first": {
@@ -2150,7 +2179,6 @@
     "search": "Suchen oder Adresse einfügen",
     "connected": "Verbunden",
     "seeAll": "Alle anzeigen",
-    "soon": "Bald",
     "adminsOnly": "Nur ein Admin von {{org}} verbindet Apps. Frag einen von ihnen.",
     "adminsOnlyPersonal": "Nur wer diesen Workspace betreut, verbindet Apps. Frag diese Person.",
     "asks": "{{text}} · bittet um deine Freigabe",

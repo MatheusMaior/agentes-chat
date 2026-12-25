@@ -8,6 +8,7 @@ import {
   releaseVaultKeys,
   releaseVaultLogin,
   savedForSecretRequest,
+  savedKeyNames,
   saveSecretRequestToVault,
   secretResult,
   shareSavedWithRequest,
@@ -258,6 +259,57 @@ describe("what the person already keeps answers the card in one press", () => {
     const jobs = await v.f.db.select().from(schema.outbox);
     expect(jobs.filter((j) => j.kind === "agent_run.execute" && j.dedupeKey?.endsWith(asked))).toHaveLength(1);
     await expect(share()).rejects.toMatchObject({ code: "secret.closed" });
+  });
+
+  test("a key under almost the name asked is offered, and the agent hears its real name", async () => {
+    v = await vaultSetup();
+    const key = (keyName: string, agentIds: string[]) =>
+      createVaultItem(v.deps, v.bruno.id, v.f.org.id, {
+        kind: "key",
+        scope: "personal",
+        title: "Acme",
+        keyName,
+        secret: "acme-key-0123456789",
+        access: { everyone: false, roleIds: [], userIds: [], allAgents: false, agentIds },
+      });
+    const near = await key("ACME_TOKEN", [v.dev.id]);
+    const exact = await key("ACME_API_KEY", []);
+    await key("ACME_BILLING_KEY", []);
+    await key("API_TOKEN", []);
+    const env = { site: null, targetKind: "env" as const };
+    const asked = await open({ ...env, name: "ACME_API_KEY" });
+    // The one with the name asked first. The other the agent may use already, still only through the press.
+    // Its title carries its key name, which tells the two halves of a pair apart.
+    expect((await saved(asked)).map((i) => [i.id, i.title])).toEqual([
+      [exact.id, "Acme"],
+      [near.id, "Acme (ACME_TOKEN)"],
+    ]);
+    expect(await saved(await open({ ...env, name: "API_KEY" }))).toEqual([]);
+
+    await shareSavedWithRequest(v.deps, v.bruno.id, v.f.org.id, asked, near.id);
+    const [row] = await v.f.db.select().from(schema.secretRequests).where(eq(schema.secretRequests.id, asked));
+    expect(secretResult(row, await savedKeyNames(v.f.db, row)).content).toContain(
+      "the key ACME_TOKEN (you asked for ACME_API_KEY)",
+    );
+    expect((await getVaultItem(v.deps, v.bruno.id, v.f.org.id, near.id)).access.agentIds).toEqual([v.dev.id]);
+
+    // Two keys on one card: what one of them names isn't offered for the other.
+    const item = (name: string) => ({
+      name,
+      kind: "key" as const,
+      label: null,
+      site: null,
+      username: null,
+      purpose: "The API",
+      help: null,
+      state: null,
+      itemId: null,
+    });
+    const both = await open({ ...env, name: "A,B", items: [item("ACME_API_SECRET"), item("ACME_API_KEY")] });
+    expect((await saved(both)).map((i) => [i.index, i.id, i.title])).toEqual([
+      [0, near.id, "Acme (ACME_TOKEN)"],
+      [1, exact.id, "Acme"],
+    ]);
   });
 
   test("an item that isn't offered can't be shared through the card", async () => {

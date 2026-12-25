@@ -1,5 +1,5 @@
 import { useCompleteGitHubApp, useCompleteOAuth } from "@agenteschat/client";
-import { cancelledReturn, knownErrorText, oauthReturnText } from "@agenteschat/client/lib/errors";
+import { cancelledReturn, errorCode, knownErrorText, oauthReturnText } from "@agenteschat/client/lib/errors";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -71,7 +71,14 @@ export function ConnectorOAuthReturn() {
           if (failed || !done) {
             errorHaptic();
             toast({ title: knownErrorText(t, failed) ?? t("mobile.connectors.failed"), icon: "x" });
-            return void router.replace("/connectors");
+            const google = errorCode(failed) === "meeting_google.taken";
+            return void router.replace(google ? "/me/linked-accounts" : "/connectors");
+          }
+          // The Google account they are known by in meetings is no connector: it shows in their linked accounts.
+          if (!done.connectionId) {
+            successHaptic();
+            toast({ title: t("meetingGoogle.connected") });
+            return void router.replace("/me/linked-accounts");
           }
           const outcome = done.outcome ?? "connected";
           // Nothing was asked: a new account lands on Conectores, its notice's Ajustar opening it.

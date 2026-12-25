@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { PassThrough } from "node:stream";
+import { toolCallTimeoutMs } from "@agenteschat/adapters/call-time";
 import {
   BRIDGE_PROTOCOL,
   MCP_ARGS_MAX_CHARS,
@@ -26,6 +27,8 @@ import {
 } from "@agenteschat/adapters/machine-protocol";
 import {
   ALWAYS_LOADED,
+  CLAUDE_TOOL_TIMEOUT_ENV,
+  CLI_TOOL_TIMEOUT_MS,
   claudeMcpConfig,
   claudePermissionSettings,
   cleanRules,
@@ -45,7 +48,7 @@ import {
 } from "../../runner/mcp";
 import { agentWorkspace } from "../../runner/paths";
 import { AGENT_TOOLS_LINE, TaskManager } from "../../runner/tasks";
-import { removeDirs, tempDir, waitFor } from "./helpers";
+import { LONG_INSTRUCTIONS, longestArgument, removeDirs, tempDir, waitFor } from "./helpers";
 
 const dirs: string[] = [];
 const closers: (() => unknown)[] = [];
@@ -527,6 +530,62 @@ test("a call that waited out its timeout without a connection says so (transient
   const out = await b.handle({ taskId: TASK, token: "secret-token-1", tool: "report", args: {} });
   expect(out).toMatchObject({ ok: false, transient: true, error: expect.stringContaining("not connected") });
   expect(frames).toHaveLength(0);
+});
+
+test("a command is waited for as long as it may run; any other call, or one with no connection, is not", async () => {
+  const frames: Extract<RunnerFrame, { type: "mcp.call" }>[] = [];
+  const b = new McpBridge({
+    socketPath: "unused",
+    task: (id) =>
+      id === TASK
+        ? {
+            token: "secret-token-1",
+            missionId: "",
+            running: true,
+            runId: "0193aaaa-0000-7000-8000-0000000000aa",
+            serverToken: SERVER_TOKEN,
+          }
+        : null,
+    callTimeoutMs: 60,
+  });
+  closers.push(() => b.close());
+  const call = (tool: string, args: Record<string, unknown>) =>
+    b.handle({ taskId: TASK, token: "secret-token-1", tool, args });
+  // Never sent: the command isn't running anywhere, so its own time isn't waited.
+  expect(await call("run_code", { timeout_seconds: 700 })).toMatchObject({ ok: false, transient: true });
+
+  b.attach((f) => frames.push(f as (typeof frames)[number]));
+  const direct = call("run_code", { timeout_seconds: 700 });
+  const throughDirectory = call("use_tool", { tool: "run_code", arguments: { timeout_seconds: 700 } });
+  const short = call("run_code", { timeout_seconds: 0.1 });
+  const other = call("post_message", { text: "oi" });
+  await waitFor(() => frames.length === 4);
+  const asked = Date.now();
+  expect(await other).toMatchObject({ ok: false, error: "agentes.chat did not answer in time." });
+  // Its own time over with no answer: it ends then, not never.
+  expect(await short).toMatchObject({ ok: false, error: "agentes.chat did not answer in time." });
+  expect(Date.now() - asked).toBeGreaterThanOrEqual(140);
+  // Both long ones are far past a call's usual limit, asked once each, and still get their result.
+  for (const f of frames) b.result({ type: "mcp.result", callId: f.callId, ok: true, text: `ran ${f.tool}` });
+  expect(await direct).toEqual({ ok: true, text: "ran run_code" });
+  expect(await throughDirectory).toEqual({ ok: true, text: "ran use_tool" });
+  expect(frames).toHaveLength(4);
+});
+
+test("a call's limit: its command's own time on top, an hour at most, and a CLI's limit is past them all", () => {
+  const minutes = (tool: string, args: unknown) => toolCallTimeoutMs(tool, args) / 60_000;
+  expect(minutes("post_message", { text: "oi" })).toBe(6);
+  expect(minutes("run_code", { timeout_seconds: 720 })).toBe(18);
+  // No time given: the longest default a workspace may have.
+  expect(minutes("run_code", {})).toBe(16);
+  expect(minutes("run_code", { timeout_seconds: 99_999 })).toBe(66);
+  expect(minutes("run_code", { timeout_seconds: "720" })).toBe(16);
+  expect(minutes("use_tool", { tool: "run_code", arguments: { timeout_seconds: 720 } })).toBe(18);
+  expect(minutes("use_tool", { ToolName: "run_code", Arguments: '{"timeout_seconds":720}' })).toBe(18);
+  expect(minutes("use_tool", { tool: "post_message", arguments: {} })).toBe(6);
+  expect(minutes("use_tool", null)).toBe(6);
+  expect(CLI_TOOL_TIMEOUT_MS / 60_000).toBe(67);
+  expect(new Set(Object.values(CLAUDE_TOOL_TIMEOUT_ENV))).toEqual(new Set([String(CLI_TOOL_TIMEOUT_MS)]));
 });
 
 test("an ended task has no tools any more", async () => {
@@ -1411,3 +1470,15 @@ test.if(process.platform !== "win32")(
     expect(existsSync(relays)).toBe(false);
   },
 );
+
+test("200 KB of rules: a task's command line keeps only the 4,000 characters it always did", () => {
+  for (const executor of ["claude", "codex"] as const) {
+    const args = missionExecutorArgs(
+      executor,
+      { configFile: "/m.json", command: ["node", "/r.mjs"], taskId: TASK, socketPath: "/s", rules: LONG_INSTRUCTIONS },
+      "linux",
+    );
+    expect(args.join(" ")).toContain("Rule 0: every order");
+    expect(longestArgument(args)).toBeLessThan(5_000);
+  }
+});

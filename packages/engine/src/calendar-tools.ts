@@ -109,7 +109,7 @@ export function createCalendarToolSource(deps: CalendarDeps): ToolSource {
                 view,
                 ctx.orgId,
                 ctx.agentId,
-                await agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId),
+                await agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId, ctx.runId),
                 person,
                 from,
                 to,

@@ -159,6 +159,21 @@ test("a list waiting for a slow read asks for itself, and the late answer leaves
   off();
 });
 
+test("a list asked for once the read is slow asks at once: a server that doesn't answer is asked again there and then", async () => {
+  jest.useFakeTimers({ now: Date.now() - 3_000 });
+  const qc = new LiveQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { api, reads, release } = countingApi({ channels: ok({ channels: [] }) });
+  const booted = readBoot(qc, api, "o1");
+  await sent();
+  jest.useRealTimers();
+  const off = new QueryObserver(qc, channelsQuery(api, "o1")).subscribe(() => {});
+  await sent();
+  expect(reads).toEqual(["boot", "channels"]);
+  release();
+  await booted;
+  off();
+});
+
 test("a list that changed while the read is on its way is asked for at once", async () => {
   const qc = new LiveQueryClient({ defaultOptions: { queries: { retry: false } } });
   const { api, reads, release } = countingApi({ channels: ok({ channels: [] }), dms: ok({ dms: [] }) });

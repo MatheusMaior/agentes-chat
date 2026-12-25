@@ -24,13 +24,18 @@ export interface WaitingItem {
   weight: number;
   /** Where "Revisar" opens: the request, the conversation of the question, the mission's thread. */
   href: AppHref | null;
+  /** The conversation it is in: that conversation's row says it. */
+  channelId: string | null;
   /** Its thread and mission (the Threads list shows only those from threads and missions). */
   threadId: string | null;
   missionId: string | null;
 }
 
 export function waitingItems(input: {
-  approvals: Pick<Approval, "id" | "agentId" | "title" | "createdAt" | "expiresAt" | "threadId" | "missionId">[];
+  approvals: Pick<
+    Approval,
+    "id" | "agentId" | "title" | "createdAt" | "expiresAt" | "channelId" | "threadId" | "missionId"
+  >[];
   missions: Pick<Mission, "id" | "agentId" | "title" | "channelId" | "threadId" | "pending">[];
   questions: Pick<AppNotification, "id" | "kind" | "actors" | "latest" | "source" | "createdAt">[];
 }): WaitingItem[] {
@@ -45,6 +50,7 @@ export function waitingItems(input: {
       expiresAt: a.expiresAt,
       weight: 1,
       href: `/approval/${a.id}`,
+      channelId: a.channelId || null,
       threadId: a.threadId || null,
       missionId: a.missionId ?? null,
     });
@@ -58,6 +64,7 @@ export function waitingItems(input: {
       expiresAt: null,
       weight: Math.max(1, missionWaitingItems(m)),
       href: chatHref(m.channelId, m.threadId),
+      channelId: m.channelId,
       threadId: m.threadId,
       missionId: m.id,
     });
@@ -72,6 +79,7 @@ export function waitingItems(input: {
       expiresAt: null,
       weight: 1,
       href: notificationHref(q),
+      channelId: q.source.channelId ?? null,
       threadId: q.source.threadId ?? null,
       missionId: q.source.missionId ?? null,
     });

@@ -1,6 +1,6 @@
 import type { AgentProposalCard, Channel, ProposedRoutine } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { Button, Dialog, DialogBody, DialogFooter, Icon } from "@agenteschat/ui";
+import { Button, codeAndBold, Dialog, DialogBody, DialogFooter, Icon } from "@agenteschat/ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -232,11 +232,11 @@ export function RoutineDialog({
           <Icon name="routines" size={18} />
         </span>
       }
-      description={
+      description={codeAndBold(
         where
           ? t("newAgentCard.proposal.routine.lead", { when, channel: `#${where}` })
-          : t("newAgentCard.proposal.routine.leadDm", { when })
-      }
+          : t("newAgentCard.proposal.routine.leadDm", { when }),
+      )}
       closeLabel={t("common.close")}
       size="sm"
       className="nac-app"

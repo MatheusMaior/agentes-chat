@@ -1,6 +1,8 @@
-import { type OrgSummary, useApi, useMe } from "@agenteschat/client";
+import { keys, type OrgSummary, useApi, useMe } from "@agenteschat/client";
+import { askNow } from "@agenteschat/client/lib/ask-now";
 import { useLocaleSync } from "@agenteschat/client/lib/locale-sync";
 import { useToolLabelSource } from "@agenteschat/client/lib/tool-labels";
+import { useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { accountFailed, chooseOrg, openOrgs } from "@/lib/org-choice";
 import { orgValueName, usePlace } from "@/lib/server";
@@ -26,7 +28,7 @@ interface OrgGate {
    * open the first run.
    */
   unreachable: boolean;
-  /** Asks for `me` again (the unreachable screen's "Tentar de novo"). */
+  /** Asks for `me` now (the unreachable screen's "Tentar agora"); it ends at the first answer (`askNow`). */
   retry: () => Promise<unknown>;
   state: OrgState | null;
   /** Makes an organization the current one (an invitation accepted, a workspace created in the first run). */
@@ -62,6 +64,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const server = usePlace();
   const session = useSession();
   const api = useApi();
+  const client = useQueryClient();
   // The person's language here and on the server, matched once their `me` arrives (ADR 0122).
   useLocaleSync({
     user: me.data?.user,
@@ -119,8 +122,8 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   // From the top: one still null reads the session again at the end of its tries.
   const retry = useCallback(() => {
     tries.current = 0;
-    return refetch();
-  }, [refetch]);
+    return askNow(client, keys.me);
+  }, [client]);
   const value = useMemo<OrgGate>(() => {
     const base = { unreachable, retry, choose: setOrgId };
     const loading = me.isPending || stale;

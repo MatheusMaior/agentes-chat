@@ -135,11 +135,29 @@ test("Automation, which macOS never tells: its pane, and I allowed it ends the w
     expect(el.querySelector(".dk-sh__help")).toBeNull();
     expect(el.querySelector(".dk-sh__code")?.textContent).toBe("osascript -e 'tell app \"Finder\" to quit'");
     expect(button(el, "I allowed it")).toBeUndefined();
+    // Its pane didn't open: the sheet says so, and Open Settings is there to press again.
+    const open = host.openPrivacy;
+    host.openPrivacy = async () => {
+      throw new Error("no pane");
+    };
+    await act(async () => button(el, "Open Settings")?.click());
+    await until(() => document.querySelector(".dk-toast")?.textContent === "Something went wrong. Try again.");
+    expect(button(el, "I allowed it")).toBeUndefined();
+    host.openPrivacy = open;
     await act(async () => button(el, "Open Settings")?.click());
     expect(host.mac.panes).toEqual(["automation"]);
     // Only the person knows: the one button is now I allowed it, and nothing is kept for a reopening.
     expect(button(el, "Open Settings")).toBeUndefined();
     expect(host.mac.setup).toBeNull();
+    // The answer couldn't be recorded: the sheet says so, and the button is there to press again.
+    const send = host.send;
+    host.send = async () => {
+      throw new Error("Offline");
+    };
+    await act(async () => button(el, "I allowed it")?.click());
+    await until(() => document.querySelector(".dk-toast")?.textContent === "Something went wrong. Try again.");
+    host.send = send;
+    await until(() => button(el, "I allowed it")?.disabled === false);
     await act(async () => button(el, "I allowed it")?.click());
     await until(() => runner?.permissions.length === 0);
   }));

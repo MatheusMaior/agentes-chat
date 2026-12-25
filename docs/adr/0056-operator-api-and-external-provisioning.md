@@ -69,6 +69,7 @@ The reads live in `packages/engine/src/operator.ts` and pick every field by name
 | `agent.created` | an agent is created | `agentId` |
 | `agent.deleted` | an agent is deleted for good (ADR 0082) | `agentId` |
 | `mail.sent` | an agent sends, replies to or forwards an email | `agentId`, `runId`, `kind`, `recipients` (how many), `domains` |
+| `mail.bounced`, `mail.complained` | an email an agent sent from its own address came back, or was reported as spam (ADR 0333) | `agentId`, `itemId`, and for a bounce `permanent`, with `unasked: true` when it was an answer nobody was asked about |
 | `run.finished` | an agent's run ends (done, failed or canceled) | `runId`, `agentId`, `brain`, `status`, `toolCalls`; a failed one `failure` (`code`, `cause`, ADR 0150 §5) |
 | `account.failure` | a turn on a computer's AI account fails for a provider's or sign-in reason, at most once per account and cause every 10 minutes (ADR 0150 §5) | `accountId`, `machineId`, `kind`, `authMethod`, `cause`, `code`, `httpStatus`, `runnerVersion`, `protocol` |
 | `desktop.started` | an agent's desktop started on a computer (a person opening it, the agent's own use or its browser), or its start failed; the runner's start line in numbers (ADR 0058 §11) | `machineId`, `agentId`, `ms` (in all), `steps` (`room`, `prepared`, `screen`, `look` beside the screen, `session`, each in ms) or `error` (the code it failed with) |

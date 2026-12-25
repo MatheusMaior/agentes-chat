@@ -3417,6 +3417,62 @@
       "when": 1798063756303,
       "tag": "0528_call_guests_and_pace",
       "breakpoints": true
+    },
+    {
+      "idx": 529,
+      "version": "7",
+      "when": 1798097712116,
+      "tag": "0529_new_workspaces_never_ask",
+      "breakpoints": true
+    },
+    {
+      "idx": 530,
+      "version": "7",
+      "when": 1798100890944,
+      "tag": "0530_agent_mail_domains",
+      "breakpoints": true
+    },
+    {
+      "idx": 531,
+      "version": "7",
+      "when": 1798101230520,
+      "tag": "0531_device_description",
+      "breakpoints": true
+    },
+    {
+      "idx": 532,
+      "version": "7",
+      "when": 1798104928043,
+      "tag": "0532_meeting_people",
+      "breakpoints": true
+    },
+    {
+      "idx": 533,
+      "version": "7",
+      "when": 1798108438489,
+      "tag": "0533_agent_mail_answers",
+      "breakpoints": true
+    },
+    {
+      "idx": 534,
+      "version": "7",
+      "when": 1798114036509,
+      "tag": "0534_coding_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 535,
+      "version": "7",
+      "when": 1798127232519,
+      "tag": "0535_account_named",
+      "breakpoints": true
+    },
+    {
+      "idx": 536,
+      "version": "7",
+      "when": 1798144875450,
+      "tag": "0536_agent_mail_flags",
+      "breakpoints": true
     }
   ]
 }

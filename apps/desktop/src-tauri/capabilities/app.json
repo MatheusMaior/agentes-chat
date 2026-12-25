@@ -57,6 +57,7 @@
     "allow-local-server-restore",
     "allow-local-server-erase",
     "allow-local-server-new-folder",
+    "allow-local-server-keep-folder",
     "allow-quit-app",
     "allow-keep-running",
     "allow-open-system-settings",

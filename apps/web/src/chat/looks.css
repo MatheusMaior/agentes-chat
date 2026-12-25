@@ -103,13 +103,14 @@
 
 /*
  * An event pill right under a bubble (stopped here, a request waiting or decided) is the bubble's tab: one piece with
- * it, in its color, no frame, on the bubble's edge. The kit joins their facing corners. What it holds keeps the
- * same room from both ends: its mark from the start, its last action's plate (or its sentence) from the end, the plate
- * a step in from the top and bottom with the tab's corner less that step.
+ * it, in its color, no frame, on the bubble's edge. With no words over it, it is the row's only bubble. The kit joins
+ * their facing corners. What it holds keeps the same room from both ends: its mark from the start, its last action's
+ * plate (or its sentence) from the end, the plate a step in from the top and bottom with the tab's corner less that
+ * step.
  */
 .ac-msg[data-look="bubbles"]
   .ac-msg__body
-  > :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open) {
+  > :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + :is(.rq-open, .run-canceled)) {
   width: auto;
   max-width: var(--bubble-w, 76%);
   align-items: var(--tab-side, flex-start);
@@ -121,7 +122,7 @@
   margin-top: 1px;
 }
 .ac-msg[data-look="bubbles"]
-  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
+  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + :is(.rq-open, .run-canceled))
   > .ac-eventpill__frame {
   /* A one-line bubble's height: its words' line with the bubble's padding over and under it. */
   --tab-h: calc(var(--msg-line) + 2 * var(--space-2));
@@ -135,7 +136,7 @@
   font-size: var(--text-sm);
 }
 .ac-msg[data-look="bubbles"]
-  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
+  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + :is(.rq-open, .run-canceled))
   .ac-eventpill__main {
   padding-block: var(--space-2);
 }
@@ -143,35 +144,43 @@
    bubble. A touch keeps its 44 through the small button's own hit area. The air its box leaves around the glyph is
    taken back at the end, so the glyph stands as far from the tab's end as the mark from its start. */
 .ac-msg[data-look="bubbles"]
-  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
+  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + :is(.rq-open, .run-canceled))
   > .ac-eventpill__frame:not(:has(.ac-btn:not(.ac-more)))
   .ac-more {
   --control-h-sm: calc(var(--tab-h) - 2 * var(--space-1));
   --control-r-sm: calc(var(--tab-r) - var(--space-1));
 }
 .ac-msg[data-look="bubbles"]
-  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
+  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + :is(.rq-open, .run-canceled))
   > .ac-eventpill__frame:not(:has(.ac-btn:not(.ac-more)))
   .ac-eventpill__actions
   > .ac-more:last-child {
   margin-inline-end: calc((var(--control-icon-sm) - var(--control-h-sm)) / 2);
 }
 .ac-msg[data-look="bubbles"]
-  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
+  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + :is(.rq-open, .run-canceled))
   .ac-eventpill__action {
   min-height: calc(var(--tab-h) - 2 * var(--space-1));
+  border-radius: calc(var(--tab-r) - var(--space-1));
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+.ac-msg[data-look="bubbles"]
+  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + :is(.rq-open, .run-canceled))
+  .ac-eventpill__action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
 /* A tab holding the viewer's next step (the kit's small button): the button `--action-clear` from every side, the
    tab's corner the button's plus that room. */
 .ac-msg[data-look="bubbles"]
-  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
+  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + :is(.rq-open, .run-canceled))
   > .ac-eventpill__frame:has(.ac-btn:not(.ac-more)) {
   --tab-r: calc(var(--control-r-sm) + var(--action-clear));
   padding-block: var(--action-clear);
   row-gap: var(--action-clear);
 }
 .ac-msg[data-look="bubbles"]
-  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
+  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + :is(.rq-open, .run-canceled))
   > .ac-eventpill__frame:has(.ac-btn:not(.ac-more))
   > .ac-eventpill__main {
   padding-block: 0;

@@ -91,7 +91,7 @@ function bundleRoutine(r: RoutineRow, publicChannels: Set<string>, dms: Set<stri
  * workspace's own, ADR 0137); skills as `SKILL.md` (their other files are
  * listed as left out); public channels with their agents; scheduled routines,
  * each one that stays listed with why;
- * memory everyone here can see, up to the import limit, most relevant
+ * verified, undisputed memory everyone here can see, up to the import limit, most relevant
  * first. Never credentials, connections or their tokens, computers, runs,
  * usage, audit or messages.
  */

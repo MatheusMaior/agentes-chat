@@ -196,10 +196,10 @@ describe("the AI that answers me", () => {
     await press("Account");
     const choices = controls();
     expect(choices[0]).toStartWith("The workspace's");
-    expect(choices.at(-1)).toBe("Add AI");
+    expect(choices.at(-1)).toBe("Connect an AI");
     // The same screen opened twice in a moment is one double tap (`pushOnce`): the test before this one opened it.
     await Bun.sleep(AGAIN_MS);
-    await press("Add AI");
+    await press("Connect an AI");
     expect(phone.opened).toEqual([expect.stringContaining(`agentId=${LODI_ID}`)]);
     await press("Account");
     await press("The workspace's");

@@ -38,6 +38,7 @@ import {
   type MachineCallOptions,
   MachineRequestError,
   type MachineStatus,
+  TurnLeftError,
 } from "../machine-hub";
 import {
   MachineDroppedError,
@@ -98,7 +99,7 @@ import {
  */
 
 export interface ClaudeCodeBrainDeps {
-  hub: Pick<MachineCaller, "call" | "status" | "wake">;
+  hub: Pick<MachineCaller, "call" | "status" | "wake" | "savedTurn">;
   pubsub: PubSub;
   /** The agent as the runner names its folder (`agentScopeFromDb`). */
   agentScope: (turn: BrainTurn) => Promise<AgentScope>;
@@ -418,30 +419,64 @@ export const HELD_TURN_WAIT_MS = 90_000;
 /** Drops one turn rides through: a computer that keeps dropping is left to the engine's own wait. */
 const HELD_TURN_DROPS = 3;
 
+const NO_HAND_OVER = "The computer can't hand a running turn over";
+
+/** The computer no longer runs the turn it was asked to hand over (`BrainTurn.reattach`): it ended or stopped there. */
+export class TurnGoneError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TurnGoneError";
+  }
+}
+
+/** How long a turn the computer no longer has may take to have its answer stored. */
+const SAVED_TURN_WAIT_MS = 3_000;
+
 /**
  * `brain.turn` through short drops (`HELD_TURN_PROTOCOL`): the runner keeps the turn running when the link drops, so
  * the turn waits for the computer (`computerBackSoon`; the run stays `running`) and takes the rest of the same turn
  * over (`reattach`) instead of failing it and starting it again. A runner that no longer has it (it restarted) answers
  * `not_found`, and the first drop stands: the engine's wait for the computer goes on from there.
+ * `reattach`: the turn already runs there, started by a worker that is gone, so the first ask takes it over too, once
+ * the computer is back when it is dialing again (the server restarted with its workers); not there any more, or not
+ * back in time, `TurnGoneError`.
+ * Ended there with nobody left to hear it, its answer is the one the process with the socket kept (`savedTurn`).
+ * This server stopping (`SHUTDOWN_REASON`) never ends the turn: `TurnLeftError`, for the next one to take it over.
  */
 export async function callTurnThroughDrops(
-  hub: Pick<MachineCaller, "call" | "status" | "wake">,
+  hub: Pick<MachineCaller, "call" | "status" | "wake" | "savedTurn">,
   machineId: string,
   request: BrainTurnRequest & { agent?: AgentScope },
-  options: MachineCallOptions & { waitMs?: number } = {},
+  options: MachineCallOptions & { waitMs?: number; reattach?: boolean } = {},
 ): Promise<MachineReplies["brain.turn"]> {
-  const { waitMs = HELD_TURN_WAIT_MS, ...call } = options;
+  const { waitMs = HELD_TURN_WAIT_MS, reattach = false, ...call } = options;
   let dropped: unknown = null;
+  const stopping = () => call.signal?.aborted === true && isShutdown(call.signal.reason);
+  const saved = async (waitMs = 0) =>
+    (reattach && (await hub.savedTurn?.(machineId, request.runId, waitMs).catch(() => null))) || null;
+  const ended = await saved();
+  if (ended) return ended;
   for (let drops = 0; ; drops++) {
     try {
       return await hub.call<"brain.turn">(
         machineId,
-        { op: "brain.turn", ...request, ...(dropped ? { reattach: true } : {}) },
+        { op: "brain.turn", ...request, ...(dropped || reattach ? { reattach: true } : {}) },
         call,
       );
     } catch (error) {
-      if (!(error instanceof MachineDroppedError) || drops >= HELD_TURN_DROPS) throw dropped ?? error;
-      dropped ??= error;
+      if (reattach && !dropped && error instanceof MachineRequestError && error.code === "not_found") {
+        // It may have ended as it was asked for, its answer still on its way to the row.
+        const last = await saved(SAVED_TURN_WAIT_MS);
+        if (last) return last;
+        throw new TurnGoneError(error.message);
+      }
+      if (error instanceof TurnLeftError) throw error;
+      // Given up on before this ask went out, with the turn on the computer already.
+      if (reattach && stopping() && error instanceof MachineRequestError && error.code === "canceled")
+        throw new TurnLeftError();
+      const away = reattach && !dropped && error instanceof MachineOfflineError;
+      if (!(away || error instanceof MachineDroppedError) || drops >= HELD_TURN_DROPS) throw dropped ?? error;
+      if (error instanceof MachineDroppedError) dropped ??= error;
       const canceled = () => call.signal?.aborted === true;
       const back = canceled()
         ? null
@@ -449,12 +484,16 @@ export async function callTurnThroughDrops(
       if (back === null) {
         // The runner holds the turn still, running on, and no cancel can reach it. Not on our own restart: the next
         // server takes the turn over.
-        if (!isShutdown(call.signal?.reason)) void stopHeldTurn(hub, machineId, request, waitMs);
+        if (stopping()) {
+          const status = await hub.status(machineId).catch(() => null);
+          if (reattach || (status?.protocol ?? 0) >= HELD_TURN_PROTOCOL) throw new TurnLeftError();
+        } else void stopHeldTurn(hub, machineId, request, waitMs);
         throw new MachineRequestError("canceled", "canceled");
       }
-      if (!back) throw dropped;
+      if (!back)
+        throw dropped ?? new TurnGoneError("The computer didn't come back in time for the turn it was running");
       const status = await hub.status(machineId).catch(() => null);
-      if ((status?.protocol ?? 0) < HELD_TURN_PROTOCOL) throw dropped;
+      if ((status?.protocol ?? 0) < HELD_TURN_PROTOCOL) throw dropped ?? new TurnGoneError(NO_HAND_OVER);
     }
   }
 }
@@ -489,6 +528,8 @@ export function claudeCodeCallError(error: unknown): BrainEvent {
   }
   if (error instanceof MachineOfflineError) return err("machine_offline", error.message, true);
   if (error instanceof MachinePausedError) return err("machine_paused", error.message, true);
+  if (error instanceof TurnGoneError) return err("turn_gone", error.message, false);
+  if (error instanceof TurnLeftError) return err("turn_left", error.message, true);
   const busy = busyRefusal(error);
   if (busy) return busy;
   if (error instanceof MachineRequestError) {
@@ -512,6 +553,28 @@ export function claudeCodeCallError(error: unknown): BrainEvent {
 /** A runner's event, with the cause its words say where the runner gave none (`withFailureCause`). */
 const toBrainEvent = (e: WireBrainEvent): BrainEvent => withFailureCause(e as BrainEvent);
 const isFinal = (e: BrainEvent) => e.type === "done" || e.type === "error";
+
+/**
+ * Whether a frame of the run's stream ends an earlier turn of the same run, not this one. The stream goes by run, and a
+ * turn stopped on the computer (a restart of ours hands its run to the next process, "stop and send" starts its next
+ * turn) says `canceled` only once its CLI is gone, when the run's next turn may already listen. This turn is canceled
+ * only when its own `signal` is: any other `canceled`, and the `brain.done` right behind it, is that earlier turn's.
+ * A turn the computer did cancel by itself still ends, by its own request's reply.
+ */
+export function earlierTurnsEnd(signal: AbortSignal) {
+  let ending = false;
+  return (frame: { type: "brain.done" } | { type: "brain.event"; event: { type: string; code?: string } }) => {
+    if (frame.type === "brain.done") {
+      const theirs = ending;
+      ending = false;
+      return theirs;
+    }
+    const { event } = frame;
+    if (signal.aborted || event.type !== "error" || event.code !== "canceled") return false;
+    ending = true;
+    return true;
+  };
+}
 
 type Item = { kind: "event"; event: BrainEvent } | { kind: "stream_end" } | { kind: "reply"; final: BrainEvent };
 
@@ -627,20 +690,26 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
         return;
       }
       const status = await deps.hub.status(session.machineId).catch(() => null);
-      const unavailable = claudeCodeAvailability(status, turn.account);
+      // A turn that already runs there is only taken over: nothing about starting one can refuse it.
+      const unavailable = turn.reattach ? null : claudeCodeAvailability(status, turn.account);
       if (unavailable) {
         yield unavailable;
         return;
       }
       const queue = new Queue();
       let steering = false;
+      const earlier = earlierTurnsEnd(io.signal);
       const off = deps.pubsub.subscribe(brainTopic(turn.runId), (e) => {
         // Only the agent's own computer speaks for this run.
         if (e.machineId !== session.machineId) return;
-        if (e.type === "brain.done") return queue.push({ kind: "stream_end" });
+        if (e.type === "brain.done") {
+          if (!earlier({ type: "brain.done" })) queue.push({ kind: "stream_end" });
+          return;
+        }
         if (e.type !== "brain.event") return;
         const event = parseBrainEvent(e.event);
-        if (event) queue.push({ kind: "event", event: toBrainEvent(event) });
+        if (event && !earlier({ type: "brain.event", event }))
+          queue.push({ kind: "event", event: toBrainEvent(event) });
       });
       try {
         const agent = await deps.agentScope(turn);
@@ -670,14 +739,16 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
           );
           return;
         }
-        const prepared = held.locked ? null : (turn.code ?? deps.prepare?.(turn, io.signal))?.catch(() => null);
+        const prepared =
+          held.locked || turn.reattach ? null : (turn.code ?? deps.prepare?.(turn, io.signal))?.catch(() => null);
         const code = prepared ? await inPhase(io, "code", prepared) : null;
         // A `plan` turn, and a locked one on a runner before `FILES_TURN_PROTOCOL`, load none of the owner's servers,
         // so no Vault key is released for them. After `prepare`: a Vault key sealed here opens on the computer within
         // two minutes.
-        const own: OwnMcpFields = !held.ownMcp
-          ? {}
-          : ((await deps.ownMcp?.(turn, agent, false, io.signal).catch(() => ({}))) ?? {});
+        const own: OwnMcpFields =
+          !held.ownMcp || turn.reattach
+            ? {}
+            : ((await deps.ownMcp?.(turn, agent, false, io.signal).catch(() => ({}))) ?? {});
         const start = [code?.start, own.withheld?.length ? ownMcpMissingNote(own.withheld) : ""].filter(Boolean);
         // A runner that takes the conversation apart reads it at the start of the session: the system text stays the
         // agent's, the same in each of its conversations (and its cached prefix with it).
@@ -713,6 +784,7 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
             signal: io.signal,
             ...(deps.timeoutMs ? { timeoutMs: deps.timeoutMs } : {}),
             ...(deps.heldTurnWaitMs !== undefined ? { waitMs: deps.heldTurnWaitMs } : {}),
+            ...(turn.reattach ? { reattach: true } : {}),
           },
         ).then(
           (reply) => {

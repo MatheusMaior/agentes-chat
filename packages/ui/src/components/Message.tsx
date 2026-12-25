@@ -334,6 +334,9 @@ export function Message({
       {status.label}
     </span>
   );
+  // Where a message came from (`tags`) follows its time, so the time stands right after every name. Bolhas shows no
+  // time there, and Compact's is a column of its own.
+  const tagsLast = drawn !== "compact" && !bubbles;
   const headStatus = !footed && (!bubbles || (showName && bare));
   const speaker =
     typeof author === "string" ? (
@@ -347,12 +350,13 @@ export function Message({
     <div className={!showHead ? "ac-visually-hidden" : bubbles ? "ac-msg__head ac-msg__bubble-head" : "ac-msg__head"}>
       <span className={cx("ac-msg__author", showHead && !showName && "ac-visually-hidden")}>
         {showName ? speaker : (authorLabel ?? author)}
-        {showName && tags}
+        {showName && !tagsLast && tags}
       </span>
       {showHead && !showName && tags}
       {!bubbles && !grouped && !waiting && !mine && markNode}
       {bubbles && workSlot}
       {!peekTime && !stamped && clock}
+      {showName && tagsLast && tags && <span className="ac-msg__tags">{tags}</span>}
       {note && (
         // Focusable so the reason is reachable without a mouse.
         <Tip

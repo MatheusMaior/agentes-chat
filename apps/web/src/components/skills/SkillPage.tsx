@@ -38,7 +38,6 @@ import {
   Field,
   Icon,
   Input,
-  Locked,
   MenuCheckboxItem,
   MenuItem,
   MenuSeparator,
@@ -46,10 +45,9 @@ import {
   Segmented,
 } from "@agenteschat/ui";
 import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { AgentSwitches } from "@/components/AgentSwitches";
 import { ErrorState, LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { ProseDiff } from "@/components/ProseDiff";
@@ -59,6 +57,7 @@ import { Markdown } from "@/lib/markdown";
 import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import { SkillFaces, SkillMark, skillLine, skillTitle } from "./common";
+import { SkillAgentsDialog } from "./SkillAgentsDialog";
 import { SkillProposalCard, SkillSaveBar, type SkillText, SkillTextEditor } from "./SkillEditor";
 import "./skills.css";
 
@@ -112,9 +111,10 @@ function SkillAbout({ s, title }: { s: SkillDetail; title: string }) {
  * where it was used, and what changed (each change opened in place, Undo on the newest). "Como fazer" reads as the
  * agents see it or is edited beside its preview, saved as a new version with Undo; a change asked of Lodi comes back
  * as a diff that changes nothing until it is applied. The rest (rename, update from its link, remove) is in "…". When
- * its link and the agents both changed it, the choice is one line with the two changes side by side.
+ * its link and the agents both changed it, the choice is one line with the two changes side by side. `teach`: it was
+ * just installed, so a team one no agent knows asks which do.
  */
-export function SkillPage({ id }: { id: string }) {
+export function SkillPage({ id, teach = false }: { id: string; teach?: boolean }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const navigate = useNavigate();
@@ -137,14 +137,25 @@ export function SkillPage({ id }: { id: string }) {
   const [proposal, setProposal] = useState<(SkillProposal & { words: string }) | null>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
-  const [who, setWho] = useState<string[] | null>(null);
-  const [savingWho, setSavingWho] = useState(false);
+  const [teaching, setTeaching] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [ask, setAsk] = useState("");
   const [askError, setAskError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const s = skill.data;
   usePageTitle([s?.name, t("skills.title")]);
+  const nobodyKnows = s && !s.ownerUserId && !s.agentIds?.length && can(org, "manage_agents") && dir.agents.length > 0;
+  useEffect(() => {
+    if (!teach || !s || dir.loading) return;
+    if (nobodyKnows) setTeaching(true);
+    // Asked once: a reload or Back doesn't ask again.
+    void navigate({
+      to: "/org/$orgId/skills/$skillId",
+      params: { orgId: org.id, skillId: id },
+      search: {},
+      replace: true,
+    });
+  }, [teach, s, dir.loading, nobodyKnows, navigate, org.id, id]);
   const dirty = Boolean(s && draft && (draft.description !== s.description || draft.body !== s.body));
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -188,22 +199,6 @@ export function SkillPage({ id }: { id: string }) {
   const title = skillTitle(s);
   const fromLink = s.source === "url" && Boolean(s.sourceUrl);
 
-  const saveWho = async (ids: string[]) => {
-    const before = new Set(agentIds);
-    const after = new Set(ids);
-    const changed = [...new Set([...before, ...after])].filter((a) => before.has(a) !== after.has(a));
-    setSavingWho(true);
-    try {
-      for (const agentId of changed)
-        await action.mutateAsync({ type: "assign", agentId, skills: [{ skillId: s.id, enabled: after.has(agentId) }] });
-      setWho(null);
-      void skill.refetch();
-    } catch {
-      // The app's error toast says why; the dialog stays open on what was picked.
-    } finally {
-      setSavingWho(false);
-    }
-  };
   const undo = () =>
     action.mutate(
       { type: "undoUpdate", id: s.id },
@@ -397,7 +392,6 @@ export function SkillPage({ id }: { id: string }) {
     );
 
   const files = s.files.filter((f) => f.status !== "ignored" && (manages || f.status === "stored"));
-  const lastChange = history.find((e) => e.kind !== "installed" && e.kind !== "created");
   const origin = history.find((e) => e.kind === "installed" || e.kind === "created");
   const originText =
     s.origin === "agent" && s.ownerAgentId
@@ -425,7 +419,7 @@ export function SkillPage({ id }: { id: string }) {
           </div>
           <div className="sk-one__acts ac-captop">
             {(manages || can(org, "manage_agents")) && (
-              <Button onClick={() => setWho(agentIds)}>{t("skills.one.teachOther")}</Button>
+              <Button onClick={() => setTeaching(true)}>{t("skills.one.teachOther")}</Button>
             )}
             <MoreMenu label={t("agent.moreActions")}>
               {manages && (
@@ -558,11 +552,6 @@ export function SkillPage({ id }: { id: string }) {
             ) : (
               <span className="muted">{t("skills.one.nobody")}</span>
             )}
-            {(manages || can(org, "manage_agents")) && (
-              <button type="button" className="ac-link" onClick={() => setWho(agentIds)}>
-                {t("skills.one.change")}
-              </button>
-            )}
           </dd>
         </div>
         <div>
@@ -572,20 +561,6 @@ export function SkillPage({ id }: { id: string }) {
               t("skills.one.times", { count: weekUses })
             ) : (
               <span className="muted">{t("skills.one.notUsed")}</span>
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt>{t("skills.one.lastChange")}</dt>
-          <dd>
-            {lastChange ? (
-              lastChange.kind === "link" ? (
-                t("skills.one.byLink", { when: when(lastChange.at) })
-              ) : (
-                `${byName(lastChange) || t("skills.one.someone")}, ${when(lastChange.at)}`
-              )
-            ) : (
-              <span className="muted">{t("skills.one.never")}</span>
             )}
           </dd>
         </div>
@@ -765,29 +740,8 @@ export function SkillPage({ id }: { id: string }) {
         </DialogFooter>
       </Dialog>
 
-      {who && (
-        <Dialog
-          open
-          onOpenChange={(o) => !o && !savingWho && setWho(null)}
-          title={t("skills.agents.dialogTitle", { name: title })}
-          description={t("skills.agents.dialogText")}
-          closeLabel={t("common.close")}
-          size="sm"
-        >
-          <Locked when={savingWho}>
-            <DialogBody>
-              <AgentSwitches value={who} onChange={setWho} />
-            </DialogBody>
-          </Locked>
-          <DialogFooter>
-            <Button disabled={savingWho} onClick={() => setWho(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button variant="primary" loading={savingWho} disabled={savingWho} onClick={() => void saveWho(who)}>
-              {t("common.save")}
-            </Button>
-          </DialogFooter>
-        </Dialog>
+      {teaching && (
+        <SkillAgentsDialog skill={s} onClose={() => setTeaching(false)} onSaved={() => void skill.refetch()} />
       )}
       {naming !== null && (
         <Dialog
@@ -850,7 +804,10 @@ export function SkillPage({ id }: { id: string }) {
                 { type: "remove", id: s.id },
                 {
                   onSuccess: () => {
-                    toast.show(t("skills.removed", { name: title }));
+                    toast.show(t("skills.removed", { name: title }), "info", {
+                      label: t("skills.undo"),
+                      run: () => action.mutate({ type: "restore", id: s.id }),
+                    });
                     void navigate({ to: "/org/$orgId/skills", params: { orgId: org.id } });
                   },
                 },

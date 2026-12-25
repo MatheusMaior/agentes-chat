@@ -16,3 +16,10 @@
   min-width: 0;
   min-height: var(--control-h-sm);
 }
+/* On the axis of the kind's pill. */
+.memory-item__pick {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--control-h-sm);
+}

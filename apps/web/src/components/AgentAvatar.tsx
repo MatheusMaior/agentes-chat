@@ -258,6 +258,19 @@ export function ActorAvatar({
   return <PersonAvatar id={actor.id} name={name} {...rest} />;
 }
 
+/** Whoever wrote a message, by its `author`: their face, or a plain one for an app or someone unknown. */
+export function AuthorFace({
+  author,
+  running,
+  ...rest
+}: Omit<Parameters<typeof ActorAvatar>[0], "actor" | "presence"> & { author: { type: string; id: string | null } }) {
+  return (author.type === "person" || author.type === "agent") && author.id ? (
+    <ActorAvatar actor={{ type: author.type, id: author.id }} running={running} {...rest} />
+  ) : (
+    <Avatar {...rest} />
+  );
+}
+
 type PersonAvatarProps = Omit<AvatarProps, "kind" | "imageUrl" | "presence"> & {
   id: string;
   /** The live presence badge (ADR 0084): as others see them (a hidden person reads offline), yours as you chose. */

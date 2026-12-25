@@ -17,7 +17,6 @@ import {
   TEAMS_BOTS_SETTING,
 } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { meetingAskTakesYes } from "@agenteschat/ui/meeting-link";
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
@@ -32,6 +31,7 @@ import { useArtifacts } from "../files/source";
 import { useDirectory, useMeId, useNow, useOrgId } from "../shared/hooks";
 import { copyText } from "../shared/parts";
 import { callClock, callRecapOf } from "./logic";
+import { MeetingGoogleOffer } from "./MeetingGoogle";
 import { type MeetingAct, meetingActs, meetingClockFrom, meetingThere, meetingWords } from "./meeting";
 import { useMeetingWays } from "./queries";
 import { openRecap } from "./RecapCard";
@@ -47,13 +47,10 @@ const LABEL: Record<MeetingAct, string> = {
   recap: "mobile.phoneCall.recap.open",
 };
 
-/** Its sender's answer to something asked in the meeting. */
-type Answer = { ask: string; yes: boolean };
-
 /**
  * Lodi in a Google Meet or Teams meeting, in the conversation its link was sent in: where, how it is going with its
  * clock, where the host lets Lodi in while Lodi waits, what people there see, and the way out of each state. It changes
- * in place as the meeting goes on. What someone there asks for is quoted, for its sender alone to answer. Who can't write here (`canWrite` false) only reads it.
+ * in place as the meeting goes on. Who can't write here (`canWrite` false) only reads it.
  */
 export function MeetingCard({
   message,
@@ -89,14 +86,12 @@ export function MeetingCard({
   const sending = useIsMutating({ mutationKey }) > 0;
   const act = useMutation({
     mutationKey,
-    mutationFn: (what: MeetingAct | Answer) =>
-      typeof what === "object"
-        ? api.calls.decideMeetingAsk(orgId, card.meetingId, what.ask, what.yes)
-        : what === "again"
-          ? api.calls.meetingAgain(orgId, card.meetingId)
-          : what === "stopShowing"
-            ? api.calls.showInMeeting(orgId, card.meetingId, null)
-            : api.calls.leaveMeeting(orgId, card.meetingId),
+    mutationFn: (what: MeetingAct) =>
+      what === "again"
+        ? api.calls.meetingAgain(orgId, card.meetingId)
+        : what === "stopShowing"
+          ? api.calls.showInMeeting(orgId, card.meetingId, null)
+          : api.calls.leaveMeeting(orgId, card.meetingId),
     meta: { silent: true },
     onSuccess: (next, what) => {
       // Asked again, the new meeting has a card of its own; this one stays as it ended.
@@ -142,21 +137,6 @@ export function MeetingCard({
         onPress={() => press(what)}
       />
     ) : null;
-  const decides = canWrite && card.byUserId !== null && card.byUserId === meId;
-  const answer = (ask: string, yes: boolean) => (
-    <Button
-      variant={yes ? "primary" : "secondary"}
-      size="card"
-      wide
-      wrap
-      label={t(yes ? "callMeeting.doIt" : "callMeeting.notNow")}
-      loading={
-        act.isPending && typeof act.variables === "object" && act.variables.ask === ask && act.variables.yes === yes
-      }
-      disabled={sending}
-      onPress={() => act.mutate({ ask, yes })}
-    />
-  );
   const stayed =
     over && card.joinedAt && card.endedAt
       ? recordingLength(Date.parse(card.endedAt) - Date.parse(card.joinedAt))
@@ -196,27 +176,14 @@ export function MeetingCard({
             {t(`mobile.phoneCall.meeting.admit.${card.platform}`)}
           </Text>
         )}
+        {card.platform === "teams" && !over ? (
+          <Text variant="footnote" tone="muted">
+            {t("callMeeting.teamsUnknown")}
+          </Text>
+        ) : null}
         {card.shown && card.state === "in" ? <Shown shown={card.shown} /> : null}
       </View>
-      {card.state === "in"
-        ? card.asks.map(({ id, text }) => (
-            <View key={id} style={styles.state}>
-              <Text variant="subhead" accessibilityLiveRegion="polite">
-                {t("callMeeting.asked", { words: text })}
-              </Text>
-              {!decides ? null : meetingAskTakesYes(text) ? (
-                <AskButtons primary={answer(id, true)} secondary={answer(id, false)} />
-              ) : (
-                <>
-                  <Text variant="footnote" tone="muted">
-                    {t("callMeeting.askLong")}
-                  </Text>
-                  {answer(id, false)}
-                </>
-              )}
-            </View>
-          ))
-        : null}
+      <MeetingGoogleOffer card={card} />
       {acts.length > 1 ? (
         <AskButtons primary={button(acts[0], true)} secondary={button(acts[1], false)} />
       ) : (

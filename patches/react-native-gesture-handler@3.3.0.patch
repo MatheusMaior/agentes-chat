@@ -1,0 +1,38 @@
+diff --git a/apple/Handlers/RNPanHandler.m b/apple/Handlers/RNPanHandler.m
+index e67d02c..370943e 100644
+--- a/apple/Handlers/RNPanHandler.m
++++ b/apple/Handlers/RNPanHandler.m
+@@ -118,6 +118,13 @@
+ {
+ #if TARGET_OS_OSX
+   _blockAutomaticActivation = NO;
++#else
++  // agentes: only a finger that still waits becomes a long press. UIKit resets a recognizer that failed a little after
++  // the finger lifted: with the phone kept busy in between (the system's alert that very tap asked for), the wait's time
++  // came first, and a quick tap said it was held.
++  if (self.state != UIGestureRecognizerStatePossible || self.numberOfTouches == 0) {
++    return;
++  }
+ #endif
+   self.state = UIGestureRecognizerStateBegan;
+   // Send event in ACTIVE state because UIGestureRecognizerStateBegan is mapped to RNGestureHandlerStateBegan
+@@ -314,6 +321,19 @@
+ #endif
+ }
+ 
++#if !TARGET_OS_OSX
++// agentes: turned off with a finger down, a pan that waits for a long press ends there, as Android's does. UIKit only
++// takes the touch away from one that hasn't begun, with no reset: its wait went on, and when its time came it said it
++// was active all the same.
++- (void)setEnabled:(BOOL)enabled
++{
++  [super setEnabled:enabled];
++  if (!enabled && !isnan(_activateAfterLongPress)) {
++    [self reset];
++  }
++}
++#endif
++
+ - (void)updateHasCustomActivationCriteria
+ {
+   _hasCustomActivationCriteria = !isnan(_minDistSq) || !isnan(_minVelocityX) || !isnan(_minVelocityY) ||

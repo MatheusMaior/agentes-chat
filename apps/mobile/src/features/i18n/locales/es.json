@@ -111,9 +111,12 @@
     "search": "Buscar",
     "withCount": "{{label}}, {{count}}"
   },
-  "dock": {
-    "goTo": "Ir a",
-    "goToWaiting": "{{label}}, {{waiting}}"
+  "menu": {
+    "title": "Menú",
+    "close": "Cerrar menú",
+    "more": "Más",
+    "allWorkspaces": "Ver todos",
+    "unreadElsewhere": "Sin leer en otros espacios de trabajo"
   },
   "home": {
     "greeting": {
@@ -203,6 +206,7 @@
       "kept": "Mostrando lo que ya estaba en la app."
     },
     "favorites": "Favoritos",
+    "firstWidget": "Agrega tu primer widget",
     "recent": "Recientes",
     "view": {
       "title": "Ver las conversaciones",
@@ -213,6 +217,7 @@
     },
     "seeAll": "Ver todos los chats",
     "splitEmpty": "Tus chats se abren aquí.",
+    "draft": "Borrador:",
     "wait": {
       "verb": {
         "approval": "necesita tu aprobación",
@@ -258,7 +263,20 @@
     "waitIn": "en {{where}}",
     "swipe": {
       "mute": "Silenciar",
-      "unmute": "Reactivar"
+      "unmute": "Reactivar",
+      "favorite": "Favorito",
+      "read": "Leído",
+      "unread": "No leído",
+      "restore": "Restaurar"
+    },
+    "mutedMark": "silenciado",
+    "filter": {
+      "label": "Qué chats mostrar",
+      "all": "Todos",
+      "unread": "No leídos",
+      "waiting": "Esperando",
+      "noUnread": "Estás al día",
+      "noWaiting": "Nada te espera"
     },
     "first": {
       "title": "Empieza con tu primer agente",
@@ -378,9 +396,6 @@
     "headerAgent": "{{who}}. Abrir el perfil",
     "headerChannel": "{{who}}. Opciones",
     "headerMembers": "{{who}}. Ver quién está aquí",
-    "inPortrait": "En el mosaico",
-    "otherParticipants": "Otros participantes ({{count}})",
-    "seeParticipants": "Ver todos los participantes ({{count}})",
     "switchHint": "Mantén presionado para cambiar de conversación",
     "switchTitle": "Cambiar de conversación",
     "switchSearch": "Buscar conversaciones",
@@ -1084,7 +1099,8 @@
       "computer_back_other": "Una computadora volvió",
       "app_created_one": "Una app de IA creó cosas para ti",
       "app_created_many": "Una app de IA creó cosas para ti",
-      "app_created_other": "Una app de IA creó cosas para ti"
+      "app_created_other": "Una app de IA creó cosas para ti",
+      "unknown": "Actualiza la app para ver esta notificación"
     },
     "markRead": "Marcar como leído",
     "markUnread": "Marcar como no leído",
@@ -1145,6 +1161,7 @@
     "placeholder": "Buscar en los ajustes",
     "workspace": "Ajustes del workspace",
     "words": {
+      "email": "dirección, dominio, bandeja de entrada, email, mail",
       "status": "ausente, ocupado, presencia, en línea",
       "account": "nombre, foto, correo, zona horaria, contraseña, usuario",
       "deleteAccount": "eliminar, borrar, cerrar cuenta",
@@ -1188,6 +1205,7 @@
     "top": "Arriba",
     "field": "Campo de {{name}}",
     "fieldHint": "Para hablar con {{name}} bajo el título",
+    "favoritesHint": "En una tira de caras, no al inicio de la lista",
     "parts": "Qué aparece",
     "reset": "Volver a lo predeterminado",
     "move": "Mover {{name}}",
@@ -1416,6 +1434,7 @@
       "todo": "Por hacer",
       "doneToday": "Completadas hoy"
     },
+    "unreadElsewhere": "Sin leer, fuera de la lista de abajo",
     "filters": "Filtrar tareas",
     "section": {
       "todo": "Por hacer",
@@ -1692,6 +1711,16 @@
       "approval": "esperándote",
       "question": "espera tu respuesta",
       "mission": "espera tu revisión"
+    },
+    "waitLead": {
+      "approval": "Espera tu visto bueno:",
+      "question": "Pregunta:",
+      "mission": "Espera tu revisión:"
+    },
+    "waitLeadBy": {
+      "approval": "{{name}} espera tu visto bueno:",
+      "question": "{{name}} pregunta:",
+      "mission": "{{name}} espera tu revisión:"
     },
     "doingLabel": "trabajando: {{what}}",
     "first": {
@@ -2256,7 +2285,6 @@
     "search": "Busca o pega una dirección",
     "connected": "Conectados",
     "seeAll": "Ver todos",
-    "soon": "Pronto",
     "adminsOnly": "Solo un admin de {{org}} conecta apps. Pídeselo a alguno.",
     "adminsOnlyPersonal": "Solo quien gestiona este espacio de trabajo conecta apps. Pídeselo.",
     "asks": "{{text}} · pide tu aprobación",

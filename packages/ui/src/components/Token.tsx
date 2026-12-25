@@ -29,6 +29,8 @@ export interface TokenProps {
   fixed?: boolean;
   /** Where it comes from or why it stays, in a tip on the token, and for screen readers after its label. */
   tip?: ReactNode;
+  /** Its words tell it apart up to their end (an address): too long for one line they wrap, never end in "…". */
+  whole?: boolean;
   /** Just added by something else (a cargo bringing its channels): it fades in, at once with reduced motion. */
   fresh?: boolean;
 }
@@ -45,6 +47,7 @@ export function Token({
   choice,
   fixed,
   tip,
+  whole,
   fresh,
 }: TokenProps) {
   const token = (
@@ -52,6 +55,7 @@ export function Token({
       className={cx("ac-token", size && `ac-token--${size}`)}
       data-state={state}
       data-fixed={fixed || undefined}
+      data-whole={whole || undefined}
       data-fresh={fresh || undefined}
       // Its own tip says more on hover: the product's tip doesn't also say a cut label.
       data-no-tip={tip ? "" : undefined}

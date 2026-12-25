@@ -150,9 +150,8 @@ export function fixPlan(fix: EssentialFix): FixPlan {
 export function fixLabel(fix: EssentialFix): string {
   const plan = fixPlan(fix);
   if (plan.kind === "restart") return "desktop.server.restart";
-  if (plan.kind === "privacy" && plan.pane === "screen") return `${E}.turnOnAgain`;
   if (plan.kind === "layer") return fix.kind === "backupNow" ? "desktop.server.backup" : `${E}.fix`;
-  return `${E}.turnOn`;
+  return "desktop.settings.essentials.turnOn";
 }
 
 /** The server here's state in a word, in its colour, and whether it is on its way somewhere (it shimmers). */

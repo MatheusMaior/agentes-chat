@@ -84,14 +84,14 @@ export async function frictionProblems(db: Database, orgId: string, now: Date): 
 
   // plan_limit: one account's limit stopping two agents or more today.
   const limits = rowsOf<AccountNameRow & { id: string; by: string | null; since: string }>(
-    await db.execute(sql`select ma.id, ma.kind, ma.label, ma.provider, ma.plan, ma.email, ma.created_by as "ownerId",
+    await db.execute(sql`select ma.id, ma.kind, ma.label, ma.named, ma.provider, ma.plan, ma.email, ma.created_by as "ownerId",
         ma.created_by as by, min(m.created_at) as since
       from messages m
       join agents a on a.id = m.author_agent_id
       join machine_accounts ma on ma.id = a.brain_account_id and ma.org_id = ${orgId}
       where m.org_id = ${orgId} and m.author_agent_id = any(${ids}::uuid[]) and m.created_at > ${day}
         and m.deleted_at is null and m.meta->'usageWait'->>'code' = 'plan_limit'
-      group by ma.id, ma.kind, ma.label, ma.provider, ma.plan, ma.email, ma.created_by
+      group by ma.id, ma.kind, ma.label, ma.named, ma.provider, ma.plan, ma.email, ma.created_by
       having count(distinct m.author_agent_id) >= 2`),
   );
   for (const p of limits)

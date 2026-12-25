@@ -175,8 +175,8 @@ describe("the popover's essentials banner", () => {
       kind: "layer",
       route: { screen: "settings", section: "server", focus: "backups" },
     });
-    expect(fixLabel({ kind: "permission", permission: "screen" })).toBe("desktop.tray.essential.turnOnAgain");
-    expect(fixLabel({ kind: "autostart" })).toBe("desktop.tray.essential.turnOn");
+    expect(fixLabel({ kind: "permission", permission: "screen" })).toBe("desktop.settings.essentials.turnOn");
+    expect(fixLabel({ kind: "autostart" })).toBe("desktop.settings.essentials.turnOn");
     expect(fixLabel({ kind: "backupNow" })).toBe("desktop.server.backup");
     expect(fixLabel({ kind: "reachCheck" })).toBe("desktop.tray.essential.fix");
     expect(fixLabel({ kind: "restartServer" })).toBe("desktop.server.restart");

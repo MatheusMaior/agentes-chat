@@ -30,11 +30,14 @@ export function HeaderSearch({
   onOpen,
   searching = false,
   dm,
+  inMenu = false,
 }: {
   channelId: string;
   onOpen: () => void;
   searching?: boolean;
   dm?: boolean;
+  /** Its icon stays in the header's ⋯ (a phone's DM with an agent), which opens the sheet. */
+  inMenu?: boolean;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -145,7 +148,7 @@ export function HeaderSearch({
   const label = t("searchPage.label");
   return (
     <>
-      {(phone || !field) && (
+      {!inMenu && (phone || !field) && (
         <Button
           ref={icon}
           variant="ghost"

@@ -189,14 +189,12 @@ describe("coding in a DM", () => {
     expect(list.querySelectorAll(".side-row__sub svg")).toHaveLength(0);
     expect(reads).toBe(1);
     const main = within(screen().getByRole("main"));
-    expect(main.getByRole("button", { name: /Cart discount.*Esperando você.*Responder na thread/ }).textContent).toBe(
-      "Responder na thread",
-    );
-    expect(main.getByRole("button", { name: /Export PDF.*Em andamento/ }).textContent).toBe("Acompanhar thread");
+    // Each session is one card under the words that started it, never a second thread line.
     for (const text of ["Vou conferir o desconto.", "Vou exportar os recibos."]) {
-      expect(main.getByText(text).closest("[data-message-id]")?.querySelectorAll(".thread-line")).toHaveLength(1);
+      const row = main.getByText(text).closest("[data-message-id]");
+      expect(row?.querySelectorAll(".coding-card")).toHaveLength(1);
+      expect(row?.querySelectorAll(".thread-line")).toHaveLength(0);
     }
-    expect(main.queryByText(/Which browser|Testing the PDF/)).toBeNull();
     await act(async () => fireEvent.click(within(list).getByRole("button", { name: /Cart discount/ })));
     await settle(10);
     const thread = within(screen().getByRole("complementary", { name: "Thread" }));
@@ -206,12 +204,13 @@ describe("coding in a DM", () => {
     const messageList = thread.getByText("Vou conferir o desconto.").closest(".channel__messages");
     expect(messageList?.hasAttribute("data-faces")).toBe(false);
     expect(messageList?.querySelector(".ac-msg__avatar")).toBeTruthy();
-    expect(thread.queryByRole("button", { name: /Cart discount.*Responder na thread/ })).toBeNull();
     await act(async () => fireEvent.click(thread.getByRole("button", { name: "Fechar painel" })));
     await settle(10);
     await act(async () =>
-      fireEvent.click(within(screen().getByRole("main")).getByRole("button", { name: /Export PDF.*Em andamento/ })),
+      fireEvent.click(within(screen().getByRole("main")).getByRole("button", { name: /Export PDF/ })),
     );
+    await settle(10);
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Abrir a thread" })));
     await settle(10);
     const pdf = within(screen().getByRole("complementary", { name: "Thread" }));
     expect(pdf.getByText("Vou exportar os recibos.")).toBeTruthy();
@@ -280,7 +279,7 @@ describe("coding in a DM", () => {
     expect(screen().getByRole("complementary", { name: "Thread" })).toBeTruthy();
   });
 
-  test("keeps Git details out of the chat and only opens the current task on demand", async () => {
+  test("each session opens over the DM with its own links, and only real web addresses", async () => {
     widthIs(DM_SIDE_WIDE_QUERY);
     const state = seedState();
     const dm = seedDm(state, { type: "agent", id: ADA_ID });
@@ -305,7 +304,7 @@ describe("coding in a DM", () => {
           project: "acme/shop",
           state: "working",
           branch: id === "first" ? "fix/cart-coupon" : null,
-          changes: id === "first" ? { additions: 42, deletions: 11 } : null,
+          changes: id === "first" ? { files: 3, additions: 42, deletions: 11 } : null,
           url: id === "first" ? "t3-thread://v2/dev/launch:abc" : "file:///private",
           prUrl: id === "first" ? "https://github.com/acme/shop/pull/17" : "javascript:alert(1)",
           prState: id === "first" ? "open" : null,
@@ -316,51 +315,26 @@ describe("coding in a DM", () => {
         });
       },
     });
-    const thread = () => within(screen().getByRole("complementary", { name: "Thread" }));
-    const closeDetailsAndThread = async () => {
-      await act(async () => fireEvent.click(rail().getByRole("button", { name: "Fechar" })));
-      await settle(6);
-      expect(screen().queryByRole("complementary", { name: "Detalhes da programação" })).toBeNull();
-      await act(async () => fireEvent.click(thread().getByRole("button", { name: "Fechar painel" })));
-      await settle(10);
-    };
-    const openDetails = async () => {
-      expect(screen().queryByRole("complementary", { name: "Detalhes da programação" })).toBeNull();
-      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Detalhes da programação" })));
-      await settle(6);
+    const session = (app: string) => within(screen().getByRole("complementary", { name: `Sessão no ${app}` }));
+    const open = async (title: RegExp) => {
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: title })));
+      await settle(8);
     };
     expect(section("Programação")).toBeNull();
-    expect(screen().queryByText("fix/cart-coupon")).toBeNull();
-    expect(screen().queryByRole("button", { name: "Sessões de código" })).toBeNull();
-    await act(async () =>
-      fireEvent.click(screen().getByRole("button", { name: /Ada via T3 Code.*Fix totals.*Abrir thread/ })),
-    );
-    await settle(10);
-    await openDetails();
-    const rail = () => within(screen().getByRole("complementary", { name: "Detalhes da programação" }));
-    const panel = rail();
-    expect(panel.getByText("fix/cart-coupon")).toBeTruthy();
-    expect(panel.getByRole("button", { name: "Copiar nome da branch" })).toBeTruthy();
-    expect(panel.getByText("+42")).toBeTruthy();
-    expect(panel.getByText("−11")).toBeTruthy();
-    expect(panel.getByRole("link", { name: /#17/ }).getAttribute("href")).toBe("https://github.com/acme/shop/pull/17");
-    expect(panel.getByRole("link", { name: /T3 Code/ }).getAttribute("href")).toBe(
+    await open(/Fix totals/);
+    const t3 = session("T3 Code");
+    expect(t3.getByRole("link", { name: /#17/ }).getAttribute("href")).toBe("https://github.com/acme/shop/pull/17");
+    expect(t3.getByRole("link", { name: /T3 Code/ }).getAttribute("href")).toBe(
       "https://app.t3.codes/threads/dev/launch%3Aabc",
     );
-    await closeDetailsAndThread();
-    await act(async () =>
-      fireEvent.click(screen().getByRole("button", { name: /Ada via Orca.*Add tests.*Abrir thread/ })),
-    );
-    await settle(10);
-    expect(thread().getByText(/trabalhando no Orca/)).toBeTruthy();
-    await openDetails();
-    expect(rail().queryByRole("button", { name: "Copiar nome da branch" })).toBeNull();
-    expect(rail().queryByText("fix/cart-coupon")).toBeNull();
-    expect(rail().queryByText("+42")).toBeNull();
-    expect(rail().queryAllByRole("link")).toHaveLength(0);
-    await closeDetailsAndThread();
+    await act(async () => fireEvent.click(t3.getByRole("button", { name: "Fechar" })));
+    await settle(6);
+    // The other one's addresses aren't web pages: neither becomes a link.
+    await open(/Add tests/);
+    expect(session("Orca").queryAllByRole("link")).toHaveLength(0);
+    await act(async () => fireEvent.click(session("Orca").getByRole("button", { name: "Fechar" })));
+    await settle(6);
     expect(side()).toBeTruthy();
-    expect(screen().queryByRole("complementary", { name: "Detalhes da programação" })).toBeNull();
   });
 });
 
@@ -688,6 +662,15 @@ describe("what the viewer sees", () => {
     expect(computer.textContent).toContain("Configure este servidor");
     expect(computer.querySelector("a")).toBeTruthy();
     expect(within(computer).queryByRole("button", { name: "Escolher um computador" })).toBeNull();
+  });
+
+  test("its right hand on no computer says the same where its screen gives no reason", async () => {
+    widthIs(DM_SIDE_WIDE_QUERY);
+    const state = withRightHand(seedState());
+    const lodi = state.agents.find((a) => a.builtin === "right_hand");
+    await renderApp(`/org/${ORG_ID}/dm/agent/${lodi?.id}`, { api: createFakeApi(state) });
+    await settle(12);
+    expect(section("Computador")?.textContent).toContain("Configure este servidor");
   });
 
   test("on Automático its header names the maker of the key it thinks with; the column doesn't repeat it", async () => {

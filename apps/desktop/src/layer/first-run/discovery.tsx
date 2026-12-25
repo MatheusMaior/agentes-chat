@@ -23,6 +23,7 @@ import {
 import { type LocalServerStatus, tailscaleFrom } from "../../control/local-server";
 import { useTailnet } from "../../hooks";
 import { TailscaleGlyph } from "../../ui/reach-way";
+import { useFailed } from "../../ui/Toast";
 
 const wait = (ms: number) => new Promise<"late">((r) => setTimeout(() => r("late"), ms));
 
@@ -142,9 +143,10 @@ const PROBLEM_HOSTLESS: ReadonlySet<ConnectProblem> = new Set(["invalid"]);
  * What's wrong with an address, with the one thing that fixes it where the app can do it: its updates for a server
  * newer than this app, Tailscale's app for a server on a Tailscale network it can't reach.
  */
-export function ProblemLine({ problem, host: where, id }: { problem: ConnectProblem; host: string; id?: string }) {
+export function ProblemText({ problem, host: where }: { problem: ConnectProblem; host: string }) {
   const { t } = useTranslation();
   const host = useHost();
+  const failed = useFailed();
   const tailnet = useTailnet();
   const action =
     problem === "app-too-old"
@@ -153,22 +155,29 @@ export function ProblemLine({ problem, host: where, id }: { problem: ConnectProb
           run: () => void host.showLayer({ screen: "settings", section: "overview", focus: "updates" }).catch(() => {}),
         }
       : problem === "unreachable-tailnet" && tailscaleFrom(host.platform, tailnet) === "app"
-        ? { label: t("desktop.here.openTailscale"), run: () => void host.openTailscale("app").catch(() => {}) }
+        ? { label: t("desktop.here.openTailscale"), run: () => void host.openTailscale("app").catch(failed) }
         : null;
   return (
-    <span className="dk-honest dk-first__problem ac-iconline" role="alert" id={id}>
+    <span role="alert">
+      {t(PROBLEM_TEXT[problem], PROBLEM_HOSTLESS.has(problem) ? {} : { host: where })}
+      {action && (
+        <>
+          {" "}
+          <button type="button" className="ac-link dk-link" onClick={action.run}>
+            {action.label}
+          </button>
+        </>
+      )}
+    </span>
+  );
+}
+
+/** The same with no field to say it under: a line of its own. */
+export function ProblemLine(problem: { problem: ConnectProblem; host: string }) {
+  return (
+    <span className="dk-honest dk-first__problem ac-iconline">
       <Icon name="alert" size={16} />
-      <span>
-        {t(PROBLEM_TEXT[problem], PROBLEM_HOSTLESS.has(problem) ? {} : { host: where })}
-        {action && (
-          <>
-            {" "}
-            <button type="button" className="ac-link dk-link" onClick={action.run}>
-              {action.label}
-            </button>
-          </>
-        )}
-      </span>
+      <ProblemText {...problem} />
     </span>
   );
 }

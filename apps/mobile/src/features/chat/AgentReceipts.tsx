@@ -26,7 +26,7 @@ import { deciderOf, everyoneLineOf } from "@agenteschat/client/lib/routing";
 import { helpUrl } from "@agenteschat/client/lib/server";
 import * as WebBrowser from "expo-web-browser";
 import { memo, useEffect, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
 import {
@@ -38,6 +38,7 @@ import {
   Icon,
   type IconName,
   InfoHint,
+  Pressable,
   Text,
   useReducedMotion,
   useToast,

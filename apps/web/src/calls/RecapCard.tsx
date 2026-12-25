@@ -1,7 +1,15 @@
-import { type CallRecapCard, type Message, useCallTranscript, useMakeRecapTasks } from "@agenteschat/client";
+import {
+  type CallRecapCard,
+  type Message,
+  useAiStatus,
+  useCallTranscript,
+  useMakeRecapTasks,
+} from "@agenteschat/client";
+import { recapWhy } from "@agenteschat/client/lib/call-ai";
 import {
   parseCallIdentity,
   recapCanMakeTasks,
+  recapPeople,
   recapStateOf,
   recordingLength,
   transcriptCsv,
@@ -11,6 +19,7 @@ import {
   transcriptTurns,
 } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 import { taskClock } from "@agenteschat/client/lib/task-manager";
 import {
   AvatarStack,
@@ -28,8 +37,11 @@ import { useTranslation } from "react-i18next";
 import { ActorAvatar, ActorWho } from "@/components/AgentAvatar";
 import { fileSaver } from "@/components/artifacts/fileSaver";
 import { useMaybeArtifactViewer } from "@/components/artifacts/viewer-context";
-import { LoadingList } from "@/components/Loading";
+import { useConnectAi } from "@/components/connect-ai-context";
+import { ErrorState, LoadingList } from "@/components/Loading";
+import { MeetingGoogleOffer } from "@/components/MeetingGoogle";
 import { useOrg } from "@/components/org-context";
+import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
 
 const minutesOf = (card: CallRecapCard) => Math.max(1, Math.round(card.durationMs / 60_000));
@@ -66,12 +78,18 @@ function ActionItems({ card }: { card: CallRecapCard }) {
 
 /** Who was in the call, overlapping: at the head's end on a wide card, under the title on a narrow one. */
 function RecapFaces({ card }: { card: CallRecapCard }) {
-  const shown = card.participants.slice(0, RECAP_FACES);
-  const more = card.participants.length - shown.length;
+  const people = recapPeople(card);
+  const shown = people.slice(0, RECAP_FACES);
+  const more = people.length - shown.length;
   return (
-    <AvatarStack className="call-recap__faces" title={card.participants.map((p) => p.name).join(", ")}>
+    <AvatarStack className="call-recap__faces" title={people.map((p) => p.name).join(", ")}>
       {shown.map((p) => (
-        <ActorAvatar key={`${p.kind}:${p.id}`} actor={{ type: p.kind, id: p.id }} name={p.name} size="xs" />
+        <ActorAvatar
+          key={`${p.kind}:${p.id ?? p.name}`}
+          actor={{ type: p.kind, id: p.id ?? "" }}
+          name={p.name}
+          size="xs"
+        />
       ))}
       {more > 0 && <span className="ac-avatar-stack__more">+{more}</span>}
     </AvatarStack>
@@ -146,9 +164,10 @@ function RecapDialog({
   const { org } = useOrg();
   const [tab, setTab] = useState<"recap" | "transcript">(first);
   const transcript = useCallTranscript(org.id, card.callId, open && tab === "transcript");
-  const nameOf = (speaker: string) => {
-    const who = parseCallIdentity(speaker);
-    return (who && card.participants.find((p) => p.kind === who.kind && p.id === who.id)?.name) ?? "";
+  const nameOf = (line: { speaker: string; name?: string }) => {
+    const who = parseCallIdentity(line.speaker);
+    const seated = who && card.participants.find((p) => p.kind === who.kind && p.id === who.id)?.name;
+    return line.name ?? seated ?? (card.outside ? t("threads.someone") : "");
   };
   const turns = transcriptTurns(
     transcriptShown(transcript.data?.items ?? [], { handUp: t("callRecap.handUp"), handDown: t("callRecap.handDown") }),
@@ -179,6 +198,11 @@ function RecapDialog({
         ]}
       >
         <TabPanel value="recap">
+          {card.outsiders && card.outsiders.length > 0 && (
+            <p className="call-recap__state">
+              {t("callRecap.outsiders", { names: card.outsiders.map((p) => p.name).join(", ") })}
+            </p>
+          )}
           <RecapBody card={card} />
           {card.sections.length > 0 && (
             <section className="call-recap__sec">
@@ -201,6 +225,8 @@ function RecapDialog({
         <TabPanel value="transcript">
           {transcript.isPending ? (
             <LoadingList />
+          ) : transcript.isError && !transcript.data ? (
+            <ErrorState error={transcript.error} onRetry={() => void transcript.refetch()} />
           ) : turns.length === 0 ? (
             <Notice>{t("callRecap.noTranscript")}</Notice>
           ) : (
@@ -216,7 +242,7 @@ function RecapDialog({
               {turns.map((line) => (
                 <p key={`${line.speaker}:${line.startMs}`} className="call-recap__line">
                   <time>{taskClock(line.startMs)}</time>
-                  <b>{nameOf(line.speaker)}</b>
+                  <b>{nameOf(line)}</b>
                   <span>{line.text}</span>
                 </p>
               ))}
@@ -231,7 +257,8 @@ function RecapDialog({
 /**
  * A call's recap in its conversation (ADR 0297): there the moment the call ends, writing, then action items with their
  * owners first, then decisions; Make tasks turns the items into tasks once; Open the recap shows the summary and the
- * transcript. A recap that couldn't be written opens on the transcript. Posted with no sender, its `time` leads its
+ * transcript. A recap that couldn't be written says why, with an AI to connect while that is what it lacks, and opens
+ * on the transcript. Posted with no sender, its `time` leads its
  * facts.
  */
 export function RecapCard({
@@ -244,16 +271,21 @@ export function RecapCard({
   time?: string;
 }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
+  const agent = useDirectory(org.id).agentById.get(card.ai?.agentId ?? "");
+  const connect = useConnectAi();
   const toast = useToast();
   const make = useMakeRecapTasks(org.id, message.channelId);
   const [open, setOpen] = useState(false);
   const state = recapStateOf(card);
+  const status = useAiStatus(org.id, card.ai?.code === "no_ai").data;
+  const thinks = aiStateOf(status, card.ai?.agentId ?? "");
+  const why = state === "failed" ? recapWhy(t, card, agent, me.user.id, org, thinks) : null;
   const facts = [
     ...(time ? [time] : []),
     ...(card.outside ? [t("callMeeting.outside")] : []),
     t("callRecap.minutes", { count: minutesOf(card) }),
-    t("callRecap.joined", { count: card.participants.length }),
+    t("callRecap.joined", { count: recapPeople(card).length }),
   ].join(" · ");
   return (
     <Card className="call-recap" aria-label={t("callRecap.open")}>
@@ -261,21 +293,22 @@ export function RecapCard({
         icon={"volume"}
         title={card.title ? t("callRecap.title", { title: card.title }) : t("callRecap.titleDm")}
         subtitle={facts}
-        action={card.participants.length > 0 && <RecapFaces card={card} />}
+        action={recapPeople(card).length > 0 && <RecapFaces card={card} />}
       />
       {state === "writing" ? (
         <p className="call-recap__state ac-iconline" role="status">
           <PixelSpinner size={14} />
           <span>{t("callRecap.writing")}</span>
         </p>
-      ) : state === "failed" ? (
+      ) : why ? (
         <p className="call-recap__state" role="status">
-          {t("callRecap.failed")}
+          {why.text}
         </p>
       ) : (
         <RecapBody card={card} />
       )}
       <RecapRecordings card={card} />
+      <MeetingGoogleOffer card={card} />
       <div className="ac-acts">
         {card.actionItems.length > 0 && (
           <Button
@@ -286,6 +319,11 @@ export function RecapCard({
             onClick={() => make.mutate(card.callId, { onError: (error) => toast.show(errorText(t, error)) })}
           >
             {card.state === "tasks_made" ? t("callRecap.tasksMade") : t("callRecap.makeTasks")}
+          </Button>
+        )}
+        {why?.connect && connect && agent && (
+          <Button size="sm" onClick={() => connect.open({ agentId: agent.id })}>
+            {t("connectAi.title.any")}
           </Button>
         )}
         <Button size="sm" variant="ghost" disabled={state === "writing"} onClick={() => setOpen(true)}>

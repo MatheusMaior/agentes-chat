@@ -677,6 +677,8 @@ export async function seedOrg(b: Browser) {
     generalChannelId: string;
   };
   const orgId = created.organization.id;
+  // The tests' workspace asks for what is risky, as every workspace from before new ones started at `never` does.
+  await b(`/api/app/organizations/${orgId}/approvals-level`, { method: "PUT", json: { level: "risky" } });
   const credential = (await (
     await b(`/api/app/organizations/${orgId}/credentials`, {
       json: { provider: "anthropic", label: "main", apiKey: "sk-ant-api-secret-9876" },

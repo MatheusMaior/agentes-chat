@@ -45,6 +45,8 @@ export const STORAGE_KEYS = {
   supportChat: "agentes.supportChat",
   /** JSON list of user ids: who has seen the microphone's first-press dialog where voice doesn't become text yet. */
   voiceSetupSeen: "agentes.voiceSetupSeen",
+  /** The channels where a person was told that no agent answers them (JSON array of `<user id>.<channel id>`). */
+  nobodyAnswersSeen: "agentes.nobodyAnswersSeen",
   lastOrg: "agentes.lastOrg",
   /** The last page shown in each workspace (JSON, by workspace id): where "Onde você parou" opens (ADR 0108). */
   lastPlace: "agentes.lastPlace",
@@ -149,6 +151,8 @@ export const STORAGE_KEYS = {
    * connecting GitHub on its site, and a link that only names an agent turns nothing on (`cardInstallAgent`).
    */
   skillInstallFor: "agentes.skills.installFor",
+  /** Prefix (`.<which notice>`, in `sessionStore`): a notice on top of the work area the person closed in this tab. */
+  noticeClosed: "agentes.noticeClosed",
   /** In `sessionStore`: the address this tab signed up with, when the server emailed it a confirmation link. */
   confirmationSent: "agentes.confirmation.sent",
   /** In `sessionStore`: Criar agente's steps as filled in, while a sign-in elsewhere reloads the app (lib/flow-return.ts). */
@@ -173,6 +177,8 @@ export const STORAGE_KEYS = {
   soundsOff: "agentes.sounds.off",
   /** In `sessionStore`, this tab's id; in `storage`, the tab the person used last (it plays sounds while hidden). */
   soundTab: "agentes.sounds.tab",
+  /** The call rings that ended in this browser a moment ago (JSON, `EndedRing`): in no tab do they start again. */
+  ringsOver: "agentes.call.ringsOver",
   /** The speed voice messages play at in this browser: "1" (default), "1.5" or "2" (lib/voice-speed.ts). */
   voiceSpeed: "agentes.voice.speed",
   /** How many times our notifications ask showed by itself in this browser (`usePushAsk`, ADR 0071). */
@@ -211,4 +217,10 @@ export const STORAGE_KEYS = {
 export const voiceSetupSeen = seenList(
   () => storage.get(STORAGE_KEYS.voiceSetupSeen),
   (value) => storage.set(STORAGE_KEYS.voiceSetupSeen, value),
+);
+
+/** The channels where a person was told, once, that no agent there answers them (`NobodyAnswersHint`). */
+export const nobodyAnswersSeen = seenList(
+  () => storage.get(STORAGE_KEYS.nobodyAnswersSeen),
+  (value) => storage.set(STORAGE_KEYS.nobodyAnswersSeen, value),
 );

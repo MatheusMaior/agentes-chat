@@ -49,7 +49,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
-import { LoadingList } from "@/components/Loading";
+import { ErrorState, LoadingList } from "@/components/Loading";
 import { FilePanelContext } from "@/components/live/open";
 import { useOrg } from "@/components/org-context";
 import { type GripDock, PanelGrip } from "@/components/PanelGrip";
@@ -412,6 +412,8 @@ function InviteDialog({
       .map((a) => ({ kind: "agent" as const, id: a.id, name: a.name, busy: a.busy })),
   ];
   const none = choices.people.length + choices.agents.length === 0;
+  const failed = [members, agents].find((q) => q.isError && !q.data);
+  const unread = failed && <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />;
   const done = { onSuccess: () => onOpenChange(false), onError: (error: unknown) => toast.show(errorText(t, error)) };
   const headed = [people, shownAgents, here].filter((group) => group.length > 0).length > 1;
   return (
@@ -420,6 +422,9 @@ function InviteDialog({
         <DialogBody>
           <LoadingList count={3} />
         </DialogBody>
+      ) : unread && (none || failed === members) ? (
+        // With the members unread, nothing says who an invitation would add to the channel.
+        <DialogBody>{unread}</DialogBody>
       ) : (
         <Locked when={pending}>
           <DialogSearchList
@@ -429,7 +434,7 @@ function InviteDialog({
             searchLabel={t("call.inviteSearch")}
             searchPlaceholder={t("call.inviteSearch")}
             listLabel={t("call.inviteTitle")}
-            isEmpty={people.length + shownAgents.length + here.length === 0}
+            isEmpty={!unread && people.length + shownAgents.length + here.length === 0}
             emptyText={none ? t("call.inviteNone") : t("call.inviteEmpty", { q: query.trim() })}
           >
             <div className="call-invite">
@@ -469,6 +474,7 @@ function InviteDialog({
                   disabled
                 />
               ))}
+              {unread}
             </div>
           </DialogSearchList>
         </Locked>

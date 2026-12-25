@@ -255,7 +255,14 @@ describe("work handed to another agent reports where the person asked (F1)", () 
       .update(schema.agentRuns)
       .set({ status: "running", startedAt: long, heartbeatAt: long })
       .where(eq(schema.agentRuns.id, c?.targetRunId ?? ""));
-    // Its job went with its worker.
+    // Its worker died in the middle of a tool, and its job went with it.
+    await f.db.insert(schema.agentRunSteps).values({
+      orgId: f.org.id,
+      runId: c?.targetRunId ?? "",
+      seq: 1,
+      kind: "tool_call",
+      data: { toolUseId: "toolu_cut", name: "long_task", input: {} },
+    });
     await f.db.update(schema.outbox).set({ status: "done" }).where(eq(schema.outbox.kind, "agent_run.execute"));
     expect((await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).failed).toEqual([c?.targetRunId ?? ""]);
     const [w] = await works();

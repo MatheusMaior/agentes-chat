@@ -1,32 +1,12 @@
 import type { AgentStatusIcon } from "@agenteschat/client/lib/presence";
 import { cx, Icon, type IconName } from "@agenteschat/ui";
-import { useTranslation } from "react-i18next";
-import { agentLine, personLine, useAgentPresence, usePersonPresence } from "@/hooks/usePresence";
+import { personLine, usePersonPresence } from "@/hooks/usePresence";
 import "./presence.css";
 
 /*
- * How a written status shows (ADR 0084): its emoji (a person's) or our icon (an agent's) beside a name, with its words on hover, or emoji and words on a
- * muted line of their own. The data comes from `hooks/usePresence.ts`; the badge is `Avatar`'s `presence`.
+ * How a written status shows (ADR 0084): a person's emoji beside their name, with its words on hover, or emoji (an agent's:
+ * our icon) and words on a muted line of their own. The data comes from `hooks/usePresence.ts`; the badge is `Avatar`'s `presence`.
  */
-
-/** A line's emoji beside a name: its words on hover and for screen readers. */
-export function StatusEmoji({
-  emoji,
-  icon,
-  text,
-  className,
-}: {
-  emoji: string | null;
-  icon?: AgentStatusIcon | null | undefined;
-  text: string;
-  className?: string;
-}) {
-  return (
-    <span className={cx("status-emoji", className)} role="img" aria-label={text} title={text}>
-      {icon ? <Icon name={icon} size={14} inline /> : emoji}
-    </span>
-  );
-}
 
 /**
  * Emoji and words, muted, on one line ("📅 Em reunião"); `empty` draws a placeholder fainter. Cut short, the row's tip
@@ -66,19 +46,14 @@ export function StatusLine({
   );
 }
 
-/** A message author's line as its emoji beside the name. */
-export function AuthorStatus({ actor }: { actor: { type: "agent" | "person"; id: string } }) {
-  return actor.type === "agent" ? <AgentAuthorStatus agentId={actor.id} /> : <PersonAuthorStatus userId={actor.id} />;
-}
-
-function PersonAuthorStatus({ userId }: { userId: string }) {
+/** A person's written status beside their name on a message: its emoji. An agent's says itself where its words fit. */
+export function AuthorStatus({ userId }: { userId: string }) {
   const status = usePersonPresence(userId)?.status;
   const line = status ? personLine(status) : null;
-  return line ? <StatusEmoji emoji={line.emoji} text={line.text} className="msg-status" /> : null;
-}
-
-function AgentAuthorStatus({ agentId }: { agentId: string }) {
-  const { t, i18n } = useTranslation();
-  const line = agentLine(t, useAgentPresence(agentId)?.line ?? null, i18n.language);
-  return line ? <StatusEmoji emoji={null} icon={line.icon} text={line.text} className="msg-status" /> : null;
+  if (!line) return null;
+  return (
+    <span className="status-emoji msg-status" role="img" aria-label={line.text} title={line.text}>
+      {line.emoji}
+    </span>
+  );
 }

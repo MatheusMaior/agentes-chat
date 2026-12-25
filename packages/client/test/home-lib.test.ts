@@ -5,7 +5,6 @@ import { upcomingAt } from "../src/lib/format";
 import {
   DONE_MS,
   homeDone,
-  homeMentions,
   homeWaiting,
   homeWidgetFailures,
   startPlace,
@@ -62,15 +61,6 @@ describe("Início's sections", () => {
       n({ id: "reply", kind: "agent_reply" }),
     ];
     expect(homeWaiting(items, NOW).map((x) => x.id)).toEqual(["question", "approval"]);
-  });
-
-  test("mentions: only the unread ones", () => {
-    const items = [
-      n({ id: "new", kind: "mention", actors: [{ type: "user", id: "joao" }] }),
-      n({ id: "read", kind: "mention", readAt: at(1) }),
-      n({ id: "dm", kind: "dm" }),
-    ];
-    expect(homeMentions(items, NOW).map((x) => x.id)).toEqual(["new"]);
   });
 
   test("done since my last visit: what agents finished that I haven't read, from the last 7 days, newest first", () => {

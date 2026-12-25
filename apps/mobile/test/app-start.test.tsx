@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
-import { ENG_ID, ORG_ID, on, press, settle, show, words } from "./render";
+import { ENG_ID, ORG_ID, on, press, seedState, settle, show, words } from "./render";
 
 const nothing = () => null;
 /** What the start of the app has set going so far. */
@@ -19,8 +19,7 @@ mock.module("@agenteschat/client", () => ({
     started.add("where errors are reported");
     return useAuthConfig();
   },
-  usePrefetchRecent: (_orgId: string, _count: number, { whole }: { whole?: boolean } = {}) =>
-    void started.add(whole ? "the latest conversations" : "the latest conversations, in part"),
+  useReadAhead: starts("the latest conversations"),
 }));
 const push = await import("../src/lib/push");
 mock.module("../src/lib/push", () => ({
@@ -57,9 +56,22 @@ mock.module("../src/providers/AppProviders", () => ({
 mock.module("@lodev09/react-native-true-sheet/navigation/expo-router", () => ({
   Sheet: Object.assign(nothing, { Screen: nothing }),
 }));
-mock.module("expo-splash-screen", () => ({ preventAutoHideAsync: async () => {}, hideAsync: async () => {} }));
+mock.module("expo-splash-screen", () => ({
+  preventAutoHideAsync: async () => {},
+  setOptions: nothing,
+  hideAsync: async () => {},
+}));
 mock.module("expo-status-bar", () => ({ StatusBar: nothing }));
-mock.module("../src/features/launch/LaunchSplash", () => ({ LaunchSplash: nothing }));
+/** The opening's own word that its first frame is up, and whether it was told that it may lift off the app. */
+let firstFrameUp: () => void = nothing;
+let mayGo = false;
+mock.module("../src/features/launch/LaunchSplash", () => ({
+  LaunchSplash: ({ onShown, ready }: { onShown: () => void; ready: boolean }) => {
+    firstFrameUp = onShown;
+    mayGo = ready;
+    return null;
+  },
+}));
 mock.module("../src/features/share/ShareInbox", () => ({ ShareInbox: nothing }));
 mock.module("../src/lib/last-crash", () => ({ keepLastCrash: nothing }));
 const orientation = await import("../src/lib/orientation");
@@ -80,42 +92,75 @@ const { default: AppLayout } = await import("../app/(app)/_layout");
 const { PushProvider } = await import("../src/providers/push");
 const { noteLaunched } = await import("../src/lib/after-launch");
 
-/** Starts the app with the tap on a notification: the screens it opened, each as the router was asked. */
+/**
+ * Starts the app with the tap on a notification: what it has opened so far, each as the router was asked, and whether
+ * the opening could go by then.
+ */
 async function startsWith(data: object) {
   const opened: unknown[][] = [];
-  router.push = (...to: unknown[]) => void opened.push(to);
+  router.push = (...to: unknown[]) => void opened.push([...to, mayGo ? "seen" : "under the opening"]);
   const request = { identifier: JSON.stringify(data), content: { data } };
   tapped = { actionIdentifier: "open", notification: { request } };
+  const state = seedState();
+  state.me?.organizations.push({
+    id: "org-new",
+    name: "Bento",
+    role: "owner",
+    onboarding: { step: "workspace" },
+  } as never);
   await show(
     <PushProvider>
       <RootLayout />
       <AppLayout />
     </PushProvider>,
+    {
+      state,
+      server: (api) => {
+        api.orgs.boot = async () => {
+          started.add("the first screen's lists");
+          return { parts: {} };
+        };
+      },
+    },
   );
   await settle(8);
   // The first is `show`'s own, which starts each drawing from the home screen.
-  return opened.slice(1);
+  return () => opened.slice(1);
 }
 
-test("the notification that opened the app opens at once, the tabs under it; what can wait does until the app is in view", async () => {
-  expect(await startsWith({ orgId: ORG_ID, kind: "mention", channelId: ENG_ID })).toEqual([
-    [`/chat/${ENG_ID}?end=1`, { withAnchor: true }],
-  ]);
+test("the notification that opened the app opens once the app's screens are there, the tabs under it; what can wait does until the app is in view", async () => {
+  const opened = await startsWith({ orgId: ORG_ID, kind: "mention", channelId: ENG_ID });
+  // Drawn along with the opening's first frame, the app would hold it back.
+  expect([...started]).toEqual(["the first screen's lists"]);
+  // With none of its screens there yet, the conversation would come with a second app of its own.
+  expect(opened()).toEqual([]);
+  // The opening waits for it: gone before, it would lift off the home, and the conversation slide in over that.
+  expect(mayGo).toBe(false);
+  firstFrameUp();
+  await settle(8);
   // The lightbox is there from the start: mounted later than a sheet's own, it would open pictures behind that sheet.
-  expect([...started]).toEqual(["the lightbox"]);
+  expect([...started]).toEqual(["the first screen's lists", "the lightbox"]);
+  expect(opened()).toEqual([[`/chat/${ENG_ID}?end=1&still=1`, { withAnchor: true }, "under the opening"]]);
+  expect(mayGo).toBe(true);
   await settle(8);
   noteLaunched();
   await settle(8);
   expect([...started].sort()).toEqual([
     "push",
     "the Live Activity",
+    "the first screen's lists",
     "the latest conversations",
     "the lightbox",
     "where errors are reported",
   ]);
 
   // One about nothing in particular opens the Inbox, a tab: nothing goes under it.
-  expect(await startsWith({ orgId: ORG_ID, kind: "other" })).toEqual([["/activity", undefined]]);
+  expect((await startsWith({ orgId: ORG_ID, kind: "other" }))()).toEqual([
+    ["/activity", undefined, "under the opening"],
+  ]);
+  // One from a workspace still being set up opens nothing, and the opening doesn't wait for it.
+  expect((await startsWith({ orgId: "org-new", kind: "mention", channelId: ENG_ID }))()).toEqual([]);
+  expect(mayGo).toBe(true);
 });
 
 test("what breaks outside the signed-in screens says so and draws again, instead of closing the app", async () => {

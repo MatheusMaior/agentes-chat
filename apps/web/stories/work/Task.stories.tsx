@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { meWithRole } from "../../test/fake-api";
 import { ORG_ID, screen } from "../app";
-import { dialogOpen, press } from "../plays";
+import { dialogOpen, openMenu, press } from "../plays";
 
 const meta = {
   title: "Web/Work/Task page",
@@ -15,6 +15,13 @@ const task = (n: number) => `/org/${ORG_ID}/issues/${n}`;
 
 /** To do, with a description, criteria, a due date and a person on it. */
 export const Planned: StoryObj = screen(task(131));
+
+/** Add: the fields a task has that nobody filled yet. */
+export const AddField: StoryObj = screen(task(131), {
+  play: async () => {
+    await openMenu("Add");
+  },
+});
 
 /** An agent is working on it now: the work box shows its steps. */
 export const AgentWorking: StoryObj = screen(task(129));
@@ -39,11 +46,12 @@ const dialogs = {
   covers: { route: "/org/$orgId/issues/$number", files: ["pages/IssueDelete.tsx", "pages/IssueAssignees.tsx"] },
 };
 
-/** Delete task, from the bin beside its conversation: what goes with it. */
+/** Delete task, from the page's ⋯: what goes with it. */
 export const DeleteAsks: StoryObj = {
   ...screen(task(129), {
     play: async () => {
-      await press("Delete task");
+      await openMenu("More options");
+      await press("Delete task", "menuitem");
       await dialogOpen(/^Delete task #129/);
     },
   }),

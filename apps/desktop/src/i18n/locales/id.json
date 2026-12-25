@@ -169,8 +169,10 @@
     "refusedBody": "Hubungkan ulang untuk kembali dengan agen dan izin yang sama.",
     "reconnectMac": "Hubungkan ulang {{device}} ini",
     "incompatibleTitle": "Pasang ulang aplikasi",
-    "appTooOldLine": "Butuh versi aplikasi ini yang lebih baru.",
-    "serverTooOldLine": "Perlu diperbarui agar bisa dipakai dengan aplikasi ini.",
+    "appTooOldTitle": "Perbarui aplikasi ini untuk memakai {{host}}",
+    "serverTooOldTitle": "{{host}} perlu diperbarui",
+    "appTooOldLine": "Server ini butuh versi aplikasi yang lebih baru.",
+    "serverTooOldLine": "Minta pengelola server ini untuk memperbaruinya.",
     "incompatibleBody": "Satu bagian aplikasi tidak cocok dengan bagian lainnya. Unduh versi terbaru di agentes.chat.",
     "requests": "Permintaan",
     "wantsFolder": "{{agent}} ingin memakai sebuah folder",
@@ -201,8 +203,6 @@
     "thisDevice": "{{device}} ini",
     "settings": "Pengaturan {{device}} ini",
     "essential": {
-      "turnOn": "Nyalakan",
-      "turnOnAgain": "Nyalakan lagi",
       "fix": "Perbaiki",
       "launchAtLogin": {
         "title": "agentes.chat tidak terbuka saat login",
@@ -296,17 +296,16 @@
       "tailscaleFailed": "Tailscale tidak dapat diakses. Coba lagi atau gunakan perangkat ini saja.",
       "installOnly": "Instal hanya di {{device}} ini",
       "startLocal": "Jalankan hanya di {{device}} ini",
-      "installShared": "Instal dan aktifkan akses",
-      "startShared": "Jalankan dan aktifkan akses",
-      "enable": "Aktifkan akses",
+      "installShared": "Instal dan nyalakan akses",
+      "startShared": "Jalankan dan nyalakan akses",
+      "enable": "Nyalakan akses",
       "approve": "Aktifkan HTTPS di Tailscale",
       "waitForApproval": "Menunggu izin di Tailscale",
       "askLine": "Di halaman Tailscale yang terbuka, klik <b>Enable</b>.",
       "continueLocal": "Lanjutkan hanya di {{device}} ini",
       "wrongServer": "Alamat terhubung ke server lain",
-      "wrongHelp": "agentes.chat sudah berjalan di {{device}} ini. Periksa tujuan tunnel atau proksi sebelum mengaktifkan akses.",
+      "wrongHelp": "agentes.chat sudah berjalan di {{device}} ini. Periksa tujuan tunnel atau proksi sebelum menyalakan akses.",
       "changeAddress": "Ubah alamat",
-      "correct": "Perbaiki alamat",
       "doneTitle": "Masuk di ponsel Anda",
       "qrPrivate": "Kode ini membuka akun Anda. Gunakan hanya di ponsel Anda sendiri dan jangan bagikan.",
       "phone1": "Pasang aplikasi agentes.chat",
@@ -399,7 +398,7 @@
     "unreachableHere": "Tidak ada yang merespons di {{host}} pada {{device}} ini. Jalankan agentes.chat di sini, lalu coba lagi.",
     "certificate": "Sertifikat {{host}} tidak valid. Hubungi orang yang mengelola server.",
     "notAgentes": "{{host}} bukan server agentes.chat. Periksa alamatnya.",
-    "serverTooOld": "{{host}} perlu diperbarui agar bisa dipakai dengan aplikasi ini.",
+    "serverTooOld": "{{host}} perlu diperbarui. Minta pengelolanya untuk memperbaruinya.",
     "appTooOld": "Perbarui aplikasi untuk memakai {{host}}."
   },
   "here": {
@@ -409,7 +408,7 @@
     "nameNeeded": "Tulis namamu.",
     "email": "Emailmu",
     "emailNeeded": "Tulis emailmu, misalnya ana@example.com.",
-    "reach": "Akses dari ponselmu dan rekan tim",
+    "reach": "Akses dari perangkat lain",
     "reachText": "Lewat Tailscale, jaringan pribadi gratis untuk perangkatmu, atau lewat alamatmu sendiri: ponselmu dan orang yang kamu undang membuka agentes.chat dari mana saja.",
     "reachStage": {
       "sharing": "Meminta Tailscale untuk membagikannya…",
@@ -429,7 +428,7 @@
       "start": "Menjalankan server",
       "account": "Membuat akunmu",
       "computer": "Menghubungkan {{device}} ini ke agen Anda",
-      "reach": "Mengaktifkan akses dari perangkat lain"
+      "reach": "Menyalakan akses dari perangkat lain"
     },
     "stepState": {
       "active": "sedang berjalan",
@@ -457,6 +456,8 @@
     "operatorRun": "Berikan izin itu sekali, di terminal:",
     "turnOn": "Aktifkan",
     "copyDetails": "Salin detail",
+    "otherApp": "{{folder}} berisi data dari aplikasi lain. Gunakan data itu di agentes.chat, atau mulai dengan database baru.",
+    "keepData": "Gunakan data ini",
     "foreign": "{{folder}} berisi database yang dibuat aplikasi lain. agentes.chat membiarkannya apa adanya.",
     "newDatabase": "Mulai dengan database baru",
     "help": "Butuh bantuan? <report>Kirim laporan</report> atau <issues>tanya di GitHub</issues>.",
@@ -531,7 +532,7 @@
     "phoneOff": "Aktifkan akses dulu.",
     "showQr": "Tampilkan kode QR",
     "usageRestart": "Mengubahnya akan memulai ulang agentes.chat sebentar.",
-    "jev": "Jev",
+    "jev": "Model cepat (Jev)",
     "jevText": "Model cepat buatan TypeSafe yang memilih siapa yang menjawab, merapikan memori, dan membuat agen bisa melihat layar. Opsional, dengan kuncimu sendiri.",
     "reachFailed": "Akses dari perangkatmu tidak aktif: {{reason}}.",
     "backup": "Cadangkan sekarang",
@@ -540,8 +541,7 @@
     "revealFiles": "Tampilkan di File",
     "start": "Jalankan",
     "stop": "Hentikan",
-    "restart": "Mulai ulang",
-    "stopHere": "Berhenti menjalankannya di sini",
+    "restart": "Mulai ulang agentes.chat",
     "stopHereTitle": "Hentikan agentes.chat di {{device}} ini?",
     "stopHereBody": "Berhenti sekarang dan tidak lagi dimulai bersama aplikasi. Datanya tetap di {{path}}.",
     "stopHereConfirm": "Hentikan",
@@ -561,7 +561,6 @@
     "help": "Bantuan",
     "gotIt": "Mengerti",
     "notHere": "Tidak berjalan di sini. Datanya masih ada di {{path}}.",
-    "startHere": "Jalankan di sini",
     "stoppedBanner": "agentes.chat berhenti di {{device}} ini",
     "stoppedBody": "Tidak ada yang bisa memakainya sampai dijalankan lagi.",
     "failingBanner": "agentes.chat gagal dimulai di {{device}} ini",
@@ -617,7 +616,7 @@
     "body": "{{host}} memintanya. Agen dapat perintah, browser, dan alat coding di sini. Folder ditambahkan nanti di Pengaturan.",
     "allow": "Izinkan",
     "notNow": "Nanti saja",
-    "offerOnlyIf": "Hanya jika kamu ingin {{device}} ini juga mengerjakan tugas agen. Dengan Nanti saja, kamu tetap memakai {{org}} di sini seperti biasa.",
+    "offerOnlyIf": "Opsional. Kamu tetap bisa memakai {{org}} di sini tanpa ini.",
     "canDo": "Yang bisa dilakukan agen di sini",
     "linkTitle": "Hubungkan {{device}} ini ke {{org}}?",
     "connectTitle": "Hubungkan {{device}} ini?",
@@ -812,7 +811,6 @@
   },
   "notch": {
     "label": "Agen di notch",
-    "here": "Di {{device}} ini",
     "needs": "{{agent}} membutuhkanmu",
     "inBrowser": "{{agent}} di browser",
     "done": "{{agent}} sudah selesai",
@@ -893,6 +891,7 @@
       "wider": "Hanya saya berarti kamu, dan agen yang bekerja untukmu. Agen milik orang lain berjalan di sini sebagai {{user}} dan bisa membaca file kamu.",
       "phoneWho": "{{who}} bisa memakainya",
       "signedOut": "Masuk ke {{server}} di aplikasi untuk melihat siapa yang bisa memakai {{device}} ini.",
+      "phonesSignedOut": "Masuk ke {{server}} di aplikasi untuk melihat ponsel di {{device}} ini.",
       "unreachable": "Tidak bisa terhubung ke {{server}}. Periksa koneksi lalu coba lagi.",
       "placeHere": "Di {{device}} ini",
       "placeCloud": "agentes.chat Cloud",
@@ -950,7 +949,8 @@
       "failedTitle": "Akun tidak berhasil ditambahkan",
       "failedExpired": "Waktu untuk masuk sudah habis. Coba lagi.",
       "failedLogin": "Proses masuk tidak selesai. Coba lagi.",
-      "failedError": "Belum bisa memulai proses masuk sekarang. Coba lagi."
+      "failedError": "Belum bisa memulai proses masuk sekarang. Coba lagi.",
+      "loadFailed": "Akun tidak dapat dimuat."
     },
     "updates": {
       "title": "Pembaruan",
@@ -1049,6 +1049,7 @@
       "brainMaxDesc": "Berapa banyak yang tetap terbuka di setiap ruang kerja. Makin banyak, makin cepat menjawab, tapi memakai lebih banyak memori.",
       "brainIdle": "Tutup percakapan yang menganggur setelah",
       "mixed": "Tidak sama di semua tempat: {{values}}. Perubahan di sini berlaku untuk semuanya.",
+      "loadFailed": "Batas ini tidak dapat dimuat.",
       "folder": "Folder agen",
       "folderDesc": "Satu folder per ruang kerja, dengan satu folder untuk setiap agen."
     }
@@ -1084,11 +1085,10 @@
       "optional": "Pengaturan opsional",
       "active": "Pengaturan aktif",
       "turnOn": "Nyalakan",
-      "turnOnAgain": "Nyalakan lagi",
       "permissions": "Izin macOS",
       "permissionsOff": "Masih mati: {{names}}.",
       "launchAtLogin": "Terbuka saat {{device}} dinyalakan",
-      "reach": "Akses dari mana saja",
+      "reach": "Akses dari perangkat lain",
       "reachDown": "Tailscale tidak terhubung di {{device}} ini.",
       "reachApprove": "Tailscale menunggu HTTPS dinyalakan di jaringanmu.",
       "reachAddress": "Alamatmu sekarang tidak mengarah ke sini.",
@@ -1112,7 +1112,7 @@
       "backupsOff": "Cadangan malam hari mati",
       "headLocal": "Berjalan, hanya di {{device}} ini",
       "headStuck": "Berjalan, tapi tak ada yang bisa menjangkaunya dari luar",
-      "localLine": "Belum ada yang bisa menjangkaunya dari luar. Nyalakan akses untuk memakainya di ponsel, di komputer lain, dan bersama timmu.",
+      "localLine": "Nyalakan akses untuk memakainya di ponsel, di komputer lain, dan bersama timmu.",
       "wayTailscaleLine": "Lewat Tailscale, dengan gembok: hanya perangkat di jaringanmu yang bisa menjangkaunya.",
       "wayAddressLine": "Lewat alamatmu sendiri.",
       "failingLine": "Jalankan lagi. Kalau terus berhenti, log-nya menjelaskan alasannya.",
@@ -1192,8 +1192,9 @@
     "progress": "Penyiapan iPhone"
   },
   "cover": {
-    "offline": "Tidak ada koneksi internet · mencoba lagi…",
-    "unreachable": "Tidak bisa menjangkau {{host}} · mencoba lagi…",
+    "offline": "Tidak ada koneksi internet",
+    "unreachable": "Tidak bisa menjangkau {{host}}",
+    "trying": "Mencoba lagi…",
     "starting": "Memulai agentes.chat di {{device}} ini…",
     "migrating": "Memperbarui agentes.chat di {{device}} ini…",
     "stopped": "agentes.chat berhenti di {{device}} ini",
@@ -1204,7 +1205,7 @@
     "retry": "Coba lagi",
     "openTailscale": "Buka Tailscale",
     "otherServer": "Pakai server lain",
-    "stuck": "Halamannya tidak terbuka.",
+    "stuck": "Halamannya tidak terbuka",
     "notAppTitle": "{{host}} tidak menjawab sebagai agentes.chat",
     "showAnyway": "Tetap tampilkan",
     "copyFailed": "Gagal menyalin",
@@ -1218,7 +1219,6 @@
     "privateMissing": "Tailscale belum ada di {{device}} ini.",
     "privateTray": "Tailscale mati di {{device}} ini. Nyalakan lewat ikonnya di bilah tugas.",
     "privateElsewhere": "Tailscale mati di {{device}} ini. Nyalakan.",
-    "useOther": "Pakai ruang kerja lain",
     "getTailscale": "Unduh Tailscale"
   },
   "report": {
@@ -1247,7 +1247,6 @@
   "menu": {
     "about": "Tentang agentes.chat",
     "updates": "Periksa pembaruan",
-    "prefs": "Preferensi aplikasi",
     "orgSettings": "Pengaturan ruang kerja",
     "services": "Layanan",
     "hide": "Sembunyikan agentes.chat",
@@ -1294,6 +1293,7 @@
     "helpCenter": "Pusat bantuan",
     "sendFeedback": "Kirim masukan",
     "whatsNew": "Yang baru",
-    "downloaded": "Unduhan selesai"
+    "downloaded": "Unduhan selesai",
+    "downloadFailed": "Unduhan gagal"
   }
 }

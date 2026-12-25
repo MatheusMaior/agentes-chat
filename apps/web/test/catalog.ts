@@ -121,8 +121,8 @@ export const openDialogs = () =>
     );
 
 /** Opens the menu of a ⋯, given by its name or itself, from the keyboard, as Radix menus open in a test. */
-export async function openMenu(of: string | HTMLElement) {
-  const button = typeof of === "string" ? screen().getByRole("button", { name: of }) : of;
+export async function openMenu(of: string | HTMLElement, root: HTMLElement = document.body) {
+  const button = typeof of === "string" ? within(root).getByRole("button", { name: of }) : of;
   button.focus();
   await act(async () => {
     fireEvent.keyDown(button, { key: "Enter" });

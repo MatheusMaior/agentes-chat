@@ -185,7 +185,7 @@ function AgentAccessDialog({ agent, onClose }: { agent: Agent; onClose: () => vo
         hint={
           r.personal ? t("connectors.personal.worksWhenAsked") : level === "custom" ? t("access.customText") : undefined
         }
-        asks={asksAt(r, level).map((x) => toolLabel(t, r, x))}
+        asks={asksAt(r, level, agent.approvalsLevel).map((x) => toolLabel(t, r, x))}
         extra={note ? <span className="muted">{note}</span> : undefined}
         levels={r.levels}
         value={level}

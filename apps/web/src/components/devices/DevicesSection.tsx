@@ -14,6 +14,7 @@ import {
   phoneLine,
   powerChoice,
   rowLine,
+  shownStatus,
   statusDetail,
 } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -46,7 +47,9 @@ import { ErrorState, LoadingList } from "@/components/Loading";
 import { HostComputerCard } from "@/components/Machines";
 import { MaintenanceHint } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
+import { SettingsHeadActions } from "@/components/SettingsHead";
 import { useComputerEdition, WorkspaceComputerCard } from "@/components/WorkspaceComputer";
+import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { useToast } from "@/lib/toast";
 import { BrowserRow } from "./BrowserDevice";
 import { ConnectDialog, type ConnectStart } from "./ConnectDialog";
@@ -88,6 +91,7 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
   const admin = can(org, "configure");
   const help = useSetDevicesHelp(org.id);
   const toast = useToast();
+  const look = useRightHandLook();
   const list = devices.data?.devices ?? [];
   const counts = deviceCounts(list, devices.data?.browsers?.length);
   const filter = chosen === "browsers" && !counts.browsers ? "all" : chosen;
@@ -95,19 +99,26 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
   // Browsers whose computer isn't known: their own list, under a heading, after every computer.
   const split = rows.findIndex((r) => r.kind === "otherBrowsers");
   const lists = split < 0 ? [rows] : [rows.slice(0, split), rows.slice(split + 1)];
-  // No device yet: the empty state and Connect alone; the search, the tabs and the settings over devices come with one.
+  // No device yet: the empty state alone; the search, the tabs and the settings over devices come with one.
   const none = devices.isSuccess && list.length === 0 && counts.browsers === 0;
   const fix = (phone: PhoneDevice, host: ComputerDevice | null) =>
     setConnect({ step: phone.platform === "ios" ? "iphone" : "android", hostId: host?.id ?? null });
 
   return (
     <>
+      {canConnect && (
+        <SettingsHeadActions>
+          <Button variant="primary" icon="plus" onClick={() => setConnect({ step: "choose" })}>
+            {t("devices.connect")}
+          </Button>
+        </SettingsHeadActions>
+      )}
       {/* While the workspace computer is on its way, its setup card says where it is. */}
       {view && view.phase !== "ready" && <WorkspaceComputerCard view={view} />}
-      <Toolbar
-        label={t("devices.filter.label")}
-        search={
-          !none && (
+      {!none && (
+        <Toolbar
+          label={t("devices.filter.label")}
+          search={
             <SearchField
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -116,17 +127,8 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
               placeholder={t("devices.search")}
               aria-label={t("devices.searchLabel")}
             />
-          )
-        }
-        actions={
-          canConnect && (
-            <Button variant="primary" icon="plus" onClick={() => setConnect({ step: "choose" })}>
-              {t("devices.connect")}
-            </Button>
-          )
-        }
-      >
-        {!none && (
+          }
+        >
           <Segmented
             label={t("devices.filter.label")}
             value={filter}
@@ -139,8 +141,8 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
                 count: counts[v],
               }))}
           />
-        )}
-      </Toolbar>
+        </Toolbar>
+      )}
       {(devices.data?.requests.length ?? 0) > 0 && (
         <List className="dv-list" role="list" aria-label={t("devices.request.list")}>
           {devices.data?.requests.map((r) => (
@@ -198,15 +200,17 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
         ) : (
           <EmptyState
             size="panel"
-            icon={query ? "search" : "computer"}
+            {...(none ? { agent: look } : { icon: query ? ("search" as const) : ("computer" as const) })}
             title={
               query
                 ? t("common.noMatch", { q: query.trim() })
                 : t(filter === "phones" ? "devices.empty.phonesTitle" : "devices.empty.title")
             }
-            // Connect a device is the toolbar's: the empty state adds only a phone's own way in.
+            // Connect a device is the page header's: the empty state adds only a phone's own way in.
             actions={
-              !query && canConnect && filter === "phones" ? (
+              query ? (
+                <Button onClick={() => setQuery("")}>{t("filters.clearSearch")}</Button>
+              ) : canConnect && filter === "phones" ? (
                 <Button onClick={() => setConnect({ step: "android" })}>{t("devices.connectPhone")}</Button>
               ) : undefined
             }
@@ -253,7 +257,7 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
   );
 }
 
-/** A computer that ran a connect link: its facts, and Let it join or Deny (for the link's maker and admins). */
+/** A computer that ran a connect link: its facts, and Let it join or Refuse (for the link's maker and admins). */
 function JoinRow({ request: r, onLetJoin }: { request: DeviceJoinRequest; onLetJoin: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -317,7 +321,8 @@ export function DeviceRowView({
   const d = row.device;
   const host = row.kind === "phone" ? row.host : null;
   const maintenance = row.kind === "computer" ? (row.device.maintenance ?? null) : null;
-  const detail = statusDetail(t, i18n.language, d.status, {
+  const status = row.kind === "computer" ? shownStatus(row.device) : d.status;
+  const detail = statusDetail(t, i18n.language, status, {
     host: host?.name,
     hostOs: host?.os,
     ios: iosOf(d),
@@ -376,7 +381,7 @@ export function DeviceRowView({
           />
         ) : (
           <>
-            <StatusPill status={d.status} />
+            <StatusPill status={status} />
             {detail &&
               (d.status.kind === "needs_you" && row.kind === "phone" && d.mayManage ? (
                 <button type="button" className="ac-link dv-row__detail" onClick={() => onFix(row.device, host)}>

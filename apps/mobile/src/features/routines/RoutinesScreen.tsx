@@ -1,5 +1,6 @@
 import { type Routine, useRoutines } from "@agenteschat/client";
 import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
+import { plainInline } from "@agenteschat/client/lib/markdown";
 import { routineStateTime, routineStateWords } from "@agenteschat/client/lib/routine-view";
 import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,8 +8,10 @@ import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { useRealtime } from "@/providers/realtime";
 import {
+  CodeWords,
   Filters,
   LIST_AVATAR,
+  LIST_PREVIEW,
   ListRow,
   RefreshControl,
   SCREEN_X,
@@ -191,12 +194,14 @@ const RoutineRow = memo(function RoutineRow({
             {sub}
           </Text>
         ) : (
-          sub
+          <Text variant="small" tone="muted" numberOfLines={2} style={LIST_PREVIEW}>
+            <CodeWords text={sub} />
+          </Text>
         )
       }
       onPress={() => openRoutine(r)}
       accessibilityRole="button"
-      accessibilityLabel={[routineTitle(r), dir.nameOf({ type: "agent", id: r.agentId }), sub, time]
+      accessibilityLabel={[routineTitle(r), dir.nameOf({ type: "agent", id: r.agentId }), plainInline(sub), time]
         .filter(Boolean)
         .join(", ")}
     />

@@ -22,7 +22,7 @@ import {
 } from "@agenteschat/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { LoadingList } from "@/components/Loading";
+import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useCalls } from "./CallProvider";
 
@@ -100,46 +100,53 @@ export function VoiceCallsCard({ agent, editable }: { agent: Agent; editable: bo
           options={CALL_PACES.map((value) => ({ value, label: t(`agentPage.voice.paces.${value}`) }))}
         />
       </SettingRow>
-      {voices.isPending ? (
-        <LoadingList />
-      ) : (
-        <RadioGroup
-          className="call-voices"
-          aria-label={t("agentPage.voice.voice")}
-          value={current ?? ""}
-          onValueChange={(voiceId) => update.mutate({ voiceId })}
-        >
-          {(voices.data ?? []).map((v) => (
-            <RadioCard
-              key={v.id}
-              id={`voice-${v.id}`}
-              value={v.id}
-              checked={current === v.id}
-              disabled={!editable || update.isPending}
-              title={label(v.id)}
-              aside={
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  icon={playing === v.id ? "pause" : "play"}
-                  aria-label={
-                    playing === v.id ? t("agentPage.voice.stop") : t("agentPage.voice.play", { word: label(v.id) })
+      <SettingRow
+        title={t("agentPage.voice.voice")}
+        under={
+          voices.isPending ? (
+            <LoadingList />
+          ) : voices.isError && !voices.data ? (
+            <ErrorState error={voices.error} onRetry={() => void voices.refetch()} />
+          ) : (
+            <RadioGroup
+              className="call-voices"
+              aria-label={t("agentPage.voice.voice")}
+              value={current ?? ""}
+              onValueChange={(voiceId) => update.mutate({ voiceId })}
+            >
+              {(voices.data ?? []).map((v) => (
+                <RadioCard
+                  key={v.id}
+                  id={`voice-${v.id}`}
+                  value={v.id}
+                  checked={current === v.id}
+                  disabled={!editable || update.isPending}
+                  title={label(v.id)}
+                  aside={
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      iconOnly
+                      icon={playing === v.id ? "pause" : "play"}
+                      aria-label={
+                        playing === v.id ? t("agentPage.voice.stop") : t("agentPage.voice.play", { word: label(v.id) })
+                      }
+                      title={
+                        playing === v.id ? t("agentPage.voice.stop") : t("agentPage.voice.play", { word: label(v.id) })
+                      }
+                      aria-pressed={playing === v.id}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        play(v.id);
+                      }}
+                    />
                   }
-                  title={
-                    playing === v.id ? t("agentPage.voice.stop") : t("agentPage.voice.play", { word: label(v.id) })
-                  }
-                  aria-pressed={playing === v.id}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    play(v.id);
-                  }}
                 />
-              }
-            />
-          ))}
-        </RadioGroup>
-      )}
+              ))}
+            </RadioGroup>
+          )
+        }
+      />
     </Card>
   );
 }

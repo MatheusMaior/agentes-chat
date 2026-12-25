@@ -23,7 +23,7 @@ export const words: EmailWords = {
     headline: "Bestätige deine E-Mail-Adresse",
     body: "Nur noch ein Schritt: Bestätige, dass diese Adresse dir gehört.",
     button: "E-Mail-Adresse bestätigen",
-    small: "Der Link gilt eine Stunde lang. Wenn du dich nicht registriert hast, kannst du diese E-Mail ignorieren.",
+    small: "Der Link gilt eine Stunde lang. Wenn du das nicht warst, ignoriere diese E-Mail.",
     why: (host) =>
       host
         ? ["Du erhältst diese E-Mail, weil mit dieser Adresse ein Konto auf ", { nobr: host }, " erstellt wurde."]
@@ -35,7 +35,7 @@ export const words: EmailWords = {
     headline: "Wähle ein neues Passwort",
     body: "Wir haben eine Anfrage erhalten, das Passwort für diese Adresse zurückzusetzen.",
     button: "Neues Passwort wählen",
-    small: "Der Link gilt eine Stunde lang. Das warst nicht du? Ignoriere diese E-Mail.",
+    small: "Der Link gilt eine Stunde lang. Wenn du das nicht warst, ignoriere diese E-Mail.",
     why: (host) =>
       host
         ? [
@@ -78,14 +78,14 @@ export const words: EmailWords = {
   },
   inviteRequest: {
     subject: "Jemand bittet um eine neue Einladung",
-    preheader: "Die Einladung ist abgelaufen. Unter Mitglieder kannst du eine neue senden.",
+    preheader: "Die Einladung ist abgelaufen. Du kannst eine neue senden.",
     headline: "Jemand bittet um eine neue Einladung",
     body: (email, org) =>
       email
         ? [{ b: email }, " hat eine abgelaufene Einladung zu ", { b: org }, " geöffnet und bittet um eine neue."]
         : ["Jemand mit einem abgelaufenen Einladungslink zu ", { b: org }, " bittet um einen neuen."],
-    next: "Wenn du die Person erwartest, sende unter Mitglieder eine neue Einladung.",
-    button: "Mitglieder öffnen",
+    next: "Wenn du die Person erwartest, sende eine neue Einladung.",
+    button: "Neue Einladung senden",
     why: (org) =>
       `Du erhältst diese E-Mail, weil du diese Einladung erstellt hast oder die Mitglieder von ${org} verwaltest.`,
     personal: {
@@ -118,7 +118,7 @@ export const words: EmailWords = {
         ? ["Wir haben eine Anfrage erhalten, ", { b: email }, " auf die Warteliste von agentes.chat zu setzen."]
         : "Wir haben eine Anfrage erhalten, diese Adresse auf die Warteliste von agentes.chat zu setzen.",
     button: "Meine E-Mail-Adresse bestätigen",
-    small: "Der Link gilt 48 Stunden lang. Das warst nicht du? Ignoriere diese E-Mail.",
+    small: "Der Link gilt 48 Stunden lang. Wenn du das nicht warst, ignoriere diese E-Mail.",
     why: "Du erhältst diese E-Mail, weil diese Adresse auf der Warteliste von agentes.chat eingetragen wurde.",
   },
   earlyAccess: {
@@ -171,8 +171,7 @@ export const words: EmailWords = {
     preheader: "Bitte einen Agenten, zu löschen, was niemand mehr nutzt.",
     used: (used, size, computer, org) =>
       `${used} von ${size} belegt auf ${computer} (${org}). Ist sie voll, können Agenten nichts mehr speichern.`,
-    fills:
-      "Was sie meist füllt: Dateien und Projekte der Agenten, Caches von Paketmanagern, Browsern und Build-Tools, node_modules-Ordner und Container-Images. Bitte einen Agenten, Caches und temporäre Dateien zu leeren und zu löschen, was niemand mehr nutzt.",
+    fills: "Bitte einen Agenten, Caches und Dateien zu löschen, die niemand mehr nutzt.",
     bigger: (gb) => `Ein anderer Plan hat ${gb} Speicher.`,
     button: "Ansehen, was Platz braucht",
     why: (org) => `Du bekommst diese E-Mail, weil du Inhaber oder Admin von ${org} bist.`,
@@ -209,7 +208,7 @@ export const words: EmailWords = {
   ready: {
     subject: "Der Computer deiner Agenten ist bereit",
     preheader: {
-      ai: "Als Nächstes: Verbinde deine KI, damit deine Agenten denken können.",
+      ai: "Als Nächstes: Verbinde eine KI, damit deine Agenten denken können.",
       task: "Als Nächstes: Gib deinen Agenten eine erste Aufgabe.",
       create: "Als Nächstes: Erstelle deinen ersten Agenten.",
     },
@@ -223,7 +222,7 @@ export const words: EmailWords = {
     next: "Nächste Schritte",
     steps: {
       ai: [
-        "Verbinde deine KI.",
+        "Verbinde eine KI.",
         "Melde dich mit deinem Claude- oder ChatGPT-Abo an, dem Coding-Abo einer anderen KI oder einem API-Schlüssel. Damit denken deine Agenten.",
       ],
       task: ["Gib ihnen eine erste Aufgabe.", "Ruf in #general einen Agenten mit @ und sag, was du brauchst."],
@@ -248,7 +247,7 @@ export const words: EmailWords = {
   },
   joinRequest: {
     subject: "Jemand möchte deinem Workspace beitreten",
-    preheader: "Gib die Anfrage unter Mitglieder frei oder lehne sie ab. Bis du antwortest, passiert nichts.",
+    preheader: "Gib die Anfrage frei oder lehne sie ab. Bis du antwortest, passiert nichts.",
     headline: "Eine Beitrittsanfrage wartet",
     body: (org) => ["Die Person hat den Einladungslink von ", { b: org }, " geöffnet und möchte beitreten."],
     outside: (by) => [
@@ -311,9 +310,9 @@ export const words: EmailWords = {
   joinCode: {
     subject: (code) => `${code} ist dein Code für agentes.chat`,
     preheader: "Gib ihn auf der Seite ein, um den Beitritt anzufragen. Er gilt 10 Minuten lang.",
-    headline: "Dein Code",
+    headline: "Beitritt anfragen",
     body: (org) => ["Gib diesen Code auf der Seite ein, um den Beitritt zu ", { b: org }, " anzufragen."],
-    small: ["Er gilt 10 Minuten lang. Wenn du nichts angefragt hast, ", { nobr: "ignoriere diese E-Mail." }],
+    small: ["Er gilt 10 Minuten lang. Wenn du das nicht warst, ", { nobr: "ignoriere diese E-Mail." }],
     why: (org) =>
       `Du erhältst diese E-Mail, weil jemand diese Adresse eingegeben hat, um den Beitritt zu ${org} auf agentes.chat anzufragen.`,
     personal: {
@@ -334,7 +333,11 @@ export const words: EmailWords = {
     whyReset: (org) =>
       `Du erhältst diese E-Mail, weil über dein Konto das Zurücksetzen von ${org} auf agentes.chat angefragt wurde.`,
     preheader: "Gib ihn in agentes.chat ein, um zu bestätigen. Er gilt 10 Minuten lang.",
-    headline: "Dein Code",
+    headline: {
+      account: "Dein Konto löschen",
+      workspace: "Einen Workspace löschen",
+      reset: "Einen Workspace zurücksetzen",
+    },
     workspace: (org) => [
       "Gib diesen Code ein, um den Workspace ",
       { b: org },
@@ -374,7 +377,7 @@ export const words: EmailWords = {
     code: {
       subject: (code) => `${code} ist dein Code zum Ändern deiner E-Mail-Adresse`,
       preheader: "Gib ihn in agentes.chat ein, um zu bestätigen. Er gilt 10 Minuten lang.",
-      headline: "Dein Code",
+      headline: "Deine E-Mail-Adresse ändern",
       body: (email, newEmail) => [
         "Gib diesen Code ein, um die E-Mail-Adresse des Kontos ",
         { b: email },
@@ -390,7 +393,7 @@ export const words: EmailWords = {
       headline: "Bestätige deine neue E-Mail-Adresse",
       body: "Nur noch ein Schritt: Bestätige, dass diese Adresse dir gehört. Danach meldet sich dein Konto mit ihr an.",
       button: "Neue E-Mail-Adresse bestätigen",
-      small: "Der Link gilt eine Stunde lang. Wenn du das nicht angefragt hast, kannst du diese E-Mail ignorieren.",
+      small: "Der Link gilt eine Stunde lang. Wenn du das nicht warst, ignoriere diese E-Mail.",
       why: "Du erhältst diese E-Mail, weil jemand diese Adresse für ein agentes.chat-Konto verwenden möchte.",
     },
     changed: {
@@ -653,6 +656,18 @@ export const words: EmailWords = {
     button: "Das war ich nicht",
     why: "Du erhältst diese E-Mail, weil ein GitHub-Konto mit deinem agentes.chat-Konto verknüpft wurde.",
   },
+  googleLinked: {
+    subject: "Ein Google-Konto wurde mit deinem agentes.chat-Konto verknüpft",
+    headline: "Ein Google-Konto wurde verknüpft",
+    body: (login, day, time) => [
+      "Das Google-Konto ",
+      { b: login },
+      ` wurde am ${day} um ${time} mit deinem Konto verbunden. Lodi erkennt dich daran jetzt in Google Meet. Anmelden kann man sich damit bei deinem Konto nicht.`,
+    ],
+    notYou:
+      "Warst du das nicht? Drück den Button innerhalb von 7 Tagen. Das Google-Konto wird getrennt und jede Sitzung deines Kontos wird abgemeldet.",
+    why: "Du erhältst diese E-Mail, weil ein Google-Konto mit deinem agentes.chat-Konto verknüpft wurde.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} wurde mit deinem agentes.chat-Konto verknüpft`,
@@ -672,13 +687,14 @@ export const words: EmailWords = {
     },
     unlinked: {
       subject: (surface) => `${surface} wurde von deinem agentes.chat-Konto getrennt`,
-      preheader: "Die Identität hat sich geändert. Verknüpfe es in den Einstellungen neu, wenn du das warst.",
+      preheader: "Die Identität hat sich geändert. Wenn du das warst, verknüpfe es neu.",
       headline: (surface) => `${surface} wurde getrennt`,
       body: (surface, display) => [
         { b: display },
         ` auf ${surface} wurde getrennt, weil sich die Identität geändert hat.`,
       ],
-      small: "Verknüpfe es in den Einstellungen neu, wenn du das warst.",
+      next: "Wenn du das warst, verknüpfe es neu.",
+      button: "Neu verknüpfen",
       why: (surface) => `Du erhältst diese E-Mail, weil ${surface} mit deinem agentes.chat-Konto verknüpft war.`,
       picture: "Dein Assistent, nicht mehr auf deinem Handy",
     },
@@ -711,6 +727,7 @@ export const words: EmailWords = {
       why: (surface) => `Du erhältst diese E-Mail, weil ${surface} mit deinem agentes.chat-Konto verknüpft ist.`,
     },
     code: {
+      headline: "Dein Konto erstellen",
       preheader: "Gib ihn im Chat ein, um dein Konto zu erstellen. Er gilt 10 Minuten lang.",
       body: (surface, display) => [
         { b: display },
@@ -721,6 +738,7 @@ export const words: EmailWords = {
         `Du erhältst diese E-Mail, weil jemand auf ${surface} diese Adresse eingegeben hat, um ein agentes.chat-Konto zu erstellen.`,
     },
     codeAccount: {
+      headline: "Dein Konto verknüpfen",
       preheader: "Gib ihn im Chat ein, um dein Konto zu verknüpfen. Er gilt 10 Minuten lang.",
       body: (surface, display) => [
         { b: display },

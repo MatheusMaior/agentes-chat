@@ -274,3 +274,9 @@ describe("what a server's tools may do", () => {
     expect(controls()).toContain("Create ticket (off)");
   });
 });
+
+test("the key's form links to the page where the service makes one", async () => {
+  await form({ def: "github", advanced: "1" });
+  await press("API key");
+  expect(words()).toContain("How to get it on github.com");
+});

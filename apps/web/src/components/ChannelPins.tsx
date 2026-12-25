@@ -12,6 +12,7 @@ import { HeaderList } from "@/components/HeaderList";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import "./threads/threads.css";
+import { ErrorState, LoadingList } from "@/components/Loading";
 
 /**
  * The pinned bar under a conversation's header (channel, DM or thread), only while something is pinned there: the
@@ -89,7 +90,8 @@ function PinsPopover({
   const actions = useChannelActions();
   const pin = usePinMessage(org.id);
   const [open, setOpen] = useState(false);
-  const pins = pinsIn(usePins(org.id, channelId).data ?? [], threadId);
+  const read = usePins(org.id, channelId);
+  const pins = pinsIn(read.data ?? [], threadId);
   const mayUnpin = can(org, "post");
   const go = (p: MessagePin) => {
     setOpen(false);
@@ -114,7 +116,9 @@ function PinsPopover({
       }
       trigger={children}
     >
-      {pins.length === 0 && <p className="thread-pop__empty">{t("channel.pins.empty")}</p>}
+      {read.isLoading && <LoadingList count={3} />}
+      {read.isError && !read.data && <ErrorState error={read.error} onRetry={() => void read.refetch()} />}
+      {read.isSuccess && pins.length === 0 && <p className="thread-pop__empty">{t("channel.pins.empty")}</p>}
       <ul className="thread-pop__list">
         {pins.map((p) => {
           const author = p.message.author;

@@ -5,25 +5,24 @@ describe("the native conversation slide", () => {
   const dm = { channelId: "dm-ada" };
 
   test("a full-screen conversation on iOS 26 can move without the second bar transition", () => {
-    expect(conversationSlide("main", 26, false, dm)).toEqual({
+    expect(conversationSlide(26, false, dm)).toEqual({
       animation: "simple_push",
       animationDuration: 300,
       fullScreenGestureShadowEnabled: false,
     });
   });
 
-  test("a sheet, reduced motion and other platforms keep the system defaults", () => {
-    expect(conversationSlide("sheet", 26, false, dm)).toBeUndefined();
-    expect(conversationSlide("main", 26, true, dm)).toBeUndefined();
-    for (const version of [0, 18, Number.NaN]) expect(conversationSlide("main", version, false, dm)).toBeUndefined();
+  test("reduced motion and other platforms keep the system defaults", () => {
+    expect(conversationSlide(26, true, dm)).toBeUndefined();
+    for (const version of [0, 18, Number.NaN]) expect(conversationSlide(version, false, dm)).toBeUndefined();
   });
 
   test("explicit positions and non-conversation destinations keep their original transition", () => {
     for (const key of ["thread", "m", "end", "handoff", "still"]) {
-      expect(conversationSlide("main", 26, false, { ...dm, [key]: "1" })).toBeUndefined();
+      expect(conversationSlide(26, false, { ...dm, [key]: "1" })).toBeUndefined();
     }
-    expect(conversationSlide("main", 26, false, undefined)).toBeUndefined();
-    expect(conversationSlide("main", 26, false, {})).toBeUndefined();
+    expect(conversationSlide(26, false, undefined)).toBeUndefined();
+    expect(conversationSlide(26, false, {})).toBeUndefined();
   });
 });
 
@@ -33,7 +32,7 @@ function tab() {
     type: "stack" as string | undefined,
     key: "main",
     index: 0,
-    routes: [{ name: "(tabs)" }],
+    routes: [{ name: "(tabs)" }] as { name: string; params?: object }[],
     routeNames: ["(tabs)", "chat/[channelId]"],
   };
   const base = {
@@ -90,8 +89,11 @@ describe("opening a conversation directly from Chats", () => {
       home.isFocused = () => false;
       expect(openFromChatsHome("dm")).toBe(false);
       home.isFocused = () => true;
-      state.routes.push({ name: "chat/[channelId]" });
-      // An iOS preview is a preloaded route after the active route. Its link handles the promotion.
+      // An iPhone's preview keeps its screen ready after the active one. Another conversation, or a thread of this one,
+      // would come up under that screen's address: the link takes it.
+      state.routes.push({ name: "chat/[channelId]", params: { channelId: "other" } });
+      expect(openFromChatsHome("dm")).toBe(false);
+      state.routes[1] = { name: "chat/[channelId]", params: { channelId: "dm", thread: "root" } };
       expect(openFromChatsHome("dm")).toBe(false);
       state.index = 1;
       expect(openFromChatsHome("dm")).toBe(false);
@@ -102,6 +104,18 @@ describe("opening a conversation directly from Chats", () => {
       state.routeNames = ["(tabs)"];
       expect(openFromChatsHome("dm")).toBe(false);
       expect(actions).toEqual([]);
+    } finally {
+      leave();
+    }
+  });
+
+  test("a slow tap, which had the iPhone make its preview ready, still opens the same conversation directly", () => {
+    const { home, state, actions } = tab();
+    const leave = holdChatsHome(home);
+    try {
+      state.routes.push({ name: "chat/[channelId]", params: { channelId: "dm" } });
+      expect(openFromChatsHome("dm")).toBe(true);
+      expect(actions).toHaveLength(1);
     } finally {
       leave();
     }

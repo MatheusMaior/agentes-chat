@@ -29,7 +29,6 @@ import {
   isRunToolToken,
   type MachineReplies,
   MISSION_RULES_NO_GIT,
-  PERMISSION_WAIT_MS,
   type RunnerFrame,
   type RunnerTask,
   TASK_LIMITS,
@@ -63,10 +62,11 @@ import { gb } from "./computer-now";
 import { consoleText } from "./console-text";
 import { MIN_FREE_BYTES } from "./desktop-session";
 import { RunnerError } from "./errors";
-import { shellCommand, windowsTaskkill } from "./exec";
+import { behindPerson, shellCommand, windowsTaskkill } from "./exec";
 import { envValue, findOnWindowsPath, NO_CWD_LOOKUP, pickedCodex, winQuote } from "./executors";
 import { readJson, writeJson } from "./json-file";
 import {
+  CLAUDE_TOOL_TIMEOUT_ENV,
   CODEX_MCP_ENV,
   claudeMcpConfig,
   claudePermissionSettings,
@@ -1147,6 +1147,7 @@ export class TaskManager {
       detached: true,
       windowsHide: true,
     });
+    behindPerson(child);
     if (token) handToken(child, token);
     return child;
   }
@@ -1500,8 +1501,8 @@ export class TaskManager {
                 [CODEX_MCP_ENV[2]]: path.dirname(this.opts.root),
               }
             : executor === "claude" && mcpToken
-              ? // A permission prompt waits for a person (up to PERMISSION_WAIT_MS): our tool call may take that long.
-                { MCP_TOOL_TIMEOUT: String(PERMISSION_WAIT_MS + 5 * 60_000) }
+              ? // A permission prompt waits for a person (PERMISSION_WAIT_MS), a command for its own end (up to an hour).
+                CLAUDE_TOOL_TIMEOUT_ENV
               : {};
         // The agent's secrets (ADR 0027) through the environment only, never on disk here.
         launch = { env: { ...env, ...mcpEnv }, ...(signIn?.token ? { token: signIn.token } : {}) };

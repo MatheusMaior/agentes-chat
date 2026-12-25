@@ -2,7 +2,6 @@ import { useApi, useMe } from "@agenteschat/client";
 import { membershipIn, settingUp } from "@agenteschat/client/lib/guards";
 import { can } from "@agenteschat/client/lib/permissions";
 import { useToolLabelSource } from "@agenteschat/client/lib/tool-labels";
-import { MorphRoom } from "@agenteschat/ui";
 import { createFileRoute, redirect, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -20,6 +19,7 @@ import { ArtifactViewerProvider } from "@/components/artifacts/viewer-context";
 import { CommandMenu } from "@/components/CommandMenu";
 import { ConfirmEmailBanner } from "@/components/ConfirmEmail";
 import { ConversationOutlet, conversationChunks } from "@/components/ConversationPool";
+import { CodingPanelProvider } from "@/components/code/session-context";
 import { ComputerDialogProvider } from "@/components/computer/provider";
 import { ConnectAiProvider } from "@/components/connect-ai-context";
 import { DeleteAgentProvider } from "@/components/DeleteAgentDialog";
@@ -35,6 +35,7 @@ import { LodiCursor } from "@/components/lodi-cursor/LodiCursor";
 import { OutageNotices } from "@/components/MachineOutages";
 import { NavDrawerProvider, NavScrim, ShellBar } from "@/components/NavDrawer";
 import { NoticeIsland } from "@/components/NoticeIsland";
+import { NoticeStack } from "@/components/NoticeStack";
 import { PushOpens } from "@/components/NotificationOpen";
 import { NotMember } from "@/components/NotMember";
 import { NewAgentProvider } from "@/components/new-agent/new-agent-context";
@@ -216,31 +217,33 @@ function OrgLayout() {
                                   {membership.deletion && <DeletingBanner />}
                                   {/* Coming or going, the page glides under them: nothing pushes it in one frame. */}
                                   {!focused && !membership.deletion && (
-                                    <MorphRoom pace="panel" className="shell__notices">
-                                      <ConfirmEmailBanner />
-                                      <InvitedBanner />
+                                    <NoticeStack>
                                       {/* Lodi's cursor shows a new team land first, then the page glides under the banner. */}
                                       {!bannerWaits && <HoldBanner />}
-                                      <ComputerSetupNotice />
                                       <OutageNotices />
-                                    </MorphRoom>
+                                      <ComputerSetupNotice />
+                                      <ConfirmEmailBanner />
+                                      <InvitedBanner />
+                                    </NoticeStack>
                                   )}
                                   <div ref={watchSheets} className="shell__pages">
                                     <ComputerDialogProvider>
-                                      <DetailsHost>
-                                        {/* An agent's "Who thinks", and its page beside, over any page. */}
-                                        <WhoThinksHost>
-                                          <PushOpens />
-                                          {/* What reaches me while I'm here, at the top of the work area (ADR 0071 §9). */}
-                                          {!focused && <NoticeIsland />}
-                                          <Arrival />
-                                          <WereAt />
-                                          <FeedbackHost />
-                                          <SupportChatHost />
-                                          <ServerUpdateNotice />
-                                          <ConversationOutlet orgId={membership.id} />
-                                        </WhoThinksHost>
-                                      </DetailsHost>
+                                      <CodingPanelProvider>
+                                        <DetailsHost>
+                                          {/* An agent's "Who thinks", and its page beside, over any page. */}
+                                          <WhoThinksHost>
+                                            <PushOpens />
+                                            {/* What reaches me while I'm here, at the top of the work area (ADR 0071 §9). */}
+                                            {!focused && <NoticeIsland />}
+                                            <Arrival />
+                                            <WereAt />
+                                            <FeedbackHost />
+                                            <SupportChatHost />
+                                            <ServerUpdateNotice />
+                                            <ConversationOutlet orgId={membership.id} />
+                                          </WhoThinksHost>
+                                        </DetailsHost>
+                                      </CodingPanelProvider>
                                     </ComputerDialogProvider>
                                   </div>
                                 </div>

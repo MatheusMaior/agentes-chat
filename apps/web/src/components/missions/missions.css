@@ -59,6 +59,10 @@
   gap: 8px;
   margin-top: 14px;
 }
+/* A mission card's buttons as every message card's (`RequestFoot`): the main one, first in the markup, ends the row. */
+:is(.mi-foot, .mi-plan__foot, .mi-linkcard__foot):has(> .ac-btn) {
+  flex-direction: row-reverse;
+}
 .mi-foot__grow {
   flex: 1;
 }
@@ -110,21 +114,6 @@ button.mi-pill {
 }
 button.mi-pill:hover {
   background: color-mix(in srgb, var(--ink) 10%, var(--tray, var(--sunken)));
-}
-/* The people in a mission's header: their faces are cut out of the pill's ground, hovered or not; the page's ring drew
-   gray circles on the near-black pill in dark. */
-.mh__people {
-  --stack-ring: var(--sunken);
-}
-button.mh__people:hover {
-  --stack-ring: color-mix(in srgb, var(--ink) 10%, var(--sunken));
-}
-/* Dark's pill is the tray over the header's pane: the ring is that, opaque, so it still cuts the faces out. */
-[data-theme="dark"] .mh__people {
-  --stack-ring: color-mix(in srgb, var(--ink) 10%, var(--pane));
-}
-[data-theme="dark"] button.mh__people:hover {
-  --stack-ring: color-mix(in srgb, var(--ink) 19%, var(--pane));
 }
 html:not([data-pointer]) button.mi-pill:focus-visible {
   outline: none;
@@ -446,10 +435,9 @@ a.mi-ref:hover code {
 
 /* ── The mission header (a mission's thread: the thread header is the mission's) ─
    One grid: the lead (back, the agent), then an action line of the text column
-   (title, state and the line under them), the folded strip and the controls,
-   which go under a title that can't keep its line beside them. The strip and the
-   computer note sit under the text column, so every block starts on the title's
-   left edge. Part of the layout, above the messages (never floating over them). */
+   (the title and its one line, then the controls, which go under a title that
+   can't keep its line beside them). The computer note sits under the text column.
+   Part of the layout, above the messages (never floating over them). */
 .mh.channel__header {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -461,7 +449,7 @@ a.mi-ref:hover code {
   display: contents;
 }
 /* On the title's first line (its 24px), never the middle of a title that wraps: the buttons and the face centre on
-   that line's capitals, past the box. Reading back, the one row's middle. */
+   that line's capitals, past the box. */
 .mh__lead {
   grid-column: 1;
   align-self: start;
@@ -470,9 +458,6 @@ a.mi-ref:hover code {
   gap: 8px;
   height: 24px;
   translate: 0 calc(-1 * var(--title-cap-mid, var(--cap-mid)));
-}
-.mh[data-compact] .mh__lead {
-  align-self: center;
 }
 .mh__main {
   grid-column: 2;
@@ -485,15 +470,6 @@ a.mi-ref:hover code {
   flex-direction: column;
   gap: 2px;
 }
-/* The state after the title's words, under them when both don't fit, so a narrow header never cuts the title to a
-   letter. */
-.mh__line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  min-width: 0;
-}
 .mh__title.channel__title {
   display: block;
   min-width: 0;
@@ -503,29 +479,17 @@ a.mi-ref:hover code {
 .mh__meta {
   contain: inline-size;
 }
-.mh__line > .ac-chip,
-.mh__exec {
-  flex: none;
+/* What went wrong is worth its words: with less room than this, the controls go under it. */
+.mh__meta:has(.ac-hint) {
+  contain-intrinsic-inline-size: 180px;
 }
-/* Beside the title the executor chip has the state chip's height (22px), not a pill's. */
-/* "· mission/x a partir de main": the branch in the meta line, code at the line's size. */
-.mh__branch code {
-  font-size: var(--text-xs);
+.mh__meta b {
+  font-weight: 600;
 }
-.mh__exec .mi-pill {
-  height: 22px;
-  padding: 0 8px 0 6px;
-  font-size: var(--text-xs);
+.mh__meta b[data-need] {
+  color: var(--warn);
 }
-.mh__mini {
-  display: none;
-}
-.mh__end {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.mh__strip,
+/* The words and their icon (an `.ac-iconline`) sit in the middle of the owner's button beside them. */
 .mh__note {
   grid-column: 2 / -1;
   display: flex;
@@ -533,60 +497,13 @@ a.mi-ref:hover code {
   align-items: center;
   gap: 8px;
   min-width: 0;
-}
-/* The words and their icon (an `.ac-iconline`) sit in the middle of the owner's button beside them. */
-.mh__note {
   font-size: var(--text-sm);
   color: var(--ink2);
 }
-.mh__items {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  margin-right: 4px;
-  font-size: var(--text-sm);
-  color: var(--ink2);
-}
-.mh__items b {
-  font-weight: 650;
-  white-space: nowrap;
-}
-.mh__sessions {
-  cursor: pointer;
-}
-.mh__sessions .ac-icon {
-  margin-right: -2px;
-}
-/* Reading back: one compact row (title, state, strip). */
-.mh[data-compact] {
-  row-gap: 0;
-}
-.mh[data-compact] .mh__meta,
-.mh[data-compact] .mh__exec,
-.mh[data-compact] .mh__strip,
-.mh[data-compact] .mh__note {
-  display: none;
-}
-.mh[data-compact] .mh__mini {
-  display: flex;
-}
-/* A phone keeps the header to the title's row, one meta line and the strip: the branch, how long and the faces (the
-   menu's Share opens the same people) step aside, so Files and ⋯ fit beside the title. */
 @media (max-width: 760px) {
   .mh.channel__header {
     padding: 8px 12px;
   }
-  .mh__mini,
-  .mh[data-compact] .mh__mini,
-  .mh__exec,
-  .mh__files-label,
-  .mh__branch,
-  .mh__since,
-  .mh__people {
-    display: none;
-  }
-  .mh__strip,
   .mh__note {
     grid-column: 1 / -1;
   }
@@ -1013,16 +930,6 @@ a.mi-pr:hover {
 .mi-files__tabs::-webkit-scrollbar {
   display: none;
 }
-/* File names in mono, at the weight of any other segmented control (mono at 600 reads heavier). */
-.mi-files__tabs .ac-seg__item {
-  font-family: var(--font-mono);
-  font-variant-ligatures: none;
-  font-size: var(--text-xs);
-  font-weight: 500;
-}
-.mi-files__tabs .ac-seg__item[data-on] {
-  color: var(--ink2);
-}
 .mi-files__meta {
   display: flex;
   flex-wrap: wrap;
@@ -1169,10 +1076,13 @@ a.mi-pr:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--text-sm);
+  line-height: 20px;
   font-weight: 600;
   color: var(--ink2);
 }
 .mi-person__name small {
+  /* Smaller words on the name's baseline, without making its line taller. */
+  line-height: 1;
   font-weight: 500;
   color: var(--faint);
 }
@@ -1180,7 +1090,6 @@ a.mi-pr:hover {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  margin-top: 14px;
 }
 .mi-optrow > div {
   flex: 1;
@@ -1232,7 +1141,7 @@ a.mi-pr:hover {
 }
 /* A mission card's header: avatar | title over one meta line, on the title's left edge | chip and menu. */
 /* A MediaRow: the agent's face, the mission's title and its chip and menu on one line, what it runs on under them; in
-   a card under 480px the chip and menu go under, at the start. */
+   a card under 440px the chip and menu go under, at the start. */
 .mi-head {
   container-type: inline-size;
 }
@@ -1271,7 +1180,7 @@ a.mi-pr:hover {
   min-width: 0;
 }
 .mi-head__dot {
-  padding: 0 6px;
+  margin-inline: 6px;
   color: var(--faint);
 }
 /* The status and "…" centred on the title's first line (16px on a 1.3 line, with the title's rise), not hung from
@@ -1457,7 +1366,6 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
 
 /* ── The mission's link card, in the conversation where it was asked ─────── */
 .mi-linkcard {
-  max-width: var(--msg-card-w);
   padding: 14px 16px;
 }
 .mi-linkcard__foot {
@@ -1475,9 +1383,6 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
 }
 
 /* ── Command approvals (MissionCommandCard): the executor asks to run a command ── */
-.mi-cmd {
-  max-width: var(--msg-card-w);
-}
 .mi-cmd__line {
   margin: 0;
   padding: 10px 12px;
@@ -1663,12 +1568,6 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
 }
 
 /* ---------- Configurações da missão (MissionSettings.tsx) ---------- */
-.mi-cfg__sub {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
 .mi-cfg__body {
   padding-bottom: 8px;
 }

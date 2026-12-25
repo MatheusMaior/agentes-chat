@@ -19,6 +19,19 @@ export function removeDirs(dirs: string[]) {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 }
 
+/**
+ * 200 KB of an agent's instructions, with accents: more than Linux takes in one argument (it refuses to start a program
+ * with one of 128 KiB or more, `E2BIG`). Every CLI has a test that gets them whole.
+ */
+export const LONG_INSTRUCTIONS = Array.from(
+  { length: 2_000 },
+  (_, i) => `Rule ${i}: every order says when it goes out, até amanhã às dez, and who takes it there and back.`,
+).join("\n\n");
+
+/** The bytes of the longest argument in `args`. Linux takes fewer than `LINUX_ARGUMENT_BYTES`. */
+export const longestArgument = (args: string[] = []) => Math.max(...args.map((a) => Buffer.byteLength(a)));
+export const LINUX_ARGUMENT_BYTES = 128 * 1024;
+
 /** git is on this computer (the tests that read a repository need it). */
 export const hasGit = spawnSync("git", ["--version"]).status === 0;
 

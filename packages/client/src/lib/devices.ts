@@ -28,6 +28,8 @@ import { type ComputerShape, computerKind, computerShape, osName, type Platform 
 import { norm as fold } from "./tool-review";
 import { isPersonal } from "./workspace-mode";
 
+export { WIFI_IPHONES_POLL_MS, wifiPairLive, xcodeFixLive } from "./device-polls";
+
 /**
  * Bring your own devices: the words, pictures and order the web and phone apps give the devices list
  * (`GET /devices`), the connect flows and the device notices. Platform-neutral.
@@ -126,6 +128,7 @@ const REASONS = new Set([
   "no_driver",
   "os_too_old",
   "adb_offline",
+  "work_failed",
   ...IPHONE_WIFI_REASONS,
 ]);
 /** A reason's key. A phone with no driver reads by the host's system: Windows wants its maker's driver, Linux udev rules. */
@@ -294,6 +297,14 @@ export function computerLine(t: TFunction, d: ComputerDevice): string {
     .join(" · ");
 }
 
+// ── Description ──────────────────────────────────────────────────────────────
+
+/** A device's description at most (the server's `MACHINE_LIMITS.descriptionChars`): every agent's prompt names it. */
+export const DEVICE_DESCRIPTION_MAX = 280;
+
+/** As the server keeps it: one line, trimmed. */
+export const cleanDescription = (text: string) => text.replace(/\s+/g, " ").trim();
+
 // ── Tasks at once ────────────────────────────────────────────────────────────
 
 /** The choices for a computer's tasks at once (`TASK_LIMIT_BOUNDS`), with the one it has when that isn't one of them. */
@@ -305,10 +316,10 @@ export const mayChangeTasks = (d: ComputerDevice, viewerId: string, admin: boole
   d.machineKind !== "managed" && (d.ownerUserId === viewerId || (d.ownerUserId === null && admin));
 
 /**
- * Under a busy computer's pill: its limit and where it changes, so a full one doesn't read as stuck. `maxTasks` null:
- * an app too old to say it or change it from here.
+ * Under a busy computer's pill: why no more fits, so a full one doesn't read as stuck. A set limit is its own row's
+ * ("Tasks at once"). `maxTasks` null: an app too old to say it or change it from here.
  */
-export function taskLimitLine(t: TFunction, d: ComputerDevice, mayChange: boolean): string | null {
+export function taskLimitLine(t: TFunction, d: ComputerDevice): string | null {
   if (d.status.kind !== "busy") return null;
   const room = d.taskRoom;
   if (room) {
@@ -316,8 +327,7 @@ export function taskLimitLine(t: TFunction, d: ComputerDevice, mayChange: boolea
     if (room.more === 0) return t("devices.line.tasksNoMemory", { gb: room.freeGb });
     return room.cpuBusy ? t("devices.line.tasksNoCpu") : null;
   }
-  if (d.maxTasks === null) return t("devices.line.tasksUpdate", { max: d.status.max });
-  return t(mayChange ? "devices.line.tasksChange" : "devices.line.tasksOwner", { max: d.maxTasks });
+  return d.maxTasks === null ? t("devices.line.tasksUpdate", { max: d.status.max }) : null;
 }
 
 /** The Tasks at once row where tasks start on room: "Automatic · 3 running · room for about 8 more". */
@@ -345,6 +355,25 @@ export function permissionWaitLines(t: TFunction, need: PermissionNeed, computer
       : agent
         ? t("devices.permission.askedBy", { agent, trigger })
         : t("devices.permission.asked", { trigger }),
+  };
+}
+
+/**
+ * A computer's state as its row and its page's pill say it: online but with agents that can't run anything there, it
+ * needs someone, not "Ready". Busy stays: other agents work there now.
+ */
+export const shownStatus = (d: Pick<ComputerDevice, "status" | "workFailed">): DeviceStatus =>
+  d.workFailed && d.status.kind === "ready" ? { kind: "needs_you", reason: "work_failed" } : d.status;
+
+/**
+ * Agents that can't run anything on a computer that is online: how many and where, what to do, and what the computer
+ * said, for who manages it (null for everyone else).
+ */
+export function workFailedLines(t: TFunction, failed: NonNullable<ComputerDevice["workFailed"]>, computer: string) {
+  return {
+    title: t("devices.workFailed.title", { count: failed.agentIds.length, computer }),
+    next: t("devices.workFailed.next"),
+    said: failed.error ? t("devices.workFailed.said", { error: failed.error }) : null,
   };
 }
 
@@ -774,9 +803,6 @@ export function androidSteps(
   return { states, now, open: asked ?? now, byHand };
 }
 
-/** How often an open phone guide asks its computer to look for a phone with no driver (it looks for a minute after). */
-export const PHONE_LOOK_MS = 20_000;
-
 /** How long the guide looks for a plugged phone before it says why one may not show up. */
 export const ANDROID_SLOW_MS = 30_000;
 
@@ -801,15 +827,6 @@ export const androidNotShowing = (os: string | null | undefined) => [
 
 /** Our phone app is in neither store yet, so a QR meant to open steps in it would only open a web page: hidden. */
 export const PHONE_APP_IN_STORE = { android: false, ios: false } as const;
-
-/** How often a Wi-Fi pairing is asked where it stands while it runs. */
-export const WIFI_PAIR_POLL_MS = 1500;
-/** How often a Mac's iPhones on its Wi-Fi are asked while its page or the iPhone guide is open. */
-export const WIFI_IPHONES_POLL_MS = 5000;
-
-/** The computer still looks for the phone, pairs or connects it. */
-export const wifiPairLive = (p: Pick<WifiPairing, "state"> | undefined) =>
-  p?.state === "waiting" || p?.state === "pairing" || p?.state === "connecting";
 
 /** Computers a person may pair a phone with over Wi-Fi: ones they may manage that run as a person (not a server). */
 export const wifiHosts = (hosts: readonly ComputerDevice[]) =>
@@ -948,13 +965,6 @@ export const doctorShown = (
   s: DeviceStatus | null | undefined,
   m: { kind?: string; app?: boolean } | null | undefined,
 ) => s?.kind === "offline" && !s.withHost && !s.elsewhere && Boolean(s.cause) && terminalInstall(m);
-
-/** How often the iPhone guide asks where a fix of the Mac's Xcode stands while it runs. */
-export const XCODE_FIX_POLL_MS = 1500;
-
-/** A fix of the Mac's Xcode still under way: the password window open, or its commands running. */
-export const xcodeFixLive = (fix: { state: string } | null | undefined) =>
-  fix?.state === "asking" || fix?.state === "running";
 
 export type XcodeFixStage = "offer" | "asking" | "running" | "done" | "missed" | "failed" | "still" | "terminal";
 
@@ -1209,8 +1219,8 @@ export function waitTitle(t: TFunction, w: DeviceWait): string {
 }
 
 /**
- * The sentence under the waiting card: why it can't use the device now, and that it starts when it can. `owner`: the
- * device owner's name, for an access it asked for.
+ * Under the waiting card's title, which names the device: why it can't use it now, once ("Ana's iMac · Offline since
+ * 10:26"). `owner`: the device owner's name, for an access it asked for.
  */
 export function waitText(
   t: TFunction,
@@ -1218,25 +1228,22 @@ export function waitText(
   w: DeviceWait,
   options: { owner?: string | null; now?: Date } = {},
 ): string {
-  const seen = w.lastSeenAt ? clockAt(locale, w.lastSeenAt, options.now ?? new Date()) : null;
-  const deviceName = w.deviceName;
+  const { deviceName } = w;
   if (w.reason === "permission") return t("devices.permission.next");
   if (w.reason === "asked")
     return options.owner
       ? t("devices.wait.asked", { deviceName, owner: firstName(options.owner) })
       : t("devices.wait.askedOwner", { deviceName });
-  if (w.reason === "offline" && w.hostName && w.hostName !== deviceName)
-    return seen
-      ? t("devices.wait.hostOfflineSeen", { deviceName, host: w.hostName, time: seen })
-      : t("devices.wait.hostOffline", { deviceName, host: w.hostName });
-  if (w.reason === "offline")
-    return seen ? t("devices.wait.offlineSeen", { deviceName, time: seen }) : t("devices.wait.offline", { deviceName });
-  if (w.reason === "missing")
-    return w.hostName
-      ? t("devices.wait.missing", { deviceName, host: w.hostName })
-      : t("devices.wait.offline", { deviceName });
-  if (w.reason === "busy") return t("devices.wait.busy", { deviceName });
-  return t("devices.wait.needs", { deviceName, reason: reasonText(t, w.detail ?? "other") });
+  if (w.reason === "busy") return t("devices.status.inUse");
+  if (w.reason !== "offline" && w.reason !== "missing") return reasonText(t, w.detail ?? "other");
+  // Its computer is there and doesn't see the phone.
+  const off =
+    w.reason === "missing" && w.hostName
+      ? reasonText(t, "adb_offline")
+      : w.lastSeenAt
+        ? t("agentComputer.sub.offline", { time: clockAt(locale, w.lastSeenAt, options.now ?? new Date()) })
+        : t("devices.status.offline");
+  return w.hostName && w.hostName !== deviceName ? `${w.hostName} · ${off}` : off;
 }
 
 /** The one quiet line an ended wait leaves in the thread. */

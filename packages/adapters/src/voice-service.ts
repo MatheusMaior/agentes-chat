@@ -40,6 +40,8 @@ export type VoiceSeatStart = {
   maxMs: number;
   /** The one line it writes in the meeting's own chat once let in, 400 characters at most; it says nothing aloud. */
   hello: string;
+  /** This server takes who the meeting's page shows and who speaks (`seat_people`, `by`). */
+  people: true;
 };
 
 /**
@@ -239,6 +241,8 @@ export interface VoiceService {
   startSeat(orgId: string, callId: string, input: VoiceSeatStart): Promise<SeatAnswer>;
   /** The guest leaves the meeting; safe twice. `gone`: it had no such guest. */
   endSeat(orgId: string, callId: string, seatId: string): Promise<"leaving" | "gone">;
+  /** Writes `text` in the meeting's own chat, as the guest. `closed`: guests can't write there. `gone`: it is not there. */
+  writeInMeeting(orgId: string, callId: string, seatId: string, text: string): Promise<"written" | "closed" | "gone">;
   /** A step of a person's media session in an `sfu` call, already checked by core (they are in the call). */
   media(orgId: string, callId: string, input: MediaInput): Promise<MediaResponse>;
   addAgent(orgId: string, callId: string, input: VoiceAgentJoin): Promise<VoiceAgentAnswer>;
@@ -465,6 +469,14 @@ export function createVoiceService(options: {
       if (!res.ok) throw new VoiceServiceError(`voice service end seat: ${res.status}`, res.status);
       return "leaving";
     },
+    async writeInMeeting(orgId, callId, seatId, text) {
+      const path = `${call(callId)}/seat/${encodeURIComponent(seatId)}/write`;
+      const res = await send("POST", path, { orgId, body: { text }, retry: false });
+      if (res.status === 404) return "gone";
+      if (res.status === 409) return "closed";
+      if (!res.ok) throw new VoiceServiceError(`voice service write in meeting: ${res.status}`, res.status);
+      return "written";
+    },
     voices: (orgId) => json("GET", "/v1/voices", { orgId }),
     async preview(orgId, voiceId, lang, pace = "normal") {
       const query = new URLSearchParams({ lang, ...(pace === "normal" ? {} : { pace }) });
@@ -512,6 +524,8 @@ export type FakeVoiceService = VoiceService & {
   /** What `startSeat` answers from now on. */
   setSeatAnswer(answer: SeatAnswer): void;
   seats: (VoiceSeatStart & { callId: string; ended: boolean })[];
+  /** What was written in meetings' own chats, in order. */
+  written: { seatId: string; text: string }[];
   /** Every media step asked for, in order. */
   mediaSteps: { callId: string; identity: string; op: MediaRequest["op"] }[];
   /** Each call's media list as the fake keeps it. */
@@ -645,6 +659,7 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
       recordingAnswer = next;
     },
     seats: [],
+    written: [],
     setSeatAnswer: (next) => {
       seatAnswer = next;
     },
@@ -743,6 +758,11 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
       if (!seat) return "gone";
       seat.ended = true;
       return "leaving";
+    },
+    async writeInMeeting(_orgId, _callId, seatId, text) {
+      if (!fake.seats.some((s) => s.seatId === seatId && !s.ended)) return "gone";
+      fake.written.push({ seatId, text });
+      return "written";
     },
     hasCall: async (_orgId, callId) => fake.rooms.has(callId),
     people: async (_orgId, callId) => (fake.rooms.has(callId) ? (fake.peopleInRoom.get(callId) ?? null) : 0),

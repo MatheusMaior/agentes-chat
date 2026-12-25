@@ -35,6 +35,7 @@ import {
   rightHandComputerLine,
   rightHandNoComputer,
   rightHandPlaceFacts,
+  tellsNameStory,
 } from "@agenteschat/client/lib/right-hand";
 import {
   type LodiPrefs,
@@ -58,6 +59,7 @@ import {
   GroupHeading,
   Icon,
   ProviderLogo,
+  Section,
   Select,
   type SelectOption,
   SettingRow,
@@ -67,7 +69,7 @@ import {
 
 import { Link } from "@tanstack/react-router";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type RefObject, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AudienceChoice } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -92,7 +94,7 @@ import { fullLook, lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
 
 /**
- * The right hand's page (ADR 0137): what it is (its computer when it has one, what only it does), then its settings in
+ * The right hand's page (ADR 0137): its computer when it has one and how it works (a dialog), then its settings in
  * three groups. "Só para você": the AI the viewer's own conversation thinks with, and what it creates and adjusts for
  * them without asking. What it does by itself, each with its switch. "Para todo o workspace", only for who manages
  * agents: its name and look, the AI of people with no plan of their own, and who may use it. Its instructions are on
@@ -103,16 +105,10 @@ export function RightHandSettingsSection({ agent }: { agent: Agent }) {
   const { org } = useOrg();
   return (
     <div className="ac-groups">
-      <section className="rh-group" aria-labelledby="rh-group-how">
-        <GroupHeading id="rh-group-how" title={t("rightHand.profile.how")} />
-        <Card>
-          <RightHandFacts ai={false} />
-        </Card>
-      </section>
       <Card id="agp-sec-computer">
         <SettingRows>
           <RightHandComputerRow agent={agent} />
-          <RightHandPowersRow />
+          <RightHandHowRow agent={agent} />
         </SettingRows>
       </Card>
       <section className="rh-group" aria-labelledby="rh-group-mine">
@@ -173,9 +169,12 @@ export function RightHandMinePicker({
   agent,
   header = false,
   form,
+  opener,
 }: {
   agent: Agent;
   header?: boolean;
+  /** Opened from a phone header's ⋯: it draws no button and hands over how it opens. */
+  opener?: RefObject<(() => void) | null> | undefined;
   /** In the header: how much its button says (`ModelPickerForm`), as the header has room. */
   form?: ModelPickerForm;
 }) {
@@ -244,9 +243,10 @@ export function RightHandMinePicker({
     </span>
   );
   const g = agentGrammar(agent.name);
+  if (opener) opener.current = () => setOpen(true);
   return (
     <>
-      {header ? (
+      {opener ? null : header ? (
         <ModelPickerTrigger
           agent={agent}
           className="channel__brain"
@@ -408,30 +408,39 @@ export function useRightHandNoComputer(reason: string | null | undefined) {
   };
 }
 
-/** "Poderes do workspace": one row that opens what only the right hand does, in words (`RIGHT_HAND_POWERS`). */
-function RightHandPowersRow() {
+/**
+ * "Como funciona": one row that opens what the right hand is, in words: whose permissions it acts with, what only it
+ * does (`RIGHT_HAND_POWERS`) and where its name comes from.
+ */
+function RightHandHowRow({ agent }: { agent: Agent }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <SettingRow id="rh-powers" title={t("rightHand.powers.title")} onOpen={() => setOpen(true)} />
+      <SettingRow id="rh-powers" title={t("rightHand.profile.how")} onOpen={() => setOpen(true)} />
       <Dialog
         open={open}
         onOpenChange={setOpen}
-        title={t("rightHand.powers.title")}
-        description={t("rightHand.powers.help")}
+        title={t("rightHand.profile.how")}
+        description={tellsNameStory(agent) ? t("rightHand.profile.nameStory") : undefined}
         closeLabel={t("common.close")}
         size="sm"
       >
         <DialogBody>
-          <ul className="rh-powers">
-            {RIGHT_HAND_POWERS.map((p) => (
-              <li key={p.id} className="ac-iconline">
-                <Icon name="check" size={16} />
-                <span>{t(`rightHand.powers.${p.id}`)}</span>
-              </li>
-            ))}
-          </ul>
+          <RightHandFacts ai={false} />
+          <Section
+            title={t("rightHand.powers.title")}
+            info={{ name: t("common.about", { label: t("rightHand.powers.title") }), text: t("rightHand.powers.help") }}
+          >
+            <ul className="rh-powers">
+              {RIGHT_HAND_POWERS.map((p) => (
+                <li key={p.id} className="ac-iconline">
+                  <Icon name="check" size={16} />
+                  <span>{t(`rightHand.powers.${p.id}`)}</span>
+                </li>
+              ))}
+            </ul>
+          </Section>
         </DialogBody>
       </Dialog>
     </>
@@ -582,6 +591,7 @@ function RightHandForm({ agent }: { agent: Agent }) {
             onChange={(next) => save({ audience: audiencePatch(next) })}
             ownerUserId={agent.ownerUserId}
             agentName={agent.name}
+            agent={agent}
             idPrefix="rh-audience"
           />
         </Card>

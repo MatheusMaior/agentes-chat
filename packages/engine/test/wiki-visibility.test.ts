@@ -519,6 +519,10 @@ describe("agents with a restricted page", () => {
     const biaHere = await runIn(f.general.id, "bia");
     expect((await call(biaHere, "list_wiki_pages", { folder: "Financeiro" })).content).toBe("No wiki pages here.");
     expect((await call(biaHere, "read_wiki_page", { page: "margens" })).content).not.toBe(WIKI_PAGE_HIDDEN_HERE);
+    // Outside the audience, the same words as for a page that doesn't exist.
+    const missing = await call(biaHere, "read_wiki_page", { page: "nada" });
+    expect(missing.content).toContain("list_wiki_pages");
+    expect(await call(biaHere, "read_wiki_page", { page: "margens" })).toEqual(missing);
     // In the owner's DM with the agent the page is there.
     const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, f.agent.id);
     const ownerDm = await runIn(dm.id, "owner");

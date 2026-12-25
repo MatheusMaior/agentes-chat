@@ -81,6 +81,10 @@ export function Icon({ name, size = 20, color, filled = false, weight = "regular
         contentFit="scale-down"
         style={boxOf(size, weight)}
         accessible={false}
+        // The system names its symbols to the screen reader ("ellipsis" reads "More"), and a row read by its words said
+        // that name before them. An icon says nothing: what is only an icon has its control's own label.
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
         onError={() => setFailed(true)}
       />
     );

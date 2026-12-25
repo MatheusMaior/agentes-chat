@@ -24,7 +24,7 @@ import type { Level } from "./access-levels";
 import { alwaysKindOfWords, workspaceActionContext, workspaceActionWords } from "./actions";
 import { type AppPage, isAppPage } from "./app-pages";
 import { approveAlwaysHint } from "./approval-words";
-import type { ConnectedItem } from "./connected";
+import { type ConnectedItem, connectionActs } from "./connected";
 import { isHttpsUrl, serverCovers } from "./custom-tools";
 import { formatUsd, joinNames } from "./format";
 import { agentGrammar } from "./grammar";
@@ -553,14 +553,9 @@ function routineLine(
 }
 
 /**
- * Whether a card's message words carry what it means, so they show with it: Lodi's week in words. Every other card
- * says it all itself (an Open card with no line of its own leads with those words, `openPageWords`), its message's
- * text only the fallback for pushes and the conversation list.
+ * A message's action card. The card says it all itself (an Open card with no line of its own and Lodi's week lead with
+ * the message's words): the message's text is the fallback for pushes and the conversation list.
  */
-export function cardKeepsWords(card: ActionCard | null): boolean {
-  return card?.kind === "team_week";
-}
-
 export function actionCardOf(meta: Record<string, unknown> | null | undefined): ActionCard | null {
   const proposal =
     agentProposalOf(meta) ??
@@ -739,27 +734,42 @@ export function connectAiDone(
  * Done once the workspace has it working: a connection of its catalog entry, or a server at its address, whose sign-in
  * still works (one to reconnect opens the card again).
  */
-export const connectAppDone = (
-  card: ConnectAppCard,
-  items: readonly (Pick<ConnectedItem, "def" | "server"> & Partial<Pick<ConnectedItem, "needsReconnect" | "id">>)[],
-) => connectAppItem(card, items) !== undefined;
+export const connectAppDone = (card: ConnectAppCard, items: readonly CardItem[]) =>
+  connectAppItem(card, items) !== undefined;
 
-/** The connection that does what the card asks, working now (the one that settled it first), or undefined. */
-export const connectAppItem = <
-  T extends Pick<ConnectedItem, "def" | "server"> & Partial<Pick<ConnectedItem, "needsReconnect" | "id">>,
->(
-  card: ConnectAppCard,
-  items: readonly T[],
-): T | undefined => {
-  const working = items.filter((i) => !i.needsReconnect);
-  const settled = card.connectionId ? working.find((i) => i.id === card.connectionId) : undefined;
+type CardItem = Pick<ConnectedItem, "def" | "server"> & Partial<Pick<ConnectedItem, "needsReconnect" | "id">>;
+
+/** Of `items`, the one the card is about (the one that settled it first), or undefined. */
+const cardConnection = <T extends CardItem>(card: ConnectAppCard, items: readonly T[]): T | undefined => {
+  const settled = card.connectionId ? items.find((i) => i.id === card.connectionId) : undefined;
   if (settled) return settled;
   return card.connector
-    ? working.find((i) => i.def?.id === card.connector)
+    ? items.find((i) => i.def?.id === card.connector)
     : card.url
-      ? working.find((i) => serverCovers(i.server?.serverUrl, card.url))
+      ? items.find((i) => serverCovers(i.server?.serverUrl, card.url))
       : undefined;
 };
+
+/** The connection that does what the card asks, working now, or undefined. */
+export const connectAppItem = <T extends CardItem>(card: ConnectAppCard, items: readonly T[]) =>
+  cardConnection(
+    card,
+    items.filter((i) => !i.needsReconnect),
+  );
+
+/**
+ * With none working, the one whose sign-in stopped working and the viewer may sign in again: the card's button does
+ * that, so it keeps its agents. Connecting afresh would make a second connection beside it.
+ */
+export const connectAppToRenew = <T extends CardItem & Pick<ConnectedItem, "ownerUserId">>(
+  card: ConnectAppCard,
+  items: readonly T[],
+  viewer: { userId: string; managesConnectors: boolean },
+) =>
+  cardConnection(
+    card,
+    items.filter((i) => i.needsReconnect && connectionActs(i, viewer.userId, viewer.managesConnectors).change),
+  );
 
 /** How a server by address signs in and what it asks, in one line ("Signs in with an account · Asks for: read, write"). */
 export function connectSignInLine(t: TFunction, card: Pick<ConnectAppCard, "signIn" | "scopes">) {
@@ -1099,8 +1109,12 @@ export function packageFan(total: number, active: number) {
   };
 }
 
+/** The problems of a file whoever received it can't mend. */
+const PACKAGE_DAMAGED: ReadonlySet<string> = new Set(["manifest", "archive", "files", "reference"]);
+
 /** The same counts and outcome on both screens. */
 export function packageWords(t: TFunction, card: PackageCard) {
+  const problem = card.state === "invalid" ? (card.problem ?? "archive") : null;
   const { skills, pages, columns, tasks, routines, scripts } = card.totals;
   const counts = [
     { label: t("skills.title"), total: skills },
@@ -1114,9 +1128,11 @@ export function packageWords(t: TFunction, card: PackageCard) {
       ? t("agentPackage.installed", { name: card.name })
       : card.state === "declined"
         ? t("agentPackage.declined")
-        : card.state === "invalid"
-          ? t(`agentPackage.${card.problem ?? "archive"}`)
+        : problem
+          ? t(PACKAGE_DAMAGED.has(problem) ? "agentPackage.damaged" : `agentPackage.${problem}`)
           : null;
   const notes = scripts ? [t("agentPackage.scripts", { total: scripts })] : [];
-  return { counts, notes, end };
+  /** What is wrong inside a damaged file, for whoever makes packages. */
+  const detail = problem && PACKAGE_DAMAGED.has(problem) ? t(`agentPackage.${problem}`) : null;
+  return { counts, notes, end, detail };
 }

@@ -36,4 +36,20 @@ export const BUBBLE_PART_CORNERS = bubbleCorners("solo", false);
  * there is no bubble to join (ADR 0273, addendum of 2026-12-14, the second round).
  */
 export const MESSAGE_CARD_CORNERS = corners(BUBBLE_RADIUS, BUBBLE_RADIUS, BUBBLE_RADIUS, BUBBLE_RADIUS);
-export const MY_BUBBLE_CORNERS = corners(24, RADIUS.sm, 24, 24);
+/** Mine on a page (ADR 0259, addendum of 2026-12-22): the only bubble there, round all the way at one line's height. */
+export const MY_BUBBLE_CORNERS = corners(22, 22, 22, 22);
+/**
+ * A request's corner (ADR 0273, addendum of 2026-12-22): its keys' own (22) and the 8 they stand from its edges, so the
+ * card and its keys read as one shape.
+ */
+export const REQUEST_RADIUS = 30;
+/** A message card's corners on a request: its own, but the tight ones where it joins a run of bubbles, which stay. */
+export function requestCorners(shape: Corners): Corners {
+  const own = (corner: number) => (corner === RADIUS.sm ? corner : REQUEST_RADIUS);
+  return corners(
+    own(shape.borderTopLeftRadius),
+    own(shape.borderTopRightRadius),
+    own(shape.borderBottomRightRadius),
+    own(shape.borderBottomLeftRadius),
+  );
+}

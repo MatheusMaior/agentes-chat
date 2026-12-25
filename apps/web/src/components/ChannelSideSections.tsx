@@ -12,11 +12,11 @@ import { threadWorkWord } from "@agenteschat/client/lib/agent-work";
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { pinPreview } from "@agenteschat/client/lib/pins";
 import { threadMessageCount, threadTitle } from "@agenteschat/client/lib/threads";
-import { Avatar, Button, Icon, ProviderLogo } from "@agenteschat/ui";
+import { Button, Icon, ProviderLogo } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ActorAvatar } from "@/components/AgentAvatar";
+import { AuthorFace } from "@/components/AgentAvatar";
 import { useChannelActions } from "@/components/channel-actions";
 import { useOrg } from "@/components/org-context";
 import { SideSection } from "@/components/SideColumn";
@@ -156,7 +156,12 @@ export function ChannelThreadsSection({
                       title={title}
                       at={thread.lastActivityAt}
                       when={relativeTime(t, i18n.language, thread.lastActivityAt, new Date(now))}
-                      sub={t("threads.messages", { count: threadMessageCount(thread) })}
+                      sub={[
+                        t("threads.messages", { count: threadMessageCount(thread) }),
+                        thread.state === "closed" && t("threads.status.closed"),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     />
                   )
                 )}
@@ -299,15 +304,8 @@ function SideLine({
         <span className="ac-brand ac-brand--md ac-brand--mono" aria-hidden="true">
           <Icon name="thread" />
         </span>
-      ) : (author.type === "person" || author.type === "agent") && author.id ? (
-        <ActorAvatar
-          actor={{ type: author.type, id: author.id }}
-          name={authorName}
-          {...face}
-          running={work?.agentId === author.id}
-        />
       ) : (
-        <Avatar {...face} name={authorName} />
+        <AuthorFace author={author} name={authorName} {...face} running={work?.agentId === author.id} />
       )}
       <span className="side-row__text">
         <span className="side-row__line ac-captop">

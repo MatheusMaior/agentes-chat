@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isGitHostAddress, isHttpsUrl } from "../src/lib/custom-tools";
+import { isGitHostAddress, isHttpsUrl, keyPageOf } from "../src/lib/custom-tools";
 
 describe("a git host's address, as the server takes it", () => {
   test("https:// or a bare host the server puts https:// before", () => {
@@ -23,4 +23,11 @@ describe("a git host's address, as the server takes it", () => {
     expect(isHttpsUrl("https://mcp.example.com")).toBe(true);
     expect(isHttpsUrl("mcp.example.com")).toBe(false);
   });
+});
+
+test("where a service makes its key: none for one not listed, nor for a GitLab at the person's own address", () => {
+  expect(keyPageOf("stripe")).toBe("https://dashboard.stripe.com/apikeys");
+  expect(keyPageOf("gitlab")).toStartWith("https://gitlab.com/");
+  expect(keyPageOf("gitlab", "https://gitlab.corp.example")).toBeNull();
+  for (const id of ["acme-tickets", "toString", "", null, undefined]) expect(keyPageOf(id)).toBeNull();
 });

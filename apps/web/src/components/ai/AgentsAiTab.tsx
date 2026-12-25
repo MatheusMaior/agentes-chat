@@ -1,6 +1,6 @@
 import type { Agent } from "@agenteschat/client";
 import { useAgentAi, useAgents, useAiStatus } from "@agenteschat/client";
-import { joinNames } from "@agenteschat/client/lib/format";
+import { namesText } from "@agenteschat/client/lib/format";
 import { aiStateOf, maySetAgentAi } from "@agenteschat/client/lib/no-ai";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { WHO_SEARCH_FROM } from "@agenteschat/client/lib/who-uses";
@@ -161,9 +161,10 @@ export function AgentsAiTab() {
       {changing && (
         <AgentsAiDialog
           picked={changing}
-          names={joinNames(
-            changing.map((a) => a.name),
+          names={namesText(
             t,
+            changing.map((a) => a.name),
+            3,
           )}
           onClose={() => setChanging(null)}
           onReopen={() => setChanging(changing)}

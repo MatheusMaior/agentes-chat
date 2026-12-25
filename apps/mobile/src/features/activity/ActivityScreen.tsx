@@ -27,6 +27,7 @@ import {
   inboxListFilter,
   isHistoryFilter,
   teamWatchOf,
+  workspaceHeadline,
 } from "@agenteschat/client/lib/notifications";
 import { usageLimitLine } from "@agenteschat/client/lib/person-usage";
 import { zoneOf } from "@agenteschat/client/lib/routines";
@@ -104,6 +105,7 @@ import {
   emojisOf,
   joinRequestLine,
   nextRoutine,
+  noticeIcon,
   placeOf,
   type SayWords,
   subtitleOf,
@@ -203,7 +205,8 @@ export function ActivityScreen() {
   const header = { ...tabHeader, actions: [filters, ...tabHeader.actions] };
   const reduced = useReducedMotion();
   // A card decided while the page shows leaves and the rest close up; a new one fades in. Rows and the days under
-  // them likewise, so nothing on the page jumps.
+  // them likewise, so nothing on the page jumps. Each list in one view: `LayoutAnimationConfig` wraps several
+  // children one by one, and then none leaves with its own animation, the last one left drawn all over.
   const cardMotion = reduced ? {} : { entering: CARD_IN, exiting: LEAVE, layout: MOVE };
   const rowMotion = reduced ? {} : { exiting: LEAVE, layout: MOVE };
   // The clear page cheers only when the person saw something waiting here and it is gone now, not when the tab
@@ -261,18 +264,20 @@ export function ActivityScreen() {
             />
             <ApproveAllByAgent />
             <LayoutAnimationConfig skipEntering skipExiting>
-              {waiting.map((n, i) => (
-                <Animated.View key={n.id} {...cardMotion}>
-                  {isDeviceNotice(n.kind) ? (
-                    // A device's notice is decided on its own card (allow once, always, no): it keeps it.
-                    <View style={styles.cards}>
-                      <DeviceNoticeCard item={n} first={i === 0} />
-                    </View>
-                  ) : (
-                    <WaitingRow item={n} divider={i > 0 && !isDeviceNotice(waiting[i - 1]?.kind ?? "")} />
-                  )}
-                </Animated.View>
-              ))}
+              <View collapsable={false}>
+                {waiting.map((n, i) => (
+                  <Animated.View key={n.id} {...cardMotion}>
+                    {isDeviceNotice(n.kind) ? (
+                      // A device's notice is decided on its own card (allow once, always, no): it keeps it.
+                      <View style={styles.cards}>
+                        <DeviceNoticeCard item={n} first={i === 0} />
+                      </View>
+                    ) : (
+                      <WaitingRow item={n} divider={i > 0 && !isDeviceNotice(waiting[i - 1]?.kind ?? "")} />
+                    )}
+                  </Animated.View>
+                ))}
+              </View>
             </LayoutAnimationConfig>
           </>
         ) : list.isLoading ? (
@@ -300,34 +305,36 @@ export function ActivityScreen() {
         {list.isError && list.data && !list.isLoading ? <RetryLine onRetry={() => void list.refetch()} /> : null}
         {/* Another filter is another list: it comes whole, with no row of the last one leaving through it. */}
         <LayoutAnimationConfig key={filter} skipEntering skipExiting>
-          {days.map(([group, groupItems]) => (
-            <Animated.View key={group} {...rowMotion}>
-              <SectionHeader
-                title={
-                  brief && group === "today"
-                    ? t("notifications.brief.follow")
-                    : t(`mobile.activity.day.${group satisfies DayGroup}`)
-                }
-              />
-              {/* Loose rows on the page, as Conversas' (no card around them). */}
-              {groupItems.map((n, i) => (
-                <Animated.View key={n.id} {...rowMotion}>
-                  <ActivityRow
-                    item={n}
-                    approval={
-                      n.kind === "approval" && n.source.approvalId ? approvalById.get(n.source.approvalId) : undefined
-                    }
-                    divider={i > 0}
-                    href={notificationHref(n, ai)}
-                    busy={busy}
-                    act={act}
-                    warm={warm}
-                    clock={group === "yesterday"}
-                  />
-                </Animated.View>
-              ))}
-            </Animated.View>
-          ))}
+          <View collapsable={false}>
+            {days.map(([group, groupItems]) => (
+              <Animated.View key={group} {...rowMotion}>
+                <SectionHeader
+                  title={
+                    brief && group === "today"
+                      ? t("notifications.brief.follow")
+                      : t(`mobile.activity.day.${group satisfies DayGroup}`)
+                  }
+                />
+                {/* Loose rows on the page, as Conversas' (no card around them). */}
+                {groupItems.map((n, i) => (
+                  <Animated.View key={n.id} {...rowMotion}>
+                    <ActivityRow
+                      item={n}
+                      approval={
+                        n.kind === "approval" && n.source.approvalId ? approvalById.get(n.source.approvalId) : undefined
+                      }
+                      divider={i > 0}
+                      href={notificationHref(n, ai)}
+                      busy={busy}
+                      act={act}
+                      warm={warm}
+                      clock={group === "yesterday"}
+                    />
+                  </Animated.View>
+                ))}
+              </Animated.View>
+            ))}
+          </View>
         </LayoutAnimationConfig>
       </Refreshing>
       {/* The next page, as Drive's "Mostrar mais": the kit's button, centered, its wheel while the page comes. */}
@@ -336,6 +343,7 @@ export function ActivityScreen() {
           <Button
             variant="secondary"
             size="sm"
+            centered
             label={t("mobile.activity.more")}
             loading={list.isFetchingNextPage}
             onPress={() => {
@@ -347,8 +355,6 @@ export function ActivityScreen() {
     </LargeTitleScreen>
   );
 }
-
-const ANDROID = Platform.OS === "android";
 
 /**
  * The filters' button in the bar: Material's filter mark on Android (the bulleted list read as "show as a list"), the
@@ -445,7 +451,7 @@ function WaitingRow({ item: n, divider }: { item: AppNotification; divider: bool
       ))}
     </FacePile>
   ) : (
-    <Tile icon="bell" size={LIST_AVATAR} />
+    <Tile icon={noticeIcon(n)} size={LIST_AVATAR} />
   );
   return (
     <View>
@@ -460,8 +466,9 @@ function WaitingRow({ item: n, divider }: { item: AppNotification; divider: bool
         title={words.title}
         titleLines={2}
         time={when.short(asked)}
-        trailing={<Chip size="sm" label={words.badge} tone="wait" />}
+        trailing={<Chip size="sm" label={words.badge} />}
         sub={words.sub || null}
+        divider={divider}
       />
       {/* A person asks for more (ADR 0141): raised or refused right here, under the row. */}
       {card.kind === "limit" ? (
@@ -469,8 +476,6 @@ function WaitingRow({ item: n, divider }: { item: AppNotification; divider: bool
           <UsageLimitActions n={n} />
         </View>
       ) : null}
-      {/* The list's hairline on iOS; Material's full-width lists draw none (as `ListRow`). */}
-      {divider && !ANDROID ? <View style={[styles.divider, { backgroundColor: c.separator }]} /> : null}
     </View>
   );
 }
@@ -759,7 +764,7 @@ export const ActivityRow = memo(function ActivityRow({
   const faces = n.actors.slice(0, n.count > 1 ? 2 : 1);
   const leading =
     faces.length === 0 ? (
-      <Tile icon="bell" size={LIST_AVATAR} />
+      <Tile icon={noticeIcon(n)} size={LIST_AVATAR} />
     ) : faces.length === 1 ? (
       <Face who={faceOf(faces[0])} size={LIST_AVATAR} live={false} />
     ) : (
@@ -782,17 +787,20 @@ export const ActivityRow = memo(function ActivityRow({
             ? undefined
             : {
                 label: unread ? t("mobile.activity.markRead") : t("mobile.activity.markUnread"),
-                icon: unread ? "check" : "bell",
-                color: c.agent,
-                ink: c.onAgent,
+                word: unread ? t("mobile.chats.swipe.read") : t("mobile.chats.swipe.unread"),
+                icon: unread ? "read" : "unread",
                 onAction: toggleRead,
               }
         }
-        // On the green, the page's color reads in both themes (white in light, near black on dark's light green).
         right={
           busy
             ? undefined
-            : { label: doneLabel, icon: isDone ? "undo" : "archive", color: c.ok, ink: c.bg, onAction: done }
+            : {
+                label: doneLabel,
+                ...(isDone ? { word: t("mobile.chats.swipe.restore") } : {}),
+                icon: isDone ? "undo" : "archive",
+                onAction: done,
+              }
         }
       >
         <View style={{ backgroundColor: c.bg }}>
@@ -810,10 +818,12 @@ export const ActivityRow = memo(function ActivityRow({
             unread={unread}
             leading={leading}
             title={byNames ? names : (wants?.title ?? title)}
-            titleLines={2}
+            // What the workspace itself tells has only its title, whose end says why.
+            titleLines={workspaceHeadline(n) ? 0 : 2}
             time={time}
             sub={second || null}
             subLines={restriction ? 0 : undefined}
+            divider={divider}
           />
         </View>
       </SwipeRow>
@@ -854,8 +864,6 @@ export const ActivityRow = memo(function ActivityRow({
           <UsageLimitActions n={n} />
         </View>
       ) : null}
-      {/* The list's hairline on iOS; Material's full-width lists draw none (as `ListRow`). */}
-      {divider && !ANDROID ? <View style={[styles.divider, { backgroundColor: c.separator }]} /> : null}
     </View>
   );
 });
@@ -883,7 +891,6 @@ const styles = StyleSheet.create({
   cards: { paddingHorizontal: 16, paddingVertical: 6 },
   // What is decided right under a row starts at the row's words (the text column at 80), not under its face.
   change: { paddingLeft: LIST_INSET, paddingRight: 16, paddingBottom: 12 },
-  divider: { position: "absolute", top: 0, left: LIST_INSET, right: 0, height: StyleSheet.hairlineWidth },
   more: { alignItems: "center", paddingTop: 20, paddingBottom: 8 },
 });
 

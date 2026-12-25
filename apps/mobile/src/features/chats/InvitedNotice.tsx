@@ -1,7 +1,7 @@
 import { useMe } from "@agenteschat/client";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { Button, LineIcon, Text } from "@/ui";
+import { Button, LineIcon, PAGE_X, Text } from "@/ui";
 import { router } from "@/ui/navigation";
 import { useColors } from "../shared/hooks";
 import { useSurface } from "../shared/parts";
@@ -42,7 +42,7 @@ export function InvitedNotice() {
 }
 
 const styles = StyleSheet.create({
-  list: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 8 },
+  list: { paddingHorizontal: PAGE_X, paddingTop: 4, paddingBottom: 8 },
   card: { borderRadius: 20, paddingHorizontal: 14, paddingVertical: 12, gap: 10 },
   line: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   tx: { flex: 1, minWidth: 0 },

@@ -14,6 +14,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
+  focusField,
   LargeTitleScreen,
   LivePause,
   RefreshControl,
@@ -25,8 +26,7 @@ import {
 } from "@/ui";
 import { searchBarSurface } from "@/ui/field-surface";
 import { ReadableColumn, usePane } from "@/ui/pane";
-import { focusSearchField, SEARCH_BAR, SEARCH_RADIUS } from "@/ui/SearchField";
-import { useDocked } from "../dock/here";
+import { SEARCH_BAR, SEARCH_RADIUS } from "@/ui/SearchField";
 import { type SearchModel, type SearchWords, useSearchModel, useSearchPull } from "./model";
 import { SearchBody } from "./SearchBody";
 
@@ -41,7 +41,7 @@ function useOwnWords() {
       setQ,
       searching,
       setSearching,
-      focus: () => focusSearchField(field.current),
+      focus: () => focusField(field.current),
       blur: () => field.current?.blur(),
     }),
     [q, searching],
@@ -56,17 +56,13 @@ function useOwnWords() {
  * under it are in sight. What it shows is `SearchBody`'s: the recent searches, the filters in words and the recent
  * conversations; with words, the results in place. A pull asks for the conversations and the results again.
  *
- * On the iPhone where the system's bottom toolbar holds the tabs (`useDocked`) the field is the toolbar's, at the
- * foot of every root (`features/dock/SectionBar`), whose search this page shows in its list (`SearchSlot`).
+ * Only a wide window has it: on a phone the search is the bar's (`features/tabs`), over whatever place is in front.
  *
- * On an Android phone the tab is Material's search instead (`BarSearch`): no large title, the search bar at the top.
+ * On Android the tab is Material's search instead (`BarSearch`): no large title, the search bar at the top.
  */
 export function SearchScreen() {
-  const { t } = useTranslation();
-  const docked = useDocked();
   // A pane (a wide window, ADR 0212) has its own bar: there the tab keeps its title over the field.
   const pane = usePane();
-  if (docked) return <LargeTitleScreen title={t("mobile.find.title")} />;
   if (Platform.OS === "android" && !pane) return <BarSearch />;
   return <OwnSearch />;
 }
@@ -207,14 +203,7 @@ function BarSearch() {
           style={styles.screen}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          refreshControl={
-            <RefreshControl
-              refreshing={pull.refreshing}
-              onRefresh={pull.onRefresh}
-              colors={[colors.ink]}
-              progressBackgroundColor={colors.raised}
-            />
-          }
+          refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
           contentContainerStyle={{ paddingTop: 8, paddingBottom: 24 + (open ? 0 : (foot?.height ?? 0)) }}
         >
           <ReadableColumn>

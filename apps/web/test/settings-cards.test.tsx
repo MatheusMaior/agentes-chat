@@ -160,7 +160,7 @@ const said = () => lines().map((l) => l.querySelector(".ag-chg__sentence")?.text
 const ending = (c: HTMLElement) => c.querySelector(".rq__result-text")?.textContent;
 /** Nothing on a card of proposals to decide it with (ADR 0219). */
 const noDecision = (c: HTMLElement) => {
-  for (const name of ["Aplicar", "Recusar", "Descartar", "Pedir a um admin", /^Arquivar/, /^Apagar/])
+  for (const name of ["Aplicar", "Recusar", "Agora não", "Pedir a um admin", /^Arquivar/, /^Apagar/])
     expect(within(c).queryByRole("button", { name })).toBeNull();
   expect(within(c).queryByRole("switch")).toBeNull();
 };
@@ -362,11 +362,11 @@ describe("archiving several agents, on one card", () => {
 });
 
 describe("a new agent, on the right hand's card", () => {
-  test("Criar e testar creates it and opens its DM with the first task in the composer, unsent; Editar antes and Descartar beside it", async () => {
+  test("Criar e testar creates it and opens its DM with the first task in the composer, unsent; Editar antes beside it, the rest in ⋯", async () => {
     const { state, router } = await go(withAgentCard(seedState(), agentCard()));
     const c = card("Lodi propõe um novo agente");
     expect(within(c).getByRole("button", { name: "Editar antes" })).toBeTruthy();
-    expect(within(c).getByRole("button", { name: "Descartar" })).toBeTruthy();
+    expect(within(c).getByRole("button", { name: "Mais opções" })).toBeTruthy();
     await click(within(c).getByRole("button", { name: "Criar e testar" }), 10);
     expect(state.calls.find((x) => x.method === "agents.createProposed")?.args.slice(1)).toEqual([
       "m-iara",

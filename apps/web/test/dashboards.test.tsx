@@ -47,6 +47,14 @@ const open = async (path: string, prepare?: (fake: FakeDashboards) => void, stat
   await settle(8);
   return { ...s, router: view.router };
 };
+/** One item of the page header's ⋯. */
+const headPick = async (item: string) => {
+  const trigger = document.querySelector<HTMLElement>('.ac-pagehead__actions [aria-haspopup="menu"]');
+  trigger?.focus();
+  await act(async () => fireEvent.keyDown(trigger as HTMLElement, { key: "Enter" }));
+  await click(within(screen().getByRole("menu")).getByRole("menuitem", { name: item }));
+  await settle(2);
+};
 const section = (name: string) => screen().getByRole("region", { name });
 
 describe("Dashboards: in the sidebar's More, and the list (ADR 0135 §14)", () => {
@@ -306,8 +314,6 @@ describe("a board in a workspace being deleted (ADR 0088 §7)", () => {
       );
       const page = {
         share: screen().queryByRole("button", { name: "Compartilhar" }) !== null,
-        // The page header's own small buttons, as Share (the mural's head has them as links).
-        organize: screen().queryByRole("button", { name: "Organizar" }) !== null,
         refresh: screen().queryAllByRole("button", { name: "Atualizar agora" }).length > 0,
       };
       // The open menu hides the page from these queries: it is read last.
@@ -324,11 +330,10 @@ describe("a board in a workspace being deleted (ADR 0088 §7)", () => {
     };
     expect(await shown(false)).toEqual({
       share: true,
-      organize: true,
       refresh: true,
-      menu: ["Usar no Início", "Renomear", "Fixar no topo", "Apagar painel"],
+      menu: ["Organizar", "Usar no Início", "Renomear", "Fixar no topo", "Apagar painel"],
     });
-    expect(await shown(true)).toEqual({ share: false, organize: false, refresh: false, menu: ["Usar no Início"] });
+    expect(await shown(true)).toEqual({ share: false, refresh: false, menu: ["Usar no Início"] });
   });
 });
 
@@ -369,7 +374,7 @@ describe("a board on Início (ADR 0135 §18)", () => {
     const head = document.querySelector(".ac-pagehead__actions") as HTMLElement;
     const picker = within(head).getByRole("combobox", { name: "Trocar painel" });
     expect(picker.textContent).toContain("Metas");
-    await pick(picker, "Ver todos os painéis");
+    await headPick("Ver todos os painéis");
     await settle(6);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/dashboards`);
     const home = within(section("Meu Início")).getByRole("link", { name: /Meu Início/ });
@@ -388,18 +393,19 @@ describe("a board on Início (ADR 0135 §18)", () => {
   test("switch between the default, a personal dashboard and My Home without leaving Home", async () => {
     const { fake, router } = await open(`/org/${ORG_ID}/home`, team);
     expect(section("Vendas").textContent).toContain("Pedidos");
-    await click(screen().getByRole("button", { name: "Organizar" }));
+    await headPick("Organizar");
     await pick(switcher(), /^Metas/);
     await settle(4);
     expect(section("Metas").textContent).toContain("Receita hoje");
-    expect(screen().getByRole("button", { name: "Organizar" })).toBeTruthy();
+    // Another board is not the one being organized.
+    expect(screen().queryByRole("button", { name: "Pronto" })).toBeNull();
     expect(fake.homeDashboardId).toBe("dash-m");
     await pick(switcher(), /^Meu Início/);
     await settle(4);
     expect(fake.homeDashboardId).toBeNull();
     expect(switcher().textContent).toContain("Meu Início");
     expect(screen().queryByText("Receita hoje")).toBeNull();
-    await pick(switcher(), /^Padrão do workspace/);
+    await pick(switcher(), /^Vendas/);
     await settle(4);
     expect(fake.homeDashboardId).toBeUndefined();
     expect(section("Vendas").textContent).toContain("Pedidos");
@@ -415,12 +421,12 @@ describe("a board on Início (ADR 0135 §18)", () => {
     const set = "Definir como padrão para todos";
     const clear = "Remover padrão para todos";
     const confirm = () => within(screen().getByRole("dialog", { name: "Vendas" }));
-    await pick(switcher(), set);
+    await headPick(set);
     expect(fake.defaultDashboardId).toBeNull();
     await click(confirm().getByRole("button", { name: "Cancelar" }));
     expect(fake.defaultDashboardId).toBeNull();
     for (const action of [set, clear]) {
-      await pick(switcher(), action);
+      await headPick(action);
       await click(confirm().getByRole("button", { name: action }));
       await settle(4);
       expect(fake.defaultDashboardId).toBe(action === set ? "team" : null);

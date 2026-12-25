@@ -73,9 +73,10 @@ describe("Configurações → Dispositivos, in the app", () => {
       "WXYZ-1234",
     ]);
 
-    // This Mac is in the organization now: the button opens its Folders and tools.
-    await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Pastas deste Mac" })));
-    expect(asked).toContainEqual({ kind: "settings", section: "folders" });
+    // This Mac is in the organization now: it says so, and connecting never sends the person to pick folders.
+    expect(within(card).getByText("Já conectado")).toBeTruthy();
+    expect(within(card).getByRole("link", { name: "Abrir a página dele" }).getAttribute("href")).toContain("m-this");
+    expect(asked.some((r) => r.kind === "settings")).toBe(false);
   });
 
   test("this Mac's page: allowing folders, turning a tool or the browser on open This Mac's settings", async () => {
@@ -159,9 +160,7 @@ describe("Configurações → Dispositivos, in the app", () => {
     const i18n = createI18n("pt-BR");
     applyDesktopDevice(i18n, "linux");
     expect(i18n.t("machines.thisMac.connect")).toBe("Usar este computador");
-    expect(i18n.t("machines.thisMac.connected")).toBe(
-      "Este computador está conectado. Escolha as pastas que os agentes podem usar.",
-    );
+    expect(i18n.t("machines.thisMac.connected")).toBe("Este computador está conectado.");
     expect(i18n.t("settings.thisDevice.title")).toBe("Este computador");
     expect(i18n.t("settings.thisDevice.section.server")).toBe("Servidor neste computador");
     void i18n.changeLanguage("en");

@@ -4,6 +4,7 @@ import { AUTO_FROM, canSendWithoutAsking, mailboxAddresses, normalizePolicy } fr
 import { AffixInput, CheckboxPill, Field, Icon, Input, Select, Switch } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { AddressList } from "@/components/AddressList";
+import { ErrorState } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 
 /** How many rules narrow what the agent does (the "Regras" summary). */
@@ -57,7 +58,7 @@ export function MailRulesPanel({
           {folders.isLoading ? (
             <span className="small muted">{t("mail.rule.foldersLoading")}</span>
           ) : folders.isError ? (
-            <span className="small muted">{t("mail.rule.foldersError")}</span>
+            <ErrorState message={t("mail.rule.foldersError")} onRetry={() => void folders.refetch()} />
           ) : (
             <div className="newag__pills">
               {(folders.data ?? []).map((f) => (

@@ -64,6 +64,9 @@ export function prefetchShell(qc: QueryClient, api: ApiClient, orgId: string) {
     // A channel in a sector (ADR 0240) would show under Canais until the sectors are in.
     void qc.prefetchQuery(agentGroupsQuery(api, orgId));
     void qc.prefetchQuery(sidebarItemsQuery(api, orgId));
+    // The approvals level in them decides whether a line promises that sensitive actions ask (`asksLine`): known before
+    // such a screen opens, it never shows a promise it then takes back.
+    void qc.prefetchQuery({ queryKey: keys.settings(orgId), queryFn: () => api.orgs.settings(orgId) });
   });
 }
 

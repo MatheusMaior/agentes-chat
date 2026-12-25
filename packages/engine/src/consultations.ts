@@ -25,6 +25,7 @@ import { planOnlyOwnerNameSql } from "./ai-accounts/reply";
 import { type AiStatusDeps, agentAiState } from "./ai-status";
 import { decidesAgentApprovals } from "./approval-rules";
 import {
+  type AgentOwnerFields,
   agentOwnerIds,
   canTalkTo,
   isPrivateAgent,
@@ -45,7 +46,7 @@ import { deliverNotice, publishDelivery } from "./delivery";
 import { INBOX_JOB, startOrJoinRun } from "./dispatch";
 import { isAgentOnlyDm, openAgentDm, openPersonAgentDm, personAgentDmKey } from "./dms";
 import { publishChannelEvent, publishMessageCreated } from "./events";
-import { cutText } from "./format";
+import { cutMarked, cutText } from "./format";
 import { adminIds } from "./gateway";
 import { JevOffError } from "./jev-key";
 import type { Judge } from "./judge";
@@ -1021,7 +1022,7 @@ async function sameRequestRun(db: Database, ctx: ToolContext, targetAgentId: str
     };
   const where =
     reply.threadId === replyThreadOf(ctx) ? "here" : reply.threadId ? "in another thread" : "in the main timeline";
-  const words = reply.body ? answerText(cutText(reply.body, 4000), run.handle, reply.meta.readOutside === true) : "";
+  const words = reply.body ? answerText(cutMarked(reply.body, 4000), run.handle, reply.meta.readOutside === true) : "";
   return {
     content: `@${run.handle} already answered this person's request ${where} (${messageLink(ctx.orgId, reply)})${words ? `:\n\n${words}` : "."}\n\nDon't ask it again. Answer the person directly here and link that message if you use it.`,
     data,
@@ -1481,10 +1482,11 @@ async function handBack(tx: Executor, asker: AgentRun, closed: AgentConsultation
         ? closed.answer
         : `couldn't: ${closed.status === "expired" ? "it never got to it" : (closed.answer ?? "its run failed")}`,
     );
+    const joined = sql`concat_ws(${"\n\n"}::text, ${agentConsultations.answer}, ${line}::text)`;
     await tx
       .update(agentConsultations)
       .set({
-        answer: sql`left(concat_ws(${"\n\n"}::text, ${agentConsultations.answer}, ${line}::text), ${ANSWER_MAX}::int)`,
+        answer: sql`case when length(${joined}) > ${ANSWER_MAX}::int then left(${joined}, ${ANSWER_MAX - 1}::int) || '…' else ${joined} end`,
       })
       .where(
         and(
@@ -1552,7 +1554,7 @@ async function goOnBetween(deps: Deps, asker: AgentRun) {
         note: cutText(row.question, 1500),
         result:
           row.status === "answered" && row.answer
-            ? answerText(cutText(row.answer, 4000), handle, await answerReadOutside(deps.db, row))
+            ? answerText(cutMarked(row.answer, 4000), handle, await answerReadOutside(deps.db, row))
             : `(it couldn't: ${row.status === "expired" ? "it never got to it" : (row.answer ?? "its run failed")})`,
       };
     }),
@@ -1790,7 +1792,7 @@ async function settleOwed(
         deps,
         row,
         "failed",
-        cutText([why, row.answer].filter(Boolean).join("\n\n"), ANSWER_MAX),
+        cutMarked([why, row.answer].filter(Boolean).join("\n\n"), ANSWER_MAX),
         { owedBy: run.id, reason },
       );
       if (c) closed.push(c);
@@ -1802,7 +1804,7 @@ async function settleOwed(
   // Read again: what came back meanwhile joined them.
   const { rows, reply } = await owed();
   for (const row of rows) {
-    const text = cutText([reply, row.answer].filter(Boolean).join("\n\n"), ANSWER_MAX) || null;
+    const text = cutMarked([reply, row.answer].filter(Boolean).join("\n\n"), ANSWER_MAX) || null;
     if (!text) {
       // A hand-off too: its sender waits on what came of it, so it hears there was nothing (a heads-up never gets here).
       const c = await closeConsultation(deps, row, "failed", "no reply", { owedBy: run.id, reason: "no_reply" });
@@ -2191,6 +2193,24 @@ export const answersHandOffs = (channel: { kind: string; dmKey: string | null })
   isAgentOnlyDm(channel) || channel.kind === "task";
 
 /**
+ * Whether another agent waits on what a run does and decides what comes next if it is cut off. A task's conversation
+ * is people's too: a run a person started there answers nobody else, so Continuar is theirs to press.
+ */
+export async function answersAnotherAgent(
+  db: Executor,
+  run: { id: string; orgId: string },
+  channel: { kind: string; dmKey: string | null },
+) {
+  if (channel.kind !== "task") return answersHandOffs(channel);
+  const [handed] = await db
+    .select({ id: agentConsultations.id })
+    .from(agentConsultations)
+    .where(and(eq(agentConsultations.orgId, run.orgId), eq(agentConsultations.targetRunId, run.id)))
+    .limit(1);
+  return Boolean(handed);
+}
+
+/**
  * A run in an agents' DM ended or paused (ADR 0034, ADR 0095). Ended, what it owes closes (`settleOwed`) and each
  * asker hears it (`closeConsultation`); a note sent before notes were rows comes back as before (`noteReply`).
  * Waiting on a person, it keeps them open and holds up no other hand-off (`reportHandOffs`).
@@ -2294,7 +2314,7 @@ async function noteReply(
   const delivered = await deps.db.transaction((tx) =>
     deliverNoticeToRun(tx, sender, {
       kind: "agent_note",
-      text: cutText(reply, 16_000),
+      text: cutMarked(reply, 16_000),
       from: `@${handle}`,
       refs: { runId: run.id },
     }),
@@ -3433,6 +3453,19 @@ const keptFromPeople = async (db: Executor, c: Pick<AgentConsultationRow, "orgId
   !!c.targetRunId && (await answersAgentsOnly(db, c.orgId, c.targetRunId));
 
 /**
+ * Whom the cards of a run a stranger's email started go to: the agent's owner, else an administrator. In a fixed order:
+ * every card of a run goes to the same person.
+ */
+export async function strangerCardReader(
+  db: Executor,
+  orgId: string,
+  agent: AgentOwnerFields,
+): Promise<string | undefined> {
+  const [owner] = (await agentOwnerIds(db, orgId, agent)).sort();
+  return owner ?? (await adminIds(db as Database, orgId)).sort()[0];
+}
+
+/**
  * Where a run's card for a person is placed: `consultationOrigin`, except out of an email's room, which no person
  * opens. From there (the run's own room, or that of the run that asked it) it goes to the main timeline of the DM
  * between the run's own agent and who decides for it: the member who wrote, when they do, else its owner, else an
@@ -3456,11 +3489,10 @@ export async function cardOrigin(
   if (!run) return origin;
   const authority = await runAuthorityById(db, orgId, runId);
   const writer = mailFed(authority) ? authority.memberId : undefined;
-  // In a fixed order: every card of a run goes to the same person.
-  const [person] =
+  const person =
     writer && (await decidesAgentApprovals(db, orgId, writer, run.agent))
-      ? [writer]
-      : [...(await agentOwnerIds(db, orgId, run.agent)).sort(), ...(await adminIds(db as Database, orgId)).sort()];
+      ? writer
+      : await strangerCardReader(db, orgId, run.agent);
   if (!person) return origin;
   const dm = await openPersonAgentDm(db, orgId, person, run.agent.id);
   return { channelId: dm.id, threadRootId: run.threadRootId, threadId: null, apart: true };

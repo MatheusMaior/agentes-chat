@@ -514,3 +514,58 @@ test("post_message: to its own conversation's top level it is the reply, posted 
   expect(await agentLines(avisos?.id ?? "")).toEqual(["Deploy das 18h confirmado"]);
   expect(await agentLines(f.general.id)).toEqual(["Deploy das 18h confirmado", "Postei em #avisos."]);
 });
+
+test("post_message with reply_to: in that message's thread, only for a live message of that channel", async () => {
+  let input: Record<string, unknown> = {};
+  f = await setup({
+    chatTools: true,
+    reply: (req: ModelRequest) =>
+      JSON.stringify(req.messages.at(-1)?.content).includes("tool_result")
+        ? { chunks: ["Pronto."] }
+        : { chunks: [], toolUses: [{ name: "post_message", input }] },
+  });
+  const deps = { db: f.db, pubsub: f.pubsub };
+  const say = (channelId: string, body: string, threadId?: string) =>
+    postPersonMessage(deps, f.owner.id, f.org.id, channelId, { body, threadId });
+  const use = async (channelId: string, next: Record<string, unknown>, threadId?: string) => {
+    input = next;
+    await say(channelId, "@dev responde lá", threadId);
+    await drainOutbox(f.db, f.handlers);
+    return (await toolResults()).at(-1);
+  };
+  const inThread = async (rootId: string) =>
+    (
+      await f.db
+        .select({ body: schema.messages.body })
+        .from(schema.messages)
+        .where(and(eq(schema.messages.threadId, rootId), eq(schema.messages.authorAgentId, f.agent.id)))
+    ).map((m) => m.body);
+
+  const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+  const root = await say(f.general.id, "relatório da semana");
+  const later = await say(f.general.id, "falta o gráfico", root.id);
+  const secret = await say(dm.id, "só aqui");
+
+  // A reply's thread is its root's.
+  expect(await use(dm.id, { channel: "general", text: "Gráfico pronto", reply_to: later.id })).toMatchObject({
+    isError: false,
+    content: expect.stringContaining("Posted in that thread of #general"),
+  });
+  expect(await inThread(root.id)).toEqual(["Gráfico pronto"]);
+
+  // A message of another conversation reads as none.
+  expect(await use(dm.id, { channel: "general", text: "Oi", reply_to: secret.id })).toMatchObject({
+    isError: true,
+    content: "`reply_to`: no such message in #general.",
+  });
+  expect(await use(dm.id, { channel: "general", text: "Oi", reply_to: root.id, move_here: true })).toMatchObject({
+    isError: true,
+  });
+
+  // Its own thread: the post is its reply, said once.
+  expect(await use(f.general.id, { channel: "general", text: "Pronto.", reply_to: root.id }, root.id)).toMatchObject({
+    isError: false,
+    content: expect.stringContaining("Posted here as your reply."),
+  });
+  expect(await inThread(root.id)).toEqual(["Gráfico pronto", "Pronto."]);
+});

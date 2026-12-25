@@ -75,13 +75,6 @@ export const isPaused = (r: Pick<Routine, "trigger" | "active">) => !r.active &&
 export const isReminder = (r: Pick<Routine, "target">) =>
   r.target.type === "conversation" && r.target.reminder === true;
 
-/** Every N minutes for a routine kept as a cron (`*\/N * * * *`, no rule); null otherwise. */
-export function everyMinutes(cron: string): number | null {
-  const c = cron.trim();
-  const every = /^\*\/(\d+) \* \* \* \*$/.exec(c)?.[1] ?? (c === "* * * * *" ? "1" : null);
-  return every ? Number(every) : null;
-}
-
 // ── The list ────────────────────────────────────────────────────────────────
 
 export const STATUS_FILTERS = ["all", "active", "paused", "event"] as const;

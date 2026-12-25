@@ -151,7 +151,7 @@ describe("reminder messages and activity", () => {
     expect(row.textContent).toContain("Ada");
     // On its name's line, as a routine is: "Lembrete", opening the routine behind it in place, and whom it is for.
     // Nothing of it in the words' place.
-    const line = row.querySelector(".ac-msg__author") as HTMLElement;
+    const line = row.querySelector(".ac-msg__head") as HTMLElement;
     expect([...line.querySelectorAll(".msg-reminder")].map((el) => el.textContent)).toEqual(["Lembrete", "Para você"]);
     expect(within(line).getByRole("link", { name: "Lembrete" }).getAttribute("href")).toContain("open=r-dm");
     expect(row.querySelector(".ac-msg__text .msg-reminder")).toBeNull();

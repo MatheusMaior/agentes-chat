@@ -667,7 +667,6 @@ describe("the agent's screen in the computer dialog", () => {
     // The bar is there from the start, with the keys on the screen: Ada asked nothing, so the note waits behind
     // "Deixar um recado", and nothing but the person's click hands back.
     const foot = document.querySelector(".brw-ac__back") as HTMLElement;
-    expect(foot.textContent).toContain("Devolver à Ada");
     expect(within(foot).queryByRole("button", { name: "Voltar" })).toBeNull();
     expect(view().queryByRole("textbox", { name: "Recado para a Ada" })).toBeNull();
     expect(document.activeElement === document.querySelector(".dsk-keys")).toBe(true);
@@ -1644,11 +1643,10 @@ test("confirming the watching prompt takes control once and never replays the fi
   expect(rfb().log).toEqual([]);
 });
 
-test("an idle agent: Take control is on the picture, and one click anywhere on it takes it, with no question", async () => {
+test("an idle agent: Take control is in the head, and one click anywhere on the picture takes it, with no question", async () => {
   const t = await dialog();
   await connected();
-  expect(document.querySelector(".dsk-stage > .cmp-over button")?.textContent).toBe("Assumir o controle");
-  expect(document.querySelector(".cmp-take")).toBeNull();
+  expect(document.querySelector(".cmp-take")?.textContent).toBe("Assumir o controle");
   const watching = rfb();
   await act(async () => fireEvent.pointerDown(watching.canvas, { pointerType: "mouse", button: 0 }));
   await settle(3);
@@ -1857,7 +1855,7 @@ describe("a browser card's view of the screen (ADR 0058 §7)", () => {
       const session = {
         orgId: ORG_ID,
         identity: "u:meet_m1",
-        meeting: { state: "in", shown: { kind: "screen", id: ADA_ID }, asks: [] },
+        meeting: { state: "in", shown: { kind: "screen", id: ADA_ID } },
         locale: "en",
         agent: { id: ADA_ID, name: "Ada" },
       } as unknown as MeetingSession;

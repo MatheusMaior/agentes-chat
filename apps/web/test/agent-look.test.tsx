@@ -85,7 +85,7 @@ describe("the agent's look", () => {
     await settle(8);
     expect(screen().queryByRole("region", { name: "Alterações não salvas" })).toBeNull();
     await click(screen().getByRole("button", { name: "Sortear" }));
-    expect(screen().getByRole("region", { name: "Alterações não salvas" }).textContent).toContain("Jeito");
+    expect(screen().getByRole("region", { name: "Alterações não salvas" }).textContent).toContain("Identidade e jeito");
   });
 });
 

@@ -149,6 +149,22 @@ test("whether an agent at work holds still is told at once and on each change, l
   expect(live).not.toContain("workStill.value !==");
 });
 
+test("what only decorates is told to rest while a list moves too, once however many hold it", () => {
+  const clock = createFrameClock(25, fakeTimers().timers);
+  const seen: boolean[] = [];
+  const off = clock.watchIdle((held) => seen.push(held));
+  const scrolling = clock.holdIdle();
+  const sliding = clock.hold();
+  scrolling();
+  expect(seen).toEqual([false, true]);
+  sliding();
+  clock.setPaused(true);
+  expect(seen).toEqual([false, true, false, true]);
+  off();
+  clock.setPaused(false);
+  expect(seen).toHaveLength(4);
+});
+
 test("a face mounting during a push can use its still frame until all holds end", () => {
   const f = fakeTimers();
   const clock = createFrameClock(25, f.timers);

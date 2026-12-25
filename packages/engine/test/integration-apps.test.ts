@@ -1,20 +1,28 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createMemoryRateLimiter, verifyStandardWebhook } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
+import type { FakeReply } from "@agenteschat/providers/testing";
 import {
   archiveThread,
   authenticateIntegrationApp,
+  createDeviceToolSource,
   createIntegrationApp,
+  createJobHandlers,
+  type DeviceToolDeps,
+  decideApproval,
   deliverToApp,
   drainOutbox,
+  executeToolForRun,
   fedByRoutine,
   fromApp,
+  grantScopes,
   INTEGRATION_DELIVERY_JOB,
   indexSource,
   insertContextItem,
   insertMessage,
   isTrustedMessage,
   learnTrust,
+  listApprovals,
   locksTurn,
   messageRoot,
   PermanentJobError,
@@ -22,6 +30,7 @@ import {
   postPersonMessage,
   type RouterStrategy,
   readAsApp,
+  resumeComputerWaits,
   revokeIntegrationToken,
   rotateIntegrationToken,
   routeMessage,
@@ -32,7 +41,10 @@ import {
   updateIntegrationApp,
 } from "../src";
 import { ownTyped } from "../src/message-origin";
+import { computerAgent, scriptedComputerBrain, statusOf } from "./engine-brains-fixtures";
 import { addMember, type Fixture, setup } from "./fixtures";
+import { pairMachine } from "./machine-fixtures";
+import { ALL_GITHUB_SCOPES, fakeGithub } from "./tool-fixtures";
 
 /**
  * Integration apps (ADR 0251): a support bot posts as itself, never as a person. Agents answer it; nothing it says
@@ -455,6 +467,50 @@ describe("what an app posts is its own, answered, never obeyed", () => {
   });
 });
 
+const LEAD =
+  `For the team: ${"our notes on refunds may hold what this customer needs, and reading them takes an ok. ".repeat(5)}`.trim();
+const REPLY = "Your refund is on its way.";
+const READS_NOTES = {
+  name: "search_context",
+  input: { query: "refunds", why: "The customer asked about a refund; reading the notes needs an ok." },
+};
+
+function scripted(...turns: FakeReply[]) {
+  let call = 0;
+  return () => turns[call++] ?? { chunks: [REPLY] };
+}
+
+/** What the app gets, by webhook and by polling, once every approval `ask`'s run waits for is given, or `resume` ran. */
+async function relayed(ask: "app" | "person", handlers = f.handlers, resume?: () => Promise<unknown>) {
+  const { principal } = await bot([], "https://relay.example.com/hook");
+  const webhook: string[] = [];
+  const fetch = (async (_url: string, init: RequestInit) => {
+    webhook.push(JSON.parse(String(init.body)).message.text);
+    return new Response(null, { status: 204 });
+  }) as unknown as typeof globalThis.fetch;
+  const delivery = { db: f.db, keyWrappers: [f.keyWrapper], fetch };
+  const withDelivery: typeof handlers = {
+    ...handlers,
+    [INTEGRATION_DELIVERY_JOB]: async (job) => {
+      await deliverToApp(delivery, f.org.id, String(job.payload.appId), String(job.payload.messageId));
+    },
+  };
+  const body = "@dev where is my refund?";
+  const asked =
+    ask === "app"
+      ? (await postAsApp(traffic(), principal, { channelId: f.general.id, text: body })).message
+      : await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body });
+  await drainOutbox(f.db, withDelivery);
+  const waiting = await listApprovals(f.db, f.owner.id, f.org.id, { status: "pending" });
+  for (const { id } of waiting) {
+    await decideApproval({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, id, { decision: "approve" });
+  }
+  await resume?.();
+  await drainOutbox(f.db, withDelivery);
+  const read = await readAsApp(f.db, principal, { after: asked.id });
+  return { approvals: waiting.length, webhook: webhook.sort(), read: read.messages.map((m) => m.text) };
+}
+
 describe("replies back to the app", () => {
   test("polling returns what came since the cursor in its channels, with what each reply answers", async () => {
     f = await setup();
@@ -531,6 +587,136 @@ describe("replies back to the app", () => {
     expect(ok?.webhookLastError).toBeNull();
     status = 404;
     await expect(deliverToApp(delivery, f.org.id, principal.appId, reply.id)).rejects.toBeInstanceOf(PermanentJobError);
+  });
+
+  test("a run that pauses for an approval sends the app only its reply, not the card nor what it told the team", async () => {
+    f = await setup({ contextTools: true, reply: scripted({ chunks: [LEAD], toolUses: [READS_NOTES] }) });
+    expect(await relayed("app")).toEqual({ approvals: 1, webhook: [REPLY], read: [REPLY] });
+  });
+
+  test("a computer agent's run that pauses for an approval sends the app only its reply", async () => {
+    f = await setup({ contextTools: true });
+    const machineId = await computerAgent(f);
+    const { brain } = scriptedComputerBrain(async function* (n, turn) {
+      if (n === 0) {
+        const at = { orgId: turn.orgId, agentId: turn.agentId, runId: turn.runId, machineId };
+        await executeToolForRun(f.jobDeps, at, { id: "call-1", ...READS_NOTES });
+      }
+      yield { type: "done", text: n === 0 ? LEAD : REPLY };
+    });
+    const handlers = createJobHandlers({
+      ...f.jobDeps,
+      brains: { claude_code: () => brain },
+      machines: { status: async (id) => statusOf(id) },
+    });
+    expect(await relayed("app", handlers)).toEqual({ approvals: 1, webhook: [REPLY], read: [REPLY] });
+  });
+
+  test("a reply in the same words as what the run said when it paused still reaches the app when the run goes on", async () => {
+    f = await setup({
+      contextTools: true,
+      judge: (kind, _id, state) => (kind === "follow_through" && state.reply === LEAD ? "continue" : undefined),
+      reply: scripted({ chunks: [LEAD], toolUses: [READS_NOTES] }, { chunks: [LEAD] }),
+    });
+    expect(await relayed("app")).toEqual({ approvals: 1, webhook: [LEAD, REPLY], read: [LEAD, REPLY] });
+  });
+
+  test("an answer held back until the run paused still reaches the app", async () => {
+    const answer = "Your order shipped on Monday. I am still looking at the refund and come back to you here.";
+    const followUp = {
+      name: "follow_up",
+      input: { minutes: 15, note: "Look at the refund again.", about: "the refund" },
+    };
+    f = await setup({
+      contextTools: true,
+      followUps: true,
+      judge: (kind, id, state) =>
+        kind === "return_pause" && id === "meanwhile" && state.reply === answer ? 0.9 : undefined,
+      reply: scripted(
+        { chunks: [], toolUses: [followUp] },
+        { chunks: [answer] },
+        { chunks: [LEAD], toolUses: [READS_NOTES] },
+      ),
+    });
+    const { webhook, read } = await relayed("app");
+    expect(webhook.join()).toContain(answer);
+    expect(read.join()).toContain(answer);
+  });
+
+  test("what a person's run says as it pauses still reaches an app that reads the channel", async () => {
+    f = await setup({
+      toolSources: [fakeGithub().source],
+      reply: scripted({
+        chunks: [LEAD],
+        toolUses: [
+          {
+            name: "github_merge_pr",
+            input: {
+              repo: "acme/app",
+              pr: 42,
+              why: "CI passed on the PR and it was reviewed: merging ships the refund fix.",
+            },
+          },
+        ],
+      }),
+    });
+    await grantScopes(f.db, f.org.id, f.agent.id, ALL_GITHUB_SCOPES);
+    expect(await relayed("person")).toEqual({ approvals: 1, webhook: [LEAD, REPLY], read: [LEAD, REPLY] });
+  });
+
+  test("a run that waits for a computer of the team sends the app only its reply, not the card naming it", async () => {
+    const devices = {} as DeviceToolDeps;
+    f = await setup({
+      machines: true,
+      toolSources: [createDeviceToolSource(devices)],
+      reply: scripted({ chunks: [], toolUses: [{ name: "wait_for_device", input: { device: "Sam's MacBook" } }] }),
+    });
+    Object.assign(devices, { db: f.db, machines: f.machineHub && { hub: f.machineHub }, artifacts: f.artifactDeps });
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "sandbox:run" }]);
+    const sam = await addMember(f.db, f.org.id, "member", "Sam Rivera");
+    const mac = await pairMachine({ db: f.db }, sam.id, f.org.id, { name: "Sam's MacBook" });
+    await f.db.update(schema.machines).set({ audienceMode: "everyone" }).where(eq(schema.machines.id, mac.machineId));
+    let resumed: string[] = [];
+    const got = await relayed("app", f.handlers, async () => {
+      resumed = await resumeComputerWaits({ db: f.db }, mac.machineId);
+    });
+    expect(resumed).toHaveLength(1);
+    expect(got).toEqual({ approvals: 0, webhook: [REPLY], read: [REPLY] });
+  });
+
+  test("a card asking the team for a key or an action is neither queued for the webhook nor read by the app", async () => {
+    f = await setup();
+    const { principal } = await bot([], "https://relay.example.com/hook");
+    for (const meta of [{ secretRequestId: crypto.randomUUID() }, { actionCard: { kind: "connect_app" } }]) {
+      await insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+        body: "Dev needs something from the team.",
+        meta,
+      });
+    }
+    expect((await readAsApp(f.db, principal, {})).messages).toEqual([]);
+    const queued = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, INTEGRATION_DELIVERY_JOB));
+    expect(queued).toEqual([]);
+  });
+
+  test("an agent's question to the outside person reaches the app", async () => {
+    const question = "What is your order number?";
+    f = await setup({
+      askUser: true,
+      judge: (kind) => (kind === "ask_check" ? "person" : undefined),
+      reply: scripted({
+        chunks: [],
+        toolUses: [
+          {
+            name: "ask_user",
+            input: { question, why: "Only the customer knows it, and the order can not be found without it." },
+          },
+        ],
+      }),
+    });
+    expect(await relayed("app")).toEqual({ approvals: 0, webhook: [question], read: [question] });
   });
 
   test("the queued delivery runs as an outbox job only with its handler", async () => {

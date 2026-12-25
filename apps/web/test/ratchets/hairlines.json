@@ -8,7 +8,7 @@
   "apps/web/src/components/agora.css": 1,
   "apps/web/src/components/ai/ai-hub.css": 1,
   "apps/web/src/components/ai/model-picker.css": 1,
-  "apps/web/src/components/arrival/arrival.css": 4,
+  "apps/web/src/components/arrival/arrival.css": 3,
   "apps/web/src/components/arrival/welcome-wizard.css": 2,
   "apps/web/src/components/audit.css": 4,
   "apps/web/src/components/auth.css": 1,
@@ -47,8 +47,8 @@
   "apps/web/src/components/wiki/vault.css": 2,
   "apps/web/src/components/workspace-mode.css": 1,
   "apps/web/src/desktop.css": 1,
-  "apps/web/src/layout.css": 49,
-  "apps/web/src/pages/agent/brain/brain-dialog.css": 3,
+  "apps/web/src/layout.css": 46,
+  "apps/web/src/pages/agent/brain/brain-dialog.css": 2,
   "apps/web/src/pages/approvals.css": 3,
   "apps/web/src/pages/calendar.css": 4,
   "apps/web/src/pages/dashboards.css": 4,
@@ -70,6 +70,6 @@
   "apps/web/src/pages/threads.css": 1,
   "apps/web/src/pages/wiki.css": 3,
   "apps/web/src/responsive.css": 2,
-  "packages/ui/src/styles/components.css": 20,
+  "packages/ui/src/styles/components.css": 19,
   "packages/ui/src/styles/widgets.css": 4
 }

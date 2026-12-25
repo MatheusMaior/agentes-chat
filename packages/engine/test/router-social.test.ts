@@ -419,6 +419,34 @@ describe("the router's emoji is one of a few, and the agent the person talks wit
     expect((await runsOn(goAhead.id)).map((r) => r.agentId)).toEqual([f.agent.id]);
   });
 
+  test("an ok to what the agent offered to do next, at the end of a long message, runs it; one after finished work doesn't", async () => {
+    const offer = "I can send it to the list now.";
+    f = await setup({
+      reply: (req) =>
+        routerSays(() =>
+          JSON.stringify(req.messages).includes(offer) ? { needs: 0.8, scores: { dev: 0.8 } } : { react: "👍" },
+        )(req),
+    });
+    await addOps();
+    await said(f.owner.id, "how is the newsletter?", minutesAgo(9));
+    await answered(f.agent.id, "Done, it is live.", minutesAgo(8));
+    const thanks = await post(f.owner.id, "ok, thanks");
+    await drainOutbox(f.db, handlersOf());
+    expect(await runsOn(thanks.id)).toEqual([]);
+    expect(await reactionsOn(thanks.id)).toHaveLength(1);
+    await f.db
+      .update(schema.messages)
+      .set({ createdAt: minutesAgo(7) })
+      .where(eq(schema.messages.id, thanks.id));
+
+    await said(f.owner.id, "write the next one too", minutesAgo(0.5));
+    await answered(f.agent.id, `The draft is ready. ${"It covers the release. ".repeat(40)}${offer}`, minutesAgo(0.2));
+    const goAhead = await post(f.owner.id, "ok");
+    await drainOutbox(f.db, handlersOf());
+    expect((await runsOn(goAhead.id)).map((r) => r.agentId)).toEqual([f.agent.id]);
+    expect(await reactionsOn(goAhead.id)).toEqual([]);
+  });
+
   test("a goodnight after the agent asked something: none to the room; spoken to the agent, that agent reacts", async () => {
     f = await setup();
     const ops = await addOps();

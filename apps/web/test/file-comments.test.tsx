@@ -6,7 +6,7 @@ setupDom();
 import type { Actor, ApiClient, LiveSelection, Message } from "@agenteschat/client";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { fileSaver } from "@/components/artifacts/ArtifactViewer";
-import { objectUrls } from "@/components/artifacts/FileView";
+import { objectUrls } from "@/lib/object-urls";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, fakeLiveOf, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 

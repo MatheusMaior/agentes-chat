@@ -35,11 +35,11 @@ import "./area-step.css";
  */
 
 /** The AI makers on "Ask your AI", the assistants people use most. */
-const ASK_MARKS = ["openai", "gemini", "claude"] as const;
+const ASK_MARKS = ["claude", "openai", "gemini"] as const;
 /** The agent apps after them, where the import is offered. */
 const APP_MARKS = ["grok-bot", "openbotrun"] as const satisfies readonly Exclude<ImportCard, "other">[];
 /** The assistants the dialog names (`ASK_CLIENTS` ids); every other one is "Another AI", the ask flow's own row. */
-const NAMED_AIS = ["chatgpt", "gemini", "claude"] as const;
+const NAMED_AIS = ["claude", "chatgpt", "gemini"] as const;
 /** "Another AI"'s marks: the next assistants in the ask flow's row. */
 const MORE_AIS = ["grok", "perplexity", "cursor"] as const;
 /**
@@ -76,6 +76,7 @@ export function AreaStep({
   eyebrow,
   busy,
   note,
+  wayOut,
   onArea,
   onCustom,
   onProposal,
@@ -91,6 +92,8 @@ export function AreaStep({
   busy: boolean;
   /** The footer's note (a member's first step). */
   note?: ReactNode;
+  /** The footer's quiet way out (a member's: into the workspace). */
+  wayOut?: ReactNode;
   onArea: (area: FirstArea) => void;
   onCustom: () => void;
   /** What the person's AI proposed: the page makes its top option, the task it found repeated most. */
@@ -127,6 +130,7 @@ export function AreaStep({
       title={title}
       lead={t("onboarding.areas.lead")}
       note={note}
+      wayOut={wayOut}
     >
       <Locked when={busy}>
         <div className="onb-areas">

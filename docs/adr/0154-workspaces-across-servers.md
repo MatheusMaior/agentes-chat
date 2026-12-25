@@ -119,3 +119,21 @@ they read as the same thing, and people could not tell which one made a workspac
   A way alone is the line itself.
 - "Criar workspace" shows on agentes.chat in the desktop app too: the server open in the window makes it, as any other
   server does.
+
+## Addendum (2026-12-22): on the phone every workspace is a pull and a tap away
+
+Replaces, in decision 2, Você's row as the way to another workspace. The list was behind the bar's mark, a row in the
+middle of Você and a page, so people with several workspaces lived four taps from each.
+
+- The menu under Conversas (ADR 0035, addendum of 2026-12-22) opens on them: every workspace of every place signed in to,
+  one list, each place's in its own order, so a row never changes place under a thumb that knows it. The count of what is
+  unread ends each row. Where it lives (the server, and whose account, ADR 0183) is a second line under its name only
+  once the phone has more than one place to tell apart.
+- One plate stands behind the workspace you are in. A tap on another slides it there, with one tick, and the home comes
+  back as that one's once the plate has reached it, its mark and name coming in on the bar. On another server or account
+  the app opens there, as it did.
+- Past six the last ones give way to "Ver todos", never the one you are in. "+" adds one, by the same two ways as before.
+- Workspaces keeps its page in Você and its sheet, which holding the workspace's name opens.
+
+Code: `apps/mobile/src/features/menu/WorkspaceRows.tsx`, `logic.ts` (`menuWorkspaces`, `placeName`),
+`features/me/workspaces-logic.ts` (`workspaceLabel`); tests `apps/mobile/test/features/menu.test.ts`.

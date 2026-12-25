@@ -6,18 +6,11 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import type { MachineRequest, RunnerFrame } from "@agenteschat/adapters/machine-protocol";
 import { runAntigravityTurn } from "../../runner/brain-antigravity";
-import {
-  CODEX_INLINE_INSTRUCTIONS_MAX_BYTES,
-  type CodexBrainEvent,
-  CodexThreads,
-  codexNeedsStdinInstructions,
-  codexTurnArgs,
-  runCodexTurn,
-} from "../../runner/brain-codex";
+import { type CodexBrainEvent, CodexThreads, runCodexTurn } from "../../runner/brain-codex";
 import { MIN_FREE_BYTES } from "../../runner/desktop-session";
 import { RequestRunner } from "../../runner/handlers";
 import type { Spawn } from "../../runner/scope-gate";
-import { removeDirs, tempDir } from "./helpers";
+import { LINUX_ARGUMENT_BYTES, longestArgument, removeDirs, tempDir } from "./helpers";
 
 const dirs: string[] = [];
 const savedEnv = new Map<string, string | undefined>();
@@ -58,31 +51,10 @@ function fakeSpawn(onSpawn: (args: readonly string[], stdinChunks: Buffer[], std
   }) as Spawn;
 }
 
-describe("Codex Linux E2BIG stdin guard (>48 KB instructions)", () => {
-  test("keeps <=48 KB instructions inline on Linux argv and moves >48 KB instructions to stdin on first turn only", async () => {
-    const shortInstructions = "You are a helpful coding assistant.";
-    const hugeInstructions = `Rules:\n${"A".repeat(CODEX_INLINE_INSTRUCTIONS_MAX_BYTES + 4096)}`;
-
-    expect(codexNeedsStdinInstructions(shortInstructions, false)).toBe(false);
-    expect(codexNeedsStdinInstructions(hugeInstructions, false)).toBe(true);
-
-    const shortArgs = codexTurnArgs({
-      cwd: "/workspace",
-      lastFile: "/tmp/last.txt",
-      runId: "run-12345678",
-      instructions: shortInstructions,
-      windows: false,
-    });
-    expect(shortArgs.some((a) => a.startsWith("developer_instructions="))).toBe(true);
-
-    const hugeArgs = codexTurnArgs({
-      cwd: "/workspace",
-      lastFile: "/tmp/last.txt",
-      runId: "run-12345678",
-      instructions: hugeInstructions,
-      windows: false,
-    });
-    expect(hugeArgs.some((a) => a.startsWith("developer_instructions="))).toBe(false);
+describe("Codex Linux E2BIG stdin guard (>128 KiB instructions)", () => {
+  test("splits >128 KiB instructions across argv and stdin on Linux first turn only, staying under MAX_ARG_STRLEN", async () => {
+    const hugeTail = "TAIL-MARKER-END";
+    const hugeInstructions = `Rules:\n${"A".repeat(200 * 1024)}\n${hugeTail}`;
 
     const root = tempDir("corvus-codex-stdin-");
     dirs.push(root);
@@ -123,8 +95,8 @@ describe("Codex Linux E2BIG stdin guard (>48 KB instructions)", () => {
     );
 
     expect(events1.at(-1)).toMatchObject({ type: "done", text: "Pronto" });
-    expect(captured[0]?.args.some((a) => a.startsWith("developer_instructions="))).toBe(false);
-    expect(captured[0]?.stdin).toContain(hugeInstructions.slice(0, 128));
+    expect(longestArgument([...(captured[0]?.args ?? [])])).toBeLessThan(LINUX_ARGUMENT_BYTES);
+    expect(captured[0]?.stdin).toContain(hugeTail);
     expect(captured[0]?.stdin).toContain("Verifique o saldo.");
 
     // Second turn on the resumed thread sends only the new prompt on stdin.

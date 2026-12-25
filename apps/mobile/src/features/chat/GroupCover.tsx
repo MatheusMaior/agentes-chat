@@ -17,9 +17,8 @@ const COVER_FACE = 88;
 const BAND = 136;
 
 export interface GroupConversation {
-  /** Its agents (the roster's once read, else the channel list's first ones) and how many in all. */
+  /** Its agents: the roster's once read, else the channel list's first ones. */
   agentIds: string[];
-  count: number;
   /** Who is in it, me first: "Você, Ana, Teo e Rita". */
   who: string;
 }
@@ -46,7 +45,6 @@ export function useGroupConversation(
     const names = [...people, ...agents].map((r) => dir.nameOf(r)).filter(Boolean);
     return {
       agentIds: roster ? agents.map((r) => r.id) : face.agentIds,
-      count: roster ? agents.length : face.count,
       who: joinNames([t("channel.groupYou"), ...names], t),
     };
   }, [channel, personal, roster, meId, dir, t]);
@@ -62,7 +60,7 @@ export const GroupCover = memo(function GroupCover({ name, group }: { name: stri
       <View style={styles.band} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <WorkspaceSky fadeTop={0.5} fade={0.6} style={StyleSheet.absoluteFill} />
         <View style={styles.face}>
-          <GroupFace agentIds={group.agentIds} count={group.count} size={COVER_FACE} />
+          <GroupFace agentIds={group.agentIds} size={COVER_FACE} />
         </View>
       </View>
       <View style={styles.words}>

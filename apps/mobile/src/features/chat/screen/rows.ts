@@ -2,9 +2,9 @@ import {
   type BrowserHandoff,
   browserCardAt,
   browserShownAt,
-  type CodingProvider,
   type LiveRun,
   type Message,
+  type SessionApp,
   type TalkKind,
 } from "@agenteschat/client";
 import { firstUnreadId } from "@agenteschat/client/lib/chat-look";
@@ -12,8 +12,23 @@ import type { ConversationWait } from "@agenteschat/client/lib/computer-queue";
 import { issueTakenOf } from "@agenteschat/client/lib/issues";
 import { messageMediaOf } from "@agenteschat/client/lib/media";
 import { isEventLine } from "@agenteschat/client/lib/notices";
+import { routineReplyOf } from "@agenteschat/client/lib/routines";
 import { voiceOf } from "@agenteschat/client/lib/voice";
-import { CHAT_TEXT, CHAT_TEXT_MAX_SCALE, type ChatRow, type ChatText } from "../logic";
+import type { PendingAsk } from "../ask-store";
+import {
+  CHAT_TEXT,
+  CHAT_TEXT_MAX_SCALE,
+  type ChatRow,
+  type ChatText,
+  isPage,
+  isPauseRow,
+  PAGE_FACE,
+  REPORT_LINE_H,
+  rhythmOf,
+  rowGapOf,
+} from "../logic";
+import type { RowLook } from "../look";
+import { isOnlyWords, reportedAt, reportPartsOf, sameRoutine } from "../routine-report";
 import type { ListBox } from "./reach";
 
 export type Row =
@@ -28,7 +43,7 @@ export type Row =
   | { kind: "codeOrigin"; key: string; sessionId: string }
   /** The original request, read-only because the person sent it in the parent conversation. */
   | { kind: "codingRequest"; key: string; message: Message }
-  | { kind: "codingProgress"; key: string; provider: CodingProvider; text: string }
+  | { kind: "codingProgress"; key: string; app: SessionApp; text: string }
   /** A run in line for its computer (`conversationWaits`): no live row of its own, this one for all its messages. */
   | { kind: "wait"; key: string; wait: ConversationWait }
   /** An agent's browser card: its live run in the browser, or (no run row) a take over or a verification held here. */
@@ -58,6 +73,22 @@ export function threadPageLoading(
 ) {
   if (read.isLoading || (read.isPlaceholderData && (replyCount ?? 1) > 0)) return true;
   return read.isFetching && !!focusId && read.data?.length === 1 && read.data[0]?.id !== focusId;
+}
+
+/** Rows that say what goes on under the last message: it is still the last thing said. */
+const GOING_ON = new Set<Row["kind"]>(["wait", "image", "browser", "codingProgress"]);
+
+/**
+ * The conversation's last message, whatever goes on under it (its answer on the way, a browser at work): on a page
+ * mine says there when it was sent and who saw it, the one time and the one mark the page keeps.
+ */
+export function tailKeyOf(rows: readonly Row[]): string | null {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    if (!row || GOING_ON.has(row.kind)) continue;
+    return row.kind === "message" ? row.key : null;
+  }
+  return null;
 }
 
 /** Use the same message for a page on the phone and one that arrives after the list mounts. */
@@ -110,14 +141,16 @@ export function openingRowSize(
   rows: readonly Row[],
   box: ListBox | null,
   fontScale: number,
-  text: ChatText | null,
+  { style, text }: { style: RowLook["style"]; text: ChatText | null },
   from = rows.length,
 ) {
   if (!box || !(box.width > 0 && box.height > 0) || rows.length * SHORT_ROW <= box.height) return SHORT_ROW;
   const { fontSize, lineHeight } = text ?? CHAT_TEXT.md;
   const scale = Math.min(CHAT_TEXT_MAX_SCALE, Math.max(1, fontScale));
-  // A bubble has about three quarters of the screen for words. An average letter is half an em.
-  const columns = Math.max(1, Math.floor((box.width * 1.5) / (fontSize * scale)));
+  // A bubble has about three quarters of the screen for words, a page nearly nine tenths. An average letter is half
+  // an em.
+  const wide = isPage(style) ? 0.9 : 0.75;
+  const columns = Math.max(1, Math.floor((box.width * wide * 2) / (fontSize * scale)));
   let sum = 0;
   let count = 0;
   // At "Novas" fill down from the line, then up if all the unread rows fit. At the end fill up as usual.
@@ -126,7 +159,9 @@ export function openingRowSize(
     const i = count < below ? from + count : rows.length - count - 1;
     const row = rows[i];
     let size = SHORT_ROW;
-    if (row?.kind === "message" && !row.standIn && !row.talk) {
+    if (row?.kind === "message" && (row.stack === "first" || row.stack === "line"))
+      size = REPORT_LINE_H * scale + (row.stack === "first" ? PAGE_FACE + rhythmOf(style).turn : 0);
+    else if (row?.kind === "message" && !row.standIn && !row.talk) {
       const body = row.message.body;
       let lines = 1;
       let used = 0;
@@ -145,6 +180,49 @@ export function openingRowSize(
     count++;
   }
   return Math.round(sum / count);
+}
+
+/** An average letter at its narrowest, in ems: a line of a message never holds more letters than this lets in. */
+const NARROW = 0.42;
+/** How much of a long message counts for the least it takes: past it the row may show only its start. */
+const LEAST_LINES = 8;
+
+/** The least a row takes. One whose height hangs on more than a message's words counts as nothing. */
+function leastRow(row: Row, columns: number, lineHeight: number, meId: string | null, look: RowLook): number {
+  if (row.kind !== "message" || row.stack || row.standIn || row.talk || isEventLine(row.message.meta)) return 0;
+  const { author, body } = row.message;
+  const mine = author.type === "person" && author.id === meId;
+  // What a link or a mention points at isn't drawn.
+  const words = body.replace(/\]\([^)]*\)|<[@#][^>]*>/g, "").split("\n");
+  const lines = words.reduce((n, line) => n + Math.ceil(line.trim().length / columns), 0);
+  const named = look.names && isPage(look.style) && !row.grouped && !mine;
+  const gap = rowGapOf(look.style, { grouped: row.grouped, card: false, mine });
+  return gap + (named ? PAGE_FACE : 0) + Math.min(lines, LEAST_LINES) * lineHeight;
+}
+
+/**
+ * The waiting requests sure to be out of view once a conversation opens at its end, before its list has measured a
+ * row: what came after each one's message fills the `room` by itself, every row taken at the least it can be. One
+ * nearer the end is left to the look at the placed list (`useAskWatch`).
+ */
+export function asksOverEnd(
+  asks: readonly Pick<PendingAsk, "id" | "messageId">[],
+  rows: readonly Row[],
+  at: { room: number; width: number; fontScale: number; meId: string | null; look: RowLook },
+): string[] {
+  const { fontSize, lineHeight } = at.look.text ?? CHAT_TEXT.md;
+  const scale = Math.min(CHAT_TEXT_MAX_SCALE, Math.max(1, at.fontScale));
+  const columns = Math.max(1, Math.floor(at.width / (fontSize * scale * NARROW)));
+  const left = new Set(asks.map((a) => a.messageId));
+  const over = new Set<string>();
+  let under = 0;
+  for (let i = rows.length - 1; i >= 0 && left.size > 0; i--) {
+    const row = rows[i];
+    if (!row) continue;
+    if (row.kind === "message" && left.delete(row.message.id) && under > at.room) over.add(row.message.id);
+    under += leastRow(row, columns, lineHeight * scale, at.meId, at.look);
+  }
+  return asks.flatMap((a) => (over.has(a.messageId) ? [a.id] : []));
 }
 
 /**
@@ -198,6 +276,63 @@ export function visibleTurn(row: Row, index: number, rows: readonly Row[]): Row 
 }
 
 /**
+ * One routine's reports of a day read as one: each one before its latest is a line, its time and its news, under the
+ * name that heads them all, and the latest is whole under those lines (ADR 0259, addendum of 2026-12-22 on routines'
+ * reports). Every message keeps its row and its key, so a search, a link or a notification still lands on it. Only
+ * reports right after one another in a day: whatever is said between them, a new day or the "Novas" line starts them
+ * over. In a DM, whose times stand on lines of their own, those between two of them go: each says its own.
+ * One that carries more than its words (`isOnlyWords`) or grew without saying where (`reportPartsOf`) closes the
+ * reports before it and shows as it is, and so does a `whole` one: it started a thread, mentions the reader, or is in
+ * front of them already.
+ */
+export function stackReports(rows: readonly Row[], whole: (m: Message) => boolean): readonly Row[] {
+  const out: Row[] = [];
+  let stacked = false;
+  for (let i = 0; i < rows.length; i++) {
+    const first = rows[i];
+    if (!first) continue;
+    const run = isReport(first) ? [first] : [];
+    let end = i;
+    while (run.length > 0) {
+      const last = run[run.length - 1];
+      const next = end + (isPauseRow(rows[end + 1] ?? NO_ROW) ? 2 : 1);
+      const row = rows[next];
+      if (!last || !row || !isReport(row) || !sameRoutine(last.message, row.message)) break;
+      if (!isOnlyWords(last.message) || !onlyItself(last) || !reportPartsOf(last.message) || whole(last.message)) break;
+      run.push(row);
+      end = next;
+    }
+    const latest = run[run.length - 1];
+    if (run.length < 2 || !latest) {
+      out.push(first);
+      continue;
+    }
+    stacked = true;
+    for (const [n, row] of run.entries()) {
+      const above = run[n - 1];
+      if (n === 0) out.push({ ...row, stack: "first", headTime: reportedAt(latest.message) });
+      else if (row !== latest) out.push({ ...row, stack: "line" });
+      else out.push({ ...row, stack: "last", grouped: true, ...(above && { above: above.message }) });
+    }
+    i = end;
+  }
+  return stacked ? out : rows;
+}
+
+const NO_ROW = { kind: "", key: "" };
+type MessageRowOf = Extract<Row, { kind: "message" }>;
+/** A routine's report as its agent tells it, not a line about one. */
+const isReport = (r: Row): r is MessageRowOf =>
+  r.kind === "message" && !r.standIn && routineReplyOf(r.message) !== null && !isEventLine(r.message.meta);
+/** Nothing drawn from outside its message: a hand-off's card, its run's questions. */
+const onlyItself = (r: MessageRowOf) =>
+  !r.works?.length && !r.before?.length && !r.elsewhere && !r.linedTasks && !r.answeredChoiceId && !r.talk?.length;
+
+/** The reports a page shows whole now: they stay whole while the reader is here, whatever the routine says next. */
+export const wholeReports = (rows: readonly Row[]): string[] =>
+  rows.flatMap((r) => (isReport(r) && r.stack !== "first" && r.stack !== "line" ? [r.message.id] : []));
+
+/**
  * A row's type for the list, which keeps sizes per type: messages by how long they are and whether they carry a card,
  * so a row not measured yet is guessed close to its size and older pages land without a jump. Worked out once per
  * message (`messageType`): the list asks again for every row whose size it hasn't measured, on each of its passes.
@@ -205,6 +340,7 @@ export function visibleTurn(row: Row, index: number, rows: readonly Row[]): Row 
 export const rowType = (r: Row) => {
   if (r.kind !== "message") return r.kind;
   if (r.standIn) return "consult-line";
+  if (r.stack === "first" || r.stack === "line") return `report-${r.stack}`;
   const kept = typesKept.get(r.message);
   if (kept !== undefined) return kept;
   const type = messageType(r.message);

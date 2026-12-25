@@ -34,6 +34,8 @@ import { Alert, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { Button, EventPill, EventPillAction, EventPillText, LineIcon, RowAction, Text, useTheme, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
+import { SPACE } from "@/ui/rhythm";
+import { useFieldSurface } from "@/ui/useFieldSurface";
 import { chatHref } from "../links/logic";
 import { useOpenDm } from "../new/useOpenDm";
 import { useOrgId } from "../shared/hooks";
@@ -304,6 +306,7 @@ export function AgentNoDm({ agent }: { agent: Agent }) {
 export function UnavailableLines({ notices }: { notices: AgentUnavailableEvent[] }) {
   const { t } = useTranslation();
   const { colors } = useTheme();
+  const { glass, back } = useFieldSurface(UNAVAILABLE_RADIUS);
   const dir = useRowDirectory();
   const roles = useRowRoles();
   // Its plan's: the line under my message says it, with the way out (`TalkAskLines`).
@@ -312,7 +315,8 @@ export function UnavailableLines({ notices }: { notices: AgentUnavailableEvent[]
   );
   if (shown.length === 0) return null;
   return (
-    <View style={styles.unavailable} accessibilityLiveRegion="polite">
+    <View style={[styles.unavailable, glass && styles.unavailableOnGlass]} accessibilityLiveRegion="polite">
+      {glass ? back : null}
       {shown.map((n) => (
         <View key={n.agentId} style={styles.unavailableRow}>
           <LineIcon name="lock" size={13} color={colors.muted} variant="footnote" />
@@ -367,10 +371,19 @@ export function confirmQuestion(t: TFunction, question: { title: string; descrip
   );
 }
 
+/** The plate behind those lines where the field is glass: the field's draft hint's. */
+const UNAVAILABLE_RADIUS = 16;
+
 const styles = StyleSheet.create({
   list: { gap: LIST_GAP },
   locked: { alignItems: "center", gap: 10, paddingVertical: 6 },
   unavailable: { gap: 4, paddingHorizontal: 16, paddingBottom: 6 },
+  unavailableOnGlass: {
+    paddingHorizontal: SPACE[3],
+    paddingVertical: SPACE[2],
+    marginBottom: SPACE[2],
+    borderRadius: UNAVAILABLE_RADIUS,
+  },
   unavailableRow: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   grow: { flex: 1, minWidth: 0 },
   lockedText: { textAlign: "center" },

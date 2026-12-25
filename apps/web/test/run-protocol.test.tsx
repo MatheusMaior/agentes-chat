@@ -190,6 +190,40 @@ describe("in the channel", () => {
     expect(within(msg).queryByRole("button", { name: "Continuar" })).toBeNull();
   });
 
+  test("an answer cut off midway: what it wrote, why it stopped, and Continue for who asked", async () => {
+    const state = seedState();
+    const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+    const common = { channelId: ENG_ID, threadId: null, mentionedAgentIds: [], agentRunId: null };
+    const cut = (id: string, min: number, continuable: boolean) =>
+      ({
+        ...common,
+        id,
+        author: { type: "agent", id: ADA_ID },
+        body: "Half.",
+        agentRunId: `r-${id}`,
+        meta: {
+          brainInterrupted: { brain: "claude_code", code: "canceled", text: "Half.", tools: ["Bash"], continuable },
+        },
+        createdAt: at(min),
+      }) as Message;
+    state.messages.push(
+      { ...common, id: "m-ask", author: { type: "person", id: "u-walter" }, body: "Go", createdAt: at(9) } as Message,
+      cut("m-old", 8, false),
+      cut("m-cut", 7, true),
+    );
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(5);
+    const row = (id: string) => document.querySelector(`[data-message-id="${id}"]`) as HTMLElement;
+    expect(row("m-cut").textContent).toContain("O computador parou o Claude Code antes de terminar.");
+    expect(row("m-cut").textContent).not.toContain("Peça de novo");
+    // One the server never said can go on offers nothing to press.
+    expect(within(row("m-old")).queryByRole("button", { name: "Continuar" })).toBeNull();
+    await act(async () => fireEvent.click(within(row("m-cut")).getByRole("button", { name: "Continuar" })));
+    await settle(3);
+    expect(state.calls.find((c) => c.method === "agents.continueRun")?.args).toEqual([ORG_ID, "r-m-cut"]);
+    expect(within(row("m-cut")).queryByRole("button", { name: "Continuar" })).toBeNull();
+  });
+
   test("a stopped reply with no words: its line is the first part under the name, as the kit's rule places it", async () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(stoppedReplies(seedState())) });
     await settle(5);

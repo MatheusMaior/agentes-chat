@@ -158,7 +158,7 @@ export function LockNote({ field }: { field: Field }) {
   );
 }
 
-/** A card's head: icon, title (with an optional ⓘ hint), and on the right the changed tag, a lock note or an action. */
+/** A card's head: icon, title (with an optional ⓘ hint), and on the right its action (with Undo once changed) or a lock note. */
 export function CardHead({
   icon,
   title,
@@ -188,7 +188,18 @@ export function CardHead({
       title={title}
       subtitle={subtitle}
       hint={hint}
-      action={changed ? <ChangedTag changeKey={changed} /> : lock && !can(lock) ? <LockNote field={lock} /> : action}
+      action={
+        changed ? (
+          <span className="ac-acts">
+            {action}
+            <ChangedTag changeKey={changed} />
+          </span>
+        ) : lock && !can(lock) ? (
+          <LockNote field={lock} />
+        ) : (
+          action
+        )
+      }
     />
   );
 }

@@ -193,6 +193,7 @@ pub fn window_button(app: AppHandle, webview: tauri::Webview, button: String) ->
         return Err("the system draws this window's buttons".into());
     }
     let window = app.get_window(main_window::LABEL).ok_or("no main window")?;
+    crate::ring::taken(&app);
     match button.as_str() {
         "minimize" => window.minimize(),
         "maximize" => toggle_maximize(&window),

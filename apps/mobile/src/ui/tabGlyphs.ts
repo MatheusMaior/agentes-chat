@@ -4,13 +4,14 @@ import { MATERIAL_VIEWBOX, materialTabPathOf } from "./icons.material";
 
 /**
  * The tab bar's own glyphs (Conversas, Drive, Agentes, Caixa, Buscar) as SVG documents, in two states:
- * outline (unselected) and filled (selected). They are template images: one opaque color, and the
- * native tab bar tints them by state. 24×24 viewBox, stroke 1.7 with round caps, the line icons'
+ * outline (unselected) and filled (selected). 24×24 viewBox, stroke 1.7 with round caps, the line icons'
  * geometry; Drive is the line icons' folder (`drive`), solid when selected; Agentes is our agent (the engine's body
- * with the cut bottom-left corner and two pill eyes); Buscar is the line icons' magnifier, bolder when selected
- * (a filled lens reads as a dot, so it never fills, like the system's search tab). Android draws Google's symbol
- * where it has one (`TAB_MATERIAL`), iOS the system's (`TABS[].sf`); these stay for Agentes and wherever neither is.
- * Pure: `tabIcons.ts` rasterizes them with Skia.
+ * with the cut bottom-left corner and two pill eyes); Caixa is an inbox's tray, its lower half solid when selected;
+ * Buscar is the line icons' magnifier, bolder when selected (a filled lens reads as a dot, so it never fills, like the
+ * system's search tab). The bar at the foot of a phone's tabs draws them as they are (`features/tabs/BarPlaces`), on
+ * Android Google's symbol where it has one (`TAB_MATERIAL`). In the system's tab bar of a wide window they are template
+ * images, one opaque color tinted by state: Android's as here, iOS's only for Agentes, the rest being the system's
+ * (`TABS[].sf`). Pure: `tabIcons.ts` rasterizes them with Skia.
  */
 
 export const TAB_GLYPHS = ["chats", "drive", "agents", "activity", "search"] as const;
@@ -32,7 +33,7 @@ export function parseTabGlyphKey(key: string): { glyph: TabGlyph; selected: bool
 const STROKE = 1.7;
 const f = (n: number) => Number(n.toFixed(3));
 
-function pathD(name: "chat" | "bell" | "drive", index = 0): string {
+function pathD(name: "chat" | "drive", index = 0): string {
   const shape = ICONS[name][index];
   if (shape?.t !== "path") throw new Error(`icon ${name} has no path ${index}`);
   return shape.d;
@@ -92,6 +93,20 @@ function agentGlyph(selected: boolean, color: string, material: boolean): string
   return `<path d="${bodyPath(outer, outer, whole)}${agentEyes(outer, whole, eyes[1])}" fill="${color}" fill-rule="evenodd"/>`;
 }
 
+/**
+ * Caixa: a tray with its round corners, as Apple's and Google's inboxes, and the lip where what arrives lands. The line
+ * icons' own (`inbox`) is for a row's size: at a tab's its sharp corners stood out beside the others.
+ */
+const TRAY = {
+  body: "M3.5 13.5 5.9 6.6A2 2 0 0 1 7.8 5.2h8.4a2 2 0 0 1 1.9 1.4l2.4 6.9V17a2.2 2.2 0 0 1-2.2 2.2H5.7A2.2 2.2 0 0 1 3.5 17Z",
+  lip: "M3.5 13.5h4.9a3.6 3.6 0 0 0 7.2 0h4.9",
+  lower: "M3.5 13.5h4.9a3.6 3.6 0 0 0 7.2 0h4.9V17a2.2 2.2 0 0 1-2.2 2.2H5.7A2.2 2.2 0 0 1 3.5 17Z",
+} as const;
+
+function trayGlyph(selected: boolean, color: string): string {
+  return `${line(TRAY.body, color)}${selected ? solid(TRAY.lower, color) : line(TRAY.lip, color)}`;
+}
+
 /** Buscar: the magnifier of the line icons (`search`), with a heavier stroke when selected. */
 function searchGlyph(selected: boolean, color: string): string {
   const width = selected ? SEARCH_SELECTED_STROKE : STROKE;
@@ -115,7 +130,7 @@ export function tabGlyphSvg(glyph: TabGlyph, selected: boolean, color = "#000000
       body = selected ? solid(pathD("chat"), color) : line(pathD("chat"), color);
       break;
     case "activity":
-      body = `${selected ? solid(pathD("bell"), color) : line(pathD("bell"), color)}${line(pathD("bell", 1), color)}`;
+      body = trayGlyph(selected, color);
       break;
     case "drive":
       // The line icons' folder, its tab on the back: solid out to the outline's edge when selected.

@@ -23,6 +23,6 @@ function routePaths(): Map<string, string[]> {
 
 test("no address of the app has two screens, and the Drive's is its tab's", () => {
   const paths = routePaths();
-  expect(paths.get("/drive")).toEqual([join("(app)", "(main,sheet)", "(tabs)", "drive", "index.tsx")]);
+  expect(paths.get("/drive")).toEqual([join("(app)", "(main)", "(tabs)", "drive", "index.tsx")]);
   expect([...paths].filter(([, files]) => files.length > 1)).toEqual([]);
 });

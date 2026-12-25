@@ -146,26 +146,26 @@ export function Programs({ onContinue, onBack }: { onContinue: () => void; onBac
           <div className="dk-first__rows" aria-live="polite">
             {visible.map(program)}
           </div>
-          {manager && !busy && (
+          {(manager || manual) && !busy && (
             <p className="dk-first__hint">
-              {t("desktop.programs.permission", {
-                manager: manager === "apt" ? "APT" : manager === "brew" ? "Homebrew" : "WinGet",
-              })}
+              {manager &&
+                t("desktop.programs.permission", {
+                  manager: manager === "apt" ? "APT" : manager === "brew" ? "Homebrew" : "WinGet",
+                })}
+              {manager && manual && " "}
+              {manual && (
+                <button
+                  type="button"
+                  className="ac-link dk-link"
+                  onClick={() => {
+                    setStarted(null);
+                    void check();
+                  }}
+                >
+                  {t("desktop.tools.checkAgain")}
+                </button>
+              )}
             </p>
-          )}
-          {manual && !busy && (
-            <span>
-              <Button
-                size="sm"
-                icon="refresh"
-                onClick={() => {
-                  setStarted(null);
-                  void check();
-                }}
-              >
-                {t("desktop.tools.checkAgain")}
-              </Button>
-            </span>
           )}
         </>
       )}

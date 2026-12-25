@@ -52,6 +52,7 @@ import {
   CardHeader,
   ComputerIcon,
   DialogBody,
+  Disclosure,
   Field,
   Icon,
   InfoHint,
@@ -66,6 +67,7 @@ import {
 } from "@agenteschat/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ErrorState, LoadingLine } from "@/components/Loading";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { useIsThisMac } from "@/components/ThisMac";
@@ -587,7 +589,13 @@ export function AndroidFlow({
   return (
     <>
       <DialogBody className="dv-android">
-        {hosts.length === 0 && way === "cable" ? (
+        {!devices.data ? (
+          devices.isError ? (
+            <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />
+          ) : (
+            <LoadingLine width={240} />
+          )
+        ) : hosts.length === 0 && way === "cable" ? (
           <NeedsComputer text={t("devices.android.noComputer")} onConnect={onConnectComputer} />
         ) : (
           // The computer and the way span the body on every tab, so switching ways never moves them; a QR sits
@@ -1159,11 +1167,42 @@ export function IphoneFlow({
       <span>{t("devices.iphone.noMacNote")}</span>
     </span>
   );
+  const step = (s: IphoneStep) => (
+    <Step
+      key={s}
+      state={states[s]}
+      title={s === "xcode" && blocked ? t("devices.iphone.xcodeBlockedTitle") : t(`devices.iphone.steps.${s}`)}
+      text={text[s]}
+    >
+      {s === at && (more[s] || stalled || (looking && plugged)) ? (
+        <>
+          {more[s]}
+          {(stalled || (looking && plugged)) && s !== "developerMode" && (
+            <p className="dv-step__stall ac-iconline small" role="status">
+              <Icon name="info" size={14} />
+              <span>{t(`devices.iphone.stall.${s}`, { mac: macName })}</span>
+            </p>
+          )}
+        </>
+      ) : null}
+    </Step>
+  );
+  // Done in a row from the start: folded once there are two. Every step after the first one ahead keeps its place.
+  const first = IPHONE_STEPS.findIndex((s) => states[s] !== "done");
+  const until = first < 0 ? IPHONE_STEPS.length : first;
+  const done = until > 1 ? IPHONE_STEPS.slice(0, until) : [];
+  const ahead = IPHONE_STEPS.slice(done.length);
   return (
     <>
       <DialogBody>
         <p className="small muted">{t("devices.iphone.lead")}</p>
-        {macs.length === 0 ? (
+        {!devices.data ? (
+          devices.isError ? (
+            <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />
+          ) : (
+            <LoadingLine width={240} />
+          )
+        ) : macs.length === 0 ? (
           <NeedsComputer text={t("devices.iphone.noMac")} onConnect={onConnectComputer} />
         ) : (
           <>
@@ -1176,30 +1215,17 @@ export function IphoneFlow({
                 <span>{t("devices.android.hostOffline", { computer: mac.name })}</span>
               </p>
             ) : (
-              <ol className="dv-steps">
-                {IPHONE_STEPS.map((s) => (
-                  <Step
-                    key={s}
-                    state={states[s]}
-                    title={
-                      s === "xcode" && blocked ? t("devices.iphone.xcodeBlockedTitle") : t(`devices.iphone.steps.${s}`)
-                    }
-                    text={text[s]}
-                  >
-                    {s === at && (more[s] || stalled || (looking && plugged)) ? (
-                      <>
-                        {more[s]}
-                        {(stalled || (looking && plugged)) && s !== "developerMode" && (
-                          <p className="dv-step__stall ac-iconline small" role="status">
-                            <Icon name="info" size={14} />
-                            <span>{t(`devices.iphone.stall.${s}`, { mac: macName })}</span>
-                          </p>
-                        )}
-                      </>
-                    ) : null}
-                  </Step>
-                ))}
-              </ol>
+              <>
+                {/* What is done waits behind one line; the list starts at the step that is up. */}
+                {done.length > 1 && (
+                  <Disclosure summary={t("missions.sessions.done", { count: done.length })}>
+                    <ol className="dv-steps">{done.map(step)}</ol>
+                  </Disclosure>
+                )}
+                <ol className="dv-steps" style={{ counterReset: `dv-step ${done.length}` }}>
+                  {ahead.map(step)}
+                </ol>
+              </>
             )}
             {ready && phone && (
               <p className="setup-progress setup-progress--line ac-iconline" role="status">

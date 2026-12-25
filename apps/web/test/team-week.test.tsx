@@ -128,11 +128,11 @@ test("the week's card: no counts of work done, the suggestions marked under thei
   expect(group.textContent).toContain("2 sugestões");
   expect(group.textContent).toContain("Os passos #12, #13 e #14 estão parados há 4 h esperando o #11.");
   expect(group.textContent).toContain("Toda sexta às 17:00");
-  // Its week is the message's words, in a bubble in a DM, with the card under them: never a line of the card's own.
+  // The message's words lead the card: no bubble above it says them again.
   const week = screen.getAllByRole("article").find((a) => a.contains(group)) as HTMLElement;
-  expect(week.querySelector(".ac-msg__text")?.textContent).toContain("Como foi a semana do time");
-  expect(week.querySelector(".ac-msg__body > .ac-msg__text + .ac-msgcard")).toBe(group);
-  expect(group.textContent).not.toContain("Como foi a semana do time");
+  expect(week.querySelector(".ac-msg__text")).toBeNull();
+  expect(group.textContent).toContain("Como foi a semana do time");
+  expect(week.querySelector(".ac-msg__body > .ac-msgcard") === group).toBe(true);
   // Both rows are Ada's: one face over them, then a round check each, marked from the start, its title without her
   // name (the face says it).
   const ada = within(group).getByRole("group", { name: "Ada" });
@@ -143,7 +143,7 @@ test("the week's card: no counts of work done, the suggestions marked under thei
   // No row has a button of its own: the footer's one applies what is marked, as the person.
   expect(within(group).queryByRole("button", { name: "Criar rotina" })).toBeNull();
   expect(within(group).queryByRole("button", { name: "Liberar em paralelo" })).toBeNull();
-  await click(within(group).getByRole("button", { name: "Aplicar as 2" }));
+  await click(within(group).getByRole("button", { name: "Aplicar 2 sugestões" }));
   const sent = s.calls.filter((c) => c.method === "orgs.actOnTeamWeek").map((c) => c.args);
   expect(sent).toHaveLength(2);
   expect(sent[0]).toEqual([ORG_ID, "m-week", { rowId: "routine:ada" }]);
@@ -244,8 +244,8 @@ test("what still waits on the person is a row with the agent's face and a chevro
   const { router } = await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api: createFakeApi(s) });
   await settle(8);
   const group = screen.getByRole("group", { name: "Resumo do dia" });
-  expect(group.matches(".ac-msg__body > .ac-msg__text + .rq.ac-msgcard.ac-msgcard--bubble")).toBe(true);
-  expect(group.previousElementSibling?.textContent).toContain("Como foi o dia do time");
+  expect(group.matches(".ac-msg__body > .rq.ac-msgcard.ac-msgcard--bubble")).toBe(true);
+  expect(group.textContent).toContain("Como foi o dia do time");
   expect(group.textContent).not.toContain("Precisa de você");
   expect(group.textContent).not.toContain("Quando envio o relatório?");
   expect(within(group).getByRole("button", { name: "Menos disso" })).toBeTruthy();
@@ -282,7 +282,7 @@ test("approvals are a row that opens them under it, as the conversation draws th
   expect(asks.querySelector(".tw__chev")).toBeTruthy();
   expect(asks.getAttribute("aria-expanded")).toBe("false");
   // Never marked: the footer's button counts only the two suggestions.
-  expect(within(group).getByRole("button", { name: "Aplicar as 2" })).toBeTruthy();
+  expect(within(group).getByRole("button", { name: "Aplicar 2 sugestões" })).toBeTruthy();
   await click(asks);
   expect(asks.getAttribute("aria-expanded")).toBe("true");
   const opened = document.getElementById(asks.getAttribute("aria-controls") ?? "") as HTMLElement;
@@ -337,13 +337,13 @@ test("each agent's suggestions under one face, in the order it first shows; the 
   expect(order.every((el, i) => i === 0 || (order[i - 1] as HTMLElement).compareDocumentPosition(el) === 4)).toBe(true);
   // Every one comes marked.
   expect(within(group).getAllByRole("checkbox").every(checked)).toBe(true);
-  expect(within(group).getByRole("button", { name: "Aplicar as 4" })).toBeTruthy();
+  expect(within(group).getByRole("button", { name: "Aplicar 4 sugestões" })).toBeTruthy();
   expect(within(group).queryByRole("button", { name: "Dispensar" })).toBeNull();
   // Unmarked, the questions can be put away for good; a routine unmarked just waits.
   await click(questions);
   expect(checked(questions)).toBe(false);
   expect(within(group).getAllByRole("button", { name: "Dispensar" })).toHaveLength(1);
-  expect(within(group).getByRole("button", { name: "Aplicar as 3" })).toBeTruthy();
+  expect(within(group).getByRole("button", { name: "Aplicar 3 sugestões" })).toBeTruthy();
   await click(within(atlas).getByRole("checkbox", { name: /Rotina todo dia/ }));
   expect(within(group).getAllByRole("button", { name: "Dispensar" })).toHaveLength(1);
   // Only how-tos left marked: the button says what it does to them, and applies those two alone.

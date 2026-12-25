@@ -76,9 +76,57 @@ public class AppPerfModule: Module {
       AppPerfPreconnect.warm(urlString: urlString)
     }
 
+    Function("hasPixels") { (key: String) -> Bool in
+      PixelPictures.shared.picture(key) != nil
+    }
+
+    Function("keepPixels") { (key: String, columns: Int, cells: Data) -> Bool in
+      PixelPictures.shared.keep(key, columns: columns, cells: cells)
+    }
+
+    Function("ditherPixels") { (key: String, columns: Int, lines: Float32Array, tones: Data, wave: Double) -> Bool in
+      PixelPictures.shared.dither(
+        key, columns: columns, lines: (0..<lines.length).map { lines[$0] }, tones: [UInt8](tones), wave: Float(wave))
+    }
+
+    Function("blowSky") { (blowing: Bool) in
+      DispatchQueue.main.async { SkyClock.shared.blow(blowing) }
+    }
+
+    // UIKit loads its haptics at the first one asked of it, on the main thread, and what that touch moves waits.
+    Function("warmHaptics") {
+      DispatchQueue.main.async { UISelectionFeedbackGenerator().prepare() }
+    }
+
     View(StaticAvatarView.self) {
       Prop("avatarKey") { (view, key: String) in
         view.setAvatarKey(key)
+      }
+    }
+
+    View(PixelPictureView.self) {
+      Prop("picture") { (view, key: String) in
+        view.setPicture(key)
+      }
+
+      Prop("smooth") { (view, smooth: Bool) in
+        view.setSmooth(smooth)
+      }
+
+      Prop("moving") { (view, moving: Bool) in
+        view.setMoving(moving)
+      }
+
+      Prop("drift") { (view, numbers: [Double]?) in
+        view.setDrift(numbers ?? [])
+      }
+
+      Prop("rise") { (view, numbers: [Double]?) in
+        view.setRise(numbers ?? [])
+      }
+
+      Prop("open") { (view, numbers: [Double]?) in
+        view.setOpen(numbers ?? [])
       }
     }
   }

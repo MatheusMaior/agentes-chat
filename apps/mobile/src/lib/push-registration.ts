@@ -3,8 +3,8 @@ import type { DeviceRegistration } from "./push-payload";
 /**
  * When the phone's push registration goes to the servers again (ADR 0152, ADR 0178): each launch used to send it to
  * every server it is signed in to, the same body each time. It goes when something in it changed (the token, the
- * language, the app's id or Apple's environment, the servers and the accounts that share it), when asked for (the
- * person turning notifications on), and otherwise once a day, so a server that lost it gets it back.
+ * language, the app's id, version or Apple's environment, the servers and the accounts that share it), when asked for
+ * (the person turning notifications on), and otherwise once a day, so a server that lost it gets it back.
  */
 
 /** How long a registration every server took stands before it is sent again anyway. */
@@ -17,6 +17,8 @@ export const PUSH_REGISTERED = "push-registered";
 export function registrationKey(
   device: Pick<DeviceRegistration, "token" | "platform" | "locale" | "appId" | "sandbox">,
   places: readonly (readonly [place: string, sharedWith: readonly string[]])[],
+  /** The app's, said in the request's headers: the server keeps it, and sends a phone the pushes its version knows. */
+  version: string | null,
 ): string {
   const where = [...places].map(([place, shared]) => [place, [...shared].sort()] as const);
   where.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -26,6 +28,7 @@ export function registrationKey(
     device.locale,
     device.appId ?? null,
     device.sandbox ?? false,
+    version,
     where,
   ]);
 }

@@ -203,6 +203,7 @@ export function VaultNewScreen({ scope: asked }: { scope: VaultScope }) {
               value={form.secret}
               onChange={(secret) => set({ secret })}
               secureTextEntry
+              lines
               textContentType="none"
               autoComplete="off"
               autoCapitalize="none"

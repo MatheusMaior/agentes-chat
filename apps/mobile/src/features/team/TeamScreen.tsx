@@ -106,7 +106,7 @@ export function TeamScreen() {
   const noSectors = noSectorsCopy(arranges);
   const summary = [
     t("team.agents", { count: agents.length }),
-    t("team.people", { count: chart.filter((c) => c.personId).length }),
+    members.data ? t("team.people", { count: chart.filter((c) => c.personId).length }) : null,
     rooms.length > 0 ? t("filters.channels", { count: rooms.length }) : null,
   ]
     .filter(Boolean)

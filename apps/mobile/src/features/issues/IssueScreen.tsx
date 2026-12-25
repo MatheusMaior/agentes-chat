@@ -233,10 +233,15 @@ function ConversationRow({ issue, onOpen }: { issue: Issue; onOpen: () => void }
   const { t, i18n } = useTranslation();
   const c = useColors();
   const surface = useSurface();
-  // Mentions of me there not read yet: red before the chevron, as Conversa on the web.
-  const { mentions } = useTaskUnread(useOrgId(), issue.id);
+  // Mentions of me there not read yet: red before the chevron, as Conversa on the web. While something is unread the
+  // row says that instead of the total.
+  const { unread, mentions } = useTaskUnread(useOrgId(), issue.id);
   const line = conversationLine(issue);
-  const label = line ? t("issues.conversation.messages", { count: line.count }) : t("issues.conversation.start");
+  const label = !line
+    ? t("issues.conversation.start")
+    : unread > 0
+      ? t("shell.unread", { count: unread })
+      : t("issues.conversation.messages", { count: line.count });
   const state = line?.working
     ? t("threads.status.working")
     : line?.lastAt

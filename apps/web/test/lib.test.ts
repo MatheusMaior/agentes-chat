@@ -249,7 +249,8 @@ describe("grammar", () => {
     // Her page says "her" in both lines it has for her.
     expect(te("noAi.agent", ada)).toBe("Ada won't reply because she has no AI\u00a0connected.");
     expect(te("dm.emptyAgent", ada)).toBe("Ask her to remember, forget or work differently.");
-    expect(te("agentPage.work.cell.label", ada)).toBe("How she works");
+    expect(te("agent.howWorks", ada)).toBe("How Ada works");
+    expect(te("agentPage.ficha.with", ada)).toBe("Who Ada works with");
     expect(te("noAi.signedOut", ada)).toBe("Ada won't reply because her AI is signed\u00a0out.");
     // No gender in these in English: her context falls back to the one line.
     expect(te("proposals.leftOutBy", ada)).toBe("Left out by Ada");
@@ -259,12 +260,10 @@ describe("grammar", () => {
     expect(te("channelMembers.removeAgentBody", ada)).toBe(
       "She stops reading and answering in this channel. You can add her back later.",
     );
-    // Where Portuguese needs no pronoun, English has none either.
     expect(te("agent.budgetHelp", { ...ada, ownerNote: "" }).trim()).toBe(
       "At the limit, Ada stops and says so in the channel.",
     );
     expect(te("newAgent.budgetHelp", ada)).toBe("At the limit, Ada stops and says so.");
-    expect(te("look.onHead")).toBe("On the head");
     expect(te("database.agent.levelText")).toBe("Queries the tables the rules allow, read-only.");
     expect(te("agentPage.memory.counts")).toBe("What's in memory");
     // Her Access tab says what each level gives her in her own words.

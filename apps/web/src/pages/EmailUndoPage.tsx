@@ -8,7 +8,7 @@ import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { AuthShell } from "@/components/AuthLayout";
+import { AuthShell, OpenAgentesButton } from "@/components/AuthLayout";
 
 /**
  * “This wasn't me” (ADR 0088 §2, addendum 2026-11-13): where the notice to an account's old address lands, in the
@@ -66,12 +66,14 @@ export function EmailUndoPage({ token }: { token?: string }) {
           </div>
         </header>
         <div className="auth__step">
-          {ended ? (
+          {back ? (
             <Button asChild variant="primary" size="lg" block>
-              <Link to="/login" search={back ? { email: back } : {}}>
+              <Link to="/login" search={{ email: back }}>
                 {t("auth.signIn")}
               </Link>
             </Button>
+          ) : ended ? (
+            <OpenAgentesButton />
           ) : (
             <Locked when={undo.isPending}>
               {undo.isError && (
@@ -131,9 +133,7 @@ export function SurfaceUndoPage({ token }: { token?: string }) {
         </header>
         <div className="auth__step">
           {ended ? (
-            <Button asChild variant="primary" size="lg" block>
-              <Link to="/login">{t("auth.signIn")}</Link>
-            </Button>
+            <OpenAgentesButton />
           ) : (
             <Locked when={undo.isPending}>
               {undo.isError && (
@@ -154,23 +154,25 @@ export function SurfaceUndoPage({ token }: { token?: string }) {
 }
 
 /**
- * "This wasn't me" in the email that says a GitHub account was linked (ADR 0156): only its button unlinks (mail scanners
- * open every link). It works signed out, so the login comes with the answer. Every session ends, this browser's too, so
- * the way on is to sign in.
+ * "This wasn't me" in the email that says a GitHub account was linked (ADR 0156), or a Google one for meetings: only
+ * its button unlinks (mail scanners open every link). It works signed out, so the login comes with the answer. Every
+ * session ends, this browser's too, so the way on is to sign in.
  */
-export function GitHubUndoPage({ token }: { token?: string }) {
+export function LinkUndoPage({ kind, token }: { kind: "github" | "google"; token?: string }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const undo = useUndoGitHubLink();
   const done = undo.data;
   const gone = !token || errorCode(undo.error) === "github_link.undo_gone";
+  const texts = kind === "google" ? "meetingGoogle.undo" : "githubApp.undo";
+  const named = { login: done?.login, email: done?.login };
   const [title, lead]: [string, string] = done
     ? done.unlinked
-      ? [t("githubApp.undo.done", { login: done.login }), t("githubApp.undo.doneLead")]
-      : [t("githubApp.undo.ended"), t("githubApp.undo.endedLead", { login: done.login })]
+      ? [t(`${texts}.done`, named), t(`${texts}.doneLead`)]
+      : [t("githubApp.undo.ended"), t(`${texts}.endedLead`, named)]
     : gone
-      ? [t("githubApp.undo.gone"), t("githubApp.undo.goneLead")]
-      : [t("githubApp.undo.title"), t("githubApp.undo.lead")];
+      ? [t("githubApp.undo.gone"), t(`${texts}.goneLead`)]
+      : [t(`${texts}.title`), t(`${texts}.lead`)];
   const ended = Boolean(done) || gone;
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -194,10 +196,12 @@ export function GitHubUndoPage({ token }: { token?: string }) {
           </div>
         </header>
         <div className="auth__step">
-          {ended ? (
+          {done?.unlinked ? (
             <Button asChild variant="primary" size="lg" block>
               <Link to="/login">{t("auth.signIn")}</Link>
             </Button>
+          ) : ended ? (
+            <OpenAgentesButton />
           ) : (
             <Locked when={undo.isPending}>
               {undo.isError && (

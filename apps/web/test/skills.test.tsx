@@ -60,10 +60,8 @@ const shown = () =>
     (r) => r.querySelector(".sk-row__name > :first-child")?.textContent,
   );
 const row = (name: string) => within(list()).getByRole("link", { name }).closest(".sk-row") as HTMLElement;
-/** "Have a skill ready? Bring it from a GitHub link or upload a .zip", under the list. */
-const footer = (name: string) =>
-  within(skillsPage().querySelector(".sk-foot") as HTMLElement).getByRole("button", { name });
-const tabs = () => within(skillsPage()).getByRole("tablist", { name: "Filtrar skills" });
+const views = () => within(skillsPage()).getByRole("radiogroup", { name: "Filtrar skills" });
+const pickView = (name: RegExp) => click(within(views()).getByRole("radio", { name }));
 /** A skill's page. */
 const one = () => document.querySelector(".sk-one") as HTMLElement;
 const strip = () => one().querySelector(".sk-strip") as HTMLElement;
@@ -90,12 +88,12 @@ describe("Skills, a page of its own", () => {
     // Nobody knows it and nobody used it: no faces, a dash.
     expect(within(row("Relatório semanal")).queryByRole("img")).toBeNull();
     expect(row("Relatório semanal").querySelector(".sk-num")?.textContent).toBe("—");
-    // Two people in the workspace: their own skills get a tab; none learned by an agent yet, so no tab for those.
+    // Two people in the workspace: their own skills get a view; none learned by an agent yet, so none for those.
     expect(
-      within(tabs())
-        .getAllByRole("tab")
+      within(views())
+        .getAllByRole("radio")
         .map((tab) => tab.textContent),
-    ).toEqual(["Tudo 3", "Só minhas 0"]);
+    ).toEqual(["Tudo3", "Só minhas0"]);
 
     await click(within(list()).getByRole("link", { name: "Revisão de PR" }));
     await settle(6);
@@ -130,14 +128,14 @@ describe("Skills, a page of its own", () => {
       "triage",
     ]);
 
-    await pickTab(within(tabs()).getByRole("tab", { name: /^Aprendidas pelos agentes/ }));
+    await pickView(/^Aprendidas pelos agentes/);
     expect(shown()).toEqual(["Relatório semanal"]);
     expect(row("Relatório semanal").textContent).toContain("aprendida pela Ada");
-    await pickTab(within(tabs()).getByRole("tab", { name: /^Só minhas/ }));
+    await pickView(/^Só minhas/);
     expect(shown()).toEqual(["meu-tom"]);
     expect(row("meu-tom").textContent).toContain("só sua");
 
-    await pickTab(within(tabs()).getByRole("tab", { name: /^Tudo/ }));
+    await pickView(/^Tudo/);
     const search = within(skillsPage()).getByRole("searchbox", { name: "Buscar skill" });
     await type(search, "relatorio");
     expect(shown()).toEqual(["Relatório semanal"]);
@@ -167,9 +165,10 @@ describe("Skills, a page of its own", () => {
         .map((i) => i.textContent),
     ).toEqual(["Remover"]);
     await click(within(menu).getByRole("menuitem", { name: "Remover" }));
-    await click(
-      within(screen().getByRole("dialog", { name: "Remover propostas?" })).getByRole("button", { name: "Remover" }),
-    );
+    const confirm = screen().getByRole("dialog", { name: "Remover propostas?" });
+    // Only its person brings a personal skill back.
+    expect(confirm.textContent).toContain("não dá para desfazer");
+    await click(within(confirm).getByRole("button", { name: "Remover" }));
     await settle(4);
     expect(calls(state, "skills.remove")).toEqual([[theirs.id]]);
     // The row leaving is the answer: no toast repeats it.
@@ -249,7 +248,7 @@ describe("Skills, a page of its own", () => {
     expect(strip().textContent).toContain("Ada");
   });
 
-  test("Ensinar algo novo with no AI in the workspace: says so, and Conectar uma IA opens Adicionar IA", async () => {
+  test("Ensinar algo novo with no AI in the workspace: says so, and Conectar uma IA opens Conectar uma IA", async () => {
     const state = seedState();
     const api = createFakeApi(state);
     api.skills.draft = async () => {
@@ -273,7 +272,7 @@ describe("Skills, a page of its own", () => {
     );
     await click(within(dialog()).getByRole("button", { name: "Conectar uma IA" }));
     await settle(8);
-    expect(screen().getByRole("dialog", { name: "Adicionar IA" })).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: "Conectar uma IA" })).toBeTruthy();
   });
 
   test("a member: their own skills only, written for them; the team's read only", async () => {
@@ -290,7 +289,7 @@ describe("Skills, a page of its own", () => {
     await click(within(skillsPage()).getByRole("button", { name: "Ensinar algo novo" }));
     const dialog = () => screen().getByRole("dialog", { name: "Ensinar algo novo" });
     // Theirs alone: no "For whom".
-    expect(within(dialog()).queryByRole("combobox", { name: "Para quem" })).toBeNull();
+    expect(within(dialog()).queryByRole("radiogroup", { name: "Para quem" })).toBeNull();
     await type(within(dialog()).getByRole("textbox", { name: "O que seus agentes precisam saber fazer?" }), "Meu tom.");
     await click(within(dialog()).getByRole("button", { name: "Escrever a skill" }));
     await settle(6);
@@ -306,7 +305,6 @@ describe("Skills, a page of its own", () => {
     await page(`/${review?.id}`, state, api);
     expect(one().querySelector("h1")?.textContent).toBe("Revisão de PR");
     expect(within(one()).queryByRole("button", { name: "Ensinar a outro agente" })).toBeNull();
-    expect(within(strip()).queryByRole("button", { name: "Mudar" })).toBeNull();
     expect(within(one()).queryByRole("textbox", { name: "Pedir ao Lodi" })).toBeNull();
     expect(within(one()).queryByRole("radiogroup", { name: "Ler ou editar" })).toBeNull();
     const its = await openMenu(within(one()).getByRole("button", { name: "Mais ações" }));
@@ -362,12 +360,19 @@ describe("a skill's page", () => {
     await fromMenu(one(), "Remover");
     const confirm = screen().getByRole("dialog", { name: "Remover Revisão de PR?" });
     expect(confirm.textContent).toContain("Ada usa esta skill e deixa de ter acesso a ela.");
+    expect(confirm.textContent).not.toContain("desfazer");
     await click(within(confirm).getByRole("button", { name: "Remover" }));
     await settle(8);
     expect(calls(state, "skills.remove")).toEqual([[review.id]]);
     expect(screen().getByText("Revisão de PR removida.")).toBeTruthy();
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/skills`);
     expect(shown()).toEqual(["Atendimento", "Relatório semanal"]);
+
+    // Its page is gone; the notice still brings it back.
+    await click(screen().getByRole("button", { name: "Desfazer" }));
+    await settle(8);
+    expect(calls(state, "skills.restore")).toEqual([[review.id]]);
+    expect(shown()).toContain("Revisão de PR");
   });
 
   test("one that isn't there says so; one that failed to load offers Tentar de novo, which brings it", async () => {
@@ -391,10 +396,25 @@ describe("a skill's page", () => {
     expect(one().querySelector("h1")?.textContent).toBe("Revisão de PR");
   });
 
-  test("who knows it: Mudar gives it or takes it away, one call per agent changed", async () => {
+  test("a line's ⋯ teaches another agent over the list", async () => {
+    const { state, api } = await seeded();
+    const { router } = await page("", state, api);
+    const menu = await openMenu(
+      within(row("Relatório semanal")).getByRole("button", { name: "Mais ações de Relatório semanal" }),
+    );
+    await click(within(menu).getByRole("menuitem", { name: "Ensinar a outro agente" }));
+    const pick = screen().getByRole("dialog", { name: "Agentes com Relatório semanal" });
+    await click(within(pick).getByRole("switch", { name: "Ada" }));
+    await click(within(pick).getByRole("button", { name: "Salvar" }));
+    await settle(8);
+    expect(calls(state, "skills.setForAgent").at(-1)?.[0]).toBe(ADA_ID);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/skills`);
+  });
+
+  test("who knows it: Ensinar a outro agente gives it or takes it away, one call per agent changed", async () => {
     const { state, api, review } = await seeded();
     await page(`/${review.id}`, state, api);
-    await click(within(strip()).getByRole("button", { name: "Mudar" }));
+    await click(within(one()).getByRole("button", { name: "Ensinar a outro agente" }));
     const pick = screen().getByRole("dialog", { name: "Agentes com Revisão de PR" });
     await click(within(pick).getByRole("switch", { name: "Ada" }));
     await click(within(pick).getByRole("switch", { name: "Atlas" }));
@@ -657,7 +677,7 @@ describe("installing a skill from a link or a .zip", () => {
         fireEvent.change(input, { target: { files: [file] } });
       });
     };
-    await click(footer("enviar um .zip"));
+    await fromMenu(skillsPage(), "Enviar um .zip");
     let dialog = screen().getByRole("dialog", { name: "Enviar um .zip" });
     await pick(dialog, "repositorio-inteiro.zip", 150 * 1024 * 1024);
     expect(within(dialog).getByRole("alert").textContent).toBe(
@@ -670,7 +690,7 @@ describe("installing a skill from a link or a .zip", () => {
     await click(within(dialog).getByRole("button", { name: "Cancelar" }));
     await settle(2);
 
-    await click(footer("enviar um .zip"));
+    await fromMenu(skillsPage(), "Enviar um .zip");
     dialog = screen().getByRole("dialog", { name: "Enviar um .zip" });
     await pick(dialog, "skill.zip", 4);
     expect(within(dialog).queryByRole("alert")).toBeNull();
@@ -689,7 +709,7 @@ describe("installing a skill from a link or a .zip", () => {
 
   test("Trazer de um link do GitHub and Enviar um .zip: each installs and opens the new skill's page", async () => {
     const { state } = await page();
-    await click(footer("Trazer de um link do GitHub"));
+    await fromMenu(skillsPage(), "Trazer de um link do GitHub");
     let dialog = screen().getByRole("dialog", { name: "Trazer de um link do GitHub" });
     await type(within(dialog).getByRole("textbox", { name: "Link do GitHub" }), "nao-e-link");
     await click(within(dialog).getByRole("button", { name: "Instalar" }));
@@ -705,7 +725,7 @@ describe("installing a skill from a link or a .zip", () => {
     await click(one().querySelector(".ac-back") as HTMLElement);
     await settle(6);
 
-    await click(footer("enviar um .zip"));
+    await fromMenu(skillsPage(), "Enviar um .zip");
     dialog = screen().getByRole("dialog", { name: "Enviar um .zip" });
     // What the .zip holds, nothing about its scripts: they can run on the agent's computer, as its page says.
     expect(within(dialog).getByText(/^Um \.zip/).textContent).toStartWith(
@@ -727,7 +747,7 @@ describe("installing a skill from a link or a .zip", () => {
 
   test("Enviar um .zip of several skills lists them to pick; the ones picked install, the .zip sent again with them", async () => {
     const { state } = await page();
-    await click(footer("enviar um .zip"));
+    await fromMenu(skillsPage(), "Enviar um .zip");
     const dialog = screen().getByRole("dialog", { name: "Enviar um .zip" });
     const file = new File([SEVERAL_SKILLS], "kit.zip", { type: "application/zip" });
     await act(async () => {
@@ -750,7 +770,7 @@ describe("installing a skill from a link or a .zip", () => {
 
   test("a repository holding several skills lists them to pick; GitHub's refusals in words; they join its line", async () => {
     const { state } = await page();
-    await click(footer("Trazer de um link do GitHub"));
+    await fromMenu(skillsPage(), "Trazer de um link do GitHub");
     const dialog = screen().getByRole("dialog", { name: "Trazer de um link do GitHub" });
     const link = within(dialog).getByRole("textbox", { name: "Link do GitHub" });
     await type(link, "https://github.com/acme/secret");
@@ -802,10 +822,10 @@ describe("installing from GitHub: private repositories", () => {
     truncated: false,
   };
   const openInstall = async (state = seedState()) => {
-    await page("", state);
-    await click(footer("Trazer de um link do GitHub"));
+    const { router } = await page("", state);
+    await fromMenu(skillsPage(), "Trazer de um link do GitHub");
     await settle(4);
-    return { state, dialog: () => screen().getByRole("dialog", { name: "Trazer de um link do GitHub" }) };
+    return { state, router, dialog: () => screen().getByRole("dialog", { name: "Trazer de um link do GitHub" }) };
   };
   const install = async (dialog: HTMLElement, url: string) => {
     await type(within(dialog).getByRole("textbox", { name: "Link do GitHub" }), url);
@@ -904,7 +924,7 @@ describe("installing from GitHub: private repositories", () => {
   test("Escolher do GitHub conectado: a search over its repositories, the skills of the one picked, then Install", async () => {
     const state = seedState();
     state.githubRepos = repos;
-    const { dialog } = await openInstall(state);
+    const { dialog, router } = await openInstall(state);
     await click(within(dialog()).getByRole("button", { name: "Escolher do GitHub conectado" }));
     await settle(4);
     await type(within(dialog()).getByRole("searchbox", { name: "Buscar repositório" }), "sk");
@@ -921,8 +941,12 @@ describe("installing from GitHub: private repositories", () => {
     await click(within(dialog()).getByRole("button", { name: "Instalar" }));
     await settle(8);
     expect(calls(state, "skills.importPicked")).toEqual([[CONTOSO, ["skills/deploy"]]]);
-    // Its page opens.
+    // Its page opens, asking which agents know it: no agent has it yet. Once, not again on a reload.
     expect(one().querySelector("h1")?.textContent).toBe("deploy");
+    expect(router.state.location.search).toEqual({});
+    await click(
+      within(screen().getByRole("dialog", { name: "Agentes com deploy" })).getByRole("button", { name: "Cancelar" }),
+    );
 
     // A token GitHub no longer takes: updating says it as installing does, once.
     state.refusedGithub = "conn-gh";

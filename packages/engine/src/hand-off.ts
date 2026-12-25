@@ -176,6 +176,7 @@ export async function deliverRoutineReport(
         ? null
         : await postOfToday(tx, { orgId: run.orgId, agentId: run.agentId, brief, adding: text.length });
     if (today) {
+      const now = new Date();
       const before = Array.isArray(today.meta.artifacts)
         ? (today.meta.artifacts as { id: string; version: number }[])
         : [];
@@ -191,8 +192,13 @@ export async function deliverRoutineReport(
             ...today.meta,
             ...(artifacts.length > 0 ? { artifacts } : {}),
             ...(relays ? { readOutside: true } : {}),
+            // When it was said and where it starts, so an app can show each report apart (`routineAddsOf`).
+            routineAdds: [
+              ...(Array.isArray(today.meta.routineAdds) ? (today.meta.routineAdds as unknown[]) : []),
+              { at: now.toISOString(), from: today.body.length + 2 },
+            ],
           },
-          editedAt: new Date(),
+          editedAt: now,
         })
         .where(and(eq(messages.orgId, run.orgId), eq(messages.id, today.id), eq(messages.createdAt, today.createdAt)))
         .returning();

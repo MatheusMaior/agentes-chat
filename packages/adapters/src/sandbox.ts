@@ -23,6 +23,24 @@ export interface ExecRequest {
   label?: string;
   /** Bytes the computer keeps per stream (head and tail), when the caller reads less than its default. */
   maxOutputBytes?: number;
+  /** The bridge call this command is the whole answer of (`ExecAnswers`); never sent to the computer. */
+  answers?: ExecAnswers;
+}
+
+/**
+ * What the call a command answers needs besides its result, kept with the request: when the process that asked is gone
+ * by the time the command ends, another gives the answer in its place, without running it again.
+ */
+export interface ExecAnswers {
+  /** The bridge's id of the call. */
+  callId: string;
+  /** How the answer names the command (`run_code bash`), and what follows its output. */
+  label: string;
+  note?: string;
+  /** What the audit log says ran, masked. */
+  command: string;
+  /** The Vault keys it was given, by name and item, never a value. */
+  keys?: { names: string[]; uses: { itemId: string; approvedBy?: string }[] };
 }
 
 export interface ExecResult {

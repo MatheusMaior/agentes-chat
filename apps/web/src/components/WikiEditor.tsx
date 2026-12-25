@@ -1,6 +1,6 @@
 import type { WikiPageSummary } from "@agenteschat/client";
 import { prefixLines, wikiQuery, wrapSelection } from "@agenteschat/client/lib/wiki";
-import { Button, Kbd, modKey, Segmented } from "@agenteschat/ui";
+import { Button, InfoHint, Kbd, modKey, Segmented } from "@agenteschat/ui";
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Markdown } from "@/lib/markdown";
@@ -177,6 +177,9 @@ export function WikiEditor({
               {b.label}
             </Button>
           ))}
+          <InfoHint name={t("common.about", { label: t("wiki.editor.toolbar") })} centred>
+            {t("wiki.editor.hint", { key: modKey() })}
+          </InfoHint>
         </div>
         <Segmented
           size="sm"
@@ -245,7 +248,6 @@ export function WikiEditor({
           </section>
         )}
       </div>
-      <p className="small muted wiki-editor__hint">{t("wiki.editor.hint", { key: modKey() })}</p>
     </div>
   );
 }

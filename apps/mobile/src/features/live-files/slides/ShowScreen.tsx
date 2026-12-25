@@ -188,7 +188,7 @@ function Show({
         <Text variant="body" style={{ color: DIM }}>
           {t("mobile.live.show.nothing")}
         </Text>
-        <Button variant="secondary" size="sm" label={t("live.slides.present.exit")} onPress={() => goBack()} />
+        <Button variant="secondary" size="sm" centered label={t("live.slides.present.exit")} onPress={() => goBack()} />
       </View>
     );
 

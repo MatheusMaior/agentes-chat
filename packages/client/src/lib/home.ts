@@ -47,10 +47,6 @@ export const homeWidgetFailures = (items: AppNotification[], now = Date.now()) =
     .filter((n) => n.kind === "widget_failed" && isVisible(n, now))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
-/** Mentions of me not read yet. */
-export const homeMentions = (items: AppNotification[], now = Date.now()) =>
-  items.filter((n) => n.kind === "mention" && n.readAt === null && isVisible(n, now));
-
 /**
  * "Desde a sua última visita": what an agent finished that I haven't seen, newest first. Unread is the inbox's own
  * "not seen yet", on any device, so no visit time is kept.

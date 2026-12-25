@@ -102,8 +102,11 @@ export const SettingUp: StoryObj = first("setup", "&hold=start", { ...stepped, c
 export const SetupFailed: StoryObj = first("setup", "&fail=database", stepped);
 export const ComputerFailed: StoryObj = first("setup", "&fail=computer", { play: () => quiet(5000) });
 
-/** Another app's database in the data folder: Quit, or a new database in the app's own folder. */
+/** A database another build migrated in the data folder: Quit, or a new database in the app's own folder. */
 export const SetupForeign: StoryObj = first("setup", "&fail=foreign", stepped);
+
+/** Another app's data in the data folder: used here, or a new database in the app's own folder. */
+export const SetupOtherApp: StoryObj = first("setup", "&fail=otherApp", stepped);
 
 /** The phone's code, once the server here is reached. */
 export const Done: StoryObj = desktopWindow(

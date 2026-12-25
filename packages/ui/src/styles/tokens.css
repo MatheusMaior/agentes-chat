@@ -172,15 +172,10 @@
   --dialog-md: 600px;
   --dialog-lg: 960px;
   --dialog-xl: 1200px;
-  /* Every card under a message (a receipt, the tools, an approval, a file, a voice message): one width. */
+  /* What a message holds that is content, not a card: its widest bubble, a chart, pictures, a live screen. */
   --msg-card-w: 640px;
-  /*
-   * A request's width, narrower than a card of content since it holds a decision (ADR 0273, addendum of 2026-12-14,
-   * second round): a white card's in the looks without bubbles, its buttons at their words' width; the agent's bubble's
-   * in Bolhas, its buttons halves of it.
-   */
-  --msg-ask-w: 440px;
-  --msg-ask-bubble-w: 340px;
+  /* A card in a message (`.ac-msgcard`: a request, an offer, a receipt, a poll): one width in every look. */
+  --msgcard-w: 440px;
   /* A message's bubble: its corners, and the corner a run's rows share (squared off toward the next row). */
   --bubble-r: var(--radius-xl);
   --bubble-r-joined: var(--radius-sm);

@@ -24,8 +24,8 @@ export const APPS_POLL_MS = 5000;
 /** After this long with nothing, what to check. */
 export const STUCK_MS = 2 * 60_000;
 
-/** The assistants first in the row, the most used first; every other app of the list after them, in its order. */
-const FIRST = ["chatgpt", "gemini", "claude", "grok", "perplexity", "copilot_ides", "cursor", "le_chat", "vscode"];
+/** The assistants first in the row, in the order of the plans to connect (`PLAN_CHOICES`); every other app after them, in its order. */
+const FIRST = ["claude", "chatgpt", "gemini", "grok", "perplexity", "copilot_ides", "cursor", "le_chat", "vscode"];
 const rank = (id: string) => {
   const i = FIRST.indexOf(id);
   return i < 0 ? FIRST.length : i;
@@ -38,7 +38,7 @@ export const makerOf = (mark: string | null) => (mark ? (MAKER[mark] ?? mark) : 
 /**
  * The row of assistants: "Other app" asks for a token, which the onboarding has no place for (other agent apps go
  * through the import); one assistant per maker, its chat app before its coding tools (a maker's second one asks the
- * same AI), the most used first.
+ * same AI), in `FIRST`'s order.
  */
 export const ASK_CLIENTS: readonly AppClient[] = APP_CLIENTS.filter((c) => c.id !== "other")
   .sort((a, b) => rank(a.id) - rank(b.id) || Number(a.group !== "chat") - Number(b.group !== "chat"))

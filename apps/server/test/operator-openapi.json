@@ -536,6 +536,88 @@
             },
             "required": ["heldAt", "reason"],
             "description": "The operator's deletion hold (`PUT /orgs/{orgId}/deletion-hold`); null when none."
+          },
+          "agentMail": {
+            "type": ["object", "null"],
+            "properties": {
+              "addresses": {
+                "type": "object",
+                "properties": {
+                  "on": {
+                    "type": "integer"
+                  },
+                  "off": {
+                    "type": "integer"
+                  },
+                  "creating": {
+                    "type": "integer"
+                  },
+                  "failed": {
+                    "type": "integer"
+                  }
+                },
+                "required": ["on", "off", "creating", "failed"],
+                "description": "Its agents' own addresses, by state."
+              },
+              "emails": {
+                "type": "object",
+                "properties": {
+                  "received": {
+                    "type": "integer"
+                  },
+                  "held": {
+                    "type": "integer",
+                    "description": "Of `received`: set aside unread, as spam or unsafe."
+                  },
+                  "sent": {
+                    "type": "integer"
+                  },
+                  "sent2Days": {
+                    "type": "integer",
+                    "description": "Of `sent`: in the last 2 days."
+                  },
+                  "bounced": {
+                    "type": "integer",
+                    "description": "Of `sent`."
+                  },
+                  "complained": {
+                    "type": "integer",
+                    "description": "Of `sent`: reported as spam."
+                  }
+                },
+                "required": ["received", "held", "sent", "sent2Days", "bounced", "complained"],
+                "description": "In the last 7 days."
+              },
+              "health": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": ["ok", "warning", "paused"]
+                  },
+                  "metric": {
+                    "type": ["string", "null"],
+                    "enum": ["bounce", "complaint", null]
+                  },
+                  "rate": {
+                    "type": "number"
+                  },
+                  "limit": {
+                    "type": "number"
+                  },
+                  "sent": {
+                    "type": "integer"
+                  },
+                  "resumesAt": {
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["status", "metric", "rate", "limit", "sent", "resumesAt"],
+                "description": "By its bounces and spam reports, as shares (0.05 is 5%) of the `sent` emails they are counted over. `paused`: its agents send nothing until `resumesAt`. `metric` null while `ok`."
+              }
+            },
+            "required": ["addresses", "emails", "health"],
+            "description": "Its agents' own email (ADR 0333), in counts: no address. Null where agents have none."
           }
         },
         "required": [
@@ -548,7 +630,8 @@
           "limits",
           "meters",
           "deletion",
-          "deletionHold"
+          "deletionHold",
+          "agentMail"
         ]
       },
       "OperatorStanding": {
@@ -1000,7 +1083,7 @@
           },
           "type": {
             "type": "string",
-            "description": "`user.signed_up`, `session.created`, `user.deletion_requested`, `user.deletion_canceled`, `user.deleted`, `organization.created`, `organization.deletion_requested`, `organization.deletion_canceled`, `organization.plan_move_requested`, `organization.deleted`, `invitation.created`, `agent.created`, `agent.deleted`, `mail.sent`, `run.finished`, `run.hop_limit`, `task.finished`, `desktop_control.ended`, `content.viewed`, `support.requested`, `support.replied`, `platform_ai.threshold`, `account.failure`, `desktop.started`, `surface.cap_reached`, `outside_access.granted`, `outside_access.denied` or `outside_access.ended` (ADR 0056 §5 lists each one's `data`; ADR 0191 the last three's). Ignore types you don't know: new ones keep v1."
+            "description": "`user.signed_up`, `session.created`, `user.deletion_requested`, `user.deletion_canceled`, `user.deleted`, `organization.created`, `organization.deletion_requested`, `organization.deletion_canceled`, `organization.plan_move_requested`, `organization.deleted`, `invitation.created`, `agent.created`, `agent.deleted`, `mail.sent`, `mail.bounced`, `mail.complained`, `run.finished`, `run.hop_limit`, `task.finished`, `desktop_control.ended`, `content.viewed`, `support.requested`, `support.replied`, `platform_ai.threshold`, `account.failure`, `desktop.started`, `surface.cap_reached`, `outside_access.granted`, `outside_access.denied` or `outside_access.ended` (ADR 0056 §5 lists each one's `data`; ADR 0191 the last three's). Ignore types you don't know: new ones keep v1."
           },
           "orgId": {
             "type": ["string", "null"],
@@ -5965,6 +6048,7 @@
                   "routine_waiting_plan",
                   "routine_waiting_budget",
                   "routine_waiting_computer",
+                  "routine_waiting_ai",
                   "routine_stalled",
                   "routine_stale",
                   "routine_waiting_plan_late",
@@ -7520,6 +7604,7 @@
                             "routine_waiting_plan",
                             "routine_waiting_budget",
                             "routine_waiting_computer",
+                            "routine_waiting_ai",
                             "routine_stalled",
                             "routine_stale",
                             "routine_waiting_plan_late",
@@ -8619,6 +8704,7 @@
                         "routine_waiting_plan",
                         "routine_waiting_budget",
                         "routine_waiting_computer",
+                        "routine_waiting_ai",
                         "routine_stalled",
                         "routine_stale",
                         "routine_waiting_plan_late",

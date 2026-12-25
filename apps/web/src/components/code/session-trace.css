@@ -1,0 +1,109 @@
+/* A coding session's work, column by column (SessionTrace.tsx reads the same 7px step to find the one pressed). */
+.session-trace {
+  --trace-step: 7px;
+  --trace-square: 5px;
+  display: block;
+  width: 100%;
+  margin-block: var(--space-3);
+  cursor: pointer;
+  border-radius: var(--radius-item);
+}
+.session-trace__columns {
+  display: flex;
+  align-items: flex-end;
+  height: calc(5 * var(--trace-step) - var(--trace-step) + var(--trace-square));
+  overflow: hidden;
+}
+.session-trace__columns > i {
+  flex: none;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: calc(var(--trace-step) - var(--trace-square));
+  width: var(--trace-step);
+  height: 100%;
+  transition: opacity var(--dur-fast);
+}
+.session-trace b {
+  width: var(--trace-square);
+  height: var(--trace-square);
+  background: currentColor;
+}
+.session-trace b[data-cell="read"] {
+  color: color-mix(in srgb, var(--ink) 26%, transparent);
+}
+.session-trace b[data-cell="run"] {
+  color: color-mix(in srgb, var(--ink) 52%, transparent);
+}
+.session-trace b[data-cell="edit"] {
+  color: var(--ok);
+}
+.session-trace b[data-cell="fail"] {
+  color: var(--danger);
+}
+.session-trace b[data-cell="ask"] {
+  color: var(--attention);
+}
+.session-trace b[data-cell="ship"] {
+  color: var(--ink);
+}
+.session-trace__columns[data-over] > i:not([data-on]) {
+  opacity: 0.4;
+}
+/* The room left ahead, while there is more to come. */
+.session-trace__road {
+  flex: none;
+  width: calc(var(--trace-road) * var(--trace-step));
+  height: var(--trace-square);
+  background: repeating-linear-gradient(
+    to right,
+    color-mix(in srgb, var(--ink) 9%, transparent) 0 var(--trace-square),
+    transparent var(--trace-square) var(--trace-step)
+  );
+}
+.session-trace__days {
+  position: relative;
+  display: block;
+  height: 18px;
+  margin-top: calc(var(--space-1) / 2);
+  font-size: var(--text-xs);
+  line-height: 18px;
+  color: var(--muted);
+}
+.session-trace__days > span {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .session-trace b {
+    animation: session-square 260ms var(--spring) both;
+  }
+  .session-trace b:nth-child(2) {
+    animation-delay: 45ms;
+  }
+  .session-trace b:nth-child(3) {
+    animation-delay: 90ms;
+  }
+  .session-trace b:nth-child(4) {
+    animation-delay: 135ms;
+  }
+  .session-trace b:nth-child(5) {
+    animation-delay: 180ms;
+  }
+  .session-trace i[data-now] b {
+    animation:
+      session-square 260ms var(--spring) both,
+      session-breathe 1.4s 300ms ease-in-out infinite;
+  }
+}
+@keyframes session-square {
+  from {
+    opacity: 0;
+    transform: translateY(-9px);
+  }
+}
+@keyframes session-breathe {
+  50% {
+    opacity: 0.5;
+  }
+}

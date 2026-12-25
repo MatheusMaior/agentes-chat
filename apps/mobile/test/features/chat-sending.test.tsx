@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ApiError } from "@agenteschat/client";
-import { seedDm } from "../../../web/test/fake-api";
+import { GENERAL_ID, seedDm } from "../../../web/test/fake-api";
 import {
   attach,
   draft,
@@ -101,6 +101,22 @@ describe("a key in the words asks first, whatever they leave with", () => {
     await flickDown();
     expect(draft()).toBe(`hear this ${KEY}`);
   });
+});
+
+test("files not sent yet wait in their conversation while another is open", async () => {
+  const { state } = await openChat();
+  await attach("notes.txt");
+  await openChat({ state, channelId: GENERAL_ID });
+  expect(pressable("Remove notes.txt")).toBeNull();
+  let uploads: ReturnType<typeof holdUploads> = [];
+  await openChat({ state, keepFiles: true, server: (api) => (uploads = holdUploads(api)) });
+  await press("Send");
+  await pass();
+  await uploads[0]?.up();
+  await pass();
+  expect(post(state)).toMatchObject({ attachments: [expect.any(String)] });
+  expect(asked(state, "chat.post").at(-1)?.[1]).toBe(ENG_ID);
+  expect(pressable("Remove notes.txt")).toBeNull();
 });
 
 describe("what I send while my files go up", () => {

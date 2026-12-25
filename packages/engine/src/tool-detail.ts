@@ -16,7 +16,7 @@ import { clipText } from "@agenteschat/ui/widgets/spec";
 
 const MAX = 80;
 
-function short(v: unknown): string | undefined {
+export function short(v: unknown): string | undefined {
   if (typeof v !== "string") return undefined;
   const t = v.replace(/\s+/g, " ").trim();
   if (!t) return undefined;
@@ -24,7 +24,7 @@ function short(v: unknown): string | undefined {
 }
 
 /** "https://shop.example/checkout?token=…" → "shop.example/checkout". */
-function siteOf(v: unknown): string | undefined {
+export function siteOf(v: unknown): string | undefined {
   if (typeof v !== "string") return undefined;
   const m = /^https?:\/\/([^/?#\s]+)([^?#\s]*)/i.exec(v.trim());
   if (!m) return undefined;
@@ -251,6 +251,16 @@ export function toolDetail(name: string, input: Record<string, unknown> | undefi
     case "browser_open":
     case "browser_tabs":
       return siteOf(i.url);
+    // The public web: what it searches for, and the pages it opens as the browser's are said.
+    case "web_search":
+    case "image_search":
+      return typeof i.query === "string" ? short(redactCredentials(i.query)) : undefined;
+    case "web_fetch": {
+      const sites = [i.url, ...(Array.isArray(i.urls) ? i.urls : [])].flatMap((u) => siteOf(u) ?? []);
+      // Several pages: their first site and how many more, "lonelyplanet.com +4", in any language.
+      const hosts = [...new Set(sites.map((s) => (s.split("/")[0] ?? s).replace(/^www\./, "")))];
+      return hosts.length > 1 ? `${short(hosts[0])} +${hosts.length - 1}` : sites[0];
+    }
     // Where a file went: the host alone, since an upload address carries its signature.
     case "send_file_to_url":
       return siteOf(i.url)?.split("/")[0];

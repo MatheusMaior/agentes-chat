@@ -236,10 +236,10 @@ test.skipIf(!posix)(
     expect(order.indexOf("tool_output")).toBeLessThan(order.indexOf("call:c-1"));
     // Live text: the message that came whole, then the streamed one.
     expect(deltas(second.events)).toBe("I’ll check the folder now.\n\nDone: tests pass.");
-    // One process, one thread; model and effort per turn (xhigh and max are high).
+    // One process, one thread; model and effort per turn, as sent.
     expect(t.starts()).toHaveLength(1);
     expect(t.rpcs("thread/start")).toHaveLength(1);
-    expect(t.rpcs("turn/start")[1]).toMatchObject({ model: "gpt-5.5", effort: "high" });
+    expect(t.rpcs("turn/start")[1]).toMatchObject({ model: "gpt-5.5", effort: "max" });
     expect(t.app.size).toBe(1);
     // The computer's own sign-in has a process open: a plan's route there waits (`brain-route.ts`).
     expect(t.app.holds(null)).toBe(true);
@@ -1065,6 +1065,23 @@ test("the app-server searches the web live, and each search is a WebSearch call 
   const args = codexAppServerArgs({ processId: "proc-0001" });
   expect(args[args.indexOf(CODEX_LIVE_SEARCH) - 1]).toBe("-c");
   const m = new CodexAppMapper({ cwd: "" });
+  // The same item for a page it opened: people see which site, and the run counts it as read from outside.
+  expect(
+    m.completed({
+      id: "w2",
+      type: "webSearch",
+      query: "",
+      action: { type: "openPage", url: "https://voos.example.com/lis" },
+    }).events,
+  ).toEqual([
+    {
+      type: "tool_call",
+      id: "w2",
+      name: "WebFetch",
+      input: { url: "https://voos.example.com/lis" },
+      executed: { content: "" },
+    },
+  ]);
   expect(m.completed({ id: "w1", type: "webSearch", query: "preço do voo" }).events).toEqual([
     { type: "tool_call", id: "w1", name: "WebSearch", input: { query: "preço do voo" }, executed: { content: "" } },
   ]);

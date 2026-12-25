@@ -51,7 +51,8 @@ function seenOf(callId: string): Seen {
 /** Forgets what this device saw of its calls (tests, whose calls share ids). */
 export const forgetCallSeats = () => calls.clear();
 
-const GONE = new Set<string>(["left", "declined", "missed"]);
+/** Seats of who isn't in the call and isn't on their way to it. */
+export const GONE = new Set<string>(["left", "declined", "missed"]);
 
 function seatOf(
   p: Seat,

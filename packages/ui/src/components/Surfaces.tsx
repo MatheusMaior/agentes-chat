@@ -139,6 +139,10 @@ export interface MediaRowButtonProps extends Omit<ButtonHTMLAttributes<HTMLButto
   name: ReactNode;
   /** Quiet words on the name's line (a role). */
   meta?: ReactNode;
+  /** What ends the name's line (a time). */
+  end?: ReactNode;
+  /** What the row says under the name's line, at its full width. */
+  children?: ReactNode;
   /** Its action runs: off, with the kit's loader at the end of the name's line. */
   busy?: boolean;
 }
@@ -154,10 +158,12 @@ export function MediaRowButton({
   face,
   name,
   meta,
+  end,
   busy = false,
   className,
   disabled,
   type = "button",
+  children,
   ...rest
 }: MediaRowButtonProps) {
   return (
@@ -176,7 +182,8 @@ export function MediaRowButton({
           {busy && <Spinner size={14} />}
         </span>
       </span>
-      <span className="ac-mediarow__end" aria-hidden="true" />
+      {end ? <span className="ac-mediarow__end">{end}</span> : <span className="ac-mediarow__end" aria-hidden="true" />}
+      {children && <span className="ac-mediarow__body">{children}</span>}
     </button>
   );
 }
@@ -297,6 +304,7 @@ export function Notice({
   iconTone,
   title,
   action,
+  close,
   children,
   className,
 }: {
@@ -308,6 +316,8 @@ export function Notice({
   title?: ReactNode;
   /** One button, or a group of them in an `.ac-acts`. */
   action?: ReactNode;
+  /** A `CloseButton`, for one the person may put away: at the end of the words' first line. */
+  close?: ReactNode;
   children?: ReactNode;
   className?: string;
 }) {
@@ -325,6 +335,7 @@ export function Notice({
         </span>
       </p>
       {action}
+      {close && <span className="ac-notice__close">{close}</span>}
     </div>
   );
 }

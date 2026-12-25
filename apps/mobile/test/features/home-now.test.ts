@@ -3,9 +3,10 @@ import { light as lightTokens } from "@agenteschat/tokens";
 import { contrastRatio } from "@agenteschat/tokens/accent";
 import { nextRoutine, sortWaiting, upcomingDay, waitingCardOf } from "../../src/features/activity/logic";
 import type { WorkItem } from "../../src/features/agents/logic";
-import { indexAgentRows } from "../../src/features/chats/now";
+import { indexRowStates } from "../../src/features/chats/now";
+import type { WaitingKind } from "../../src/features/chats/waiting";
 import { chatHref, notificationHref } from "../../src/features/links/logic";
-import { appColors, appShadows } from "../../src/ui/palette";
+import { appColors, appShadows, sheetColors, withAccent } from "../../src/ui/palette";
 import { countStyle, weights } from "../../src/ui/type-scale";
 import { at, notification } from "./fixtures";
 
@@ -28,47 +29,74 @@ const work = (key: string, agentId: string, over: Partial<WorkItem> = {}): WorkI
   ...over,
 });
 
-describe("an agent's row says what matters", () => {
-  test("waiting on you wins over working; it carries the exact request", () => {
-    const state = indexAgentRows(
-      [work("r:1", "theo")],
-      [{ agentId: "theo", kind: "approval", title: "Fazer merge do PR #128 em main" }],
-    )("theo", "d1");
-    expect(state).toEqual({ kind: "waiting", wait: "approval", title: "Fazer merge do PR #128 em main" });
+/** An agent's DM, a channel and a thread, as the rows name them. */
+const dm = (id: string, channelId: string) => ({
+  kind: "dm" as const,
+  channelId,
+  with: { type: "agent" as const, id },
+});
+const room = (channelId: string) => ({ kind: "channel" as const, channelId });
+const thread = (threadId: string) => ({ kind: "thread" as const, threadId });
+/** Something that waits on me: who asks, where. */
+const ask = (
+  agentId: string | null,
+  title: string,
+  over: { kind?: WaitingKind; channelId?: string | null; threadId?: string | null } = {},
+) => ({ agentId, title, kind: "approval" as WaitingKind, channelId: null, threadId: null, ...over });
+const states = (waiting: ReturnType<typeof ask>[], items: WorkItem[] = [], listed: string[] = ["d1", "c1"]) =>
+  indexRowStates({ work: items, waiting, listed: new Set(listed) });
+
+describe("a conversation's row says what matters", () => {
+  test("waiting on you wins over working; it carries the exact request and who asks", () => {
+    const title = "Fazer merge do PR #128 em main";
+    const state = states([ask("theo", title, { channelId: "d1" })], [work("r:1", "theo")]);
+    expect(state(dm("theo", "d1"))).toEqual({ kind: "waiting", wait: "approval", title, agentId: "theo" });
+  });
+
+  test("a request made in a channel is on the channel's row, and on no other", () => {
+    const state = states([ask("theo", "Publicar", { channelId: "c1" })]);
+    expect(state(room("c1"))).toMatchObject({ kind: "waiting", title: "Publicar", agentId: "theo" });
+    expect(state(dm("theo", "d1"))).toBeNull();
+    expect(state(room("c2"))).toBeUndefined();
+  });
+
+  test("a request with no row of its own (a task's, a file's, a channel I left) stays on its agent's DM", () => {
+    expect(states([ask("theo", "Pagar")])(dm("theo", "d1"))).toMatchObject({ title: "Pagar" });
+    expect(states([ask("theo", "Pagar", { channelId: "c-left" })])(dm("theo", "d1"))).toMatchObject({ title: "Pagar" });
+  });
+
+  test("a request of a thread is on the thread's row too; a mission's thread says how far the mission is instead", () => {
+    const state = states([
+      ask("theo", "Trocar o preço", { channelId: "c1", threadId: "t1" }),
+      ask("theo", "Lançamento", { kind: "mission", channelId: "c1", threadId: "t2" }),
+    ]);
+    expect(state(thread("t1"))).toMatchObject({ title: "Trocar o preço" });
+    expect(state(thread("t2"))).toBeUndefined();
   });
 
   test("working: the item in this conversation first, else the agent's first", () => {
     const here = work("r:2", "nina", { channelId: "d2" });
     const elsewhere = work("r:3", "nina", { channelId: "c9" });
-    const state = indexAgentRows(
-      [elsewhere, here, work("r:4", "nina", { channelId: "d2" }), work("r:5", "nina", { channelId: "c9" })],
-      [],
-    );
-    expect(state("nina", "d2")).toEqual({ kind: "working", work: here });
-    expect(state("nina", "d7")).toEqual({ kind: "working", work: elsewhere });
-    expect(state("nina", "c9")).toBe(state("nina", "d7"));
-    expect(state("nina", "d2")).toBe(state("nina", "d2"));
+    const items = [elsewhere, here, work("r:4", "nina", { channelId: "d2" }), work("r:5", "nina", { channelId: "c9" })];
+    const state = states([], items);
+    expect(state(dm("nina", "d2"))).toEqual({ kind: "working", work: here });
+    expect(state(dm("nina", "d7"))).toEqual({ kind: "working", work: elsewhere });
+    expect(state(dm("nina", "c9"))).toBe(state(dm("nina", "d7")));
+    expect(state(dm("nina", "d2"))).toBe(state(dm("nina", "d2")));
   });
 
-  test("agents sharing a channel keep their own priority and the first request wins", () => {
-    const active = work("r:2", "nina", { channelId: "c1" });
-    const state = indexAgentRows(
-      [work("r:1", "theo", { channelId: "c1" }), active],
+  test("of several requests the first wins, on each row that says one", () => {
+    const state = states(
       [
-        { agentId: null, kind: "question", title: "Unassigned" },
-        { agentId: "theo", kind: "question", title: "Ready?" },
-        { agentId: "theo", kind: "approval", title: "Send" },
+        ask(null, "Unassigned", { kind: "question", channelId: "c1" }),
+        ask("theo", "Ready?", { kind: "question" }),
+        ask("theo", "Send"),
       ],
+      [work("r:1", "theo", { channelId: "c1" })],
     );
-    expect(state("theo", "c1")).toEqual({ kind: "waiting", wait: "question", title: "Ready?" });
-    expect(state("nina", "c1")).toEqual({ kind: "working", work: active });
-    expect(state("iris", "c1")).toBeNull();
-  });
-
-  test("nothing to say: null (the last message shows)", () => {
-    expect(
-      indexAgentRows([work("r:1", "theo")], [{ agentId: "theo", kind: "question", title: "?" }])("iris", "d3"),
-    ).toBe(null);
+    expect(state(room("c1"))).toMatchObject({ title: "Unassigned", agentId: null });
+    expect(state(dm("theo", "d1"))).toMatchObject({ wait: "question", title: "Ready?" });
+    expect(state(dm("iris", "d3"))).toBeNull();
   });
 });
 
@@ -146,25 +174,44 @@ describe("Atividade: cards and what comes next", () => {
 });
 
 describe("the native look", () => {
-  test("light: white lists, grouped gray apart, darker secondary text, amber for waiting", () => {
+  test("light: white lists, grouped gray apart, small words readable on both", () => {
     const c = appColors("light");
     expect(c.bg).toBe("#ffffff");
     expect(c.raised).toBe("#ffffff");
     expect(c.grouped).toBe("#f2f2f7");
-    expect(c.muted).toBe("#48484d");
-    // Small words in amber keep 4.5:1 on the white page and on the grouped gray.
-    expect(contrastRatio(c.amber, c.bg)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(c.amber, c.grouped)).toBeGreaterThanOrEqual(4.5);
+    for (const words of [c.muted, c.faint, c.amber])
+      for (const behind of [c.bg, c.grouped, c.sunken])
+        expect({ words, behind, ok: contrastRatio(words, behind) >= 4.5 }).toEqual({ words, behind, ok: true });
     // What it doesn't change stays the tokens' (the agent blue, danger).
     expect(c.agent).toBe(lightTokens.agent);
     expect(c.danger).toBe(lightTokens.danger);
   });
 
-  test("dark stays the tokens' (grouped is the background)", () => {
+  test("dark: a black page, each step up from it told apart, small words readable on every one", () => {
     const c = appColors("dark");
+    const sheet = sheetColors(c, "dark");
+    expect(c.bg).toBe("#000000");
     expect(c.grouped).toBe(c.bg);
-    expect(c.bubble).toBe(c.raised);
-    expect(appShadows("dark").e1.length).toBeGreaterThan(0);
+    // A card off the page, a picture's place off both, a bubble of someone else's off a card.
+    expect(contrastRatio(c.raised, c.bg)).toBeGreaterThan(1.15);
+    expect(contrastRatio(c.sunken, c.bg)).toBeGreaterThan(1.05);
+    expect(contrastRatio(c.raised, c.sunken)).toBeGreaterThan(1.05);
+    expect(contrastRatio(c.raised2, c.raised)).toBeGreaterThan(1.05);
+    for (const words of [c.muted, c.faint, c.amber])
+      for (const behind of [c.bg, c.sunken, c.raised, c.raised2, sheet.raised])
+        expect({ words, behind, ok: contrastRatio(words, behind) >= 4.5 }).toEqual({ words, behind, ok: true });
+  });
+
+  test("my bubble on the page: the workspace's color, quiet in both themes, my words and a link readable on it", () => {
+    for (const scheme of ["light", "dark"] as const)
+      for (const accent of [null, "#f97316", "#a21caf", "#65a30d", "#ffff00"]) {
+        const c = withAccent(appColors(scheme), scheme, accent);
+        expect(contrastRatio(c.ink, c.bubble)).toBeGreaterThanOrEqual(10);
+        expect(contrastRatio(c.agent, c.bubble)).toBeGreaterThanOrEqual(4);
+        // Off the page, and never a block of color.
+        expect(contrastRatio(c.bubble, c.bg)).toBeGreaterThan(1.02);
+        expect(contrastRatio(c.bubble, c.bg)).toBeLessThan(1.7);
+      }
   });
 
   test("light elevations are a hairline and a short shadow", () => {

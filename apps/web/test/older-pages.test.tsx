@@ -5,6 +5,7 @@ setupDom();
 
 import { keys, type Message } from "@agenteschat/client";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { JUMP_TO_MESSAGE } from "@/components/NotificationOpen";
 import { createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { layOutRows } from "./fake-layout";
 import { renderApp, settle } from "./render";
@@ -380,4 +381,59 @@ describe("opened with a new reply in a thread and nothing new at the end", () =>
     expect(c.reads).not.toContain("around");
     expect(row("far-390")).not.toBeNull();
   }, 15_000);
+});
+
+describe("a link to a message the lists here don't hold", () => {
+  const toasts = () => [...document.querySelectorAll(".ac-toast")].map((x) => x.textContent);
+  const lit = (id: string) => row(id)?.hasAttribute("data-message-focus");
+
+  test("the latest page is behind the server: it is read again, and the message shows with what is around it", async () => {
+    const c = longChannel(400);
+    await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: c.api });
+    await settle(10);
+    expect(shown()).toEqual([300, 399]);
+    // Written while nothing told this screen, and gone to from it.
+    add(c.state, 400, 420);
+    await act(async () => window.dispatchEvent(new CustomEvent(JUMP_TO_MESSAGE, { detail: "far-410" })));
+    await waitFor(() => expect(lit("far-410")).toBe(true), { timeout: 4000 });
+    expect(shown()[1]).toBe(419);
+    expect(toasts()).toEqual([]);
+  }, 15_000);
+
+  test("another link opened while the first is on its way: the first one's failure says and moves nothing", async () => {
+    const c = longChannel(400);
+    const { router } = await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: c.api });
+    await settle(10);
+    c.held.add("around");
+    await go(router, GENERAL_ID, { m: "far-gone" });
+    await go(router, GENERAL_ID, { m: "far-390" });
+    await waitFor(() => expect(lit("far-390")).toBe(true), { timeout: 4000 });
+    await c.release("around");
+    expect(toasts()).toEqual([]);
+    expect(shown()).toEqual([300, 399]);
+  }, 15_000);
+
+  test("a reply above the thread's newest page is read, and stays when the thread is read again; a gone one says so", async () => {
+    const c = longChannel(400);
+    for (let i = 0; i < 450; i++)
+      c.state.messages.push({
+        ...far(399),
+        id: `r-${i}`,
+        body: `Resposta ${i}`,
+        threadId: "far-399",
+        createdAt: new Date(START + 400_000 + i * 1000).toISOString(),
+      });
+    const { services, router } = await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: c.api });
+    await settle(10);
+    await go(router, GENERAL_ID, { thread: "far-399", tm: "r-20" });
+    await waitFor(() => expect(lit("r-20")).toBe(true), { timeout: 4000 });
+    const replies = () => document.querySelectorAll(".thread-panel [data-message-id^='r-']").length;
+    expect(replies()).toBe(450);
+    expect(toasts()).toEqual([]);
+    await act(() => services.queryClient.invalidateQueries({ queryKey: keys.thread(ORG_ID, GENERAL_ID, "far-399") }));
+    await settle(10);
+    expect(replies()).toBe(450);
+    await go(router, GENERAL_ID, { thread: "far-399", tm: "r-gone" });
+    await waitFor(() => expect(toasts()).toHaveLength(1), { timeout: 4000 });
+  }, 30_000);
 });

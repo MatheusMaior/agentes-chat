@@ -15,6 +15,7 @@ import {
   DEFAULT_PICKS_PER_HOUR,
   DEFAULT_ROUTER_POLICY,
   drainOutbox,
+  GO_AHEAD,
   insertMessage,
   JevOffError,
   jevCostNanoUsd,
@@ -201,7 +202,9 @@ describe("Jev's questions", () => {
 
   test("insisting that nobody answered is a yes to 'should any agent reply?'", async () => {
     const { jev } = await socialOf(undefined);
-    const questions = jev.requests[0]?.body.questions as { needs_agent: { instructions: string } };
+    const questions = jev.requests[0]?.body.questions as Record<"needs_agent" | "social", { instructions: string }>;
+    // Both hear an ok that answers an agent's offer as a go-ahead.
+    for (const q of [questions.needs_agent, questions.social]) expect(q.instructions).toContain(GO_AHEAD);
     expect(questions.needs_agent.instructions).toContain(
       'Also yes when the person insists or complains that nobody answered ("alô???", "ninguém vai responder?", a greeting again after nobody answered the first)',
     );

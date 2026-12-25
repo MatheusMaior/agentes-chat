@@ -64,8 +64,13 @@ export function Tip({
   const [dismissed, setDismissed] = useState(false);
   const shown = Boolean(tip) && (open || hover.open !== false || held) && !dismissed;
   const { close: hoverClose } = hover;
+  const empty = !tip;
   useEffect(() => trackInput(), []);
   useEffect(() => () => clearTimeout(press.current?.timer), []);
+  // A pointer resting while there is nothing to say (what it is about is open) doesn't bring up words that come later.
+  useEffect(() => {
+    if (empty) hoverClose();
+  }, [empty, hoverClose]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a held tip Escape closed shows again when `open` changes
   useEffect(() => setDismissed(false), [held]);
   useEffect(() => {
@@ -123,7 +128,7 @@ export function Tip({
     ...rest,
     onPointerEnter: (e) => {
       rest.onPointerEnter?.(e);
-      hover.trigger.onPointerEnter(e);
+      if (!empty) hover.trigger.onPointerEnter(e);
     },
     onPointerLeave: (e) => {
       rest.onPointerLeave?.(e);

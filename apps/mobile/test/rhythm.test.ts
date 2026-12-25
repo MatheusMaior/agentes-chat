@@ -6,6 +6,9 @@ import "./app-state";
 
 const { SPACE, TOUCH_OF } = await import("../src/ui/rhythm");
 const { MATERIAL_PANE_BAR } = await import("../src/ui/pane-bar");
+const { controlRadius, RADIUS } = await import("../src/ui/radius");
+const { BUTTON_SIZES_OF, evenHalves } = await import("../src/ui/button-sizes");
+const { bubbleCorners, REQUEST_RADIUS, requestCorners } = await import("../src/features/shared/bubble-part");
 
 const SRC = join(import.meta.dir, "../src");
 const source = (file: string) => readFileSync(new URL(`../src/ui/${file}`, import.meta.url), "utf8");
@@ -26,6 +29,50 @@ test("Android's pane bar sizes its title by its icon buttons' real width: the fi
   // drift from the buttons beside it.
   expect<number>(MATERIAL_PANE_BAR.button).toBe(TOUCH_OF.android);
   expect(source("IconButton.tsx")).toContain("export const ICON_BUTTON_SIZE = ANDROID ? TOUCH : CIRCLE;");
+});
+
+test("a request's keys are the only round buttons, as tall as a finger on each system, and its card rounds with them", () => {
+  for (const [system, sizes] of Object.entries(BUTTON_SIZES_OF))
+    for (const [name, size] of Object.entries(sizes))
+      expect([system, name, size.radius]).toEqual([
+        system,
+        name,
+        name === "ask" ? size.height / 2 : controlRadius(size.height),
+      ]);
+  expect([BUTTON_SIZES_OF.ios.ask.height, BUTTON_SIZES_OF.android.ask.height]).toEqual([44, 44]);
+  // Nested corners: the card's is its keys' and the 8 they stand from its edges.
+  expect(REQUEST_RADIUS).toBe(BUTTON_SIZES_OF.ios.ask.radius + SPACE[2]);
+  const tight = bubbleCorners("start", false);
+  const round = requestCorners(bubbleCorners("solo", false));
+  expect(Object.values(round)).toEqual([REQUEST_RADIUS, REQUEST_RADIUS, REQUEST_RADIUS, REQUEST_RADIUS]);
+  // In a run of bubbles the corner that joins its neighbour stays tight.
+  const joined = Object.entries(tight).filter(([, corner]) => corner === RADIUS.sm);
+  expect(joined.length).toBeGreaterThan(0);
+  for (const [corner] of joined) expect(requestCorners(tight)).toHaveProperty(corner, RADIUS.sm);
+});
+
+test("a decision's keys are even halves while their words are short, else each as wide as its words", () => {
+  for (const words of [
+    ["Recusar", "Aprovar"],
+    ["Refuse", "Approve"],
+    ["Recusar tudo", "Aprovar tudo"],
+    ["拒绝", "批准"],
+    ["全部拒绝", "全部批准"],
+  ])
+    expect([words, evenHalves(words)]).toEqual([words, true]);
+  for (const words of [
+    ["Recusar", "Segure para aprovar"],
+    ["Refuse", "Hold to approve"],
+    ["却下", "長押しして承認する"],
+    ["Recusar", undefined],
+  ])
+    expect([words, evenHalves(words)]).toEqual([words, false]);
+});
+
+test("a pressable control's corner is 30% of its height, the web's, whichever button draws it", () => {
+  // The web's `--control-r-*` for its 32, 40 and 48, and the phone's 34, 50 and Android's 56.
+  expect([32, 40, 48].map(controlRadius)).toEqual([10, 12, 14]);
+  expect([34, 50, 56].map(controlRadius)).toEqual([10, 15, 17]);
 });
 
 test("no screen keeps a 20-point side of its own: screens read SCREEN_X and cards CARD_PAD", () => {

@@ -84,12 +84,6 @@ const openMenu = async (trigger: HTMLElement) => {
   await key(trigger, "Enter");
   return within(screen().getByRole("menu"));
 };
-const pickTab = async (tab: HTMLElement) => {
-  tab.focus();
-  await key(tab, "Enter");
-  await act(async () => fireEvent.mouseDown(tab));
-  await settle(4);
-};
 const calls = (state: FakeState, method: string) => state.calls.filter((c) => c.method === method).map((c) => c.args);
 const section = () => within(document.querySelector(".settings__body") as HTMLElement);
 const dialog = () => within(screen().getByRole("dialog"));
@@ -254,8 +248,8 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
     expect(copied).toEqual([SERVER_URL]);
     expect(document.body.textContent).toContain("Endereço copiado");
     expect(section().getByText("Chame seus agentes de onde você já trabalha")).toBeTruthy();
-    expect(within(server).queryByRole("button", { name: "Conectar um app" })).toBeNull();
-    expect(section().getByRole("button", { name: "Conectar um app" })).toBeTruthy();
+    expect(within(server).queryByRole("button", { name: "Conectar um app de IA" })).toBeNull();
+    expect(section().getByRole("button", { name: "Conectar um app de IA" })).toBeTruthy();
     expect(section().queryByRole("region", { name: "Conectados" })).toBeNull();
     const tokens = section().getByRole("region", { name: "Tokens pessoais" });
     expect(tokens.textContent).toContain("Para scripts e apps sem login OAuth. Valem só neste workspace.");
@@ -264,15 +258,15 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
 
   test("Conectar um app: a card per app with its official mark, each app's exact steps with this server's address", async () => {
     await go();
-    await click(section().getAllByRole("button", { name: "Conectar um app" })[0] as HTMLElement);
+    await click(section().getAllByRole("button", { name: "Conectar um app de IA" })[0] as HTMLElement);
     const groupCards = (name: string) =>
       [...dialog().getByRole("region", { name }).querySelectorAll(".apps-client")].map((c) => [
         c.querySelector(".apps-client__name")?.textContent,
         c.querySelector(".ac-brand")?.getAttribute("data-mark") ?? null,
       ]);
     expect(groupCards("Apps de chat")).toEqual([
-      ["ChatGPT", "openai"],
       ["Claude", "claude"],
+      ["ChatGPT", "openai"],
       ["Gemini", "gemini"],
       ["Grok", "grok"],
       ["Perplexity", "perplexity"],
@@ -350,14 +344,14 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
 
   test("every guide has this workspace's address to copy and its way to sign in", async () => {
     await go();
-    await click(section().getAllByRole("button", { name: "Conectar um app" })[0] as HTMLElement);
+    await click(section().getAllByRole("button", { name: "Conectar um app de IA" })[0] as HTMLElement);
     const SIGN_IN = "Entre com sua conta do agentes.chat na página que abrir.";
     const FIRST = "O app pede para você entrar na primeira vez que usar.";
     const TOKEN = "Crie um token pessoal e coloque no lugar de <token>.";
     // How each app signs in: OAuth through this server's page, or a personal token where the app documents no OAuth.
     const auth: Record<string, string> = {
-      ChatGPT: SIGN_IN,
       Claude: "autorize na página que abrir",
+      ChatGPT: SIGN_IN,
       Gemini: SIGN_IN,
       Grok: SIGN_IN,
       Perplexity: SIGN_IN,
@@ -400,7 +394,7 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
 
   test("the new app shows in the dialog once its sign-in is done; Concluir lists it, with its access and its times", async () => {
     const { apps, services } = await go();
-    await click(section().getAllByRole("button", { name: "Conectar um app" })[0] as HTMLElement);
+    await click(section().getAllByRole("button", { name: "Conectar um app de IA" })[0] as HTMLElement);
     await click(dialog().getByRole("button", { name: /^Claude claude\.ai/ }));
     apps.connect({ name: "Claude", brand: "claude", host: "claude.ai", displayKind: "verified" });
     // The dialog asks every 5 s; a refetch stands for the next one here.
@@ -419,7 +413,7 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
     const { apps, services } = await go(seedState(), (fake) => {
       fake.connect({ name: "Claude", brand: "claude", host: "claude.ai", connectedAt: "2026-10-01T12:00:00.000Z" });
     });
-    await click(section().getAllByRole("button", { name: "Conectar um app" })[0] as HTMLElement);
+    await click(section().getAllByRole("button", { name: "Conectar um app de IA" })[0] as HTMLElement);
     await click(dialog().getByRole("button", { name: /^Claude claude\.ai/ }));
     expect(screen().getByRole("dialog").textContent).toContain("Esperando o app se conectar");
     const claude = apps.apps[0];
@@ -539,7 +533,7 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
     await go(state, (apps) => {
       apps.connect({ name: "Cursor", brand: "cursor", displayKind: "app_scheme" });
     });
-    await pickTab(section().getByRole("tab", { name: "Todo o workspace" }));
+    await click(section().getByRole("radio", { name: "Todo o workspace" }));
     expect(calls(state, "apps.list").at(-1)).toEqual([ORG_ID, true]);
     const list = section().getByRole("region", { name: "Conectados" });
     expect(list.textContent).toContain("De João");
@@ -558,7 +552,7 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
     await go(state, (apps) => {
       apps.connect({ name: "Cursor", brand: "cursor", displayKind: "app_scheme", person: me });
     });
-    await pickTab(section().getByRole("tab", { name: "Todo o workspace" }));
+    await click(section().getByRole("radio", { name: "Todo o workspace" }));
     const list = section().getByRole("region", { name: "Conectados" });
     expect(list.textContent).not.toContain(`De ${me.name}`);
     await click(

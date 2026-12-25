@@ -82,6 +82,7 @@ export function ApprovalsLevelRow({ agent }: { agent: Agent }) {
         icon="shield"
         label={title}
         value={approvalsLevelLine(t, agent, update)}
+        wholeValue
         {...(managesAgent(agent) ? { menu: true, disabled: busy, onPress: () => void choose() } : {})}
       />
     </GroupedList>

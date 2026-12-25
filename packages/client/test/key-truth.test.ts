@@ -14,13 +14,15 @@ const t: TFunction = i18n.t.bind(i18n);
 
 const refused = (code: string, params: Record<string, unknown>) => new ApiError(422, code, "refused", params);
 
-test("a key with no credit says why, in the provider's words, and where to add it", () => {
+test("a key with no credit says why once, and where to add it; another refusal adds the provider's words", () => {
   const out = keyRefusal(
     t,
     refused("provider_key_no_credit", { provider: "OpenAI", said: "You exceeded your quota." }),
   );
   expect(out?.text).toContain("OpenAI says this key has no credit");
-  expect(out?.text).toContain("OpenAI said: You exceeded your quota.");
+  expect(out?.text).not.toContain("You exceeded your quota.");
+  const denied = keyRefusal(t, refused("provider_key_denied", { provider: "OpenAI", said: "Country not supported." }));
+  expect(denied?.text).toContain("OpenAI said: Country not supported.");
   expect(out?.href).toBe("https://platform.openai.com/settings/organization/billing/overview");
   expect(out?.site).toBe("platform.openai.com");
 });

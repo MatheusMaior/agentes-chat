@@ -17,3 +17,21 @@ test("a list's time: the clock today, Ontem, the short weekday this week, then t
   const old = new Date(2025, 10, 3, 9, 0).toISOString();
   expect(listTime(t, "pt-BR", old, now)).toBe(formatShortDate("pt-BR", old, true));
 });
+
+test('a short date has no full stop of its own and no "de", even where the parts of a date come cut at every space', () => {
+  const { formatToParts } = Intl.DateTimeFormat.prototype;
+  // Hermes on iOS.
+  Intl.DateTimeFormat.prototype.formatToParts = function (at) {
+    return this.format(at)
+      .split(/( )/)
+      .map((value) => ({ type: "literal", value }));
+  };
+  try {
+    expect(formatShortDate("pt-BR", "2026-12-31T12:00:00Z", false, "UTC")).toBe("31 dez");
+    expect(formatShortDate("pt-BR", "2026-12-31T12:00:00Z", true, "UTC")).toBe("31 dez 2026");
+    expect(formatShortDate("de", "2026-12-31T12:00:00Z", false, "UTC")).toBe("31. Dez");
+    expect(formatShortDate("ru", "2026-05-07T12:00:00Z", true, "UTC")).toBe("7 мая 2026 г.");
+  } finally {
+    Intl.DateTimeFormat.prototype.formatToParts = formatToParts;
+  }
+});

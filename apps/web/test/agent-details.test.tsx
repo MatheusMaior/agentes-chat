@@ -74,7 +74,7 @@ describe("an agent seen from outside its audience", () => {
     await settle(6);
     const row = screen()
       .getAllByRole("row")
-      .find((r) => r.querySelector(".team-who__text b")?.textContent === "Ada") as HTMLElement;
+      .find((r) => r.querySelector(".ac-mediarow__head b")?.textContent === "Ada") as HTMLElement;
     expect(row.querySelector(".team-private")?.textContent).toBe("Privado");
     expect(within(row).queryByRole("button", { name: /^Mais/ })).toBeNull();
     cleanup();
@@ -160,8 +160,8 @@ describe("an agent that doesn't answer an admin", () => {
     const allow = screen().getByRole("button", { name: /Quero falar com/ });
     await act(async () => fireEvent.click(allow));
     await settle(2);
-    const ask = screen().getByRole("dialog", { name: "Tirar o acesso à caixa de email?" });
-    expect(ask.textContent).toContain("Ada tem acesso à caixa de email de João.");
+    const ask = screen().getByRole("dialog", { name: "Tirar o acesso à caixa de e-mail?" });
+    expect(ask.textContent).toContain("Ada tem acesso à caixa de e-mail de João.");
     await act(async () => fireEvent.click(within(ask).getByRole("button", { name: "Cancelar" })));
     await settle(2);
     expect(screen().queryByRole("dialog")).toBeNull();
@@ -169,7 +169,7 @@ describe("an agent that doesn't answer an admin", () => {
 
     await act(async () => fireEvent.click(allow));
     await settle(2);
-    const again = screen().getByRole("dialog", { name: "Tirar o acesso à caixa de email?" });
+    const again = screen().getByRole("dialog", { name: "Tirar o acesso à caixa de e-mail?" });
     await act(async () => fireEvent.click(within(again).getByRole("button", { name: "Continuar" })));
     await settle(2);
     expect(state.calls.filter((c) => c.method === "agents.update")).toHaveLength(1);
@@ -189,10 +189,10 @@ describe("an agent that doesn't answer an admin", () => {
     await act(async () => fireEvent.click(screen().getByRole("button", { name: /Quero falar com/ })));
     await settle(2);
     state.mailLoss = { [ADA_ID]: [box("joao", "João"), box("bia", "Bia")] };
-    const ask = screen().getByRole("dialog", { name: "Tirar o acesso à caixa de email?" });
+    const ask = screen().getByRole("dialog", { name: "Tirar o acesso à caixa de e-mail?" });
     await act(async () => fireEvent.click(within(ask).getByRole("button", { name: "Continuar" })));
     await settle(4);
-    const again = screen().getByRole("dialog", { name: "Tirar o acesso à caixa de email?" });
+    const again = screen().getByRole("dialog", { name: "Tirar o acesso à caixa de e-mail?" });
     expect(again.textContent).toContain("de João e Bia.");
     await act(async () => fireEvent.click(within(again).getByRole("button", { name: "Continuar" })));
     await settle(2);
@@ -217,9 +217,9 @@ describe("an agent that doesn't answer an admin", () => {
     await settle(2);
     const ask = screen().getByRole("dialog", { name: "Usar o plano de João?" });
     expect(ask.textContent).toContain(
-      "As conversas com Ada vão usar o plano do Claude de João e os limites dele. João vai receber um email avisando.",
+      "As conversas com Ada vão usar o plano do Claude de João e os limites dele. João vai receber um e-mail avisando.",
     );
-    expect(ask.textContent).toContain("Ada tem acesso à caixa de email de João.");
+    expect(ask.textContent).toContain("Ada tem acesso à caixa de e-mail de João.");
     expect(state.calls.some((c) => c.method === "agents.update")).toBe(false);
     await act(async () => fireEvent.click(within(ask).getByRole("button", { name: "Continuar" })));
     await settle(2);

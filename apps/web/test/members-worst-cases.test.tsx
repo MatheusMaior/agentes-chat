@@ -194,7 +194,7 @@ describe("Agentes", () => {
       "Sem donoResponsável: administradores",
     );
     expect(agentRow("Quase").querySelector(".ac-foldrow__head")?.textContent).toBe(
-      "Quase · SuporteResponsável: JoãoQuase no limite",
+      "QuaseSuporteResponsável: JoãoQuase no limite",
     );
   });
 
@@ -202,7 +202,7 @@ describe("Agentes", () => {
     await open();
     const quase = agentRow("Quase") as HTMLDetailsElement;
     const head = quase.querySelector(".ac-foldrow__head") as HTMLElement;
-    expect(head.textContent).toStartWith("Quase · Suporte");
+    expect(head.textContent).toStartWith("QuaseSuporte");
     await act(async () => fireEvent.click(head));
     expect(quase.open).toBe(true);
     const fold = quase.querySelector(".ac-disclosure__body") as HTMLElement;

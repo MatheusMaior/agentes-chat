@@ -1,9 +1,9 @@
 import type { ApiClient, BrowserHandoff } from "@agenteschat/client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, waitFor, within } from "storybook/test";
+import { waitFor } from "storybook/test";
 import { fakeBrowserOf, fakeMachinesOf } from "../../test/fake-api";
 import { ADA_ID, ATLAS_ID, ENG_ID, NOW, ORG_ID, screen } from "../app";
-import { dialogOpen, press } from "../plays";
+import { dialogOpen, press, pressInHead } from "../plays";
 
 const meta = {
   title: "Web/Files/Computer full screen",
@@ -31,22 +31,14 @@ const onServer = async (api: ApiClient) => {
 };
 
 /**
- * As a person finds it: Watch in the Computer section of the conversation's details on a wide window, the head's
- * Computer button on a phone, where the details are a sheet. The window comes with the dialogs' entrance, so it is
- * visible a moment after it is there.
+ * As a person finds it: Watch in the Computer section of the conversation's details on a wide window, the head's ⋯ on a
+ * phone, where the details are a sheet.
  */
+const watch = () => (matchMedia("(min-width: 1100px)").matches ? press("Watch") : pressInHead("Open the computer"));
+
+/** The window comes with the dialogs' entrance, so it is visible a moment after it is there. */
 const openComputer = async () => {
-  const entry = await waitFor(
-    () => {
-      const found =
-        within(document.body).queryAllByRole("button", { name: "Watch" })[0] ??
-        document.querySelector<HTMLElement>(".dm-computer");
-      if (!found) throw new Error("no way to Ada's computer");
-      return found;
-    },
-    { timeout: 5000 },
-  );
-  await userEvent.click(entry);
+  await watch();
   await waitFor(() => dialogOpen("Ada's computer"), { timeout: 5000 });
 };
 
@@ -88,14 +80,7 @@ export const FullScreenLongName: StoryObj = screen(dm, {
     return state;
   },
   play: async () => {
-    const entry = await waitFor(
-      () =>
-        within(document.body).queryAllByRole("button", { name: "Watch" })[0] ??
-        document.querySelector<HTMLElement>(".dm-computer") ??
-        Promise.reject(new Error("no way to the computer")),
-      { timeout: 5000 },
-    );
-    await userEvent.click(entry);
+    await watch();
     await press("Full screen");
     await waitFor(() => document.querySelector(".cmp-dock") ?? Promise.reject(new Error("no dock")), { timeout: 5000 });
   },

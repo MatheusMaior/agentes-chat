@@ -477,7 +477,7 @@ export function LookRows({
         <EyesChoices look={look} onPick={pick} carousel />
       </div>
       <div className="agp-look__row">
-        <span className="newag__label">{t("look.onHead")}</span>
+        <span className="newag__label">{t("look.accessory")}</span>
         <AccessoryChoices look={look} onPick={pick} carousel />
       </div>
     </div>

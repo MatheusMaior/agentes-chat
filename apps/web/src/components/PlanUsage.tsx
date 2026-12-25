@@ -283,7 +283,7 @@ export function RemoveGrokLogins({ logins }: { logins: AiAccounts["accounts"] })
             </Button>
             {/* The title says what and how many: the button says the act alone. */}
             <Button variant="danger" loading={busy} disabled={busy} onClick={() => void remove()}>
-              {t("aiAccounts.page.removeCopies")}
+              {t("aiAccounts.page.disconnect")}
             </Button>
           </DialogFooter>
         </Dialog>

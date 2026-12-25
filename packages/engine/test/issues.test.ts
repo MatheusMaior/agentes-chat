@@ -634,6 +634,12 @@ describe("issues", () => {
     ]);
     await run("update_issue", { issue: issue.id, assignees: [] });
     expect((await getIssue(f.db, person(f.owner.id), f.org.id, { id: issue.id })).assignees).toEqual([]);
+    // A task that isn't there, or not one it may see, reads the same: how to find one.
+    for (const ref of ["#9999", crypto.randomUUID(), "o do cache"]) {
+      const gone = await run("list_issues", { issue: ref });
+      expect(gone.isError).toBe(true);
+      expect(gone.content).toContain(`no task "${ref}" that you can see here`);
+    }
     const failed = await run("update_issue", { issue: issue.id, assignees: ["@nobody"] });
     expect(failed.isError).toBe(true);
     expect(failed.content).toContain("Nobody called");

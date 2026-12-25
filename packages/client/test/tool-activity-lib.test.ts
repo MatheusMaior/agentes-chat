@@ -17,7 +17,7 @@ test("a secret request's text names who asked; one posted before that reads with
   expect(serverBody(t, "…", meta({ name: "BILLING_API_KEY" }))).toBe("chat.body.secret_requestAnon");
 });
 
-test("a computer brain cut mid-turn says why and the way on in the person's words, never the tools it ran", async () => {
+test("a computer brain cut mid-turn says why in the person's words, never the tools it ran", async () => {
   const { resources } = await import("@agenteschat/i18n");
   const i18next = (await import("i18next")).default;
   const lang = (lng: string) => {
@@ -34,16 +34,16 @@ test("a computer brain cut mid-turn says why and the way on in the person's word
     },
   });
   expect(serverBody(lang("pt-BR"), "…", cut("canceled"), "pt-BR")).toBe(
-    "_O computador parou o Claude Code antes de terminar. Peça de novo para continuar._",
+    "_O computador parou o Claude Code antes de terminar._",
   );
   expect(serverBody(lang("en"), "…", cut("canceled"), "en")).toBe(
-    "_The computer stopped Claude Code before it finished. Ask again to continue._",
+    "_The computer stopped Claude Code before it finished._",
   );
   expect(serverBody(lang("en"), "…", cut("timeout"), "en")).toBe(
-    "_Claude Code ran past its time limit and stopped before finishing. Ask again to continue._",
+    "_Claude Code ran past its time limit and stopped before finishing._",
   );
   expect(serverBody(lang("en"), "…", cut("executor_crashed", "Installing Go now."), "en")).toBe(
-    "Installing Go now.\n\n_Claude Code stopped before finishing. Ask again to continue._",
+    "Installing Go now.\n\n_Claude Code stopped before finishing._",
   );
   for (const lng of ["pt-BR", "en", "de", "ja"])
     expect(serverBody(lang(lng), "…", cut("canceled"), lng)).not.toMatch(/GitHub|update_plan|run_code/);

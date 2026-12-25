@@ -87,7 +87,7 @@ describe("the brand files the app serves", () => {
     expect([other.querySelector("img"), other.classList.contains("connector-icon--initial")]).toEqual([null, true]);
   });
 
-  test("every mailbox card but 'Outro email' draws its maker's mark, a file here, never a letter", () => {
+  test("every mailbox card but 'Outro e-mail' draws its maker's mark, a file here, never a letter", () => {
     const i18n = createI18n("pt-BR");
     const choices = mailChoices(MAIL_PROVIDERS);
     expect(choices).toEqual(["gmail", "outlook", "icloud", "other"]);

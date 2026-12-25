@@ -66,9 +66,9 @@ describe("a teammate's private agent", () => {
   test("who doesn't see how it works isn't told who edits it", async () => {
     await show(<AgentEditorsScreen agentId={ATLAS_ID} />, { state: withAtlas([], PRIVATE) });
     expect(words()).toContain("Only the people Atlas answers");
-    expect(words()).not.toContain("Only who looks after it");
+    expect(words()).not.toContain("Only whoever looks after it");
     await show(<AgentEditorsScreen agentId={ATLAS_ID} />, { state: withAtlas([]) });
-    expect(words()).toContain("Only who looks after it");
+    expect(words()).toContain("Only whoever looks after it");
     expect(words()).not.toContain("Only the people Atlas answers");
   });
 

@@ -37,6 +37,7 @@ import {
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { ErrorState, LoadingLine } from "@/components/Loading";
 import { useOpenNewAgent } from "@/components/new-agent/new-agent-context";
 import { useOrg } from "@/components/org-context";
 import { useWidenAsk } from "@/components/ReachLines";
@@ -64,7 +65,8 @@ export function RoleAgents({
   const createAgent = useOpenNewAgent();
   const update = useUpdateRole(org.id);
   const toast = useToast();
-  const agents = (useAgents(org.id).data ?? []).filter((a) => !isRightHand(a) && !a.former);
+  const all = useAgents(org.id);
+  const agents = (all.data ?? []).filter((a) => !isRightHand(a) && !a.former);
   const [query, setQuery] = useState("");
   const [saved, setSaved] = useState(false);
   const [talks, setTalks] = useState<{ agent: Agent; start: AgentAudience } | null>(null);
@@ -136,7 +138,13 @@ export function RoleAgents({
         }
         actions={<SavedNote shown={saved} label={t("common.saved")} />}
       />
-      {agents.length === 0 ? (
+      {!all.data ? (
+        all.isError ? (
+          <ErrorState error={all.error} onRetry={() => void all.refetch()} />
+        ) : (
+          <LoadingLine width={240} />
+        )
+      ) : agents.length === 0 ? (
         <p className="roles-empty ac-actline">
           <span>{t("rolesPage.agents.none")}</span>
           <Button size="sm" variant="ghost" icon="plus" onClick={() => createAgent()}>
@@ -236,9 +244,7 @@ function AgentRow({
     write(audienceWithRole(agent, role.id, next));
   };
   const chip =
-    a.mode === "everyone" ? (
-      <WhoChip everyone />
-    ) : a.mode === "owner" ? (
+    a.mode === "everyone" ? null : a.mode === "owner" ? (
       <WhoChip
         roles={ownerRole ? [ownerRole] : undefined}
         people={owner ? [{ userId: owner.userId, name: owner.name, image: owner.avatarUrl ?? owner.image }] : []}

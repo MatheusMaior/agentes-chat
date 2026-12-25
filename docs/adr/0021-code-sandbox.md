@@ -42,7 +42,7 @@ Migration 0030 maps existing rows: domains present means `allowlist`, otherwise 
 
 **Tools.** The `sandbox:run` scope covers `run_code`, `write_file`, `read_file`, `list_files`, `export_file`, `upload_file` (any file or folder as is, ADR 0025), `import_file` and `run_skill_script`. It is not in the default scopes, and the `*` ("all tools") grant does not cover it (`NOT_IN_ALL` in `tools/scopes.ts`).
 - An organization can make `run_code` and `run_skill_script` sensitive, so every call waits for an approval.
-- `export_file` maps `.md`/`.txt`, `.csv`, `.html` and `.mmd` to Drive kinds, as a new file or a new version.
+- `export_file` maps `.md`, `.csv`, `.html` and `.mmd` to Drive kinds and keeps a `.txt` as a file, byte for byte, as a new file or a new version.
 - `import_file` writes a Drive file's text form into the workspace.
 
 **Cost.** Each call records a `usage_records` row of kind `sandbox` (with `org_id`, `agent_id`, `run_id` and the cost from `SANDBOX_PRICE_*`), and the same cost goes into the agent's monthly counter. The sandbox's totals and the org's day (`sandbox_usage_days`) are updated too.

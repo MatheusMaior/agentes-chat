@@ -1,0 +1,41 @@
+/* A trash's list (the Drive's, the wiki's): one card of MediaRows, a checkbox before each. */
+.trash-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  /* A narrow list puts a row's buttons under its words. */
+  container-type: inline-size;
+}
+.trash-list__row {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+/* On the axis of the row's first line, which its buttons set. */
+.trash-list__pick {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--control-h-sm);
+}
+.trash-list__item {
+  flex: 1;
+  min-width: 0;
+}
+.trash-list__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  background: var(--tray, var(--sunken));
+  color: var(--muted);
+}
+.trash-list__title {
+  overflow-wrap: anywhere;
+}
+.trash-list__meta {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}

@@ -31,11 +31,21 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { type ComponentProps, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { failedOffline } from "@/chat/offline";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import type { ConnectStart } from "@/components/devices/ConnectDialog";
 import { HelpLink } from "@/components/HelpLink";
 import {
   type ImportFocus,
@@ -87,12 +97,15 @@ import {
   picksOf,
   todoLine,
 } from "@/lib/import-flow";
+import { lazyDialog } from "@/lib/lazy-dialog";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { hasFiles } from "@/lib/obsidian";
 import { useTheme } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
 import { saveExport } from "@/lib/workspace-export";
 import "./import-flow.css";
+
+const ConnectDialog = lazyDialog(() => import("@/components/devices/ConnectDialog").then((m) => m.ConnectDialog));
 
 const KIND_ICON: Record<ImportItemKind, IconName> = {
   agent: "agent",
@@ -1116,7 +1129,7 @@ function Row({
   );
 }
 
-/** Where a to-do is done: Conectores, the team, the Drive or the computers. A secret has no page: the agent asks for it in the chat. */
+/** Where a to-do is done: Conectores, the team, the Drive, or the dialog that connects a computer. A secret has no page: the agent asks for it in the chat. */
 function TodoLink({ kind, orgId }: { kind: BundleTodo["kind"]; orgId: string }) {
   const { t } = useTranslation();
   if (kind === "secret") return null;
@@ -1142,17 +1155,7 @@ function TodoLink({ kind, orgId }: { kind: BundleTodo["kind"]; orgId: string }) 
       </Link>
     );
   }
-  if (kind === "computer") {
-    return (
-      <Link
-        to="/org/$orgId/settings/$section"
-        params={{ orgId, section: "computers" }}
-        className="ac-link imp-todo__link"
-      >
-        {label}
-      </Link>
-    );
-  }
+  if (kind === "computer") return <ConnectComputerTodo label={label} />;
   return (
     <Link
       to="/org/$orgId/settings/$section"
@@ -1161,6 +1164,25 @@ function TodoLink({ kind, orgId }: { kind: BundleTodo["kind"]; orgId: string }) 
     >
       {label}
     </Link>
+  );
+}
+
+/** Connects a computer over the report, which stays under it; nothing for who may not connect one. */
+function ConnectComputerTodo({ label }: { label: string }) {
+  const { org } = useOrg();
+  const [start, setStart] = useState<ConnectStart | null>(null);
+  if (!can(org, "pair_computers")) return null;
+  return (
+    <>
+      <Button variant="link" className="imp-todo__link" onClick={() => setStart({ step: "choose" })}>
+        {label}
+      </Button>
+      {start && (
+        <Suspense fallback={null}>
+          <ConnectDialog start={start} onClose={() => setStart(null)} />
+        </Suspense>
+      )}
+    </>
   );
 }
 

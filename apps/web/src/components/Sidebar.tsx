@@ -2175,7 +2175,7 @@ function AgentRow({
                   {waitTip}
                 </span>
               ) : (
-                <LastLine last={lastLine} />
+                lastLineOf(lastLine)
               )
             }
           />
@@ -2270,7 +2270,7 @@ function RightHandRow({
           name={a.name}
           tag={label}
           time={lastLine?.time}
-          line={inCall ? <InCallLine text={inCall} className="sidebar__preview" /> : <LastLine last={lastLine} />}
+          line={inCall ? <InCallLine text={inCall} className="sidebar__preview" /> : lastLineOf(lastLine)}
         />
       ) : (
         <>
@@ -2342,7 +2342,7 @@ function PersonRow({
         badge={count.badge}
       />
       {list === "detailed" ? (
-        <ListLines name={m.name} time={lastLine?.time} line={<LastLine last={lastLine} />} />
+        <ListLines name={m.name} time={lastLine?.time} line={lastLineOf(lastLine)} />
       ) : (
         <>
           <RowLabel>{m.name}</RowLabel>
@@ -2385,22 +2385,14 @@ function useLastLine(last: DirectMessage["lastMessage"] | undefined) {
   };
 }
 
-/** The last message under a name ("You: …" when it is mine), or a word that nothing was said yet. */
-function LastLine({ last }: { last: ReturnType<typeof useLastLine> }) {
-  const { t } = useTranslation();
-  return (
+/** The last message under a name ("You: …" when it is mine). */
+const lastLineOf = (last: ReturnType<typeof useLastLine>) =>
+  last && (
     <span className="sidebar__preview" data-tip-whole="">
-      {last ? (
-        <>
-          {last.lead && <span className="sidebar__preview-lead">{`${last.lead}: `}</span>}
-          {last.text}
-        </>
-      ) : (
-        t("sidebarDms.noMessages")
-      )}
+      {last.lead && <span className="sidebar__preview-lead">{`${last.lead}: `}</span>}
+      {last.text}
     </span>
   );
-}
 
 function AddRow({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) {
   return (
@@ -2701,7 +2693,7 @@ function AccountMenu({ personal = false, rail = false }: { personal?: boolean; r
       </Menu>
       <SetStatusDialog open={statusOpen} onClose={() => setStatusOpen(false)} />
       <Suspense fallback={null}>
-        {mounted.profile && <ProfileDialog focus={profile ? "name" : null} onClose={() => setProfile(false)} />}
+        {mounted.profile && <ProfileDialog open={profile} onClose={() => setProfile(false)} />}
         {mounted.phone && (
           <OpenOnPhoneDialog
             open={phone}
@@ -3069,7 +3061,7 @@ function WorkspaceMenu({ summary, compact }: { summary: string | null; compact: 
         </MenuItem>
       )}
       <MenuItem icon="members" onSelect={settings("members")}>
-        {t("shell.members")}
+        {t("settings.section.membersPersonal")}
       </MenuItem>
       <MenuItem icon="apps" onSelect={settings("connectors")}>
         {t("settings.section.connectors")}

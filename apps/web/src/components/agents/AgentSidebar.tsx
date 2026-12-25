@@ -27,7 +27,7 @@ import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { hasFired } from "@agenteschat/client/lib/routine-view";
 import { siteHost } from "@agenteschat/client/lib/secret-requests";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { Button, ComputerPortrait, type ComputerShape, cx, Meter, Switch } from "@agenteschat/ui";
+import { Button, ComputerPortrait, type ComputerShape, codeAndBold, cx, Meter, Switch } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -215,7 +215,8 @@ function ComputerSection({ agent }: { agent: Agent }) {
     working: Boolean(f?.working),
   });
   const nowMs = useNow(15_000);
-  const noneForHand = useRightHandNoComputer(isRightHand(agent) ? view.desktop?.reason : null);
+  const none = f && entryState(f, nowMs).kind === "noComputer";
+  const noneForHand = useRightHandNoComputer(isRightHand(agent) ? (none ? "no_home" : view.desktop?.reason) : null);
   if (view.forbidden) return null;
   // The right hand's computer is the workspace's own, never chosen: where there is none, why, and the way to one.
   if (noneForHand && view.ready) {
@@ -501,7 +502,7 @@ function RoutineLine({ routine: r }: { routine: Routine }) {
     <li className="side-row">
       <span className="side-row__text">
         <span className="side-row__title">{title}</span>
-        <span className="side-row__sub">{when(r)}</span>
+        <span className="side-row__sub">{codeAndBold(when(r))}</span>
       </span>
       {!hasFired(r) && (
         <span className="ac-captail">

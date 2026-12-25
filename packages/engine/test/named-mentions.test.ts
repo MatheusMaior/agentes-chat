@@ -8,6 +8,7 @@ import {
   listNotifications,
   mentionsAsNames,
   mentionsByName,
+  parseMentionHandles,
   postPersonMessage,
   unreachedPeople,
 } from "../src";
@@ -169,6 +170,26 @@ test("a member's name an archived agent also had still mentions them", async () 
     .set({ name: "Beatriz Araújo", archivedAt: new Date() })
     .where(eq(schema.agents.id, f.agent.id));
   expect((await agentMessage("@Beatriz Araújo olha")).mentionedUserIds).toEqual([bia.id]);
+});
+
+test("a person's @João reaches nobody who only holds the letters before the accent", async () => {
+  f = await setup();
+  const jo = await addMember(f.db, f.org.id, "member", "Jo");
+  await listMembers(f.db, f.org.id);
+  await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: jo.id });
+  const write = (body: string) =>
+    postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body });
+  const kinds = async () =>
+    (await listNotifications({ db: f.db, pubsub: f.pubsub }, jo.id, f.org.id, {})).items.map((n) => n.kind);
+  expect((await write("@João, pode ver?")).mentionedUserIds).toEqual([]);
+  await drainOutbox(f.db, f.handlers);
+  expect(await kinds()).toEqual([]);
+  // A handle still ends where another script's word begins.
+  expect((await write("@joさん、見て")).mentionedUserIds).toEqual([jo.id]);
+  await drainOutbox(f.db, f.handlers);
+  expect(await kinds()).toEqual(["mention"]);
+  expect(parseMentionHandles("@jo, @JO. (@jo) @joão @jo-é")).toEqual(["jo"]);
+  expect(mentionsAsNames("@joão e @jo", [person("Jo Reis", "jo")])).toBe("@joão e Jo Reis");
 });
 
 test("a person's own message keeps today's reading", async () => {

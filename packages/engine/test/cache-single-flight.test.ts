@@ -83,16 +83,17 @@ test("a miss inside a transaction reads on its own: the load under way outside m
 
 test("what expired goes with the next write after a minute, read again or not", () => {
   const cache = new TtlCache<string>(30_000);
+  const kept = () => [...(Reflect.get(cache, "entries") as Map<string, unknown>).keys()];
   const start = Date.now();
   try {
     cache.set("org1:a", "v");
     cache.set("org1:b", "v");
     setSystemTime(start + 45_000);
     cache.set("org1:c", "v");
-    expect([...cache["entries"].keys()]).toEqual(["org1:a", "org1:b", "org1:c"]);
+    expect(kept()).toEqual(["org1:a", "org1:b", "org1:c"]);
     setSystemTime(start + 61_000);
     cache.set("org1:d", "v");
-    expect([...cache["entries"].keys()]).toEqual(["org1:c", "org1:d"]);
+    expect(kept()).toEqual(["org1:c", "org1:d"]);
   } finally {
     setSystemTime();
   }
