@@ -9,6 +9,7 @@ import {
   dropClient,
   getAgentDatabases,
   grantScopes,
+  guardSql,
   isSensitive,
   listDatabaseConnections,
   listDatabaseTables,
@@ -200,6 +201,120 @@ test("the agent's rules: tables, hidden columns and the daily cap", async () => 
   expect(await call("query", { sql: "select 1" })).toMatchObject({
     output: { isError: true, content: expect.stringContaining("already ran its 3 queries") },
   });
+});
+
+test("a table with hidden columns gives its columns by alias, never a function of its whole row", async () => {
+  d = await databaseSetup();
+  await d.pg.exec(`
+    create function masked(users) returns text language sql stable as 'select $1.password_hash';
+    create function users_place(users) returns point language sql stable as 'select point(1, 2)';
+    create cast (users as point) with function users_place(users);
+    create domain whole_user as users;
+    alter table users add column count int default 7;
+  `);
+  const c = await connectDatabase(d);
+  await giveDatabase(d, c.id, "read", { hiddenColumns: ["public.users.password_hash"] });
+  const ctx = await runContext(d.f);
+  const ask = async (sql: string) => {
+    const r = await d.tools.invoke(ctx, {
+      toolUseId: `tu_${Math.random()}`,
+      name: "pg_producao_query",
+      input: { sql },
+    });
+    if (r.type !== "result") throw new Error("expected a result");
+    return r.output;
+  };
+  for (const sql of [
+    "select u.row_to_json from users u",
+    "select users.to_jsonb from users",
+    "select public.users.json_agg from users",
+    "select u.any_value from users u",
+    "select u.concat from users u",
+    "select u.quote_literal from users u",
+    "select u.record_out from users u",
+    "select u.masked from users u",
+    "select u.point from users u",
+    "select u.whole_user from users u",
+    "select j.to_json from (users u join orders o on o.id = u.id) as j",
+    "select j.to_json from (users u tablesample system (100) join orders o on o.id = u.id) as j",
+    "select o.id from orders o where exists (select 1 from users o where o.to_json is not null)",
+  ]) {
+    const out = await ask(sql);
+    expect([sql, out.isError, out.content]).toEqual([sql, true, expect.stringContaining("is not a column")]);
+    expect(out.content).not.toContain("secret-hash");
+  }
+  for (const [sql, value] of [
+    ["select u.id, u.email from users u", "a@example.com"],
+    ["select u.count, u.ctid from users u", "7"],
+    ["select j.email from (users u join orders o on o.id = u.id) as j", "a@example.com"],
+    ["select s.to_json from (select u.email from users u) s", "a@example.com"],
+    [
+      "with a as (select u.email from users u), b as (select u.status from orders u) select a.email from a, b",
+      "a@example.com",
+    ],
+    [
+      "with u as (select u.email, count(*) as count from users u group by 1) select u.email, u.count from u",
+      "a@example.com",
+    ],
+    ["select u.name, u.total from (select u.email as name, 3 as total from users u) u", "a@example.com"],
+    [
+      "select u.date from (select date '2026-01-02' as date) u where exists (select 1 from users u where u.id = 1)",
+      "2026-01-02",
+    ],
+    ["select o.to_json from orders o limit 1", "paid"],
+    // What runs is the text that was checked, whatever comes before it.
+    ["/* ação, não */;select 'select 1 as x --' as t", "select 1 as x --"],
+  ] as const) {
+    const out = await ask(sql);
+    expect([sql, out.isError]).toEqual([sql, undefined]);
+    expect(out.content).toContain(value);
+  }
+});
+
+test("a partition or child table hides what the table above it hides", async () => {
+  d = await databaseSetup();
+  await d.pg.exec(`
+    create table people (id int, email text, cpf text) partition by range (id);
+    create table people_low partition of people for values from (0) to (100) partition by range (id);
+    create table people_low_a partition of people_low for values from (0) to (50);
+    create table "Staff" (role text) inherits (users);
+    insert into people values (1, 'b@example.com', '000');
+    insert into "Staff" (email, password_hash, role) values ('c@example.com', 'x', 'admin');
+  `);
+  const c = await connectDatabase(d);
+  await giveDatabase(d, c.id, "read", { hiddenColumns: ["public.people.cpf", "public.users.password_hash"] });
+  const ctx = await runContext(d.f);
+  const ask = async (sql: string) => {
+    const r = await d.tools.invoke(ctx, {
+      toolUseId: `tu_${Math.random()}`,
+      name: "pg_producao_query",
+      input: { sql },
+    });
+    if (r.type !== "result") throw new Error("expected a result");
+    return r.output;
+  };
+  for (const sql of [
+    "select cpf from people_low",
+    "select * from people_low_a",
+    'select s.password_hash from "Staff" s',
+    'select s.to_json from "Staff" s',
+  ])
+    expect([sql, (await ask(sql)).isError]).toEqual([sql, true]);
+  expect((await ask("select p.email from people_low_a p")).content).toContain("b@example.com");
+  expect((await ask('select s.email, s.role from "Staff" s')).content).toContain("c@example.com");
+});
+
+test("no built-in operator or cast is backed by a function agents may not call", async () => {
+  d = await databaseSetup();
+  const { rows } = await d.pg.query<{ proname: string }>(
+    `select distinct proname from pg_proc where oid in (select oprcode from pg_operator union select castfunc from pg_cast)`,
+  );
+  expect(rows.length).toBeGreaterThan(500);
+  for (const { proname } of rows)
+    expect([proname, (await guardSql(`select "${proname}"(1)`, { tables: [], hiddenColumns: [] })).ok]).toEqual([
+      proname,
+      true,
+    ]);
 });
 
 test("the stored password only goes to the server and user it was saved for", async () => {

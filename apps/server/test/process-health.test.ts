@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { tracingLogger } from "@agenteschat/db";
 import { Hono } from "hono";
-import { createLogger } from "../src/logger";
+import { createLogger, loggedPath } from "../src/logger";
 import { createOperatorApp } from "../src/operator/app";
 import { HEAP_SNAPSHOTS_KEPT, watchProcessHealth } from "../src/process-health";
 import { SLOW_REQUEST_MS, takeRouteTimes, timeRoutes } from "../src/route-times";
@@ -158,4 +158,10 @@ test("a slow request goes to the log with its route and the SQL statements it ra
     { route: "GET /api/items/:id", path: "/api/items/42", status: 200, ms: expect.any(Number), queries: 2 },
   ]);
   expect(takeRouteTimes().find((r) => r.route === "GET /api/items/:id")).toMatchObject({ queries: 2, maxQueries: 2 });
+});
+
+test("a request's logged path keeps no credential of its address", () => {
+  expect(loggedPath("/api/connector-media/payload.signature")).toBe("/api/connector-media/…");
+  expect(loggedPath("/api/public-drive/token/file")).toBe("/api/public-drive/…/file");
+  expect(loggedPath("/api/app/account")).toBe("/api/app/account");
 });

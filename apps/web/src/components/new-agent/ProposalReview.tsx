@@ -1,4 +1,4 @@
-import type { AgentProposalCard, Channel, ProposedRoutine } from "@agenteschat/client";
+import type { AgentAudience, AgentProposalCard, Channel, ProposedRoutine } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { Button, codeAndBold, Dialog, DialogBody, DialogFooter, Icon } from "@agenteschat/ui";
 import type { ReactNode } from "react";
@@ -24,6 +24,8 @@ export interface ProposalReview {
   proposerName: string;
   /** What "Create and try it" puts in the composer of the person's DM with it: only for the person it was written for. */
   firstTask?: string;
+  /** Who talks to it, as already chosen on its card; unset, as the proposal says. */
+  audience?: AgentAudience;
 }
 
 /** One thing the person changed from the proposal, with its way back. */

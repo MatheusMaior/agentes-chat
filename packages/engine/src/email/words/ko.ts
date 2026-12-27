@@ -115,6 +115,14 @@ export const words: EmailWords = {
     small: "링크는 48시간 동안 유효해요. 본인이 아니라면 이 메일은 무시하세요.",
     why: "이 주소가 agentes.chat 대기자 명단에 입력되어 이 메일을 보내 드렸어요.",
   },
+  partnerWaitlist: {
+    subject: "파트너 프로그램 신청이 접수됐어요",
+    preheader: "1기 모집이 시작되면 알려 드릴게요.",
+    headline: "신청이 접수됐어요",
+    body: "agentes.chat 파트너 프로그램 대기자 명단에 올랐어요. 1기 모집은 아직 시작되지 않았고 정해진 날짜도 없어요.",
+    next: "프로필을 검토할게요. 1기 모집이 시작되면 이 주소와 WhatsApp으로 알려 드릴게요.",
+    why: "이 주소가 agentes.chat 파트너 프로그램 신청서에 입력되어 이 메일을 보내 드렸어요. 본인이 아니라면 이 메일은 무시하세요.",
+  },
   earlyAccess: {
     subject: "agentes.chat 초대가 도착했어요",
     preheader: (days) => `${days}일 안에 이 이메일 주소로 계정을 만드세요.`,

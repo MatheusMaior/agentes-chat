@@ -20,6 +20,7 @@ import { drawBlock, setBlockState } from "../block-state";
 import { revertSkillChange } from "../context/learned-skills";
 import { createFolder, deleteFolder, updateFolder } from "../drive-folders";
 import { TooManyError, ValidationError } from "../errors";
+import { base64Bytes } from "../format";
 import { askAgentAbout } from "../live/ask";
 import { openFileConversation } from "../live/conversation";
 import { createLiveFile } from "../live/create";
@@ -65,6 +66,7 @@ import {
   WIKI_IMPORT_SOURCES,
   type WikiActor,
 } from "../wiki";
+import { refuseConfidentialFile, withoutConfidential } from "./files";
 import type { AppPrincipal } from "./grants";
 import type { AppsToolDeps, RegisterTool } from "./tools";
 import { appWrites, areaInput, asData, confirmed, fieldsOf, givenFields, needArgs, needKey, services } from "./writes";
@@ -277,11 +279,11 @@ export function registerKnowledgeTools(deps: AppsToolDeps, p: AppPrincipal, tool
         args.editors === undefined && args.agent_editor_ids === undefined
           ? undefined
           : { editors: args.editors ?? null, agentEditorIds: args.agent_editor_ids ?? null };
-      const upload = () => ({
-        name: args.name ?? args.title ?? "file",
-        bytes: new Uint8Array(Buffer.from(needArgs(args, a, "base64").base64, "base64")),
-        contentType: args.mime ?? null,
-      });
+      const upload = () => {
+        const bytes = base64Bytes(needArgs(args, a, "base64").base64);
+        if (!bytes) throw new ValidationError("base64 isn't base64.");
+        return { name: args.name ?? args.title ?? "file", bytes, contentType: args.mime ?? null };
+      };
       const kind = a.startsWith("wiki_")
         ? "wiki"
         : a.startsWith("skill_")
@@ -292,6 +294,8 @@ export function registerKnowledgeTools(deps: AppsToolDeps, p: AppPrincipal, tool
       return act(
         { scope: "manage", kind, action: a, creates, fields: givenFields(args), key: args.idempotency_key },
         async () => {
+          if (kind === "file")
+            await refuseConfidentialFile(deps, p, ...(args.file_id ? [args.file_id] : []), ...(args.file_ids ?? []));
           switch (a) {
             case "wiki_rename":
               return data(
@@ -551,12 +555,14 @@ export function registerKnowledgeTools(deps: AppsToolDeps, p: AppPrincipal, tool
                   parentId: args.folder_id,
                 }),
               );
-            case "folder_delete":
+            case "folder_delete": {
               confirmed(
                 args,
                 "Deleting a folder moves the files in it to the trash; files you may not delete move up.",
               );
-              return data(await deleteFolder(svc().artifacts(), p.userId, p.orgId, file()));
+              const deleted = await deleteFolder(svc().artifacts(), p.userId, p.orgId, file());
+              return data({ ...deleted, files: await withoutConfidential(deps, p, deleted.files) });
+            }
             case "live_create":
               return fileOut(
                 await createLiveFile(svc().liveDeps(), person, p.orgId, {

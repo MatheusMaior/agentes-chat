@@ -64,8 +64,9 @@ const withRepos = (state: FakeState) => {
   return state;
 };
 
-/** Under GitHub in Apps: one block for each list, its own "Change". The merge list loads on its own. */
+/** In GitHub's dialog on Apps: a row for each list, its own "Change". The merge list loads on its own. */
 const repoBlock = async (n: 0 | 1) => {
+  if (!body().queryByRole("dialog")) await click(/^GitHub/);
   const [label] = await body().findAllByText(
     n ? "Can merge without asking" : "Which repositories",
     {},

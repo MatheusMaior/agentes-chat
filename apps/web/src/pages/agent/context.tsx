@@ -66,7 +66,7 @@ export interface AgentEdit {
   resources: AccessResource[];
   accessState: "loading" | "ready" | "unavailable";
   goTo: (tab: AgentTab, sec?: AgentSection) => void;
-  /** Opens the repositories picker (on Aplicativos), with `add` already checked ("Liberar"). */
+  /** Opens the repositories picker (over GitHub's dialog, or on Aplicativos), with `add` already checked ("Liberar"). */
   pickRepos: (add?: string) => void;
   /** "João" (the saved owner's first name), or null; null too for a role (a plan or an account is one person's). */
   ownerFirst: string | null;

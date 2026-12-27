@@ -348,7 +348,13 @@ describe("other things that appear after my socket connected", () => {
   test("a new agent is listed", async () => {
     const w = await workspace();
     const made = await w.as.admin("/agents", {
-      json: { name: "Iara", handle: "iara", model: "claude-sonnet-5-5", monthlyBudgetUsd: 10 },
+      json: {
+        name: "Iara",
+        handle: "iara",
+        model: "claude-sonnet-5-5",
+        monthlyBudgetUsd: 10,
+        audience: { mode: "everyone", userIds: [], roleIds: [] },
+      },
     });
     expect(made.status).toBe(201);
     await live();

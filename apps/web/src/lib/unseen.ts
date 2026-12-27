@@ -1,3 +1,4 @@
+import { whenIdle } from "@agenteschat/client";
 import { onSight, outOfSight } from "@agenteschat/ui/sight";
 import { meetingHandle } from "../meeting/handle";
 import { recorderHandle } from "../recorder/handle";
@@ -66,4 +67,21 @@ export function onInView(cb: () => void): () => void {
     document.removeEventListener("visibilitychange", read);
     window.removeEventListener("focus", read);
   };
+}
+
+/** Runs `run` once, at the first idle moment of the page in view (`onInView`); returns what calls it off. */
+export function whenSeen(run: () => void): () => void {
+  let cancel = () => {};
+  const stop = () => {
+    off();
+    cancel();
+  };
+  const off = onInView(() => {
+    cancel();
+    cancel = whenIdle(() => {
+      stop();
+      run();
+    }, 2_000);
+  });
+  return stop;
 }

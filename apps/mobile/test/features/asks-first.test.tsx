@@ -112,7 +112,7 @@ const usageLine = (state: FakeState) => {
 };
 const inMessage = (work: WorkView) => (
   <RowPartContext.Provider value={0}>
-    <MessageWorkLine message={{ ...message({ id: "m1", channelId: ENG_ID }), longWork: work }} canMove={false} />
+    <MessageWorkLine message={{ ...message({ id: "m1", channelId: ENG_ID }), longWork: work }} />
   </RowPartContext.Provider>
 );
 const fix = (

@@ -262,11 +262,15 @@ describe("a personal workspace's sidebar", () => {
       role: string;
       instructions: string;
       setup: { starter?: string; hello?: string; apps?: object };
+      audience: object;
     };
     expect(input.name).toBe("Clara");
     expect(input.role).toBe("Secretária da casa");
     expect(input.instructions).toContain("Confere a agenda toda manhã");
     expect(input.setup.starter).toBe("clara");
+    // Alone there is nobody to share it with: nothing asks, and it is private all the same.
+    expect(within(dialog).queryByRole("combobox", { name: "Quem pode falar" })).toBeNull();
+    expect(input.audience).toMatchObject({ mode: "owner", consultable: false });
     expect(input.setup.hello).toContain("agenda");
     // The checklist suggests her starter's apps not connected yet, and keeps the card's (ADR 0164).
     expect(input.setup.apps).toMatchObject({ "google-calendar": "write", todoist: "write", github: "write" });

@@ -12,8 +12,8 @@ import { organizations } from "./tenancy";
  * `status`: `installing` (the server is doing a step), `waiting` (a person has something to do: `step` says what),
  * `ready`, `broken` (it was ready and a check failed: `error` says why), `failed` (the install stopped). `step` is
  * the recipe's step the flow is on (`program`, `configure`, `scan`, `signIn`, `ask`, `check`).
- * `detail`: what the screen shows for that step and nothing secret (the code to scan or type, the sign-in link,
- * the address to invite), replaced at every step. `vaultItemIds`: the Vault keys the install saved, removed with it.
+ * `detail`: what the screen shows for that step, never a key (the code to scan or type, the sign-in link, the address
+ * to invite: read only by who started the install, `maySignIn`), replaced at every step. `vaultItemIds`: the Vault keys the install saved, removed with it.
  */
 export const agentPlugins = pgTable(
   "agent_plugins",

@@ -3,7 +3,8 @@
  * Composio ships (ADR 0107 §12). Never part of `bun test`: it talks to Composio with COMPOSIO_API_KEY.
  *
  * For each entry, read only: the toolkit's sign-in schemes and the scopes of Composio's own app
- * (`GET /toolkits/{slug}`), and whether each listed action exists at the pinned version, with its tags.
+ * (`GET /toolkits/{slug}`), and whether each listed action exists at the pinned version, with its tags, and still names
+ * the arguments the entry leaves out (`without`: one renamed there would reach agents).
  * `--account ca_…`, a test account connected through the app, read only: its toolkit, status, `displayName` and the
  * scopes it was granted (Drive must have the full `https://www.googleapis.com/auth/drive`).
  * `--links` writes: two Connect Links for one throwaway user on Drive's auth config (a second one must work), each
@@ -68,6 +69,11 @@ for (const preset of MCP_PRESETS) {
       console.log(
         `  ${tool ? "ok     " : "MISSING"} ${action} → ${composioToolName(way, action)}${tool ? ` [${tool.tags.join(", ")}]` : ""}`,
       );
+      const named = Object.keys((tool?.inputSchema.properties as object | undefined) ?? {});
+      for (const arg of (way.without?.[action] ?? []).filter((a) => !named.includes(a))) {
+        missing++;
+        console.log(`  MISSING ${action}: no argument ${arg} to leave out`);
+      }
     }
   } catch (error) {
     console.log(`  tools: ${String(error)}`);
@@ -105,5 +111,5 @@ if (args.links) {
   }
 }
 
-console.log(missing > 0 ? `\n${missing} actions missing at their pinned version` : "\nEvery listed action exists");
+console.log(missing > 0 ? `\n${missing} missing at their pinned version` : "\nEvery listed action exists");
 process.exit(missing > 0 ? 1 : 0);

@@ -64,6 +64,16 @@ const SCOPE_PERMISSIONS: Record<string, AppPermissions[]> = {
  * security alert has its own permission, and a ruleset's evaluations (rule suites) are administration's.
  */
 const TOOL_PERMISSIONS: Record<string, AppPermissions[]> = {
+  // A private repository's diff is its code to GitHub, which refuses it to a token without `contents`.
+  pull_request_read: [
+    { pull_requests: "read", checks: "read", statuses: "read", contents: "read" },
+    { pull_requests: "read", checks: "read", statuses: "read" },
+  ],
+  // Into draft and out of it: `contents: read` isn't enough for GitHub.
+  update_pull_request: [
+    { pull_requests: "write", contents: "write" },
+    { pull_requests: "write", contents: "read" },
+  ],
   update_pull_request_branch: [{ pull_requests: "write", contents: "write" }],
   repository_ruleset_read: [{ administration: "read" }, { metadata: "read" }],
   list_code_scanning_alerts: [{ security_events: "read" }],

@@ -1,6 +1,7 @@
 import type { Agent } from "@agenteschat/client";
 import { askKindWords } from "@agenteschat/client/lib/approval-words";
 import { choiceOfKey } from "@agenteschat/client/lib/choices";
+import { plainLine } from "@agenteschat/client/lib/markdown";
 import {
   Button,
   ButtonTint,
@@ -306,7 +307,7 @@ export function RequestCard({
   body,
   actions,
   end,
-  what,
+  what: whatProp,
   onSubmit,
   muted = false,
   locked = false,
@@ -401,6 +402,8 @@ export function RequestCard({
   const look = useContext(MessageLookContext);
   const root = useRef<HTMLDivElement>(null);
   const agentId = agent?.id ?? "";
+  // With no title of its own it is the agent's formatted words: the bar and the stub say them without their marks.
+  const what = heading ? whatProp : plainLine(whatProp);
   const ended = Boolean(over) || Boolean(answer);
   // Nothing waits on the viewer once it is decided.
   const mine = waitsOnMe && !ended;

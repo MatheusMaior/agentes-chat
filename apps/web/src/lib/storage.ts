@@ -122,6 +122,8 @@ export const STORAGE_KEYS = {
   sideColumnWidth: "agentes.sideColumn.width",
   /** Prefix (`.<user id>.<org id>`): the width (px) of the column beside a call's tiles, its chat or its people. */
   callSideWidth: "agentes.call.sideWidth",
+  /** Prefix (`.<user id>.<org id>`): the width (px) of the pane a thread and the search open in (`SidePanel`). */
+  threadWidth: "agentes.thread.width",
   /** Prefix (`.<user id>.<org id>`): the height (px) of a call's captions (`PanelGrip`). */
   callCaptionsHeight: "agentes.call.captionsHeight",
   /** Prefix (`.<user id>.<org id>`): the right column's sections that person folded there (JSON array of ids). */

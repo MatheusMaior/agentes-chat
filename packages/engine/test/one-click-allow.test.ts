@@ -4,15 +4,20 @@ import type { ModelRequest } from "@agenteschat/providers";
 import {
   BROWSER_SCOPE,
   browsersForRun,
+  createAgent,
+  createAgentRuns,
   decideApproval,
   drainOutbox,
   ForbiddenError,
   grantScopes,
+  insertMessage,
   listApprovals,
   missingPermissions,
+  NEW_AGENT_DEFAULTS,
   openPersonAgentDm,
   postPersonMessage,
 } from "../src";
+import { PERSONAL_BROWSER_HINT } from "../src/capabilities";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 /**
@@ -125,4 +130,51 @@ test("someone else's browser is never offered, and a paused one isn't either", a
   expect(await browsersForRun(f.db, ctx, undefined, false)).toEqual([]);
   await f.db.update(schema.browserDevices).set({ paused: false }).where(eq(schema.browserDevices.id, mine.id));
   expect((await browsersForRun(f.db, ctx, undefined, false)).map((r) => r.device.id)).toEqual([mine.id]);
+});
+
+test("the hint about the person's own browser reads in their turn alone, and leaves the session's key as it is", async () => {
+  f = await setup({
+    toolSources: [
+      {
+        name: "browser",
+        tools: async () => [
+          {
+            name: "browser_open",
+            description: "Open a page.",
+            scope: BROWSER_SCOPE,
+            inputSchema: { type: "object", properties: {}, additionalProperties: false },
+            execute: async () => ({ content: "ok" }),
+          },
+        ],
+      },
+    ],
+  });
+  await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: BROWSER_SCOPE }]);
+  const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, f.agent.id);
+  const keptOf = async (triggerMessageId: string) => {
+    const [run] = await f.db
+      .select()
+      .from(schema.agentRuns)
+      .where(eq(schema.agentRuns.triggerMessageId, triggerMessageId));
+    const kept = (run?.state ?? run?.transcript) as { promptKey?: string } | null;
+    return { key: kept?.promptKey, hinted: JSON.stringify(run?.transcript).includes(HINT_WORDS) };
+  };
+  const HINT_WORDS = PERSONAL_BROWSER_HINT.split(".")[0] ?? "";
+
+  const asked = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, dm.id, { body: "hi" });
+  await drainOutbox(f.db, f.handlers);
+  const writer = await createAgent(f.db, f.owner.id, f.org.id, { name: "Rex", handle: "rex" }, NEW_AGENT_DEFAULTS);
+  const wrote = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: dm.id,
+    author: { type: "agent", agentId: writer.id, runId: null, hop: 1, stretchId: null },
+    body: "The report is ready.",
+  });
+  await f.db.transaction((tx) => createAgentRuns(tx, wrote, [f.agent.id], "mention"));
+  await drainOutbox(f.db, f.handlers);
+
+  const [person, agent] = [await keptOf(asked.id), await keptOf(wrote.id)];
+  expect([person.hinted, agent.hinted]).toEqual([true, false]);
+  expect(person.key).toBeTruthy();
+  expect(agent.key).toBe(person.key as string);
 });

@@ -33,6 +33,7 @@ import {
   formatTokensShort,
   keepWhole,
   relativeTime,
+  upperFirst,
 } from "./format";
 import { brainName } from "./outages";
 import { isPlanId, modelLimitOf, ownLimitsModel, planOf } from "./plans";
@@ -742,4 +743,21 @@ export function usageSourcePart(t: TFunction, locale: string, s: AgentUsageSourc
   if (s.account) return t("usageViews.agent.accountPart", { percent, account: accountName(t, s.account) });
   if (s.removed) return t("usageViews.agent.removedPart", { percent });
   return t("usageViews.agent.oldPart", { percent, brand: brandOf({ kind: s.kind ?? "claude_code", provider: null }) });
+}
+
+/**
+ * Under a plan almost at its limit (`plan_near_limit`): when that limit resets, after the model it is of when it is one
+ * model's ("Opus · Resets Fri at 10:00"). Null once it has reset.
+ */
+export function planNearLimitLine(
+  t: TFunction,
+  locale: string,
+  latest: { window?: string; resetsAt?: string },
+  now = new Date(),
+): string | null {
+  const { window: kind = "", resetsAt } = latest;
+  if (!resetsAt || Date.parse(resetsAt) <= now.getTime()) return null;
+  const text = planMeterText(t, locale, now);
+  const model = kind.startsWith("seven_day_") ? text.short({ kind }) : "";
+  return [model, upperFirst(text.resets(resetsAt), locale)].filter(Boolean).join(" · ");
 }

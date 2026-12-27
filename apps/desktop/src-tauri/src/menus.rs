@@ -386,7 +386,7 @@ fn here_menu(
             .item(&MenuItemBuilder::with_id("app:hereStop1h", l("serverStop1h")).build(app)?)
             .item(&MenuItemBuilder::with_id("app:hereStop", l("serverStopHeld")).build(app)?)
     } else {
-        menu.item(&MenuItemBuilder::with_id("app:hereStart", l("serverStartNow")).build(app)?)
+        menu.item(&MenuItemBuilder::with_id("app:hereStart", l("serverStartNow")).enabled(!crate::processor::too_old()).build(app)?)
     };
     menu.build()
 }
@@ -462,9 +462,8 @@ pub fn set_orgs(app: &AppHandle, orgs: &serde_json::Value) -> bool {
 
 /// A download ended, whole or not (main_window.rs): a notification with its name, in the app's language.
 pub fn downloaded(app: &AppHandle, name: &str, success: bool) {
-    use tauri_plugin_notification::NotificationExt;
     let title = label(app, if success { "downloaded" } else { "downloadFailed" }).unwrap_or_else(|| "Download".into());
-    let _ = app.notification().builder().title(title).body(name).show();
+    crate::notices::show(app, crate::notices::Notice::new(title, name));
 }
 
 /// One choice of the site's right-click menu.

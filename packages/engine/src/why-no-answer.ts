@@ -5,6 +5,7 @@ import { describeMessages, messageIdOf } from "./message-links";
 import { operatorExplainMessage } from "./operator-runs";
 import { personBehindCall } from "./requester";
 import { DEFAULT_CAP, UNDER_NEED_GATE } from "./router";
+import { stopsWork } from "./standing";
 import type { ToolDefinition } from "./tools/types";
 
 export const WHY_NO_ANSWER_TOOL = "why_no_answer";
@@ -72,10 +73,18 @@ export const aiWayOut = (state: { reason?: string | undefined }) =>
 type Explained = NonNullable<Awaited<ReturnType<typeof operatorExplainMessage>>>;
 
 /** Why no agent works in this workspace at all, when that is so. */
-const workspaceStop = ({ workspace, skipped }: Explained) =>
-  workspace.deleting || workspace.billingHold || skipped === "workspace_paused"
-    ? `The workspace is ${workspace.deleting ? "being deleted" : workspace.billingHold ? `on hold (${workspace.billingHold})` : "paused"}: agents don't work until that is settled.`
-    : null;
+const workspaceStop = ({ workspace, skipped }: Explained) => {
+  const held = workspace.deleting
+    ? "being deleted"
+    : workspace.billingHold
+      ? `on hold (${workspace.billingHold})`
+      : skipped === "workspace_paused" && stopsWork(workspace.standing)
+        ? "paused"
+        : null;
+  if (held) return `The workspace is ${held}: agents don't work until that is settled.`;
+  return workspace.agentsPaused ? ALL_PAUSED : null;
+};
+const ALL_PAUSED = "An admin paused all the agents of this workspace: none works until an admin resumes them.";
 
 /** What routing left on the message, by its verdict. */
 const VERDICT_WORDS: Partial<Record<Explained["verdict"], string>> = {
@@ -131,7 +140,10 @@ export function whyNoAnswerText(
   const lines = [`Message ${message.id} (${message.authorType}'s, in a ${message.channelKind ?? "conversation"}).`];
   lines.push(`Verdict: ${verdict}${skipped ? ` (${skipped})` : ""}.`);
   const stop = workspaceStop(found);
-  if (stop) lines.push(`${stop} Way out: offer_open_page to billing.`);
+  if (stop)
+    lines.push(
+      `${stop} Way out: ${stop === ALL_PAUSED ? "an admin presses Resume in the task manager" : "offer_open_page to billing"}.`,
+    );
   if (routing) {
     const picked = routing.selectedAgentIds.map(handle);
     lines.push(

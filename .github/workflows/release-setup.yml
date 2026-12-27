@@ -12,6 +12,11 @@ name: Release setup
 # Trusted Publisher be set on a package that already exists, so a maintainer publishes the first version
 # from a laptop (`npm publish` in packages/setup).
 #
+# A release, in this order: raise the version in packages/setup/package.json (and bun.lock) and merge it; push
+# `setup-v<version>` on that commit; once `npm view @agenteschat/setup version` says it, raise SETUP_VERSION in
+# install.sh, in a pull request of its own. Servers serve install.sh from their own build, so one that names a
+# version npm doesn't have yet fails every new install.
+#
 # Two jobs: build installs the monorepo, tests and packs the tarball without an OIDC token, so no
 # dependency's install script can publish; publish holds the token and only runs `npm publish` on that
 # tarball, with no install and no lifecycle scripts.

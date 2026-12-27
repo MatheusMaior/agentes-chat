@@ -320,3 +320,34 @@ export const NobodyAnswers: StoryObj = screen(ENG, {
     await expect(await page().findByText(/No agent here answers you yet/)).toBeVisible();
   },
 });
+
+/** Writes a question, then picks an agent that isn't in #general from the "@" list (typed after it, words replace the pick). */
+const askOutsider = async () => {
+  const box = await page().findByRole("combobox", { name: "Message #general" }, { timeout: 5000 });
+  await userEvent.type(box, "Why does this page load slowly on phones, @atl");
+  await userEvent.click(await page().findByRole("option", { name: /Atlas/ }));
+};
+
+/** An agent named from outside the channel: over the field, ask it this once or add it. */
+export const OutsideAgent: StoryObj = screen(`/org/${ORG_ID}/c/${GENERAL_ID}`, {
+  play: async () => {
+    await askOutsider();
+    await expect(await page().findByRole("button", { name: "Ask once" })).toBeVisible();
+  },
+});
+
+/** The same with a long name, once "Ask once" is pressed. */
+export const OutsideAgentAskedOnce: StoryObj = {
+  ...screen(`/org/${ORG_ID}/c/${GENERAL_ID}`, {
+    state: (s) => {
+      for (const a of s.agents) if (a.id === ATLAS_ID) a.name = "Atlas the performance and accessibility reviewer";
+      return s;
+    },
+    play: async () => {
+      await askOutsider();
+      await userEvent.click(await page().findByRole("button", { name: "Ask once" }));
+      await expect(await page().findByText(/will answer this message only/)).toBeVisible();
+    },
+  }),
+  tags: ["long-text"],
+};

@@ -564,7 +564,14 @@ describe("team_status", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Sigilo", handle: "sigilo", role: "Folha", instructions: "", credentialId: f.credential.id },
+      {
+        name: "Sigilo",
+        handle: "sigilo",
+        role: "Folha",
+        instructions: "",
+        credentialId: f.credential.id,
+        audienceMode: "everyone",
+      },
       { model: "claude-sonnet-5-5" },
     );
     await setAgentAudience(f.db, f.owner.id, f.org.id, hidden.id, { mode: "owner", userIds: [], roleIds: [] });
@@ -710,7 +717,14 @@ describe("team_status", () => {
         f.db,
         f.owner.id,
         f.org.id,
-        { name: `Oculto ${i}`, handle: `oculto${i}`, role: "x", instructions: "", credentialId: f.credential.id },
+        {
+          name: `Oculto ${i}`,
+          handle: `oculto${i}`,
+          role: "x",
+          instructions: "",
+          credentialId: f.credential.id,
+          audienceMode: "everyone",
+        },
         { model: "claude-sonnet-5-5" },
       );
       await setAgentAudience(f.db, f.owner.id, f.org.id, hidden.id, { mode: "owner", userIds: [], roleIds: [] });
@@ -719,7 +733,14 @@ describe("team_status", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Nina", handle: "nina", role: "x", instructions: "", credentialId: f.credential.id },
+      {
+        name: "Nina",
+        handle: "nina",
+        role: "x",
+        instructions: "",
+        credentialId: f.credential.id,
+        audienceMode: "everyone",
+      },
       { model: "claude-sonnet-5-5" },
     );
     const hers = await teamStatus(f.db, f.org.id, bia.id);

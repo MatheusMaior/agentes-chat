@@ -1,7 +1,7 @@
 import type { Message } from "@agenteschat/client";
 import { keys, useAiAccounts, useAiStatus, useAuthConfig, useMessages, useThreadMessages } from "@agenteschat/client";
 import { ownsAgentAs, ownsAgentMe } from "@agenteschat/client/lib/agent-owner";
-import { type FoundKey, withoutApiKeys } from "@agenteschat/client/lib/api-key-text";
+import type { FoundKey } from "@agenteschat/client/lib/api-key-text";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import type { BillingHold } from "@agenteschat/client/lib/billing";
 import { errorText, failedRunFix } from "@agenteschat/client/lib/errors";
@@ -734,18 +734,22 @@ export function SignedOutLines({ agentIds }: { agentIds: readonly string[] }) {
 /**
  * "Isso parece uma chave de API": before a message with a key goes out (everyone in the chat would read it). Nothing
  * is sent until the person picks. "Salvar no Cofre" (anyone) opens the Vault's new key on it, its name guessed from
- * its shape; an AI provider's key can instead become the workspace's AI key, for who manages those.
+ * its shape; an AI provider's key can instead become the workspace's AI key, for who manages those. `skill`: the same
+ * question before a skill with a key or a password in it is saved.
  */
 export function KeyGuardDialog({
   ask,
-  onSend,
-  onEdit,
+  skill = false,
+  onAnyway,
+  onRemove,
   onClose,
 }: {
-  ask: { text: string; found: FoundKey } | null;
-  onSend: () => void;
-  /** The text without the key, back in the composer. */
-  onEdit: (text: string) => void;
+  ask: { found: FoundKey } | null;
+  skill?: boolean;
+  /** Sent or saved as written. */
+  onAnyway: () => void;
+  /** The key out of the text, which stays unsent or unsaved where it was typed. */
+  onRemove: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -769,7 +773,13 @@ export function KeyGuardDialog({
         size="sm"
       >
         <DialogBody>
-          <p>{t("keyGuard.line")}</p>
+          <p>{t(skill ? "keyGuard.skillLine" : "keyGuard.line")}</p>
+          {/* A name in a skill's prose can be taken for a password: which one it is, to choose by. */}
+          {skill && found && (
+            <p>
+              <code className="ac-inlinecode">{found.key}</code>
+            </p>
+          )}
         </DialogBody>
         <DialogFooter>
           <MoreMenu align="start">
@@ -777,21 +787,21 @@ export function KeyGuardDialog({
               <MenuItem
                 onSelect={() => {
                   if (!ask) return;
-                  onEdit(withoutApiKeys(ask.text));
+                  onRemove();
                   connect.open({ account: true, start: "key", apiKey: ask.found.key });
                 }}
               >
                 {t("keyGuard.useAsAi")}
               </MenuItem>
             )}
-            <MenuItem onSelect={onSend}>{t("keyGuard.send")}</MenuItem>
+            <MenuItem onSelect={onAnyway}>{t(skill ? "keyGuard.saveAnyway" : "keyGuard.send")}</MenuItem>
           </MoreMenu>
-          <Button onClick={() => ask && onEdit(withoutApiKeys(ask.text))}>{t("keyGuard.remove")}</Button>
+          <Button onClick={() => ask && onRemove()}>{t("keyGuard.remove")}</Button>
           <Button
             variant="primary"
             onClick={() => {
               if (!ask) return;
-              onEdit(withoutApiKeys(ask.text));
+              onRemove();
               setVault(ask.found);
             }}
           >

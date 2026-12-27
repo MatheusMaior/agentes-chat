@@ -4,6 +4,7 @@ import {
   type TeamAgentDraft,
   type TeamPlan,
   type TeamProposalCard,
+  UNTYPED,
   useAiStatus,
   useFormerAgents,
   useMessages,
@@ -181,7 +182,7 @@ export function useSendAnswer(channelId: string) {
   const { orgId } = useOrg();
   const meId = useMeId();
   const post = usePostMessage(orgId, channelId, { me: { id: meId ?? "" } });
-  return (text: string) => sendHelpers(post).send(text);
+  return (text: string) => sendHelpers(post).send(text, null, UNTYPED);
 }
 
 /** Under a right hand's question (`meta.replyChips`). */

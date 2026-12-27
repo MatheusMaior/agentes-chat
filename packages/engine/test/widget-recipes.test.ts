@@ -298,6 +298,10 @@ test("a PostgreSQL read retains the exact parameters and loses access as soon as
 test("an MCP read uses the same connection, and a reclassified action never runs", async () => {
   const calls: string[] = [];
   let total = 100;
+  const icon = {
+    mimeType: "image/svg+xml",
+    data: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg">${"<g/>".repeat(60)}</svg>`).toString("base64"),
+  };
   const connect: McpConnect = async () => ({
     listTools: async () => [
       {
@@ -309,7 +313,8 @@ test("an MCP read uses the same connection, and a reclassified action never runs
     ],
     callTool: async (name, args) => {
       calls.push(`${name} ${args.shop}`);
-      return { content: JSON.stringify({ total }), isError: false };
+      // A file in the JSON stays in it, so the number is still found by its path.
+      return { content: JSON.stringify({ total, icon }), isError: false };
     },
     close: async () => {},
   });

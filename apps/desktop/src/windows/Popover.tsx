@@ -8,8 +8,8 @@
  * Below, always in view: Pause the agents, Open agentes.chat, This computer's settings (the main window's app layer)
  * and Quit. With nothing of this computer at work: the app's face, the server open in the window and what waits there.
  * This window also owns the tray icon's state, the essentials' notifications and count for the site, answers the
- * site's questions about this computer, raises the notifications for folder requests and runs the night's update (it
- * lives, hidden, for as long as the app runs).
+ * site's questions about this computer, raises the notifications for folder requests and updates the app while nobody
+ * uses the computer (it lives, hidden, for as long as the app runs).
  */
 import type { ControlAccessRequest } from "@agenteschat/adapters/runner-control";
 import { joinNames } from "@agenteschat/client/lib/format";
@@ -56,7 +56,16 @@ import {
 import { type Home, isIncompatible, isRefusedHome, orgName, pairedHomes } from "../control/store";
 import { answerThisMac, type PrefsTab, whenHostHomeReady } from "../control/this-mac";
 import { isOnline, macStateOf, trayStateOf } from "../control/tray";
-import { AUTO_UPDATE_PREF, autoUpdateOn, installNight } from "../control/version";
+import {
+  AUTO_UPDATE_PREF,
+  autoUpdateOn,
+  DROPPED_WAIT_MS,
+  installRefused,
+  quietMoment,
+  TRY_EVERY_MS,
+  tryDue,
+  UPDATE_TRY_PREF,
+} from "../control/version";
 import { visibleInterval } from "../control/visible-interval";
 import {
   agentOf,
@@ -121,6 +130,8 @@ export function Popover() {
   const [list, setList] = useState<ServerList>({ current: null, servers: [] });
   const [counts, setCounts] = useState<BadgeCounts>({ waiting: 0, unread: 0 });
   const local = useLocalServer();
+  // It joined a workspace, and its runner can't start to say so. The server here's own row says it too.
+  const tooOldHere = local.oldProcessor && snap.homes.length > 0 && !local.run;
   const localRuns = useRef(false);
   localRuns.current = local.run;
   const current = list.current;
@@ -267,24 +278,44 @@ export function Popover() {
   // Relative times on the menu. The tray's notifications and update checks stay active in the background.
   useEffect(() => visibleInterval(() => setNow(Date.now()), 30_000), []);
 
-  // Preferences › Updates › "Install updates by itself, at night": the update the check found installs in the
-  // night's window once no agent works on this Mac, with "Update and reopen"'s path (its rollback included). A
-  // night's try is made once: one that fails or finds nothing waits for the next night.
-  const triedNight = useRef<string | null>(null);
-  const canInstall = update.state.available && jobs.length === 0;
+  // App settings › Updates › "Install updates by itself, when nobody is using the computer": the update the check found
+  // is downloaded in a quiet moment, and installed if it still is one: a job may have begun meanwhile.
+  const updating = useRef(false);
+  const newer = update.state.available ? update.state.latest?.version : undefined;
+  const byHand = installRefused(readPref(UPDATE_TRY_PREF, null), newer);
   useEffect(() => {
-    if (!canInstall) return;
-    const tryInstall = () => {
-      const night = installNight(new Date());
-      if (!night || triedNight.current === night || runningJobs.current > 0) return;
-      if (!autoUpdateOn(readPref<boolean | null>(AUTO_UPDATE_PREF, null))) return;
-      triedNight.current = night;
-      void host.installUpdate().catch(() => {});
+    if (!newer) return;
+    const quiet = async () => {
+      if (!autoUpdateOn(readPref<boolean | null>(AUTO_UPDATE_PREF, null))) return false;
+      const running = store.getSnapshot().homes.filter((h) => h.running);
+      await Promise.all(running.map((h) => store.refresh(h.homeId)));
+      const moment = await host.updateMoment();
+      const busy =
+        moment.busy || store.getSnapshot().homes.some((h) => h.jobs.length > 0 || (h.running && h.status?.live));
+      return quietMoment({ ...moment, busy }, new Date());
     };
-    tryInstall();
-    const timer = setInterval(tryInstall, 5 * 60_000);
+    const wait = (ms: number, installed = false) =>
+      writePref(UPDATE_TRY_PREF, { version: newer, next: Date.now() + ms, installed });
+    const tryInstall = async () => {
+      if (updating.current || !tryDue(readPref(UPDATE_TRY_PREF, null), newer, Date.now())) return;
+      updating.current = true;
+      try {
+        if (!(await quiet())) return;
+        wait(TRY_EVERY_MS);
+        if (!(await host.fetchUpdate())) return;
+        const still = await quiet().catch(() => false);
+        wait(still ? TRY_EVERY_MS : DROPPED_WAIT_MS, still);
+        await host.finishUpdate(still);
+      } catch {
+        // The next try.
+      } finally {
+        updating.current = false;
+      }
+    };
+    void tryInstall();
+    const timer = setInterval(() => void tryInstall(), 5 * 60_000);
     return () => clearInterval(timer);
-  }, [canInstall, host]);
+  }, [newer, host, store]);
 
   // The menu's Quit asking here: the show it brings must not clear the question it shows for.
   const quitOnShow = useRef(false);
@@ -608,7 +639,7 @@ export function Popover() {
   // It counts every note below with something for the person to do, so it never says All set over one of them (an
   // update the app needs is an essential already).
   const fallen = bannerEssential(essentials.list);
-  const notes = [refused, tooOld, hereNeeds, back, outdated && !update.state.required, incompatible].filter(
+  const notes = [refused, tooOld, hereNeeds, back, outdated && !update.state.required, tooOldHere, incompatible].filter(
     Boolean,
   ).length;
   const head = busyHere ? (
@@ -759,6 +790,11 @@ export function Popover() {
                 {t(tooOld === "app-too-old" ? "desktop.tray.appTooOldLine" : "desktop.tray.serverTooOldLine")}
               </Banner>
             )}
+            {tooOldHere && (
+              <Banner icon="alert" tone="warn" title={t("desktop.oldProcessor.title")}>
+                {t("desktop.oldProcessor.agents")}
+              </Banner>
+            )}
             {incompatible && (
               <Banner icon="alert" tone="warn" title={t("desktop.tray.incompatibleTitle")}>
                 {t("desktop.tray.incompatibleBody")}
@@ -854,13 +890,16 @@ export function Popover() {
             {!update.state.required && update.state.available && update.state.latest && (
               <Banner
                 icon="download"
+                tone={byHand ? "warn" : undefined}
                 title={t("desktop.tray.updateTitle", { version: update.state.latest.version })}
                 actions={
                   <Button size="sm" onClick={() => openPrefs("updates")}>
                     {t("desktop.tray.updateSee")}
                   </Button>
                 }
-              />
+              >
+                {byHand ? t("desktop.prefs.updates.installFailed") : undefined}
+              </Banner>
             )}
           </div>
 

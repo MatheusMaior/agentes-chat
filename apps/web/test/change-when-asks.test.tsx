@@ -6,7 +6,7 @@ setupDom();
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { notification } from "./fakes/notifications";
-import { moreItems, pickMore, renderApp, screen, settle, showIn } from "./render";
+import { agentAppRow, moreItems, openAgentApp, pickMore, renderApp, screen, settle, showIn } from "./render";
 
 /** "Mudar quando perguntar" on a waiting approval, and Settings → Aprovações (ADR 0173, addendum 2026-11-15). */
 
@@ -206,15 +206,9 @@ describe("Settings → Aprovações", () => {
     const state = following();
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api: createFakeApi(state) });
     await settle(8);
-    const section = screen().getByRole("region", { name: "Aprovações" });
-    expect(within(section).getByRole("button", { name: /Aprovações/ }).textContent).toBe(
-      "AprovaçõesSó o arriscado · do workspace",
-    );
-    // Under the name, never beside it: in a narrow column the longer words would push the chevron to its own line.
-    expect(document.getElementById("agent-approvals-level-status")?.textContent).toBe("Só o arriscado · do workspace");
-    expect(section.querySelector(".ac-setrow__value")).toBeNull();
-    await click(within(section).getByRole("button", { name: /Aprovações/ }));
+    expect(agentAppRow("Aprovações")?.textContent).toBe("AprovaçõesSó o arriscado · do workspace");
+    await openAgentApp("Aprovações");
     await click(within(screen().getByRole("dialog", { name: /^Aprovações/ })).getByRole("radio", { name: /Nunca/ }));
-    expect(within(section).getByRole("button", { name: /Aprovações/ }).textContent).toBe("AprovaçõesNunca perguntar");
+    expect(agentAppRow("Aprovações")?.textContent).toBe("AprovaçõesNunca perguntar");
   });
 });

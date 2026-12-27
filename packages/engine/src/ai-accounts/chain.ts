@@ -18,7 +18,10 @@ export function accountOrderSql(person: string | null): SQL[] {
   ];
 }
 
-/** A run may move onto it at a plan's limit: Claude Code's or Codex's own sign-in (never a key, paid by the token). */
+/**
+ * A run may move onto it at a plan's limit: Claude Code's, Codex's or Antigravity's own sign-in (never a key, paid by
+ * the token). Which of those kinds a given run may take is `nextAccountKinds`'.
+ */
 export const movableKindSql = and(
   inArray(machineAccounts.kind, [...NEXT_ACCOUNT_KINDS]),
   isNull(machineAccounts.provider),
@@ -26,7 +29,7 @@ export const movableKindSql = and(
 ) as SQL;
 
 /**
- * The accounts of `kind` on `machineId` a run thinking for `person` may go on with at its plan's limit: a movable sign-in
+ * The accounts of `kinds` on `machineId` a run thinking for `person` may go on with at its plan's limit: a movable sign-in
  * (`movableKindSql`) that serves `person` (`accountServesSql`) and thinks for every agent of its owner there (`shared`; a
  * login made for one agent is that agent's only), or one of `keep` (the run's own) whatever its sharing. `ownOnly`:
  * `person`'s own accounts alone (the right hand never goes on with a plan someone else gave it). `asker`: someone
@@ -35,7 +38,7 @@ export const movableKindSql = and(
 export function chainWhereSql(
   orgId: string,
   machineId: string,
-  kind: string,
+  kinds: readonly string[],
   person: string | null,
   keep: readonly string[],
   ownOnly = false,
@@ -45,7 +48,7 @@ export function chainWhereSql(
     asker ? planAnswersSql(asker) : undefined,
     eq(machineAccounts.orgId, orgId),
     eq(machineAccounts.machineId, machineId),
-    eq(machineAccounts.kind, kind),
+    kinds.length > 0 ? inArray(machineAccounts.kind, [...kinds]) : sql`false`,
     isNull(machineAccounts.providerHold),
     movableKindSql,
     ownOnly ? (person ? eq(machineAccounts.createdBy, person) : sql`false`) : accountServesSql(person),

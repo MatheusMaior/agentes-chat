@@ -147,7 +147,9 @@ fn menu(app: &AppHandle, agents: bool) -> tauri::Result<tauri::menu::Menu<tauri:
         menu.append(&PredefinedMenuItem::separator(app)?)?;
         let line = format!("{} · {}", l("serverTitle"), l(state));
         menu.append(&MenuItemBuilder::new(line).enabled(false).build(app)?)?;
-        menu.append(&item(action.0, action.1)?)?;
+        let action_item = item(action.0, action.1)?;
+        action_item.set_enabled(action.0 != "hereStart" || !crate::processor::too_old())?;
+        menu.append(&action_item)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     // This computer's settings (the app layer, ADR 0265), the same as ⌘, on a Mac.

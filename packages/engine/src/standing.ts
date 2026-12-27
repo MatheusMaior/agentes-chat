@@ -124,6 +124,8 @@ const ON_HOLD = "This workspace is on hold: ";
 const SUSPENDED = "This workspace is suspended: ";
 const DELETING = "This workspace is being deleted.";
 const AGENT_PAUSED = "This agent is paused for now.";
+/** An admin's pause (`AgentsPausedError`): words of its own, never a hold's. */
+const AGENTS_PAUSED = "An admin paused all agents in this workspace.";
 /** On agentes.chat Cloud, followed by the hold's kind: a run keeps it in its error, so its line names the kind. */
 const AGENT_HELD = "This agent is paused: ";
 
@@ -157,6 +159,8 @@ export function standingErrorDetail(error: string): { errorCode: string; errorPa
     const errorParams = cloudNotices ? { ...values, cloud: "true" } : values;
     return Object.keys(errorParams).length > 0 ? { errorCode, errorParams } : { errorCode };
   };
+  // The workspace's own switch: nothing of the operator's to contest.
+  if (error === AGENTS_PAUSED) return { errorCode: "run.org_agents_paused" };
   if (error === AGENT_PAUSED) return told("run.agent_paused");
   if (error.startsWith(AGENT_HELD)) return told("run.agent_paused", { kind: error.slice(AGENT_HELD.length) });
   // Nothing to contest: an owner deleted it.
@@ -200,6 +204,20 @@ export class AgentHeldError extends ForbiddenError {
   }
 }
 
+/**
+ * An agent's work refused because an admin of the workspace paused all of them (`org.agents_paused`, 403), since when.
+ * Never the operator's: a hold is `OrgPausedError`, which comes first.
+ */
+export class AgentsPausedError extends ForbiddenError {
+  /** Like `OrgPausedError`: a job that hits it fails at once. */
+  readonly retryable = false;
+
+  constructor(readonly since: Date) {
+    super(AGENTS_PAUSED, "org.agents_paused");
+    this.name = "AgentsPausedError";
+  }
+}
+
 /** Work refused because an owner is deleting the workspace (`org.deleting`, 403), with `dueAt` while it's ahead. */
 export class OrgDeletingError extends ForbiddenError {
   /** Like `OrgPausedError`: a job that hits it fails at once. */
@@ -236,6 +254,9 @@ export function workRefusal(standing: WorkspaceStanding | undefined): OrgPausedE
   if (closed || !standing || standing.state === "active") return closed;
   return new OrgPausedError(standing);
 }
+
+/** Whether a standing alone, held or suspended, keeps the workspace's agents from working. */
+export const stopsWork = (state: StandingState) => state !== "active";
 
 /** `closedRefusal` in SQL, for queries over `organizations`: suspended, or being deleted. */
 export const closedOrg = sql<boolean>`(${organizations.standing} = 'suspended'
@@ -274,13 +295,34 @@ export function workRefusalBeforePlan(
   return standing && waitsForPlan(standing) ? null : workRefusal(standing);
 }
 
+/** The standing and the people's own pause, one read for both. */
+const orgGate = async (db: Executor, orgId: string) =>
+  (await caches.standing.getOrLoad(`${orgId}:`, async () => {
+    const [row] = await db
+      .select({ standing: STANDING_COLUMNS, agentsPausedAt: organizations.agentsPausedAt })
+      .from(organizations)
+      .where(eq(organizations.id, orgId));
+    return row ?? { standing: ACTIVE, agentsPausedAt: null };
+  })) as { standing: WorkspaceStanding; agentsPausedAt: Date | null };
+
 /** A workspace's standing, cached 5 s per process. An unknown id reads as active: what needs the row fails on its own. */
-export async function orgStanding(db: Executor, orgId: string): Promise<WorkspaceStanding> {
-  return (await caches.standing.getOrLoad(`${orgId}:`, async () => {
-    const [row] = await db.select(STANDING_COLUMNS).from(organizations).where(eq(organizations.id, orgId));
-    return row ?? ACTIVE;
-  })) as WorkspaceStanding;
+export const orgStanding = async (db: Executor, orgId: string): Promise<WorkspaceStanding> =>
+  (await orgGate(db, orgId)).standing;
+
+/** Why an admin's pause refuses the agents' work now, or null while they go on: read with the standing, cached like it. */
+export async function pauseRefusal(db: Executor, orgId: string): Promise<AgentsPausedError | null> {
+  const { agentsPausedAt } = await orgGate(db, orgId);
+  return agentsPausedAt ? new AgentsPausedError(agentsPausedAt) : null;
 }
+
+/** Throws `pauseRefusal`: for a person's press that would start an agent's work again (Try again, Continue). */
+export async function assertAgentsOn(db: Executor, orgId: string) {
+  const paused = await pauseRefusal(db, orgId);
+  if (paused) throw paused;
+}
+
+/** `pauseRefusal` in SQL, for queries over `organizations` that start agents' work: no admin paused them. */
+export const agentsOn = sql<boolean>`${organizations.agentsPausedAt} is null`;
 
 /** The billing hold work is refused for here, or null: a workspace being deleted is closed for that, not for its plan. */
 export async function billingHold(db: Executor, orgId: string): Promise<BillingHold | null> {
@@ -305,8 +347,23 @@ async function agentHold(db: Executor, orgId: string, agentId: string): Promise<
   })) as { reason: string | null } | null;
 }
 
-/** Why work in this workspace (by this agent, when given) is refused now, or null while it may go on. */
+/**
+ * Why work in this workspace (by this agent, when given) is refused now, or null while it may go on. An admin's pause
+ * refuses an agent's work only: with no agent given (a person's search, a call between people) it says nothing.
+ */
 export async function standingRefusal(
+  db: Executor,
+  orgId: string,
+  agentId?: string | null,
+): Promise<OrgPausedError | OrgDeletingError | AgentHeldError | AgentsPausedError | null> {
+  return (await operatorRefusal(db, orgId, agentId)) ?? (agentId ? pauseRefusal(db, orgId) : null);
+}
+
+/**
+ * `standingRefusal` without an admin's pause, for what a person does themselves on an agent's computer (its desktop, a
+ * terminal, its browser): the pause stops the agents, never the people.
+ */
+export async function operatorRefusal(
   db: Executor,
   orgId: string,
   agentId?: string | null,
@@ -318,9 +375,12 @@ export async function standingRefusal(
   return new AgentHeldError(cloudNotices ? agentHoldKind(hold.reason) : undefined);
 }
 
-/** Throws `standingRefusal`'s refusal: the workspace isn't active or is being deleted, or the agent given is held. */
-export async function assertCanWork(db: Executor, orgId: string, agentId?: string | null) {
-  const refusal = await standingRefusal(db, orgId, agentId);
+/**
+ * Throws `standingRefusal`'s refusal: the workspace isn't active or is being deleted, or the agent given is held or
+ * paused with all the others. `whilePaused`: an admin's pause doesn't refuse it (`operatorRefusal`).
+ */
+export async function assertCanWork(db: Executor, orgId: string, agentId?: string | null, whilePaused = false) {
+  const refusal = await (whilePaused ? operatorRefusal : standingRefusal)(db, orgId, agentId);
   if (refusal) throw refusal;
 }
 

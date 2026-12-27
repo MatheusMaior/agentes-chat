@@ -43,3 +43,9 @@ const { transcript: _transcript, profiles: _profiles, ...columns } = getTableCol
 /** Every column of a run but its transcript and profiles, tens of KB each: what a lookup that reads neither selects. */
 export const runColumns = columns;
 export type RunRow = Omit<typeof schema.agentRuns.$inferSelect, "transcript" | "profiles">;
+
+/**
+ * The wait (`waitingForBrain.code`) of a run an admin's pause of all agents parked: nobody is asked anything and no job
+ * wakes it, only Resume (`agents-pause.ts`).
+ */
+export const AGENTS_PAUSED_WAIT = "agents_paused";

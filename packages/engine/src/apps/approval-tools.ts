@@ -60,7 +60,7 @@ const ACTIONS = [
 export function registerApprovalTools(deps: AppsToolDeps, p: AppPrincipal, tool: RegisterTool) {
   const base = `${appsUrls(deps.publicUrl).issuer}/org/${p.orgId}`;
   const w = appWrites(deps, p);
-  const ev = { db: deps.db, pubsub: deps.pubsub };
+  const ev = { db: deps.db, pubsub: deps.pubsub, services: { routines: deps.routines } };
   /** An approval as data, its words written by the agent fenced as content. */
   const approvalOut = (a: ApprovalView) => ({
     id: a.id,
@@ -68,10 +68,12 @@ export function registerApprovalTools(deps: AppsToolDeps, p: AppPrincipal, tool:
     status: a.status,
     tool: a.tool,
     title: a.title,
-    untrusted_text: cleanUntrusted([a.detail, a.why].filter(Boolean).join("\n\n"), 4_000).text,
+    untrusted_text: cleanUntrusted([a.why, a.detail].filter(Boolean).join("\n\n"), 4_000).text,
     params: a.params,
+    ...(a.email?.files && { files: a.email.files.map((file) => cleanUntrusted(file.name, 300).text) }),
     connector: a.connector,
     can_decide: a.canDecide,
+    read_first: a.readFirst,
     approve_always: a.approveAlways !== null,
     decided_by_user_id: a.decidedByUserId,
     decided_at: a.decidedAt,
@@ -186,6 +188,7 @@ export function registerApprovalTools(deps: AppsToolDeps, p: AppPrincipal, tool:
                           decision,
                           reason: args.reason,
                           app: p.app.name,
+                          files: true,
                         }),
                       ],
                       skipped: [] as string[],
@@ -195,9 +198,18 @@ export function registerApprovalTools(deps: AppsToolDeps, p: AppPrincipal, tool:
                       decision,
                       reason: args.reason,
                       app: p.app.name,
+                      files: true,
                     });
               deps.wakeWorkers?.();
-              return { approvals: r.approvals.map(approvalOut), skipped: r.skipped };
+              return {
+                approvals: r.approvals.map(approvalOut),
+                skipped: r.skipped,
+                ...(a === "approve" &&
+                  r.skipped.length > 0 && {
+                    skipped_note:
+                      "Not approved. One with read_first is approved only in agentes.chat: the person opens it there and reads all of it. One that uses a certificate is approved by itself. Any other was decided already or isn't this person's to decide.",
+                  }),
+              };
             }
             case "approve_for_good": {
               const id = need(a, "approval_id", args.approval_id ?? args.approval_ids?.[0]);
@@ -206,6 +218,7 @@ export function registerApprovalTools(deps: AppsToolDeps, p: AppPrincipal, tool:
                 always: true,
                 reason: args.reason,
                 app: p.app.name,
+                files: true,
               });
               deps.wakeWorkers?.();
               return approvalOut(view);

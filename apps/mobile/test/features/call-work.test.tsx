@@ -2,14 +2,14 @@ import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { type Artifact, closeAllLiveRooms } from "@agenteschat/client";
 import { LIVE_CLOSE } from "@agenteschat/live/protocol";
 import { useEffect, useState } from "react";
-import { ADA_ID, ORG_ID, on, show, until } from "../render";
+import { ADA_ID, ORG_ID, on, phone, press, show, until } from "../render";
 
 mock.module("../../src/features/live-files/spreadsheet/SheetGrid", () => ({
   SheetGrid: () => <p>what the file says</p>,
   GridBones: () => <p>loading</p>,
 }));
 const { fakeLiveOf } = await import("../../../web/test/fake-api");
-const { CallWorkView, useStageWork } = await import("../../src/features/calls/CallWork");
+const { CallWorkRow, CallWorkView, useStageWork } = await import("../../src/features/calls/CallWork");
 
 let socketTo: (url: string) => unknown = () => null;
 const { WebSocket } = globalThis;
@@ -57,3 +57,29 @@ test("a file on the call's stage this person may no longer open: its contents go
   answer();
   await until(() => expect(on().getByText("the tiles")).toBeTruthy());
 });
+
+test("a document or slides worked on in the call are a row to open them by, never a loading picture", async () => {
+  for (const kind of ["document", "slides"] as const) {
+    await show(<Work kind={kind} />, {
+      server: (made) => {
+        const live = fakeLiveOf.get(made);
+        if (!live) return;
+        socketTo = live.server.socketFactory();
+        adding = live.addFile(ORG_ID, { kind, title: `The ${kind}` });
+      },
+    });
+    const file = await adding;
+    await until(() => expect(on().getByText(`The ${kind}`)).toBeTruthy());
+    expect(on().queryByText("loading")).toBeNull();
+    await press("Open the file");
+    expect(JSON.stringify(phone.opened.at(-1))).toContain(file.id);
+  }
+});
+
+function Work({ kind }: { kind: "document" | "slides" }) {
+  const [fileId, setFileId] = useState("");
+  useEffect(() => {
+    void adding.then((file) => setFileId(file.id));
+  }, []);
+  return fileId ? <CallWorkRow work={{ agentId: ADA_ID, fileId, kind }} /> : null;
+}

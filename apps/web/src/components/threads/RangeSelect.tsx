@@ -357,7 +357,7 @@ export function RangeBar({ adjust }: { adjust: RangeAdjust }) {
         <div className="thsel-bar__text">
           {thread && (
             <span className="thsel-bar__what">
-              {t("threads.adjust.of", { title: threadTitle(thread, dir.mentionName) })}
+              {t("threads.adjust.of", { title: threadTitle(thread, dir.mentionName, t("channel.deleted")) })}
             </span>
           )}
           <b>{t("threads.messages", { count: info?.count ?? 0 })}</b>

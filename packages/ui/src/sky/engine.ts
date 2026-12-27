@@ -49,6 +49,11 @@ export interface SkyOptions {
   /** The field at (u, v) in 0..1, at time t (seconds): 0 = first tone, 1 = last. */
   base: (u: number, v: number, t: number) => number;
   blobs?: (t: number) => SkyBlob[];
+  /**
+   * Milliseconds between two frames (default `SKY_FRAME_MS`). For a sky that is always on screen and drifts slowly:
+   * between its frames the page asks for none, so the browser has nothing to draw.
+   */
+  every?: number;
   /** Time multiplier (default 1): a working agent's sky runs faster. */
   speed?: number;
   /** Pixel agents: a count, or one per `area` sky pixels up to `max`. */
@@ -218,6 +223,9 @@ interface Sky {
   dirty: boolean;
   /** It draws on a coming frame: it moves and is on screen, or it is still and was asked to draw again. */
   wanted(): boolean;
+  /** Its pace, ms between two frames, and when it drew the last one. */
+  every(): number;
+  at: number;
   step(dt: number): void;
 }
 const live = new Set<Sky>();
@@ -225,21 +233,44 @@ const skyByCanvas = new WeakMap<HTMLCanvasElement, Sky>();
 /** How often moving skies re-measure DOM geometry (host/clear/calm rects) instead of forcing layout every 32ms frame. */
 const BOX_CACHE_MS = 400;
 let raf = 0;
-let last = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
 const hasRaf = () => typeof requestAnimationFrame === "function";
+/** A frame may come a little early: half of a 60 Hz one, or a sky on every fourth frame would slip to the fifth. */
+const EARLY_MS = 8;
 function tick(now: number) {
-  if (now - last >= SKY_FRAME_MS) {
-    const dt = Math.min(0.05, (now - last) / 1000);
-    last = now;
-    for (const s of live) s.step(dt);
+  raf = 0;
+  for (const s of live) {
+    const since = now - s.at;
+    const every = s.every();
+    if (!s.dirty && since < every - (every > SKY_FRAME_MS ? EARLY_MS : 0)) continue;
+    s.at = now;
+    // A page that was held up doesn't make the sky jump: at most half a frame more than its pace.
+    s.step(Math.min(Math.max(50, every * 1.5), since) / 1000);
+  }
+  next(now);
+}
+/** The loop's next frame: at once for a sky at the usual pace or one to draw again, else once the first one is due. */
+function next(now: number) {
+  if (raf || !hasRaf()) return;
+  clearTimeout(timer);
+  timer = undefined;
+  let wait = Number.POSITIVE_INFINITY;
+  for (const s of live) {
+    if (!s.wanted()) continue;
+    const every = s.every();
+    wait = Math.min(wait, s.dirty || every <= SKY_FRAME_MS ? 0 : s.at + every - EARLY_MS - now);
   }
   // With nothing to draw the loop stops; a sky that has something again wakes it (`wake`).
-  raf = hasRaf() && [...live].some((s) => s.wanted()) ? requestAnimationFrame(tick) : 0;
+  if (wait === Number.POSITIVE_INFINITY) return;
+  if (wait <= SKY_FRAME_MS) raf = requestAnimationFrame(tick);
+  else timer = setTimeout(() => next(clock()), wait);
 }
 function wake() {
   if (raf || !hasRaf()) return;
-  last = performance.now();
-  raf = requestAnimationFrame(tick);
+  // Stopped until now: the time it stood still isn't time gone by for its skies.
+  const now = clock();
+  if (timer === undefined) for (const s of live) s.at = now;
+  next(now);
 }
 
 function context2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D | null {
@@ -250,6 +281,11 @@ function context2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D | null {
     return null;
   }
 }
+
+const samePixels = (a: Uint32Array, b: Uint32Array) => {
+  for (let i = 0; i < b.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
 
 interface Sprite {
   x: number;
@@ -274,6 +310,8 @@ export function startSky(canvas: HTMLCanvasElement, get: () => SkyOptions): () =
   let px = 0;
   let img: ImageData | null = null;
   let buf = new Uint32Array(0);
+  // The picture on the canvas of a sky with a pace of its own: a frame that came out the same is not painted again.
+  let shown: Uint32Array | null = null;
   let visible = true;
   // Still, the sky draws from its own seeded numbers: the same picture on every load, whatever else on the page drew
   // from Math.random before it. Moving, it keeps Math.random.
@@ -349,6 +387,7 @@ export function startSky(canvas: HTMLCanvasElement, get: () => SkyOptions): () =
     canvas.height = h;
     img = ctx.createImageData(w, h);
     buf = new Uint32Array(img.data.buffer);
+    shown = null;
     // The agents keep their places: a new size (a scrollbar, a font arriving) never moves them about.
     refit = true;
     sky.dirty = true;
@@ -511,13 +550,19 @@ export function startSky(canvas: HTMLCanvasElement, get: () => SkyOptions): () =
       const at = { x: (pointer.x - r.left) / px, y: (pointer.y - r.top) / px, idle: (now - pointer.at) / 1000 };
       o.after({ buf, w, h, t, tones, still, pointer: at });
     }
+    if (o.every && !sky.dirty && shown && samePixels(shown, buf)) return;
     ctx?.putImageData(img, 0, 0);
+    if (!o.every) return;
+    shown ??= new Uint32Array(buf.length);
+    shown.set(buf);
   }
 
   const isStill = () => reduced || Boolean(get().still);
   const sky: Sky = {
     dirty: true,
     wanted: () => visible && (!isStill() || sky.dirty),
+    every: () => get().every ?? SKY_FRAME_MS,
+    at: Number.NEGATIVE_INFINITY,
     step(dt) {
       if (!visible || !canvas.isConnected) return;
       const now = clock();

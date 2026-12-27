@@ -1,4 +1,4 @@
-import type { AgentMailbox, MailAccount, MailPolicy } from "@agenteschat/client";
+import type { AgentMailbox, ApprovalsLevel, MailPolicy } from "@agenteschat/client";
 import { ApiError, useAgentMail, useMailAccounts, useSetAgentMail } from "@agenteschat/client";
 import { LEVELS, type Level } from "@agenteschat/client/lib/access-levels";
 import { canTalk } from "@agenteschat/client/lib/audience";
@@ -14,93 +14,70 @@ import {
   onlyForOwner,
   toMailLevel,
 } from "@agenteschat/client/lib/mail";
-import { Alert, Button, Card, Chip, InfoHint, Switch } from "@agenteschat/ui";
+import {
+  Alert,
+  Button,
+  CountChip,
+  Dialog,
+  DialogBody,
+  DialogFooter,
+  Disclosure,
+  Locked,
+  SettingRow,
+  SettingRows,
+  Switch,
+} from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { LevelRow, RulesToggle } from "@/components/AccessLevels";
-import { ErrorState } from "@/components/Loading";
+import { LevelSetting } from "@/components/AccessLevels";
 import { MailIcon } from "@/components/MailConnect";
 import { MailRulesPanel, rulesCount } from "@/components/MailRules";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { softBreaks } from "@/lib/soft-breaks";
 import { useToast } from "@/lib/toast";
-import { CardHead, useAgentEdit } from "./context";
+import { useAgentEdit } from "./context";
 
 /**
- * Aplicativos → Email (ADR 0038): one row per mailbox of the
- * organization, the same level as the other connectors (Sem acesso · Ler ·
- * Ler e escrever), "Pode apagar emails" (a level that writes) and the rules, opened from the name's line. Each mailbox saves on
- * its own ("Salvar"), outside the page's save bar. A mailbox still connecting
- * has no address and takes no access yet: its row says so and where to see it.
- * Only who connected a mailbox gives access to it; on anyone else's the row is
- * read-only, says who gives it, and admins and the agent's owner can remove it.
- * A right hand uses its person's own mailboxes for that person alone: the card's ⓘ says so, once.
+ * The mailboxes of Aplicativos (ADR 0038): what this agent has of each. Someone else's only while the agent holds it
+ * (who manages connectors gets those, address-less). None on a server without email.
  */
-export function MailAccessCard() {
+export function useAgentMailboxes() {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const { agent, can } = useAgentEdit();
-  // Someone else's mailbox shows only while this agent holds it (who manages connectors gets those, address-less).
   const accounts = useMailAccounts(org.id, true, { others: true });
   const mail = useAgentMail(org.id, agent.id, (accounts.data?.length ?? 0) > 0);
-  const list = (accounts.data ?? []).filter(
-    (a) => !a.ownerUserId || a.ownerUserId === me.user.id || a.agents.some((x) => x.agentId === agent.id),
-  );
-  // A server without email, or none connected: nothing to show here.
-  if (list.length === 0) return null;
-  const title = t("mail.agent.title");
-  return (
-    <Card as="section" className="agp-card" aria-labelledby="ac-mail">
-      <CardHead
-        id="ac-mail"
-        icon="mail"
-        title={title}
-        hint={
-          list.some((account) => onlyForOwner(account, agent, me.user.id))
-            ? { name: t("common.about", { label: title }), text: t("mail.agent.onlyYouAll", { name: agent.name }) }
-            : undefined
-        }
-      />
-      {mail.isError && !mail.data && <ErrorState error={mail.error} onRetry={() => void mail.refetch()} />}
-      <ul className="level-list" aria-label={t("mail.agent.title")}>
-        {(mail.isError && !mail.data ? [] : list).map((account) => {
-          const name = account.address || mailboxName(t, account);
-          const may = mailAccessOf(account, { userId: me.user.id, talks: canTalk(agent), managesAgent: can("levels") });
-          return account.status === "pending" ? (
-            <LevelRow
-              key={account.id}
-              icon={<MailIcon choice={choiceOf(account)} />}
-              name={name}
-              tag={
-                <Chip icon="waiting" tone="waiting">
-                  {t("mail.status.pending")}
-                </Chip>
-              }
-              extra={<SeeInConnectors text={t("mail.agent.pending")} />}
-              levels={["none"]}
-              value="none"
-            />
-          ) : (
-            <MailboxRow
-              key={account.id}
-              account={account}
-              name={name}
-              saved={mail.data?.find((m) => m.accountId === account.id) ?? null}
-              loading={mail.isLoading}
-              owner={
-                account.ownerUserId === me.user.id ? null : (dir.memberById.get(account.ownerUserId ?? "")?.name ?? "")
-              }
-              editable={may.gives}
-              removable={may.removes}
-            />
-          );
-        })}
-      </ul>
-    </Card>
-  );
+  const boxes = (accounts.data ?? [])
+    .filter((a) => !a.ownerUserId || a.ownerUserId === me.user.id || a.agents.some((x) => x.agentId === agent.id))
+    .map((account) => {
+      const may = mailAccessOf(account, { userId: me.user.id, talks: canTalk(agent), managesAgent: can("levels") });
+      return {
+        account,
+        name: account.address || mailboxName(t, account),
+        saved: mail.data?.find((m) => m.accountId === account.id) ?? null,
+        /** Who connected it, when it isn't the viewer ("" = a name we don't know); null = the viewer's own. */
+        owner: account.ownerUserId === me.user.id ? null : (dir.memberById.get(account.ownerUserId ?? "")?.name ?? ""),
+        editable: may.gives,
+        removable: may.removes,
+      };
+    });
+  return {
+    boxes: mail.isError && !mail.data ? [] : boxes,
+    loading: accounts.isLoading || mail.isLoading,
+    failed: mail.isError && !mail.data ? mail : null,
+  };
 }
+
+export type AgentMailboxItem = ReturnType<typeof useAgentMailboxes>["boxes"][number];
+
+/** How many of a mailbox's actions ask a person first: its sends, unless its rules let them go or the agent never asks. */
+export const mailAsks = (saved: AgentMailbox | null, approvals: ApprovalsLevel) =>
+  fromMailLevel(saved?.level) === "write" && !saved?.policy.sendWithoutAsking && approvals !== "never"
+    ? MAIL_ACTIONS.approval.length
+    : 0;
 
 /** What a mailbox's state means for the agent, and the way to Settings › Apps, where it is fixed. */
 function SeeInConnectors({ text }: { text: string }) {
@@ -109,11 +86,7 @@ function SeeInConnectors({ text }: { text: string }) {
   return (
     <span className="muted">
       {text}{" "}
-      <Link
-        className="ac-link level-row__link"
-        to="/org/$orgId/settings/$section"
-        params={{ orgId: org.id, section: "connectors" }}
-      >
+      <Link className="ac-link" to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "connectors" }}>
         {t("access.openConnectors")}
       </Link>
     </span>
@@ -132,53 +105,34 @@ const draftOf = (saved: AgentMailbox | null): Draft => ({
   policy: saved ? { ...defaultPolicy(), ...saved.policy } : defaultPolicy(),
 });
 
-function MailboxRow({
-  account,
-  name,
-  saved,
-  loading,
-  owner,
-  editable,
-  removable,
+/**
+ * One mailbox of the agent, from its row: the level every app has, "Pode apagar emails" (a level that writes) and its
+ * rules, saved together with Salvar, outside the page's save bar. Opened from "Adicionar app" it starts at Ler. Only who
+ * connected a mailbox gives access to it: on anyone else's it reads, says who gives it, and admins and the agent's
+ * owner can remove it. A right hand uses its person's own mailboxes for that person alone, and says so.
+ */
+export function MailboxDialog({
+  box: { account, name, saved, owner, editable, removable },
+  onClose,
 }: {
-  account: MailAccount;
-  name: string;
-  saved: AgentMailbox | null;
-  loading: boolean;
-  /** Who connected it, when it isn't the viewer ("" = a name we don't know); null = the viewer's own. */
-  owner: string | null;
-  editable: boolean;
-  removable: boolean;
+  box: AgentMailboxItem;
+  onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const { agent } = useAgentEdit();
   const toast = useToast();
-  const rulesId = useId();
-  const [rulesOpen, setRulesOpen] = useState(false);
   const set = useSetAgentMail(org.id);
-  const base = JSON.stringify(draftOf(saved));
-  const [edit, setEdit] = useState<{ from: string; draft: Draft } | null>(null);
+  const base = draftOf(saved);
+  const [draft, setDraft] = useState<Draft>(() =>
+    editable && base.level === "none" ? { ...base, level: "read" } : base,
+  );
   const [error, setError] = useState<string | null>(null);
-  // Remounts the rules (their typed-but-invalid text) after "Cancelar" or a save.
-  const [round, setRound] = useState(0);
-  const reset = () => {
-    setEdit(null);
-    setError(null);
-    setRound((n) => n + 1);
-  };
-  // Edits stay until saved; a new server answer resets them.
-  const draft = edit && edit.from === base ? edit.draft : draftOf(saved);
   const change = (next: Partial<Draft>) => {
     setError(null);
-    setEdit({ from: base, draft: { ...draft, ...next } });
+    setDraft((d) => ({ ...d, ...next }));
   };
-  const dirty = JSON.stringify(draft) !== base;
-  const asks =
-    draft.level === "write" && !draft.policy.sendWithoutAsking
-      ? MAIL_ACTIONS.approval.map((a) => t(`mail.action.${a}.name`))
-      : [];
-  const reconnect = account.status === "needs_reconnect";
+  const dirty = JSON.stringify(draft) !== JSON.stringify(base);
   const save = (next: Draft = draft) =>
     set.mutate(
       {
@@ -188,7 +142,7 @@ function MailboxRow({
       },
       {
         onSuccess: () => {
-          reset();
+          onClose();
           toast.show(
             next.level === "none" && !editable
               ? t("mail.agent.removed", { name: agent.name, address: name })
@@ -203,117 +157,98 @@ function MailboxRow({
           ),
       },
     );
-  const count = rulesCount(draft.policy);
-  // The switch shows where the level writes, and wherever delete is on or was saved on: it never leaves under the
-  // pointer, and a grant still in force stays in sight to be turned off.
-  const showDelete = draft.level === "write" || draft.canDelete || Boolean(saved?.canDelete);
   const on = draft.level !== "none";
-  const delId = `mail-del-${account.id}`;
+  const count = rulesCount(draft.policy);
+  const canDelete = t("mail.agent.canDelete");
   return (
-    <LevelRow
-      icon={<MailIcon choice={choiceOf(account)} />}
-      name={name}
-      tag={
-        reconnect ? (
-          <Chip icon="alert" tone="waiting">
-            {t("mail.status.needs_reconnect")}
-          </Chip>
-        ) : undefined
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      leading={<MailIcon choice={choiceOf(account)} />}
+      title={softBreaks(name, "@.")}
+      description={
+        owner !== null
+          ? owner
+            ? t("mail.agent.ownerOnly", { name: owner })
+            : t("mail.agent.ownerOnlyUnknown")
+          : onlyForOwner(account, agent, me.user.id)
+            ? t("mail.agent.onlyYou", { name: agent.name })
+            : undefined
       }
-      side={
-        on ? (
-          <RulesToggle
-            label={t("mail.agent.rulesOf", { address: name })}
-            count={count}
-            open={rulesOpen}
-            controls={rulesId}
-            onToggle={() => setRulesOpen((v) => !v)}
-          />
-        ) : undefined
-      }
-      extra={
-        reconnect || owner !== null || (on && showDelete) ? (
-          <>
-            {reconnect && <SeeInConnectors text={t("mail.agent.needsReconnect")} />}
-            {/* Why the level can't be changed here. */}
-            {owner !== null && (
-              <span className="muted">
-                {owner ? t("mail.agent.ownerOnly", { name: owner }) : t("mail.agent.ownerOnlyUnknown")}
-              </span>
-            )}
-            {on && showDelete && (
-              <span className="level-row__switch">
+      closeLabel={t("common.close")}
+      unsaved={dirty}
+    >
+      <Locked when={set.isPending}>
+        <DialogBody>
+          {account.status === "needs_reconnect" && <SeeInConnectors text={t("mail.agent.needsReconnect")} />}
+          <SettingRows dialog>
+            <LevelSetting
+              name={name}
+              levels={LEVELS}
+              value={draft.level}
+              onChange={editable ? (level) => change({ level }) : undefined}
+            />
+            {/* It stays wherever delete is on or was saved on: a grant still in force is in sight to be turned off. */}
+            {on && (draft.level === "write" || draft.canDelete || Boolean(saved?.canDelete)) && (
+              <SettingRow
+                title={canDelete}
+                hint={{ name: t("common.about", { label: canDelete }), text: t("mail.agent.canDeleteHelp") }}
+              >
                 <Switch
-                  id={delId}
                   checked={draft.canDelete}
                   disabled={!editable}
-                  aria-describedby={`${delId}-help`}
-                  onCheckedChange={(canDelete) => change({ canDelete })}
+                  onCheckedChange={(next) => change({ canDelete: next })}
                 />
-                <span className="ac-hintline">
-                  <label htmlFor={delId}>{t("mail.agent.canDelete")}</label>
-                  <InfoHint id={`${delId}-help`} name={t("common.about", { label: t("mail.agent.canDelete") })}>
-                    {t("mail.agent.canDeleteHelp")}
-                  </InfoHint>
-                </span>
-              </span>
+              </SettingRow>
             )}
-            {!editable && removable && saved && saved.level !== "none" && (
+          </SettingRows>
+          {on && (
+            <Disclosure summary={<RulesSummary count={count} />}>
+              <MailRulesPanel
+                account={account}
+                policy={draft.policy}
+                onChange={(policy) => change({ policy })}
+                disabled={!editable}
+              />
+            </Disclosure>
+          )}
+          {error && <Alert>{error}</Alert>}
+        </DialogBody>
+      </Locked>
+      <DialogFooter>
+        {editable ? (
+          <>
+            <Button onClick={onClose}>{t("common.cancel")}</Button>
+            <Button variant="primary" disabled={!dirty} loading={set.isPending} onClick={() => save()}>
+              {t("mail.agent.save")}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button onClick={onClose}>{t("common.close")}</Button>
+            {removable && base.level !== "none" && (
               <Button
-                variant="link"
-                disabled={set.isPending}
+                variant="danger"
                 loading={set.isPending}
-                onClick={() => save({ ...draftOf(saved), level: "none", canDelete: false })}
+                onClick={() => save({ ...base, level: "none", canDelete: false })}
               >
                 {t("mail.agent.remove")}
               </Button>
             )}
           </>
-        ) : undefined
-      }
-      asks={asks}
-      levels={LEVELS}
-      value={draft.level}
-      onChange={editable && !loading ? (level) => change({ level }) : undefined}
-      locked
-      changed={dirty}
-      belowHidden={!(rulesOpen && on) && !dirty && !error}
-      below={
-        on || dirty || error ? (
-          <div className="mail-agent">
-            {/* Kept in the page while closed: what was typed in it stays, and the toggle's `aria-controls` resolves. */}
-            {on && (
-              <div id={rulesId} className="level-row__rulespanel" hidden={!rulesOpen}>
-                <MailRulesPanel
-                  key={round}
-                  account={account}
-                  policy={draft.policy}
-                  onChange={(policy) => change({ policy })}
-                  disabled={!editable}
-                />
-              </div>
-            )}
-            {error && <Alert>{error}</Alert>}
-            {dirty && editable && (
-              <div className="mail-agent__save">
-                <span className="small muted">{t("mail.agent.unsaved")}</span>
-                <Button size="sm" onClick={reset}>
-                  {t("common.cancel")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={set.isPending}
-                  loading={set.isPending}
-                  onClick={() => save()}
-                >
-                  {t("mail.agent.save")}
-                </Button>
-              </div>
-            )}
-          </div>
-        ) : undefined
-      }
-    />
+        )}
+      </DialogFooter>
+    </Dialog>
+  );
+}
+
+/** "Regras" and how many narrow what the agent does, on the fold that holds them. */
+export function RulesSummary({ count }: { count: number }) {
+  const { t } = useTranslation();
+  return (
+    <span className="ac-iconline">
+      {t("mail.agent.rules")}
+      {count > 0 && <CountChip size="sm">{count}</CountChip>}
+    </span>
   );
 }

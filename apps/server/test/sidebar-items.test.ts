@@ -70,7 +70,7 @@ test("a saved layout holding a removed tool and an unknown one reads as the tool
 });
 
 test("a stored sidebar view is never trusted as is: known orders only, each pin once, five at most, no old keys", () => {
-  const none = { favorites: null, sections: null, dms: "all" as const };
+  const none = { favorites: null, sections: null, dms: "all" as const, hiddenAgents: [] as string[] };
   expect(sidebarViewOf(undefined)).toEqual({ agentSort: "workspace", pins: null, ...none });
   expect(
     sidebarViewOf({
@@ -307,7 +307,7 @@ test("the sidebar view: each person's own, per workspace, beside the tools' plac
   const put = (json: unknown, b = owner) => b(`${sidebar}/view`, { method: "PUT", json });
 
   // Never saved: no pins yet, so the apps pin the person's own agents.
-  const none = { favorites: null, sections: null, dms: "all" as const };
+  const none = { favorites: null, sections: null, dms: "all" as const, hiddenAgents: [] as string[] };
   expect(await view()).toEqual({ agentSort: "workspace", pins: null, ...none });
   await owner(sidebar, { method: "PATCH", json: { item: "wiki", place: "always" } });
   const mine = {
@@ -329,6 +329,14 @@ test("the sidebar view: each person's own, per workspace, beside the tools' plac
   expect((await put({ view: six })).status).toBe(400);
   expect((await put({ view: { ...mine, agentSort: "alphabetical" } })).status).toBe(400);
   expect(await view()).toEqual(mine);
+
+  // Agents off my list: each once, kept by a save that leaves them out, a list too long refused.
+  const hides = (hiddenAgents: string[]) => put({ view: { ...mine, hiddenAgents } });
+  expect((await hides(["agent-1", "agent-2", "agent-1"])).status).toBe(200);
+  expect(await view()).toEqual({ ...mine, hiddenAgents: ["agent-1", "agent-2"] });
+  await put({ view: { agentSort: "mine", pins: null } });
+  expect(await view()).toMatchObject({ hiddenAgents: ["agent-1", "agent-2"] });
+  expect((await hides(Array.from({ length: 201 }, (_, i) => `agent-${i}`))).status).toBe(400);
 
   // Someone else keeps their own.
   const member = await joinByInvitation(t, owner, orgId, "member@example.com");

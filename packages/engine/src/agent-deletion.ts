@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, like, ne, or, schema, sql } from "@agenteschat/db";
 import { eraseAgentMail } from "./agent-mail/erase";
+import { unansweredGroup } from "./agent-mail/limits";
 import { deletedHandle, requireAgentManager } from "./agents";
 import { recordAudit } from "./audit";
 import { notifyBrowser, revokeAgentBrowsers } from "./browser/devices";
@@ -239,6 +240,7 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
       ),
     );
   for (const { groupKey } of waiting) await resolveNotifications(deps, orgId, { groupKey });
+  await resolveNotifications(deps, orgId, { groupKey: unansweredGroup(agentId) });
   await announceReleasedAccounts(deps, released, { wakeWaits: false });
   for (const dm of dms) await publishOrgEvent(deps.pubsub, { type: "channel.archived", orgId, channelId: dm.id });
   await publishAgentsChanged(deps.pubsub, orgId);

@@ -31,7 +31,7 @@ import { replyThreadOf } from "./runs";
 import { SANDBOX_SCOPE } from "./sandbox";
 import { grantedScopeKeys, grantKey, toolAllowScope } from "./tools/scopes";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
-import { cleanProgressNote } from "./works";
+import { cleanProgressNote, progressNoteCut } from "./works";
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const failed = (error: unknown): ToolOutput => ({
@@ -268,7 +268,7 @@ export function createMissionToolSource(deps: Omit<MissionDeps, "db">): ToolSour
         const out = await updatePlan(missionDeps(ctx), mission, { items: input.items, source: "executor" });
         const c = out.change;
         return {
-          content: `Plan saved (version ${out.version}: ${out.items.length} items; +${c.added.length} −${c.removed.length} ~${c.changed.length}).`,
+          content: `Plan saved (version ${out.version}: ${out.items.length} items; +${c.added.length} −${c.removed.length} ~${c.changed.length}).${progressNoteCut(input.progress_note)}`,
         };
       },
     }),

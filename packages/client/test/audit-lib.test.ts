@@ -77,6 +77,17 @@ describe("Auditoria in words (web and phone)", () => {
     expect(auditReason(t, row({ details: { reason: "unpaid" } }))).toBe("unpaid");
   });
 
+  test("a public link the operator ended, or let back, has a sentence of its own and its reason as written", () => {
+    const system = { type: "system" as const, id: null, name: null };
+    const link = (action: string) => row({ actor: system, action, details: { reason: "Terms 5: phishing" } });
+    expect(auditSentence(t, link("drive.link_ended"), "en")).toEqual({
+      name: null,
+      text: "audit.change.publicLinkEnded",
+    });
+    expect(auditSentence(t, link("drive.link_restored"), "en").text).toBe("audit.change.publicLinkRestored");
+    expect(auditReason(t, link("drive.link_ended"))).toBe("Terms 5: phishing");
+  });
+
   test("the category an automatic review hold names is said in words; plain review and an unknown one as written", () => {
     const hold = (reason: string) => auditReason(t, standing({ from: "active", to: "hold", reason }));
     expect(hold("review.phishing_impersonation")).toBe("standing.cloud.reviewWhat.phishing_impersonation");
@@ -358,6 +369,14 @@ describe("Auditoria in words (web and phone)", () => {
       details: {},
     });
     expect(auditSentence(t, merged, "en").text).toBe("audit.change.mergedWithoutAsking(acme/app)");
+  });
+
+  test("an action approved for good, and one that asks again, each say so", () => {
+    const said = (action: string) =>
+      auditSentence(t, row({ action, target: { type: "agent", id: "a-1" }, details: { tool: "send_message" } }), "en")
+        .text;
+    expect(said("agent.approval_rule_added")).toBe("audit.change.approvalRuleAdded");
+    expect(said("agent.approval_rule_removed")).toBe("audit.change.approvalRuleRemoved");
   });
 
   test("a waiting call says what became of its approval or of the secret it asked for", () => {

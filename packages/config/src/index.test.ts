@@ -64,6 +64,8 @@ describe("loadConfig", () => {
     expect(config.PUBLIC_URL).toBe("http://localhost:3000");
     expect(config.EXTRA_TRUSTED_ORIGINS).toBeUndefined();
     expect(loadConfig(valid).DRIVE_PUBLIC_URL).toBeUndefined();
+    expect(loadConfig(valid).CONTENT_REPORT_EMAIL).toBeUndefined();
+    expect(() => loadConfig({ ...valid, CONTENT_REPORT_EMAIL: "nobody" })).toThrow(/CONTENT_REPORT_EMAIL/);
     for (const url of [
       "https://example.com/app",
       "https://name@example.com",
@@ -229,6 +231,7 @@ describe("loadConfig", () => {
       webhookSecret: "test-secret-not-real",
       domain: "agents.example.com",
       onlyOrgs: null,
+      newAddresses: true,
       ownDomainOrgs: [],
     });
     expect(redactConfig(on).AGENT_MAIL_API_KEY).toBe("********");
@@ -245,6 +248,7 @@ describe("loadConfig", () => {
     const some = loadConfig({ ...valid, ...mail, AGENT_MAIL_ONLY_ORGS: ` ${one.toUpperCase()}, ${two} ` });
     expect(agentMailOf(some)?.onlyOrgs).toEqual([one, two]);
     expect(() => loadConfig({ ...valid, ...mail, AGENT_MAIL_ONLY_ORGS: "acme" })).toThrow(/AGENT_MAIL_ONLY_ORGS/);
+    expect(agentMailOf(loadConfig({ ...valid, ...mail, AGENT_MAIL_NEW_ADDRESSES: "off" }))?.newAddresses).toBe(false);
     const own = (list: string) => loadConfig({ ...valid, ...mail, AGENT_MAIL_OWN_DOMAIN_ORGS: list });
     expect(agentMailOf(own(` ${one.toUpperCase()}, ${two} `))?.ownDomainOrgs).toEqual([one, two]);
     expect(agentMailOf(own("*"))?.ownDomainOrgs).toBeNull();

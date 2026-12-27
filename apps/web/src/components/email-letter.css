@@ -1,6 +1,8 @@
 /* The email a mail approval writes: its subject, who it goes from and to (each label above its value, never beside it),
    the text (folded), the message it answers. */
 .email-letter {
+  /* What stands on each side of its words. */
+  --letter-x: 14px;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -14,7 +16,7 @@
   flex-wrap: wrap;
   gap: 8px 24px;
   margin: 0;
-  padding: 11px 14px;
+  padding: 11px var(--letter-x);
   border-bottom: 1px solid var(--line);
   font-size: var(--text-sm);
   line-height: 1.4;
@@ -26,7 +28,7 @@
 }
 .email-letter__head dt {
   font-size: var(--text-xs);
-  color: var(--faint);
+  color: var(--muted);
 }
 /* The subject first, the whole width, in bold: it needs no label. */
 .email-letter__row:has(.email-letter__subject) {
@@ -51,6 +53,10 @@
   color: var(--ink);
   font-weight: 600;
 }
+/* Whole on a line where it fits: the next line before a break inside it. */
+.email-letter__part {
+  display: inline-block;
+}
 .email-letter__muted {
   color: var(--muted);
 }
@@ -59,7 +65,7 @@
   font-weight: 650;
 }
 .email-letter__body {
-  padding: 11px 14px;
+  padding: 11px var(--letter-x);
   font-size: var(--text-md);
   line-height: 1.55;
   color: var(--ink2);
@@ -73,7 +79,7 @@
 }
 .email-letter__more {
   align-self: flex-start;
-  margin: 0 14px 11px;
+  margin: 0 var(--letter-x) 11px;
   border-radius: 4px;
   font-size: var(--text-sm);
   font-weight: 650;
@@ -82,7 +88,7 @@
 .email-letter__original {
   gap: 6px;
   margin: 0;
-  padding: 8px 14px;
+  padding: 8px var(--letter-x);
   border-top: 1px solid var(--line);
   background: var(--sunken);
   font-size: var(--text-sm);

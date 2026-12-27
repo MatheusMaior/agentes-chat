@@ -27,7 +27,7 @@ const addAgent = (name: string) =>
     f.db,
     f.owner.id,
     f.org.id,
-    { name, handle: name.toLowerCase(), role: "Engineering", credentialId: f.credential.id },
+    { name, handle: name.toLowerCase(), role: "Engineering", credentialId: f.credential.id, audienceMode: "everyone" },
     { model: "claude-sonnet-5-5" },
   );
 
@@ -231,7 +231,7 @@ describe("one coordinator per job", () => {
     const bob = await addMember(f.db, f.org.id, "member", "bob");
     await f.db
       .update(schema.agents)
-      .set({ ownerUserId: bob.id, audienceMode: "owner" })
+      .set({ ownerUserId: bob.id, audienceMode: "owner", consultable: true })
       .where(eq(schema.agents.id, mila.id));
     const said = await insertMessage(f.db, {
       orgId: f.org.id,

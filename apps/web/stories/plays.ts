@@ -15,6 +15,12 @@ export async function openMenu(name: string | RegExp) {
   return within.call(null, await within(document.body).findByRole("menu", {}, { timeout: 5000 }));
 }
 
+/** Opens the ⋯ of a job's open line, the first in `place` that has one, and returns its choice named `name`. */
+export async function cardMenuItem(name: string, place = "body") {
+  await userEvent.click(await onPage(`${place} .task-line[data-open] [aria-haspopup="menu"]`));
+  return within(document.body).findByRole("menuitem", { name }, { timeout: 5000 });
+}
+
 /**
  * Waits for the soft plate on the message a link opened at (`highlightMessage` in ChannelPage.tsx) to go. It goes on a
  * timer of its own, which the catalog's frozen clock does not hold: a picture taken before it ends showed the plate,

@@ -43,11 +43,21 @@
   align-items: center;
   gap: var(--space-2);
 }
+.cal-bar__link {
+  margin-inline: auto var(--space-2);
+  font-size: var(--text-sm);
+}
 .cal-bar__view {
   min-width: 104px;
 }
 .cal-bar__view > :last-child {
   margin-inline-start: auto;
+}
+@container calpage (max-width: 760px) {
+  .cal-bar__link {
+    order: 1;
+    flex-basis: 100%;
+  }
 }
 @container calpage (max-width: 560px) {
   .cal-bar {
@@ -209,6 +219,18 @@
   min-width: 0;
   font-weight: 600;
 }
+/* Two lines at most, a name's and a place's: the entry's card has the whole of both. */
+.cal-list__name > span:first-child,
+.cal-list__where > [dir] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.cal-list__where > [dir] {
+  width: fit-content;
+  min-width: 0;
+}
 .cal-list__name > span:first-child {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -239,7 +261,7 @@
 .cal-list__where {
   gap: var(--space-1);
   color: var(--muted);
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 .cal-list li[data-state="past"] :is(.cal-list__at, .cal-list__name, .cal-list__where) {
   color: var(--muted);
@@ -406,8 +428,6 @@
   overflow-wrap: anywhere;
   hyphens: auto;
   hyphenate-limit-chars: 10 4 4;
-}
-:is(.cal-month, .cal-week__top) .cal-ev__name {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -659,9 +679,6 @@
   width: 100%;
 }
 .cal-week__ev .cal-ev__name {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
   -webkit-line-clamp: var(--lines, 2);
 }
 .cal-week__ev[data-short] {
@@ -770,6 +787,21 @@
   line-height: 28px;
   font-weight: 700;
   overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+/* A reminder of several lines is read as text, not as a name. */
+.cal-card__head > h3[data-long] {
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: 400;
+}
+.cal-card :is(h3[data-long], .cal-card__notes) {
+  hyphens: auto;
+  hyphenate-limit-chars: 10 4 4;
+}
+/* A hyphen the browser adds in an address or in code reads as part of it. */
+.cal-card :is(a, code, .md-run) {
+  hyphens: manual;
 }
 .cal-card__more {
   flex: none;

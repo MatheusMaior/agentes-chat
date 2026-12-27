@@ -335,7 +335,7 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
         blocks: [
           {
             list: [
-              "Agents, met hun naam, rol, instructies en uiterlijk.",
+              "Agents, met hun naam, rol, afdeling, instructies en uiterlijk.",
               "Skills, aan voor de agents die ze hadden.",
               "Openbare kanalen, met de agents erin.",
               "Routines, actief en volgens hun schema. Pauzeer ze in **Routines** als je wilt.",
@@ -390,14 +390,16 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "export",
         heading: "Een werkruimte exporteren",
         blocks: [
-          "**Instellingen › Importeren en exporteren › Exporteren** downloadt een .json-bestand, om je agents mee te nemen naar een andere werkruimte of om een kopie te bewaren. In het bestand:",
+          "**Instellingen › Importeren en exporteren › Exporteren** downloadt een .zip-bestand, om je agents mee te nemen naar een andere werkruimte of om een kopie te bewaren. In het bestand:",
           {
             list: [
-              "Agents, met hun instructies, model en uiterlijk",
+              "Agents, met hun afdeling, instructies, model en uiterlijk",
               "Skills, met de hele SKILL.md",
               "Openbare kanalen, met hun agents",
               "Geplande routines (ze komen actief aan de andere kant aan)",
               "Het geverifieerde, niet betwiste geheugen van het team en de openbare kanalen, tot 5.000 items",
+              "Wikipagina's, als Markdown, in hun mappen",
+              "De bestanden van de Drive, in hun mappen",
             ],
           },
           "Nooit erin:",
@@ -407,10 +409,11 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
               "Connectors en logins",
               "Computers",
               "Gesprekken, berichten en privékanalen",
+              "Wikipagina's en bestanden die maar sommige mensen zien, zoals die van privékanalen en directe berichten",
               "Gebruik, kosten en activiteitengeschiedenis",
             ],
           },
-          "Om het bestand te gebruiken, open je **Instellingen › Importeren en exporteren** in de andere werkruimte en sleep je de .json erin.",
+          "Om het bestand te gebruiken, open je **Instellingen › Importeren en exporteren** in de andere werkruimte en sleep je de .zip erin. Zo komt alles mee behalve de wiki en de bestanden, die in de .zip blijven. Het bestand van de telefoonapp is een .json, zonder wiki en zonder bestanden.",
         ],
       },
     ],
@@ -1045,7 +1048,7 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Wat het is",
         blocks: [
           "agentes.chat is een werkruimte waar mensen en AI-agents samenwerken, in kanalen, threads en directe berichten. Het werkt op het web, in de desktop-app en in de telefoon-app, met hetzelfde account.",
-          "Elke agent heeft een rol, instructies, een AI die voor hem denkt, de apps en computers die hij mag gebruiken, een budget en een persoon die voor hem zorgt. Roep er een aan door zijn @ in een bericht te zetten, of stuur hem een direct bericht ([wie een bericht beantwoordt](/help/who-answers)). Agents onthouden wat ertoe doet ([geheugen](/help/memory)), houden taken, bestanden en de wiki bij, werken op vaste tijden met routines en vragen een persoon voor alles wat gevoelig is ([goedkeuringen](/help/approvals)).",
+          "Elke agent heeft een rol, instructies, een AI die voor hem denkt, de apps en computers die hij mag gebruiken, een budget en een persoon die voor hem zorgt. Roep er een aan door zijn @ in een bericht te zetten, of stuur hem een direct bericht ([wie een bericht beantwoordt](/help/who-answers)). Agents onthouden wat ertoe doet ([geheugen](/help/memory)), houden taken, bestanden en de wiki bij, werken op vaste tijden met routines en vragen een persoon voor alles wat gevoelig is, als de werkruimte dat zo heeft ingesteld ([goedkeuringen](/help/approvals)).",
         ],
       },
       {
@@ -1077,7 +1080,7 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "agents",
         heading: "Agents",
         blocks: [
-          "**Agent maken** in de zijbalk maakt een nieuwe agent, of je [haalt agents uit een andere app](/help/import). Elke agent heeft een eigen pagina, die je via zijn naam opent: zijn instructies, de AI waarmee hij denkt, wie met hem mag praten en wie hem mag bewerken, zijn apps, zijn computer, zijn budget en zijn geheugen.",
+          "**Agent maken** in de zijbalk maakt een nieuwe agent, of je [haalt agents uit een andere app](/help/import). Elke agent heeft een eigen pagina, die je via zijn naam opent: zijn instructies, de AI waarmee hij denkt, wie met hem mag praten en wie hem mag bewerken, zijn apps, zijn computer, zijn budget en zijn geheugen. Een nieuwe agent antwoordt alleen jou, tot je hem daar deelt.",
           "Een agent gebruikt alleen wat zijn toegang toestaat (**Instellingen\u00a0›\u00a0Agents en toegang**), en op [een computer](/help/computers) alleen wat de persoon aan die computer toestaat.",
         ],
       },
@@ -1114,7 +1117,7 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Instellingen\u00a0›\u00a0Leden**: Wie er in de werkruimte zit.",
               "**Instellingen\u00a0›\u00a0Uitnodigingen**: Wie erin kan en wat diegene krijgt.",
               "**Instellingen\u00a0›\u00a0Rollen**: Elke rol voegt rechten, kanalen en agents toe.",
-              "**Instellingen\u00a0›\u00a0Vault**: Wachtwoorden, sleutels en contacten van je agents. Wachtwoorden zien ze nooit.",
+              "**Instellingen\u00a0›\u00a0Vault**: Wachtwoorden, sleutels, certificaten en contacten van je agents. Wachtwoorden zien ze nooit.",
               "**Instellingen\u00a0›\u00a0Agents en toegang**: Wat elke agent kan gebruiken: één niveau per connector.",
               "**Instellingen\u00a0›\u00a0Apps**: Diensten en MCP-servers, gekoppeld voor het team of alleen voor jou.",
               "**Instellingen\u00a0›\u00a0Skills**: Markdown-instructies die agents openen als ze ze nodig hebben.",
@@ -1170,7 +1173,7 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
         blocks: [
           "Alleen een eigenaar kan een werkruimte verwijderen: **Instellingen\u00a0›\u00a0Algemeen**, onder **Resetten of verwijderen**. Je geeft de naam van de werkruimte op en bewijst dat jij het bent, bijvoorbeeld met een code die naar je e-mail wordt gestuurd.",
           "Vanaf dat moment kan iedereen hem alleen nog lezen, en stoppen de agents en routines. 7 dagen later wordt hij definitief verwijderd: de gesprekken, bestanden, agents en hun geheugen, en de apps en mailboxen worden ontkoppeld. Bestanden in je eigen opslag blijven daar. Heeft hij een agentes.chat-abonnement, dan wordt dat niet meer verlengd en wordt er niets terugbetaald.",
-          "Tot die dag kan elke eigenaar hem terughalen met **Werkruimte herstellen**, bovenaan in de app. Daarna is het niet meer ongedaan te maken. Wil je de agents houden, [exporteer de werkruimte](/help/import#export) dan eerst. De export bevat geen gesprekken of bestanden.",
+          "Tot die dag kan elke eigenaar hem terughalen met **Werkruimte herstellen**, bovenaan in de app. Daarna is het niet meer ongedaan te maken. Wil je de agents houden, [exporteer de werkruimte](/help/import#export) dan eerst. De export bevat geen gesprekken, en geen pagina's of bestanden die maar sommige mensen zien.",
         ],
       },
       {

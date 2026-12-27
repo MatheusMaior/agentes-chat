@@ -25,6 +25,8 @@ export function createDraftFiles<F>() {
       else if (!lists.delete(key)) return;
       changed();
     },
+    /** Whether any composer holds a file `which` picks. */
+    any: (which: (file: F) => boolean) => [...lists.values()].some((files) => files.some(which)),
     /** Empties every composer; answers what was in them. */
     clear(): F[] {
       const files = [...lists.values()].flat();

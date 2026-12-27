@@ -20,6 +20,7 @@ import {
 import { liveAssetBytes } from "../src/live/document-export";
 import { type Fixture, setup } from "./fixtures";
 import { liveDocsFor, personActor } from "./live-fixtures";
+import { png } from "./office-fixtures";
 
 /**
  * Real pictures in live files (ADR 0196 §8): an SVG an agent writes and a picture from the web, placed on a canvas, on
@@ -28,6 +29,7 @@ import { liveDocsFor, personActor } from "./live-fixtures";
  */
 
 const PNG = fakeImagePng("sky", "16:9");
+const WIDE = png(3200, 40, () => [0, 0, 255, 255]);
 const ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><title>A computer</title>' +
   '<rect x="2" y="3" width="20" height="13" rx="2" fill="#0063d1" onload="alert(1)"/>' +
@@ -45,6 +47,9 @@ const web = {
     asked.push(url);
     if (url === "https://pics.example.com/sky.png") {
       return new Response(PNG as Uint8Array<ArrayBuffer>, { headers: { "content-type": "image/png" } });
+    }
+    if (url === "https://pics.example.com/wide.png") {
+      return new Response(WIDE as Uint8Array<ArrayBuffer>, { headers: { "content-type": "image/png" } });
     }
     if (url === "https://pics.example.com/page") {
       return new Response("<html></html>", { headers: { "content-type": "text/html" } });
@@ -208,6 +213,19 @@ describe("on a canvas", () => {
       .from(schema.auditLog)
       .where(and(eq(schema.auditLog.orgId, f.org.id), eq(schema.auditLog.action, "artifact.asset_added")));
     expect(audit?.details).toMatchObject({ source: "web", url: "https://pics.example.com/sky.png" });
+  });
+
+  test("a web picture past 3000 px a side is shown to the agent as a smaller copy; the file keeps the original", async () => {
+    const run = await runFor();
+    const canvas = artifactOf(await ok(run, "create_canvas", { title: "Faixa" }));
+    const out = await ok(run, "edit_canvas", {
+      file: canvas.id,
+      ops: [{ op: "add_image", url: "https://pics.example.com/wide.png" }],
+    });
+    expect(out.images?.map((i) => i.mediaType)).toEqual(["image/webp"]);
+    expect(out.content).toContain("[A picture of 3200 × 40 pixels is shown to you as a smaller copy");
+    const [shape] = await readHead(canvas.id, (doc) => readShapes(doc, { text: false }));
+    expect(await assetRow(canvas.id, shape?.asset ?? "")).toMatchObject({ width: 3200, height: 40 });
   });
 
   test("refused before anything changes: an address inside the network, a page, an SVG with no size, two pictures at once", async () => {

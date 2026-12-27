@@ -235,7 +235,7 @@ const iso = (v: Date | string) => (v instanceof Date ? v : new Date(v)).toISOStr
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** The mission's prompts with their state, newest first (or one, by id). */
-async function readPrompts(db: Executor, missionId: string, promptId?: string): Promise<MissionCommandView[]> {
+export async function readPrompts(db: Executor, missionId: string, promptId?: string): Promise<MissionCommandView[]> {
   const rows = rowsOf<PromptRow>(
     await db.execute(sql`select kind, data, created_at from ${missionEvents}
       where mission_id = ${missionId}::uuid and kind in ('command_prompt', 'command_decided')

@@ -183,6 +183,14 @@ describe("the marker lines", () => {
     }
   });
 
+  test("a WhatsApp sync we ask for ends by itself, and never shows the person as available", () => {
+    const asked = `${whatsappKeepScript()}\n${JSON.stringify(pluginRecipe("whatsapp"))}`;
+    const syncs = [...asked.matchAll(/wacli"? (sync [^`>]*)/g)].map((m) => m[1] ?? "");
+    const ours = syncs.filter((s) => !s.includes("--follow"));
+    expect(ours).toHaveLength(2);
+    for (const sync of ours) expect(sync).toMatch(/^sync --once --presence-mode quiet /);
+  });
+
   test("a shell word for any text: quotes and expansions stay as written", async () => {
     const h = home();
     const text = `it's $HOME and \`date\` "quoted" \\ back`;

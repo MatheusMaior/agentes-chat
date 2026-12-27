@@ -9,6 +9,7 @@ import {
   STILL_PARAM,
   stillHref,
   withConversationUnder,
+  withScreenUnder,
 } from "../src/features/links/landing";
 import { MAIN, mainLayout, ownOptionsOf } from "./main-stack";
 
@@ -152,6 +153,17 @@ describe("a thread opened from anywhere else has its conversation under it", () 
     const channel = { key: "c", name: CHAT, params: { channelId: "c1", m: "x" } };
     expect(withConversationUnder([tabs, channel, thread], "t", "c1", "r1")).toBeNull();
     expect(withConversationUnder([tabs, thread], "gone", "c1", "r1")).toBeNull();
+  });
+
+  test("an email conversation opened by a link has its agent's email under it, in the folder it belongs to", () => {
+    const LIST = "agent-email/[id]";
+    const mail = { key: "m", name: "agent-email-thread/[id]", params: { id: "a1", thread: "th1" } };
+    const list = { name: LIST, params: { id: "a1", folder: "spam" } };
+    const same = (below?: Record<string, unknown>) => below?.id === "a1";
+    expect(withScreenUnder([tabs, mail], "m", list, same)).toEqual([tabs, list, mail]);
+    expect(withScreenUnder([tabs, { key: "l", ...list, params: { id: "a1" } }, mail], "m", list, same)).toBeNull();
+    const others = { key: "o", name: LIST, params: { id: "a2" } };
+    expect(withScreenUnder([tabs, others, mail], "m", list, same)).toEqual([tabs, others, list, mail]);
   });
 
   test("only a conversation right over the tabs goes back to a list", () => {

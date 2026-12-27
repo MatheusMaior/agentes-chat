@@ -83,3 +83,13 @@ test("an action row stays a row: no rule stacks an `.ac-actrow`, whose words' 24
   // Where a design stacks a row's parts, the row wraps and the part on a line of its own takes `flex-basis: 100%`.
   expect(stacked).toEqual([]);
 });
+
+test("a row whose words label its box toggles it anywhere, and what follows the words stays its own", async () => {
+  const css = await Bun.file(join(ROOT, "packages/ui/src/styles/components.css")).text();
+  const of = (selector: string) =>
+    Object.fromEntries(rules(css).flatMap((r) => (r.selectors.includes(selector) ? r.declarations : [])));
+  // The label's target covers the row it is placed in; a later sibling with a position of its own paints over it.
+  expect(of(".ac-actrow:has(>label.ac-actrow__text)")).toMatchObject({ position: "relative" });
+  expect(of(".ac-actrow>label.ac-actrow__text:after")).toMatchObject({ position: "absolute", inset: "0" });
+  expect(of(".ac-actrow>label.ac-actrow__text~*")).toMatchObject({ position: "relative" });
+});

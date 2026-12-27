@@ -261,7 +261,7 @@ export function WeekView({
                         style={{ ...style, height: Math.max(BLOCK_MIN, (p.height / 60) * HOUR_PX - BLOCK_GAP) }}
                       />
                     );
-                  const editable = it.kind === "event" && canEditEvent(org, it.owner, me.user.id);
+                  const editable = it.eventId !== undefined && canEditEvent(org, it.owner, me.user.id);
                   const g = gesture?.moved && gesture.item?.key === it.key ? gesture : null;
                   const minutes = Math.max(SNAP_MIN, p.height + (g?.kind === "resize" ? g.dMin : 0));
                   const short = minutes < TWO_LINES_MIN;

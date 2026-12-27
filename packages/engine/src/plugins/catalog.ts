@@ -296,7 +296,7 @@ export const PLUGIN_RECIPES: Record<PluginId, PluginRecipe> = {
     private: [".local/state/wacli", ".wacli", pluginDir("whatsapp")],
     teach: [
       "WhatsApp, through `wacli` (run it as `{cmd}`; below it's written `wacli`), signed in as a linked device of the person's phone. Its messages are mirrored on your computer, so reads work offline.",
-      "- Fresh messages: `wacli sync --idle-exit 20s` first (a running `wacli sync --follow` already keeps them; then skip it).",
+      "- Fresh messages: `wacli sync --once --presence-mode quiet --idle-exit 20s` first (a running `wacli sync --follow` already keeps them; then skip it).",
       '- Read: `wacli --json chats list --limit 20`, `wacli --json messages list --chat <name or number> --limit 30`, `wacli --json messages search "<words>"`, `wacli --json contacts search <name>`.',
       '- Send: `wacli send text --to <number, contact or group> --message "<text>"`, `wacli send file --to <…> --file <path>`. Sending always asks a person first: write the message as it will go.',
       "- It is not WhatsApp's official app: never send many messages in a row, never message people who didn't write first unless the person asked for that one message.",

@@ -27,7 +27,7 @@ import {
 } from "../connectors/custom";
 import { connectorListing } from "../connectors/listing";
 import { ownOAuthClient, removeOwnOAuthClient, setOwnOAuthClient } from "../connectors/own-client";
-import { personalAgents } from "../connectors/personal";
+import { connectionAgents, personalAgents } from "../connectors/personal";
 import { MCP_PRESETS, mcpPreset } from "../connectors/presets";
 import { listCredentials } from "../credentials";
 import { NotFoundError, ValidationError } from "../errors";
@@ -239,7 +239,7 @@ export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool
       scope: "manage",
       title: "Connect apps and MCP servers",
       description:
-        "Connections as Settings makes them. api_key: connector, api_key; custom_mcp: url; preset: preset; oauth_start: connector; mailbox_start: provider (these three give open_url for the person; with via: computer, open it on a computer where the agentes.chat desktop app runs); refresh: server_id; rename, move_to_team, disconnect: connection_id; oauth_client_set: url, client_id; oauth_client_remove: issuer; mailbox_imap: preset, address, password; mailbox_*: account_id; profile_create: machine_id, name; profile_*: profile_id; profile_request: agent; integration_create: name; integration_*: app_id. agents gives a new connection to them too. Secrets sent are write-only; a token made here is shown once. disconnect, mailbox_disconnect, integration_token, integration_secret, integration_revoke_token and *_delete need confirm: true.",
+        "Connections as Settings makes them. api_key: connector, api_key; custom_mcp: url; preset: preset; oauth_start: connector; mailbox_start: provider (these three give open_url for the person; with via: computer, open it on a computer where the agentes.chat desktop app runs); refresh: server_id; rename, move_to_team, disconnect: connection_id; oauth_client_set: url, client_id; oauth_client_remove: issuer; mailbox_imap: preset, address, password; mailbox_*: account_id; profile_create: machine_id, name; profile_*: profile_id; profile_request: agent; integration_create: name; integration_*: app_id. agents gives a new personal connection to them too. Secrets sent are write-only; a token made here is shown once. disconnect, mailbox_disconnect, integration_token, integration_secret, integration_revoke_token and *_delete need confirm: true.",
       input: z
         .object({
           action: z.enum(CONNECT),
@@ -309,11 +309,21 @@ export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool
         for (const id of ids) await giveConnection(deps.db, p.userId, p.orgId, id, connectionId);
         return ids;
       };
+      /** How many agents have it, whoever was named: a team connection starts as every agent's. */
+      const withAccess = async (id: string) => (await connectionAgents(deps.db, p.orgId, [id])).get(id)?.length ?? 0;
+      /** A sign-in ends later, in the browser: the agents named aren't carried there, and the answer says so. */
+      const signInFirst = (r: { authorizeUrl: string; via?: "computer" }) => ({
+        open_url: r.authorizeUrl,
+        ...(r.via ? { via: r.via } : {}),
+        ...(args.agents?.length
+          ? { agents: [], note: "agents was not applied: once signed in, use agent_access for who should have it." }
+          : {}),
+      });
       /** A custom server's start: connected (then the agents get it), or a sign-in to open. */
       const started = async (s: Awaited<ReturnType<typeof connectCustomServer>>, ids: string[]) => {
         // `via: "computer"` (ADR 0299): open it on a computer where the agentes.chat desktop app runs, which catches it.
         if (s.status === "oauth") {
-          return { id: null, out: { status: "oauth", open_url: s.authorizeUrl, ...(s.via ? { via: s.via } : {}) } };
+          return { id: null, out: { status: "oauth", ...signInFirst(s) } };
         }
         if (s.status !== "connected")
           return { id: null, out: { status: s.status, reason: s.reason ? hidden(s.reason) : null } };
@@ -329,6 +339,7 @@ export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool
               tools_error: s.server.toolsError ? hidden(s.server.toolsError) : null,
             },
             agents: await grant(s.server.id, ids),
+            agents_with_access: await withAccess(s.server.id),
             url: `${base}/settings/connectors`,
           },
         };
@@ -356,7 +367,11 @@ export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool
             });
             return {
               id: row.id,
-              out: { connection: connectionViewFor(row, p.userId), agents: await grant(row.id, ids) },
+              out: {
+                connection: connectionViewFor(row, p.userId),
+                agents: await grant(row.id, ids),
+                agents_with_access: await withAccess(row.id),
+              },
             };
           }
           case "custom_mcp": {
@@ -388,7 +403,7 @@ export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool
             const r = await startOAuth(custom, p.userId, p.orgId, need(a, "connector", args.connector), {
               personal: args.personal,
             });
-            return { id: null, out: { open_url: r.authorizeUrl, ...(r.via ? { via: r.via } : {}) } };
+            return { id: null, out: signInFirst(r) };
           }
           case "refresh": {
             const s = await refreshCustomServer(custom, p.userId, p.orgId, need(a, "server_id", args.server_id));

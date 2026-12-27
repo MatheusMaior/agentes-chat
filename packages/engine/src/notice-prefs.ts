@@ -9,7 +9,8 @@ const { organizationMembers, pushDevices } = schema;
  * desktop app's banners. Kinds come in categories the person reads, each on or off per person in each workspace
  * (`organization_members.notice_prefs`). The inbox keeps everything either way. The defaults are what pushed
  * before anyone could choose. `waitingEmail` is no device's: it is the email about approvals still waiting
- * (`queueApprovalDigests`).
+ * (`queueApprovalDigests`). `agentCalls` is no notification's: whether an agent may ring them, in a call, for something
+ * urgent they didn't ask to be called about (`startAgentCall`).
  */
 export const NOTICE_CATEGORIES = [
   "waiting",
@@ -17,6 +18,7 @@ export const NOTICE_CATEGORIES = [
   "replies",
   "mentions",
   "agentMentions",
+  "agentCalls",
   "threads",
   "tasks",
   "routines",
@@ -35,6 +37,7 @@ export const NOTICE_KINDS: Record<NoticeCategory, readonly NotificationKind[]> =
   replies: ["agent_reply", "run_failed"],
   mentions: ["mention", "dm", "call_incoming", "call_missed"],
   agentMentions: [],
+  agentCalls: [],
   threads: ["thread_reply"],
   tasks: ["issue_assigned", "issue_comment", "issue_status"],
   routines: [
@@ -64,6 +67,7 @@ export const NOTICE_DEFAULTS: Record<NoticeCategory, boolean> = {
   replies: true,
   mentions: true,
   agentMentions: true,
+  agentCalls: true,
   threads: false,
   tasks: false,
   routines: true,

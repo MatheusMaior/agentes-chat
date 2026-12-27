@@ -422,8 +422,8 @@ export function useAccountActions(
 type OrderAccount = AccountOrderGroup["accounts"][number];
 
 /**
- * "Ordem de uso" (ADR 0041 §6), as the web's groups in IA e uso: one computer's Claude or ChatGPT accounts a run goes
- * through at a limit, numbered first to last, with the plan's terms on a quiet line. Whoever may move an account (its
+ * "Ordem de uso" (ADR 0041 §6), as the web's groups in IA e uso: one computer's accounts a run goes through at a
+ * limit, whatever their provider, numbered first to last, with the plan's terms on a quiet line. Whoever may move an account (its
  * owner or an admin) moves it with Move up and Move down in its ⋯.
  */
 function OrderSection({

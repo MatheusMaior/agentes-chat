@@ -219,6 +219,10 @@ export function dayLabel(t: TFunction, locale: string, iso: string, now = new Da
   return formatShortDate(locale, iso, new Date(iso).getFullYear() !== now.getFullYear());
 }
 
+/** A moment past, its day and its time: "Today · 9:50 PM", "12 out · 21:50". */
+export const dayAndTime = (t: TFunction, locale: string, iso: string, now = new Date()) =>
+  `${dayLabel(t, locale, iso, now)} · ${formatTime(locale, iso)}`;
+
 /** Intl.RelativeTimeFormat's own words, for engines without it (the phone's Hermes has only Collator, DateTimeFormat and NumberFormat). */
 const RELATIVE_DAYS: Record<AppLocale, readonly [string, string, string]> = {
   en: ["yesterday", "today", "tomorrow"],
@@ -355,6 +359,12 @@ export function upcomingAt(t: TFunction, locale: string, iso: string, now = new 
       .format(new Date(iso))
       .replace(/\.$/, "")} ${time}`;
   return formatShortDate(locale, iso, false, timeZone);
+}
+
+/** When something is set for, whether it is still coming or went by: "today 18:30", "tomorrow 09:00", else its day. */
+export function setFor(t: TFunction, locale: string, iso: string, now = new Date()) {
+  const days = -daysBetween(iso, now);
+  return days === 0 || days === 1 ? upcomingAt(t, locale, iso, now) : nextLabel(locale, iso);
 }
 
 /** Time left: "24 h", "5 dias", "45 min", to the nearest unit shown, so a fresh day reads "24 h" (at least 1 min). */

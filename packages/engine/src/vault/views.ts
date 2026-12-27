@@ -59,7 +59,7 @@ export function hostOf(origin: string): string {
   }
 }
 
-/** A login or a key has a value to use: a built-in one sealed here, an external one in its source. */
+/** A login, a key or a certificate has a value to use: a built-in one sealed here, an external one in its source. */
 export const hasValue = (item: ItemRow) =>
   item.kind !== "contact" && (item.connectionId !== null || item.secretCiphertext !== null);
 
@@ -203,6 +203,7 @@ export function agentView(
     match: item.match as VaultMatch,
     username: item.username,
     keyName: item.keyName,
+    ...(item.kind === "certificate" && item.keyHint ? { fileName: item.keyHint } : {}),
     contact: item.kind === "contact" ? (contact ?? {}) : null,
     place,
     ...(item.previousSecrets.length > 0 ? { earlier: item.previousSecrets.length } : {}),

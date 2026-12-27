@@ -253,7 +253,8 @@ export function createFakeWiki(ctx: MockContext, log: (method: string, ...args: 
     },
     folderAudience: async (orgId, folder) => {
       log("wiki.folderAudience", orgId, folder);
-      return { own: null, above: null };
+      const author = (await store(orgId)).find((s) => s.page.folder === folder && s.page.createdBy.type === "agent");
+      return { own: null, above: null, writerAgentId: author?.page.createdBy.id ?? null };
     },
     setFolderAudience: async (orgId, folder, access) => {
       log("wiki.setFolderAudience", orgId, folder, access);

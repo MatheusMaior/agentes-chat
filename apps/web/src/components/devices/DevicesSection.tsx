@@ -239,7 +239,7 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
         </Card>
       )}
       {/* A proxy for every computer's agents (ADR 0262): who configures the workspace sets it. */}
-      {admin && devices.isSuccess && !none && <AgentProxyCard machineId={null} />}
+      {admin && devices.isSuccess && !none && <AgentProxyCard machineId={null} computers={list} />}
       {edition === "selfhost" && (
         <>
           <HostComputerCard onlyOff />

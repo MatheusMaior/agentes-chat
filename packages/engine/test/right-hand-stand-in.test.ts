@@ -12,11 +12,13 @@ import {
   postStandInLine,
   RIGHT_HAND,
   resumeRunsWaitingForMachine,
+  rightHandStandIn,
   STAND_IN_LINE,
   servingPlanFor,
   servingPlans,
   setAccountServes,
   setAgentBrain,
+  setPlanKeyFallback,
   standInWhy,
 } from "../src";
 import { agentAiState, backgroundAiState } from "../src/ai-status";
@@ -503,6 +505,23 @@ test("no computer and no key: the no-AI card stays, and nothing stands in", asyn
   await drainOutbox(fx.db, handlers);
   expect(await cards(dm.id)).toHaveLength(1);
   expect(await lines(dm.id)).toEqual([]);
+});
+
+test("the key takes over at the plan's limit only with the switch on, never for one model's limit; for the rest, always", async () => {
+  const { fx, laptop, account, lodi } = await world();
+  await account(WALTERS, laptop, "Claude Max");
+  await setAgentBrain({ db: fx.db }, fx.owner.id, fx.org.id, (await lodi()).id, {
+    brain: "claude_code",
+    account: WALTERS,
+  });
+  const agent = await lodi();
+  const via = async (code: string, scope?: "model") =>
+    (await rightHandStandIn({ db: fx.db, gateway: fx.gateway }, agent, fx.owner.id, code, { scope }))?.viaKind;
+  expect(await via("plan_limit")).toBeUndefined();
+  expect(await via("machine_offline")).toBe("key");
+  await setPlanKeyFallback(fx.db, fx.owner.id, fx.org.id, true);
+  expect(await via("plan_limit")).toBe("key");
+  expect(await via("plan_limit", "model")).toBeUndefined();
 });
 
 test("the line's reason follows the plan's code", () => {

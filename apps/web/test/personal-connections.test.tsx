@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { connectionLine, finishWho, openStore, pick, rowMenu, toasts } from "./catalog";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, fakeMailOf, NOW, ORG_ID, seedState } from "./fake-api";
 import { MAIL_PROVIDERS } from "./fakes/mail";
-import { renderApp, screen, settle } from "./render";
+import { agentAppRow, openAgentApp, renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -317,39 +317,27 @@ describe("an agent's page: the team's connections, then the viewer's own, and ot
     const theirs = await personalServer(state, api, "u-joao", "https://crm.example.com/mcp", "CRM do João");
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api });
     await settle(8);
-    const list = screen().getByRole("list", { name: "Aplicativos" });
-    const names = [...list.querySelectorAll(".level-row__name")].map((el) => el.textContent ?? "");
-    const at = (n: string) => names.findIndex((x) => x.includes(n));
-    expect(at("Equipe MCP")).toBeLessThan(at("Minhas notas"));
-    expect(at("Minhas notas")).toBeLessThan(at("CRM do João"));
-    const own = list.querySelectorAll(".level-row")[at("Minhas notas")] as HTMLElement;
-    expect(own.textContent).toContain("Pessoal");
-    expect(within(own).getByRole("button", { name: "Sobre Minhas notas" })).toBeTruthy();
+    const names = [...document.querySelectorAll(".ac-setrow--mark .ac-setrow__title")].map((el) => el.textContent);
+    expect(names.slice(0, 3)).toEqual(["Equipe MCP", "Minhas notas", "CRM do João"]);
+    expect(agentAppRow("CRM do João")?.textContent).toBe("CRM do JoãoPessoal de João");
+    const own = await openAgentApp("Minhas notas");
     expect(own.textContent).toContain("Só funciona quando você pede.");
-    const other = list.querySelectorAll(".level-row")[at("CRM do João")] as HTMLElement;
-    expect(other.textContent).toContain("Pessoal de João");
+    await click(within(own).getByRole("button", { name: "Pronto" }));
+    const other = await openAgentApp("CRM do João");
     expect(within(other).queryByRole("radiogroup")).toBeNull();
     await click(within(other).getByRole("button", { name: "Desligar CRM do João neste agente" }), 6);
     expect(state.calls.find((c) => c.method === "connectors.takeOffAgent")?.args).toEqual([ORG_ID, theirs.id, ADA_ID]);
-    expect(screen().getByRole("list", { name: "Aplicativos" }).textContent).not.toContain("CRM do João");
+    expect(screen().queryByRole("dialog")).toBeNull();
+    expect(agentAppRow("CRM do João")).toBeNull();
   });
 
-  test("another person's connection shows with no team connection at all, follows the search and counts as on", async () => {
+  test("another person's connection shows with no team connection at all", async () => {
     const state = seedState({ connections: [] });
     const api = createFakeApi(state);
     await personalServer(state, api, "u-joao", "https://crm.example.com/mcp", "CRM do João");
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api });
     await settle(8);
-    const list = screen().getByRole("list", { name: "Aplicativos" });
-    expect(list.textContent).toContain("CRM do João");
-    // It is on (the agent holds it): "Com acesso" keeps it.
-    await click(
-      within(screen().getByRole("radiogroup", { name: /Filtrar|Mostrar/ })).getByRole("radio", { name: /Com acesso/ }),
-    );
-    expect(screen().getByRole("list", { name: "Aplicativos" }).textContent).toContain("CRM do João");
-    await type(screen().getByRole("searchbox", { name: /Buscar/ }), "zzz");
-    await settle(2);
-    expect(screen().queryByRole("list", { name: "Aplicativos" })?.textContent ?? "").not.toContain("CRM do João");
+    expect(agentAppRow("CRM do João")).toBeTruthy();
   });
 
   test("a member who doesn't own the agent sees no one else's personal connection on it", async () => {

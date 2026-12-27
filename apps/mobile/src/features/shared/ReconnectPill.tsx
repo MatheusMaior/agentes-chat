@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRealtime } from "@/providers/realtime";
 import { Button, Icon, Text } from "@/ui";
 import { router } from "@/ui/navigation";
+import { useCallBarRoom } from "../calls/bar";
 import { useColors } from "./hooks";
 
 const ICON = { device: "wifi", server: "cloud", signedOut: "lock" } as const;
@@ -20,13 +21,14 @@ export function ReconnectPill() {
   const c = useColors();
   const api = useApi();
   const insets = useSafeAreaInsets();
+  const call = useCallBarRoom();
   const { connection, status } = useRealtime();
   const network = useNetworkState();
   const offline = network.isConnected === false || network.isInternetReachable === false;
   const { cause, recheck } = useReconnectCause(status, () => reconnectCause(offline, () => api.account.me()));
   if (!cause) return null;
   return (
-    <View pointerEvents="box-none" style={[styles.place, { top: insets.top + 8 }]}>
+    <View pointerEvents="box-none" style={[styles.place, { top: insets.top + call + 8 }]}>
       <View accessibilityRole="alert" style={[styles.pill, { backgroundColor: c.raised, borderColor: c.line }]}>
         <Icon name={ICON[cause]} size={16} color={c.muted} />
         <Text variant="caption" tone="ink" style={styles.text}>

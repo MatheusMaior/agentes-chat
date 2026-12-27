@@ -102,6 +102,9 @@ describe("file names and types", () => {
     const long = cleanFileName(`${"x".repeat(300)}.pdf`);
     expect(long).toHaveLength(ARTIFACT_LIMITS.fileNameChars);
     expect(long.endsWith(".pdf")).toBe(true);
+    // Cut on an emoji, it never keeps half of one, which no header can carry.
+    for (const name of [`${"😀".repeat(130)}.pdf`, `x${"😀".repeat(130)}`])
+      expect(() => encodeURIComponent(cleanFileName(name))).not.toThrow();
     expect(() => cleanFileName("  ")).toThrow(ValidationError);
     expect(() => cleanFileName("dir/")).toThrow(ValidationError);
   });

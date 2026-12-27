@@ -1,11 +1,11 @@
 import { and, type Executor, eq, gte, inArray, isNull, or, schema, sql } from "@agenteschat/db";
 import { asksPerson } from "./app-answers";
-import { appBehindRun, returnsTo } from "./authority";
-import { postedAtOf } from "./message-place";
+import { appBehindRun, returnsTo, runChain } from "./authority";
+import { PLACE_KEPT_MS, postedAtOf } from "./message-place";
 import type { NewMessage } from "./messages";
 import { isAgentAnswerNotice } from "./notices";
 
-const { agentQuestions, agentRuns, messages } = schema;
+const { agentQuestions, agentRuns, agentRunSteps, messages } = schema;
 
 /** The run whose words a message is, or that a line the server wrote for it (an answer, a task's end) goes back to. */
 function runOf(input: NewMessage, meta: Record<string, unknown>): string | null {
@@ -31,10 +31,12 @@ export async function askedByAppOf(db: Executor, input: NewMessage): Promise<str
 }
 
 /**
- * Whether the person whose app asked also wrote themselves (typed, or from an outside chat): since the app's message,
- * in the conversation the answer goes to or into a run of the app's request, or answered a question of one, which
- * leaves no message. Also what waited on the same run as the app's message: a run that ends unread hands both on to one
- * that answers them together, triggered by the last (`releaseInbox`).
+ * Whether the person whose app asked also wrote themselves (typed, or from an outside chat) into what the app started,
+ * so the answer is theirs too: into a run of the request (the app's own, or one it was passed on to), in the thread the
+ * answer goes to since the app asked, or as the answer to a run's question, which leaves no message. Also what waited on
+ * the same run as the app's message: a run that ends unread hands both on to one that answers them together, triggered
+ * by the last (`releaseInbox`). Anything else they type meanwhile, loose in the same channel or DM, starts work of its
+ * own, whose answers reach them by themselves: it says nothing about the app's.
  */
 async function tookPart(
   db: Executor,
@@ -43,19 +45,33 @@ async function tookPart(
   app: { personId: string; messageId: string; channelId: string },
 ): Promise<boolean> {
   const asked = new Date(postedAtOf(app.messageId));
-  const runs = await db
-    .select({ id: agentRuns.id, createdAt: agentRuns.createdAt })
+  const chain = (await runChain(db, input.orgId, runId))?.runIds ?? [runId];
+  const found = await db
+    .select({
+      id: agentRuns.id,
+      createdAt: agentRuns.createdAt,
+      channelId: agentRuns.channelId,
+      triggerId: agentRuns.triggerMessageId,
+      // Where it was asked too: a run sent on elsewhere (`moveRun`) keeps what reached it there.
+      askedIn: messages.channelId,
+    })
     .from(agentRuns)
+    .leftJoin(messages, and(eq(messages.orgId, agentRuns.orgId), eq(messages.id, agentRuns.triggerMessageId)))
     .where(
       and(
         eq(agentRuns.orgId, input.orgId),
         or(
+          inArray(agentRuns.id, chain),
           eq(agentRuns.triggerMessageId, app.messageId),
           sql`${agentRuns.id} = any(array(select jsonb_array_elements_text(a.meta->'steeredRunIds')::uuid
             from ${messages} a where a.org_id = ${input.orgId}::uuid and a.id = ${app.messageId}::uuid))`,
         ),
       ),
     );
+  // Up to the run the app's message woke: past it is the work an ask was passed on to, which others asked for.
+  const first = chain.findIndex((id) => found.find((r) => r.id === id)?.triggerId === app.messageId);
+  const before = new Set(first < 0 ? [] : chain.slice(first + 1));
+  const runs = found.filter((r) => !before.has(r.id));
   const runIds = [...new Set([runId, ...runs.map((r) => r.id)])];
   const [answered] = await db
     .select({ id: agentQuestions.id })
@@ -71,27 +87,45 @@ async function tookPart(
     )
     .limit(1);
   if (answered) return true;
+  // One that joined a run after it was posted (the router's pick, a mention) is only in what the run read.
+  const steps = await db
+    .select({ ids: sql<unknown>`${agentRunSteps.data}->'steeredMessageIds'` })
+    .from(agentRunSteps)
+    .where(
+      and(
+        inArray(agentRunSteps.runId, runIds),
+        eq(agentRunSteps.kind, "context"),
+        sql`jsonb_typeof(${agentRunSteps.data}->'steeredMessageIds') = 'array'`,
+      ),
+    );
+  const read = [...new Set(steps.flatMap((s) => s.ids as string[]))];
+  // How far back what reached a run can be: the table is split by month.
+  const since = Math.min(asked.getTime(), ...runs.map((r) => r.createdAt.getTime()), ...read.map(postedAtOf));
   const [wrote] = await db
     .select({ id: messages.id })
     .from(messages)
     .where(
       and(
         eq(messages.orgId, input.orgId),
-        // Where the app asked too: a run sent on elsewhere (`moveRun`) keeps what reached it there.
-        inArray(messages.channelId, [...new Set([input.channelId, app.channelId])]),
+        inArray(messages.channelId, [
+          ...new Set([input.channelId, app.channelId, ...runs.flatMap((r) => [r.channelId, r.askedIn ?? r.channelId])]),
+        ]),
         eq(messages.authorUserId, app.personId),
-        gte(messages.createdAt, new Date(Math.min(asked.getTime(), ...runs.map((r) => r.createdAt.getTime())))),
+        gte(messages.createdAt, new Date(since - PLACE_KEPT_MS)),
         sql`${messages.origin} in ('app', 'surface')`,
         // A routine's call is stored under its creator's name.
         sql`${messages.meta}->'routine' is null`,
         isNull(messages.deletedAt),
         or(
-          and(
-            eq(messages.channelId, input.channelId),
-            gte(messages.createdAt, asked),
-            input.threadId ? eq(messages.threadId, input.threadId) : isNull(messages.threadId),
-          ),
           sql`${messages.meta}->'steeredRunIds' ?| ${`{${runIds.join(",")}}`}::text[]`,
+          read.length ? inArray(messages.id, read) : undefined,
+          input.threadId
+            ? and(
+                eq(messages.channelId, input.channelId),
+                eq(messages.threadId, input.threadId),
+                gte(messages.createdAt, asked),
+              )
+            : undefined,
         ),
       ),
     )

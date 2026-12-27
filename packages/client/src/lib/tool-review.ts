@@ -273,12 +273,15 @@ export function matchTool(tool: { label: string; name: string }, query: string):
   return { ok: false, tech: false };
 }
 
-/** The `PUT …/tools` body: each tool's level; "Nova" ones the person didn't set stay "Nova". */
+/**
+ * The `PUT …/tools` body: each tool's level. Only those the person set are their decision (`confirmed`): the rest are
+ * sent as they are, so a "Nova" one stays "Nova" and a level nobody chose isn't kept as someone's.
+ */
 export function reviewDecisions(tools: ReviewTool[], levels: Record<string, ToolDecision>, decided: Set<string>) {
   return tools.map((x) => ({
     name: x.name,
     access: levels[x.name] ?? x.level,
     label: x.savedLabel,
-    confirmed: !x.pending || decided.has(x.name),
+    confirmed: decided.has(x.name),
   }));
 }

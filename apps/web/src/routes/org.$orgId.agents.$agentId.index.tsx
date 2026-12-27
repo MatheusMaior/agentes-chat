@@ -5,13 +5,13 @@ import { AgentPage } from "@/pages/AgentPage";
 
 /**
  * The agent's page; `?tab=` and `?sec=` (a section of Configurações) make links to a part of it, and `&brain=` to a
- * screen of "Quem pensa"; `?tab=email&mail=` opens an email conversation, a step Back leaves.
+ * screen of "Quem pensa"; `?tab=email&mail=` opens an email conversation (`&folder=` where it was), a step Back leaves.
  */
 export const Route = createFileRoute("/org/$orgId/agents/$agentId/")({
   validateSearch: agentSearch,
   component: function Agent() {
     const { agentId } = Route.useParams();
-    const { tab, sec, brain, mail } = Route.useSearch();
+    const { tab, sec, brain, mail, folder } = Route.useSearch();
     const navigate = useNavigate({ from: Route.fullPath });
     return (
       <Main>
@@ -21,7 +21,13 @@ export const Route = createFileRoute("/org/$orgId/agents/$agentId/")({
           section={sec}
           brainAt={brain}
           mail={mail}
-          onMail={(next) => void navigate({ search: { tab: "email", mail: next ?? undefined }, resetScroll: false })}
+          mailFolder={folder}
+          onMail={(next, from) =>
+            void navigate({
+              search: { tab: "email", mail: next ?? undefined, folder: next && from !== "inbox" ? from : undefined },
+              resetScroll: false,
+            })
+          }
           onNavigate={(next, section) =>
             void navigate({
               search: { tab: next === "overview" ? undefined : next, sec: section },

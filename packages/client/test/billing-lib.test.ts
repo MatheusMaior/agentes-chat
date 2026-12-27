@@ -6,11 +6,13 @@ import type { AppNotification, OrgSummary } from "../src/api/types";
 import {
   BILLING_HOLDS,
   billingHoldOf,
+  openingOfferOf,
   paidComputerLine,
   paidLine,
   paidReturnOf,
   paidRoom,
   paidSearch,
+  planChoiceOf,
   planDiscountOf,
   planHeldNext,
   planLine,
@@ -168,6 +170,52 @@ describe("what the billing service takes off a plan for this workspace (`/offer.
     expect(planDiscountOf(answer({ prices: { team: "x".repeat(25) } }), "team")).toBeNull();
     expect(planDiscountOf(null, "team")).toBeNull();
     expect(planDiscountOf("offer", "team")).toBeNull();
+  });
+});
+
+describe("the plan picked before signing up (`/offer.json`'s `choice`)", () => {
+  const YEARLY = { plan: "team", period: "year", price: "$30", billed: "$360 billed yearly" } as const;
+  const plans = {
+    recommended: "team",
+    recommendedAlone: "personal",
+    plans: [
+      { key: "personal", name: "Personal", price: "$20" },
+      { key: "team", name: "Team", price: "$35", people: 10 },
+    ],
+  };
+
+  test("its key, its period and its price there, with what a year is billed", () => {
+    expect(planChoiceOf({ offer: null, choice: YEARLY })).toEqual(YEARLY);
+    expect(planChoiceOf({ choice: { plan: "team", period: "month", price: "$35" } })).toEqual({
+      plan: "team",
+      period: "month",
+      price: "$35",
+    });
+  });
+
+  test("none kept, or one that doesn't read whole, is no choice", () => {
+    for (const json of [null, "choice", {}, { offer: null }, { choice: null }, { choice: "team:year" }])
+      expect(planChoiceOf(json)).toBeNull();
+    for (const odd of [{ plan: "Team!" }, { plan: 1 }, { period: "week" }, { price: "" }, { price: "x".repeat(25) }])
+      expect({ odd, choice: planChoiceOf({ choice: { ...YEARLY, ...odd } }) }).toEqual({ odd, choice: null });
+    expect(planChoiceOf({ choice: { ...YEARLY, billed: "x".repeat(81) } })).not.toHaveProperty("billed");
+  });
+
+  test("the plan step opens on it, else on the one the list recommends", () => {
+    expect(openingOfferOf(plans, YEARLY)).toEqual({
+      key: "team",
+      name: "Team",
+      people: 10,
+      period: "year",
+      price: "$30",
+      billed: "$360 billed yearly",
+    });
+    // Picked for a team, then a workspace for one person: still what they picked.
+    expect(openingOfferOf(plans, YEARLY, true)?.key).toBe("team");
+    expect(openingOfferOf(plans, null)).toEqual(planOfferOf(plans));
+    expect(openingOfferOf(plans, null, true)).toEqual(planOfferOf(plans, undefined, true));
+    // One the list no longer has.
+    expect(openingOfferOf(plans, { ...YEARLY, plan: "gone" })).toEqual(planOfferOf(plans));
   });
 });
 

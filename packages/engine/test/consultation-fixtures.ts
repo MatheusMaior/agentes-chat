@@ -61,6 +61,7 @@ export function consultationHelpers(fixture: () => Fixture) {
         role: "Infrastructure",
         instructions: "You run the servers.",
         credentialId: fixture().credential.id,
+        audienceMode: "everyone",
       },
       { model: "claude-sonnet-5-5" },
     );

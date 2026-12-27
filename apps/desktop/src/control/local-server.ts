@@ -23,6 +23,8 @@ export interface LocalServerStatus {
   phase: LocalPhase;
   /** `foreign` over data another app left that this build may read: the person can choose to use it. */
   keepable: boolean;
+  /** This computer's processor can't run the server, nor agents' work (`processor.rs`): starting again can't help. */
+  oldProcessor: boolean;
   /** Its loopback address (a terminal install's too). */
   url: string | null;
   /** The address the main window on this computer opens: the app's own server's loopback one (ADR 0265 §5). */
@@ -239,6 +241,7 @@ export const NO_SERVER: LocalServerStatus = {
   owner: false,
   phase: "off",
   keepable: false,
+  oldProcessor: false,
   url: null,
   localUrl: null,
   publicUrl: null,
@@ -313,6 +316,9 @@ export const FAIL_TEXT: Record<SetupStep, string> = {
   reach: "desktop.common.error",
 };
 
+/** What a setup rejects with when this computer's processor can't run it (`processor.rs`). */
+export const OLD_PROCESSOR = "oldProcessor";
+
 /** What "Run agentes.chat on this computer" shows. */
 export type HereView =
   /** The form; `ask`: the owner's name and email (no owner yet). */
@@ -322,7 +328,9 @@ export type HereView =
   /** One already runs on this computer, installed from the terminal: use it (its owner page while it waits). */
   | { kind: "already"; server: string; claim: string | null }
   /** One is installed from the terminal but isn't running: it starts there (the app never runs it). */
-  | { kind: "stopped" };
+  | { kind: "stopped" }
+  /** The processor is too old for it, whoever installed it: only another server is left. */
+  | { kind: "oldProcessor" };
 
 /**
  * The app runs it, but no account is left there (its owner deleted theirs, and nobody else had one): setting it up
@@ -335,6 +343,7 @@ export const ownerless = (status: LocalServerStatus) => status.installed === "ap
  * app doesn't run one itself.
  */
 export function hereView(status: LocalServerStatus, answering: string | null): HereView {
+  if (status.oldProcessor && !status.serving && !answering) return { kind: "oldProcessor" };
   if (ownerless(status)) return { kind: "form", ask: true };
   if (status.run) return { kind: "running", server: status.localUrl ?? status.url ?? "" };
   if (status.installed === "terminal")
@@ -374,7 +383,7 @@ export function hereLine(status: LocalServerStatus): string {
       return "desktop.server.updating";
     case "failing":
     case "foreign":
-      return "desktop.server.failing";
+      return status.oldProcessor ? "desktop.oldProcessor.title" : "desktop.server.failing";
     default:
       return "desktop.server.stopped";
   }

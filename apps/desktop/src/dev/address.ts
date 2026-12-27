@@ -45,6 +45,7 @@ export function fakeHostAt(params: URLSearchParams): FakeHost {
       here: {
         phase: (params.get("phase") as LocalPhase | null) ?? undefined,
         keepable: params.get("keepable") === "1",
+        oldProcessor: params.get("old") === "1",
         reach: params.get("reach") === "1",
         back: params.get("back"),
         run: params.get("run") !== "0",
@@ -54,7 +55,7 @@ export function fakeHostAt(params: URLSearchParams): FakeHost {
         installed: params.get("installed") === "terminal" ? "terminal" : undefined,
         claim: params.get("claim") === "1",
         serving: params.get("serving") !== "0",
-        fail: (params.get("fail") as SetupStep | "foreign" | "otherApp" | null) ?? undefined,
+        fail: (params.get("fail") as SetupStep | "foreign" | "otherApp" | "oldProcessor" | null) ?? undefined,
         reason: (params.get("reason") as ServeProblem["reason"] | null) ?? undefined,
         hold: (params.get("hold") as SetupStep | null) ?? undefined,
         install: params.get("install") === "1",

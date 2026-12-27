@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import type { AgentMailbox, Routine, RoutineHookOutcome, ScopeGrant } from "../api/types";
+import type { AgentMailbox, Routine, RoutineEvent, RoutineHookOutcome, ScopeGrant } from "../api/types";
 import { clockHour, dateFormat } from "./format";
 
 /** A row keeps a short title. In Details, show the chosen name in full, unless it repeats the instructions. */
@@ -17,12 +17,19 @@ export function routineTitle(
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 40)).trimEnd()}…`;
 }
 
-/** Both editors put one-off reminders under the schedule, and only offer connected mail sources. */
-export type RoutineTriggerKind = Exclude<Routine["trigger"]["type"], "once">;
+export const TELEGRAM_EVENT = "telegram.message" satisfies RoutineEvent;
 
-export function routineTriggerOptions(t: TFunction, mail: boolean, millionSend: boolean) {
+/** `telegram` is saved as the event `TELEGRAM_EVENT`. */
+export type RoutineTriggerKind = Exclude<Routine["trigger"]["type"], "once"> | "telegram";
+
+/**
+ * Both editors put one-off reminders under the schedule, and only offer connected mail sources. `telegram`: for a form
+ * that leaves `TELEGRAM_EVENT` out of its event list.
+ */
+export function routineTriggerOptions(t: TFunction, mail: boolean, millionSend: boolean, telegram = false) {
   const kinds: RoutineTriggerKind[] = ["schedule", "event"];
   if (mail) kinds.push("email");
+  if (telegram) kinds.push("telegram");
   if (millionSend) kinds.push("connector");
   kinds.push("webhook");
   return kinds.map((value) => ({

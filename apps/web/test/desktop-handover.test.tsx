@@ -285,6 +285,33 @@ describe("the desktop app's notifications", () => {
     });
   });
 
+  test("a call I missed: who called, a click opens its conversation, and nothing rings on", () => {
+    const missed = n({
+      kind: "call_missed",
+      actors: [{ type: "user", id: "u_ana" }],
+      source: { channelId: "c1" },
+      latest: {},
+    });
+    expect(desktopNotice(t, "o1", missed, undefined, (id) => (id === "u_ana" ? "Ana" : undefined))).toEqual({
+      title: "Missed call",
+      body: "Ana",
+      path: "/org/o1/c/c1",
+    });
+  });
+
+  test("a call in our direct conversation opens it by the person, even the first thing there, on no list yet", () => {
+    for (const kind of ["call_missed", "call_incoming"] as const) {
+      const call = n({ kind, source: { channelId: "d1", dmId: "d1" }, latest: {} });
+      expect(desktopNotice(t, "o1", { ...call, actors: [{ type: "user", id: "u_ana" }] })?.path).toBe(
+        "/org/o1/dm/person/u_ana",
+      );
+      // An agent's: by the conversation, which may be another agent's.
+      expect(desktopNotice(t, "o1", { ...call, actors: [{ type: "agent", id: "ag_lodi" }] })?.path).toBe(
+        "/org/o1/c/d1",
+      );
+    }
+  });
+
   test("a call ringing me: who calls, a click opens its conversation, and the app keeps ringing (ADR 0298)", () => {
     const ringing = n({
       kind: "call_incoming",

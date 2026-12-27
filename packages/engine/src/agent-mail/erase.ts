@@ -16,7 +16,7 @@ import { markChannelsDeleted } from "../channel-deletion";
 import { ACTIVE_RUN_STATUSES } from "../run-inbox";
 import { heldAddresses, releaseAddresses } from "./addresses";
 
-const { agentAddresses, agentMailItems, agentMailThreads, agentRuns, channels } = schema;
+const { agentAddresses, agentMailItems, agentMailSpamSenders, agentMailThreads, agentRuns, channels } = schema;
 
 const DAY_MS = 86_400_000;
 /** What a deleted agent sent still counts for the workspace's bounces and complaints this long. */
@@ -64,6 +64,7 @@ export async function eraseAgentMail(tx: Executor, orgId: string, agentId: strin
       ccAddresses: [],
       bccAddresses: [],
       replyTo: [],
+      flags: [],
       memberId: null,
       subject: null,
       text: null,
@@ -73,6 +74,7 @@ export async function eraseAgentMail(tx: Executor, orgId: string, agentId: strin
       reason: sql`case when ${unsent} then 'agent_deleted' else ${agentMailItems.reason} end`,
     })
     .where(items);
+  await tx.delete(agentMailSpamSenders).where(eq(agentMailSpamSenders.agentId, agentId));
   await releaseAddresses(tx, its);
   // Its conversations go with it (cascade).
   await tx.delete(agentAddresses).where(its);
@@ -93,13 +95,23 @@ export async function cleanAgentMail(db: Database, now = new Date()): Promise<nu
           and ${inArray(sql`r.status`, [...ACTIVE_RUN_STATUSES])})`,
       ),
     );
+  const keptSince = daysBefore(now, MAIL_KEPT_DAYS);
   let deleted = 0;
   for (;;) {
     const old = await db.transaction(async (tx) => {
       const threads = await tx
         .select({ id: agentMailThreads.id, roomId: agentMailThreads.roomId })
         .from(agentMailThreads)
-        .where(lt(agentMailThreads.lastAt, daysBefore(now, MAIL_KEPT_DAYS)))
+        .where(
+          and(
+            lt(agentMailThreads.lastAt, keptSince),
+            // The provider's thread goes as one: the room of a conversation still at work may hold what another one
+            // was told, and only its row says who got it (`holdsInside`).
+            sql`not exists (select 1 from agent_mail_threads o where o.agent_id = ${agentMailThreads.agentId}
+              and o.provider_thread_id = ${agentMailThreads.providerThreadId}
+              and o.last_at >= ${keptSince.toISOString()}::timestamptz)`,
+          ),
+        )
         .limit(THREADS_PER_TURN)
         .for("update");
       if (threads.length === 0) return 0;
@@ -120,7 +132,7 @@ export async function cleanAgentMail(db: Database, now = new Date()): Promise<nu
       and(
         isNull(agentMailItems.threadId),
         or(
-          lt(agentMailItems.at, daysBefore(now, MAIL_KEPT_DAYS)),
+          lt(agentMailItems.at, keptSince),
           and(isNull(agentMailItems.addressId), lt(agentMailItems.at, daysBefore(now, SENT_KEPT_DAYS))),
         ),
       ),

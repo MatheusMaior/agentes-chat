@@ -16,7 +16,11 @@ export const isMediaKind = (kind: string): kind is MediaKind => (MEDIA_KINDS as 
 export type TalkKind = LiveArtifactKind | MediaKind;
 export const isTalkKind = (kind: string): kind is TalkKind => isLiveArtifactKind(kind) || isMediaKind(kind);
 
-/** The types the apps show (the client's `previewKind`): the same list, so a page never opens on what it can't show. */
+/**
+ * The types with comments (the client's `mediaKindOfType`): the same list, or a message's talk would be its thread on
+ * one side and the file's comments on the other. Another type the apps show stays out of both: a message that carried
+ * one before would lose its thread.
+ */
 const MEDIA_TYPES: Record<string, MediaKind> = {
   "image/png": "image",
   "image/jpeg": "image",

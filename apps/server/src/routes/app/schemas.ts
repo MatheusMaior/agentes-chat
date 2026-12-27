@@ -10,6 +10,7 @@ import {
   CHAT_STYLES,
   CHAT_TEXT_SIZES,
   CHAT_TONES,
+  CHAT_WIDTHS,
   MAX_PHOTO_DIM,
   ONBOARDING_STEPS,
   SHOWN_MAINTENANCE_KINDS,
@@ -254,6 +255,10 @@ export const ChatPrefs = z
     agentList: z.enum(CHAT_AGENT_LISTS).optional().openapi({
       description:
         "Where the sidebar lists agents: `dms` (with the people in Mensagens diretas) or `sections` (in Agentes and a part per sector); absent: `dms`.",
+    }),
+    width: z.enum(CHAT_WIDTHS).optional().openapi({
+      description:
+        "How wide the messages and the composer get on a large screen, in one centered column; absent: `full` (no limit).",
     }),
     fullMessages: z.boolean().optional().openapi({
       description: "Show messages in full without See more; absent: long messages are folded.",
@@ -544,6 +549,10 @@ export const AgentBrakes = z
       description: "Its project (a repository, a product): agents of different projects don't call each other.",
     }),
     otherProjects: z.boolean().openapi({ description: "It may call agents of other projects too." }),
+    callPeople: z.boolean().openapi({
+      description:
+        "It may ring a person, in a call, when something is urgent. Off: only calls people ask for. Where `GET /calls/available` says `agentCalls`.",
+    }),
   })
   .openapi("AgentBrakes");
 
@@ -985,9 +994,11 @@ export const WorkView = z
     title: z.string(),
     status: z.enum(["queued", "live", "done", "failed", "canceled"]),
     state: z
-      .enum(["working", "waiting_approval", "waiting_input", "paused", "waiting_computer", "queued"])
+      .enum(["working", "waiting_approval", "waiting_input", "paused", "agents_paused", "waiting_computer", "queued"])
       .nullable()
-      .openapi({ description: "While live: what its run does now." }),
+      .openapi({
+        description: "While live: what its run does now. `agents_paused`: an admin paused every agent (ADR 0340).",
+      }),
     how: z.enum(["agent", "auto", "handed"]).openapi({
       description: "`handed`: another agent handed it over; it reports where the person asked.",
     }),
@@ -1178,7 +1189,11 @@ const MessageBase = z.object({
   createdAt: z.string(),
   editedAt: z.string().nullable().openapi({
     description:
-      "When its words last changed: a routine's post of the day that was added to (`meta.routineAdds` says where each addition starts). Null: as it was posted.",
+      "When its words last changed: its writer edited it (`GET …/messages/{id}/versions`), or a routine's post of the day was added to (`meta.routineAdds` says where each addition starts). Null: as it was posted.",
+  }),
+  deleted: z.literal(true).optional().openapi({
+    description:
+      "It was deleted and its thread goes on: it holds its place with no words (`body` only says so, in English) and nothing it carried.",
   }),
 });
 

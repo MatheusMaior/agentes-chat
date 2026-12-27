@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useApi } from "./context";
+import { ApiError } from "./http";
 import { keys } from "./keys";
 import type { AgentProxies, AgentProxyTest, AgentProxyView } from "./types";
 
@@ -11,6 +12,31 @@ export function useAgentProxies(orgId: string) {
     queryKey: keys.agentProxies(orgId),
     queryFn: () => api.agentProxies?.list(orgId) ?? Promise.resolve<AgentProxies>({ workspace: null, computers: {} }),
     enabled: Boolean(api.agentProxies),
+  });
+}
+
+/**
+ * Tests the proxy saved here (`saved`; none tests nothing) each time its page opens: once, however often the devices
+ * change meanwhile, since a person has 30 tests an hour. A 400 refuses the saved address itself (its host
+ * no longer resolves): unreachable too.
+ */
+export function useAgentProxyCheck(orgId: string, machineId: string | null, saved: AgentProxyView | null | undefined) {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.agentProxyCheck(orgId, machineId, saved?.updatedAt),
+    queryFn: async (): Promise<AgentProxyTest | null> => {
+      try {
+        return (await api.agentProxies?.test(orgId, { machineId })) ?? null;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 400) return { ok: false, reason: "unreachable" };
+        throw error;
+      }
+    },
+    enabled: Boolean(api.agentProxies && saved),
+    staleTime: "static",
+    // Forgotten with the page: a proxy repaired since is tested afresh, never said to fail from memory.
+    gcTime: 0,
+    retry: false,
   });
 }
 

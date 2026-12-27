@@ -155,10 +155,13 @@ describe("right click on a message", () => {
       "❤️",
       "Adicionar reação",
       "Responder",
+      "Encaminhar",
       "Copiar texto",
       "Copiar link da mensagem",
       "Fixar mensagem",
       "Salvar na wiki",
+      // The viewer is an administrator.
+      "Apagar mensagem",
     ]);
 
     await act(async () => fireEvent.click(within(menu).getByRole("menuitem", { name: "Copiar link da mensagem" })));

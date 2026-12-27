@@ -20,6 +20,7 @@ import {
   type DeviceTarget,
   deviceRoster,
   firstNames,
+  mayStillUseComputer,
   noteDeviceInUse,
   phoneAliases,
   phoneReasonText,
@@ -182,11 +183,14 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
         "device.phone_missing",
       );
     const status = await hub.status(host.id);
-    if (!status?.online)
+    if (!status?.online) {
+      // Its phone may be all the person may use of it.
+      const seen = (await mayStillUseComputer(ctx, host.id)) ? ` (${seenAgo(host.lastSeenAt)})` : "";
       return refusal(
-        `${host.name} is offline (${seenAgo(host.lastSeenAt)}), so ${phone.name} on it can't be reached. ${waitHint(phone.name)}`,
+        `${host.name} is offline${seen}, so ${phone.name} on it can't be reached. ${waitHint(phone.name)}`,
         "device.offline",
       );
+    }
     if (status.paused)
       return refusal(pausedMessage(host.name, status.paused.until, status.paused.timezone), "device.paused");
     if (status.protocol < PHONES_PROTOCOL)

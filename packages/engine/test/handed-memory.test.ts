@@ -79,7 +79,7 @@ async function handOff(tool: "tell_agent" | "ask_agent") {
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id },
+    { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id, audienceMode: "everyone" },
     { model: "claude-sonnet-5-5" },
   );
   const deps = { db: f.db, pubsub: f.pubsub };
@@ -364,7 +364,7 @@ async function handedToAda() {
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id },
+    { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id, audienceMode: "everyone" },
     { model: "claude-sonnet-5-5" },
   );
   const dev = await devRun(f.general.id, "@dev pede pra Ada o relatório de vendas de outubro");
@@ -498,7 +498,7 @@ describe("what it keeps, and what it leaves out", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Carl", handle: "carl", role: "Vendas", credentialId: f.credential.id },
+      { name: "Carl", handle: "carl", role: "Vendas", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
@@ -537,7 +537,7 @@ describe("what it keeps, and what it leaves out", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id },
+      { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     const routine = await agentRun(f.agent.id, f.general.id, "rotina", f.owner.id, { background: true });
@@ -592,7 +592,7 @@ describe("what it keeps, and what it leaves out", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id },
+      { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: a.id });
@@ -618,7 +618,7 @@ describe("where it is read, and what it holds", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id },
+      { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     const bia = await addMember(f.db, f.org.id, "member", "bia");

@@ -67,7 +67,7 @@ export function brainUnavailableOf(meta: Record<string, unknown> | null | undefi
 }
 
 /** The notice is about the computer being offline (the card), not a pause or a tool turned off. */
-export const isOfflineNotice = (n: BrainUnavailable) => n.code === null || OFFLINE_CODES.has(n.code);
+export const isOfflineNotice = (n: Pick<BrainUnavailable, "code">) => n.code === null || OFFLINE_CODES.has(n.code);
 
 /** The outage an agent waits in (by machine when the notice names it). */
 export function outageOf(

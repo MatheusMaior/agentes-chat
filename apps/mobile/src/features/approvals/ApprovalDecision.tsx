@@ -21,7 +21,7 @@ export interface DecisionEntry {
 
 /**
  * What a request's ⋯ holds, as on the web's card: "Aprovar sempre" ("Aprovar sempre leituras", "Sempre nesta rotina")
- * for the person who decides it, with what it covers and where to undo it under its name where the request offers it,
+ * for the person who decides it, with what it covers, waiting requests too, under its name where the request offers it,
  * else faint with why it is off for them, never hidden (ADR 0273, addendum of 2026-12-16); and "Mudar quando
  * perguntar" with the agent's choice now, for who decides it and may set the agent's level. `onAlways: null` leaves
  * "Aprovar sempre" out (a row whose run's ⋯ holds it).

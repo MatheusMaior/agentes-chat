@@ -225,6 +225,11 @@ export class IphoneSetup {
     return { opened: (await this.out("open", args)) !== null };
   }
 
+  /** The iOS platform downloads now. */
+  get downloading() {
+    return this.child !== null;
+  }
+
   stop() {
     const child = this.child;
     this.child = null;

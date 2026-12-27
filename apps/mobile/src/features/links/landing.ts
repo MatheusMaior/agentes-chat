@@ -74,22 +74,42 @@ export function overTabs(stack: StackNow<Pick<StackRoute, "key" | "name">> | und
   return (at < 0 ? routes.at(-1) : routes[at - 1])?.name === "(tabs)";
 }
 
+type Routes = (StackRoute | Omit<StackRoute, "key">)[];
+
+/**
+ * The stack with the screen `under` put right beneath the one `key`, so Back goes there; null when it is there already
+ * (`is`, of what stands beneath now). The new route has no key: the navigator gives it one.
+ */
+export function withScreenUnder(
+  routes: readonly StackRoute[],
+  key: string,
+  under: Omit<StackRoute, "key">,
+  is: (params: Record<string, unknown> | undefined) => boolean,
+): Routes | null {
+  const at = routes.findIndex((r) => r.key === key);
+  if (at < 0) return null;
+  const below = routes[at - 1];
+  if (below?.name === under.name && is(below.params as Record<string, unknown> | undefined)) return null;
+  return [...routes.slice(0, at), under, ...routes.slice(at)];
+}
+
 /**
  * A thread's screen opened from anywhere but its conversation (the Threads list, a notification, a link, another
- * conversation): the stack with its conversation put right under it, at the thread's root (`m`), so Back goes there as
- * from a thread opened in it. Null when it is there already. The new route has no key: the navigator gives it one.
+ * conversation): the stack with its conversation right under it (`withScreenUnder`), at the thread's root (`m`), so Back
+ * goes there as from a thread opened in it.
  */
 export function withConversationUnder(
   routes: readonly StackRoute[],
   key: string,
   channelId: string,
   threadId: string,
-): (StackRoute | Omit<StackRoute, "key">)[] | null {
-  const at = routes.findIndex((r) => r.key === key);
-  const here = routes[at];
+): Routes | null {
+  const here = routes.find((r) => r.key === key);
   if (!here) return null;
-  const below = routes[at - 1];
-  const params = below?.params as Record<string, unknown> | undefined;
-  if (below?.name === here.name && params?.channelId === channelId && !params.thread) return null;
-  return [...routes.slice(0, at), { name: here.name, params: { channelId, m: threadId } }, ...routes.slice(at)];
+  return withScreenUnder(
+    routes,
+    key,
+    { name: here.name, params: { channelId, m: threadId } },
+    (below) => below?.channelId === channelId && !below.thread,
+  );
 }

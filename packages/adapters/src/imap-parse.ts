@@ -318,6 +318,8 @@ const htmlText = (html: string) => htmlToText(html.slice(0, MAX_TEXT_CHARS * 4))
 export interface ImapMessageMeta {
   uid: number;
   flags: string[];
+  /** Gmail's labels (`X-GM-LABELS`), its own ones with a backslash (`\Sent`). No other server has them. */
+  labels?: string[];
   envelope?: {
     date?: Date | string;
     subject?: string;
@@ -340,6 +342,14 @@ function isoDate(...values: (Date | string | undefined)[]): string {
 }
 
 const hasFlag = (flags: string[], flag: string) => flags.some((f) => f.toLowerCase() === flag.toLowerCase());
+
+/** Gmail's documentation writes the drafts' label `\Drafts`; the flag every server has is `\Draft`. */
+const WRITTEN_LABELS = ["\\Sent", "\\Drafts", "\\Draft"];
+
+/** Mail the mailbox sent or is drafting, as far as the server says: without Gmail's labels, only drafts are known. */
+export function writtenByMailbox(meta: Pick<ImapMessageMeta, "flags" | "labels">): boolean {
+  return hasFlag(meta.flags, "\\Draft") || WRITTEN_LABELS.some((label) => hasFlag(meta.labels ?? [], label));
+}
 
 export function summaryFromMeta(
   meta: ImapMessageMeta,

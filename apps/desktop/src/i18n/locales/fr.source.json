@@ -980,6 +980,15 @@
   "connect.appTooOld": {
     "value": "Update the app to use {{host}}."
   },
+  "oldProcessor.title": {
+    "value": "This {{device}}'s processor is too old"
+  },
+  "oldProcessor.server": {
+    "value": "The local server can't run on it. If this is a virtual machine, set its processor type to host and restart it."
+  },
+  "oldProcessor.agents": {
+    "value": "Agents can't work on this {{device}}. If this is a virtual machine, set its processor type to host and restart it."
+  },
   "here.title": {
     "value": "Let's get this {{device}} ready"
   },
@@ -2483,6 +2492,12 @@
   "prefs.updates.installFailed": {
     "value": "Couldn't update on its own. Download and install it by hand."
   },
+  "prefs.updates.autoInstallAway": {
+    "value": "Install updates by itself, when nobody is using the computer"
+  },
+  "prefs.updates.autoInstallAwayDesc": {
+    "value": "The app closes and reopens by itself, never during an agent's work or a call."
+  },
   "prefs.updates.autoInstall": {
     "value": "Install updates by itself, at night"
   },
@@ -2814,7 +2829,7 @@
     "value": "Backup every night"
   },
   "settings.essentials.autoUpdate": {
-    "value": "Updates by itself at night"
+    "value": "Updates by itself"
   },
   "settings.essentials.updateRequired": {
     "value": "This version can't keep working."

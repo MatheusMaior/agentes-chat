@@ -28,6 +28,7 @@ import type { TFunction } from "i18next";
 import { type DragEvent, type MouseEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
+import { useArtifactDownload } from "@/components/artifacts/ArtifactActions";
 import { useAuthorName } from "@/components/artifacts/viewer-context";
 import { MenuEntries } from "@/components/DesktopMenus";
 import { useOrg } from "@/components/org-context";
@@ -261,6 +262,7 @@ export function useFolderActions() {
   const toast = useToast();
   const folders = useDriveFolders(org.id);
   const arrange = useDriveArrange(org.id);
+  const downloads = useArtifactDownload();
   const all = folders.data ?? [];
   const [naming, setNaming] = useState<Naming | null>(null);
   const [moving, setMoving] = useState<{ drag: DriveDrag; from: string | null | undefined } | null>(null);
@@ -416,6 +418,8 @@ export function useFolderActions() {
     loaded: folders.isSuccess,
     dialogs,
     move,
+    download: (folder: DriveFolder) => downloads.saveZip({ folders: [folder.id] }),
+    downloading: downloads.zipping,
     newFolder: (parentId: string | null) => setNaming({ kind: "new", parentId }),
     renameFolder: (folder: DriveFolder) => setNaming({ kind: "folder", folder }),
     renameFile: (file: Artifact) => setNaming({ kind: "file", file }),
@@ -429,7 +433,7 @@ export function useFolderActions() {
 
 export type FolderActions = ReturnType<typeof useFolderActions>;
 
-/** A folder's menu: open, rename, move, delete. */
+/** A folder's menu: open, download, rename, move, delete. */
 function folderEntries(
   t: TFunction,
   folder: DriveFolder,
@@ -439,6 +443,14 @@ function folderEntries(
 ): MenuEntry[] {
   return [
     { kind: "item", id: "open", label: t("drive.openFolder"), icon: "drive", run: onOpen },
+    {
+      kind: "item",
+      id: "download",
+      label: t("artifacts.download"),
+      icon: "download",
+      disabled: actions.downloading,
+      run: () => void actions.download(folder),
+    },
     ...(may
       ? ([
           {

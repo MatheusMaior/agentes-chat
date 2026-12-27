@@ -1,10 +1,11 @@
 import { and, desc, type Executor, eq, inArray, isNull, or, schema, sql } from "@agenteschat/db";
 import { type AuthorityRun, fedByRoutine, type RunAuthority, runAuthority, transcriptKeys } from "./authority";
 import { caches, cachesEnabled } from "./cache";
-import { ownTypedSql } from "./message-origin";
+import { forwardedOf } from "./forwarded";
+import { cardReplyOf, ownBodySql, ownTypedSql } from "./message-origin";
 import { postedBySql } from "./message-place";
 
-const { agentRuns, agentRunSteps, messages } = schema;
+const { agentRuns, agentRunSteps, messages, routineRuns } = schema;
 
 /**
  * A computer brain's own calls that read from outside (`transcript.harnessTried` lines, `callLine`): Claude Code's
@@ -19,11 +20,18 @@ const CONVERSATION_WINDOW = 30;
 
 /**
  * A message that carries outside content: all of it (`meta.readOutside`), or someone else's words beside the person's
- * own (`meta.outsideContext`, the posts a message from a surface replied to or quoted, ADR 0322).
+ * own (`meta.outsideContext`, the posts a message from a surface replied to or quoted, ADR 0322;
+ * `meta.choiceReply.outside`, the question of the card it answers; `meta.forwarded`, a message passed on that carried
+ * some, ADR 0337).
  */
 export const carriesOutside = (meta: Record<string, unknown>) =>
-  meta.readOutside === true || meta.outsideContext !== undefined;
-const carriesOutsideSql = (meta: unknown) => sql`(${meta}->>'readOutside' = 'true' or ${meta} ? 'outsideContext')`;
+  meta.readOutside === true ||
+  meta.outsideContext !== undefined ||
+  cardReplyOf(meta)?.outside === true ||
+  forwardedOf(meta)?.outside === true;
+const carriesOutsideSql = (meta: unknown) => sql`(${meta}->>'readOutside' = 'true' or ${meta} ? 'outsideContext'
+  or coalesce(${meta}->'choiceReply'->>'outside', '') = 'true'
+  or coalesce(${meta}->'forwarded'->>'outside', '') = 'true')`;
 
 /**
  * What a run read before it started, fixed for the run: a routine's reading feeds it, or its conversation relays
@@ -187,6 +195,65 @@ export async function runItselfReadOutside(db: Executor, orgId: string, runId: s
   return run ? readOutsideItself(db, run) : false;
 }
 
+/**
+ * Whether a routine's firing read content from outside itself, or was given some as it began (`firingGivenOutside`, kept
+ * on its `context` step). `runReadOutside` can't tell: it holds every routine's run as having read some.
+ */
+export async function firingReadOutside(db: Executor, orgId: string, runId: string): Promise<boolean> {
+  if (await runItselfReadOutside(db, orgId, runId)) return true;
+  const [given] = await db
+    .select({ id: agentRunSteps.id })
+    .from(agentRunSteps)
+    .where(
+      and(
+        eq(agentRunSteps.orgId, orgId),
+        eq(agentRunSteps.runId, runId),
+        eq(agentRunSteps.kind, "context"),
+        sql`${agentRunSteps.data}->>'givenOutside' = 'true'`,
+      ),
+    )
+    .limit(1);
+  return Boolean(given);
+}
+
+/**
+ * Whether what a routine's firing is given as it begins holds words from outside: a marked message (`carriesOutside`) of
+ * those `shown` from where it reports, or what its `last` finished firing left, when that one read some or was given
+ * some. So the mark passes from firing to firing for as long as their words do: in the record, or in a post of the
+ * routine's still shown. Those posts are always marked (`runReadOutside`), so they say nothing by themselves.
+ */
+export async function firingGivenOutside(
+  db: Executor,
+  firing: { orgId: string; routineId: string; runId: string },
+  last: { runId: string | null; recordGiven: boolean } | null,
+  shown: Pick<typeof messages.$inferSelect, "agentRunId" | "meta">[],
+): Promise<boolean> {
+  const marked = shown.filter((m) => carriesOutside(m.meta));
+  const runIds = marked.flatMap((m) => (m.agentRunId ? [m.agentRunId] : []));
+  // One that failed after it posted is no `last` firing to any other: its post counts as anyone's.
+  const firings = runIds.length
+    ? await db
+        .select({ runId: routineRuns.agentRunId })
+        .from(routineRuns)
+        .where(
+          and(
+            eq(routineRuns.orgId, firing.orgId),
+            eq(routineRuns.routineId, firing.routineId),
+            inArray(routineRuns.agentRunId, runIds),
+            or(inArray(routineRuns.status, ["silent", "reported"]), eq(routineRuns.agentRunId, firing.runId)),
+          ),
+        )
+    : [];
+  const own = marked.filter(
+    (m) =>
+      (m.meta.routine as { id?: unknown } | undefined)?.id === firing.routineId ||
+      firings.some((r) => r.runId === m.agentRunId),
+  );
+  if (own.length < marked.length) return true;
+  if (!last || !(last.recordGiven || own.length > 0)) return false;
+  return !last.runId || firingReadOutside(db, firing.orgId, last.runId);
+}
+
 /** `runReadOutside` by the tool context's run id (false when the run is gone). */
 export async function runReadOutsideById(db: Executor, orgId: string, runId: string): Promise<boolean> {
   const run = await outsideRun(db, orgId, runId);
@@ -218,7 +285,7 @@ const PERSON_WORDS_LIMIT = 200;
  * What people wrote in a conversation (its thread and the channel's top level), newest first, joined: an address,
  * handle or credential found here was written by a person, not read from outside. Only what they typed in our apps
  * counts (`ownTyped`, ADR 0250): a message posted with a token, sent through an AI app (ADR 0119) or bridged in is left
- * out.
+ * out, and so are the questions of the cards they answered (`ownBodySql`).
  */
 export async function personWords(
   db: Executor,
@@ -227,7 +294,7 @@ export async function personWords(
   threadId: string | null,
 ): Promise<string> {
   const rows = await db
-    .select({ body: messages.body })
+    .select({ body: ownBodySql() })
     .from(messages)
     .where(
       and(
@@ -259,8 +326,12 @@ const IPV4 = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])/g;
 /** Parts bounded as an address's are (64 before the `@`, 63 a label): a long run without one reads in linear time. */
 const EMAIL = /[\p{L}\p{N}._%+-]{1,64}@((?:[\p{L}\p{N}-]{1,63}\.)+[\p{L}]{2,63})/giu;
 const HANDLE = /(?<![\w.@])@([a-z0-9_][\w-]*)/gi;
+/** A handle as a network reads one: a dot is part of its name, and what stands before its `@` hides nothing. */
+const WHOLE_HANDLE = /@[\p{L}\p{N}_](?:[\p{L}\p{N}_.-]*[\p{L}\p{N}_])?/gu;
 /** A phone: a leading + or digit groups ending in four digits; never a date or a bare id. */
 const PHONE = /(?<![\w+])(?:\+\d[\d\s().-]{6,}\d|\(?\d{2,4}\)?[\s.-]?\d{3,5}[\s.-]\d{4})(?![\w])/g;
+/** A phone as people type it in a post, its digits alone. */
+const BARE_PHONE = /(?<![\w+])\d{8,15}(?!\w)/g;
 const digits = (s: string) => s.replace(/\D/g, "");
 
 /** Generic TLDs counted for a bare host (no scheme); any two-letter one counts too unless it is a file extension. */
@@ -274,6 +345,8 @@ const isTld = (tld: string) => {
   const t = tld.toLowerCase();
   return TLDS.has(t) || (/^[a-z]{2}$/.test(t) && !FILE_EXTENSIONS.has(t));
 };
+/** An ending in another alphabet (`пример.рф`): counted only where a wrong guess costs a question. */
+const FOREIGN_TLD = /^\P{Script=Latin}+$/u;
 
 /**
  * Every host in `text` (a URL's, a bare domain with a known TLD, an IPv4 address), lowercased, without a trailing
@@ -292,15 +365,47 @@ export const hasContact = (text: string) =>
   [...text.matchAll(EMAIL)].length > 0 ||
   [...text.replace(EMAIL, " ").matchAll(PHONE)].some((m) => digits(m[0]).length >= 8);
 
+/** Every link and bare domain in `text`, whole: its path too, without its scheme, `www.` or a last slash or stop. */
+function linksIn(text: string, anyTld = false): string[] {
+  const starts = [
+    ...text.matchAll(SCHEME_HOST),
+    ...[...text.replace(EMAIL, (m) => " ".repeat(m.length)).matchAll(BARE_HOST)].filter(
+      (m) => anyTld || isTld(m[2] ?? "") || FOREIGN_TLD.test(m[2] ?? ""),
+    ),
+    ...text.matchAll(IPV4),
+  ].map((m) => m.index);
+  return starts.map((at) => {
+    const whole = (/^[^\s<>"'`]+/.exec(text.slice(at))?.[0] ?? "")
+      .replace(/^[a-z]+:\/\//i, "")
+      .replace(/^www\./i, "")
+      .replace(/[.,;:!?)\]}*_/]+$/, "");
+    const host = whole.split(/[/?#]/, 1)[0] ?? "";
+    // A path tells one page from another by its letters' case, a host doesn't.
+    return host.toLowerCase() + whole.slice(host.length);
+  });
+}
+
 /**
  * The first address in `text` (a URL's host, a bare domain, an IP address, an email address, an @handle, a phone
  * number) that no person wrote in `words` (`personWords`), or null. Hosts and emails compare whole, without case; a
  * host counts as written when a person wrote it or a domain it belongs to, an email when a person wrote it or its
- * domain; a handle when a person wrote the name; a phone by its digits (a country code may be left out).
+ * domain; a handle when a person wrote the name; a phone by its digits (a country code may be left out). `whole`: for
+ * a text that goes public, only the same address counts: a link's page too, an email itself, a handle with its `@`;
+ * and a long run of digits reads as a phone.
  */
-export function unaskedDestination(text: string, words: string): string | null {
+export function unaskedDestination(text: string, words: string, { whole = false } = {}): string | null {
   const rule = refang(text);
   const said = refang(words);
+  if (whole) {
+    const addresses = (s: string, anyTld: boolean) => [
+      ...linksIn(s, anyTld),
+      ...[...s.matchAll(EMAIL)].map((m) => m[0].toLowerCase()),
+      ...[...s.replace(EMAIL, " ").matchAll(WHOLE_HANDLE)].map((m) => m[0].toLowerCase()),
+    ];
+    const typed = new Set(addresses(said.normalize("NFKC"), true));
+    const unasked = addresses(rule.normalize("NFKC"), false).find((address) => !typed.has(address));
+    if (unasked) return unasked;
+  }
   const saidHosts = new Set([
     ...hostsIn(said, true),
     ...[...said.matchAll(EMAIL)].map((m) => (m[1] ?? "").toLowerCase()),
@@ -314,8 +419,9 @@ export function unaskedDestination(text: string, words: string): string | null {
   const noEmails = rule.replace(EMAIL, " ");
   const saidNames = new Set(said.toLowerCase().split(/[^\w-]+/));
   for (const m of noEmails.matchAll(HANDLE)) if (!saidNames.has((m[1] ?? "").toLowerCase())) return m[0];
-  const saidPhones = [...said.matchAll(PHONE)].map((m) => digits(m[0]));
-  for (const m of noEmails.matchAll(PHONE)) {
+  const phonesIn = (s: string) => [...s.matchAll(PHONE), ...(whole ? s.matchAll(BARE_PHONE) : [])];
+  const saidPhones = phonesIn(said).map((m) => digits(m[0]));
+  for (const m of phonesIn(noEmails)) {
     const d = digits(m[0]);
     if (d.length >= 8 && !saidPhones.some((p) => p.length >= 8 && (d.endsWith(p) || p.endsWith(d)))) return m[0].trim();
   }

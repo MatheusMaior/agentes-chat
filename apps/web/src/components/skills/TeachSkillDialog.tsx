@@ -29,6 +29,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { Markdown } from "@/lib/markdown";
 import { useToast } from "@/lib/toast";
 import { SkillMark } from "./common";
+import { useSkillSecretGuard } from "./skill-secret-guard";
 import "./skills.css";
 
 /**
@@ -72,6 +73,20 @@ export function TeachSkillDialog({
   const [personal, setPersonal] = useState(personalOnly);
   const [draft, setDraft] = useState<SkillDraft | null>(null);
   const [change, setChange] = useState("");
+  /** What the draft was written from: a password in it can come back in the draft with no name before it. */
+  const [told, setTold] = useState("");
+  const secrets = useSkillSecretGuard((out) =>
+    setDraft(
+      (d) =>
+        d && {
+          ...d,
+          title: out(d.title),
+          summary: out(d.summary),
+          description: out(d.description),
+          body: out(d.body),
+        },
+    ),
+  );
   const [error, setError] = useState<string | null>(null);
   // No AI in the workspace to write it with, or its plan didn't answer: the way out is to connect one, for the agents
   // chosen.
@@ -85,6 +100,7 @@ export function TeachSkillDialog({
     setPersonal(personalOnly);
     setDraft(null);
     setChange("");
+    secrets.reset();
     setError(null);
     setNoAi(false);
   }, [open]);
@@ -110,6 +126,7 @@ export function TeachSkillDialog({
       {
         onSuccess: (d) => {
           setDraft(d);
+          setTold((before) => (withChange ? `${before}\n${withChange}` : words));
           setChange("");
         },
         onError: fail,
@@ -118,6 +135,10 @@ export function TeachSkillDialog({
   };
   const saveIt = () => {
     if (!draft) return;
+    const { title, summary, description, body } = draft;
+    secrets.guard([title, summary, description, body].join("\n"), () => saveNow(draft), { told });
+  };
+  const saveNow = (draft: SkillDraft) => {
     setError(null);
     const { apps: _apps, ...skill } = draft;
     save.mutate(
@@ -371,6 +392,7 @@ export function TeachSkillDialog({
           </>
         )}
       </DialogFooter>
+      {secrets.dialog}
     </Dialog>
   );
 }

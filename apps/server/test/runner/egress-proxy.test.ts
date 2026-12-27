@@ -247,6 +247,10 @@ test("what agents get while the computer borrows: proxy settings, the model serv
   expect(accountSettingsEnv(undefined, "opus", { HTTPS_PROXY: "http://corp:3128" }).HTTPS_PROXY).toBe(
     "http://corp:3128",
   );
+  // An operator's NO_PROXY with no proxy of theirs never takes the place of the list that keeps the server direct.
+  expect(accountSettingsEnv(undefined, "opus", { NO_PROXY: "db.example" }).NO_PROXY?.split(",")).toContain(
+    "agentes.example.com",
+  );
   expect(hasOwnProxy({ https_proxy: "http://corp:3128" })).toBe(true);
   expect(hasOwnProxy({})).toBe(false);
   // Agents in a network of their own: a namespace's 127.0.0.1 never reaches the proxy, and a mark's route stays theirs.

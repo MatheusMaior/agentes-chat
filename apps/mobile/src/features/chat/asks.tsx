@@ -15,9 +15,10 @@ import {
 } from "@agenteschat/client";
 import { agentProposalOf, proposalStatus } from "@agenteschat/client/lib/action-cards";
 import { questionWaitsOn } from "@agenteschat/client/lib/agent-questions";
-import { approveAllScope, asOfNow, cardDeadline } from "@agenteschat/client/lib/approval-card";
+import { asOfNow, cardDeadline } from "@agenteschat/client/lib/approval-card";
 import { askKindWords } from "@agenteschat/client/lib/approval-words";
 import { useWaitOrigin, useWaitSelection } from "@agenteschat/client/lib/conversation-waits";
+import { plainLine } from "@agenteschat/client/lib/markdown";
 import { can } from "@agenteschat/client/lib/permissions";
 import { changeAskWhat, proposerOf } from "@agenteschat/client/lib/proposals";
 import { secretLabel } from "@agenteschat/client/lib/secret-requests";
@@ -85,6 +86,7 @@ import { rippleOf } from "@/ui/ripple";
 import { SparkCheck } from "@/ui/SparkCheck";
 import { os } from "@/ui/Text";
 import { weightOn, weights } from "@/ui/type-scale";
+import { waitingApprovals } from "../approvals/logic";
 import { approvalTitleText } from "../approvals/parts";
 import { requestCorners } from "../shared/bubble-part";
 import { AgentFace } from "../shared/Face";
@@ -272,7 +274,7 @@ const AskProbe = memo(function AskProbe({
           id: question.id,
           kind: question.kind === "location" ? "location" : "question",
           agentId: question.agentId,
-          what: question.text,
+          what: plainLine(question.text),
           messageId: m.id,
           order,
         }
@@ -322,13 +324,13 @@ function ApprovalProbe({ id, messageId, order }: { id: string; messageId: string
   const { t } = useTranslation();
   const { items } = useChatApprovalCard(useOrgId(), id, messageId);
   useExpired(cardDeadline(items.map((a) => asOfNow(a))));
-  const { ids } = approveAllScope(items);
+  const mine = new Set(waitingApprovals(items).map((a) => a.id));
   return items.map((a) => (
     <Report
       key={a.id}
       id={a.id}
       ask={
-        ids.includes(a.id)
+        mine.has(a.id)
           ? { id: a.id, kind: "approval", agentId: a.agentId, what: approvalTitleText(t, a), messageId, order }
           : null
       }
@@ -375,7 +377,7 @@ function HandoffProbe({
           id,
           kind: handoffScreen(h) === "desktop" ? ("desktop" as const) : ("browser" as const),
           agentId: h.agentId,
-          what: h.instructions,
+          what: plainLine(h.instructions),
           messageId,
           order,
         }

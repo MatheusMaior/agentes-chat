@@ -4,6 +4,7 @@ import type { MachineReplies, MachineRequest } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import {
+  addChannelMember,
   afterDeviceAccessDecided,
   autoComputer,
   createDeviceToolSource,
@@ -17,6 +18,7 @@ import {
   getMessage,
   grantScopes,
   holdsMessages,
+  listDevices,
   type MachineCaller,
   type MachineHub,
   MachineRequestError,
@@ -139,8 +141,8 @@ async function world(
   };
 }
 
-async function runCtx(body = "@dev oi"): Promise<ToolContext> {
-  const msg = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body });
+async function runCtx(body = "@dev oi", asker = f.owner.id): Promise<ToolContext> {
+  const msg = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, asker, f.org.id, f.general.id, { body });
   await drainOutbox(f.db, f.handlers);
   const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, msg.id));
   if (!run) throw new Error("no run");
@@ -295,6 +297,70 @@ describe("computer on someone else's device", () => {
     const host = await call(ctx, "computer_status", { computer: "Sam's MacBook" });
     expect(host.content).toContain('described as "QA phone"');
     expect(host.content).toContain(DESCRIPTIONS_ARE_DATA);
+  });
+
+  test("computer_status names a computer's tools and size for a member who can't read them on its page", async () => {
+    const w = await world();
+    const lia = await addMember(f.db, f.org.id, "member", "Lia Souza");
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: lia.id });
+    await f.db
+      .update(schema.machines)
+      .set({
+        audienceMode: "everyone",
+        size: { cpus: 12, memoryGb: 32, diskGb: 1000 },
+        executors: { toolchains: { git: "2.47" } },
+      })
+      .where(eq(schema.machines.id, w.mac.machineId));
+    const listed = (await listDevices(f.db, f.org.id, lia.id)).devices.find((d) => d.id === w.mac.machineId);
+    expect(listed).toMatchObject({ mayManage: false, cpus: null, toolchains: {} });
+    const said = await call(await runCtx("@dev oi", lia.id), "computer_status", {});
+    expect(said.content).toContain("- \"Sam's MacBook\" (Linux x64 12 CPUs, 32 GB; Sam's): ready.\n  Tools: git 2.47.");
+  });
+
+  test("computer_status says none of the details of a computer the person may not use, on or off, nor its phones'", async () => {
+    const w = await world();
+    const lia = await addMember(f.db, f.org.id, "member", "Lia Souza");
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: lia.id });
+    const machine = eq(schema.machines.id, w.mac.machineId);
+    const phone = eq(schema.machinePhones.id, w.phone.id);
+    await f.db
+      .update(schema.machines)
+      .set({
+        size: { cpus: 12, memoryGb: 32, diskGb: 1000 },
+        executors: { toolchains: { git: "2.47", appleTeam: "Sam Example" } },
+      })
+      .where(machine);
+    await f.db.update(schema.machinePhones).set({ name: "Sam's phone" }).where(phone);
+    const ctx = await runCtx("@dev oi", lia.id);
+    const mac = async () => (await call(ctx, "computer_status", { computer: "Sam's MacBook" })).content;
+    const refused = "It isn't shared with Lia: using it asks its owner.";
+    expect(await mac()).toBe(
+      `- "Sam's MacBook" (Linux; Sam's): ready.\n  Phone "Sam's phone" (Android): ready.\n${refused}`,
+    );
+
+    // Only its phone is shared: the phone's details, still none of the computer's.
+    await f.db.update(schema.machinePhones).set({ audienceMode: "everyone" }).where(phone);
+    expect((await call(ctx, "computer_status", {})).content).toContain(
+      '- "Sam\'s MacBook" (Linux; Sam\'s): ready. Only its phones are shared with Lia.\n  Phone "Sam\'s phone" (Pixel 8, Android 15): ready.',
+    );
+
+    // The other way round: the computer is shared, its phone kept.
+    await f.db.update(schema.machinePhones).set({ audienceMode: "owner" }).where(phone);
+    await f.db.update(schema.machines).set({ audienceMode: "everyone" }).where(machine);
+    const shared = await mac();
+    expect(shared).toContain("12 CPUs, 32 GB");
+    expect(shared).toContain('Phone "Sam\'s phone" (Android): ready.');
+
+    await f.db
+      .update(schema.machines)
+      .set({ audienceMode: "owner", online: false, lastSeenAt: new Date(Date.now() - 2 * 3600_000) })
+      .where(machine);
+    expect(await mac()).toBe(
+      `- "Sam's MacBook" (Linux; Sam's): offline.\n  Phone "Sam's phone" (Android): offline with its computer.\n${refused}`,
+    );
+    // Its phone shared again: when that was last seen is the computer's own time.
+    await f.db.update(schema.machinePhones).set({ audienceMode: "everyone" }).where(phone);
+    expect(await mac()).toContain("(Pixel 8, Android 15): offline with its computer.\n");
   });
 
   test('computers free to help: listed by computer_status, and start_task\'s "auto" goes there only when its own has no room', async () => {
@@ -460,7 +526,10 @@ describe("phone tools", () => {
       .set({ online: false, lastSeenAt: new Date(Date.now() - 10 * 60_000) })
       .where(eq(schema.machines.id, w.mac.machineId));
     const offline = await call(ctx, "phone_record", { phone: "Pixel 8", seconds: 10 });
-    expect(offline.content).toStartWith(
+    // Only its phone is shared with Ana: nothing says when the computer was last seen.
+    expect(offline.content).toStartWith("Sam's MacBook is offline, so Pixel 8 on it can't be reached.");
+    await f.db.update(schema.machines).set({ audienceMode: "everyone" }).where(eq(schema.machines.id, w.mac.machineId));
+    expect((await call(ctx, "phone_record", { phone: "Pixel 8", seconds: 10 })).content).toStartWith(
       "Sam's MacBook is offline (last seen 10 min ago), so Pixel 8 on it can't be reached.",
     );
   });
@@ -709,6 +778,7 @@ describe("waiting for a device", () => {
     expect(card).toMatchObject({
       runId: run.id,
       reason: "missing",
+      lastSeenAt: w.phone.lastSeenAt?.toISOString(),
       state: "waiting",
       requesterUserId: f.owner.id,
       note: "record checkout",
@@ -852,7 +922,7 @@ describe("waiting for a device", () => {
     const w = await world({ reply: waitingReply as never });
     const run = await runOf("@dev record the pixel");
     expect(run.status).toBe("waiting_input");
-    expect((await cardOf()).reason).toBe("asked");
+    expect(await cardOf()).toMatchObject({ reason: "asked", lastSeenAt: null });
     const [request] = await f.db.select().from(schema.deviceAccessRequests);
     expect(request).toMatchObject({ requesterUserId: f.owner.id, phoneId: w.phone.id, runId: run.id });
     // The card carries the request its owner answers right there, in one click, and names who that is.

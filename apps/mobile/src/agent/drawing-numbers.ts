@@ -4,7 +4,8 @@ import type { CompiledOp, PathCmd } from "./recorder";
  * A recorded drawing (./recorder.ts) as plain numbers, for the drawer Android has of its own (`Drawing.kt` in
  * `modules/app-perf`, which reads them in this order): its width and height in device pixels and how many of those make
  * a point, then each command, its kind first and what that kind takes after it. One call hands a whole frame over,
- * where building it on a Skia canvas from here took a call for each of its hundreds of cells.
+ * where building it on a Skia canvas from here took a call for each of its hundreds of cells. The rings' drawings are
+ * saved as these numbers: a change to what they mean raises `RING_FORMAT` (src/features/push-faces/plan.ts).
  */
 export const OP: Record<CompiledOp["op"], number> = {
   save: 0,

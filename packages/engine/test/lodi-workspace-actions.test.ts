@@ -595,3 +595,34 @@ describe("knowledge", () => {
     expect(renewed.content).toContain("Posted a card");
   });
 });
+
+describe("dashboard widgets on the person's Home board", () => {
+  test.each(["", "home"])("remove_widget resolves %j to the person's Home board", async (target) => {
+    f = await setup({ rightHand: true });
+    const ctx = await lodiRun(f, f.owner.id, "remove the widget from my Home board");
+    const [home] = await f.db
+      .insert(schema.dashboards)
+      .values({ orgId: f.org.id, kind: "home", title: "", ownerUserId: f.owner.id })
+      .returning();
+    const [widget] = await f.db
+      .insert(schema.dashboardWidgets)
+      .values({ orgId: f.org.id, dashboardId: home!.id, agentId: f.agent.id, title: "Despesas" })
+      .returning();
+    const out = await act(f, ctx, {
+      action: "dashboard",
+      input: { dashboard: target, op: "remove_widget", widget: "Despesas" },
+    });
+    expect(out.content).toContain("Posted a card");
+    const posted = await lastCard(f);
+    expect(posted?.card.params.input).toMatchObject({
+      dashboardId: home!.id,
+      widgetId: widget!.id,
+      op: "remove_widget",
+    });
+    expect(posted?.card.params.words).toMatchObject({ name: "Home", widget: "Despesas" });
+    await decideWorkspaceAction({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, posted?.id ?? "", "apply");
+    expect(await f.db.select().from(schema.dashboardWidgets).where(eq(schema.dashboardWidgets.id, widget!.id))).toEqual(
+      [],
+    );
+  });
+});

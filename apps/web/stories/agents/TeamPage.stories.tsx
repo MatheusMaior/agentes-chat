@@ -162,6 +162,17 @@ export const ArchivedAgentsOpen: StoryObj = screen(TEAM, {
   },
 });
 
+/** Archived agents picked: the same bar as the table's, with Restore. */
+export const ArchivedAgentsPicked: StoryObj = screen(TEAM, {
+  state: withArchived,
+  play: async () => {
+    await userEvent.click(await body().findByRole("heading", { name: "Archived" }, { timeout: 5000 }));
+    for (const name of ["Select Nico", "Select Opal"])
+      await userEvent.click(await body().findByRole("checkbox", { name }, { timeout: 5000 }));
+    await expect(await body().findByRole("button", { name: "Restore" }, { timeout: 5000 })).toBeVisible();
+  },
+});
+
 export const LongNames: StoryObj = {
   ...screen(TEAM, {
     state: (s) => {

@@ -1,4 +1,18 @@
-import { and, asc, type Database, desc, eq, gte, inArray, isNotNull, isNull, or, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  asc,
+  type Database,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  not,
+  or,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { agentAppLevels } from "./access";
 import { type AgentStatusView, lineInEnglish, loadAgentStatuses } from "./agent-status";
 import { type Agent, currentHandles, getAgent, handleOf } from "./agents";
@@ -35,6 +49,7 @@ import { PLUGIN_NAMES } from "./plugins/catalog";
 import { matchingPlugins, pluginMatchesFor } from "./plugins/context";
 import { personBehindCall, routineCreatorOfCall } from "./requester";
 import { isRightHand, personalBrain, personalModel } from "./right-hand";
+import { pausedByAdminSql } from "./runs";
 import { getSandboxSettings } from "./sandbox";
 import { SANDBOX_FILES_SCOPE, SANDBOX_SCOPE } from "./sandbox-scope";
 import { enabledSkills } from "./skills";
@@ -329,6 +344,22 @@ export async function noAgentText(
       return `No agent @${h} here.${closest.length > 0 ? ` Closest handles: ${closest.join(", ")}.` : ""}`;
     })
     .join(" ");
+}
+
+/**
+ * What an agent is told about a connected app whose key serves only `agentIds` (ADR 0181 addendum of 2026-12-17): the
+ * ones the person behind the run can reach by name, so the turn goes on with one of them; "another agent" otherwise.
+ */
+export async function onlyServesText(ctx: ToolContext, app: string, agentIds: readonly string[]): Promise<string> {
+  const person = await personBehindCall(ctx);
+  const [team, talks] = await Promise.all([loadTeam(ctx.db, ctx.orgId), speakerFor(ctx.db, ctx.orgId, person)]);
+  const named = team
+    .filter((a) => agentIds.includes(a.id) && a.id !== ctx.agentId && findsAgent(a, person, viaAgent(talks)))
+    .map((a) => `@${a.handle}`);
+  if (named.length === 0)
+    return `${app}'s key serves another agent here, not you, so its tools never run for you. Tell the person only the agent its key belongs to can use it, and leave it to them.`;
+  const who = named.length === 1 ? named[0] : `one of ${named.join(", ")}`;
+  return `${app}'s key serves only ${named.join(", ")} here, not you, so its tools never run for you. Hand the task to ${who} with ask_agent (tell_agent if you need no answer) and tell the person you did.`;
 }
 
 /**
@@ -748,6 +779,7 @@ export async function getTeam(db: Database, actorId: string, orgId: string) {
               eq(agentRuns.orgId, orgId),
               inArray(agentRuns.agentId, ids),
               inArray(agentRuns.status, ["running", "waiting_approval", "waiting_input"]),
+              not(pausedByAdminSql),
             ),
           ),
         db

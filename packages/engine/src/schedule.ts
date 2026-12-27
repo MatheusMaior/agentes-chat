@@ -9,7 +9,7 @@ import {
   type ScheduleRule,
   timezoneName,
 } from "./rrule";
-import { type ScheduleReader, splitLocalDateTime } from "./schedule-reader";
+import { localDateTimeOf, type ScheduleReader, splitLocalDateTime } from "./schedule-reader";
 
 /**
  * Schedules and moments people write ("toda segunda às 9h", "amanhã às 9h",
@@ -162,7 +162,8 @@ export async function parseSchedule(
 
 /** `code` is stable (the app or the model can say it in the person's language); `error` is English. */
 export type WhenParse =
-  | { ok: true; at: Date; timezone: string; description: string }
+  /** `hourPassed`: they gave an hour and no day, and it was read as another day's, today's having passed. */
+  | { ok: true; at: Date; timezone: string; description: string; hourPassed?: boolean }
   | { ok: false; error: string; code: string };
 
 const addDays = (y: number, mo: number, d: number, n: number) => {
@@ -231,5 +232,8 @@ export async function parseWhen(
           code: "when.unreadable",
         };
   }
-  return done(momentReading(reading.localDateTime, input.timezone, now));
+  const read = done(momentReading(reading.localDateTime, input.timezone, now));
+  if (!read.ok || !reading.hourAlone) return read;
+  const today = localDateTimeOf(now, input.timezone).slice(0, 10);
+  return { ...read, hourPassed: !reading.localDateTime.startsWith(today) };
 }

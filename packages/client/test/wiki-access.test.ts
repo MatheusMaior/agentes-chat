@@ -9,6 +9,7 @@ import {
   wikiBaseLevels,
   wikiImportOf,
   wikiRowCap,
+  withAgentsLevel,
 } from "../src/lib/wiki";
 
 const none = { roleIds: [], userIds: [] };
@@ -65,6 +66,21 @@ describe("the wiki access form", () => {
     const d = wikiAccessDraft({ ...OPEN_WIKI_ACCESS, audience: { roleIds: ["r"], userIds: [] } });
     expect(wikiAccessOf({ ...d, people: "edit" })).toEqual(OPEN_WIKI_ACCESS);
     expect(wikiAccessLimited(OPEN_WIKI_ACCESS)).toBe(false);
+  });
+
+  test("lowering every agent keeps the folder's writer editing, unless they were taken out", () => {
+    const open = wikiAccessDraft(OPEN_WIKI_ACCESS);
+    const lowered = withAgentsLevel(open, "view", "ada");
+    expect(wikiAccessOf(lowered)).toEqual({ ...OPEN_WIKI_ACCESS, agentEditorIds: ["ada"] });
+    expect(wikiAccessOf(withAgentsLevel(open, "none", "ada")).agentIds).toEqual(["ada"]);
+    // Back to everyone editing, and lowered again after the row was taken out.
+    expect(wikiAccessOf(withAgentsLevel(lowered, "edit", "ada"))).toEqual(OPEN_WIKI_ACCESS);
+    const removed = { ...withAgentsLevel(lowered, "edit", "ada"), agentRows: { ada: "none" as const } };
+    expect(wikiAccessOf(withAgentsLevel(removed, "view", "ada")).agentEditorIds).toEqual([]);
+    // Already limited: the writer didn't edit before, so lowering further adds nobody.
+    const limited = wikiAccessDraft({ ...OPEN_WIKI_ACCESS, agentEditorIds: [] });
+    expect(withAgentsLevel(limited, "none", "ada").agentRows).toEqual({});
+    expect(withAgentsLevel(open, "view", null).agentRows).toEqual({});
   });
 
   test("a limited folder caps what a page may offer", () => {

@@ -230,7 +230,7 @@ export function MenuBarActions({ orgId }: { orgId: string }) {
   useDesktopOrgs(me.organizations);
   useDesktopLocale();
 
-  // The Dock's badge: what waits on the person in this organization (a dot for unread only).
+  // The Dock's badge: what waits on the person in this organization (its unread count when nothing does).
   const counts = useNotificationCount(orgId).data;
   const waiting = counts?.waiting ?? 0;
   const unread = counts?.unread ?? 0;

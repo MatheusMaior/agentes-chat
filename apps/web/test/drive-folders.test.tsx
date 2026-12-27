@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
+import { ApiError } from "@agenteschat/client";
 import {
   DRIVE_DRAG_TYPE,
   folderAndInside,
@@ -11,7 +12,8 @@ import {
   parseDriveDrag,
 } from "@agenteschat/client/lib/drive";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { createFakeApi, ORG_ID, seedState } from "./fake-api";
+import { fileSaver } from "@/components/artifacts/fileSaver";
+import { createFakeApi, type FakeState, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(cleanup);
@@ -23,10 +25,11 @@ const names = () => Array.from(document.querySelectorAll(".drive-card .drive-hit
 const folderNames = () => Array.from(document.querySelectorAll(".drive-folder .drive-hit")).map((b) => b.textContent);
 
 async function goDrive(path = "") {
-  const api = createFakeApi(seedState(), { seed: true });
+  const state = seedState();
+  const api = createFakeApi(state, { seed: true });
   const r = await renderApp(`/org/${ORG_ID}/drive${path}`, { api });
   await settle(8);
-  return { ...r, api };
+  return { ...r, api, state };
 }
 
 /** A folder made through "New" › "New folder". */
@@ -153,7 +156,7 @@ const rightClick = async (el: Element) => {
 };
 
 describe("Drive right click", () => {
-  test("empty space: new folder and upload; a folder: open, rename, move, delete; a file: its whole menu", async () => {
+  test("empty space: new folder and upload; a folder: open, download, rename, move, delete; a file: its whole menu", async () => {
     await goDrive();
     await newFolder("Relatórios");
     const page = document.querySelector(".drive") as HTMLElement;
@@ -167,7 +170,7 @@ describe("Drive right click", () => {
     await settle(2);
 
     await rightClick(screen().getByRole("button", { name: "Relatórios" }));
-    expect(items()).toEqual(["Abrir", "Renomear", "Mover para", "Excluir pasta"]);
+    expect(items()).toEqual(["Abrir", "Baixar", "Renomear", "Mover para", "Excluir pasta"]);
     // Escape closes it.
     await act(async () => fireEvent.keyDown(menu(), { key: "Escape" }));
     await settle(2);
@@ -187,7 +190,7 @@ describe("Drive right click", () => {
     name.focus();
     await act(async () => fireEvent.keyDown(name, { key: "F10", shiftKey: true }));
     await settle(2);
-    expect(items()).toEqual(["Abrir", "Renomear", "Mover para", "Excluir pasta"]);
+    expect(items()).toEqual(["Abrir", "Baixar", "Renomear", "Mover para", "Excluir pasta"]);
     await act(async () => fireEvent.keyDown(menu(), { key: "Escape" }));
     await settle(2);
     await act(async () => fireEvent.keyDown(name, { key: "ContextMenu" }));
@@ -203,7 +206,7 @@ describe("Drive right click", () => {
     await click(screen().getByRole("checkbox", { name: `Selecionar ${first}` }));
     await rightClick(screen().getByRole("button", { name: first }));
     expect(within(menu()).getByText("2 selecionados")).toBeTruthy();
-    expect(items()).toEqual(["Mover para", "Excluir"]);
+    expect(items()).toEqual(["Baixar .zip", "Mover para", "Excluir"]);
     await act(async () => fireEvent.click(within(menu()).getByRole("menuitem", { name: "Excluir" })));
     await settle(2);
     const confirm = screen().getByRole("dialog", { name: "Excluir 2 itens?" });
@@ -212,6 +215,79 @@ describe("Drive right click", () => {
     expect(folderNames()).toEqual([]);
     expect(names()).not.toContain(first);
     expect((await api.artifacts.list(ORG_ID, { q: first })).length).toBe(0);
+  });
+});
+
+describe("Drive downloads", () => {
+  const saved = spyOn(fileSaver, "save").mockImplementation(() => {});
+  beforeEach(() => void saved.mockClear());
+  afterAll(() => saved.mockRestore());
+  const bar = () => within(screen().getByRole("toolbar", { name: "Seleção" }));
+  const zips = (state: FakeState) => state.calls.filter((c) => c.method === "artifacts.zip").map((c) => c.args[0]);
+
+  test("a folder's menu can't ask for its zip again while it is being checked", async () => {
+    const { api } = await goDrive();
+    await newFolder("Contratos");
+    api.artifacts.zip = () => new Promise(() => {});
+    const entry = () => within(menu()).getByRole("menuitem", { name: "Baixar" });
+    await rightClick(screen().getByRole("button", { name: "Contratos" }));
+    await click(entry());
+    await rightClick(screen().getByRole("button", { name: "Contratos" }));
+    expect(entry().getAttribute("aria-disabled")).toBe("true");
+  });
+
+  test("a folder's menu downloads it as one zip", async () => {
+    const { state, api } = await goDrive();
+    await newFolder("Contratos");
+    const [folder] = await api.artifacts.folders(ORG_ID);
+    await rightClick(screen().getByRole("button", { name: "Contratos" }));
+    await click(within(menu()).getByRole("menuitem", { name: "Baixar" }));
+    await settle(4);
+    expect(zips(state)).toEqual([{ folders: [folder?.id] }]);
+    expect(saved.mock.calls.map(([, name]) => name)).toEqual(["Contratos.zip"]);
+    expect(screen().getByText("Baixando…")).toBeTruthy();
+  });
+
+  test("one file selected downloads as itself; with a folder beside it, one zip of both", async () => {
+    const { state, api } = await goDrive();
+    await newFolder("Contratos");
+    const first = names()[0] ?? "";
+    await click(screen().getByRole("checkbox", { name: `Selecionar ${first}` }));
+    await click(bar().getByRole("button", { name: "Baixar" }));
+    await settle(4);
+    expect(saved).toHaveBeenCalledTimes(1);
+    expect(zips(state)).toEqual([]);
+
+    await click(screen().getByRole("checkbox", { name: "Selecionar Contratos" }));
+    await click(bar().getByRole("button", { name: "Baixar .zip" }));
+    await settle(4);
+    const [folder] = await api.artifacts.folders(ORG_ID);
+    const [file] = await api.artifacts.list(ORG_ID, { q: first });
+    expect(zips(state)).toEqual([{ files: [file?.id], folders: [folder?.id] }]);
+    expect(saved).toHaveBeenCalledTimes(2);
+  });
+
+  test("a folder alone downloads from the bar, which waits for the answer; too much is said and nothing is saved", async () => {
+    const { api } = await goDrive();
+    await newFolder("Contratos");
+    let refuse: (error: Error) => void = () => {};
+    api.artifacts.zip = () => new Promise((_, reject) => (refuse = reject));
+    await click(screen().getByRole("checkbox", { name: "Selecionar Contratos" }));
+    const download = bar().getByRole("button", { name: "Baixar .zip" });
+    await click(download);
+    expect(download.getAttribute("aria-busy")).toBe("true");
+    // Nor does the selection's right-click menu ask again meanwhile.
+    await click(screen().getByRole("checkbox", { name: `Selecionar ${names()[0]}` }));
+    await rightClick(screen().getByRole("button", { name: "Contratos" }));
+    const entry = within(menu()).getByRole("menuitem", { name: "Baixar .zip" });
+    expect(entry.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => fireEvent.keyDown(menu(), { key: "Escape" }));
+    await settle(2);
+    await act(async () => refuse(new ApiError(400, "drive.zip_too_big", "Too much for one download")));
+    await settle(2);
+    expect(screen().getByText("Grande demais para um download só. Escolha menos.")).toBeTruthy();
+    expect(saved).not.toHaveBeenCalled();
+    expect(bar().getByRole("button", { name: "Baixar .zip" }).getAttribute("aria-busy")).not.toBe("true");
   });
 });
 

@@ -133,7 +133,7 @@ describe("a computer's line", () => {
     await settle(4);
     const dialog = screen().getByRole("dialog", { name: "Fila de Studio" });
     const text = dialog.textContent ?? "";
-    expect(text).toContain("Na fila · começa em seguida");
+    expect(text).not.toContain("começa em seguida");
     expect(text).toContain("Trabalhando agora · 1");
     expect(text).toContain("a pedido de Nova · #eng · 6 min");
     expect(text).toContain("faltam ~2 min");
@@ -180,7 +180,7 @@ describe("a computer's line", () => {
     expect(screen().getByRole("dialog", { name: "Fila de Studio" })).toBeTruthy();
   });
 
-  test("every waiting turn says one line: in line, and after whom when another agent waits ahead; no place, estimate or stop", async () => {
+  test("every waiting turn says one line: its place when others are ahead, else that it starts soon; no estimate or stop", async () => {
     const { api, state, machines, queue } = setup();
     // Work on the computer the viewer may stop: the line still offers no way out of its own, See queue has the rows.
     machines?.setQueue({
@@ -206,7 +206,7 @@ describe("a computer's line", () => {
     await settle(10);
     // Atlas is next with an estimate, Rio second behind it.
     const says = turns().map((t) => t.querySelector(".cq-turn__say")?.textContent);
-    expect(says).toEqual(["Na fila · começa em seguida", "Na fila, depois do Atlas"]);
+    expect(says).toEqual(["Na fila · começa em seguida", "Na fila · 2º"]);
     for (const turn of turns()) {
       expect(turn.textContent).not.toMatch(/Computador cheio|memória|Depois de|minutos?\b|Parar/);
       expect(within(turn).queryByRole("button", { name: /^Parar/ })).toBeNull();
@@ -286,8 +286,18 @@ describe("a computer's line", () => {
     expect(dialog.textContent).not.toContain("Seus computadores");
   });
 
-  test("an agent further back says who waits ahead of it", async () => {
-    const { api, state } = setup();
+  test("my request further back says its place, and nowhere that I go first", async () => {
+    const { api, state, me, machines, queue } = setup();
+    const [atlas, rio] = queue.waiting;
+    if (!atlas || !rio) throw new Error("no line");
+    machines?.setQueue({
+      ...queue,
+      waiting: [
+        atlas,
+        { ...atlas, runId: "r-nova", agentId: NOVA_ID, purpose: { kind: "person", userId: "u-joao" }, position: 2 },
+        { ...rio, purpose: { kind: "person", userId: me }, people: true, position: 3 },
+      ],
+    });
     state.messages.push(
       said({
         body: "@rio confere",
@@ -305,8 +315,15 @@ describe("a computer's line", () => {
     const foot = row("m-ask").querySelector(".ac-msg__foot") as HTMLElement;
     expect(foot.textContent).toContain("Rio está na fila");
     expect(foot.textContent).not.toContain("próximo");
-    expect(turns()[0]?.querySelector(".cq-turn__say")?.textContent).toBe("Na fila, depois do Atlas");
+    expect(turns()[0]?.querySelector(".cq-turn__say")?.textContent).toBe("Na fila · 3º");
     expect(turns()[0]?.textContent).not.toContain("Você vai primeiro");
+    await click(screen().getByRole("button", { name: "Ver fila" }));
+    await settle(4);
+    const dialog = screen().getByRole("dialog", { name: "Fila de Studio" });
+    expect(dialog.textContent).not.toContain("começa em seguida");
+    const rows = within(dialog).getAllByRole("listitem");
+    const chips = rows.filter((r) => r.textContent?.includes("Você vai primeiro"));
+    expect(chips.map((r) => r.textContent)).toEqual([expect.stringContaining("Atlas")]);
   });
 
   test("two agents in line: one receipt line, a turn each, none repeating the receipt", async () => {

@@ -99,7 +99,7 @@ export const SOURCE_ACCEPT: Record<ImportSource, string> = {
   openclaw: `.md,.json,.json5,${ARCHIVES}`,
   paperclip: `.md,.yaml,.yml,${ARCHIVES}`,
   openbot: `.yaml,.yml,${ARCHIVES}`,
-  agenteschat: ".json,.txt,.md,application/json",
+  agenteschat: ".json,.txt,.md,.zip,application/json,application/zip",
 };
 /** Everything any source accepts. */
 export const IMPORT_ACCEPT = [...new Set(Object.values(SOURCE_ACCEPT).flatMap((a) => a.split(",")))].join(",");
@@ -272,6 +272,7 @@ function finish(d: Draft, app: ImportSource, files: ImportFile[]): ParsedPackage
       name: clean(a.name, name),
       role: clean(a.role, name),
       instructions: clean(a.instructions, name),
+      ...(a.department ? { department: shortLabel(clean(a.department, name)) } : {}),
       skills: a.skills.filter((k) => skillKeys.has(k)),
     };
   });

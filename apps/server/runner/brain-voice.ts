@@ -803,6 +803,11 @@ export class VoiceBrains implements RouteHolder {
     return seat !== undefined && (alive(seat.cur) || alive(seat.next));
   }
 
+  /** An agent speaks in a call here, or is between two answers of one. */
+  inCall() {
+    return [...this.seats.values()].some((s) => !s.ended);
+  }
+
   /** Whether a process of that sign-in is open (`null`: the computer's own): nothing else may start on it meanwhile. */
   holds(account: string | null) {
     return [...this.seats.values()].some((s) => s.account === account && (alive(s.cur) || alive(s.next)));

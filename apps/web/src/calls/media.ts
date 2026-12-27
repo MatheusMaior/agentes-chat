@@ -20,7 +20,7 @@ import { createContext } from "react";
  * `CallProvider`'s `connect`.
  */
 
-export type CallMediaStatus = "reconnecting" | "connected" | "lost" | "gone" | "ended" | "removed" | "moved";
+export type CallMediaStatus = "reconnecting" | "connected" | "lost" | "gone" | "ended" | "removed" | "moved" | "away";
 
 export interface CallMediaHandlers {
   /** Everyone in the room now (me first), after any change. */
@@ -31,7 +31,7 @@ export interface CallMediaHandlers {
    * The media connection dropped and the library is bringing it back (`reconnecting`), or did (`connected`). Past its
    * own retries the room is `lost` (worth our own rejoin) or `gone` (deleted or closed: the call may have ended, or the
    * media server lost it). `removed`: dropped by the media server, either taken out or let go for my newer device.
-   * `moved`: my other device took my seat.
+   * `moved`: my other device took my seat. `away`: let go while this device slept, for longer than a drop reconnects.
    */
   status(status: CallMediaStatus): void;
   /** I am speaking (for idle auto-end). */

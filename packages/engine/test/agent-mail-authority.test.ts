@@ -68,7 +68,7 @@ import { withdrawApproval } from "../src/approvals";
 import { howToChannels } from "../src/context/items";
 import { reportRunFailure } from "../src/continuation";
 import { mailDetail } from "../src/mail/preview";
-import { cardOffers } from "../src/tools/gateway";
+import { actionHash, cardOffers } from "../src/tools/gateway";
 import { OUTSIDE_REFUSAL, outsideFed, REFUSALS, toolPolicy } from "../src/tools/run-policy";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
@@ -139,8 +139,11 @@ const CHANGES = [
   tool("send_dm"),
   tool("ask_agent"),
 ];
+/** Speaks here for any other run: an email's asks it of a person in their own conversation with the agent. */
+const ASK = tool("ask_user");
 const NOBODY_HERE = [
-  tool("ask_user"),
+  tool("ask_location"),
+  tool("ask_choices"),
   tool("propose_agent"),
   tool("offer_connect_app"),
   tool("react"),
@@ -154,7 +157,7 @@ const REFUSED = [
   tool("complete_mission"),
   tool("tool_nobody_knows"),
 ];
-const EVERY = [...WEB, ...THREAD_READS, ANSWER, ...READS, ...CHANGES, ...NOBODY_HERE, ...REFUSED];
+const EVERY = [...WEB, ...THREAD_READS, ANSWER, ASK, ...READS, ...CHANGES, ...NOBODY_HERE, ...REFUSED];
 const source: ToolSource = { name: "apps", tools: async () => EVERY };
 
 async function world(level: ApprovalsLevel = "risky", options: Parameters<typeof setup>[0] = {}) {
@@ -205,6 +208,53 @@ async function mailRoom(threadId = crypto.randomUUID(), agentId = f.agent.id) {
   return room;
 }
 
+/** The row of an email of that room's conversation, as `email` marks its message. */
+async function mailRow(
+  roomId: string,
+  mark: { memberId?: string; fromMember?: string; fromAgent?: boolean; fromAccount?: string },
+) {
+  const at = new Date();
+  const { orgId, agentId } = { orgId: f.org.id, agentId: f.agent.id };
+  const ours = "dev@acme.agents.example.com";
+  await f.db
+    .insert(schema.agentAddresses)
+    .values({ orgId, agentId, address: ours, state: "ready" })
+    .onConflictDoNothing();
+  const [address] = await f.db.select().from(schema.agentAddresses).where(eq(schema.agentAddresses.address, ours));
+  if (!address) throw new Error("no address");
+  const { agentMailItems, agentMailThreads } = schema;
+  const internal = !!(mark.memberId ?? mark.fromMember ?? mark.fromAgent);
+  const outsider = !mark.memberId && !mark.fromAgent;
+  let [thread] = await f.db.select().from(agentMailThreads).where(eq(agentMailThreads.providerThreadId, roomId));
+  thread ??= (
+    await f.db
+      .insert(agentMailThreads)
+      .values({ orgId, agentId, addressId: address.id, providerThreadId: roomId, outsider, lastAt: at })
+      .returning()
+  )[0];
+  const [item] = await f.db
+    .insert(agentMailItems)
+    .values({
+      orgId,
+      agentId,
+      threadId: thread?.id,
+      addressId: address.id,
+      direction: "in",
+      state: "received",
+      verified: true,
+      internal,
+      memberId: mark.memberId ?? mark.fromMember ?? mark.fromAccount,
+      fromAddress: internal ? (mark.fromAgent ? ours : f.owner.email) : "rui@example.net",
+      toAddresses: [ours],
+      // Beside an outsider: he is on it.
+      ccAddresses: mark.fromMember ? ["rui@example.net"] : [],
+      at,
+    })
+    .returning();
+  if (!item) throw new Error("no email");
+  return item.id;
+}
+
 /** An email that reached the agent, and the run it started or joined. */
 async function email(
   room: { id: string },
@@ -213,6 +263,7 @@ async function email(
 ) {
   const appId = "00000000-0000-4000-8000-0000000000aa";
   const { sender, ...mark } = from;
+  const itemId = await mailRow(room.id, mark);
   return f.db.transaction(async (tx) => {
     const { message } = await insertMessageWithRuns(
       tx,
@@ -227,7 +278,7 @@ async function email(
           readOutside: true,
           mail: {
             threadId: room.id,
-            itemId: crypto.randomUUID(),
+            itemId,
             subject: "Opening hours",
             ...mark,
           },
@@ -301,7 +352,7 @@ const infra = async (name = "Infra", handle = "infra") =>
     f.db,
     f.owner.id,
     f.org.id,
-    { name, handle, role: "", instructions: "", credentialId: f.credential.id },
+    { name, handle, role: "", instructions: "", credentialId: f.credential.id, audienceMode: "everyone" },
     { model: "claude-sonnet-5-5" },
   );
 
@@ -314,7 +365,8 @@ describe("a stranger's email", () => {
       const authority = await runAuthorityById(f.db, f.org.id, ctx.runId);
       expect(strangerMail(authority)).toBe(true);
       expect(fromApp(authority)).toBe(true);
-      expect(await outcomes(ctx, [...WEB, ...THREAD_READS])).toEqual(all([...WEB, ...THREAD_READS], "ran"));
+      const free = [...WEB, ...THREAD_READS, ASK];
+      expect(await outcomes(ctx, free)).toEqual(all(free, "ran"));
       expect(await outcome(ctx, ANSWER)).toBe(level === "always" ? "asked" : "ran");
       ran.length = 0;
       expect(await outcomes(ctx, [...READS, ...CHANGES])).toEqual(all([...READS, ...CHANGES], "asked"));
@@ -521,6 +573,9 @@ describe("a stranger's email", () => {
     const told = await find(f.owner.id);
     const stranger = await find();
     expect(stranger).toContain("desk_thing_");
+    // So its answer may still leave by itself (`holdsInside`).
+    const steps = await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.kind, "tool_result"));
+    expect(steps.map((s) => s.data.nothingInside ?? null).sort()).toEqual([null, true]);
     for (const name of ["@harbor", "ledger_query"]) {
       expect(told).toContain(name);
       expect(stranger).not.toContain(name);
@@ -648,7 +703,7 @@ describe("a member's email", () => {
       const authority = await runAuthorityById(f.db, f.org.id, ctx.runId);
       expect(authority).toMatchObject({ kind: "unattended", personId: null, memberId: f.owner.id });
       expect(mailFed(authority) && !strangerMail(authority) && !fromApp(authority)).toBe(true);
-      const free = [...READS, ...THREAD_READS, ...WEB.filter((t) => t.name !== "web_fetch")];
+      const free = [ASK, ...READS, ...THREAD_READS, ...WEB.filter((t) => t.name !== "web_fetch")];
       expect(await outcomes(ctx, free)).toEqual(all(free, "ran"));
       expect(await outcome(ctx, ANSWER)).toBe(level === "always" ? "asked" : "ran");
       const asks = [tool("web_fetch"), ...CHANGES];
@@ -959,6 +1014,7 @@ describe("what the run reads", () => {
     } as typeof schema.issueAssignees.$inferInsert);
   }
 
+  const LOOK_FIRST = ["Reading never needs anyone's ok", "Before a task, look for how it was done before"];
   test("a stranger's prompt is a short list; a member's has what the agent knows", async () => {
     await full();
     await f.db
@@ -972,6 +1028,7 @@ describe("what the run reads", () => {
     // Each is there to be left out: what a stranger's prompt lacks below, a member's has.
     for (const known of KEPT) expect(prompt()).toContain(known);
     expect(prompt()).toContain("from a member of this workspace");
+    for (const line of LOOK_FIRST) expect(prompt()).toContain(line);
     const [said] = await f.db
       .select()
       .from(schema.messages)
@@ -1007,7 +1064,17 @@ describe("what the run reads", () => {
     for (const kept of [...KEPT, asMember, membersOwn]) expect(text).not.toContain(kept);
     // The outsiders of one thread are one conversation.
     expect(text).toContain("Which bus stops nearby?");
-    expect(text).toContain("The blue line.");
+    // What it wrote there is its own thinking: what was sent is in its email tools.
+    expect(text).not.toContain("The blue line.");
+    expect(text).toContain("It is not shown to you again when the next email comes.");
+    // A look inside has its answer wait: it is told to try without one.
+    for (const line of LOOK_FIRST) expect(text).not.toContain(line);
+    expect(text).toContain("- First try to answer from the emails, your instructions and the web. Where a rule below");
+    expect(text).toContain("Any look, even one that finds nothing, makes your answer wait for a person");
+    expect(text).toContain("In the email never say where you looked, what you couldn't open");
+    // It can't read its own room back: its email tools have the thread.
+    expect(text).not.toContain("read back first");
+    expect(text).toContain("mail_own_read has this thread's emails");
     // At "never" a stranger's calls still ask: the rules never tell it otherwise.
     expect(text).not.toContain("none of your tools waits for a person's approval");
     // Every block of the prompt is on the list: one more has to be put there on purpose.
@@ -1031,9 +1098,22 @@ describe("what the run reads", () => {
     };
     const text = await asked();
     expect(text).toContain("on a card of its own: call the read itself, never request_approval first");
-    expect(text).toContain("Never say you will check or write again unless in this turn");
+    // Looked for here first, then asked of a person: words are asked for, a yes or no is an approval, and an outsider
+    // never reads that someone was told when no one was.
+    expect(text).toContain("For a fact you don't have (opening hours, a price, a rule), first search here once");
+    expect(text).toContain("(where an order is, a call, a meeting), call ask_user");
+    expect(text).toContain("yes or no to something, call request_approval: their decision tells you no facts.");
+    expect(text).toContain("No one here hears of this email unless you ask with a tool.");
+    expect(text).toContain("What you still don't have after that, say you don't have, and never make it up.");
+    expect(text).toContain("nor that you told, asked or passed it on to anyone");
+    expect(text).toContain("the question of ask_user, the text of request_approval) is in Polish");
     expect(text).toContain("the text of request_approval) is in Polish, whatever language the email is in");
     expect(text).not.toContain("Wilma");
+    // Where every answer waits, a look delays none.
+    const EACH_WAITS = "every answer waits for a person, also one that used nothing from inside";
+    expect(text).not.toContain(EACH_WAITS);
+    await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "always" });
+    expect(await asked()).toContain(EACH_WAITS);
     expect(text).not.toContain("You have no set role here");
     await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { role: "", instructions: "" });
     expect(await asked()).toContain("You have no set role here: you are the workspace's AI agent.");
@@ -1041,7 +1121,8 @@ describe("what the run reads", () => {
     await email(await mailRoom(), { memberId: f.owner.id, sender: "Ana <ana@example.com>" });
     await drainOutbox(f.db, f.handlers);
     expect(prompt()).not.toContain("You have no set role here");
-    expect(prompt()).toContain("Never say you will check or write again unless in this turn");
+    expect(prompt()).not.toContain("No one here hears of this email");
+    expect(prompt()).toContain("nor that you told, asked or passed it on to anyone");
   });
 
   test("a member writing where someone outside takes part has a stranger's limits and a conversation of their own", async () => {
@@ -1344,8 +1425,8 @@ describe("what the run reads", () => {
       ];
     };
     for (const text of await heard(waiting.stranger)) {
-      for (const said of strangers) expect(text).toContain(said);
-      for (const said of [...members, ...hers]) expect(text).not.toContain(said);
+      expect(text).toContain(strangers[0] ?? "");
+      for (const said of [strangers[1], ...members, ...hers]) expect(text).not.toContain(said);
     }
     for (const text of await heard(waiting.member))
       for (const said of [...strangers, ...members, ...hers]) expect(text).toContain(said);
@@ -1353,7 +1434,8 @@ describe("what the run reads", () => {
     // What a tool a person approved reads there: search, summaries, pages of the conversation, files.
     const reads = await readsOfRun(f.db, await runRow(waiting.stranger.runId));
     if (!reads) throw new Error("the whole room");
-    expect(await reads.ofMessages(open.ids)).toBe(true);
+    expect(await reads.ofMessages(open.ids.slice(0, 1))).toBe(true);
+    expect(await reads.ofMessages(open.ids)).toBe(false);
     expect(await reads.ofRun(open.runId)).toBe(true);
     for (const { ids, runId } of [theirs, left]) {
       for (const id of ids) expect(await reads.ofMessages([id])).toBe(false);
@@ -1374,9 +1456,14 @@ describe("what the run reads", () => {
     await email(room, { memberId: f.owner.id }, secret);
     const { runId } = await email(room, {}, "Which bus stops nearby?");
     const ctx = await contextOf(runId);
-    const asked = await invoke(ctx, "read_conversation", {});
+    // Unasked it doesn't read its own room: a card for that is one an older server opened, decided since.
+    const alone = await invoke(ctx, "read_conversation", {});
+    expect(alone).toMatchObject({ type: "result", output: { isError: true } });
+    const asked = await invoke(ctx, "search_context", { query: "bus", kinds: ["action"] });
     if (asked.type !== "approval" || !f.tools) throw new Error(`not asked: ${JSON.stringify(asked)}`);
-    const read = await f.tools.executeApproved(ctx, { ...asked.approval, status: "approved" });
+    const action = { tool: "read_conversation", scope: "context:read", connectionId: null, params: {} };
+    const card = { ...asked.approval, ...action, actionHash: actionHash(action), status: "approved" as const };
+    const read = await f.tools.executeApproved(ctx, card);
     expect(read.content).toContain("Which bus stops nearby?");
     expect(read.content).not.toContain(secret);
   });
@@ -1451,6 +1538,11 @@ describe("what the run reads", () => {
         .map((c) => JSON.stringify([c.request.system, c.request.messages]))
         .find((r) => r.includes("Another agent asked this of you while it works on an email")) ?? "";
     expect(request).toContain("Is the office open on Saturday?");
+    // It is asked to look, and has no email to answer from.
+    expect(request).toContain("- Look with your tools before answering");
+    expect(request).toContain("team's memory and public channels) with nobody's ok");
+    expect(request).not.toContain("First try to answer from the emails");
+    expect(request).not.toContain("Reading never needs anyone's ok");
     expect(request).not.toContain(SECRET_PLAN);
     expect(request).not.toContain(TASK);
   });

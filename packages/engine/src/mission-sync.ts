@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, inArray, lte, schema, sql } from "@agenteschat/db";
+import { and, asc, desc, type Executor, eq, inArray, lte, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "./agents";
 import { cutText } from "./format";
 import { formatDuration, getTask, isAgentTask, type MachineTaskRow, taskEndNotice, taskSeconds } from "./machine-tasks";
@@ -26,6 +26,7 @@ import {
   planMark,
   publishMissionEvent,
   recordMissionEvent,
+  requestFilesSync,
   scheduleDoneCheck,
   tellSession,
 } from "./missions";
@@ -148,9 +149,19 @@ async function readOnMachine(deps: MissionDeps, mission: MissionRow, path: strin
   return reply.base64 === null ? null : Buffer.from(reply.base64, "base64").toString("utf8");
 }
 
-/** The texts we write now, from the database (the source of truth). */
-async function serverFiles(deps: MissionDeps, mission: MissionRow) {
-  const { db } = deps;
+/**
+ * The texts we write now, from the database (the source of truth). `hold`: in a transaction, a change of the thread's
+ * first message or title waits, and one not committed yet is waited for.
+ */
+async function serverFiles(db: Executor, mission: MissionRow, { hold = false }: { hold?: boolean } = {}) {
+  const first = db
+    .select({ body: messages.body })
+    .from(messages)
+    .where(and(eq(messages.id, mission.threadRootId), eq(messages.orgId, mission.orgId)));
+  const named = db
+    .select({ title: schema.threads.title })
+    .from(schema.threads)
+    .where(and(eq(schema.threads.orgId, mission.orgId), eq(schema.threads.rootMessageId, mission.threadRootId)));
   const [plan, decisions, reviews, people, root, thread] = await Promise.all([
     latestPlan(db, mission.id),
     db
@@ -167,14 +178,8 @@ async function serverFiles(deps: MissionDeps, mission: MissionRow) {
       .from(missionParticipants)
       .innerJoin(users, eq(users.id, missionParticipants.userId))
       .where(eq(missionParticipants.missionId, mission.id)),
-    db
-      .select({ body: messages.body })
-      .from(messages)
-      .where(and(eq(messages.id, mission.threadRootId), eq(messages.orgId, mission.orgId))),
-    db
-      .select({ title: schema.threads.title })
-      .from(schema.threads)
-      .where(and(eq(schema.threads.orgId, mission.orgId), eq(schema.threads.rootMessageId, mission.threadRootId))),
+    hold ? first.for("share") : first,
+    hold ? named.for("share") : named,
   ]);
   const ids = [mission.ownerId, ...decisions.map((d) => d.chosenBy)].filter((x): x is string => Boolean(x));
   const nameRows = ids.length
@@ -202,6 +207,34 @@ async function serverFiles(deps: MissionDeps, mission: MissionRow) {
   };
 }
 
+/** `mission.md` without its Origin: the thread's title and first message, which a person may delete. */
+const withoutOrigin = (text: string) => text.replace(/\n## Origin\n[\s\S]*(?=\n## Waiting for people\n)/, "");
+
+/** Our copy of `mission.md`, as it would be written now. False: it said so already. */
+async function rewriteStored(db: Executor, mission: MissionRow, options: { hold?: boolean } = {}) {
+  const content = (await serverFiles(db, mission, options))["mission.md"];
+  const own = and(eq(missionFiles.missionId, mission.id), eq(missionFiles.name, "mission.md"));
+  const [row] = await db.select({ content: missionFiles.content }).from(missionFiles).where(own);
+  if (row?.content === content) return false;
+  await db
+    .update(missionFiles)
+    .set({ content, sha256: sha256(content), updatedAt: new Date() })
+    .where(own);
+  return true;
+}
+
+/**
+ * The first message of a mission's thread, or its title, changed: `mission.md` quotes both. Our copy, which people open,
+ * follows at once: the computer may be away, or the mission's folder gone. The one there follows with the sync.
+ */
+export async function rewriteMissionOrigin(db: Executor, orgId: string, threadRootId: string) {
+  const [mission] = await db
+    .select()
+    .from(missions)
+    .where(and(eq(missions.orgId, orgId), eq(missions.threadRootId, threadRootId)));
+  if (mission && (await rewriteStored(db, mission))) await requestFilesSync(db, mission);
+}
+
 /**
  * Writes `.agentes/mission.md` and `decisions.md` to the machine (job
  * `mission.sync_files`, and on reconnect). Before each write the file there
@@ -224,21 +257,24 @@ export async function syncMissionFiles(deps: MissionDeps, missionId: string) {
   const status = await deps.hub.status(mission.machineId);
   if (!status?.online) return { written: [] as string[], offline: true };
   const started = new Date();
-  const wanted = await serverFiles(deps, mission);
+  const wanted = await serverFiles(deps.db, mission);
   const stored = await deps.db.select().from(missionFiles).where(eq(missionFiles.missionId, mission.id));
   const agent = await agentScope(deps, mission);
   const written: string[] = [];
+  /** Another sync of this mission stored a file since this one read it: either may have written the computer last. */
+  let crossed = false;
   for (const [name, content] of Object.entries(wanted)) {
     const path = missionFilePath(dir, name);
     const row = stored.find((f) => f.name === name);
     const there = await readOnMachine(deps, mission, path);
     const thereSha = there === null ? null : sha256(there);
     if (there !== null && row?.lastWrittenSha && thereSha !== row.lastWrittenSha) {
+      const [approved, edited] = [withoutOrigin(row.content ?? ""), withoutOrigin(there)];
       await recordMissionEvent(deps.db, mission, "file_edited_on_machine", {
         name,
-        approved: cutText(row.content ?? "", EDIT_KEEP_CHARS),
-        edited: cutText(there, EDIT_KEEP_CHARS),
-        diff: smallDiff(row.content ?? "", there),
+        approved: cutText(approved, EDIT_KEEP_CHARS),
+        edited: cutText(edited, EDIT_KEEP_CHARS),
+        diff: smallDiff(approved, edited),
       });
       await publishMissionEvent(deps, mission, "file_edited", { file: name });
     }
@@ -252,6 +288,11 @@ export async function syncMissionFiles(deps: MissionDeps, missionId: string) {
       });
       written.push(name);
     }
+    const [now] = await deps.db
+      .select({ updatedAt: missionFiles.updatedAt })
+      .from(missionFiles)
+      .where(and(eq(missionFiles.missionId, mission.id), eq(missionFiles.name, name)));
+    crossed ||= now?.updatedAt.getTime() !== row?.updatedAt.getTime();
     await deps.db
       .insert(missionFiles)
       .values({
@@ -281,6 +322,10 @@ export async function syncMissionFiles(deps: MissionDeps, missionId: string) {
     .update(missions)
     .set({ filesDirtyAt: null })
     .where(and(eq(missions.id, mission.id), lte(missions.filesDirtyAt, started)));
+  // Our copy says it already: that sync may have to wait for the computer. A change that hadn't committed when this was
+  // read counts too, and may have asked for its sync before this one began.
+  const behind = await deps.db.transaction((tx) => rewriteStored(tx, mission, { hold: true }));
+  if (behind || crossed) await requestFilesSync(deps.db, mission);
   return { written };
 }
 
@@ -336,7 +381,7 @@ export async function onMissionTaskEnded(deps: MissionDeps, taskId: string) {
   // Closed while it ran (its " (stopped)" commit is in now): the folder goes away with the last task.
   await removeClosedWorktree(deps, mission.id).catch(() => undefined);
   const open = ["proposed", "active", "paused", "awaiting_close"].includes(mission.status);
-  if (open && isAgentTask(task)) {
+  if (open && (await isAgentTask(deps.db, task))) {
     // A task the main session's run started with its own tools: its end wakes the run.
     await wakeAgentForTask(deps, mission, task);
   } else if (open) {

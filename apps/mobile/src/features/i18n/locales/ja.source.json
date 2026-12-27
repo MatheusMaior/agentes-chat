@@ -2426,6 +2426,9 @@
       "other": "{{model}} left {{plan}}. {{names}} is using {{runs}} for now"
     }
   },
+  "activity.kind.plan_near_limit": {
+    "value": "{{plan}} used {{percent}}% of its limit"
+  },
   "activity.kind.audience_narrowed": {
     "value": {
       "one": "Only you can talk to {{names}} now: someone else's plan left it",
@@ -7826,7 +7829,7 @@
     "value": "{{plan}} · {{computer}}"
   },
   "aiHub.noOrder": {
-    "value": "With two accounts of the same AI on one computer, their order shows here."
+    "value": "With two accounts on one computer, their order shows here."
   },
   "aiHub.keyFallback": {
     "value": "Go on with the API key when every plan is at its limit"
@@ -8122,14 +8125,20 @@
   "phoneCall.unmute": {
     "value": "Unmute"
   },
-  "phoneCall.cameraOn": {
-    "value": "Camera"
+  "phoneCall.microphone": {
+    "value": "Microphone"
   },
-  "phoneCall.cameraOff": {
-    "value": "Stop camera"
+  "phoneCall.camera": {
+    "value": "Camera"
   },
   "phoneCall.speaker": {
     "value": "Speaker"
+  },
+  "phoneCall.earpiece": {
+    "value": "Phone"
+  },
+  "phoneCall.headphones": {
+    "value": "Headphones"
   },
   "phoneCall.more": {
     "value": "More"
@@ -8154,6 +8163,12 @@
   },
   "phoneCall.speaking": {
     "value": "{{name}} is speaking"
+  },
+  "phoneCall.thinking": {
+    "value": "{{name}} is thinking"
+  },
+  "phoneCall.otherCall": {
+    "value": "You're on another call"
   },
   "phoneCall.chip.thinking": {
     "value": "Thinking"
@@ -8233,9 +8248,6 @@
   "phoneCall.endedOther": {
     "value": "Everyone left the call."
   },
-  "phoneCall.movedTitle": {
-    "value": "On another device"
-  },
   "phoneCall.movedText": {
     "value": "You joined this call on another device."
   },
@@ -8262,6 +8274,12 @@
   },
   "phoneCall.channelDescription": {
     "value": "Someone calling you"
+  },
+  "phoneCall.fullScreen": {
+    "value": "Full-screen calls"
+  },
+  "phoneCall.fullScreenHint": {
+    "value": "Your phone shows calls as a banner. Allow full screen to see them over the lock screen."
   },
   "phoneCall.recap.title": {
     "value": "Call recap"

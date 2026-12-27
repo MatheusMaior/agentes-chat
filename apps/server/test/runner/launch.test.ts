@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isBunfsPath, isCompiled, selfCommand } from "../../runner/launch";
-import { acquireLock, bootId, LOCK_FILE, readLock } from "../../runner/lock";
+import { acquireLock, bootId, LOCK_FILE, readLock, stillHeld } from "../../runner/lock";
 import {
   launchdPlist,
   launchdPlistPath,
@@ -112,6 +112,32 @@ test("lock: one taken before the computer restarted is stale, whichever process 
   expect(acquireLock(home, "start", { alive, boot: "this-boot" }).ok).toBe(false);
   if (process.platform === "linux" || process.platform === "darwin") expect(bootId()).toMatch(/^[\w-]{8,}$/);
 });
+
+// A server that is a container (LXC, OpenVZ) restarts with its host's boot id and gives the same low PIDs out again.
+test.skipIf(process.platform !== "linux")(
+  "lock: after a restart that keeps the boot id, another process with the old runner's pid doesn't hold it",
+  async () => {
+    const home = tempDir("home-");
+    dirs.push(home);
+    const other = Bun.spawn(["sleep", "30"]);
+    try {
+      expect(acquireLock(home, "start", { pid: other.pid }).ok).toBe(true);
+      const held = readLock(home);
+      expect(held && stillHeld(held)).toBe(true);
+      expect(acquireLock(home, "start")).toMatchObject({ ok: false, holder: { pid: other.pid } });
+
+      // The same pid, in a process that started at another moment.
+      writeFileSync(path.join(home, LOCK_FILE), JSON.stringify({ ...held, started: "1" }));
+      const left = readLock(home);
+      expect(left && stillHeld(left)).toBe(false);
+      expect(acquireLock(home, "start").ok).toBe(true);
+      expect(readLock(home)?.pid).toBe(process.pid);
+    } finally {
+      other.kill();
+      await other.exited;
+    }
+  },
+);
 
 test("lock: processes that try at the same moment, on a new home or a stale lock, get it once", async () => {
   const lock = path.join(import.meta.dir, "../../runner/lock.ts");

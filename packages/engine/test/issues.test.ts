@@ -7,10 +7,12 @@ import {
   askAgentToImplement,
   buildRunContext,
   commentIssue,
+  countIdleIssues,
   createAgent,
   createAgentRuns,
   createChannel,
   createIssue,
+  createIssueProject,
   createIssueToolSource,
   createToolGateway,
   drainOutbox,
@@ -27,17 +29,21 @@ import {
   NEW_AGENT_DEFAULTS,
   NotFoundError,
   openPersonAgentDm,
+  openTaskConversation,
   postPersonMessage,
   type RoutineBrief,
   searchVisible,
   setCriterion,
+  settleLinkedPull,
+  setWorkIssueState,
   type ToolContext,
+  transitionRun,
   updateIssue,
   ValidationError,
   type WorkActor,
 } from "../src";
 import { openRoutineRoom } from "../src/routine-room";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, insertRuns, setup } from "./fixtures";
 import { runContext } from "./mail-fixtures";
 
 let f: Fixture;
@@ -294,6 +300,70 @@ describe("issues", () => {
     );
   });
 
+  test("a visible handoff in review replaces a false stall only while it is open", async () => {
+    f = await setup();
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const actor = person(f.owner.id);
+    const create = async (title: string) => {
+      const task = await createIssue(deps, actor, f.org.id, { title });
+      return updateIssue(deps, actor, f.org.id, task.id, {
+        status: "in_progress",
+        assignees: [{ type: "agent", id: f.agent.id }],
+      });
+    };
+    const parent = await create("Parent");
+    const child = await create("Handoff");
+    const other = await addMember(f.db, f.org.id, "member", "other");
+    await f.db
+      .update(schema.issues)
+      .set({ conversationChannelId: f.general.id })
+      .where(eq(schema.issues.id, parent.id));
+    await f.db.insert(schema.agentWorks).values({
+      orgId: f.org.id,
+      channelId: f.general.id,
+      agentId: f.agent.id,
+      issueId: child.id,
+      how: "handed",
+      status: "done",
+      anchorMessageId: Bun.randomUUIDv7(),
+      ownThread: true,
+      title: "Handoff",
+      lastUpdateAt: new Date(),
+    });
+    const read = (who = actor) => getIssue(f.db, who, f.org.id, { id: parent.id });
+    expect((await read()).work?.state).toBe("stalled");
+    await f.db
+      .update(schema.issues)
+      .set({ status: "in_review", restricted: true, audienceUserIds: [f.owner.id] })
+      .where(eq(schema.issues.id, child.id));
+    expect(await read()).toMatchObject({
+      work: null,
+      downstream: [{ number: child.number, agentId: f.agent.id, state: "in_review" }],
+    });
+    expect((await read(person(other.id))).downstream).toBeUndefined();
+    // Handed over and being worked on, it counts too.
+    await f.db.update(schema.issues).set({ status: "in_progress" }).where(eq(schema.issues.id, child.id));
+    await askAgentToImplement(deps, f.owner.id, f.org.id, child.id, f.agent.id);
+    expect((await read()).downstream).toMatchObject([{ number: child.number, state: "running" }]);
+    await f.db.update(schema.issues).set({ status: "done" }).where(eq(schema.issues.id, child.id));
+    expect((await read()).work?.state).toBe("stalled");
+    const step = await createIssue(deps, actor, f.org.id, { title: "Step", parentIssueId: parent.id });
+    await askAgentToImplement(deps, f.owner.id, f.org.id, step.id, f.agent.id);
+    expect((await read()).downstream?.[0]).toMatchObject({ number: step.number, state: "running" });
+    // Waiting for an answer it says so, but not paused with every other agent.
+    const waits = (transcript: Record<string, unknown>) =>
+      f.db
+        .update(schema.agentRuns)
+        .set({ status: "waiting_input", transcript })
+        .where(eq(schema.agentRuns.issueId, step.id));
+    await waits({});
+    expect((await read()).downstream?.[0]?.state).toBe("waiting_input");
+    await waits({ waitingForBrain: { code: "agents_paused" } });
+    expect((await read()).downstream?.[0]?.state).toBe("running");
+    await askAgentToImplement(deps, f.owner.id, f.org.id, parent.id, f.agent.id);
+    expect((await read()).work?.state).toBe("running");
+  });
+
   test("the issue follows the agent's work: in progress when it starts, working while the run lives, stalled after, review with a PR", async () => {
     let step = 0;
     f = await setup({
@@ -317,8 +387,14 @@ describe("issues", () => {
     const asked = await askAgentToImplement(deps, f.owner.id, f.org.id, issue.id, f.agent.id);
     expect(asked.status).toBe("in_progress");
     expect(asked.work).toMatchObject({ agentId: f.agent.id, state: "running" });
+    expect(asked.work?.background).toBeUndefined();
     const runs = await f.db.select().from(schema.agentRuns);
     expect(runs.map((r) => r.issueId)).toEqual([issue.id]);
+    // A routine's run on it says so: stopped, that one can't be continued.
+    await f.db.update(schema.agentRuns).set({ background: true });
+    const routines = await getIssue(f.db, person(f.owner.id), f.org.id, { id: issue.id });
+    expect(routines.work).toMatchObject({ state: "running", background: true });
+    await f.db.update(schema.agentRuns).set({ background: false });
 
     // The run ends without a PR: still in progress with the agent, nothing alive → stalled.
     await drainOutbox(f.db, f.handlers);
@@ -765,6 +841,498 @@ describe("issues", () => {
         addPullRequest: { number: 4, url: "javascript:alert(1)" },
       }),
     ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  /** A task in review with these pull requests linked by the agent, and what a merge or a close of one leaves. */
+  async function inReview(numbers: number[], input: { criteria?: string[] } = {}) {
+    f = await setup();
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const owner = person(f.owner.id);
+    const agent = { type: "agent" as const, agentId: f.agent.id, channelId: f.general.id, runId: crypto.randomUUID() };
+    const url = (n: number) => `https://github.com/acme/app/pull/${n}`;
+    const task = await createIssue(deps, owner, f.org.id, { title: "Fix the login", ...input });
+    for (const n of numbers) {
+      await updateIssue(deps, agent, f.org.id, task.id, { addPullRequest: { number: n, url: url(n) } });
+    }
+    return {
+      deps,
+      owner,
+      agent,
+      task,
+      url,
+      settle: (n: number, state: "merged" | "closed" | "open" = "merged", actor: WorkActor | null = null) =>
+        settleLinkedPull(deps, f.org.id, { url: url(n), state }, { actor, login: "octocat" }),
+      read: () => getIssue(f.db, owner, f.org.id, { id: task.id }),
+      /** The history's rows about merges and the move to done. */
+      said: async () =>
+        (await listIssueActivity(f.db, owner, f.org.id, task.id)).filter(
+          (a) => a.event?.startsWith("pr_merged") || a.textParams?.status === "done",
+        ),
+    };
+  }
+
+  test("a merged pull request closes its task in review once, and the history says who merged it", async () => {
+    const { deps, owner, task, settle, read, said } = await inReview([7]);
+    expect((await read()).status).toBe("in_review");
+    await settle(7, "merged", { type: "person", id: f.owner.id });
+    expect(await read()).toMatchObject({ status: "done", pullRequests: [{ number: 7, state: "merged" }] });
+    const author = { type: "person", id: f.owner.id };
+    expect(await said()).toMatchObject([
+      { textCode: "pr_merged", textParams: { number: "7" }, author },
+      { textCode: "status_changed", textParams: { status: "done" }, author, auto: true },
+    ]);
+    expect((await said())[0]?.textParams).not.toHaveProperty("login");
+
+    // The same merge told again leaves a task someone reopened as it is.
+    await updateIssue(deps, owner, f.org.id, task.id, { status: "in_review" });
+    await settle(7);
+    expect((await read()).status).toBe("in_review");
+    expect(await said()).toHaveLength(2);
+  });
+
+  test("merged by someone who is nobody's here: the history keeps their GitHub name beside who linked it", async () => {
+    const { settle, said } = await inReview([7]);
+    await settle(7);
+    const outside = { author: { type: "agent", id: f.agent.id }, textParams: { login: "octocat" } };
+    expect(await said()).toMatchObject([
+      { textCode: "pr_merged", text: "merged PR #7 (octocat on GitHub)", ...outside },
+      { textCode: "status_changed", ...outside },
+    ]);
+  });
+
+  test("a merge with a criterion or a sub-task still open leaves the task in review and says why", async () => {
+    const { deps, owner, task, settle, read, said } = await inReview([7, 8, 9], { criteria: ["Tests", "Docs"] });
+    const step = await createIssue(deps, owner, f.org.id, { title: "Step", parentIssueId: task.id });
+    const dropped = await createIssue(deps, owner, f.org.id, { title: "Dropped", parentIssueId: task.id });
+    await updateIssue(deps, owner, f.org.id, dropped.id, { status: "canceled" });
+    await settle(7);
+    for (const c of task.criteria) await setCriterion(deps, owner, f.org.id, task.id, c.id, true);
+    await settle(8);
+    expect((await read()).status).toBe("in_review");
+    expect(await said()).toMatchObject([
+      { textCode: "pr_merged_open_criteria", textParams: { number: "7", count: "2", status: "in_review" } },
+      { textCode: "pr_merged_open_steps", textParams: { number: "8", count: "1", status: "in_review" } },
+    ]);
+    await updateIssue(deps, owner, f.org.id, step.id, { status: "done" });
+    await settle(9);
+    expect((await read()).status).toBe("done");
+  });
+
+  test("another open pull request, or work stopped on something, keeps the task in review; a closed one doesn't", async () => {
+    const { task, settle, read, said } = await inReview([7, 8, 9, 10]);
+    await settle(7);
+    expect(await said()).toMatchObject([{ textCode: "pr_merged_open", textParams: { status: "in_review" } }]);
+    // Closed without merging: nothing said, and the task never closes for it.
+    await settle(8, "closed");
+    await settle(9, "closed");
+    expect(await said()).toHaveLength(1);
+    expect(await read()).toMatchObject({ status: "in_review", pullRequests: [{}, { state: "closed" }, {}, {}] });
+    await f.db
+      .update(schema.issues)
+      .set({ blocked: { reason: "paused", since: new Date().toISOString() } })
+      .where(eq(schema.issues.id, task.id));
+    await settle(10);
+    expect((await said()).at(-1)?.textCode).toBe("pr_merged_open");
+    await f.db.update(schema.issues).set({ blocked: null }).where(eq(schema.issues.id, task.id));
+    // Closed, opened again and then merged. What GitHub says of a merged one after that came late.
+    await settle(9, "open");
+    expect((await read()).pullRequests[2]).not.toHaveProperty("state");
+    await settle(9);
+    expect((await read()).status).toBe("done");
+    for (const late of ["closed", "open"] as const) await settle(9, late);
+    expect((await read()).pullRequests[2]).toMatchObject({ state: "merged" });
+  });
+
+  test("a merge leaves a task that isn't in review where it is, and a link made again keeps that it merged", async () => {
+    const { deps, owner, agent, task, url, settle, read, said } = await inReview([7]);
+    await updateIssue(deps, owner, f.org.id, task.id, { status: "in_progress" });
+    await settle(7);
+    expect(await read()).toMatchObject({ status: "in_progress", pullRequests: [{ number: 7, state: "merged" }] });
+    // Its history says it, once.
+    await settle(7);
+    expect((await said()).map((a) => a.textCode)).toEqual(["pr_merged"]);
+    await updateIssue(deps, agent, f.org.id, task.id, { addPullRequest: { number: 7, url: url(7) } });
+    await updateIssue(deps, agent, f.org.id, task.id, { addPullRequest: { number: 8, url: url(8) } });
+    await settle(8);
+    expect((await read()).status).toBe("done");
+  });
+
+  test("work still going on the task holds it in review at the merge, and closes it when it ends", async () => {
+    const { deps, owner, task, settle, read, said } = await inReview([7, 8]);
+    const [work] = await f.db
+      .insert(schema.agentWorks)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        anchorMessageId: crypto.randomUUID(),
+        ownThread: false,
+        title: "Fix the login",
+        status: "live",
+        how: "agent",
+        lastUpdateAt: new Date(),
+        issueId: task.id,
+      })
+      .returning();
+    if (!work) throw new Error("no work");
+    const end = async () => {
+      await f.db.update(schema.agentWorks).set({ status: "done" }).where(eq(schema.agentWorks.id, work.id));
+      await setWorkIssueState(deps, work, { ended: "done" });
+      return (await read()).status;
+    };
+    // Another pull request is still open when the work ends: it stays, as before any merge.
+    await settle(7);
+    expect(await end()).toBe("in_review");
+    await f.db.update(schema.agentWorks).set({ status: "live" }).where(eq(schema.agentWorks.id, work.id));
+    await settle(8);
+    await setWorkIssueState(deps, work, { update: "Merged. Now updating the docs." });
+    expect((await read()).status).toBe("in_review");
+    expect((await said()).map((a) => a.textCode)).toEqual(["pr_merged_open", "pr_merged_open"]);
+    expect(await end()).toBe("done");
+    expect((await said()).at(-1)).toMatchObject({ textCode: "status_changed", auto: true });
+    expect(await said()).toHaveLength(3);
+    // Put back in review by a person: more work ending there leaves it to them.
+    await updateIssue(deps, owner, f.org.id, task.id, { status: "in_review" });
+    expect(await end()).toBe("in_review");
+  });
+
+  test("a merge while the agent asked for the task still works on it: the task waits for the rest of that work", async () => {
+    const { deps, owner, agent, task, url, settle, read, said } = await inReview([]);
+    await askAgentToImplement(deps, f.owner.id, f.org.id, task.id, f.agent.id);
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.issueId, task.id));
+    const runId = run?.id ?? "";
+    await transitionRun(f.db, runId, "queued", "running");
+    const link = (n: number) =>
+      updateIssue(deps, { ...agent, runId }, f.org.id, task.id, { addPullRequest: { number: n, url: url(n) } });
+    await link(12);
+    await settle(12, "merged", { type: "person", id: f.owner.id });
+    expect((await read()).status).toBe("in_review");
+    // Its second pull request, from the same run: still open when the run ends.
+    await link(13);
+    await transitionRun(f.db, runId, "running", "done");
+    await drainOutbox(f.db, f.handlers);
+    expect((await read()).status).toBe("in_review");
+    await settle(13, "merged", { type: "person", id: f.owner.id });
+    expect((await read()).status).toBe("done");
+    expect((await said()).map((a) => a.textCode)).toEqual(["pr_merged_open", "pr_merged", "status_changed"]);
+
+    // Put back in review by a person: a run that ends there leaves it to them.
+    await updateIssue(deps, owner, f.org.id, task.id, { status: "in_review" });
+    const [later] = await insertRuns(f, 1);
+    const laterId = later?.id ?? "";
+    await f.db
+      .update(schema.agentRuns)
+      .set({ issueId: task.id, status: "running" })
+      .where(eq(schema.agentRuns.id, laterId));
+    await transitionRun(f.db, laterId, "running", "done");
+    await drainOutbox(f.db, f.handlers);
+    expect((await read()).status).toBe("in_review");
+  });
+
+  test("a run still on the task at the merge closes it when it ends, once; one that failed or was stopped doesn't", async () => {
+    const { deps, owner, task, settle, read, said } = await inReview([1, 2, 3, 4]);
+    await updateIssue(deps, owner, f.org.id, task.id, { assignees: [{ type: "agent", id: f.agent.id }] });
+    const conversation = await openTaskConversation(f.db, person(f.owner.id), f.org.id, task.id);
+    const [linked, asked, failed, stopped] = await insertRuns(f, 4);
+    if (!linked || !asked || !failed || !stopped) throw new Error("no runs");
+    const set = (id: string, values: Partial<typeof schema.agentRuns.$inferInsert>) =>
+      f.db.update(schema.agentRuns).set(values).where(eq(schema.agentRuns.id, id));
+    for (const r of [linked, failed, stopped]) await set(r.id, { issueId: task.id });
+    // Asked in the task's conversation, and not linked to the task until it starts.
+    await set(asked.id, { channelId: conversation.channelId });
+    const ends = async (id: string, to: "done" | "failed" | "canceled") => {
+      if (to !== "canceled") await set(id, { status: "running" });
+      await transitionRun(f.db, id, to === "canceled" ? "queued" : "running", to);
+      await drainOutbox(f.db, f.handlers);
+      return (await read()).status;
+    };
+    // Each way of being at work holds it.
+    await set(linked.id, { status: "waiting_approval" });
+    for (const n of [1, 2, 3]) await settle(n);
+    await ends(failed.id, "failed");
+    await ends(stopped.id, "canceled");
+    expect(await ends(linked.id, "done")).toBe("in_review");
+    await set(asked.id, { status: "waiting_input" });
+    await settle(4);
+    expect((await said()).map((a) => a.textCode)).toEqual(Array(4).fill("pr_merged_open"));
+    // Started, it is linked to the task.
+    await set(asked.id, { issueId: task.id });
+    expect(await ends(asked.id, "done")).toBe("done");
+    expect((await said()).slice(4)).toMatchObject([
+      { textCode: "status_changed", auto: true, author: { type: "agent", id: f.agent.id } },
+    ]);
+
+    // Nothing else is left but what failed or was stopped: that ends no work, so the task waits for a person.
+    for (const to of ["failed", "canceled"] as const) {
+      await f.close();
+      const again = await inReview([1]);
+      const [run] = await insertRuns(f, 1);
+      await f.db.update(schema.agentRuns).set({ issueId: again.task.id });
+      await again.settle(1);
+      await transitionRun(f.db, run?.id ?? "", "queued", to);
+      await drainOutbox(f.db, f.handlers);
+      expect((await again.read()).status).toBe("in_review");
+    }
+  });
+
+  test("work that failed holds the task until a later run on it ends done", async () => {
+    const { task, settle, read } = await inReview([1]);
+    const since = new Date(Date.now() - 60_000).toISOString();
+    await f.db
+      .update(schema.issues)
+      .set({ blocked: { reason: "failed", since } })
+      .where(eq(schema.issues.id, task.id));
+    await settle(1);
+    expect((await read()).status).toBe("in_review");
+    const [run] = await insertRuns(f, 1);
+    const id = run?.id ?? "";
+    await f.db.update(schema.agentRuns).set({ issueId: task.id, status: "running" }).where(eq(schema.agentRuns.id, id));
+    await transitionRun(f.db, id, "running", "done");
+    await drainOutbox(f.db, f.handlers);
+    expect(await read()).toMatchObject({ status: "done", blocked: null });
+  });
+
+  test("an agent the task isn't assigned to, answering in its conversation, doesn't hold it", async () => {
+    const { task, settle, read } = await inReview([1]);
+    const conversation = await openTaskConversation(f.db, person(f.owner.id), f.org.id, task.id);
+    const nova = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Nova", handle: "nova" },
+      { model: f.agent.model },
+    );
+    const [run] = await insertRuns(f, 1);
+    await f.db
+      .update(schema.agentRuns)
+      .set({ agentId: nova.id, channelId: conversation.channelId, status: "running" })
+      .where(eq(schema.agentRuns.id, run?.id ?? ""));
+    await settle(1);
+    expect((await read()).status).toBe("done");
+  });
+
+  test("a close and a reopening told out of order leave the pull request as GitHub had it last", async () => {
+    const { deps, agent, task, url, read } = await inReview([7]);
+    const tell = async (state: "closed" | "open", at?: string) => {
+      await settleLinkedPull(deps, f.org.id, { url: url(7), state, at });
+      return (await read()).pullRequests[0]?.state;
+    };
+    // Reopened before its close was heard: that close is older.
+    expect(await tell("open", "2026-06-01T10:05:00Z")).toBeUndefined();
+    expect(await tell("closed", "2026-06-01T10:00:00Z")).toBeUndefined();
+    // Linked again, it still knows.
+    await updateIssue(deps, agent, f.org.id, task.id, { addPullRequest: { number: 7, url: url(7) } });
+    expect(await tell("closed", "2026-06-01T10:00:00Z")).toBeUndefined();
+    expect(await tell("closed", "2026-06-01T10:10:00Z")).toBe("closed");
+    expect(await tell("open", "2026-06-01T10:05:00Z")).toBe("closed");
+    // Within one second, or with no time told, what comes last counts.
+    expect(await tell("open", "2026-06-01T10:10:00Z")).toBeUndefined();
+    expect(await tell("closed")).toBe("closed");
+    expect((await read()).pullRequests[0]).not.toHaveProperty("at");
+  });
+
+  test("any address of a pull request is that pull request: linked once, closed by its merge", async () => {
+    const { deps, agent, task, settle, read } = await inReview([]);
+    for (const url of [
+      "https://github.com/Acme/App/pull/7/files",
+      "https://www.github.com/acme/app/pull/7",
+      "https://github.com/acme/APP/pull/7/#discussion_r1",
+    ])
+      await updateIssue(deps, agent, f.org.id, task.id, { addPullRequest: { number: 7, url } });
+    expect((await read()).pullRequests).toMatchObject([{ number: 7, url: "https://github.com/acme/APP/pull/7" }]);
+    // Links saved as they were typed, twice.
+    const links = ["https://github.com/Acme/App/pull/7/files", "https://github.com/acme/app/pull/7/"];
+    await f.db
+      .update(schema.issues)
+      .set({ pullRequests: links.map((url) => ({ number: 7, url, openedBy: null })) })
+      .where(eq(schema.issues.id, task.id));
+    await settle(70);
+    expect((await read()).status).toBe("in_review");
+    await settle(7);
+    expect(await read()).toMatchObject({ status: "done", pullRequests: [{ state: "merged" }, { state: "merged" }] });
+  });
+
+  const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+  /** As if nothing changed on the task for this long. */
+  const leave = (id: string, days = 47) =>
+    f.db
+      .update(schema.issues)
+      .set({ updatedAt: daysAgo(days) })
+      .where(eq(schema.issues.id, id));
+  const idleSince = async (id: string) =>
+    (await getIssue(f.db, person(f.owner.id), f.org.id, { id })).idleSince?.slice(0, 10) ?? null;
+  const day = (days: number) => daysAgo(days).toISOString().slice(0, 10);
+
+  test("a task nobody touched for 30 days is idle until something changes or is said on it; a closed one never", async () => {
+    f = await setup();
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const owner = person(f.owner.id);
+    const task = await createIssue(deps, owner, f.org.id, { title: "Photos for the help center" });
+    await leave(task.id, 29);
+    expect(await idleSince(task.id)).toBeNull();
+    await leave(task.id);
+    expect(await idleSince(task.id)).toBe(day(47));
+
+    // Said in its conversation, which leaves the task's own row as it was.
+    const at = await openTaskConversation(f.db, owner, f.org.id, task.id);
+    const said = await postPersonMessage(deps, f.owner.id, f.org.id, at.channelId, {
+      body: "Soon",
+      threadId: at.rootId,
+    });
+    await leave(task.id);
+    expect(await idleSince(task.id)).toBeNull();
+    await f.db
+      .update(schema.messages)
+      .set({ createdAt: daysAgo(35) })
+      .where(eq(schema.messages.id, said.id));
+    expect(await idleSince(task.id)).toBe(day(35));
+
+    await updateIssue(deps, owner, f.org.id, task.id, { priority: "high" });
+    expect(await idleSince(task.id)).toBeNull();
+    await updateIssue(deps, owner, f.org.id, task.id, { status: "done" });
+    await leave(task.id);
+    expect(await idleSince(task.id)).toBeNull();
+  });
+
+  test("a task something holds isn't idle: work on it, one it waits on, an open sub-task", async () => {
+    f = await setup();
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const owner = person(f.owner.id);
+    const task = await createIssue(deps, owner, f.org.id, { title: "Compare hosting prices" });
+    const other = await createIssue(deps, owner, f.org.id, { title: "Ask for the quotes" });
+    const set = async (values: Partial<typeof schema.issues.$inferInsert>, id = task.id) => {
+      await f.db.update(schema.issues).set(values).where(eq(schema.issues.id, id));
+      await leave(task.id);
+      return (await idleSince(task.id)) !== null;
+    };
+    expect(await set({ blocked: { reason: "paused", since: daysAgo(47).toISOString() } })).toBe(false);
+    expect(await set({ blocked: null })).toBe(true);
+    expect(await set({ afterIssueId: other.id })).toBe(false);
+    expect(await set({ afterIssueId: null })).toBe(true);
+    expect(await set({ parentIssueId: task.id }, other.id)).toBe(false);
+    expect(await set({ status: "done" }, other.id)).toBe(true);
+
+    // An agent's: waiting on someone, then stopped halfway, which its card says on its own.
+    await updateIssue(deps, owner, f.org.id, task.id, { assignees: [{ type: "agent", id: f.agent.id }] });
+    await insertRuns(f, 1);
+    const run = (status: "waiting_input" | "failed") => f.db.update(schema.agentRuns).set({ status, issueId: task.id });
+    await run("waiting_input");
+    expect(await set({ status: "todo" })).toBe(false);
+    await run("failed");
+    expect(await set({ status: "todo" })).toBe(true);
+    expect(await set({ status: "in_progress" })).toBe(false);
+
+    // A run in its conversation, linked to no task yet, and background work.
+    const { channelId } = await openTaskConversation(f.db, owner, f.org.id, task.id);
+    await f.db.update(schema.agentRuns).set({ status: "running", issueId: null, channelId });
+    expect(await set({ status: "todo" })).toBe(false);
+    await f.db.update(schema.agentRuns).set({ status: "done" });
+    const work = (status: "live" | "done") => ({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      anchorMessageId: crypto.randomUUID(),
+      ownThread: false,
+      title: "Compare hosting prices",
+      status,
+      how: "agent" as const,
+      lastUpdateAt: new Date(),
+      issueId: task.id,
+    });
+    await f.db.insert(schema.agentWorks).values(work("done"));
+    expect(await set({ status: "todo" })).toBe(true);
+    await f.db.insert(schema.agentWorks).values(work("live"));
+    expect(await set({ status: "todo" })).toBe(false);
+  });
+
+  test("what a merge left open holds a task in review, and a merge on another task is a change", async () => {
+    const { deps, owner, task, settle } = await inReview([7], { criteria: ["Docs"] });
+    await leave(task.id);
+    expect(await idleSince(task.id)).toBe(day(47));
+    await settle(7);
+    await leave(task.id);
+    expect(await idleSince(task.id)).toBeNull();
+    // What held it is resolved, which closes nothing by itself: it is in review with nobody on it.
+    await setCriterion(deps, owner, f.org.id, task.id, task.criteria[0]?.id ?? "", true);
+    await leave(task.id);
+    expect(await idleSince(task.id)).toBe(day(47));
+    await setCriterion(deps, owner, f.org.id, task.id, task.criteria[0]?.id ?? "", false);
+    await leave(task.id);
+    expect(await idleSince(task.id)).toBeNull();
+    // Moved by someone since: nothing of the merge holds it anymore.
+    await updateIssue(deps, owner, f.org.id, task.id, { status: "todo" });
+    await leave(task.id);
+    expect(await idleSince(task.id)).toBe(day(47));
+
+    const url = "https://github.com/acme/app/pull/8";
+    const other = await createIssue(deps, owner, f.org.id, { title: "Fix the signup" });
+    await updateIssue(deps, owner, f.org.id, other.id, { addPullRequest: { number: 8, url } });
+    await updateIssue(deps, owner, f.org.id, other.id, { status: "todo" });
+    await leave(other.id);
+    await settle(8);
+    expect(await idleSince(other.id)).toBeNull();
+  });
+
+  test("another open pull request holds a task a merge left in review, until it is closed too", async () => {
+    const { task, settle, read } = await inReview([7, 8]);
+    await settle(7);
+    await leave(task.id);
+    expect(await idleSince(task.id)).toBeNull();
+    await settle(8, "closed");
+    await leave(task.id);
+    expect((await read()).status).toBe("in_review");
+    expect(await idleSince(task.id)).toBe(day(47));
+    await settle(8, "open");
+    await leave(task.id);
+    expect(await idleSince(task.id)).toBeNull();
+  });
+
+  test("idle tasks are counted past the list's cap, in one project or all, and only the ones the person sees", async () => {
+    f = await setup();
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const bia = await addMember(f.db, f.org.id, "member", "Bia");
+    const project = await createIssueProject(deps, f.owner.id, f.org.id, { name: "Site" });
+    const mine = await createIssue(deps, person(f.owner.id), f.org.id, {
+      title: "Only mine",
+      projectId: project.id,
+      audience: { mode: "people", userIds: [f.owner.id] },
+    });
+    await leave(mine.id, 90);
+    await createIssue(deps, person(f.owner.id), f.org.id, { title: "Fresh" });
+    await f.db.insert(schema.issues).values(
+      Array.from({ length: 205 }, (_, k) => ({
+        orgId: f.org.id,
+        number: 1_000 + k,
+        title: `Old ${k}`,
+        createdByType: "person",
+        createdById: f.owner.id,
+        updatedAt: daysAgo(60),
+      })),
+    );
+    expect(await listIssues(f.db, person(f.owner.id), f.org.id)).toHaveLength(200);
+    const idle = await listIssues(f.db, person(f.owner.id), f.org.id, { idle: true });
+    expect(idle).toHaveLength(206);
+    expect(idle.every((i) => i.idleSince)).toBe(true);
+    // Past its own cap too, the longest untouched are the ones it keeps.
+    const [oldest] = await listIssues(f.db, person(f.owner.id), f.org.id, { idle: true, limit: 1 });
+    expect(oldest?.title).toBe("Only mine");
+    expect(await countIdleIssues(f.db, f.owner.id, f.org.id)).toBe(206);
+    expect(await countIdleIssues(f.db, f.owner.id, f.org.id, project.id)).toBe(1);
+    expect(await countIdleIssues(f.db, f.owner.id, f.org.id, "none")).toBe(205);
+    expect(await countIdleIssues(f.db, bia.id, f.org.id)).toBe(205);
+  });
+
+  test("a deleted message makes no task", async () => {
+    f = await setup();
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const message = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: person(f.owner.id),
+      body: "Look at the login",
+    });
+    await f.db.update(schema.messages).set({ deletedAt: new Date() }).where(eq(schema.messages.id, message.id));
+    await expect(issueFromMessage(deps, f.owner.id, f.org.id, message.id)).rejects.toBeInstanceOf(NotFoundError);
   });
 
   test("a GitHub link: an agent sets and removes it, and only a GitHub issue or PR address goes in", async () => {

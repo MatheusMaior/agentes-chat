@@ -1,5 +1,6 @@
 export * from "./areas";
 export * from "./clients";
+export { APP_FILE_BYTES, APP_FILES_PATH, openAppFileLink, receiveAppFile } from "./file-links";
 export * from "./first-agents-tool";
 export * from "./grants";
 export * from "./manage-tools";

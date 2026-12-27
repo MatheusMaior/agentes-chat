@@ -6,6 +6,7 @@ setupDom();
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { tellRing } from "../src/calls/ring-window";
 import { onInView } from "../src/lib/unseen";
+import { reconnectsSlowly } from "../src/realtime/context";
 import { ATLAS_ID, createFakeApi, ENG_ID, NOW, ORG_ID, seedState } from "./fake-api";
 import { fakeVoiceCalls } from "./fakes/calls";
 import { renderApp, screen, settle } from "./render";
@@ -100,6 +101,12 @@ test("a click that was meant for the app in use neither declines nor answers the
     await mouse(within(dialog()).getByRole("button", { name: "Atender" }));
     expect(called()).toEqual([]);
     expect(rings()).toEqual(["on"]);
+    // Its window lands only now: a click in the half second after that is no more for it.
+    at += 550;
+    document.dispatchEvent(new Event("visibilitychange"));
+    at += 100;
+    await mouse(within(dialog()).getByRole("button", { name: "Atender" }));
+    expect(called()).toEqual([]);
     // Beside the dialog it is never an answer to the call, the window's focus come with that click or not.
     at += 600;
     focus.mockReturnValue(true);
@@ -206,5 +213,16 @@ test("a window in front only because a call rings reads nothing until the person
     off();
     Reflect.deleteProperty(document, "visibilityState");
     focus.mockRestore();
+  }
+});
+
+test("with its window closed, the app's lost connection comes back as fast as with it open; a background tab's doesn't", () => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+  try {
+    expect(reconnectsSlowly()).toBe(false);
+    delete win().__agentesDesktop;
+    expect(reconnectsSlowly()).toBe(true);
+  } finally {
+    delete (document as { visibilityState?: unknown }).visibilityState;
   }
 });

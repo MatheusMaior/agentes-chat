@@ -473,6 +473,10 @@ test("groupsWithin and capTools: a provider's cap drops the last groups behind f
   expect(shown.map((t) => t.name)).not.toContain("alpha_tool_0");
   expect(groupsWithin(all, undefined, [EVERY_TOOL], 20)).toEqual(["alpha"]);
   expect(groupsWithin(all, undefined, null, 3)).toEqual([]);
+  // The agent's own email goes last of all, wherever it stands: an email's run answers with it.
+  const reply = { ...builtIn, name: "mail_own_reply", scope: "" };
+  expect(groupsWithin([...all, reply], undefined, null, 20)).toEqual(["own_mail", "alpha"]);
+  expect(groupsWithin([...all, reply], undefined, ["alpha", "own_mail"], 6)).toEqual(["own_mail"]);
   // The core alone over the cap: cut, keeping the way to the rest.
   const cut = capTools(presentTools(all, undefined, []), 2);
   expect(cut.map((t) => t.name)).toEqual(["find_tools", "use_tool"]);

@@ -1,0 +1,130 @@
+/*
+ * Another message inside one (OriginalCard.tsx): a well in the bubble or the row that brings it. Passed on, it is whole,
+ * under the sender's words; answered or quoted, a few of its lines, and the whole card opens it.
+ */
+.fwd {
+  padding: var(--space-3);
+  border-radius: var(--radius-item);
+  background: var(--msg-well);
+}
+.fwd--own {
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+/* In a solid bubble of mine: a plate of its words, in their color, as a mention there. */
+.ac-msg--own[data-look="bubbles"]:not([data-tone="light"]) .fwd--own {
+  --ink2: var(--own-words);
+  --muted: var(--own-words);
+  background: color-mix(in srgb, var(--own-words) 14%, transparent);
+  color: var(--own-words);
+}
+.fwd--reply,
+.fwd--quote {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 18px;
+  text-align: start;
+  color: var(--muted);
+}
+/* Over a row with no bubble round it: as wide as what it says, up to a message's card, never a slab across the row. */
+.ac-msg > .ac-msg__reply > .fwd {
+  width: fit-content;
+  max-width: min(100%, var(--msg-card-w));
+}
+button.fwd {
+  cursor: pointer;
+}
+button.fwd:hover .fwd__words,
+.fwd__away:hover {
+  color: var(--ink2);
+}
+html:not([data-pointer]) :is(button.fwd, .fwd__away):focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.fwd__words {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  /* A passage's blank lines would take the card's few. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  /* By each language's own side (`dir`): held left, a clamped right-to-left line puts its "…" outside the box. */
+  text-align: start;
+}
+.fwd--quote .fwd__words {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+/* The bar over the message field keeps one line, or the field would move: a long name leaves half of it to the words. */
+.composer-quote > .fwd-from__who {
+  max-width: 50%;
+}
+.composer-quote > .fwd__words {
+  flex: 1;
+  min-width: 0;
+}
+.composer-quote :is(.fwd__words, .fwd-from__name) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.composer-quote > .composer-reply__close {
+  margin-inline-start: auto;
+}
+/* An outside post: its words and its author's name each open their page there, the house underline on hover alone. */
+.fwd__away {
+  display: block;
+  border-radius: var(--radius-xs);
+  color: inherit;
+  text-decoration: none;
+}
+.fwd__away:hover {
+  text-decoration: underline;
+}
+/* Under words; first in its bubble it stands at the top. */
+:not(:empty) + .msg-clip__foot + .fwd {
+  margin-top: var(--space-2);
+}
+.fwd-from {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-1);
+}
+.fwd-from > svg {
+  flex: none;
+}
+.fwd__head {
+  margin-bottom: var(--space-1);
+  font-size: var(--text-sm);
+  line-height: 18px;
+  color: var(--muted);
+}
+/* Over a picture or a file passed on, on the words' edge (a bubble's, in Bolhas). */
+.fwd__over {
+  padding-inline: var(--bubble-x, 0);
+}
+.fwd__over--under {
+  margin-top: var(--space-2);
+}
+.fwd-from__who {
+  display: inline-flex;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.fwd-from__name {
+  min-width: 0;
+  font-weight: 600;
+  color: var(--ink2);
+  overflow-wrap: break-word;
+}

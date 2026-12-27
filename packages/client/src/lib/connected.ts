@@ -9,7 +9,7 @@ import { reviewToolsOf } from "./tool-review";
 /** A one-color mark the web app serves, drawn in its brand color. Only a file of ours by name, never any URL. */
 export const CONNECTOR_MARK = /^\/connectors\/[a-z0-9-]+\.svg$/;
 /** A mark in its maker's colors the web app serves, drawn as it is. */
-export const OWN_MARK = /^\/brands\/(?:[a-z0-9-]+\.svg|maestri\.png)$/;
+export const OWN_MARK = /^\/brands\/(?:[a-z0-9-]+\.svg|(?:executor|maestri)\.png)$/;
 /** `Connection.authType` of GitHub through the agentes.chat app alone (mirror of `GITHUB_APP_AUTH` in the engine). */
 export const GITHUB_APP_AUTH = "github_app";
 /** A server's own icon, as the backend keeps and serves it behind the session (never the server's URL). */
@@ -103,7 +103,9 @@ export function fromServer(s: CustomServer, catalog: ConnectorDef[]): ConnectedI
     id: s.id,
     custom: true,
     label: s.label,
-    def: catalog.find((d) => d.kind === "remote_mcp" && sameServer(d.serverUrl, s.serverUrl)) ?? null,
+    def:
+      catalog.find((d) => d.kind === "remote_mcp" && (d.id === s.preset || sameServer(d.serverUrl, s.serverUrl))) ??
+      null,
     image: s.iconUrl ?? null,
     // Composio's address means nothing to people: only the account, when it is known.
     account: s.accountLabel ? accountNote(s.label, s.accountLabel) : s.via === "composio" ? null : host(s.serverUrl),

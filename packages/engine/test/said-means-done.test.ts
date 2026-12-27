@@ -2,11 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { ROUTE_PROTOCOL } from "@agenteschat/adapters";
 import { and, desc, eq, schema, sql } from "@agenteschat/db";
 import {
+  createAgentGroup,
   createContextToolSource,
   createSetupToolSource,
   createSkillToolSource,
   createToolGateway,
   decideProposal,
+  decideWorkspaceAction,
   insertMessage,
   listProposals,
   type MachineCaller,
@@ -81,7 +83,7 @@ async function plansOnly(asked: (prompt: string) => boolean = () => true) {
     .where(and(eq(schema.agents.orgId, org.id), eq(schema.agents.builtin, RIGHT_HAND)))
     .returning();
   if (!lodi) throw new Error("no right hand");
-  return { lodi, plan };
+  return { lodi, plan, machineId };
 }
 
 /** The right hand's run on what its owner typed in their DM, after a reply that had read a page (`clean`: none). */
@@ -274,6 +276,91 @@ test("what every agent knows changes at once too, and Undo puts it back", async 
   expect(receipt).toMatchObject({ targetType: "workspace", params: { fields: ["context"] } });
   await undoProposal(deps(), f.owner.id, f.org.id, String(receipt?.params.proposalId));
   expect(await context()).toBe(before as string);
+});
+
+describe("a department made after the turn, and the agent that was to move into it", () => {
+  const support = { action: "department", input: { op: "create", name: "Support" }, why: "You asked for it." };
+  const move = { group: "Support", reason: "You asked me to move there." };
+  const dev = async () => (await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id)))[0];
+  const departments = () => f.db.select().from(schema.agentGroups).where(eq(schema.agentGroups.orgId, f.org.id));
+
+  /** An ordinary agent on the same plan, asked for both at once in its DM after it read a page. */
+  async function asked(answer: boolean) {
+    const { lodi, plan, machineId } = await plansOnly(() => answer);
+    await f.db
+      .update(schema.agents)
+      .set({ brain: "claude_code", brainAccountId: lodi.brainAccountId, machineId })
+      .where(eq(schema.agents.id, f.agent.id));
+    const ctx = await ask(f.agent.id, "Create the Support department and move into it.");
+    return { plan, ctx };
+  }
+  /** The run the agent was woken with, as its tools see it. */
+  async function woken(ctx: ToolContext): Promise<ToolContext | null> {
+    const [run] = await f.db
+      .update(schema.agentRuns)
+      .set({ status: "running" })
+      .where(and(eq(schema.agentRuns.agentId, f.agent.id), eq(schema.agentRuns.status, "queued")))
+      .returning();
+    return run ? { ...ctx, runId: run.id, triggerMessageId: run.triggerMessageId } : null;
+  }
+
+  test("made once the turn ends, it wakes the agent, which moves", async () => {
+    const { plan, ctx } = await asked(true);
+    const made = await call(ctx, "workspace_action", support);
+    expect(made.content).toContain("Being changed");
+    expect(made.content).toContain("You are woken when it is made");
+    // Too early: told to wait for it, not to make it again.
+    expect((await call(ctx, "request_settings_change", move)).content).toContain("wait, you are woken once it is");
+    await endTurn(ctx);
+    plan.busy = false;
+    await runCheck();
+    const [group] = await departments();
+    expect(group?.name).toBe("Support");
+    expect((await dev())?.groupId).toBeNull();
+
+    const next = await woken(ctx);
+    if (!next) throw new Error("not woken");
+    expect((await call(next, "request_settings_change", move)).content).toContain("Done");
+    expect((await dev())?.groupId).toBe(group?.id ?? "");
+  });
+
+  test("on a card instead, whoever applies it wakes the agent; the card alone doesn't", async () => {
+    const { plan, ctx } = await asked(false);
+    await call(ctx, "workspace_action", support);
+    await endTurn(ctx);
+    plan.busy = false;
+    await runCheck();
+    expect(await departments()).toEqual([]);
+    expect(await woken(ctx)).toBeNull();
+    const card = await lastMessage(ctx.channelId);
+    await decideWorkspaceAction(deps(), f.owner.id, f.org.id, card?.id ?? "", "apply");
+    expect((await departments()).map((g) => g.name)).toEqual(["Support"]);
+    expect(await woken(ctx)).not.toBeNull();
+  });
+
+  // Its card could only be refused, and the agent would wait for good on a department that is there.
+  test.each([
+    ["asked for", true],
+    ["left to a card", false],
+  ])("someone makes it first (%s): no card, and the agent is woken to use theirs", async (_, answer) => {
+    const { plan, ctx } = await asked(answer);
+    await call(ctx, "workspace_action", support);
+    await createAgentGroup(deps(), f.owner.id, f.org.id, { name: "support" });
+    await endTurn(ctx);
+    plan.busy = false;
+    await runCheck();
+    const [group, ...others] = await departments();
+    expect([group?.name, others]).toEqual(["support", []]);
+    const said = await f.db.select().from(schema.messages).where(eq(schema.messages.channelId, ctx.channelId));
+    expect(said.filter((m) => m.meta.actionCard)).toEqual([]);
+
+    const next = await woken(ctx);
+    if (!next) throw new Error("not woken");
+    // Moving has a check of its own, with the same answer.
+    const moved = await call(next, "request_settings_change", move);
+    expect(moved.content).toContain(answer ? "Done" : "Not changed yet");
+    expect((await dev())?.groupId).toBe(answer ? (group?.id ?? "") : null);
+  });
 });
 
 describe("settings", () => {

@@ -5,6 +5,7 @@
 - Extends: ADR 0020 (skills), ADR 0016 (connectors), ADR 0017 (context items), ADR 0019 (SSRF guard)
 - Out of scope for now: chat history, a CLI, a scan of `~/.openclaw` / `~/.hermes` on a connected computer, the Manus API, rollback
 - Amended 2026-10-31: §8, the agents' own files into the Drive
+- Amended 2026-12-25: an agent's department comes with it
 
 ## Context
 
@@ -196,3 +197,25 @@ Supersedes "routines with event or mail triggers or another target" in what the 
 2. **How much an agent asks comes from the source's approval mode** (`BundleAgent.approvals`): `ask` becomes `always`; `edits` and `auto` follow the workspace (no own level); `full` becomes `never`, and only from the team file (`openmausbot team export`, the person's own export: a package can only say `ask` or `auto`). It is set when the agent is made, never by a later import, and left out of the agent's hash like the model. The server sets `never` only for who manages agents (`manage_agents`); for anyone else the agent follows the workspace and its row says the source never asked. `always` lands for anyone who may import, since a file may make an agent stricter, never wider: when the importer doesn't manage agents the import writes it after `createAgent`, which leaves the level to who does. The plan's agent item says the level it gets (`ImportItemResult.approvals`).
 3. **The working folder** (`cwd`) becomes a to-do of a new kind, `computer` ("give the agent access to /work/room on its computer"), linking to the computers. We keep no start folder per agent; reaching another folder stays a grant the person approves on the computer (ADR 0036 §8).
 4. **MCP servers by name only.** `agentes-runner migrate --from openmausbot` also reads `mcpServers` in OpenMausBot's `config.json` (`$OMB_DATA_DIR`, else `~/.openmausbot`) and zips `openmausbot/mcp-servers.json` beside the team file: each enabled server's name, a URL one's origin, and the names of a command one's variables. Never a command or its arguments, a variable's value, a header, an address's path or query, or a sign-in; the raw file is never zipped. On the page a URL server becomes a connection to-do, as a package's do, and a command server a `computer` to-do ("uses the MCP server notes (NOTES_TOKEN) on its computer"). Which agents need a server comes from each bot's tool selection (`mcp:SERVER:…` selectors, `docs/tool-selection.md`); with no selection, every agent. A team file dropped by hand has no list, so the servers its selections name become the same to-dos. `migrate` is downloaded from the server on every run, so this ships with the server, no runner protocol change.
+
+## Addendum (2026-12-25): an agent's department comes with it
+
+1. **The bundle names it** (`BundleAgent.department`, ADR 0083's groups by name). Our export writes each agent's, OpenMausBot's package and team file give their team's name, and the export request asks other apps for the team or department each agent is in.
+2. **It lands only for a new agent, and only for who manages agents**, as moving one does. It goes to the workspace's department of that name, whatever its case, else to one made with every agent of the import that names it. Two departments here with that name can't be told apart, so the agent goes to neither. A later import never moves an agent, and the name is left out of its hash like the model. A workspace already at its limit of departments still gets the agents, in none, and the plan doesn't name one. Each agent goes in as soon as it is made: a run cut short and repeated finds it unchanged, and would leave it out.
+3. **The plan says which one** (`ImportItemResult.department`, written as the workspace writes it), and each agent's row shows it before anything is made.
+
+## Addendum (2026-12-25): the export brings the wiki and the Drive
+
+Supersedes "Hermes, Paperclip, OpenMausBot, OpenBot (CopilotKit) and our own export carry none" in §8 for our own export.
+
+1. **`GET …/export/zip`** (who may export, §6) is what the web app downloads: `agentes-chat.json` (the bundle, as `GET …/export` still gives it for apps that ask for that), `wiki/` (a Markdown file per page, in its folders, named by its title, which the wiki's own import reads back as the page's title) and `drive/` (every file as it downloads alone, in its folders). It is written as it is sent (`zipStream`), with no limit of size or number.
+2. **Only what everyone in the workspace sees**, as with private channels: open wiki pages, and files shared with the whole workspace or in a public channel that isn't archived. A page or a file limited to some people stays, even when the person exporting sees it, as does any file of a private channel or a direct message not shared with everyone. Limited pages are listed in `leftOut` (kind `page`, reason `limited_page`). Who may edit a page, and which agents read it, don't keep it out: everyone reads it. Each page and file is checked again as the archive reaches it, and so is that the person is still in the workspace: when they aren't, the archive breaks off.
+3. **A folder nested past what a computer extracts** (`DRIVE_ZIP_LIMITS.folderPath`) isn't kept: its files go in the folder around it. A Drive download refuses there; an export never does.
+4. **A file whose bytes can't be had is named, not fatal.** A Drive download breaks off there (ADR 0019), and the person can pick the others. An export has nothing to pick, and a bucket whose key was revoked would refuse it forever. So the file stays out, whatever the reason, and `missing-files.txt`, written last and only then, lists each one in the person's language: the archive never looks whole when it isn't. One that fails halfway through its bytes still breaks the archive off, as what was sent can't be taken back.
+5. **At most 6 an hour per workspace**, for those who may export. The app asks with `check=1` first, so a refusal is said on the screen and never saved as a file.
+6. **An import of that zip**, or of the folder it was extracted to, reads `agentes-chat.json` alone, before any limit on the archive's size or on what it holds: the wiki and the files never come in with it. The wiki's own import takes the `wiki` folder.
+
+## Addendum (2026-12-25): imported agents start private
+
+No bundle says who talks to an agent, so each new one answers only who imports it (ADR 0085, addendum "a new agent
+starts private"), and the preview says so. Importing again leaves who talks to an agent as people set it here.

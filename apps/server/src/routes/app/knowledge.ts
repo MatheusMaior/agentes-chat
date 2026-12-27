@@ -493,7 +493,8 @@ export function knowledgeRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/messages/{messageId}/reactions",
       tags,
       security,
-      summary: "React (👍 `+1` / 👎 `-1` on an agent's reply are feedback for it)",
+      summary:
+        "React (👍 `+1` / 👎 `-1` on an agent's reply are feedback for it; my 👍 on a question they asked me is my yes, and they start)",
       request: { params: MessageParams, body: body(z.object({ reaction: z.string().min(1).max(32) })) },
       responses: { 200: json(z.object({ reactions: Reactions })), ...errors },
     }),
@@ -506,6 +507,7 @@ export function knowledgeRoutes(deps: AppDeps) {
         messageId,
         c.req.valid("json").reaction,
         adapters.pubsub,
+        { goAhead: true },
       );
       deps.wakeWorkers?.();
       return c.json({ reactions }, 200);

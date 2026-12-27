@@ -318,6 +318,21 @@ test("an @ taken here gets the next free one, everywhere the package names it. T
   expect(await t.db.select().from(schema.skills).where(eq(schema.skills.slug, "ritmo-de-corte"))).toHaveLength(0);
 });
 
+test("a package's agents answer only who installs it", async () => {
+  const { decide } = await send(await studio({ agents: pair }));
+  expect((await decide("install")).status).toBe(200);
+  expect((await madeAgents()).map((a) => [a.audienceMode, a.consultable])).toEqual([
+    ["owner", false],
+    ["owner", false],
+  ]);
+});
+
+test("who talks to a package's agents, said in the review, holds for each of them", async () => {
+  const { choose } = await send(await studio({ agents: pair }));
+  expect((await choose({ audience: { mode: "everyone", userIds: [] } })).status).toBe(200);
+  expect((await madeAgents()).map((a) => a.audienceMode)).toEqual(["everyone", "everyone"]);
+});
+
 test("choices that don't match the package install nothing and leave the card open", async () => {
   const { choose, decide } = await send(await studio());
   for (const choices of [

@@ -1,5 +1,6 @@
 import { Tabs as RTabs } from "radix-ui";
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { cx } from "../cx";
 import { useCentreCurrent } from "../hooks/useCentreCurrent";
 import { useScrollEdges } from "../hooks/useScrollEdges";
 import { Icon, type IconName } from "../icons/Icon";
@@ -188,9 +189,18 @@ export function Tabs<V extends string>({
 }
 
 /** Its layout is in the stylesheet: an inline `display` would beat the `hidden` Radix puts on an inactive panel. */
-export function TabPanel({ value, children }: { value: string; children: ReactNode }) {
+export function TabPanel({
+  value,
+  fill = false,
+  children,
+}: {
+  value: string;
+  /** Takes the height its column has left, so what is inside scrolls and the page doesn't (a conversation). */
+  fill?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <RTabs.Content value={value} className="ac-tabpanel">
+    <RTabs.Content value={value} className={cx("ac-tabpanel", fill && "ac-tabpanel--fill")}>
       {children}
     </RTabs.Content>
   );

@@ -729,12 +729,12 @@ describe("nextAccounts: the accounts a run goes on with at its plan's limit, aft
     ).toEqual(["own2", "old", "w1", "w0", "w2"]);
   });
 
-  test("never a key, another kind, one signed out, someone's owner-only one or a one-agent login, even an unused one", () => {
+  test("never a key, a kind that never moves, one signed out, someone's owner-only one or a one-agent login, even an unused one", () => {
     expect(
       nextOf([
         claude("own1"),
         claude("key", { provider: "zai" }),
-        claude("codex", { kind: "codex" }),
+        claude("cursor", { kind: "cursor" }),
         claude("out", { status: "signed_out" }),
         claude("only", { ...walter, serves: "owner" }),
         claude("solo", { ...walter, shared: false, usedByIds: ["ag_other"] }),
@@ -744,11 +744,11 @@ describe("nextAccounts: the accounts a run goes on with at its plan's limit, aft
     ).toEqual(["mine-only"]);
   });
 
-  test("on its computer's own sign-in it goes on with the accounts of its kind, never the right hand's", () => {
+  test("on its computer's own sign-in it goes on with the accounts of its computer, never the right hand's", () => {
     const accounts = [claude("own1"), claude("w1", { ...walter }), claude("codex", { kind: "codex" })];
-    expect(nextOf(accounts, { account: null })).toEqual(["own1", "w1"]);
-    expect(nextOf(accounts, { account: null, kind: "codex" })).toEqual(["codex"]);
-    expect(nextOf(accounts, { account: null, kind: "antigravity" })).toBeNull();
+    expect(nextOf(accounts, { account: null })).toEqual(["own1", "codex", "w1"]);
+    expect(nextOf(accounts, { account: null, kind: "codex" })).toEqual(["own1", "codex", "w1"]);
+    expect(nextOf(accounts, { account: null, kind: "cursor" })).toBeNull();
     expect(nextOf(accounts, { account: null, scope: "mine" })).toBeNull();
     // Pinned there, it waits for it.
     expect(nextOf(accounts, { account: null, pinned: true })).toEqual([]);
@@ -770,7 +770,7 @@ describe("nextAccounts: the accounts a run goes on with at its plan's limit, aft
     const accounts = [claude("own1"), claude("own2")];
     expect(nextOf(accounts, { pinned: true })).toEqual([]);
     expect(nextOf([claude("own1", { provider: "zai" }), claude("own2", { provider: "zai" })])).toBeNull();
-    expect(nextOf([claude("own1", { kind: "antigravity" }), claude("own2", { kind: "antigravity" })])).toBeNull();
+    expect(nextOf([claude("own1", { kind: "cursor" }), claude("own2", { kind: "cursor" })])).toBeNull();
     expect(nextOf(accounts, { account: "gone" })).toBeNull();
   });
 
@@ -797,6 +797,34 @@ describe("nextAccounts: the accounts a run goes on with at its plan's limit, aft
     expect(limitOrderText(t, [named("Work"), named("Home")])).toBe("agentPage.work.brain.limit.two(Work,Home)");
     expect(limitOrderText(t, [named("Work"), named("Home"), named("Team"), named("Spare")])).toBe(
       "agentPage.work.brain.limit.more(Work,Home,2)",
+    );
+  });
+
+  test("the order goes across makers, one Gemini account at most, never from one Gemini to another", () => {
+    const accounts = [
+      claude("own1", { useOrder: 0 }),
+      claude("gem1", { kind: "antigravity", useOrder: 1 }),
+      claude("codex", { kind: "codex", useOrder: 2 }),
+      claude("gem2", { kind: "antigravity", useOrder: 3 }),
+      claude("own2", { useOrder: 4 }),
+      claude("cursor", { kind: "cursor", useOrder: 5 }),
+    ];
+    expect(nextOf(accounts)).toEqual(["gem1", "codex", "own2"]);
+    // On a Gemini account: on to the other makers', never the other Gemini one.
+    expect(nextOf(accounts, { account: "gem1", kind: "antigravity" })).toEqual(["own1", "codex", "own2"]);
+  });
+
+  test("another maker's account says its maker in the line under the account in use", () => {
+    const t = ((key: string, o?: Record<string, unknown>) =>
+      o ? `${key}(${Object.values(o).join(",")})` : key) as unknown as TFunction;
+    const named = (id: string, kind: MachineAccount["kind"] = "claude_code") =>
+      claude(id, { label: id, named: true, kind });
+    expect(limitOrderText(t, [named("Work"), named("Home", "codex")], "claude_code")).toBe(
+      "agentPage.work.brain.limit.two(Work,agentPage.work.brain.limit.otherMaker(Home,aiAccounts.connect.codex))",
+    );
+    // An account read by its maker's name already says it.
+    expect(limitOrderText(t, [claude("x", { kind: "codex", label: "ChatGPT Plus" })], "claude_code")).toBe(
+      "agentPage.work.brain.limit.next(aiAccounts.connect.codex)",
     );
   });
 

@@ -1,5 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, desc, type Executor, eq, gt, inArray, isNull, or, schema, sql } from "@agenteschat/db";
+import { and, type Database, desc, type Executor, eq, gt, isNull, schema, sql } from "@agenteschat/db";
 import { planOnlyOwnerNameSql } from "./ai-accounts/reply";
 import { aiConnectIntent, type ConnectIntent } from "./ai-intent";
 import { type AgentAi, type AiStatusDeps, agentAiState, NO_AI_REASONS, orgHasAi } from "./ai-status";
@@ -20,8 +20,8 @@ import { type RightHandStandIn, type StandInWhy, standInWhy } from "./right-hand
 import { type RouterDeps, routeMessage } from "./router";
 import { inChannelRun } from "./run-scope";
 import { bodyCode } from "./run-tools";
-import { type AgentRun, NO_AI, replyThreadOf, runErrorDetail } from "./runs";
-import { assertCanWork, billingHold } from "./standing";
+import { type AgentRun, NO_AI, replyThreadOf, runErrorDetail, workStep } from "./runs";
+import { assertAgentsOn, assertCanWork, billingHold } from "./standing";
 import { redactCredentials } from "./tool-detail";
 import { continueUsagePause, usagePauseCardOf } from "./usage-pause";
 import { withWikiLinks } from "./wiki-links";
@@ -69,6 +69,8 @@ const planNotSharedText = (owner: string) =>
   `I think with ${owner}'s plan, which answers only ${owner}. ${owner} or an admin can turn on "Answers other people" on my page, or connect your own plan and I'll answer.`;
 /** `cli_failed` with what the plan's CLI said (`NoAiCard.why`). */
 const cliFailedText = (why: string) => `I can't answer now: my plan's AI stopped with an error (${why}).`;
+/** `plan_tools` with the tool the plan's AI reached for (`NoAiCard.why`). */
+const planToolsText = (why: string) => `I stopped: my plan's AI tried to use a tool outside agentes.chat (${why}).`;
 
 /**
  * `plan_hold`: no word on its AI: a billing hold stopped the run, and the card keeps the message for after the plan.
@@ -92,7 +94,10 @@ export interface NoAiCard extends ConnectIntent {
   computer?: string;
   /** With `model_limit`, `model_region` and `model_off`: the model's name the line says ("Kimi K2"). */
   model?: string;
-  /** With `cli_failed`: what the plan's CLI said (`cliWords`), the cause the line names. */
+  /**
+   * The cause the line names. With `cli_failed`: what the plan's CLI said (`cliWords`). With `plan_tools`: the tool it
+   * reached for (`stoppedForTools`).
+   */
   why?: string;
   /**
    * With `plans_not_yours`: whose the workspace's plans are, and what they are ("Claude"). With `plan_not_shared`:
@@ -155,9 +160,10 @@ async function cardsPosted(
 /**
  * The agent says it can't answer for want of an AI, where the run replies, with Connect (`meta.noAi`): a routine's
  * run (but a widget's, which its widget says) where the routine reports. Once per agent and conversation every 6
- * hours, and once per conversation while the whole organization has no AI; a message from the outside chat kept on a
- * billing hold, every time. A person's message is read by Jev for the
- * Connect step it asks for, outside the transaction (a slow call must not hold its lock). Null when it wasn't repeated.
+ * hours, and once per conversation while the whole organization has no AI; every time for a message from the outside
+ * chat kept on a billing hold and for a routine's run a person started by hand (they wait for its answer). A person's
+ * message is read by Jev for the Connect step it asks for, outside the transaction (a slow call must not hold its
+ * lock). Null when it wasn't repeated.
  */
 export async function postNoAiCard(
   deps: AiStatusDeps & { db: Database; pubsub: PubSub; judge?: Judge | null },
@@ -185,10 +191,10 @@ export async function postNoAiCard(
   // the card is the only way to them, and its view link is short-lived (`planViewLinks`, `connectAiViewLinks`), so a
   // missed one is never 6 hours of silence.
   const { surfaceNoAiReason, surfaceOfRun } = await import("./surfaces/deliveries");
-  const everyTime =
-    (reason === "plan_hold" || surfaceNoAiReason({ reason, own }) !== null) &&
-    !brief &&
-    (await surfaceOfRun(db, run.orgId, run.id)) !== null;
+  const everyTime = brief
+    ? brief.trigger === "manual"
+    : (reason === "plan_hold" || surfaceNoAiReason({ reason, own }) !== null) &&
+      (await surfaceOfRun(db, run.orgId, run.id)) !== null;
   const posted = everyTime ? [] : await cardsPosted(db, run, threadId);
   if (posted.includes(run.agentId)) return null;
   const orgHasNoAi = !everyTime && !(await orgHasAi(deps, run.orgId));
@@ -215,7 +221,7 @@ export async function postNoAiCard(
       ...(own ? { own } : {}),
       ...(computer ? { computer } : {}),
       ...(model ? { model } : {}),
-      ...(why && reason === "cli_failed" ? { why } : {}),
+      ...(why && (reason === "cli_failed" || reason === "plan_tools") ? { why } : {}),
       ...(reason === "plans_not_yours" && notYours?.owner ? { owner: notYours.owner, plan: notYours.plan } : {}),
       ...(planOwner ? { owner: planOwner } : {}),
       ...intent,
@@ -230,7 +236,7 @@ export async function postNoAiCard(
       body: own
         ? noAiNotSignedInText(own, computer)
         : noAi.why
-          ? cliFailedText(noAi.why)
+          ? (reason === "plan_tools" ? planToolsText : cliFailedText)(noAi.why)
           : planOwner
             ? planNotSharedText(planOwner)
             : (REASON_TEXT[reason] ?? (reason === "not_signed_in" ? NO_AI_SIGNED_OUT_TEXT : NO_AI_TEXT)),
@@ -328,21 +334,23 @@ export interface AnswerNowDeps extends AiStatusDeps {
 
 type Answering = { agentId: string; runId: string }[];
 
+/** Runs with what starting one again reads of it: its agent and who asked. */
+export const answerable = (db: Database) =>
+  db
+    .select({ run: agentRuns, agent: agents, requester: runRequester })
+    .from(agentRuns)
+    .innerJoin(agents, eq(agents.id, agentRuns.agentId))
+    .leftJoin(messages, and(eq(messages.id, agentRuns.triggerMessageId), eq(messages.orgId, agentRuns.orgId)));
+
 /**
  * The runs a "Responder agora" is about: for a card, its agent's newest run in that conversation; for a
  * person's message, the runs it started. A kept message's card: every run that message started.
  */
 async function answeringRuns(db: Database, message: Message, card: NoAiCard | null) {
-  const runs = () =>
-    db
-      .select({ run: agentRuns, agent: agents, requester: runRequester })
-      .from(agentRuns)
-      .innerJoin(agents, eq(agents.id, agentRuns.agentId))
-      .leftJoin(messages, and(eq(messages.id, agentRuns.triggerMessageId), eq(messages.orgId, agentRuns.orgId)));
   const started = (triggerId: string) =>
-    runs().where(and(eq(agentRuns.orgId, message.orgId), eq(agentRuns.triggerMessageId, triggerId)));
+    answerable(db).where(and(eq(agentRuns.orgId, message.orgId), eq(agentRuns.triggerMessageId, triggerId)));
   if (!card) return started(message.id);
-  const newest = await runs()
+  const newest = await answerable(db)
     .where(
       and(
         eq(agentRuns.orgId, message.orgId),
@@ -359,7 +367,7 @@ async function answeringRuns(db: Database, message: Message, card: NoAiCard | nu
   return card.reason === "plan_hold" && newest[0] ? started(newest[0].run.triggerMessageId) : newest;
 }
 
-type AnsweringRun = Awaited<ReturnType<typeof answeringRuns>>[number];
+type AnsweringRun = Awaited<ReturnType<typeof answerable>>[number];
 
 const forbidden = () =>
   new ForbiddenError("Only who asked, the agent's owner or an admin can do this", "run.answer_forbidden");
@@ -368,34 +376,46 @@ const notRestartable = () =>
   new ConflictError("This reply had already started, so it can't start over: ask again", "run.not_restartable");
 
 /**
- * A `no_ai` run that resumed (after an approval or a question) or met a signed-out tool in a later turn may
- * have done things; starting it over would do them again, and deleting it would take its approvals,
- * questions and steps with it.
+ * `redo`: the turn was thrown away whole (`plan_tools`), so a call that only looked doesn't count. A run that goes on
+ * from another's conversation had worked before its first step: the steps are on the run it goes on from.
  */
-const WORK_STEPS = ["tool_call", "message", "approval"] as const;
-
-/**
- * A tool call that only looked: a tool directory's search, or one of our own read tools. There is no read-only mark on
- * a tool, so these are named; anything else (a connected app's tool, a computer's command, a write) may have changed
- * something.
- */
-const LOOKED_ONLY = sql`coalesce(${agentRunSteps.data}->>'name' like '%find_tools' or (${agentRunSteps.data}->'builtIn' = 'true'::jsonb
-  and ${agentRunSteps.data}->>'name' ~ ${"^(web_search|web_fetch|read_\\w+|list_\\w+|search_\\w+|notebook_read|load_skill|set_status|say_now)$"}), false)`;
-
-/** `redo`: the turn was thrown away whole (`plan_tools`), so a call that only looked doesn't count. */
-async function didWork(db: Executor, runId: string, redo = false) {
-  const work = redo
-    ? or(
-        inArray(agentRunSteps.kind, ["message", "approval"]),
-        and(eq(agentRunSteps.kind, "tool_call"), sql`not ${LOOKED_ONLY}`),
-      )
-    : inArray(agentRunSteps.kind, [...WORK_STEPS]);
+export async function didWork(db: Executor, runId: string, redo = false) {
   const [step] = await db
     .select({ id: agentRunSteps.id })
     .from(agentRunSteps)
-    .where(and(eq(agentRunSteps.runId, runId), work))
+    .where(and(eq(agentRunSteps.runId, runId), workStep(!redo)))
     .limit(1);
-  return step !== undefined;
+  if (step) return true;
+  // A computer brain's own commands leave no step, only their count.
+  const [run] = await db
+    .select({
+      goesOn: sql<boolean>`${agentRuns.transcript}->'goesOn' is not null`,
+      calls: sql<number>`coalesce((${agentRuns.transcript}->>'executedCalls')::int, 0)`,
+    })
+    .from(agentRuns)
+    .where(eq(agentRuns.id, runId));
+  return Boolean(run?.goesOn) || (!redo && (run?.calls ?? 0) > 0);
+}
+
+/**
+ * The message's receipt follows the new run at once, on every device: until a worker claims it, nothing else names the
+ * message, and the line under it would still say the old run failed.
+ */
+export async function announceRestart(pubsub: PubSub | undefined, run: AgentRun) {
+  const { channelId } = run;
+  const who = { agentId: run.agentId, runId: run.id };
+  await publishChannelEvent(pubsub, { type: "agent.thinking", channelId, threadId: replyThreadOf(run), ...who });
+  await publishChannelEvent(pubsub, { type: "message.claimed", channelId, messageId: run.triggerMessageId, ...who });
+}
+
+interface RestartOptions {
+  /** `didWork`'s: the turn was thrown away whole. */
+  redo?: boolean;
+  /**
+   * The caller goes on from a run that worked instead of refusing it, so one that thought in a CLI's session counts as
+   * one: what the CLI did by itself there (its shell, its edits) leaves no step.
+   */
+  goesOn?: boolean;
 }
 
 /**
@@ -405,10 +425,16 @@ async function didWork(db: Executor, runId: string, redo = false) {
  * ones. When another call got there first, the run it started (null if none); `worked` when the run had done
  * something, and stays.
  */
-async function restartFailedRun(deps: AnswerNowDeps, userId: string, failed: AgentRun, redo = false) {
+async function restartFailedRun(
+  deps: AnswerNowDeps,
+  userId: string,
+  failed: AgentRun,
+  { redo = false, goesOn = false }: RestartOptions = {},
+) {
   const trigger = await getMessage(deps.db, failed.orgId, failed.triggerMessageId);
   if (!trigger || trigger.deletedAt) return null;
   // A failed run gets no more steps, so this still holds in the transaction below.
+  if (goesOn && failed.brainSessionId && failed.transcript) return "worked" as const;
   if (await didWork(deps.db, failed.id, redo)) return "worked" as const;
   const started = await deps.db.transaction(async (tx) => {
     const [gone] = await tx
@@ -444,19 +470,18 @@ async function restartFailedRun(deps: AnswerNowDeps, userId: string, failed: Age
     return { runId, created: "created" in next ? next.created : null };
   });
   if (!started) return current(deps.db, failed);
-  // The message's receipt follows the new run at once, on every device: until a worker claims it, nothing else names
-  // the message, and the line under it would still say the old run failed.
-  const who = { agentId: failed.agentId, runId: started.runId };
-  if (started.created) {
-    const { channelId } = started.created;
-    await publishChannelEvent(deps.pubsub, {
-      type: "agent.thinking",
-      channelId,
-      threadId: replyThreadOf(started.created),
-      ...who,
-    });
-    await publishChannelEvent(deps.pubsub, { type: "message.claimed", channelId, messageId: trigger.id, ...who });
-  } else {
+  await tellRestarted(deps, failed, started);
+  return { agentId: failed.agentId, runId: started.runId };
+}
+
+/** `announceRestart`, or that the message went into the agent's task already at work: said as one sent into it is. */
+export async function tellRestarted(
+  deps: { db: Database; pubsub?: PubSub },
+  old: Pick<AgentRun, "orgId" | "agentId" | "triggerMessageId">,
+  started: { runId: string; created: AgentRun | null },
+) {
+  if (started.created) await announceRestart(deps.pubsub, started.created);
+  else {
     // Into the agent's task already at work: said as a message sent into it is.
     const [task] = await deps.db
       .select({
@@ -466,17 +491,17 @@ async function restartFailedRun(deps: AnswerNowDeps, userId: string, failed: Age
         replyInThread: agentRuns.replyInThread,
       })
       .from(agentRuns)
-      .where(and(eq(agentRuns.orgId, failed.orgId), eq(agentRuns.id, started.runId)));
+      .where(and(eq(agentRuns.orgId, old.orgId), eq(agentRuns.id, started.runId)));
     if (task)
       await publishChannelEvent(deps.pubsub, {
         type: "agent.run.steered",
         channelId: task.channelId,
         threadId: replyThreadOf(task),
-        messageId: trigger.id,
-        ...who,
+        messageId: old.triggerMessageId,
+        agentId: old.agentId,
+        runId: started.runId,
       });
   }
-  return { agentId: failed.agentId, runId: started.runId };
 }
 
 /** What answers `(trigger, agent)` now that another call restarted the failed run: a second click returns it. */
@@ -539,6 +564,53 @@ async function runRoutineAgain(deps: AnswerNowDeps, userId: string, orgId: strin
 }
 
 /**
+ * Starts these failed runs again, each on the message that asked it (`restartFailedRun`): only those `userId` answers for
+ * (`mayStopRun`), whose agent can think now and still answers who asked; with none left, why is thrown. `worked`: the
+ * ones that had done something, untouched.
+ */
+export async function restartRuns(
+  deps: AnswerNowDeps,
+  userId: string,
+  orgId: string,
+  membership: Membership,
+  failed: AnsweringRun[],
+  options: RestartOptions = {},
+): Promise<{ runs: Answering; worked: AgentRun[] }> {
+  const allowed: AnsweringRun[] = [];
+  // Each with its agent's row (`r.agent`): who manages it is read from there, not once more a run.
+  for (const r of failed) {
+    const owner = { ownerUserId: r.agent.ownerUserId, ownerRoleId: r.agent.ownerRoleId };
+    if (await mayStopRun(deps.db, userId, membership, { ...r, ...owner })) allowed.push(r);
+  }
+  if (allowed.length === 0) throw forbidden();
+  const ready: AnsweringRun[] = [];
+  for (const r of allowed) if ((await agentAiState(deps, r.agent, r.run)).state !== "no_ai") ready.push(r);
+  if (ready.length === 0) throw stillMissing();
+  // Who the agent answers may have narrowed since (an agent moved onto a plan answers only its owner until they
+  // turn on Atende outras pessoas, ADR 0059 §5):
+  // a run starts again only for someone it still answers.
+  // …and whose roles still let them talk to agents (`talk_to_agents`, ADR 0085).
+  const talks = new Map<string | null, Speaker>();
+  for (const r of ready)
+    if (!talks.has(r.requester)) talks.set(r.requester, await speakerFor(deps.db, orgId, r.requester));
+  const heard = ready.filter((r) =>
+    canTalkTo(r.agent, r.requester, talks.get(r.requester) ?? { talks: false, roleIds: [] }),
+  );
+  const [first] = ready;
+  // The refusal speaks to whoever pressed it: their own check only when they asked, else whom the agent answers.
+  if (heard.length === 0 && first)
+    throw await audienceError(deps.db, first.agent, first.requester === userId ? userId : null);
+  const runs: Answering = [];
+  const worked: AgentRun[] = [];
+  for (const r of heard) {
+    const started = await restartFailedRun(deps, userId, r.run, options);
+    if (started === "worked") worked.push(r.run);
+    else if (started) runs.push(started);
+  }
+  return { runs, worked };
+}
+
+/**
  * "Responder agora" (`POST …/messages/{id}/answer-now`, ADR 0061), once an AI is connected. The id is a
  * no-AI card (its agent's newest run in that conversation) or the person's message (the runs it started,
  * else its `no_ai` routing decision). A failed `no_ai` run that did nothing starts again on the person's
@@ -559,13 +631,14 @@ export async function answerNow(
   if (!message || message.deletedAt) throw new NotFoundError("Message not found");
   const usage = message.authorType === "agent" ? usagePauseCardOf(message.meta) : null;
   // A long-work pause card may sit in an agents' DM (the paused run answers another agent), which no person is a
-  // member of: people open it from where they asked. Who may press it is the run's rule alone (`mayStopRun`), as
+  // member of: people open it from where they asked. Who may press it is the run's rule alone (`mayContinueRun`), as
   // for its "Don't run it" (`cancelRun`) and the task manager's line (`continuePausedRuns`).
   const membership = usage
     ? await requireActiveMembership(deps.db, userId, orgId)
     : (await requireChannelAccess(deps.db, userId, orgId, message.channelId)).membership;
   // Refused here, first: a key saved earlier reads as ready, and the restarted run would only be refused again.
   await assertCanWork(deps.db, orgId);
+  await assertAgentsOn(deps.db, orgId);
   if (usage) return continueUsagePause(deps, userId, membership, message, usage);
   const card = noAiCardOf(message);
   if (card?.routineId) return runRoutineAgain(deps, userId, orgId, card);
@@ -576,38 +649,10 @@ export async function answerNow(
     (r) => r.run.status === "failed" && !r.run.background && (r.run.error === NO_AI || (retried && !r.run.workId)),
   );
   if (failed.length > 0) {
-    const allowed: AnsweringRun[] = [];
-    // Each with its agent's row (`r.agent`): who manages it is read from there, not once more a run.
-    for (const r of failed) {
-      const owner = { ownerUserId: r.agent.ownerUserId, ownerRoleId: r.agent.ownerRoleId };
-      if (await mayStopRun(deps.db, userId, membership, { ...r, ...owner })) allowed.push(r);
-    }
-    if (allowed.length === 0) throw forbidden();
-    const ready: AnsweringRun[] = [];
-    for (const r of allowed) if ((await agentAiState(deps, r.agent, r.run)).state !== "no_ai") ready.push(r);
-    if (ready.length === 0) throw stillMissing();
-    // Who the agent answers may have narrowed since (an agent moved onto a plan answers only its owner until they
-    // turn on Atende outras pessoas, ADR 0059 §5):
-    // a run starts again only for someone it still answers.
-    // …and whose roles still let them talk to agents (`talk_to_agents`, ADR 0085).
-    const talks = new Map<string | null, Speaker>();
-    for (const r of ready)
-      if (!talks.has(r.requester)) talks.set(r.requester, await speakerFor(deps.db, orgId, r.requester));
-    const heard = ready.filter((r) =>
-      canTalkTo(r.agent, r.requester, talks.get(r.requester) ?? { talks: false, roleIds: [] }),
-    );
-    const [first] = ready;
-    // The refusal speaks to whoever pressed it: their own check only when they asked, else whom the agent answers.
-    if (heard.length === 0 && first)
-      throw await audienceError(deps.db, first.agent, first.requester === userId ? userId : null);
-    const runs: Answering = [];
-    let worked = false;
-    for (const r of heard) {
-      const started = await restartFailedRun(deps, userId, r.run, card?.reason === "plan_tools");
-      if (started === "worked") worked = true;
-      else if (started) runs.push(started);
-    }
-    if (runs.length === 0 && worked) throw notRestartable();
+    const { runs, worked } = await restartRuns(deps, userId, orgId, membership, failed, {
+      redo: card?.reason === "plan_tools",
+    });
+    if (runs.length === 0 && worked.length > 0) throw notRestartable();
     return { runs };
   }
   if (!card && message.authorType === "person") {

@@ -112,3 +112,11 @@ condition = "AND"
 commits = ["ff66cc3e573edde698f4b2f7d865dd2912462a99"]
 paths = ['''^scripts/catalog/emails\.ts$''']
 regexes = ['''^Xk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue$''']
+
+# The masking test's curl commands sign in as a made-up user, to verify that the password is masked.
+[[allowlists]]
+description = "Made-up curl user in the masking test"
+targetRules = ["curl-auth-user"]
+condition = "AND"
+paths = ['''^packages/engine/test/sign-in-scrub\.test\.ts$''']
+regexes = ['''^ada:fake-value$''']

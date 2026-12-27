@@ -91,6 +91,22 @@ describe("every email in every language (ADR 0122)", () => {
     }
   });
 
+  test("the receipt of a partner program application: every language has these words of its own", () => {
+    const all = Object.entries(en.partnerWaitlist);
+    for (const locale of LOCALE_CODES) {
+      const own: Partial<typeof en.partnerWaitlist> = WORDS[locale].partnerWaitlist ?? {};
+      if (locale !== "en")
+        expect({
+          locale,
+          english: all.filter(([key, text]) => (own[key as keyof typeof own] ?? text) === text),
+        }).toEqual({
+          locale,
+          english: [],
+        });
+      expect({ locale, mark: Object.values(own).join("\n").match(/—|;/)?.[0] ?? null }).toEqual({ locale, mark: null });
+    }
+  });
+
   test("a first agent from the person's own AI (ADR 0264): every language has these words of its own", () => {
     const keys = (group: object): string[] =>
       Object.entries(group).flatMap(([key, value]) =>

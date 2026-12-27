@@ -526,6 +526,8 @@ export const extraIcons = {
   ],
   /** "Responder" (quote reply). */
   reply: [["path", { d: "M8 5 4 9l4 4M4 9h7a5 5 0 0 1 5 5v1.5" }]],
+  /** "Encaminhar" (a message passed on): "Responder", the other way. */
+  forward: [["path", { d: "M12 5l4 4-4 4M16 9H9a5 5 0 0 0-5 5v1.5" }]],
   /** Composer formatting: bold. */
   bold: [["path", { d: "M6 4h4.8a3 3 0 0 1 0 6H6zM6 10h5.6a3 3 0 0 1 0 6H6z" }]],
   /** Composer formatting: italic. */

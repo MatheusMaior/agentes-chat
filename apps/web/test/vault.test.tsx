@@ -13,9 +13,9 @@ import type {
   VaultOverview,
 } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
+import { defaultAccess } from "@agenteschat/client/lib/vault";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { generateSecretKeyPair } from "../../../packages/adapters/src/secret-box";
-import { defaultAccess } from "../src/components/vault/lib";
 import { ADA_ID, createFakeApi, ENG_ID, type FakeState, ORG_ID, seedState } from "./fake-api";
 import { afterSealing, renderApp, screen, settle } from "./render";
 
@@ -97,6 +97,13 @@ const CONTACT = vaultItem({
   title: "Billing details",
   description: "Invoices for the Recife office",
   access: access({ everyone: false, allAgents: true }),
+});
+const CERTIFICATE = vaultItem({
+  id: "vi-certificate",
+  kind: "certificate",
+  title: "Company certificate",
+  keyName: "ACME_SIGNING",
+  keyHint: "acme-signing.pfx",
 });
 /** Its fields: only an item's details carry them. */
 const CONTACT_FIELDS = { fullName: "Ana Souza", city: "Recife" };
@@ -557,20 +564,24 @@ describe("many items at once (ADR 0144)", () => {
     expect(rows()).toHaveLength(0);
   });
 
-  test("a team's key with a personal one of the same name says whose agents use", async () => {
-    const mine = vaultItem({
-      ...KEY,
-      id: "vi-mine",
-      title: "Mine",
-      scope: "personal",
-      access: access({ allAgents: true }),
-    });
-    const team = { ...KEY, access: access({ allAgents: true }) };
-    const { t } = await openVault(seedState(), overviewOf({ items: [team, mine] }));
-    await click(rows()[0] as HTMLElement);
-    await settle(3);
-    expect(screen().getByRole("dialog").textContent).toContain(t("vault.item.ownFirst", { name: "ACME_API_KEY" }));
-  });
+  test.each([KEY, CERTIFICATE])(
+    "a team's $kind with a personal key of its name says whose agents use",
+    async (item) => {
+      const mine = vaultItem({
+        ...KEY,
+        keyName: item.keyName,
+        id: "vi-mine",
+        title: "Mine",
+        scope: "personal",
+        access: access({ allAgents: true }),
+      });
+      const team = { ...item, access: access({ allAgents: true }) };
+      const { t } = await openVault(seedState(), overviewOf({ items: [team, mine] }));
+      await click(rows()[0] as HTMLElement);
+      await settle(3);
+      expect(screen().getByRole("dialog").textContent).toContain(t("vault.item.ownFirst", { name: item.keyName }));
+    },
+  );
 
   test("a role offered access says how many people hold it", async () => {
     const { t } = await openVault();
@@ -746,6 +757,94 @@ describe("Import .env and moving an item (ADR 0144 §11)", () => {
     await click(within(dialog).getByRole("button", { name: t("vault.import.confirm", { count: 1 }) }));
     await settle(3);
     expect(member.calls.find((c) => c.method === "vault.importKeys")?.args[1]).toBe("personal");
+  });
+
+  test("a new certificate: its file names the variable, a wrong or large file is refused in place", async () => {
+    const { state, t } = await openVault();
+    await click(screen().getByRole("button", { name: t("vault.new.open") }));
+    await settle(2);
+    const dialog = screen().getByRole("dialog", { name: t("vault.new.title") });
+    const what = within(dialog).getByRole("combobox", { name: t("vault.new.what") });
+    what.focus();
+    await act(async () => {
+      fireEvent.keyDown(what, { key: "Enter" });
+      fireEvent.keyUp(what, { key: "Enter" });
+    });
+    await settle(2);
+    await click(screen().getByRole("option", { name: new RegExp(`^${t("vault.kind.certificate")}`) }));
+    await settle(2);
+    const save = within(dialog).getByRole("button", { name: t("vault.new.save") });
+    await click(save);
+    expect(dialog.textContent).toContain(t("vault.error.certificate"));
+
+    const pick = async (...file: ConstructorParameters<typeof File>) => {
+      const input = dialog.querySelector<HTMLInputElement>('input[type="file"]') as HTMLInputElement;
+      expect([input.accept, input.getAttribute("aria-label")]).toEqual([
+        ".pfx,.p12,.pem",
+        t("vault.field.certificateFile"),
+      ]);
+      await act(async () => fireEvent.change(input, { target: { files: [new File(...file)] } }));
+      await settle(2);
+    };
+    const name = within(dialog).getByLabelText(t("vault.field.keyName")) as HTMLInputElement;
+    await pick(["x"], "acme.crt");
+    expect(dialog.textContent).toContain(t("errors.vault.certificateType"));
+    await pick([new Uint8Array(32 * 1024 + 1)], "acme.pfx");
+    expect(dialog.textContent).toContain(t("errors.vault.certificateTooLarge"));
+    await pick([], "empty.pfx");
+    expect(dialog.textContent).toContain(t("vault.import.unreadable"));
+    expect(dialog.textContent).not.toContain(t("vault.error.certificate"));
+    expect(name.value).toBe("");
+    await pick(["first"], "Old.p12");
+    expect(name.value).toBe("OLD");
+    await pick(["not a real certificate"], "Acme signing (1).pfx");
+    expect(name.value).toBe("ACME_SIGNING_1");
+    expect(dialog.textContent).not.toContain(t("vault.import.unreadable"));
+    // A name the person typed stays when they change the file.
+    await type(name, "ACME_SIGNING");
+    await pick(["not a real certificate"], "renewed.pfx");
+    expect(name.value).toBe("ACME_SIGNING");
+    await type(within(dialog).getByLabelText(t("vault.field.certificatePassword")), "fake password");
+    await click(save);
+    await settle(2);
+    expect(state.calls.find((c) => c.method === "vault.create")?.args[1]).toEqual({
+      kind: "certificate",
+      scope: "team",
+      title: "ACME_SIGNING",
+      description: undefined,
+      keyName: "ACME_SIGNING",
+      certificate: { fileName: "renewed.pfx", file: btoa("not a real certificate"), password: "fake password" },
+      access: defaultAccess("team"),
+    });
+  });
+
+  test("a saved certificate shows its file's name, and a new file takes its place only once chosen", async () => {
+    const { state, t } = await openVault(seedState(), overviewOf({ items: [CERTIFICATE] }));
+    expect(rows()[0]?.textContent).toContain("ACME_SIGNING");
+    await click(rows()[0] as HTMLElement);
+    await settle(3);
+    const dialog = screen().getByRole("dialog", { name: "Company certificate" });
+    const value = within(dialog).getByRole("group", { name: t("vault.field.certificateFile") });
+    expect(value.textContent).toContain("acme-signing.pfx");
+    const save = () => within(dialog).getByRole("button", { name: t("common.save") }) as HTMLButtonElement;
+    await click(within(value).getByRole("button", { name: t("vault.item.change") }));
+    expect(save().disabled).toBe(true);
+    // A password with no file to open says what is missing.
+    await type(within(dialog).getByLabelText(t("vault.field.certificatePassword")), "fake password");
+    await click(save());
+    expect(dialog.textContent).toContain(t("vault.error.certificate"));
+    // Back to the saved one: nothing to save.
+    await click(within(dialog).getByRole("button", { name: t("vault.item.keepValue") }));
+    expect(save().disabled).toBe(true);
+    await click(within(dialog).getByRole("button", { name: t("vault.item.change") }));
+    const input = dialog.querySelector<HTMLInputElement>('input[type="file"]') as HTMLInputElement;
+    await act(async () => fireEvent.change(input, { target: { files: [new File(["renewed"], "renewed.pem")] } }));
+    await settle(2);
+    await click(save());
+    await settle(2);
+    expect(state.calls.find((c) => c.method === "vault.update")?.args[2]).toEqual({
+      certificate: { fileName: "renewed.pem", file: btoa("renewed") },
+    });
   });
 
   test("a new key offers Import .env in place of typing it", async () => {

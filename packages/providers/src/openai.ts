@@ -377,6 +377,9 @@ export function saidIn(error: InstanceType<typeof OpenAI.APIError>) {
   return shortSaid(upstream || (typeof body?.message === "string" ? body.message : "")) || undefined;
 }
 
+/** OpenAI's codes for an account with no credit: it answers with either (seen 2026-12). */
+export const NO_CREDIT_CODES: ReadonlySet<string> = new Set(["insufficient_quota", "credit_balance_exhausted"]);
+
 /**
  * An OpenAI SDK failure in the words every adapter uses (also OpenRouter's, which speaks through this SDK). A failure
  * inside a stream arrives as a plain `APIError` with no status, only its body's `code`, so the code decides first. No
@@ -385,9 +388,9 @@ export function saidIn(error: InstanceType<typeof OpenAI.APIError>) {
 export function openAIError(error: unknown): ProviderError {
   if (error instanceof ProviderError) return error;
   if (error instanceof OpenAI.APIError) {
-    if (error.code === "insufficient_quota") {
+    if (error.code && NO_CREDIT_CODES.has(error.code)) {
       const said = saidIn(error);
-      const why = `no prepaid credit left at the provider (429 insufficient_quota)${said ? `: ${said}` : ""}`;
+      const why = `no prepaid credit left at the provider (429 ${error.code})${said ? `: ${said}` : ""}`;
       return new ProviderError(why, false, error.status ?? 429, undefined, said);
     }
     if (error.status === undefined) {

@@ -31,6 +31,7 @@ import {
   replyThreadOf,
   type ToolContext,
   type ToolDefinition,
+  takeOverRoutine,
   toTurns,
   UNDO_WINDOW_MS,
   undoAgentAction,
@@ -454,6 +455,26 @@ describe("act with undo: memory, routines, channels, wiki, threads", () => {
     expect(back.deletedAt).toBeNull();
     expect(back.active).toBe(true);
     expect(back.nextRunAt).not.toBeNull();
+  });
+
+  test("a routine someone took over: instructions from before are theirs to bring back, not the last person's", async () => {
+    f = await setup();
+    const ctx = await runContext(f, "toda segunda me manda o resumo");
+    const call = await toolsOf([createScheduleToolSource({ pubsub: f.pubsub, context: f.context })], ctx);
+    const out = await call("create_routine", { schedule: "toda segunda às 9h", prompt: "Resumo da semana" });
+    const routineId = (out.data?.routine as { id: string } | undefined)?.id ?? "";
+    await call("update_routine", { id: routineId, prompt: "Resumo curto da semana" });
+    const m = await reply(f, ctx);
+    const [, updated] = (await actionsFor(f.db, f.org.id, [m.id])).get(m.id) ?? [];
+    const admin = await addMember(f.db, f.org.id, "admin", "caio");
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, userId: admin.id });
+    await takeOverRoutine(deps(f), admin.id, f.org.id, routineId);
+    await expect(undoAgentAction(deps(f), f.owner.id, f.org.id, updated?.id ?? "")).rejects.toMatchObject({
+      code: "routine.act_take_over",
+    });
+    await undoAgentAction(deps(f), admin.id, f.org.id, updated?.id ?? "");
+    const [row] = await f.db.select().from(schema.routines).where(eq(schema.routines.id, routineId));
+    expect(row).toMatchObject({ prompt: "Resumo da semana", createdByUserId: admin.id });
   });
 
   test("an agent added to a channel; wiki pages created and edited; a thread renamed and closed", async () => {

@@ -112,6 +112,25 @@ describe("an agent with no internet", () => {
     expect(screen().getAllByRole("button", { name: "Usar a conexão de sempre" }).length).toBeGreaterThan(0);
   });
 
+  test("the workspace's computer's page says the computer lent only was removed, with nothing to press", async () => {
+    const api = createFakeApi(seedState());
+    fakeMachinesOf.get(api)?.pair({
+      id: BOX,
+      name: "Computador da Acme",
+      kind: "managed",
+      os: "other",
+      online: true,
+      egressOnlyEnded: { name: "MacBook Air da Ana", at: "2026-12-20T10:00:00.000Z" },
+    });
+    await renderApp(`/org/${ORG_ID}/settings/computers/${BOX}`, { api });
+    await settle(10);
+    expect(document.body.textContent).toContain(
+      "MacBook Air da Ana foi removido, então os agentes não usam mais só a internet dele.",
+    );
+    expect(document.body.textContent).not.toContain("Agentes sem internet");
+    expect(screen().queryByRole("button", { name: "Usar a conexão de sempre" })).toBeNull();
+  });
+
   test("a person's computer with no internet of its own says so on its page", async () => {
     const { api } = setup();
     await renderApp(`/org/${ORG_ID}/settings/computers/${DESK}`, { api });

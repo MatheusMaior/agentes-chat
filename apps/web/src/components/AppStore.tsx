@@ -1,11 +1,12 @@
 import {
   isPluginId,
   type PluginId,
-  pluginBusy,
+  resumesPlugin,
   useCatalog,
   useConnections,
   useCustomServers,
   useDatabases,
+  useGitHubApp,
   useMailAccounts,
   useMailProviders,
   usePluginCatalog,
@@ -150,6 +151,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
   }, []);
   // Back from a service's page: as connecting ends (the routine, one notice with Ajustar).
   useConnectorReturn({ connected: request.connected, outcome: request.outcome, onFlow: setFlow, store: true });
+  const githubApp = useGitHubApp(org.id, admin);
   const severalPeople = useDirectory(org.id).members.length > 1;
   const [mailFlow, setMailFlow] = useState<MailFlowState | null>(null);
   const [dbFlow, setDbFlow] = useState<DatabaseFlowState | null>(null);
@@ -225,18 +227,21 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
         ];
       }),
     ),
-    onPick: (def) => {
+    onPick: (def, giveTo) => {
       // Connected already: a server by address takes another account, a catalog connector a new sign-in. GitHub
       // through the agentes.chat app alone has no sign-in: it offers the app on another account, or an account.
+      // The pick holds for another account too: someone else may have connected the service while its dialog was open.
       const item = items.find((i) => i.def?.id === def.id);
       setFlow(
         item && !item.viaGithubApp
-          ? { step: 0, def, mode: item.custom ? "add" : "reconnect", item }
-          : { step: 0, def, personal },
+          ? { step: 0, def, item, ...(item.custom ? { mode: "add", giveTo } : { mode: "reconnect" }) }
+          : { step: 0, def, personal, giveTo },
       );
     },
-    onAdvanced: (def) => setFlow({ step: 0, def, personal, dialog: true }),
+    onAdvanced: (def, giveTo) => setFlow({ step: 0, def, personal, giveTo, dialog: true }),
     hasChoices: (def) => connectChoices(def, admin, severalPeople),
+    // GitHub's own app installs on GitHub, with no pick to carry: its connect ends asking who uses it.
+    picksWho: (def) => admin && (def.id !== "github" || githubApp.data?.installable === false),
     mail: {
       choices: mailChoices(mailProviders.data),
       connected: new Set(boxes.map(choiceOf)),
@@ -256,9 +261,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
   });
   // Back from a service's sign-in page (X): the install that waits for it, mine, picks up where it was.
   const resumable = app?.startsWith("plugin:")
-    ? (installs.data ?? []).find(
-        (p) => `plugin:${p.plugin}` === app && p.installedByUserId === me.user.id && pluginBusy(p),
-      )
+    ? (installs.data ?? []).find((p) => `plugin:${p.plugin}` === app && resumesPlugin(p, me.user.id))
     : undefined;
   useEffect(() => {
     if (!resumable) return;

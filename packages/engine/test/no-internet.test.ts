@@ -6,6 +6,7 @@ import {
   type Brain,
   type BrainEvent,
   createJobHandlers,
+  deleteMachine,
   drainOutbox,
   localNetworkFailure,
   type MachineStatus,
@@ -17,6 +18,7 @@ import {
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
 import { pairMachine, RUNNER } from "./machine-fixtures";
+import { until } from "./stream-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -343,6 +345,34 @@ test('turning "use only" off goes on at once with the runs waiting on that compu
   expect((await f.db.select().from(schema.agentRuns))[0]?.status).toBe("done");
   const line = (await agentLines()).find((l) => l.meta.bodyCode === "no_internet");
   expect((line?.meta.noInternet as { backAt?: string } | undefined)?.backAt).toBeString();
+});
+
+test("removing the computer lent only goes on at once with the runs waiting on its internet", async () => {
+  f = await setup({ machines: true });
+  const laptop = await pair("Ana's laptop");
+  const id = await workspaceComputer();
+  await f.db
+    .update(schema.machines)
+    .set({ egressShare: true, egressOnly: true, online: false })
+    .where(eq(schema.machines.id, laptop));
+  await f.db.update(schema.agents).set({ machineId: id, brain: "claude_code" }).where(eq(schema.agents.id, f.agent.id));
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => cli({ message: null }) },
+    machines: {
+      status: async (mid: string) => ({ ...(await status({ [id]: "managed" })(mid)), online: mid !== laptop }),
+    },
+  });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
+  await drainOutbox(f.db, handlers);
+  const run = async () => (await f.db.select().from(schema.agentRuns))[0];
+  expect(await run()).toMatchObject({ status: "waiting_input", waitingMachineId: laptop });
+
+  await deleteMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, laptop);
+  await until(async () => {
+    await drainOutbox(f.db, handlers);
+    return (await run())?.status === "done";
+  }, "the run goes on");
 });
 
 test("a lender that goes from offline to online but sharing nothing is one outage: one line", async () => {

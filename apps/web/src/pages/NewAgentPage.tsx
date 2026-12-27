@@ -1,5 +1,7 @@
 import type { Agent, AgentAudience } from "@agenteschat/client";
 import {
+  useAgentGroupAction,
+  useAgentGroups,
   useAiAccounts,
   useAllAgents,
   useBrainMachines,
@@ -30,6 +32,7 @@ import {
 import { accountInLine } from "@agenteschat/client/lib/ai-accounts";
 import type { AiChoice } from "@agenteschat/client/lib/ai-choice";
 import { sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
+import { audiencePatch, PRIVATE_AUDIENCE } from "@agenteschat/client/lib/audience";
 import { thinksWith } from "@agenteschat/client/lib/brain";
 import {
   type BrainPickOption,
@@ -111,6 +114,7 @@ import { MailIcon } from "@/components/MailConnect";
 import { useMediaQuery } from "@/components/NavDrawer";
 import { AppsPickerDialog } from "@/components/new-agent/AppsPicker";
 import { useOrg } from "@/components/org-context";
+import { SectorSelect } from "@/components/SectorSelect";
 import { InstallSkillDialog, SkillPicker } from "@/components/Skills";
 import { AgentBornSky, AgentPreviewSky, agentLightGround, OnboardingHorizon } from "@/components/Sky";
 import { StepRail } from "@/components/StepRail";
@@ -210,8 +214,9 @@ interface SavedDraft {
   mailLevels: Record<string, Level>;
   skillIds: string[] | null;
   channelIds: string[];
+  groupId?: string | null;
   owner: string;
-  audience: AgentAudience;
+  audience: AgentAudience | null;
   model: string;
   plan: PlanChoice | null;
   connectPlan: AiPlan | null;
@@ -283,6 +288,8 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
   const settings = useSettings(org.id);
   const library = useSkills(org.id);
   const create = useCreateAgent(org.id);
+  const sectors = useAgentGroups(org.id).data ?? [];
+  const groupAction = useAgentGroupAction(org.id);
   const connected = useConnectedById();
   const connectedList = useMemo(() => [...connected.values()], [connected]);
   const mail = useMailAccounts(org.id);
@@ -340,13 +347,17 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
   // The channel it was asked for stays picked whatever role is chosen (the roles' presets add theirs).
   const asked = channelId ? [channelId] : [];
   const [channelIds, setChannelIds] = useState<Set<string>>(new Set(was?.channelIds ?? asked));
+  const [groupId, setGroupId] = useState<string | null>(was?.groupId ?? null);
+  // One deleted meanwhile is none.
+  const sector = sectors.find((g) => g.id === groupId);
   const [owner, setOwner] = useState(was?.owner ?? me.user.id);
-  // A personal workspace's new agent answers only its owner until they say otherwise (ADR 0159), as the server makes
-  // its agents; a team's answers everyone.
   // A personal workspace's agent starts with every app at write, custom ones too (ADR 0159 §3a).
   const personal = isPersonal(org);
-  const audienceAtFirst = (): AgentAudience => ({ mode: personal ? "owner" : "everyone", userIds: [] });
-  const [audience, setAudience] = useState<AgentAudience>(was?.audience ?? audienceAtFirst);
+  // Who talks to it, once chosen here; until then as the server starts it: its owner alone, or everyone with nobody
+  // answering for it.
+  const [pickedAudience, setAudience] = useState<AgentAudience | null>(was?.audience ?? null);
+  const audience =
+    pickedAudience ?? (owner === NO_OWNER ? { ...PRIVATE_AUDIENCE, mode: "everyone" } : PRIVATE_AUDIENCE);
   // Alone in a personal workspace there is nobody else to own it or talk to it: its owner and who talks to it leave
   // the screen while they hold that default (ADR 0159). Its page's Settings still has both.
   const { solo } = usePersonalView();
@@ -460,8 +471,9 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
       mailLevels,
       skillIds: skillIds ? [...skillIds] : null,
       channelIds: [...channelIds],
+      groupId,
       owner,
-      audience,
+      audience: pickedAudience,
       model,
       plan,
       connectPlan,
@@ -678,12 +690,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
       setup: { role: role && role !== "custom" ? role : null },
       ownerUserId: ownerId,
       ownerRoleId,
-      audience: {
-        mode: audience.mode,
-        userIds: audience.mode === "people" ? audience.userIds : [],
-        roleIds: audience.mode === "people" ? (audience.roleIds ?? []) : [],
-        consultable: audience.consultable ?? true,
-      },
+      audience: audiencePatch(audience),
       credentialId: key !== DEFAULT_KEY ? key : null,
       monthlyBudgetUsd: amount,
       appearance: look,
@@ -732,6 +739,8 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
       ))
         ? joined
         : [];
+    if (sector)
+      await savePart(failures, () => groupAction.mutateAsync({ type: "move", agentId: agent.id, groupId: sector.id }));
     // New agents start with the built-in defaults and every connected app (`createAgent`); the levels chosen here go
     // on top, "none" too, in one write that reads the agent's grants first (nothing written afterwards replaces them).
     const chosen = Object.fromEntries(
@@ -814,8 +823,9 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     setLevels(presetLevels("custom", connectedList));
     setSkillIds(library.data ? new Set(library.data.filter((s) => s.defaultForNewAgents).map((s) => s.id)) : null);
     setChannelIds(new Set(asked));
+    setGroupId(null);
     setOwner(me.user.id);
-    setAudience(audienceAtFirst());
+    setAudience(null);
     startWith(startOf(me.user.id));
     setAiPicked(false);
     setWithAutonomy(true);
@@ -1442,6 +1452,17 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
         ) : (
           <p className="small muted">{t("newAgent.noChannels")}</p>
         )}
+        {managesAgents && sectors.length > 0 && (
+          <>
+            <div className="newag__sect">
+              <h2>
+                <Icon name="members" />
+                <label htmlFor="ag-sector">{t("agentGroups.group")}</label>
+              </h2>
+            </div>
+            <SectorSelect id="ag-sector" value={sector?.id ?? null} onChange={setGroupId} manage={false} />
+          </>
+        )}
         {!ownerHidden && (
           <>
             <div className="newag__sect">
@@ -1462,8 +1483,10 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
                   if (!aiPicked) startWith(startOf(ownerPatchOf(v, NO_OWNER).ownerUserId));
                   // Its owner always talks to it: out of the people and roles picked, a role as a person.
                   const roleId = roleOfOwnerValue(v);
-                  if (roleId) setAudience((a) => ({ ...a, roleIds: (a.roleIds ?? []).filter((id) => id !== roleId) }));
-                  else if (v !== NO_OWNER) setAudience((a) => ({ ...a, userIds: a.userIds.filter((id) => id !== v) }));
+                  if (roleId)
+                    setAudience((a) => a && { ...a, roleIds: (a.roleIds ?? []).filter((id) => id !== roleId) });
+                  else if (v !== NO_OWNER)
+                    setAudience((a) => a && { ...a, userIds: a.userIds.filter((id) => id !== v) });
                 }}
               />
             ) : (
@@ -1687,6 +1710,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
                 t("newAgent.noChannelsReview"),
               ),
             )}
+            {sector && row("where", "members", t("agentGroups.group"), <span>{sector.name}</span>)}
             {!ownerHidden &&
               row(
                 "where",

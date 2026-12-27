@@ -35,7 +35,7 @@ This changes one behavior: a signed-out or missing command-line tool used to mak
 - Its agent posts one no-AI card: `bodyCode: "no_ai"`, `meta.noAi = { agentId, forUserId, reason, intent, provider?, autoOpen?, runId }`, and `message.handled` carries `reason: "no_ai"`.
   - At most one per agent and conversation every 6 hours, or one per conversation when the whole organization has no AI.
   - The card doesn't start the router, like other notices.
-- Background runs (routines) post nothing. They fail with `no_ai`, and Rotinas says the agent has no AI connected.
+- Background runs (routines) post nothing. They fail with `no_ai`, and Rotinas says the agent has no AI connected. *Amended 2026-12-25:* a routine's run a person started by hand posts the card where the routine reports, every time (ADR 0053, addendum of the same day).
 - The live "failed" alert is hidden for `no_ai`: the card says it.
 
 ### 3. Messages nobody mentioned

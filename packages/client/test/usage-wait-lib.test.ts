@@ -55,6 +55,11 @@ test("a plan's limit never becomes the waiting card that says the computer is ba
   expect(waitsForComputer({ machineId: "m1", code: "plan_limit" })).toBe(false);
   expect(waitsForComputer({ machineId: "m1", code: "busy" })).toBe(false);
   expect(waitsForComputer({ machineId: null, code: "machine_offline" })).toBe(false);
+  // Nor on a computer that is there with something to put right: the agent's words say what.
+  for (const code of ["runner_outdated", "cli_outdated", "machine_paused", "tool_off", "shared_login_off"])
+    expect(waitsForComputer({ machineId: "m1", code })).toBe(false);
+  // An older note has no code.
+  expect(waitsForComputer({ machineId: "m1", code: "" })).toBe(true);
 });
 
 test("a catch-up skipped as already handled says why in place of its promise, and who asked for an answer anyway", () => {

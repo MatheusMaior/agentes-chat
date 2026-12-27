@@ -448,6 +448,11 @@ export function quickReply(n: AppNotification, deleting: boolean) {
   };
 }
 
+/** A team, an app to connect, a skill to install: a `change_request` answered on its card, in the conversation. */
+const CARD_ASKS: readonly string[] = ["team_proposal", "connect_app", "install_skill"];
+export const isCardAsk = (n: Pick<AppNotification, "kind" | "source">) =>
+  n.kind === "change_request" && CARD_ASKS.includes(n.source.action ?? "");
+
 /** Where "Abrir" goes (the app's routes). */
 export type OpenTarget =
   | { to: "/org/$orgId/threads/$threadId"; params: { threadId: string }; search?: { m: string } }
@@ -456,7 +461,7 @@ export type OpenTarget =
   | {
       to: "/org/$orgId/agents/$agentId";
       params: { agentId: string };
-      search?: { sec: "brain" | "audience"; brain?: "model" };
+      search?: { sec: "brain" | "audience"; brain?: "model" } | { tab: "email"; mail?: string };
     }
   | { to: "/org/$orgId/dm/person/$userId"; params: { userId: string }; search?: { m: string } }
   | { to: "/org/$orgId/issues/$number"; params: { number: string }; search?: { m: string } }
@@ -530,15 +535,23 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   if (n.kind === "approval")
     return { to: "/org/$orgId/approvals", ...(s.approvalId ? { search: { open: s.approvalId } } : {}) };
   // A change someone sent to whoever decides (ADR 0137) is decided on its card in the row: the DM it came from is theirs.
-  if (n.kind === "change_request") return null;
+  // A team, an app or a skill opens its card where it was posted.
+  if (n.kind === "change_request" && !isCardAsk(n)) return null;
   // What agents applied themselves (ADR 0219) is in their history, with Undo.
   if (n.kind === "proposal_waiting" || n.kind === "proposal_applied")
     return { to: "/org/$orgId/notifications", search: { filter: "proposals" } };
   // A sign-in on another device: Your account, where a new password ends every other session.
   if (n.kind === "new_sign_in") return { to: "/org/$orgId/settings/$section", params: { section: "account" } };
-  // The agents can't send email, or the workspace's own domain went: Settings, Workspace, Email says why and what to do.
+  // The agents can't send email, or the workspace's own domain went: Settings, Workspace, Agents' email says why and what to do.
   if (n.kind === "mail_paused" || n.kind === "mail_domain")
     return { to: "/org/$orgId/settings/$section", params: { section: "email" } };
+  // Email from outside that an agent left without an answer: that conversation, or its Email with several.
+  if (n.kind === "mail_unanswered" && s.agentId)
+    return {
+      to: "/org/$orgId/agents/$agentId",
+      params: { agentId: s.agentId },
+      search: { tab: "email", ...(s.mailThreadId ? { mail: s.mailThreadId } : {}) },
+    };
   // Who approves for whom (ADR 0139) is set, seen and declined in Configurações › Avançado › Aprovações.
   if (n.kind === "approval_cover") return { to: "/org/$orgId/settings/$section", params: { section: "approvals" } };
   // What the right hand does without asking is on its own page, which its old settings address opens.
@@ -629,8 +642,10 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   // Only its owner talks to the agent now that someone else's plan left it: its page, on "Quem pode falar".
   if (n.kind === "audience_narrowed" && s.agentId)
     return { to: "/org/$orgId/agents/$agentId", params: { agentId: s.agentId }, search: { sec: "audience" } };
-  // Someone gave an agent the person's plan: IA e uso, where their plans and the agents on them are.
-  if (n.kind === "plan_lent" || n.kind === "plan_serves") return aiAndUsage({ tab: "accounts" });
+  // Someone gave an agent the person's plan, or it is almost at its limit: IA e uso, where their plans and the agents
+  // on them are.
+  if (n.kind === "plan_lent" || n.kind === "plan_serves" || n.kind === "plan_near_limit")
+    return aiAndUsage({ tab: "accounts" });
   // An update of a skill from its link: the skill, in Skills.
   if (n.kind === "skill_update")
     return {
@@ -684,7 +699,9 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   // thread there opens the thread, the only place its message is.
   if (s.dmId && n.actors[0]?.type === "agent" && !s.threadId)
     return { to: "/org/$orgId/c/$channelId", params: { channelId: s.dmId }, ...at };
-  if (n.kind === "dm" && !s.threadId && n.actors[0])
+  // Its call too: one may be the first thing there, and an empty conversation is on nobody's list for its page to find.
+  const dmCall = !!s.dmId && (n.kind === "call_missed" || n.kind === "call_incoming");
+  if ((n.kind === "dm" || dmCall) && !s.threadId && n.actors[0])
     return { to: "/org/$orgId/dm/person/$userId", params: { userId: n.actors[0].id }, ...at };
   if (s.threadId) return { to: "/org/$orgId/threads/$threadId", params: { threadId: s.threadId }, ...at };
   const channelId = channelOf(n);

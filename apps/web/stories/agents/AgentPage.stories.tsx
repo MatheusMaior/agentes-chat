@@ -2,6 +2,7 @@ import type { AgentSignedOut, ApiClient } from "@agenteschat/client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { type FakeState, fakeAgentEmailOf, LODI_ID, seedDm, withRightHand } from "../../test/fake-api";
+import { giveAdaApps } from "../../test/fakes/agent-apps";
 import { EMAIL_HEALTH, type FakeAgentEmail } from "../../test/fakes/agent-email";
 import { sampleAgentEmail } from "../../test/fakes/agent-email-sample";
 import { ADA_ID, ORG_ID, screen } from "../app";
@@ -18,8 +19,13 @@ const meta = {
         "pages/agent/OverviewTab.tsx",
         "pages/agent/InstructionsTab.tsx",
         "pages/agent/AccessTab.tsx",
+        "pages/agent/AppDialog.tsx",
+        "pages/agent/MailAccess.tsx",
+        "pages/agent/DatabaseAccess.tsx",
+        "pages/agent/ToolServersRow.tsx",
         "pages/agent/SkillsTab.tsx",
         "pages/agent/EmailTab.tsx",
+        "pages/agent/EmailThread.tsx",
         "pages/agent/EmailDialog.tsx",
         "pages/agent/MemoryTab.tsx",
         "pages/agent/FilesTab.tsx",
@@ -62,6 +68,13 @@ const click = async (name: string | RegExp) => {
   await userEvent.click(buttons.at(-1) as HTMLElement);
 };
 
+/** A row of her Apps tab, by its name: its dialog opens. */
+const openRow = async (name: string) => {
+  await click(new RegExp(`^${name.replaceAll(".", "\\.")}`));
+  await expect(await body().findByRole("dialog", {}, { timeout: 5000 })).toBeVisible();
+};
+const apps = (kind: Parameters<typeof giveAdaApps>[1]) => (api: ApiClient) => giveAdaApps(api, kind);
+
 export const Overview: StoryObj = screen(page(), {
   play: async () => {
     await expect((await body().findAllByRole("tab", { name: /Overview/ }))[0]).toBeVisible();
@@ -69,7 +82,69 @@ export const Overview: StoryObj = screen(page(), {
 });
 
 export const Instructions: StoryObj = screen(page("?tab=instructions"));
+/** Nothing given to her yet: the workspace's apps are one press away. */
 export const ToolsAndAccess: StoryObj = screen(page("?tab=access"));
+/** Several apps to give and none given: all of them at once from the head, or one at a time. */
+export const AppsNoneInUse: StoryObj = screen(page("?tab=access"), { prepare: apps("none") });
+/** Four apps, a mailbox and a database on the same rows, then Approvals and the built-in tools. */
+export const AppsInUse: StoryObj = { ...screen(page("?tab=access"), { prepare: apps("normal") }), tags: ["narrow"] };
+/** Slack's own dialog: its level, and a switch for each action that asks. */
+export const AppDialog: StoryObj = {
+  ...screen(page("?tab=access"), { prepare: apps("normal"), play: async () => openRow("Slack") }),
+  tags: ["narrow"],
+};
+/** A mailbox's: its level and rules, saved together. */
+export const AppDialogMailbox: StoryObj = screen(page("?tab=access"), {
+  prepare: apps("normal"),
+  play: async () => openRow("ada@example.com"),
+});
+/** A database's: no access or read, and its rules. */
+export const AppDialogDatabase: StoryObj = screen(page("?tab=access"), {
+  prepare: apps("normal"),
+  play: async () => openRow("Production"),
+});
+/** On a person's computer: the tool servers there are one more row, and its dialog has what she uses of them. */
+export const ToolServersDialog: StoryObj = screen(page("?tab=access"), {
+  prepare: (api) => {
+    api.sandbox.computer = async () => ({
+      target: { kind: "machine", machineId: "m1", name: "Mac mini", online: true },
+      ownMcp: {
+        on: true,
+        blocked: null,
+        canAdd: true,
+        vaultKeys: ["NOTES_API_TOKEN"],
+        plan: null,
+        servers: [
+          {
+            name: "notes",
+            type: "stdio",
+            on: true,
+            keys: [],
+            auto: ["NOTES_API_TOKEN"],
+            missing: [],
+            hidden: [],
+            tools: ["search", "delete_all"],
+          },
+          { name: "tracker", type: "http", on: false, keys: [], auto: [], missing: [], hidden: [] },
+        ],
+      },
+    });
+  },
+  play: async () => openRow("Tool servers on Mac mini"),
+});
+/** Thirty apps with names long, short and unbreakable. */
+export const AppsWorstCase: StoryObj = {
+  ...screen(page("?tab=access"), { prepare: apps("worst") }),
+  tags: ["narrow"],
+};
+/** Forty actions that ask, in the app with the longest name. */
+export const AppDialogWorstCase: StoryObj = {
+  ...screen(page("?tab=access"), {
+    prepare: apps("worst"),
+    play: async () => openRow("Financial reporting and quarterly consolidation, Southern Europe"),
+  }),
+  tags: ["narrow"],
+};
 /** Drive at Read and write: its ⓘ says what that gives her, deleting files included. */
 export const ToolsAndAccessDrive: StoryObj = screen(page("?tab=access"), {
   prepare: (api) =>
@@ -83,6 +158,7 @@ export const ToolsAndAccessDrive: StoryObj = screen(page("?tab=access"), {
       tools: { allow: [], deny: [] },
     }),
   play: async () => {
+    await openRow("Built-in tools");
     await click("About Drive");
     await expect(await body().findByRole("tooltip", undefined, { timeout: 5000 })).toHaveTextContent(
       "Reads, creates, edits, organizes and deletes Drive files.",
@@ -182,17 +258,10 @@ export const RightHandInstructions: StoryObj = screen(page("?tab=instructions", 
   state: (state) => withRightHand(state),
 });
 
-/** A personal workspace's page: the same tabs as a team's; its Apps keep the built-in tools and rules under one fold. */
+/** A personal workspace's page: the same tabs as a team's. */
 export const PersonalWorkspace: StoryObj = screen(page(), { state: personal });
 export const PersonalSettings: StoryObj = screen(page("?tab=settings&sec=owner"), { state: personal });
 export const PersonalApps: StoryObj = screen(page("?tab=access"), { state: personal });
-export const PersonalAppsTools: StoryObj = screen(page("?tab=access"), {
-  state: personal,
-  play: async () => {
-    await userEvent.click(await body().findByText("Tools and rules", {}, { timeout: 5000 }));
-    await expect(await body().findByText("Built into agentes", {}, { timeout: 5000 })).toBeVisible();
-  },
-});
 
 /** Someone who neither owns nor manages the agent: the public card, with its ask for access. */
 export const AsMember: StoryObj = screen(page(), { state: asMember });
@@ -363,16 +432,65 @@ export const EmailNotices: StoryObj = screen(page("?tab=email"), {
     fake.health = EMAIL_HEALTH.bounceWarning;
   }),
 });
+/** She answers only her owner: said over the inbox, with the way to where that is set. */
+const onlyOwner = (state: FakeState) => {
+  const ada = state.agents.find((a) => a.id === ADA_ID);
+  Object.assign(ada ?? {}, { audienceMode: "owner", audience: { mode: "owner", userIds: [], roleIds: [] } });
+  return state;
+};
+export const EmailOnlyOwner: StoryObj = {
+  ...screen(page("?tab=email"), {
+    state: onlyOwner,
+    prepare: mail((fake) => {
+      fake.notice = "audience";
+    }),
+  }),
+  tags: ["long-text"],
+};
 export const EmailEmpty: StoryObj = screen(page("?tab=email"), { prepare: mail((fake) => fake.threads.clear()) });
 export const EmailOff: StoryObj = screen(page("?tab=email"), { prepare: mail((fake) => turned(fake, "off")) });
 export const EmailCreating: StoryObj = screen(page("?tab=email"), {
   prepare: mail((fake) => turned(fake, "creating")),
 });
+const folder = async (name: string) => {
+  await userEvent.click(await body().findByRole("radio", { name: new RegExp(`^${name}`) }, { timeout: 5000 }));
+};
+export const EmailSent: StoryObj = screen(page("?tab=email"), { prepare: mail(), play: () => folder("Sent") });
+export const EmailSpam: StoryObj = screen(page("?tab=email"), { prepare: mail(), play: () => folder("Spam") });
+/** Searching the folder that is open: the field stands where the address was. */
+export const EmailSearch: StoryObj = screen(page("?tab=email"), {
+  prepare: mail(),
+  play: async () => {
+    await click("Search email");
+    await userEvent.type(await body().findByRole("searchbox", { name: "Search inbox" }), "chairs");
+  },
+});
+/** One email in Spam: why, and its text once asked for. */
+export const EmailThreadSpam: StoryObj = screen(page("?tab=email&mail=bank"), {
+  prepare: mail(),
+  play: async () => {
+    await click("Show text");
+    await body().findByText(/Our bank details changed/, {}, { timeout: 5000 });
+  },
+});
+/** The addresses, behind the sender's name. */
+export const EmailThreadAddresses: StoryObj = screen(page("?tab=email&mail=quote"), {
+  prepare: mail(),
+  play: () => click("Northwind Supplies"),
+});
 export const EmailThread: StoryObj = screen(page("?tab=email&mail=quote"), { prepare: mail() });
+/** Unread again, or to Spam. */
+export const EmailThreadMenu: StoryObj = screen(page("?tab=email&mail=quote"), {
+  prepare: mail(),
+  play: () => click("More options"),
+});
 /** It waits for the person's answer: said once, with the way to it. */
 export const EmailThreadWaiting: StoryObj = screen(page("?tab=email&mail=demo"), { prepare: mail() });
 /** Emails that bounced, are still on their way, were held back or went unanswered, markup shown as the text it is. */
-export const EmailThreadTroubles: StoryObj = screen(page("?tab=email&mail=long"), { prepare: mail() });
+export const EmailThreadTroubles: StoryObj = screen(page("?tab=email&mail=long"), {
+  prepare: mail(),
+  play: () => click("Show 4 earlier emails"),
+});
 /** Who may write to it, as a list. */
 export const EmailSettings: StoryObj = {
   ...screen(page("?tab=email"), {

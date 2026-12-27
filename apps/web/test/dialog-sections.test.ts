@@ -29,6 +29,7 @@ const WRAPPERS = new Set(["form", "Suspense", "Locked", "DialogHeadContext.Provi
 const OWN_INSET = /\b(ac-dialog__\w+|ac-steps|pu-drawer__body|consult-dialog__list|consult-dialog__choice|cmp-body)\b/;
 /** Components from other files that render sections (checked where they are defined). */
 const SECTION_COMPONENTS = new Set([
+  "WhoChoice",
   "ConnectFlow",
   "ConnectedDone",
   "ConnectedRepos",

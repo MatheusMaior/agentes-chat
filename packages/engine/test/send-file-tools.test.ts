@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
 import {
+  createArtifact,
+  createChannel,
   createFileArtifact,
   createSendFileToolSource,
   drainOutbox,
+  insertMessage,
   postPersonMessage,
   SEND_FILE_MAX_BYTES,
   type ToolContext,
@@ -77,6 +80,30 @@ async function send(fetcher: typeof fetch, ctx: ToolContext, input: Record<strin
 }
 
 describe("send_file_to_url", () => {
+  test("an address in an agent's question is not one the person gave by answering it", async () => {
+    f = await setup();
+    const ctx = await runCtx("@dev send it");
+    const file = await photo();
+    const { calls, fetcher } = fakeFetch();
+    const answered = (meta: Record<string, unknown>) =>
+      insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        author: { type: "person", userId: f.owner.id },
+        body: `Send it to ${UPLOAD} ? ${UPLOAD}`,
+        meta,
+      });
+    const question = `Send it to ${UPLOAD} ?`;
+    const sent = () => send(fetcher, ctx, { file_id: file.id, url: UPLOAD });
+    await answered({ choiceReply: { answers: [{ question, answer: "No" }] } });
+    // An option of a routine's card isn't the person's either.
+    await answered({ choiceReply: { answers: [{ question, answer: UPLOAD }] }, readOutside: true });
+    expect((await sent()).isError).toBe(true);
+    await answered({ choiceReply: { answers: [{ question, answer: UPLOAD }], others: [UPLOAD] }, readOutside: true });
+    expect((await sent()).isError).toBeFalsy();
+    expect(calls).toHaveLength(1);
+  });
+
   test("a chat picture goes to the upload address an app gave in this run, as a PUT, and is audited", async () => {
     f = await setup();
     const ctx = await runCtx("@dev make a cover with this photo");
@@ -144,7 +171,73 @@ describe("send_file_to_url", () => {
       .set({ size: SEND_FILE_MAX_BYTES + 1 })
       .where(eq(schema.artifactVersions.artifactId, file.id));
     const big = await send(fakeFetch().fetcher, ctx, { file_id: file.id, url: UPLOAD });
-    expect(big.content).toContain("over 100 MB");
+    expect(big.content).toContain("max 100 MB");
+  });
+
+  test("a document written here goes as PDF or Word under its title, and only when the agent may read it", async () => {
+    f = await setup();
+    const ctx = await runCtx(`@dev here: ${UPLOAD}`);
+    const write = (channelId?: string, title = "Relatório 日本 2/3", markdown = "# Results\n\nSales **grew**.") =>
+      createArtifact(f.artifactDeps, person(), f.org.id, { title, content: { kind: "document", markdown }, channelId });
+    const { id } = await write(f.general.id);
+    const latin = await write(f.general.id, "Relatório");
+    const thai = await write(f.general.id, "Greeting", "สวัสดี");
+    const { calls, fetcher } = fakeFetch();
+    const word = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    // With no format, a PDF only when it draws every letter of the title and the text.
+    for (const [file_id, name, type, magic] of [
+      [latin.id, "Relatório.pdf", "application/pdf", "%PDF"],
+      [id, "Relatório 日本 2-3.docx", word, "PK"],
+      [thai.id, "Greeting.docx", word, "PK"],
+      [`${id}.pdf`, "Relatório 日本 2-3.pdf", "application/pdf", "%PDF"],
+    ] as const) {
+      const out = await send(fetcher, ctx, { file_id, url: UPLOAD });
+      expect(out.content).toContain(`Sent "${name}"`);
+      const init = calls.at(-1)?.init;
+      expect(new Headers(init?.headers).get("content-type")).toBe(type);
+      expect(new TextDecoder("latin1").decode(init?.body as Uint8Array)).toStartWith(magic);
+    }
+    const audits = await f.db
+      .select({ target: schema.auditLog.targetId })
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.orgId, f.org.id), eq(schema.auditLog.action, "artifact.sent")));
+    expect(audits.map((a) => a.target).sort()).toEqual([latin.id, id, thai.id, id].sort());
+
+    const xlsx = await send(fetcher, ctx, { file_id: `${id}.xlsx`, url: UPLOAD });
+    expect(xlsx).toMatchObject({ isError: true, content: expect.stringContaining("not available for this file") });
+    const secret = await createChannel(f.db, f.owner.id, f.org.id, { name: "secret", visibility: "private" });
+    const elsewhere = await write(secret.id);
+    expect(await send(fetcher, ctx, { file_id: `${elsewhere.id}.pdf`, url: UPLOAD })).toMatchObject({ isError: true });
+    expect(calls).toHaveLength(4);
+  });
+
+  test("a table goes as CSV; an uploaded file takes only its own ending, and a kind with no file of its own is refused", async () => {
+    f = await setup();
+    const ctx = await runCtx(`@dev here: ${UPLOAD}`);
+    const { calls, fetcher } = fakeFetch();
+    const table = await createArtifact(f.artifactDeps, person(), f.org.id, {
+      title: "Prices",
+      content: { kind: "table", columns: ["Item"], rows: [["Tea"]] },
+      channelId: f.general.id,
+    });
+    expect((await send(fetcher, ctx, { file_id: table.id, url: UPLOAD })).content).toContain('Sent "Prices.csv"');
+    const picture = await photo();
+    expect((await send(fetcher, ctx, { file_id: `${picture.id}.pdf`, url: UPLOAD })).content).toContain(
+      "give its id alone",
+    );
+    const same = await send(fetcher, ctx, { file_id: `${picture.id}.JPG`, url: UPLOAD });
+    expect(same.content).toContain('Sent "ref.jpg"');
+    expect(calls.at(-1)?.init.body).toEqual(new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]));
+    const diagram = await createArtifact(f.artifactDeps, person(), f.org.id, {
+      title: "Flow",
+      content: { kind: "diagram", mermaid: "graph TD; A-->B" },
+      channelId: f.general.id,
+    });
+    expect((await send(fetcher, ctx, { file_id: diagram.id, url: UPLOAD })).content).toContain("is a diagram");
+    expect((await send(fetcher, ctx, { file_id: `${table.id}.txt`, url: UPLOAD })).content).toContain(
+      "TXT export is not available",
+    );
+    expect(calls).toHaveLength(2);
   });
 
   test("only the whole address: the start of a longer one is another host; a mailbox's answer is no app's", async () => {

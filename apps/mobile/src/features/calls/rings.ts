@@ -1,6 +1,7 @@
 import type { CallRing } from "@agenteschat/client";
 import { RING_GIVE_UP_MS } from "@agenteschat/client/lib/call-sounds";
 import { useSyncExternalStore } from "react";
+import { ringIsOver } from "./system-ring";
 
 /**
  * The calls that ring this phone, or did a moment ago (ADR 0298). A ring reaches it several ways (`call.ring`, the older
@@ -55,7 +56,7 @@ function isRing(ring: Ring, { ringId, callId, endsAt }: RingName, now: number): 
 const known = (name: RingName) => rings.find((r) => isRing(r, name, Date.now()));
 
 /** This phone's clock may be off: a time it reads as past, or as too far, is the longest a ring lasts from now. */
-function stopOf(endsAt: string | undefined, now: number): number {
+export function ringStopsAt(endsAt: string | undefined, now: number): number {
   const left = endsAt ? Date.parse(endsAt) - now : Number.NaN;
   return now + (left > 0 && left < RING_GIVE_UP_MS ? left : RING_GIVE_UP_MS);
 }
@@ -72,7 +73,7 @@ export function startRing(heard: RingHeard): boolean {
   const now = Date.now();
   const was = known(heard);
   if (was && (was.ringId || !heard.ringId)) return false;
-  const stopAt = stopOf(heard.endsAt, now);
+  const stopAt = ringStopsAt(heard.endsAt, now);
   // Named by its id now, it is still the ring that goes on, or ended.
   if (was) set(rings.map((r) => (r === was ? { ...heard, at: was.at, stopAt, over: was.over } : r)));
   else set([...rings.filter((r) => now < r.stopAt + KEPT_MS), { ...heard, at: now, stopAt, over: false }]);
@@ -83,6 +84,7 @@ export function startRing(heard: RingHeard): boolean {
 /** That ring is over here: answered, declined, put away, or said to be by the server. Heard before the ring too. */
 export function endRing(name: RingName & Pick<CallRing, "orgId">) {
   const was = known(name);
+  ringIsOver(name.ringId ?? was?.ringId);
   if (was?.over && (was.ringId || !name.ringId)) return;
   // Named as it ends, if it wasn't: the call's next ring, another id, is then never taken for it.
   if (was) return set(rings.map((r) => (r === was ? { ...r, ringId: was.ringId ?? name.ringId, over: true } : r)));
@@ -134,17 +136,6 @@ export function useRing(callId: string): Ring | undefined {
   return useSyncExternalStore(subscribe, read, read);
 }
 
-/** The calls whose screen is up, one entry for each screen. */
-const screens = new Set<{ callId: string }>();
-
-/** This call's screen is up, and shows its rings. The function returned takes it back. */
-export function holdCallScreen(callId: string): () => void {
-  const screen = { callId };
-  screens.add(screen);
-  return () => void screens.delete(screen);
-}
-export const isCallOnScreen = (callId: string) => [...screens].some((s) => s.callId === callId);
-
 /** The rings drawn now, one entry for each screen; `moves`: it closes to open again in the call's workspace. */
 const drawn = new Set<{ callId: string; moves: boolean }>();
 
@@ -157,6 +148,9 @@ export function holdRing(ring: () => RingHeard): () => void {
     if (!here.moves) endRing(ring());
   };
 }
+
+/** This call's ring is drawn, on its way out too. */
+export const isRingDrawn = (callId: string) => [...drawn].some((ring) => ring.callId === callId);
 
 /** The app goes to this call's workspace, and the call's screen with it: a ring drawn here goes on there. */
 export function takeRingAlong(callId: string) {

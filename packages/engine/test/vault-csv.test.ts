@@ -191,8 +191,8 @@ describe("importing", () => {
       ["Mail", "https://mail.acme.example", "ops@acme.example"],
       ["Registry", "https://registry.acme.example", "bot"],
     ]);
-    // Team imports get the default team access: everyone, no agent yet.
-    expect(team.every((i) => i.access.everyone && !i.access.allAgents && i.access.agentIds.length === 0)).toBe(true);
+    // Team imports get the default team access: everyone, every agent.
+    expect(team.every((i) => i.access.everyone && i.access.allAgents && i.access.agentIds.length === 0)).toBe(true);
     const deploy = team.find((i) => i.title === "Deploy");
     expect(await storedValue(v, deploy?.id ?? "")).toBe('op,pw"1');
   });

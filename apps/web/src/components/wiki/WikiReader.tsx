@@ -117,7 +117,7 @@ export function useNoteText() {
 function Embed({ id, name, block }: { id: string; name: string; block: boolean }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const image = /\.(png|jpe?g|gif|webp)$/i.test(name);
+  const image = /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(name);
   const type = image ? `image/${name.split(".").pop()?.toLowerCase().replace("jpg", "jpeg")}` : "";
   const preview = usePreviewUrl(id, 1, type, image);
   const card = (

@@ -6,6 +6,27 @@
   color: var(--ink);
   background: var(--bg);
 }
+/* A row of its own from side to side, above the content and never over it. */
+.public-drive__notice {
+  flex: none;
+  padding: var(--space-2) var(--page-x);
+  border-radius: 0;
+}
+.public-drive__report {
+  position: relative;
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  /* One line of it is as tall as a finger's target, which the link then fills. */
+  .public-drive__notice {
+    padding-block: calc((var(--touch-target) - var(--notice-line)) / 2);
+  }
+  .public-drive__report::after {
+    content: "";
+    position: absolute;
+    inset: calc((var(--notice-line) - var(--touch-target)) / 2) calc(-1 * var(--space-2));
+  }
+}
 .public-drive__header {
   display: flex;
   align-items: center;
@@ -55,6 +76,34 @@
 .public-drive--center {
   flex-direction: column;
 }
+.public-drive__words {
+  max-width: 480px;
+  margin: 0;
+  font: inherit;
+  text-align: center;
+  text-wrap: balance;
+}
+/* The report form scrolls as a page: a phone's keyboard leaves it little room. */
+.public-drive__form {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--page-top) var(--page-x) var(--space-8);
+}
+.public-drive__fields {
+  max-width: 480px;
+  margin-inline: auto;
+}
+.public-drive__form h1 {
+  margin-block: 0 var(--space-4);
+  font-size: var(--text-lg);
+  line-height: var(--space-6);
+}
+/* Focused by the page itself once a report is sent: words, not a control. */
+.public-drive__sent {
+  margin: 0;
+  outline: none;
+}
 .public-drive__media > * {
   max-width: 100%;
   max-height: 100%;
@@ -75,8 +124,5 @@
     flex-direction: column;
     align-items: stretch;
     gap: var(--space-3);
-  }
-  .public-drive__brand {
-    display: none;
   }
 }

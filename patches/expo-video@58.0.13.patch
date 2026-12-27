@@ -1,0 +1,39 @@
+diff --git a/android/src/main/java/expo/modules/video/playbackService/ExpoVideoPlaybackService.kt b/android/src/main/java/expo/modules/video/playbackService/ExpoVideoPlaybackService.kt
+index 54c0ad03443f101cb2b6370d78bad14ad4cfa9ed..0ae597b351012e7d629328fd046538ba12b0f95c 100644
+--- a/android/src/main/java/expo/modules/video/playbackService/ExpoVideoPlaybackService.kt
++++ b/android/src/main/java/expo/modules/video/playbackService/ExpoVideoPlaybackService.kt
+@@ -43,6 +43,10 @@ class ExpoVideoPlaybackService : MediaSessionService() {
+   private var mostRecentInteractionSession: MediaSession? = null
+   private var isForeground: Boolean = false
+ 
++  // agentes: the notifications this service posted. The tray is the whole app's: a pushed message or a ringing call
++  // stays when a video closes. Fixed in expo-video 59.0.0 the same way.
++  private val postedNotificationIds = mutableSetOf<Int>()
++
+   private val commandSeekForward = SessionCommand(SEEK_FORWARD_COMMAND, Bundle.EMPTY)
+   private val commandSeekBackward = SessionCommand(SEEK_BACKWARD_COMMAND, Bundle.EMPTY)
+   private val seekForwardButton = CommandButton.Builder()
+@@ -191,6 +195,7 @@ class ExpoVideoPlaybackService : MediaSessionService() {
+       .build()
+ 
+     val notificationId = session.player.hashCode()
++    postedNotificationIds.add(notificationId)
+ 
+     if (startInForegroundRequired) {
+       try {
+@@ -228,12 +233,14 @@ class ExpoVideoPlaybackService : MediaSessionService() {
+   private fun hidePlayerNotification(player: ExoPlayer) {
+     val notificationManager: NotificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+     notificationManager.cancel(player.hashCode())
++    postedNotificationIds.remove(player.hashCode())
+   }
+ 
+   @MainThread
+   private fun hideAllNotifications() {
+     val notificationManager: NotificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+-    notificationManager.cancelAll()
++    postedNotificationIds.forEach { notificationManager.cancel(it) }
++    postedNotificationIds.clear()
+   }
+ 
+   private fun MediaSession.wantsToShowNotification(): Boolean =

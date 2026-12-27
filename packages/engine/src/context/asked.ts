@@ -11,7 +11,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from ".
 import { publishMessageCreated } from "../events";
 import { cutText } from "../format";
 import type { Judge } from "../judge";
-import { ownTypedSql } from "../message-origin";
+import { cardReplyOf, ownBodySql, ownTypedSql } from "../message-origin";
 import { insertMessage, messageView, type ReplyRef } from "../messages";
 import { BusyJobError, enqueue, type OutboxJob } from "../outbox";
 import { unaskedDestination } from "../outside";
@@ -26,6 +26,7 @@ import { wordList } from "./items";
 import { ownWords } from "./learn";
 import { changeText, reviewLanguage, reviewLine, settingNames, settingWords } from "./proposal-review";
 import {
+  answerLine,
   askProposal,
   beforeOf,
   decideProposal,
@@ -82,12 +83,14 @@ const EARLIER_CHARS = 4000;
 const SHORT_REPLY_WORDS = 8;
 
 /**
- * This agent's message that the person's message answers (`body` "" when none), whether they quoted it, and whether it
- * relayed what others wrote (`outside`: the run behind it read outside text).
+ * The message the trigger answers: this agent's (`body` "" when none), whether they quoted it, and whether it relayed
+ * what others wrote (`outside`: the run behind it read outside text). With `person`, a message that person typed and
+ * quoted back in this conversation counts too, as their own words (`sourceId`).
  */
 export async function answeredProposal(
   ctx: Pick<ToolContext, "db" | "orgId" | "agentId" | "triggerMessageId">,
-): Promise<{ body: string; quoted: boolean; outside: boolean }> {
+  person?: string,
+): Promise<{ body: string; quoted: boolean; outside: boolean; sourceId?: string }> {
   const [m] = await ctx.db
     .select({
       channelId: messages.channelId,
@@ -100,7 +103,15 @@ export async function answeredProposal(
   if (!m) return { body: "", quoted: false, outside: false };
   const quoted = (m.meta.replyTo as ReplyRef | undefined)?.messageId;
   const [answered] = await ctx.db
-    .select({ body: messages.body, agentId: messages.authorAgentId, meta: messages.meta })
+    .select({
+      id: messages.id,
+      body: messages.body,
+      agentId: messages.authorAgentId,
+      userId: messages.authorUserId,
+      threadId: messages.threadId,
+      own: ownTypedSql(),
+      meta: messages.meta,
+    })
     .from(messages)
     .where(
       and(
@@ -120,8 +131,15 @@ export async function answeredProposal(
     )
     .orderBy(desc(messages.createdAt))
     .limit(1);
-  return answered?.agentId === ctx.agentId
-    ? { body: answered.body, quoted: Boolean(quoted), outside: answered.meta.readOutside === true }
+  if (answered?.agentId === ctx.agentId)
+    return { body: answered.body, quoted: Boolean(quoted), outside: answered.meta.readOutside === true };
+  // A person's own typed message that they quote back is their words, not something the run read: it reports no
+  // outside content (ADR 0167). Only a quote in the same conversation vouches, never a deleted or relayed message.
+  const sameThread =
+    answered &&
+    (m.threadId ? answered.threadId === m.threadId || answered.id === m.threadId : answered.threadId === null);
+  return person && quoted && answered?.userId === person && answered.own === true && sameThread
+    ? { body: answered.body, quoted: true, outside: false, sourceId: answered.id }
     : { body: "", quoted: false, outside: false };
 }
 
@@ -135,7 +153,7 @@ export async function typedFor(ctx: Ctx, person: string): Promise<Said | null> {
   if (!chain?.rootMessageId) return null;
   const { rootMessageId, runIds } = chain;
   const theirs = and(eq(messages.orgId, ctx.orgId), eq(messages.authorUserId, person), ownTypedSql());
-  const columns = { body: messages.body, meta: messages.meta, createdAt: messages.createdAt };
+  const columns = { body: ownBodySql(), meta: messages.meta, createdAt: messages.createdAt };
   const [root] = await ctx.db
     .select(columns)
     .from(messages)
@@ -167,10 +185,13 @@ export async function typedFor(ctx: Ctx, person: string): Promise<Said | null> {
         inArray(agentQuestions.runId, runIds),
         eq(agentQuestions.status, "answered"),
         eq(agentQuestions.answeredByUserId, person),
+        // Where they are, shared from its card, is for the agent alone (ADR 0277).
+        eq(agentQuestions.kind, "question"),
       ),
     );
   // The agent wrote the questions: they only tell what an answer refers to, so an address in one is not the person's.
   const answered = answers.filter((a) => a.answer);
+  const onCards = [...(root ? [root] : []), ...added].flatMap((m) => cardReplyOf(m.meta)?.answers ?? []);
   const typed = [
     ...(root ? [saidText(root)] : []),
     ...added.map(saidText),
@@ -181,7 +202,7 @@ export async function typedFor(ctx: Ctx, person: string): Promise<Said | null> {
   // A message relaying others' words is not what a "yes" agreed to: the check reads the yes alone.
   const proposal = short ? await answeredProposal(ctx) : null;
   const earlier = await ctx.db
-    .select({ body: messages.body })
+    .select({ body: ownBodySql() })
     .from(messages)
     .where(
       and(
@@ -197,7 +218,7 @@ export async function typedFor(ctx: Ctx, person: string): Promise<Said | null> {
     typed,
     before: [
       ...(proposal && !proposal.outside ? [proposal.body] : []),
-      ...answered.map((a) => `The agent asked "${a.question}", they answered "${a.answer}".`),
+      ...[...onCards, ...answered].map(answerLine),
     ].join("\n\n"),
     earlier: cutText(
       earlier

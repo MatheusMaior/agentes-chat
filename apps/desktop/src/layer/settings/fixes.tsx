@@ -31,7 +31,7 @@ import { useToast } from "../../ui/Toast";
 import { shortPath } from "../../ui/time";
 
 /**
- * Installing updates at night, on or off. The essentials follow the preference through `storage` events, which a
+ * Installing updates by itself, on or off. The essentials follow the preference through `storage` events, which a
  * web view never gets for its own writes: one is sent here too.
  */
 export function writeAutoUpdate(on: boolean) {

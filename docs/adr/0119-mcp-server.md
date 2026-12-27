@@ -44,7 +44,7 @@ People already work in their own AI app: a game developer in Unity or Blender as
 
 9. **Data** (migrations `0170_ai_apps.sql` and `0171_app_token_family.sql`): `oauth_app_clients` (global, the schema test's allowlist), `oauth_app_requests`, `app_grants`, `app_tokens`, `app_sends`, each of the last four with `org_id`. Hashed: codes and tokens, nothing else. Hourly cleanup: requests a day past their end, tokens 30 days after expiry or revocation, registrations with no connection 90 days after their last use (apps keep their `client_id` for good, and an abandoned sign-in never gets the `invalid_client` that makes them register again), sends after 90 days, grants unused for 90 days revoked. A password reset revokes every grant of the person; a removed member's grants are revoked there and at their next call; deleting an account or a workspace cascades.
 
-10. **Network.** `/mcp` reads no cookies and checks no `Origin` (a DNS-rebound page holds no credential; Electron sends `Origin: null`). CORS `*` without credentials on `/mcp`, the discovery documents and token/register/revoke, with the MCP headers allowed and `WWW-Authenticate`, `Retry-After` exposed; `x-agentes-client` is never allowed, so the phone app's CSRF rule holds. `/mcp/` is the same endpoint. An envelope-less `initialize` is served without a modern `MCP-Protocol-Version` header (it negotiates from its body), and an Accept without `text/event-stream` gets both (every answer is JSON). Bodies on `/mcp` are capped at 128 KiB in the app, the compose file's Caddy and the nginx snippet. `serverInfo` lists a 512 px PNG icon, then the SVG. Behind Cloudflare these paths are never challenged (a WAF skip rule; on the free plan an IP Access allow for Claude's `160.79.104.0/21` and ChatGPT's ranges). Waits under 45 s fit Cloudflare's 100 s.
+10. **Network.** `/mcp` reads no cookies and checks no `Origin` (a DNS-rebound page holds no credential; Electron sends `Origin: null`). CORS `*` without credentials on `/mcp`, the discovery documents and token/register/revoke, with the MCP headers allowed and `WWW-Authenticate`, `Retry-After` exposed; `x-agentes-client` is never allowed, so the phone app's CSRF rule holds. `/mcp/` is the same endpoint. An envelope-less `initialize` is served without a modern `MCP-Protocol-Version` header (it negotiates from its body), and an Accept without `text/event-stream` gets both (every answer is JSON). Bodies on `/mcp` are capped at 128 KiB in the app (16 MB in the compose file's Caddy and the nginx snippet; a signed-in connection's larger ones: addendum of 2026-12-25). `serverInfo` lists a 512 px PNG icon, then the SVG. Behind Cloudflare these paths are never challenged (a WAF skip rule; on the free plan an IP Access allow for Claude's `160.79.104.0/21` and ChatGPT's ranges). Waits under 45 s fit Cloudflare's 100 s.
 
 11. **Self-host parity.** On in every edition with no new environment variable; SELF_HOSTING.md says which apps need a public https address (claude.ai, the Claude apps and ChatGPT call from their servers) and which don't, and that an http-only LAN server uses a personal token. `bun run smoke --apps` checks the resource document and the exact challenge through the proxies in front.
 
@@ -99,7 +99,7 @@ A team keeps its knowledge in Markdown notes elsewhere (a git repository edited 
 4. **Audit, history, limits.** Each write is audited as the person with the app's name, `apps.created`, `apps.updated` (with `changed` and the version) or `apps.deleted`, target `wiki_page`, beside the engine's own `wiki.page_*` row. The version records the app in its note, with no migration: "through Vault sync: edited" (`noteThroughApp`), as an agent's says "by Theo, at Walter's request: edited"; `wikiNoteDetail` reads the action under either, so the history shows "editou" in every language as before. Writes are limited to 60 a minute and 1,000 a day per person and workspace, across their apps (`mcp:wiki:*`), apart from the creations' 30 and 300: a vault of a few hundred notes syncs on its first day, and the connection's own 5,000 requests a day still hold.
 5. **Text others wrote.** The page's text comes back as `untrusted_text`, fenced and cleaned of hidden characters like every read tool's, up to the page's 200,000 characters; titles, folders and tags are cleaned too. A page written back from what was read loses those characters (an emoji joined by U+200D splits in two).
 6. **The consent page says it.** "See the agents, channels and wiki pages you see" for every access, and under `manage` "Write wiki pages and move them to the trash as you". English and Portuguese changed; the other languages follow them through the translation tools (ADR 0122).
-7. **Left out.** Renaming and moving (a sync sends a renamed note as a new page and trashes the old one), restoring from the trash, and changing who sees a page: those stay in the app. A notice for pages an app writes: the history and the audit already say who wrote it through which app, and `app_created`'s words for a page would be new in every language. The help page's list of tools, which every language keeps the same. A page past `/mcp`'s 128 KiB request cap can't be written through it.
+7. **Left out.** Renaming and moving (a sync sends a renamed note as a new page and trashes the old one), restoring from the trash, and changing who sees a page: those stay in the app. A notice for pages an app writes: the history and the audit already say who wrote it through which app, and `app_created`'s words for a page would be new in every language. The help page's list of tools, which every language keeps the same.
 
 ## Addendum (2026-11-26): `propose_first_agents`, and a workspace waiting for its first plan
 
@@ -284,3 +284,56 @@ to wait the rest of the day: over an hour, with nothing saying which limit it wa
 4. **A task changed** (`issue.updated`) is a routine event, so a routine can start once a task is saved: a person's
    change, or another routine's work, which starts the next routine and never itself, at most 20 runs a day of each
    routine from other routines' changes. The event carries the task's id and what changed (`changes`), never its text.
+
+## Addendum (2026-12-25): files, opened and sent
+
+An app got the name of a file and a link that needs the person's browser, and put none on a message. An upload through
+`knowledge` past about 95 KB never got in: `/mcp` refused the request.
+
+1. **Who.** `files` (`APP_FILES_SCOPE`) is stored with a connection's scopes at the consent, and with a personal
+   token's when it is made, whatever the access picked: the page's words for each access name files. It is no access
+   level: not in the metadata, not in what an app may ask for, and left out of the token answer's `scope`. A connection
+   from before doesn't hold it, its refreshes neither, and its tools say to connect again; the app's older connections
+   on other computers keep what they were allowed. Connecting again widens the grant, which is audited and emailed.
+   A personal token from before is told to make a new one: it has no page to allow again.
+2. **Opening.** `read_workspace` `file` reads what an agent reads (`fileForModel`): text, code, Office and OpenDocument
+   files, RTF, books, emails and archives as text, a recording as its words, `inside` for one file in another. A
+   picture comes as an MCP `image`, a PDF as its text and an embedded `resource`, once, beside the first part of the
+   text. `noteForApp` takes the agents' own tools out of the reader's notes. 60 files per person and workspace every 10
+   minutes; the later parts of a long text (`cursor`) count apart, 600 of them. `attachments` carry each file's id.
+3. **Sending.** `send_message` and `send_to_agent` take `files`, 10 at most: a `file_id`, or a name with text or
+   base64, stored in the conversation as the composer's uploads are, under the composer's own rule (a file the person
+   uploaded, or one of that conversation). A refused message leaves none in the Drive and a repeated key stores none twice.
+4. **Size.** A request whose declared length is past 128 KiB is read only for a person's live connection that can bring
+   files (`files` with `write`, or `manage`, which uploads to the Drive), checked first, up to 15 MB (about 11 MB of
+   files), 60 of them per person every 10 minutes. It takes four times its size of the room all uploads share
+   (`withUploadRoom`), since its text, its JSON and its files are copies in memory; past it, it waits up to 30 s, then
+   gets 503. Past 128 KiB every tool that waits for an agent answers `still_running` at once, so no
+   request that large is held while an agent works. With no such connection it gets the 401
+   challenge unread, so an app whose token ran out refreshes it. Integration apps (ADR 0251) and a request that declares
+   no length keep 128 KiB.
+5. **Confidential threads** (ADR 0190). A file made in one or on one of its messages is refused to every connection,
+   an older one included: it isn't opened, changed, shared, copied, handed to an agent or put on a message, and no list
+   or search names it. It is asked at each call, not when the file is indexed, since a thread becomes confidential
+   after its files were stored. A folder with one in it can still be deleted: the file goes to the trash, unnamed.
+6. **Budget.** `tools/list` grew by 594 characters.
+
+## Addendum (2026-12-26): a file from the computer, past the model
+
+`files` on a message takes base64, and the app's model writes a tool call letter by letter: a note fits, an 8 MB zip
+never does. An app that works on a computer had the file on its disk and no way to send it.
+
+1. **`upload_file`** (`write`, with `files`) takes a name and a conversation (`channel_id`, `person` or `agent`), checks
+   that the person may add a file there, and answers a `curl` command and the `file_id` the file will have. The app runs
+   the command, then puts that id in `files` of `send_message` or `send_to_agent`. An app with no shell keeps base64.
+2. **The link** goes to `PUT /api/app-files` in an `Authorization` header, never in the address, where proxies log it. It
+   is signed and not stored (`apps/file-links.ts`): the connection, the conversation, the file's name and id, good for 30
+   minutes. When the bytes come the connection, its access, the person's place in the workspace and their permission are
+   asked again, so disconnecting the app ends its links. It makes one file: sent again, it answers the same one.
+3. **The bytes** go through the server, one 8 MB part in memory at a time (ADR 0328), up to 95 MB, since a proxy's own
+   limit for one request is often 100 MB. A send cut short leaves no file and gives its room back. They count with the
+   large requests of the addendum before: 60 per person every 10 minutes.
+4. **Not under `/mcp`**, whose bodies the compose file's Caddy caps at 16 MB on servers already installed.
+5. **Left out.** Links straight to the bucket: an app's sandbox often reaches only the addresses its person allowed, and
+   this server is one of them. Larger files, in parts, until someone asks.
+6. **Budget.** `tools/list` grew by 725 characters.

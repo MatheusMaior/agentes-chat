@@ -18,6 +18,7 @@ import {
 import { revokeAppGrants, revokeGrantTokens, revokeMemberApps } from "./revoke";
 import {
   ACCESS_TOKEN_PREFIX,
+  APP_FILES_SCOPE,
   APP_LIMITS,
   type AppAccess,
   type AppScope,
@@ -195,7 +196,7 @@ export async function decideConsent(
   if (workRefusalBeforePlan(membership.standing))
     throw new ConflictError("This workspace is paused", "workspace_paused");
   const allowed = appScopesFor(input.access ?? "write");
-  const scopes = (request.scopes as AppScope[]).filter((s) => allowed.includes(s));
+  const scopes = [...(request.scopes as AppScope[]).filter((s) => allowed.includes(s)), APP_FILES_SCOPE];
   const identity = appIdentity(client, request.redirectUri, new URL(publicUrl).hostname);
   const code = randomBase62(43);
   const result = await db.transaction(async (tx) => {
@@ -364,7 +365,7 @@ async function mintPair(
     token_type: "Bearer" as const,
     expires_in: Math.round(options.accessMs / 1000),
     refresh_token: refresh,
-    scope: options.scopes.join(" "),
+    scope: options.scopes.filter((s) => s !== APP_FILES_SCOPE).join(" "),
   };
 }
 

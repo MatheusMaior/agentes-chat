@@ -18,5 +18,6 @@ export const JoinCode = email("join_code");
 export const JoinAnswer = email("join_answer");
 export const JoinAnswerDenied = email("join_answer-denied");
 export const WaitlistConfirm = email("waitlist_confirm");
+export const PartnerWaitlist = email("partner_waitlist");
 export const EarlyAccess = email("early_access");
 export const EarlyAccessAllowed = email("early_access_allowed");

@@ -495,6 +495,12 @@ const listAnswer = (reply: IpcReply, have: unknown): IpcReply =>
 /** What a tool name may look like (the Tool Gateway's rule). */
 const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
+/** The longest tool name, ours and the model APIs'. */
+export const TOOL_NAME_MAX = 64;
+
+/** Tells our MCP process the longest tool name its CLI has room for (`ShortToolNames`). */
+export const MCP_NAME_MAX_ENV = "AGENTES_MCP_NAME_MAX";
+
 /** The pseudo tool name of a list request (in pending and resend bookkeeping). */
 const LIST = "tools/list";
 
@@ -558,7 +564,7 @@ const sameToken = (a: string, b: string) => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
-/** Calls the bridge may send again after a reconnect (the server answers them the same way twice). */
+/** Calls that may go again after a reconnect to any server (an older one answers them the same way twice). */
 const RESEND_SAFE = new Set<string>([PERMISSION_TOOL, "get_context", LIST]);
 
 /** What a CLI allows one call of our server: past the longest the relay and its local endpoint wait. */
@@ -591,8 +597,8 @@ export class McpBridge {
       timer: ReturnType<typeof setTimeout>;
       frame: RunnerFrame;
       tool: string;
-      /** Sent again under the same `callId` after a reconnect (`detach`). */
-      resend: boolean;
+      /** A brain turn's call: that turn has ended, so nobody waits for the answer. */
+      over?: () => boolean;
       /** It reached a connection once. */
       sent?: boolean;
       /** A connection dropped after it was sent: the server may have run it. */
@@ -676,16 +682,18 @@ export class McpBridge {
   /**
    * A connection to the server is up: calls go there, the ones that waited first. One sent before a drop goes
    * again only to a server that runs a call once per `callId` (its `welcome`): an older one would run it twice.
+   * One whose turn ended while the link was down never goes: the turn sent again makes its own.
    */
   attach(send: (frame: RunnerFrame) => void, server: { mcpOnce?: boolean } = {}) {
     this.send = send;
     for (const [callId, w] of this.waiting) {
       this.waiting.delete(callId);
       const p = this.pending.get(callId);
-      if (p?.cut && !RESEND_SAFE.has(p.tool) && !server.mcpOnce) {
+      const over = p?.over?.() === true;
+      if (p && (over || (p.cut && !RESEND_SAFE.has(p.tool) && !server.mcpOnce))) {
         clearTimeout(p.timer);
         this.pending.delete(callId);
-        p.resolve({ ok: false, error: MCP_CUT_OFF });
+        p.resolve({ ok: false, error: over ? "The turn this call was made in has ended." : MCP_CUT_OFF });
         continue;
       }
       this.relay(callId, w.frame);
@@ -693,28 +701,16 @@ export class McpBridge {
   }
 
   /**
-   * The connection went away. Calls not answered yet wait for the connection
-   * and go again under the same `callId` (a server that runs a call once per
-   * id answers a repeat with the first answer), when that is safe: a mission
-   * task's calls (its executor runs on through a drop), the permission prompt
-   * (keyed by its request) and reads. A brain turn's other calls fail as
-   * transient: the turn itself was cut, and it is sent again whole.
+   * The connection went away. Calls not answered yet wait for the next one and go again under the same `callId` (a
+   * server that runs a call once per id answers a repeat with the first answer): what made them runs on through a
+   * drop, a mission task as a brain turn (`HELD_TURN_PROTOCOL`), and so does a command they started
+   * (`HELD_EXEC_PROTOCOL`), whose result only this call can bring. Failed here, it would be run again beside itself.
    */
   detach() {
     this.send = null;
     for (const [callId, p] of this.pending) {
-      if (p.resend) {
-        if (p.sent) p.cut = true;
-        this.waiting.set(callId, { frame: p.frame, tool: p.tool });
-        continue;
-      }
-      clearTimeout(p.timer);
-      p.resolve({
-        ok: false,
-        error: "The computer lost its connection to agentes.chat. Try again in a minute.",
-        transient: true,
-      });
-      this.pending.delete(callId);
+      if (p.sent) p.cut = true;
+      this.waiting.set(callId, { frame: p.frame, tool: p.tool });
     }
   }
 
@@ -836,7 +832,12 @@ export class McpBridge {
     this.opts.onCall?.(taskId, 1);
     try {
       const limitMs = toolCallTimeoutMs(tool, args, this.opts.callTimeoutMs);
-      return await this.relayAndWait(callId, tool, frame, !info.runId || RESEND_SAFE.has(tool), limitMs);
+      const { runId } = info;
+      const over = () => {
+        const now = this.opts.task(taskId);
+        return !now?.running || now.runId !== runId;
+      };
+      return await this.relayAndWait(callId, tool, frame, limitMs, runId ? over : undefined);
     } finally {
       this.opts.onCall?.(taskId, -1);
     }
@@ -863,12 +864,12 @@ export class McpBridge {
     const asked = this.listing.get(taskId);
     if (asked?.run === run) return asked.reply;
     const callId = randomBytes(12).toString("hex");
-    const reply = this.relayAndWait(
+    const reply = this.relayAndWait(callId, LIST, {
+      type: "mcp.list",
       callId,
-      LIST,
-      { type: "mcp.list", callId, taskId: info.runId ?? taskId, token },
-      true,
-    ).then((r) => {
+      taskId: info.runId ?? taskId,
+      token,
+    }).then((r) => {
       if (this.listing.get(taskId)?.reply === reply) this.listing.delete(taskId);
       if (!r.ok) return r;
       for (const [id, l] of this.lists) if (now - l.at >= LIST_MEMO_MS) this.lists.delete(id);
@@ -888,7 +889,7 @@ export class McpBridge {
     return reply;
   }
 
-  private relayAndWait(callId: string, tool: string, frame: RunnerFrame, resend: boolean, limitMs?: number) {
+  private relayAndWait(callId: string, tool: string, frame: RunnerFrame, limitMs?: number, over?: () => boolean) {
     const base = this.opts.callTimeoutMs ?? TOOL_CALL_TIMEOUT_MS;
     const more = (limitMs ?? base) - base;
     return new Promise<IpcReply>((resolve) => {
@@ -911,13 +912,13 @@ export class McpBridge {
       };
       const timer = setTimeout(() => {
         const p = this.pending.get(callId);
-        // A command's own time is for one that runs: with no connection, the call waits no longer than any other.
-        if (!p || more <= 0 || this.waiting.has(callId)) return giveUp();
+        // A command's own time is for one that runs: a call no connection ever took waits no longer than any other.
+        if (!p || more <= 0 || !p.sent) return giveUp();
         p.timer = setTimeout(giveUp, more);
         p.timer.unref?.();
       }, base);
       timer.unref?.();
-      this.pending.set(callId, { resolve, timer, frame, tool, resend });
+      this.pending.set(callId, { resolve, timer, frame, tool, over });
       this.relay(callId, frame);
     });
   }
@@ -1216,6 +1217,31 @@ export class McpToolCache {
   }
 }
 
+/**
+ * Tool names no longer than a CLI has room for: model APIs refuse a name over 64 characters and the whole request with
+ * it, and a CLI that puts the server's name before each tool leaves less than that. A longer name goes out cut, with a
+ * digest of the whole one, so two that start alike stay apart and a resumed session finds the one it had. A call by
+ * either name reaches the tool.
+ */
+export class ShortToolNames {
+  private readonly whole = new Map<string, string>();
+
+  constructor(private readonly max: number) {}
+
+  shown(name: string): string {
+    if (name.length <= this.max) return name;
+    const digest = createHash("sha256").update(name).digest("hex").slice(0, 8);
+    const short = `${name.slice(0, this.max - digest.length - 1)}_${digest}`;
+    this.whole.set(short, name);
+    return short;
+  }
+
+  /** The tool a call names. One the list no longer has is still known: the CLI may hold the list it had before. */
+  called(name: string): string {
+    return this.whole.get(name) ?? name;
+  }
+}
+
 const rpcError = (id: JsonRpcId, code: number, message: string) => ({
   jsonrpc: "2.0" as const,
   id,
@@ -1246,7 +1272,7 @@ export async function handleMcpMessage(
   if (m.jsonrpc !== "2.0" || typeof m.method !== "string")
     return hasId ? rpcError(id, -32600, "Invalid request") : null;
   const params = (typeof m.params === "object" && m.params !== null ? m.params : {}) as Record<string, unknown>;
-  const { delegated } = context;
+  const { delegated, names } = context;
   if (m.method === "notifications/cancelled" && delegated) {
     const asked = params.requestId;
     if (typeof asked === "string" || typeof asked === "number") delegated.cancel(asked);
@@ -1287,6 +1313,7 @@ export async function handleMcpMessage(
               .filter((tool) => !delegated?.tools.some((t) => t.name === tool.name))
               .map((tool) => ({
                 ...tool,
+                ...(names ? { name: names.shown(tool.name) } : {}),
                 ...(READ_ONLY_TOOLS.has(tool.name) ? { annotations: { readOnlyHint: true } } : {}),
                 ...(ALWAYS_LOADED.has(tool.name) ? { _meta: { "anthropic/alwaysLoad": true } } : {}),
               })),
@@ -1294,7 +1321,8 @@ export async function handleMcpMessage(
         },
       };
     case "tools/call": {
-      const name = typeof params.name === "string" ? params.name : "";
+      const asked = typeof params.name === "string" ? params.name : "";
+      const name = names?.called(asked) ?? asked;
       if (delegated?.tools.some((t) => t.name === name)) {
         const given = params.arguments;
         const input = typeof given === "object" && given !== null && !Array.isArray(given) ? given : {};
@@ -1325,7 +1353,7 @@ export async function handleMcpMessage(
         return {
           jsonrpc: "2.0",
           id,
-          result: { content: [{ type: "text", text: noArgumentsError(name, required) }], isError: true },
+          result: { content: [{ type: "text", text: noArgumentsError(asked, required) }], isError: true },
         };
       }
       const reply = await call(name, args);
@@ -1375,6 +1403,8 @@ type McpContext = PromptContext & {
    * 2026-12-21): the agent's own tools from the server, besides the prompt answered on this computer.
    */
   agentTools?: boolean;
+  /** The CLI has room for less than a whole tool name (`AGENTES_MCP_NAME_MAX`). */
+  names?: ShortToolNames;
 };
 
 /**
@@ -1515,7 +1545,7 @@ export async function runMcpServer(options: {
   pollMs?: number;
   /** How calls reach the daemon. Default: over `socketPath`. Inside the daemon (a `session`): straight to its bridge. */
   ipc?: (req: IpcRequest) => Promise<IpcReply>;
-  /** Default: `AGENTES_MCP_BRANCHES` and `AGENTES_MCP_TASK`. */
+  /** Default: from the env (`mcpContextFromEnv`). */
   context?: McpContext;
 }): Promise<number> {
   const token =
@@ -1710,17 +1740,22 @@ export const mcpProfileFromEnv = (env: NodeJS.ProcessEnv): CommandProfile =>
  * Whose prompts our MCP process answers: the agent's own branch prefixes (`AGENTES_MCP_BRANCHES`, comma
  * separated) and whether a background task's executor asks (`AGENTES_MCP_TASK`: `mission`, or `local` for
  * one outside a mission, where nobody answers beyond this computer; `agent` for one that also has the agent's tools).
+ * And the longest tool name its CLI has room for (`MCP_NAME_MAX_ENV`).
  */
 export function mcpContextFromEnv(env: NodeJS.ProcessEnv): McpContext {
   const branches = (env.AGENTES_MCP_BRANCHES ?? "").split(",").filter((b) => /^[A-Za-z0-9/_.-]+\/$/.test(b));
   const task = env.AGENTES_MCP_TASK;
   const asks = turnAsks(env.AGENTES_MCP_ASKS);
+  const nameMax = Number(env[MCP_NAME_MAX_ENV]);
   return {
     ...(branches.length ? { branches } : {}),
     ...(asks ? { asks } : {}),
     ...(task === "mission" || task === "local" || task === "agent" ? { task: true } : {}),
     ...(task === "local" || task === "agent" ? { local: true } : {}),
     ...(task === "agent" ? { agentTools: true } : {}),
+    ...(Number.isInteger(nameMax) && nameMax >= 16 && nameMax < TOOL_NAME_MAX
+      ? { names: new ShortToolNames(nameMax) }
+      : {}),
   };
 }
 
@@ -2156,6 +2191,13 @@ export function codexWritableRoots(dirs: string[]) {
  * name in the person's `~/.codex/config.toml` is never merged into it.
  */
 export const CODEX_MCP_SERVER = "agenteschat_agentes";
+
+/**
+ * A tool as an error may show it, its server before it when it has one (`linear/save_issue`): the model writes these
+ * names, so only what a name is made of ("?" else), each cut.
+ */
+export const toolLabel = (...names: unknown[]) =>
+  names.flatMap((n) => (typeof n === "string" && n ? [n.replace(/[^\w.:/-]+/g, "?").slice(0, 64)] : [])).join("/");
 
 /** The env names Codex passes to our MCP process (values come from the task's env, never argv). */
 export const CODEX_MCP_ENV = ["AGENTES_MCP_TOKEN", "AGENTES_MCP_SOCKET", "AGENTES_RUNNER_HOME"] as const;

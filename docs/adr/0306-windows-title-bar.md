@@ -61,3 +61,11 @@ top of a window with no frame of the system's, and the buttons' size at the syst
 
 The workspace menu that floated over the whole window became a dropdown (ADR 0154, addendum of 2026-12-17), and
 nothing else floats in the window's top right corner: `--window-corner` (decision 8) is gone. `--window-top` stays.
+
+## Addendum (2026-12-25): Alt opens no menu
+
+The window has no menu, but a tap of Alt (or F10) still put it in the system's menu mode, with nothing on screen. While
+that lasts WebView2's browser process waits for the window's answer, and the app's next question to it (the page's
+cookies, read every minute) waits for WebView2: neither ever ended, and the app stood still until it was killed. The
+window now drops that key, as Chromium's own windows do, and the popover too. Alt+Space still opens the window's menu,
+after WebView2 has its answer (`alt_key.rs`).

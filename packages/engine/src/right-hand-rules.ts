@@ -1,7 +1,7 @@
 import { and, asc, type Database, eq, isNull, ne, schema, sql } from "@agenteschat/db";
 import { joinList } from "@agenteschat/i18n/format";
 import { agentKeeperIds } from "./audience";
-import { RULE_SPREAD_JOB } from "./context/items";
+import { RULE_SPREAD_JOB, skipChanged } from "./context/items";
 import { changedText, listProposals, offerTextChange, type Proposal, withLearnedBullet } from "./context/proposals";
 import { judgeOf, resolveSummaryModel } from "./context/summaries";
 import { sha256 } from "./crypto";
@@ -13,7 +13,7 @@ import { maySql } from "./permissions";
 import { personLocale } from "./requester";
 import { defineLodiLane } from "./right-hand-lane";
 import { lodiFor, lodiSwitches, postFromLodi, saidKey, saidOnce } from "./right-hand-proactive";
-import { openOrg } from "./standing";
+import { agentsOn, openOrg } from "./standing";
 
 /**
  * The right hand spreads the rules people give and settles the instructions that disagree (ADR 0177, addendum of
@@ -56,7 +56,7 @@ export interface RuleChoiceCard {
   choices: { key: "all" | "just" | "line"; accept: string[]; agentIds?: string[]; label?: string; line?: string }[];
 }
 
-const { agents, contextItems, organizationMembers, organizations } = schema;
+const { agents, contextItems, contextProposals, organizationMembers, organizations } = schema;
 
 const teamOf = (db: Database, orgId: string) =>
   db
@@ -133,7 +133,7 @@ export async function spreadRule(deps: JobDeps, orgId: string, itemId: string): 
     .from(organizations)
     .where(eq(organizations.id, orgId));
   if (!org) return;
-  const row = await offerTextChange(db, {
+  const offered = offerTextChange(db, {
     orgId,
     target: "org_context",
     agentId: null,
@@ -141,8 +141,9 @@ export async function spreadRule(deps: JobDeps, orgId: string, itemId: string): 
     proposedText: withLearnedBullet(org.context, item.content),
     proposedByAgentId: lodi.id,
     rationale: `A rule a person gave @${agent.handle} that holds for every agent.`,
-    itemIds: [item.id],
+    items: [item],
   });
+  const row = await offered.catch(skipChanged);
   if (!row) return;
   const card: RuleChoiceCard = {
     kind: RULE_CHOICE_CARD,
@@ -163,7 +164,15 @@ export async function spreadRule(deps: JobDeps, orgId: string, itemId: string): 
     meta: { actionCard: card },
     push: false,
     // Per proposal: the same rule given to a second agent doesn't post a second card for the same change.
-    posted: postOnce(orgId, `rule_spread:${row.id}`),
+    posted: async (tx) => {
+      // Forgotten since with the message it came from: the card would quote it.
+      const [open] = await tx
+        .select({ id: contextProposals.id })
+        .from(contextProposals)
+        .where(and(eq(contextProposals.id, row.id), eq(contextProposals.status, "pending")))
+        .for("update");
+      return !open || postOnce(orgId, `rule_spread:${row.id}`)(tx);
+    },
     lodi,
   });
 }
@@ -364,6 +373,7 @@ export async function enqueueInstructionConflicts(db: Database, now: Date): Prom
     .where(
       and(
         openOrg,
+        agentsOn,
         sql`coalesce(${schema.organizationSettings.teamWatch}, true)`,
         sql`not exists (select 1 from outbox ob where ob.dedupe_key = ${key})`,
       ),

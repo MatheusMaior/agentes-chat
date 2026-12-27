@@ -43,8 +43,15 @@ import {
 import { widgetAllows } from "./allow";
 import { publishDashboardChanged, publishWidgetChanged, widgetEvent } from "./events";
 import { forgetWidgetRecipe } from "./recipe-store";
-import { dropWidgetRoutine, refreshWidgetNow, syncWidgetRoutine } from "./refresh";
+import {
+  dropWidgetRoutine,
+  handOverWidgetRoutine,
+  refreshWidgetNow,
+  restartOthersUpdate,
+  syncWidgetRoutine,
+} from "./refresh";
 import { mayContinueWidgetWait, widgetRunWaits } from "./refresh-fire";
+import { foldedBy } from "./refresh-ledger";
 import {
   type AgentMaker,
   type ConfirmWidgetInput,
@@ -1178,6 +1185,8 @@ export async function insertWidget(
     /** How it is drawn (ADR 0324): an agent's choice, checked here. */
     look?: WidgetLook | null;
     draft?: boolean;
+    /** Its instructions hold words that aren't only its creator's: its updates serve nobody's own things. */
+    othersWords?: boolean;
   },
 ): Promise<WidgetRow> {
   const { orgId } = input;
@@ -1196,6 +1205,8 @@ export async function insertWidget(
   const at = nowOf(deps);
   // Never the ask itself: its agent names it on its first build (ADR 0135 §17).
   const title = widgetTitle(input.title);
+  const creator = input.routineCreatorUserId ?? input.createdByUserId ?? board.ownerUserId;
+  const writer = input.othersWords ? null : (input.createdByUserId ?? creator);
   const row = await deps.db.transaction(async (tx) => {
     // One insert at a time per board, so two can't both take its last place.
     await tx.execute(sql`select id from dashboards where id = ${board.id}::uuid for update`);
@@ -1227,6 +1238,8 @@ export async function insertWidget(
         status: spec ? "ok" : "building",
         sourceMessageId: input.sourceMessageId ?? null,
         createdByUserId: input.createdByUserId,
+        promptBy: writer ? [writer] : [],
+        alertBy: writer,
         createdByRunId: input.createdByRunId ?? null,
         refreshedAt: spec ? at : null,
         createdAt: at,
@@ -1239,7 +1252,6 @@ export async function insertWidget(
   });
   await publishWidgetChanged(deps.pubsub, board, widgetEvent(row, row.status as WidgetStatus));
   if (!draft) await publishDashboardChanged(deps.pubsub, board);
-  const creator = input.routineCreatorUserId ?? input.createdByUserId ?? board.ownerUserId;
   // A scheduled widget gets its routine now; one without data gets one for its first build (ADR 0135 §4).
   const routineId = await syncWidgetRoutine(deps, orgId, row.id, {
     ...(creator ? { creatorUserId: creator } : {}),
@@ -1255,7 +1267,13 @@ export async function insertWidget(
 /**
  * Title, instructions, schedule, alert (its recipient becomes the person who changed it), size, look (kept from then
  * on, ADR 0324 §2), or another board the person edits (editors). A schedule change goes through `syncWidgetRoutine`.
- * Whoever writes its instructions or moves it becomes its person (`createdByUserId`).
+ * Whoever writes its instructions, gives it to another agent or moves it becomes its person (`createdByUserId`) and its
+ * routine's creator: it runs as them, so the agent must be one they talk to. Its alert's condition is words to the agent
+ * too, so only from someone who may talk to it, and it keeps its person. Who wrote what is kept (`promptBy`, `alertBy`):
+ * with words of anyone else than who it runs as, an update serves nobody's own things (`mixedWords`). A schedule asks
+ * the agent again and again: only who may talk to it sets one, as for a pin.
+ * `byAgent`: an agent writes it for them, over the words it read (`foldedBy`); `alone`: no one else's reached its run
+ * (`onlyTheirWords`).
  */
 export async function updateWidget(
   deps: DashboardDeps,
@@ -1263,12 +1281,14 @@ export async function updateWidget(
   orgId: string,
   widgetId: string,
   patch: UpdateWidgetInput,
+  byAgent?: { alone: boolean },
 ): Promise<WidgetView> {
   const { widget, board, membership, viewer } = await requireWidget(deps.db, actorId, orgId, widgetId, "edit");
   // A draft changes only by being tested again or confirmed (ADR 0135 §16).
   if (widget.draft) throw new NotFoundError("Widget not found", DASHBOARD_ERRORS.widgetNotFound);
   const set: Partial<typeof dashboardWidgets.$inferInsert> = {};
   let routineChanged = false;
+  let alertWords = false;
   if (patch.title !== undefined) {
     const title = widgetTitle(patch.title);
     if (!title) throw new ValidationError("A widget needs a title", DASHBOARD_ERRORS.titleRequired);
@@ -1286,20 +1306,31 @@ export async function updateWidget(
       // talk to it (ADR 0085).
       await requireReachableAgent(deps.db, orgId, patch.agentId ?? widget.agentId, actorId, membership);
       set.prompt = prompt;
+      set.promptBy = !byAgent ? [actorId] : byAgent.alone ? foldedBy(widget, actorId) : [];
       routineChanged = true;
     }
   }
   if (patch.schedule !== undefined) {
     const schedule = scheduleOf(patch.schedule);
     if (schedule !== widget.schedule) {
-      if (schedule !== "manual" && widget.schedule === "manual") await assertScheduledRoom(deps.db, orgId, widget.id);
+      if (schedule !== "manual") {
+        await requireReachableAgent(deps.db, orgId, patch.agentId ?? widget.agentId, actorId, membership);
+        if (widget.schedule === "manual") await assertScheduledRoom(deps.db, orgId, widget.id);
+      }
       set.schedule = schedule;
       routineChanged = true;
     }
   }
   if (patch.alert !== undefined) {
     set.alertEnabled = patch.alert.enabled === true;
-    set.alertCondition = alertCondition(patch.alert.condition);
+    const condition = alertCondition(patch.alert.condition);
+    // Written only when it changes, with its writer: the condition is words to its agent, as its instructions are.
+    if (condition !== widget.alertCondition) {
+      if (condition) await requireReachableAgent(deps.db, orgId, patch.agentId ?? widget.agentId, actorId, membership);
+      set.alertCondition = condition;
+      set.alertBy = byAgent?.alone === false ? null : actorId;
+      alertWords = condition !== "";
+    }
     // Who hears it: whoever turned it on or last changed it (ADR 0135 §6).
     set.alertUserId = patch.alert.enabled ? actorId : null;
   }
@@ -1325,15 +1356,21 @@ export async function updateWidget(
     target = (await requireDashboard(deps.db, actorId, orgId, patch.dashboardId, "edit")).board;
     const fill = await boardFill(deps.db, target);
     if (fill.count >= WIDGETS_PER_DASHBOARD_MAX) throw tooManyWidgets();
+    if (widget.createdByUserId !== actorId && (widget.routineId || widget.schedule !== "manual"))
+      await requireReachableAgent(deps.db, orgId, patch.agentId ?? widget.agentId, actorId, membership);
     set.dashboardId = target.id;
     set.position = fill.next;
     routineChanged = true;
   }
   if (Object.keys(set).length === 0) return widgetView(deps.db, widget, viewer);
   // New instructions, or a board its people may not see, are this person's: the widget is theirs from now on, so its
-  // right hand builds think with their AI, never with the AI of who made it (ADR 0137 §11).
-  if ((set.prompt !== undefined || set.agentId !== undefined || target) && widget.createdByUserId !== actorId)
+  // updates reach what they reach and its right hand builds think with their AI, never as who made it (ADR 0137 §11).
+  const takes = set.prompt !== undefined || set.agentId !== undefined || target !== null;
+  if (takes) {
     set.createdByUserId = actorId;
+    // What someone else wrote stays theirs, so its updates serve nobody's own things (`mixedWords`).
+    if (!set.promptBy && !widget.promptBy) set.promptBy = widget.createdByUserId ? [widget.createdByUserId] : [];
+  }
   const at = nowOf(deps);
   const updated = await deps.db.transaction(async (tx) => {
     const [row] = await tx
@@ -1341,11 +1378,12 @@ export async function updateWidget(
       .set({ ...set, updatedAt: at })
       .where(and(eq(dashboardWidgets.orgId, orgId), eq(dashboardWidgets.id, widget.id)))
       .returning();
+    if (takes && row) await handOverWidgetRoutine(tx, row, actorId);
     if (set.prompt !== undefined || set.agentId !== undefined || target) await forgetWidgetRecipe(tx, widget);
     else if (
       patch.alert &&
       (set.alertEnabled !== widget.alertEnabled ||
-        set.alertCondition !== widget.alertCondition ||
+        set.alertCondition !== undefined ||
         set.alertUserId !== widget.alertUserId)
     ) {
       // Turning a rule off and on between readings starts a new watch, keeping the same measurements.
@@ -1359,13 +1397,7 @@ export async function updateWidget(
   });
   let row = updated ?? widget;
   if (routineChanged && (row.routineId || row.schedule !== "manual")) {
-    // A new agent's routine is the person's who handed it over: its runs answer to them, as a new widget's would.
-    const routineId = await syncWidgetRoutine(
-      deps,
-      orgId,
-      row.id,
-      set.agentId !== undefined ? { creatorUserId: actorId } : undefined,
-    );
+    const routineId = await syncWidgetRoutine(deps, orgId, row.id);
     if (routineId !== row.routineId) {
       const [synced] = await deps.db
         .update(dashboardWidgets)
@@ -1374,6 +1406,10 @@ export async function updateWidget(
         .returning();
       row = synced ?? row;
     } else row = await loadWidgetRow(deps.db, row.id);
+  }
+  if (takes || alertWords) {
+    await restartOthersUpdate(deps, orgId, row, actorId);
+    row = await loadWidgetRow(deps.db, row.id);
   }
   const status = row.status as WidgetStatus;
   if (target) {
@@ -1595,7 +1631,7 @@ export async function getWidget(
 /**
  * The tool call the widget's refresh run is in: the latest step of its routine's unfinished run, when that is a call
  * (a result or a model round after it means it is thinking: null). A call in a person's own connection is only for
- * that person, the routine's creator: anyone else reads it thinking. No access check: callers check.
+ * that person, who the run works as: anyone else reads it thinking. No access check: callers check.
  */
 async function widgetStep(
   db: Executor,
@@ -1609,7 +1645,8 @@ async function widgetStep(
       kind: agentRunSteps.kind,
       data: agentRunSteps.data,
       at: agentRunSteps.createdAt,
-      creator: routines.createdByUserId,
+      // A change request runs as who asked it, any other run as the routine's creator.
+      creator: sql<string | null>`coalesce(${routineRuns.event}->>'byUserId', ${routines.createdByUserId}::text)`,
     })
     .from(agentRunSteps)
     .innerJoin(routineRuns, eq(routineRuns.agentRunId, agentRunSteps.runId))

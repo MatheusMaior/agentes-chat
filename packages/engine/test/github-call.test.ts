@@ -115,8 +115,15 @@ describe("GitHub's tools act as the app where it is installed (ADR 0156)", () =>
       { contents: "write", workflows: "write" },
       { contents: "write" },
     ]);
+    // A private repository's diff needs its contents too, and an installation without them reads the rest as before.
     expect(appPermissionsFor("pull_request_read", "pr.read")).toEqual([
+      { pull_requests: "read", checks: "read", statuses: "read", contents: "read" },
       { pull_requests: "read", checks: "read", statuses: "read" },
+    ]);
+    // Into draft and out of it.
+    expect(appPermissionsFor("update_pull_request", "pr.write")).toEqual([
+      { pull_requests: "write", contents: "write" },
+      { pull_requests: "write", contents: "read" },
     ]);
     expect(appPermissionsFor("merge_pull_request", "pr.merge")).toEqual([
       { contents: "write", pull_requests: "write" },

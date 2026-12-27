@@ -30,22 +30,24 @@ import type { ContextDeps } from "../context/summaries";
 import { sha256 } from "../crypto";
 import { listDms, openDm } from "../dms";
 import { ConflictError, ForbiddenError, NotFoundError, TooManyError, ValidationError } from "../errors";
+import { withForwarded } from "../forwarded";
 import { type IntegrationPrincipal, isIntegrationPrincipal } from "../integrations/apps";
 import { buildIntegrationMcpServer } from "../integrations/mcp";
 import type { Judge } from "../judge";
 import type { MachineCaller } from "../machine-hub";
-import { appWordsMeta } from "../message-origin";
-import { getMessage, listMessages, type MessageView, postPersonMessage } from "../messages";
+import { getMessage, listMessages, type MessageView, threadRoot } from "../messages";
 import { isAgentOnlyNotice, missedCallText } from "../notices";
 import { quietForPeople } from "../notification-producers";
 import { getMembership } from "../organizations";
 import type { RoutineHookDeps } from "../routine-hooks";
 import type { RoutineDeps } from "../routines";
-import { outageParkedOf, usageWaitOf } from "../runs";
+import { AGENTS_PAUSED_WAIT } from "../run-state";
+import { outageParkedOf, pausedByAdminSql, type RunStatus, usageWaitOf } from "../runs";
 import type { Talker } from "../talker";
 import { noRunReason } from "../why-no-answer";
 import { listWorkingRuns } from "../working";
 import { type AreaToolName, registerAreaTools } from "./areas";
+import { MESSAGE_FILES, postFromApp, SHOWN, type Shown } from "./files";
 import { type APP_FIRST_AGENT_TOOL_NAMES, registerFirstAgentTools } from "./first-agents-tool";
 import type { AppPrincipal } from "./grants";
 import { type APP_MANAGE_TOOL_NAMES, registerManageTools } from "./manage-tools";
@@ -91,6 +93,8 @@ export interface AppsToolDeps {
   onRefused?: (error: Error) => void;
   /** What the area tools reach beyond the database, as the app routes reach it; absent: those actions refuse. */
   services?: AppsServices;
+  /** This request's body is a large one, held in memory until it is answered: no tool waits for an agent. */
+  answersAtOnce?: boolean;
 }
 
 export const APP_TOOL_NAMES = [
@@ -134,9 +138,11 @@ const breakFences = (text: string) => text.replace(/\b(BEGIN|END)(\s+)MESSAGE\b/
 
 /**
  * The tool result: `structuredContent` with the data, and a text block that carries the same data with each
- * `untrusted_text` moved below it between `BEGIN MESSAGE <nonce>` and `END MESSAGE <nonce>` fences.
+ * `untrusted_text` moved below it between `BEGIN MESSAGE <nonce>` and `END MESSAGE <nonce>` fences. Pictures and files
+ * (`SHOWN`) follow it.
  */
-export function toolResult(data: Record<string, unknown>): CallToolResult {
+export function toolResult(out: Record<string, unknown> & { [SHOWN]?: Shown }): CallToolResult {
+  const { [SHOWN]: shown = [], ...data } = out;
   const nonce = randomBytes(6).toString("hex");
   const blocks: string[] = [];
   const strip = (value: unknown): unknown => {
@@ -160,6 +166,7 @@ export function toolResult(data: Record<string, unknown>): CallToolResult {
         type: "text",
         text: [blocks.length > 0 ? UNTRUSTED_NOTICE : "", summary, ...blocks].filter(Boolean).join("\n\n"),
       },
+      ...shown,
     ],
     structuredContent: withNotice,
   };
@@ -343,8 +350,9 @@ async function repliesOf(deps: AppsToolDeps, orgId: string, message: Message, ru
 }
 
 function attachmentsOf(deps: AppsToolDeps, orgId: string, m: Pick<Message, "meta" | "channelId" | "id">) {
-  const files = Array.isArray(m.meta?.artifacts) ? (m.meta.artifacts as { title?: unknown }[]) : [];
+  const files = Array.isArray(m.meta?.artifacts) ? (m.meta.artifacts as { id?: unknown; title?: unknown }[]) : [];
   return files.map((f) => ({
+    ...(typeof f.id === "string" ? { id: f.id } : {}),
     name: cleanUntrusted(typeof f.title === "string" ? f.title : "file", 200).text,
     url: linkTo(deps, orgId, m.channelId, m.id),
   }));
@@ -410,11 +418,13 @@ async function taskState(
           detail:
             wait === "computer"
               ? "The agent is waiting for its computer to come back. It carries on by itself."
-              : wait === "outage"
-                ? "The agent's AI isn't answering right now. The task resumes by itself once it is back."
-                : wait === "queued"
-                  ? "The agent finishes its own long work first. The task resumes by itself after it."
-                  : `The agent's AI ${wait === "plan" ? "plan" : "budget"} is at its limit. The task resumes by itself once it renews.`,
+              : code === AGENTS_PAUSED_WAIT
+                ? "An admin paused all the agents of this workspace. The task resumes by itself once an admin resumes them."
+                : wait === "outage"
+                  ? "The agent's AI isn't answering right now. The task resumes by itself once it is back."
+                  : wait === "queued"
+                    ? "The agent finishes its own long work first. The task resumes by itself after it."
+                    : `The agent's AI ${wait === "plan" ? "plan" : "budget"} is at its limit. The task resumes by itself once it renews.`,
         };
       const question = await agentMessage(deps.db, p.orgId, run);
       return {
@@ -472,9 +482,10 @@ async function waitForTask(
   p: AppPrincipal,
   message: Message,
   agentId: string | null,
-  seconds: number,
+  asked: number,
   signal: AbortSignal | undefined,
 ) {
+  const seconds = deps.answersAtOnce ? 0 : asked;
   const deadline = Date.now() + Math.min(seconds, WAIT_MAX_S) * 1000;
   const slots = [
     [`person:${p.userId}`, WAITS_PER_PERSON],
@@ -547,7 +558,9 @@ async function taskOutput(
 /** A task the person can read: their channel access is checked, never just the id. */
 async function readableTask(deps: AppsToolDeps, p: AppPrincipal, taskId: string) {
   const message = await getMessage(deps.db, p.orgId, taskId);
-  if (!message || message.deletedAt) throw new NotFoundError("No task with this id");
+  // A deleted message whose thread goes on still names it.
+  if (!message || (message.deletedAt && !(await threadRoot(deps.db, p.orgId, taskId))))
+    throw new NotFoundError("No task with this id");
   try {
     await requireChannelAccess(deps.db, p.userId, p.orgId, message.channelId);
   } catch (error) {
@@ -657,6 +670,7 @@ const sendInput = z
       .max(WAIT_MAX_S)
       .optional()
       .describe("Seconds to wait for the reply, 0 to 45 (default 30)"),
+    files: MESSAGE_FILES,
     idempotency_key: text(64).optional().describe("The same key sends the message once"),
   })
   .strict();
@@ -799,24 +813,12 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
         channelId = (await openDm(deps.db, p.userId, p.orgId, { agentId: agent.id })).id;
       }
       const key = args.idempotency_key ?? randomBytes(12).toString("hex");
-      const message = await postPersonMessage(
-        { db: deps.db, pubsub: deps.pubsub, judge: deps.judge, talker: deps.talker, gifs: deps.gifs },
-        p.userId,
-        p.orgId,
-        channelId,
-        {
-          body,
-          threadId: args.thread_id ?? null,
-          clientId: `app:${sha256(`${p.grantId}:${key}`).slice(0, 40)}`,
-          origin: "mcp",
-          // The person's request, written by their AI: their own words when the connection holds `manage`, else
-          // relayed (`appWordsMeta`, ADR 0250 addendum of 2026-12-13). `via` keeps the "sent through" mark.
-          meta: {
-            via: { kind: "app", grantId: p.grantId, name: p.app.name, brand: p.app.brand, host: p.app.host },
-            ...appWordsMeta(p.scopes),
-          },
-        },
-      );
+      const message = await postFromApp(deps, p, channelId, {
+        body,
+        threadId: args.thread_id ?? null,
+        clientId: `app:${sha256(`${p.grantId}:${key}`).slice(0, 40)}`,
+        files: args.files,
+      });
       const [already] = await deps.db
         .select({ id: appSends.id })
         .from(appSends)
@@ -1038,8 +1040,9 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
       const names = await namesOf(deps.db, p.orgId, list);
       let budget = CONVERSATION_BUDGET;
       const out = [...list].reverse().map((m, i) => {
+        const words = missedCallText(m.meta) ?? withForwarded(m);
         const cap = i === 0 ? Math.min(REPLY_CHARS * 6, budget) : Math.min(OLDER_MESSAGE_CHARS, budget);
-        const { text, truncated } = cleanUntrusted(missedCallText(m.meta) ?? m.body, Math.max(cap, 0));
+        const { text, truncated } = cleanUntrusted(words, Math.max(cap, 0));
         budget -= text.length;
         const via = m.meta?.via as { name?: unknown } | undefined;
         return {
@@ -1047,7 +1050,7 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
           author: { kind: m.author.type, name: (m.author.id && names.get(m.author.id)) || "unknown" },
           sent_at: m.createdAt,
           untrusted_text: text,
-          truncated: truncated || (i > 0 && m.body.length > OLDER_MESSAGE_CHARS),
+          truncated: truncated || (i > 0 && words.length > OLDER_MESSAGE_CHARS),
           ...codingReference(m.meta),
           attachments: attachmentsOf(deps, p.orgId, { meta: m.meta, channelId: m.channelId, id: m.id }),
           ...(via && typeof via.name === "string" ? { via: via.name } : {}),
@@ -1104,7 +1107,8 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
           agentId: appSends.agentId,
           channelId: appSends.channelId,
           sentAt: appSends.createdAt,
-          status: agentRuns.status,
+          // Paused with every other agent, it asks nothing: it goes on by itself (`taskState`).
+          status: sql<RunStatus | null>`case when ${pausedByAdminSql} then 'queued' else ${agentRuns.status}::text end`,
           finishedAt: agentRuns.finishedAt,
           channelName: channels.name,
           channelKind: channels.kind,
@@ -1194,7 +1198,8 @@ export function mcpRequestHeaders(headers: Headers, body: unknown): Headers {
 /**
  * Serves one MCP request as `principal` (stateless: a fresh server per request, no session): the 2026 protocol
  * through the SDK's handler, the 2025 one (`initialize` first) through a stateless transport. Both answer JSON,
- * never a stream (no progress events in v1).
+ * never a stream (no progress events in v1). `parsedBody`: the request's body when the caller has parsed it; without
+ * it the SDK reads and parses the request twice, which a body of files makes costly.
  */
 export function createAppsMcpHandler(deps: AppsToolDeps, options: { version: string; maxBodyBytes: number }) {
   const build = (authInfo: AuthInfo | undefined) => {
@@ -1202,7 +1207,11 @@ export function createAppsMcpHandler(deps: AppsToolDeps, options: { version: str
     if (!principal) throw new Error("mcp handler without a principal");
     // An integration app (ADR 0251) gets its own three tools, never a person's.
     if (isIntegrationPrincipal(principal)) return buildIntegrationMcpServer(deps, principal, options.version);
-    return buildAppsMcpServer(deps, principal, options.version);
+    return buildAppsMcpServer(
+      authInfo?.extra?.largeBody ? { ...deps, answersAtOnce: true } : deps,
+      principal,
+      options.version,
+    );
   };
   const modern = createMcpHandler(({ authInfo }) => build(authInfo), {
     legacy: "reject",
@@ -1210,12 +1219,22 @@ export function createAppsMcpHandler(deps: AppsToolDeps, options: { version: str
     maxRequestBodySize: options.maxBodyBytes,
     onerror: (error) => deps.onRefused?.(error),
   });
-  return async (request: Request, principal: AppPrincipal | IntegrationPrincipal): Promise<Response> => {
+  return async (
+    request: Request,
+    principal: AppPrincipal | IntegrationPrincipal,
+    parsedBody?: unknown,
+    largeBody = false,
+  ): Promise<Response> => {
     const authInfo: AuthInfo = isIntegrationPrincipal(principal)
       ? { token: principal.appId, clientId: principal.appId, scopes: [], extra: { principal } }
-      : { token: principal.grantId, clientId: principal.grantId, scopes: principal.scopes, extra: { principal } };
-    if (!(await isLegacyRequest(request, undefined, { maxRequestBodySize: options.maxBodyBytes })))
-      return modern.fetch(request, { authInfo });
+      : {
+          token: principal.grantId,
+          clientId: principal.grantId,
+          scopes: principal.scopes,
+          extra: { principal, largeBody },
+        };
+    if (!(await isLegacyRequest(request, parsedBody, { maxRequestBodySize: options.maxBodyBytes })))
+      return modern.fetch(request, { authInfo, parsedBody });
     const server = build(authInfo);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
@@ -1224,7 +1243,7 @@ export function createAppsMcpHandler(deps: AppsToolDeps, options: { version: str
     });
     await server.connect(transport);
     try {
-      return await transport.handleRequest(request, { authInfo });
+      return await transport.handleRequest(request, { authInfo, parsedBody });
     } finally {
       transport.close().catch(() => {});
       server.close().catch(() => {});

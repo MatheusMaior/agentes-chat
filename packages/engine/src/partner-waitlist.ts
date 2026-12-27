@@ -1,7 +1,7 @@
 import type { EmailSender } from "@agenteschat/adapters";
-import { type Database, eq, schema } from "@agenteschat/db";
+import { type Database, eq, schema, sql } from "@agenteschat/db";
 import { appLocale } from "@agenteschat/i18n/locale";
-import { rethrowEmailError } from "./email";
+import { queueEmail, rethrowEmailError } from "./email";
 import { ValidationError } from "./errors";
 import { enqueue } from "./outbox";
 import { normalizeWaitlistEmail } from "./waitlist";
@@ -49,14 +49,21 @@ function cleanAnswers(raw: PartnerAnswers | undefined): PartnerAnswers {
 /**
  * Puts someone on the partner program's waiting list (the landing page's
  * partner page), or updates their entry when the email is there already: the
- * latest form wins, and the first join date stays. No confirmation email: the
- * form itself is the opt-in, and the team talks to each one before the program
- * opens. The email provider gets the contact through the outbox
- * (`partner_waitlist.contact`).
+ * latest form wins, and the first join date stays. A new entry gets one email,
+ * the receipt (`partner_waitlist`), and an update never does: the form itself
+ * is the opt-in, so there is nothing to confirm. The email provider gets the
+ * contact through the outbox (`partner_waitlist.contact`).
  */
 export async function joinPartnerWaitlist(
   db: Database,
-  input: { email: string; name: string; whatsapp: string; locale?: string; answers?: PartnerAnswers },
+  input: {
+    email: string;
+    name: string;
+    whatsapp: string;
+    locale?: string;
+    answers?: PartnerAnswers;
+    publicUrl: string;
+  },
   now = new Date(),
 ): Promise<void> {
   const email = normalizeWaitlistEmail(input.email);
@@ -79,8 +86,18 @@ export async function joinPartnerWaitlist(
         target: partnerWaitlistEntries.email,
         set: { name, whatsapp, locale, answers, updatedAt: now },
       })
-      .returning({ id: partnerWaitlistEntries.id });
+      // `xmax` is 0 only on a row this statement inserted. The entry itself says who had the email: outbox keys expire.
+      .returning({ id: partnerWaitlistEntries.id, created: sql<boolean>`xmax = 0` });
     if (!entry) return;
+    if (entry.created)
+      await queueEmail(tx, {
+        orgId: null,
+        key: `partner-waitlist:${entry.id}`,
+        to: [email],
+        template: { kind: "partner_waitlist", locale, url: input.publicUrl },
+        // Tried for about 5 hours: sending the form again never brings another.
+        maxAttempts: 8,
+      });
     await enqueue(tx, {
       orgId: null,
       kind: PARTNER_WAITLIST_CONTACT_JOB,

@@ -19,6 +19,8 @@
 // in its terminal (words apart by cursor moves, the link in an OSC 8 hyperlink), takes the code
 // as a terminal pastes it, and on success shows a token drawn in two pieces, as a screen that
 // redraws only what changed does; "notoken" signs in but shows none.
+// Three pasted codes act as Claude Code 2.1.354 does: "half-code" is called incomplete and it waits for another,
+// "old-code" isn't accepted (`auth login` exits, `setup-token` waits for Enter), "mute-code" gets no answer.
 import { appendFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -40,6 +42,9 @@ if (log)
   );
 
 const ESC = "\x1b";
+const HALF_CODE = "That doesn't look like the full code. Copy all of it, including the # in the middle.";
+const OLD_CODE =
+  "That code wasn't accepted. It may be incomplete, expired, already used, or from an earlier sign-in attempt.";
 const CLAUDE_URL =
   "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=org%3Acreate_api_key+user%3Ainference&code_challenge=x&code_challenge_method=S256&state=st4te";
 
@@ -83,6 +88,15 @@ switch (args.replace(/^auth login --email \S+$/, "auth login")) {
     rl.on("line", (line) => {
       // The terminal's paste markers, and the echo the terminal adds, aside.
       const code = line.replaceAll(`${ESC}[200~`, "").replaceAll(`${ESC}[201~`, "").trim();
+      if (code === "mute-code") return;
+      if (code === "half-code") {
+        process.stdout.write(`\r\n${drawn(`✘ ${HALF_CODE}`)}\r\n`);
+        return;
+      }
+      if (code === "old-code") {
+        process.stdout.write(`\r\n${drawn(`✘ OAuth error: ${OLD_CODE}`)}\r\n${drawn("Press Enter to retry")}`);
+        return;
+      }
       if (mode === "fail" || code !== (process.env.FAKE_ACCOUNT_CODE ?? "good-code")) {
         end(1, `\r\n${drawn("OAuth error: Invalid code")} ${code}\r\n`);
         return;
@@ -126,6 +140,9 @@ switch (args.replace(/^auth login --email \S+$/, "auth login")) {
     const rl = createInterface({ input: process.stdin });
     rl.on("line", (line) => {
       const code = line.trim();
+      if (code === "mute-code") return;
+      if (code === "half-code") return void process.stderr.write(`${HALF_CODE}\n`);
+      if (code === "old-code") return void end(1, `Couldn't log in: ${OLD_CODE}\n`, process.stderr);
       if (mode !== "fail" && code === (process.env.FAKE_ACCOUNT_CODE ?? "good-code")) {
         writeFileSync(marker, "");
         end(0, "\nLogin successful.\n");
@@ -256,7 +273,7 @@ switch (args.replace(/^auth login --email \S+$/, "auth login")) {
       end(0, "You are logged in with grok.com.\n\nDefault model: grok-4.6\n");
     else end(0, "You are not authenticated.\n\nDefault model: grok-4.6\n");
     break;
-  case "app-server": {
+  case "app-server -c features.plugins=false": {
     // Codex's usage probe (`probeCodexUsage`): its limits while signed in, refused once signed out.
     const lines = createInterface({ input: process.stdin });
     lines.on("line", (line) => {

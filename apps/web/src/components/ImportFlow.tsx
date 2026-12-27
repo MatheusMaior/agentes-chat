@@ -56,6 +56,9 @@ import {
 } from "@/components/ImportSheet";
 import { arrivals } from "@/components/lodi-cursor/arrivals";
 import { useOrg } from "@/components/org-context";
+import { SectorChip } from "@/components/SectorSelect";
+import { usePersonalView } from "@/hooks/usePersonalView";
+import { useZipDownload } from "@/hooks/useZipDownload";
 import {
   type AgentFile,
   type ImportFile,
@@ -102,7 +105,6 @@ import { useLeaveGuard } from "@/lib/leave-guard";
 import { hasFiles } from "@/lib/obsidian";
 import { useTheme } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
-import { saveExport } from "@/lib/workspace-export";
 import "./import-flow.css";
 
 const ConnectDialog = lazyDialog(() => import("@/components/devices/ConnectDialog").then((m) => m.ConnectDialog));
@@ -706,6 +708,7 @@ const RANK: Record<ImportItemResult["action"], number> = { create: 0, update: 0,
 /** The dry run, to pick from: groups with a status per row, then what to do after and what stays behind. */
 export function Preview({ flow, orgId, level }: { flow: ImportFlowState; orgId: string; level: 2 | 3 }) {
   const { t } = useTranslation();
+  const { solo } = usePersonalView();
   const heading = useFocusOn<HTMLHeadingElement>(flow, "preview");
   const index = useBundleIndex(flow);
   const planned = flow.planned;
@@ -754,7 +757,16 @@ export function Preview({ flow, orgId, level }: { flow: ImportFlowState; orgId: 
         {IMPORT_KINDS.map((kind) => {
           const rows = items.filter((i) => i.kind === kind).sort((a, b) => RANK[a.action] - RANK[b.action]);
           return rows.length > 0 ? (
-            <Group key={kind} kind={kind} rows={rows} flow={flow} blocked={blocked} index={index} level={sub} />
+            <Group
+              key={kind}
+              kind={kind}
+              rows={rows}
+              flow={flow}
+              blocked={blocked}
+              index={index}
+              orgId={orgId}
+              level={sub}
+            />
           ) : null;
         })}
         <FilesGroup flow={flow} index={index} level={sub} />
@@ -778,6 +790,12 @@ export function Preview({ flow, orgId, level }: { flow: ImportFlowState; orgId: 
           >
             {t("onboarding.import.systemFiles", { count: junk })}
           </HintLine>
+        </p>
+      )}
+      {!solo && items.some((i) => i.kind === "agent" && i.action === "create") && (
+        <p className="imp-note ac-iconline">
+          <Icon name="audienceOwner" size={16} />
+          <span>{t("onboarding.import.private")}</span>
         </p>
       )}
       <p className="imp-note ac-iconline">
@@ -832,6 +850,7 @@ function Group({
   flow,
   blocked,
   index,
+  orgId,
   level,
 }: {
   kind: ImportItemKind;
@@ -839,6 +858,7 @@ function Group({
   flow: ImportFlowState;
   blocked: Map<string, ImportSkipReason>;
   index: Index;
+  orgId: string;
   level: 3 | 4;
 }) {
   const { t } = useTranslation();
@@ -873,6 +893,7 @@ function Group({
             flow={flow}
             reason={item.action === "skip" ? item.reason : blocked.get(itemId(item))}
             index={index}
+            orgId={orgId}
           />
         ))}
       </ul>
@@ -1000,6 +1021,7 @@ function Row({
   flow,
   reason,
   index,
+  orgId,
 }: {
   rowId: string;
   item: ImportItemResult;
@@ -1007,6 +1029,7 @@ function Row({
   /** Why it won't come: the plan's skip, or something it needs that was unchecked. */
   reason: ImportSkipReason | undefined;
   index: Index;
+  orgId: string;
 }) {
   const { t } = useTranslation();
   const id = itemId(item);
@@ -1120,10 +1143,12 @@ function Row({
       ) : (
         <span className="imp-row__text ac-actrow__text">{text}</span>
       )}
-      {status && (
+      {status ? (
         <Chip id={`${rowId}-status`} icon={status.icon} tone={status.tone} className="imp-row__chip ac-tail">
           {t(`onboarding.import.status.${status.key}`)}
         </Chip>
+      ) : (
+        item.department && <SectorChip orgId={orgId} name={item.department} className="imp-row__chip ac-tail" />
       )}
     </li>
   );
@@ -1467,8 +1492,8 @@ export function ImportExportSection() {
   const { org } = useOrg();
   const api = useApi();
   const flow = useImportFlow(org.id);
+  const zip = useZipDownload();
   if (!can(org, "create_agents")) return null;
-  const download = () => saveExport(api, org.id);
   return (
     <>
       {makesAgents(org) && (
@@ -1483,14 +1508,14 @@ export function ImportExportSection() {
           id="imp-export-title"
           title={t("settings.import.exportTitle")}
           action={
-            <Button icon="download" onClick={download}>
+            <Button icon="download" loading={zip.busy} onClick={() => zip.save(() => api.imports.exportZip(org.id))}>
               {t("settings.import.download")}
             </Button>
           }
         />
         <p className="imp-note ac-iconline">
           <Icon name="lock" size={16} />
-          <span>{t("settings.import.neverLine")}</span>
+          <span>{t("settings.import.holdsLine")}</span>
         </p>
         <p className="imp-help">
           <HelpLink slug="import" section="export">

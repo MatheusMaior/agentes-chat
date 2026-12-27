@@ -14,6 +14,7 @@ import {
   wikiAccessOf,
   wikiBaseLevels,
   wikiRowCap,
+  withAgentsLevel,
 } from "@agenteschat/client/lib/wiki";
 import { AccessDialog, type AccessLevel, type AccessSubject, Avatar, Button, Icon, RoleMark } from "@agenteschat/ui";
 import { type ReactNode, useState } from "react";
@@ -45,7 +46,14 @@ export function WikiAudienceDialog({
   if (onFolder !== null) {
     if (!info.data) return null;
     return (
-      <FolderForm key={onFolder} folder={onFolder} own={info.data.own} above={info.data.above} onClose={onClose} />
+      <FolderForm
+        key={onFolder}
+        folder={onFolder}
+        own={info.data.own}
+        above={info.data.above}
+        writerAgentId={info.data.writerAgentId}
+        onClose={onClose}
+      />
     );
   }
   if (!page) return null;
@@ -144,11 +152,13 @@ function FolderForm({
   folder,
   own,
   above,
+  writerAgentId,
   onClose,
 }: {
   folder: string;
   own: WikiFolderAudience | null;
   above: WikiFolderAudience | null;
+  writerAgentId?: string | null;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -161,6 +171,7 @@ function FolderForm({
       description={folder ? t("wiki.audienceFolderText") : t("wiki.audienceRootText")}
       initial={own ?? above ?? OPEN_WIKI_ACCESS}
       above={above}
+      writerAgentId={writerAgentId}
       saving={save.isPending}
       onClose={onClose}
       onSave={(access) =>
@@ -186,6 +197,7 @@ function AudienceForm({
   description,
   initial,
   above,
+  writerAgentId,
   saving,
   extra,
   onSave,
@@ -196,6 +208,8 @@ function AudienceForm({
   initial: WikiAccess;
   /** The limited folder this sits in: here it can only be narrower. */
   above: WikiFolderAudience | null;
+  /** The agent that wrote most of a folder's pages: it keeps editing when every agent is lowered. */
+  writerAgentId?: string | null;
   saving: boolean;
   extra?: ReactNode;
   onSave: (access: WikiAccess) => void;
@@ -207,6 +221,8 @@ function AudienceForm({
   const dir = useDirectory(org.id);
   const [draft, setDraft] = useState<WikiAccessDraft>(() => wikiAccessDraft(initial));
   const cap = wikiAccessDraft(above ?? OPEN_WIKI_ACCESS);
+  // An agent unlisted to me has no row here, so nothing would show that it was added.
+  const writerId = dir.agents.find((a) => a.id === writerAgentId)?.id;
   const names = {
     none: t("wiki.audienceLevelNone"),
     view: t("wiki.audienceLevelView"),
@@ -239,7 +255,10 @@ function AudienceForm({
     ...dir.agents.map((a) => ({
       id: `a:${a.id}`,
       name: a.name,
-      detail: t("wiki.audienceAgentDetail"),
+      detail:
+        a.id === writerId && (draft.agentRows[a.id] ?? "none") !== "none"
+          ? t("wiki.audienceWriter")
+          : t("wiki.audienceAgentDetail"),
       group: t("wiki.audienceAgents"),
       lead: <AgentAvatar agent={a} size="sm" name={a.name} />,
     })),
@@ -289,7 +308,7 @@ function AudienceForm({
           lead: <Icon name="agent" size={20} />,
           level: draft.agents,
           levels: [...wikiBaseLevels(cap.agents)].reverse().map(level),
-          onChange: (agents) => setDraft((d) => ({ ...d, agents })),
+          onChange: (agents) => setDraft((d) => withAgentsLevel(d, agents, writerId)),
         },
       ]}
       subjects={subjects}
@@ -298,12 +317,12 @@ function AudienceForm({
       onLevelChange={(s, value) => {
         const { group, id } = parts(s);
         // Adding someone while everyone edits means limiting it: "everyone" drops, in plain sight, until Salvar.
-        const base = group === "agentRows" ? "agents" : "people";
-        setDraft((d) => ({
-          ...d,
-          [group]: { ...d[group], [id]: value ?? "none" },
-          ...(value && d[base] === "edit" ? { [base]: "none" } : {}),
-        }));
+        setDraft((d) => {
+          const next = { ...d, [group]: { ...d[group], [id]: value ?? "none" } };
+          if (!value) return next;
+          if (group === "agentRows") return d.agents === "edit" ? withAgentsLevel(next, "none", writerId) : next;
+          return d.people === "edit" ? { ...next, people: "none" } : next;
+        });
       }}
       labels={{
         add: t("wiki.audienceAdd"),

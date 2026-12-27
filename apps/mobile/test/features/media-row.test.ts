@@ -20,5 +20,7 @@ describe("MediaRow", () => {
     const row = src("ui/MediaRow.tsx");
     expect(row).toContain('head: { flexDirection: "row", alignItems: "flex-start" }');
     expect(row).toContain("<View style={[styles.end, { height: side + 2 * axis.face }]}>{end}</View>");
+    // The largest letters leave a name no width beside a time: what ends the line goes under it.
+    expect(row).toContain("{fullWidth ? end : null}");
   });
 });

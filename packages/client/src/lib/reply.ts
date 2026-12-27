@@ -3,6 +3,7 @@ import { artifactRefs } from "./artifacts";
 import { httpsUrl } from "./guards";
 import { plainLine } from "./markdown";
 import { mediaKindOf, messageMediaOf } from "./media";
+import { wordsGone } from "./message-changes";
 import { listedText, voiceOf } from "./voice";
 
 /** Same rule as the server (`replyExcerpt`): one line of plain words, ~200 characters. */
@@ -75,6 +76,14 @@ export function outsideQuotesOf(meta: Record<string, unknown> | undefined): Repl
   });
 }
 
+/** What a reply says of a message with nothing left (`wordsGone`), as the server writes it. */
+export const goneReply = ({ media: _, ...ref }: ReplyRef): ReplyRef => ({
+  ...ref,
+  authorName: "",
+  excerpt: "",
+  deleted: true,
+});
+
 /** The optimistic `meta` of a message being sent (the server writes the real one). */
 export function localMeta(quote: Message | null, authorName: string, files: ArtifactRef[]): Record<string, unknown> {
   const meta: Record<string, unknown> = {};
@@ -84,7 +93,7 @@ export function localMeta(quote: Message | null, authorName: string, files: Arti
     const voice = voiceOf(quote.meta);
     const bare = voice !== null && !voice.text;
     const media = voice ? (bare ? ("voice" as const) : undefined) : messageMediaOf(quote.meta)?.kind;
-    meta.replyTo = {
+    const ref: ReplyRef = {
       messageId: quote.id,
       threadId: quote.threadId,
       author: quote.author,
@@ -94,7 +103,8 @@ export function localMeta(quote: Message | null, authorName: string, files: Arti
         ? ""
         : quoteExcerpt(listedText(quote.body, quote.meta) || (artifactRefs(quote.meta)[0]?.title ?? "")),
       ...(media ? { media } : {}),
-    } satisfies ReplyRef;
+    };
+    meta.replyTo = wordsGone(quote) ? goneReply(ref) : ref;
   }
   if (files.length > 0) meta.artifacts = files;
   return meta;

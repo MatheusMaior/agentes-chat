@@ -10,6 +10,7 @@ import {
   ThemeProvider as NavigationThemeProvider,
   Stack,
   usePathname,
+  useSegments,
 } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -19,6 +20,7 @@ import Animated from "react-native-reanimated";
 import { Entering } from "@/features/auth/Entering";
 import { forgetInvite, loadPendingInvite, waitingAsk } from "@/features/auth/invite";
 import { resumesAsk } from "@/features/auth/invite-steps";
+import { CallTop } from "@/features/calls/CallBar";
 import { AfterLaunch } from "@/features/launch/after-launch";
 import { LaunchSplash } from "@/features/launch/LaunchSplash";
 import { markLaunched, markShown, useComing } from "@/features/launch/launched";
@@ -296,6 +298,7 @@ function Gate() {
     ),
     [colors.bg, inApp, firstRunOptions, firstRunFormOptions, linkOptions],
   );
+  const outside = useSegments()[0] !== "(app)";
   const suspendedShown = suspended !== null && !deletingAccount;
   const covered = suspendedShown || down !== null || !!accountDeletion;
   // Conversas is what the splash uncovers: its sky folds into that one's.
@@ -307,16 +310,20 @@ function Gate() {
     <NavigationThemeProvider value={navigationTheme}>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       {/* Under the suspended screen or the waiting splash the app stays mounted, out of screen readers' reach. */}
-      <Animated.View
-        style={{ flex: 1 }}
-        accessibilityElementsHidden={covered}
-        importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
-      >
-        {rootStack}
-      </Animated.View>
+      <CallTop on={outside || covered || !signedIn || !org.state}>
+        <Animated.View
+          style={{ flex: 1 }}
+          accessibilityElementsHidden={covered}
+          importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
+        >
+          {rootStack}
+        </Animated.View>
+        {org.state && suspended && suspendedShown ? (
+          <SuspendedWorkspace state={org.state} suspended={suspended} />
+        ) : null}
+        {accountDeletion ? <DeletingAccount dueAt={accountDeletion.dueAt} /> : null}
+      </CallTop>
       {entering ? <Entering org={org.state?.org?.name ?? null} /> : null}
-      {org.state && suspended && suspendedShown ? <SuspendedWorkspace state={org.state} suspended={suspended} /> : null}
-      {accountDeletion ? <DeletingAccount dueAt={accountDeletion.dueAt} /> : null}
       <AfterLaunch>
         <ErrorReports />
       </AfterLaunch>

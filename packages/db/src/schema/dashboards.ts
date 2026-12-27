@@ -147,6 +147,13 @@ export const dashboardWidgets = pgTable(
     alertCondition: text().notNull().default(""),
     /** Who hears its alerts: whoever turned them on or last changed the condition. */
     alertUserId: text().references(() => users.id, { onDelete: "set null" }),
+    /**
+     * Who wrote `prompt`: one person, or more once a change someone else asked was folded in (ADR 0135, addendum).
+     * Empty: words nobody can be named for alone, which count as someone else's.
+     */
+    promptBy: text().array(),
+    /** Who wrote `alertCondition`; null with a condition: as an empty `promptBy`. */
+    alertBy: text(),
     routineId: uuid().references(() => routines.id, { onDelete: "set null" }),
     /** `building` | `ok` | `updating` | `failed`. */
     status: text().notNull().default("building"),

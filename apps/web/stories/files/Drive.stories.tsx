@@ -1,8 +1,10 @@
 import { type ApiClient, ApiError } from "@agenteschat/client";
+import font from "@fontsource-variable/onest/files/onest-latin-wght-normal.woff2?url";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { ATLAS_ID, ENG_ID, type FakeState, NOW, ORG_ID } from "../../test/fake-api";
+import heic from "../../test/fixtures/pictures/four-colors.heic?url";
 import { dialogOpen, openMenu, press } from "../plays";
 import { filesScreen as screen } from "./page";
 
@@ -19,6 +21,7 @@ const meta = {
         "components/artifacts/ArtifactViewer.tsx",
         "components/artifacts/ArtifactActions.tsx",
         "components/artifacts/ArtifactCard.tsx",
+        "components/artifacts/FileView.tsx",
         "components/drive/DriveFolders.tsx",
         "components/drive/DriveItems.tsx",
         "components/artifacts/PublicLink.tsx",
@@ -211,6 +214,22 @@ export const Selection: StoryObj = screen(drive, {
   },
 });
 
+/** A folder and a file selected, their zip being prepared. */
+export const SelectionZip: StoryObj = screen(drive, {
+  prepare: async (api) => {
+    await api.artifacts.createFolder(ORG_ID, { name: "Reports", parentId: null });
+    api.artifacts.zip = () => new Promise(() => {});
+  },
+  play: async () => {
+    await openHeadMenu();
+    await press("Select", "menuitem");
+    const boxes = await page().findAllByRole("checkbox", {}, { timeout: 5000 });
+    await userEvent.click(boxes[0] as HTMLElement);
+    await userEvent.click(boxes[1] as HTMLElement);
+    await press("Download .zip");
+  },
+});
+
 /** The trash, with a file deleted earlier. */
 export const Trash: StoryObj = screen(drive, {
   prepare: async (api) => {
@@ -254,7 +273,7 @@ export const DiagramViewer: StoryObj = screen(drive, {
   },
 });
 
-/** A folder's ⋯: open, rename, move and delete. */
+/** A folder's ⋯: open, download, rename, move and delete. */
 export const FolderMenu: StoryObj = screen(drive, {
   prepare: async (api) => {
     await api.artifacts.createFolder(ORG_ID, { name: "Reports", parentId: null });
@@ -372,6 +391,23 @@ export const RevokePublicLink: StoryObj = screen(drive, {
   },
 });
 
+/** Whoever runs the server ended it: why, and nothing to press. */
+export const EndedPublicLink: StoryObj = screen(drive, {
+  prepare: (api) => {
+    api.artifacts.inspectLink = async () => ({
+      title: "Most asked for in reviews",
+      count: 1,
+      snapshot: "reviewed",
+      link: null,
+      ended: { reason: "Terms 5: pretends to be another company", cloud: true },
+    });
+  },
+  play: async () => {
+    const sheet = await showSharing();
+    await sheet.findByText(/public link was ended/);
+  },
+});
+
 /** Two files picked, the first with a long name; `upload` is what becomes of each. */
 const picked = (upload: ApiClient["artifacts"]["upload"], writes = 0) => ({
   writes,
@@ -412,3 +448,72 @@ export const UploadsFailed: StoryObj = {
   ),
   tags: ["long-text"],
 };
+
+/** A file sent to the Drive and opened from its card. */
+const openedFile = (name: string, body: () => BlobPart | Promise<BlobPart>, shown: string): StoryObj =>
+  screen(drive, {
+    prepare: async (api) => {
+      await api.artifacts.upload(ORG_ID, new File([await body()], name));
+    },
+    play: async () => {
+      await press(name);
+      const viewer = await dialogOpen();
+      await waitFor(() => expect(viewer.querySelector(shown)).not.toBeNull(), { timeout: 10_000 });
+    },
+  });
+
+/** An iPhone's photo, drawn once converted where the browser can't draw it. */
+export const ConvertedPhoto: StoryObj = openedFile(
+  "IMG_2041.HEIC",
+  async () => (await fetch(heic)).arrayBuffer(),
+  ".file-view--image img",
+);
+
+/** A notebook's cells, what they printed, an error and a plot whose bytes are damaged. */
+export const Notebook: StoryObj = openedFile(
+  "sales-by-month.ipynb",
+  () =>
+    JSON.stringify({
+      metadata: { language_info: { name: "python" } },
+      cells: [
+        { cell_type: "markdown", source: "## Sales by month\n\nOnly orders that were **paid**." },
+        {
+          cell_type: "code",
+          source: "total = sum(orders)\nprint(total)",
+          outputs: [{ output_type: "stream", text: "48210\n" }],
+        },
+        { cell_type: "code", source: "total / 0", outputs: [{ output_type: "error", evalue: "division by zero" }] },
+        { cell_type: "code", source: "plot(orders)", outputs: [{ data: { "image/png": "aGk=" } }] },
+      ],
+    }),
+  ".file-view__cells .code-card",
+);
+
+/** A text file with no text in it. */
+export const EmptyText: StoryObj = openedFile("notes.txt", () => "\n", ".file-view > p");
+
+/** A calendar file's event, in its own words. */
+export const CalendarFile: StoryObj = openedFile(
+  "planning.ics",
+  () =>
+    [
+      "BEGIN:VCALENDAR",
+      "BEGIN:VEVENT",
+      "SUMMARY:Quarter planning",
+      "DTSTART;TZID=Europe/Lisbon:20260310T140000",
+      "DTEND;TZID=Europe/Lisbon:20260310T153000",
+      "LOCATION:Room 4",
+      "ATTENDEE;CN=Ana Lima:mailto:ana@example.com",
+      "DESCRIPTION:Bring the numbers of each team.",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n"),
+  ".file-view__card",
+);
+
+/** A font set in itself at three sizes. */
+export const FontFile: StoryObj = openedFile(
+  "Onest.woff2",
+  async () => (await fetch(font)).arrayBuffer(),
+  ".file-view__font",
+);

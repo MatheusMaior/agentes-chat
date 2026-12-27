@@ -16,8 +16,8 @@ import {
   invokeToolForRun,
   type MachineStatus,
   postPersonMessage,
+  queueRoutineRun,
   type RoutineInput,
-  runRoutineNow,
   type ToolContext,
   type ToolResult,
   type ToolSource,
@@ -25,7 +25,7 @@ import {
 } from "../../src";
 import { type Fixture, setup } from "../fixtures";
 import { pairMachine } from "../machine-fixtures";
-import { channelRoutine, routineDeps } from "../routine-fixtures";
+import { channelRoutine, routineRow } from "../routine-fixtures";
 
 /**
  * The conformance harness (ADR 0053 §12): one scenario, written once as data, played by every brain
@@ -404,7 +404,7 @@ export const say = (h: Harness, body: string, threadId?: string) =>
     ...(threadId ? { threadId } : {}),
   });
 
-/** A routine of `@dev` that reports to #general (access `read` unless given), run now by its creator. */
+/** A routine of `@dev` that reports to #general (access `read` unless given), its slot fired now. */
 export async function runRoutine(h: Harness, input: Partial<RoutineInput> = {}) {
   const routine = await channelRoutine(h.f, {
     name: "Erros do checkout",
@@ -412,7 +412,7 @@ export async function runRoutine(h: Harness, input: Partial<RoutineInput> = {}) 
     ...input,
   });
   h.vars.routineId = routine.id;
-  await runRoutineNow(routineDeps(h.f), h.f.owner.id, h.f.org.id, routine.id);
+  await queueRoutineRun({ db: h.f.db }, await routineRow(h.f, routine.id), new Date(), "schedule");
   await h.drain();
   return routine;
 }

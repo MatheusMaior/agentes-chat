@@ -20,7 +20,7 @@ let windowSeen = true;
 let refresh: (() => void) | null = null;
 let lastInput = Date.now();
 
-/** When the person last pressed, typed, touched, scrolled or moved the pointer (`watchSight` follows it). */
+/** When the person last pressed, typed, touched, scrolled, moved the pointer or came to the page (`watchSight` follows it). */
 export const lastInputAt = () => lastInput;
 const listeners = new Set<(sight: Sight) => void>();
 
@@ -108,6 +108,11 @@ export function watchSight(idleMs = IDLE_MS): () => void {
     idle = false;
     update();
   };
+  // Switching to the page or its window is input of the person's that the page itself never hears.
+  const forward = () => {
+    if (!pageHidden()) active();
+    update();
+  };
   const over = () => {
     if (pointerIn) return;
     pointerIn = true;
@@ -126,9 +131,9 @@ export function watchSight(idleMs = IDLE_MS): () => void {
   };
   const inputs = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"];
   for (const name of inputs) window.addEventListener(name, active, { capture: true, passive: true });
-  window.addEventListener("focus", update);
+  window.addEventListener("focus", forward);
   window.addEventListener("blur", update);
-  document.addEventListener("visibilitychange", update);
+  document.addEventListener("visibilitychange", forward);
   pictureWindow()?.addEventListener("enter", popped);
   document.addEventListener("pointerover", over, { passive: true });
   document.addEventListener("pointerout", out, { passive: true });
@@ -137,9 +142,9 @@ export function watchSight(idleMs = IDLE_MS): () => void {
   return () => {
     clearTimeout(timer);
     for (const name of inputs) window.removeEventListener(name, active, { capture: true });
-    window.removeEventListener("focus", update);
+    window.removeEventListener("focus", forward);
     window.removeEventListener("blur", update);
-    document.removeEventListener("visibilitychange", update);
+    document.removeEventListener("visibilitychange", forward);
     pictureWindow()?.removeEventListener("enter", popped);
     document.removeEventListener("pointerover", over);
     document.removeEventListener("pointerout", out);

@@ -1,7 +1,7 @@
 import { and, asc, type Executor, eq, gt, isNull, ne, schema, sql } from "@agenteschat/db";
 import { cutText, trimEdges } from "./format";
 import type { Message } from "./messages";
-import { runState } from "./run-state";
+import { runColumns, runState } from "./run-state";
 import type { AgentRun } from "./runs";
 import type { ToolDefinition, ToolSource } from "./tools/types";
 
@@ -112,6 +112,14 @@ export const wokenToGoOn = (
 export const WHY_GOING_ON =
   "# Why you were called\nWork came back (the current message), and the agent that did it already posted it to the people here. Nobody asked you anything new: do the step of your own it leaves, with your tools (check it, pass it on to the agent whose part needs it, the next stage you lead). Call pass when it leaves none.";
 
+/** A person's 👍 on a question of its own woke the run (`go-ahead.ts`). */
+export const wokenByThumbsUp = (trigger: Pick<Message, "meta"> | null | undefined) =>
+  (trigger?.meta?.notice as { kind?: unknown } | undefined)?.kind === "thumbs_up";
+
+/** The prompt block of a run a 👍 woke (`wokenByThumbsUp`). */
+export const WHY_THUMBS_UP =
+  "# Why you were called\nA person reacted 👍 to a question you asked them. When you had proposed something, it is their go: do it and tell them. Call pass only when you had proposed nothing.";
+
 export interface ReplyPolicy {
   /** Nobody called it by name: it may end without a message (`pass`, an empty or sentinel-only answer). */
   mayPass: boolean;
@@ -136,8 +144,8 @@ export function passedOnAsks(trigger: Pick<Message, "meta"> | null | undefined):
  * Notices that only inform the agent (ADR 0053 §10): another agent's note, the late result of a wait it
  * stopped waiting on, its own fast reply, its own follow-up coming due, what happened on GitHub (it answers there),
  * a check that failed on its code session's branch (a push since may have fixed it, ADR 0215), the asks its ended
- * background work took on (the work may have done them), a newcomer it may welcome (`member_joined`). The run one of
- * them wakes may stay quiet.
+ * background work took on (the work may have done them), a newcomer it may welcome (`member_joined`), a 👍 on its
+ * question, which may be only a thanks (`thumbs_up`). The run one of them wakes may stay quiet.
  */
 const INFORMING_NOTICES: ReadonlySet<string> = new Set([
   "channel_work",
@@ -149,6 +157,7 @@ const INFORMING_NOTICES: ReadonlySet<string> = new Set([
   "github_check",
   "work_follow_up",
   "member_joined",
+  "thumbs_up",
 ]);
 
 /**
@@ -358,6 +367,10 @@ export function endsWithSentinel(text: string) {
  * without a message (a step keeps the reason; `agent.passed`).
  */
 export function createPassToolSource(): ToolSource {
+  const passed = (input: Record<string, unknown>) => ({
+    content: "Passed: nothing is posted. End your turn now without any text.",
+    data: { passed: { reason: typeof input.reason === "string" ? cutText(input.reason.trim(), 300) : "" } },
+  });
   const tool: ToolDefinition = {
     name: PASS_TOOL,
     description:
@@ -380,6 +393,10 @@ export function createPassToolSource(): ToolSource {
     async execute(input, ctx) {
       const policy = await loadReplyPolicy(ctx.db, ctx.orgId, ctx.runId);
       if (!policy?.mayPass) {
+        // Loaded late: `run-inbox.ts` imports this module.
+        const { askTakenBack } = await import("./run-inbox");
+        const [run] = await ctx.db.select(runColumns).from(agentRuns).where(eq(agentRuns.id, ctx.runId));
+        if (run && (await askTakenBack(ctx.db, run))) return passed(input);
         return { content: "You were addressed directly: answer the person instead.", isError: true };
       }
       const owed = policy.asks ?? [];
@@ -392,11 +409,7 @@ export function createPassToolSource(): ToolSource {
             isError: true,
           };
       }
-      const reason = typeof input.reason === "string" ? cutText(input.reason.trim(), 300) : "";
-      return {
-        content: "Passed: nothing is posted. End your turn now without any text.",
-        data: { passed: { reason } },
-      };
+      return passed(input);
     },
   };
   return {

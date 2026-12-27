@@ -67,6 +67,29 @@ export const WithLead: Story = {
     </SettingRow>
   ),
 };
+/** Tiles: rows with a quiet line and without one are as tall, a long name keeps its tile by its first line. */
+export const WithMark: Story = {
+  name: "With mark",
+  render: () => {
+    const mark = <ProviderLogo id="openai" size="md" />;
+    return (
+      <Card>
+        <SettingRows>
+          <SettingRow mark={mark} title="Notes" value="Read" onOpen={fn()} />
+          <SettingRow mark={mark} title="Tracker" status="Asks before 2 actions" value="Read and write" onOpen={fn()} />
+          <SettingRow
+            mark={mark}
+            title="Financial reporting and quarterly consolidation, Southern Europe"
+            status="Asks before 37 actions"
+            value="Read and write"
+            onOpen={fn()}
+          />
+          <SettingRow mark={mark} title="Calendar" status="João's personal" onOpen={fn()} />
+        </SettingRows>
+      </Card>
+    );
+  },
+};
 export const Opens: Story = { name: "Opens something", args: { onOpen: fn(), value: "English" } };
 export const Under: Story = {
   args: {

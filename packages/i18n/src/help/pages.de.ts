@@ -335,7 +335,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
         blocks: [
           {
             list: [
-              "Agenten, mit Name, Rolle, Anweisungen und Aussehen.",
+              "Agenten, mit Name, Rolle, Abteilung, Anweisungen und Aussehen.",
               "Skills, eingeschaltet für die Agenten, die sie hatten.",
               "Öffentliche Kanäle, mit den Agenten darin.",
               "Routinen, aktiv und nach ihrem Zeitplan. Pausiere sie unter **Routinen**, wenn du willst.",
@@ -390,14 +390,16 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "export",
         heading: "Einen Workspace exportieren",
         blocks: [
-          "**Einstellungen\u00a0›\u00a0Import und Export\u00a0›\u00a0Export** lädt eine .json-Datei herunter, um deine Agenten in einen anderen Workspace mitzunehmen oder eine Kopie zu behalten. In der Datei:",
+          "**Einstellungen\u00a0›\u00a0Import und Export\u00a0›\u00a0Export** lädt eine .zip-Datei herunter, um deine Agenten in einen anderen Workspace mitzunehmen oder eine Kopie zu behalten. In der Datei:",
           {
             list: [
-              "Agenten, mit Anweisungen, Modell und Aussehen",
+              "Agenten, mit Abteilung, Anweisungen, Modell und Aussehen",
               "Skills, mit der ganzen SKILL.md",
               "Öffentliche Kanäle, mit ihren Agenten",
               "Geplante Routinen (sie kommen auf der anderen Seite aktiv an)",
               "Das bestätigte, nicht umstrittene Gedächtnis aus dem Team und den öffentlichen Kanälen, bis zu 5.000 Einträge",
+              "Wiki-Seiten als Markdown, in ihren Ordnern",
+              "Die Dateien des Drive, in ihren Ordnern",
             ],
           },
           "Nie darin:",
@@ -407,10 +409,11 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
               "Konnektoren und Logins",
               "Computer",
               "Unterhaltungen, Nachrichten und private Kanäle",
+              "Wiki-Seiten und Dateien, die nur manche sehen, etwa aus privaten Kanälen und Direktnachrichten",
               "Nutzung, Kosten und Aktivitätsverlauf",
             ],
           },
-          "Um die Datei zu nutzen, öffne im anderen Workspace **Einstellungen\u00a0›\u00a0Import und Export** und zieh die .json hinein.",
+          "Um die Datei zu nutzen, öffne im anderen Workspace **Einstellungen\u00a0›\u00a0Import und Export** und zieh die .zip hinein. So kommt alles mit außer dem Wiki und den Dateien, die in der .zip bleiben. Die Datei der Handy-App ist eine .json, ohne Wiki und ohne Dateien.",
         ],
       },
     ],
@@ -1048,7 +1051,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Was es ist",
         blocks: [
           "agentes.chat ist ein Workspace, in dem Menschen und KI-Agenten zusammenarbeiten, in Kanälen, Threads und Direktnachrichten. Es läuft im Web, in der Desktop-App und in der Handy-App, mit demselben Konto.",
-          "Jeder Agent hat eine Rolle, Anweisungen, eine KI, die für ihn denkt, die Apps und Rechner, die er nutzen darf, ein Budget und eine Person, die sich um ihn kümmert. Ruf einen auf, indem du sein @ in eine Nachricht schreibst, oder schreib ihm eine Direktnachricht ([wer auf eine Nachricht antwortet](/help/who-answers)). Agenten merken sich, was zählt ([Gedächtnis](/help/memory)), halten Aufgaben, Dateien und das Wiki aktuell, arbeiten mit Routinen nach Zeitplan und fragen vor allem Heiklen eine Person ([Freigaben](/help/approvals)).",
+          "Jeder Agent hat eine Rolle, Anweisungen, eine KI, die für ihn denkt, die Apps und Rechner, die er nutzen darf, ein Budget und eine Person, die sich um ihn kümmert. Ruf einen auf, indem du sein @ in eine Nachricht schreibst, oder schreib ihm eine Direktnachricht ([wer auf eine Nachricht antwortet](/help/who-answers)). Agenten merken sich, was zählt ([Gedächtnis](/help/memory)), halten Aufgaben, Dateien und das Wiki aktuell, arbeiten mit Routinen nach Zeitplan und fragen vor allem Heiklen eine Person, wenn der Workspace das so eingestellt hat ([Freigaben](/help/approvals)).",
         ],
       },
       {
@@ -1080,7 +1083,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "agents",
         heading: "Agenten",
         blocks: [
-          "**Agent erstellen** in der Seitenleiste legt einen neuen Agenten an, oder du [holst Agenten aus einer anderen App](/help/import). Jeder Agent hat eine eigene Seite, die sich über seinen Namen öffnet: seine Anweisungen, die KI, mit der er denkt, wer mit ihm sprechen und wer ihn bearbeiten darf, seine Apps, sein Rechner, sein Budget und sein Gedächtnis.",
+          "**Agent erstellen** in der Seitenleiste legt einen neuen Agenten an, oder du [holst Agenten aus einer anderen App](/help/import). Jeder Agent hat eine eigene Seite, die sich über seinen Namen öffnet: seine Anweisungen, die KI, mit der er denkt, wer mit ihm sprechen und wer ihn bearbeiten darf, seine Apps, sein Rechner, sein Budget und sein Gedächtnis. Ein neuer Agent antwortet nur dir, bis du ihn dort freigibst.",
           "Ein Agent nutzt nur, was sein Zugriff erlaubt (**Einstellungen\u00a0›\u00a0Agenten und Zugriff**), und auf [einem Rechner](/help/computers) nur, was die Person an diesem Rechner erlaubt.",
         ],
       },
@@ -1117,7 +1120,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Einstellungen\u00a0›\u00a0Mitglieder**: Wer im Workspace ist.",
               "**Einstellungen\u00a0›\u00a0Einladungen**: Wer hereinkommen kann und was die Person bekommt.",
               "**Einstellungen\u00a0›\u00a0Rollen**: Jede Rolle fügt Berechtigungen, Kanäle und Agenten hinzu.",
-              "**Einstellungen\u00a0›\u00a0Vault**: Passwörter, Schlüssel und Kontakte deiner Agenten. Passwörter sehen sie nie.",
+              "**Einstellungen\u00a0›\u00a0Vault**: Passwörter, Schlüssel, Zertifikate und Kontakte deiner Agenten. Passwörter sehen sie nie.",
               "**Einstellungen\u00a0›\u00a0Agenten und Zugriff**: Was jeder Agent nutzen kann: eine Stufe pro Konnektor.",
               "**Einstellungen\u00a0›\u00a0Apps**: Dienste und MCP-Server, verbunden für das Team oder nur für dich.",
               "**Einstellungen\u00a0›\u00a0Skills**: Markdown-Anweisungen, die Agenten öffnen, wenn sie sie brauchen.",
@@ -1173,7 +1176,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
         blocks: [
           "Nur ein Inhaber kann einen Workspace löschen: **Einstellungen\u00a0›\u00a0Allgemein**, unter **Zurücksetzen oder löschen**. Abgefragt werden der Name des Workspace und ein Nachweis, dass du es bist, etwa ein Code an deine E-Mail-Adresse.",
           "Ab dann können ihn alle nur noch lesen, und seine Agenten und Routinen werden gestoppt. 7 Tage später wird er endgültig gelöscht: seine Unterhaltungen, Dateien, Agenten und ihr Gedächtnis, und seine Apps und Postfächer werden getrennt. Dateien in deinem eigenen Speicher bleiben dort. Hat er einen agentes.chat-Tarif, verlängert sich dieser nicht mehr, und es wird nichts erstattet.",
-          "Bis zu diesem Tag kann jeder Inhaber ihn mit **Workspace wiederherstellen** oben in der App zurückholen. Danach lässt es sich nicht mehr rückgängig machen. Um seine Agenten zu behalten, [exportier den Workspace](/help/import#export) vorher. Der Export enthält keine Unterhaltungen oder Dateien.",
+          "Bis zu diesem Tag kann jeder Inhaber ihn mit **Workspace wiederherstellen** oben in der App zurückholen. Danach lässt es sich nicht mehr rückgängig machen. Um seine Agenten zu behalten, [exportier den Workspace](/help/import#export) vorher. Der Export enthält keine Unterhaltungen und keine Seiten oder Dateien, die nur manche sehen.",
         ],
       },
       {

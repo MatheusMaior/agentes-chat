@@ -17,6 +17,7 @@ import {
   planAskOf,
 } from "../src/lib/approval-kind";
 import { approvalOriginShort } from "../src/lib/approval-origin";
+import { approvalText } from "../src/lib/approval-review";
 import {
   actionName,
   aheadEndLine,
@@ -27,6 +28,7 @@ import {
   approvalGroupWaitsFor,
   approvalLetter,
   approvalLetterTo,
+  approvalPostFiles,
   approvalReadsOnly,
   approvalRuleServer,
   approvalRuleWords,
@@ -74,6 +76,18 @@ describe("a mail approval in words", () => {
       emailTitleWords(email({ verb: "send", original: null, cc: ["bia@acme.com"], bcc: ["boss@acme.com"] })),
     ).toEqual({ key: "approval.email.title.sendMore", values: { to: "ana@acme.com", more: 2 } });
     expect(emailTitleWords(email({ verb: "reply" })).key).toBe("approval.email.title.reply");
+  });
+
+  test("its title names every file that leaves, in any language", () => {
+    const files = ["salaries.xlsx", "plan.pdf"].map((name, i) => ({ id: `f-${i}`, version: 1, name, size: 5 }));
+    const send = { tool: "mail_own_send", title: "Send email", params: {} };
+    for (const lng of LOCALE_CODES) {
+      const title = approvalTitle(serverTranslator(lng) as unknown as TFunction, {
+        ...send,
+        email: email({ verb: "send", files }),
+      });
+      expect([lng, title]).toEqual([lng, expect.stringMatching(/ana@acme\.com.*salaries\.xlsx, plan\.pdf$/)]);
+    }
   });
 
   test("one recipient never reads 'and 0 more', in any language", () => {
@@ -213,6 +227,16 @@ describe("an approval's values", () => {
     expect(approvalValues(listed, { long: true })).toEqual([["Tools", '[{"slug":"X"}]']]);
   });
 
+  test("a card leaves out a bare id, a Drive file's with the format it goes as too; the details keep it", () => {
+    const id = "0199c0de-1111-7222-8333-444455556666";
+    for (const file of [id, `${id}.pdf`, `file ${id}.docx`, [`${id}.png`, id]]) {
+      const a = { params: { chat_id: "5150", file }, connector: "telegram" };
+      expect(approvalValues(a)).toEqual([["Chat id", "5150"]]);
+      expect(approvalValues(a, { long: true })).toHaveLength(2);
+    }
+    expect(approvalValues({ params: { file: "plan.pdf" }, connector: "telegram" })).toEqual([["File", "plan.pdf"]]);
+  });
+
   test("the details leave nothing out: empty values, what is inside an object, direction characters", () => {
     const params = {
       name: "list_records",
@@ -299,6 +323,8 @@ describe("an approval's title", () => {
     expect(approvalTitle(pt, { ...merge, ...edit, params: body })).toBe("Atualizar a descrição do PR #128");
     const code = { tool: "run_code", connector: null, title: "Run python code", params: { language: "python" } };
     expect(approvalTitle(pt, { ...merge, ...code })).toBe("Executar um comando");
+    const signs = { ...code, title: "Use the certificate ACME_SIGNING", params: { keys: ["ACME_SIGNING"] } };
+    expect(approvalTitle(pt, { ...merge, ...signs })).toBe("Usar o certificado ACME_SIGNING");
   });
 
   test("after a lead, our own words go on in lower case; the agent's and the server's stay as written", () => {
@@ -393,6 +419,107 @@ describe("an approval's title", () => {
     const theirs = trash({ artifact_ids: ids }, { connector: "custom", scope: "custom:abc:write" });
     expect(approvalRisk(theirs)).toBe("high");
     expect(approvalTraits(theirs)).toEqual(["irreversible"]);
+  });
+
+  test("a Google Drive replace or trash names its file, or its folder, as the server read it", () => {
+    const own = (tool: string, first = "", over: Record<string, unknown> = {}) => ({
+      tool: `google_drive_${tool}`,
+      scope: "custom:abc:approval",
+      title: `Google Drive: ${tool.replaceAll("_", " ")}`,
+      detail: `${first}${tool} · file_id=1AbC · fields=a\nb`,
+      params: { file_id: "1AbC" },
+      email: null,
+      connector: "custom",
+      ...over,
+    });
+    expect(approvalTitle(pt, own("trash_file", "Lista · v2.xlsx\n"))).toBe("Mover Lista · v2.xlsx para a lixeira");
+    // A name that starts with a word of the tool's own is still the file's.
+    expect(approvalTitle(en, own("trash_file", "file · v2.xlsx\n"))).toBe("Move file · v2.xlsx to the trash");
+    expect(approvalTitle(en, own("trash_file", "Drafts/\n"))).toBe("Move the folder Drafts to the trash");
+    expect(approvalTitle(en, own("untrash_file", "Drafts/\n"))).toBe("Restore Drafts from the trash");
+    // No name read: what the call does, never a line of its values as a name, nor a file where it may be a folder.
+    expect(approvalTitle(en, own("upload_update_file"))).toBe("Replace file");
+    expect(approvalTitle(en, own("trash_file"))).toBe("Move to trash");
+    expect(approvalTitle(en, own("untrash_file"))).toBe("Restore from the trash");
+    // A name the title cuts is whole in the details, beside the id that runs.
+    const long = `${"Price list ".repeat(10)}v2.xlsx`;
+    expect(approvalValues(own("trash_file", `${long}\n`), { long: true })).toEqual([
+      ["File", long],
+      ["File id", "1AbC"],
+    ]);
+  });
+
+  test("a post waiting for its yes says so, with its files by name and never their ids", () => {
+    const FILE = "01a2ac23-0854-4c5e-9d1b-6f0c5b7a1e42";
+    const post = {
+      tool: "instagram_post_ig_user_media",
+      scope: "custom:abc:approval",
+      title: "Instagram: Post ig user media",
+      detail: `bread.mp4, cover.jpg\npost_ig_user_media · caption=Open\nlate · video_url=${FILE} · cover_url=${FILE}`,
+      params: { caption: "Open\nlate", video_url: FILE, cover_url: FILE },
+      email: null,
+      connector: "custom",
+    };
+    expect(approvalTitle(en, post)).toBe("Post to Instagram");
+    expect(approvalValues(post, { long: true })).toEqual([
+      ["Files", "bread.mp4, cover.jpg"],
+      ["Caption", "Open\nlate"],
+    ]);
+    expect(approvalPostFiles(post)).toBe("bread.mp4, cover.jpg");
+    // What says nothing to who decides stays in the technical details; a story is no post in the feed.
+    const reel = { ig_user_id: "1784", media_type: "REELS", share_to_feed: true, thumb_offset: 0 };
+    const labels = (params: Record<string, unknown>) =>
+      approvalValues({ ...post, params: { ...post.params, ...params } }, { long: true, files: "Arquivos" });
+    expect(labels(reel).map(([label]) => label)).toEqual(["Arquivos", "Caption"]);
+    expect(labels({ media_type: "STORIES" }).at(-1)).toEqual(["Media type", "STORIES"]);
+    // From a server that takes no files by their id, it is a tool's call like any other.
+    const plain = { ...post, detail: post.detail.split("\n").slice(1).join("\n") };
+    expect(approvalTitle(en, plain)).not.toBe("Post to Instagram");
+    expect(approvalValues({ ...plain, params: { ...plain.params, ...reel } }, { long: true })).toHaveLength(7);
+    expect([approvalText(plain), approvalText(post)?.text]).toEqual([null, "Open\nlate"]);
+  });
+
+  test("a Google Drive replace names both files, each by itself where only one could be read", () => {
+    const FILE = "01a2ac23-0854-4c5e-9d1b-6f0c5b7a1e42";
+    const replace = (names: string, file = `file ${FILE}`) => ({
+      tool: "google_drive_upload_update_file",
+      scope: "custom:abc:approval",
+      title: "Google Drive: Upload update file",
+      detail: `${names}upload_update_file · fileId=1AbC · file_to_upload=${file}`,
+      params: { fileId: "1AbC", file_to_upload: file },
+      email: null,
+      connector: "custom",
+    });
+    const both = replace("Price list.xlsx\nprices-october.xlsx\n");
+    expect(approvalTitle(en, both)).toBe("Replace Price list.xlsx with prices-october.xlsx");
+    expect(approvalTitle(pt, both)).toBe("Substituir Price list.xlsx por prices-october.xlsx");
+    expect(approvalTitle(en, replace("Price list.xlsx\n\n"))).toBe("Replace Price list.xlsx");
+    expect(approvalTitle(en, replace("\nprices-october.xlsx\n"))).toBe("Replace a file with prices-october.xlsx");
+    expect(approvalTitle(en, replace(""))).toBe("Replace file");
+    for (const code of LOCALE_CODES) {
+      const title = approvalTitle(serverTranslator(code) as unknown as TFunction, both);
+      expect([code, title.includes("Price list.xlsx"), title.includes("prices-october.xlsx")]).toEqual([
+        code,
+        true,
+        true,
+      ]);
+    }
+
+    // The details say each name whole; a card leaves to its title the file that goes in, whose id says nothing.
+    const long = (n: number) => `${"Price list ".repeat(10)}v${n}.xlsx`;
+    const cut = replace(`${long(1)}\n${long(2)}\n`, FILE);
+    expect(approvalTitle(en, cut).length).toBeLessThanOrEqual(120);
+    expect(approvalValues(cut, { long: true })).toEqual([
+      ["File", long(1)],
+      ["File id", "1AbC"],
+      ["File to upload", long(2)],
+    ]);
+    expect(approvalValues(both)).toEqual([["File id", "1AbC"]]);
+    // Not read: its id, as the call has it.
+    expect(approvalValues(replace("Price list.xlsx\n\n"), { long: true })).toContainEqual([
+      "File to upload",
+      `file ${FILE}`,
+    ]);
   });
 
   test("the server words a title as the apps do, in every language (a push, a line on an outside chat)", () => {
@@ -681,15 +808,15 @@ describe('"Sempre nesta rotina" on a routine\'s card', () => {
     origin: { kind: "routine", routineId: "r1", routineName: "Resumo da semana" },
   } as Pick<Approval, "status" | "canDecide" | "approveAlways" | "tool" | "scope" | "origin">;
 
-  test("its button, and what it covers and where it's undone, in the person's language", async () => {
+  test("its button, and what it covers, in the person's language", async () => {
     const pt = await routine("pt-BR");
     expect(approveAlwaysLabel(pt, card)).toBe("Sempre nesta rotina");
     expect(approveAlwaysHint(pt, card, "Ada")).toBe(
-      "Resumo da semana faz Enviar e-mail (Gmail) sozinha de agora em diante, com qualquer valor. Fora desta rotina continua pedindo. Para desfazer: configurações da rotina.",
+      "Resumo da semana faz Enviar e-mail (Gmail) sozinha de agora em diante, com qualquer valor. Fora desta rotina continua pedindo.",
     );
     const en = await routine("en");
     expect(approveAlwaysLabel(en, card)).toBe("Always in this routine");
-    expect(approveAlwaysHint(en, card, "Ada")).toContain("To undo: the routine's settings.");
+    expect(approveAlwaysHint(en, card, "Ada")).toContain("Outside this routine it still asks.");
   });
 
   test("a routine's name that isn't known reads as this routine; any other card has none", async () => {
@@ -773,7 +900,9 @@ describe("why Aprovar sempre is off for this person (ADR 0273, addendum of 2026-
       { approveAlways: { ...kind, routineId: "r1" } },
     ];
     for (const one of narrower) {
-      expect(approveAlwaysSeveralHint(pt, one, 1, "Theo")).toBe(approveAlwaysHint(pt, one, "Theo"));
+      expect(approveAlwaysSeveralHint(pt, one, 1, "Theo")).toBe(
+        `${approveAlwaysHint(pt, one, "Theo")} Também aprova os pedidos que cobre e já esperam.`,
+      );
     }
   });
 

@@ -760,9 +760,9 @@ const englishNotice = (agentName: string, names: string[]) => {
   return `${agentName} only replies to ${list}.`;
 };
 
-/** The ForbiddenError for someone the agent doesn't answer (`userId`), with code and params. */
-export async function audienceError(db: Database, a: Agent, userId: string | null) {
-  const d = await audienceDetail(db, a, userId ? { userId } : undefined);
+/** The ForbiddenError for someone the agent doesn't answer (`userId`, in `channelId`), with code and params. */
+export async function audienceError(db: Database, a: Agent, userId: string | null, channelId?: string) {
+  const d = await audienceDetail(db, a, userId ? { userId, channelId } : undefined);
   return new ForbiddenError(d.english, d.code, d.params);
 }
 

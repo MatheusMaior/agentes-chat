@@ -1,17 +1,18 @@
-import { type Message, useAiAccounts } from "@agenteschat/client";
+import { type Message, type RunAccount, useAiAccounts } from "@agenteschat/client";
 import { managesAgent, seesDetails } from "@agenteschat/client/lib/audience";
 import { mayPickModel } from "@agenteschat/client/lib/brain-picker";
 import { type StoppedNotice, stopLine, stopperOf } from "@agenteschat/client/lib/notices";
 import { modelStandInKey } from "@agenteschat/client/lib/plan-usage";
 import { planOf } from "@agenteschat/client/lib/plans";
 import type { ReactNode } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { EventPill, EventPillAction, PixelStop } from "@/ui";
 import { openAgentAi } from "../ai/AgentAiScreen";
 import { openKeyForAll } from "../ai/AgentSetupScreen";
 import { useColors, useWhen } from "../shared/hooks";
+import { AccountRefText } from "./AccountRef";
 import { eventRowFrame } from "./logic";
 import { useRowDirectory, useRowMeId } from "./row-data";
 import { useStoppedRun } from "./stopped-runs";
@@ -109,6 +110,18 @@ export function SpeedFallbackLine({ message }: { message: Message }) {
 /** Under a reply that thought on another computer because the agent's own was full or away (`meta.spilled`). */
 export function SpilledLine({ text }: { text: string }) {
   return <EventPill mark="laptop">{text}</EventPill>;
+}
+
+/**
+ * Under a reply whose run went on with another AI account at its plan's limit (`meta.wentOn`): that account, pressable
+ * for its card.
+ */
+export function WentOnLine({ account }: { account: RunAccount }) {
+  return (
+    <EventPill mark="swap">
+      <Trans i18nKey="accountSwitch.wentOn" components={{ to: <AccountRefText account={account} /> }} />
+    </EventPill>
+  );
 }
 
 /**

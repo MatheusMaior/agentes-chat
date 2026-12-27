@@ -9,11 +9,12 @@ const ROOM = 122;
 const NUM = 26;
 const GAP = 2;
 const NAME_LINE = 16;
+const NAME_LINES = 2;
 const MORE = 18;
 /** A row never gets shorter than one block and its "more" line: the month scrolls instead. */
 const DAY_MIN = 88;
 const tall = (it: CalItem, nameChars: number) => {
-  const lines = Math.max(1, Math.ceil(it.title.length / Math.max(1, nameChars)));
+  const lines = Math.min(NAME_LINES, Math.max(1, Math.ceil(it.title.length / Math.max(1, nameChars))));
   return (it.allDay ? 20 : it.kind === "reminder" ? 34 : 39) + (lines - 1) * NAME_LINE + GAP;
 };
 

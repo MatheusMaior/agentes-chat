@@ -63,12 +63,12 @@ describe("a picture past what an AI is shown", () => {
   const open = (bytes: Uint8Array) => openForModel({ name: "map.png", contentType: "image/png", bytes });
 
   test("a smaller copy of it goes, whichever limit it passes: its pixels a side or its bytes", async () => {
-    const wide = await new Bun.Image(DOC_PICTURE).resize(9_000, 90, { fit: "fill" }).png().bytes();
+    const wide = await new Bun.Image(DOC_PICTURE).resize(3_100, 310, { fit: "fill" }).png().bytes();
     // The picture whole, then padding a decoder never reads.
     const heavy = new Uint8Array(3_600_000);
     heavy.set(await new Bun.Image(DOC_PICTURE).resize(3_000, 1_500, { fit: "fill" }).png().bytes());
     for (const [bytes, size] of [
-      [wide, { width: 2_000, height: 20 }],
+      [wide, { width: 2_000, height: 200 }],
       [heavy, { width: 2_000, height: 1_000 }],
     ] as const) {
       const out = await open(bytes);
@@ -85,7 +85,7 @@ describe("a picture past what an AI is shown", () => {
     new DataView(huge.buffer).setUint32(20, 9_000);
     const out = await open(huge);
     expect(out.images).toBeUndefined();
-    expect(out.note).toContain("It is a picture of 12000 × 9000 pixels, past the 8000 a side an AI is shown at once");
+    expect(out.note).toContain("It is a picture of 12000 × 9000 pixels, past the 3000 a side an AI is shown at once");
   });
 });
 

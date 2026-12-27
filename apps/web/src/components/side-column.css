@@ -407,12 +407,24 @@ html:not([data-pointer]) .side-row--press:focus-visible {
   translate: 0 -50%;
 }
 @media (hover: hover) {
-  .side-thread:not(:hover, :focus-within) .side-thread__action {
+  .side-thread__action {
     opacity: 0;
     pointer-events: none;
   }
+  .side-thread:hover .side-thread__action,
+  .side-thread:focus-within .side-thread__action {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .side-thread:hover .side-thread__action:disabled,
+  .side-thread:focus-within .side-thread__action:disabled {
+    opacity: 0.5;
+  }
 }
-.side-thread:has(.side-thread__action):is(:hover, :focus-within) .side-row {
+/* `:focus-within` on the row itself, never inside `:is()` or `:not()` before a descendant: WebKit then looks through
+   the whole workspace each time the composer gets focus. */
+.side-thread:hover:has(.side-thread__action) .side-row,
+.side-thread:focus-within:has(.side-thread__action) .side-row {
   padding-inline-end: calc(var(--control-h-sm) + var(--space-3));
   background: var(--side-hover);
 }

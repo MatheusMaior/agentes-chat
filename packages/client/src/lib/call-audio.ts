@@ -418,10 +418,16 @@ export function stuckStep(
 
 /**
  * People whose voice stopped coming though the room still lists it: their connection dropped, and is coming back or
- * leaving. A microphone sends packets muted too, but one that never did in the state it is in now isn't judged by it.
+ * leaving. A browser's microphone sends packets muted too and an Android phone's sends none, so one that never did in
+ * the state it is in now isn't judged by it. `off`: each one's state at the last reading, as the packets of a reading in
+ * which it changed may be from before.
  */
-export type VoicesGone = { counts: Record<string, number>; flowed: Record<string, boolean> };
-export const VOICES_GONE_START: VoicesGone = { counts: {}, flowed: {} };
+export type VoicesGone = {
+  counts: Record<string, number>;
+  flowed: Record<string, boolean>;
+  off: Readonly<Record<string, boolean>>;
+};
+export const VOICES_GONE_START: VoicesGone = { counts: {}, flowed: {}, off: {} };
 /** Readings in a row with nothing from someone before they show as reconnecting. */
 const GONE_READINGS = 2;
 
@@ -435,14 +441,16 @@ export function voicesGoneStep(
   now: LinkReading,
   muted: Readonly<Record<string, boolean>>,
 ): VoicesGone {
-  if (!prev || now.arrived <= prev.arrived) return s;
+  if (!prev) return { ...s, off: muted };
+  if (now.arrived <= prev.arrived) return s;
   const counts = stuckStep(s.counts, prev, now, "heard");
   const flowed: Record<string, boolean> = {};
   for (const [id, off] of Object.entries(muted)) {
-    if ((now.heard[id] ?? 0) > (prev.heard[id] ?? Number.POSITIVE_INFINITY) || s.flowed[id] === off) flowed[id] = off;
+    const came = s.off[id] === off && (now.heard[id] ?? 0) > (prev.heard[id] ?? Number.POSITIVE_INFINITY);
+    if (came || s.flowed[id] === off) flowed[id] = off;
     else counts[id] = 0;
   }
-  return { counts, flowed };
+  return { counts, flowed, off: muted };
 }
 
 /** Whether the voice of this track stopped coming (`voicesGoneStep`). */

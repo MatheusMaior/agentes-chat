@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -627,6 +627,17 @@ test("the public IP echo returns an observed address and country without credent
     headers: { "x-forwarded-for": "not-an-ip", "cf-ipcountry": "XX" },
   });
   expect(await unknown.json()).toEqual({ ip: null, country: null });
+});
+
+test("the public IP echo counts its calls in the process, never in the shared limiter's row", async () => {
+  t = await createTestServer();
+  const shared = spyOn(t.adapters.rateLimiter, "consume");
+  const ask = (ip: string) => runnerCall("/api/machines/ip", { headers: { "x-forwarded-for": ip } });
+  let last = 0;
+  for (let n = 0; n < 1_201; n++) last = (await ask("8.8.8.8")).status;
+  expect(last).toBe(429);
+  expect((await ask("1.1.1.1")).status).toBe(200);
+  expect(shared).not.toHaveBeenCalled();
 });
 
 test("the IP echo ignores a spoofed leftmost hop and a trusted reverse proxy", async () => {

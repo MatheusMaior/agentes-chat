@@ -4,6 +4,7 @@ import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, 
 import { createApi } from "@/lib/api";
 import { type authClient, refreshCookie } from "@/lib/auth";
 import { drafts } from "@/lib/drafts";
+import { clearPushesOf } from "@/lib/push";
 import {
   accountTwin,
   forgetAccount,
@@ -117,6 +118,8 @@ export function SessionProvider({
     // Signed out: nothing of them stays. Signed in, or someone else: with the new cookie, everything read again
     // (whatever was cached while signed out, e.g. `me` = null, is stale now).
     if (step === "clear" || step === "clear-reload") queryClient.clear();
+    // Its notifications too: a session that ended by itself comes through here alone.
+    if (step === "clear") void clearPushesOf(server);
     // The words left in the fields wait for whoever wrote them, after a session that ended by itself too.
     if (userId) drafts.belongTo(server, userId);
     if (step === "reload" || step === "clear-reload")

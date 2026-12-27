@@ -404,6 +404,11 @@
     "serverTooOld": "{{host}} heeft een update nodig. Vraag het aan wie de server beheert.",
     "appTooOld": "Werk de app bij om {{host}} te gebruiken."
   },
+  "oldProcessor": {
+    "title": "De processor van deze {{device}} is te oud",
+    "server": "De lokale server kan er niet op draaien. Is dit een virtuele machine, zet het processortype dan op host en start de machine opnieuw op.",
+    "agents": "Agents kunnen niet werken op deze {{device}}. Is dit een virtuele machine, zet het processortype dan op host en start de machine opnieuw op."
+  },
   "here": {
     "title": "Laten we deze {{device}} klaarmaken",
     "again": "Het draaide hier al eerder, en de gegevens staan nog in {{path}}.",
@@ -969,6 +974,8 @@
       "downloading": "Downloaden…",
       "installing": "Installeren…",
       "installFailed": "Automatisch bijwerken lukte niet. Download en installeer het met de hand.",
+      "autoInstallAway": "Updates vanzelf installeren als niemand de computer gebruikt",
+      "autoInstallAwayDesc": "De app sluit en opent vanzelf weer, nooit terwijl een agent werkt of tijdens een gesprek.",
       "autoInstall": "Updates 's nachts vanzelf installeren",
       "autoInstallDesc": "De server en de agents starten een minuut opnieuw. Start de nieuwe versie niet, dan gaat hij vanzelf terug.",
       "download": "Versie {{version}} downloaden",
@@ -1099,7 +1106,7 @@
       "reachAddress": "Je adres leidt nu niet hierheen.",
       "checkAgain": "Opnieuw controleren",
       "backup": "Elke nacht een back-up",
-      "autoUpdate": "Werkt 's nachts vanzelf bij",
+      "autoUpdate": "Werkt vanzelf bij",
       "updateRequired": "Deze versie kan niet blijven werken.",
       "awake": "Slaapt niet terwijl agents werken",
       "powerRestart": "Start vanzelf na een stroomstoring"

@@ -333,7 +333,7 @@ function MiniCall() {
 }
 
 /**
- * A call ringing me: the caller's face ringing (on its agent's sky), who and where, then Decline (red, on the left) and
+ * A call ringing me: the caller's face ringing (on its agent's sky), who and where (why, when an agent calls), then Decline (red, on the left) and
  * Answer (on the right), the two halves of the row at any width and in any language. Esc or a press outside silences
  * it on this device, the press only where the person was here already (`ringCameToThem`): only Decline declines. In a
  * workspace not on screen, by the names the ring brought.
@@ -371,13 +371,19 @@ function RingDialog() {
         ? t("call.ring.dm")
         : t("call.ring.place", { place: place(ring.channelId) });
   const agent = ring.from.kind === "agent";
-  const [top, bottom] = agentGradient(lookOf(agent ? dir.anyAgent(ring.from.id) : undefined)?.color ?? "sky");
+  // One of a workspace not on screen has the look its ring brought.
+  const look = agent ? lookOf(dir.anyAgent(ring.from.id) ?? ring.from) : undefined;
+  // An agent's reason takes the place of where, but for a workspace not on screen.
+  const placed = !ring.why || elsewhere ? where : null;
+  const said = [ring.why, placed].filter(Boolean);
+  const [top, bottom] = agentGradient(look?.color ?? "sky");
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && calls.silenceRing()}
       ignoreOutside={ringCameToThem}
       title={title}
+      description={said.join(". ")}
       size="sm"
       bare
     >
@@ -388,17 +394,18 @@ function RingDialog() {
           style={agent ? { background: `linear-gradient(${top}, ${bottom})` } : undefined}
         >
           {agent ? (
-            <AgentAvatar agentId={ring.from.id} name={who} size="fill" framed={false} state="idle" />
+            <AgentAvatar agentId={ring.from.id} appearance={look} name={who} size="fill" framed={false} state="idle" />
           ) : elsewhere ? (
             <Avatar kind="person" name={who} imageUrl={ring.from.image} size="xl" />
           ) : (
             <PersonAvatar id={ring.from.id} name={who} size="xl" />
           )}
         </div>
-        {/* The title again, seen: the dialog's own is for screen readers (`bare`). */}
-        <div className="call-ring__words">
-          <b aria-hidden="true">{title}</b>
-          <span>{where}</span>
+        {/* The title and description again, seen: the dialog's own are for screen readers (`bare`). */}
+        <div className="call-ring__words" aria-hidden="true">
+          <b>{title}</b>
+          {ring.why && <p>{ring.why}</p>}
+          {placed && <span>{placed}</span>}
         </div>
       </div>
       <div className="call-ring__acts">

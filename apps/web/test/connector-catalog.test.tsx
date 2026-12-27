@@ -574,6 +574,48 @@ describe("the app store: a dialog", () => {
     expect(within(flow()).queryByLabelText("Chave de API")).toBeNull();
   });
 
+  test("Executor: one click at its hosted server, or the address of one's own under advanced settings", async () => {
+    const state = seedState({ connections: [] });
+    const api = createFakeApi(state);
+    const executor: ConnectorDef = {
+      ...(CATALOG.connectors.find((d) => d.id === "linear") as ConnectorDef),
+      id: "executor",
+      label: "Executor",
+      category: "dev",
+      description: "Your MCP servers and APIs in Executor, through one connection.",
+      serverUrl: "https://mcp.executor.sh/mcp",
+      iconUrl: "/brands/executor.png",
+      brandColor: null,
+      auth: ["oauth", "api_key"],
+      address: "optional",
+    };
+    api.connectors.catalog = async () => ({ ...CATALOG, connectors: [...CATALOG.connectors, executor] });
+    const { store } = await open(state, api);
+    await searchStore(store, "gateway");
+    expect(names(store)).toEqual(["Executor"]);
+    const dialog = await openService(store, "Executor");
+    expect(dialog.textContent).toContain("Seus servidores MCP e APIs, numa conexão só.");
+    expect(dialog.textContent).toContain("Por padrão, rodar ferramentas e código pede sua aprovação");
+    await click(within(dialog).getByRole("button", { name: "Configurações avançadas" }));
+    await settle(4);
+    const own = within(flow()).getByLabelText("Seu próprio endereço");
+    expect(own.getAttribute("placeholder")).toBe("https://mcp.executor.sh/mcp");
+    // Not an address: said under the field, nothing sent.
+    await type(own, "executor.example.com");
+    await click(within(flow()).getByRole("button", { name: "Conectar" }));
+    expect(flow().textContent).toContain("Use um endereço que comece com https://.");
+    expect(state.calls.filter((c) => c.method === "customConnectors.connect")).toHaveLength(0);
+    // Its host alone: the hosted server's path goes after it.
+    await type(own, "https://executor.example.com");
+    await click(within(flow()).getByRole("button", { name: "Conectar" }));
+    await settle(6);
+    expect(state.calls.find((c) => c.method === "customConnectors.connect")?.args[1]).toMatchObject({
+      serverUrl: "https://executor.example.com/mcp",
+      label: "Executor",
+      preset: "executor",
+    });
+  });
+
   test("under the features, the Data row shows Amplitude, Mixpanel and PostHog alone; See all opens the category", async () => {
     const state = seedState({ connections: [] });
     const api = createFakeApi(state);
@@ -819,7 +861,7 @@ describe("the app store: a dialog", () => {
     expect(notion.textContent).toContain("Buscar e ler páginas");
     // The strip: how it connects, who uses it.
     const strip = [...notion.querySelectorAll(".store-strip > div")].map((d) => d.textContent);
-    expect(strip).toEqual(["Como conectaUm clique", "Quem usaTodos os agentes"]);
+    expect(strip).toEqual(["Como conectaUm clique", "Quem usaTodos os agentesAlterar"]);
     // The strip already says who uses it: nothing under it says it again.
     expect(within(notion).queryByRole("heading", { level: 4, name: "Depois de conectar" })).toBeNull();
     // Who manages connectors may change what connecting assumes: the foot offers it beside Connect.
@@ -836,7 +878,7 @@ describe("the app store: a dialog", () => {
     expect(github.querySelector("[data-asks]")?.textContent).toBe("Por padrão, merge e deploy pedem sua aprovação");
     expect([...github.querySelectorAll(".store-strip > div")].map((d) => d.textContent)).toEqual([
       "Como conectaUm clique ou chave de API",
-      "Quem usaTodos os agentes",
+      "Quem usaTodos os agentesAlterar",
     ]);
   });
 
@@ -860,6 +902,126 @@ describe("the app store: a dialog", () => {
     expect([...sentry.querySelectorAll(".store-strip > div")].map((d) => d.textContent)[0]).toBe(
       "Como conectaChave de API",
     );
+  });
+
+  /** The strip's "Quem usa" in a service's dialog, and its "Alterar" (none where there is nothing to choose). */
+  const whoUses = (dialog: HTMLElement) => {
+    const words = dialog.querySelector(".store-strip > div:last-child dd > :first-child");
+    return (words?.querySelector(":scope > span:last-child") ?? words)?.textContent ?? null;
+  };
+  const change = (dialog: HTMLElement) => within(dialog).queryByRole("button", { name: "Alterar: Quem usa" });
+  /** Takes an agent off before connecting, and goes back to the service. */
+  const takeOffBefore = async (dialog: HTMLElement, ...ids: string[]) => {
+    await click(change(dialog) as HTMLElement);
+    expect(whoChoice("Todos os agentes").getAttribute("aria-checked")).toBe("true");
+    await openPick();
+    for (const id of ids) await click(whoCheck(id));
+    await pickDone();
+    await click(screen().getByRole("button", { name: "Voltar" }));
+  };
+
+  test("who uses it, picked before connecting: only they get it, and its return says so without asking", async () => {
+    const left: string[] = [];
+    setNavigateAway((url) => left.push(url));
+    const { state, store } = await open();
+    const github = await openService(store, "GitHub");
+    await takeOffBefore(github, ATLAS_ID);
+    expect(whoUses(github)).toBe("Ada. O outro agente não usa.");
+    // Closed without connecting, the next opening starts with every agent again.
+    await backToList();
+    expect(whoUses(await openService(storeRoot(), "GitHub"))).toBe("Todos os agentes");
+    await takeOffBefore(service("GitHub"), ATLAS_ID);
+    await click(within(service("GitHub")).getByRole("button", { name: "Conectar GitHub" }));
+    await settle(4);
+    expect(left).toHaveLength(1);
+    expect(state.calls.find((c) => c.method === "connectors.startOAuth")?.args[2]).toMatchObject({
+      initialAgentIds: [ADA_ID],
+    });
+    // Nothing is saved on an agent before the app is connected.
+    expect(state.calls.filter((c) => c.method === "access.set")).toEqual([]);
+
+    cleanup();
+    const back = seedState();
+    await renderApp(`/org/${ORG_ID}/notifications?apps=back&connected=github`, { api: createFakeApi(back) });
+    await settle(10);
+    expect(connectedWho()).toBeNull();
+    expect(toasts()).toEqual(["GitHub conectado.Ada pode usar. Ada já começou a rotina PRs esperando revisão.Ajustar"]);
+  });
+
+  test("picked before connecting with a key: nobody yet, kept through Configurações avançadas", async () => {
+    const { state, store } = await open();
+    const github = await openService(store, "GitHub");
+    await takeOffBefore(github, ADA_ID, ATLAS_ID);
+    expect(whoUses(github)).toBe("Nenhum agente ainda");
+    await click(within(github).getByRole("button", { name: "Configurações avançadas" }));
+    await settle(4);
+    await howIn("Chave de API");
+    await type(within(flow()).getByLabelText("Chave de API"), "ghp_abcdef123456");
+    await click(within(flow()).getByRole("button", { name: "Conectar" }));
+    await settle(8);
+    expect(state.calls.find((c) => c.method === "connectors.connectWithKey")?.args[1]).toMatchObject({
+      initialAgentIds: [],
+    });
+    expect(connectedWho()).toBeNull();
+    expect(toasts().at(-1)).toStartWith("GitHub conectado.Nenhum agente pode usar");
+  });
+
+  test("nobody picked, then connected as the person's own: the notice says nobody has it, not that their agents do", async () => {
+    const { store } = await open();
+    const github = await openService(store, "GitHub");
+    await takeOffBefore(github, ADA_ID, ATLAS_ID);
+    await click(within(github).getByRole("button", { name: "Configurações avançadas" }));
+    await settle(4);
+    await click(
+      within(within(flow()).getByRole("radiogroup", { name: "Para quem" })).getByRole("radio", { name: "Pessoal" }),
+    );
+    await settle(2);
+    await howIn("Chave de API");
+    await type(within(flow()).getByLabelText("Chave de API"), "ghp_abcdef123456");
+    await click(within(flow()).getByRole("button", { name: "Conectar" }));
+    await settle(8);
+    expect(toasts().at(-1)).toStartWith("GitHub conectado.Nenhum agente pode usar");
+  });
+
+  test("the service connected by someone else while its dialog was open: the pick goes with the other account", async () => {
+    const state = seedState({ connections: [] });
+    const api = createFakeApi(state);
+    const { store, services } = await open(state, api);
+    const notion = await openService(store, "Notion");
+    await takeOffBefore(notion, ATLAS_ID);
+    await api.customConnectors.connect(ORG_ID, {
+      serverUrl: "https://mcp.notion.com/mcp",
+      label: "Notion",
+      apiKey: "example-key",
+      returnTo: "/",
+    });
+    state.calls.length = 0;
+    await act(async () => services.queryClient.invalidateQueries({ queryKey: keys.customServers(ORG_ID) }));
+    await settle(4);
+    await click(notion.querySelector(".ac-dialog__foot .ac-btn--primary") as HTMLElement);
+    await settle(6);
+    await type(within(flow()).getByLabelText("Chave de API"), "example-key");
+    await click(within(flow()).getByRole("button", { name: "Conectar" }));
+    await settle(6);
+    expect(state.calls.find((c) => c.method === "customConnectors.connect")?.args[1]).toMatchObject({
+      initialAgentIds: [ADA_ID],
+    });
+  });
+
+  test("no Alterar where there is no pick to carry: GitHub's own app, a member's own connection, one connected", async () => {
+    const withApp = seedState({ connections: [] });
+    withApp.githubApp = { installable: true, installations: [] };
+    const { store } = await open(withApp);
+    expect(change(await openService(store, "GitHub"))).toBeNull();
+    await backToList();
+    expect(change(await openService(storeRoot(), "Notion"))).not.toBeNull();
+    cleanup();
+    const member = seedState({ connections: [] });
+    const org = member.me?.organizations[0];
+    if (org) org.role = "member";
+    expect(change(await openService((await open(member)).store, "Notion"))).toBeNull();
+    cleanup();
+    expect(change(await openService((await open(seedState())).store, "GitHub"))).toBeNull();
   });
 
   test("a service's dialog closed, the store is as it was: the search and its lines", async () => {
@@ -1445,7 +1607,7 @@ describe("the connect flow: straight to the service, one notice with Ajustar, th
     await openConnection("GitHub");
     await openRow("Quem usa");
     const list = await openPick();
-    expect(list.querySelector(".conn-who__row")?.textContent).toBe("Selecionar todos");
+    expect(list.querySelector(".conn-who__row .conn-who__pick")?.textContent).toBe("Selecionar todos");
     expect(checked("all")).toBe("true");
     await click(whoCheck("all"));
     await settle(8);
@@ -1460,6 +1622,47 @@ describe("the connect flow: straight to the service, one notice with Ajustar, th
     await settle(8);
     expect([checked("all"), checked(ADA_ID), checked(ATLAS_ID)]).toEqual(["true", "true", "true"]);
     expect(putOf(state, ATLAS_ID)?.connectors["conn-gh"]).toBe(true);
+  });
+
+  test("one level for every agent picked: over them on Quem usa, and on Escolher agentes' Selecionar todos row", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    everyAgent(api, "conn-gh");
+    // Atlas only reads.
+    await api.access.set(ORG_ID, ATLAS_ID, {
+      all: false,
+      connectors: {},
+      scopes: [{ connectionId: "conn-gh", scope: "github:repo.read" }],
+      tools: { allow: [], deny: [] },
+    });
+    state.calls.length = 0;
+    await renderApp(`/org/${ORG_ID}/settings/connectors`, { api });
+    await settle(8);
+    await openConnection("GitHub");
+    await openRow("Quem usa");
+    const saved = () => state.calls.filter((c) => c.method === "access.set").map((c) => c.args[1]);
+    // Their levels differ, and the row says so.
+    expect(levelShown("todos os escolhidos", conn())).toBe("Vários");
+    await setLevel("todos os escolhidos", "Ler", conn());
+    // Only Ada moved: Atlas already read.
+    expect(saved()).toEqual([ADA_ID]);
+    expect(["todos os escolhidos", "Ada", "Atlas"].map((who) => levelShown(who, conn()))).toEqual([
+      "Ler",
+      "Ler",
+      "Ler",
+    ]);
+    // In the pick list it covers the agents that are on: Atlas is taken off, and only Ada changes.
+    const list = await openPick();
+    await click(whoCheck(ATLAS_ID));
+    await settle(4);
+    state.calls.length = 0;
+    await setLevel("todos os escolhidos", "Ler e escrever", list);
+    expect(saved()).toEqual([ADA_ID]);
+    expect([checked(ADA_ID), checked(ATLAS_ID)]).toEqual(["true", "false"]);
+    // Nobody left: no level to pick.
+    await click(whoCheck(ADA_ID));
+    await settle(4);
+    expect(levelShown("todos os escolhidos", list)).toBeNull();
   });
 
   test("Escolher agentes: closed with nobody taken off, it is every agent again; a long list gets a search", async () => {

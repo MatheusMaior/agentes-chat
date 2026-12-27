@@ -1,12 +1,226 @@
-/* The agent's Email tab. A row's plate reaches out by its padding, so its face stays on the edge of what is above it. */
-.agp-mail {
-  margin-inline: calc(-1 * var(--space-3));
+/* The agent's Email tab. */
+
+/* The address, the folders, then the search and the settings: one line, or the folders on one of their own under it. */
+.agp-mail__top {
   container-type: inline-size;
+  margin-block: calc(var(--action-clear) - var(--agp-card-py)) calc(-1 * var(--space-1));
 }
-.agp-mail__address,
-.agp-mail__subject,
-.agp-mail__people,
-.agp-mail__line {
+.agp-mail__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+.agp-mail__head > h2 {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.agp-mail__head > :last-child {
+  grid-column: -2;
+}
+/* Off the folders by its plate, which stays while the search is open. */
+.agp-mail__tools {
+  padding-inline-start: var(--space-2);
+}
+/* An icon that ends a name or an address never stands alone on the next line. */
+.agp-mail__last {
+  white-space: nowrap;
+}
+@container (max-width: 599px) {
+  .agp-mail__head {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .agp-mail__head > [role="radiogroup"] {
+    grid-area: 2 / 1 / auto / -1;
+  }
+}
+/* The address is what most people come for: pressed anywhere, it is copied. */
+.agp-mail__address {
+  overflow-wrap: anywhere;
+}
+.agp-mail__copy {
+  margin-inline-start: var(--space-2);
+  color: var(--muted);
+}
+.agp-mail__address:hover > .agp-mail__copy {
+  color: var(--ink);
+}
+html:not([data-pointer]) :is(.agp-mail__address, .agp-mail__who, .agp-mail__asks, .agp-mail__row):focus-visible {
+  outline: none;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--focus-ring);
+}
+
+/* What stops the agent's email and what waits for the person: a line each, on one plate as wide as the rows'. */
+.agp-mail__notes {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-item);
+  background: var(--plate-soft);
+  font-size: var(--text-md);
+  line-height: 20px;
+}
+.agp-mail__note,
+.agp-mail__asks {
+  display: flex;
+  padding: var(--row-py) var(--space-3);
+  border-radius: inherit;
+  color: var(--ink);
+  text-decoration: none;
+}
+.agp-mail__note:not(:last-child) {
+  padding-block-end: 0;
+}
+.agp-mail__note > div,
+.agp-mail__asks > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A space, not a margin: a link that goes on to a line of its own starts where the words do. */
+.agp-mail__notegap {
+  word-spacing: var(--space-1);
+}
+.agp-mail__note p {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+}
+.agp-mail__asks > .agp-mail__go {
+  align-self: center;
+  color: var(--faint);
+}
+.agp-mail__asks:hover {
+  background: var(--plate-soft);
+}
+.agp-mail__asks:hover > .agp-mail__go {
+  color: var(--ink);
+}
+.agp-mail__waits,
+.agp-mail__waiting {
+  color: var(--attention);
+}
+.agp-mail__alert {
+  color: var(--danger);
+}
+
+/* A row's plate reaches out by its padding, so its words stay on the card's lines. */
+.agp-mail {
+  container-type: inline-size;
+  margin-inline: calc(-1 * var(--space-3));
+}
+.agp-mail__row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) auto;
+  column-gap: var(--space-4);
+  align-items: baseline;
+  width: 100%;
+  /* The dot's room, there for a read one too: nothing moves when it goes. */
+  padding: var(--row-py) var(--space-3) var(--row-py) calc(var(--space-3) + var(--space-4));
+  border-radius: var(--radius-item);
+  font-size: var(--text-md);
+  line-height: 20px;
+  color: var(--ink);
+  transition: background-color 0.15s;
+}
+.agp-mail__row:hover {
+  background: var(--plate-soft);
+}
+.agp-mail__dot {
+  position: absolute;
+  inset-block-start: calc(var(--row-py) + 6px);
+  inset-inline-start: var(--space-3);
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: 50%;
+  background: var(--info);
+}
+/* One line each, cut at its end: the whole of it is one press away, in the conversation. */
+.agp-mail__name,
+.agp-mail__words {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.agp-mail__row[data-unread] > .agp-mail__name {
+  font-weight: 700;
+}
+.agp-mail__start,
+.agp-mail__end {
+  color: var(--muted);
+}
+.agp-mail__start {
+  margin-inline-start: var(--space-1);
+}
+.agp-mail__ours {
+  margin-inline-end: var(--space-1);
+}
+.agp-mail__end {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.agp-mail__end > :is(.agp-mail__waiting, .agp-mail__alert) {
+  margin-inline-end: var(--space-2);
+}
+@container (max-width: 599px) {
+  .agp-mail__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .agp-mail__end {
+    grid-area: 1 / 2;
+  }
+  .agp-mail__words {
+    grid-column: 1 / -1;
+  }
+}
+
+/* One conversation. */
+.agp-mail__bar {
+  scroll-margin-top: var(--space-3);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  /* A ghost button's words, not its plate, stand on the card's lines. */
+  margin-inline: calc(-1 * var(--control-px-sm));
+}
+.agp-mail__subject {
+  overflow-wrap: anywhere;
+}
+.agp-mail__thread {
+  gap: var(--space-6);
+  container-type: inline-size;
+  outline: none;
+}
+.agp-mail__more {
+  margin-inline-start: var(--space-1);
+  color: var(--faint);
+}
+.agp-mail__who:hover > .agp-mail__more {
+  color: var(--ink);
+}
+.agp-mail__who[aria-expanded="true"] > .agp-mail__more {
+  rotate: 180deg;
+}
+.agp-mail__who {
+  font-weight: 600;
+}
+.agp-mail__names {
+  min-width: 0;
+}
+.agp-mail__to {
+  margin-inline-start: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 .agp-mail__when {
@@ -14,31 +228,47 @@
   color: var(--muted);
   white-space: nowrap;
 }
-.agp-mail__subject {
-  color: var(--ink);
+/* On the narrowest phone an address has the row's whole width, as a dense row's second line has: beside the name and the
+   time it breaks inside its words. */
+@container (max-width: 299px) {
+  .agp-mail__names {
+    display: contents;
+  }
+  .agp-mail__who {
+    grid-area: 1 / 2;
+    align-self: center;
+    justify-self: start;
+  }
+  .agp-mail__to {
+    grid-column: 1 / -1;
+    margin-inline-start: 0;
+  }
 }
-/* The start of the last email, two lines of it: the rest is one press away. */
-.agp-mail__line {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+.agp-mail__facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+}
+.agp-mail__facts[hidden] {
+  display: none;
+}
+.agp-mail__facts > div {
+  display: contents;
+}
+.agp-mail__facts dt {
   color: var(--muted);
 }
-.agp-mail__ours {
-  margin-inline-end: var(--space-1);
-  vertical-align: -2px;
-}
-.agp-mail__back {
-  align-self: flex-start;
-}
-.agp-mail__thread {
-  gap: var(--space-6);
-  container-type: inline-size;
-}
-.agp-mail__people,
-.agp-mail__fact {
+.agp-mail__facts dd {
   margin: 0;
+  overflow-wrap: anywhere;
+}
+.agp-mail__fact,
+.agp-mail__why {
+  margin: 0;
+}
+.agp-mail__fact {
   font-size: var(--text-sm);
   color: var(--muted);
 }
@@ -48,8 +278,29 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.agp-mail__files {
-  display: flex;
+/* Asked for, a held email's words stand in an outline of their own, never on the plate our own lines have. */
+.agp-mail__held {
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-item);
+  outline: none;
+}
+/* The two stand a step off the sentence they answer. */
+.agp-mail__acts {
   flex-wrap: wrap;
-  gap: var(--space-2);
+  row-gap: var(--space-2);
+  margin-block: var(--space-1);
+}
+/* A name of any length reads from its icon, which stays on its first line (`.ac-iconline`), its size apart from it. */
+.agp-mail__file {
+  align-items: flex-start;
+  text-align: start;
+}
+.agp-mail__size {
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.agp-mail__ask {
+  align-self: flex-start;
 }

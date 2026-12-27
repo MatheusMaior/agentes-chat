@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { countQueries, eq, schema, sql } from "@agenteschat/db";
+import { and, countQueries, eq, schema, sql } from "@agenteschat/db";
 import {
   ACCESS_COLUMNS,
   addChannelMember,
   addRunStep,
   cancelRun,
   continuePausedRuns,
+  continueRun,
   createAgent,
   createRole,
   createRoutine,
@@ -16,6 +17,7 @@ import {
   type Membership,
   mayContinuePause,
   NotFoundError,
+  openAgentDm,
   openPersonAgentDm,
   postPersonMessage,
   sendNote,
@@ -48,7 +50,14 @@ describe("work agents asked of each other (ADR 0128)", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Infra", handle: "infra", role: "Servers", instructions: "You run them.", credentialId: f.credential.id },
+      {
+        name: "Infra",
+        handle: "infra",
+        role: "Servers",
+        instructions: "You run them.",
+        credentialId: f.credential.id,
+        audienceMode: "everyone",
+      },
       { model: "claude-sonnet-5-5" },
     );
     await ask("@dev olha os bugs");
@@ -113,7 +122,14 @@ describe("work agents asked of each other (ADR 0128)", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Infra", handle: "infra", role: "Servers", instructions: "You run them.", credentialId: f.credential.id },
+      {
+        name: "Infra",
+        handle: "infra",
+        role: "Servers",
+        instructions: "You run them.",
+        credentialId: f.credential.id,
+        audienceMode: "everyone",
+      },
       { model: "claude-sonnet-5-5" },
     );
     const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, f.agent.id);
@@ -387,6 +403,48 @@ describe("why a task waits", () => {
     expect(tasks[0]?.wait).toMatchObject({ scope: "model", model: "GLM-5.3", canContinue: false });
   });
 
+  test("who only asked for the work has it go on while they read its conversation, or in a DM no person reads", async () => {
+    f = await setup();
+    const caio = await addMember(f.db, f.org.id, "member", "caio");
+    const inChannel = and(eq(schema.channelMembers.channelId, f.general.id), eq(schema.channelMembers.userId, caio.id));
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, userId: caio.id });
+    await postPersonMessage(deps(), caio.id, f.org.id, f.general.id, { body: "@dev resume a semana" });
+    const [run] = await runs();
+    const runId = run?.id ?? "";
+    await park(runId, pauseWait, { source: "plan", used: 95, window: "seven_day" });
+    const offered = async (userId: string) =>
+      (await taskManager(f.db, userId, f.org.id)).tasks.map((t) => t.wait?.canContinue);
+    // Not a run that can start again: past who may, that is what it says.
+    const again = (userId: string) => continueRun(deps(), userId, f.org.id, runId);
+    expect(await offered(caio.id)).toEqual([true]);
+    await expect(again(caio.id)).rejects.toMatchObject({ code: "run.not_continuable" });
+
+    await f.db.delete(schema.channelMembers).where(inChannel);
+    expect(await offered(caio.id)).not.toContain(true);
+    await expect(again(caio.id)).rejects.toMatchObject({ code: "run.continue_forbidden" });
+    await expect(continuePausedRuns(deps(), caio.id, f.org.id, [runId])).rejects.toBeInstanceOf(ForbiddenError);
+    // They may still stop what they asked for, and the agent's owner decides wherever it works.
+    await expect(again(f.owner.id)).rejects.toMatchObject({ code: "run.not_continuable" });
+
+    const infra = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      {
+        name: "Infra",
+        handle: "infra",
+        role: "Servers",
+        instructions: "You run them.",
+        credentialId: f.credential.id,
+        audienceMode: "everyone",
+      },
+      { model: "claude-sonnet-5-5" },
+    );
+    const dm = await openAgentDm(f.db, f.org.id, f.agent.id, infra.id);
+    await f.db.update(schema.agentRuns).set({ channelId: dm.id }).where(eq(schema.agentRuns.id, runId));
+    expect(await continuePausedRuns(deps(), caio.id, f.org.id, [runId])).toEqual({ continued: 1 });
+  });
+
   test("Continuar agora on several: who may goes on, once; anyone else is refused and sees no way to", async () => {
     f = await setup();
     await ask("@dev resume a semana");
@@ -423,7 +481,12 @@ describe("why a task waits", () => {
     });
     const membership = { permissions: new Set(["manage_routines"]), roleIds: [] } as unknown as Membership;
     const row = {
-      run: { orgId: f.org.id, agentId: f.agent.id, triggerMessageId: run?.triggerMessageId ?? "" },
+      run: {
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        triggerMessageId: run?.triggerMessageId ?? "",
+      },
       requester: null,
       ownerUserId: null,
       routineCreatorId: null,
@@ -442,7 +505,13 @@ describe("why a task waits", () => {
     expect(await mayContinuePause(f.db, other.id, membership, { ...row, routineId: routine.id })).toBe(false);
     // Its routine moved to an agent that answers everyone since: the run stays the private agent's.
     const model = { model: "claude-sonnet-5-5" };
-    const infra = await createAgent(f.db, f.owner.id, f.org.id, { name: "Infra", handle: "infra" }, model);
+    const infra = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Infra", handle: "infra", audienceMode: "everyone" },
+      model,
+    );
     await f.db.update(schema.routines).set({ agentId: infra.id }).where(eq(schema.routines.id, routine.id));
     expect(await mayContinuePause(f.db, other.id, membership, { ...row, routineId: routine.id })).toBe(false);
   });
@@ -453,7 +522,14 @@ describe("why a task waits", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Infra", handle: "infra", role: "Servers", instructions: "You run them.", credentialId: f.credential.id },
+      {
+        name: "Infra",
+        handle: "infra",
+        role: "Servers",
+        instructions: "You run them.",
+        credentialId: f.credential.id,
+        audienceMode: "everyone",
+      },
       { model: "claude-sonnet-5-5" },
     );
     await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: infra.id });

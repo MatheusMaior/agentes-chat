@@ -1,5 +1,6 @@
 import type { VaultAccess, VaultOverview, VaultScope } from "@agenteschat/client";
 import {
+  defaultAccess,
   ENV_MAX_BYTES,
   ENV_MAX_KEYS,
   type EnvFile,
@@ -29,7 +30,6 @@ import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
 import { useVaultKeysImport } from "./data";
-import { defaultAccess } from "./lib";
 import { AccessBlock } from "./VaultAccess";
 import "./vault.css";
 

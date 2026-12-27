@@ -21,6 +21,7 @@ import {
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
 import { missionOfThread } from "./missions";
 import { enqueue } from "./outbox";
+import { readThreadOf } from "./outsider";
 import { routineBriefOf } from "./routine-brief";
 import { inChannelRun } from "./run-scope";
 import { standingRefusal } from "./standing";
@@ -513,6 +514,16 @@ async function conversationSkip(db: Executor, reply: Message, at: Date): Promise
 const gifAllowed = (deps: AgentMediaDeps, settings: MediaSettings, reply: Message, at: Date) =>
   deps.gifs?.available() && settings.gifs ? peopleSendGifs(deps.db, reply, at) : Promise.resolve(false);
 
+/** The conversation of the reply as its run read it: an agent asked from outside the channel read its thread alone. */
+async function conversationRead(db: Executor, reply: Message) {
+  if (reply.threadId || !reply.agentRunId) return inConversation(reply);
+  const [run] = await db
+    .select()
+    .from(agentRuns)
+    .where(and(eq(agentRuns.orgId, reply.orgId), eq(agentRuns.id, reply.agentRunId)));
+  return inConversation({ channelId: reply.channelId, threadId: run ? await readThreadOf(db, run) : null });
+}
+
 /** Whether people send GIFs in this conversation: a person's GIF among its last messages, lately. */
 async function peopleSendGifs(db: Executor, reply: Message, at: Date): Promise<boolean> {
   const rows = await db
@@ -521,7 +532,7 @@ async function peopleSendGifs(db: Executor, reply: Message, at: Date): Promise<b
     .where(
       and(
         eq(messages.orgId, reply.orgId),
-        inConversation(reply),
+        await conversationRead(db, reply),
         isNull(messages.deletedAt),
         gt(messages.createdAt, new Date(at.getTime() - MEDIA_PEOPLE_GIFS.ms)),
       ),
@@ -550,7 +561,7 @@ async function conversationBefore(db: Executor, reply: Message, at: Date): Promi
     .where(
       and(
         eq(messages.orgId, reply.orgId),
-        inConversation(reply),
+        await conversationRead(db, reply),
         isNull(messages.deletedAt),
         gt(messages.createdAt, new Date(at.getTime() - WEEK_MS)),
         sql`${messages.meta}->'notice' is null`,

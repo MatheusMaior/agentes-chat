@@ -40,6 +40,7 @@ import {
 import { snippetOf } from "./message-preview";
 import { can, lockOrgMembers, requireActiveMembership, requirePermission } from "./organizations";
 import { isRightHand, rightHandPermanent } from "./right-hand";
+import { pausedByAdminSql } from "./runs";
 import type { AccountSwitch } from "./spill";
 import { type ApprovalsLevel, NEW_WORKSPACE_APPROVALS_LEVEL } from "./tools/run-policy";
 import {
@@ -803,6 +804,8 @@ export interface RunSummary {
   threadId: string;
   trigger: string;
   status: string;
+  /** `waiting_input` because an admin paused every agent: it waits on nobody's answer. */
+  paused: boolean;
   error: string | null;
   /** First part of the message that started the run; empty when `private`. */
   what: string;
@@ -851,6 +854,7 @@ export async function listRuns(
       triggerMessageId: agentRuns.triggerMessageId,
       trigger: agentRuns.trigger,
       status: agentRuns.status,
+      paused: pausedByAdminSql,
       error: agentRuns.error,
       turns: agentRuns.turns,
       createdAt: agentRuns.createdAt,
@@ -923,6 +927,7 @@ export async function listRuns(
       threadId: r.threadRootId,
       trigger: r.trigger,
       status: r.status,
+      paused: r.paused,
       error: r.error,
       what: hidden ? "" : snippetOf(bodies.get(r.triggerMessageId), 200),
       private: hidden,

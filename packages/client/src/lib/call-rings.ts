@@ -1,4 +1,4 @@
-import type { CallKind, CallParticipantKind, CallRing, CallRinging } from "../calls/types";
+import type { CallKind, CallRing, CallRinging } from "../calls/types";
 import { RING_GIVE_UP_MS } from "./call-sounds";
 
 /** How long a ring lasts (the server's `RING_MS`). */
@@ -13,7 +13,9 @@ export interface HeardRing {
   orgId: string;
   /** Its workspace and caller by name, for a workspace not on screen; empty where the server doesn't say them. */
   orgName: string;
-  from: { kind: CallParticipantKind; id: string; name: string; image: string | null };
+  from: CallRing["from"];
+  /** Why, when an agent calls (`CallRing.reason`); a ring's `reason` here is how it ended. */
+  why?: string;
   /** Null until known: a guest's ring doesn't say it. */
   channelId: string | null;
   kind: CallKind | null;
@@ -42,7 +44,18 @@ export function ringOf(ring: CallRing, now: number): HeardRing {
   const { ringId, callId, orgId, orgName, from, kind } = ring;
   const at = Date.parse(ring.endsAt);
   const endsAt = at > now && at <= now + RING_MS ? at : now + RING_MS;
-  return { ringId, callId, orgId, orgName, from, kind, channelId: ring.channelId ?? null, since: now, endsAt };
+  return {
+    ringId,
+    callId,
+    orgId,
+    orgName,
+    from,
+    ...(ring.reason ? { why: ring.reason } : {}),
+    kind,
+    channelId: ring.channelId ?? null,
+    since: now,
+    endsAt,
+  };
 }
 
 /** `call.ringing`: the call's own workspace says it (`orgId`), without a ring's id. */

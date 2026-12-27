@@ -49,7 +49,7 @@ fn forget(app: &AppHandle) {
     }
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
@@ -98,7 +98,7 @@ pub fn closed(app: &AppHandle, route: &Route) {
 }
 
 /// The main window's page, when it shows a server of the app's.
-fn main_page(app: &AppHandle) -> Option<String> {
+pub(crate) fn main_page(app: &AppHandle) -> Option<String> {
     let url = app.get_webview(crate::main_window::LABEL)?.url().ok()?;
     let origin = url.origin().ascii_serialization();
     crate::servers::get(app).servers.contains(&origin).then(|| url.to_string())

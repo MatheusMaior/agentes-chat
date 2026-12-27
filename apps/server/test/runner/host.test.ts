@@ -161,6 +161,17 @@ test("an organization no longer served stops its runner; a runner that stops sta
   expect(children.started[2]?.home).toBe(home(A));
 });
 
+test("a new server: its first organization gets its runner in seconds, and then the syncs slow down", async () => {
+  const { host, server, children } = makeHost({ intervalMs: 60_000, firstOrgMs: 20 });
+  void host.run();
+  await waitFor(() => server.sent.length >= 3);
+  server.answer([org(A, MA, "agm_a")]);
+  await waitFor(() => children.started.length === 1);
+  const syncs = server.sent.length;
+  await Bun.sleep(150);
+  expect(server.sent).toHaveLength(syncs);
+});
+
 test("a refused token: the next sync comes at once, asks for a new one, and the runner starts with it", async () => {
   const { host, server, children, home } = makeHost({ intervalMs: 60_000 });
   server.answer([org(A, MA, "agm_old")]);

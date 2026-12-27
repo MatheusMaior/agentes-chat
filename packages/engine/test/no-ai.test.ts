@@ -71,7 +71,14 @@ async function addAgent(handle: string, over: { model?: string; credentialId?: s
     f.db,
     f.owner.id,
     f.org.id,
-    { name: handle, handle, role: "", instructions: "", credentialId: over.credentialId ?? null },
+    {
+      name: handle,
+      handle,
+      role: "",
+      instructions: "",
+      credentialId: over.credentialId ?? null,
+      audienceMode: "everyone",
+    },
     { model: over.model ?? "claude-sonnet-5-5" },
   );
   await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: agent.id });
@@ -616,7 +623,7 @@ test("a routine whose account signed out says so where it reports; Answer now ru
   const machines = { status: async () => status };
   const handlers = createJobHandlers({ ...f.jobDeps, machines });
   const routine = await channelRoutine(f);
-  await fire(f, routine.id, new Date());
+  await fire(f, routine.id, new Date(), "schedule");
   await drainOutbox(f.db, handlers);
   expect((await runs()).find((r) => r.background)).toMatchObject({ status: "failed", error: "no_ai" });
   const [card] = await cards();
@@ -633,7 +640,7 @@ test("a routine whose account signed out says so where it reports; Answer now ru
   await f.db.update(schema.machineAccounts).set({ status: "active" }).where(eq(schema.machineAccounts.id, accountId));
   expect(await again()).toEqual({ runs: [] });
   const fired = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, routine.id));
-  expect(fired.map((r) => r.trigger).sort()).toEqual(["manual", "manual"]);
+  expect(fired.map((r) => r.trigger).sort()).toEqual(["manual", "schedule"]);
 });
 
 test("a routine of an agent a role answers for, with no plan there that may think for it, says so instead of waiting", async () => {
@@ -679,7 +686,7 @@ test("a routine of an agent a role answers for, with no plan there that may thin
   };
   const handlers = createJobHandlers({ ...f.jobDeps, machines: { status: async () => status } });
   const routine = await channelRoutine(f);
-  await fire(f, routine.id, new Date());
+  await fire(f, routine.id, new Date(), "schedule");
   await drainOutbox(f.db, handlers);
   const run = (await runs()).find((r) => r.background);
   expect(run).toMatchObject({ status: "failed", error: "no_ai", waitingMachineId: null });
@@ -690,4 +697,30 @@ test("a routine of an agent a role answers for, with no plan there that may thin
     body: "I can't answer yet: I have no AI connected.",
   });
   expect(card?.meta.noAi).toMatchObject({ reason: "no_key", routineId: routine.id });
+});
+
+test("a routine's run with no AI says so where it reports only when a person started it by hand", async () => {
+  f = await setup();
+  await revokeKeys();
+  const routine = await channelRoutine(f);
+  await fire(f, routine.id, new Date(), "schedule");
+  await drainOutbox(f.db, f.handlers);
+  expect(await cards()).toEqual([]);
+  await fire(f, routine.id, new Date());
+  await drainOutbox(f.db, f.handlers);
+  expect((await runs()).map((r) => [r.status, r.error])).toEqual([
+    ["failed", "no_ai"],
+    ["failed", "no_ai"],
+  ]);
+  const posted = await cards();
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).toMatchObject({
+    channelId: f.general.id,
+    threadId: null,
+    meta: { noAi: { reason: "no_key", routineId: routine.id } },
+  });
+  // Pressed again soon after: answered again, whatever card is already there.
+  await fire(f, routine.id, new Date());
+  await drainOutbox(f.db, f.handlers);
+  expect(await cards()).toHaveLength(2);
 });

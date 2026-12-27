@@ -51,6 +51,19 @@ test("calendar API: create an event, see it in the range, RSVP", async () => {
   expect((await api("/calendar?from=2026-10-20T00:00:00Z&to=2026-10-19T00:00:00Z")).status).toBe(400);
 });
 
+test("calendar API: my own Google Calendar is empty with none connected, and refuses a range past two months", async () => {
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId } = await seedOrg(owner);
+  const external = (who: typeof owner, to: string) =>
+    who(`/api/app/organizations/${orgId}/calendar/external?from=2026-10-01T00:00:00Z&to=${to}`);
+  const mine = await external(owner, "2026-12-01T00:00:00Z");
+  expect(mine.status).toBe(200);
+  expect(await mine.json()).toEqual({ events: [], reconnectId: null });
+  expect((await external(owner, "2027-01-01T00:00:00Z")).status).toBe(400);
+  expect((await external(browser(t), "2026-12-01T00:00:00Z")).status).toBe(401);
+});
+
 test("calendar API: a task's due date says who has it", async () => {
   const owner = browser(t);
   await signUp(owner, "owner@example.com");

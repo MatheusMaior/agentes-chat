@@ -47,6 +47,7 @@ export function menuLabels(t: TFunction): Record<string, string> {
     hereStoppedBody: t("desktop.server.stoppedBody"),
     hereFailing: t("desktop.server.failingBanner"),
     hereFailingBody: t("desktop.server.failingBody"),
+    hereOldProcessor: t("desktop.oldProcessor.title"),
     hereRestarted: t("desktop.server.restartedBanner"),
     hereRestartedBody: t("desktop.server.restartedBody"),
     hereBack: t("desktop.server.updateBack"),

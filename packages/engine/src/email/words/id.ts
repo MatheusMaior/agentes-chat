@@ -112,6 +112,14 @@ export const words: EmailWords = {
     small: "Tautannya berlaku 48 jam. Kalau bukan kamu, abaikan email ini.",
     why: "Kamu menerima email ini karena alamat ini didaftarkan ke daftar tunggu agentes.chat.",
   },
+  partnerWaitlist: {
+    subject: "Pendaftaran Program Mitra sudah kami terima",
+    preheader: "Kami akan mengabarimu saat angkatan pertama dibuka.",
+    headline: "Pendaftaranmu sudah kami terima",
+    body: "Kamu ada di daftar tunggu Program Mitra agentes.chat. Angkatan pertama belum dibuka dan belum ada tanggalnya.",
+    next: "Kami akan melihat profilmu. Saat angkatan pertama dibuka, kami mengabarimu di alamat ini dan lewat WhatsApp.",
+    why: "Kamu menerima email ini karena alamat ini diisi dalam pendaftaran Program Mitra agentes.chat. Kalau bukan kamu, abaikan email ini.",
+  },
   earlyAccess: {
     subject: "Undanganmu ke agentes.chat sudah tiba",
     preheader: (days) => `Buat akunmu dalam ${days} hari, dengan alamat email ini.`,

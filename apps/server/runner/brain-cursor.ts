@@ -24,7 +24,7 @@ import { ConsoleDecoder } from "./console-text";
 import { RunnerError } from "./errors";
 import { killTree } from "./exec";
 import { CURSOR_BIN, cliSpawn } from "./executors";
-import { CODEX_MCP_ENV, CODEX_MCP_SERVER, redactDeep } from "./mcp";
+import { CODEX_MCP_ENV, CODEX_MCP_SERVER, redactDeep, toolLabel } from "./mcp";
 import { resolveForAgent } from "./paths";
 import type { Spawn } from "./scope-gate";
 import { agentSecrets } from "./secrets";
@@ -187,7 +187,11 @@ export function cursorChatBreach(ev: Record<string, unknown>, bridge = true): st
     name.startsWith(`mcp_${CODEX_MCP_SERVER}`) ||
     (key === "mcpToolCall" && str(args.providerIdentifier) === CODEX_MCP_SERVER);
   if (bridge && (key === "mcpToolCall" || key === "function") && ours) return null;
-  return `Cursor used a tool${bridge ? " of its own" : ""} (${(key.replace(/ToolCall$/, "") || "unknown").slice(0, 64)}), so the turn stopped.`;
+  const kind = toolLabel(key.replace(/ToolCall$/, "")) || "unknown";
+  // An MCP server's tool or a `function`: which one, as its kind says nothing.
+  const asked = key === "mcpToolCall" || key === "function" ? [args.providerIdentifier, name] : [];
+  const tool = toolLabel(...asked);
+  return `Cursor used a tool${bridge ? " of its own" : ""} (${tool ? `${kind}: ${tool}` : kind}), so the turn stopped.`;
 }
 
 /** Whether `--approve-mcps` may go: `cwd` is `folder` or under it, with no `.cursor/mcp.json` but ours on the way. */

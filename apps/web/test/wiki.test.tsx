@@ -36,7 +36,7 @@ import {
   vaultBatches,
   vaultInputs,
 } from "@/lib/obsidian";
-import { ADA_ID, ADMIN_ROLE_ID, createFakeApi, ENG_ID, ORG_ID, seedState, withChatPrefs } from "./fake-api";
+import { ADA_ID, ADMIN_ROLE_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState, withChatPrefs } from "./fake-api";
 import { hintOf } from "./hint";
 import { renderApp, screen, settle } from "./render";
 
@@ -548,6 +548,70 @@ describe("the wiki", () => {
       "deploy",
       { audience: { roleIds: [ADMIN_ROLE_ID], userIds: [] }, agentIds: null, editors: null, agentEditorIds: null },
     ]);
+  });
+
+  test("Acesso of a folder: its writer stays with Editar when all agents are lowered, until taken out", async () => {
+    const { state } = await go("wiki/deploy");
+    const title = "Acesso à pasta Processos";
+    await click(screen().getByRole("button", { name: title }));
+    await settle(6);
+    const dialog = screen().getByRole("dialog", { name: title });
+    const row = () => within(dialog).queryByRole("combobox", { name: "O que Ada pode fazer" });
+    const agents = "O que Todos os agentes pode fazer";
+    expect(row()).toBeNull();
+    await pickLevel(dialog, agents, "Ver");
+    expect(row()?.textContent).toContain("Editar");
+    expect(dialog.textContent).toContain("Escreveu a maioria destas páginas");
+    await click(within(dialog).getByRole("button", { name: "Remover Ada" }));
+    await pickLevel(dialog, agents, "Editar");
+    await pickLevel(dialog, agents, "Ver");
+    expect(row()).toBeNull();
+    await click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await settle(6);
+    const call = state.calls.find((c) => c.method === "wiki.setFolderAudience");
+    expect(call?.args.slice(1)).toEqual([
+      "Processos",
+      { audience: null, agentIds: null, editors: null, agentEditorIds: [] },
+    ]);
+  });
+
+  test("Acesso of a folder: adding another agent keeps its writer too", async () => {
+    const { state } = await go("wiki/deploy");
+    const title = "Acesso à pasta Processos";
+    await click(screen().getByRole("button", { name: title }));
+    await settle(6);
+    const dialog = screen().getByRole("dialog", { name: title });
+    await pickLevel(dialog, "Adicionar pessoa, cargo ou agente", "Atlas");
+    await click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await settle(6);
+    const call = state.calls.find((c) => c.method === "wiki.setFolderAudience");
+    expect(call?.args[2]).toEqual({
+      audience: null,
+      agentIds: [ATLAS_ID, ADA_ID],
+      editors: null,
+      agentEditorIds: null,
+    });
+  });
+
+  test("Acesso of a folder: a writer you don't see listed is not added", async () => {
+    const state = seedState();
+    const api = createFakeApi(state, { seed: true });
+    api.wiki.folderAudience = async () => ({
+      own: null,
+      above: null,
+      writerAgentId: "00000000-0000-4000-8000-00000000dead",
+    });
+    await renderApp(`/org/${ORG_ID}/wiki/deploy`, { api });
+    await settle(8);
+    const title = "Acesso à pasta Processos";
+    await click(screen().getByRole("button", { name: title }));
+    await settle(6);
+    const dialog = screen().getByRole("dialog", { name: title });
+    await pickLevel(dialog, "O que Todos os agentes pode fazer", "Ver");
+    await click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await settle(6);
+    const call = state.calls.find((c) => c.method === "wiki.setFolderAudience");
+    expect(call?.args[2]).toEqual({ audience: null, agentIds: null, editors: null, agentEditorIds: [] });
   });
 
   test("a page outside your audience: a plain no access", async () => {

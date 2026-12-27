@@ -155,7 +155,14 @@ export async function vaultSetup(): Promise<VaultFixture> {
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Infra", handle: "infra", role: "Ops", instructions: "", credentialId: f.credential.id },
+    {
+      name: "Infra",
+      handle: "infra",
+      role: "Ops",
+      instructions: "",
+      credentialId: f.credential.id,
+      audienceMode: "everyone",
+    },
     { model: "claude-sonnet-5-5" },
   );
   await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: infra.id });

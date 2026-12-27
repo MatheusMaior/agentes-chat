@@ -7,6 +7,7 @@ import {
   newClientId,
   outbox,
   sendHelpers,
+  UNTYPED,
   type useApi,
   useCreateMission,
   useMaxFileBytes,
@@ -297,7 +298,7 @@ export function useChatSend({
   const onResend = useCallback(
     (m: Message) =>
       retryAnswer(api, orgId, m, () => {
-        sendRef.current(m.body, threadId);
+        sendRef.current(m.body, threadId, UNTYPED);
         toEnd();
       }).catch((error) => toast({ title: errorText(t, error), icon: "x" })),
     [api, orgId, threadId, toEnd, toast, t],

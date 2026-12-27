@@ -3,6 +3,7 @@ import { dmList } from "../src/lib/recent";
 import {
   addSection,
   favoritesOf,
+  hideAgent,
   moveBy,
   moveChannelBy,
   moveSectionBy,
@@ -11,8 +12,10 @@ import {
   removeSection,
   renameSection,
   SIDEBAR_FAVORITE_LIMIT,
+  SIDEBAR_HIDDEN_LIMIT,
   SIDEBAR_VIEW_DEFAULT,
   sectionOfChannel,
+  showAgent,
   toggleFavorite,
 } from "../src/lib/sidebar-view";
 
@@ -65,7 +68,26 @@ test("sections rename, reorder and go; their channels reorder inside them", () =
   expect(renameSection(b.sections, a.id, "   ")[0]?.name).toBe("A");
   expect(moveSectionBy(b.sections, b.id, -1).map((s) => s.name)).toEqual(["B", "A"]);
   expect(moveChannelBy(b.sections, "3", -1)[0]?.channelIds).toEqual(["1", "3", "2"]);
+  // Past the ones not in sight, which keep their place; with none in sight that way, nothing moves.
+  expect(moveChannelBy(b.sections, "1", 1, (id) => id !== "2")[0]?.channelIds).toEqual(["3", "2", "1"]);
+  expect(moveChannelBy(b.sections, "2", -1, (id) => id !== "1")[0]?.channelIds).toEqual(["1", "2", "3"]);
+  const c = addSection(b.sections, "C", ["5"]);
+  expect(moveSectionBy(c.sections, c.id, -1, (id) => id !== b.id).map((s) => s.name)).toEqual(["C", "B", "A"]);
   expect(removeSection(b.sections, a.id).map((s) => s.name)).toEqual(["B"]);
+});
+
+test("a hidden agent keeps their places; past the limit the oldest gives way; nothing to show changes nothing", () => {
+  const view = { ...SIDEBAR_VIEW_DEFAULT, favorites: ["agent:a"], hiddenAgents: ["b"] };
+  const hidden = hideAgent(view, "a");
+  expect(hidden).toEqual({ ...view, hiddenAgents: ["a", "b"] });
+  expect(hideAgent(hidden, "b").hiddenAgents).toEqual(["b", "a"]);
+  expect(showAgent(hidden, "a")).toEqual(view);
+  const full = { ...view, hiddenAgents: Array.from({ length: SIDEBAR_HIDDEN_LIMIT }, (_, i) => `a${i}`) };
+  const kept = hideAgent(full, "new").hiddenAgents;
+  expect(kept).toHaveLength(SIDEBAR_HIDDEN_LIMIT);
+  expect(kept?.[0]).toBe("new");
+  // Before the view loads there is no list: saving an empty one would lose the stored one.
+  expect(showAgent(SIDEBAR_VIEW_DEFAULT, "a")).not.toHaveProperty("hiddenAgents");
 });
 
 test("Mensagens diretas: the right hand first, then the latest DM, then everyone else by name; recent keeps who I talked to", () => {

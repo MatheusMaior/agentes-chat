@@ -3,12 +3,12 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { keys, type Message } from "@agenteschat/client";
+import { type ChannelEvent, keys, type Message } from "@agenteschat/client";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { JUMP_TO_MESSAGE } from "@/components/NotificationOpen";
 import { createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { layOutRows } from "./fake-layout";
-import { renderApp, settle } from "./render";
+import { renderApp, screen, settle } from "./render";
 
 // The pages above a conversation's latest page (older ones read on scrolling up, or the page around a message): every
 // message between the first shown and the last shows, once, whatever order the reads land in.
@@ -157,6 +157,129 @@ describe("older pages above a latest page read whole", () => {
     expect(latestShown()).toBe(true);
     for (let i = 0; i < 4; i++) await down(list);
     expect(shown()).toEqual([200, 549]);
+  }, 15_000);
+
+  test("a message edited, deleted or brought back up there changes where it stands", async () => {
+    const c = longChannel(160);
+    const { sockets } = await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: c.api });
+    await settle(10);
+    const socket = sockets.last();
+    await act(async () => socket.open());
+    await act(async () => socket.push({ type: "subscribed", channelId: GENERAL_ID }));
+    await up(layout());
+    expect(shown()).toEqual([10, 159]);
+    const hear = async (event: ChannelEvent) => {
+      await act(async () => socket.push({ type: "event", channelId: GENERAL_ID, event }));
+      await settle(4);
+    };
+    const changed = (message: Message): ChannelEvent => ({
+      type: "message.created",
+      channelId: GENERAL_ID,
+      messageId: message.id,
+      changed: true,
+      changedMessage: message,
+    });
+    await hear(changed({ ...far(20), body: "Outras palavras" }));
+    expect(row("far-20")?.textContent).toContain("Outras palavras");
+    await hear({ type: "message.deleted", channelId: GENERAL_ID, threadId: null, messageId: "far-30" });
+    expect(row("far-30")).toBeNull();
+    await hear(changed(far(30)));
+    expect(shown()).toEqual([10, 159]);
+    // Older than every page read: it comes with its own.
+    await hear(changed(far(2)));
+    expect(shown()).toEqual([10, 159]);
+    // Too long for its event: read alone.
+    c.state.messages = c.state.messages.map((m) =>
+      m.id === "far-25" ? { ...m, body: "Um texto longo", editedAt: m.createdAt } : m,
+    );
+    await hear({ type: "message.created", channelId: GENERAL_ID, messageId: "far-25", threadId: null, changed: true });
+    await waitFor(() => expect(row("far-25")?.textContent).toContain("Um texto longo"));
+    await hear({ type: "message.deleted", channelId: GENERAL_ID, threadId: null, messageId: "far-25" });
+    expect(row("far-25")).toBeNull();
+    await hear({ type: "message.created", channelId: GENERAL_ID, messageId: "far-25", threadId: null, changed: true });
+    await waitFor(() => expect(shown()).toEqual([10, 159]));
+    // Deleted, then a reply comes under it: its place is back.
+    await hear({ type: "message.deleted", channelId: GENERAL_ID, threadId: null, messageId: "far-40" });
+    expect(row("far-40")).toBeNull();
+    const reply = { ...far(161), id: "late", threadId: "far-40" };
+    await hear({
+      type: "message.created",
+      channelId: GENERAL_ID,
+      messageId: "late",
+      threadId: "far-40",
+      message: reply,
+    });
+    expect(row("far-40")?.textContent).toContain("Mensagem apagada");
+    expect(shown()).toEqual([10, 159]);
+  }, 30_000);
+
+  /** #general with `n` messages of mine, live. */
+  async function mineLive(n: number) {
+    const c = longChannel(n);
+    for (const m of c.state.messages) if (m.channelId === GENERAL_ID) m.author = { type: "person", id: "u-walter" };
+    const { sockets } = await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: c.api });
+    await settle(10);
+    const socket = sockets.last();
+    await act(async () => socket.open());
+    await act(async () => socket.push({ type: "subscribed", channelId: GENERAL_ID }));
+    await settle(6);
+    const gone = async (id: string) => {
+      const event: ChannelEvent = { type: "message.deleted", channelId: GENERAL_ID, threadId: null, messageId: id };
+      await act(async () => socket.push({ type: "event", channelId: GENERAL_ID, event }));
+      await settle(6);
+    };
+    const remove = async (id: string) => {
+      await act(async () => fireEvent.contextMenu(row(id)?.querySelector(".ac-msg__text") as Element));
+      await settle(2);
+      await act(async () => fireEvent.click(screen().getByRole("menuitem", { name: "Apagar mensagem" })));
+      await settle(6);
+    };
+    return { ...c, gone, remove };
+  }
+  const there = (id: string) => row(id) !== null;
+  const ends = () => {
+    const rows = [...document.querySelectorAll(".channel__messages [data-message-id^='far-']")];
+    return [rows[0], rows.at(-1)].map((r) => r?.getAttribute("data-message-id"));
+  };
+
+  test("a full latest page that lost a message is still a page: older ones come", async () => {
+    const heard = await mineLive(400);
+    await heard.gone("far-399");
+    expect(shown()).toEqual([300, 398]);
+    await up(layout());
+    expect(shown()).toEqual([250, 398]);
+    cleanup();
+
+    const own = await mineLive(400);
+    await own.remove("far-390");
+    expect(there("far-390")).toBe(false);
+    await up(layout());
+    expect(ends()).toEqual(["far-250", "far-399"]);
+  }, 30_000);
+
+  test("the latest page's first message deleted: the pages above lead into the next one, and stay", async () => {
+    const { gone } = await mineLive(400);
+    await up(layout());
+    expect(shown()).toEqual([250, 399]);
+    await gone("far-300");
+    expect(there("far-300")).toBe(false);
+    expect(ends()).toEqual(["far-250", "far-399"]);
+  }, 15_000);
+
+  test("a message of mine deleted up there leaves at once, and comes back if the server refuses", async () => {
+    const { api, remove } = await mineLive(160);
+    await up(layout());
+    expect(shown()).toEqual([10, 159]);
+    await remove("far-20");
+    expect(there("far-20")).toBe(false);
+    api.chat.deleteMessage = async () => {
+      await new Promise((done) => setTimeout(done, 1));
+      expect(there("far-30")).toBe(false);
+      throw new Error("down");
+    };
+    await remove("far-30");
+    expect(row("far-30")?.textContent).toContain("Mensagem 30");
+    expect(there("far-20")).toBe(false);
   }, 15_000);
 
   test("a thread opened at a reply beside them: the latest page read whole leaves the thread as it was", async () => {

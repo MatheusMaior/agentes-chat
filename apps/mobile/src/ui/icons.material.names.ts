@@ -111,6 +111,7 @@ export const MATERIAL_NAMES: Record<IconName, string | null> = {
   members: "group",
   person: "person",
   replyTo: "reply",
+  forward: "forward",
   swap: "swap_horiz",
   updown: "unfold_more",
   grip: "drag_handle",
@@ -158,6 +159,8 @@ export const MATERIAL_NAMES: Record<IconName, string | null> = {
   video: "videocam",
   videoOff: "videocam_off",
   captions: "closed_caption",
+  speakerphone: "speaker_phone",
+  headphones: "headphones",
   hand: "back_hand",
 };
 

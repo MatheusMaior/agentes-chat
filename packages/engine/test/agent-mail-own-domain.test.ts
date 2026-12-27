@@ -19,6 +19,7 @@ import {
   setAgentMailServer,
   setMemberRoles,
   setOwnDomainInUse,
+  updateAgent,
 } from "../src";
 import { type MailWorld, mailWorld, RUI } from "./agent-mail-fixtures";
 import { addMember } from "./fixtures";
@@ -132,6 +133,33 @@ describe("an email to two of an agent's addresses", () => {
     expect(await threads()).toMatchObject([{ addressId: home.id }]);
     expect(await runs()).toHaveLength(1);
   });
+});
+
+test("an agent that answers only its owner goes on, at the address it wrote from, with who it wrote to there", async () => {
+  await updateAgent(w.f.db, w.f.owner.id, w.f.org.id, w.f.agent.id, { approvalsLevel: "never" });
+  await w.f.db.update(schema.agents).set({ audienceMode: "owner" }).where(eq(schema.agents.id, w.f.agent.id));
+  await setOwnDomainInUse(w.f.db, w.f.owner.id, w.f.org.id, false);
+  await w.drain();
+  const dm = await openPersonAgentDm(w.f.db, w.f.org.id, w.f.owner.id, w.f.agent.id);
+  const asked = await postPersonMessage(w.f, w.f.owner.id, w.f.org.id, dm.id, { body: "Write to Rui." });
+  const run = (await runs()).find((r) => r.triggerMessageId === asked.id);
+  const email = { to: ["rui@example.net"], subject: "Chairs", body: "Monday?" };
+  expect(await w.call(await w.contextOf(run?.id), "mail_own_send", email)).toMatchObject({ asked: false });
+  const [sent] = w.ms.sent;
+  expect(sent?.from).toContain(home.address);
+
+  await setOwnDomainInUse(w.f.db, w.f.owner.id, w.f.org.id, true);
+  await w.drain();
+  expect((await currentAddress(w.f.db, w.f.agent.id))?.id).toBe(own.id);
+  const { item } = await w.arrives({ from: RUI, threadId: sent?.threadId }, home);
+  expect(item).toMatchObject({ reason: null, addressId: home.id });
+  expect(item.runId).not.toBeNull();
+  // To both of its addresses, it is the same answer.
+  const { emailId } = w.ms.deliver({ from: RUI, to: [home.address, own.address], threadId: sent?.threadId });
+  for (const { inboxId } of [own, home]) await files(inboxId, emailId);
+  expect((await w.items()).at(-1)).toMatchObject({ reason: null, addressId: home.id, threadId: item.threadId });
+  // At the new one alone it goes on with nothing: whoever writes there first is somebody new.
+  expect((await w.arrives({ from: RUI }, own)).item).toMatchObject({ runId: null, reason: "audience" });
 });
 
 test("what reached the first address before the move, and is told after it, is filed", async () => {

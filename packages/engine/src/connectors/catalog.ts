@@ -1,4 +1,5 @@
 import type { OutcomeKind } from "../context/outcomes";
+import { isGitHostId } from "../git/hosts/refs";
 
 /**
  * Connector catalog: which MCP servers agentes.chat knows, and how each of
@@ -22,10 +23,7 @@ export interface ConnectorTool {
   title?: string;
   /** Outcome recorded when the call succeeds (ground truth for lessons); `subject` is a template. */
   onSuccess?: { kind: OutcomeKind; subject: string };
-  /**
-   * Served by agentes.chat under this exact name (the git tools), never taken from the vendor's MCP server: access
-   * lists and denies it by that name.
-   */
+  /** Served by agentes.chat, never taken from the vendor's MCP server. Its name to an agent: `catalogToolName`. */
   ours?: boolean;
   /**
    * Where the agent's own words go on GitHub (ADR 0156): a `body` gets the agent's signature line when given
@@ -33,8 +31,20 @@ export interface ConnectorTool {
    * `Co-Authored-By` and the person's credit when given.
    */
   sign?: { field: "body" | "message" | "commit_message"; always?: true };
-  /** A sensitive tool of ours that asks every time: no "Aprovar sempre" (it spends money or lets people in). */
+  /**
+   * A sensitive tool of ours that spends money or lets people in. "Aprovar sempre" is offered on it as on every tool
+   * that asks (ADR 0173 §11), but its rule is kept by the tool's listed name (`rememberedVerb`).
+   */
   askAlways?: true;
+}
+
+/**
+ * The name "Aprovar sempre" keeps a tool of our own connectors by (`ToolDefinition.rememberAs`), so its rules outlive a
+ * renamed connection. Undefined: by the name the tool is listed as, as every other catalog tool.
+ */
+export function rememberedVerb(def: Pick<ConnectorDefinition, "native" | "tools">, verb: string): string | undefined {
+  const tool = def.tools[verb];
+  return def.native && tool?.sensitive && !tool.askAlways ? verb : undefined;
 }
 
 /** Catalog groups (the app translates them, `connectors.category.*`): development, product, docs, data (analytics), payments, sales, support, marketing, automation, social. */
@@ -602,6 +612,33 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
 
 /** Our scope string for a connector scope, as stored in `agent_scopes`: `github:pr.merge`. */
 export const connectorScope = (connector: string, scope: string) => `${connector}:${scope}`;
+
+/**
+ * Name the model sees for a connector tool: `github_merge_pull_request`. A prefix takes underscores only (`meta-ads_…`
+ * would read as two words); the tool's own name keeps its hyphens.
+ */
+export const exposedToolName = (prefix: string, tool: string) =>
+  `${prefix.replace(/-/g, "_")}_${tool}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+
+/**
+ * The one name of a catalog connector's tool: what the agent calls, what its access lists and what a grant or a denial
+ * of it is stored by. It starts with its connection's prefix, but for the git tools, served under the catalog's name.
+ */
+export const catalogToolName = (c: { connector: string; toolPrefix: string }, tool: string) =>
+  isGitHostId(c.connector) && CONNECTOR_CATALOG[c.connector]?.tools[tool]?.ours
+    ? tool
+    : exposedToolName(c.toolPrefix, tool);
+
+/**
+ * A grant or a denial of one tool (`tool:…`, `deny:…`) under that one name: access used to list our own connectors'
+ * tools by the catalog's bare name (`deny:send_message`), so grants stored then, and an app opened before, still say
+ * it. Any other scope as it is.
+ */
+export function fullToolScope(c: { connector: string; toolPrefix: string } | null | undefined, scope: string): string {
+  const [, kind, tool] = /^(tool:|deny:)(.+)$/.exec(scope) ?? [];
+  const def = c && CONNECTOR_CATALOG[c.connector];
+  return kind && tool && def && Object.hasOwn(def.tools, tool) ? `${kind}${catalogToolName(c, tool)}` : scope;
+}
 
 /** Fills an approval title template with the call's parameters. */
 export function fillTitle(template: string, input: Record<string, unknown>): string {

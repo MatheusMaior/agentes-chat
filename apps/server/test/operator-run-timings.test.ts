@@ -301,7 +301,8 @@ test("computer starts and waits: per brain, each wait until the run's next step,
       }),
     ],
   });
-  await step(waited, 1, "error", busy, at(10));
+  // In line for room: a `context` step, an `error` one on older runs.
+  await step(waited, 1, "context", busy, at(10));
   await step(waited, 2, "context", { roomFound: true }, at(70));
   await step(waited, 3, "error", busy, at(100));
   await step(waited, 4, "model_call", { model: "claude-sonnet-5-5" }, at(130));
@@ -829,7 +830,7 @@ test("the waits are asked for in the words of the index that finds them", async 
   const [index] = rowsOf<{ condition: string }>(
     await t.db.execute(
       sql`select pg_get_expr(indpred, indrelid) as condition from pg_index
-        where indexrelid = 'agent_run_steps_run_id_index'::regclass`,
+        where indexrelid = 'agent_run_steps_computer_wait_idx'::regclass`,
     ),
   );
   expect(index?.condition).toContain("brain_unavailable");
@@ -982,7 +983,7 @@ test("reply times: computer turns' starts and the waits for a computer, per buck
   });
   const waited = await run({ createdAt: at(1000), brain: "codex", finishedAt: at(60_000) });
   const unavailable = (code: string) => ({ reason: "brain_unavailable", code });
-  await step(waited, 1, "error", unavailable("busy"), at(2000));
+  await step(waited, 1, "context", unavailable("busy"), at(2000));
   await step(waited, 2, "context", {}, at(6000));
   await step(waited, 3, "error", unavailable("machine_offline"), at(10_000));
   await step(waited, 4, "error", unavailable("not_logged_in"), at(50_000));

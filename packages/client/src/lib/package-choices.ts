@@ -1,6 +1,7 @@
 import { type PackageAgentEdit, type PackageChoices, renameMentions } from "@agenteschat/tokens/agent-package";
 import type { TFunction } from "i18next";
-import type { PackageCard, PackageDetails } from "../api/types";
+import type { AgentAudience, PackageCard, PackageDetails } from "../api/types";
+import { audiencePatch } from "./audience";
 import { formatBytes } from "./files";
 import { formatWallTime, keepWhole } from "./format";
 import { freeHandle, handleAfterRename } from "./new-agent";
@@ -28,6 +29,8 @@ export interface PackageChoice {
   noBoard: boolean;
   tasks: number[];
   routines: number[];
+  /** Who talks to its agents; unset, only the sender. */
+  audience?: AgentAudience;
 }
 
 export const ALL_IN: PackageChoice = {
@@ -129,6 +132,7 @@ export function packageChoices(card: PackageCard, choice: PackageChoice, taken: 
     ...(choice.noBoard && { noBoard: true }),
     ...(choice.tasks.length > 0 && { tasks: choice.tasks }),
     ...(choice.routines.length > 0 && { routines: choice.routines }),
+    ...(choice.audience && { audience: audiencePatch(choice.audience) }),
   };
 }
 

@@ -6,6 +6,7 @@ import { stopLine, stopperOf } from "@agenteschat/client/lib/notices";
 import {
   delegationText,
   endedState,
+  endedText,
   opensInChat,
   taskPlace,
   taskProgram,
@@ -109,7 +110,7 @@ export function TaskPanel({
   ) : end === "done" ? (
     <Chip icon="check">{t("taskManager.ended.done")}</Chip>
   ) : end === "failed" ? (
-    <Chip icon="alert">{t("taskManager.ended.failed")}</Chip>
+    <Chip icon="alert">{ended ? endedText(t, ended, me.user.id) : t("taskManager.ended.failed")}</Chip>
   ) : (
     "—"
   );

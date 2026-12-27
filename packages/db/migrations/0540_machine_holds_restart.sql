@@ -1,0 +1,1 @@
+ALTER TABLE "machine_holds" ADD COLUMN "restart" text;

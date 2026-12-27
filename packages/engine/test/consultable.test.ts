@@ -23,7 +23,7 @@ import { addMember, type Fixture, setup } from "./fixtures";
 
 /**
  * "Outros agentes podem consultar" (ADR 0085 addendum): a front-desk agent a person may talk to consults a specialist
- * that person may not. With the switch on (the default) the specialist answers the agent that asked, in their DM,
+ * that person may not. With the switch on the specialist answers the agent that asked, in their DM,
  * never the person; off, it is refused as before. A plan answering only its owner keeps them out either way.
  */
 
@@ -48,7 +48,7 @@ async function world(nino: Partial<typeof schema.agents.$inferInsert> = {}) {
   );
   const [row] = await f.db
     .update(schema.agents)
-    .set({ ownerUserId: f.owner.id, audienceMode: "owner", ...nino })
+    .set({ ownerUserId: f.owner.id, audienceMode: "owner", consultable: true, ...nino })
     .where(eq(schema.agents.id, specialist.id))
     .returning();
   if (!row) throw new Error("no agent");

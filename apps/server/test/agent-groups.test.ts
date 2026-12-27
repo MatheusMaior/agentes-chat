@@ -36,7 +36,11 @@ async function workspace() {
   const { orgId, agentId: dev } = await seedOrg(owner);
   const api = (b: Browser, path: string, init?: Parameters<Browser>[1]) =>
     b(`/api/app/organizations/${orgId}${path}`, init);
-  const ops = (await (await api(owner, "/agents", { json: { name: "Ops", handle: "ops" } })).json()) as { id: string };
+  const ops = (await (
+    await api(owner, "/agents", {
+      json: { name: "Ops", handle: "ops", audience: { mode: "everyone", userIds: [] } },
+    })
+  ).json()) as { id: string };
   const member = await joinByInvitation(t, owner, orgId, "member@example.com");
   return { owner, member, orgId, api, dev, ops: ops.id };
 }

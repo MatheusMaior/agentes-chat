@@ -123,3 +123,15 @@ inMemory("a script ends once it has closed its database", async () => {
   });
   expect(await run.exited).toBe(0);
 });
+
+inMemory("a database closed under a query and a transaction lets both finish first", async () => {
+  const { pglite, close } = await databases();
+  const query = pglite.query<{ n: number }>("select 1 as n");
+  const transaction = pglite.transaction(async (tx) => {
+    await tx.query("select 1");
+    return (await tx.query<{ n: number }>("select 2 as n")).rows;
+  });
+  await close();
+  expect((await query).rows).toEqual([{ n: 1 }]);
+  expect(await transaction).toEqual([{ n: 2 }]);
+});

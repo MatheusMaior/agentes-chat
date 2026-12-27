@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
-import { applyChannelEvent, emptyStreams, type WorkView } from "@agenteschat/client";
-import { ADA_ID, ENG_ID, phone, press, show, words } from "../render";
+import { applyChannelEvent, emptyStreams, type Message, type WorkView } from "@agenteschat/client";
+import type { WorkMove } from "@agenteschat/client/lib/long-work";
+import { QueryClient } from "@tanstack/react-query";
+import { ADA_ID, ENG_ID, ORG_ID, phone, press, show, words } from "../render";
 import { longWork, message } from "./fixtures";
 
 const { RowPartContext } = await import("../../src/features/chat/look");
 const { MessageWorkLine, WorkingRunsContext } = await import("../../src/features/chat/WorkLine");
+const { messageActionsOf } = await import("../../src/features/chat/sheets");
+const { default: i18n } = await import("i18next");
 
 const update = { text: "Read the list", at: new Date().toISOString(), seq: 1 };
 const asks = { state: "waiting_input" as const, question: { text: "Send them now?", messageId: "q1" } };
@@ -24,7 +28,7 @@ const bubble = (work: Partial<WorkView>, runs: typeof searching = {}) => {
   return show(
     <RowPartContext.Provider value={0}>
       <WorkingRunsContext.Provider value={runs}>
-        <MessageWorkLine message={{ ...row, longWork: own }} canMove={false} />
+        <MessageWorkLine message={{ ...row, longWork: own }} />
       </WorkingRunsContext.Provider>
     </RowPartContext.Provider>,
   );
@@ -53,4 +57,36 @@ test("a tap opens what matters most: its result, what it waits on, its task, the
   expect(await opens({ issue, status: "done", state: null, resultMessageId: "done1" })).toContain("done1");
   expect(await opens({ issue, threadId: "t1" })).toBe(`["/issues/5"]`);
   expect(await opens({ threadId: "t1" })).toContain("thread=t1");
+});
+
+test("whoever asked takes the work's updates to a thread and back from its message's menu", () => {
+  const moves: WorkMove[] = [];
+  const onMoveWork = (change: WorkMove) => moves.push(change);
+  /** The menu's word for it, picked. */
+  const pick = (work: Partial<WorkView>, more: Partial<Message> = {}, screen: object = {}, meId = "u-walter") => {
+    const held = message({ id: "m1", channelId: ENG_ID, longWork: longWork(work), ...more });
+    const action = messageActionsOf(
+      { message: held, canMission: false, inThread: false, onMoveWork, ...screen } as never,
+      (then) => then?.(),
+      { t: i18n.t, qc: new QueryClient(), orgId: ORG_ID, meId, dir: { nameOf: () => "" } } as never,
+    )
+      .groups.flat()
+      .find((a) => a.key === "work");
+    action?.onPress?.();
+    return action?.label;
+  };
+  const inside = { inThread: true };
+  const inItsThread = { threadId: "m1", homeThreadId: "m1" };
+  expect(pick({})).toBe("Post updates in a thread");
+  expect(pick(inItsThread, {}, inside)).toBe("Post updates in the chat");
+  expect(moves).toMatchObject([
+    { runId: "r1", inThread: true },
+    { runId: "r1", inThread: false },
+  ]);
+  // Someone else's work, where nothing can be written, a reply, and a message only some people read.
+  expect(pick({}, {}, {}, "u-bia")).toBeUndefined();
+  expect(pick({}, {}, { onMoveWork: undefined })).toBeUndefined();
+  expect(pick({}, { threadId: "m0" }, inside)).toBeUndefined();
+  expect(pick({}, { meta: { confidential: true } as never })).toBeUndefined();
+  expect(moves).toHaveLength(2);
 });

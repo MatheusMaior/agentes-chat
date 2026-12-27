@@ -59,10 +59,11 @@ export function queueFillText(t: TFunction, working: readonly Pick<QueueWorking,
 export const queueButtonText = (t: TFunction, queue: ComputerQueue | null | undefined) =>
   queue?.waiting.length ? t("queue.button", { count: queue.waiting.length }) : t("queue.buttonIdle");
 
-/** "In line · starts soon" whatever holds the line, or "Nobody in line". */
+/** The whole line on top: what we do to the computer, or "Nobody in line"; nothing while turns wait (each says its place). */
 export function queueStatusText(t: TFunction, view: QueueView, queue?: Pick<ComputerQueue, "maintenance">) {
   const away = maintenanceOf(queue);
-  return away?.away ? maintenanceLine(t, away) : t(view.full ? "queue.waiting" : "queue.free");
+  if (away?.away) return maintenanceLine(t, away);
+  return view.full ? undefined : t("queue.free");
 }
 
 /** "all started in ~6 min", or null with no basis or one in line (its row says it). */
@@ -136,20 +137,9 @@ export function queueStartText(
   return after ? t("queue.startsAfter", { after: t("queue.who", agentGrammar(after)) }) : null;
 }
 
-/**
- * A waiting turn's one line: "In line, after Ada" behind another agent's turn waiting just ahead of it, else (the head
- * of the line, waiting for room) "In line · starts soon".
- */
-export function queueWaitText(
-  t: TFunction,
-  queue: ComputerQueue | null | undefined,
-  w: QueueWaiting | null,
-  agentName: (id: string) => string | undefined,
-) {
-  const ahead = w && w.position > 1 ? queue?.waiting[w.position - 2]?.agentId : undefined;
-  const name = ahead && ahead !== w?.agentId ? agentName(ahead) : undefined;
-  return name ? t("queue.waitingAfter", agentGrammar(name)) : t("queue.waiting");
-}
+/** A waiting turn's one line: "In line · 3rd" with others ahead of it, else "In line · starts soon". */
+export const queueWaitText = (t: TFunction, locale: string, w: Pick<QueueWaiting, "position"> | null) =>
+  w && w.position > 1 ? t("queue.waitingPlace", { place: nthText(t, locale, w.position) }) : t("queue.waiting");
 
 /**
  * An agent's place in line for a message: its run as the receipt follows it, else its one waiting turn in this

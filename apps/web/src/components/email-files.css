@@ -1,0 +1,38 @@
+/* The files an email carries (`EmailFiles`): a message's rows of files, in one well as wide as the card that holds it. */
+@layer base {
+  .artifact-cards.email-files {
+    /* The well is the list's own: its rows have no card of theirs. */
+    --list-face: transparent;
+    --msg-card-edge: none;
+    --msg-card-r: var(--radius-btn);
+    --msg-card-cut: var(--radius-btn);
+    max-width: none;
+    margin-top: var(--space-2);
+    padding: var(--space-1);
+    border-radius: calc(var(--radius-btn) + var(--space-1));
+    background: var(--sunken);
+  }
+  .artifact-cards.email-files > .artifact-item {
+    width: 100%;
+  }
+  /* How many, over them: in the dock the buttons may cover all but the first. */
+  .email-files__count {
+    margin-bottom: calc(-1 * var(--cards-gap));
+    padding: var(--space-1) var(--space-2) 0;
+    font-size: var(--text-sm);
+    line-height: 18px;
+    color: var(--muted);
+  }
+  .rq__item > .artifact-cards.email-files {
+    margin-top: 0;
+  }
+  /* In the letter, straight under its text: the icons start where the words do. */
+  .email-letter > .artifact-cards.email-files {
+    margin: 0 calc(var(--letter-x) - var(--space-2)) var(--space-2);
+    padding: 0;
+    background: none;
+  }
+  .rq__details .email-letter > .artifact-cards.email-files {
+    margin: var(--space-2) calc(-1 * var(--space-2)) 0;
+  }
+}

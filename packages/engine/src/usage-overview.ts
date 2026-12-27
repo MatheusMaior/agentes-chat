@@ -20,7 +20,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
-import { catalogModelOf, modelInfo, nanoUsdToUsd } from "@agenteschat/providers";
+import { catalogModelOf, MODEL_CATALOG, modelInfo, nanoUsdToUsd, parseCustomModel } from "@agenteschat/providers";
 import { planModelById, planModelMaker } from "@agenteschat/providers/plans";
 import { agentAiStates } from "./ai-status";
 import { agentIdsWithDetails } from "./audience";
@@ -46,6 +46,7 @@ import {
   type UsageContext,
   type UsageRow,
   usageAccountOf,
+  usageNamedOnAccounts,
 } from "./plan-usage";
 import { knownZoneNames } from "./right-hand-prefs";
 import { agentBudgetsThisMonth, canViewCost, monthStartUtc } from "./usage";
@@ -123,7 +124,7 @@ export interface UsagePart {
   kinds: UsageKinds;
   /** Those runs by when they started, on the reader's clock: 7 days of 24 hours, Sunday's midnight first. */
   hours: number[];
-  /** `view_usage` only: what reading from the cache spared at the API's price; null: no price. */
+  /** `view_usage` only: what the cache spared of what the API keys were charged; null: none of it on a key. */
   savedUsd?: number | null;
 }
 
@@ -144,9 +145,9 @@ export interface UsageOverviewModel extends UsagePart {
   /** The agents that used it, biggest first: only the ones the viewer sees. */
   agents: string[];
   tokens: number;
-  /** `view_usage` only: what it cost through an API key, plus what its use on plans would cost there; null: no price. */
+  /** `view_usage` only: what the API keys charged for it; null: none of it on a key. */
   usd?: number | null;
-  /** Part of `usd` is that estimate. */
+  /** Always false: apps already installed write "≈" where an older server's `usd` counted a plan's use. */
   estimate?: boolean;
 }
 
@@ -234,9 +235,8 @@ export interface UsageOverviewSource extends UsagePart {
   budget: { percent: number; ends: number; full: string | null; spentUsd?: number; budgetUsd?: number } | null;
   /** The period's tokens through it. */
   tokens: number;
-  /** `view_usage` only: what it cost through an API key, its use on a plan at the API's price; null: no price. */
+  /** `view_usage` only: what the API keys charged; null on a plan. */
   usd?: number | null;
-  /** Part of `usd` is that estimate. */
   estimate?: boolean;
 }
 
@@ -263,9 +263,9 @@ export interface UsageOverview extends UsagePart {
   tokens: number;
   /** Tokens over the span just before; null when nothing was used then. */
   before: number | null;
-  /** `view_usage` only: everything at the API's price (an estimate for the plans); null: no price. */
+  /** `view_usage` only: what the API keys charged; null: nothing went through one. */
   usd?: number | null;
-  /** `view_usage` only: what the API keys charged. */
+  /** `view_usage` only: the same, 0 with nothing on a key. */
   billedUsd?: number;
   /** Biggest first. */
   models: UsageOverviewModel[];
@@ -297,9 +297,6 @@ export interface UsageOverview extends UsagePart {
   sources: UsageOverviewSource[];
 }
 
-/** What a row would cost through the API: what it cost there, or its use on a plan at the list price. */
-const pricedNano = (r: UsageRow) => (r.plan ? apiNano(r.model, r) : r.costNano);
-
 /**
  * What the cache spared at the API's price: everything the model read as if none of it had been cached, less what it
  * costs with the cache (writing to it costs more than reading, so it can spare nothing). Null: no price.
@@ -315,30 +312,27 @@ interface Sum {
   kinds: UsageKinds;
   nano: number | null;
   saved: number | null;
-  estimate: boolean;
 }
+/** Money is what a key was charged: a plan is paid whole, so its use adds tokens and never an amount. */
 function add(s: Sum, r: UsageRow) {
   s.tokens += tokensOf(r);
   s.kinds.input += r.input;
   s.kinds.output += r.output;
   s.kinds.cacheRead += r.cacheRead;
   s.kinds.cacheWrite += r.cacheWrite;
+  if (r.plan) return;
+  s.nano = (s.nano ?? 0) + r.costNano;
   const saved = savedNano(r);
   if (saved !== null) s.saved = (s.saved ?? 0) + saved;
-  const n = pricedNano(r);
-  if (n === null) return;
-  s.nano = (s.nano ?? 0) + n;
-  if (r.plan && n > 0) s.estimate = true;
 }
 const sumOf = (): Sum => ({
   tokens: 0,
   kinds: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   nano: null,
   saved: null,
-  estimate: false,
 });
 const moneyOf = (s: Sum, money: boolean) =>
-  money ? { usd: s.nano === null ? null : nanoUsdToUsd(s.nano), estimate: s.estimate } : {};
+  money ? { usd: s.nano === null ? null : nanoUsdToUsd(s.nano), estimate: false } : {};
 const savedOf = (s: Sum, money: boolean) =>
   money ? { savedUsd: s.saved === null ? null : nanoUsdToUsd(Math.max(0, s.saved)) } : {};
 
@@ -554,17 +548,27 @@ type Hours = Map<string, number[]>;
 
 /**
  * The runs that called a model in the rows of `where`, by the weekday and hour of their first call there on `zone`'s
- * clock: all of them, and each agent's, model's (as its rows name it) and account's (`ROW_KEY`). A run counts once in
- * each; one that used two models counts in both.
+ * clock: all of them, and each agent's, model's and account's (`ROW_KEY`). A run counts once in
+ * each; one that used two models counts in both. Model aliases merge before finding the first call.
  */
-async function runHours(db: Database, where: SQL | undefined, zone: string) {
+async function runHours(db: Database, where: SQL | undefined, zone: string, usage: readonly UsageRow[]) {
+  const aliases = new Map<string, { provider: string; model: string; key: string }>();
+  for (const row of usage) {
+    const { kind: provider, model } = row;
+    if (!model) continue;
+    const key = modelKeyOf(row);
+    if (key !== model) aliases.set(JSON.stringify([provider, model]), { provider, model, key });
+  }
   const known = (await knownZoneNames(db)).includes(zone.toLowerCase()) ? zone : "UTC";
   const rows = rowsOf<{ cut: "all" | "agent" | "source" | "model"; id: string; slot: number; n: number }>(
     await db.execute(sql`
       with calls as (
         select ${usageRecords.runId} as run_id, ${usageRecords.agentId} as agent_id, ${ROW_KEY} as source,
-          coalesce(${usageRecords.model}, ${usageRecords.provider}) as model, ${usageRecords.createdAt} as at
-        from ${usageRecords} where ${where} and ${usageRecords.runId} is not null
+          coalesce(alias.key, ${usageRecords.model}, ${usageRecords.provider}) as model, ${usageRecords.createdAt} as at
+        from ${usageRecords}
+        left join jsonb_to_recordset(${JSON.stringify([...aliases.values()])}::jsonb) as alias(provider text, model text, key text)
+          on alias.provider = ${usageRecords.provider} and alias.model = ${usageRecords.model}
+        where ${where} and ${usageRecords.runId} is not null
       ), runs as (
         select case when grouping(agent_id) = 0 then 'agent' when grouping(source) = 0 then 'source'
             when grouping(model) = 0 then 'model' else 'all' end as cut,
@@ -582,11 +586,9 @@ async function runHours(db: Database, where: SQL | undefined, zone: string) {
     model: new Map(),
   };
   for (const r of rows) {
-    // Two spellings of one model are one model.
-    const id = r.cut === "model" ? (catalogModelOf(r.id) ?? r.id) : r.id;
-    const hours = cuts[r.cut].get(id) ?? new Array<number>(WEEK_HOURS).fill(0);
+    const hours = cuts[r.cut].get(r.id) ?? new Array<number>(WEEK_HOURS).fill(0);
     hours[r.slot] = (hours[r.slot] ?? 0) + r.n;
-    cuts[r.cut].set(id, hours);
+    cuts[r.cut].set(r.id, hours);
   }
   return cuts;
 }
@@ -613,7 +615,13 @@ function runsOf(hours: Hours, ids: Iterable<string>) {
  * A plan account's window that binds first (of its week's and its month's: the one that reaches its limit first at its
  * pace so far, else the one that ends fullest), drawn so far with who used it when; null without one.
  */
-function planOutlook(ctx: UsageContext, s: Source, hourly: UsageRow[], now: number): UsageOutlook | null {
+function planOutlook(
+  ctx: UsageContext,
+  s: Source,
+  hourly: UsageRow[],
+  now: number,
+  named: ReturnType<typeof usageNamedOnAccounts>,
+): UsageOutlook | null {
   if (!s.found?.usage) return null;
   let best: { w: PlanWindow; f: Forecast } | null = null;
   for (const w of s.found.usage.windows) {
@@ -627,19 +635,19 @@ function planOutlook(ctx: UsageContext, s: Source, hourly: UsageRow[], now: numb
     if (!best || sooner || fuller) best = { w, f };
   }
   if (!best) return null;
+  const { info } = s.found;
   const nameOf = (agentId: string) => ctx.agents.get(agentId)?.name ?? "";
+  const names = (agentId: string) => named(agentId, info.mine);
   const use = windowUse(best.w, s.keys, hourly, best.f, now);
-  const parts = (planWindowParts(best.w, s.keys, hourly, now, (r) => r.agentId) ?? []).map((p) => ({
-    agentId: p.id,
-    name: nameOf(p.id),
-    percent: p.percent,
-  }));
+  const parts = (planWindowParts(best.w, s.keys, hourly, now, (r) => r.agentId) ?? [])
+    .filter((p) => names(p.id))
+    .map((p) => ({ agentId: p.id, name: nameOf(p.id), percent: p.percent }));
   return outlookOf(
     {
       kind: "plan",
-      account: s.found.info,
+      account: info,
       window: best.w.kind,
-      agents: s.agents.map((agentId) => ({ agentId, name: nameOf(agentId) })),
+      agents: s.agents.filter(names).map((agentId) => ({ agentId, name: nameOf(agentId) })),
       points: use.points,
       parts,
       steps: namedSteps(use.steps, new Set(parts.map((p) => p.agentId))),
@@ -744,6 +752,14 @@ async function ownAiOf(db: Database, orgId: string): Promise<{ key: string; agen
  */
 const makerOf = (model: string, kind: string) => modelInfo(model)?.provider ?? planModelMaker(model) ?? kind;
 
+/** The connection in a custom id is irrelevant for a catalog match. Keep unknown deployments scoped to their key. */
+function modelKeyOf({ model, kind }: UsageRow) {
+  const deployment = kind === "custom" && model ? parseCustomModel(model)?.model : undefined;
+  if (!deployment) return catalogModelOf(model) ?? model ?? kind;
+  const catalogId = catalogModelOf(deployment);
+  return catalogId && Object.hasOwn(MODEL_CATALOG, catalogId) ? catalogId : (model ?? kind);
+}
+
 export async function orgUsageOverview(
   db: Database,
   userId: string,
@@ -770,12 +786,13 @@ export async function orgUsageOverview(
       sql`${usageRecords.provider} <> ${WEB_USAGE_PROVIDER}`,
       ...(only ? [only] : []),
     );
+  const usage = readUsageRows(db, orgId, new Date(span.from), { until: new Date(span.until) });
   const [ctx, money, rows, everyone, answered, ownAi] = await Promise.all([
     loadUsageContext(db, orgId),
     canViewCost(db, userId, orgId),
-    readUsageRows(db, orgId, new Date(span.from), { until: new Date(span.until) }),
-    // When the runs that called a model started; one account's are read below, once its logins are known.
-    account === null ? runHours(db, counted(span), zone) : NO_HOURS,
+    usage,
+    // Run counts use the same model aliases as the token totals. One account's counts wait for its logins below.
+    account === null ? usage.then((rows) => runHours(db, counted(span), zone, rows)) : NO_HOURS,
     // Every account's runs still, in one account's view.
     account === null
       ? []
@@ -844,7 +861,7 @@ export async function orgUsageOverview(
     account !== null && !chosen
       ? [NO_HOURS, [{ n: "0" }]]
       : await Promise.all([
-          account === null ? everyone : runHours(db, counted(span, only), zone),
+          account === null ? everyone : runHours(db, counted(span, only), zone, viewRows),
           db
             .select({
               n: sql<string>`coalesce(sum(${usageRecords.inputTokens}::bigint + ${usageRecords.outputTokens} + ${usageRecords.cacheReadTokens} + ${usageRecords.cacheWriteTokens}), 0)`,
@@ -859,11 +876,10 @@ export async function orgUsageOverview(
   const perDay = new Map<string, Omit<UsageOverview["days"][number], "date">>();
   // Without `view_usage`, only the agents whose details the viewer sees, as the API's list (`orgPlanUsage`).
   const seen = money ? null : await agentIdsWithDetails(db, userId, orgId);
-  let billed = 0;
+  const named = usageNamedOnAccounts(ctx, seen);
   for (const r of viewRows) {
     add(total, r);
-    if (!r.plan) billed += r.costNano;
-    const key = catalogModelOf(r.model) ?? r.model ?? r.kind;
+    const key = modelKeyOf(r);
     const model = models.get(key) ?? { ...sumOf(), provider: makerOf(key, r.kind), agents: new Map() };
     add(model, r);
     const visible = !seen || seen.has(r.agentId);
@@ -915,6 +931,7 @@ export async function orgUsageOverview(
   const shownParts = spent?.parts.filter((p) => !seen || seen.has(p.agentId)) ?? [];
   const api = spent && {
     ...spent,
+    agents: spent.agents.filter((a) => named(a.agentId, false)),
     parts: shownParts,
     steps: namedSteps(spent.steps, new Set(shownParts.map((p) => p.agentId))),
   };
@@ -922,7 +939,7 @@ export async function orgUsageOverview(
   const answer = answerOf(
     sources
       .filter((s) => [...s.keys].some((key) => inUse.has(key)))
-      .map((s) => planOutlook(ctx, s, hourly, now.getTime())),
+      .map((s) => planOutlook(ctx, s, hourly, now.getTime(), named)),
     api,
   );
   const outlook =
@@ -931,23 +948,25 @@ export async function orgUsageOverview(
       : chosen?.key === API_USAGE_KEY
         ? api
         : chosen
-          ? planOutlook(ctx, chosen, hourly, now.getTime())
+          ? planOutlook(ctx, chosen, hourly, now.getTime(), named)
           : null;
 
   // The other accounts as an older app lists them, one row per login: every account's view only.
   const answered_ = outlook?.kind === "plan" && outlook.account ? sourceOf.get(outlook.account.key) : undefined;
   const fullest = (u: PlanUsage | null) => Math.max(0, ...(u?.windows.map((w) => w.usedPercent) ?? []));
-  const parted = (key: AccountKeys, usage: PlanUsage | null) =>
-    usage ? planUsageForView(ctx, key, usage, hourly, now) : null;
+  const parted = (key: AccountKeys, usage: PlanUsage | null, mine: boolean) =>
+    usage ? planUsageForView(ctx, key, usage, hourly, now, (id) => named(id, mine)) : null;
   const nameOf = (agentId: string) => ctx.agents.get(agentId)?.name ?? "";
-  const named = (ids: readonly string[]) => ids.map((agentId) => ({ agentId, name: nameOf(agentId) }));
+  const users = (ids: readonly string[], mine: boolean) =>
+    ids.filter((id) => named(id, mine)).map((agentId) => ({ agentId, name: nameOf(agentId) }));
   const accounts =
     account !== null
       ? []
       : [...using.keys(), ...idle]
           .flatMap((key) => {
             const found = usageAccountOf(ctx, key, userId);
-            return found ? [{ account: found.info, usage: found.usage, agents: named(using.get(key) ?? []) }] : [];
+            if (!found) return [];
+            return [{ account: found.info, usage: found.usage, agents: users(using.get(key) ?? [], found.info.mine) }];
           })
           .filter((a) => !answered_?.keys.has(a.account.key))
           .sort(
@@ -956,7 +975,7 @@ export async function orgUsageOverview(
               fullest(b.usage) - fullest(a.usage) ||
               a.account.key.localeCompare(b.account.key),
           )
-          .map((a) => ({ ...a, usage: parted(a.account.key, a.usage) }));
+          .map((a) => ({ ...a, usage: parted(a.account.key, a.usage, a.account.mine) }));
 
   // Each source's period and where it stands now.
   const sums = new Map<string, Sum>();
@@ -990,8 +1009,8 @@ export async function orgUsageOverview(
         account: s.found?.info ?? null,
         removed: s.removed,
         logins: s.keys.size,
-        agents: named(s.agents),
-        usage: s.found ? parted(s.keys, s.found.usage) : null,
+        agents: users(s.agents, s.found?.info.mine === true),
+        usage: s.found ? parted(s.keys, s.found.usage, s.found.info.mine) : null,
         budget: api ? budget : null,
         tokens: sum.tokens,
         kinds: sum.kinds,
@@ -1024,7 +1043,9 @@ export async function orgUsageOverview(
     kinds: total.kinds,
     ...runsOf(hours.all, [""]),
     before: beforeTokens > 0 ? beforeTokens : null,
-    ...(money ? { usd: total.nano === null ? null : nanoUsdToUsd(total.nano), billedUsd: nanoUsdToUsd(billed) } : {}),
+    ...(money
+      ? { usd: total.nano === null ? null : nanoUsdToUsd(total.nano), billedUsd: nanoUsdToUsd(total.nano ?? 0) }
+      : {}),
     ...savedOf(total, money),
     models: modelList,
     agents: agentList,

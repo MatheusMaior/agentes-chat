@@ -1,7 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 import { createMemoryRateLimiter } from "@agenteschat/adapters";
 import { eq, schema, sql } from "@agenteschat/db";
-import { type AppPrincipal, CONFIDENTIAL_STUB, createAppsMcpHandler } from "../src";
+import {
+  type AppPrincipal,
+  type AppsServices,
+  CONFIDENTIAL_STUB,
+  createAppsMcpHandler,
+  createFileArtifact,
+} from "../src";
 import { closeWorlds } from "./autonomy/harness";
 import { CANARY, type VaultWorld, vaultWorld } from "./confidential-fixtures";
 
@@ -38,12 +44,18 @@ async function appOf(w: VaultWorld) {
     orgName: "Acme",
     userId: w.owner.id,
     personName: "Ana",
-    scopes: ["read", "write", "manage"],
+    scopes: ["read", "write", "manage", "files"],
     app: { name: "Test app", brand: null, host: null, kind: "token" },
     refusal: null,
   };
   const serve = createAppsMcpHandler(
-    { db: w.db, pubsub: w.f.pubsub, rateLimiter: createMemoryRateLimiter(), publicUrl: "https://chat.example.com" },
+    {
+      db: w.db,
+      pubsub: w.f.pubsub,
+      rateLimiter: createMemoryRateLimiter(),
+      publicUrl: "https://chat.example.com",
+      services: { artifacts: () => w.f.artifactDeps } as unknown as AppsServices,
+    },
     { version: "test", maxBodyBytes: 131_072 },
   );
   let id = 0;
@@ -171,4 +183,38 @@ test("a connected AI app reads any other conversation whole, files and a failed 
     .set({ status: "failed", error: `provider said ${ERROR}` })
     .where(eq(schema.agentRuns.id, run?.id ?? ""));
   expect((await call("wait_for_reply", { task_id: asked.id, timeout_seconds: 1 })).data.error).toContain(ERROR);
+});
+
+test("a confidential thread's file doesn't open and isn't sent: one made in it, nor one that is only on its messages", async () => {
+  const { w, asked, call } = await scenario();
+  const file = (threadId: string | null) =>
+    createFileArtifact(w.f.artifactDeps, { type: "person", userId: w.owner.id }, w.org.id, {
+      title: "notes",
+      name: "notes.txt",
+      bytes: new TextEncoder().encode(CANARY),
+      channelId: w.channelId,
+      threadId,
+    });
+  const [made, attached, other] = [await file(asked.id), await file(null), await file(null)];
+  const open = (id: string) => call("read_workspace", { what: "file", id });
+  expect((await open(attached.id)).text).toContain(CANARY);
+  await w.db
+    .update(schema.messages)
+    .set({ meta: sql`${schema.messages.meta} || ${JSON.stringify({ artifacts: [{ id: attached.id }] })}::jsonb` })
+    .where(eq(schema.messages.id, asked.id));
+  for (const { id } of [made, attached]) {
+    const refused = await open(id).then(
+      () => "",
+      (error: Error) => error.message,
+    );
+    expect(refused).toContain("confidential conversation");
+    clean(refused);
+  }
+  expect((await open(other.id)).text).toContain(CANARY);
+
+  // Nor does an app put one on a message, which would show its name to whoever is there.
+  const send = (id: string) =>
+    call("send_message", { channel_id: w.channelId, text: "look", idempotency_key: id, files: [{ file_id: id }] });
+  for (const { id } of [made, attached]) await expect(send(id)).rejects.toThrow("confidential conversation");
+  await send(other.id);
 });

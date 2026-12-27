@@ -128,8 +128,8 @@ A reply goes where the person last wrote; a notice goes to one place, and never 
 
 ### 5. Deliveries are pulled
 `surface_deliveries` (`link_id`, `kind` `reply` | `linked`, `message_id`, `in_reply_to`, `taken_at`, `outcome`), kept
-7 days. A row outlives its link (`link_id` is set null when the link ends), so a reply still waiting falls back to
-the app.
+7 days, a `reply` 90 (§16). After 7 days no row lists, opens a file or takes a tap. A row outlives its link (`link_id`
+is set null when the link ends), so a reply still waiting falls back to the app.
 - `GET /deliveries` lists what is not taken and younger than 5 minutes, each read whole at that moment: text, files,
   GIF or sticker, a card's kind and its link into the app, a question's choices, the account's language. Membership and
   the right hand are checked again when listed. The card of one of the few approvals the linked person may decide
@@ -589,7 +589,8 @@ of a message from the surface, in its `meta.via.inboundId`.
   `removeReaction`: access, realtime `message.reactions`, a 👍 or 👎 on an agent's reply as feedback, and the author of
   a person's message told, as in the app. Only on a message of their DM with the right hand in the workspace their
   link answers in (§7): one elsewhere, or gone, answers `dropped` and changes nothing, and so does an emoji the app
-  can't store (`replaces` still goes). Never a message: no run, no read mark.
+  can't store (`replaces` still goes). Never a message, and no read mark; a run only for a 👍,
+  in any skin tone, on a question the right hand asked them (ADR 0131, addendum of 2026-12-25).
 - Out: when an agent reacts (the `react` tool, or the router's acknowledgement) to a person's own message that came
   through the bridge (`meta.via.kind = "surface"`), on the link that is still theirs, while they are a member and their
   latest message there on that link is younger than 23 hours (`SURFACE_REACTION_WINDOW_MS`, an hour inside the chat's
@@ -630,6 +631,25 @@ Nothing new is stored.
   starts answers on the surface (§3). `already_answered` and `closed` change nothing. Anything else is `surface.question_gone`, one
   answer for each case.
 - Typed words still answer as before: they are the person's message (§3).
+
+### 16. A follow-up is read against the last talk in its own chat
+The surface and the app feed one conversation, but the person's chat shows only what was said there. "Is that one
+final?" written on the surface is about the last thing in that chat, though newer talk in the app stands between.
+- On a turn whose message came from the chat surface, the agent reads one block with the last 6 messages of that chat
+  from the last 90 days (`lastTalkThere`, `context.ts`): the person's by `meta.via`, the right hand's by a `reply`
+  delivery that was sent or is on its way, so what never went out there is never shown as if it had. A short follow-up
+  is read against them first; plain words win, and so may talk elsewhere from minutes ago. They are a record: what
+  was done is not done again, a request with no answer there is checked before the agent says where it stands (it may have
+  been answered in the app, be under way, or have failed), and forwarded words are marked as someone else's.
+- One query, on those turns only. No block when the message quotes one, when nothing from elsewhere (a thread the
+  person wrote in counts) stands between, or for a message typed in the app (which shows the whole conversation), from
+  a surface whose replies stay in the app (ADR 0322: "this" there is the post it answers) or from an app connected by
+  MCP (which names no chat of its own).
+- It is a per-turn block read whole: the cached prompt doesn't change, and a resumed session reads it too.
+- A message steered into a run at work carries `viaLine` and no block; `read_conversation` names the surface as well.
+- `reply` rows are kept 90 days for this. They hold ids, no words. Nothing else opens by them after 7 days.
+- Rejected: a conversation per surface. What was started in one place is followed up in the other, and one memory of
+  both is what makes that work.
 
 ### Later
 What a surface may send first, and a confirmation for sensitive acts, are later decisions, each with its own ADR. ADR 0226 settled the confirmation: there is none of its own. A surface turn follows the app's approval rules, and a few simple approvals the person may decide are decided on the surface with two buttons, the rest in the app. The first thing a surface sends first is the unread nudge, ADR 0234. The second is what the right hand posts by itself while the person's conversation is on the surface (§4). The third is a message a teammate asked the right hand, in so many words, to send there (§13).

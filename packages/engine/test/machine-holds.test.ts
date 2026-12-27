@@ -1,18 +1,27 @@
 import { afterEach, expect, test } from "bun:test";
 import { CODEX_WINDOWS_PROTOCOL, orgTopic } from "@agenteschat/adapters";
-import { eq, schema } from "@agenteschat/db";
+import { and, eq, isNotNull, isNull, schema, sql } from "@agenteschat/db";
 import {
+  addChannelMember,
   agentHoldsFor,
   createAgentRuns,
   endHold,
+  HOLDS_RESTARTED_JOB,
   insertMessage,
   KEEP_RUNNING_GUIDANCE,
+  listDms,
+  listMessages,
   MAX_HOLDS_PER_AGENT,
   type MachineHub,
+  type OutboxJob,
+  openPersonAgentDm,
+  reconcileHolds,
+  replyPolicyFor,
   stopAgentHold,
   type ToolContext,
   takeHold,
   updateSandboxSettings,
+  wakeForRestartedHolds,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { connectedComputer, type FakeRunnerOptions, fakeRunner } from "./machine-fixtures";
@@ -33,10 +42,10 @@ afterEach(async () => {
 async function holdsSetup(options: FakeRunnerOptions = {}) {
   f = await setup({ machines: true });
   const { paired, runner } = await connectedComputer(f, { hello: SYSTEM, ...options });
-  const run = async (): Promise<ToolContext> => {
+  const run = async (channelId = f.general.id): Promise<ToolContext> => {
     const message = await insertMessage(f.db, {
       orgId: f.org.id,
-      channelId: f.general.id,
+      channelId,
       author: { type: "person", userId: f.owner.id },
       body: "deixa o bot rodando",
     });
@@ -47,14 +56,14 @@ async function holdsSetup(options: FakeRunnerOptions = {}) {
       orgId: f.org.id,
       agentId: f.agent.id,
       runId: row.id,
-      channelId: f.general.id,
+      channelId,
       threadRootId: row.threadRootId,
       triggerMessageId: row.triggerMessageId,
     };
   };
   const ctx = await run();
-  const keep = async (input: Record<string, unknown>) => {
-    const r = await f.tools?.invoke(ctx, { toolUseId: `tu_${crypto.randomUUID()}`, name: "keep_running", input });
+  const keep = async (input: Record<string, unknown>, by = ctx) => {
+    const r = await f.tools?.invoke(by, { toolUseId: `tu_${crypto.randomUUID()}`, name: "keep_running", input });
     if (r?.type !== "result") throw new Error(`not a result: ${JSON.stringify(r)}`);
     return r.output;
   };
@@ -62,7 +71,7 @@ async function holdsSetup(options: FakeRunnerOptions = {}) {
     runner.sent.filter((s) => s.type === "request" && s.op === op) as unknown as Record<string, unknown>[];
   const holds = () =>
     f.db.select().from(schema.machineHolds).where(eq(schema.machineHolds.machineId, paired.machineId));
-  return { paired, runner, ctx, keep, asked, holds };
+  return { paired, runner, ctx, run, keep, asked, holds };
 }
 
 /** A system-mode computer's hello (believed from its first one, stored with what it found). */
@@ -296,15 +305,12 @@ test("the computer says one ended by itself, and on hello what it holds: a time'
   const again = fakeRunner(f.machineHub as MachineHub);
   const startsBefore = t.asked("keep.start").length;
   await again.hello(t.paired.token, { ...SYSTEM, holds: { live: [stale], ended: [] } });
-  const later = async () => {
-    for (let i = 0; i < 100; i++) {
-      const rows = await t.holds();
-      if (rows.find((h) => h.id === browser?.id)?.endedAt) return rows;
-      await Bun.sleep(10);
-    }
-    throw new Error("never reconciled");
-  };
-  const rows = await later();
+  // Ending what it shouldn't hold is the last thing it is asked.
+  for (let i = 0; !again.sent.some((s) => s.type === "request" && s.op === "keep.end"); i++) {
+    if (i === 500) throw new Error("never reconciled");
+    await Bun.sleep(10);
+  }
+  const rows = await t.holds();
   expect(rows.find((h) => h.id === browser?.id)?.endReason).toBe("restarted");
   expect(rows.find((h) => h.id === time?.id)?.endedAt).toBeNull();
   const retaken = again.sent.filter((s) => s.type === "request" && s.op === "keep.start");
@@ -313,6 +319,274 @@ test("the computer says one ended by itself, and on hello what it holds: a time'
     expect.objectContaining({ holdId: stale }),
   ]);
   expect(t.asked("keep.start").length).toBe(startsBefore);
+});
+
+/** The computer comes back from a restart holding nothing; the wakes it queued, once every live hold was settled. */
+async function restart(t: Awaited<ReturnType<typeof holdsSetup>>) {
+  await t.runner.disconnect();
+  const again = fakeRunner(f.machineHub as MachineHub);
+  await again.hello(t.paired.token, { ...SYSTEM, holds: { live: [], ended: [] } });
+  for (let i = 0; i < 100; i++) {
+    const open = (await t.holds()).filter((h) => !h.endedAt && (h.pid !== null || h.browser));
+    if (open.length === 0) break;
+    await Bun.sleep(10);
+  }
+  await Bun.sleep(20);
+  t.runner = again;
+  return wakeJobs();
+}
+const wakeJobs = () =>
+  f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, HOLDS_RESTARTED_JOB)).orderBy(schema.outbox.id);
+const runJob = (job: OutboxJob | undefined) =>
+  f.handlers[HOLDS_RESTARTED_JOB]?.(job as OutboxJob, { finalAttempt: false });
+const notices = async () =>
+  (await f.db.select().from(schema.messages).where(eq(schema.messages.authorAgentId, f.agent.id))).filter(
+    (m) => (m.meta.notice as { kind?: string } | undefined)?.kind === "wait_result",
+  );
+const wokenBy = (messageId: string) =>
+  f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, messageId));
+const endRuns = () => f.db.update(schema.agentRuns).set({ status: "done" });
+
+test("a restart wakes the agent once to start its programs again, where it kept them, unseen by people", async () => {
+  const t = await holdsSetup();
+  const command = "cd ~/bot && nohup ./run.sh &";
+  await t.keep({ ...BOT, pid: 4242, restart: command });
+  await t.keep({ what: "The dashboard", why: "people watch it", browser: true, until: inDays(2) });
+  await t.keep({ what: "Weekend campaign", why: "posts on schedule", until: inDays(1) });
+  await endRuns();
+  const before = Date.now();
+  const jobs = await restart(t);
+  expect(jobs).toHaveLength(1);
+  const due = jobs[0]?.nextAttemptAt.getTime() ?? 0;
+  expect(due).toBeGreaterThanOrEqual(before - 1000);
+  expect(due).toBeLessThanOrEqual(Date.now() + 120_000);
+
+  await runJob(jobs[0]);
+  // A job may run twice.
+  await runJob(jobs[0]);
+  const [notice, ...more] = await notices();
+  expect(more).toEqual([]);
+  expect(notice?.channelId).toBe(f.general.id);
+  if (!notice) throw new Error("not told");
+  const { text, refs } = notice.meta.notice as { text: string; refs: Record<string, string> };
+  expect(refs.runId).toBe(t.ctx.runId);
+  expect(text).toContain(`"${BOT.what}" (${BOT.why})`);
+  // The message is served to whoever reads the conversation: the command is the agent's alone.
+  const served = JSON.stringify(await listMessages(f.db, f.owner.id, f.org.id, f.general.id, { includeReplies: true }));
+  expect(served).toContain(notice.id);
+  expect(served).not.toContain("run.sh");
+  expect((await t.keep({})).content).toContain(`start it again with: ${command}`);
+  expect(text).toContain('"The dashboard"');
+  // A time's hold was taken again: nothing to start.
+  expect(text).not.toContain("Weekend campaign");
+  const [run, ...others] = await wokenBy(notice.id);
+  expect(others).toEqual([]);
+  // No deeper than the run that kept them, and nobody waits on it (hop 1 would say a person does).
+  expect(run).toMatchObject({ agentId: f.agent.id, channelId: f.general.id, status: "queued", hop: 2 });
+  if (!run) throw new Error("not woken");
+  expect(replyPolicyFor(run, notice).mayPass).toBe(true);
+});
+
+test("the notice names only what was kept in its own conversation, and counts the rest", async () => {
+  const t = await holdsSetup();
+  const bia = await addMember(f.db, f.org.id, "member", "Bia");
+  await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
+  const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, f.agent.id);
+  await t.keep({ what: "Payroll sync", why: "pays the team on Friday", pid: 41 }, await t.run(dm.id));
+  // The same channel, in another thread.
+  await t.keep({ what: "Nightly crawl", why: "reads the shops", pid: 42 }, await t.run());
+  await t.keep({ ...BOT, pid: 43 });
+  await endRuns();
+  await runJob((await restart(t))[0]);
+  const [notice] = await notices();
+  expect(notice?.channelId).toBe(f.general.id);
+  const served = JSON.stringify(await listMessages(f.db, bia.id, f.org.id, f.general.id, { includeReplies: true }));
+  expect(served).toContain(BOT.what);
+  expect(served).toContain("and 2 more you kept in other conversations");
+  for (const word of ["Payroll sync", "pays the team", "Nightly crawl"]) expect(served).not.toContain(word);
+  // The agent reads of them all.
+  for (const word of [BOT.what, "Payroll sync", "Nightly crawl"]) expect((await t.keep({})).content).toContain(word);
+});
+
+test("a computer gone again before the wake: it waits for it, and wakes the agent once it is back", async () => {
+  const t = await holdsSetup();
+  await t.keep({ ...BOT, pid: 4242 });
+  await endRuns();
+  const [job] = await restart(t);
+  await t.runner.disconnect();
+  await runJob(job);
+  expect(await notices()).toEqual([]);
+  const [, later] = await wakeJobs();
+  expect(later?.nextAttemptAt.getTime()).toBeGreaterThan(Date.now() + 50_000);
+  // Its hello finds nothing live to end: the job that waits is what wakes the agent.
+  const again = fakeRunner(f.machineHub as MachineHub);
+  await again.hello(t.paired.token, { ...SYSTEM, holds: { live: [], ended: [] } });
+  expect(await wakeJobs()).toHaveLength(2);
+  await runJob(later);
+  expect(await notices()).toHaveLength(1);
+
+  // Never back: after a week it is looked for no more.
+  await again.disconnect();
+  await f.db
+    .update(schema.machineHolds)
+    .set({ endedAt: new Date(Date.now() - 8 * 24 * 3600_000) })
+    .where(isNotNull(schema.machineHolds.endedAt));
+  await runJob(later);
+  expect(await wakeJobs()).toHaveLength(2);
+});
+
+test("a hold taken after the hello came isn't in it, and lives", async () => {
+  const t = await holdsSetup();
+  await t.keep({ ...BOT, pid: 4242 });
+  const heardAt = new Date();
+  await Bun.sleep(5);
+  await t.keep({ what: "Tunnel", why: "calls come in", pid: 4243 });
+  await reconcileHolds({ db: f.db, call: null }, t.paired.machineId, { live: [], ended: [] }, heardAt);
+  expect((await t.holds()).filter((h) => !h.endedAt).map((h) => h.what)).toEqual(["Tunnel"]);
+});
+
+test("a program that stops by itself, a time's hold or a runner that only reconnects wakes nobody", async () => {
+  const t = await holdsSetup();
+  await t.keep({ ...BOT, pid: 4242 });
+  await t.keep({ what: "Weekend campaign", why: "posts on schedule", until: inDays(1) });
+  const program = (await t.holds()).find((h) => h.pid !== null);
+  await t.runner.frame({ type: "keep.ended", holdId: program?.id, reason: "exited" });
+  expect(await restart(t)).toEqual([]);
+
+  await t.keep({ ...BOT, pid: 4243 });
+  const live = (await t.holds()).filter((h) => !h.endedAt).map((h) => h.id);
+  const again = fakeRunner(f.machineHub as MachineHub);
+  await again.hello(t.paired.token, { ...SYSTEM, holds: { live, ended: [] } });
+  await Bun.sleep(50);
+  expect(await wakeJobs()).toEqual([]);
+  expect((await t.holds()).filter((h) => !h.endedAt)).toHaveLength(2);
+});
+
+test("a computer that keeps restarting wakes the agent three times a day, then leaves it to its next turn", async () => {
+  const t = await holdsSetup();
+  await endRuns();
+  for (let i = 0; i < 4; i++) {
+    await t.keep({ ...BOT, pid: 5000 + i, restart: "./run.sh" });
+    // Two programs of one restart are one restart.
+    await t.keep({ ...BOT, pid: 6000 + i });
+    const jobs = await restart(t);
+    expect(jobs).toHaveLength(i + 1);
+    await runJob(jobs.at(-1));
+    expect(await notices()).toHaveLength(Math.min(i + 1, 3));
+  }
+  expect((await t.keep({})).content).toContain("the computer restarted");
+  expect((await t.keep({})).content).toContain("start it again with: ./run.sh");
+  // A day later they no longer count.
+  await f.db
+    .update(schema.machineHolds)
+    .set({ endedAt: new Date(Date.now() - 25 * 3600_000) })
+    .where(isNotNull(schema.machineHolds.endedAt));
+  await t.keep({ ...BOT, pid: 7000 });
+  await runJob((await restart(t)).at(-1));
+  expect(await notices()).toHaveLength(4);
+});
+
+test("out of the conversation by then, the agent is woken in the DM it has with its owner; archived, or past its end, never", async () => {
+  const t = await holdsSetup();
+  await t.keep({ ...BOT, pid: 4242 });
+  await endRuns();
+  await f.db
+    .delete(schema.channelMembers)
+    .where(and(eq(schema.channelMembers.channelId, f.general.id), eq(schema.channelMembers.agentId, f.agent.id)));
+  await f.db.update(schema.agents).set({ ownerUserId: f.owner.id }).where(eq(schema.agents.id, f.agent.id));
+  const [job] = await restart(t);
+  const input = job?.payload as { agentId: string; holdIds: string[] };
+  // They never talked: no empty conversation shows up in the owner's list.
+  expect(await wakeForRestartedHolds({ db: f.db }, f.org.id, input)).toBeNull();
+  expect(await listDms(f.db, f.owner.id, f.org.id)).toEqual([]);
+  const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, f.agent.id);
+
+  await f.db.update(schema.machineHolds).set({ until: new Date(Date.now() - 1000) });
+  expect(await wakeForRestartedHolds({ db: f.db }, f.org.id, input)).toBeNull();
+  await f.db.update(schema.machineHolds).set({ until: null });
+  await f.db.update(schema.agents).set({ archivedAt: new Date() }).where(eq(schema.agents.id, f.agent.id));
+  expect(await wakeForRestartedHolds({ db: f.db }, f.org.id, input)).toBeNull();
+  await f.db.update(schema.agents).set({ archivedAt: null }).where(eq(schema.agents.id, f.agent.id));
+
+  const woke = await wakeForRestartedHolds({ db: f.db }, f.org.id, input);
+  expect(woke?.message.channelId).toBe(dm.id);
+  // Nobody is behind it there: the owner didn't ask for what that other run did.
+  expect(woke?.message.meta.notice).not.toHaveProperty("refs.runId");
+  expect(woke?.runs).toHaveLength(1);
+});
+
+test("what the agent kept again before its wake is left out; with nothing left, nobody is woken", async () => {
+  const t = await holdsSetup();
+  await endRuns();
+  const lines = async () => (await t.keep({})).content.split("\n").filter((l) => l.includes("start it again with"));
+  // Two programs under one name, and one kept again with another command.
+  await t.keep({ ...BOT, pid: 10, restart: "./a.sh" });
+  await t.keep({ ...BOT, pid: 11, restart: "./b.sh" });
+  await t.keep({ what: "Tunnel", why: "calls come in", pid: 12, restart: "./tunnel.sh" });
+  const [first] = await restart(t);
+  await t.keep({ ...BOT, pid: 21, restart: "./b.sh" });
+  await t.keep({ what: "Tunnel", why: "calls come in", pid: 22, restart: "./tunnel.sh --port 81" });
+  expect(await lines()).toEqual([expect.stringContaining("./a.sh")]);
+  await runJob(first);
+  const [notice] = await notices();
+  if (!notice) throw new Error("not told");
+  const { text } = notice.meta.notice as { text: string };
+  expect(text.split(`"${BOT.what}"`)).toHaveLength(2);
+  expect(text).not.toContain("Tunnel");
+
+  await endRuns();
+  const second = (await restart(t)).at(-1);
+  await t.keep({ ...BOT, pid: 31, restart: "./b.sh" });
+  await t.keep({ what: "Tunnel", why: "calls come in", pid: 32, restart: "./tunnel.sh --port 81" });
+  await runJob(second);
+  expect(await notices()).toHaveLength(1);
+});
+
+test("a restart's wakes are queued with the ends themselves, before any wait on the computer", async () => {
+  const t = await holdsSetup();
+  await t.keep({ what: "Weekend campaign", why: "posts on schedule", until: inDays(1) });
+  await t.keep({ ...BOT, pid: 4242 });
+  const live = () => f.db.select().from(schema.machineHolds).where(isNull(schema.machineHolds.endedAt));
+  const hello = () =>
+    reconcileHolds({ db: f.db, call: () => new Promise<never>(() => {}) }, t.paired.machineId, { live: [], ended: [] });
+  // Not queued, not ended: the next hello finds it again.
+  await f.db.execute(sql`alter table outbox rename to outbox_away`);
+  await expect(hello()).rejects.toThrow();
+  expect(await live()).toHaveLength(2);
+  await f.db.execute(sql`alter table outbox_away rename to outbox`);
+  // The computer never answers for the time's hold.
+  void hello();
+  for (let i = 0; i < 100 && (await live()).length > 1; i++) await Bun.sleep(10);
+  expect(await live()).toHaveLength(1);
+  expect(await wakeJobs()).toHaveLength(1);
+});
+
+test("a hold keeps its restart command when it changes, with no secret in it", async () => {
+  const t = await holdsSetup();
+  const key = `ghp_${"FAKE".repeat(9)}`;
+  await t.keep({ ...BOT, pid: 4242, restart: `GITHUB_TOKEN=${key} ./run.sh` });
+  const [row] = await t.holds();
+  expect(row?.restart).toContain("./run.sh");
+  expect(row?.restart).not.toContain(key);
+  for (const secret of [
+    "BOT_TOKEN=FAKE-fake-0001 ./run.sh",
+    "./run.sh --password FAKE-fake-0001",
+    "DATABASE_URL=postgres://ada:FAKE-fake-0001@db.example.com/app ./run.sh",
+  ]) {
+    await t.keep({ ...BOT, pid: 5000, restart: secret });
+    const kept = (await t.holds()).find((h) => h.pid === 5000);
+    expect(kept?.restart).toContain("./run.sh");
+    expect(kept?.restart).not.toContain("FAKE-fake-0001");
+  }
+  await t.keep({ hold: row?.id, until: inDays(1) });
+  expect((await t.holds()).find((h) => h.id === row?.id)?.restart).toBe(row?.restart as string);
+  await t.keep({ hold: row?.id, restart: "./other.sh" });
+  expect((await t.holds()).find((h) => h.id === row?.id)?.restart).toBe("./other.sh");
+  await restart(t);
+  // The agent is told that a part is missing, only where one is.
+  const { content } = await t.keep({});
+  expect(content).toMatch(/run\.sh \(the masked part was a secret/);
+  expect(content).toMatch(/other\.sh$/m);
 });
 
 test("only on a Linux computer whose runner knows it, each agent its own user; its line says nothing of sleep", async () => {

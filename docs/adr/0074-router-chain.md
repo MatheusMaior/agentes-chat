@@ -111,3 +111,7 @@ the best placed one, every time.
    agent already put one of `SOCIAL_REACTIONS` on that person's messages there since then. A thanks, an ok or a
    congratulation for one agent (🙏 👍 🎉) says something and is never held back.
 3. The agents' own `react` tool is unchanged.
+
+## Addendum (2026-12-25): right after another person's message, the talk with an agent gives no lean
+
+When the message right before a person's is another person's, within `PEOPLE_WINDOW_MS`, the agent they were just talking to gets no lower bar, no short follow-up and no R3: it needs the normal bar and need check, like any agent. R5's default pick can still run there when the step says an agent is needed or hears the message said to every agent, but it no longer prefers the agent last talked to: the best placed one answers, or the channel's responsible agent. A message that names it, replies to it or, to the step, speaks to it still reaches it as before, and the step is still told who was just talking, so two people taking turns with one agent keep it.

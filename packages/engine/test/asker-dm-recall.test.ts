@@ -3,6 +3,7 @@ import { schema } from "@agenteschat/db";
 import {
   addChannelMember,
   createContextToolSource,
+  deleteMessage,
   drainOutbox,
   insertMessage,
   openDm,
@@ -99,6 +100,18 @@ describe("the agent reads the asker's own DM with it from anywhere else they tal
     expect(read.content).toContain("your DM with");
     const theirs = await runOn(f.general.id, (await asked(bia.id, "@dev o que ele disse?")).id);
     expect((await call(theirs, "read_conversation", { message: said.id })).isError).toBe(true);
+    // A thread goes by its first message's id, deleted or not.
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: said.channelId,
+      threadId: said.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "e a segunda também",
+    });
+    await deleteMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, said.id);
+    const thread = await call(mine, "read_conversation", { thread_id: said.id });
+    expect(thread.content).toContain("e a segunda também");
+    expect(thread.content).not.toContain("adiado");
     // Words read from outside (a page, an email) are no one's own: nothing extra.
     const relayed = await runOn(
       f.general.id,

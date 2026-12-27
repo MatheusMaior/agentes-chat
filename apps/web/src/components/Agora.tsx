@@ -186,7 +186,7 @@ function AgoraList({ onLeave, onQueue }: { onLeave: () => void; onQueue: (machin
   const now = useNow(WORK_TICK_MS / 4);
   const sections = useMemo(() => agoraSections(view.data), [view.data]);
   const openTask = useOpenTask();
-  const { stop, stopping } = useTaskStop();
+  const { stop, stopTask, dialog, stopping } = useTaskStop();
   const goOn = useContinueTasks(org.id);
   const cancelReturn = useCancelFollowUp(org.id);
   // What this list set going: a row asking whether to stop, returns being canceled, waits going on.
@@ -281,7 +281,7 @@ function AgoraList({ onLeave, onQueue }: { onLeave: () => void; onQueue: (machin
               label: t("taskManager.actions.stop"),
               danger: true,
               apart: true,
-              run: () => setConfirming(item.key),
+              run: () => (task.background ? stopTask(task) : setConfirming(item.key)),
             },
           ]
         : []),
@@ -345,6 +345,7 @@ function AgoraList({ onLeave, onQueue }: { onLeave: () => void; onQueue: (machin
         )}
         {hidden > 0 && <p className="agora__none">{t("taskManager.hiddenLine", { count: hidden })}</p>}
       </div>
+      {dialog}
       <div className="agora__foot">
         <Button size="sm" asChild>
           <Link to="/org/$orgId/task-manager" params={{ orgId: org.id }} onClick={onLeave}>

@@ -44,7 +44,7 @@ import { lodiFor, lodiSwitches, postFromLodi, saidKey, saidOnce } from "./right-
 import { lastGoodRun, outsideRoutineFailure, routineResumeKey } from "./routine-ledger";
 import { ROUTINE_FATIGUE_LIMIT } from "./routine-state";
 import { resumeRoutineBySystem } from "./routines";
-import { openOrg } from "./standing";
+import { agentsOn, openOrg } from "./standing";
 import { FRICTION_CAUSES, frictionProblems } from "./team-friction";
 import { answeredSql } from "./team-week";
 import {
@@ -360,7 +360,7 @@ export async function enqueueTeamWatches(db: Database, now: Date = new Date()): 
           end as level
         from organizations
         left join organization_settings s on s.org_id = organizations.id
-        where ${openOrg}
+        where ${openOrg} and ${agentsOn}
       ) t where t.level > 0`),
   );
   if (orgs.length === 0) return 0;

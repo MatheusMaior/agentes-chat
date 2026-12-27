@@ -2,6 +2,7 @@ import { and, desc, type Executor, eq, gt, inArray, isNull, ne, or, type SQL, sc
 import { ago, andList, cutText, possessive } from "./format";
 import type { Judge, JudgeAnswer, JudgeQuestion } from "./judge";
 import { landedAfterSql } from "./message-place";
+import { readThreadOf } from "./outsider";
 import { stripSentinel } from "./reply-policy";
 import { inChannelRun } from "./run-scope";
 import { runState } from "./run-state";
@@ -152,10 +153,11 @@ export interface ClosedNote {
   at: string;
 }
 
-const conversation = (
-  run: Pick<AgentRun, "orgId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread">,
+const conversation = async (
+  db: Executor,
+  run: Pick<AgentRun, "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread">,
 ) => {
-  const threadId = replyThreadOf(run);
+  const threadId = await readThreadOf(db, run);
   return and(
     eq(messages.orgId, run.orgId),
     eq(messages.channelId, run.channelId),
@@ -239,7 +241,7 @@ export async function triageSnapshot(
       .leftJoin(users, eq(users.id, messages.authorUserId))
       .leftJoin(agents, eq(agents.id, messages.authorAgentId))
       .where(and(eq(messages.orgId, run.orgId), inArray(messages.id, askIds), isNull(messages.deletedAt))),
-    postedWhere(conversation(run)),
+    conversation(db, run).then(postedWhere),
     postedWhere(
       and(eq(messages.orgId, run.orgId), eq(messages.channelId, run.channelId), inArray(messages.threadId, askIds)),
     ),

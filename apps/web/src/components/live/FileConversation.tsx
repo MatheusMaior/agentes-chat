@@ -46,7 +46,7 @@ export function useFileTalkColumn(forMe: boolean) {
 }
 
 /**
- * "Conversa 4" in the file's header (the task's `TaskConversationButton`): opens or closes the conversation. A reply I
+ * "Conversa 4" in the file's header: opens or closes the conversation. A reply I
  * haven't read there lights it like an unread channel; a mention of me adds its red number. `compact` (a narrow
  * header): its glyph and count without the word.
  */

@@ -8,8 +8,8 @@ import { clone } from "./context";
 
 /**
  * What a screen tells apart. `making`: the provider hasn't given its records yet. `conflict`: another mail server gets
- * the domain's email. `proof`: another workspace asked for the name too. `moving`: its agents are on their way to it.
- * `broken`: a record is gone; `lost`: the provider lost the domain, and no record helps. `expired`: never finished;
+ * the domain's email, `conflictMissing` with ours still to add. `proof`: another workspace asked for the name too. `moving`: its agents are on their way to it.
+ * `broken`: a record is gone; `brokenConflict`: another server came before it; `lost`: the provider lost the domain, and no record helps. `expired`: never finished;
  * `letGo`: broken for 30 days.
  */
 export type EmailDomainShown =
@@ -17,10 +17,12 @@ export type EmailDomainShown =
   | "pending"
   | "proof"
   | "conflict"
+  | "conflictMissing"
   | "ready"
   | "moving"
   | "used"
   | "broken"
+  | "brokenConflict"
   | "lost"
   | "expired"
   | "letGo";
@@ -30,6 +32,8 @@ export interface FakeEmailDomain {
   now: EmailDomain | null;
   /** Agents a move leaves on their way; 0: they are there at once. */
   moving: number;
+  /** Its zone's name servers, as every read says them. */
+  nameServers: string[] | null;
   /** What the next call that changes something fails with. */
   refuse: ApiError | null;
   show(state: EmailDomainShown, domain?: string): EmailDomain;
@@ -84,7 +88,11 @@ export function emailDomainRecords(domain: string, found: (purpose: EmailDomainR
 }
 
 export function fakeEmailDomain(shown: EmailDomainShown, domain = "example.org", moving = 3): EmailDomain {
-  const pending = ["making", "pending", "proof", "conflict"].includes(shown);
+  const pending = ["making", "pending", "proof", "conflict", "conflictMissing"].includes(shown);
+  const beaten = (found: (purpose: EmailDomainRecord["purpose"]) => boolean) =>
+    emailDomainRecords(domain, found).map((r) =>
+      r.purpose === "receive" ? { ...r, conflict: "mx.other.example.net" } : r,
+    );
   const records = {
     making: () => null,
     lost: () => null,
@@ -103,10 +111,9 @@ export function fakeEmailDomain(shown: EmailDomainShown, domain = "example.org",
           purpose: "proof" as const,
         })),
     ],
-    conflict: () =>
-      emailDomainRecords(domain, (p) => p !== "receive").map((r) =>
-        r.purpose === "receive" ? { ...r, conflict: "mx.other.example.net" } : r,
-      ),
+    conflict: () => beaten(() => true),
+    conflictMissing: () => beaten((p) => p === "sign"),
+    brokenConflict: () => beaten(() => true),
     ready: () => emailDomainRecords(domain, () => true),
     moving: () => emailDomainRecords(domain, () => true),
     used: () => emailDomainRecords(domain, () => true),
@@ -116,14 +123,14 @@ export function fakeEmailDomain(shown: EmailDomainShown, domain = "example.org",
     domain,
     state: pending
       ? "pending"
-      : shown === "lost"
+      : shown === "lost" || shown === "brokenConflict"
         ? "broken"
         : shown === "moving" || shown === "used"
           ? "ready"
           : shown === "letGo"
             ? "expired"
             : (shown as EmailDomain["state"]),
-    inUse: ["moving", "used", "broken", "lost"].includes(shown),
+    inUse: ["moving", "used", "broken", "brokenConflict", "lost"].includes(shown),
     moving: shown === "moving" ? moving : 0,
     zone: zoneOf(domain),
     records,
@@ -150,9 +157,11 @@ export function createFakeEmailDomain(
     if (!fake.now) throw new ApiError(404, "agent_mail.no_domain", "This workspace has no domain of its own");
     return fake.now;
   };
+  const now = () => clone(fake.now && { ...fake.now, nameServers: fake.nameServers });
   const fake: FakeEmailDomain = {
     now: null,
     moving: 0,
+    nameServers: null,
     refuse: null,
     show(state, domain) {
       fake.now = fakeEmailDomain(state, domain ?? fake.now?.domain, fake.moving || undefined);
@@ -163,7 +172,7 @@ export function createFakeEmailDomain(
       get: async (orgId) => {
         log("emailDomain.get", orgId);
         allowed();
-        return clone(fake.now);
+        return now();
       },
       add: async (orgId, typed) => {
         log("emailDomain.add", orgId, typed);
@@ -174,23 +183,24 @@ export function createFakeEmailDomain(
         if (fake.now && fake.now.domain !== domain) throw emailDomainRefusals.exists(fake.now.domain);
         if (!fake.now || fake.now.state === "expired")
           fake.now = { ...fakeEmailDomain("pending", domain), records: emailDomainRecords(domain, () => false) };
-        return clone(fake.now);
+        return now();
       },
       check: async (orgId) => {
         log("emailDomain.check", orgId);
         refused();
-        return clone(its());
+        its();
+        return now();
       },
       use: async (orgId, inUse) => {
         log("emailDomain.use", orgId, inUse);
         refused();
-        const now = its();
-        if (inUse && !now.inUse && now.state !== "ready") throw emailDomainRefusals.notReady();
-        if (now.inUse !== inUse) {
-          Object.assign(now, { inUse, moving: fake.moving });
-          changed(now);
+        const own = its();
+        if (inUse && !own.inUse && own.state !== "ready") throw emailDomainRefusals.notReady();
+        if (own.inUse !== inUse) {
+          Object.assign(own, { inUse, moving: fake.moving });
+          changed(own);
         }
-        return clone(now);
+        return now();
       },
       remove: async (orgId) => {
         log("emailDomain.remove", orgId);

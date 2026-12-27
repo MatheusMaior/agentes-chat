@@ -199,6 +199,8 @@ export interface GatewayCall {
   kind?: "agent" | "voice";
   /** Only the workspace's own keys: with none for the model, no AI, and never the platform's key. */
   ownKeyOnly?: boolean;
+  /** What no agent acts on goes on while an admin has every agent paused (ADR 0340): what is written of a call that ended. */
+  whilePaused?: boolean;
   outputSchema?: ModelRequest["outputSchema"];
 }
 
@@ -231,6 +233,8 @@ export interface OrgCall {
   effort?: ModelRequest["effort"];
   /** Agent the call is about, if any (recorded, not billed to its budget). */
   agentId?: string | null;
+  /** The person who asked for the call, whose monthly limit it counts toward (ADR 0141); absent: nobody's. */
+  personId?: string;
   runId?: string;
   signal?: AbortSignal;
   /** The text as it streams (a call's spoken answer starts speaking before it ends). */
@@ -1093,11 +1097,16 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     return resolveKey(orgId, provider, own?.provider === provider ? agent?.credentialId : null);
   }
 
+  /** Whether the workspace connected a key of its own for `provider`, none decrypted. The server's key isn't one. */
+  async function hasOwnKey(orgId: string, provider: string): Promise<boolean> {
+    const defaultId = await orgDefaultCredentialId(orgId, provider);
+    return defaultId !== null && (await usableCredentialRow(db, orgId, defaultId))?.provider === provider;
+  }
+
   /** Whether a call to `provider` would find a key (the workspace's default, else the platform's), none decrypted. */
   async function providerHasKey(orgId: string, provider: string): Promise<boolean> {
     try {
-      const defaultId = await orgDefaultCredentialId(orgId, provider);
-      if (defaultId && (await usableCredentialRow(db, orgId, defaultId))?.provider === provider) return true;
+      if (await hasOwnKey(orgId, provider)) return true;
       const platform = deps.platformCredentials;
       return platform.available
         ? await platform.available(orgId, provider)
@@ -1195,7 +1204,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
 
     /** An agent's model call (runs). Streams deltas through `onDelta`. */
     async stream(call: GatewayCall): Promise<GatewayResult> {
-      await assertCanWork(db, call.orgId, call.agentId);
+      await assertCanWork(db, call.orgId, call.agentId, call.whilePaused);
       const row =
         call.agent && call.agent.id === call.agentId && call.agent.orgId === call.orgId
           ? call.agent
@@ -1634,6 +1643,8 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       return { usageRecordId: record.id, costNanoUsd: record.cost };
     },
 
+    hasOwnKey,
+
     /**
      * The video models a workspace can use now (ADR 0293), in the catalog's order (its default first): those whose
      * provider has a key it would call with (its own or the platform's) and an adapter that makes clips. No key is
@@ -1675,14 +1686,19 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       inputTokens: number;
       outputTokens: number;
       costNanoUsd: number;
+      /**
+       * Asked for whoever runs the server, about this workspace: billed to `server` and to no agent or run, so it is in
+       * none of the workspace's reports nor its platform AI for the month (`platformSpendThisMonth`).
+       */
+      forServer?: boolean;
     }) {
       const [row] = await db
         .insert(usageRecords)
         .values({
           ...(input.id ? { id: input.id } : {}),
           orgId: input.orgId,
-          agentId: input.agentId ?? null,
-          runId: input.runId,
+          agentId: input.forServer ? null : (input.agentId ?? null),
+          runId: input.forServer ? null : input.runId,
           kind: input.kind,
           credentialId: null,
           provider: input.provider,
@@ -1691,7 +1707,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           inputTokens: input.inputTokens,
           outputTokens: input.outputTokens,
           costNanoUsd: input.costNanoUsd,
-          billedTo: input.kind === "voice" ? "org" : "platform",
+          billedTo: input.forServer ? "server" : input.kind === "voice" ? "org" : "platform",
           createdAt: now(),
         })
         .onConflictDoNothing({ target: usageRecords.id })
@@ -1849,7 +1865,11 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     /** A call for the organization (router, summaries). Not streamed to anyone; no agent budget. */
     async complete(call: OrgCall): Promise<GatewayResult> {
       await assertCanWork(db, call.orgId);
-      const { server } = call;
+      const { server, personId } = call;
+      if (personId) await assertPersonUnderLimit(db, call.orgId, personId, now());
+      const countForPerson = async (amountNanoUsd: number) => {
+        if (personId) await addPersonSpend(db, { orgId: call.orgId, personId, amountNanoUsd, at: now() });
+      };
       const model = server ? customModelId(SERVER_CREDENTIAL, server.model) : call.model;
       const providerId = server ? "custom" : await providerOf(call.orgId, model);
       if (!providerId) throw unknownModel(model);
@@ -1875,6 +1895,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       const base = {
         orgId: call.orgId,
         agentId: call.agentId ?? null,
+        personId,
         kind: call.kind,
         runId: call.runId,
         credentialId: key.credentialId,
@@ -1902,7 +1923,10 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         );
       } catch (error) {
         const usage = error instanceof ProviderError ? await partialUsage(error, provider, request, key) : null;
-        if (usage) await recordUsage(db, { ...base, model, usage, reportedCost: priced(usage), partial: true });
+        if (usage) {
+          const cut = await recordUsage(db, { ...base, model, usage, reportedCost: priced(usage), partial: true });
+          await countForPerson(cut.cost);
+        }
         throw masked(error, label(providerId), key);
       }
       const record = await recordUsage(db, {
@@ -1912,6 +1936,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         reportedCost: priced(result.usage) ?? result.costNanoUsd,
         partial: false,
       });
+      await countForPerson(record.cost);
       return { ...result, usageRecordId: record.id, costNanoUsd: record.cost, maxTokens: request.maxTokens };
     },
   };

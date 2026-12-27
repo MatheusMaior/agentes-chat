@@ -41,6 +41,7 @@ import {
   searchLimit,
   summaryFromMeta,
   toMailError,
+  writtenByMailbox,
 } from "./imap-parse";
 import {
   type MailAccountRef,
@@ -48,6 +49,7 @@ import {
   type MailConnectionTester,
   type MailConnector,
   MailError,
+  type MailFile,
   type MailFolder,
   type MailFolderRole,
   type MailMessage,
@@ -78,7 +80,7 @@ export interface ImapSession {
   open(path: string, options: { readOnly: boolean }): Promise<ImapMailboxStatus>;
   /** UID SEARCH in the open folder. */
   search(criteria: SearchObject): Promise<number[]>;
-  /** Flags, envelope, structure and internal date (UID FETCH). */
+  /** Flags, Gmail's labels where the server has them, envelope, structure and internal date (UID FETCH). */
   fetchMeta(uids: number[]): Promise<ImapMessageMeta[]>;
   /** The first `maxBytes` of one raw body part per message (BODY.PEEK[part]<0.max>). */
   fetchPart(uids: number[], part: string, maxBytes: number): Promise<Map<number, Uint8Array>>;
@@ -126,7 +128,8 @@ export interface ImapAdapterOptions {
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const SNIPPET_BYTES = 4096;
-const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+/** Of the files one email sent over SMTP carries, those of a message it forwards included. */
+export const MAIL_ATTACHMENTS_MAX_BYTES = 25 * 1024 * 1024;
 /** These servers save a sent copy themselves; appending one would duplicate it. */
 const KEEPS_SENT_COPY = new Set(["imap.gmail.com", "outlook.office365.com", "imap-mail.outlook.com"]);
 
@@ -183,12 +186,13 @@ export async function connectImapFlow(config: ImapConnectConfig): Promise<ImapSe
       if (!uids.length) return [];
       const rows = await client.fetchAll(
         range(uids),
-        { uid: true, flags: true, envelope: true, bodyStructure: true, internalDate: true },
+        { uid: true, flags: true, labels: true, envelope: true, bodyStructure: true, internalDate: true },
         { uid: true },
       );
       return rows.map((r) => ({
         uid: r.uid,
         flags: [...(r.flags ?? [])],
+        ...(r.labels ? { labels: [...r.labels] } : {}),
         ...(r.envelope ? { envelope: r.envelope as ImapMessageMeta["envelope"] } : {}),
         ...(r.internalDate ? { internalDate: r.internalDate } : {}),
         ...(r.bodyStructure ? { bodyStructure: r.bodyStructure } : {}),
@@ -327,15 +331,13 @@ export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-/** Summaries for these UIDs (peek), with snippets from the first text part of each. */
+/** Summaries for these messages (peek), with snippets from the first text part of each. */
 async function summarize(
   session: ImapSession,
   status: ImapMailboxStatus,
-  uids: number[],
+  metas: ImapMessageMeta[],
   order: "newest" | "oldest",
 ): Promise<MailSummary[]> {
-  if (!uids.length) return [];
-  const metas = await session.fetchMeta(uids);
   const byPart = new Map<string, number[]>();
   const nodes = new Map<number, ReturnType<typeof findTextPart>>();
   for (const meta of metas) {
@@ -356,6 +358,21 @@ async function summarize(
   }
   const sorted = [...metas].sort((a, b) => (order === "newest" ? b.uid - a.uid : a.uid - b.uid));
   return sorted.map((meta) => summaryFromMeta(meta, status.path, status.uidValidity, snippets.get(meta.uid) ?? ""));
+}
+
+/**
+ * What arrived among these new messages. "All Mail" also holds what the mailbox sent and its drafts, which would fire
+ * a routine on its own replies, so there they are left out. Any other folder is taken as it is.
+ */
+async function arrived(
+  session: ImapSession,
+  status: ImapMailboxStatus,
+  metas: ImapMessageMeta[],
+): Promise<ImapMessageMeta[]> {
+  const received = metas.filter((meta) => !writtenByMailbox(meta));
+  if (received.length === metas.length) return metas;
+  const folder = foldersWithRoles(await session.list()).find((f) => f.id === status.path);
+  return folder?.role === "all" ? received : metas;
 }
 
 function domainOf(address: string): string {
@@ -450,7 +467,7 @@ export function createImapMailConnector(options: ImapAdapterOptions = {}): MailC
         return parseMessage(source, meta, status.path, status.uidValidity);
       };
 
-      /** MIME for an outgoing mail: threading headers, forwarded text and attachments. */
+      /** MIME for an outgoing mail: threading headers, forwarded text, its files and the forwarded ones. */
       const compose = async (s: ImapSession, mail: OutgoingMail, keepBcc: boolean) => {
         const from = mail.from?.trim() || account.address;
         const options: Mail.Options = {
@@ -463,6 +480,14 @@ export function createImapMailConnector(options: ImapAdapterOptions = {}): MailC
           date: new Date(),
           messageId: `<${randomUUID()}@${domainOf(from)}>`,
         };
+        const attachments: Mail.Attachment[] = [];
+        let total = 0;
+        const attach = ({ filename, contentType, data }: MailFile) => {
+          total += data.length;
+          if (total > MAIL_ATTACHMENTS_MAX_BYTES) throw new MailError("The attachments are too large", false);
+          attachments.push({ filename, content: Buffer.from(data), contentType });
+        };
+        for (const file of mail.attachments ?? []) attach(file);
         if (mail.inReplyTo) {
           const original = await readMessage(s, mail.inReplyTo);
           const headers = replyHeaders(original);
@@ -475,21 +500,12 @@ export function createImapMailConnector(options: ImapAdapterOptions = {}): MailC
           const ref = parseMessageId(mail.forwardOf);
           options.subject = forwardSubject(mail.subject, original.subject);
           options.text = forwardBody(mail.text, original);
-          const attachments: Mail.Attachment[] = [];
-          let total = 0;
           for (const attachment of original.attachments) {
-            const part = await s.download(ref.uid, attachment.id, MAX_ATTACHMENT_BYTES);
-            if (!part) continue;
-            total += part.data.length;
-            if (total > MAX_ATTACHMENT_BYTES) throw new MailError("The forwarded attachments are too large", false);
-            attachments.push({
-              filename: attachment.filename,
-              content: Buffer.from(part.data),
-              contentType: attachment.contentType,
-            });
+            const part = await s.download(ref.uid, attachment.id, MAIL_ATTACHMENTS_MAX_BYTES);
+            if (part) attach({ ...attachment, data: part.data });
           }
-          if (attachments.length) options.attachments = attachments;
         }
+        if (attachments.length) options.attachments = attachments;
         const node = new MailComposer(options).compile();
         node.keepBcc = keepBcc;
         const raw: Buffer = await node.build();
@@ -504,7 +520,7 @@ export function createImapMailConnector(options: ImapAdapterOptions = {}): MailC
             const criteria = queryToSearch(query);
             const status = await s.open(query.folder ?? "INBOX", { readOnly: true });
             const uids = pickNewest(await s.search(criteria), searchLimit(query.limit));
-            return summarize(s, status, uids, "newest");
+            return summarize(s, status, uids.length ? await s.fetchMeta(uids) : [], "newest");
           }),
 
         read: (id) => run((s) => readMessage(s, id)),
@@ -516,7 +532,7 @@ export function createImapMailConnector(options: ImapAdapterOptions = {}): MailC
             if (!meta) throw messageGone();
             const found = listAttachments(meta.bodyStructure).find((a) => a.id === attachmentId);
             if (!found) throw new MailError("Attachment not found", false);
-            const part = await s.download(ref.uid, found.id, MAX_ATTACHMENT_BYTES);
+            const part = await s.download(ref.uid, found.id, MAIL_ATTACHMENTS_MAX_BYTES);
             if (!part) throw new MailError("Attachment not found", false);
             return { filename: found.filename, contentType: found.contentType, data: part.data };
           }),
@@ -647,7 +663,8 @@ export function createImapPoller(options: ImapAdapterOptions = {}): MailPoller {
           .sort((a, b) => a - b)
           .slice(0, limit);
         if (!uids.length) return { messages: [], state: plan.state };
-        const messages = await summarize(session, status, uids, "oldest");
+        const metas = await arrived(session, status, await session.fetchMeta(uids));
+        const messages = await summarize(session, status, metas, "oldest");
         return {
           messages,
           state: { lastUid: uids[uids.length - 1] ?? plan.state.lastUid, uidValidity: status.uidValidity },

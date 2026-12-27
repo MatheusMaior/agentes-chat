@@ -113,9 +113,9 @@ no connection. After installation, the sender chooses **Connect** for each app t
 on the provider's page. If a key is required, enter it only in the connection form. The person can skip an app and
 return to the card later. Availability depends on the workspace's connector catalog.
 
-On a new personal account, the named agents receive initial read and write access. Sensitive actions still require
-approval. If you already connected your personal account, choose **Review access** to check the agents and permissions.
-Connecting again preserves existing grants. A check on the card reflects the current grants, so taking an agent off
+On a new personal account, the named agents receive initial read and write access. Sensitive actions need
+approval, unless an agent never asks. If you already connected your personal account, choose **Review access** to
+check the agents and permissions. Connecting again preserves existing grants. A check on the card reflects the current grants, so taking an agent off
 an account reopens that step.
 
 ## Request a plugin

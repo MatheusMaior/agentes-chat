@@ -307,6 +307,28 @@ test("a resumed turn also sends the whole conversation (promptFresh) to a runner
   expect(older.sent[0]?.promptFresh).toBeUndefined();
 });
 
+test("a Windows runner whose sandbox check says only that it couldn't tell: its program needs the update, and how", async () => {
+  const bare = "Couldn't check whether Windows can isolate Codex's commands on this computer.";
+  const run = (message: string, protocol: number) => {
+    const events: BrainEvent[] = [{ type: "error", code: "codex_failed", message, retryable: true }];
+    const l = link({ os: "windows", protocol, events });
+    return collect(new CodexBrain({ link: l, mcp: async () => ({ token: "t" }) }).run(turn(), io()));
+  };
+  // The message tells it, not the protocol: a runner of the same number still answered it bare.
+  for (const protocol of [124, 125])
+    expect(await run(bare, protocol)).toEqual([
+      {
+        type: "error",
+        code: "runner_outdated",
+        message: expect.stringMatching(/Its new version fixes this\..*`agentes-runner update`/),
+        retryable: true,
+      },
+    ]);
+  // A runner that says why, and any other failure: as they came.
+  for (const message of [`${bare} (codex: command not found) Try again. If it keeps happening, restart it.`, "boom"])
+    expect(await run(message, 125)).toEqual([{ type: "error", code: "codex_failed", message, retryable: true }]);
+});
+
 test("a model the ChatGPT sign-in refused stays out of that sign-in's later turns; other brains and sign-ins keep it", async () => {
   const refusal = "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.";
   const l = link({});

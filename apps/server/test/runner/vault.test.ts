@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  CERTIFICATE_PROTOCOL,
   MACHINE_OPS,
   MACHINE_PROTOCOL_VERSION,
   type MachineRequest,
@@ -22,6 +23,7 @@ import {
   vaultAad,
 } from "@agenteschat/adapters/secret-box";
 import { describeRequest, handleRequest, NEW_WORK_OPS, OP_ROUTES, type RequestScope } from "../../runner/handlers";
+import { bootId } from "../../runner/lock";
 import { agentSecrets, handleSecret, secretValue } from "../../runner/secrets";
 import {
   ARMED_TTL_MS,
@@ -37,6 +39,7 @@ import {
   runnerVault,
   SITE_SECRET_TTL_MS,
   sealMadePassword,
+  sweepCertificates,
   urlCarries,
   VAULT_KEY_TTL_MS,
   VAULT_KEYS_PER_AGENT,
@@ -228,6 +231,22 @@ test("malformed Vault input is refused with the reason, before anything opens", 
       ],
     },
     { keyId: k.keyId, keys: [{ name: "A_KEY", box: {} }] },
+    // A kind of file it doesn't know, and a key under the name a certificate's password takes, whichever comes first.
+    { keyId: k.keyId, keys: [{ name: "A_CERT", box, file: "exe" }] },
+    {
+      keyId: k.keyId,
+      keys: [
+        { name: "A_CERT", box, file: "pfx" },
+        { name: "A_CERT_PASSWORD", box },
+      ],
+    },
+    {
+      keyId: k.keyId,
+      keys: [
+        { name: "A_CERT_PASSWORD", box },
+        { name: "A_CERT", box, file: "pfx" },
+      ],
+    },
     { keyId: k.keyId, keys: Array.from({ length: 11 }, (_, i) => ({ name: `K${i}`, box })) },
   ]) {
     expect(await errorCode(() => parseExecVault(raw))).toBe("bad_request");
@@ -644,6 +663,147 @@ test.if(posix)("output is redacted before a long output is cut, so no half of a 
   expect(ran.stdout).not.toContain(value.slice(0, 14));
   expect(ran.stdout).not.toContain(value.slice(22));
   expect(ran.stdout).toContain("[secret:LONG_KEY]");
+});
+
+/** One certificate sealed for one command of `ana`'s, as the server sends it. */
+async function sealCertificate(type: string, file: string, password: string, kind: "cert" | "env" = "cert") {
+  const { ctx } = await sealKeys(ana, {});
+  const { vaultKey } = (await handleRequest(ctx, { agent: ana, op: "vault.key" }, scope())) as {
+    vaultKey: { keyId: string; publicKey: string };
+  };
+  const value = JSON.stringify({ file: Buffer.from(file).toString("base64"), password });
+  const aad = vaultAad({ keyId: vaultKey.keyId, agentId: ana.id, use: { kind, name: "ACME_SIGNING" } });
+  const box = await sealSecret(vaultKey.publicKey, value, aad, 64 * 1024);
+  const vault = { keyId: vaultKey.keyId, keys: [{ name: "ACME_SIGNING", file: type, box }] };
+  const exec = (command: string, timeoutSeconds = 10, signal = new AbortController().signal) =>
+    handleRequest(ctx, { agent: ana, op: "exec", command, timeoutSeconds, stream: false, vault } as MachineRequest, {
+      signal,
+      output: () => {},
+    }) as Promise<{ stdout: string; exitCode: number; timedOut?: boolean }>;
+  const out = tempDir("vault-out-");
+  dirs.push(out);
+  return { exec, out };
+}
+
+test.if(posix)("a certificate is a file while its one command runs, only its user's, and gone after", async () => {
+  expect(MACHINE_PROTOCOL_VERSION).toBeGreaterThanOrEqual(CERTIFICATE_PROTOCOL);
+  const file = `fake certificate \u0000 ${"x".repeat(32 * 1024 - 20)}`;
+  const { exec, out } = await sealCertificate("pfx", file, "fake-cert-password");
+  const ran = await exec(
+    `cd ${out}; echo "$ACME_SIGNING" > at.txt; cp "$ACME_SIGNING" copy.bin; for f in "$ACME_SIGNING" "$(dirname "$ACME_SIGNING")"; do ls -ld "$f" | cut -c1-10; done; echo "password $ACME_SIGNING_PASSWORD"`,
+  );
+  expect(ran.stdout).toBe("-rw-------\ndrwx------\npassword [secret:ACME_SIGNING_PASSWORD]\n");
+  expect(readFileSync(path.join(out, "copy.bin"), "utf8")).toBe(file);
+  const at = readFileSync(path.join(out, "at.txt"), "utf8").trim();
+  expect(at).toEndWith("/acme_signing.pfx");
+  expect(existsSync(path.dirname(at))).toBe(false);
+});
+
+test.if(posix)("a certificate's file goes when its command fails, runs out of time or is stopped", async () => {
+  const where = (out: string) => `echo "$ACME_SIGNING" > ${out}/at.txt; test -f "$ACME_SIGNING" && echo there;`;
+  const gone = (out: string) => {
+    const at = readFileSync(path.join(out, "at.txt"), "utf8").trim();
+    expect(at).not.toBe("");
+    expect(existsSync(path.dirname(at))).toBe(false);
+  };
+  const failing = await sealCertificate("p12", "fake", "");
+  expect(await failing.exec(`${where(failing.out)} exit 3`)).toMatchObject({ exitCode: 3, stdout: "there\n" });
+  gone(failing.out);
+  const slow = await sealCertificate("p12", "fake", "");
+  expect(await slow.exec(`${where(slow.out)} sleep 30`, 1)).toMatchObject({ timedOut: true });
+  gone(slow.out);
+  const stopped = await sealCertificate("p12", "fake", "");
+  const stop = new AbortController();
+  const running = stopped.exec(`${where(stopped.out)} sleep 30`, 20, stop.signal);
+  while (!existsSync(path.join(stopped.out, "at.txt"))) await Bun.sleep(20);
+  await Bun.sleep(50);
+  stop.abort();
+  await running;
+  gone(stopped.out);
+});
+
+test.if(posix)("a .pem's lines never leave in a command's output", async () => {
+  const line = "RkFLRS1GQUtFLUZBS0UtRkFLRS1GQUtFLUZBS0U";
+  const { exec } = await sealCertificate("pem", `Bag Attributes\n${line}\n${line.toLowerCase()}==\n`, "");
+  const ran = await exec('cat "$ACME_SIGNING"; echo "[$ACME_SIGNING_PASSWORD]"');
+  expect(ran.stdout).toBe("Bag Attributes\n[secret:ACME_SIGNING]\n[secret:ACME_SIGNING]\n[]\n");
+  // The last line of a block is its key too, however short.
+  const block = await sealCertificate("pem", `-----BEGIN FAKE-----\n${line}\nRkFLRQ==\n-----END FAKE-----\n`, "");
+  expect((await block.exec('cat "$ACME_SIGNING"')).stdout).toBe(
+    "-----BEGIN FAKE-----\n[secret:ACME_SIGNING]\n[secret:ACME_SIGNING]\n-----END FAKE-----\n",
+  );
+});
+
+test.if(posix)("a certificate sealed as a plain key doesn't open, and nothing runs", async () => {
+  const { exec, out } = await sealCertificate("pfx", "fake", "fake-cert-password", "env");
+  expect(await errorCode(() => exec(`echo ran > ${out}/ran.txt`))).toBe("bad_request");
+  expect(existsSync(path.join(out, "ran.txt"))).toBe(false);
+});
+
+test.if(posix)("a certificate goes with the runner when it stops, though its command won't end", async () => {
+  const tmp = tempDir("vault-stop-");
+  dirs.push(tmp);
+  // A process of its own, that ends as the runner does: its command ignores the request to stop.
+  const script = `
+    import { existsSync, readFileSync } from "node:fs";
+    import { sealSecret, vaultAad } from "@agenteschat/adapters";
+    import { openExecKeys, parseExecVault, runnerVault } from ${JSON.stringify(path.join(import.meta.dir, "../../runner/vault.ts"))};
+    import { runCommand } from ${JSON.stringify(path.join(import.meta.dir, "../../runner/exec.ts"))};
+    const { keyId, publicKey } = await runnerVault.issueKey("agent");
+    const aad = vaultAad({ keyId, agentId: "agent", use: { kind: "cert", name: "ACME" } });
+    const box = await sealSecret(publicKey, JSON.stringify({ file: "ZmFrZQ==", password: "" }), aad);
+    const keys = await openExecKeys(runnerVault, "agent", parseExecVault({ keyId, keys: [{ name: "ACME", file: "pfx", box }] }));
+    const stop = new AbortController();
+    const at = process.env.TMPDIR + "/pid";
+    const command = 'trap "" TERM; echo $$ > "$TMPDIR/pid.new"; mv "$TMPDIR/pid.new" "$TMPDIR/pid"; while :; do sleep 0.1; done';
+    void runCommand({ command, cwd: process.env.TMPDIR, timeoutSeconds: 60, env: keys.env, signal: stop.signal, endGroup: true })
+      .finally(keys.close);
+    while (!existsSync(at)) await Bun.sleep(20);
+    stop.abort();
+    console.log(JSON.stringify({ file: keys.env.ACME, there: existsSync(keys.env.ACME), pid: Number(readFileSync(at, "utf8")) }));
+    process.exit(0);
+  `;
+  const ran = Bun.spawnSync([process.execPath, "-e", script], {
+    cwd: import.meta.dir,
+    env: { ...process.env, TMPDIR: tmp },
+  });
+  const said = ran.stdout.toString();
+  if (!said) throw new Error(ran.stderr.toString());
+  const { file, there, pid } = JSON.parse(said) as { file: string; there: boolean; pid: number };
+  process.kill(-pid, "SIGKILL");
+  expect(file).toStartWith(tmp);
+  expect(there).toBe(true);
+  expect(existsSync(path.dirname(file))).toBe(false);
+});
+
+test.if(posix)("a certificate a killed process left behind goes at the next start", async () => {
+  const tmp = tempDir("vault-tmp-");
+  dirs.push(tmp);
+  const dead = Bun.spawnSync(["true"]).pid;
+  const running = process.ppid;
+  const left = {
+    dead: `agentes-cert-${dead}-${bootId()}-aaaa`,
+    running: `agentes-cert-${running}-${bootId()}-bbbb`,
+    // Its pid is another program's since the computer restarted.
+    earlierBoot: `agentes-cert-${running}-00000000-0000-4000-8000-000000000000-cccc`,
+    // No boot named, as on Windows: older than this boot, and not.
+    old: `agentes-cert-${running}--dddd`,
+    recent: `agentes-cert-${running}--eeee`,
+    other: "agentes-other-1-ffff",
+    // A live program of another user, which wrote no folder of ours. Run as root, there is none.
+    ...(process.getuid?.() ? { anothers: `agentes-cert-1-${bootId()}-abcd` } : {}),
+  };
+  for (const name of Object.values(left)) {
+    mkdirSync(path.join(tmp, name));
+    writeFileSync(path.join(tmp, name, "acme.pfx"), "fake");
+  }
+  utimesSync(path.join(tmp, left.old), new Date(1000), new Date(1000));
+  // Folders of another user are theirs to delete.
+  await sweepCertificates(tmp, 1 + (process.getuid?.() ?? 0));
+  expect(Object.values(left).filter((name) => !existsSync(path.join(tmp, name)))).toEqual([]);
+  await sweepCertificates(tmp);
+  const kept = Object.entries(left).filter(([, name]) => existsSync(path.join(tmp, name)));
+  expect(kept.map(([what]) => what)).toEqual(["running", "recent", "other"]);
 });
 
 test("an error's text leaves redacted like an answer", async () => {

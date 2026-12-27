@@ -486,6 +486,25 @@ test("a stream that fails midway records partial usage (provider's input count) 
   expect(f.provider.countCalls).toHaveLength(0);
 });
 
+test("a call a person asked for that fails midway counts what it spent toward their month", async () => {
+  f = await setup({ reply: () => ({ chunks: ["Half"], failMidStream: { inputTokens: 500 } }) });
+  const failed = f.gateway.complete({
+    orgId: f.org.id,
+    personId: f.owner.id,
+    kind: "summary",
+    model: f.agent.model,
+    system: "",
+    maxTokens: 100,
+    messages: [{ role: "user", content: "oi" }],
+  });
+  await expect(failed).rejects.toBeInstanceOf(ProviderError);
+  const [record] = await f.db.select().from(schema.usageRecords);
+  expect(record).toMatchObject({ partial: true, personId: f.owner.id });
+  expect(await f.db.select().from(schema.personUsageMonths)).toMatchObject([
+    { personId: f.owner.id, spentNanoUsd: record?.costNanoUsd },
+  ]);
+});
+
 test("partial usage without the provider's input count uses the count-tokens API", async () => {
   f = await setup({ reply: () => ({ chunks: ["abc"], failMidStream: { inputTokens: null } }) });
   await expect(call(f)).rejects.toBeInstanceOf(ProviderError);

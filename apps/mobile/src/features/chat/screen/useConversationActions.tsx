@@ -8,10 +8,14 @@ import {
   readThreadBackTo,
   type SearchHit,
   type useApi,
+  useSetWorkThread,
 } from "@agenteschat/client";
 import { canTalk } from "@agenteschat/client/lib/audience";
 import { DEFAULT_TEXT_SIZE } from "@agenteschat/client/lib/chat-look";
+import { errorText } from "@agenteschat/client/lib/errors";
+import type { WorkMove } from "@agenteschat/client/lib/long-work";
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigation } from "expo-router";
 import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { useTranslation } from "react-i18next";
 import type { useToast } from "@/ui";
@@ -33,6 +37,7 @@ import { PinsSheet } from "../PinsSheet";
 import { ReturnsSheet } from "../Returns";
 import { SelectTextSheet } from "../SelectTextSheet";
 import { ChannelOptions, type ChannelOptionsOf, ThreadOptions, type ThreadOptionsOf } from "../sheets";
+import { workHref } from "../WorkLine";
 import { useLatest } from "./hooks";
 import type { Row } from "./rows";
 import type { ChatData } from "./useChatData";
@@ -146,6 +151,20 @@ export function useConversationActions({
   // identity, reading the screen as it is when called.
   const onMission = useLatest((goal: string, rootId: string) => openNewMission(goal, rootId));
   const onRemind = useLatest((message: Message) => openRemind({ message }));
+  const navigation = useNavigation();
+  const moveWork = useSetWorkThread(orgId, channelId);
+  // The work goes on in the other place, and the screen follows it there unless the person left meanwhile.
+  const onMoveWork = useLatest(async (change: WorkMove) => {
+    if (moveWork.isPending) return;
+    try {
+      const { work } = await moveWork.mutateAsync(change);
+      if (!navigation.isFocused()) return;
+      if (work.threadId) router.push(workHref(work));
+      else router.dismissTo(workHref(work));
+    } catch (error) {
+      toast({ title: errorText(t, error), icon: "x" });
+    }
+  });
   // "Select text": its words in a sheet, to select as anywhere else; the system's menu over the passage quotes it,
   // where I can write, once the sheet is gone (the field takes the focus).
   const onSelectText = useLatest((m: Message) =>
@@ -460,6 +479,7 @@ export function useConversationActions({
     onHoldPill,
     onMission,
     onMoreReactions,
+    onMoveWork,
     onQuote,
     onRemind,
     onSelectText,

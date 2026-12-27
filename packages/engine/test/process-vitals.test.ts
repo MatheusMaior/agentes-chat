@@ -76,12 +76,15 @@ test("a run that waited in its computer's line for room is no wait for a worker;
   await f.db.delete(schema.agentRuns);
   // Claimed at once, then 2 minutes in a busy computer's line: its start moved to when it left the line.
   const lined = await run(ago(150_000), ago(30_000));
-  await addRunStep(f.db, lined, "error", {
+  await addRunStep(f.db, lined, "context", {
     reason: "brain_unavailable",
     code: "busy",
     message: "busy",
     room: "memory",
   });
+  // The same wait as older runs kept it.
+  const older = await run(ago(150_000), ago(30_000));
+  await addRunStep(f.db, older, "error", { reason: "brain_unavailable", code: "busy", message: "busy" });
   // Unclaimed for 2 minutes.
   await run(ago(150_000), ago(30_000));
   expect(await runClaimWaits(f.db, now)).toMatchObject({ runs: 1, p95Ms: 120_000 });

@@ -85,3 +85,15 @@ test("returns it set itself are judged a pause, a wait or a wait beside other wo
     expect.arrayContaining(["answered", "nudged"]),
   );
 });
+
+test("a case with call_person is asked about the call in the same judgment", async () => {
+  const owed: Judge = {
+    name: "fake",
+    ask: async (request) => ({
+      verdict: { choice: "done", probabilities: { done: 0.9 } },
+      ...(request.questions.call ? { call: { noul: 0.9 } } : {}),
+    }),
+  };
+  expect(await turnEndOf(owed, byId("call-owed-only-written"))).toEqual({ got: "nudged", rule: "uncalled" });
+  expect(await turnEndOf(owed, byId("greeting-back"))).toEqual({ got: "answered", rule: "judged" });
+});

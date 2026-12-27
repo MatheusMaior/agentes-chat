@@ -66,6 +66,37 @@ describe("landing on a card or a message", () => {
     expect(far.calls).toEqual([{ block: "center" }, { block: "center" }]);
   });
 
+  const growing = () => {
+    const list = box(100, 700);
+    const far = card(list, -2100);
+    let height = 4000;
+    Object.defineProperty(list, "scrollHeight", { get: () => height });
+    centerChatItem(list, far.item, true);
+    const grow = async () => {
+      height += 600;
+      await painted();
+      return far.calls.length;
+    };
+    return { list, grow };
+  };
+
+  test("rows that take their heights frames later bring it back, for a while", async () => {
+    const { grow } = growing();
+    for (let i = 0; i < 4; i++) await painted();
+    expect(await grow()).toBe(3);
+    for (let i = 0; i < 20; i++) await painted();
+    expect(await grow()).toBe(3);
+  });
+
+  test("a person who moves the list keeps it where they take it, whatever grows after", async () => {
+    for (const gesture of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+      const { list, grow } = growing();
+      await painted();
+      list.dispatchEvent(new Event(gesture));
+      expect(await grow()).toBe(2);
+    }
+  });
+
   test("a later tap in this pane wins, while the other pane and reduced motion keep their destinations", async () => {
     const list = box(100, 700);
     const other = box(100, 700);

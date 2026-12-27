@@ -197,9 +197,23 @@
 }
 /* Its hover reaches past the heading's edge, so the faces stand on it. */
 .team-archived__row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
   margin-inline: calc(0px - var(--space-2));
   padding: var(--row-py) var(--space-2);
   border-radius: var(--radius-sm);
+}
+/* On the axis of the face. */
+.team-archived__pick {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 24px;
+}
+.team-archived__who {
+  flex: 1;
+  min-width: 0;
 }
 .team-archived__row:hover {
   background: var(--plate-soft);

@@ -13,6 +13,7 @@ import {
   useUpdateAgent,
 } from "@agenteschat/client";
 import { type Level, levelsOf, levelWord, resourcesOf } from "@agenteschat/client/lib/access-levels";
+import type { EmailFolder } from "@agenteschat/client/lib/agent-email";
 import { hidesAgentPage } from "@agenteschat/client/lib/agent-facts";
 import { groupOf, NO_GROUP } from "@agenteschat/client/lib/agent-groups";
 import { ownerPatchOf, ownerValueOf, ownsAgentAs, roleOfOwnerValue } from "@agenteschat/client/lib/agent-owner";
@@ -149,7 +150,9 @@ export interface AgentPageProps {
   item?: string;
   /** The email conversation open in Email, where the address keeps it (`onMail`); in a panel the tab keeps its own. */
   mail?: string;
-  onMail?: (threadId: string | null) => void;
+  /** The folder it was opened from. */
+  mailFolder?: EmailFolder;
+  onMail?: (threadId: string | null, folder: EmailFolder) => void;
   /** Changes the tab (and section) in the URL. */
   onNavigate: (tab: AgentTab, section?: AgentSection) => void;
   /** Shown in the panel beside its DM (like a thread's), not as a page: closes the panel. */
@@ -208,6 +211,7 @@ function AgentProfile({
   brainAt,
   item,
   mail,
+  mailFolder,
   onMail,
   onNavigate,
   onClose,
@@ -787,7 +791,8 @@ function AgentProfile({
     accessState: access.isLoading ? "loading" : access.data ? "ready" : "unavailable",
     goTo,
     pickRepos: (add) => {
-      goTo("access");
+      // The overview has GitHub's own dialog open under it, as Aplicativos does.
+      if (view !== "overview") goTo("access");
       setPicking({ add });
     },
     ownerFirst,
@@ -823,7 +828,7 @@ function AgentProfile({
           ) : view === "memory" ? (
             <MemoryTab item={item} />
           ) : view === "email" ? (
-            <EmailTab mail={mail} onMail={onMail} />
+            <EmailTab mail={mail} from={mailFolder} onMail={onMail} />
           ) : (
             <RightHandSettingsSection agent={agent} />
           )}
@@ -860,7 +865,7 @@ function AgentProfile({
                   {view === "access" && <AccessTab />}
                   {view === "skills" && <SkillsTab />}
                   {view === "memory" && <MemoryTab item={item} />}
-                  {view === "email" && <EmailTab mail={mail} onMail={onMail} />}
+                  {view === "email" && <EmailTab mail={mail} from={mailFolder} onMail={onMail} />}
                   {view === "files" && <FilesTab />}
                   {view === "usage" && <UsageTab />}
                   {view === "activity" && <ActivityTab />}

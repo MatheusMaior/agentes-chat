@@ -20,6 +20,7 @@ import { RING_EVERY_MS } from "@agenteschat/client/lib/call-sounds";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { elsewhereNotice, inDesktopApp, thisMac } from "@/lib/desktop";
 import { notificationAudience } from "@/lib/sounds";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
@@ -190,8 +191,23 @@ export function useRings(orgId: string, inCall: () => string | null) {
     const offEvents = connection.onUserEvent((event) => {
       const now = Date.now();
       const named = callRingOf(event);
-      if (named && Date.parse(named.endsAt) > now) hear(ringOf(named, now));
-      else if (named) {
+      if (named && Date.parse(named.endsAt) > now) {
+        hear(ringOf(named, now));
+        // This workspace's own ring has its notification from `notification.upserted`, with the same `alert`.
+        if (named.alert !== false && named.orgId !== orgId && named.callId !== inCall() && inDesktopApp()) {
+          const { name } = named.from;
+          const told = elsewhereNotice({
+            orgId: named.orgId,
+            orgName: named.orgName,
+            notificationId: named.ringId,
+            kind: "call_incoming",
+            waiting: true,
+            title: name ? t("call.ring.title", { name }) : t("desktopNotice.call_incoming"),
+            body: t("call.ring.dm"),
+          });
+          if (told) void thisMac.notify(told.title, told.body, told.path, undefined, true).catch(() => {});
+        }
+      } else if (named) {
         // Past its end by this device's clock: a frame that came late, or a clock that is off. The server knows.
         become(endRing(rings.current, named, now));
         void ask(named.ringId);
@@ -219,7 +235,7 @@ export function useRings(orgId: string, inCall: () => string | null) {
       offStatus();
       offCatchUp();
     };
-  }, [ask, become, catchUp, connection, end, hear, orgId]);
+  }, [ask, become, catchUp, connection, end, hear, inCall, orgId, t]);
 
   useEffect(() => {
     const heed = (event: StorageEvent) => event.key === STORAGE_KEYS.ringsOver && heedOtherTabs();

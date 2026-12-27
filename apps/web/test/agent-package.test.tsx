@@ -19,6 +19,7 @@ import {
 } from "../stories/chat/agent-package";
 import { openMenu, toastAction, whoCheck } from "./catalog";
 import { createFakeApi, LODI_ID, meWithRole, ORG_ID, seedDm, seedState, withRightHand } from "./fake-api";
+import { pick } from "./new-agent-flow";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => {
@@ -219,6 +220,21 @@ const show = async (
     calls: () => state.calls.filter((call) => call.method === "customConnectors.connect"),
   };
 };
+
+test("a package's agents answer only the sender, until they pick everyone on the card or in the review", async () => {
+  const { decided } = await show(bundle);
+  const card = within(screen().getByRole("group", { name: "Pacote de agentes" }));
+  const who = card.getByRole("combobox", { name: "Quem pode falar" });
+  expect(who.textContent).toBe("Só você, por enquanto");
+  await click(card.getByRole("button", { name: "Conferir conteúdo" }));
+  const review = within(screen().getByRole("dialog", { name: "Video studio" }));
+  await pick(review.getByRole("combobox", { name: "Quem pode falar" }), "Todos do workspace");
+  expect(who.textContent).toBe("Todos do workspace");
+  await click(review.getByRole("button", { name: "Instalar pacote" }));
+  expect(decided[0]?.at(-1)).toEqual({
+    audience: { mode: "everyone", userIds: [], roleIds: [], consultable: false },
+  });
+});
 
 test("an agent left out fades on the card, takes its routine, leaves its task to no one, and the last one stays", async () => {
   const { decided } = await show(bundle);

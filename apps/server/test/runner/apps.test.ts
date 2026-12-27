@@ -177,6 +177,49 @@ describe("the person's apps through agent-desktop (ADR 0258)", () => {
     expect((await t.apps.run(dev, { command: "click", args: ["@s5abc:e1"] })).ok).toBe(true);
   });
 
+  test("the window that asks the person for a folder is never read or answered by an agent", async () => {
+    const t = setup();
+    for (const app of ["osascript", "OSAScript", "com.apple.osascript"]) {
+      for (const [command, args] of [
+        ["snapshot", ["--app", app]],
+        ["find", ["--app", app, "--text", "Allow"]],
+        ["press", ["return", "--app", app]],
+        ["launch", [app]],
+        ["close-app", [app]],
+      ] as const) {
+        expect(await errorCode(() => t.apps.run(dev, { command, args: [...args] }))).toBe("not_allowed");
+      }
+    }
+    expect(t.calls()).toHaveLength(0);
+    // Asked by a name we let through, the CLI answers with that window: dropped, and its refs never act.
+    t.setState({ app: "osascript", window: "", snapshot: "s6abc" });
+    const shot = await t.apps.run(dev, { command: "snapshot", args: ["--app", "Some App"] });
+    expect(shot).toMatchObject({ ok: false, error: { code: "NOT_ALLOWED" } });
+    expect(await errorCode(() => t.apps.run(dev, { command: "click", args: ["@s6abc:e1"] }))).toBe("not_allowed");
+  });
+
+  test("characters nobody sees don't get a refused name through, and an app that has them still works", async () => {
+    const t = setup();
+    // The CLI skips these when it looks an app up, so each of these names reaches the app it hides.
+    for (const app of ["osa\u200escript", "\u2067agen\u2069tes.chat", "Saf\u202eari", "Google Chr\u061come"]) {
+      for (const [command, args] of [
+        ["snapshot", ["--app", app]],
+        ["press", ["return", "--app", app]],
+        ["close-app", [app]],
+      ] as const) {
+        expect(await errorCode(() => t.apps.run(dev, { command, args: [...args] }))).toBe("not_allowed");
+      }
+    }
+    expect(t.calls()).toHaveLength(0);
+    // The name that comes back is checked the same way.
+    t.setState({ app: "\u200eosascript", snapshot: "s7abc" });
+    expect((await t.apps.run(dev, { command: "snapshot", args: ["--app", "Some App"] })).ok).toBe(false);
+    // WhatsApp's own name starts with one: it goes to the CLI as it is.
+    t.setState({});
+    expect((await t.apps.run(dev, { command: "snapshot", args: ["--app", "\u200eWhatsApp"] })).ok).toBe(true);
+    expect(t.calls().at(-1)?.args).toEqual(["snapshot", "--app", "\u200eWhatsApp"]);
+  });
+
   test("the CLI never inherits variables of its own from the runner's environment", async () => {
     const t = setup({}, {});
     const env = { ...process.env, AGENT_DESKTOP_SESSION: "other", AGENT_DESKTOP_HOME: "/tmp/elsewhere" };

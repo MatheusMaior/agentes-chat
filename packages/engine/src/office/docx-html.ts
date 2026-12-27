@@ -422,7 +422,7 @@ export function readDocx(bytes: Uint8Array, pictures: boolean): Block[] {
 
 // ── HTML ─────────────────────────────────────────────────────────────────────
 
-const escapeHtml = (text: string) =>
+export const escapeHtml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 const sameLook = (a: Text, b: Text) => a.b === b.b && a.i === b.i && a.u === b.u && a.s === b.s && a.href === b.href;

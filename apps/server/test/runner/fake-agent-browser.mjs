@@ -18,6 +18,8 @@
 // `tabs`: `[{ tabId, targetId, url }]`, with `active` the one it works in: Chrome's tabs as it knows them. `opens`: a tab
 // opened by anybody since: like the real one, the next command registers it and works in it. `ran`: the commands that
 // reached a page, each with the target it ran in.
+// `gone`: `[port]`, ports no Chrome listens on any more: like the real one (0.42.0), a command that needs the browser
+// fails to connect there before it runs, and in a `batch` so does each command it tries.
 // `onScreen`: what an `eval` reading `screenX` answers, `[width, height, cornerX, cornerY]` (a headed window's page on
 // its desktop); without it, the page's size alone.
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -69,6 +71,16 @@ const out = (o) => {
   process.stdout.write(`${JSON.stringify(o)}\n`);
   save();
 };
+
+const cdpPort = Number(argv[argv.indexOf("--cdp") + 1]);
+if (state.gone?.includes(cdpPort) && rest[0] !== "close" && rest[0] !== "stream") {
+  const error = `CDP connection failed: All CDP discovery methods failed for 127.0.0.1:${cdpPort}: /json/version: Failed to connect to CDP at 127.0.0.1:${cdpPort}`;
+  const lost = (command) => ({ command, success: false, result: null, error });
+  const list = rest[0] === "batch" ? JSON.parse(stdin || "[]") : null;
+  if (list) out((argv.includes("--bail") ? list.slice(0, 1) : list).map(lost));
+  else out({ success: false, data: null, error });
+  process.exit(1);
+}
 
 /** A script run as the page would: its document's focused element, its frame's location, `window` and `top`. */
 const pageEval = (script, focused) => {

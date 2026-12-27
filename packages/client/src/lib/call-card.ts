@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import {
+  type AgentCallMark,
   type CallAiCode,
   type CallMeetingCard,
   type CallMissedLine,
@@ -129,7 +130,51 @@ export function callRecapOf(meta: unknown): CallRecapCard | null {
 export function callMissedOf(meta: unknown): CallMissedLine | null {
   const line = isObj(meta) && isObj(meta.callMissed) ? meta.callMissed : null;
   const from = ownerOf(line?.from);
-  return from ? { from } : null;
+  if (!line || !from) return null;
+  const to = ownerOf(line.to);
+  const how = line.how === "missed" || line.how === "declined" || line.how === "answered" ? line.how : null;
+  const reason = str(line.reason);
+  const words = str(line.words);
+  return {
+    from,
+    ...(to ? { to } : {}),
+    ...(how ? { how } : {}),
+    ...(reason ? { reason } : {}),
+    ...(words ? { words } : {}),
+  };
+}
+
+/** The call an agent's own message was left for, missed or declined; null for any other message. */
+export function agentMissedOf(m: { author: { type: string }; meta?: unknown }): CallMissedLine | null {
+  const line = m.author.type === "agent" ? callMissedOf(m.meta) : null;
+  return line?.from.kind === "agent" ? line : null;
+}
+
+const AGENT_CALL_SAID = {
+  missed: "chat.body.call_missed",
+  declined: "call.missed.declined",
+  answered: "chat.body.call_answered",
+} as const;
+
+/** The line over that message, or alone (`answered`): how the call ended, and why the agent called. */
+export function agentMissedText(t: TFunction, line: CallMissedLine): string {
+  const said = t(AGENT_CALL_SAID[line.how ?? "missed"]);
+  return line.reason ? t("call.missed.why", { said, reason: line.reason }) : said;
+}
+
+/** The mark of a call an agent placed (`meta.agentCall`), checked like the rest. */
+export function agentCallMarkOf(meta: unknown): AgentCallMark | null {
+  const mark = isObj(meta) && isObj(meta.agentCall) ? meta.agentCall : null;
+  const callId = str(mark?.callId);
+  const personId = str(mark?.personId);
+  const reason = str(mark?.reason);
+  return callId && personId ? { callId, personId, ...(reason ? { reason } : {}), closed: mark?.closed === true } : null;
+}
+
+/** What "Don't call me for this" acts on: the call, when it is me an agent called. A server from before marks none. */
+export function agentCallOf(meta: unknown, me: string | null): AgentCallMark | null {
+  const mark = agentCallMarkOf(meta);
+  return mark && mark.personId === me ? mark : null;
 }
 
 /** What a missed call's line says to this person, and the way to call: the caller reads its other side. */

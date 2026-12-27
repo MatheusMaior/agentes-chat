@@ -5,6 +5,7 @@ setupDom();
 
 import type { Message } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { reloadWouldCut } from "@/lib/app-version";
 import { ADA_ID, createFakeApi, ENG_ID, NOW, ORG_ID, seedDm, seedState } from "./fake-api";
 import { headerSearchBox, renderApp, screen, settle } from "./render";
 
@@ -129,7 +130,11 @@ describe("Responder inside a thread", () => {
   test("the bar names who, and the message goes out with the original", async () => {
     const { state } = await open();
     await replyTo("t-1");
-    expect(panel().querySelector(".composer-quote")?.textContent).toContain("Respondendo a Ada");
+    const bar = panel().querySelector(".composer-quote") as HTMLElement;
+    expect(within(bar).getByRole("img", { name: "Respondendo a Ada" })).toBeTruthy();
+    expect(bar.textContent).toContain("o token expira em 15 minutos");
+    // A reload would forget whom it answers.
+    expect(reloadWouldCut()).toBe(true);
     expect(document.activeElement).toBe(box());
     await act(async () => fireEvent.change(box(), { target: { value: "quanto tempo?" } }));
     await click(within(panel()).getByRole("button", { name: "Enviar" }));
@@ -141,7 +146,7 @@ describe("Responder inside a thread", () => {
     });
     expect(panel().querySelector(".composer-quote")).toBeNull();
     const quote = within(panel()).getByRole("button", { name: /Resposta a Ada: o token expira/ });
-    expect(quote.textContent).toContain("@Ada");
+    expect(quote.textContent).toContain("Ada");
     expect(quote.querySelector(".ac-avatar")).toBeTruthy();
   });
 
@@ -157,6 +162,26 @@ describe("Responder inside a thread", () => {
     await esc(box());
     await settle(6);
     expect(screen().queryByRole("complementary", { name: "Thread" })).toBeNull();
+  });
+
+  test("the bar follows the message it answers: deleted meanwhile, its words leave and what I typed stays", async () => {
+    const { state, sockets } = await open();
+    const socket = sockets.last();
+    await act(async () => socket.open());
+    await act(async () => socket.push({ type: "subscribed", channelId: ENG_ID }));
+    await replyTo("t-1");
+    await act(async () => fireEvent.change(box(), { target: { value: "ainda vale?" } }));
+    state.messages = state.messages.filter((m) => m.id !== "t-1");
+    const event = { type: "message.deleted", channelId: ENG_ID, messageId: "t-1", threadId: "m-1" };
+    await act(async () => socket.push({ type: "event", channelId: ENG_ID, event } as never));
+    await settle(6);
+    expect(panel().querySelector(".composer-quote")?.textContent).toBe("Mensagem original apagada");
+    expect(box().value).toBe("ainda vale?");
+    // Sent all the same: the row on its way, and what is left of it once refused, has none of those words either.
+    await act(async () => fireEvent.keyDown(box(), { key: "Enter" }));
+    await settle(6);
+    expect(panel().textContent).toContain("ainda vale?");
+    expect(panel().textContent).not.toContain("o token expira");
   });
 
   test("× drops it and the next message is a plain one", async () => {

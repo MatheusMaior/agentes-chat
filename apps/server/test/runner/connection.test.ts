@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -27,6 +27,7 @@ import { RunnerError } from "../../runner/errors";
 import {
   BRAIN_PRESSURE_USED,
   closeIdleUnderPressure,
+  handleRequest,
   LOCKED_TURN_MIN_FREE_BYTES,
   MAX_IN_FLIGHT,
   PAST_FLOOR_NOTE,
@@ -38,7 +39,8 @@ import {
   TURN_SETTLE_MS,
   TURNS_WITHOUT_MEMORY,
 } from "../../runner/handlers";
-import { removeDirs, tempDir, waitFor } from "./helpers";
+import { McpBridge } from "../../runner/mcp";
+import { gitRepo, hasGit, removeDirs, tempDir, waitFor } from "./helpers";
 
 const dirs: string[] = [];
 afterEach(() => removeDirs(dirs));
@@ -926,7 +928,14 @@ describe("the slot held for a person's turn", () => {
 });
 
 describe("making room doesn't hold a turn's start", () => {
-  type Sent = { type: string; id: string; ok: boolean; error?: { code: string }; data?: { final?: BrainFinal } };
+  type Sent = {
+    type: string;
+    id: string;
+    ok: boolean;
+    error?: { code: string };
+    data?: { final?: BrainFinal };
+    event?: BrainFinal & { type: string };
+  };
   type BrainFinal = { timings?: Record<string, number | boolean> };
   const setup = (o: {
     free: () => number;
@@ -957,7 +966,9 @@ describe("making room doesn't hold a turn's start", () => {
         // What passes before the turn's own clock starts (a worker coming up), then its first event 10 ms into it.
         await Bun.sleep((o.beforeMs ?? 0) + 10);
         scope.emit?.({ type: "brain.event", runId, event: { type: "text_delta", text: "oi" } });
-        return { runId, final: { type: "done", text: "oi", timings: { warm: true, firstEventMs: 10 } } };
+        const final = { type: "done" as const, text: "oi", timings: { warm: true, firstEventMs: 10 } };
+        scope.emit?.({ type: "brain.event", runId, event: final });
+        return { runId, final };
       },
       { memAvailable: o.free, now: () => clock.now, ...(o.reclaimMs ? { reclaimMs: o.reclaimMs } : {}) },
     );
@@ -1035,6 +1046,9 @@ describe("making room doesn't hold a turn's start", () => {
     await t.turn("roomy");
     expect(timingsOf("roomy")?.roomMs).toBeUndefined();
     expect(timingsOf("roomy")?.beforeMs).toBeGreaterThanOrEqual(55);
+    // The streamed final event, which the server ends the turn on, says the same.
+    const streamed = t.sent.flatMap((f) => (f.event?.type === "done" ? [f.event.timings] : []));
+    expect(streamed).toEqual([short, timingsOf("roomy")]);
     t.runner.close();
   });
 });
@@ -1538,4 +1552,252 @@ describe("a brain turn outlives a dropped link (HELD_TURN_PROTOCOL)", () => {
     await done;
     expect(t.aborted).toBe(1);
   });
+});
+
+describe.skipIf(process.platform === "win32")("a command outlives a dropped link (HELD_EXEC_PROTOCOL)", () => {
+  type Sent = Record<string, unknown> & { data?: Record<string, unknown> };
+
+  /** Real commands over fake links: `up()` welcomes the next link, `drop()` loses the last one. */
+  function links(over: Partial<ConnectionOptions> = {}) {
+    const ws = tempDir();
+    dirs.push(ws);
+    const t = setup({ context: { workspaceReal: ws, exec: true, token: "agm_token" }, ...over });
+    const done = t.connection.run();
+    let n = 0;
+    const up = async () => {
+      n++;
+      await waitFor(() => t.sockets.length === n, 4000);
+      const s = sock(t.sockets, n - 1);
+      s.handlers.onOpen();
+      s.frame({ type: "welcome", machineId: "m1", name: "box", heartbeatMs: 25_000, mcpOnce: true });
+      return s;
+    };
+    const drop = () => sock(t.sockets, n - 1).handlers.onClose(1006, "");
+    const file = (name: string) => path.join(ws, name);
+    const read = (name: string) => (existsSync(file(name)) ? readFileSync(file(name), "utf8") : "");
+    const stop = async () => {
+      t.connection.stop();
+      await done;
+    };
+    return { ...t, up, drop, file, read, stop, starts: () => read("starts").split("\n").filter(Boolean).length };
+  }
+  const execRequest = (id: string, command: string, more: Partial<Extract<MachineRequest, { op: "exec" }>> = {}) =>
+    ({
+      type: "request",
+      id,
+      op: "exec",
+      command: `echo start >> starts; ${command}`,
+      timeoutSeconds: 20,
+      stream: true,
+      ...more,
+    }) as ServerFrame;
+  const resultOf = async (s: FakeSocket, id: string) => {
+    const found = () => s.sent.find((f) => f.type === "result" && f.id === id) as Sent | undefined;
+    await waitFor(() => found() !== undefined, 5000);
+    return found() as Sent;
+  };
+  const untilGo = "while [ ! -f go ]; do sleep 0.05; done";
+
+  test("before: the drop killed it; now it runs on, and the next link takes it over with its output under the new id", async () => {
+    const t = links();
+    const first = await t.up();
+    first.frame(execRequest("e1", `echo one; ${untilGo}; echo two; exit 3`, { hold: "k1" }));
+    await waitFor(() => first.sent.some((f) => f.type === "output"));
+    t.drop();
+    expect([t.connection.commands, t.connection.turns]).toEqual([1, 0]);
+    const second = await t.up();
+    // Another command meanwhile leaves the held one alone.
+    second.frame(execRequest("e2", "true", { hold: "k2" }));
+    expect(await resultOf(second, "e2")).toMatchObject({ ok: true, data: { exitCode: 0 } });
+    second.frame(execRequest("e3", "never run", { hold: "k1", reattach: true }));
+    writeFileSync(t.file("go"), "");
+    expect(await resultOf(second, "e3")).toMatchObject({ ok: true, data: { exitCode: 3, stdout: "one\ntwo\n" } });
+    expect(second.sent.filter((f) => f.type === "output")).toEqual([
+      { type: "output", id: "e3", stream: "stdout", chunk: "two\n" },
+    ]);
+    expect(first.sent.some((f) => f.type === "result")).toBe(false);
+    expect(t.starts()).toBe(2);
+    expect(t.connection.commands).toBe(0);
+    await t.stop();
+  }, 15_000);
+
+  test("the call of a turn's CLI that waits for it gets its end through the drop: one call, one process", async () => {
+    const token = "secret-token-1";
+    const mcp = new McpBridge({
+      socketPath: "unused",
+      task: () => ({ token, missionId: "", running: true, runId: "run1", serverToken: `agr_${"a".repeat(43)}` }),
+    });
+    const heard: unknown[] = [];
+    const t = links({
+      mcp,
+      handler: async (ctx, req, scope) => {
+        if (req.op !== "brain.turn") return handleRequest(ctx, req, scope);
+        heard.push(await mcp.handle({ taskId: "p1", token, tool: "run_code", args: { code: "make" } }));
+        return { runId: req.runId, final: { type: "done", text: "" } };
+      },
+    });
+    const turn = (id: string, more = {}) =>
+      ({
+        type: "request",
+        id,
+        op: "brain.turn",
+        runId: "run1",
+        kind: "claude_code",
+        session: { id: "s1", resume: true },
+        cwd: "",
+        system: "",
+        prompt: "hi",
+        mcp: { token: "t" },
+        ...more,
+      }) as unknown as ServerFrame;
+    const calls = (s: FakeSocket) => s.sent.filter((f) => f.type === "mcp.call").map((f) => f.callId as string);
+    const first = await t.up();
+    first.frame(turn("t1"));
+    await waitFor(() => calls(first).length === 1);
+    first.frame(execRequest("e1", `${untilGo}; exit 3`, { hold: "k" }));
+    await waitFor(() => t.starts() === 1);
+    t.drop();
+    await Bun.sleep(50);
+    expect(heard).toEqual([]);
+    const second = await t.up();
+    expect(calls(second)).toEqual(calls(first));
+    second.frame(turn("t2", { reattach: true }));
+    second.frame(execRequest("e2", "never run", { hold: "k", reattach: true }));
+    writeFileSync(t.file("go"), "");
+    const { exitCode } = (await resultOf(second, "e2")).data as { exitCode: number };
+    const callId = calls(second)[0] as string;
+    second.frame({ type: "mcp.result", callId, ok: true, text: `exit code ${exitCode}` });
+    expect(await resultOf(second, "t2")).toMatchObject({ ok: true });
+    expect(heard).toEqual([{ ok: true, text: "exit code 3" }]);
+    expect(t.starts()).toBe(1);
+    await t.stop();
+  }, 15_000);
+
+  test("never run twice: asked again while it runs, after it ended held, after its answer, after its hold, by a runner that restarted", async () => {
+    const t = links({ heldTurnMs: 1_500 });
+    const first = await t.up();
+    first.frame(execRequest("a1", untilGo, { hold: "a" }));
+    await waitFor(() => t.starts() === 1);
+    // While it runs, on its own link and with no `reattach`: taken over there.
+    first.frame(execRequest("a2", untilGo, { hold: "a" }));
+    t.drop();
+    writeFileSync(t.file("go"), "");
+    await waitFor(() => t.connection.commands === 0);
+    const second = await t.up();
+    // After it ended while held; and once more, its answer lost in a link that was already dead.
+    for (const id of ["a3", "a4"]) {
+      second.frame(execRequest(id, untilGo, { hold: "a" }));
+      expect(await resultOf(second, id)).toMatchObject({ ok: true, data: { exitCode: 0 } });
+    }
+    // After its hold ran out, with `reattach` or not.
+    await Bun.sleep(1_700);
+    second.frame(execRequest("a5", untilGo, { hold: "a" }));
+    second.frame(execRequest("a6", untilGo, { hold: "a", reattach: true }));
+    for (const id of ["a5", "a6"])
+      expect(await resultOf(second, id)).toMatchObject({ ok: false, error: { code: "not_found" } });
+    // Canceled on its own link: over, not to be started again.
+    second.frame(execRequest("c1", "sleep 30", { hold: "c" }));
+    await waitFor(() => t.starts() === 2);
+    second.frame({ type: "cancel", id: "c1" });
+    second.frame(execRequest("c2", "sleep 30", { hold: "c" }));
+    expect(await resultOf(second, "c2")).toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(await resultOf(second, "c1")).toMatchObject({ data: { canceled: { killed: true } } });
+    // A runner that restarted knows no key: what the server asks again always says `reattach`.
+    second.frame(execRequest("r1", "true", { hold: "from-before", reattach: true }));
+    second.frame(execRequest("r2", "true", { reattach: "stop" }));
+    for (const id of ["r1", "r2"])
+      expect(await resultOf(second, id)).toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(t.starts()).toBe(2);
+    await t.stop();
+  }, 20_000);
+
+  test("ends while the link is down: its exit code and output are what the next link gets", async () => {
+    const t = links();
+    const first = await t.up();
+    first.frame(execRequest("e1", `${untilGo}; echo done; echo bad >&2; exit 7`, { hold: "k" }));
+    await waitFor(() => t.starts() === 1);
+    t.drop();
+    writeFileSync(t.file("go"), "");
+    await waitFor(() => t.connection.commands === 0);
+    const second = await t.up();
+    second.frame(execRequest("e2", "never run", { hold: "k", reattach: true }));
+    expect(await resultOf(second, "e2")).toMatchObject({
+      ok: true,
+      data: { exitCode: 7, stdout: "done\n", stderr: "bad\n", timedOut: false },
+    });
+    expect(t.starts()).toBe(1);
+    await t.stop();
+  }, 15_000);
+
+  test("its own timeout goes on through the drop", async () => {
+    const t = links();
+    const first = await t.up();
+    first.frame(execRequest("e1", "sleep 30; echo late > late", { hold: "k", timeoutSeconds: 1 }));
+    await waitFor(() => t.starts() === 1);
+    t.drop();
+    await waitFor(() => t.connection.commands === 0, 3000);
+    const second = await t.up();
+    second.frame(execRequest("e2", "never run", { hold: "k", reattach: true, timeoutSeconds: 1 }));
+    expect(await resultOf(second, "e2")).toMatchObject({ ok: true, data: { timedOut: true } });
+    await t.stop();
+  }, 15_000);
+
+  test("canceled while the link is down: `stop` ends it on the next link, and with no link its hold does", async () => {
+    const t = links({ heldTurnMs: 2_500 });
+    const first = await t.up();
+    first.frame(execRequest("e1", "sleep 30", { hold: "k" }));
+    await waitFor(() => t.starts() === 1);
+    t.drop();
+    const second = await t.up();
+    expect(t.connection.commands).toBe(1);
+    second.frame(execRequest("e2", "never run", { hold: "k", reattach: "stop" }));
+    expect(await resultOf(second, "e2")).toMatchObject({ ok: true, data: { canceled: { killed: true } } });
+    expect(t.connection.commands).toBe(0);
+
+    second.frame(execRequest("e3", "sleep 30", { hold: "k3" }));
+    await waitFor(() => t.starts() === 2);
+    t.drop();
+    expect(t.connection.commands).toBe(1);
+    await waitFor(() => t.connection.commands === 0, 5000);
+    expect(t.starts()).toBe(2);
+    await t.stop();
+  }, 20_000);
+
+  test("without `hold` (an older server) it ends at the drop, and so does a held one when the runner stops between links", async () => {
+    const ended: string[] = [];
+    const t = links({
+      observer: { started: () => {}, finished: (id) => void ended.push(id) },
+    });
+    const first = await t.up();
+    first.frame(execRequest("old", "sleep 30"));
+    first.frame(execRequest("new", "sleep 30", { hold: "k" }));
+    await waitFor(() => t.starts() === 2);
+    t.drop();
+    await waitFor(() => ended.length === 1);
+    await Bun.sleep(100);
+    expect(ended).toEqual(["old"]);
+    await t.stop();
+    await waitFor(() => ended.length === 2);
+    expect(t.connection.commands).toBe(0);
+  }, 15_000);
+
+  test.skipIf(!hasGit)(
+    "an approval given once isn't asked for again by the takeover",
+    async () => {
+      const { work } = gitRepo(dirs);
+      const t = links({ context: { workspaceReal: work, exec: true, token: "agm_token" } });
+      const first = await t.up();
+      const push = "sleep 1; git push origin develop";
+      first.frame(execRequest("e0", push, { hold: "k0" }));
+      expect(await resultOf(first, "e0")).toMatchObject({ ok: false, error: { code: "approval_needed" } });
+      first.frame(execRequest("e1", push, { hold: "k", approved: true }));
+      await waitFor(() => t.connection.commands === 1);
+      t.drop();
+      const second = await t.up();
+      second.frame(execRequest("e2", push, { hold: "k", reattach: true }));
+      expect(await resultOf(second, "e2")).toMatchObject({ ok: true, data: { exitCode: 0 } });
+      await t.stop();
+    },
+    15_000,
+  );
 });

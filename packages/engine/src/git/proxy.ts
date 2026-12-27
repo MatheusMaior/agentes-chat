@@ -88,6 +88,8 @@ const text = (status: number, message: string, extra: Record<string, string> = {
   new Response(`${message}\n`, { status, headers: { "content-type": "text/plain; charset=utf-8", ...extra } });
 
 const NAME = /^[A-Za-z0-9_.-]{1,100}$/;
+/** The types git reads. Whatever else a host answers with is passed on as plain text: this address is the app's own. */
+const GIT_TYPE = /^application\/x-git-[a-z-]+$/;
 
 /** `owner/repo(.git)/(info/refs|git-upload-pack|git-receive-pack)` → its parts, or null. */
 export function parseGitPath(path: string) {
@@ -413,9 +415,11 @@ async function proxyGit(
             : `${host.label} refused the workspace's credential for ${repoName}: the account connected in ${place("connectors")} can't reach it, or its sign-in ended. Tell the person: an admin reconnects ${host.label} there with an account that has access to ${repoName}.`;
       return text(403, `agentes: ${why}`);
     }
-    const headers: Record<string, string> = { "cache-control": "no-cache" };
-    const type = res.headers.get("content-type");
-    if (type) headers["content-type"] = type;
+    const type = res.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
+    const headers = {
+      "cache-control": "no-cache",
+      "content-type": GIT_TYPE.test(type) ? type : "text/plain; charset=utf-8",
+    };
     return new Response(res.body ? capped(res.body, max) : null, { status: res.status, headers });
   };
 

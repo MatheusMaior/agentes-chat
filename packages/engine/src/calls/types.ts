@@ -141,14 +141,31 @@ export type CallRecapCard = {
 
 /**
  * `meta.callMissed` on the line a direct call leaves in its conversation for someone it rang who never came in
- * (`missed-line.ts`). `from` may be an agent. Mirrors `CallMissedLine` in packages/client/src/calls/types.ts.
+ * (`missed-line.ts`). Mirrors `CallMissedLine` in packages/client/src/calls/types.ts.
+ *
+ * `from` an agent: on an ordinary message of its own, whose text is what it called to say. Who asked for the call for
+ * someone else is in the message's `agentDm.byUserId`.
  */
 export type CallMissedLine = {
   v: 1;
   callId: string;
   from: CallOwner & { name: string };
   to: CallOwner & { name: string };
+  /**
+   * An agent's call: how its ring ended, why it called (as the ring said it), and their own words that asked for it.
+   * `answered`: on a line of its own (`writeAnsweredLine`), nobody's words.
+   */
+  how?: "missed" | "declined" | "answered";
+  reason?: string;
+  words?: string;
 };
+
+/**
+ * `meta.agentCall` on what a call an agent placed left in its conversation (its message when nobody answered, else the
+ * call's recap, or a line where it has none): whom it called, why, and whether they asked not to be called for that
+ * again (`closeAgentCall`). Mirrors `AgentCallMark` in packages/client/src/calls/types.ts.
+ */
+export type AgentCallMark = { callId: string; personId: string; reason: string; closed?: true };
 
 export type CallRecordingState = "starting" | "recording" | "processing" | "ready" | "failed";
 

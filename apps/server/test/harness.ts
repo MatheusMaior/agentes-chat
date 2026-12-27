@@ -144,6 +144,8 @@ export async function createTestServer(
     webDir?: string;
     /** Whether the process counts as overloaded (`watchLoad`); absent = never. */
     overloaded?: () => string | null;
+    /** The apps' reads worked on at once (`readsInLine`); absent: no line. */
+    readsAtOnce?: number;
     /** Product analytics' collector (`ANALYTICS_API_URL` in `env`): a fake fetch; absent = every call fails. */
     analyticsFetch?: typeof fetch;
     /** The voice service for calls (ADR 0298), as `createFakeVoiceService`; absent = no calls. */
@@ -275,6 +277,7 @@ export async function createTestServer(
     modules: [],
     pingDatabase: async () => {},
     overloaded: options.overloaded,
+    readsAtOnce: options.readsAtOnce,
     appsFetchDocument:
       options.appsFetchDocument ??
       (async () => {
@@ -668,7 +671,7 @@ export async function pairComputer(
   return (await token.json()) as { machineId: string; token: string; name: string; org: { id: string; name: string } };
 }
 
-/** Owner with an organization, a credential and an agent `@dev` in #general (a fixed model, not Automático). */
+/** Owner with an organization, a credential and an agent `@dev` in #general that answers everyone (a fixed model). */
 export async function seedOrg(b: Browser) {
   const created = (await (
     await b("/api/app/organizations", { json: { name: "Acme", context: "Acme builds rockets." } })
@@ -692,6 +695,7 @@ export async function seedOrg(b: Browser) {
         model: "claude-sonnet-5-5",
         credentialId: credential.id,
         monthlyBudgetUsd: 50,
+        audience: { mode: "everyone", userIds: [], consultable: true },
       },
     })
   ).json()) as { id: string };

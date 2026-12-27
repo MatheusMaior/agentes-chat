@@ -19,6 +19,7 @@ import { copyToComputer, type StoredFile } from "./file-pulls";
 import { cutText, formatBytes } from "./format";
 import type { Judge } from "./judge";
 import { insertMessage, messageView } from "./messages";
+import { cardAskGroup, notifyCardWaits } from "./notification-producers";
 import { can, getMembership } from "./organizations";
 import { personBehindCall, personLocale } from "./requester";
 import { bodyCode } from "./run-tools";
@@ -81,6 +82,18 @@ export interface UpdateSkillsCard {
   kind: "update_skills";
   forUserId: string | null;
   params: { skillIds: string[]; why: string };
+}
+
+/** What a skill's GitHub link names, before it is read: its folder, else its repository. */
+function skillNameOfLink(url: string) {
+  const { repo, path } = parseGithubUrl(url);
+  return (
+    path
+      .replace(/(^|\/)SKILL\.md$/i, "")
+      .split("/")
+      .filter(Boolean)
+      .pop() ?? repo
+  );
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -286,6 +299,20 @@ export function createSkillToolSource(
     const full = await cardsLeft(ctx);
     if (full) return full;
     const message = await postCard(ctx, at, body, INSTALL_SKILL_CARD, { kind: "install_skill", forUserId, params });
+    await notifyCardWaits(
+      { db: ctx.db, pubsub: deps.pubsub },
+      {
+        orgId: ctx.orgId,
+        messageId: message.id,
+        ...at,
+        agentId: ctx.agentId,
+        forUserId,
+        needs: "manage_agents",
+        groupKey: cardAskGroup(message.id),
+        why: params.why,
+        of: { action: "install_skill", label: "url" in params ? skillNameOfLink(params.url) : params.name },
+      },
+    ).catch(() => {});
     return {
       content: `Posted the card to install the skill: a person picks and installs it in the app's dialog.${acts === "person" ? "" : " The person who asked can't install skills: someone who manages agents here does it from the card. Say so."} Installed from the card, it goes on for you too. Don't install it anywhere yourself, and don't say it's installed until it shows in your skills.`,
       data: { actionCard: { messageId: message.id } },

@@ -1,14 +1,14 @@
 import { foldText } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
-import { type DocBlock, documentToMarkdown, readDocument, runsText } from "@agenteschat/live";
+import { and, eq, inArray, schema, sql } from "@agenteschat/db";
+import { type DocBlock, documentToMarkdown, readDeck, readDocument, runsText } from "@agenteschat/live";
 import { bytesToBase64 } from "@agenteschat/providers";
 import type * as Y from "yjs";
-import type { ArtifactDeps, ArtifactFileFormat, LiveExport } from "../artifacts";
+import type { ArtifactDeps, ArtifactFileFormat, LiveArtifactKind, LiveExport } from "../artifacts";
 import { UUID } from "../authority";
 import { ValidationError } from "../errors";
 import { writeDocx } from "../office/docx-write";
 import { type PdfImage, pdfPicture } from "../office/pdf-images";
-import { markdownToPdf } from "../pdf";
+import { markdownToPdf, pdfDraws } from "../pdf";
 import { fileFonts } from "./file-fonts";
 import { rasterPicture } from "./svg";
 
@@ -71,6 +71,41 @@ function pictureWidths(blocks: readonly DocBlock[]) {
   visit(blocks);
   return widths;
 }
+
+/** What the pictures a live file's export reads weigh as stored, each once: those it shows now, none read here. */
+export async function exportPictureBytes(
+  deps: ArtifactDeps,
+  file: { orgId: string; id: string },
+  kind: LiveArtifactKind,
+  doc: Y.Doc,
+): Promise<number> {
+  const used =
+    kind === "document"
+      ? [...pictureWidths(readDocument(doc)).keys()]
+      : kind === "slides"
+        ? readDeck(doc).slides.flatMap((s) => [
+            ...(s.bg && typeof s.bg === "object" ? [s.bg.asset] : []),
+            ...s.elements.flatMap((el) => el.asset ?? []),
+          ])
+        : [];
+  const ids = [...new Set(used)].filter((id) => UUID.test(id));
+  if (ids.length === 0) return 0;
+  const [sum] = await deps.db
+    .select({ bytes: sql<string>`coalesce(sum(${schema.liveAssets.size}), 0)` })
+    .from(schema.liveAssets)
+    .where(
+      and(
+        eq(schema.liveAssets.orgId, file.orgId),
+        eq(schema.liveAssets.artifactId, file.id),
+        inArray(schema.liveAssets.id, ids),
+      ),
+    );
+  return Number(sum?.bytes ?? 0);
+}
+
+/** Whether a document's PDF draws every character of its title and text. */
+export const documentFitsPdf = (title: string, doc: Y.Doc) =>
+  pdfDraws(`${title}\n${documentToMarkdown(readDocument(doc))}`);
 
 /** A document's pictures as PDF images, each read once; one that can't be drawn is left out. */
 async function documentPictures(deps: ArtifactDeps, file: { orgId: string; id: string }, blocks: readonly DocBlock[]) {

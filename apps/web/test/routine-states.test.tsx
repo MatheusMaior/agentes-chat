@@ -25,6 +25,11 @@ const pickOrder = async (name: string) => {
   await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
   await click(screen().getByRole("menuitem", { name }));
 };
+/** The question before a run of `title` stops, answered with `action`. */
+const confirmStop = async (title: string, action = "Parar") => {
+  const ask = screen().getByRole("dialog", { name: `Parar “${title}”?` });
+  await click(within(ask).getByRole("button", { name: action }));
+};
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 const rule = { freq: "daily" as const, times: ["09:00"], timezone: "America/Sao_Paulo" };
@@ -63,7 +68,13 @@ const routine = (over: Partial<Routine> & Pick<Routine, "id" | "name">): Routine
 });
 
 /** The fake backend, with these routines and runs in Rotinas; every routine call is recorded. */
-function withRoutines(list: Routine[], runs: Record<string, RoutineRun[]> = {}, state: FakeState = seedState()) {
+function withRoutines(
+  list: Routine[],
+  runs: Record<string, RoutineRun[]> = {},
+  state: FakeState = seedState(),
+  /** The routine whose delete the server refuses. */
+  refused?: string,
+) {
   const base = createFakeApi(state);
   const calls: string[] = [];
   const find = (id: string) => list.find((r) => r.id === id) as Routine;
@@ -85,6 +96,11 @@ function withRoutines(list: Routine[], runs: Record<string, RoutineRun[]> = {}, 
         r.state = "active";
         return structuredClone(r);
       },
+      remove: async (_orgId, id) => {
+        calls.push(`remove:${id}`);
+        if (id === refused) throw new ApiError(403, "forbidden", "Not yours");
+        list.splice(list.indexOf(find(id)), 1);
+      },
       takeOver: async (_orgId, id) => {
         calls.push(`takeOver:${id}`);
         return structuredClone(find(id));
@@ -100,11 +116,11 @@ function withRoutines(list: Routine[], runs: Record<string, RoutineRun[]> = {}, 
   return { api, calls, state, machines: fakeMachinesOf.get(base) };
 }
 
-const open = async (list: Routine[], runs?: Record<string, RoutineRun[]>, state?: FakeState) => {
-  const r = withRoutines(list, runs, state);
-  await renderApp(`/org/${ORG_ID}/routines`, { api: r.api });
+const open = async (list: Routine[], runs?: Record<string, RoutineRun[]>, state?: FakeState, refused?: string) => {
+  const r = withRoutines(list, runs, state, refused);
+  const view = await renderApp(`/org/${ORG_ID}/routines`, { api: r.api });
   await settle(8);
-  return r;
+  return { ...r, view };
 };
 /** Rotinas in a workspace with these computers (`GET …/machines`); on the Cloud, its own one. */
 const openOn = async (list: Routine[], computers: string[], runs?: Record<string, RoutineRun[]>, cloud = false) => {
@@ -265,6 +281,8 @@ describe("Rotinas: each routine's state, with its one-tap fix", () => {
     expect(panel.textContent).toContain("Roda sozinha quando o limite voltar");
     expect(within(panel).queryByRole("button", { name: "Continuar agora" })).toBeNull();
     await click(within(panel).getByRole("button", { name: "Não rodar" }));
+    expect(calls).toEqual([]);
+    await confirmStop("Resumo da manhã", "Não rodar");
     await settle(6);
     expect(calls).toEqual(["stop:rt-limit"]);
     expect(screen().getByText("Cancelado. Não vai rodar quando o limite voltar.")).toBeTruthy();
@@ -542,9 +560,50 @@ describe("Rotinas: a routine's details", () => {
     expect(routineRow("Revisar PRs").textContent).toContain("Na fila: espera a rotina Fechamento terminar");
   });
 
-  test("running: Parar stops it quietly", async () => {
+  test("its run still in line: 'Na fila' on its line and state, never running, and its agent's face at rest", async () => {
+    const run = routineRun({ at: ago(3), status: "queued", finishedAt: null });
+    await open([{ ...busy, recentRuns: [run] }], { "rt-run": [run] });
+    const row = routineRow("Revisar PRs");
+    expect(row.textContent).toContain("Na fila");
+    expect(row.textContent).not.toContain("Rodando");
+    expect(row.querySelector(".ac-avatar--running, .ac-avatar--thinking, .ac-aura")).toBeNull();
+    const panel = await openRoutine("Revisar PRs");
+    expect(panel.textContent).toContain("Na fila");
+    expect(panel.textContent).not.toContain("Rodando");
+    // Still stoppable while it waits its turn.
+    expect(within(panel).getByRole("button", { name: "Parar" })).toBeTruthy();
+    await runsTab(panel);
+    expect(panel.querySelector(".ac-avatar--running, .ac-avatar--thinking, .ac-aura")).toBeNull();
+    expect(panel.querySelector(".routine-runs__node--running")).toBeNull();
+    expect(panel.querySelector(".routine-runs__node--waiting")).not.toBeNull();
+  });
+
+  test("a run that waits for its agent's AI: said in Execuções beside the failure, with nothing to stop", async () => {
+    const failing = { ...busy, state: "failing" as const, failuresInRow: 1 };
+    await open([failing], {
+      "rt-run": [
+        routineRun({ at: ago(4), status: "queued", code: "waiting_ai_back" }),
+        routineRun({ at: ago(5), status: "failed", code: "no_ai" }),
+      ],
+    });
+    const panel = await openRoutine("Revisar PRs");
+    expect(within(panel).queryByRole("button", { name: "Parar" })).toBeNull();
+    await runsTab(panel);
+    expect(panel.textContent).toContain("Esperando: roda quando o agente tiver IA de novo");
+    // Drawn as waiting, never as the run at work.
+    expect(panel.querySelector(".routine-runs__node--running")).toBeNull();
+    expect(panel.querySelector(".routine-runs__node--waiting")).not.toBeNull();
+    expect(panel.textContent).toContain("O agente estava sem uma IA disponível");
+  });
+
+  test("running: Parar asks first, then stops it quietly", async () => {
     const { calls } = await open([busy], runs);
-    await click(within(await openRoutine("Revisar PRs")).getByRole("button", { name: "Parar" }));
+    const panel = await openRoutine("Revisar PRs");
+    await click(within(panel).getByRole("button", { name: "Parar" }));
+    await confirmStop("Revisar PRs", "Cancelar");
+    expect(calls).not.toContain("stop:rt-run");
+    await click(within(panel).getByRole("button", { name: "Parar" }));
+    await confirmStop("Revisar PRs");
     await settle(4);
     expect(calls).toContain("stop:rt-run");
     expect(screen().getByText("Execução parada.")).toBeTruthy();
@@ -637,6 +696,7 @@ describe("Rotinas: a run at work, whatever the routine says", () => {
     expect(within(fired).queryByRole("switch")).toBeNull();
     expect(within(fired).queryByRole("button", { name: "Rodar agora" })).toBeNull();
     await click(within(fired).getByRole("button", { name: "Parar" }));
+    await confirmStop("Resumo de hoje");
     await settle(4);
     expect(calls).toContain("stop:rt-once");
     await click(within(fired).getByRole("button", { name: "Fechar detalhes" }));
@@ -644,6 +704,162 @@ describe("Rotinas: a run at work, whatever the routine says", () => {
     const panel = await openRoutine("Resumo pausado");
     expect(panel.textContent).toContain("Rodando");
     expect(within(panel).getByRole("button", { name: "Parar" })).toBeTruthy();
+  });
+});
+
+describe("Rotinas: the question before a run stops", () => {
+  const run = (id: string, over: Partial<RoutineRun> = {}) =>
+    routineRun({ id, at: ago(3), status: "running", finishedAt: null, ...over });
+  const asked = () => screen().queryByRole("dialog", { name: "Parar “Resumo”?" });
+
+  test("one more run in the line leaves it; its run ending closes it, with the next one already at work", async () => {
+    const list = [routine({ id: "rt-a", name: "Resumo", state: "running", recentRuns: [run("first")] })];
+    const { calls, view } = await open(list);
+    const reload = async (recentRuns: RoutineRun[]) => {
+      list[0] = { ...(list[0] as Routine), recentRuns };
+      await act(() => view.services.queryClient.invalidateQueries());
+      await settle(4);
+    };
+    await click(within(await openRoutine("Resumo")).getByRole("button", { name: "Parar" }));
+    await reload([run("second", { status: "queued" }), run("first")]);
+    expect(asked()).toBeTruthy();
+    await reload([run("second"), run("first", { status: "silent", finishedAt: ago(0) })]);
+    expect(asked()).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  test("pausing one at work asks first, from its menu and its switch; one that isn't running pauses at once", async () => {
+    const { calls } = await open([
+      routine({ id: "rt-a", name: "Resumo", state: "running" }),
+      routine({ id: "rt-b", name: "Outro" }),
+    ]);
+    const pause = async (name: string) => {
+      fireEvent.contextMenu(routineRow(name));
+      await settle(4);
+      await click(within(screen().getByRole("menu")).getByRole("menuitem", { name: "Pausar" }));
+      await settle(4);
+    };
+    const question = () => screen().queryByRole("dialog", { name: "Pausar “Resumo”?" });
+    await pause("Outro");
+    expect(question()).toBeNull();
+    expect(calls).toEqual(["active:rt-b:false"]);
+    const before = calls.length;
+    await pause("Resumo");
+    expect(question()?.textContent).toContain("A execução em andamento também para");
+    await click(within(question() as HTMLElement).getByRole("button", { name: "Cancelar" }));
+    expect(question()).toBeNull();
+    expect(calls).toHaveLength(before);
+    const panel = await openRoutine("Resumo");
+    await click(within(panel).getByRole("switch"));
+    expect(calls).toHaveLength(before);
+    await click(within(question() as HTMLElement).getByRole("button", { name: "Pausar" }));
+    await settle(4);
+    expect(question()).toBeNull();
+    expect(calls.at(-1)).toBe("active:rt-a:false");
+  });
+
+  test("Apagar on one waiting for a person says its run stops too", async () => {
+    await open([routine({ id: "rt-a", name: "Resumo", state: "waiting_person" })]);
+    fireEvent.contextMenu(routineRow("Resumo"));
+    await settle(4);
+    await click(within(screen().getByRole("menu")).getByRole("menuitem", { name: "Apagar" }));
+    expect(screen().getByRole("dialog", { name: "Apagar a rotina “Resumo”?" }).textContent).toContain(
+      "a execução em andamento também para",
+    );
+  });
+});
+
+describe("Rotinas: several at once", () => {
+  const box = (name: string) => screen().getByRole("checkbox", { name: `Selecionar ${name}` });
+  const bar = () => within(screen().getByRole("toolbar", { name: "Seleção" }));
+
+  test("picked: Pausar asks when it ends a run and leaves the ones already paused alone; all paused, it reads Retomar", async () => {
+    const { calls } = await open([
+      routine({ id: "rt-a", name: "Resumo", state: "running" }),
+      routine({ id: "rt-b", name: "Backups" }),
+      routine({ id: "rt-c", name: "Relatório", active: false, state: "paused", nextRunAt: null }),
+      routine({ id: "rt-d", name: "De outra pessoa", canManage: false }),
+    ]);
+    expect(screen().queryByRole("toolbar", { name: "Seleção" })).toBeNull();
+    // One I can't change has no box.
+    expect(screen().queryByRole("checkbox", { name: "Selecionar De outra pessoa" })).toBeNull();
+    for (const name of ["Resumo", "Backups", "Relatório"]) await click(box(name));
+    expect(bar().getByText("3 rotinas")).toBeTruthy();
+    await click(bar().getByRole("button", { name: "Pausar" }));
+    const ask = screen().getByRole("dialog", { name: "Pausar 2 rotinas?" });
+    expect(ask.textContent).toContain("As execuções em andamento também param e não podem ser continuadas.");
+    expect(calls).toEqual([]);
+    await click(within(ask).getByRole("button", { name: "Pausar" }));
+    await settle(6);
+    expect(calls.sort()).toEqual(["active:rt-a:false", "active:rt-b:false"]);
+    expect(screen().getByText("2 rotinas pausadas. As execuções em andamento também pararam.")).toBeTruthy();
+    // Done: nothing is picked any more.
+    expect(screen().queryByRole("toolbar", { name: "Seleção" })).toBeNull();
+
+    await click(box("Backups"));
+    await click(bar().getByRole("button", { name: "Retomar" }));
+    await settle(6);
+    expect(calls.at(-1)).toBe("active:rt-b:true");
+    expect(screen().getByText("1 rotina retomada.")).toBeTruthy();
+
+    // No run to end: nothing is asked.
+    await click(box("Backups"));
+    await click(bar().getByRole("button", { name: "Pausar" }));
+    await settle(6);
+    expect(calls.at(-1)).toBe("active:rt-b:false");
+  });
+
+  test("Apagar asks once for all of them; one refused stays, still picked, with why", async () => {
+    const { calls } = await open(
+      [
+        routine({ id: "rt-a", name: "Resumo" }),
+        routine({ id: "rt-b", name: "Backups" }),
+        routine({ id: "rt-c", name: "Relatório" }),
+      ],
+      undefined,
+      undefined,
+      "rt-b",
+    );
+    await click(box("Resumo"));
+    await click(bar().getByRole("checkbox", { name: /^Selecionar/ }));
+    await click(bar().getByRole("button", { name: "Apagar" }));
+    const ask = screen().getByRole("dialog", { name: "Apagar 3 rotinas?" });
+    expect(ask.textContent).not.toContain("em andamento");
+    expect(calls).toEqual([]);
+    await click(within(ask).getByRole("button", { name: "Apagar" }));
+    await settle(8);
+    expect(calls.sort()).toEqual(["remove:rt-a", "remove:rt-b", "remove:rt-c"]);
+    expect(screen().queryByRole("dialog")).toBeNull();
+    expect(screen().getByText("2 rotinas apagadas.")).toBeTruthy();
+    expect(screen().getByText("1 rotina não mudou.")).toBeTruthy();
+    expect(box("Backups").getAttribute("aria-checked")).toBe("true");
+    expect(screen().queryByText("Resumo")).toBeNull();
+  });
+
+  test("Apagar says the runs in progress stop too", async () => {
+    await open([routine({ id: "rt-a", name: "Resumo", state: "running" }), routine({ id: "rt-b", name: "Backups" })]);
+    for (const name of ["Resumo", "Backups"]) await click(box(name));
+    await click(bar().getByRole("button", { name: "Apagar" }));
+    expect(screen().getByRole("dialog", { name: "Apagar 2 rotinas?" }).textContent).toContain(
+      "As execuções em andamento também param e não podem ser continuadas. Não dá para desfazer.",
+    );
+  });
+
+  test("a one-off already done can only be deleted", async () => {
+    await open([
+      routine({
+        id: "rt-once",
+        name: "Resumo de hoje",
+        active: false,
+        state: "paused",
+        nextRunAt: null,
+        trigger: { type: "once", at: ago(5), timezone: "America/Sao_Paulo", description: "" },
+      }),
+    ]);
+    await click(screen().getByRole("button", { name: /Concluídos/ }));
+    await click(box("Resumo de hoje"));
+    expect(bar().queryByRole("button", { name: /Pausar|Retomar/ })).toBeNull();
+    expect(bar().getByRole("button", { name: "Apagar" })).toBeTruthy();
   });
 });
 

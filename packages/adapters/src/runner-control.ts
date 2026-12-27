@@ -147,6 +147,11 @@ export interface ControlStatus {
   /** The OS user agents' commands run as here (absent: older runner). */
   user?: string;
   /**
+   * Something quitting would cut goes on here that is no job (a terminal, someone watching a screen, a sign-in, a
+   * program being installed or built): the app doesn't update itself meanwhile. As of this status, never sent on its own.
+   */
+  live?: true;
+  /**
    * Grows by one for every status the runner reports (events and `status` replies alike), from 1
    * when the process starts; the app keeps the newest and drops anything older. Absent: older runner.
    */

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { MEDIA_ROW, type MediaRowSize, mediaRowAxis } from "./media-row";
 import { Text, type TextTone, textLineOf } from "./Text";
-import { useFontScale } from "./text-scale";
+import { useRowType } from "./text-scale";
 import { weights } from "./type-scale";
 
 export interface MediaRowProps {
@@ -25,7 +25,8 @@ export interface MediaRowProps {
 /** A face, the name and what it is on one line, and the rest under them at full width (the web's MediaRow). */
 export function MediaRow({ face, name, meta, end, children, size = "card", quiet, dense }: MediaRowProps) {
   const { face: side, gap } = MEDIA_ROW[size];
-  const axis = mediaRowAxis(side, textLineOf("subhead", useFontScale()));
+  const { fontScale, fullWidth } = useRowType();
+  const axis = mediaRowAxis(side, textLineOf("subhead", fontScale));
   return (
     <View style={dense ? styles.dense : styles.row}>
       <View style={[styles.head, { gap }]}>
@@ -40,8 +41,10 @@ export function MediaRow({ face, name, meta, end, children, size = "card", quiet
             </Text>
           ) : null}
         </Text>
-        {end ? <View style={[styles.end, { height: side + 2 * axis.face }]}>{end}</View> : null}
+        {end && !fullWidth ? <View style={[styles.end, { height: side + 2 * axis.face }]}>{end}</View> : null}
       </View>
+      {/* The largest letters leave the name no width beside it. */}
+      {fullWidth ? end : null}
       {children}
     </View>
   );

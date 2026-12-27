@@ -33,15 +33,19 @@ export interface OwnDomains {
   dns: DomainDns;
 }
 
-let running: { mail: AgentMail; onlyOrgs: string[] | null; own: OwnDomains | null } | null = null;
+let running: { mail: AgentMail; onlyOrgs: string[] | null; own: OwnDomains | null; automatic: boolean } | null = null;
 
-/** Agents' own email on this server (`AGENT_MAIL_*`), set at boot; no adapter: there is none. */
+/**
+ * Agents' own email on this server (`AGENT_MAIL_*`), set at boot; no adapter: there is none. `automatic`: agents get an
+ * address without anyone asking (`givesAddresses`).
+ */
 export function setAgentMailServer(
   mail: AgentMail | null,
   onlyOrgs: string[] | null = null,
   own: OwnDomains | null = null,
+  automatic = true,
 ): void {
-  running = mail && { mail, onlyOrgs, own };
+  running = mail && { mail, onlyOrgs, own, automatic };
 }
 
 /** The adapter and the only workspaces that have the feature (null: all), whichever one is asked about. */
@@ -50,6 +54,9 @@ export const agentMailServer = () => running;
 /** The email adapter for a workspace's agents; null where the server or the workspace has none. */
 export const agentMailFor = (orgId: string): AgentMail | null =>
   running && (!running.onlyOrgs || running.onlyOrgs.includes(orgId)) ? running.mail : null;
+
+/** Whether agents get an address by themselves; if not, only one whose email a person turns on does. */
+export const givesAddresses = () => running?.automatic ?? false;
 
 /** Whether a workspace may put its agents' addresses on a domain of its own. */
 export function ownDomainAllowed(orgId: string): boolean {
@@ -269,10 +276,11 @@ export async function currentAddress(db: Executor, agentId: string): Promise<Age
 /**
  * A new agent's address, inside the transaction that makes the agent. `wanted`: its creator's choice, else the
  * workspace's. Off is stored too: with no row the backfill would give it one. A failure never costs the agent: the
- * backfill gives it an address later. Except where that would turn on what its creator turned off.
+ * backfill gives it an address later. Except where that would turn on what its creator turned off. While agents get
+ * none by themselves, one nobody chose for is left for the backfill too.
  */
 export async function addressForNewAgent(tx: Database, agent: { id: string; orgId: string }, wanted?: boolean) {
-  if (!agentMailFor(agent.orgId)) return;
+  if (!agentMailFor(agent.orgId) || (wanted === undefined && !givesAddresses())) return;
   try {
     await tx.transaction(async (inner) => {
       await giveAddress(inner, agent, wanted ?? (await newAgentsGetAddress(inner, agent.orgId)));

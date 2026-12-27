@@ -2,8 +2,10 @@ import { afterEach, expect, test } from "bun:test";
 import { EGRESS_ONLY_PROTOCOL, EGRESS_SHARE_PROTOCOL, type MachineRequest, STREAM_CLOSE } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import {
+  confirmDeviceCode,
   createEgressFetch,
   createEgressRelay,
+  deleteMachine,
   issueManagedMachine,
   listDevices,
   listMachines,
@@ -13,6 +15,7 @@ import {
   postPersonMessage,
   resolveBrain,
   setServerLending,
+  startDeviceCode,
   updateComputerDevice,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
@@ -236,4 +239,53 @@ test("a borrowing computer hears it in its welcome and at once when it changes; 
   await f.db.update(schema.machines).set({ egressOnly: true }).where(eq(schema.machines.id, laptop));
   await old.hello(vps.token, { protocol: EGRESS_ONLY_PROTOCOL - 1 });
   expect(old.sent.find((frame) => frame.type === "welcome")).not.toHaveProperty("egressOnly");
+});
+
+test("the computer lent only is removed: its borrowers hear it ended, their page says so, and coming back it holds again", async () => {
+  f = await setup({ machines: true });
+  const lender = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "Laptop", ...RUNNER });
+  // Stands for the workspace's own computer.
+  const cloud = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "Cloud", ...RUNNER });
+  await f.db.update(schema.machines).set({ kind: "managed" }).where(eq(schema.machines.id, cloud.machineId));
+  await f.db.update(schema.machines).set({ egressOnly: true }).where(eq(schema.machines.id, lender.machineId));
+  const hub = f.machineHub as MachineHub;
+  const laptop = fakeRunner(hub);
+  await laptop.hello(lender.token);
+  const runner = fakeRunner(hub);
+  await runner.hello(cloud.token);
+  const said = (r: typeof runner) => r.sent.find((frame) => frame.type === "welcome");
+  const told = () =>
+    runner.sent.flatMap((frame) => (frame.type === "request" && frame.op === "egress.only" ? [frame.on] : []));
+  const page = async () => (await listMachines(f.db, f.owner.id, f.org.id)).find((m) => m.id === cloud.machineId);
+  expect(said(runner)).toMatchObject({ egressOnly: true });
+
+  // Only away for a while: nothing ends, so nothing goes another way.
+  await laptop.disconnect();
+  await until(async () => (await page())?.egressOffline !== null, "lender offline");
+  expect(told()).toEqual([]);
+  expect((await page())?.egressOnlyEnded).toBeNull();
+
+  await deleteMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, lender.machineId);
+  await until(() => told().length > 0, "egress.only");
+  expect(told()).toEqual([false]);
+  expect(await page()).toMatchObject({ egressOffline: null, egressOnlyEnded: { name: "Laptop" } });
+  // One that was asleep or offline meanwhile hears it as it connects.
+  const again = fakeRunner(hub);
+  await again.hello(cloud.token);
+  expect(said(again)).not.toHaveProperty("egressOnly");
+
+  const back = await startDeviceCode(
+    { db: f.db, publicUrl: "https://agentes.chat" },
+    { ...RUNNER, name: "", previousMachineId: lender.machineId, previousToken: lender.token },
+    { ip: "198.51.100.7" },
+  );
+  await confirmDeviceCode({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, back.userCode, {});
+  const [row] = await f.db.select().from(schema.machines).where(eq(schema.machines.id, lender.machineId));
+  // Its owner never turned the choice off: nothing goes another way without them hearing it.
+  expect(row).toMatchObject({ deletedAt: null, egressShare: true, egressOnly: true });
+  const toldBack = () =>
+    again.sent.flatMap((frame) => (frame.type === "request" && frame.op === "egress.only" ? [frame.on] : []));
+  await until(() => toldBack().length > 0, "egress.only again");
+  expect(toldBack()).toEqual([true]);
+  expect(await page()).toMatchObject({ egressOffline: { name: "Laptop" }, egressOnlyEnded: null });
 });

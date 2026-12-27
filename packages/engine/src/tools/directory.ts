@@ -333,7 +333,13 @@ export function presentTools(
   }
   if (loaded) {
     const keep = new Set(loaded);
-    const now = new Set(tools.filter((t) => isCore(t) || keep.has(toolGroupKey(t))));
+    const now = new Set(
+      tools.filter(
+        keep.has(EMAIL_RUN)
+          ? (t) => !t.connectionId && EMAIL_RUN_TOOLS.has(t.name)
+          : (t) => isCore(t) || keep.has(toolGroupKey(t)),
+      ),
+    );
     const later = tools.filter((t) => !now.has(t));
     const shown = presentTools([...now], sensitive);
     if (later.length === 0) return shown;
@@ -378,7 +384,7 @@ export function presentTools(
 
 /** A tool's group: its scope's prefix (`drive:write` → `drive`), each custom connector on its own; "" = conversation. */
 export function toolGroupKey(tool: Pick<ToolDefinition, "scope" | "connectionId"> & { name?: string }) {
-  if (tool.name && RARE_TOOLS.has(tool.name)) return RARE_GROUP;
+  if (tool.name && isRare(tool.name, tool.scope)) return RARE_GROUP;
   if (tool.name && DASHBOARD_TOOLS.has(tool.name) && !tool.connectionId) return DASHBOARD_GROUP;
   if (tool.name && LIVE_FILE_TOOLS.has(tool.name) && !tool.connectionId) return LIVE_FILES_GROUP;
   if (tool.name && OWN_MAIL_TOOLS.has(tool.name) && !tool.connectionId) return OWN_MAIL_GROUP;
@@ -399,7 +405,7 @@ const CORE_TOOLS: ReadonlySet<string> = new Set(["read_wiki_page", "search_wiki"
  * Tools of the core groups that few runs use (token-trim B3): a group of their own, loaded on demand like any other.
  * Never what the agent reaches for on its own (react, ask_user, say_now, request_permission, remember, save_how_to,
  * update_memory, forget, update_skill, search_context, the web, ask_agent, tell_agent, follow_up,
- * work_in_background, post_message, send_dm, post_update, show_block, the skill and wiki readers).
+ * work_in_background, post_message, send_dm, call_person, post_update, show_block, the skill and wiki readers).
  */
 export const RARE_TOOLS: ReadonlySet<string> = new Set([
   // The prompt already carries the notebook: reading it again is for a long run only.
@@ -407,6 +413,8 @@ export const RARE_TOOLS: ReadonlySet<string> = new Set([
   "propose_instruction_change",
   // Its schema is the whole settings card: up front in every run it outweighs what it saves (ADR 0137, 2026-11-12).
   "request_settings_change",
+  // As every agent has it (no scope): making a department. The right hand's whole catalog loads with its setup tools.
+  "workspace_action",
   "send_sticker",
   "read_skill_file",
   "find_agent",
@@ -430,6 +438,7 @@ export const RARE_TOOLS: ReadonlySet<string> = new Set([
   "offer_contact_us",
 ]);
 const RARE_GROUP = "more";
+const isRare = (name: string, scope: string) => RARE_TOOLS.has(name) && CORE_GROUPS.has(scope.split(":")[0] ?? "");
 
 /**
  * Boards and widgets (ADR 0135 §10): built-in for every agent (no scope), loaded when a run needs them, like a scope's
@@ -447,11 +456,17 @@ export const DASHBOARD_TOOLS: ReadonlySet<string> = new Set([
 const DASHBOARD_GROUP = "dashboards";
 
 /**
- * The agent's own address (ADR 0333): built-in for every agent (no scope), so all but what answers an email loads when
- * a run needs it. Reading a thread and replying stay with the conversation's tools: an email's run does both.
+ * The agent's own address (ADR 0333): built-in for every agent (no scope), so they load when a run needs them. A run an
+ * email started has them from the start.
  */
-export const OWN_MAIL_TOOLS: ReadonlySet<string> = new Set(["mail_own_search", "mail_own_attachment", "mail_own_send"]);
-const OWN_MAIL_GROUP = "own_mail";
+export const OWN_MAIL_TOOLS: ReadonlySet<string> = new Set([
+  "mail_own_search",
+  "mail_own_read",
+  "mail_own_attachment",
+  "mail_own_reply",
+  "mail_own_send",
+]);
+export const OWN_MAIL_GROUP = "own_mail";
 
 /**
  * Live files (ADR 0196 §6, ADR 0197): spreadsheets, presentations and canvases, and images onto a canvas. Under the
@@ -482,7 +497,7 @@ export const LIVE_FILE_TOOLS: ReadonlySet<string> = new Set([
 export const LIVE_FILES_GROUP = "files";
 
 export const isCore = (tool: Pick<ToolDefinition, "name" | "scope" | "connectionId">) =>
-  !RARE_TOOLS.has(tool.name) && (CORE_GROUPS.has(toolGroupKey(tool)) || CORE_TOOLS.has(tool.name));
+  !isRare(tool.name, tool.scope) && (CORE_GROUPS.has(toolGroupKey(tool)) || CORE_TOOLS.has(tool.name));
 
 /**
  * A core tool whose definition is the same in every run of the agent (`ToolSpec.stable`, the cached start of the
@@ -494,9 +509,10 @@ export const isStableTool = (tool: Pick<ToolDefinition, "name" | "scope" | "conn
 /** How a group is named for the model and the judge ("Browser", "GitHub", a connector's label). */
 const GROUP_LABELS: Record<string, string> = {
   [RARE_GROUP]:
-    "More of the conversation (reading a channel or a message by its link, stickers, your status, reply style, threads, a channel's agents and its lead, the agents' directory, your usage, instruction changes, your own settings, the agents' line on commits, feedback on this app)",
+    "More of the conversation (reading a channel or a message by its link, stickers, your status, reply style, threads, a channel's agents and its lead, the agents' directory, creating a department, your usage, instruction changes, your own settings, the agents' line on commits, feedback on this app)",
   drive: "Files (Drive)",
-  [OWN_MAIL_GROUP]: "Your own email address (search its emails, sign-up codes sent to it, write an email, attachments)",
+  [OWN_MAIL_GROUP]:
+    "Your own email address (search and read its emails, sign-up codes sent to it, reply, write an email, attachments)",
   [DASHBOARD_GROUP]: "Dashboards and widgets (numbers and charts kept up to date, boards to share)",
   [LIVE_FILES_GROUP]: "Live spreadsheets, slides, canvases and documents, and pictures in them",
   issues: "Issues",
@@ -546,6 +562,30 @@ export const ON_DEMAND_USE = "use_tool";
  */
 export const EVERY_TOOL = "*";
 
+/**
+ * A run's tool groups when a stranger's email is behind it (`strangerMail`): `EMAIL_RUN_TOOLS` alone, the same few in
+ * every such run of the agent, everything else it may use behind `find_tools`. Nearly all of that asks a person first,
+ * and most answers are a few lines from the email, the agent's instructions and the web.
+ */
+export const EMAIL_RUN = "email_run";
+const EMAIL_RUN_TOOLS: ReadonlySet<string> = new Set([
+  "mail_own_reply",
+  "mail_own_read",
+  "mail_own_attachment",
+  "request_approval",
+  "ask_user",
+  "follow_up",
+  "web_search",
+  "web_fetch",
+  "product_help",
+  "search_context",
+  "search_wiki",
+  "read_wiki_page",
+  // Old tool results are sent cut short only to a run that lists it (`cutOldToolSteps`).
+  "expand",
+  PASS_TOOL,
+]);
+
 /** Whether the run lists every tool (`EVERY_TOOL`): tools that don't apply to it are listed anyway, and refuse. */
 export const listsEveryTool = (ctx: { loadedGroups?: readonly string[] | null }) =>
   ctx.loadedGroups?.includes(EVERY_TOOL) === true;
@@ -564,6 +604,8 @@ export function groupsWithin(
 ): readonly string[] | null | undefined {
   if (presentTools(tools, sensitive, loaded).length <= max) return loaded;
   const groups = loaded && !loaded.includes(EVERY_TOOL) ? [...loaded] : deferrableGroups(tools).map((g) => g.key);
+  // The last to go: a run an email started answers with it.
+  groups.sort((a, b) => Number(b === OWN_MAIL_GROUP) - Number(a === OWN_MAIL_GROUP));
   while (groups.length > 0) {
     groups.pop();
     if (presentTools(tools, sensitive, groups).length <= max) return groups;
@@ -600,7 +642,12 @@ function onDemandTools(
   every?: string[],
 ): ToolDefinition[] {
   const groups = deferrableGroups(tools);
-  const areas = groups.map((g) => `${g.label} (${g.tools.length})`);
+  // Core tools wait here only in a stranger's email run (`EMAIL_RUN`).
+  const core = tools.filter(isCore).length;
+  const areas = [
+    ...(core > 0 ? [`Messages to people and agents, memory, skills and the Vault (${core})`] : []),
+    ...groups.map((g) => `${g.label} (${g.tools.length})`),
+  ];
   const label = "other";
   // Its search lists a person's own connection's tools (only ever in that person's runs): its call is theirs to read.
   const personal = [...tools, ...loaded].find((t) => t.ownerUserId)?.ownerUserId;
@@ -955,7 +1002,7 @@ export function turnMeans(names: ReadonlySet<string>, teammates: string[] = [], 
     );
   if (names.has("vault_list"))
     out.push(
-      "the Vault (`vault_list`): logins, keys and contact details people saved for you, used without ever seeing a password or a key",
+      "the Vault (`vault_list`): logins, keys, certificates and contact details people saved for you, used without ever seeing a password or a key",
     );
   if (names.has("find_tools")) out.push("the tool directory (`find_tools`): tools for apps and services");
   if (names.has("search_context"))

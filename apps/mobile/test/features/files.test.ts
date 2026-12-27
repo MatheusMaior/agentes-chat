@@ -260,6 +260,8 @@ describe("shared copies", () => {
     expect(safeFileName("  .hidden. ")).toBe("hidden");
     expect(safeFileName("line\nbreak\u0000.txt")).toBe("linebreak.txt");
     expect(safeFileName("   ")).toBe("file");
+    for (const name of [`${"😀".repeat(80)}.pdf`, `x${"😀".repeat(80)}`])
+      expect(() => encodeURIComponent(safeFileName(name))).not.toThrow();
     const long = safeFileName(`${"a".repeat(300)}.pdf`);
     expect(long.length).toBe(120);
     expect(long.endsWith(".pdf")).toBe(true);

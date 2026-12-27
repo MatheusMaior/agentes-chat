@@ -7,6 +7,7 @@ import {
   urlsIn,
 } from "@agenteschat/adapters";
 import { and, desc, eq, gt, inArray, isNull, not, or, schema, sql } from "@agenteschat/db";
+import { stringsIn } from "./format";
 import type { ToolContext, ToolOutput } from "./tools/types";
 import { IMAGE_SEARCH_TOOL, WEB_FETCH_TOOL, WEB_SEARCH_TOOL } from "./web-tools";
 
@@ -157,13 +158,6 @@ function addResult(reads: RunReads, tool: string, content: string, data?: unknow
   reads.privateText.add(content);
   grew(reads, reads.privateText.bytes - before);
 }
-
-const stringsIn = (value: unknown): string[] =>
-  typeof value === "string"
-    ? [value]
-    : value && typeof value === "object"
-      ? Object.values(value).flatMap(stringsIn)
-      : [];
 
 /** A browser tool's input as `written`: its text, and what its addresses carry decoded, as an address is compared. */
 function addWritten(reads: RunReads, tool: string, input: unknown) {

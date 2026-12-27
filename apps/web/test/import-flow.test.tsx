@@ -12,7 +12,7 @@ import { fileSaver } from "@/components/artifacts/fileSaver";
 import { ImportFlow, useImportFlow } from "@/components/ImportFlow";
 import { EXPORT_PROMPT } from "@/lib/import";
 import { zip } from "./archives";
-import { createFakeApi, fakeAppsOf, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, createFakeApi, fakeAppsOf, ORG_ID, seedState } from "./fake-api";
 import { type FakeApps, SERVER_URL } from "./fakes/apps";
 import { renderApp, renderPage, screen, settle } from "./render";
 
@@ -193,15 +193,15 @@ describe("Configurações → Importar e exportar", () => {
     const card = screen().getByRole("region", { name: "Exportar" });
     expect(card.querySelector(".ac-card__sub, ul, .ac-card__foot")).toBeNull();
     // Whoever shares the file needs to know what never goes in it: one line. The full list is on the help page.
-    expect(card.querySelector(".imp-note")?.textContent).toBe("Nunca leva chaves, senhas, logins nem conversas.");
+    expect(card.querySelector(".imp-note")?.textContent).toBe(
+      "Leva a wiki e os arquivos. Nunca chaves, senhas, logins nem conversas.",
+    );
     const whatsIn = within(card).getByRole("link", { name: "O que vai no arquivo" });
     expect(whatsIn.getAttribute("href")).toBe("https://agentes.chat/pt/docs/import#export");
     expect(whatsIn.className).toBe("ac-link ac-link--muted");
     expect([whatsIn.getAttribute("target"), whatsIn.getAttribute("rel")]).toEqual(["_blank", "noopener noreferrer"]);
     await click(within(card).getByRole("button", { name: "Baixar o arquivo" }));
-    expect(saved).toHaveLength(1);
-    expect(saved[0]?.[0]).toBe(`/api/app/organizations/${ORG_ID}/export`);
-    expect(saved[0]?.[1]).toMatch(/^agentes-chat-\d{4}-\d{2}-\d{2}\.json$/);
+    expect(saved).toEqual([[`/api/app/organizations/${ORG_ID}/export/zip`, "agentes-chat-2026-12-25.zip"]]);
   });
 
   test("members don't see it", async () => {
@@ -531,7 +531,7 @@ describe("Configurações → Importar e exportar", () => {
     const sheet = sheetOf("Trazer de outro workspace");
     expect([...sheet.querySelectorAll(".imp-do .ac-mediarow__head")].map((b) => b.textContent)).toEqual([
       "Baixe o arquivo do outro workspace",
-      "Solte aqui o .json",
+      "Solte aqui",
     ]);
     expect(sheet.textContent).toContain(
       "Lá, em Configurações\u00a0›\u00a0Importar e exportar\u00a0›\u00a0Baixar o arquivo.",
@@ -632,6 +632,35 @@ describe("Configurações → Importar e exportar", () => {
     await click(importIt, 8);
     const report = screen().getByRole("region", { name: "Chegou tudo" });
     expect(report.textContent).toMatch(/\d+ rotinas? cheg(ou|aram) pausadas?: /);
+  });
+
+  test("who comes says the department each new agent goes to, mine with its mark; the page's preview says it too", async () => {
+    const LONG = "Operações de pós-venda e atendimento aos clientes da região norte";
+    const state = seedState();
+    state.agentGroups = [{ id: "g-1", name: "Suporte", agentIds: [ADA_ID], color: "green", icon: "message" }];
+    const reply = exportReply("claude", "Time");
+    const [newsy] = reply.agents;
+    const agent = (name: string, department?: string) => ({ ...newsy, key: name, handle: name, name, department });
+    await go(state);
+    await openFile();
+    const field = screen().getByLabelText("Ou cole um link do GitHub ou a resposta do outro app");
+    const pasted = JSON.stringify({
+      ...reply,
+      agents: [agent("remy", "suporte"), agent("otis", LONG), agent("tess")],
+    });
+    await act(async () => fireEvent.paste(field, { clipboardData: { getData: () => pasted } }));
+    await settle(10);
+    const chips = () =>
+      ["remy", "otis", "tess"].map((name) => {
+        const title = `${name}${document.querySelector(".imp-choice") ? "" : " · Notícias do dia"}`;
+        const chip = row(title).querySelector(".imp-row__chip");
+        return chip && [chip.textContent, Boolean(chip.querySelector(".ac-chip > :not(.ac-chip__text)"))];
+      });
+    const said = [["Setor: Suporte", true], [`Setor: ${LONG}`, false], null];
+    expect(document.querySelector(".imp-choice")).toBeTruthy();
+    expect(chips()).toEqual(said);
+    await closeSheet();
+    expect(chips()).toEqual(said);
   });
 
   test("dropping a file, or a whole folder (walked through its entries), reads it the same way", async () => {

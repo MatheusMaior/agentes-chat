@@ -342,3 +342,17 @@ test("left open or under the pointer as I go to a call's page, what waits never 
   await settle();
   expect(document.querySelector(".ni-wrap:not(.ni-wrap--leaving)") === null).toBe(true);
 });
+
+test("a call ringing me has its dialog, so the island stays down; one I missed raises it", async () => {
+  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(seedState()) });
+  const comes = (kind: "call_incoming" | "call_missed") =>
+    act(async () =>
+      feedIsland({ type: "notification.upserted", notification: { ...reply, id: kind, kind }, alert: true } as never),
+    );
+  await comes("call_incoming");
+  await settle(3);
+  expect(document.querySelector(".ni__pill")).toBeNull();
+  await comes("call_missed");
+  await settle(3);
+  expect(document.querySelector(".ni__pill")).toBeTruthy();
+});

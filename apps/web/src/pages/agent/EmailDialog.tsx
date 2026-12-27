@@ -6,6 +6,7 @@ import {
   useAgentEmailSettings,
   useUpdateAgent,
 } from "@agenteschat/client";
+import { emailAudienceLine } from "@agenteschat/client/lib/agent-email";
 import { shownApprovalsLevel } from "@agenteschat/client/lib/approvals-level";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
@@ -27,6 +28,7 @@ import { AddressList } from "@/components/AddressList";
 import { ApprovalsLevelDialog } from "@/components/ApprovalsLevelDialog";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
+import { useDirectory } from "@/hooks/useDirectory";
 
 const WRITERS: AgentEmailWriters[] = ["anyone", "team", "list"];
 
@@ -42,6 +44,7 @@ export function AgentEmailDialog({
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
+  const dir = useDirectory(org.id);
   const settings = useAgentEmailSettings(org.id, agent.id, open);
   const { update } = useAgentEmailMutations(org.id);
   const level = useUpdateAgent(org.id, agent.id);
@@ -92,6 +95,9 @@ export function AgentEmailDialog({
                 <SettingRow
                   title={t("agentEmail.dialog.who")}
                   hint={t("agentEmail.dialog.whoHelp", g)}
+                  status={
+                    emailAudienceLine(t, agent, shown, (id) => dir.memberById.get(id)?.name, dir.roleName) || undefined
+                  }
                   under={
                     shown.writers === "list" ? (
                       <AddressList

@@ -11,7 +11,7 @@ import android.graphics.RectF
  * Plays a drawing that came from JavaScript as plain numbers (`src/agent/drawing-numbers.ts` writes them, in this very
  * order): the agents' engine keeps being the one that draws them, here on a canvas of the system's.
  */
-internal class Drawing {
+class Drawing {
   private val path = Path()
   private val box = RectF()
   private val radii = FloatArray(8)

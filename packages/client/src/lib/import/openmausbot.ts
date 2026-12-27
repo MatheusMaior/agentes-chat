@@ -139,6 +139,7 @@ function fromPackage(pkg: Record<string, unknown>, d: Draft) {
       key,
       name,
       role: str(raw.title),
+      department: str(team.name),
       // The soul (or the description), its playbooks, then the team's shared instructions.
       instructions: join([
         str(raw.soul) || str(raw.description),
@@ -278,6 +279,7 @@ function fromTeamFile(doc: Record<string, unknown>, file: ImportFile, d: Draft) 
       key,
       name,
       role: str(bot.title),
+      department: str(team?.name),
       instructions: join([read(bot.soul) || str(bot.description), brief ? section(str(team?.name), [brief]) : ""]),
       model: bot.model,
       skills,

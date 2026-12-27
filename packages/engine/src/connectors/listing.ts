@@ -6,7 +6,7 @@ import { CONNECTOR_CATALOG, type ConnectorCategory } from "./catalog";
 import type { ComposioConnectors } from "./composio";
 import { activeConnections } from "./connections";
 import { isCustom } from "./custom";
-import { composioToolkitUrl, MCP_PRESETS, type McpPreset, presetForServer } from "./presets";
+import { composioToolkitUrl, MCP_PRESETS, type McpPreset, presetOf } from "./presets";
 import { CONNECTOR_NAMES } from "./sites";
 
 /**
@@ -17,7 +17,7 @@ import { CONNECTOR_NAMES } from "./sites";
  * `apps/web/public/brands`, in its maker's colors, which one color would
  * flatten (PayPal's three blues, Canva's gradient).
  */
-export const CONNECTOR_BRANDS: Record<string, { file: string; color: string | null; own?: true }> = {
+export const CONNECTOR_BRANDS: Record<string, { file: string; color: string | null; own?: true; png?: true }> = {
   github: { file: "github", color: null },
   linear: { file: "linear", color: "#5E6AD2" },
   sentry: { file: "sentry", color: null },
@@ -130,6 +130,8 @@ export const CONNECTOR_BRANDS: Record<string, { file: string; color: string | nu
   hex: { file: "hex", color: "#473982" },
   clickhouse: { file: "clickhouse", color: null },
   motherduck: { file: "motherduck", color: "#FF9538" },
+  // Its maker publishes the mark only as a raster: `/brands/executor.png`.
+  executor: { file: "executor", color: null, own: true, png: true },
   "meta-ads": { file: "meta", color: "#0467DF" },
 };
 
@@ -156,7 +158,10 @@ export interface ConnectorListingEntry {
    * the apps say so instead of "Em breve" (on the Cloud it stays "Em breve" until the vendor approves the app).
    */
   needsApp?: boolean;
-  /** A git host at an address of one's own (ADR 0227): the connect form asks for it (`required`) or offers it. */
+  /**
+   * A git host at an address of one's own (ADR 0227): the connect form asks for it (`required`) or offers it. A
+   * one-click server that also runs at one's own address (`McpPreset.address`): offered under advanced settings.
+   */
   address?: "optional" | "required";
   /** Connects through Composio (its page, its OAuth app): available only with `COMPOSIO_API_KEY` (ADR 0107). */
   via?: "composio";
@@ -167,7 +172,10 @@ export interface ConnectorListingEntry {
   viaComputer?: true;
   /** Where it connects, by the way this server picked (a `remote_mcp` entry's address). */
   serverUrl: string;
-  /** Served by the web app: `/connectors/{file}.svg` (one color) or `/brands/{file}.svg` (its own colors); null for a monogram. */
+  /**
+   * Served by the web app: `/connectors/{file}.svg` (one color) or `/brands/{file}.svg` (its own colors; `.png` when its
+   * maker has no vector mark); null for a monogram.
+   */
   iconUrl: string | null;
   brandColor: string | null;
   scopes: { id: string; label: string; description: string; sensitive: boolean }[];
@@ -176,7 +184,8 @@ export interface ConnectorListingEntry {
 
 const brand = (key: string) => {
   const b = CONNECTOR_BRANDS[key];
-  return { iconUrl: b ? `/${b.own ? "brands" : "connectors"}/${b.file}.svg` : null, brandColor: b?.color ?? null };
+  const file = b && `/${b.own ? "brands" : "connectors"}/${b.file}.${b.png ? "png" : "svg"}`;
+  return { iconUrl: file || null, brandColor: b?.color ?? null };
 };
 
 /** A connector's mark as the connectors store shows it: our catalog's by its id, a one-click preset's by its icon. */
@@ -301,6 +310,7 @@ export function connectorListing(server: ServerCatalog): ConnectorListingEntry[]
       auth:
         way.via === "composio" || p.oauthOnly || (p.cloudOAuthOnly && server.cloud) ? ["oauth"] : ["oauth", "api_key"],
       oauthConfigured: true,
+      ...(p.address && way.via !== "composio" ? { address: p.address } : {}),
       ...way,
       ...brand(p.icon),
       scopes: [],
@@ -439,9 +449,7 @@ export async function connectorStates(
   }
   // A server connected by address is its preset's service, or the one it was named after (a mailbox's too).
   for (const c of connections) {
-    const label = isCustom(c)
-      ? (presetForServer(c.serverUrl)?.label ?? c.label)
-      : (CONNECTOR_CATALOG[c.connector]?.label ?? c.label);
+    const label = isCustom(c) ? (presetOf(c)?.label ?? c.label) : (CONNECTOR_CATALOG[c.connector]?.label ?? c.label);
     const s = services.get(label.toLowerCase());
     if (!s) continue;
     // A sign-in that stopped working (a Composio account too) has no tools until Reconectar.

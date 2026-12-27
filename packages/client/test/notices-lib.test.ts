@@ -12,6 +12,7 @@ import {
   consultationOfNotice,
   isAgentOnlyNotice,
   isEventLine,
+  isMissedCall,
   isReturnLine,
   isSystemLine,
   isTalkerReply,
@@ -513,6 +514,9 @@ describe("system lines", () => {
     const missed = { bodyCode: "call_missed", notice: { kind: "call_missed" } };
     expect(noticeOf(missed)).toBeNull();
     expect(isSystemLine(missed)).toBe(true);
+    // An agent's call that was answered: its line, nobody's words either.
+    const answered = { bodyCode: "call_answered", notice: { kind: "call_answered" } };
+    expect([isSystemLine(answered), isMissedCall(answered), noticeOf(answered)]).toEqual([true, true, null]);
     // An agent's own words in the server's language are its voice.
     expect(isSystemLine({ bodyCode: "lodi_slowed" })).toBe(false);
     expect(isSystemLine(undefined)).toBe(false);

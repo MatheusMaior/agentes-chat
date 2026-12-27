@@ -32,6 +32,7 @@ import {
   withoutSignIns,
 } from "./accounts";
 import { CODEX_EXEC_NO_ANALYTICS, CODEX_ROUTE_OFF } from "./brain-route";
+import { codexRefused, endedBareCall, ourBareCalls } from "./codex-refused";
 import {
   type CodexWindowsSandbox,
   codexLaunch,
@@ -246,6 +247,8 @@ export const CODEX_LIVE_SEARCH = 'web_search="live"';
  * bridge's tools offered to the model directly. `agents.enabled=false` drops the `collaboration` tools the catalog
  * turns on for gpt-6 although `multi_agent_v2` is off: a `spawn_agent` emits no item, and the sub-agent it starts
  * calls our bridge unseen by the kill. Codex 0.164.0 refuses an unknown value for each of these keys.
+ * `request_user_input` is left out: nobody answers it in `exec`, and a call to it ended the turn, since Codex refuses
+ * it in words no other call gets. Left out, a call to it is refused as any unknown tool's (`codex-refused.ts`).
  */
 export const CODEX_CHAT_CONFIG = [
   'approval_policy="never"',
@@ -253,6 +256,7 @@ export const CODEX_CHAT_CONFIG = [
   "project_doc_max_bytes=0",
   CODEX_DIRECT_MCP_CONFIG,
   "agents.enabled=false",
+  "tools.experimental_request_user_input.enabled=false",
 ];
 
 /**
@@ -271,18 +275,33 @@ export const codexInstructions = (system: string | undefined, chat?: boolean, to
     ? [system?.trim(), CODEX_CHAT_NOTE].filter(Boolean).join("\n\n")
     : (system ?? "");
 
+const CODEX_LISTINGS: ReadonlySet<unknown> = new Set(["list_mcp_resources", "list_mcp_resource_templates"]);
+
 /**
  * The runtime kill of a `chat` turn: an item that is neither the model's words, a warning nor a call to our bridge
  * (a command, a file change, a web search, a sub-agent, `exec`'s own…) is a breach, at its first event
  * (`item.started` comes before a command runs). Null for anything else. Without a `bridge` no tool is ours.
+ * From Codex 0.178.0 a call with no item of its own (`view_image`, `sleep`, one refused or cut before it ran) comes as a
+ * bare `tool_call` with its name in `tool`: the line says it, or nobody can tell which tool it was.
  */
 export function codexChatBreach(ev: Record<string, unknown>, bridge = true): string | null {
   if (ev.type !== "item.started" && ev.type !== "item.updated" && ev.type !== "item.completed") return null;
   const item = (ev.item ?? {}) as Record<string, unknown>;
   // `error`: a warning Codex reports as an item (a retry, a config note), no tool.
   if (item.type === "agent_message" || item.type === "reasoning" || item.type === "error") return null;
+  // A result handed to the thread as input, no call (0.178.0): the model's own calls come as their own items. A
+  // `hook_prompt` still stops the turn: hooks are off here, so one means a hook ran on the computer.
+  if (item.type === "function_call_output") return null;
   if (bridge && item.type === "mcp_tool_call" && item.server === CODEX_MCP_SERVER) return null;
-  const what = typeof item.type === "string" ? item.type.slice(0, 64) : "unknown";
+  // Asked for no server in particular, Codex lists the resources of those it has and names the server `codex`
+  // (0.180.0): here our bridge, and any a system-wide config of the computer adds (no user config, apps or plugins).
+  // A listing says which resources there are, not what is in them: a read always names its server, so one of theirs
+  // still ends the turn. No switch turns these tools off.
+  if (bridge && item.type === "mcp_tool_call" && item.server === "codex" && CODEX_LISTINGS.has(item.tool)) return null;
+  const type = typeof item.type === "string" ? item.type.slice(0, 64) : "unknown";
+  // The model writes this name: only what a tool's name is made of, cut.
+  const tool = typeof item.tool === "string" ? item.tool.replace(/[^\w.:/-]+/g, "").slice(0, 64) : "";
+  const what = tool ? `${type}: ${tool}` : type;
   return `Codex used a tool${bridge ? " of its own" : ""} (${what}), so the turn stopped.`;
 }
 
@@ -1185,6 +1204,7 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   });
   if ("error" in launch) return fail(launch.missing ? "codex_missing" : "codex_failed", launch.error);
   let child: ChildProcess;
+  const startedAt = Date.now();
   try {
     child = (opts.spawn ?? spawn)(launch.file, launch.args, {
       cwd: input.cwd,
@@ -1210,21 +1230,52 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   const lines = createInterface({ input: child.stdout as NonNullable<ChildProcess["stdout"]> });
   // A `chat` turn that used a tool of Codex's own ends there: nothing after it is passed on.
   let breach: string | null = null;
+  const stop = (why: string) => {
+    breach = why;
+    killTree(child, "SIGKILL");
+  };
+  const pass = (line: string) => {
+    for (const event of mapper.line(line)) opts.emit(event);
+    if (mapper.thread) opts.threads.set(threadKey, mapper.thread);
+  };
+  // A call that never ran doesn't end it (`codex-refused.ts`). While Codex's record of one is looked up, the lines after
+  // it are still checked, and passed on once it is found. A spoken turn has no bridge and keeps no record.
+  const ours = ourBareCalls(input.mcp.tools);
+  const bareCalls = new Map<string, number>();
+  const lookups = new Set<Promise<void>>();
+  let held: string[] = [];
+  const neverRan = (ev: Record<string, unknown>, why: string): boolean => {
+    const tool = input.spoken ? null : endedBareCall(ev);
+    if (tool === null) return false;
+    if (ours.has(tool)) return true;
+    const count = (bareCalls.get(tool) ?? 0) + 1;
+    bareCalls.set(tool, count);
+    const home = envValue(env, "CODEX_HOME", platform) || path.join(homedir(), ".codex");
+    const lookup = codexRefused({ home, thread: mapper.thread, since: startedAt }, tool, count).then((refused) => {
+      lookups.delete(lookup);
+      if (breach) return;
+      if (!refused) return stop(why);
+      if (lookups.size) return;
+      const waiting = held;
+      held = [];
+      for (const line of waiting) pass(line);
+    });
+    lookups.add(lookup);
+    return true;
+  };
   (lines as unknown as EventEmitter).on("line", (line: string) => {
     if (breach) return;
     if (input.chat) {
       try {
-        breach = codexChatBreach(JSON.parse(line) as Record<string, unknown>, !input.spoken);
+        const ev = JSON.parse(line) as Record<string, unknown>;
+        const why = codexChatBreach(ev, !input.spoken);
+        if (why && !neverRan(ev, why)) return stop(why);
       } catch {
-        breach = null;
-      }
-      if (breach) {
-        killTree(child, "SIGKILL");
-        return;
+        // Not an event.
       }
     }
-    for (const event of mapper.line(line)) opts.emit(event);
-    if (mapper.thread) opts.threads.set(threadKey, mapper.thread);
+    if (lookups.size) held.push(line);
+    else pass(line);
   });
   child.stdin?.on("error", () => {});
   const fresh = thread ? undefined : input.promptFresh;
@@ -1260,6 +1311,7 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   opts.signal.removeEventListener("abort", abort);
   if (killTimer) clearTimeout(killTimer);
   lines.close();
+  await Promise.all(lookups);
 
   let last: string | undefined;
   try {

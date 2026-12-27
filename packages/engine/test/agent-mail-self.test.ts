@@ -18,15 +18,17 @@ import {
   ownMailNowAgain,
   postAsApp,
   postPersonMessage,
+  RIGHT_HAND,
   type RunAuthority,
   receiveMail,
   setAddressEnabled,
   setAgentMailServer,
+  setPlanKeyFallback,
   type ToolContext,
   updateAgent,
 } from "../src";
 import type { ComputerTurn } from "../src/brains/prompt";
-import { type MailWorld, mailWorld } from "./agent-mail-fixtures";
+import { type MailWorld, mailWorld, RUI } from "./agent-mail-fixtures";
 import { computerAgent, scriptedComputerBrain, statusOf } from "./engine-brains-fixtures";
 import { routineDeps } from "./routine-fixtures";
 
@@ -472,6 +474,71 @@ describe("what the checks of an email found", () => {
     });
     expect(await search()).not.toContain("Checked:");
   });
+});
+
+/** Tools of the Drive beside the email's, so a run has something to leave behind `find_tools`. */
+const withDrive = () => ({
+  toolsOnDemand: true,
+  toolSources: [
+    {
+      name: "more",
+      tools: async () =>
+        Array.from({ length: 3 }, (_, i) => ({
+          name: `drive_thing_${i}`,
+          description: "Does a thing.",
+          inputSchema: { type: "object" as const, properties: {} },
+          scope: "drive:read",
+          execute: async () => ({ content: "ok" }),
+        })),
+    },
+  ],
+});
+/** What the last model call was offered. */
+const listed = () => (w.f.provider.calls.at(-1)?.request.tools ?? []).map((tool) => tool.name);
+
+test("its tools are listed from the start where an email started the run, and found when needed elsewhere", async () => {
+  w = await mailWorld(withDrive());
+  const { f } = w;
+  const found = () => JSON.stringify(f.provider.calls.at(-1)?.request.tools);
+  await (await dm())("Hello there");
+  await w.drain();
+  expect(listed().filter((name) => name.startsWith("mail_own"))).toEqual([]);
+  expect(listed()).toContain("find_tools");
+  expect(found()).toContain("Your own email address");
+
+  for (const from of [f.owner.email, RUI]) {
+    await w.arrives({ from, text: `Is the shop open? ${from}` });
+    await w.drain();
+    expect(listed()).toEqual(expect.arrayContaining(["mail_own_read", "mail_own_reply"]));
+  }
+});
+
+test("a key that answers an email in Claude Code's place lists them too, from the start or once the plan stops", async () => {
+  w = await mailWorld({ ...withDrive(), rightHand: true });
+  const { f } = w;
+  await setPlanKeyFallback(f.db, f.owner.id, f.org.id, true);
+  await computerAgent(f);
+  const { brain, seen } = scriptedComputerBrain(() => [
+    { type: "error", code: "plan_limit", message: "You've hit your usage limit.", retryable: false },
+  ]);
+  const machines = { status: async (id: string) => statusOf(id, { protocol: MACHINE_PROTOCOL_VERSION }) };
+  const handlers = createJobHandlers({ ...f.jobDeps, brains: { claude_code: () => brain }, machines });
+  const [lodi] = await f.db.select().from(schema.agents).where(eq(schema.agents.builtin, RIGHT_HAND));
+  if (!lodi) throw new Error("no right hand");
+  // A plan with no computer behind it: the key answers from the first turn.
+  await f.db.update(schema.agents).set({ brain: "claude_code" }).where(eq(schema.agents.id, lodi.id));
+  for (const [to, turns] of [
+    [w.address, 1],
+    [await w.addressOf(lodi), 1],
+  ] as const) {
+    const calls = f.provider.calls.length;
+    await w.arrives({ from: f.owner.email, text: "Is the shop open?" }, to);
+    await drainOutbox(f.db, handlers);
+    expect(seen).toHaveLength(turns);
+    expect(f.provider.calls.length).toBeGreaterThan(calls);
+    expect(listed()).toEqual(expect.arrayContaining(["mail_own_read", "mail_own_reply", "find_tools"]));
+    expect(listed()).not.toContain("drive_thing_0");
+  }
 });
 
 test("how to sign up with it comes with its tools alone, and says what to do when the code doesn't come", () => {

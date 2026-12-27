@@ -29,6 +29,10 @@ export class NativeError extends Error {
   }
 }
 
+/** For the tools that take a Drive file to send elsewhere (`fileBytesOf`). What a PDF draws: `pdfDraws`. */
+export const SENT_DOCUMENT_HINT =
+  "A document written here goes as <id>.pdf or <id>.docx. A PDF has only Latin and Cyrillic letters and no emoji: anything else needs .docx, which the id alone picks by itself.";
+
 /** A file from the Drive, as the agent may read it. */
 export interface NativeFile {
   name: string;
@@ -51,8 +55,11 @@ export interface NativeCall {
   http: typeof fetch;
   db: Database;
   ctx: ToolContext;
-  /** An uploaded Drive file by its id, read as the agent (refused when it may not read it). */
-  file(id: string): Promise<NativeFile>;
+  /**
+   * A Drive file by its id, read as the agent (refused when it may not read it, or over `maxBytes`). One written here
+   * goes as its download, only to a tool that gives `maxBytes`.
+   */
+  file(id: string, maxBytes?: number): Promise<NativeFile>;
   /** A link of ours to that file the vendor can fetch for an hour, or null when the internet can't reach this server. */
   mediaLink?(id: string): Promise<string | null>;
 }

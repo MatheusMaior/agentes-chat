@@ -2643,7 +2643,7 @@
     "value": "Open {{org}} in a new tab"
   },
   "onboarding.import.sheet.workspace.drop": {
-    "value": "Drop the .json here"
+    "value": "Drop it here"
   },
   "onboarding.import.sheet.lead": {
     "value": "Your assistant reads {{app}} on this computer and writes a file where you choose. You check everything before anything is made."
@@ -2817,7 +2817,7 @@
     "value": "Drag the package folder (the one with COMPANY.md), drop a .zip of it or paste its GitHub link."
   },
   "onboarding.import.where.agenteschat": {
-    "value": "In the other workspace: Settings → Import and export → Download the file. Then drop the .json here."
+    "value": "In the other workspace: Settings → Import and export → Download the file. Then drop it here."
   },
   "onboarding.import.request.grok-bot.title": {
     "value": "Ask your bot to export"
@@ -3448,6 +3448,9 @@
   },
   "onboarding.import.never": {
     "value": "Keys, passwords and chat history never come along."
+  },
+  "onboarding.import.private": {
+    "value": "New agents answer only you until you share each one on its page."
   },
   "onboarding.import.go": {
     "value": {
@@ -4650,6 +4653,12 @@
   "contextMenu.reply": {
     "value": "Reply"
   },
+  "contextMenu.edit": {
+    "value": "Edit message"
+  },
+  "contextMenu.delete": {
+    "value": "Delete message"
+  },
   "contextMenu.copy": {
     "value": "Copy"
   },
@@ -4772,6 +4781,15 @@
   },
   "contextMenu.restoreOrder": {
     "value": "Restore default order"
+  },
+  "contextMenu.hideFromList": {
+    "value": "Hide from this list"
+  },
+  "contextMenu.showInList": {
+    "value": "Show in my list"
+  },
+  "contextMenu.hiddenFromList": {
+    "value": "Hidden from your list. They stay in Team and in search."
   },
   "install.frames": {
     "value": "How to install on {{system}}"
@@ -5361,6 +5379,12 @@
   "noticePrefs.category.agentMentions.help": {
     "value": "When an agent mentions you or writes to you first, reminders included"
   },
+  "noticePrefs.category.agentCalls.title": {
+    "value": "Agents can call me when it's urgent"
+  },
+  "noticePrefs.category.agentCalls.help": {
+    "value": "Off: they call you only when you ask"
+  },
   "noticePrefs.category.threads.title": {
     "value": "Threads you follow"
   },
@@ -5516,6 +5540,12 @@
   },
   "shell.sidebarSetup.moveTool": {
     "value": "Drag to move {{name}}"
+  },
+  "shell.sidebarSetup.hiddenAgents": {
+    "value": "Hidden agents"
+  },
+  "shell.sidebarSetup.showAgent": {
+    "value": "Show"
   },
   "shell.profileHint": {
     "value": "Name, photo and @"
@@ -6708,6 +6738,12 @@
   "team.restored": {
     "value": "{{name}} is back on the team."
   },
+  "team.restoredMany": {
+    "value": {
+      "one": "{{count}} agent is back on the team.",
+      "other": "{{count}} agents are back on the team."
+    }
+  },
   "team.emptyTitle": {
     "value": "Build your team of agents"
   },
@@ -7307,6 +7343,21 @@
   },
   "channel.replyingTo": {
     "value": "Replying to {{name}}"
+  },
+  "channel.editing": {
+    "value": "Editing message"
+  },
+  "channel.edited": {
+    "value": "Edited"
+  },
+  "channel.editHistory": {
+    "value": "Edit history"
+  },
+  "channel.original": {
+    "value": "Original"
+  },
+  "channel.deleted": {
+    "value": "Message deleted"
   },
   "channel.quoteFull": {
     "value": "This message already has {{max}} quotes. Send it and continue in the next one."
@@ -7983,24 +8034,6 @@
   "receipts.by.default": {
     "value": "Nobody was called, so {{name}} answered"
   },
-  "rightHand.brain.unusable.title": {
-    "value": "Needs a computer"
-  },
-  "rightHand.brain.unusable.computerOnly": {
-    "value": "{{owner}}'s, signed in on {{computer}} only. Lodi thinks with a plan signed in as an account."
-  },
-  "rightHand.brain.unusable.noComputer": {
-    "value": "{{owner}}'s. It needs a computer, and the workspace has none connected."
-  },
-  "rightHand.brain.unusable.away": {
-    "value": "{{owner}}'s, on {{computer}}, which is away."
-  },
-  "rightHand.brain.unusable.connect": {
-    "value": "Connect a computer"
-  },
-  "rightHand.brain.unusable.plans": {
-    "value": "See plans"
-  },
   "rightHand.label": {
     "value": "your right hand"
   },
@@ -8011,7 +8044,7 @@
     "value": "Can't think for {{name}} now"
   },
   "rightHand.unusable.computerOnly": {
-    "value": "Signed in on {{computer}} only. {{name}} thinks with a plan signed in as an account."
+    "value": "Signed in on {{computer}} only. Sign it in as an account to use it here."
   },
   "rightHand.unusable.away": {
     "value": "{{owner}}'s, on {{computer}}, which is away."
@@ -9599,6 +9632,9 @@
   "noAi.rightHand.plan_tools": {
     "value": "{{name}} stopped: the plan's AI tried to use a tool outside agentes.chat."
   },
+  "noAi.rightHand.plan_toolsWhy": {
+    "value": "{{name}} stopped: the plan's AI tried to use a tool outside agentes.chat ({{why}})."
+  },
   "noAi.rightHand.model_limit": {
     "value": "{{name}} can't answer now: {{model}} reached its own limit on the plan. The plan's other models still work."
   },
@@ -10233,6 +10269,9 @@
   "keyGuard.line": {
     "value": "It wasn't sent yet. Everyone in this conversation would read it."
   },
+  "keyGuard.skillLine": {
+    "value": "It isn't saved yet. Everyone who can open this skill would read it."
+  },
   "keyGuard.vault": {
     "value": "Save in the Vault"
   },
@@ -10244,6 +10283,9 @@
   },
   "keyGuard.send": {
     "value": "Send anyway"
+  },
+  "keyGuard.saveAnyway": {
+    "value": "Save anyway"
   },
   "keyGuard.saved": {
     "value": "Agents with access use it by the name {{name}}."
@@ -10295,6 +10337,9 @@
   },
   "approvalsLevel.risky.text": {
     "value": "Asks before sending, paying or deleting for good."
+  },
+  "approvalsLevel.risky.textAsked": {
+    "value": "Asks before sending, paying or deleting for good. Posts and public links you asked for go out without asking again."
   },
   "approvalsLevel.risky.when": {
     "value": "Only what is risky"
@@ -10380,44 +10425,83 @@
   "agentEmail.show": {
     "value": "Show"
   },
-  "agentEmail.filter.all": {
-    "value": "All"
+  "agentEmail.folder.inbox": {
+    "value": "Inbox"
   },
-  "agentEmail.filter.waiting": {
-    "value": "Waiting"
+  "agentEmail.folder.sent": {
+    "value": "Sent"
   },
-  "agentEmail.filter.held": {
-    "value": "Held back"
+  "agentEmail.folder.spam": {
+    "value": "Spam"
+  },
+  "agentEmail.searchIn.inbox": {
+    "value": "Search inbox"
+  },
+  "agentEmail.searchIn.sent": {
+    "value": "Search sent email"
+  },
+  "agentEmail.searchIn.spam": {
+    "value": "Search spam"
+  },
+  "agentEmail.unread": {
+    "value": "Unread"
+  },
+  "agentEmail.asksOne": {
+    "value": "{{name}} needs your approval: {{subject}}"
+  },
+  "agentEmail.asks": {
+    "value": {
+      "one": "{{name}} needs your approval on {{count}} email",
+      "other": "{{name}} needs your approval on {{count}} emails"
+    }
+  },
+  "agentEmail.asksAnswer": {
+    "value": "{{name}} has a question about the email “{{subject}}”"
+  },
+  "agentEmail.asksAny": {
+    "value": {
+      "one": "{{name}} needs you on {{count}} email",
+      "other": "{{name}} needs you on {{count}} emails"
+    }
+  },
+  "agentEmail.sentTo": {
+    "value": "To: {{name}}"
+  },
+  "agentEmail.notFound.inbox": {
+    "value": "Nothing in the inbox for “{{q}}”"
+  },
+  "agentEmail.notFound.sent": {
+    "value": "Nothing in sent email for “{{q}}”"
+  },
+  "agentEmail.notFound.spam": {
+    "value": "Nothing in spam for “{{q}}”"
   },
   "agentEmail.empty.title": {
     "value": "No email yet"
   },
   "agentEmail.empty.text": {
-    "value": "Anyone can write to {{name}} at {{address}}."
+    "value": "Anyone can write to {{name}} at this address."
   },
   "agentEmail.empty.textTeam": {
-    "value": "People in {{org}} can write to {{name}} at {{address}}."
+    "value": "People in {{org}} can write to {{name}} at this address."
   },
   "agentEmail.empty.textList": {
-    "value": "Who you listed can write to {{name}} at {{address}}."
+    "value": "Who you listed can write to {{name}} at this address."
   },
-  "agentEmail.empty.waiting": {
-    "value": "Nothing is waiting for approval"
+  "agentEmail.empty.inbox": {
+    "value": "Nothing in the inbox"
   },
-  "agentEmail.empty.held": {
-    "value": "Nothing is held back"
+  "agentEmail.empty.sent": {
+    "value": "Nothing sent yet"
   },
-  "agentEmail.empty.heldText": {
-    "value": "Suspicious email waits here, and {{name}} never reads it."
+  "agentEmail.empty.spam": {
+    "value": "No spam"
   },
   "agentEmail.nobody": {
     "value": "Nobody can write to {{name}} until you list someone."
   },
   "agentEmail.off.title": {
     "value": "{{name}}'s email is off"
-  },
-  "agentEmail.off.text": {
-    "value": "Turn it on so people and services can write to {{address}}."
   },
   "agentEmail.off.textNew": {
     "value": "Turn it on so people and services can write to {{name}}."
@@ -10440,12 +10524,6 @@
   "agentEmail.waitingYou": {
     "value": "Waiting for you"
   },
-  "agentEmail.notAnswered": {
-    "value": "Not answered"
-  },
-  "agentEmail.notDelivered": {
-    "value": "Not delivered"
-  },
   "agentEmail.runFailed": {
     "value": "Something went wrong while {{name}} was answering."
   },
@@ -10455,14 +10533,20 @@
   "agentEmail.askDraft": {
     "value": "About the emails with {{address}} ({{date}}): "
   },
+  "agentEmail.askAnswer": {
+    "value": "Ask {{name}} to answer"
+  },
+  "agentEmail.answerDraft": {
+    "value": "Answer the email from {{address}} ({{date}})."
+  },
   "agentEmail.waits": {
-    "value": "{{name}} needs your answer to go on."
+    "value": "{{name}} needs your approval to go on"
+  },
+  "agentEmail.waitsAnswer": {
+    "value": "{{name}} has a question for you"
   },
   "agentEmail.waitsOther": {
-    "value": "{{name}} is waiting for an approval to go on."
-  },
-  "agentEmail.seeRequest": {
-    "value": "See the request"
+    "value": "{{name}} is waiting for someone else here."
   },
   "agentEmail.pausedNotice.bounce": {
     "value": "Agents can't send email for now: too many of their emails came back"
@@ -10476,6 +10560,12 @@
   "agentEmail.domainNotice.givenUp": {
     "value": "The records of {{name}} were gone for 30 days, so your agents left it"
   },
+  "agentEmail.unansweredNotice": {
+    "value": {
+      "one": "{{name}} has {{count}} unanswered email conversation from outside",
+      "other": "{{name}} has {{count}} unanswered email conversations from outside"
+    }
+  },
   "agentEmail.state.off": {
     "value": "Off"
   },
@@ -10485,29 +10575,8 @@
   "agentEmail.state.failed": {
     "value": "Not ready yet"
   },
-  "agentEmail.reason.phishing": {
-    "value": "Looks like phishing"
-  },
-  "agentEmail.reason.orders": {
-    "value": "Tries to give the agent orders"
-  },
-  "agentEmail.reason.virus": {
-    "value": "Has a virus"
-  },
-  "agentEmail.reason.file": {
-    "value": "Has a risky file"
-  },
   "agentEmail.reason.sender": {
     "value": "We couldn't confirm who sent it"
-  },
-  "agentEmail.reason.unchecked": {
-    "value": "We couldn't check it for safety"
-  },
-  "agentEmail.reason.allowlist": {
-    "value": "Not on the list of allowed senders"
-  },
-  "agentEmail.reason.unsafe": {
-    "value": "Looks unsafe"
   },
   "agentEmail.reason.automatic": {
     "value": "Automatic email"
@@ -10530,6 +10599,9 @@
   "agentEmail.reason.audience": {
     "value": "{{name}} only talks to some people"
   },
+  "agentEmail.reason.plan": {
+    "value": "{{name}}'s AI plan only answers some people"
+  },
   "agentEmail.reason.limit": {
     "value": "Too many emails from outside that day"
   },
@@ -10545,29 +10617,86 @@
   "agentEmail.reason.noApproval": {
     "value": "Nobody approved the answer in time"
   },
+  "agentEmail.reason.refused": {
+    "value": "The answer was refused"
+  },
+  "agentEmail.reason.requestCanceled": {
+    "value": "The request to approve the answer was canceled"
+  },
   "agentEmail.reason.notSent": {
     "value": "The approved answer couldn't be sent"
   },
   "agentEmail.reason.notNeeded": {
     "value": "No answer needed"
   },
-  "agentEmail.heldBack": {
-    "value": "Held back. {{reason}}. {{name}} never reads it."
+  "agentEmail.spam.phishing": {
+    "value": "This looks like phishing, so {{name}} hasn't read it."
+  },
+  "agentEmail.spam.orders": {
+    "value": "This tries to give your agent orders, so {{name}} hasn't read it."
+  },
+  "agentEmail.spam.virus": {
+    "value": "This has a virus, so {{name}} hasn't read it."
+  },
+  "agentEmail.spam.file": {
+    "value": "This has a risky file, so {{name}} hasn't read it."
+  },
+  "agentEmail.spam.sender": {
+    "value": "We couldn't confirm who sent this, so {{name}} hasn't read it."
+  },
+  "agentEmail.spam.unchecked": {
+    "value": "We couldn't check this for safety, so {{name}} hasn't read it."
+  },
+  "agentEmail.spam.allowlist": {
+    "value": "The sender isn't on the list of allowed senders, so {{name}} hasn't read it."
+  },
+  "agentEmail.spam.unsafe": {
+    "value": "This looks unsafe, so {{name}} hasn't read it."
+  },
+  "agentEmail.spam.person": {
+    "value": "Someone here moved this sender's email to Spam, so {{name}} doesn't read it."
+  },
+  "agentEmail.spam.show": {
+    "value": "Show text"
+  },
+  "agentEmail.spam.not": {
+    "value": "Not spam, let {{name}} read it"
+  },
+  "agentEmail.spam.textLabel": {
+    "value": "What the email says"
+  },
+  "agentEmail.spam.noText": {
+    "value": "It has no text."
+  },
+  "agentEmail.spam.moved": {
+    "value": "Moved to the inbox, where {{name}} can read it"
+  },
+  "agentEmail.spam.move": {
+    "value": "Move to spam"
+  },
+  "agentEmail.spam.done": {
+    "value": "Moved to Spam"
   },
   "agentEmail.unanswered": {
     "value": "Not answered. {{reason}}."
   },
-  "agentEmail.back": {
-    "value": "All email"
-  },
   "agentEmail.earlier": {
     "value": "Earlier emails aren't shown."
+  },
+  "agentEmail.showEarlier": {
+    "value": {
+      "one": "Show {{count}} earlier email",
+      "other": "Show {{count}} earlier emails"
+    }
+  },
+  "agentEmail.date": {
+    "value": "Date"
   },
   "agentEmail.to": {
     "value": "to {{people}}"
   },
-  "agentEmail.cc": {
-    "value": "cc {{people}}"
+  "agentEmail.downloadFile": {
+    "value": "Download {{name}}"
   },
   "agentEmail.approvedBy": {
     "value": "Approved by {{person}}"
@@ -10638,14 +10767,23 @@
   "agentEmail.sent.service": {
     "value": "Not sent. The mail service gave up on it."
   },
-  "agentEmail.notice.plan": {
-    "value": "{{name}} can't answer people outside the team. The AI plan it uses only answers some people."
+  "agentEmail.notice.outside": {
+    "value": "{{name}} can't answer people outside the team."
+  },
+  "agentEmail.notice.outsideWhy": {
+    "value": "The AI plan it uses only answers some people."
+  },
+  "agentEmail.notice.why": {
+    "value": "Why?"
   },
   "agentEmail.notice.changePlan": {
     "value": "Change the AI plan"
   },
   "agentEmail.notice.workspacePaused": {
     "value": "{{name}}'s work is paused, so it can't answer email."
+  },
+  "agentEmail.notice.wroteFirst": {
+    "value": "People outside get an answer only when {{name}} wrote to them first."
   },
   "agentEmail.health.bouncing": {
     "value": "Many of {{org}}'s emails are bouncing."
@@ -10693,19 +10831,19 @@
     "value": "Who is on the list"
   },
   "agentEmail.dialog.whoHelp": {
-    "value": "Spam and suspicious email are held back before {{name}} reads them."
+    "value": "Suspicious email goes to Spam, and {{name}} doesn't read it."
   },
   "agentEmail.dialog.asks.risky": {
-    "value": "Answers whoever wrote to it by itself. Asks you before writing to someone new."
+    "value": "Answers by itself. Asks you before an answer to a stranger that uses something from inside the workspace, and before writing to someone new."
   },
   "agentEmail.dialog.asks.never": {
-    "value": "Writes to anyone without asking. When a stranger's email starts the work, it asks you before anything but the answer."
+    "value": "Writes to anyone without asking. When a stranger's email starts the work, it still asks you before an answer that uses something from inside the workspace, and before anything else it does."
   },
   "agentEmail.dialog.asks.always": {
     "value": "Asks you before every email."
   },
   "agentEmail.dialog.strangers": {
-    "value": "Answers to strangers can use what is in {{name}}'s instructions and {{org}}'s description."
+    "value": "Answers to strangers can use {{name}}'s instructions and {{org}}'s description. {{name}} can also look things up in the wiki, tasks, shared files, team memory and public channels it can read. Then a person approves the answer before it leaves."
   },
   "agentEmail.dialog.done": {
     "value": "Done"
@@ -10714,7 +10852,7 @@
     "value": "{{name}}'s email address stays {{address}}."
   },
   "agentEmail.workspace.domain": {
-    "value": "Domain"
+    "value": "Agents' email domain"
   },
   "agentEmail.workspace.ready": {
     "value": "Ready"
@@ -10726,7 +10864,7 @@
     "value": "Old addresses here still receive"
   },
   "agentEmail.workspace.agents": {
-    "value": "Agents"
+    "value": "Agents' email addresses"
   },
   "agentEmail.workspace.newAgents": {
     "value": "New agents get an address"
@@ -10804,7 +10942,43 @@
     "value": "Add these records for {{domain}}"
   },
   "agentEmail.domain.records.text": {
-    "value": "Paste them where you manage {{zone}}. We keep checking, so you can close this."
+    "value": "Paste them where you manage {{zone}}, often the site where you bought it, under DNS. We keep checking, so you can close this."
+  },
+  "agentEmail.domain.records.textAt": {
+    "value": "{{zone}} is managed at {{host}}. We keep checking, so you can close this."
+  },
+  "agentEmail.domain.records.toAdd": {
+    "value": {
+      "one": "{{count}} record to add",
+      "other": "{{count}} records to add"
+    }
+  },
+  "agentEmail.domain.records.there": {
+    "value": {
+      "one": "{{count}} record found",
+      "other": "{{count}} records found"
+    }
+  },
+  "agentEmail.domain.records.file": {
+    "value": "Get the records in one file"
+  },
+  "agentEmail.domain.records.download": {
+    "value": "Download"
+  },
+  "agentEmail.domain.records.importAt": {
+    "value": "Import it at {{host}}"
+  },
+  "agentEmail.domain.records.copyText": {
+    "value": "Copy the records"
+  },
+  "agentEmail.domain.records.pasteAt": {
+    "value": "Paste them at {{host}}"
+  },
+  "agentEmail.domain.records.open": {
+    "value": "Open {{host}}"
+  },
+  "agentEmail.domain.records.byHand": {
+    "value": "Add them by hand"
   },
   "agentEmail.domain.records.conflictTitle": {
     "value": "Remove the other MX record of {{domain}}"
@@ -10825,7 +10999,7 @@
     "value": "Put back what is missing where you manage {{zone}}, and agents can send from it again. They still receive email."
   },
   "agentEmail.domain.records.brokenReceiveText": {
-    "value": "Fix this where you manage {{zone}}. Until then new email to this domain doesn't arrive, and agents can't send from it."
+    "value": "A record is missing. Add it again where you manage {{zone}}. Until then new email to this domain doesn't arrive, and agents can't send from it."
   },
   "agentEmail.domain.records.type": {
     "value": "Type"
@@ -10838,6 +11012,9 @@
   },
   "agentEmail.domain.records.priority": {
     "value": "Priority {{number}}"
+  },
+  "agentEmail.domain.records.priorityName": {
+    "value": "Priority"
   },
   "agentEmail.domain.records.found": {
     "value": "Found"
@@ -11096,6 +11273,12 @@
   },
   "usageCard.canceled": {
     "value": "Canceled. It won't run when the limit is back."
+  },
+  "usageCard.tryNow": {
+    "value": "Try now"
+  },
+  "usageCard.trying": {
+    "value": "Trying now"
   },
   "usageCard.dontRun": {
     "value": "Don't run it"
@@ -11389,6 +11572,9 @@
     "value": "Ask him to remember, forget or work differently.",
     "female": "Ask her to remember, forget or work differently."
   },
+  "dm.onlyYou": {
+    "value": "Only you see this chat."
+  },
   "dm.opening": {
     "value": "Opening the conversation…"
   },
@@ -11625,6 +11811,9 @@
   "agentActions.routine.created_bare": {
     "value": "Created the routine <b>{{name}}</b>"
   },
+  "agentActions.routine.created_scheduled": {
+    "value": "Scheduled for {{when}}: <b>{{name}}</b>"
+  },
   "agentActions.routine.ownActions": {
     "value": "Does on its own, without asking: {{actions}}"
   },
@@ -11636,6 +11825,9 @@
   },
   "agentActions.routine.updated_resumed": {
     "value": "Resumed the routine <b>{{name}}</b>"
+  },
+  "agentActions.routine.updated_ended": {
+    "value": "Ended the routine <b>{{name}}</b>: its goal is met"
   },
   "agentActions.routine.deleted": {
     "value": "Deleted the routine <b>{{name}}</b>"
@@ -13050,13 +13242,19 @@
     "value": "Everyone in this conversation, people and agents"
   },
   "mentions.offer": {
-    "value": "{{name}} isn't in the channel and won't see the mention."
+    "value": "{{name}} isn't in the channel."
   },
   "mentions.add": {
     "value": "Add to channel"
   },
   "mentions.dismiss": {
     "value": "Not now"
+  },
+  "mentions.askOnce": {
+    "value": "Ask once"
+  },
+  "mentions.askOnceOn": {
+    "value": "{{name}} will answer this message only."
   },
   "mentions.added": {
     "value": "{{name}} joined the channel."
@@ -13434,7 +13632,7 @@
     "value": "Keep shared logins in one place"
   },
   "vault.list.teamEmptyText": {
-    "value": "Save a login, a key or contact details once, and choose which agents may use it."
+    "value": "Save a login, a key, a certificate or contact details once, and choose which agents may use it."
   },
   "vault.list.sharedEmpty": {
     "value": "Nothing shared with you yet"
@@ -13538,6 +13736,9 @@
   "vault.kind.key": {
     "value": "Key"
   },
+  "vault.kind.certificate": {
+    "value": "Certificate"
+  },
   "vault.kind.contact": {
     "value": "Contact"
   },
@@ -13546,6 +13747,9 @@
   },
   "vault.kind.keyText": {
     "value": "A key your agents use in a command"
+  },
+  "vault.kind.certificateText": {
+    "value": "A file agents use in commands to sign or sign in"
   },
   "vault.kind.contactText": {
     "value": "Details agents type in forms"
@@ -13556,6 +13760,9 @@
   "vault.kindPlural.key": {
     "value": "keys"
   },
+  "vault.kindPlural.certificate": {
+    "value": "certificates"
+  },
   "vault.kindPlural.contact": {
     "value": "contacts"
   },
@@ -13564,6 +13771,9 @@
   },
   "vault.kindPlural.keyTitle": {
     "value": "Keys"
+  },
+  "vault.kindPlural.certificateTitle": {
+    "value": "Certificates"
   },
   "vault.kindPlural.contactTitle": {
     "value": "Contacts"
@@ -13601,6 +13811,9 @@
   "vault.field.keyPlaceholder": {
     "value": "Payments key"
   },
+  "vault.field.certificatePlaceholder": {
+    "value": "Company certificate"
+  },
   "vault.field.contactPlaceholder": {
     "value": "Billing details"
   },
@@ -13634,6 +13847,18 @@
   "vault.field.value": {
     "value": "Value"
   },
+  "vault.field.certificateFile": {
+    "value": "Certificate file"
+  },
+  "vault.field.certificatePassword": {
+    "value": "Certificate password"
+  },
+  "vault.field.certificatePasswordPlaceholder": {
+    "value": "If it has one"
+  },
+  "vault.field.certificateNameHelp": {
+    "value": "Your agents use the certificate by this name in a command. Each use waits for a yes, unless the agent never asks."
+  },
   "vault.field.description": {
     "value": "Note for your agents"
   },
@@ -13645,6 +13870,9 @@
   },
   "vault.field.descriptionPlaceholder.key": {
     "value": "For the payments service, test mode"
+  },
+  "vault.field.descriptionPlaceholder.certificate": {
+    "value": "Signs the desktop app before a release"
   },
   "vault.field.descriptionPlaceholder.contact": {
     "value": "Use it for the company's invoices"
@@ -13715,6 +13943,9 @@
   "vault.error.value": {
     "value": "Type the value."
   },
+  "vault.error.certificate": {
+    "value": "Choose the certificate's file."
+  },
   "vault.error.contact": {
     "value": "Fill in at least one field."
   },
@@ -13731,7 +13962,7 @@
     "value": "This contact's details can't be read here. Whoever manages it can type them again and save."
   },
   "vault.item.ownFirst": {
-    "value": "There is more than one {{name}}. When agents work for you, they use your personal key."
+    "value": "There is more than one {{name}}. When agents work for you, they use your personal one."
   },
   "vault.item.hidden": {
     "value": "Hidden"
@@ -14840,6 +15071,15 @@
   "approval.trigger.open": {
     "value": "Open in conversation"
   },
+  "approval.trigger.email": {
+    "value": "{{from}} wrote"
+  },
+  "approval.readIt": {
+    "value": "Read it"
+  },
+  "approval.mayHoldInside": {
+    "value": "This may use something from inside {{org}}. Read it before you approve."
+  },
   "approval.command": {
     "value": "Command"
   },
@@ -14892,22 +15132,25 @@
     "value": "Always approve reads"
   },
   "approval.always.note": {
-    "value": "Covers {{actions}} from now on, with any values. To undo: Apps, on {{name}}'s page."
+    "value": "Covers {{actions}} from now on, with any values."
   },
   "approval.always.noteTarget": {
-    "value": "Covers {{actions}} from now on. To undo: Apps, on {{name}}'s page."
+    "value": "Covers {{actions}} from now on."
   },
   "approval.always.noteCommand": {
-    "value": "Covers {{actions}} on the computer from now on, with any arguments. To undo: Apps, on {{name}}'s page."
+    "value": "Covers {{actions}} on the computer from now on, with any arguments."
   },
   "approval.always.computer": {
     "value": "Commands on the computer"
   },
   "approval.always.noteReads": {
-    "value": "Covers only reads by {{actions}} in this project ({{target}}) from now on. Anything that changes data still asks. To undo: Apps, on {{name}}'s page."
+    "value": "Covers only reads by {{actions}} in this project ({{target}}) from now on. Anything that changes data still asks."
   },
   "approval.always.noteReadsAll": {
-    "value": "Covers only reads by {{actions}} on this connection from now on. Anything that changes data still asks. To undo: Apps, on {{name}}'s page."
+    "value": "Covers only reads by {{actions}} on this connection from now on. Anything that changes data still asks."
+  },
+  "approval.always.andWaiting": {
+    "value": "{{note}} Also approves waiting requests it covers."
   },
   "approval.always.readsRule": {
     "value": "Reads by {{tool}}"
@@ -14931,7 +15174,7 @@
     "value": "This routine"
   },
   "approval.always.noteRoutine": {
-    "value": "{{routine}} does {{actions}} on its own from now on, with any values. Outside this routine it still asks. To undo: the routine's settings."
+    "value": "{{routine}} does {{actions}} on its own from now on, with any values. Outside this routine it still asks."
   },
   "approval.always.doneRoutine": {
     "value": "Approved. {{routine}} won't ask for this again."
@@ -15218,9 +15461,6 @@
   "approval.openIn": {
     "value": "Open in {{service}}"
   },
-  "approval.answersTo": {
-    "value": "What this finds can go into the answer to {{address}}, which is sent without asking again."
-  },
   "approval.from": {
     "value": "from {{mailbox}}"
   },
@@ -15250,6 +15490,9 @@
   },
   "approval.titles.run_code": {
     "value": "Run a command"
+  },
+  "approval.titles.certificate": {
+    "value": "Use the certificate {{name}}"
   },
   "approval.titles.clone_coding_project": {
     "value": "Clone and add a project"
@@ -15319,6 +15562,27 @@
   },
   "approval.titles.deleteNamed": {
     "value": "Delete {{target}}"
+  },
+  "approval.titles.replaceNamed": {
+    "value": "Replace {{target}}"
+  },
+  "approval.titles.replaceNamedWith": {
+    "value": "Replace {{target}} with {{source}}"
+  },
+  "approval.titles.replaceWith": {
+    "value": "Replace a file with {{source}}"
+  },
+  "approval.titles.trashNamed": {
+    "value": "Move {{target}} to the trash"
+  },
+  "approval.titles.trashFolderNamed": {
+    "value": "Move the folder {{target}} to the trash"
+  },
+  "approval.titles.restoreNamed": {
+    "value": "Restore {{target}} from the trash"
+  },
+  "approval.titles.postInstagram": {
+    "value": "Post to Instagram"
   },
   "approval.titles.vault_make_password": {
     "value": "Make a password"
@@ -15935,6 +16199,12 @@
   "notifications.what.planLent": {
     "value": "<b>{{name}}</b> connected your {{plan}} plan to <b>{{agent}}</b>"
   },
+  "notifications.what.planNearWeekly": {
+    "value": "<b>{{plan}}</b> used {{percent}}% of its weekly limit"
+  },
+  "notifications.what.planNearMonthly": {
+    "value": "<b>{{plan}}</b> used {{percent}}% of its monthly limit"
+  },
   "notifications.what.planServes": {
     "value": "Your {{plan}} now serves the whole workspace"
   },
@@ -15946,6 +16216,12 @@
   },
   "notifications.what.routineWaitingPlan": {
     "value": "<b>{{name}}</b> is waiting for its plan to reset to run a routine"
+  },
+  "notifications.what.routineWaitingPlanAt": {
+    "value": {
+      "one": "{{count}} routine is waiting for {{plan}} to come back {{when}}",
+      "other": "{{count}} routines are waiting for {{plan}} to come back {{when}}"
+    }
   },
   "notifications.what.planResetUnknown": {
     "value": "{{plan}} didn't say when its limit resets. <b>{{name}}</b>'s work is still waiting."
@@ -16024,6 +16300,15 @@
   },
   "notifications.what.changeRequestAction": {
     "value": "<b>{{name}}</b> asks for a change in the workspace"
+  },
+  "notifications.what.changeRequestTeam": {
+    "value": {
+      "one": "<b>{{name}}</b> proposes a team of <b>{{count}} agent</b>",
+      "other": "<b>{{name}}</b> proposes a team of <b>{{count}} agents</b>"
+    }
+  },
+  "notifications.what.changeRequestSkill": {
+    "value": "<b>{{name}}</b> asks to install the skill <b>{{skill}}</b>"
   },
   "notifications.what.approvalCover": {
     "value": "<b>{{name}}</b> picked you in Who approves for me"
@@ -16468,6 +16753,9 @@
   },
   "approvals.refuseLearn": {
     "value": "Becomes a lesson in {{name}}'s memory"
+  },
+  "approvals.refuseEmailHelp": {
+    "value": "{{name}} writes it again and asks you. With no note, nothing is sent."
   },
   "approvals.back": {
     "value": "Back"
@@ -18136,9 +18424,6 @@
   "agentPage.tabs.advanced": {
     "value": "Advanced"
   },
-  "agentPage.advanced.tools": {
-    "value": "Tools and rules"
-  },
   "agentPage.ficha.with": {
     "value": "Who {{name}} works with"
   },
@@ -18320,6 +18605,12 @@
   "agentPage.stats.budget": {
     "value": "Monthly budget"
   },
+  "agentPage.duplicate": {
+    "value": "Duplicate {{name}}"
+  },
+  "agentPage.duplicateLeft": {
+    "value": "Left out of the copy: {{what}}."
+  },
   "agentPage.copyHandle": {
     "value": "Copy @{{handle}}"
   },
@@ -18380,12 +18671,6 @@
   "agentPage.overview.seeAll": {
     "value": "See all"
   },
-  "agentPage.overview.changeAccess": {
-    "value": "Change access"
-  },
-  "agentPage.overview.seeAccess": {
-    "value": "See access"
-  },
   "agentPage.overview.who": {
     "value": "Who answers for him",
     "female": "Who answers for her"
@@ -18443,9 +18728,6 @@
       "other": "{{count}} of {{total}} on"
     }
   },
-  "agentPage.overview.builtinChange": {
-    "value": "Change"
-  },
   "agentPage.overview.builtinSaved": {
     "value": "{{name}}'s built-in tools saved."
   },
@@ -18461,20 +18743,17 @@
   "agentPage.instructions.diff": {
     "value": "What changed in the instructions"
   },
-  "agentPage.access.search": {
-    "value": "Search an app or area"
+  "agentPage.access.asksBefore": {
+    "value": {
+      "one": "Asks before {{count}} action",
+      "other": "Asks before {{count}} actions"
+    }
   },
-  "agentPage.access.filter": {
-    "value": "Filter"
-  },
-  "agentPage.access.filters.all": {
-    "value": "All"
-  },
-  "agentPage.access.filters.on": {
-    "value": "With access"
-  },
-  "agentPage.access.filters.ask": {
-    "value": "Ask for approval"
+  "agentPage.access.approves": {
+    "value": {
+      "one": "Runs {{count}} action without asking",
+      "other": "Runs {{count}} actions without asking"
+    }
   },
   "agentPage.access.setAll": {
     "value": "Change all"
@@ -18483,13 +18762,7 @@
     "value": "Your apps"
   },
   "agentPage.access.builtin": {
-    "value": "Built into agentes"
-  },
-  "agentPage.access.noneHere": {
-    "value": "Nothing in this filter"
-  },
-  "agentPage.access.fineTune": {
-    "value": "Fine-tuning, tool by tool, lives in Apps. Here it's one level per app."
+    "value": "Built-in tools"
   },
   "agentPage.access.always.title": {
     "value": "Always approved"
@@ -18904,6 +19177,9 @@
   },
   "agentPage.activity.errors.org_paused": {
     "value": "The workspace's agents are paused."
+  },
+  "agentPage.activity.errors.org_agents_paused": {
+    "value": "An admin paused all agents."
   },
   "agentPage.activity.errors.org_suspended": {
     "value": "The workspace is unavailable."
@@ -19648,6 +19924,9 @@
   },
   "proposals.leftOut": {
     "value": "Left out"
+  },
+  "proposals.reviewLine.noReviewLegacy": {
+    "value": "The change couldn't be reviewed at the time."
   },
   "proposals.reviewLine.noAnswer": {
     "value": "The review gave no answer about it."
@@ -21595,7 +21874,7 @@
     "value": "Your agents answer only you."
   },
   "members.agentsOnlyYouHint": {
-    "value": "On a plan, you can let each one answer other people on its page."
+    "value": "You can let each one answer other people on its page."
   },
   "members.filters": {
     "value": "Filter people"
@@ -22845,7 +23124,7 @@
     "value": "See the Vault"
   },
   "scopes.vault_read.description": {
-    "value": "See the logins, keys and contact details the Vault shares with it, and use them. It types saved passwords and uses saved keys without ever seeing them."
+    "value": "See the logins, keys, certificates and contact details the Vault shares with it, and use them. It types saved passwords and uses saved keys without ever seeing them."
   },
   "scopes.vault_write.label": {
     "value": "Edit Vault contacts"
@@ -23474,6 +23753,9 @@
   "issues.work.label": {
     "value": "{{name}}'s work"
   },
+  "issues.work.downstream": {
+    "value": "Delegated work"
+  },
   "issues.work.runningTitle": {
     "value": "{{name}} is working on it"
   },
@@ -23799,6 +24081,18 @@
   "issues.discussion": {
     "value": "Discussion"
   },
+  "issues.idle.chip": {
+    "value": {
+      "one": "Idle for {{count}} day",
+      "other": "Idle for {{count}} days"
+    }
+  },
+  "issues.idle.count": {
+    "value": {
+      "one": "{{count}} idle",
+      "other": "{{count}} idle"
+    }
+  },
   "issues.unreadElsewhere": {
     "value": {
       "one": "{{count}} task with unread messages isn't shown here.",
@@ -23808,12 +24102,6 @@
   "issues.conversation.button": {
     "value": "Conversation"
   },
-  "issues.conversation.toggle": {
-    "value": {
-      "one": "Conversation, {{count}} message",
-      "other": "Conversation, {{count}} messages"
-    }
-  },
   "issues.conversation.title": {
     "value": "Task conversation"
   },
@@ -23822,9 +24110,6 @@
       "one": "{{count}} message",
       "other": "{{count}} messages"
     }
-  },
-  "issues.conversation.open": {
-    "value": "Open"
   },
   "issues.conversation.start": {
     "value": "Talk about the task"
@@ -23999,6 +24284,24 @@
   },
   "issues.event.pr_linked": {
     "value": "linked PR #{{number}}"
+  },
+  "issues.event.pr_merged": {
+    "value": "merged PR #{{number}}"
+  },
+  "issues.event.pr_merged_open": {
+    "value": "merged PR #{{number}}. The work isn't finished, so the task stays {{status}}"
+  },
+  "issues.event.pr_merged_open_criteria": {
+    "value": {
+      "one": "merged PR #{{number}}. {{count}} criterion is still open, so the task stays {{status}}",
+      "other": "merged PR #{{number}}. {{count}} criteria are still open, so the task stays {{status}}"
+    }
+  },
+  "issues.event.pr_merged_open_steps": {
+    "value": {
+      "one": "merged PR #{{number}}. {{count}} sub-task is still open, so the task stays {{status}}",
+      "other": "merged PR #{{number}}. {{count}} sub-tasks are still open, so the task stays {{status}}"
+    }
   },
   "issues.event.github_linked": {
     "value": "linked it to GitHub"
@@ -25236,6 +25539,9 @@
   "routines.form.start.email": {
     "value": "When an email arrives"
   },
+  "routines.form.start.telegram": {
+    "value": "When a Telegram message arrives"
+  },
   "routines.form.example.schedule": {
     "value": "For example, every Monday at 9 AM."
   },
@@ -25244,6 +25550,9 @@
   },
   "routines.form.example.email": {
     "value": "Filter by folder, sender or subject."
+  },
+  "routines.form.example.telegram": {
+    "value": "A private chat with your bot, or a message that mentions it."
   },
   "routines.form.example.connector": {
     "value": "Filter by recipient, sender or subject."
@@ -25274,6 +25583,9 @@
   },
   "routines.form.noAgents": {
     "value": "Create an agent before creating a routine."
+  },
+  "routines.form.noTelegram": {
+    "value": "Connect a Telegram bot first."
   },
   "routines.form.parseError.schedule_unreadable": {
     "value": "Couldn't read the period. Try “every 2 weeks on Monday at 9am”."
@@ -25374,6 +25686,9 @@
   "routines.pausedReason.failing": {
     "value": "Paused: it didn't work 5 times in a row"
   },
+  "routines.pausedReason.done": {
+    "value": "Ended: its goal is met"
+  },
   "routines.fix.add_agent": {
     "value": "Add the agent to the channel"
   },
@@ -25462,6 +25777,9 @@
   "routines.outcome.waitingAi": {
     "value": "Waiting: the agent's AI can't run on the computer"
   },
+  "routines.outcome.waitingAiBack": {
+    "value": "Waiting: runs when the agent has AI again"
+  },
   "routines.outcome.waitingPlan": {
     "value": "Waiting on the plan"
   },
@@ -25518,6 +25836,9 @@
   },
   "routines.code.waiting_budget_late": {
     "value": "Missed its time: the budget renewed too late"
+  },
+  "routines.code.ai_late": {
+    "value": "Missed its time: the agent still had no AI"
   },
   "routines.code.stopped": {
     "value": "Stopped by someone"
@@ -25662,6 +25983,66 @@
   },
   "routines.stoppedToast": {
     "value": "Run stopped."
+  },
+  "routines.stopTitle": {
+    "value": "Stop “{{title}}”?"
+  },
+  "routines.stopTitleUnnamed": {
+    "value": "Stop this routine's run?"
+  },
+  "routines.pauseRunningTitle": {
+    "value": "Pause “{{title}}”?"
+  },
+  "routines.pauseRunningBody": {
+    "value": "The run in progress stops too, and can't be continued."
+  },
+  "routines.stopBody": {
+    "value": "{{name}} stops now. This run can't be continued."
+  },
+  "routines.bulk.deleteTitle": {
+    "value": {
+      "one": "Delete {{count}} routine?",
+      "other": "Delete {{count}} routines?"
+    }
+  },
+  "routines.bulk.deleteBody": {
+    "value": "They stop running and leave the list. Past runs stay in the history."
+  },
+  "routines.bulk.pauseTitle": {
+    "value": {
+      "one": "Pause {{count}} routine?",
+      "other": "Pause {{count}} routines?"
+    }
+  },
+  "routines.bulk.runsStop": {
+    "value": "Runs in progress stop too, and can't be continued."
+  },
+  "routines.bulk.paused": {
+    "value": {
+      "one": "{{count}} routine paused.",
+      "other": "{{count}} routines paused."
+    }
+  },
+  "routines.bulk.resumed": {
+    "value": {
+      "one": "{{count}} routine resumed.",
+      "other": "{{count}} routines resumed."
+    }
+  },
+  "routines.bulk.deleted": {
+    "value": {
+      "one": "{{count}} routine deleted.",
+      "other": "{{count}} routines deleted."
+    }
+  },
+  "routines.bulk.failed": {
+    "value": {
+      "one": "{{count}} routine didn't change.",
+      "other": "{{count}} routines didn't change."
+    }
+  },
+  "routines.bulk.runsStopped": {
+    "value": "Runs in progress stopped too."
   },
   "routines.usagePause.line": {
     "value": "It picks up by itself when the limit resets. Nothing is posted in the conversation."
@@ -26523,7 +26904,7 @@
     "value": "Always approve for this agent"
   },
   "missions.command.alwaysAgentHint": {
-    "value": "Always approve for this agent allows {{kind}} with any arguments, in every mission and conversation. To undo: Apps, on the agent's page."
+    "value": "Always approve for this agent allows {{kind}} with any arguments, in every mission and conversation."
   },
   "missions.command.alwaysAgentBy": {
     "value": "Allowed for this agent by {{name}} · {{time}}: {{kind}}"
@@ -28644,6 +29025,12 @@
   },
   "calendar.grid": {
     "value": "Calendar grid"
+  },
+  "calendar.external.open": {
+    "value": "Open in Google Calendar"
+  },
+  "calendar.external.reconnect": {
+    "value": "Reconnect Google Calendar"
   },
   "calendar.location": {
     "value": "Location"
@@ -34343,6 +34730,9 @@
   "wiki.audienceAgentDetail": {
     "value": "Agent"
   },
+  "wiki.audienceWriter": {
+    "value": "Wrote most of these pages"
+  },
   "wiki.audiencePeople": {
     "value": "People"
   },
@@ -35030,6 +35420,9 @@
   "run.stopAgent": {
     "value": "Stop {{name}}"
   },
+  "run.escAgain": {
+    "value": "Press Esc again to stop {{name}}"
+  },
   "run.stopped": {
     "value": "Stopped here"
   },
@@ -35624,8 +36017,8 @@
   "queue.waiting": {
     "value": "In line · starts soon"
   },
-  "queue.waitingAfter": {
-    "value": "In line, after {{name}}"
+  "queue.waitingPlace": {
+    "value": "In line · {{place}}"
   },
   "queue.nth.one": {
     "value": "{{n}}st"
@@ -37737,7 +38130,7 @@
     "value": "That link was already used. If it didn't connect, start again from Apps."
   },
   "oauthReturn.otherAccount": {
-    "value": "Finish with the account that started it. This browser is signed in with another one."
+    "value": "Start again with the account that started it. This browser is signed in with another one."
   },
   "oauthReturn.failed": {
     "value": "Couldn't connect. Try again in a moment."
@@ -37771,12 +38164,6 @@
   },
   "repos.noneChosen": {
     "value": "No repositories chosen."
-  },
-  "repos.count": {
-    "value": {
-      "one": "{{count}} repository",
-      "other": "{{count}} repositories"
-    }
   },
   "repos.wholeAccount": {
     "value": "All of {{owner}}"
@@ -38895,6 +39282,15 @@
   "connectors.can.context7.1": {
     "value": "Look up current library docs"
   },
+  "connectors.can.executor.1": {
+    "value": "Find and read the tools of your apps there"
+  },
+  "connectors.can.executor.2": {
+    "value": "Call those tools and run code with them"
+  },
+  "connectors.can.executor.ask": {
+    "value": "By default, running tools and code asks for your approval"
+  },
   "connectors.can.digitalocean.1": {
     "value": "See and change Droplets, apps and databases"
   },
@@ -39440,6 +39836,9 @@
   },
   "connectors.descriptions.context7": {
     "value": "Current documentation and code examples of libraries."
+  },
+  "connectors.descriptions.executor": {
+    "value": "Your MCP servers and APIs, through one connection."
   },
   "connectors.descriptions.digitalocean": {
     "value": "Droplets, apps, databases and more."
@@ -40692,6 +41091,15 @@
   "toolNames.label.move_file_or_folder": {
     "value": "Move file"
   },
+  "toolNames.label.upload_update_file": {
+    "value": "Replace file"
+  },
+  "toolNames.label.trash_file": {
+    "value": "Move to trash"
+  },
+  "toolNames.label.untrash_file": {
+    "value": "Restore from the trash"
+  },
   "toolNames.label.copy_item": {
     "value": "Copy file"
   },
@@ -40862,6 +41270,9 @@
   },
   "toolNames.label.list_events": {
     "value": "List events"
+  },
+  "toolNames.label.get_event": {
+    "value": "See event"
   },
   "toolNames.label.find_event": {
     "value": "Find event"
@@ -41721,6 +42132,9 @@
   "toolNames.label.send_dm": {
     "value": "Send direct message"
   },
+  "toolNames.label.call_person": {
+    "value": "Call a person"
+  },
   "toolNames.label.read_conversation": {
     "value": "Read conversation"
   },
@@ -42456,6 +42870,15 @@
   "connectorUse.who.all": {
     "value": "Select all"
   },
+  "connectorUse.who.every": {
+    "value": "All"
+  },
+  "connectorUse.who.allLevel": {
+    "value": "Access for everyone picked"
+  },
+  "connectorUse.who.mixed": {
+    "value": "Mixed"
+  },
   "connectorUse.adjust": {
     "value": "Adjust"
   },
@@ -42981,6 +43404,12 @@
   "connectFlow.routine.mailboxOnly": {
     "value": "Only the mailbox {{address}}."
   },
+  "connectFlow.ownAddress.label": {
+    "value": "Your own address"
+  },
+  "connectFlow.ownAddress.help": {
+    "value": "Only for {{name}} you host yourself, or your organization's address there. Left blank, it signs in at {{name}} itself."
+  },
   "connectFlow.git.token": {
     "value": "Access token"
   },
@@ -43395,14 +43824,8 @@
       "other": "{{count}} seconds"
     }
   },
-  "database.agent.title": {
-    "value": "Databases"
-  },
   "database.agent.levelText": {
     "value": "Queries the tables the rules allow, read-only."
-  },
-  "database.agent.rulesOf": {
-    "value": "Rules in {{name}}"
   },
   "database.agent.saved": {
     "value": "{{name}}'s database access saved."
@@ -43746,12 +44169,6 @@
   "mail.addresses.saved": {
     "value": "Addresses of {{address}} saved."
   },
-  "mail.agent.title": {
-    "value": "Email"
-  },
-  "mail.agent.none": {
-    "value": "{{org}} hasn't connected any email yet."
-  },
   "mail.agent.canDelete": {
     "value": "Can delete email"
   },
@@ -43761,29 +44178,14 @@
   "mail.agent.rules": {
     "value": "Rules"
   },
-  "mail.agent.rulesOf": {
-    "value": "Rules for {{address}}"
-  },
-  "mail.agent.rulesCount": {
-    "value": {
-      "one": "{{count}} rule",
-      "other": "{{count}} rules"
-    }
-  },
   "mail.agent.save": {
     "value": "Save"
   },
   "mail.agent.saved": {
     "value": "{{name}}'s email saved."
   },
-  "mail.agent.unsaved": {
-    "value": "Unsaved changes"
-  },
   "mail.agent.warning": {
     "value": "Reads email from anyone and sends without asking: a malicious email may try to trick the agent."
-  },
-  "mail.agent.pending": {
-    "value": "It hasn't finished connecting."
   },
   "mail.agent.needsReconnect": {
     "value": "Agents can't use it until it's reconnected."
@@ -43796,9 +44198,6 @@
   },
   "mail.agent.onlyYou": {
     "value": "{{name}} uses this mailbox only for you, in your DM."
-  },
-  "mail.agent.onlyYouAll": {
-    "value": "{{name}} uses your mailboxes only for you, in your DM."
   },
   "mail.agent.remove": {
     "value": "Remove access"
@@ -44694,6 +45093,12 @@
   "errors.said.noAiYet": {
     "value": "There's still no AI connected."
   },
+  "errors.said.noSummaryAi": {
+    "value": "Summing up chats needs an API key. An admin can add one in the workspace settings."
+  },
+  "errors.said.nothingToSumUp": {
+    "value": "There's nothing to sum up here."
+  },
   "errors.said.filePurged": {
     "value": "This file was deleted more than 30 days ago and can't come back."
   },
@@ -44726,6 +45131,12 @@
   },
   "errors.said.dmFixed": {
     "value": "A direct conversation can't be changed like a channel."
+  },
+  "errors.said.messageFixed": {
+    "value": "This message can't be changed."
+  },
+  "errors.said.messageWaiting": {
+    "value": "Something on this message is still open. Delete it once that's settled."
   },
   "errors.said.rolesPrivate": {
     "value": "Only a private channel can be limited to roles. Make it private first."
@@ -44822,6 +45233,30 @@
   },
   "errors.said.computer": {
     "value": "The computer couldn't do this now. Check that it's on and try again."
+  },
+  "errors.agentEmail.stillHeld": {
+    "value": "It stays in Spam. It still isn't safe to let through."
+  },
+  "errors.agentEmail.releaseOff": {
+    "value": "This agent takes no email now. Turn its email on first."
+  },
+  "errors.agentEmail.heldGone": {
+    "value": "This email is no longer kept, so it can't be opened."
+  },
+  "errors.agentEmail.fileGone": {
+    "value": "This file is no longer kept. Ask who sent it to send it again."
+  },
+  "errors.agentEmail.fileHeld": {
+    "value": "This email is held back now, so its files can't be opened."
+  },
+  "errors.agentEmail.fileVirus": {
+    "value": "This email has a virus, so its files can't be opened."
+  },
+  "errors.agentEmail.fileTooLarge": {
+    "value": "This file is over {{maxMb}} MB, too large to open here. Ask who sent it for a link to it."
+  },
+  "errors.agentEmail.serviceDown": {
+    "value": "The mail service isn't answering right now. Try again in a minute."
   },
   "errors.emailDomain.invalid": {
     "value": "Type a domain of yours, like example.com."
@@ -45050,6 +45485,15 @@
   },
   "errors.wiki.lockAdminsOnly": {
     "value": "Only admins lock pages."
+  },
+  "errors.forwardGone": {
+    "value": "This message isn't there anymore, or you can't see it."
+  },
+  "errors.forwardConfidential": {
+    "value": "Confidential messages can't be forwarded."
+  },
+  "errors.forwardNothing": {
+    "value": "There's nothing in this message to forward."
   },
   "errors.replyGone": {
     "value": "The message you were replying to isn't here anymore."
@@ -45379,7 +45823,7 @@
     "value": "Whoever creates the routine must be in the conversation and able to post there."
   },
   "errors.routine.actTakeOver": {
-    "value": "Take the routine over before changing its instructions or agent."
+    "value": "Take the routine over before changing this."
   },
   "errors.routine.trustCreatorOnly": {
     "value": "Only the routine's creator can turn on \"Comes from one of our systems\". Ask them, or take the routine over first."
@@ -45441,6 +45885,9 @@
   "errors.run.answerForbidden": {
     "value": "Only whoever asked, the agent's owner or an admin can do this."
   },
+  "errors.run.retryMayCharge": {
+    "value": "Trying now could use the plan owner's paid usage. The work goes on when the limit resets."
+  },
   "errors.artifact.fileTooLarge": {
     "value": "The file is over {{max}}, the limit per file."
   },
@@ -45491,6 +45938,9 @@
   },
   "errors.drive.folderIntoItself": {
     "value": "A folder can't go inside itself or a folder inside it."
+  },
+  "errors.drive.zipTooBig": {
+    "value": "Too much for one download. Pick fewer."
   },
   "errors.live.readOnly": {
     "value": "This file is read-only now, so it can't be changed."
@@ -45868,7 +46318,16 @@
     "value": "This name is reserved. Pick another one."
   },
   "errors.vault.keyNameTaken": {
-    "value": "A key with this name is already saved here."
+    "value": "This name is already used here."
+  },
+  "errors.vault.certificatePasswordName": {
+    "value": "{{name}} is the name for the password of the certificate {{certificate}}. Both can't be saved here: use another name."
+  },
+  "errors.vault.certificateType": {
+    "value": "Choose a .pfx, .p12 or .pem file."
+  },
+  "errors.vault.certificateTooLarge": {
+    "value": "This file is too large (32 KB at most)."
   },
   "errors.vault.contactEmpty": {
     "value": "Fill in at least one field."
@@ -46100,6 +46559,9 @@
   },
   "machines.egress.stalled": {
     "value": "Agents have no internet: {{name}} isn't sharing its internet right now"
+  },
+  "machines.egress.onlyEnded": {
+    "value": "{{name}} was removed, so agents no longer use only its internet."
   },
   "machines.egress.lenderStalled": {
     "value": "Not sharing its internet right now. Agents have no internet."
@@ -49647,7 +50109,7 @@
     "value": "Read and send tasks to agents"
   },
   "apps.consent.writeHelp": {
-    "value": "Sends messages as you and reads the replies."
+    "value": "Sends messages and files as you and reads the replies."
   },
   "apps.consent.manage": {
     "value": "Everything you can do"
@@ -49659,7 +50121,7 @@
     "value": "Read only"
   },
   "apps.consent.readHelp": {
-    "value": "Sees agents, channels, wiki pages and replies, without sending anything."
+    "value": "Sees agents, channels, wiki pages, files and replies, without sending anything."
   },
   "apps.consent.never": {
     "value": "It can never do more than you can."
@@ -49958,8 +50420,26 @@
   "audit.change.mergedWithoutAsking": {
     "value": "Merged in {{repo}} without asking"
   },
+  "audit.change.approvalRuleAdded": {
+    "value": "Approved an agent's action for good"
+  },
+  "audit.change.approvalRuleRemoved": {
+    "value": "Made an agent's action ask for approval again"
+  },
   "audit.change.accentChanged": {
     "value": "Changed the workspace's accent color"
+  },
+  "audit.change.agentsPaused": {
+    "value": "Paused all agents and routines"
+  },
+  "audit.change.agentsResumed": {
+    "value": "Resumed all agents and routines"
+  },
+  "audit.change.publicLinkEnded": {
+    "value": "A file's public link was ended"
+  },
+  "audit.change.publicLinkRestored": {
+    "value": "A file can have a public link again"
   },
   "audit.change.routineScriptUndone": {
     "value": "Sent a routine back to its agent"
@@ -50007,7 +50487,7 @@
     "value": "Connected {{app}}"
   },
   "audit.change.apps.scopes_changed": {
-    "value": "Let {{app}} send tasks"
+    "value": "Gave {{app}} more access"
   },
   "audit.change.apps.disconnected": {
     "value": "Disconnected {{app}}"
@@ -50502,7 +50982,7 @@
     "value": "GIFs and stickers"
   },
   "settings.section.email": {
-    "value": "Email"
+    "value": "Agents' email"
   },
   "settings.section.voice": {
     "value": "Voice"
@@ -50562,7 +51042,7 @@
     "value": "Each role adds permissions, channels and agents."
   },
   "settings.sectionText.vault": {
-    "value": "Your agents' passwords, keys and contacts. They never see a password."
+    "value": "Your agents' passwords, keys, certificates and contacts. They never see a password."
   },
   "settings.sectionText.access": {
     "value": "What each agent can use: one level per app."
@@ -50785,6 +51265,24 @@
   },
   "settings.account.chat.textSizeHelp": {
     "value": "Of messages, in every conversation and on all your devices"
+  },
+  "settings.account.chat.width": {
+    "value": "Conversation width"
+  },
+  "settings.account.chat.widthHelp": {
+    "value": "On wide screens, centers messages and the message box, on the web and in the desktop app"
+  },
+  "settings.account.chat.width_full": {
+    "value": "Full width"
+  },
+  "settings.account.chat.width_narrow": {
+    "value": "Narrow"
+  },
+  "settings.account.chat.width_medium": {
+    "value": "Medium"
+  },
+  "settings.account.chat.width_wide": {
+    "value": "Wide"
   },
   "settings.account.chat.fullMessages": {
     "value": "Show full messages"
@@ -51139,6 +51637,12 @@
   },
   "settings.import.download": {
     "value": "Download the file"
+  },
+  "settings.import.holdsLine": {
+    "value": "Includes the wiki and files. Never keys, passwords, logins or conversations."
+  },
+  "settings.import.missingFiles": {
+    "value": "These files couldn't be read from storage, so they aren't in this .zip:"
   },
   "settings.import.neverLine": {
     "value": "Never includes keys, passwords, logins or conversations."
@@ -51752,6 +52256,9 @@
   "usageOverview.days.byAgent": {
     "value": "Tokens by day and agent"
   },
+  "usageOverview.days.byDepartment": {
+    "value": "Tokens by day and department"
+  },
   "usageOverview.days.today": {
     "value": "today"
   },
@@ -51848,14 +52355,8 @@
   "usageOverview.facts.tokens": {
     "value": "{{n}} tokens"
   },
-  "usageOverview.facts.price": {
-    "value": "API price"
-  },
   "usageOverview.facts.billed": {
-    "value": "Charged by the API"
-  },
-  "usageOverview.facts.keys": {
-    "value": "{{billed}} paid through the key"
+    "value": "Paid through the key"
   },
   "usageOverview.when.title": {
     "value": "When the team works"
@@ -51880,6 +52381,39 @@
   },
   "usageOverview.empty": {
     "value": "No AI use in this period."
+  },
+  "forward.action": {
+    "value": "Forward"
+  },
+  "forward.title": {
+    "value": "Forward message"
+  },
+  "forward.from": {
+    "value": "Forwarded from <who/>"
+  },
+  "forward.search": {
+    "value": "Person, agent or channel"
+  },
+  "forward.to": {
+    "value": "Where it goes"
+  },
+  "forward.comment": {
+    "value": "Write a comment"
+  },
+  "forward.most": {
+    "value": "Up to {{count}} conversations at a time."
+  },
+  "forward.sentTo": {
+    "value": "Forwarded to {{names}}"
+  },
+  "forward.sentToMany": {
+    "value": {
+      "one": "Forwarded to {{count}} conversation",
+      "other": "Forwarded to {{count}} conversations"
+    }
+  },
+  "forward.failed": {
+    "value": "Not forwarded to {{names}}. {{reason}}"
   },
   "usageShare.title": {
     "value": "Share"
@@ -52037,9 +52571,6 @@
   "peopleUsage.about": {
     "value": "You see how much each person uses and with which agents. What private conversations say never shows here."
   },
-  "peopleUsage.plansAbout": {
-    "value": "The plan is already paid for. This amount only compares use between people."
-  },
   "peopleUsage.sub": {
     "value": {
       "one": "{{month}} · {{count}} person · {{amount}} of AI",
@@ -52150,6 +52681,12 @@
   },
   "peopleUsage.meter.noLimit": {
     "value": "· no limit"
+  },
+  "peopleUsage.meter.ofLimit": {
+    "value": "<b>{{percent}}</b> of the limit"
+  },
+  "peopleUsage.meter.ofTotal": {
+    "value": "<b>{{percent}}</b> of the total"
   },
   "peopleUsage.meter.estimate": {
     "value": "≈ {{amount}} at API prices"
@@ -52318,9 +52855,6 @@
   },
   "peopleUsage.mine.recent": {
     "value": "What you did lately"
-  },
-  "peopleUsage.mine.ofLimit": {
-    "value": "{{percent}}% of the limit"
   },
   "peopleUsage.card.title": {
     "value": "You've reached your usage limit for this month"
@@ -52769,14 +53303,11 @@
   "work.failure.provider_unreachable": {
     "value": "The connection from our server to {{provider}} failed."
   },
-  "work.continueInThread": {
-    "value": "Continue in a thread"
+  "work.postInThread": {
+    "value": "Post updates in a thread"
   },
-  "work.continueInThisThread": {
-    "value": "Continue in this thread"
-  },
-  "work.backToMain": {
-    "value": "Continue in the main chat"
+  "work.postInMain": {
+    "value": "Post updates in the chat"
   },
   "work.moveFailed": {
     "value": "This task can't be moved right now."
@@ -52787,8 +53318,11 @@
   "work.viewApproval": {
     "value": "View request"
   },
-  "work.openThread": {
-    "value": "Open thread"
+  "work.lastSaid": {
+    "value": "Last message · {{time}}"
+  },
+  "work.openConversation": {
+    "value": "Open conversation"
   },
   "work.plan": {
     "value": "The agent's plan"
@@ -54040,6 +54574,9 @@
   "chat.work.step.sendingDm": {
     "value": "Sent a direct message"
   },
+  "chat.work.step.callingPerson": {
+    "value": "Called a person"
+  },
   "chat.work.step.settingStatus": {
     "value": "Updated its status"
   },
@@ -54463,6 +55000,9 @@
   "chat.activity.sendingDm": {
     "value": "sending a direct message"
   },
+  "chat.activity.callingPerson": {
+    "value": "calling a person"
+  },
   "chat.activity.settingStatus": {
     "value": "updating its status"
   },
@@ -54790,6 +55330,15 @@
   "chat.body.brain_unavailable_outdated": {
     "value": "The program on my computer needs an update before {{brain}} can answer. I'll answer once it's updated."
   },
+  "chat.body.brain_update_app": {
+    "value": "The new version of the agentes.chat app fixes this. To update it, open the app's settings on {{computer}} and go to Updates."
+  },
+  "chat.body.brain_update_command": {
+    "value": "The new version of the agentes.chat program fixes this. To update it, run `agentes-runner update` on {{computer}}."
+  },
+  "chat.body.brain_update_installer": {
+    "value": "The new version of the agentes.chat program fixes this. To update it, run the install command on {{computer}} again, as root."
+  },
   "chat.body.brain_unavailable_plan_owner": {
     "value": "{{brain}} would think with a plan that isn't my owner's, so I won't use it. Connect my owner's account on my page."
   },
@@ -54996,6 +55545,9 @@
   },
   "chat.body.no_ai_plan_tools": {
     "value": "I stopped: my plan's AI tried to use a tool outside agentes.chat."
+  },
+  "chat.body.no_ai_plan_toolsWhy": {
+    "value": "I stopped: my plan's AI tried to use a tool outside agentes.chat ({{why}})."
   },
   "chat.body.no_ai_model_limit": {
     "value": "I can't answer now: {{model}} reached its own limit on my plan."
@@ -55211,7 +55763,7 @@
     "value": "Look in the Vault"
   },
   "builtinTools.vault_list.description": {
-    "value": "Lists the logins, keys and contacts shared with the agent, never a password or a key."
+    "value": "Lists the logins, keys, certificates and contacts shared with the agent, never a password or a key."
   },
   "builtinTools.vault_save.label": {
     "value": "Save to the Vault"
@@ -55451,7 +56003,7 @@
     "value": "Request a public link"
   },
   "builtinTools.request_public_link.description": {
-    "value": "Asks you to confirm a public link to a single Drive file."
+    "value": "Makes a public link to a single Drive file."
   },
   "builtinTools.list_issues.label": {
     "value": "View tasks"
@@ -55482,6 +56034,12 @@
   },
   "builtinTools.list_events.description": {
     "value": "Lists events."
+  },
+  "builtinTools.get_event.label": {
+    "value": "View event"
+  },
+  "builtinTools.get_event.description": {
+    "value": "Reads an event's place or meeting link and description."
   },
   "builtinTools.find_free_time.label": {
     "value": "Find free time"
@@ -56890,6 +57448,9 @@
   "standing.agentPaused": {
     "value": "This agent is paused for now."
   },
+  "standing.agentsPaused": {
+    "value": "An admin paused all agents."
+  },
   "standing.onHold": {
     "value": "This workspace is on hold: {{reason}}"
   },
@@ -57083,7 +57644,7 @@
     "value": "Any owner can restore it until {{date}} at {{time}}. After that, there's no undo."
   },
   "deleteOrg.export": {
-    "value": "Want to keep its agents? <export>Export them first</export>. The file has agents, skills and routines, not conversations or files."
+    "value": "Want to keep its agents? <export>Export them first</export>. The file has agents, skills, routines, wiki pages and shared files, not conversations."
   },
   "deleteOrg.bucket": {
     "value": "Files in your own storage stay there."
@@ -58505,6 +59066,21 @@
   "taskManager.delegated.stopNote": {
     "value": "If you stop it, {{name}} is told you did and won't ask again on its own."
   },
+  "taskManager.pause.button": {
+    "value": "Pause all agents and routines"
+  },
+  "taskManager.pause.title": {
+    "value": "All agents and routines are paused"
+  },
+  "taskManager.pause.by": {
+    "value": "{{name}} paused them · {{ago}}"
+  },
+  "taskManager.pause.byYou": {
+    "value": "You paused them · {{ago}}"
+  },
+  "taskManager.pause.resume": {
+    "value": "Resume"
+  },
   "taskManager.columns.task": {
     "value": "Task"
   },
@@ -58549,6 +59125,9 @@
   },
   "taskManager.state.budget": {
     "value": "Waits for the budget"
+  },
+  "taskManager.state.paused": {
+    "value": "Paused"
   },
   "taskManager.state.queued": {
     "value": "Queued"
@@ -58744,6 +59323,9 @@
   },
   "taskManager.ended.failed": {
     "value": "Couldn't finish"
+  },
+  "taskManager.ended.noCredit": {
+    "value": "Stopped, no credit"
   },
   "taskManager.ended.returnCanceled": {
     "value": "Follow-up canceled"
@@ -60620,6 +61202,9 @@
   "publicLink.revoked": {
     "value": "Link revoked"
   },
+  "publicLink.ended": {
+    "value": "This file's public link was ended: {{reason}}"
+  },
   "publicLink.created": {
     "value": "Public link created"
   },
@@ -60652,6 +61237,48 @@
   },
   "publicLink.noPreview": {
     "value": "Download the file to open it on your device."
+  },
+  "publicLink.notice": {
+    "value": "Made by a user or an agent. Not verified by {{product}}."
+  },
+  "publicLink.report": {
+    "value": "Report"
+  },
+  "publicLink.home": {
+    "value": "Files and apps shared by people and agents who use {{product}}. They aren't verified by {{product}}."
+  },
+  "publicLink.reportTitle": {
+    "value": "Report a link"
+  },
+  "publicLink.reportWhat": {
+    "value": "What's wrong?"
+  },
+  "publicLink.reportReasons.deceptive": {
+    "value": "It pretends to be someone else or asks for passwords"
+  },
+  "publicLink.reportReasons.malware": {
+    "value": "It is harmful software"
+  },
+  "publicLink.reportReasons.illegal": {
+    "value": "It shows something illegal"
+  },
+  "publicLink.reportReasons.other": {
+    "value": "Something else"
+  },
+  "publicLink.reportLink": {
+    "value": "Link"
+  },
+  "publicLink.reportDetails": {
+    "value": "Details (optional)"
+  },
+  "publicLink.reportEmail": {
+    "value": "Your email (optional)"
+  },
+  "publicLink.reportSend": {
+    "value": "Send report"
+  },
+  "publicLink.reportSent": {
+    "value": "Thanks. We'll look at it."
   },
   "publicLink.permission": {
     "value": "Anyone can open “{{name}}” without signing in for {{minutes}} min. Files included · {{total}}"
@@ -67421,5 +68048,56 @@
   },
   "callRecap.handDown": {
     "value": "(lowered their hand)"
+  },
+  "rightHand.action.set_notifications_calls_on": {
+    "value": "Let agents call you <b>when it's urgent</b>"
+  },
+  "rightHand.action.set_notifications_calls_off": {
+    "value": "Let agents call you <b>only when you ask</b>"
+  },
+  "brakes.callPeople": {
+    "value": "Can call people when it's urgent"
+  },
+  "brakes.callPeopleHelp": {
+    "value": "Off: it calls someone only when asked to."
+  },
+  "agentActions.workspace.changed_set_notifications_calls_on": {
+    "value": "Agents can now call you <b>when it's urgent</b>"
+  },
+  "agentActions.workspace.changed_set_notifications_calls_off": {
+    "value": "Agents now call you <b>only when you ask</b>"
+  },
+  "call.missed.declined": {
+    "value": "Declined call"
+  },
+  "call.missed.why": {
+    "value": "{{said}}. {{reason}}"
+  },
+  "call.missed.asked": {
+    "value": "You asked: “{{words}}”"
+  },
+  "call.dontCall.ask": {
+    "value": "Don't call me for this"
+  },
+  "call.dontCall.done": {
+    "value": "No more calls about this"
+  },
+  "call.dontCall.undo": {
+    "value": "Undo"
+  },
+  "chat.body.call_answered": {
+    "value": "Answered call"
+  },
+  "aiHub.order.allMakers": {
+    "value": "All providers"
+  },
+  "aiHub.order.allMakersHint": {
+    "value": "At a limit, agents go on with the next account that has room, whatever its provider, and go back to the first when it resets. They never go from one Gemini account to another, because Google doesn't allow it."
+  },
+  "agentPage.work.brain.limit.otherMaker": {
+    "value": "{{account}} ({{maker}})"
+  },
+  "accountSwitch.wentOn": {
+    "value": "Went on with <to></to>"
   }
 }

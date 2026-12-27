@@ -6,6 +6,7 @@
  */
 import {
   createFakeGifs,
+  createFakeVoiceService,
   createMemoryBlobStore,
   createMemoryPubSub,
   createPostgresSearchResolver,
@@ -23,6 +24,7 @@ import {
 import { ptBR } from "../../i18n/src/pt-BR";
 import {
   addChannelMember,
+  type CallsEngine,
   type ContextDeps,
   createAgent,
   createAgentGifPoster,
@@ -32,6 +34,7 @@ import {
   createAskUserToolSource,
   createBlobStoreResolver,
   createBlockToolSource,
+  createCallPersonToolSource,
   createChannel,
   createChatToolSource,
   createContextToolSource,
@@ -211,6 +214,11 @@ export interface BehaviorCase {
   secretRequest?: boolean;
   /** `follow_up`, to come back to the conversation at a time it sets. */
   followUps?: boolean;
+  /**
+   * `call_person` (ADR 0298) with a fake voice service: the real tool checks who asked and in which words, and nobody's
+   * phone rings. How its turns end is judged as in production, which may ask for a call it owes.
+   */
+  calls?: boolean;
   expect: Expectations & {
     /** What a good answer does, for the judge. */
     behavior: string;
@@ -367,6 +375,20 @@ function inLanguage(
   };
 }
 
+/** Calls on for every workspace, with the owner's app open and a voice service that rings nobody. */
+function callsFor(deps: Pick<CallsEngine, "db" | "pubsub" | "gateway">, ownerId: string): CallsEngine {
+  const voice = createFakeVoiceService();
+  voice.setConfig({ calls: "on", orgs: "all", ownAiOrgs: "all", agentCallOrgs: "all" });
+  voice.setAgentAnswer({ state: "joining", voice: "on" });
+  return {
+    ...deps,
+    voice,
+    replyModel: async () => null,
+    recapModel: async () => null,
+    presence: { online: async () => [ownerId] },
+  };
+}
+
 /** Runs one case through the engine on a fresh in-memory database. */
 export async function runCase(c: BehaviorCase, options: RunOptions): Promise<CaseRun> {
   const { apiKey } = options;
@@ -457,6 +479,7 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
       createAskUserToolSource({ judge: resourceful, tools: () => tools }),
       ...(c.schedule ? [createAskAgentToolSource({ pubsub }), createScheduleToolSource({ pubsub, context })] : []),
       ...(c.followUps ? [createFollowUpToolSource({ pubsub })] : []),
+      ...(c.calls ? [createCallPersonToolSource(() => callsFor({ db, pubsub, gateway }, owner.id))] : []),
       // Colleagues that really run: who they are, and ask_agent and tell_agent to reach them.
       ...(together ? [createFindAgentToolSource()] : []),
       ...(together && !c.schedule ? [createAskAgentToolSource({ pubsub })] : []),
@@ -470,6 +493,11 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
         judge: resourceful,
         tools: () => tools,
         gif: createAgentGifPoster(c.noGifs ? null : createFakeGifs()),
+        artifacts: {
+          db,
+          blobs: createBlobStoreResolver({ db, keyWrappers: [keyWrapper], platform: createMemoryBlobStore() }),
+          pubsub,
+        },
       }),
       ...(c.web
         ? [createWebToolSource({ fetch: fakeWebFetch(c.web), resolveHost: async () => ["93.184.216.34"] })]
@@ -517,7 +545,7 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
     ];
     const tools: ToolGateway = createToolGateway({ sources });
     // A `firstTurn` case is judged at its turn's end as in production: right on its first turn, nothing sends it back.
-    if (together || c.web || c.expect.firstTurn) {
+    if (together || c.web || c.calls || c.expect.firstTurn) {
       // How agents work together is judged as in production (ADR 0089, ADR 0095): Jev, the cheap model as fallback.
       const llmJudge = createLlmJudge({ gateway, resolveModel: async () => "claude-haiku-5-5" });
       const real =

@@ -3,6 +3,7 @@ import {
   type Approval,
   type ApprovalsLevel,
   useAgents,
+  useAskedMeansApproved,
   useChangeWhenAsks,
   useSettings,
   useSetWorkspaceApprovalsLevel,
@@ -11,6 +12,7 @@ import {
 import {
   APPROVALS_LEVELS,
   approvalsLevelOf,
+  approvalsLevelText,
   changesWhenAsks,
   ownApprovalsCount,
 } from "@agenteschat/client/lib/approvals-level";
@@ -45,6 +47,7 @@ export function ApprovalsLevelDialog({
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const asked = useAskedMeansApproved();
   const title = t("approvalsLevel.title");
   return (
     <Dialog
@@ -64,7 +67,7 @@ export function ApprovalsLevelDialog({
           options={APPROVALS_LEVELS.map((level) => ({
             value: level,
             title: t(`approvalsLevel.${level}.title`),
-            description: t(level === "never" ? "approvalsLevel.never.short" : `approvalsLevel.${level}.text`),
+            description: level === "never" ? t("approvalsLevel.never.short") : approvalsLevelText(t, level, asked),
           }))}
         />
         <HintLine

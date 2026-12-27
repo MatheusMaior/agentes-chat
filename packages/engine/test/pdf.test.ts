@@ -7,6 +7,7 @@ import {
   markdownToPdf,
   parseMarkdown,
   parseTrueType,
+  pdfDraws,
   type TrueTypeFont,
 } from "../src";
 import { pdfImage, pdfPicture } from "../src/office/pdf-images";
@@ -74,6 +75,24 @@ test("a valid PDF with Portuguese text, standard fonts (the fallback), and pages
   checkXref(many);
 });
 
+test("a link and code inside bold or italic read as they do outside; underscores inside words stay", () => {
+  const pdf = latin1(
+    markdownToPdf(
+      "**See [plan](https://example.com/a) run `bun` my_file_name até_já_é** then *open [notes](https://example.com/b)*",
+      { fonts: "standard" },
+    ),
+  );
+  const drawn = [...pdf.matchAll(/\/(F\d) \S+ Tf .*? Td \((.*?)\) Tj/g)].map((m) => [m[1], m[2]?.replaceAll("\\", "")]);
+  const said = (font: string) =>
+    drawn
+      .filter(([f]) => f === font)
+      .map(([, words]) => words)
+      .join("");
+  expect(said("F2")).toBe("See plan (https://example.com/a) run my_file_name até_já_é ");
+  expect(said("F3")).toBe("bun ");
+  expect(said("F4")).toBe("open notes (https://example.com/b)");
+});
+
 test("pictures on their own line are drawn as images; one not given shows its alt text", () => {
   const image = pdfImage(DOC_PICTURE);
   if (!image) throw new Error("fixture picture not decoded");
@@ -95,6 +114,12 @@ test("pictures on their own line are drawn as images; one not given shows its al
   expect(pdf).toContain("(ícone ");
   expect(pdf).not.toContain("asset:");
   checkXref(pdf);
+});
+
+test("the letters a PDF draws: Latin and Cyrillic; no other script, and no emoji", () => {
+  for (const text of ["Ação, ß, ğ, ő, ế\n\t“€ 5” – ok?", "Привет, ґїє", ""]) expect(pdfDraws(text)).toBe(true);
+  for (const text of ["Γειά", "مرحبا", "שלום", "สวัสดี", "नमस्ते", "日本", "한국", "Done ✅"])
+    expect(pdfDraws(text)).toBe(false);
 });
 
 test("a WebP picture is drawn too (through a PNG)", async () => {
@@ -127,6 +152,18 @@ test("a table wider than the page goes on in tables below it: 61 and 100 columns
     checkXref(pdf);
   });
 }, 20_000);
+
+test("a word longer than a line goes on over the next ones, none of it lost, in the time its letters take", () => {
+  const letters = "abcdefghijklmnopqrstuvwxyz0123456789".repeat(10);
+  const pdf = latin1(markdownToPdf(`Key: ${letters} end`, { fonts: "standard" }));
+  const drawn = [...pdf.matchAll(/\(([^()]*)\) Tj/g)].map((m) => m[1]);
+  expect(drawn.join("")).toContain(letters);
+  expect(drawn.filter((text) => text && letters.includes(text)).length).toBeGreaterThan(2);
+
+  const started = performance.now();
+  markdownToPdf(`${"a".repeat(20_000)}\n\n| a |\n| --- |\n| ${"b".repeat(20_000)} |`);
+  expect(performance.now() - started).toBeLessThan(5000);
+});
 
 test("a document artifact downloads as PDF; tables too; other kinds can't", async () => {
   f = await setup();
@@ -179,4 +216,21 @@ test("brand fonts: Onest and Martian Mono embedded as subsets, with ToUnicode; t
   expect(pdf).toContain("1 0 0.21 1"); // italic: the regular face, slanted
   expect(pdf).not.toContain("/Helvetica");
   checkXref(pdf);
+});
+
+test("a picture embedded in the document shows its words, never its data", () => {
+  const logo = `![Logo](data:image/png;base64,${"iVBORw0KGgo".repeat(2_000)}==)`;
+  const pdf = latin1(markdownToPdf(`${logo} of the orchard\n\n${logo}`, { fonts: "standard" }));
+  expect(pdf).toContain("Logo");
+  expect(pdf).toContain("orchard");
+  expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(1);
+});
+
+test("a long run of brackets nothing closes holds nobody: the time stays in line with the text", () => {
+  // Read to the end from each "[", this takes many seconds.
+  const start = performance.now();
+  for (const run of ["[".repeat(200_000), "![".repeat(100_000), "[a](".repeat(50_000)])
+    markdownToPdf(run, { fonts: "standard" });
+  expect(performance.now() - start).toBeLessThan(5_000);
+  expect(latin1(markdownToPdf("See [the plan](https://example.com/plan).", { fonts: "standard" }))).toContain("plan");
 });

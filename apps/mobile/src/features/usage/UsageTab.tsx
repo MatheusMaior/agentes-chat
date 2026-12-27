@@ -14,6 +14,7 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { apiBudgetShare, budgetLevel } from "@agenteschat/client/lib/plan-usage";
 import { parseAmount } from "@agenteschat/client/lib/text";
 import { gradientOf } from "@agenteschat/ui/agent/engine";
+import { useIsFocused } from "expo-router";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Keyboard, StyleSheet, TextInput, View } from "react-native";
@@ -62,12 +63,14 @@ export function UsageTab({
   const { t, i18n } = useTranslation();
   const { orgId, org } = useOrg();
   const allowed = can(org, "view_usage");
-  const usesApi = useWorkspaceUsesApi(orgId);
-  const usage = usePlanUsage(orgId);
-  const report = useUsageReport(orgId, allowed && usesApi);
+  // The screen mounts this tab only while selected. The app focus manager suspends polling in the background.
+  const refresh = useIsFocused();
+  const usesApi = useWorkspaceUsesApi(orgId, refresh);
+  const usage = usePlanUsage(orgId, true, refresh);
+  const report = useUsageReport(orgId, allowed && usesApi, refresh);
   // Calls, not money: every member sees them (ADR 0107 §7).
   const composio = useComposioUsage(orgId);
-  const overview = useUsageOverview(orgId, period, account);
+  const overview = useUsageOverview(orgId, period, account, refresh);
   return (
     <>
       {/* Mount the plots at full opacity. An entering animation interrupted by the first layout can hide them. */}

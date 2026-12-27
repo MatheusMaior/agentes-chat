@@ -6,6 +6,7 @@ import { BUTTON_SIZES, Button } from "./Button";
 import { Icon, type IconName } from "./Icon";
 import { LineIcon } from "./LineIcon";
 import { withAlpha } from "./palette";
+import { Text } from "./Text";
 import { useWide } from "./TwoPane";
 import { useReducedMotion, useTheme } from "./theme";
 import { OnGlass, Rises, useFieldSurface } from "./useFieldSurface";
@@ -45,6 +46,15 @@ export function Notice({
   const beside = useWide() && action !== undefined;
   const danger = tone === "danger";
   const sign = danger ? colors.danger : colors.ink2;
+  // Bare words in a view: Android draws none of them.
+  const words =
+    typeof children === "string" ? (
+      <Text variant="small" tone="ink2">
+        {children}
+      </Text>
+    ) : (
+      children
+    );
   const button = action ? (
     <Button
       variant="primary"
@@ -80,7 +90,7 @@ export function Notice({
             <Icon name={icon} size={15} color={sign} />
           </View>
           <View style={[ACT_LINE.row, styles.line]}>
-            <View style={[ACT_LINE.text, styles.atButtonText]}>{children}</View>
+            <View style={[ACT_LINE.text, styles.atButtonText]}>{words}</View>
             {button}
           </View>
         </Words>
@@ -88,7 +98,7 @@ export function Notice({
         <Words style={styles.stack}>
           <View style={styles.row}>
             <LineIcon variant="small" name={icon} size={15} color={sign} />
-            <View style={styles.words}>{children}</View>
+            <View style={styles.words}>{words}</View>
           </View>
           {button}
         </Words>

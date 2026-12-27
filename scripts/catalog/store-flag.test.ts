@@ -8,5 +8,8 @@ test("no store build names the made-up workspace's flag", () => {
     readFileSync(join(workflows, f), "utf8").includes("EXPO_PUBLIC_PICTURES"),
   );
   // ci.yml sets it only to see it refused.
-  expect(naming.filter((f) => f !== "ci.yml")).toEqual(["phone-timing.yml"]);
+  expect(naming.filter((f) => f !== "ci.yml").sort()).toEqual(["android.yml", "phone-timing.yml"]);
+  // android.yml builds for the store too: only its last job, the emulator's pictures of the preview app, may name it.
+  const [builds] = readFileSync(join(workflows, "android.yml"), "utf8").split("\n  screens:\n");
+  expect(builds).not.toContain("EXPO_PUBLIC_PICTURES");
 });

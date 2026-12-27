@@ -8,6 +8,7 @@ import {
   gt,
   gte,
   inArray,
+  isNotNull,
   isNull,
   lt,
   ne,
@@ -16,17 +17,24 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
+import { earlierEmails } from "./agent-mail/inside";
+import { lockWorkspaceMail } from "./agent-mail/limits";
 import { readsOfRun } from "./agents-dm-reads";
 import { scalarParams } from "./approvals";
-import { runAuthorityById, strangerMail } from "./authority";
+import { mailFed, runAuthorityById, strangerMail } from "./authority";
 import { callAskBehind } from "./calls/asked";
+import { type MessageChange, untoldChanges } from "./changed-messages";
+import { getChannelCached } from "./context";
 import { mayJoin, type RunTrigger, startOrJoinRun, writerFor } from "./dispatch";
 import { isAgentOnlyDm } from "./dms";
 import { publishChannelEvent } from "./events";
 import { cutText } from "./format";
+import { wordsGone } from "./forwarded";
 import type { Message } from "./messages";
 import { callAskOf } from "./notices";
-import { stripSentinel } from "./reply-policy";
+import { readThreadOf } from "./outsider";
+import { replyPolicyFor, stripSentinel } from "./reply-policy";
+import { isMailRoomKey } from "./routine-brief";
 import { holdsMessages } from "./run-hold";
 import type { StoredTranscript } from "./run-resume";
 import { inChannelRun } from "./run-scope";
@@ -268,24 +276,32 @@ const underTriage = sql<boolean>`exists (select 1 from ${messages} tm where tm.o
  * after the task (`afterMessageIds`) stays: only an ending hands it on. `awaitTriage`: while one of them is under
  * triage, it waits for it (at most `TRIAGE_GRACE_MS`), in the same read, so nothing under triage costs no statement.
  */
-export async function takeInbox(
+export const takeInbox = async (db: Executor, runId: string, options: { awaitTriage?: boolean } = {}) =>
+  (await takeUnread(db, runId, options)).ids;
+
+/** `takeInbox`, and with `changes`, in the same read, what changed of the messages the run read (`untoldChanges`, `inContext`). */
+export async function takeUnread(
   db: Executor,
   runId: string,
-  options: { awaitTriage?: boolean } = {},
-): Promise<string[]> {
+  options: { awaitTriage?: boolean; changes?: boolean; inContext?: string[] } = {},
+): Promise<{ ids: string[]; changes: MessageChange[] }> {
   const deadline = Date.now() + TRIAGE_GRACE_MS;
   for (;;) {
     const taken = await db.transaction(async (tx) => {
       const [row] = await tx
-        .select({ pending: agentRuns.pendingMessageIds, triaging: options.awaitTriage ? underTriage : sql`false` })
+        .select({
+          pending: agentRuns.pendingMessageIds,
+          triaging: options.awaitTriage ? underTriage : sql`false`,
+          changes: options.changes ? untoldChanges(options.inContext) : sql<MessageChange[]>`'[]'::json`,
+        })
         .from(agentRuns)
         .where(eq(agentRuns.id, runId))
         .for("update");
-      const ids = row?.pending ?? [];
-      if (ids.length === 0) return [];
+      const [ids, changes] = [row?.pending ?? [], row?.changes ?? []];
+      if (ids.length === 0) return { ids, changes };
       if (row?.triaging && Date.now() < deadline) return null;
       await tx.update(agentRuns).set({ pendingMessageIds: [] }).where(eq(agentRuns.id, runId));
-      return ids;
+      return { ids, changes };
     });
     if (taken) return taken;
     await Bun.sleep(TRIAGE_POLL_MS);
@@ -499,10 +515,12 @@ export async function passedOnTo(db: Executor, orgId: string, workId: string, id
 }
 
 /** Another run's requests of the agent, asked in this one's conversation and not settled yet. */
-const heldHereWhere = (
+const heldHereWhere = async (
+  db: Executor,
   run: Pick<AgentRun, "id" | "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread">,
-) =>
-  and(
+) => {
+  const threadId = await readThreadOf(db, run);
+  return and(
     eq(approvals.orgId, run.orgId),
     eq(approvals.agentId, run.agentId),
     // Waiting for a person, or approved and waiting its turn behind a request asked before it (ADR 0182).
@@ -512,8 +530,9 @@ const heldHereWhere = (
     ),
     ne(agentRuns.id, run.id),
     inArray(agentRuns.status, ["waiting_approval", "waiting_input"]),
-    or(eq(agentRuns.threadRootId, run.threadRootId), replyThreadOf(run) ? undefined : inChannelRun(sql`${agentRuns}`)),
+    or(eq(agentRuns.threadRootId, run.threadRootId), threadId ? undefined : inChannelRun(sql`${agentRuns}`)),
   );
+};
 
 /** Of those requests, the ones made for whom this run works for, in a room the agent shares with nobody (`readsOfRun`). */
 async function forSameReader<T extends { runId: string | null }>(
@@ -551,7 +570,9 @@ export async function heldHereIds(
     .select({ id: approvals.id, runId: approvals.runId })
     .from(approvals)
     .innerJoin(agentRuns, eq(agentRuns.id, approvals.runId))
-    .where(and(heldHereWhere(run), eq(approvals.channelId, run.channelId), lt(approvals.createdAt, run.createdAt)))
+    .where(
+      and(await heldHereWhere(db, run), eq(approvals.channelId, run.channelId), lt(approvals.createdAt, run.createdAt)),
+    )
     .limit(50);
   return (await forSameReader(db, run, rows)).map((r) => r.id);
 }
@@ -562,18 +583,28 @@ export async function heldHereIds(
  * meanwhile gets a run of its own: it must know what is already asked, so it neither asks for it again nor
  * restates it; and the held run, once it resumes, must know what its sibling asked meanwhile. The
  * conversation is the one `startOrJoinRun` finds a run by: its thread (a run asked in the main timeline
- * also answers the replies under its trigger), plus the main timeline for a run asked there.
+ * also answers the replies under its trigger), plus the main timeline for a run asked there. In an email's room, a
+ * stranger's run hears only which of their emails have no answer (`earlierEmails`).
  */
 export async function heldHere(
   db: Executor,
   run: Pick<AgentRun, "id" | "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread">,
 ): Promise<string | null> {
+  if (isMailRoomKey((await getChannelCached(db as Database, run.orgId, run.channelId))?.dmKey)) {
+    const authority = await runAuthorityById(db, run.orgId, run.id);
+    if (mailFed(authority) && strangerMail(authority)) return earlierEmails(db, run, authority.mail);
+  }
   const held = await db
     .select({ title: approvals.title, params: approvals.params, status: approvals.status, runId: approvals.runId })
     .from(approvals)
     .innerJoin(agentRuns, eq(agentRuns.id, approvals.runId))
     // The card of a run in a room no person opens is in the DM of who decides.
-    .where(and(heldHereWhere(run), or(eq(approvals.channelId, run.channelId), eq(agentRuns.channelId, run.channelId))))
+    .where(
+      and(
+        await heldHereWhere(db, run),
+        or(eq(approvals.channelId, run.channelId), eq(agentRuns.channelId, run.channelId)),
+      ),
+    )
     .orderBy(asc(approvals.createdAt))
     .limit(50);
   const rows = (await forSameReader(db, run, held)).slice(0, 10);
@@ -617,7 +648,7 @@ export async function whileHeld(
     .where(and(eq(agentRunSteps.runId, run.id), sql`not (${agentRunSteps.data} ? 'redispatchedMessageIds')`));
   if (!paused?.at) return null;
   const since = new Date(paused.at);
-  const threadId = replyThreadOf(run);
+  const threadId = await readThreadOf(db, run);
   const rows = await db
     .select({
       id: messages.id,
@@ -705,6 +736,115 @@ export async function unreadUnanswered(
     .where(eq(agentRuns.id, run.id));
 }
 
+type AskedRun = Pick<AgentRun, "id" | "orgId" | "agentId" | "channelId" | "createdAt" | "triggerMessageId">;
+
+/** SQL: the messages a run was asked with beside its trigger: handed to it by a run before (`handOn`), or read by it. */
+const besideTrigger = (run: AskedRun) => sql`(select h.id::uuid as id from ${agentRunSteps} s
+    cross join lateral jsonb_array_elements_text(s.data->'redispatchedMessageIds') h(id)
+    where s.kind = 'context' and s.data->>'toRunId' = ${run.id}
+      and s.run_id in (select p.id from ${agentRuns} p where p.org_id = ${run.orgId}::uuid
+        and p.agent_id = ${run.agentId}::uuid and p.channel_id = ${run.channelId}::uuid
+        and p.created_at <= ${run.createdAt.toISOString()}::timestamptz order by p.created_at desc limit 20)
+  union select h.id::uuid from ${agentRunSteps} s
+    cross join lateral jsonb_array_elements_text(s.data->'steeredMessageIds') h(id)
+    where s.run_id = ${run.id}::uuid and s.kind = 'context')`;
+
+/**
+ * Puts back in a run's inbox what it was asked with beside its trigger: it ends without a turn, so its end hands them on
+ * like the unread ones (`releaseInbox`).
+ */
+export async function unreadBeside(db: Executor, run: AskedRun) {
+  await db
+    .update(agentRuns)
+    .set({
+      pendingMessageIds: sql`array(select b.id from ${besideTrigger(run)} b where b.id <> ${run.triggerMessageId}::uuid
+        and b.id <> all(${agentRuns.pendingMessageIds})) || ${agentRuns.pendingMessageIds}`,
+    })
+    .where(eq(agentRuns.id, run.id));
+}
+
+/** SQL: a person's message names or quotes the agent, or names no agent and quotes none (said to whoever works there). */
+export const saidToAgent = (agentId: string) => {
+  const quoted = sql`${messages.meta} #>> '{replyTo,author,type}'`;
+  return sql`(${agentId}::uuid = any(${messages.mentionedAgentIds})
+    or (${quoted} = 'agent' and ${messages.meta} #>> '{replyTo,author,id}' = ${agentId})
+    or (cardinality(${messages.mentionedAgentIds}) = 0 and coalesce(${quoted}, '') <> 'agent'))`;
+};
+
+/**
+ * Whether what people asked of the run was deleted (`wordsGone`) and nobody else waits for its answer: it may end
+ * without a word, whatever it owed them. Read from the messages as they are now, so it holds after a restart and an
+ * Undo.
+ */
+export async function askTakenBack(
+  db: Executor,
+  run: AskedRun & Pick<AgentRun, "trigger" | "background" | "hop" | "workId">,
+): Promise<boolean> {
+  const asked = await db
+    .select({
+      id: messages.id,
+      authorType: messages.authorType,
+      authorAgentId: messages.authorAgentId,
+      body: messages.body,
+      meta: messages.meta,
+      deletedAt: messages.deletedAt,
+    })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, run.orgId),
+        sql`${messages.id} = any(array(select ${run.triggerMessageId}::uuid union select b.id from ${besideTrigger(run)} b))`,
+        or(eq(messages.id, run.triggerMessageId), and(eq(messages.authorType, "person"), saidToAgent(run.agentId))),
+      ),
+    );
+  const people = asked.filter((m) => m.authorType === "person");
+  if (people.length === 0 || !people.every(wordsGone)) return false;
+  const trigger = asked.find((m) => m.id === run.triggerMessageId);
+  if (trigger?.authorType === "person") return true;
+  const own = replyPolicyFor(run, trigger);
+  return !run.workId && own.mayPass && !own.asks?.length;
+}
+
+/**
+ * Of messages a run hands on, those that still are in its room. An email moved to Spam since it left the inbox lost its
+ * work there, as one still in it does (`cutWork`): that is written on it, and it is answered once it is back.
+ */
+async function withoutSpam(tx: Executor, run: Pick<AgentRun, "id" | "orgId">, found: Message[]): Promise<Message[]> {
+  await lockWorkspaceMail(tx, run.orgId);
+  const hidden = await tx
+    .select({ id: messages.id, itemId: sql<string | null>`${messages.meta}->'mail'->>'itemId'` })
+    .from(messages)
+    .where(
+      and(
+        inArray(
+          messages.id,
+          found.map((m) => m.id),
+        ),
+        isNotNull(messages.deletedAt),
+      ),
+    );
+  const items = hidden.flatMap((m) => m.itemId ?? []);
+  if (items.length > 0)
+    await tx
+      .update(agentMailItems)
+      .set({
+        setAside: sql`${agentMailItems.setAside} || jsonb_build_object('owedBy',
+          coalesce(${agentMailItems.setAside}->'owedBy', '[]') || ${JSON.stringify([run.id])}::jsonb)`,
+      })
+      .where(
+        and(
+          eq(agentMailItems.orgId, run.orgId),
+          inArray(agentMailItems.id, items),
+          eq(agentMailItems.runId, run.id),
+          eq(agentMailItems.state, "held"),
+          sql`${agentMailItems.setAside} ? 'was'`,
+          sql`not exists (select 1 from agent_mail_items o where o.answers_id = agent_mail_items.id
+            and o.state <> 'failed')`,
+        ),
+      );
+  return found.filter((m) => !hidden.some((h) => h.id === m.id));
+}
+
 /** Messages taken from a run's inbox go on: to a run of their own, or the agent's run already active there. */
 async function handOn(
   db: Database,
@@ -731,28 +871,37 @@ async function handOn(
   const betweenAgents = Boolean(channel && isAgentOnlyDm(channel));
   // Between agents, a colleague's result the run didn't read is already in the answer it owes (`handBack`): no run
   // starts to read it.
-  const rows = (
+  const found = (
     await db
       .select()
       .from(messages)
-      .where(and(eq(messages.orgId, run.orgId), inArray(messages.id, ids), isNull(messages.deletedAt)))
+      .where(
+        and(
+          eq(messages.orgId, run.orgId),
+          inArray(messages.id, ids),
+          // An email hidden by now is settled under the lock (`withoutSpam`).
+          or(isNull(messages.deletedAt), sql`${messages.meta} ? 'mail'`),
+        ),
+      )
       .orderBy(asc(messages.createdAt))
   ).filter((m) => {
     const kind = (m.meta.notice as { kind?: unknown } | undefined)?.kind;
     // A work's check-in or move note speaks to the turn it was delivered to: never a run of its own once that turn ends.
     return kind !== "work_check_in" && !(betweenAgents && kind === "consult_reply");
   });
-  // The trigger: the last person's message, else the last notice (a routine's report, another agent's
-  // answer: events the agent must act on), else another agent's call. The agent's own fast reply
-  // (talker) is context only: it never starts a run by itself.
-  const callers = rows.filter((m) => !m.meta.talker);
-  const last =
-    callers.filter((m) => m.authorType === "person").at(-1) ??
-    callers.filter((m) => m.meta.notice).at(-1) ??
-    callers.at(-1);
-  if (!last) return null;
-  const trigger = await triggerFor(db, run, last);
-  const started = await db.transaction(async (tx) => {
+  const handed = await db.transaction(async (tx) => {
+    // Before any run: a move to Spam holds an email's row first and then its run's, and this takes them the other way.
+    const rows = found.some((m) => m.meta.mail) ? await withoutSpam(tx, run, found) : found;
+    // The trigger: the last person's message, else the last notice (a routine's report, another agent's
+    // answer: events the agent must act on), else another agent's call. The agent's own fast reply
+    // (talker) is context only: it never starts a run by itself.
+    const callers = rows.filter((m) => !m.meta.talker);
+    const last =
+      callers.filter((m) => m.authorType === "person").at(-1) ??
+      callers.filter((m) => m.meta.notice).at(-1) ??
+      callers.at(-1);
+    if (!last) return null;
+    const trigger = await triggerFor(tx, run, last);
     // A question or note from another agent (ADR 0095), or an email, is answered by the run that has it now.
     const adopt = async (runId: string, adopted: Message[]) => {
       await tx
@@ -780,7 +929,7 @@ async function handOn(
     };
     // Where the run answered (ADR 0214): what it took goes on there.
     const out = await startOrJoinRun(tx, last, run.agentId, trigger, { after: run });
-    if (!out) return out;
+    if (!out) return null;
     const taker = "created" in out ? out.created.id : out.joined;
     // A new run that answers under the message that asked (ADR 0214) reads that thread, not the main timeline.
     const thread = "created" in out && out.created.replyInThread ? out.created.threadRootId : null;
@@ -803,9 +952,10 @@ async function handOn(
       taken.push(m);
     }
     await adopt(taker, taken);
-    return out;
+    return { started: out, last, rows };
   });
-  if (!started) return null;
+  if (!handed) return null;
+  const { started, last, rows } = handed;
   const newRunId = "created" in started ? started.created.id : started.joined;
   const messageIds = rows.map((m) => m.id);
   await addRunStep(db, run, "context", {

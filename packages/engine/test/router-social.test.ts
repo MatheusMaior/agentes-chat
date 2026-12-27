@@ -49,7 +49,7 @@ const addOps = async () => {
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "ops", handle: "ops" },
+    { name: "ops", handle: "ops", audienceMode: "everyone" },
     { model: "claude-sonnet-5-5" },
   );
   await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ops.id });

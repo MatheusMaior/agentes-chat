@@ -130,7 +130,11 @@ describe("the person's answer", () => {
     const deps = {
       db: f.db,
       pubsub: f.pubsub,
-      postRequest: async (_channelId: string, _rootId: string, text: string) => void posted.push(text),
+      postRequest: async (_channelId: string, _rootId: string, text: string, meta?: Record<string, unknown>) => {
+        posted.push(text);
+        // Said once, where they typed it: here it orders nothing again.
+        expect(meta).toEqual({ untyped: true });
+      },
     };
     const session = await openCodeSuggestion(deps, f.owner.id, f.org.id, reply.id);
     expect(session.title).toBe("Tarefa feita volta ao recarregar");

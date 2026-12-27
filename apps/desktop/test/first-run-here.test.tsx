@@ -1231,6 +1231,36 @@ describe("Setting everything up", () => {
     );
   });
 
+  test("a processor too old for the server is said before anything is set up, with another server as the way on", () =>
+    firstRun(
+      "first",
+      async (screen) => {
+        await screen.press("Run free on this Mac");
+        await until(() => screen.step() === "old-processor");
+        expect(screen.title()).toBe("This Mac's processor is too old");
+        expect(screen.lead()).toBe(
+          "The local server can't run on it. If this is a virtual machine, set its processor type to host and restart it.",
+        );
+        expect(screen.foot()).toEqual(["Use another server"]);
+        await screen.press("Use another server");
+        expect(screen.step()).toBe("welcome");
+        expect(screen.choices).toHaveLength(0);
+      },
+      { here: { oldProcessor: true } },
+    ));
+
+  test("a setup the runner refuses on this processor ends on the same words, never on Try again", () =>
+    firstRun(
+      "first",
+      async (screen) => {
+        await toSetup(screen);
+        await until(() => screen.step() === "old-processor");
+        expect(screen.title()).toBe("This Mac's processor is too old");
+        expect(screen.foot()).toEqual(["Use another server"]);
+      },
+      { here: { fail: "oldProcessor", pace: 10 } },
+    ));
+
   test("another app's data in the folder is used only once the person says so", async () => {
     let kept = 0;
     await firstRun(

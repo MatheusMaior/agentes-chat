@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Proposal } from "@agenteschat/client";
-import { proposalOutcome } from "../../src/features/agents/logic";
+import { changeBubbleWords, proposalOutcome } from "../../src/features/agents/logic";
 import { PREVIEW_PROPOSALS } from "../../src/features/preview/team-week-states";
 import { translator } from "./fixtures";
 
@@ -44,5 +44,21 @@ describe("the review's why on the phone", () => {
     expect(proposalOutcome(pt, ended({ review: "Nobody in the workspace may make this change." }), "me").why).toBe(
       "Ninguém no workspace pode fazer essa mudança.",
     );
+  });
+
+  test("an unavailable review from before gives just the cause after the outcome", async () => {
+    const legacy = ended({ review: "It couldn't be reviewed now, so it wasn't applied." });
+    const pt = await translator("pt-BR");
+    expect(changeBubbleWords(pt, "pt-BR", [legacy], "me").state).toBe(
+      "Não aplicado: não foi possível revisar a alteração naquele momento.",
+    );
+    expect(proposalOutcome(pt, legacy, "me")).toMatchObject({
+      words: "Não aplicado pelo Lodi",
+      why: "Não foi possível revisar a alteração naquele momento.",
+    });
+    expect(proposalOutcome(await translator("en"), legacy, "me")).toMatchObject({
+      words: "Left out by Lodi",
+      why: "The change couldn't be reviewed at the time.",
+    });
   });
 });

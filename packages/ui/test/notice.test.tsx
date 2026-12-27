@@ -105,3 +105,15 @@ test("one the person may put away ends with its ×, after the action, so a keybo
     [...line(container).querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent),
   ).toEqual(["Connect", "Dismiss"]);
 });
+
+test("a notice that is part of the page from the start is announced as no news", () => {
+  const role = (page: Parameters<typeof render>[0]) => line(render(page).container).getAttribute("role");
+  expect(role(<Notice tone="warn">Saved a moment ago</Notice>)).toBe("status");
+  expect(
+    role(
+      <Notice tone="warn" role="note">
+        Not verified
+      </Notice>,
+    ),
+  ).toBe("note");
+});

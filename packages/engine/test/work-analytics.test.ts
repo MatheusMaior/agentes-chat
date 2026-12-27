@@ -84,8 +84,14 @@ beforeAll(async () => {
       .returning();
     return r as { id: string };
   };
-  const step = (runId: string, seq: number, at: Date, data: Record<string, unknown>, orgId = org.id) =>
-    db.insert(schema.agentRunSteps).values({ orgId, runId, seq, kind: "error", data, createdAt: at });
+  const step = (
+    runId: string,
+    seq: number,
+    at: Date,
+    data: Record<string, unknown>,
+    orgId = org.id,
+    kind: "error" | "context" = "error",
+  ) => db.insert(schema.agentRunSteps).values({ orgId, runId, seq, kind, data, createdAt: at });
   const busy = { reason: "brain_unavailable", code: "busy" };
 
   // A person's ask answered a minute later, with a plan's tokens and a workspace key's.
@@ -143,7 +149,8 @@ beforeAll(async () => {
   await step(routineRun.id, 2, ago(2), { reason: "other" });
   const waiting = await message("person", ago(6));
   const waitingRun = await run(waiting, { createdAt: ago(6), status: "waiting_input" });
-  await step(waitingRun.id, 1, ago(5), busy);
+  // A wait for room is a `context` step; the routine's above is an `error` one, as older runs kept it.
+  await step(waitingRun.id, 1, ago(5), busy, org.id, "context");
   // No AI, a budget spent, a server error and long work in the background.
   await run(await message("person", ago(4)), { createdAt: ago(4), status: "failed", error: "no_ai" });
   await run(await message("person", ago(4)), { createdAt: ago(4), status: "failed", error: "budget_exceeded" });
@@ -322,7 +329,7 @@ test("each cause's waits are asked for in the words of the index that finds them
   const conditions = rowsOf<{ condition: string }>(
     await f.db.execute(
       sql`select pg_get_expr(indpred, indrelid) as condition from pg_index where indexrelid in
-        ('agent_run_steps_run_id_index'::regclass, 'agent_run_steps_provider_outage_idx'::regclass)`,
+        ('agent_run_steps_computer_wait_idx'::regclass, 'agent_run_steps_provider_outage_idx'::regclass)`,
     ),
   ).map((index) => conditionWords(index.condition));
   expect(conditions.length).toBe(2);

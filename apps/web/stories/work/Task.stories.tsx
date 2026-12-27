@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, within } from "storybook/test";
 import { meWithRole } from "../../test/fake-api";
 import { ORG_ID, screen } from "../app";
+import { takenTask } from "../chat/taken-task";
 import { dialogOpen, openMenu, press } from "../plays";
 
 const meta = {
@@ -25,6 +27,23 @@ export const AddField: StoryObj = screen(task(131), {
 
 /** An agent is working on it now: the work box shows its steps. */
 export const AgentWorking: StoryObj = screen(task(129));
+
+/** Its work goes on in a thread of #eng: the page opens on that conversation, with how the work stands above it. */
+export const WorkInAThread: StoryObj = {
+  ...screen(task(129), {
+    ...takenTask(),
+    play: async () => {
+      await expect(
+        await within(document.body).findByText(
+          "Good catch. Please test it without a coupon too.",
+          {},
+          { timeout: 5000 },
+        ),
+      ).toBeVisible();
+    },
+  }),
+  tags: ["long-text", "phone-widths"],
+};
 
 /** In review, with a pull request attached. */
 export const InReview: StoryObj = screen(task(128));

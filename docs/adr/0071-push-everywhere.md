@@ -21,13 +21,13 @@ Phone push changes (sending straight to Firebase and Apple, a push relay for sel
    - **A browser belongs to the session that turned it on** (`push_devices.session_id`, deleted with the session). Signing out there or everywhere, a password reset or the session running out stops its pushes, which matters on a computer people share; signing in there again subscribes it anew. Phones keep ADR 0035's rule until its revision.
 4. **A click opens the notification itself.** The push carries the notification's id and its deep link data; a click opens it where the inbox would (`useNotificationOpener`), in an open tab of the app when there is one, else in a new one at the inbox.
 5. **No push for what the person is looking at.** A push that isn't waiting on the person waits 45 seconds while they have the app open somewhere, and then goes only if it is still unread. What waits on them (an approval, a question) goes at once. This applies to phones too. While a window of the app is focused, the service worker shows the notification silently and closes it at once: a push that shows nothing makes Safari end the subscription and Chrome show its own notice.
-6. **Read in the app, gone from the browser.** What is read, done or snoozed in an open tab closes the browser notifications it still shows for it; a page coming back to the foreground asks `POST /api/app/push/stale` with the ids it shows and takes down what it returns. The phone does the same with its tray for the server and account it is on; with the app closed, a notification stays until the app is opened.
+6. **Read in the app, gone from the browser.** What is read, done or snoozed in an open tab closes the browser notifications it still shows for it; a page coming back to the foreground asks `POST /api/app/push/stale` with the ids it shows and takes down what it returns. The phone does the same with its tray for the server and account it is on; with the app closed, a notification stays until the app is opened. Nothing else empties the tray: the icon's number going to 0 takes down the number alone, since it counts one workspace, and a video closing takes down its own notification (`patches/expo-notifications`, `patches/expo-video`).
 7. **An agent's answer tells the person who asked.** Asking an agent and closing the tab is the common case, and nothing told them it was done: its replies in a DM were "the conversation itself", and in a channel or thread nobody heard them. Now an agent's message to the person behind its run (`humanBehindRun`; not a routine's, not one they stopped, not when it mentions them) is an `agent_reply` notification, one per conversation (`agentReplyGroup`) that later answers merge into, so it pushes once until read, on phones, browsers and the desktop app. Reading the conversation resolves it (`markChannelRead`), and the web marks a conversation read only while its tab is in view, so an answer arriving in a background tab still pushes.
 8. **Each person chooses what notifies them.** Notification kinds come in eight categories a person reads (`notice-prefs.ts`: waiting on you, agents' replies, mentions and DMs, threads, tasks, routines and missions, computers, reactions), each on or off per person in each workspace (`organization_members.notice_prefs`, only the categories changed are stored; the defaults are what pushed before: threads, tasks and reactions off). They decide the pushes to phones and browsers (`pushWorthy`) and the desktop app's banners (the realtime event's `alert`); the inbox keeps everything either way. Anything waiting on the person is `waiting`, whatever its kind. The web shows them in Configurações › Notificações, a "Você" group above the workspace's own sections, with where they arrive (this browser's switch, whether a phone gets them, the Mac app); the phone app in Você › Notificações, under its own switch (dimmed while it is off: they still decide the other devices); `GET`/`PUT /api/app/organizations/{orgId}/notification-prefs`.
 9. **While the app is open, notifications show in the island.** Push is for when the app is away; in front of it the web showed only a toast for the budget, and the phone the system's banner, with nothing to do in it. Now what reaches the person (a `notification.upserted` they keep on, `alert`, point 8) shows in one dark pill at the top of the screen: over the work area on the web and in the desktop app, growing out of the camera's island on iPhones that have one (dropping from the top elsewhere). It has the face of whoever called and the line; resting the pointer on it or a tap opens it with the whole text and the answer right there: reply (`useNotificationReply`), an agent's suggested answers, "Revisar" for an approval (its dialog on the web, its sheet on the phone, where approving keeps its hold), "Abrir". What isn't waiting on the person leaves after 6.5 seconds (time stops while it is looked at or an answer is typed); what is (an approval, a question, a browser) shrinks and stays until decided. Swiping it up, or Esc, puts it away. The rules live in one place, `@agenteschat/client/lib/island` (`raisesIsland`, `createIsland`); each app draws it its own way.
    - **Nothing for the conversation on screen**, whether a channel, a DM or one of its threads (the web's `holdOnScreen`, the phone's `holdOpenConversation`): its message already shows there. On the web only a tab in view shows it; a tab in the background has the browser's notification (points 4 and 5).
    - **Whatever leaves the island stays in the inbox**, unread unless it was answered or opened there. What is read, done or snoozed elsewhere leaves it.
-   - **On the phone it replaces the banner while the socket is live** (`setIslandLive`), so nothing shows twice; with the socket down the system's banner is still there.
+   - **On the phone it replaces the banner while the socket is live** (`setIslandOrg`, for the workspace on screen), so nothing shows twice; with the socket down the system's banner is still there.
 
 ## Consequences
 
@@ -157,10 +157,19 @@ Each of those answers still pinged the person and marked the conversation unread
 3. **What is never marked.** A message that mentions the person; anything they have to act on (a question, an approval,
    a secret request, a screen handed to them, a card with buttons, a card of options or a vote, a tool switched off, why an agent can't answer); a DM
    an agent sends for someone; a routine's result; an answer to a message from an outside chat (`via.kind` `surface`).
-   Nor is an answer once the person themselves took part (`tookPart`), since it answers them too: they wrote, since the
-   app's message, in the conversation it goes to or into a run of the app's request, they answered a question of one, or
-   what they wrote waited on the same run as the app's message (a run that ends unread hands both on to one that answers
-   them together).
+   Nor is an answer once the person themselves took part (`tookPart`), since it answers them too: what they wrote
+   reached a run of the app's request (posted into it, or read by it later), whichever agent's run in the chain it is;
+   they wrote in the thread the answer goes to, since the app's message; they answered a question of one of those runs;
+   or what they wrote waited on the same run as the app's message (a run that ends unread hands both on to one that
+   answers them together).
+
+   *Changed 2026-12-25:* anything they wrote at the top level of the same channel or DM used to count as well, so one
+   short message about something else brought back the pings of every request their app had in progress there: the end
+   of a background work, another agent's answer to a hand-off, the agent's own later turn. What they write loose now
+   starts a chain of its own, whose answers reach them because it roots in their words.
+4. **An app's message passed on to a background work.** The follow-up of that work's end (`work_follow_up`) roots in the
+   person whose words were passed on. When an app sent all of them, its notice says so (`refs.viaApp`) and what it
+   answers is marked too; with one the person wrote among them, it is theirs to hear.
 
 ## Amendment (2026-12-23): which workspace a push is from
 
@@ -219,5 +228,42 @@ rule 6; every case that needs the person must reach her in every run before thos
    off keeps hearing neither until they choose (`noticeCategoryOn`).
 2. **The email about approvals still waiting is a choice too** (`waitingEmail`, on by default), kept with the others
    and read as the email is queued (`queueApprovalDigests`). The settings leave it out where the server sends no email.
+   Each request in it reads as on its card, in the person's language (`approvalTitleIn`).
 3. **Older phone apps** have no words for either, so `notification-prefs` lists them only for `all=1`. Without it,
    `mentions` turns the agents' with it: it is the only switch those apps have for both.
+
+## Amendment (2026-12-26): every workspace's notifications, whichever one is open
+
+A phone and a browser with no page in front heard every workspace of their person. An app that was open heard only the
+workspace on screen: the desktop app notified nothing of the others, a tab in front closed their pushes as "the app
+already shows this", and a phone app in front dropped their banner for the same reason, though nothing on screen told of
+them.
+
+1. **The push says it to the open apps too.** As `push.send` runs, someone in more than one workspace also gets
+   `notice.elsewhere` on their own topic (`personTopic`), which every socket of theirs already listens to: the push's
+   words in their language, the workspace's id and name, and the notification's id. So it obeys what the push obeys
+   there: the kinds turned off, muted threads, what was read, done or snoozed, a live call there, a group told once. It
+   goes at once, before the wait of §7, and never for a ring (`call.ring` says those). Someone with no device registered
+   gets the job as well. No socket is opened per workspace.
+2. **Checked as it is sent** (`workspaceOf`): someone no longer in the workspace, whose account is blocked or closed, or
+   whose workspace is suspended, gets neither the event nor a push.
+3. **Web and desktop** (`useNoticesElsewhere`). An app on another workspace shows it on the island and plays its sound.
+   The desktop app notifies the system too while the window doesn't have the focus, with the workspace at the end of the
+   title as a browser's push has it, and only of what it notifies of the open workspace (`NOTICE_KINDS` in
+   `apps/web/src/lib/desktop.ts`, what waits on the person, and a phone of theirs in use, with its Stop): a reaction or
+   a computer that connected is on the island alone, in either. The island's only opens it: replying and approving need
+   that workspace's people and conversations. It leaves when its time is up also when it waits on the person, since this
+   app isn't told when it is settled there. Its click opens that workspace's inbox at the notification, which goes on to
+   where it happened. The app on that same workspace ignores the event, and a job that ran twice is told once (the
+   notification's id and `at`, the row's time when the job was queued: a reply merged in between two tries changes the
+   row's own). Desktop apps already installed take it as they are, with their limits (ADR 0265, addendum of the same
+   day).
+4. **Phone.** With the app in front, the push of another workspace keeps its banner, with no sound. The app ignores the
+   event, so it shows once.
+5. **A call ringing in another workspace** also calls from the desktop app's icon and notification, as one of the open
+   workspace does. `call.ring` says whether the person takes such notifications there (`alert`): with "waiting on me"
+   turned off, the app itself rings and the system is told nothing, as in the open workspace.
+
+Not covered: another server, or another account on the same one, is still a count in the desktop app (ADR 0154). Someone
+with browser push on and the desktop app open on one computer hears another workspace from both at once, since §7's wait
+looks at the app open in the notification's own workspace. The number on the app's icon counts the open workspace.

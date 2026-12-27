@@ -2,7 +2,18 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { type RecentRow, recentConversations } from "../lib/recent";
 import { useApi } from "./context";
-import { conversationKept, openConversationIds, readNews, useChannels, useDms } from "./queries";
+import { keys } from "./keys";
+import {
+  conversationKept,
+  messagesQuery,
+  openConversationIds,
+  RECENT_PREFETCH,
+  readNews,
+  rememberWorkspace,
+  useChannels,
+  useDms,
+} from "./queries";
+import type { Channel, DirectMessage } from "./types";
 
 /** How many conversations are kept ready to open: about the first two screens of a phone's list. */
 export const AHEAD_COUNT = 12;
@@ -136,4 +147,43 @@ export function useReadAhead(orgId: string, { saved, whenFree }: Pick<AheadWork,
   );
   useEffect(() => ahead.follow(rows), [ahead, rows]);
   useEffect(() => () => ahead.stop(), [ahead]);
+}
+
+/**
+ * Once the lists arrive, reads the unread and most recent conversations, once per organization: opening them is then
+ * instant. For the web, where a pointer rests on a row before the click and reads the rest (`useReadAhead` is the
+ * phone's). `whenFree` waits for a page in view: a tab nobody looks at reads none of them.
+ */
+export function usePrefetchRecent(orgId: string, whenFree: AheadWork["whenFree"], count = RECENT_PREFETCH) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const channels = useChannels(orgId);
+  const dms = useDms(orgId);
+  const ready = Boolean(channels.data && dms.data);
+  // The workspace this app shows: what a catch-up after the socket was away reads first (`catchUpWorkspace`).
+  useEffect(() => rememberWorkspace(qc, api, orgId), [qc, api, orgId]);
+  useEffect(() => {
+    if (!ready) return;
+    const ahead = createReadAhead({
+      // A conversation already kept up to the message its row names opens at once without a read here.
+      here: ({ id, lastId }) => conversationKept(qc, orgId, id, lastId),
+      saved: () => false,
+      read: (id) => qc.prefetchQuery(messagesQuery(api, orgId, id)),
+      whenFree,
+    });
+    // The rows as they are once in view: a tab may be opened, or load a new version, hours before anyone looks at it.
+    const off = whenFree(() =>
+      ahead.follow(
+        recentConversations(
+          qc.getQueryData<Channel[]>(keys.channels(orgId)) ?? [],
+          qc.getQueryData<DirectMessage[]>(keys.dms(orgId)) ?? [],
+          count,
+        ),
+      ),
+    );
+    return () => {
+      off();
+      ahead.stop();
+    };
+  }, [ready, orgId, count, api, qc, whenFree]);
 }

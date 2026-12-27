@@ -318,7 +318,12 @@ function Foot({ session, data, talk }: { session: Session; data: CodingTask; tal
         }}
         working={
           live && view.canStop
-            ? { stopLabel: t("issues.work.stop"), onStop: () => act.mutate({ action: "stop" }) }
+            ? {
+                stopLabel: t("issues.work.stop"),
+                onStop: () => act.mutate({ action: "stop" }),
+                // Esc here closes the panel; one that something over the page held back stops nothing either.
+                confirmEsc: () => false,
+              }
             : null
         }
       />,

@@ -13,6 +13,7 @@ import { modelInfoFor } from "./credentials";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent } from "./events";
 import type { ModelGateway } from "./gateway";
+import { cardReplyOf, ownBody } from "./message-origin";
 import { getMessage } from "./messages";
 import { notify, resolveNotifications } from "./notifications";
 import { can, getMembership, requirePermission } from "./organizations";
@@ -522,6 +523,9 @@ export async function considerCard(deps: RightHandDeps, orgId: string, messageId
   if (born) return note("outside");
   // Only the person's own words: another person (or their agent) writing into a run of the chain mid-task goes to them.
   if (await steeredByOthers(db, orgId, forUserId, chain.runIds)) return note("outside");
+  // An answer on a card written after reading outside: whose idea it was is not known, so the person decides.
+  const began = chain.rootMessageId ? await getMessage(db, orgId, chain.rootMessageId) : null;
+  if (began?.meta.readOutside === true || cardReplyOf(began?.meta)?.outside) return note("outside");
 
   const item: Card = proposal
     ? { kind: "agent_new", card: proposal }
@@ -585,9 +589,7 @@ export async function considerCard(deps: RightHandDeps, orgId: string, messageId
 
   const [person] = await db.select({ name: users.name }).from(users).where(eq(users.id, forUserId));
   const forName = person?.name ?? "the person";
-  const asked = chain.rootMessageId
-    ? ((await getMessage(db, orgId, chain.rootMessageId))?.body.slice(0, 2000) ?? "")
-    : "";
+  const asked = began ? ownBody(began).slice(0, 2000) : "";
   const team = await db
     .select({ name: agents.name, handle: agents.handle, role: agents.role })
     .from(agents)

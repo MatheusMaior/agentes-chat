@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { configFromGrant } from "../../runner/daemon";
 import { removeDirs, tempDir } from "./helpers";
@@ -205,4 +205,21 @@ test("a runner of one's own in system mode is not the server's computer: its tok
   const tools = await runner(home, "tools", "list");
   expect(tools.exit).toBe(0);
   expect(tools.stdout).toContain("desktop   on");
+});
+
+test("a Mac's own service keeps the organizations in <home>/host, with no config above: the commands find them", async () => {
+  const home = hostHome([{ id: "org-a", name: "Acme" }]);
+  mkdirSync(path.join(home, "host"));
+  renameSync(path.join(home, "orgs"), path.join(home, "host", "orgs"));
+  rmSync(path.join(home, "config.json"));
+  const folder = tempDir("host-folder-");
+  dirs.push(folder);
+  const allowed = await runner(home, "folders", "allow", folder);
+  expect(allowed.stderr).toBe("");
+  expect(allowed.exit).toBe(0);
+  expect(readOrg(path.join(home, "host"), "org-a").access.folders[0].path).toBe(realpathSync(folder));
+  writeFileSync(path.join(home, "host", "runner.lock"), JSON.stringify({ pid: process.pid, mode: "host" }));
+  const status = await runner(home, "status");
+  expect(status.output).toContain('Connected to Acme as "studio-server"');
+  expect(status.output).toContain(`Running: pid ${process.pid} (host)`);
 });

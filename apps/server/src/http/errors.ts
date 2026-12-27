@@ -1,8 +1,9 @@
-import { VoiceServiceError } from "@agenteschat/adapters";
+import { AgentMailError, VoiceServiceError } from "@agenteschat/adapters";
 import {
   BudgetExceededError,
   ConflictError,
   ForbiddenError,
+  GoneError,
   MachineOfflineError,
   MachinePausedError,
   MachineRequestError,
@@ -93,6 +94,7 @@ function domainError(error: unknown): [ContentfulStatusCode, string, string, Rec
   if (error instanceof ForbiddenError) return [403, error.code, error.message, error.params];
   if (error instanceof NotFoundError) return [404, error.code, error.message, error.params];
   if (error instanceof ConflictError) return [409, error.code, error.message, error.params];
+  if (error instanceof GoneError) return [410, error.code, error.message];
   if (error instanceof ValidationError) return [400, error.code, error.message, error.params];
   if (error instanceof TooManyError) return [429, error.code, error.message, error.params];
   if (error instanceof BudgetExceededError) return [402, "budget_exceeded", error.message, { agentId: error.agentId }];
@@ -126,6 +128,10 @@ function domainError(error: unknown): [ContentfulStatusCode, string, string, Rec
   // The calls' voice service (ADR 0298) didn't answer: its message names our own paths, never shown.
   if (error instanceof VoiceServiceError) {
     return [503, "call.service_down", "Calls aren't answering right now, try again in a minute"];
+  }
+  // The email provider didn't answer a person's own request, or not as it should: its words name our account there.
+  if (error instanceof AgentMailError) {
+    return [503, "agent_mail.service_down", "The email service isn't answering right now, try again in a minute"];
   }
   // Hono's own refusals: a body that isn't the JSON or form it claims to be (a dropped upload too).
   if (error instanceof HTTPException && error.status < 500) return [error.status, "invalid_request", error.message];

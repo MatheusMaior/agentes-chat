@@ -65,17 +65,6 @@ export function BrainLine({
   );
 }
 
-/** What a line opens under itself: it grows open and closes back, out of reach while closed. */
-export function Fold({ id, open, children }: { id: string; open: boolean; children: ReactNode }) {
-  return (
-    <div className="bd-fold" id={id} data-open={open || undefined}>
-      <div className="bd-fold__clip" inert={!open}>
-        <div className="bd-fold__in">{children}</div>
-      </div>
-    </div>
-  );
-}
-
 /** Velocidade: Padrão or Rápida, and what Rápida costs. */
 export function SpeedField({ value, onChange }: { value: BrainSpeed; onChange: (value: BrainSpeed) => void }) {
   const { t } = useTranslation();

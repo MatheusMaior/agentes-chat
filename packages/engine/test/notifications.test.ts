@@ -194,6 +194,23 @@ test("someone in a live call gets what isn't about it quietly: in Activity, with
   });
   expect(events.filter((e) => e.type === "notification.upserted").map((e) => e.alert)).toEqual([false, true, true]);
   expect(await pushes()).toBe(2);
+  // Held for a plan's reset, a push goes long after the call.
+  await notify(deps(), {
+    orgId: f.org.id,
+    userIds: [bia.id],
+    kind: "routine_waiting_plan",
+    groupKey: "quiet:plan",
+    actor: { type: "agent", id: f.agent.id },
+    source: {},
+    latest: { resetsAt: new Date(Date.now() + 3600_000).toISOString(), routineIds: ["deploys"] },
+  });
+  expect(events.filter((e) => e.type === "notification.upserted").map((e) => e.alert)).toEqual([
+    false,
+    true,
+    true,
+    false,
+  ]);
+  expect(await pushes()).toBe(3);
   // Out of the call, the next one rings and pushes again.
   await f.db.update(schema.callParticipants).set({ state: "left" }).where(eq(schema.callParticipants.callId, call.id));
   await notice("after");
@@ -201,9 +218,10 @@ test("someone in a live call gets what isn't about it quietly: in Activity, with
     false,
     true,
     true,
+    false,
     true,
   ]);
-  expect(await pushes()).toBeGreaterThan(0);
+  expect(await pushes()).toBe(4);
 });
 
 test("an agent's answer reaches the person who asked, merged per conversation; reading it there resolves it", async () => {

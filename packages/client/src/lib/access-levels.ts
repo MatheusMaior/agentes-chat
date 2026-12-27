@@ -6,6 +6,7 @@ import type {
   AccessState,
   AccessTool,
   AgentAccess,
+  ApprovalRule,
   ApprovalsLevel,
   ScopeGrant,
   ToolRef,
@@ -211,15 +212,45 @@ export const areaLevelText = (
     defaultValue: "",
   });
 
+/** The "Aprovar sempre" rule that covers a whole tool, whatever its input. */
+export const ruleOfTool = <R extends Pick<ApprovalRule, "connectionId" | "tool" | "action">>(
+  tool: Pick<AccessTool, "connectionId" | "rule">,
+  rules: readonly R[],
+): R | undefined =>
+  tool.rule === undefined
+    ? undefined
+    : rules.find((r) => r.connectionId === tool.connectionId && r.tool === tool.rule && r.action === "");
+
+/**
+ * The connection's "Aprovar sempre" rules that let something run at this level: none at "Sem acesso", every one
+ * with the whole connection, else those of a tool the level gives.
+ */
+export const rulesAt = <R extends Pick<ApprovalRule, "connectionId" | "tool">>(
+  r: Pick<AccessResource, "connectionId" | "tools" | "readScopes">,
+  level: LevelState,
+  rules: readonly R[],
+): R[] => {
+  if (level === "none") return [];
+  const mine = rules.filter((rule) => rule.connectionId === r.connectionId);
+  if (level === "write") return mine;
+  const names = new Set(toolsAt(r, level).map((t) => t.rule ?? t.name));
+  return mine.filter((rule) => names.has(rule.tool));
+};
+
 /**
  * The sensitive tools a level gives: they ask a person first, unless the agent's approvals level (`approvals`, ADR
- * 0173) is "never", where none does.
+ * 0173) is "never", where none does, or one of its rules (`rules`) approves the tool for good. "Always" reads no rule.
+ * `rules` null: not read (loading, or it failed), so none is claimed where a rule may approve it.
  */
 export const asksAt = (
   r: Pick<AccessResource, "tools" | "readScopes">,
   level: LevelState,
   approvals?: ApprovalsLevel | null,
-) => (level === "none" || approvals === "never" ? [] : toolsAt(r, level).filter((t) => t.sensitive));
+  rules: readonly Pick<ApprovalRule, "connectionId" | "tool" | "action">[] | null = [],
+) =>
+  level === "none" || approvals === "never" || (rules === null && approvals !== "always")
+    ? []
+    : toolsAt(r, level).filter((t) => t.sensitive && (approvals === "always" || !ruleOfTool(t, rules ?? [])));
 
 /** The resource's level, from the effective state of its tools. */
 export function levelOf(r: AccessResource): LevelState {

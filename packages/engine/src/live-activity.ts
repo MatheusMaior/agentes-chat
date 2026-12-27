@@ -21,6 +21,7 @@ import { LIVE_ACTIVITY_DELAY_MS, noteLiveActivityInUse, queueLiveActivity } from
 import { inboxVisible, type NotificationLatest, type NotificationSource } from "./notifications";
 import { listMemberships } from "./organizations";
 import { type PushLocale, pushLocale, pushStrings } from "./push-messages";
+import { AGENTS_PAUSED_WAIT } from "./run-state";
 import { accountClosed } from "./standing";
 
 const { agents, liveActivityDevices, notifications, organizationMembers, users } = schema;
@@ -211,6 +212,7 @@ function stepOfRun(r: RunRow): LiveActivityStep {
     if (truthy(r.outage)) return status("provider_down");
     if (r.wait_code === "plan_limit") return status("waiting_plan");
     if (r.wait_code === "budget") return status("waiting_budget");
+    if (r.wait_code === AGENTS_PAUSED_WAIT) return { kind: "queued" };
     if (r.wait_code === "busy" || r.wait_code === "work_queue") return status("queued_computer");
     if (truthy(r.on_machine) || r.wait_code) return status("waiting_computer");
     return status("waiting_answer");
@@ -227,13 +229,14 @@ function stepOfRun(r: RunRow): LiveActivityStep {
 
 /**
  * Whether a run of theirs is paused: waiting for its plan's or its budget's limit to reset (the limit itself, or long
- * work paused near it, ADR 0118), not working, so the island counts no time for it (from when the work began it read
+ * work paused near it, ADR 0118) or for an admin to let every agent go on, not working, so the island counts no time for it (from when the work began it read
  * as hours of work). `resumesAt`: that reset when it is known and still ahead; one gone by while the line drains says
  * no time rather than a past one. Null for any other run: a wait for its computer, an answer, an approval or its AI
  * (an outage) is no pause, as `stepOfRun` words them.
  */
 function pausedOf(r: RunRow, now: Date): { resumesAt: number | null } | null {
   if (r.status !== "waiting_input" || truthy(r.outage)) return null;
+  if (r.wait_code === AGENTS_PAUSED_WAIT) return { resumesAt: null };
   if (r.wait_code !== "plan_limit" && r.wait_code !== "budget") return null;
   const reset = Date.parse(r.resets_at ?? "");
   return { resumesAt: reset > now.getTime() ? reset : null };

@@ -56,6 +56,18 @@ describe("Dialog", () => {
     expect(off("Cancelar")).toBe(false);
   });
 
+  test("bare, its title and description are said and not drawn", () => {
+    render(
+      <Dialog open onOpenChange={() => {}} title="Ada está ligando" description="O relatório está pronto" bare>
+        <p>Rosto</p>
+      </Dialog>,
+    );
+    const dialog = body().getByRole("dialog", { name: "Ada está ligando" });
+    const said = document.getElementById(dialog.getAttribute("aria-describedby") ?? "");
+    expect(said?.textContent).toBe("O relatório está pronto");
+    expect(said?.classList.contains("ac-visually-hidden")).toBe(true);
+  });
+
   test("opens as a labelled modal and moves focus inside", async () => {
     render(<Harness />);
     const trigger = body().getByRole("button", { name: "Ajustar orçamento" });

@@ -1,8 +1,8 @@
 //! The Dock: the app is in it while one of its windows shows, and leaves it for the menu bar while it runs in the
 //! background (background.rs; the bundle is a regular app, so it can be kept in the Dock). Its badge shows what
-//! waits on the person (the number, or a dot when there is only unread), and it bounces once when something new
-//! waits while the app isn't in front. Windows shows the same on the taskbar button (an overlay dot) and Linux on the
-//! launcher, where the desktop supports it.
+//! waits on the person, or how much is unread when nothing waits, and it bounces once when something new waits while the
+//! app isn't in front. Windows shows a dot for either on the taskbar button (an overlay) and Linux the same number on
+//! the launcher, where the desktop supports it.
 
 use std::sync::Mutex;
 
@@ -17,14 +17,18 @@ pub struct Dock {
     last: Mutex<Option<(u32, u32)>>,
 }
 
-/// What the badge says: the count (99+ past 99), a dot for unread only, nothing otherwise.
-#[cfg_attr(target_os = "linux", allow(dead_code))]
-pub fn label(waiting: u32, unread: u32) -> Option<String> {
-    match (waiting, unread) {
-        (0, 0) => None,
-        (0, _) => Some("•".into()),
-        (n, _) if n > 99 => Some("99+".into()),
-        (n, _) => Some(n.to_string()),
+/// The badge's number: what waits on the person comes first, then what is unread.
+fn count(waiting: u32, unread: u32) -> Option<u32> {
+    [waiting, unread].into_iter().find(|n| *n > 0)
+}
+
+/// What the badge says of its number: 99+ past 99.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn label(count: u32) -> String {
+    if count > 99 {
+        "99+".into()
+    } else {
+        count.to_string()
     }
 }
 
@@ -68,11 +72,11 @@ pub fn set_badge(app: &AppHandle, waiting: u32, unread: u32) {
     let _ = app.emit_to("popover", "badge://counts", json!({ "waiting": waiting, "unread": unread }));
     let Some(window) = app.get_window(main_window::LABEL).or_else(|| app.get_window("popover")) else { return };
     #[cfg(target_os = "macos")]
-    let _ = window.set_badge_label(label(waiting, unread));
+    let _ = window.set_badge_label(count(waiting, unread).map(label));
     #[cfg(target_os = "linux")]
-    let _ = window.set_badge_count((waiting > 0).then_some(i64::from(waiting)));
+    let _ = window.set_badge_count(count(waiting, unread).map(i64::from));
     #[cfg(target_os = "windows")]
-    let _ = window.set_overlay_icon(label(waiting, unread).map(|_| dot()));
+    let _ = window.set_overlay_icon(count(waiting, unread).map(|_| dot()));
     let in_front = app
         .get_window(main_window::LABEL)
         .and_then(|w| w.is_focused().ok())
@@ -87,10 +91,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn badge_labels() {
-        assert_eq!(label(0, 0), None);
-        assert_eq!(label(0, 7), Some("•".into()));
-        assert_eq!(label(3, 7), Some("3".into()));
-        assert_eq!(label(120, 0), Some("99+".into()));
+    fn what_waits_comes_before_what_is_unread() {
+        assert_eq!(count(0, 0), None);
+        assert_eq!(count(0, 7), Some(7));
+        assert_eq!(count(3, 7), Some(3));
+        assert_eq!(count(120, 0), Some(120));
+    }
+
+    #[test]
+    fn past_99_the_badge_stops_counting() {
+        assert_eq!(label(7), "7");
+        assert_eq!(label(99), "99");
+        assert_eq!(label(100), "99+");
     }
 }

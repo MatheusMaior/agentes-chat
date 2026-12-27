@@ -9,6 +9,10 @@ export const APPROVALS_LEVELS: readonly ApprovalsLevel[] = ["always", "risky", "
 export const approvalsLevelOf = (agent: Pick<Agent, "approvalsLevel"> | null | undefined): ApprovalsLevel =>
   agent?.approvalsLevel ?? "risky";
 
+/** What a level means, in a sentence. `asked`: the server's `ASKED_MEANS_APPROVED` (`useAskedMeansApproved`). */
+export const approvalsLevelText = (t: TFunction, level: ApprovalsLevel, asked: boolean) =>
+  level === "risky" && asked ? t("approvalsLevel.risky.textAsked") : t(`approvalsLevel.${level}.text`);
+
 /**
  * Whether a sensitive action waits for a person at this level (ADR 0173): at "never" nothing does, merge, deploy and
  * payments included. A level an older server doesn't send asks for what is risky.

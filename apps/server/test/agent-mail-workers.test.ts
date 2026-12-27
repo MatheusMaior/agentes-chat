@@ -110,6 +110,7 @@ test("email that waits at the provider is an error in the log, once, with nobody
     text: "We open at nine.",
     approved: false,
     lastEvent: "queued",
+    attachments: [],
     at,
   };
   ms.sent.push(email);

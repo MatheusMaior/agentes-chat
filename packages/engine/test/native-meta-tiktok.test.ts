@@ -2,11 +2,13 @@ import { afterEach, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { eq, schema } from "@agenteschat/db";
 import {
+  addAgentRule,
   type ConnectorDeps,
   completeOAuth,
   connectorMediaLinks,
   createFileArtifact,
   createNativeConnectorToolSource,
+  getAgentAccess,
   handleMetaCallback,
   openConnectorMedia,
   refreshNativeTokens,
@@ -165,7 +167,7 @@ test("Threads: a post is a container, then a publish; a picture goes by our link
   const text = await result(ctx, "threads_create_post", { text: "Novidade!" });
   expect(text.content).toBe("Posted on Threads: https://www.threads.com/@acme/post/p1.");
   const file = await picture();
-  await result(ctx, "threads_create_post", { text: "Com foto", media: [file.id] });
+  await result(ctx, "threads_create_post", { text: "Com foto", media: [`${file.id}.png`] });
   const container = v.calls.filter((c) => c.key === "POST graph.threads.com/v1.0/me/threads").at(-1);
   expect(container?.body.media_type).toBe("IMAGE");
   const link = container?.body.image_url ?? "";
@@ -212,6 +214,18 @@ test("Meta Ads: Login for Business by its configuration; created paused; spend a
   expect(byName.get("meta_ads_activate")?.rememberAs).toBeUndefined();
   expect(byName.get("meta_ads_set_budget")?.rememberAs).toBeUndefined();
   expect(byName.get("meta_ads_archive")?.rememberAs).toBe("archive");
+  // Approved for good on the agent's page, by the name the gateway reads for each: the next call has no card.
+  const tree = await getAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id);
+  const asks = tree.connectors.flatMap((c) => c.scopes.flatMap((s) => s.tools)).filter((t) => t.sensitive);
+  expect(asks.length).toBeGreaterThan(0);
+  for (const { name, rule } of asks) {
+    const built = byName.get(name);
+    expect(rule).toBe(built?.rememberAs ?? built?.name ?? "");
+  }
+  const connectionId = connection.id;
+  expect((await call(ctx, "meta_ads_archive", { id: "123", why })).type).toBe("approval");
+  await addAgentRule(f.db, f.owner.id, f.org.id, f.agent.id, { connectionId, tool: "archive" });
+  expect((await call(ctx, "meta_ads_archive", { id: "124", why })).type).toBe("result");
 });
 
 test("Meta's deauthorize callback drops that account's connections; an unsigned one is nobody", async () => {

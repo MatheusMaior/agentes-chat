@@ -27,7 +27,7 @@ import { EmailDomainDialog } from "@/components/EmailDomainDialog";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 
-/** Settings › Workspace › Email: the domain of the agents' addresses, and which agents have one (ADR 0333). */
+/** Settings › Workspace › Agents' email: the domain of the agents' addresses, and which agents have one (ADR 0333). */
 export function AgentEmailSettings() {
   const { org } = useOrg();
   // The section opens only where the workspace has it; it may be gone with the next `GET /me`.

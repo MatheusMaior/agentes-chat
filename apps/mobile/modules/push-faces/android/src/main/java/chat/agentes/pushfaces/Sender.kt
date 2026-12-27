@@ -12,6 +12,7 @@ import org.json.JSONObject
  */
 internal data class Sender(
   val id: String,
+  val agent: Boolean,
   val name: String,
   val line: String?,
   val photo: String?,
@@ -28,8 +29,10 @@ internal data class Sender(
   companion object {
     private val ID = Regex("^[A-Za-z0-9_-]{1,64}$")
 
-    fun of(message: RemoteMessage): Sender? {
-      val raw = message.data["sender"] ?: return null
+    fun of(message: RemoteMessage): Sender? = of(message.data)
+
+    fun of(data: Map<String, String>): Sender? {
+      val raw = data["sender"] ?: return null
       return runCatching {
         val json = JSONObject(raw)
         val id = json.optString("id")
@@ -38,11 +41,12 @@ internal data class Sender(
         if (!ID.matches(id) || (kind != "agent" && kind != "person") || name.isEmpty()) return null
         Sender(
           id = id,
+          agent = kind == "agent",
           name = name.take(80),
           line = json.optString("line").trim().takeIf { it.isNotEmpty() }?.take(120),
           photo = json.optString("photo").takeIf { it.startsWith("https://") },
-          workspace = message.data["subtitle"]?.trim()?.takeIf { it.isNotEmpty() }?.take(80),
-          orgId = message.data["body"]?.let { JSONObject(it).optString("orgId") }?.takeIf { ID.matches(it) },
+          workspace = data["subtitle"]?.trim()?.takeIf { it.isNotEmpty() }?.take(80),
+          orgId = data["body"]?.let { JSONObject(it).optString("orgId") }?.takeIf { ID.matches(it) },
         )
       }.getOrNull()
     }

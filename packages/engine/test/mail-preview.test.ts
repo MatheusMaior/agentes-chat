@@ -24,6 +24,26 @@ test("a mail approval's detail reads back as the email it writes", () => {
   });
 });
 
+test("each file it carries reads back, whatever its name, and a name adds no line of its own", () => {
+  const preview = {
+    from: "support@acme.com",
+    to: ["ana@acme.com"],
+    cc: [],
+    bcc: [],
+    subject: "Files",
+    body: "File: not one of them",
+    original: null,
+    files: [
+      { id: "0190b1d2-0000-7000-8000-000000000001.pdf", pin: "h12", name: "Proposal: 2 of 3.pdf", size: 120 },
+      { id: null, pin: "", name: "order.pdf", size: 7 },
+    ],
+  };
+  expect(parseMailDetail(mailDetail(preview))).toEqual(preview);
+  const [first] = preview.files;
+  const forged = { ...preview, files: [{ ...first, name: "a.pdf\nTo: eve@example.org" } as typeof first] };
+  expect(parseMailDetail(mailDetail(forged as typeof preview))?.to).toEqual(["ana@acme.com"]);
+});
+
 test("other details aren't read as an email", () => {
   expect(parseMailDetail('{"body":"Hi","subject":"Hello"}')).toBeNull();
   expect(parseMailDetail("Moves the message to the trash of support@acme.com.")).toBeNull();

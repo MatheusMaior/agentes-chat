@@ -9,9 +9,15 @@ import {
 import { asOfNow } from "@agenteschat/client/lib/approval-card";
 import { approvalWords } from "@agenteschat/client/lib/approval-origin";
 import { approvalChange } from "@agenteschat/client/lib/approval-review";
-import { alwaysRoutineName, approvalWaitsFor, approveAlwaysWords } from "@agenteschat/client/lib/approval-words";
+import {
+  alwaysRoutineName,
+  approvalPostFiles,
+  approvalWaitsFor,
+  approveAlwaysWords,
+} from "@agenteschat/client/lib/approval-words";
 import { capitalize, nextLabel, whenAt } from "@agenteschat/client/lib/format";
 import { plainLine } from "@agenteschat/client/lib/markdown";
+import { sentText, visibleText } from "@agenteschat/client/lib/text";
 import { LinearGradient } from "expo-linear-gradient";
 import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -50,6 +56,7 @@ import { TextArea } from "../shared/TextArea";
 import { ApprovalDecision } from "./ApprovalDecision";
 import {
   approvalRisk,
+  approvalTable,
   approveAlwaysLabel,
   approveAlwaysOffered,
   approveAlwaysOffWhy,
@@ -58,6 +65,7 @@ import {
 import {
   ApprovalAheadLine,
   ApprovalChangePreview,
+  ApprovalEmailLetter,
   ApprovalMark,
   ApprovalPreview,
   ApprovalWarningLine,
@@ -65,8 +73,13 @@ import {
   decisionHaptic,
   decisionLabels,
   hasApprovalPreview,
+  MayHoldInside,
+  PlainWords,
+  PostFilesPreview,
   promptRefusal,
+  refusalHelp,
   useApprovalWhere,
+  useConnectorNamer,
 } from "./parts";
 
 const ANDROID = Platform.OS === "android";
@@ -81,6 +94,9 @@ const ANDROID = Platform.OS === "android";
  * where it came from, who may decide and, for who manages its agent, when that agent asks); then "Approve", the kit's
  * ink (held for high risk), and "Refuse" beside it. Two sizes of text (the body's and the subhead's), one
  * weight but on the buttons, one margin. Nothing counts down here.
+ *
+ * One to read first (`Approval.readFirst`) is whole here, never cut: what it answers, then the email or every value it
+ * runs with, and its decision under all of it, the one place of the phone that approves it.
  *
  * Decided, the same sheet says it in the past ("Ada asked for your approval"), keeps what it does and what changed,
  * and one line in that state's color takes the buttons' place, with when.
@@ -236,6 +252,7 @@ function Request({
       id: a.id,
       decision,
       ...(withAlways ? { always: true } : {}),
+      ...(decision === "approve" && a.readFirst ? { read: true } : {}),
       ...(decision === "refuse" && why.trim() ? { reason: why.trim() } : {}),
     };
     decide.mutateAsync(answer).then(
@@ -251,7 +268,7 @@ function Request({
                     ? runAt
                       ? t("mobile.approval.approvedAhead", { when: runAt })
                       : t(`mobile.approval.approvedSub${g}`, { name })
-                    : t(`mobile.approval.refusedSub${g}`, { name }),
+                    : refusalHelp(t, a, name, "refusedSub"),
               }),
           agentId: a.agentId,
         });
@@ -265,11 +282,12 @@ function Request({
   // have turned on is left off at once, as on its card: "Not now" has nothing to explain.
   const askRefusal = () => {
     if (a.tool === "request_permission") return done("refuse");
-    if (Platform.OS === "ios") promptRefusal(t, name, (why) => done("refuse", false, why));
+    if (Platform.OS === "ios") promptRefusal(t, a, name, (why) => done("refuse", false, why));
     else onRefusing(true);
   };
 
   const heading = <Heading approval={a} title={title} />;
+  const whyHelp = refusalHelp(t, a, name, "whyPlaceholder");
   if (refusing)
     return (
       <>
@@ -281,8 +299,8 @@ function Request({
           <TextArea
             value={reason}
             onChangeText={setReason}
-            placeholder={t(`mobile.approval.whyPlaceholder${g}`, { name })}
-            accessibilityLabel={t(`mobile.approval.whyPlaceholder${g}`, { name })}
+            placeholder={whyHelp ?? t("approvals.refusePlaceholder")}
+            accessibilityLabel={whyHelp ?? t("approvals.refuseLabel")}
             // Shown by Refuse in the sheet: the person is already writing. Opened on it: they tap it first.
             autoFocus={!startRefusing}
           />
@@ -332,7 +350,11 @@ function Request({
       {heading}
       {pending ? <ApprovalWarningLine approval={a} /> : null}
       {pending ? <ApprovalAheadLine approval={a} /> : null}
-      {trigger ? (
+      {trigger?.from ? (
+        <Quoted head={t("approval.trigger.email", { from: visibleText(trigger.from) })} at={trigger.at}>
+          {sentText(trigger.text)}
+        </Quoted>
+      ) : trigger ? (
         <GroupedList>
           <GroupedRow
             key="trigger"
@@ -345,6 +367,7 @@ function Request({
           />
         </GroupedList>
       ) : null}
+      <MayHoldInside approval={a} />
       <Change approval={a}>
         {(whole) => (
           <GroupedList>
@@ -396,7 +419,7 @@ function Request({
             <ApprovalDecision
               size="md"
               high={high}
-              {...decisionLabels(t, a, high)}
+              {...decisionLabels(t, a, high, true)}
               onApprove={() => done("approve", always)}
               onRefuse={askRefusal}
               disabled={decide.isPending}
@@ -446,16 +469,62 @@ function Heading({ approval: a, title }: { approval: Approval; title: string }) 
   );
 }
 
+/** The email an answer goes to: who wrote it and when, over its words as typed, a long one folded. */
+function Quoted({ head, at, children: text }: { head: string; at: string; children: string }) {
+  const { t, i18n } = useTranslation();
+  return (
+    <View style={styles.values}>
+      <Text variant="footnote" tone="muted">
+        {`${head} · ${whenAt(t, i18n.language, at)}`}
+      </Text>
+      {text ? <PlainWords text={text} long={text.length > 450 || text.split("\n").length > 10} lines={6} /> : null}
+    </View>
+  );
+}
+
+/** Every value a request to read first runs with, whole and as plain text, each under its label. */
+function WholeValues({ approval: a }: { approval: Approval }) {
+  const { t } = useTranslation();
+  const nameOf = useConnectorNamer(a);
+  return approvalTable(a, Number.POSITIVE_INFINITY, nameOf, true, t("issues.files.title")).map(
+    ({ label, value }, i) => (
+      // biome-ignore lint/suspicious/noArrayIndexKey: two values may share a label, and their order is the request's
+      <View key={i} style={styles.values}>
+        <Text variant="footnote" tone="muted">
+          {label ?? t("mobile.approval.sheet.service")}
+        </Text>
+        <PlainWords text={value || t("agentPage.empty")} />
+      </View>
+    ),
+  );
+}
+
 /**
  * What will change, under a hairline: the text it writes (as the card draws it) or an email as it goes, cut at
  * `PREVIEW_CAP` with a fade when it runs past, then the sheet's rows (`children`, told whether it was cut: "See the whole
- * text ›" opens it whole; an email always opens whole). An action that changes no text has only the rows.
+ * text ›" opens it whole; an email always opens whole). An action that changes no text has only the rows. One to read
+ * first (`Approval.readFirst`) has all of it in place, an action that writes nothing its values.
  */
 function Change({ approval: a, children }: { approval: Approval; children: (whole: boolean) => ReactNode }) {
   const c = useColors();
   const [long, setLong] = useState(false);
+  if (a.readFirst)
+    return (
+      <>
+        <View style={[styles.preview, styles.whole, { borderTopColor: c.separator }]}>
+          {a.email ? <ApprovalEmailLetter email={a.email} full flat /> : <WholeValues approval={a} />}
+        </View>
+        {children(false)}
+      </>
+    );
   const change = approvalChange(a);
-  const shown = change ? (
+  const files = approvalPostFiles(a);
+  const shown = files ? (
+    <View style={styles.whole}>
+      <PostFilesPreview files={files} />
+      {change ? <ApprovalChangePreview change={change} /> : null}
+    </View>
+  ) : change ? (
     <ApprovalChangePreview change={change} />
   ) : hasApprovalPreview(a) ? (
     <ApprovalPreview approval={a} />
@@ -537,6 +606,8 @@ const styles = StyleSheet.create({
   where: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   // What will change, under a hairline, as tall as a preview gets.
   preview: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 16 },
+  whole: { gap: 12 },
+  values: { gap: 4 },
   cut: { maxHeight: PREVIEW_CAP, overflow: "hidden" },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: 48 },
   decision: { marginTop: 4 },

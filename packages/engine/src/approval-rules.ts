@@ -297,10 +297,28 @@ export async function listApprovalRules(
     }));
 }
 
+/**
+ * Keeps one tool for good, asked for on the agent's page, in the transaction that locked the agent (`addAgentRule`);
+ * one already kept stays as it is, with nothing to audit.
+ */
+export async function keepAgentRule(tx: Executor, actorId: string, at: RuleScope, tool: string) {
+  if ((await addApprovalRules(tx, at, { tool, actions: [] }, actorId)).length === 0) return;
+  await recordAudit(tx, {
+    orgId: at.orgId,
+    actor: { type: "person", id: actorId },
+    action: "agent.approval_rule_added",
+    target: { type: "agent", id: at.agentId },
+    details: { connectionId: at.connectionId, tool, action: "", ...personalOf(await personalOwners(tx, [at]), at) },
+  });
+}
+
 /** The audit row of a removed rule, `details` `{ connectionId, tool, action }`: the git proxy reads it too (`pushGrants`). */
 export const RULE_REMOVED_AUDIT = "agent.approval_rule_removed";
 
-/** Removes one rule: the next call of that kind asks again. Whoever decides its approvals (`approve_actions`, the agent's owner). */
+/**
+ * Removes one rule: the next call of that kind asks again. Whoever decides its approvals (`approve_actions`, the agent's
+ * owner), and on a personal connection its person, who alone could keep it.
+ */
 export async function removeApprovalRule(
   db: Database,
   actorId: string,
@@ -312,7 +330,19 @@ export async function removeApprovalRule(
   const agent = await getAgent(db, orgId, agentId);
   if (!agent) throw new NotFoundError("Agent not found");
   if (!can(membership, "approve_actions") && !ownsAgent(agent, actorId, membership.roleIds)) {
-    throw new ForbiddenError("Only the agent's owner or an admin can change this");
+    const [own] = await db
+      .select({ id: approvalRules.id })
+      .from(approvalRules)
+      .innerJoin(connectorConnections, eq(connectorConnections.id, approvalRules.connectionId))
+      .where(
+        and(
+          eq(approvalRules.id, ruleId),
+          eq(approvalRules.orgId, orgId),
+          eq(approvalRules.agentId, agentId),
+          eq(connectorConnections.ownerUserId, actorId),
+        ),
+      );
+    if (!own) throw new ForbiddenError("Only the agent's owner or an admin can change this");
   }
   await db.transaction(async (tx) => {
     const [gone] = await tx

@@ -1,0 +1,6 @@
+<resources>
+  <!-- No window of the system's before the first drawing: what is on the screen stays until the call is there. -->
+  <style name="AgentesRing" parent="Theme.AppCompat.DayNight.NoActionBar">
+    <item name="android:windowDisablePreview">true</item>
+  </style>
+</resources>

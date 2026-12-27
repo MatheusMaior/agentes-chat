@@ -327,16 +327,17 @@ export function taskLines(source: string): number[] {
 }
 
 // Code, bold, italic (not inside words, so `snake_case` and URLs stay as typed), links, bare URLs,
-// wiki links, ~~strikethrough~~.
+// wiki links, ~~strikethrough~~. A link's words and address are bounded so that a run of "[" nothing closes doesn't
+// read the rest of the text from each one; an embedded picture's address has none, since nothing in it starts another.
 export const INLINE =
-  /(`[^`]+`)|(\*\*[^*]+?\*\*|__[^_]+?__)|((?<![\w*])\*[^*\s][^*]*?\*(?![\w*])|(?<![\w_])_[^_\s][^_]*?_(?![\w_]))|(\[[^\]]+\]\([^)\s]+\))|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"])|(\[\[[^[\]\n]+\]\])|(~~[^~\s](?:[^~]*?[^~\s])?~~)/;
+  /(`[^`]+`)|(\*\*[^*]+?\*\*|__[^_]+?__)|((?<![\w*])\*[^*\s][^*]*?\*(?![\w*])|(?<![\w_])_[^_\s][^_]*?_(?![\w_]))|(\[[^\]]{1,1000}\]\([^)\s]{1,4000}\)|\[[^[\]]{1,1000}\]\(data:image\/[\w.+-]{1,40};base64,[\w+/=]+\))|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"])|(\[\[[^[\]\n]+\]\])|(~~[^~\s](?:[^~]*?[^~\s])?~~)/;
 export const SAFE_URL = /^(https?:|mailto:)/i;
 
 /**
  * A short line's `code` and **bold** spans in order, the rest as typed (a task's title, an option's label): only the
- * marks such a line carries, never a link or a mention that would take the press of what it sits in. Each of `plain`
- * (a name someone typed, put in the line) stays as typed: its backticks and asterisks neither mark it nor pair with the
- * line's own.
+ * marks such a line carries, never a link or a mention that would take the press of what it sits in. Code inside bold
+ * is code. Each of `plain` (a name someone typed, put in the line) stays as typed: its backticks and asterisks neither
+ * mark it nor pair with the line's own.
  */
 export function codeAndBoldParts(
   text: string,
@@ -355,12 +356,13 @@ export function codeAndBoldParts(
   return text
     .split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g)
     .filter(Boolean)
-    .map((part) =>
-      part.length > 2 && part.startsWith("`") && part.endsWith("`")
-        ? { text: part.slice(1, -1), mark: "code" as const }
-        : part.length > 4 && part.startsWith("**") && part.endsWith("**")
-          ? { text: part.slice(2, -2), mark: "bold" as const }
-          : { text: part },
+    .flatMap(
+      (part): ReturnType<typeof codeAndBoldParts> =>
+        part.length > 2 && part.startsWith("`") && part.endsWith("`")
+          ? [{ text: part.slice(1, -1), mark: "code" }]
+          : part.length > 4 && part.startsWith("**") && part.endsWith("**")
+            ? codeAndBoldParts(part.slice(2, -2)).map((p) => ({ mark: "bold", ...p }))
+            : [{ text: part }],
     );
 }
 

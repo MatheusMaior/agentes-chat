@@ -3,8 +3,11 @@ import { and, eq, isNull, schema } from "@agenteschat/db";
 import { browsersForRun } from "../browser/device-link";
 import { browserGivable, notifyBrowser, shownName } from "../browser/devices";
 import { browserProfilesFor, grantBrowserProfile } from "../browser/profiles";
+import type { ServedAgents } from "../connectors/mcp";
 import { getChannelCached } from "../context";
 import { ownerApprovers } from "../personal-use";
+import { onlyServesText } from "../team";
+import { REQUEST_PERMISSION_TOOL } from "./permission-name";
 import {
   ALL_TOOLS,
   BUILTIN_SCOPES,
@@ -18,7 +21,7 @@ import {
 } from "./scopes";
 import type { ListedFor, ToolContext, ToolDefinition, ToolSource } from "./types";
 
-export const REQUEST_PERMISSION_TOOL = "request_permission";
+export { REQUEST_PERMISSION_TOOL };
 
 export interface MissingPermission {
   /** A built-in scope (`browser:use`) or `connector:<connectionId>`. */
@@ -134,9 +137,10 @@ async function connectionsToGive(ctx: Pick<ToolContext, "db" | "orgId">, granted
  * você", push); approving turns it on for the agent (a connector: all its
  * tools, sensitive ones still ask every time). Only those who give it access on the agent's page decide
  * (`decidingKeys` in approvals.ts), and the grant is theirs. Always listed (an
- * approved card still finds it once nothing is missing), with what is.
+ * approved card still finds it once nothing is missing), with what is. A connection whose key serves other agents
+ * (`servedAgents`) is refused before any card: approved, its tools would only fail.
  */
-export function createPermissionToolSource(deps: { pubsub?: PubSub } = {}): ToolSource {
+export function createPermissionToolSource(deps: { pubsub?: PubSub; servedAgents?: ServedAgents } = {}): ToolSource {
   return {
     name: "permissions",
     async tools(ctx, run) {
@@ -164,6 +168,13 @@ export function createPermissionToolSource(deps: { pubsub?: PubSub } = {}): Tool
         describe(input) {
           const id = String(input.permission ?? "");
           return { title: `Turn on: ${labels.get(id) ?? id}` };
+        },
+        async checkCall(input, c) {
+          const id = String(input.permission ?? "");
+          if (!deps.servedAgents || !id.startsWith("connector:")) return { ok: true };
+          const serves = await deps.servedAgents(c, id.slice("connector:".length));
+          if (!serves || serves.includes(c.agentId)) return { ok: true };
+          return { ok: false, message: `Not turned on: ${await onlyServesText(c, labels.get(id) ?? id, serves)}` };
         },
         // The person's own browser is theirs alone to give: only they decide its card, admins included.
         async approvers(input, c, requestedBy) {

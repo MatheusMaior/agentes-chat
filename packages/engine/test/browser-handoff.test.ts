@@ -12,6 +12,7 @@ import type { ModelRequest } from "@agenteschat/providers";
 import {
   BROWSER_HANDOFF_TOPIC,
   BROWSER_SCOPE,
+  type BrowserLive,
   type BrowserLiveDeps,
   type BrowserLiveMessage,
   browserMachineOf,
@@ -23,6 +24,7 @@ import {
   createBrowserHandoffToolSource,
   createBrowserLive,
   createJobHandlers,
+  createMachineHub,
   deleteMachine,
   drainOutbox,
   endHandoffForRestart,
@@ -36,6 +38,7 @@ import {
   handoffResultText,
   listMessages,
   type MachineCaller,
+  type MachineHub,
   MachineRequestError,
   type MachineStatus,
   markPageRead,
@@ -60,7 +63,7 @@ import {
 } from "../src";
 import { addMember, addUser, type Fixture, setup } from "./fixtures";
 import { until } from "./live-fixtures";
-import { pairMachine } from "./machine-fixtures";
+import { dialingComputer, pairMachine } from "./machine-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -1623,14 +1626,57 @@ describe("live view", () => {
     const b = viewer(f.owner.id);
     expect((await remote.watch(b.viewer, f.org.id, f.agent.id)).streaming).toBe(false);
     expect(b.got[0]).toMatchObject({ type: "browser.unavailable", reason: "offline" });
+    // Just gone, its runner dialing again (a hand-over, a blip): coming back.
+    await f.db.update(schema.machines).set({ lastSeenAt: new Date() }).where(eq(schema.machines.id, machine.machineId));
+    const gap = viewer(f.owner.id);
+    await remote.watch(gap.viewer, f.org.id, f.agent.id);
+    expect(gap.got[0]).toMatchObject({ type: "browser.unavailable", reason: "reconnecting" });
     // The workspace's own computer asleep in standby: coming back, never offline (ADR 0161).
     await f.db
       .update(schema.machines)
-      .set({ kind: "managed", standbyAt: new Date() })
+      .set({ kind: "managed", standbyAt: new Date(), lastSeenAt: null })
       .where(eq(schema.machines.id, machine.machineId));
     const c = viewer(f.owner.id);
     expect((await remote.watch(c.viewer, f.org.id, f.agent.id)).streaming).toBe(false);
     expect(c.got[0]).toMatchObject({ type: "browser.unavailable", reason: "reconnecting" });
+  });
+
+  test("watched on the process without the computer's link: the link comes and frames flow; not from who watches there", async () => {
+    const machine = await start();
+    const [a, b] = ["a", "b"].map((replicaId) => {
+      const hub = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId, handsOver: true });
+      const live = createBrowserLive({ db: f.db, pubsub: f.pubsub, hub, stopDelayMs: 1 });
+      hub.setBrowserHooks({ ...live.hubHooks, watched: live.watchingOn });
+      return { hub, live };
+    }) as [{ hub: MachineHub; live: BrowserLive }, { hub: MachineHub; live: BrowserLive }];
+    let on = a;
+    const c = await dialingComputer(
+      machine,
+      () => on.hub,
+      {},
+      () => ({ mode: "watch" }),
+    );
+    c.upAMinute();
+    on = b;
+    const mine = viewer(f.owner.id);
+    const { stop, streaming } = await b.live.watch(mine.viewer, f.org.id, f.agent.id);
+    expect(streaming).toBe(true);
+    expect(c.closes.map((x) => x.code)).toEqual([1012]);
+    await c.links[1]?.frame(frame(f.agent.id, 1));
+    await until(() => mine.got.some((m) => m.type === "browser.frame"), "a frame");
+
+    c.upAMinute();
+    on = a;
+    const theirs = viewer("someone-else");
+    expect((await a.live.watch(theirs.viewer, f.org.id, f.agent.id)).streaming).toBe(false);
+    expect(theirs.got).toMatchObject([{ type: "browser.unavailable", reason: "reconnecting" }]);
+    expect(c.closes).toHaveLength(1);
+    expect(mine.got.some((m) => m.type === "browser.unavailable")).toBe(false);
+    stop();
+    for (const { hub, live } of [a, b]) {
+      live.close();
+      await hub.stop();
+    }
   });
 
   test("a browser a person drives from here gets no keep-alive read in front of their clicks", async () => {

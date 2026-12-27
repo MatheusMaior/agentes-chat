@@ -2,47 +2,32 @@ import type { AgentDatabase, DatabaseConnection, DatabasePolicy } from "@agentes
 import { useAgentDatabases, useDatabases, useSetAgentDatabase } from "@agenteschat/client";
 import type { Level } from "@agenteschat/client/lib/access-levels";
 import { databaseRulesCount, defaultDatabasePolicy } from "@agenteschat/client/lib/databases";
-import { Alert, Button, Card } from "@agenteschat/ui";
-import { useId, useState } from "react";
+import { Alert, Button, Dialog, DialogBody, DialogFooter, Disclosure, Locked, SettingRows } from "@agenteschat/ui";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { LevelRow, RulesToggle } from "@/components/AccessLevels";
+import { LevelSetting } from "@/components/AccessLevels";
 import { DatabaseIcon } from "@/components/DatabaseConnect";
 import { DatabaseRulesPanel } from "@/components/DatabaseRules";
-import { ErrorState } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
-import { CardHead, useAgentEdit } from "./context";
+import { useAgentEdit } from "./context";
+import { RulesSummary } from "./MailAccess";
 
-/**
- * Aplicativos → Bancos de dados (ADR 0039): one row per database of
- * the organization, "Sem acesso" or "Ler", and the rules. Each database
- * saves on its own ("Salvar"), outside the page's save bar, like email.
- */
-export function DatabaseAccessCard() {
-  const { t } = useTranslation();
+/** The databases of Aplicativos (ADR 0039): what this agent has of each. None on a workspace without one. */
+export function useAgentDatabaseList() {
   const { org } = useOrg();
-  const { agent, can } = useAgentEdit();
+  const { agent } = useAgentEdit();
   const connections = useDatabases(org.id);
   const saved = useAgentDatabases(org.id, agent.id, (connections.data?.length ?? 0) > 0);
-  const list = connections.data ?? [];
-  if (list.length === 0) return null;
-  return (
-    <Card as="section" className="agp-card" aria-labelledby="ac-databases">
-      <CardHead id="ac-databases" icon="database" title={t("database.agent.title")} />
-      {saved.isError && !saved.data && <ErrorState error={saved.error} onRetry={() => void saved.refetch()} />}
-      <ul className="level-list" aria-label={t("database.agent.title")}>
-        {(saved.isError && !saved.data ? [] : list).map((connection) => (
-          <DatabaseRowAccess
-            key={connection.id}
-            connection={connection}
-            saved={saved.data?.find((d) => d.connectionId === connection.id) ?? null}
-            loading={saved.isLoading}
-            editable={can("levels")}
-          />
-        ))}
-      </ul>
-    </Card>
-  );
+  const failed = saved.isError && !saved.data;
+  return {
+    databases: (failed ? [] : (connections.data ?? [])).map((connection) => ({
+      connection,
+      saved: saved.data?.find((d) => d.connectionId === connection.id) ?? null,
+    })),
+    loading: connections.isLoading || saved.isLoading,
+    failed: failed ? saved : null,
+  };
 }
 
 interface Draft {
@@ -50,44 +35,36 @@ interface Draft {
   policy: DatabasePolicy;
 }
 
-const draftOf = (connection: DatabaseConnection, saved: AgentDatabase | null): Draft => ({
-  level: saved?.level === "read" ? "read" : "none",
-  policy: saved?.policy ?? defaultDatabasePolicy(connection),
-});
-
-function DatabaseRowAccess({
+/**
+ * One database of the agent, from its row: "Sem acesso" or "Ler", and its rules, saved together with Salvar, outside
+ * the page's save bar, like a mailbox. Opened from "Adicionar app" it starts at Ler.
+ */
+export function DatabaseDialog({
   connection,
   saved,
-  loading,
-  editable,
+  onClose,
 }: {
   connection: DatabaseConnection;
   saved: AgentDatabase | null;
-  loading: boolean;
-  editable: boolean;
+  onClose: () => void;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const { agent } = useAgentEdit();
+  const { agent, can } = useAgentEdit();
   const toast = useToast();
   const set = useSetAgentDatabase(org.id);
-  const base = JSON.stringify(draftOf(connection, saved));
-  const [edit, setEdit] = useState<{ from: string; draft: Draft } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [round, setRound] = useState(0);
-  const rulesId = useId();
-  const [rulesOpen, setRulesOpen] = useState(false);
-  const reset = () => {
-    setEdit(null);
-    setError(null);
-    setRound((n) => n + 1);
+  const editable = can("levels");
+  const base: Draft = {
+    level: saved?.level === "read" ? "read" : "none",
+    policy: saved?.policy ?? defaultDatabasePolicy(connection),
   };
-  const draft = edit && edit.from === base ? edit.draft : draftOf(connection, saved);
+  const [draft, setDraft] = useState<Draft>(editable ? { ...base, level: "read" } : base);
+  const [error, setError] = useState<string | null>(null);
   const change = (next: Partial<Draft>) => {
     setError(null);
-    setEdit({ from: base, draft: { ...draft, ...next } });
+    setDraft((d) => ({ ...d, ...next }));
   };
-  const dirty = JSON.stringify(draft) !== base;
+  const dirty = JSON.stringify(draft) !== JSON.stringify(base);
   const save = () =>
     set.mutate(
       {
@@ -97,72 +74,69 @@ function DatabaseRowAccess({
       },
       {
         onSuccess: () => {
-          reset();
+          onClose();
           toast.show(t("database.agent.saved", { name: agent.name }));
         },
         onError: () => setError(t("mail.agent.saveError.unknown")),
       },
     );
-  const count = databaseRulesCount(draft.policy);
+  const on = draft.level !== "none";
   return (
-    <LevelRow
-      icon={<DatabaseIcon />}
-      name={connection.label}
-      hint={
-        draft.level === "none"
-          ? undefined
-          : connection.wholeServer
-            ? draft.policy.databases?.length
-              ? t("database.agent.someDatabases", { count: draft.policy.databases.length, name: connection.label })
-              : t("database.agent.allDatabases", { name: connection.label })
-            : t("database.agent.levelText")
-      }
-      levels={["none", "read"]}
-      value={draft.level}
-      onChange={editable && !loading ? (level) => change({ level }) : undefined}
-      changed={dirty}
-      side={
-        draft.level !== "none" ? (
-          <RulesToggle
-            label={t("database.agent.rulesOf", { name: connection.label })}
-            count={count}
-            open={rulesOpen}
-            controls={rulesId}
-            onToggle={() => setRulesOpen((v) => !v)}
-          />
-        ) : undefined
-      }
-      belowHidden={!(rulesOpen && draft.level !== "none") && !dirty && !error}
-      below={
-        draft.level !== "none" || dirty || error ? (
-          <div className="mail-agent">
-            {/* Kept in the page while closed: what was typed in it stays, and the toggle's `aria-controls` resolves. */}
-            {draft.level !== "none" && (
-              <div id={rulesId} className="level-row__rulespanel" hidden={!rulesOpen}>
-                <DatabaseRulesPanel
-                  key={round}
-                  connection={connection}
-                  policy={draft.policy}
-                  onChange={(policy) => change({ policy })}
-                  disabled={!editable}
-                />
-              </div>
-            )}
-            {error && <Alert>{error}</Alert>}
-            {dirty && editable && (
-              <div className="mail-agent__save">
-                <span className="small muted">{t("mail.agent.unsaved")}</span>
-                <Button size="sm" onClick={reset}>
-                  {t("common.cancel")}
-                </Button>
-                <Button size="sm" variant="primary" disabled={set.isPending} loading={set.isPending} onClick={save}>
-                  {t("mail.agent.save")}
-                </Button>
-              </div>
-            )}
-          </div>
-        ) : undefined
-      }
-    />
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      leading={<DatabaseIcon />}
+      title={connection.label}
+      closeLabel={t("common.close")}
+      unsaved={dirty}
+    >
+      <Locked when={set.isPending}>
+        <DialogBody>
+          <SettingRows dialog>
+            <LevelSetting
+              name={connection.label}
+              hint={
+                !on
+                  ? undefined
+                  : connection.wholeServer
+                    ? draft.policy.databases?.length
+                      ? t("database.agent.someDatabases", {
+                          count: draft.policy.databases.length,
+                          name: connection.label,
+                        })
+                      : t("database.agent.allDatabases", { name: connection.label })
+                    : t("database.agent.levelText")
+              }
+              levels={["none", "read"]}
+              value={draft.level}
+              onChange={editable ? (level) => change({ level }) : undefined}
+            />
+          </SettingRows>
+          {on && (
+            <Disclosure summary={<RulesSummary count={databaseRulesCount(draft.policy)} />}>
+              <DatabaseRulesPanel
+                connection={connection}
+                policy={draft.policy}
+                onChange={(policy) => change({ policy })}
+                disabled={!editable}
+              />
+            </Disclosure>
+          )}
+          {error && <Alert>{error}</Alert>}
+        </DialogBody>
+      </Locked>
+      <DialogFooter>
+        {editable ? (
+          <>
+            <Button onClick={onClose}>{t("common.cancel")}</Button>
+            <Button variant="primary" disabled={!dirty} loading={set.isPending} onClick={save}>
+              {t("mail.agent.save")}
+            </Button>
+          </>
+        ) : (
+          <Button onClick={onClose}>{t("common.close")}</Button>
+        )}
+      </DialogFooter>
+    </Dialog>
   );
 }

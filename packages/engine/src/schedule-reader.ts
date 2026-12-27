@@ -23,8 +23,8 @@ export type RecurrenceReading =
   | { type: "once"; localDateTime: string };
 
 export type MomentReading =
-  /** Local wall time in the question's zone: "YYYY-MM-DDTHH:mm". */
-  { localDateTime: string } | { error: "unreadable" | "time_missing" };
+  /** Local wall time in the question's zone: "YYYY-MM-DDTHH:mm". `hourAlone`: the text named no day. */
+  { localDateTime: string; hourAlone?: boolean } | { error: "unreadable" | "time_missing" };
 
 export interface ScheduleReader {
   name: string;
@@ -148,6 +148,7 @@ export interface MomentFields {
   status: "ok" | "time_missing" | "unreadable";
   in_minutes: number;
   local_date_time: string;
+  day_said: boolean;
 }
 
 const MOMENT_SCHEMA = {
@@ -160,8 +161,13 @@ const MOMENT_SCHEMA = {
     },
     in_minutes: { type: "integer", description: 'Relative ("in 2 hours" = 120): minutes from now; else 0.' },
     local_date_time: { type: "string", description: 'Absolute: "YYYY-MM-DDTHH:mm" (local); else "".' },
+    day_said: {
+      type: "boolean",
+      description:
+        'Whether the text says which day ("today", "tomorrow", "tonight", "Friday", a date) or counts from now; false when it gives only a time of day ("10:45", "noon", "3 in the afternoon").',
+    },
   },
-  required: ["status", "in_minutes", "local_date_time"],
+  required: ["status", "in_minutes", "local_date_time", "day_said"],
   additionalProperties: false,
 };
 
@@ -227,7 +233,8 @@ export function momentFromFields(fields: Partial<MomentFields>, timezone: string
   const minutes = intOr(fields.in_minutes, 0);
   if (minutes > 0) return { localDateTime: localDateTimeOf(new Date(now.getTime() + minutes * 60_000), timezone) };
   const local = String(fields.local_date_time ?? "").trim();
-  return splitLocalDateTime(local) ? { localDateTime: local } : { error: "unreadable" };
+  if (!splitLocalDateTime(local)) return { error: "unreadable" };
+  return { localDateTime: local, ...(fields.day_said === false ? { hourAlone: true } : {}) };
 }
 
 const parseJson = (text: string) => {
@@ -281,8 +288,8 @@ export function createLlmScheduleReader(deps: {
 export type FakeScheduleAnswer =
   | { rule: Omit<ScheduleRule, "timezone"> & { timezone?: string } }
   | { everyMinutes: number }
-  /** "YYYY-MM-DDTHH:mm", local to the question's zone. */
-  | { at: string }
+  /** "YYYY-MM-DDTHH:mm", local to the question's zone. `hourAlone`: the phrase named no day. */
+  | { at: string; hourAlone?: boolean }
   | { error: "unreadable" | "time_missing" };
 
 export type FakeScheduleAnswers = Record<
@@ -320,7 +327,7 @@ export function createFakeScheduleReader(
       const answer = lookup(input.text, input);
       if (!answer || "rule" in answer || "everyMinutes" in answer) return { error: "unreadable" };
       if ("error" in answer) return { error: answer.error };
-      return { localDateTime: answer.at };
+      return { localDateTime: answer.at, ...(answer.hourAlone ? { hourAlone: true } : {}) };
     },
   };
 }

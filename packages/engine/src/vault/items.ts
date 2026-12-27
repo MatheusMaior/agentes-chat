@@ -4,12 +4,24 @@
  * doesn't exist, and what they see but don't manage is `ForbiddenError`. Values are sealed before any write
  * (`seal.ts`) and never come back to a person: no answer carries one, and changing one means typing a new one (§2).
  */
-import { isReservedSecretName, MAX_SECRET_BYTES, SECRET_NAME, vaultOrigin } from "@agenteschat/adapters";
+import {
+  CERTIFICATE_TYPES,
+  type CertificateType,
+  type CertificateValue,
+  certificatePasswordName,
+  isReservedSecretName,
+  MAX_CERTIFICATE_BYTES,
+  MAX_CERTIFICATE_PASSWORD,
+  MAX_SECRET_BYTES,
+  SECRET_NAME,
+  vaultOrigin,
+} from "@agenteschat/adapters";
 import { and, count, type Database, type Executor, eq, inArray, isNull, schema } from "@agenteschat/db";
 import { recordAudit } from "../audit";
 import { UUID } from "../authority";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { publishVaultChanged } from "../events";
+import { cutMarked } from "../format";
 import { can, requireActiveMembership } from "../organizations";
 import {
   type AccessColumns,
@@ -27,6 +39,7 @@ import {
   VAULT_LIMITS,
   VAULT_MAX_ITEMS,
   type VaultAccess,
+  type VaultCertificateInput,
   type VaultContactFields,
   type VaultDeps,
   type VaultItem,
@@ -130,8 +143,12 @@ export function cleanMatch(match: unknown): VaultMatch {
   throw new ValidationError("Unknown match", "vault.invalid");
 }
 
-export function cleanKeyName(raw: string | undefined | null): string {
+export function cleanKeyName(raw: string | undefined | null, kind: "key" | "certificate" = "key"): string {
   const name = (raw ?? "").trim();
+  // A certificate's password has a variable of its own, made from this name: it must fit too.
+  const max = VAULT_LIMITS.certificateName;
+  if (kind === "certificate" && name.length > max)
+    throw new ValidationError(`The name is too long (max ${max})`, "vault.too_long", { field: "keyName", max });
   if (!SECRET_NAME.test(name)) {
     const example = "Use capital letters, digits and _ in the name (like GITHUB_TOKEN)";
     throw new ValidationError(example, "vault.key_name_invalid");
@@ -150,6 +167,36 @@ export function cleanSecret(raw: string | undefined | null, kind: VaultItemKind)
     throw new ValidationError("The value is too large (max 16 KB)", "vault.too_long", { field: "secret", max });
   }
   return value;
+}
+
+/** A certificate file's type, by its name; null for any other file. */
+export function certificateType(fileName: string): CertificateType | null {
+  const name = fileName.toLowerCase();
+  return CERTIFICATE_TYPES.find((type) => name.endsWith(`.${type}`)) ?? null;
+}
+
+/**
+ * A certificate as it is sealed, and its file's name. The file itself isn't read: one an old tool made, with a cipher
+ * this server doesn't know, is still good where it is used.
+ */
+export function cleanCertificate(input: VaultCertificateInput | undefined | null): { value: string; fileName: string } {
+  let fileName = (input?.fileName ?? "").trim();
+  const type = certificateType(fileName);
+  if (!type) throw new ValidationError("A certificate is a .pfx, .p12 or .pem file", "vault.certificate_type");
+  // Only a label, and nobody types it: a long one is cut before its ending.
+  if (fileName.length > VAULT_LIMITS.title)
+    fileName = `${cutMarked(fileName.slice(0, -type.length - 1), VAULT_LIMITS.title - type.length - 1)}.${type}`;
+  const file = input?.file ?? "";
+  const bytes = Buffer.from(file, "base64");
+  if (bytes.length === 0) throw new ValidationError("Nothing to save", "vault.no_value");
+  if (bytes.length > MAX_CERTIFICATE_BYTES)
+    throw new ValidationError("The certificate is too large (max 32 KB)", "vault.certificate_too_large");
+  if (bytes.toString("base64") !== file) throw new ValidationError("The file must be base64", "vault.invalid");
+  const password = input?.password ?? "";
+  const max = MAX_CERTIFICATE_PASSWORD;
+  if (password.length > max)
+    throw new ValidationError(`The password is too long (max ${max})`, "vault.too_long", { field: "password", max });
+  return { value: JSON.stringify({ file, password } satisfies CertificateValue), fileName };
 }
 
 /** A contact's fields: the known ones, each at most 300 characters, at least one filled in. */
@@ -193,34 +240,60 @@ export async function assertRoom(db: Executor, orgId: string, more = 1) {
 const ownerIs = (ownerUserId: string | null) =>
   ownerUserId ? eq(vaultItems.ownerUserId, ownerUserId) : isNull(vaultItems.ownerUserId);
 
-/** A built-in key with this name in the same scope (one name per scope, so a command gets the one it asked for). */
-export async function keyWithName(db: Executor, orgId: string, ownerUserId: string | null, keyName: string) {
-  const [row] = await db
+const nameTaken = () => new ConflictError("This name is already used here", "vault.key_name_taken");
+
+const itemsNamed = (db: Executor, orgId: string, ownerUserId: string | null, names: string[]) =>
+  db
     .select()
     .from(vaultItems)
     .where(
       and(
         eq(vaultItems.orgId, orgId),
-        eq(vaultItems.kind, "key"),
         isNull(vaultItems.connectionId),
         ownerIs(ownerUserId),
-        eq(vaultItems.keyName, keyName),
+        inArray(vaultItems.keyName, names),
       ),
-    )
-    .limit(1);
-  return row;
+    );
+
+/**
+ * A built-in key with this name in the same scope, whose value a new one replaces (one name per scope, so a command
+ * gets the one it asked for). A certificate's name, or its password's, never goes to a key: refused.
+ */
+export async function keyWithName(db: Executor, orgId: string, ownerUserId: string | null, keyName: string) {
+  const [row] = await itemsNamed(db, orgId, ownerUserId, [keyName]);
+  if (row?.kind === "key") return row;
+  await assertKeyNameFree(db, { orgId, ownerUserId, kind: "key", keyName });
+  return undefined;
 }
 
-async function assertKeyNameFree(
+/** The name of the certificate whose password would have this variable (`certificatePasswordName`), if one does. */
+export function passwordNameOf(keyName: string): string | null {
+  const suffix = certificatePasswordName("");
+  return keyName.endsWith(suffix) ? keyName.slice(0, -suffix.length) : null;
+}
+
+/** A name free in its scope, the variable of a certificate's password included. */
+export async function assertKeyNameFree(
   db: Executor,
-  orgId: string,
-  ownerUserId: string | null,
-  keyName: string,
-  exceptId: string | null,
+  item: { orgId: string; ownerUserId: string | null; kind: string; keyName: string },
+  exceptId: string | null = null,
 ) {
-  const found = await keyWithName(db, orgId, ownerUserId, keyName);
-  if (found && found.id !== exceptId)
-    throw new ConflictError("A key with this name is already saved here", "vault.key_name_taken");
+  const { orgId, ownerUserId, kind, keyName } = item;
+  const passwordOf = passwordNameOf(keyName);
+  const names = [keyName, certificatePasswordName(keyName), ...(passwordOf ? [passwordOf] : [])];
+  const others = (await itemsNamed(db, orgId, ownerUserId, names)).filter((row) => row.id !== exceptId);
+  if (others.some((row) => row.keyName === keyName)) throw nameTaken();
+  const certificate = others.some((row) => row.keyName === passwordOf && row.kind === "certificate")
+    ? passwordOf
+    : kind === "certificate" && others.some((row) => row.keyName === names[1])
+      ? keyName
+      : null;
+  if (certificate)
+    throw new ConflictError(
+      `${certificatePasswordName(certificate)} is the name for the password of the certificate ${certificate}, so both can't be saved here. Use another name.`,
+      "vault.certificate_password_name",
+      { name: certificatePasswordName(certificate), certificate },
+    );
 }
 
 /** A built-in login of the same scope for the same website and username: saving it again replaces its password. */
@@ -337,6 +410,7 @@ export async function createVaultItem(
   let keyName: string | null = null;
   let contact: VaultContactFields | null = null;
   let plaintext: string | null = null;
+  let keyHint: string | null = null;
   if (kind === "login") {
     website = cleanWebsite(input.website);
     match = cleanMatch(input.match);
@@ -345,6 +419,10 @@ export async function createVaultItem(
   } else if (kind === "key") {
     keyName = cleanKeyName(input.keyName);
     plaintext = input.secret ? cleanSecret(input.secret, kind) : null;
+    keyHint = plaintext && keyHintOf(plaintext);
+  } else if (kind === "certificate") {
+    keyName = cleanKeyName(input.keyName, kind);
+    ({ value: plaintext, fileName: keyHint } = cleanCertificate(input.certificate));
   } else {
     contact = cleanContact(input.contact);
     plaintext = JSON.stringify(contact);
@@ -352,7 +430,7 @@ export async function createVaultItem(
   const title = titleFor(input.title, { website, keyName, contact });
   const access = await cleanAccess(db, orgId, scope, input.access);
   await assertRoom(db, orgId);
-  if (keyName) await assertKeyNameFree(db, orgId, ownerUserId, keyName, null);
+  if (keyName) await assertKeyNameFree(db, { orgId, ownerUserId, kind, keyName });
 
   const id = Bun.randomUUIDv7();
   const sealed = plaintext ? await sealItemValue(deps, { orgId, id, ownerUserId }, 1, plaintext) : null;
@@ -370,7 +448,7 @@ export async function createVaultItem(
         match,
         username,
         keyName,
-        keyHint: kind === "key" && plaintext ? keyHintOf(plaintext) : null,
+        keyHint,
         ...(sealed ?? {}),
         ...access,
         createdByUserId: userId,
@@ -385,7 +463,7 @@ export async function createVaultItem(
   return itemView(deps, row, undefined, viewer);
 }
 
-const SOURCE_FIELDS = ["title", "website", "match", "username", "secret", "contact"] as const;
+const SOURCE_FIELDS = ["title", "website", "match", "username", "secret", "certificate", "contact"] as const;
 
 /**
  * Changes an item. Its owner (personal) or who manages credentials (team). An external item's fields come from its
@@ -434,9 +512,9 @@ export async function updateVaultItem(
     }
   }
   if (patch.keyName !== undefined) {
-    if (kind !== "key") throw wrongField("keyName");
-    const keyName = cleanKeyName(patch.keyName);
-    if (!external) await assertKeyNameFree(db, orgId, item.ownerUserId, keyName, item.id);
+    if (kind !== "key" && kind !== "certificate") throw wrongField("keyName");
+    const keyName = cleanKeyName(patch.keyName, kind);
+    if (!external) await assertKeyNameFree(db, { ...item, keyName }, item.id);
     set.keyName = keyName;
     changed.push("keyName");
   }
@@ -457,10 +535,15 @@ export async function updateVaultItem(
   }
   let plaintext: string | null = null;
   if (patch.secret !== undefined) {
-    if (kind === "contact") throw wrongField("secret");
+    if (kind !== "login" && kind !== "key") throw wrongField("secret");
     plaintext = cleanSecret(patch.secret, kind);
     if (kind === "key") set.keyHint = keyHintOf(plaintext);
     changed.push("secret");
+  }
+  if (patch.certificate !== undefined) {
+    if (kind !== "certificate") throw wrongField("certificate");
+    ({ value: plaintext, fileName: set.keyHint } = cleanCertificate(patch.certificate));
+    changed.push("certificate");
   }
   if (patch.contact !== undefined) {
     if (kind !== "contact") throw wrongField("contact");
@@ -531,7 +614,7 @@ export async function moveVaultItem(
   const from: VaultScope = item.ownerUserId ? "personal" : "team";
   if (from === scope) return itemView(deps, item, undefined, viewer);
   const ownerUserId = scope === "personal" ? userId : null;
-  if (item.keyName) await assertKeyNameFree(db, orgId, ownerUserId, item.keyName, item.id);
+  if (item.keyName) await assertKeyNameFree(db, { ...item, ownerUserId, keyName: item.keyName }, item.id);
 
   const moved = { orgId, id: item.id, ownerUserId };
   const reseal = async (sealed: ItemRow["previousSecrets"][number]) => {

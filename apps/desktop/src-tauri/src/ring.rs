@@ -190,13 +190,16 @@ pub fn taken(app: &AppHandle) {
 mod system {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::OnceLock;
+    use std::time::Duration;
 
+    use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, Bool, Imp, Sel};
     use objc2::{class, msg_send, sel};
     use tauri::{AppHandle, Manager, Window};
 
     use super::Was;
     use crate::main_window;
+    use crate::notch::native::CGRect;
 
     pub struct Before {
         /// The whole app was hidden (⌘H).
@@ -242,9 +245,64 @@ mod system {
         }
     }
 
+    /// A window with this shows on every desktop.
+    const JOINS_ALL_DESKTOPS: usize = 1;
+
+    /// Whether our window would show on the desktop in use: another app's full screen lets none in. Asked of a window
+    /// that nobody sees, ordered in for it: a minimized one is on no desktop but the one it was minimized on. In our
+    /// window's own place, as each screen has a desktop of its own in use.
+    fn shows_here(ns: &AnyObject) -> bool {
+        let nil: *mut AnyObject = std::ptr::null_mut();
+        // SAFETY: on the main thread; AppKit's own calls on a window made, and let go, right here.
+        unsafe {
+            let unseen: Retained<AnyObject> = msg_send![class!(NSWindow), new];
+            let _: () = msg_send![&*unseen, setReleasedWhenClosed: false];
+            let place: CGRect = msg_send![ns, frame];
+            let _: () = msg_send![&*unseen, setFrame: place, display: false];
+            // Any other window ordered in takes a hidden app (⌘H) out of hiding.
+            let _: () = msg_send![&*unseen, setCanHide: false];
+            let _: () = msg_send![&*unseen, setAlphaValue: 0.0f64];
+            let _: () = msg_send![&*unseen, setIgnoresMouseEvents: true];
+            let _: () = msg_send![&*unseen, orderFrontRegardless];
+            let here: bool = msg_send![&*unseen, isOnActiveSpace];
+            let _: () = msg_send![&*unseen, orderOut: nil];
+            here
+        }
+    }
+
+    /// For about half a second a window grows out of the Dock, and a click can take hold of an edge on its way and resize
+    /// it: until it is there, clicks go to what is under it. The page takes no press for longer than this (`STRAY_MS`
+    /// after it shows, ring-window.ts), so Answer waits for nothing more.
+    fn out_of_the_dock(window: &Window) {
+        const MOST: Duration = Duration::from_millis(800);
+        let _ = window.set_ignore_cursor_events(true);
+        let window = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(MOST);
+            let app = window.app_handle().clone();
+            let _ = app.run_on_main_thread(move || {
+                // Whatever became of the ring and the window meanwhile.
+                let _ = window.set_ignore_cursor_events(false);
+                let Some(ns) = native(&window) else { return };
+                // SAFETY: on the main thread.
+                unsafe {
+                    let desktops: usize = msg_send![ns, collectionBehavior];
+                    let _: () = msg_send![ns, setCollectionBehavior: desktops & !JOINS_ALL_DESKTOPS];
+                    // A click that went to the app in use brought that one over it.
+                    if super::with(window.app_handle(), |forward| forward.is_some()) && msg_send![ns, isVisible] {
+                        let _: () = msg_send![ns, orderFrontRegardless];
+                    }
+                }
+            });
+        });
+    }
+
     pub fn show(window: &Window, was: Was) -> Option<Before> {
-        const JOINS_ALL_DESKTOPS: usize = 1;
         let ns = native(window)?;
+        // It would fly over the full screen, and be gone.
+        if was == Was::Minimized && !shows_here(ns) {
+            return None;
+        }
         let app = shared_app();
         // SAFETY: AppKit's own calls on live objects, on the main thread.
         unsafe {
@@ -264,11 +322,17 @@ mod system {
             if before.app_hidden {
                 let _: () = msg_send![app, unhideWithoutActivation];
             }
-            // On every desktop for the moment it comes in, it stays on the one in use after.
+            // On every desktop for the moment it comes in, it stays on the one in use after. One in the Dock is so until
+            // it is out (`out_of_the_dock`): sooner, macOS 15 lands it on the desktop it was minimized on.
             let desktops: usize = msg_send![ns, collectionBehavior];
             let _: () = msg_send![ns, setCollectionBehavior: desktops | JOINS_ALL_DESKTOPS];
+            if was == Was::Minimized {
+                out_of_the_dock(window);
+            }
             let _: () = msg_send![ns, orderFrontRegardless];
-            let _: () = msg_send![ns, setCollectionBehavior: desktops];
+            if was != Was::Minimized {
+                let _: () = msg_send![ns, setCollectionBehavior: desktops];
+            }
             // Another app's full screen lets it in no more than before: then it never came, and nothing puts it back.
             let came: bool = msg_send![ns, isOnActiveSpace];
             before.elsewhere = was == Was::Behind && !here && came;

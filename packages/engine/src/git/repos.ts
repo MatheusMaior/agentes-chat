@@ -56,6 +56,22 @@ export function parseRepo(input: string) {
   return { owner: m[1] as string, repo: m[2] as string };
 }
 
+const PULL_REQUEST = /^https:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:[/?#]\S*)?$/i;
+
+/** The GitHub pull request an address opens, whichever of its pages it names, with its plain address; null for any other. */
+export function pullRequestOf(url: string) {
+  const m = PULL_REQUEST.exec(url.trim());
+  return m
+    ? { repo: m[1] as string, number: Number(m[2]), url: `https://github.com/${m[1]}/pull/${Number(m[2])}` }
+    : null;
+}
+
+/** Two addresses of one pull request. Whatever the case: GitHub's names don't tell it apart. */
+export function samePullRequest(a: string, b: string) {
+  const [x, y] = [pullRequestOf(a), pullRequestOf(b)];
+  return x && y ? x.url.toLowerCase() === y.url.toLowerCase() : a === b;
+}
+
 /** Whether GitHub's `owner/repo` is in the list (an empty list allows everything). Case-insensitive, like GitHub. */
 export const repoInList = (list: readonly string[], owner: string, repo: string) => refInList(list, `${owner}/${repo}`);
 

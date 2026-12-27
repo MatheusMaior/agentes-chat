@@ -985,6 +985,8 @@ test("a chat turn (protocol 41): no user config nor rules, every feature that ad
     "--ignore-rules",
   ]);
   for (const c of CODEX_CHAT_CONFIG) expect(args).toContain(c);
+  // Nobody answers it in `exec`.
+  expect(args).toContain("tools.experimental_request_user_input.enabled=false");
   for (const feature of [
     "shell_tool",
     "unified_exec",
@@ -1063,12 +1065,50 @@ test("a chat turn's kill: anything but the model's words or our bridge's calls",
     "web_search",
     "collab_tool_call",
     "todo_list",
+    "sub_agent_activity",
+    "hook_prompt",
+    "tool_call",
     "anything_new",
   ]) {
     expect(codexChatBreach(item(type))).toContain(type);
   }
   expect(codexChatBreach(item("mcp_tool_call", { server: "someone_elses" }))).toContain("mcp_tool_call");
+  // Listing with no server named comes under the server name `codex`; a read names its server.
+  for (const tool of ["list_mcp_resources", "list_mcp_resource_templates"]) {
+    expect(codexChatBreach(item("mcp_tool_call", { server: "codex", tool }))).toBeNull();
+    expect(codexChatBreach(item("mcp_tool_call", { server: "someone_elses", tool }))).toContain(tool);
+    expect(codexChatBreach(item("mcp_tool_call", { server: "codex", tool }), false)).toContain(tool);
+  }
+  expect(codexChatBreach(item("mcp_tool_call", { server: "codex", tool: "read_mcp_resource" }))).toContain(
+    "read_mcp_resource",
+  );
   expect(codexChatBreach({ type: "item.completed", item: {} })).toContain("unknown");
+});
+
+test("a chat turn's kill names the tool a bare tool_call carries (Codex 0.178.0), and lets a supplied result by", () => {
+  const event = (type: string, item: Record<string, unknown>) => ({ type, item: { id: "item_0", ...item } });
+  // As `codex exec --json` writes them: started, completed alone, or started at the turn's end for a call cut short.
+  for (const type of ["item.started", "item.completed"])
+    for (const tool of ["view_image", "sleep", "image_generation", "local_shell", "tool_search", "exec"])
+      expect(codexChatBreach(event(type, { type: "tool_call", tool }))).toBe(
+        `Codex used a tool of its own (tool_call: ${tool}), so the turn stopped.`,
+      );
+  expect(codexChatBreach(event("item.started", { type: "collab_tool_call", tool: "spawn_agent" }))).toContain(
+    "(collab_tool_call: spawn_agent)",
+  );
+  // A spoken turn has no bridge: the same name, without "of its own".
+  expect(codexChatBreach(event("item.started", { type: "tool_call", tool: "sleep" }), false)).toBe(
+    "Codex used a tool (tool_call: sleep), so the turn stopped.",
+  );
+  // The model writes the name: cut, and nothing in it but a name's characters.
+  expect(codexChatBreach(event("item.started", { type: "tool_call", tool: `a b\n"<c>${"x".repeat(200)}` }))).toBe(
+    `Codex used a tool of its own (tool_call: abc${"x".repeat(61)}), so the turn stopped.`,
+  );
+  for (const tool of [undefined, 7, "", "\n"])
+    expect(codexChatBreach(event("item.started", { type: "tool_call", tool }))).toContain("(tool_call)");
+  // A result handed to the thread is input, not a call; a hook's prompt means a hook ran, and hooks are off.
+  expect(codexChatBreach(event("item.completed", { type: "function_call_output", name: "agent.notes" }))).toBeNull();
+  expect(codexChatBreach(event("item.completed", { type: "hook_prompt" }))).toContain("hook_prompt");
 });
 
 test("a chat turn's folder: one per agent, emptied every turn", () => {

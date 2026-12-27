@@ -3,18 +3,19 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { Approval, ApprovalRule } from "@agenteschat/client";
+import { ApiError, type Approval, type ApprovalRule } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { giveAdaApps } from "./fakes/agent-apps";
 import { notification } from "./fakes/notifications";
-import { moreItems, pickMore, renderApp, screen, settle } from "./render";
+import { agentAppRow, moreItems, openAgentApp, pickMore, renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
 const EXECUTOR = "COMPOSIO_MULTI_EXECUTE_TOOL";
 const TITLE = "Composio: GITHUB_CREATE_AN_ISSUE_COMMENT";
 const HINT =
-  "Cobre Comentar numa issue (GitHub), de agora em diante, com qualquer valor. Para desfazer: Aplicativos, na página da Ada.";
+  "Cobre Comentar numa issue (GitHub), de agora em diante, com qualquer valor. Também aprova os pedidos que cobre e já esperam.";
 
 /** The seed's first request (Ada's card in #eng) as one through Composio's executor, which offers "Aprovar sempre". */
 function withComposio(state = seedState()) {
@@ -58,7 +59,7 @@ const approveCalls = (state: ReturnType<typeof seedState>) =>
   state.calls.filter((c) => c.method === "approvals.approve").map((c) => c.args);
 
 describe("Aprovar sempre on a request", () => {
-  test("in the conversation, in the ⋯ after Aprovar and Recusar: what it covers and where to undo it under its name", async () => {
+  test("in the conversation, in the ⋯ after Aprovar and Recusar: what it covers under its name", async () => {
     const state = withComposio();
     const { router } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(4);
@@ -111,7 +112,7 @@ describe("Aprovar sempre on a request", () => {
     const [always] = await cardItems(card);
     expect(always?.name).toBe("Sempre nesta rotina");
     expect(always?.description).toContain(
-      "Fora desta rotina continua pedindo. Para desfazer: configurações da rotina.",
+      "Fora desta rotina continua pedindo. Também aprova os pedidos que cobre e já esperam.",
     );
     await pickCard(card, "Sempre nesta rotina");
     expect(approveCalls(state)).toEqual([[ORG_ID, first.id, undefined, true]]);
@@ -139,7 +140,7 @@ describe("Aprovar sempre on a request", () => {
     const [always] = await cardItems(card);
     expect(always?.name).toBe("Aprovar sempre leituras");
     expect(always?.description).toBe(
-      "Cobre só leituras de Rodar SQL, neste projeto (project_id=proj-a), de agora em diante. O que muda dados continua pedindo. Para desfazer: Aplicativos, na página da Ada.",
+      "Cobre só leituras de Rodar SQL, neste projeto (project_id=proj-a), de agora em diante. O que muda dados continua pedindo. Também aprova os pedidos que cobre e já esperam.",
     );
     await pickCard(card, "Aprovar sempre leituras");
     expect(approveCalls(state)).toEqual([[ORG_ID, "ap-merge", undefined, true]]);
@@ -410,90 +411,194 @@ describe("Aprovar sempre on a card of several (ADR 0273, addendum of 2026-12-16)
   });
 });
 
-describe("Aplicativos: Aprovado sempre", () => {
-  const rules = (): ApprovalRule[] => [
-    {
-      id: "rule-1",
-      connectionId: "conn-composio",
-      server: "Composio",
-      tool: EXECUTOR,
-      toolLabel: "Executar ferramentas",
-      action: "GITHUB_CREATE_AN_ISSUE_COMMENT",
-      createdByUserId: "u-joao",
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: "rule-2",
-      connectionId: "conn-composio",
-      server: "Composio",
-      tool: "close_ticket",
-      toolLabel: "Fechar chamado",
-      action: "",
-      createdByUserId: null,
-      createdAt: new Date().toISOString(),
-    },
-  ];
-  const page = async (state = seedState()) => {
-    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api: createFakeApi(state) });
-    await settle(8);
+describe("Aplicativos: Aprovar sempre in an app's dialog", () => {
+  const rule = (over: Partial<ApprovalRule>): ApprovalRule => ({
+    id: "rule-1",
+    connectionId: "srv-slack",
+    server: "Slack",
+    tool: "",
+    toolLabel: "",
+    action: "",
+    createdByUserId: "u-joao",
+    createdAt: new Date().toISOString(),
+    ...over,
+  });
+  /** Ada with Slack, whose three sending and deleting actions ask, the first approved for good. */
+  const page = async (state = seedState(), more: ApprovalRule[] = []) => {
+    const api = createFakeApi(state);
+    await giveAdaApps(api, "normal");
+    state.approvalRules?.[ADA_ID]?.push(...more);
+    state.calls.length = 0;
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api });
+    await settle(10);
     return state;
   };
-  const card = () => screen().queryByRole("region", { name: "Aprovado sempre" });
+  const slack = () => agentAppRow("Slack")?.querySelector(".ac-setrow__status")?.textContent;
+  const switches = (dialog: HTMLElement) =>
+    within(dialog)
+      .getAllByRole("switch")
+      .map((s) => [document.querySelector(`label[for="${s.id}"]`)?.textContent, s.getAttribute("aria-checked")]);
+  const flip = async (dialog: HTMLElement, name: string) => {
+    await click(within(dialog).getByRole("switch", { name }));
+    await settle(6);
+  };
 
-  test("lists what Ada runs without asking, by whom and when; × makes her ask again, at once", async () => {
-    const state = seedState();
-    state.approvalRules = { [ADA_ID]: rules() };
-    await page(state);
-    const list = card();
-    if (!list) throw new Error("no card");
-    expect(list.textContent).toContain("Roda sem pedir, com qualquer valor.");
-    // The server on the row's line, what it allows and who allowed it under it.
-    const rows = [...list.querySelectorAll("li")].map(
-      (li) =>
-        `${li.querySelector(".level-row__name")?.textContent}${li.querySelector(".level-row__text")?.textContent}`,
-    );
-    expect(rows).toEqual([
-      "ComposioComentar numa issue (GitHub)Aprovado por João · agora",
-      "ComposioFechar chamadoAprovado · agora",
+  test("a switch for each action that asks: on approves it for good, off asks again, both at once", async () => {
+    const state = await page();
+    expect(slack()).toBe("Pergunta antes de 2 ações");
+    const dialog = await openAgentApp("Slack");
+    expect(switches(dialog)).toEqual([
+      ["Enviar mensagem", "true"],
+      ["Arquivar canal", "false"],
+      ["Apagar mensagem", "false"],
     ]);
-    expect(within(list).getByText("Comentar numa issue (GitHub)").getAttribute("title")).toBe(
-      "GITHUB_CREATE_AN_ISSUE_COMMENT",
-    );
-    await click(within(list).getByRole("button", { name: "Voltar a pedir: Fechar chamado" }));
-    expect(state.calls.find((c) => c.method === "approvals.removeRule")?.args).toEqual([ORG_ID, ADA_ID, "rule-2"]);
-    expect(document.body.textContent).toContain("Ada volta a pedir para isso.");
-    expect([...(card()?.querySelectorAll("li") ?? [])]).toHaveLength(1);
-    // Nothing waits in the save bar: it saved on its own.
+    await flip(dialog, "Arquivar canal");
+    expect(state.calls.find((c) => c.method === "approvals.addRule")?.args).toEqual([
+      ORG_ID,
+      ADA_ID,
+      { connectionId: "srv-slack", tool: "archive_channel" },
+    ]);
+    expect(slack()).toBe("Pergunta antes de 1 ação");
+    await flip(dialog, "Apagar mensagem");
+    // Nothing left to ask: the row says what runs without asking.
+    expect(slack()).toBe("Roda 3 ações sem perguntar");
+    await flip(dialog, "Enviar mensagem");
+    expect(state.calls.some((c) => c.method === "approvals.removeRule")).toBe(true);
+    expect(switches(dialog)[0]).toEqual(["Enviar mensagem", "false"]);
+    // Nothing waits in the save bar: each saved on its own.
     expect(screen().queryByRole("region", { name: "Alterações não salvas" })).toBeNull();
   });
 
-  test("a member reads it without ×; the agent's owner may remove; nothing approved for good, no card", async () => {
-    const member = seedState();
-    if (member.me?.organizations[0]) member.me.organizations[0].role = "member";
-    member.approvalRules = { [ADA_ID]: rules() };
-    await page(member);
-    expect(card()).toBeTruthy();
-    expect(within(card() as HTMLElement).queryAllByRole("button")).toEqual([]);
-    cleanup();
+  test("a rule kept from a card is one more switch, on; turned off it is gone and a toast says so", async () => {
+    const state = await page(seedState(), [
+      rule({ id: "rule-gh", tool: EXECUTOR, action: "GITHUB_CREATE_AN_ISSUE_COMMENT" }),
+      rule({ id: "rule-push", tool: "request_branch_push", action: "acme/app:ana/fix" }),
+    ]);
+    const dialog = await openAgentApp("Slack");
+    expect(switches(dialog).slice(3)).toEqual([
+      ["Comentar numa issue (GitHub)", "true"],
+      ["enviar para ana/fix em acme/app", "true"],
+    ]);
+    await flip(dialog, "Comentar numa issue (GitHub)");
+    expect(state.calls.find((c) => c.method === "approvals.removeRule")?.args).toEqual([ORG_ID, ADA_ID, "rule-gh"]);
+    expect(document.body.textContent).toContain("Ada volta a pedir para isso.");
+    expect(switches(dialog)).toHaveLength(4);
+  });
 
-    const owner = seedState();
-    if (owner.me?.organizations[0]) owner.me.organizations[0].role = "member";
-    const ada = owner.agents.find((a) => a.id === ADA_ID);
-    if (ada) ada.ownerUserId = "u-walter";
-    owner.approvalRules = { [ADA_ID]: rules() };
-    await page(owner);
-    expect(
-      within(card() as HTMLElement)
-        .getAllByRole("button")
-        .map((b) => b.getAttribute("aria-label")),
-    ).toEqual(["Voltar a pedir: Comentar numa issue (GitHub)", "Voltar a pedir: Fechar chamado"]);
-    cleanup();
+  test("the commands kept for its computer are with its built-in tools", async () => {
+    await page(seedState(), [
+      rule({ id: "rule-cmd", connectionId: null, server: null, tool: "command", action: "gh issue create" }),
+    ]);
+    expect(agentAppRow("Ferramentas nativas")?.textContent).toContain("Roda 1 ação sem perguntar");
+    const dialog = await openAgentApp("Ferramentas nativas");
+    expect(switches(dialog)).toEqual([["gh issue create", "true"]]);
+  });
 
+  test("a switch shows on and waits, every switch with it, until the rule is saved; one refused goes back", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    await giveAdaApps(api, "normal");
+    let answer: { ok: () => void; no: (e: Error) => void } | undefined;
+    const addRule = api.approvals.addRule;
+    api.approvals.addRule = async (...args) => {
+      await new Promise<void>((ok, no) => {
+        answer = { ok, no };
+      });
+      return addRule(...args);
+    };
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api });
+    await settle(10);
+    const dialog = await openAgentApp("Slack");
+    const off = () =>
+      within(dialog)
+        .getAllByRole("switch")
+        .map((s) => (s as HTMLButtonElement).disabled);
+    await flip(dialog, "Arquivar canal");
+    expect(switches(dialog)[1]).toEqual(["Arquivar canal", "true"]);
+    expect(off()).toEqual([true, true, true]);
+    await act(async () => answer?.no(new Error("refused")));
+    await settle(6);
+    expect(switches(dialog)[1]).toEqual(["Arquivar canal", "false"]);
+    expect(off()).toEqual([false, false, false]);
+    await flip(dialog, "Arquivar canal");
+    await act(async () => answer?.ok());
+    await settle(6);
+    expect(switches(dialog)[1]).toEqual(["Arquivar canal", "true"]);
+    expect(off()).toEqual([false, false, false]);
+  });
+
+  test("the rules couldn't be read: the page and the dialog say so, and nothing says what asks", async () => {
+    const api = createFakeApi(seedState());
+    await giveAdaApps(api, "normal");
+    const rules = api.approvals.rules;
+    api.approvals.rules = async () => {
+      throw new ApiError(403, "forbidden", "No");
+    };
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api });
+    await settle(10);
+    expect(slack()).toBeUndefined();
+    const retries = () => screen().getAllByRole("button", { name: "Tentar de novo" });
+    expect(retries()).toHaveLength(1);
+    const dialog = await openAgentApp("Slack");
+    expect(within(dialog).queryByRole("switch")).toBeNull();
+    api.approvals.rules = rules;
+    await click(within(dialog).getByRole("button", { name: "Tentar de novo" }));
+    await settle(6);
+    expect(within(dialog).getAllByRole("switch")).toHaveLength(3);
+    expect(slack()).toBe("Pergunta antes de 2 ações");
+  });
+
+  test("a row counts only the rules its level can use, and none at Sem acesso", async () => {
     await page();
-    // The tab is up (its Aprovações row), with no card and no note beside it.
-    expect(screen().getByRole("region", { name: "Aprovações" })).toBeTruthy();
-    expect(document.querySelector(".newag__note")).toBeNull();
-    expect(card()).toBeNull();
+    const dialog = await openAgentApp("Slack");
+    for (const [level, status] of [
+      ["Ler", undefined],
+      ["Sem acesso", undefined],
+    ] as const) {
+      await click(within(dialog).getByRole("radio", { name: level }));
+      // The row says what it was while the change waits for Salvar.
+      expect(slack()).toContain("Antes:");
+      await click(within(document.body).getByRole("button", { name: /^Salvar/, hidden: true }));
+      await settle(8);
+      expect(slack()).toBe(status);
+      expect(agentAppRow("Slack")?.querySelector(".ac-setrow__value")?.textContent).toBe(level);
+    }
+  });
+
+  test("an agent that always or never asks: no switch to approve, the rules kept still there to take back", async () => {
+    for (const approvalsLevel of ["always", "never"] as const) {
+      const state = seedState();
+      const ada = state.agents.find((a) => a.id === ADA_ID);
+      if (ada) ada.approvalsLevel = approvalsLevel;
+      await page(state);
+      // "Always" reads no rule, so all three ask; "never" asks nothing.
+      expect(slack()).toBe(approvalsLevel === "always" ? "Pergunta antes de 3 ações" : undefined);
+      const dialog = await openAgentApp("Slack");
+      expect(switches(dialog)).toEqual([["Enviar mensagem", "true"]]);
+      // What "always" asks before is named, the approved one too: its rule isn't read.
+      for (const name of ["Enviar mensagem", "Arquivar canal", "Apagar mensagem"])
+        expect(dialog.textContent?.includes(`${name}Pede aprovação`)).toBe(approvalsLevel === "always");
+      await flip(dialog, "Enviar mensagem");
+      expect(within(dialog).queryByRole("switch")).toBeNull();
+      cleanup();
+    }
+  });
+
+  test("a member reads it in words; the agent's owner changes it", async () => {
+    const as = async (ownerUserId: string) => {
+      cleanup();
+      const state = seedState();
+      if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
+      const ada = state.agents.find((a) => a.id === ADA_ID);
+      if (ada) ada.ownerUserId = ownerUserId;
+      await page(state);
+      return openAgentApp("Slack");
+    };
+    const member = await as("u-joao");
+    expect(within(member).queryByRole("switch")).toBeNull();
+    expect(member.textContent).toContain("Enviar mensagemAprovado sempre");
+    expect(member.textContent).toContain("Arquivar canalPede aprovação");
+    expect(within(await as("u-walter")).getAllByRole("switch")).toHaveLength(3);
   });
 });
 
@@ -533,36 +638,10 @@ describe("a custom server's own tool, as Higgsfield's", () => {
     expect(card.querySelector(".rq__top-words")?.textContent).toBe("Gerar imagem");
     expect(card.textContent).not.toContain("generate_image");
     expect((await cardItems(card))[0]?.description).toBe(
-      "Cobre Gerar imagem, de agora em diante, com qualquer valor. Para desfazer: Aplicativos, na página da Ada.",
+      "Cobre Gerar imagem, de agora em diante, com qualquer valor. Também aprova os pedidos que cobre e já esperam.",
     );
     await pickCard(card, "Aprovar sempre");
     expect(approveCalls(state)).toEqual([[ORG_ID, "ap-merge", undefined, true]]);
-  });
-
-  test("on Ada's page its rule reads in words, and × makes her ask again", async () => {
-    const state = seedState();
-    state.approvalRules = {
-      [ADA_ID]: [
-        {
-          id: "rule-img",
-          connectionId: "conn-higgsfield",
-          server: "Higgsfield",
-          tool: "generate_image",
-          toolLabel: "Generate image",
-          action: "",
-          createdByUserId: "u-joao",
-          createdAt: new Date().toISOString(),
-        },
-      ],
-    };
-    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api: createFakeApi(state) });
-    await settle(8);
-    const list = screen().getByRole("region", { name: "Aprovado sempre" });
-    // The server on the row's line, what it allows and who allowed it under it.
-    expect(list.querySelector("li .level-row__name")?.textContent).toBe("Higgsfield");
-    expect(list.querySelector("li .level-row__text")?.textContent).toBe("Gerar imagemAprovado por João · agora");
-    await click(within(list).getByRole("button", { name: "Voltar a pedir: Gerar imagem" }));
-    expect(state.calls.find((c) => c.method === "approvals.removeRule")?.args).toEqual([ORG_ID, ADA_ID, "rule-img"]);
   });
 });
 
@@ -596,7 +675,7 @@ describe("git requests", () => {
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
     expect(card.textContent).toContain("Enviar para ana/fix em acme/app (24 h, sem force push)");
     expect((await cardItems(card))[0]?.description).toBe(
-      "Cobre enviar para ana/fix em acme/app, de agora em diante. Para desfazer: Aplicativos, na página da Ada.",
+      "Cobre enviar para ana/fix em acme/app, de agora em diante. Também aprova os pedidos que cobre e já esperam.",
     );
     await pickCard(card, "Aprovar sempre");
     expect(approveCalls(state)).toEqual([[ORG_ID, "ap-merge", undefined, true]]);
@@ -614,34 +693,5 @@ describe("git requests", () => {
     // Not offered: faint, with why (ADR 0273, addendum of 2026-12-16).
     expect((await moreItems(openMenu())).find((e) => e.name === "Aprovar sempre")?.faint).toBe(true);
     expect(within(card).getByRole("button", { name: "Aprovar exclusão: segure para confirmar" })).toBeTruthy();
-  });
-
-  test("Aplicativos: a remembered push reads as its branch, and × takes it back", async () => {
-    const state = seedState();
-    state.approvalRules = {
-      [ADA_ID]: [
-        {
-          id: "rule-git",
-          connectionId: "conn-gh",
-          server: "GitHub",
-          tool: "request_branch_push",
-          toolLabel: "request_branch_push",
-          action: "acme/app:ana/fix",
-          createdByUserId: "u-joao",
-          createdAt: new Date().toISOString(),
-        },
-      ],
-    };
-    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api: createFakeApi(state) });
-    await settle(8);
-    const list = screen().getByRole("region", { name: "Aprovado sempre" });
-    expect(list.querySelector(".level-row__name")?.textContent).toBe("GitHub");
-    expect(list.querySelector(".level-row__text")?.textContent).toBe(
-      "enviar para ana/fix em acme/appAprovado por João · agora",
-    );
-    expect(within(list).getByText("enviar para ana/fix em acme/app").getAttribute("title")).toBe("acme/app:ana/fix");
-    await click(within(list).getByRole("button", { name: "Voltar a pedir: enviar para ana/fix em acme/app" }));
-    expect(state.calls.find((c) => c.method === "approvals.removeRule")?.args).toEqual([ORG_ID, ADA_ID, "rule-git"]);
-    expect(screen().queryByRole("region", { name: "Aprovado sempre" })).toBeNull();
   });
 });

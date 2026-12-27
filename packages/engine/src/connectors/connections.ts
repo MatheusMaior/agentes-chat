@@ -1,6 +1,20 @@
 import { createHash } from "node:crypto";
 import type { KeyWrapper, PubSub } from "@agenteschat/adapters";
-import { and, asc, type Database, type Executor, eq, inArray, isNull, lt, ne, or, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  asc,
+  type Database,
+  type Executor,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  ne,
+  notInArray,
+  or,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { reachableFromInternet } from "../apps/urls";
 import { type AuditEntry, recordAudit } from "../audit";
@@ -14,9 +28,14 @@ import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "../net-gu
 import { can, requireChangePermission, requirePermission } from "../organizations";
 import { enqueue } from "../outbox";
 import { firstIn, productEvent } from "../product-events";
-import { CONNECTOR_ALL } from "../tools/scopes";
+import { ALL_TOOLS, BUILTIN_SCOPES, CONNECTOR_ALL, grantScopes, NOT_IN_ALL } from "../tools/scopes";
 import { CONNECTOR_CATALOG, type ConnectorDefinition } from "./catalog";
-import { type ComposioConnectors, completeComposioOAuth, forgetComposioAccount } from "./composio";
+import {
+  abandonComposioOAuth,
+  type ComposioConnectors,
+  completeComposioOAuth,
+  forgetComposioAccount,
+} from "./composio";
 import { beginMcpOAuth, isCustom, storeCustomConnection } from "./custom";
 import { offersCatalog } from "./listing";
 import type { McpConnect } from "./mcp";
@@ -68,6 +87,10 @@ export const prefixService = (toolPrefix: string) => toolPrefix.replace(/_\d+$/,
  */
 export const toolPrefixOfConnection = (c: Pick<ConnectorConnection, "connector" | "label" | "toolPrefix">) =>
   c.toolPrefix ?? (isCustom(c) ? toolPrefixOf(c.label) : c.connector);
+
+/** The same for a connector of our own: `meta-ads_…` would read as two words to the model, so underscores only. */
+export const nativeToolPrefix = (c: Parameters<typeof toolPrefixOfConnection>[0]) =>
+  toolPrefixOfConnection(c).replace(/-/g, "_");
 
 /**
  * The first of `base`, `base_2`, `base_3`… that no live connection of the workspace starts its tools with. The id of a
@@ -145,8 +168,8 @@ export function secretHeaders(secret: ConnectionSecret, serverUrl: string): Reco
  * A new connection starts at "Ler e escrever" (`connector:*`) for every agent: agents get the basics and people take
  * access away where they want. Sensitive tools still ask a person on every call, whatever the grant. Connecting is an
  * admin's call, as giving grants is; each agent's grant is an `agent.access_changed` audit row. A personal connection
- * goes on for its person's own agents only. A person connecting from a package can restrict that first grant
- * further. Always intersect the selection with the live org and ownership check. Runs in the caller's transaction,
+ * goes on for its person's own agents only. Who connects may narrow that first grant to `initialAgentIds` (`[]`: no
+ * agent). Always intersect the selection with the live org and ownership check. Runs in the caller's transaction,
  * which clears the org's scope cache once it commits.
  */
 export async function grantInitialAccess(
@@ -158,6 +181,7 @@ export async function grantInitialAccess(
   initialAgentIds?: string[] | null,
 ) {
   const owner = connection.ownerUserId ?? null;
+  if (initialAgentIds && !owner) await spellOutAllTools(tx, orgId, actorId, connection, initialAgentIds);
   const recipients = await tx
     .select({ id: agents.id })
     .from(agents)
@@ -190,6 +214,57 @@ export async function grantInitialAccess(
         label: auditLabel({ ownerUserId: null, accountLabel: null, ...connection }),
         level: "write",
         ...(owner ? { personal: true } : {}),
+      },
+    });
+  }
+}
+
+/**
+ * "Every tool" (`*`) reaches the team's later connections too, so an agent left out of a new one would have it anyway:
+ * what `*` gave it is granted by name instead, as `setConnectionLevel` does when it lowers one connection.
+ */
+async function spellOutAllTools(
+  tx: Executor,
+  orgId: string,
+  actorId: string,
+  connection: Pick<ConnectorConnection, "id" | "label"> & Partial<Pick<ConnectorConnection, "accountLabel">>,
+  picked: string[],
+) {
+  const leftOut = await tx
+    .delete(agentScopes)
+    .where(
+      and(
+        eq(agentScopes.orgId, orgId),
+        isNull(agentScopes.connectionId),
+        eq(agentScopes.scope, ALL_TOOLS),
+        notInArray(agentScopes.agentId, picked),
+      ),
+    )
+    .returning({ agentId: agentScopes.agentId, grantedByUserId: agentScopes.grantedByUserId });
+  if (leftOut.length === 0) return;
+  const others = await tx
+    .select({ id: connectorConnections.id })
+    .from(connectorConnections)
+    .where(
+      and(activeService(orgId), isNull(connectorConnections.ownerUserId), ne(connectorConnections.id, connection.id)),
+    );
+  const covered = [
+    ...Object.keys(BUILTIN_SCOPES)
+      .filter((scope) => !NOT_IN_ALL.has(scope))
+      .map((scope) => ({ connectionId: null, scope })),
+    ...others.map((c) => ({ connectionId: c.id, scope: CONNECTOR_ALL })),
+  ];
+  for (const a of leftOut) {
+    await grantScopes(tx, orgId, a.agentId, covered, a.grantedByUserId);
+    await recordAudit(tx, {
+      orgId,
+      actor: { type: "person", id: actorId },
+      action: "agent.access_changed",
+      target: { type: "agent", id: a.agentId },
+      details: {
+        connectionId: connection.id,
+        label: auditLabel({ ownerUserId: null, accountLabel: null, ...connection }),
+        level: "none",
       },
     });
   }
@@ -371,6 +446,8 @@ async function storeConnection(
     oauthScopes?: string | null;
     /** A personal connection's person; null or absent: the team's. */
     owner?: string | null;
+    /** The agents a first connection is for; every one when absent. One that replaces another keeps its grants. */
+    initialAgentIds?: string[] | null;
   },
 ): Promise<{ connection: ConnectorConnection; outcome: ConnectOutcome }> {
   const def = connectorDefinition(input.connector);
@@ -455,7 +532,8 @@ async function storeConnection(
       });
     }
     // A person's own git account goes on no agent: it has no tools (`isOwnGitAccount`).
-    if (!previous && !isOwnGitAccount(row)) await grantInitialAccess(tx, input.orgId, input.actorId, row);
+    if (!previous && !isOwnGitAccount(row))
+      await grantInitialAccess(tx, input.orgId, input.actorId, row, input.initialAgentIds);
     caches.connections.delete(`${input.orgId}:active`);
     caches.scopes.deletePrefix(`${input.orgId}:`);
     // Over GitHub through the app alone, an account is a first connection to people: never a "Reconectar".
@@ -485,7 +563,14 @@ export async function createApiKeyConnection(
   deps: ConnectorDeps,
   actorId: string,
   orgId: string,
-  input: { connector: string; apiKey?: string; label?: string; personal?: boolean; serverUrl?: string },
+  input: {
+    connector: string;
+    apiKey?: string;
+    label?: string;
+    personal?: boolean;
+    serverUrl?: string;
+    initialAgentIds?: string[];
+  },
 ) {
   await requireConnect(deps.db, actorId, orgId, input.personal === true);
   const def = connectorDefinition(input.connector);
@@ -507,6 +592,7 @@ export async function createApiKeyConnection(
     secret,
     ...(account ? { accountLabel: account.label, accountId: account.id } : {}),
     owner: input.personal ? actorId : null,
+    initialAgentIds: input.initialAgentIds,
   });
   return secret ? nativeConnected(deps, connection, secret) : connection;
 }
@@ -971,7 +1057,7 @@ export async function startOAuth(
   orgId: string,
   connector: string,
   /** `viaComputer`: an MCP-native sign-in comes back through the person's desktop app (ADR 0299). */
-  options: { returnTo?: string; personal?: boolean; viaComputer?: boolean } = {},
+  options: { returnTo?: string; personal?: boolean; viaComputer?: boolean; initialAgentIds?: string[] } = {},
 ): Promise<{ authorizeUrl: string; state: string; via?: "computer"; pendingId?: string }> {
   const personal = options.personal === true;
   await requireConnect(deps.db, actorId, orgId, personal);
@@ -988,6 +1074,7 @@ export async function startOAuth(
             returnTo: options.returnTo,
             personal,
             viaComputer: options.viaComputer,
+            initialAgentIds: options.initialAgentIds,
           })
         : null;
     if (native) return { ...native, state: "" };
@@ -1013,6 +1100,7 @@ export async function startOAuth(
     serverUrl,
     returnTo,
     personal,
+    initialAgentIds: options.initialAgentIds,
     expiresAt: new Date((deps.now?.() ?? new Date()).getTime() + OAUTH_STATE_TTL_MS),
   });
   const url = new URL(def.oauth.authorizeUrl);
@@ -1118,12 +1206,16 @@ export class TokenRefused extends ValidationError {}
 
 /**
  * A connection whose sign-in stopped working (a refresh refused, a server answering 401, a Composio account gone): no
- * tools until Reconectar, which makes a sign-in anew. Its row and the agents' listings say so.
+ * tools until Reconectar, which makes a sign-in anew. Its row and the agents' listings say so. `connection` is the row
+ * as the failed call read it: a Reconnect since then put another account at Composio in it, which that failure says
+ * nothing about, so it isn't marked. `refused`: the sealed key or tokens the call was refused with (null: it had
+ * none), for the same reason.
  */
 export async function markToReconnect(
   db: Database,
-  connection: Pick<ConnectorConnection, "id" | "orgId">,
+  connection: Pick<ConnectorConnection, "id" | "orgId" | "composioAccountId">,
   reason: string,
+  refused?: string | null,
 ) {
   await db
     .update(connectorConnections)
@@ -1134,6 +1226,11 @@ export async function markToReconnect(
         eq(connectorConnections.id, connection.id),
         isNull(connectorConnections.revokedAt),
         ne(connectorConnections.status, "needs_reconnect"),
+        connection.composioAccountId
+          ? eq(connectorConnections.composioAccountId, connection.composioAccountId)
+          : isNull(connectorConnections.composioAccountId),
+        refused ? eq(connectorConnections.secretCiphertext, refused) : undefined,
+        refused === null ? isNull(connectorConnections.secretCiphertext) : undefined,
       ),
     );
   caches.connections.delete(`${connection.orgId}:active`);
@@ -1143,9 +1240,9 @@ export async function markToReconnect(
  * A server that refused the connection's credentials (HTTP 401) marks it to reconnect, never through Composio: its
  * refusals say whose they are (`composioFailure`).
  */
-export async function noteRefusedSignIn(db: Database, connection: ConnectorConnection, error: unknown) {
+async function noteRefusedSignIn(db: Database, connection: ConnectorConnection, sealed: string | null, error: unknown) {
   if (!(error instanceof StreamableHTTPError) || error.code !== 401 || connection.composioAccountId) return;
-  await markToReconnect(db, connection, error.message);
+  await markToReconnect(db, connection, error.message, sealed);
 }
 
 /**
@@ -1316,7 +1413,7 @@ export async function claimOAuthState(deps: Pick<ConnectorDeps, "db" | "now">, u
   if (!row || row.expiresAt <= at)
     throw new ConflictError("This authorization link is invalid or expired", "oauth.link_expired");
   if (row.userId !== user.id)
-    throw new ForbiddenError("Finish connecting with the account that started it", "oauth.other_account");
+    throw new ForbiddenError("Start connecting again with the account that started it", "oauth.other_account");
   const claimed = await deps.db
     .update(oauthStates)
     .set({ usedAt: at })
@@ -1336,7 +1433,11 @@ export async function completeOAuth(
   input: { state: string; code: string },
 ): Promise<{ connection: ConnectorConnection; returnTo: string; outcome: ConnectOutcome }> {
   const at = deps.now?.() ?? new Date();
-  const row = await claimOAuthState(deps, user, input.state);
+  const row = await claimOAuthState(deps, user, input.state).catch(async (error: unknown) => {
+    // Another person came back from Composio's page: that sign-in is over, for who started it too.
+    if (error instanceof ForbiddenError) await abandonComposioOAuth(deps, input.state);
+    throw error;
+  });
   // Still an admin (a member, for their own connection), in a workspace not being deleted? Both can change during the
   // round trip.
   await requireChangePermission(deps.db, user.id, row.orgId, row.personal ? "read" : "manage_connectors");
@@ -1389,29 +1490,62 @@ export async function completeOAuth(
       (typeof token.scope === "string" ? token.scope.split(/[\s,]+/) : def.oauth.scopes).filter(Boolean).join(" ") ||
       null,
     owner: row.personal ? user.id : null,
+    initialAgentIds: row.initialAgentIds,
   });
   return { ...stored, returnTo: row.returnTo };
 }
 
+/** A connection's secret and the sealed form of it in the row, which tells it from what a Reconnect puts there. */
+interface SignIn {
+  secret: ConnectionSecret | null;
+  sealed: string | null;
+}
+
 /** This process's refreshes in flight, by connection id: calls that need the same one share it. */
-const refreshing = new Map<string, Promise<ConnectionSecret | null>>();
+const refreshing = new Map<string, Promise<SignIn>>();
 
 /**
  * Credentials to call a connection's MCP server, refreshing an OAuth token
  * that expires within a minute. Returns the HTTP headers to send.
  */
 export async function connectionHeaders(deps: ConnectorDeps, c: ConnectorConnection): Promise<Record<string, string>> {
+  return (await headersAndSignIn(deps, c)).headers;
+}
+
+async function headersAndSignIn(deps: ConnectorDeps, c: ConnectorConnection) {
   if (c.machineId) throw new ForbiddenError("Computer apps are only available through the runner");
-  const secret = await connectionSecret(deps, c);
-  return secret ? secretHeaders(secret, c.serverUrl) : {};
+  const { secret, sealed } = await connectionSignIn(deps, c);
+  return { headers: secret ? secretHeaders(secret, c.serverUrl) : {}, sealed };
+}
+
+/**
+ * Runs `call` with the headers of the connection's own sign-in (`connectionHeaders`). A server that refuses them marks
+ * the connection to reconnect, unless it was reconnected while the call ran: the refusal is of the sign-in before.
+ */
+export async function withConnectionHeaders<T>(
+  deps: ConnectorDeps,
+  c: ConnectorConnection,
+  call: (headers: Record<string, string>) => Promise<T>,
+): Promise<T> {
+  const { headers, sealed } = await headersAndSignIn(deps, c);
+  try {
+    return await call(headers);
+  } catch (error) {
+    await noteRefusedSignIn(deps.db, c, sealed, error);
+    throw error;
+  }
 }
 
 /** A connection's secret, its OAuth token refreshed first when it expires within a minute. Backend only. */
-export async function connectionSecret(deps: ConnectorDeps, c: ConnectorConnection): Promise<ConnectionSecret | null> {
+export const connectionSecret = async (deps: ConnectorDeps, c: ConnectorConnection): Promise<ConnectionSecret | null> =>
+  (await connectionSignIn(deps, c)).secret;
+
+async function connectionSignIn(deps: ConnectorDeps, c: ConnectorConnection): Promise<SignIn> {
   const secret = await openConnectionSecret(deps.keyWrappers, c);
-  if (!secret) return null;
+  const read = { secret, sealed: c.secretCiphertext };
+  if (!secret) return read;
   const at = deps.now?.() ?? new Date();
-  if (!expiring(c, secret, at)) return secret;
+  if (!expiring(c, secret, at)) return read;
   let pending = refreshing.get(c.id);
   if (!pending) {
     pending = refreshOnce(deps, c.id, at).finally(() => refreshing.delete(c.id));
@@ -1439,16 +1573,16 @@ function expiring(c: ConnectorConnection, secret: ConnectionSecret, at: Date) {
  * refresh with the one just spent fails and breaks the connection. The call that takes the row's lease
  * (`refreshing_until`) asks the provider, with no transaction open while it answers (native mode's PGlite would hold
  * every other query until then); the others read the row until its tokens change, or the lease ends and one of them
- * takes it. Null when the row has no tokens.
+ * takes it. No secret when the row has no tokens.
  */
-async function refreshOnce(deps: ConnectorDeps, id: string, at: Date): Promise<ConnectionSecret | null> {
+async function refreshOnce(deps: ConnectorDeps, id: string, at: Date): Promise<SignIn> {
   const read = async () =>
     (await deps.db.select().from(connectorConnections).where(eq(connectorConnections.id, id)))[0];
   const row = await read();
   const stored = row ? await openConnectionSecret(deps.keyWrappers, row) : null;
-  if (!row?.secretCiphertext || !stored) return null;
-  if (!expiring(row, stored, at)) return stored;
+  if (!row?.secretCiphertext || !stored) return { secret: null, sealed: null };
   const old = row.secretCiphertext;
+  if (!expiring(row, stored, at)) return { secret: stored, sealed: old };
   for (;;) {
     const [leased] = await deps.db
       .update(connectorConnections)
@@ -1463,9 +1597,9 @@ async function refreshOnce(deps: ConnectorDeps, id: string, at: Date): Promise<C
       .returning({ id: connectorConnections.id });
     if (leased) {
       try {
-        return (await refreshTokens(deps, row, stored, at)) ?? stored;
+        return (await refreshTokens(deps, row, stored, at)) ?? { secret: stored, sealed: old };
       } catch (error) {
-        if (error instanceof TokenRefused) await markToReconnect(deps.db, row, error.message);
+        if (error instanceof TokenRefused) await markToReconnect(deps.db, row, error.message, old);
         throw error;
       } finally {
         // Left alone (the process died), the lease ends by itself.
@@ -1477,8 +1611,10 @@ async function refreshOnce(deps: ConnectorDeps, id: string, at: Date): Promise<C
       }
     }
     const latest = await read();
-    if (!latest?.secretCiphertext) return null;
-    if (latest.secretCiphertext !== old) return openConnectionSecret(deps.keyWrappers, latest);
+    if (!latest?.secretCiphertext) return { secret: null, sealed: null };
+    if (latest.secretCiphertext !== old) {
+      return { secret: await openConnectionSecret(deps.keyWrappers, latest), sealed: latest.secretCiphertext };
+    }
     await Bun.sleep(200);
   }
 }
@@ -1492,7 +1628,7 @@ async function refreshTokens(
   c: ConnectorConnection,
   secret: ConnectionSecret,
   at: Date,
-): Promise<ConnectionSecret | null> {
+): Promise<SignIn | null> {
   const refresh = { grant_type: "refresh_token", refresh_token: secret.refreshToken };
   const client = c.oauthClientId ? await getOAuthClient(deps.db, c.oauthClientId) : null;
   let token: TokenResponse;
@@ -1545,7 +1681,7 @@ async function refreshTokens(
       tokenExpiresAt: token.expires_in ? new Date(at.getTime() + token.expires_in * 1000) : null,
     })
     .where(and(eq(connectorConnections.id, c.id), eq(connectorConnections.secretCiphertext, c.secretCiphertext ?? "")));
-  return next;
+  return { secret: next, sealed: sealed.ciphertext };
 }
 
 /** Validates a connector grant: the connection is active in the org and the scope is in its catalog. */
@@ -1592,7 +1728,7 @@ async function nativeAuthorizeUrl(
   orgId: string,
   connector: string,
   serverUrl: string,
-  options: { returnTo?: string; personal?: boolean; viaComputer?: boolean },
+  options: { returnTo?: string; personal?: boolean; viaComputer?: boolean; initialAgentIds?: string[] },
 ) {
   // Its failures say their own cause (unreachable, an error status, unreadable OAuth details), not "no OAuth".
   const probe = await probeMcpServer(deps, serverUrl);
@@ -1606,6 +1742,7 @@ async function nativeAuthorizeUrl(
     returnTo: options.returnTo,
     personal: options.personal,
     viaComputer: options.viaComputer,
+    initialAgentIds: options.initialAgentIds,
   }).catch((error) => {
     // A server that also lets in without a sign-in: one it can't start is no OAuth, as before it was read.
     if (probe.optional && error instanceof ValidationError) return null;
@@ -1661,6 +1798,7 @@ async function completeMcpOAuth(
       connectionId: row.connectionId,
       initialAgentIds: row.initialAgentIds,
       owner: row.personal ? user.id : null,
+      preset: row.preset,
     });
     return { ...stored, returnTo: row.returnTo };
   }
@@ -1675,6 +1813,7 @@ async function completeMcpOAuth(
     oauthClientId: client.id,
     resource: row.resource,
     owner: row.personal ? user.id : null,
+    initialAgentIds: row.initialAgentIds,
   });
   return { ...stored, returnTo: row.returnTo };
 }

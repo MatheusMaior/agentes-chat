@@ -23,6 +23,7 @@ import {
   nothingListed,
   privateMarks,
   readableTitles,
+  readsFileForEveryone,
   renameArtifact,
   restoreArtifact,
   shareArtifact,
@@ -30,6 +31,7 @@ import {
   tableToCsv,
   validateContent,
 } from "./artifacts";
+import { publicChannelIds } from "./channels";
 import { deleteFolder, folderByPath, folderPath, pathWithin, updateFolder } from "./drive-folders";
 import { NotFoundError } from "./errors";
 import type { ModelFile } from "./file-reader";
@@ -558,6 +560,7 @@ export function createArtifactToolSource(
       description:
         "Read an artifact (latest version unless you ask for one). Tables come as CSV, diffs as a patch; uploaded files as name, type and size, plus their text (pictures and PDFs shown to you). `inside` opens one file held in another: in an archive, attached to an email, a picture in a document. Long ones go on at `offset`. A file some people here can't see (one private to a DM, asked about in a channel) doesn't open here, since they would read your answer: the result says where it is private and what to offer.",
       scope: "drive:read",
+      everyMember: readsFileForEveryone("artifact_id"),
       inputSchema: {
         type: "object",
         properties: {
@@ -611,6 +614,7 @@ export function createArtifactToolSource(
       description:
         "List Drive files you can see, newest first, with where each came from (#channel, DM, Drive) and who made it. By default it includes the conversations (DMs, private channels) you share with the person who asked, and your own files wherever they read them; filter by words, kind, your own files or date. A file some people here can't see is marked private: don't open it here.",
       scope: "drive:read",
+      everyMember: async (input) => input.in_trash !== true,
       inputSchema: {
         type: "object",
         properties: {
@@ -650,6 +654,7 @@ export function createArtifactToolSource(
             requesterUserId: requester,
             folderId,
             inTrash: input.in_trash === true,
+            everyMember: ctx.everyMember,
           };
           const found = await listArtifacts(deps.db, actor, ctx.orgId, {
             ...filters,
@@ -665,14 +670,26 @@ export function createArtifactToolSource(
           const list = found.filter((a) => !unnamed.has(a.id));
           if (list.length === 0 && input.in_trash === true)
             return { content: "No file you can reach is in the trash." };
+          if (list.length === 0 && ctx.everyMember) return { content: "No file matches." };
           if (list.length === 0) return { content: await nothingListed(deps.db, actor, ctx.orgId, filters) };
           const names = await artifactOrigins(deps.db, ctx.orgId, list);
+          // A file shared with everyone may live in a DM or a private channel, which not every member may know of.
+          const open = ctx.everyMember
+            ? await publicChannelIds(
+                deps.db,
+                ctx.orgId,
+                list.flatMap((a) => a.channelId ?? []),
+              )
+            : null;
           const folderIds = [...new Set(list.flatMap((a) => (a.folderId ? [a.folderId] : [])))];
           const paths = new Map(
             await Promise.all(folderIds.map(async (id) => [id, await folderPath(deps.db, ctx.orgId, id)] as const)),
           );
           const lines = list.map((a) => {
-            const here = a.channelId === ctx.channelId ? "here" : names.origin(a);
+            const here =
+              a.channelId === ctx.channelId
+                ? "here"
+                : names.origin(open?.has(a.channelId ?? "") === false ? { channelId: null } : a);
             const when = a.updatedAt.slice(0, 10);
             const path = a.folderId ? paths.get(a.folderId) : null;
             const inFolder = path ? `; in folder "${path}"` : "";

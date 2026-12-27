@@ -14,7 +14,6 @@ import {
   CardFooter,
   HintLine,
   Icon,
-  InfoHint,
   Meter,
   PlanMeter,
   ProviderLogo,
@@ -107,16 +106,8 @@ function Month({ data, tones }: { data: AgentPlanUsage; tones: Map<string, CSSPr
         <p className="plan-empty">{t("usageViews.agent.empty", { ...g, month })}</p>
       ) : (
         <>
-          <p className="plan-sentence ac-hintline">
-            <span>{t("usageViews.monthTokens", { tokens: formatTokensShort(t, i18n.language, data.tokens) })}</span>
-            {typeof data.equivalentUsd === "number" && data.equivalentUsd > 0 && (
-              <InfoHint name={t("common.about", { label: t("usageViews.apiPrice") })}>
-                {t("common.joinSentences", {
-                  a: t("usageViews.agent.equivalent", { amount: formatUsd(i18n.language, data.equivalentUsd) }),
-                  b: t("usageViews.apiPriceHint"),
-                })}
-              </InfoHint>
-            )}
+          <p className="plan-sentence">
+            {t("usageViews.monthTokens", { tokens: formatTokensShort(t, i18n.language, data.tokens) })}
           </p>
           <div>
             <UsageDays days={columns} label={t("usageViews.agent.daysLabel", { month })} />
@@ -211,9 +202,7 @@ function BySource({ data }: { data: AgentPlanUsage }) {
                 : s.budgetPercent !== undefined
                   ? t("usageViews.budgetShare", { percent: formatPercent(i18n.language, s.budgetPercent) })
                   : null
-              : typeof s.equivalentUsd === "number"
-                ? t("usageViews.equivalent", { amount: formatUsd(i18n.language, s.equivalentUsd) })
-                : t("usageViews.agent.ofMonth", { percent: formatPercent(i18n.language, s.share) });
+              : t("usageViews.agent.ofMonth", { percent: formatPercent(i18n.language, s.share) });
           return (
             <div key={s.key} className="plan-source">
               {s.account ? (
@@ -253,17 +242,7 @@ function BySource({ data }: { data: AgentPlanUsage }) {
               />
               <span className="plan-source__n">
                 <b>{formatTokensShort(t, i18n.language, s.tokens)}</b>
-                {money &&
-                  (s.type !== "api" && typeof s.equivalentUsd === "number" ? (
-                    <small className="ac-hintline">
-                      <span>{money}</span>
-                      <InfoHint name={t("common.about", { label: t("usageViews.apiPrice") })}>
-                        {t("usageViews.apiPriceHint")}
-                      </InfoHint>
-                    </small>
-                  ) : (
-                    <small>{money}</small>
-                  ))}
+                {money && <small>{money}</small>}
               </span>
             </div>
           );

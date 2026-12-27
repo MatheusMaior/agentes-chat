@@ -114,6 +114,7 @@ const ALIASES: Record<string, readonly string[]> = {
   ahrefs: ["seo"],
   huggingface: ["hf"],
   elevenlabs: ["tts"],
+  executor: ["mcp", "gateway"],
   mercadopago: ["mp"],
   abacatepay: ["pix"],
 };

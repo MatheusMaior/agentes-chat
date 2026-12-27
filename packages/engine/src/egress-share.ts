@@ -166,10 +166,13 @@ export function createEgressRelay(deps: {
   db: Database;
   hub: Pick<MachineCaller, "call" | "status">;
   pubsub?: PubSub;
+  /** This server's public address: never reached through a lent connection, but in a workspace lent "only". */
+  publicUrl?: string;
   log?: { warn(message: string, data?: Record<string, unknown>): void };
   now?: () => number;
 }) {
   const now = deps.now ?? Date.now;
+  const ownHost = deps.publicUrl ? new URL(deps.publicUrl).hostname : null;
   /** The lent computer's data socket we wait for, by its stream id: the workspace computer's side waiting for it. */
   const pending = new Map<string, { deviceId: string; leg: Leg }>();
   const full = new Map<string, number>();
@@ -344,6 +347,9 @@ export function createEgressRelay(deps: {
   ) {
     const { device, older, only, notCarrying } = await pick(borrower.orgId, borrower.machineId, target.port);
     if (leg.closed) return;
+    // Not carried, so the borrower goes its usual way. One lent "only" has none and fails instead.
+    if (!only && target.host.toLowerCase().replace(/\.$/, "") === ownHost)
+      return end(leg, STREAM_CLOSE.refused, "this server is reached directly");
     // Not "none lends": that would send the borrower its usual way, which a workspace lent "only" never takes.
     if (!device && only && !older)
       return end(

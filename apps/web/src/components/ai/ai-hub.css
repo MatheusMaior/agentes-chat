@@ -79,6 +79,17 @@
   grid-column: 1 / -1;
   padding-left: var(--space-4);
 }
+/* An order across makers: each row's maker's mark leads its name, on the name's line, the state or how much is
+   used at the end. */
+.ac-dialog.aa-order .plan-row--maker > .plan-row__head {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.ac-dialog.aa-order .plan-row--maker > .plan-row__head > .plan-acct__name {
+  grid-column: 2;
+}
+.ac-dialog.aa-order .plan-row--maker > .plan-row__head > :is(.aa-state, .aa-room) {
+  grid-column: 3;
+}
 
 @media (max-width: 640px) {
   /* An order's row: its place, then the name, its plan and owner, and its state, each on a line. */
@@ -116,6 +127,20 @@
     > :is(.plan-acct__name, .aa-state, .aa-room) {
     grid-column: 1;
   }
+  /* Across makers on a phone: the place, the mark and the name on the first line; what follows under them from the
+     mark's edge, so the mark owns no column beside three lines. */
+  .ac-dialog.aa-order .plan-row--maker > .plan-row__head {
+    grid-template-columns: calc(var(--control-h-sm) + var(--space-3)) auto minmax(0, 1fr);
+  }
+  .ac-dialog.aa-order .plan-row--maker > .plan-row__head > .aa-mark {
+    grid-area: 1 / 2;
+  }
+  .ac-dialog.aa-order .plan-row--maker > .plan-row__head > .plan-acct__name {
+    grid-area: 1 / 3;
+  }
+  .ac-dialog.aa-order .plan-row--maker > .plan-row__head > :is(.aa-state, .aa-room) {
+    grid-area: 2 / 2 / 3 / 4;
+  }
 }
 
 /* IA e uso › Agentes: its search, then its list. */
@@ -142,12 +167,29 @@
   font-weight: 600;
 }
 
-/* Contas: its mark, its words, its state and its button in columns of their own. The name's press covers the row, what
-   has a press or a tip of its own above it. */
+/* Contas: its mark, its words, its state and its button in columns of their own, the list's: each as wide as its widest
+   in any row, so every bar and every button starts and ends on one edge, whatever its row says. The name's press
+   covers the row, what has a press or a tip of its own above it. */
 .ai-rows .ai-row--ai {
   position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+@media (min-width: 641px) {
+  .ai-rows:has(> .ai-row--ai) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    column-gap: var(--space-3);
+  }
+  .ai-rows:has(> .ai-row--ai) > * {
+    grid-column: 1 / -1;
+  }
+  .ai-rows .ai-row--ai {
+    grid-template-columns: subgrid;
+  }
+  /* With no state, its words take that room too. */
+  .ai-row--ai:not(:has(> .ai-row__state:not(:empty))) > .ai-row__text {
+    grid-column: 2 / 4;
+  }
 }
 /* On the middle of a name alone; with more lines beside it, its top on the first one's capitals (as a MediaRowButton's
    face: the box is as tall as the row up to the air above them, the mark at its bottom). */
@@ -182,7 +224,7 @@ html:not([data-pointer]) .ai-row__open:focus-visible {
 html:not([data-pointer]) .ai-rows .ai-row--ai:has(.ai-row__open:focus-visible) {
   box-shadow: var(--focus-ring-inset);
 }
-/* Every bar one width, and every state on one edge whatever the button after it says. */
+/* No bar is shorter than this; past it, all of them are as wide as the longest state. */
 .ai-row__state {
   position: relative;
   min-width: 112px;
@@ -202,8 +244,11 @@ label.ai-row__state {
   position: relative;
   grid-column: 4;
   justify-content: flex-end;
-  min-width: 140px;
   pointer-events: none;
+}
+/* Every button fills its column, up to the ⋯. */
+.ai-row__end > .ai-row__go {
+  flex: 1 0 auto;
 }
 .ai-row__end > * {
   pointer-events: auto;
@@ -264,7 +309,6 @@ label.ai-row__text {
   }
   .ai-row__end {
     grid-area: 2 / 3;
-    min-width: 0;
   }
   /* With no state to share that line, its button ends the words' where they fit beside it whole. */
   .ai-rows .ai-row--ai:not(:has(> .ai-row__state:not(:empty))) {

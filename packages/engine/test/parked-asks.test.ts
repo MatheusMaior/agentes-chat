@@ -155,7 +155,7 @@ async function twoAskers(verdicts: Parameters<typeof byAsker>[0]) {
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Ada", handle: "ada" },
+    { name: "Ada", handle: "ada", audienceMode: "everyone" },
     { model: "claude-sonnet-5-5" },
   );
   await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: ada.id });
@@ -361,7 +361,7 @@ async function waitingBeside(wait: "plan" | "budget" | "queued") {
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Ada", handle: "ada" },
+    { name: "Ada", handle: "ada", audienceMode: "everyone" },
     { model: "claude-sonnet-5-5" },
   );
   await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: ada.id });

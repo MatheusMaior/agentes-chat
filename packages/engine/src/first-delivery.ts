@@ -6,7 +6,7 @@ import { reachesAgent } from "./audience";
 import { deliverNotice, publishDelivery } from "./delivery";
 import { openPersonAgentDm } from "./dms";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors";
-import { firstName } from "./format";
+import { firstName, withoutEmbedded } from "./format";
 import type { Notice } from "./notices";
 import { getMembership, requireActiveMembership } from "./organizations";
 import { enqueue, enqueueBatch } from "./outbox";
@@ -538,8 +538,8 @@ function plainText(text: string) {
   return (
     text
       .replace(/```[\s\S]*?(```|$)/g, "\n\n")
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/!\[[^\]]{0,1000}\]\([^)]{0,4000}\)/g, "")
+      .replace(/\[([^\]]{1,1000})\]\([^)]{0,4000}\)/g, "$1")
       .replace(/<[^>\s][^>]*>/g, "")
       .replace(/`([^`]*)`/g, "$1")
       // A heading is a label ("Resumo"), not the news.
@@ -566,7 +566,7 @@ const SUMMARY_MAX = 140;
  * characters with "…". Null when nothing is left.
  */
 export function deliverySummary(text: string): string | null {
-  const paragraphs = plainText(text)
+  const paragraphs = plainText(withoutEmbedded(text))
     .split(/\n\s*\n/)
     .map((p) => p.replace(/\s+/g, " ").trim())
     .filter(Boolean);

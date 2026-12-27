@@ -82,8 +82,11 @@ test("a Mac: Google's dmg, its app checked to be Google's before it is copied, t
       if (file.endsWith("ksadmin")) installed = path.join(apps, "Google Chrome.app/Contents/MacOS/Google Chrome");
     },
   });
-  expect(installer.possible).toBe(true);
-  expect(await installer.ensure()).toBe(path.join(apps, "Google Chrome.app/Contents/MacOS/Google Chrome"));
+  expect([installer.possible, installer.installing]).toEqual([true, false]);
+  const installing = installer.ensure();
+  expect(installer.installing).toBe(true);
+  expect(await installing).toBe(path.join(apps, "Google Chrome.app/Contents/MacOS/Google Chrome"));
+  expect(installer.installing).toBe(false);
   expect(ran.map((r) => r[0]?.split("/").at(-1))).toEqual([
     "hdiutil",
     "codesign",

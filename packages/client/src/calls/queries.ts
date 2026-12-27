@@ -2,7 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useApi } from "../api/context";
 import { keys } from "../api/keys";
-import type { CallParticipantKind, CallPresence, CallView, CallWork, MeetingPlatform } from "./types";
+import { cacheMessageMeta } from "../api/queries";
+import type { Message } from "../api/types";
+import { agentCallOf } from "../lib/call-card";
+import { askedNow, callsWithoutMySeat, presenceWithoutMySeat } from "./my-seat";
+import type { AgentCallMark, CallParticipantKind, CallPresence, CallView, CallWork, MeetingPlatform } from "./types";
 
 /**
  * React Query hooks around calls (ADR 0297). Joining, leaving and the media are the call session's (one per device);
@@ -58,12 +62,20 @@ export function useCallsOnOwnAi(orgId: string | null | undefined): boolean {
   return useAvailableAnswer(orgId)?.ownAi === true;
 }
 
+/** Whether agents here may call a person: false (or a server from before) hides the switches for it. */
+export function useAgentsCallPeople(orgId: string | null | undefined): boolean {
+  return useAvailableAnswer(orgId)?.agentCalls === true;
+}
+
 /** Live calls in conversations I can read, and those I am a guest in (the sidebar's voice rooms and call marks). */
 export function useLiveCalls(orgId: string, enabled = true) {
   const api = useApi();
   return useQuery({
     queryKey: callKeys.live(orgId),
-    queryFn: () => api.calls.live(orgId),
+    queryFn: async () => {
+      const asked = askedNow();
+      return callsWithoutMySeat(await api.calls.live(orgId), asked);
+    },
     enabled,
     meta: { quiet: true },
   });
@@ -75,7 +87,10 @@ export function useCallPresence(orgId: string): ReadonlyMap<string, CallPresence
   const available = useCallsAvailable(orgId);
   const { data } = useQuery({
     queryKey: callKeys.presence(orgId),
-    queryFn: () => api.calls.presence(orgId),
+    queryFn: async () => {
+      const asked = askedNow();
+      return presenceWithoutMySeat(orgId, await api.calls.presence(orgId), asked);
+    },
     enabled: available,
     select: byWho,
     meta: { quiet: true },
@@ -203,6 +218,51 @@ export function useMakeRecapTasks(orgId: string, channelId: string) {
     mutationFn: (callId: string) => api.calls.makeTasks(orgId, callId),
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.messages(orgId, channelId) }),
   });
+}
+
+/**
+ * "Don't call me for this" and its Undo, on what an agent's call left in a conversation: said at once, and as it was
+ * again if the server refuses. Null on anything but a call an agent placed to `me` (`agentCallOf`).
+ */
+export function useCloseAgentCall(
+  orgId: string,
+  me: string | null,
+  message: Pick<Message, "id" | "channelId" | "meta">,
+) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const call = agentCallOf(message.meta, me);
+  const said = call?.closed === true;
+  // No cache update reaches a page of older messages, which a screen holds by itself: what was pressed stands until the
+  // message says otherwise.
+  const [pressed, setPressed] = useState<boolean | null>(null);
+  const [was, setWas] = useState(said);
+  if (was !== said) {
+    setWas(said);
+    setPressed(null);
+  }
+  const mark = (agentCall: AgentCallMark) =>
+    cacheMessageMeta(qc, orgId, message.channelId, message.id, () => ({ agentCall }));
+  const close = useMutation({
+    mutationFn: (next: AgentCallMark) => api.calls.closeAgentCall(orgId, next.callId, next.closed === true),
+    onMutate: (next) => {
+      setPressed(next.closed === true);
+      mark(next);
+    },
+    onError: (_error, next) => {
+      setPressed(!next.closed);
+      mark({ ...next, closed: !next.closed });
+    },
+  });
+  if (!call) return null;
+  const closed = pressed ?? said;
+  return {
+    call,
+    closed,
+    pending: close.isPending,
+    press: (options?: { onSuccess?: () => void; onError?: (error: Error) => void }) =>
+      close.mutate({ ...call, closed: !closed }, options),
+  };
 }
 
 /**

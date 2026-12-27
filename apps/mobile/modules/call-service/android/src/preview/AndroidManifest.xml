@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- A provider, as Android makes it before the application starts. It holds nothing and answers nobody. -->
+    <provider
+      android:name="chat.agentes.callservice.StoppedFrames"
+      android:authorities="${applicationId}.stoppedframes"
+      android:exported="false" />
+  </application>
+</manifest>

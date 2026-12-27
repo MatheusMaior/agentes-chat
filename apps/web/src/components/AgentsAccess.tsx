@@ -1,4 +1,11 @@
-import { type Agent, type AgentAccess, useAgentAccess, useAgents, useQuickLevels } from "@agenteschat/client";
+import {
+  type Agent,
+  type AgentAccess,
+  useAgentAccess,
+  useAgents,
+  useApprovalRules,
+  useQuickLevels,
+} from "@agenteschat/client";
 import {
   type AccessResource,
   accessParts,
@@ -146,6 +153,7 @@ function AgentAccessDialog({ agent, onClose }: { agent: Agent; onClose: () => vo
   const { org } = useOrg();
   const toast = useToast();
   const access = useAgentAccess(org.id, agent.id);
+  const rules = useApprovalRules(org.id, agent.id).data ?? null;
   const items = useConnectedById();
   const quick = useQuickLevels(org.id, agent.id);
   const { apps, builtins } = access.data ? accessParts(access.data) : { apps: [], builtins: [] };
@@ -185,7 +193,7 @@ function AgentAccessDialog({ agent, onClose }: { agent: Agent; onClose: () => vo
         hint={
           r.personal ? t("connectors.personal.worksWhenAsked") : level === "custom" ? t("access.customText") : undefined
         }
-        asks={asksAt(r, level, agent.approvalsLevel).map((x) => toolLabel(t, r, x))}
+        asks={asksAt(r, level, agent.approvalsLevel, rules).map((x) => toolLabel(t, r, x))}
         extra={note ? <span className="muted">{note}</span> : undefined}
         levels={r.levels}
         value={level}

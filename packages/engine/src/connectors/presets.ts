@@ -95,6 +95,11 @@ export interface McpPreset {
    * stays out of the catalog's ways until a real sign-in through the computer proved it.
    */
   returnsToComputer?: true | "localhost";
+  /**
+   * It also runs at an address of one's own (a self-hosted copy, an organization's own address): the connect form
+   * offers that address under its advanced settings, and the connection is a server by that address.
+   */
+  address?: "optional";
   /** How its server takes an API key in `Authorization` (Semrush: `Apikey <key>`); default `Bearer`. */
   keyScheme?: string;
   /**
@@ -124,6 +129,22 @@ export interface ComposioWay {
   actions: readonly string[];
   /** Actions that always ask a person, whatever their words say (they publish, spend or invite). */
   ask?: readonly string[];
+  /**
+   * Arguments agents don't get, by action: each would make the call do something its name and card don't say. One sent
+   * anyway is refused.
+   */
+  without?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * The actions that hold a post before it goes public, its text and its media, each with its arguments that take the
+   * address of a picture or a video, one or a list. Agents give a Drive file's id there: the call sends the service a
+   * link of ours that works for an hour (`linkPostMedia`). No card where the person already asked for the post
+   * (`askedToPost`).
+   */
+  posts?: Readonly<Record<string, readonly string[]>>;
+  /** The argument of a `posts` action that takes the ids of posts already prepared, which say nothing of what they hold. */
+  parts?: Readonly<Record<string, string>>;
+  /** The actions that publish what `posts` prepared: the argument with its id, and how long the service keeps it (ms). */
+  publishes?: Readonly<Record<string, { id: string; keptFor: number }>>;
   /** What the actions start with when it isn't the toolkit in capitals. */
   prefix?: string;
 }
@@ -178,7 +199,7 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     id: "drive",
     category: "docs",
     label: "Google Drive",
-    description: "Google Drive files and folders: search, read, create, upload and share.",
+    description: "Google Drive files and folders: search, read, create, upload, replace, trash and share.",
     icon: "drive",
     serverUrl: composioToolkitUrl("googledrive"),
     // One billed call names the account: its Google address.
@@ -201,10 +222,16 @@ export const MCP_PRESETS: readonly McpPreset[] = [
         "GOOGLEDRIVE_UPLOAD_FILE",
         "GOOGLEDRIVE_CREATE_FOLDER",
         "GOOGLEDRIVE_MOVE_FILE",
+        "GOOGLEDRIVE_UPLOAD_UPDATE_FILE",
+        "GOOGLEDRIVE_TRASH_FILE",
+        "GOOGLEDRIVE_UNTRASH_FILE",
         "GOOGLEDRIVE_CREATE_COMMENT",
         "GOOGLEDRIVE_CREATE_PERMISSION",
       ],
-      ask: ["GOOGLEDRIVE_CREATE_PERMISSION"],
+      // A replace is an upload by its words, and "untrash" is no word of ours. The trash asks by its own.
+      ask: ["GOOGLEDRIVE_UPLOAD_UPDATE_FILE", "GOOGLEDRIVE_UNTRASH_FILE", "GOOGLEDRIVE_CREATE_PERMISSION"],
+      // They move the file to other folders, and so to who those are shared with.
+      without: { GOOGLEDRIVE_UPLOAD_UPDATE_FILE: ["addParents", "removeParents"] },
     },
   },
   {
@@ -1278,6 +1305,13 @@ export const MCP_PRESETS: readonly McpPreset[] = [
         "INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH",
         "INSTAGRAM_SEND_TEXT_MESSAGE",
       ],
+      posts: {
+        INSTAGRAM_POST_IG_USER_MEDIA: ["image_url", "video_url", "cover_url"],
+        INSTAGRAM_CREATE_CAROUSEL_CONTAINER: ["child_image_urls", "child_video_urls"],
+      },
+      parts: { INSTAGRAM_CREATE_CAROUSEL_CONTAINER: "children" },
+      // Meta drops a container a day after it is made; the hour is for one made some minutes before.
+      publishes: { INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH: { id: "creation_id", keptFor: 23 * 3_600_000 } },
     },
   },
   {
@@ -1640,6 +1674,22 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     serverUrl: "https://mcp.context7.com/mcp/oauth",
   },
   {
+    // A gateway to the person's other MCP servers and APIs, behind a few code-mode tools. Hosted (this address) or
+    // self-hosted (open source, `<origin>/mcp`), both with OAuth (DCR, PKCE S256, `iss`; a real sign-in on a
+    // self-hosted 2.0.0-beta.94 reached a tool call, 2026-12-21). An organization-scoped token works at this address;
+    // a whole-account one at `/org/<organization>/mcp`, typed as the address.
+    id: "executor",
+    category: "dev",
+    label: "Executor",
+    description: "Your MCP servers and APIs in Executor, through one connection.",
+    icon: "executor",
+    serverUrl: "https://mcp.executor.sh/mcp",
+    address: "optional",
+    readTools: ["search", "describe", "skills"],
+    // They run whatever call or code they are given, in any app connected there.
+    askTools: ["call", "execute", "resume"],
+  },
+  {
     id: "digitalocean",
     category: "dev",
     label: "DigitalOcean",
@@ -1848,6 +1898,15 @@ export function presetForServer(serverUrl: string | null | undefined) {
   return MCP_PRESETS.find((p) => canonicalResource(p.serverUrl) === url) ?? null;
 }
 
+/**
+ * The preset a connection came from: the one it keeps when connected at an address of one's own (`McpPreset.address`),
+ * else the one at its address.
+ */
+export function presetOf(c: { serverUrl: string | null | undefined; preset?: string | null }) {
+  const kept = c.preset ? mcpPreset(c.preset) : null;
+  return kept?.address ? kept : presetForServer(c.serverUrl);
+}
+
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/\.$/, "") : null);
 
 /**
@@ -1886,6 +1945,13 @@ const actionPrefix = (way: Pick<ComposioWay, "toolkit" | "prefix">) => `${way.pr
 /** A Composio action's tool name: the action without its toolkit's prefix, in lower case (`find_file`). */
 export const composioToolName = (way: Pick<ComposioWay, "toolkit" | "prefix">, action: string) =>
   action.slice(actionPrefix(way).length).toLowerCase();
+
+const POST_STEPS = MCP_PRESETS.flatMap(({ composio }) =>
+  composio ? Object.keys(composio.posts ?? {}).map((step) => `_${composioToolName(composio, step)}`) : [],
+);
+
+/** Whether a tool, by the name agents call, prepares a post (`ComposioWay.posts`), whatever its connection's prefix. */
+export const preparesPost = (tool: string) => POST_STEPS.some((step) => tool.toLowerCase().endsWith(step));
 
 /** The action of a way a tool name runs (`find_file` → `GOOGLEDRIVE_FIND_FILE`), only one the way lists. */
 export function composioAction(way: ComposioWay, name: string): string | null {

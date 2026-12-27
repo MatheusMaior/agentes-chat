@@ -1,7 +1,15 @@
-import { isTailnet, type ServerProblem } from "@agenteschat/client/lib/server";
+import { isLocalNetwork, isTailnet, refusedHttpHost, type ServerProblem } from "@agenteschat/client/lib/server";
 import { signOutOf } from "@/features/account";
 import { signInOneTime } from "@/lib/auth";
-import { newAccountPlace, orgValueName, placeKey, serverUrl, setServer, signedInServers } from "@/lib/server";
+import {
+  ALLOW_HTTP,
+  newAccountPlace,
+  orgValueName,
+  placeKey,
+  serverUrl,
+  setServer,
+  signedInServers,
+} from "@/lib/server";
 import { connectPlan, serverOf } from "@/lib/server-choice";
 import { writeValue } from "@/lib/storage";
 import { closeToHome } from "@/ui/navigation";
@@ -19,8 +27,23 @@ export const PROBLEM_TEXT: Record<ServerProblem, string> = {
  * The text for a server that can't be used: Tailscale's own advice only on a tailnet (`isTailnet`, the
  * web's test for its Tailscale step), the plain one anywhere else. `server` is the full address.
  */
-export const problemText = (problem: ServerProblem, server: string): string =>
-  problem === "unreachable" && isTailnet(server) ? "mobile.auth.server.unreachableTailscale" : PROBLEM_TEXT[problem];
+export const problemText = (problem: ServerProblem, server: string, typed = false): string => {
+  if (problem !== "unreachable") return PROBLEM_TEXT[problem];
+  if (isTailnet(server)) return "mobile.auth.server.unreachableTailscale";
+  // A typed address on the local network that no https answers: most often a server set up without HTTPS, which a
+  // store build never reaches (`ALLOW_HTTP`). Only for an address being typed: a saved one answered over https once.
+  if (typed && !ALLOW_HTTP && isLocalNetwork(server)) return "mobile.auth.server.localNoHttps";
+  return PROBLEM_TEXT.unreachable;
+};
+
+/**
+ * Why a typed address can't be tried, as a text and its `{ host }`: plain http gets its own line (this build reaches
+ * servers over https only), anything else "check the address".
+ */
+export function addressProblem(address: string): { text: string; host: string } {
+  const host = refusedHttpHost(address, { allowHttp: ALLOW_HTTP });
+  return host ? { text: "mobile.auth.server.needsHttps", host } : { text: "mobile.auth.server.invalid", host: "" };
+}
 
 /**
  * Moves the app to `target.server` (ADR 0154: every other server stays signed in, each with its own session), and

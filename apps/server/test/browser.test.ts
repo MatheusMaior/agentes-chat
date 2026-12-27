@@ -840,6 +840,27 @@ describe("live view socket", () => {
       await Promise.race([server.stop(true), Bun.sleep(500)]);
     }
   });
+  test("a stopping process ends the connection of whoever watches a browser at once, the other apps' later", async () => {
+    const { owner, org } = await seeded();
+    const server = listen(t);
+    const stub = stubWatch();
+    try {
+      const watching = await realtimeSocket(server.port, owner.cookie(), org.orgId);
+      const other = await realtimeSocket(server.port, owner.cookie(), org.orgId);
+      watching.ws.send(JSON.stringify({ type: "browser.watch", agentId: org.agentId }));
+      for (let i = 0; i < 100 && !stub.viewer(); i++) await Bun.sleep(10);
+      const closed = new Promise<number>((resolve) =>
+        watching.ws.addEventListener("close", (e) => resolve((e as CloseEvent).code)),
+      );
+      t.realtime.closeWatching();
+      expect(await closed).toBe(1001);
+      expect(other.ws.readyState).toBe(WebSocket.OPEN);
+      other.ws.close();
+    } finally {
+      stub.restore();
+      await Promise.race([server.stop(true), Bun.sleep(500)]);
+    }
+  });
   test("a client that answers frames gets them on a socket of their own, as bytes, in a window", async () => {
     const { owner, org } = await seeded();
     const server = listen(t);

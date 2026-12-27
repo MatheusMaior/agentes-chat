@@ -730,7 +730,8 @@ html:not([data-pointer]) .vlt-drop__area:focus-visible {
 }
 /* A small action under a label, as wide as its words, not as its column. */
 .vlt-move,
-.vlt-new__env {
+.vlt-new__env,
+.vlt-certificate__keep {
   align-self: flex-start;
 }
 

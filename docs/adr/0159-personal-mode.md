@@ -89,7 +89,8 @@ same shape.
 
 - A new agent answers only its owner unless an audience is given (`createAgent`): someone who joins later is not
   answered, nor shown its details, by every agent made while the person was alone. Agents already there keep theirs,
-  and the right hand still answers everyone.
+  and the right hand still answers everyone. *Amended 2026-12-25:* a team's workspace does the same (ADR 0085, addendum
+  "a new agent starts private").
 - The right hand's proposals speak of the person's agents: each agent it proposes lives in its DM with the person,
   where its routines report, so `propose_team` and `propose_agent` leave the channel out unless the person asked for a
   group conversation. In a team's workspace each agent of `propose_team` still names its channel.

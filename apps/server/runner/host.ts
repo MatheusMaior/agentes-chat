@@ -23,7 +23,7 @@ import type { FetchLike } from "./push";
 
 /**
  * `agentes-runner host`: the server's own computer (`HOST_COMPUTER_TOKEN`).
- * Every minute it asks the server which organizations it serves
+ * Every minute (every few seconds while there is none yet) it asks the server which organizations it serves
  * (`POST /api/machines/host/sync`), keeps one runner home per organization
  * (`<state>/orgs/<orgId>`, `managedBy: "host"`) and runs `agentes-runner
  * start` in each, started again after a backoff when it stops. The children
@@ -45,6 +45,11 @@ import type { FetchLike } from "./push";
  */
 
 export const HOST_SYNC_MS = 60_000;
+/**
+ * While the server has no organization yet: the first one's owner is on the AI step seconds after making it, waiting
+ * for this computer to sign in.
+ */
+export const HOST_FIRST_ORG_MS = 3_000;
 /** Each organization's agents get uids from a block this big of the computer's range. */
 export const HOST_UID_BLOCK = 100;
 /** A child that ran this long before it stopped starts again at once. */
@@ -84,6 +89,8 @@ export interface HostOptions {
   /** Where agents work outside system mode: a folder per organization in it (default `~/agentes`). */
   workspaceBase?: string;
   intervalMs?: number;
+  /** Between syncs while the server has no organization (default `HOST_FIRST_ORG_MS`). */
+  firstOrgMs?: number;
   /** Organizations whose token the first sync replaces (`--rotate`: the server refused it). */
   rotate?: string[];
 }
@@ -156,13 +163,14 @@ export class HostComputer {
     return path.join(this.opts.state, "orgs");
   }
 
-  /** Syncs now and every minute (sooner after a refused token) until `stop()`. */
+  /** Syncs now and every minute (sooner after a refused token, or with no organization yet) until `stop()`. */
   async run() {
     while (!this.stopped) {
       this.again = false;
       await this.sync();
       if (this.stopped || this.again) continue;
-      const interval = this.opts.intervalMs ?? HOST_SYNC_MS;
+      const none = this.status === "on" && this.children.size === 0;
+      const interval = none ? (this.opts.firstOrgMs ?? HOST_FIRST_ORG_MS) : (this.opts.intervalMs ?? HOST_SYNC_MS);
       await this.sleep(this.status === "unreachable" ? Math.min(interval, backoffDelay(this.failures - 1)) : interval);
     }
   }

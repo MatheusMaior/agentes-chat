@@ -26,6 +26,10 @@ const Tool = z.object({
   readOnly: z
     .boolean()
     .openapi({ description: "Only reads: built-in :read scopes, MCP readOnlyHint or classified read." }),
+  rule: z.string().optional().openapi({
+    description:
+      "What `POST …/approval-rules` takes to approve this tool for good, and the `tool` of the rule it keeps. Absent: it never asks, or each action it runs is approved on its own card.",
+  }),
   state: State,
 });
 const Scope = z.object({ scope: z.string(), label: z.string(), state: State, tools: z.array(Tool) });

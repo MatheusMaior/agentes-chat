@@ -22,6 +22,9 @@ const DomainView = z
     inUse: z.boolean().openapi({ description: "The agents' addresses are on it." }),
     moving: z.number().int().openapi({ description: "Agents whose address is still on its way." }),
     zone: z.string().openapi({ description: "The DNS zone the domain is managed in." }),
+    nameServers: z.array(z.string()).nullable().openapi({
+      description: "That zone's name servers, which tell who hosts it. Null when no look at it has had an answer.",
+    }),
     records: z
       .array(
         z.object({
@@ -35,7 +38,7 @@ const DomainView = z
           found: z.boolean(),
           conflict: z.string().optional().openapi({
             description:
-              "On the one for receiving: another mail server that gets the domain's email first, or as often, so its MX record has to be removed. `.` is a record that says the domain takes no email.",
+              "On the one for receiving: another mail server that gets the domain's email first, or as often, so its MX record has to be removed. `found` still says whether ours is there. `.` is a record that says the domain takes no email.",
           }),
         }),
       )

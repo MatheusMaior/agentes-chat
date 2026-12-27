@@ -583,6 +583,24 @@ describe("boxes as tall as their text", () => {
 });
 
 describe("Message", () => {
+  test("Edited ends the words of a row that shows no time, on their line; a file alone has it under", () => {
+    const edited = { label: "Editada", onOpen: () => {} };
+    const { container } = render(
+      <>
+        <Message author="Ana" time="agora" grouped edited={edited}>
+          <MessageText>duas notas</MessageText>
+        </Message>
+        <Message author="Ana" time="agora" grouped bare edited={edited}>
+          <p>nota.pdf</p>
+        </Message>
+      </>,
+    );
+    const rows = Array.from(container.querySelectorAll("article"));
+    expect(rows.map((r) => r.querySelectorAll(".ac-msg__edited").length)).toEqual([1, 1]);
+    expect(rows[0]?.querySelector(".ac-msg__text > .ac-msg__edited")).toBeTruthy();
+    expect(rows[1]?.querySelector(".ac-msg__foot > .ac-msg__edited")).toBeTruthy();
+  });
+
   test("streaming adds the cursor class and aria-busy; grouped hides the header visually", () => {
     const { container } = render(
       <>

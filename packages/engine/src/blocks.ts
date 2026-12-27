@@ -1,17 +1,20 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, count, type Database, eq, inArray, isNotNull, isNull, lt, schema, sql } from "@agenteschat/db";
+import { and, count, type Database, eq, gt, inArray, isNotNull, isNull, lt, schema, sql } from "@agenteschat/db";
 import type { BlockSpec } from "@agenteschat/ui/blocks/spec";
+import { getAgent } from "./agents";
 import { type ApprovalView, listApprovals } from "./approvals";
 import {
   type ArtifactContent,
   type ArtifactDeps,
   type ArtifactDetailView,
+  artifactContent,
   type ChoiceQuestion,
   createConversationArtifact,
   getArtifact,
   getArtifactsBatch,
   updateArtifact,
 } from "./artifacts";
+import { audienceError, canTalkTo, speakerOf } from "./audience";
 import { type RunAuthority, runAuthorityById, UUID } from "./authority";
 import { type BlockStateView, getBlockState } from "./block-state";
 import { requireChannelAccess } from "./channels";
@@ -26,6 +29,7 @@ import { MAX_MESSAGE_LENGTH, type MessageView, postPersonMessage } from "./messa
 import type { Notice } from "./notices";
 import { can } from "./organizations";
 import { enqueue } from "./outbox";
+import { runReadOutsideById } from "./outside";
 import { deliverNoticeToRun } from "./run-resume";
 import { replyThreadOf } from "./runs";
 import type { Talker } from "./talker";
@@ -33,8 +37,20 @@ import { confidentialRefusal } from "./tools/confidential-lock";
 import { listsEveryTool } from "./tools/directory";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 
-const { agentRuns, agents, artifacts, channelMembers, channels, choiceAnswers, messages, pollVotes, polls, users } =
-  schema;
+const {
+  agentRuns,
+  agents,
+  artifacts,
+  artifactVersions,
+  channelMembers,
+  channels,
+  choiceAnswers,
+  messages,
+  pollVotes,
+  polls,
+  routineRuns,
+  users,
+} = schema;
 
 /**
  * What lives in a conversation and not in the Drive (ADR 0113). A file is for keeping; a block is for using now: a
@@ -239,14 +255,9 @@ export async function closePoll(deps: ArtifactDeps, orgId: string, artifactId: s
     .where(and(eq(polls.artifactId, artifactId), eq(polls.orgId, orgId), isNull(polls.closedAt)))
     .returning();
   if (!closed) return null;
-  const [row] = await deps.db
-    .select({ agentId: artifacts.createdById, channelId: artifacts.channelId })
-    .from(artifacts)
-    .where(and(eq(artifacts.id, artifactId), eq(artifacts.orgId, orgId), isNull(artifacts.deletedAt)));
-  if (!row?.channelId) return null;
-  const actor = { type: "agent" as const, agentId: row.agentId, channelId: row.channelId };
-  const a = await getArtifact(deps, actor, orgId, artifactId);
-  if (a.content.kind !== "poll" || !a.channelId) return null;
+  // Not read as the agent: it may be out of the channel by now, and the poll closes all the same.
+  const a = await artifactContent(deps, orgId, artifactId);
+  if (a?.content.kind !== "poll" || !a.channelId) return null;
   const poll = await loadPollView(deps.db, orgId, artifactId, a.channelId);
   await publishChannelEvent(deps.pubsub, { type: "poll.updated", channelId: a.channelId, poll });
   const [run] = await deps.db
@@ -276,14 +287,24 @@ export async function replyToBlock(
   userId: string,
   orgId: string,
   artifactId: string,
-  input: { text: string; clientId?: string | null },
+  input: { text: string; clientId?: string | null } & AnsweredFrom,
 ): Promise<MessageView> {
   const a = await getArtifact(deps, { type: "person", userId }, orgId, artifactId);
   if (a.kind !== "block" || !a.channelId) throw new NotFoundError("Block not found");
   const text = input.text.trim();
   if (!text) throw new ValidationError("Nothing to send");
   if (text.length > BLOCK_REPLY_CHARS) throw new ValidationError("That is too long to send");
-  return replyAsPerson(deps, userId, orgId, a, text, { blockReply: { id: a.id, title: a.title } }, input.clientId);
+  const meta = { blockReply: { id: a.id, title: a.title }, ...input.meta };
+  return replyAsPerson(deps, userId, orgId, a, text, { meta, clientId: input.clientId, origin: input.origin });
+}
+
+/**
+ * Where a card was answered from, when not in our apps: `meta.via`, and with it whose words that makes the answer
+ * (`appWordsMeta`).
+ */
+interface AnsweredFrom {
+  origin?: "mcp";
+  meta?: Record<string, unknown>;
 }
 
 /** The person's own message to the agent that made `a`, where `a` is: in a channel it names the agent. */
@@ -293,9 +314,7 @@ async function replyAsPerson(
   orgId: string,
   a: { id: string; channelId: string | null; threadId: string | null; createdBy: { type: string; id: string } },
   text: string,
-  meta: Record<string, unknown>,
-  clientId?: string | null,
-  quiet?: boolean,
+  message: Omit<Parameters<typeof postPersonMessage>[4], "body" | "threadId">,
 ): Promise<MessageView> {
   if (!a.channelId) throw new NotFoundError("Not in a conversation");
   const byAgent = a.createdBy.type === "agent" && UUID.test(a.createdBy.id);
@@ -334,7 +353,7 @@ async function replyAsPerson(
       );
     if (report) threadId = null;
   }
-  return postPersonMessage(deps, userId, orgId, a.channelId, { body, threadId, clientId, meta, quiet });
+  return postPersonMessage(deps, userId, orgId, a.channelId, { ...message, body, threadId });
 }
 
 /**
@@ -430,11 +449,75 @@ function choiceReplyAnswers(
   }));
 }
 
+/** Refuses who the card's agent doesn't answer: their pick would spend the card with nothing coming of it. */
+async function requireAnswered(db: Database, userId: string, orgId: string, a: ArtifactDetailView) {
+  if (a.createdBy.type !== "agent" || !a.channelId) return;
+  const agent = await getAgent(db, orgId, a.createdBy.id);
+  const { membership } = await requireChannelAccess(db, userId, orgId, a.channelId);
+  if (agent && !canTalkTo(agent, userId, speakerOf(membership)))
+    throw await audienceError(db, agent, userId, a.channelId);
+}
+
+/**
+ * The routine's message a card is on, if it is a routine's (`hand_off`'s `choices`). `quote`: its id once others came
+ * after it there, for the answer to say which report it is about: each run may leave a card with the same question.
+ */
+async function reportOfCard(db: Database, orgId: string, artifactId: string) {
+  const [report] = await db
+    .select({
+      id: messages.id,
+      channelId: messages.channelId,
+      threadId: messages.threadId,
+      createdAt: messages.createdAt,
+      deletedAt: messages.deletedAt,
+      outside: sql<boolean>`coalesce(${messages.meta}->>'readOutside' = 'true', false)`,
+    })
+    .from(artifactVersions)
+    .innerJoin(routineRuns, eq(routineRuns.agentRunId, artifactVersions.runId))
+    .innerJoin(messages, and(eq(messages.orgId, orgId), eq(messages.id, routineRuns.messageId)))
+    .where(
+      and(
+        eq(artifactVersions.artifactId, artifactId),
+        eq(routineRuns.orgId, orgId),
+        sql`${messages.meta}->'artifacts' @> ${JSON.stringify([{ id: artifactId }])}::jsonb`,
+      ),
+    )
+    .limit(1);
+  if (!report) return null;
+  const [later] = report.deletedAt
+    ? []
+    : await db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.orgId, orgId),
+            eq(messages.channelId, report.channelId),
+            report.threadId ? eq(messages.threadId, report.threadId) : isNull(messages.threadId),
+            isNull(messages.deletedAt),
+            gt(messages.createdAt, report.createdAt),
+          ),
+        )
+        .limit(1);
+  return { quote: later ? report.id : null, outside: report.outside };
+}
+
+/** Whether the run that wrote a card had read outside: its questions may repeat what it read. */
+async function cardReadOutside(db: Database, orgId: string, artifactId: string) {
+  const [made] = await db
+    .select({ runId: artifactVersions.runId })
+    .from(artifactVersions)
+    .where(and(eq(artifactVersions.orgId, orgId), eq(artifactVersions.artifactId, artifactId)))
+    .limit(1);
+  return made?.runId ? runReadOutsideById(db, orgId, made.runId) : false;
+}
+
 /**
  * A person picks on a choice card (ADR 0124): one option per question, or a written answer ("Outra resposta": the
  * pick past its last option, the text in `others` at its place), once, the first answer in. It goes to the agent as
  * that person's own message (`meta.choiceReply`, which keeps what was written), and the card shows the answer to
- * everyone.
+ * everyone. Only the answers are the person's words, never the questions (`ownBody`). Any answer on a routine's card
+ * keeps its report's outside mark (`meta.readOutside`): it decides, but nothing in the message is their own words.
  */
 export async function answerChoices(
   deps: ReplyDeps,
@@ -445,9 +528,7 @@ export async function answerChoices(
     picks: number[];
     others?: (string | null)[] | null;
     clientId?: string | null;
-    /** Where the person answered from (`meta.via`): a tap on the outside chat surface keeps its reply there. */
-    via?: Record<string, unknown>;
-  },
+  } & AnsweredFrom,
 ): Promise<{ choices: ChoicesView; message: MessageView }> {
   const a = await getArtifact(deps, { type: "person", userId }, orgId, artifactId);
   if (a.kind !== "choices" || a.content.kind !== "choices" || !a.channelId)
@@ -475,24 +556,29 @@ export async function answerChoices(
     .onConflictDoNothing()
     .returning({ artifactId: choiceAnswers.artifactId });
   if (!claimed) throw new ConflictError("This card was already answered", "choices.answered");
-  const message = await replyAsPerson(
-    deps,
-    userId,
-    orgId,
-    a,
-    choiceReplyText(questions, picks, others),
-    {
-      choiceReply: {
-        id: a.id,
-        title: a.title,
-        answers: choiceReplyAnswers(questions, picks, others),
-        ...(wrote ? { others } : {}),
+  const post = async () => {
+    await requireAnswered(deps.db, userId, orgId, a);
+    const report = await reportOfCard(deps.db, orgId, artifactId);
+    const outside = report ? report.outside : await cardReadOutside(deps.db, orgId, artifactId);
+    return replyAsPerson(deps, userId, orgId, a, choiceReplyText(questions, picks, others), {
+      meta: {
+        choiceReply: {
+          id: a.id,
+          title: a.title,
+          answers: choiceReplyAnswers(questions, picks, others),
+          ...(wrote ? { others } : {}),
+          ...(outside ? { outside } : {}),
+        },
+        ...input.meta,
+        ...(report && outside ? { readOutside: true } : {}),
       },
-      ...(input.via ? { via: input.via } : {}),
-    },
-    input.clientId,
-    confirms,
-  ).catch(async (error: unknown) => {
+      clientId: input.clientId,
+      origin: input.origin,
+      quiet: confirms,
+      replyTo: report?.quote,
+    });
+  };
+  const message = await post().catch(async (error: unknown) => {
     // Not sent: the card stays open for another try.
     await deps.db.delete(choiceAnswers).where(eq(choiceAnswers.artifactId, artifactId));
     throw error;
@@ -513,6 +599,39 @@ export async function someoneAnswers(ctx: ToolContext, behind?: Promise<RunAutho
   if (!channel || isAgentOnlyDm(channel)) return false;
   return (await (behind ?? runAuthorityById(ctx.db, ctx.orgId, ctx.runId)))?.kind === "person";
 }
+
+/** What a choice card holds, as a model fills it (`ask_choices`, and `hand_off`'s `choices`). */
+export const CHOICES_PROPERTIES = {
+  title: { type: "string", minLength: 1, maxLength: 120, description: "A few words: what is being decided" },
+  questions: {
+    type: "array",
+    minItems: 1,
+    maxItems: 5,
+    items: {
+      type: "object",
+      properties: {
+        question: { type: "string", minLength: 1, maxLength: 300 },
+        options: {
+          type: "array",
+          minItems: 2,
+          maxItems: 6,
+          items: {
+            type: "object",
+            properties: {
+              label: { type: "string", minLength: 1, maxLength: 120 },
+              description: { type: "string", maxLength: 200, description: "One short line, when it helps" },
+              recommended: { type: "boolean", description: "Your pick, one per question at most" },
+            },
+            required: ["label"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["question", "options"],
+      additionalProperties: false,
+    },
+  },
+} as const;
 
 /**
  * `show_block` and `start_poll`: no scope, like `react` and `ask_user`, because they only speak in the agent's own
@@ -637,35 +756,7 @@ export function createBlockToolSource(deps: ArtifactDeps): ToolSource {
     inputSchema: {
       type: "object",
       properties: {
-        title: { type: "string", minLength: 1, maxLength: 120, description: "A few words: what is being decided" },
-        questions: {
-          type: "array",
-          minItems: 1,
-          maxItems: 5,
-          items: {
-            type: "object",
-            properties: {
-              question: { type: "string", minLength: 1, maxLength: 300 },
-              options: {
-                type: "array",
-                minItems: 2,
-                maxItems: 6,
-                items: {
-                  type: "object",
-                  properties: {
-                    label: { type: "string", minLength: 1, maxLength: 120 },
-                    description: { type: "string", maxLength: 200, description: "One short line, when it helps" },
-                    recommended: { type: "boolean", description: "Your pick, one per question at most" },
-                  },
-                  required: ["label"],
-                  additionalProperties: false,
-                },
-              },
-            },
-            required: ["question", "options"],
-            additionalProperties: false,
-          },
-        },
+        ...CHOICES_PROPERTIES,
         go_on: {
           type: "boolean",
           description: "Build the recommended now; another pick redoes it",

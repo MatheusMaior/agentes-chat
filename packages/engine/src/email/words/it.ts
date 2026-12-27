@@ -116,6 +116,14 @@ export const words: EmailWords = {
     small: "Il link vale per 48 ore. Se non sei stato tu, ignora questa email.",
     why: "Ricevi questa email perché questo indirizzo è stato inserito nella lista d’attesa di agentes.chat.",
   },
+  partnerWaitlist: {
+    subject: "Abbiamo ricevuto la tua iscrizione al Programma Partner",
+    preheader: "Ti avviseremo quando si aprirà il primo gruppo.",
+    headline: "Abbiamo ricevuto la tua iscrizione",
+    body: "Sei nella lista d’attesa del Programma Partner di agentes.chat. Il primo gruppo non è ancora aperto e non ha una data.",
+    next: "Valuteremo il tuo profilo. Quando si aprirà il primo gruppo, ti avviseremo a questo indirizzo e su WhatsApp.",
+    why: "Ricevi questa email perché questo indirizzo è stato inserito in un’iscrizione al Programma Partner di agentes.chat. Se non sei stato tu, ignora questa email.",
+  },
   earlyAccess: {
     subject: "Il tuo invito ad agentes.chat è arrivato",
     preheader: (days) => `Crea il tuo account entro ${days} giorni, con questo indirizzo email.`,

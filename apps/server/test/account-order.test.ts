@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
-import { eq, schema } from "@agenteschat/db";
+import { eq, ne, schema } from "@agenteschat/db";
 import { browser, createTestServer, joinByInvitation, pairComputer, seedOrg, signUp, type TestServer } from "./harness";
 
 /** ADR 0041 §6: the order of use of a workspace's Claude and ChatGPT accounts, and an agent's "Só esta conta". */
@@ -85,20 +85,26 @@ const move = (call: Call, accountId: string, index: unknown) =>
   call(`/ai-accounts/${accountId}/order`, { method: "PUT", json: { index } });
 const code = async (r: Response) => ((await r.json()) as { error: { code: string } }).error.code;
 
-test("the order of use: by computer and kind, the CLI's own sign-ins only, placed ones first and then the oldest", async () => {
-  const { asJoao, mac } = await workspace();
-  await t.db.update(schema.machineAccounts).set({ useOrder: 0 }).where(eq(schema.machineAccounts.id, OWNER_B));
+test("the order of use: one per computer whatever the maker, the CLI's own sign-ins only, placed ones first and then the oldest", async () => {
+  const { api, asJoao, mac } = await workspace();
+  await t.db.update(schema.machineAccounts).set({ useOrder: 0 }).where(eq(schema.machineAccounts.id, OWNER_CODEX));
   const groups = await order(asJoao);
-  // Never a key's account, never Gemini (Google forbids rotating accounts). Owner-only accounts keep their place.
-  expect(groups.map((g) => [g.machineId, g.kind])).toEqual([
-    [mac.machineId, "claude_code"],
-    [mac.machineId, "codex"],
-  ]);
-  expect(ids(groups[0])).toEqual([OWNER_B, OWNER_A, JOAO_A, JOAO_ONLY]);
-  expect(ids(groups[1])).toEqual([OWNER_CODEX]);
+  expect(groups.map((g) => g.machineId)).toEqual([mac.machineId]);
+  // Never a key's account. Owner-only accounts keep their place.
+  expect(ids(groups[0])).toEqual([OWNER_CODEX, OWNER_A, JOAO_A, OWNER_B, JOAO_ONLY, OWNER_GEMINI]);
   // João moves only his own.
-  expect(groups[0]?.accounts.map((a) => a.canMove)).toEqual([false, false, true, true]);
+  expect(groups[0]?.accounts.map((a) => a.canMove)).toEqual([false, false, true, false, true, false]);
   expect(groups[0]?.accounts[0]?.useOrder).toBe(0);
+  // A move counts every maker's: the Gemini account goes to second, the others keep their order.
+  const moved = await move(api, OWNER_GEMINI, 1);
+  expect(moved.status).toBe(200);
+  expect(ids((await moved.json()) as Group)).toEqual([OWNER_CODEX, OWNER_GEMINI, OWNER_A, JOAO_A, OWNER_B, JOAO_ONLY]);
+});
+
+test("a computer with Gemini accounts alone has no order: a run never goes from one to another", async () => {
+  const { api } = await workspace();
+  await t.db.delete(schema.machineAccounts).where(ne(schema.machineAccounts.id, OWNER_GEMINI));
+  expect(await order(api)).toEqual([]);
 });
 
 test("only accounts a run may move to have a place: a one-agent login and a signed-out one come last, out of the moves", async () => {
@@ -108,13 +114,13 @@ test("only accounts a run may move to have a place: a one-agent login and a sign
     .set({ shared: false, useOrder: 0 })
     .where(eq(schema.machineAccounts.id, OWNER_A));
   await t.db.update(schema.machineAccounts).set({ status: "signed_out" }).where(eq(schema.machineAccounts.id, JOAO_A));
-  const [claude] = await order(api);
-  expect(ids(claude)).toEqual([OWNER_B, JOAO_ONLY, OWNER_A, JOAO_A]);
-  expect(claude?.accounts.map((a) => a.movable)).toEqual([true, true, false, false]);
+  const [first] = await order(api);
+  expect(ids(first)).toEqual([OWNER_B, JOAO_ONLY, OWNER_CODEX, OWNER_GEMINI, OWNER_A, JOAO_A]);
+  expect(first?.accounts.map((a) => a.movable)).toEqual([true, true, true, true, false, false]);
   // A move counts only the placed ones, and an account with no place isn't one to move.
   const moved = await move(api, JOAO_ONLY, 0);
   expect(moved.status).toBe(200);
-  expect(ids((await moved.json()) as Group)).toEqual([JOAO_ONLY, OWNER_B, OWNER_A, JOAO_A]);
+  expect(ids((await moved.json()) as Group)).toEqual([JOAO_ONLY, OWNER_B, OWNER_CODEX, OWNER_GEMINI, OWNER_A, JOAO_A]);
   expect((await move(api, OWNER_A, 0)).status).toBe(404);
 });
 
@@ -123,7 +129,7 @@ test("moving an account: its owner or an admin, the others keep their order; any
   // João puts his own account first.
   const first = await move(asJoao, JOAO_A, 0);
   expect(first.status).toBe(200);
-  expect(ids((await first.json()) as Group)).toEqual([JOAO_A, OWNER_A, OWNER_B, JOAO_ONLY]);
+  expect(ids((await first.json()) as Group)).toEqual([JOAO_A, OWNER_A, OWNER_B, JOAO_ONLY, OWNER_CODEX, OWNER_GEMINI]);
   const stored = await t.db
     .select({ id: schema.machineAccounts.id, useOrder: schema.machineAccounts.useOrder })
     .from(schema.machineAccounts)
@@ -139,13 +145,13 @@ test("moving an account: its owner or an admin, the others keep their order; any
   const refused = await move(asJoao, OWNER_B, 0);
   expect(refused.status).toBe(403);
   expect(await code(refused)).toBe("account.order_forbidden");
-  expect(ids((await order(asJoao))[0])).toEqual([JOAO_A, OWNER_A, OWNER_B, JOAO_ONLY]);
+  expect(ids((await order(asJoao))[0])).toEqual([JOAO_A, OWNER_A, OWNER_B, JOAO_ONLY, OWNER_CODEX, OWNER_GEMINI]);
 
   // An admin moves anyone's; past the end is last.
   const last = await move(asAda, JOAO_A, 99);
   expect(last.status).toBe(200);
-  expect(ids((await last.json()) as Group)).toEqual([OWNER_A, OWNER_B, JOAO_ONLY, JOAO_A]);
-  expect(ids((await order(api))[0])).toEqual([OWNER_A, OWNER_B, JOAO_ONLY, JOAO_A]);
+  expect(ids((await last.json()) as Group)).toEqual([OWNER_A, OWNER_B, JOAO_ONLY, OWNER_CODEX, OWNER_GEMINI, JOAO_A]);
+  expect(ids((await order(api))[0])).toEqual([OWNER_A, OWNER_B, JOAO_ONLY, OWNER_CODEX, OWNER_GEMINI, JOAO_A]);
 
   // A key's account has no place in the order; a place is a whole number from 0.
   expect((await move(api, OWNER_KEY, 0)).status).toBe(404);

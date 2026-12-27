@@ -8,6 +8,7 @@ import {
   drainOutbox,
   getArtifact,
   grantScopes,
+  indexSource,
   listFolders,
   NotFoundError,
   postPersonMessage,
@@ -27,8 +28,8 @@ const DRIVE = ["drive:read", "drive:write"].map((scope) => ({ connectionId: null
 const owner = () => ({ type: "person" as const, userId: f.owner.id });
 const idOf = (content: unknown) => /artifact ([0-9a-f-]{36})/.exec(String(content))?.[1] ?? "";
 
-async function drive() {
-  f = await setup({ artifactTools: true });
+async function drive(options: Parameters<typeof setup>[0] = {}) {
+  f = await setup({ artifactTools: true, ...options });
   await grantScopes(f.db, f.org.id, f.agent.id, DRIVE);
 }
 
@@ -166,6 +167,59 @@ describe("agents and the Drive's trash", () => {
     await expect(deleteArtifact(f.artifactDeps, agent, f.org.id, read.id)).rejects.toMatchObject({
       code: "artifact.delete_forbidden",
     });
+  });
+
+  test("a search never quotes a file deleted a moment ago, nor one closed to the agent", async () => {
+    await drive({ contextTools: true });
+    const bia = await member("bia");
+    const docs: string[] = [];
+    for (const title of ["Kept", "Deleted", "Closed", "Closed but for it"]) {
+      const doc = await createArtifact(f.artifactDeps, { type: "person", userId: bia.id }, f.org.id, {
+        title,
+        channelId: f.general.id,
+        content: { kind: "document", markdown: `The harbour price list, ${title.toLowerCase()}.` },
+      });
+      await indexSource(f.context, { orgId: f.org.id, kind: "file", sourceId: doc.id });
+      docs.push(doc.id);
+    }
+    const [kept = "", deleted = "", closed = "", named = ""] = docs;
+    const { artifacts } = schema;
+    const r = await runFor(bia.id);
+    const search = async () => {
+      const { content } = await r.call("search_context", { query: "harbour price list", kinds: ["file"] });
+      return docs.filter((id) => String(content).includes(id));
+    };
+    expect((await search()).sort()).toEqual([...docs].sort());
+    // Neither job has run yet: the index still holds both.
+    await deleteArtifact(f.artifactDeps, bia.id, f.org.id, deleted);
+    await f.db.update(artifacts).set({ agentBase: "none" }).where(eq(artifacts.id, closed));
+    await f.db
+      .update(artifacts)
+      .set({ agentBase: "none", agentViewIds: [f.agent.id] })
+      .where(eq(artifacts.id, named));
+    expect((await search()).sort()).toEqual([kept, named].sort());
+  });
+
+  test("a search full of files closed to the agent still finds the one it may open", async () => {
+    await drive({ contextTools: true });
+    const bia = await member("bia");
+    const add = async (title: string, markdown: string) => {
+      const doc = await createArtifact(f.artifactDeps, { type: "person", userId: bia.id }, f.org.id, {
+        title,
+        channelId: f.general.id,
+        content: { kind: "document", markdown },
+      });
+      await indexSource(f.context, { orgId: f.org.id, kind: "file", sourceId: doc.id });
+      return doc.id;
+    };
+    // More than the largest `limit` it may ask for.
+    for (let n = 1; n <= 21; n++) await add(`Harbour price list ${n}`, "Harbour price list.");
+    await f.db.update(schema.artifacts).set({ agentBase: "none" });
+    const open = await add("Notes", "What the harbour asks for, with its price and a list.");
+    const r = await runFor(bia.id);
+    const { content } = await r.call("search_context", { query: "harbour price list" });
+    expect(String(content)).toContain(open);
+    expect(String(content)).not.toContain("Harbour price list");
   });
 
   test("folders: organize_folder makes, renames and moves one; delete_files takes one with what is inside", async () => {

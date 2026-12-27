@@ -42,6 +42,7 @@ const PAUSE_WAY_OUT: Record<string, string> = {
   agent_not_in_channel: "add the agent to that channel (propose_settings_change channel_add)",
   agent_archived: "bring the agent back, or give the routine to another agent (offer_open_page routines)",
   failing: "fix the cause of its last failures below, then resume it (offer_open_page routines)",
+  done: "nothing to fix; to have it watch again, resume it (offer_open_page routines)",
 };
 
 /** A failed or missed firing's code, in words, with its way out where it has one. */
@@ -50,6 +51,7 @@ const FIRING_WAY_OUT: Record<string, string> = {
   waiting_budget: "it waited for the agent's budget. Way out: raise its budget (propose_settings_change)",
   waiting_budget_late: "the agent's budget renewed too late. Way out: raise its budget (propose_settings_change)",
   no_ai: "the agent had no AI to think with. Way out: offer_connect_ai",
+  ai_late: "the agent still had no AI to think with. Way out: offer_connect_ai",
   not_logged_in: "the agent's AI account was signed out. Way out: sign it in again (offer_connect_ai)",
   person_limit: "its creator's monthly limit was reached",
   computer_failed: "the agent's computer had a problem. Way out: offer_open_page computers",

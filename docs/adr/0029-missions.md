@@ -186,7 +186,7 @@ A mission has no budget. What runs on a connected machine (Claude Code, Codex) u
 - **Commands** (the web composer calls the API; nothing is posted): `/stop` → `POST …/stop` (cancels the mission's running tasks, pauses), `/pause` and resume (pause refuses the executor's `start_task` with `mission.paused`; running tasks go on), `/summary` → `GET …/summary` (text from the database, no model), `/plan` → `GET …/plan` (latest version and history).
 - **`agentes` MCP tools** (protocol 5, ADR 0025 §5b), bound to the calling task and its mission: `report` (an agent message in the thread, `meta.missionReport`, and the task's last line), `update_plan` (versioned; from the second version on one line per change, `meta.missionPlanChange { added, removed, changed }`), `ask_decision` (card `meta.missionDecision`; blocking: "Recorded. Stop now and wait…"; else provisional with the recommendation), `request_review` (files uploaded to the Drive first; card `meta.missionReview`), `request_approval` (ADR 0015 card `meta.approvalId`; the decision resumes the task's session through the job `mission.approval_decided`), `upload_artifact`, `get_context` (search over what the agent may see), `start_task` (main session only). Every call is audited (`mission.tool_*`). A decision taken, a review answered or an approval decided resumes the asking session: `Decision: <question> → <chosen> (by <name>)`, `Review approved: …`, `Changes requested on "…" (by …): <note>`, `Approval for …: approved by …`.
 - **A mission task's end** wakes no agent run (the executor reports through the tools): a failure or a final interruption posts the task notice; then `.agentes/notes.md` is read back into `mission_files`, an item's end is told to the main session (with its final output) and the inbox is delivered. Interrupted mission tasks resume in their own folder when the mission is open and `resume_tasks` is on.
-- **Files.** Every change (plan, decisions, participants, status) marks the files dirty and schedules `mission.sync_files` (debounced 2 s). It writes `<repo_dir>/.agentes/mission.md` (goal, checklist of the latest plan, rules, people, origin, what waits for people) and `decisions.md` (taken, then provisional) through the runner's `write`; before each write it reads the file there and, if it differs from what we last wrote, records `file_edited_on_machine` (both versions, a small diff) and writes ours again. Offline: written on reconnect.
+- **Files.** Every change (plan, decisions, participants, status, the thread's title or first message) marks the files dirty and schedules `mission.sync_files` (debounced, 2 to 7 s). It writes `<repo_dir>/.agentes/mission.md` (goal, checklist of the latest plan, rules, people, origin, what waits for people) and `decisions.md` (taken, then provisional) through the runner's `write`; before each write it reads the file there and, if it differs from what we last wrote, records `file_edited_on_machine` (both versions without the origin, which quotes the thread, and a small diff) and writes ours again. Offline: written on reconnect.
 - **Context.** A run in a mission's thread gets a compact brief (plan counts, items in progress and waiting, running tasks, pending decisions and reviews, who can ask for work, commands, "pass requests on with `send_to_mission`"). The mission is found by the same read as the thread's range, so threads without a mission pay nothing.
 - **Threads list.** `ThreadInfo.mission` (`{ id, status, planDone, planTotal, waitingYou }`) from one join, and the tab `missions`; `GET …/missions` lists missions with counts for the Missões tab.
 - **Close** cancels running tasks; `saveToWiki` makes the page "<title>: decisions and lessons" from the decisions and the last notes.
@@ -320,3 +320,21 @@ list showed no unread per row, so the number could not be traced to any thread.
 4. **An ask follows its people.** A question or approval card in a thread makes the people it waits on follow that
    thread (`followThread`, from `notifyQuestion` and `notifyApproval`), as ADR 0261 does for the asker, so its replies
    count for them and it shows on their Threads. A choice they already made, following or muted, stays.
+
+## Addendum (2026-12-11): each background task has its own Claude Code or Codex session
+
+This replaces "in the conversation's session" for `start_task` and "`session_id` (the thread id for Claude Code)" in
+"Background tasks as built". Every task of a conversation took the thread's id as its session, so tasks started in
+the same turn, or while another ran, wrote one transcript: each loaded the others' prompts, tool calls and results as
+its own history and could act on their folders (#2091).
+
+1. **A new session per task.** An agent's Claude Code or Codex `start_task` runs in a session of its own, named by the
+   task's id (`StartTaskInput.ownSession`: `machine_tasks.session_id` is the row's `id`, sent as `task.start`'s
+   `session` without `resume`). It sees neither the conversation nor the agent's other tasks, so the tool tells the
+   agent to put everything the task needs in `prompt`. No migration and no runner change: the runner already starts
+   a session it doesn't have with `--session-id`, and keeps a Codex thread per session id.
+2. **Resuming keeps it.** A task resumed after its computer was away keeps the session of the task it resumes, as
+   before: the chain's first task's id, so it continues its own transcript and no other.
+3. **The agent's own task, told apart.** `isAgentTask` (an agent's own task, not a mission item's session) reads
+   such a session too: the row's own id, or, for a resumed task, the id of a task whose session is its own id. Rows
+   from before keep the thread's id and read as before. Mission item sessions keep the mission's ids.

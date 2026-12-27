@@ -146,6 +146,12 @@
   "auth.server.invalid": {
     "value": "Check the address, something like agentes.example.com."
   },
+  "auth.server.needsHttps": {
+    "value": "The app only connects over https, and {{host}} is plain http. Turn on HTTPS on the server (the setup does it with Tailscale), then type the https:// address it shows or scan its QR code."
+  },
+  "auth.server.localNoHttps": {
+    "value": "We can't reach {{host}} over https. The app only connects over https: turn on HTTPS on the server (the setup does it with Tailscale), then use the https:// address it shows."
+  },
   "auth.server.unreachable": {
     "value": "We can't reach {{host}}. Check the address and your connection, and try again."
   },
@@ -220,6 +226,9 @@
   },
   "auth.scan.notOurs": {
     "value": "This QR code isn't from an agentes.chat server."
+  },
+  "auth.scan.needsHttps": {
+    "value": "This code opens {{host}} over plain http. The app only connects over https: turn on HTTPS on the server and scan its new code."
   },
   "auth.scan.cameraTitle": {
     "value": "Use the camera"

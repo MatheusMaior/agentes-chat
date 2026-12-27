@@ -83,7 +83,7 @@ async function handOff(tool: "tell_agent" | "ask_agent") {
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id },
+    { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id, audienceMode: "everyone" },
     { model: "claude-sonnet-5-5" },
   );
   // The person already has a DM with Ada: the trace goes only into one they have.
@@ -160,7 +160,7 @@ describe("its trace in the DM of the agent that got it", () => {
     await openDm(f.db, lia.id, f.org.id, { agentId: ada.id });
     await f.db
       .update(schema.agents)
-      .set({ ownerUserId: f.owner.id, audienceMode: "owner" })
+      .set({ ownerUserId: f.owner.id, audienceMode: "owner", consultable: true })
       .where(eq(schema.agents.id, ada.id));
     await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: lia.id });
     await postPersonMessage({ db: f.db, pubsub: f.pubsub }, lia.id, f.org.id, f.general.id, {
@@ -247,7 +247,7 @@ async function handedToAda() {
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id },
+    { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id, audienceMode: "everyone" },
     { model: "claude-sonnet-5-5" },
   );
   await openDm(f.db, f.owner.id, f.org.id, { agentId: ada.id });
@@ -329,7 +329,7 @@ describe("its trace follows the handed work it started", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id },
+      { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     // The person asked in their DM with Ada, and Dev handed Ada the work from there.
@@ -348,7 +348,7 @@ describe("where the trace goes, and what it carries", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id },
+      { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
 
@@ -371,7 +371,7 @@ describe("where the trace goes, and what it carries", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Carl", handle: "carl", role: "Vendas", credentialId: f.credential.id },
+      { name: "Carl", handle: "carl", role: "Vendas", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: a.id });
@@ -433,7 +433,7 @@ describe("where the trace goes, and what it carries", () => {
     const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: a.id });
     await f.db
       .update(schema.agents)
-      .set({ ownerUserId: bob.id, audienceMode: "owner" })
+      .set({ ownerUserId: bob.id, audienceMode: "owner", consultable: true })
       .where(eq(schema.agents.id, a.id));
     const dev = await devRun(f.general.id, "@dev pergunta pra Ada sobre a feira");
     const said = await insertMessage(f.db, {
@@ -646,7 +646,7 @@ describe("an agent's @mention that wakes another in a channel for a person", () 
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id },
+      { name: "Ada", handle: "ada", role: "Vendas", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: a.id });

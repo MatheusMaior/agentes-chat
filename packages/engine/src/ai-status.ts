@@ -3,7 +3,7 @@ import { ensureOpenRouterModels, isAutoModel, routerModelOf } from "@agenteschat
 import type { Agent } from "./agents";
 import { type AutoLine, autoLine, autoModelFor, autoProvider } from "./auto-model";
 import { brainOf } from "./brain-settings";
-import { brainAccountFor, computerBrainUnavailable, NO_AI_CODES } from "./brains/select";
+import { brainAccountFor, computerBrainUnavailable, NO_AI_CODES, planIsOwners } from "./brains/select";
 import {
   BRAIN_PLAN_NAMES,
   type BrainAccount,
@@ -113,7 +113,7 @@ export interface AiStatusDeps {
 }
 
 type AiAgent = Pick<Agent, "orgId" | "model" | "credentialId" | "brain" | "brainAccountId" | "machineId"> &
-  Partial<Pick<Agent, "builtin" | "ownerUserId" | "planForOthers" | "brainAccountPinned">>;
+  Partial<Pick<Agent, "builtin" | "ownerUserId" | "ownerRoleId" | "planForOthers" | "brainAccountPinned">>;
 
 /** The run being checked: a mission's turn thinks with the mission's brain. */
 type AiRun = Pick<AgentRun, "id" | "orgId" | "agentId" | "threadRootId" | "triggerMessageId">;
@@ -197,8 +197,21 @@ export async function agentAiState(
     brainAccountFor(deps.db, agent, kind, machineId),
   ]);
   const unavailable =
-    machineId && !deps.machines ? null : computerBrainUnavailable(kind, machineId, status, Date.now(), account);
+    machineId && !deps.machines
+      ? null
+      : computerBrainUnavailable(
+          kind,
+          machineId,
+          status,
+          Date.now(),
+          account,
+          background && machineId
+            ? await planIsOwners(deps.db, { ...agent, ownerUserId: agent.ownerUserId ?? null }, machineId, account)
+            : true,
+        );
   if (!unavailable) return READY;
+  // A person's run waits for its owner to pick a plan; background work ends with no AI there.
+  if (unavailable.code === "plan_not_owner" && !isRightHand(agent)) return { state: "no_ai", reason: "no_key" };
   const signedOut =
     (unavailable.code === "not_logged_in" || unavailable.code === "account_on_hold") &&
     account &&
@@ -216,10 +229,10 @@ export async function agentAiState(
         ...(signedOut ? { signedOut } : {}),
       }
     );
-  // The right hand never waits for its plan (ADR 0137 §7): its background work has no AI while that plan can't think,
-  // unless its run waits for the computer first (`computerBackSoon`): one in standby, which it wakes, or one still
-  // reconnecting (`reconnectEnds`: its runner dialing again). The codes left here are never `plan_hold` or
-  // `plan_unattended`.
+  // The right hand's background work has no AI while its plan can't think (ADR 0137 §7), except at that plan's limit,
+  // which its run waits out as any agent's, or when its run waits for the computer first (`computerBackSoon`): one in
+  // standby, which it wakes, or one still reconnecting (`reconnectEnds`: its runner dialing again). The codes left here
+  // are never `plan_hold` or `plan_unattended`.
   const backSoon =
     status?.standby ||
     (unavailable.code === "machine_offline" && status !== null && Date.now() < reconnectEnds(status));
@@ -230,7 +243,8 @@ export async function agentAiState(
     // maintenance) and for the workspace's own computer, which only our own work takes away and which comes back by
     // itself: as the executor's run does (`waitsQuietly`).
     const ours = unavailable.code === "machine_offline" && (status?.moving === true || status?.kind === "managed");
-    if (background && !ours) return { state: "no_ai", reason: rightHandNoAiReason(unavailable.code) as NoAiReason };
+    if (background && !ours && unavailable.code !== "plan_limit")
+      return { state: "no_ai", reason: rightHandNoAiReason(unavailable.code) as NoAiReason };
   }
   return { state: "waiting" };
 }
@@ -318,8 +332,9 @@ export const backgroundAiState = (deps: AiStatusDeps, agent: AiAgent) =>
 
 /**
  * Whose AI the right hand's work nobody is behind thinks with (ADR 0137 §11): of the people who set it up, first to
- * last, the first still in the workspace for whom it can think (their own AI, else the workspace's as it answers
- * them), else the workspace's for nobody (`person` null). No AI at all: the first person's state, who it is for.
+ * last, the first still in the workspace for whom it can think now (their own AI, else the workspace's as it answers
+ * them), else the first whose AI it waits for (a plan at its limit, a computer coming back), else the workspace's for
+ * nobody (`person` null). No AI at all: the first person's state, who it is for.
  */
 export async function rightHandWorkAi(
   deps: AiStatusDeps,
@@ -327,13 +342,16 @@ export async function rightHandWorkAi(
   people: readonly (string | null | undefined)[],
 ): Promise<{ person: string | null; ai: AgentAi }> {
   const named = await membersAmong(deps.db, agent.orgId, people);
-  let first: { person: string | null; ai: AgentAi } | null = null;
-  for (const person of [...named, null]) {
-    const ai = await agentAiState(deps, agent, undefined, person ?? undefined, true);
-    if (ai.state !== "no_ai") return { person, ai };
-    first ??= { person, ai };
+  const states: { person: string | null; ai: AgentAi }[] = [];
+  for (const person of named) {
+    const ai = await agentAiState(deps, agent, undefined, person, true);
+    if (ai.state === "ready") return { person, ai };
+    states.push({ person, ai });
   }
-  return first as { person: string | null; ai: AgentAi };
+  const waits = states.find((s) => s.ai.state === "waiting");
+  if (waits) return waits;
+  const nobodys = { person: null, ai: await backgroundAiState(deps, agent) };
+  return nobodys.ai.state === "no_ai" ? (states[0] ?? nobodys) : nobodys;
 }
 
 const agentFields = {

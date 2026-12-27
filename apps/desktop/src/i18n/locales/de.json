@@ -404,6 +404,11 @@
     "serverTooOld": "{{host}} braucht ein Update. Bitte die Person, die den Server betreibt, darum.",
     "appTooOld": "Aktualisiere die App, um {{host}} zu nutzen."
   },
+  "oldProcessor": {
+    "title": "Der Prozessor in diesem {{device}} ist zu alt",
+    "server": "Der lokale Server läuft darauf nicht. Falls das eine virtuelle Maschine ist, stelle ihren Prozessortyp auf host und starte sie neu.",
+    "agents": "Agenten können auf diesem {{device}} nicht arbeiten. Falls das eine virtuelle Maschine ist, stelle ihren Prozessortyp auf host und starte sie neu."
+  },
   "here": {
     "title": "Lass uns diesen {{device}} vorbereiten",
     "again": "Es lief hier schon einmal, und seine Daten liegen noch in {{path}}.",
@@ -969,6 +974,8 @@
       "downloading": "Wird heruntergeladen…",
       "installing": "Wird installiert…",
       "installFailed": "Das automatische Update hat nicht geklappt. Lade es herunter und installiere es von Hand.",
+      "autoInstallAway": "Updates von selbst installieren, wenn niemand den Computer benutzt",
+      "autoInstallAwayDesc": "Die App schließt und öffnet sich von selbst wieder, nie während ein Agent arbeitet oder ein Anruf läuft.",
       "autoInstall": "Updates nachts von selbst installieren",
       "autoInstallDesc": "Server und Agenten starten für eine Minute neu. Startet die neue Version nicht, geht es von selbst zurück.",
       "download": "Version {{version}} herunterladen",
@@ -1099,7 +1106,7 @@
       "reachAddress": "Deine Adresse führt gerade nicht hierher.",
       "checkAgain": "Erneut prüfen",
       "backup": "Sicherung jede Nacht",
-      "autoUpdate": "Aktualisiert sich nachts von selbst",
+      "autoUpdate": "Aktualisiert sich von selbst",
       "updateRequired": "Diese Version kann nicht weiter funktionieren.",
       "awake": "Schläft nicht, während Agenten arbeiten",
       "powerRestart": "Startet nach einem Stromausfall von selbst"

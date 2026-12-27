@@ -193,6 +193,203 @@ test("functions that run SQL from text are refused", async () => {
   expect(await reason("select * from pg_catalog.ts_stat('select 1')")).toContain("ts_stat");
 });
 
+test("a function named as a field, (x).f or alias.f, follows the same rules as f(x)", async () => {
+  const text = "'a text'";
+  for (const sql of [
+    `select (${text}::text).ts_stat`,
+    `select ((${text}::text)).ts_stat.word`,
+    `select x.ts_stat from unnest(array[${text}]) as x`,
+    `select unnest.ts_stat from unnest(array[${text}])`,
+    `select (array[${text}])[1].ts_stat`,
+    `select (s.q).ts_stat from (select ${text}::text as q) s`,
+    `select (select ${text}::text).ts_stat`,
+    "select ($1::text).ts_stat",
+    `select 1 where exists (select (${text}::text)."ts_stat")`,
+    `with w as (select (${text}::text).ts_stat) select * from w`,
+    `select id from orders order by (${text}::text).ts_stat`,
+    `select (x.ts_stat).* from unnest(array[${text}]) x`,
+  ])
+    expect(await reason(sql)).toContain("ts_stat() is not allowed");
+  expect(await reason("select (1).pg_terminate_backend")).toContain("pg_terminate_backend");
+  expect(await reason("select x.pg_ls_dir from unnest(array['/']) x")).toContain("pg_ls_dir");
+  expect(await reason("select (5::oid).lo_get")).toContain("lo_get");
+  const whole = await guardSql("select ('app'::name).pg_database_size", open, { wholeServer: true });
+  expect(whole.ok).toBe(false);
+});
+
+test("functions and relations that read tables the query doesn't name are refused", async () => {
+  for (const sql of [
+    "select pg_copy_physical_replication_slot('a', 'b')",
+    "select pg_backup_start('x')",
+    "select table_to_xml('notes', true, true, '')",
+    "select database_to_xml(true, true, '')",
+    "select schema_to_xml_and_xmlschema('public', true, true, '')",
+    "select cursor_to_xml('c', 1, true, true, '')",
+    "select loread(0, 100)",
+    "select pg_ls_logicalmapdir()",
+    "select get_raw_page('notes', 0)",
+    "select * from bt_page_items('notes_pkey', 1)",
+    "select * from run_command_on_workers('select 1')",
+    "select * from pgr_dijkstra('select 1', 1, 2)",
+    "select aws_s3.query_export_to_s3('select 1', 'b', 'k')",
+    "select graphql.resolve('{ a }')",
+    "select app.graphql.resolve('{ a }')",
+    "select graphql_public.graphql(query => '{ a }')",
+    "select * from ag_catalog.cypher('g', 'match (n) return n') as (n text)",
+    "select chunk_data from pg_toast.pg_toast_16400",
+    "select data from pg_largeobject",
+    "select subconninfo from pg_subscription",
+    "select * from information_schema.user_mapping_options",
+  ])
+    expect([sql, await reason(sql)]).toEqual([sql, expect.stringContaining("is not allowed")]);
+});
+
+test("ordinary queries pass: composite types, JSON, arrays, alias.column, names close to a blocked one", async () => {
+  const rules = { tables: ["orders", "customers", "lineorder"], hiddenColumns: ["customers.cpf"] };
+  for (const sql of [
+    "select o.id, o.total from orders o",
+    "select public.orders.id from public.orders",
+    "select o.count, o.name, o.text, o.date, o.format from orders o",
+    "select (o.address).city, (o.address).geo.lat from orders o",
+    "select (o.items[1]).sku, o.tags[2], o.tags[1:2] from orders o",
+    "select (row(1, 2)).f1",
+    "select ((o.address)::text), (o.address).* from orders o",
+    "select o.data -> 'a' ->> 'b', o.data #>> '{a,b}', o.data @> '{}'::jsonb from orders o",
+    "select e.key, e.value from orders o, jsonb_each_text(o.data) e",
+    "select (jsonb_each(o.data)).key from orders o",
+    "select r.id, r.name from orders o, jsonb_to_recordset(o.data) as r(id int, name text)",
+    "select x.n, x.ordinality from unnest(array['a']) with ordinality as x(n)",
+    "select d::date, count(o.id) filter (where o.total > 1) from generate_series(1, 3) d left join orders o on true group by 1",
+    "select l.lo_orderdate, l.lo_quantity from lineorder l",
+    "select o.pgr_total, public.orders.pgr_total from orders o",
+    "with a as (select pgr_total from orders) select a.pgr_total, s.cypher from a, (select 1 as cypher) s",
+    "select public.orders.* from public.orders",
+    "select w.rn from (select o.id, row_number() over (partition by o.customer_id order by o.id) as rn from orders o) w",
+    "with a as (select o.id from orders o) select a.id from a join orders using (id)",
+    "select s.x from orders o cross join lateral (select o.total * 2 as x) s",
+    "select percentile_cont(0.5) within group (order by o.total), extract(year from o.created_at) from orders o group by 2",
+    "select c.relname, n.nspname from pg_class c join pg_namespace n on n.oid = c.relnamespace",
+    "select column_name from information_schema.columns",
+    "select c.name, c.phone from customers c join orders o on o.customer_id = c.id",
+    "select c.name, o.total from customers c join orders o using (id)",
+    "select * from orders natural join lineorder",
+  ])
+    expect([sql, await reason(sql, rules)]).toEqual([sql, null]);
+});
+
+test("hidden columns: never joined on by name, with USING or NATURAL", async () => {
+  const rules = { tables: [], hiddenColumns: ["users.password_hash"] };
+  const guess = "(select 'x' as password_hash) s";
+  expect(await reason(`select s from ${guess} join users u using (password_hash)`, rules)).toContain("is hidden");
+  expect(await reason(`select s from ${guess} natural join users u`, rules)).toContain("NATURAL");
+});
+
+test("the body is exactly the statement that was checked", async () => {
+  for (const [sql, body] of [
+    ["/* ação, não */; select 'a -- b' as x", " select 'a -- b' as x"],
+    ["/* 🐝🐝 */;explain select id from orders -- já", "explain select id from orders -- já"],
+    ["-- é\n;;select 'ção' as x;", "select 'ção' as x"],
+  ] as const)
+    expect(await guardSql(sql, open)).toMatchObject({ ok: true, body });
+  // A no-break space is a letter of a name to Postgres, so it stays in the name that was checked.
+  expect(await guardSql("select id from orders order by total\u00a0;", open)).toMatchObject({
+    ok: true,
+    body: "select id from orders order by total\u00a0",
+  });
+  for (const sql of ["select 1 \0; delete from orders", "select '\ud800'"]) {
+    expect(await reason(sql)).toContain("invalid character");
+    expect(await provenReadOnly(sql)).toBe(false);
+  }
+});
+
+test("a lock or INTO is refused on either side of a UNION too", async () => {
+  for (const sql of [
+    "(select id from orders for update) union select 1",
+    "select 1 union all (select id from orders for share)",
+  ]) {
+    expect(await reason(sql)).toContain("FOR UPDATE");
+    expect(await provenReadOnly(sql)).toBe(false);
+  }
+});
+
+test("alias.field on a table with hidden columns is handed over to be proven a column; other tables' are not", async () => {
+  const rules = { tables: [], hiddenColumns: ["users.password_hash"] };
+  const fields = async (sql: string) => {
+    const r = await guardSql(sql, rules);
+    if (!r.ok) throw new Error(r.reason);
+    return r.rowFields;
+  };
+  expect(await fields("select u.email, o.total from users u join orders o on o.user_id = u.id")).toEqual([
+    { ref: "u.email", field: "email", tables: ["public.users"] },
+    { ref: "u.id", field: "id", tables: ["public.users"] },
+  ]);
+  expect(await fields("select public.users.to_jsonb from users")).toEqual([
+    { ref: "public.users.to_jsonb", field: "to_jsonb", tables: ["public.users"] },
+  ]);
+  expect(await fields("select j.to_json from ((users u join orders o on true) join a.b on true) as j")).toEqual([
+    { ref: "j.to_json", field: "to_json", tables: ["public.users", "public.orders", "a.b"] },
+  ]);
+  expect(await fields("select o.to_json from orders o")).toEqual([]);
+  const joined = { ref: "j.to_json", field: "to_json", tables: ["public.users", "public.orders"] };
+  for (const from of [
+    "(users u tablesample system (100) join orders o on true) as j",
+    "((users u tablesample bernoulli (100) join orders o on true) as i cross join (select 1 as n from notes) s) as j",
+  ])
+    expect(await fields(`select j.to_json from ${from}`)).toEqual([joined]);
+});
+
+test("a listed name after an alias is a column only when nothing in the query makes the alias a function's", async () => {
+  const from = "from orders o where exists (select 1 from unnest(array['a'])";
+  expect(await reason(`select o.ts_stat ${from} x)`)).toBeNull();
+  expect(await reason(`select o.ts_stat ${from} o)`)).toContain("ts_stat() is not allowed");
+  expect(await reason(`select o.ts_stat ${from})`)).toContain("ts_stat() is not allowed");
+  expect(await reason("select missing.ts_stat from orders")).toContain("ts_stat() is not allowed");
+});
+
+test("a query that names thousands of tables and columns is refused at once", async () => {
+  const rules = { tables: [], hiddenColumns: Array.from({ length: 50 }, (_, i) => `t.h${i}`) };
+  const times = (n: number, text: string) => Array(n).fill(text).join(",");
+  const started = performance.now();
+  for (const sql of [
+    `select ${times(4000, "a.b")} from ${times(700, "t a")}`,
+    `select ${times(800, "public.t.b")} from ${times(4000, "t")}`,
+  ])
+    expect(await reason(sql, rules)).toContain("too many tables");
+  const nested = (n: number) => `select 1 from ${"(".repeat(n)}t${" join t on true) x".repeat(n)}`;
+  expect(await reason(nested(1000), rules)).toContain("too many joins");
+  expect(await reason(nested(300), rules)).toBeNull();
+  expect(performance.now() - started).toBeLessThan(3_000);
+  expect(await reason(`select ${times(4000, "a.b")} from t a`, rules)).toBeNull();
+});
+
+test("an alias stands for what the nearest FROM names, and for a table around it where that FROM doesn't show it", async () => {
+  const rules = { tables: [], hiddenColumns: ["users.password_hash"] };
+  const refs = async (sql: string) => {
+    const r = await guardSql(sql, rules);
+    if (!r.ok) throw new Error(r.reason);
+    return r.rowFields.map((f) => f.ref);
+  };
+  for (const [sql, expected] of [
+    [
+      "with u as (select u.email, count(*) as count from users u group by 1) select u.email, u.count from u",
+      ["u.email"],
+    ],
+    ["select u.name, u.total from (select u.email as name, 3 as total from users u) u", ["u.email"]],
+    ["select u.date from (select now()::date as date) u where exists (select 1 from users u where u.id = 1)", ["u.id"]],
+    ["select 1 from users u where exists (select 1 from (select 2 as count) u where u.count > 1)", []],
+    // The inner `u` isn't visible in the ON, in the subquery before it, or under a join with its own name.
+    ["select (select 1 from orders a join orders b on u.f = 1, (select 1 as f) u) from users u", ["u.f"]],
+    ["select (select 1 from (select u.f) s, (select 1 as f) u) from users u", ["u.f"]],
+    ["select (select u.f from ((select 1 as f) u cross join orders) j) from users u", ["u.f"]],
+    ["select (with w as (select u.f) select 1 from w, (select 1 as f) u) from users u", ["u.f"]],
+    ["select 1 from (users u join orders o on u.f = 1) j", ["u.f"]],
+    ["select 1 from users u cross join lateral (select u.f) s", ["u.f"]],
+    ["select u.f from users u union select 1", ["u.f"]],
+    ["select (select public.users.f from (select 1 as f) users) from users", ["public.users.f"]],
+  ] as const)
+    expect([sql, (await refs(sql)) as readonly string[]]).toEqual([sql, expected]);
+});
+
 test("an unqualified pg_* name is a catalog only when it is one; other pg_* names are public tables under the rules", async () => {
   const rules = { tables: ["orders"], hiddenColumns: [] };
   expect(await reason("select relname from pg_class", rules)).toBeNull();
@@ -323,6 +520,25 @@ test("proven read-only (Aprovar sempre leituras): SELECTs and EXPLAINs calling o
     ["select x::public.evil from t", false],
     ["select 1 = any(select 2) and 3 <=> any(select 4)", false],
     ["select * from orders tablesample bernoulli (5)", false],
+    // A function called as a field, on a value or on a function's result; columns of tables and queries are fine.
+    ["select (1).pg_terminate_backend", false],
+    ["select ('orders_id_seq'::regclass).nextval", false],
+    ["select x.nextval from unnest(array['orders_id_seq'::regclass]) x", false],
+    ["select unnest.archive_order from unnest(array[1])", false],
+    ["select x.archive_order from unnest(array[1]) x, (select 1 as archive_order) y", false],
+    ["select e.archive_order from jsonb_each('{}') as e", false],
+    ["select e.value from jsonb_each('{}') as e(k, v)", false],
+    ["select archive_order.archive_order from unnest(array[1], array[2]) archive_order", false],
+    ["select archive_order.archive_order from jsonb_array_elements('[]') archive_order", false],
+    ["select o.id, c.name from orders o join customers c on c.id = o.customer_id", true],
+    ["select public.orders.id from public.orders", true],
+    ["with a as (select o.id from orders o) select a.id, s.n from a, (select count(*) as n from orders) s", true],
+    [
+      "select e.key, e.value, v.value, d.d from jsonb_each('{}') e, jsonb_array_elements('[]') v, generate_series(1, 2) d",
+      true,
+    ],
+    ["select x.n, x.ordinality from unnest(array[1]) with ordinality as x(n, ordinality)", true],
+    ["select r.id from jsonb_to_recordset('[]') as r(id int)", false],
     ["", false],
     ["-- nothing here", false],
     ["select from where", false],
@@ -347,6 +563,15 @@ test("a database name in a table is refused; a whole server also hides other dat
     "select * from pg_stat_get_activity(null)",
     "select pg_stat_get_backend_activity(s) from pg_stat_get_backend_idset() s",
     "select pg_database_size('cliente_z')",
+    "select datname from pg_stat_progress_vacuum",
+    "select database from pg_prepared_xacts",
+    "select database from pg_replication_slots",
+    "select pg_describe_object(1262, 5, 0)",
+    "select has_database_privilege('cliente_z', 'connect')",
+    "select pg_get_object_address('database', '{cliente_z}', '{}')",
+    "select shobj_description(5, 'pg_database')",
+    "select description from pg_shdescription",
+    "select setconfig from pg_db_role_setting",
   ]) {
     expect(await whole(sql)).toContain("not allowed");
     expect(await reason(sql)).toBeNull();

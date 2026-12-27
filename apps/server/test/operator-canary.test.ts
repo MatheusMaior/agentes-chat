@@ -8,6 +8,7 @@ import {
   enableOperatorEvents,
   grantScopes,
   setAgentMailServer,
+  sha256,
   type ToolSource,
 } from "@agenteschat/engine";
 import { createLogger } from "../src/logger";
@@ -32,6 +33,8 @@ const READ = "operator-read-token-".padEnd(48, "x");
 const REVEAL = "operator-reveal-token-".padEnd(48, "x");
 const UNKNOWN = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
 const WHY = "tripwire-why: the person asked for it and nothing else answers this.";
+/** The code in a public link's address. */
+const LINK_CODE = "a-public-link-".padEnd(22, "x");
 const CONFIDENTIAL_JOB_ERROR = "tripwire-confidential-job: what the run was writing";
 
 /**
@@ -144,6 +147,8 @@ const KEPT: Record<string, string[]> = {
   server_processes: ["role", "version", "heap_snapshot_file", "routes.route"],
   // A coding CLI's vendor release: only the hourly job and this API write it, from the vendor's own list.
   cli_releases: ["cli", "version", "channel", "state", "reason"],
+  // The hash isn't returned: the read finds the link by it.
+  drive_public_links: ["ended_reason", "token_hash"],
   captcha_attempts: [
     "org_id",
     "agent_id",
@@ -907,6 +912,14 @@ beforeAll(async () => {
     createdByType: "person",
     createdById: ownerId,
   });
+  await db.insert(schema.drivePublicLinks).values({
+    orgId,
+    artifactId: file?.id ?? "",
+    createdBy: ownerId,
+    tokenHash: sha256(LINK_CODE),
+    endedAt: new Date(),
+    endedReason: "a report",
+  });
   await db.insert(schema.skillFiles).values({
     orgId,
     skillId: skill?.id ?? "",
@@ -1096,6 +1109,7 @@ beforeAll(async () => {
     "/machine-requests?limit=200",
     "/signup",
     "/waitlist",
+    `/public-links?link=${LINK_CODE}`,
     "/waitlist/next?limit=200",
     "/early-access/invitations?limit=200",
     `/analytics?${days}`,

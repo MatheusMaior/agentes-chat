@@ -191,3 +191,9 @@ test("listing tools compiles none of their output schemas", async () => {
     compiles.mockRestore();
   }
 });
+
+test("a file too big to open is named with its size, never read", async () => {
+  const file = { name: "dump.txt", contentType: "text/plain", bytes: new Uint8Array(50_000_001) };
+  const out = await openMcpFiles({ content: "ready", isError: false, files: [file] }, undefined, "org-1");
+  expect(out.content).toContain("[file dump.txt: It is a file of 47.7 MB (.txt, text/plain), too big to open here.");
+});

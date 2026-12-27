@@ -348,8 +348,8 @@ export function widgetFailureText(t: TFunction, failure: WidgetFailure | null, n
 
 /**
  * "Allow" on a failed widget, said before it is pressed (ADR 0135, addendum of 2026-12-23): for each tool, its name
- * with its app, what it covers from now on and where to undo it (the words of "Always approve"), and that it may
- * change things in the app when nothing says it only reads.
+ * with its app, what it covers from now on (the words of "Always approve"), and that it may change things in the app
+ * when nothing says it only reads.
  */
 export function widgetAllowWords(t: TFunction, allow: readonly WidgetAllow[], agentName: string) {
   const g = agentGrammar(agentName);

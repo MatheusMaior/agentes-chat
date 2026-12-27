@@ -34,6 +34,7 @@ import { BRAIN_IDLE_TIMEOUT_MS } from "../src/machine-hub";
 import { ROUTINE_STALL_MS } from "../src/routine-firing";
 import { OUTSIDE_REFUSAL } from "../src/tools/run-policy";
 import { type Fixture, setup } from "./fixtures";
+import { channelRoutine, fire, messagesIn } from "./routine-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -335,7 +336,7 @@ describe("routines", () => {
       parseScheduleForOrg(routineDeps(), f.owner.id, f.org.id, "todo dia às 8h", "Mars/Base"),
     ).rejects.toMatchObject({ code: "schedule.unknown_timezone", params: { timezone: "Mars/Base" } });
 
-    await runRoutineNow(routineDeps(), f.owner.id, f.org.id, routine.id);
+    await fire(f, routine.id, new Date(), "schedule");
     await drainOutbox(f.db, f.handlers);
     const posted = (await f.db.select().from(schema.messages)).find((m) => m.meta.routineBrief !== undefined);
     expect(posted?.meta.routine).toMatchObject({ id: routine.id, name: "Relatório semanal" });
@@ -411,13 +412,12 @@ describe("routines", () => {
       target: { type: "channel", channelId: f.general.id },
       trigger: { type: "schedule", phrase: "todo dia às 8h" },
     });
-    await runRoutineNow(routineDeps(), f.owner.id, f.org.id, routine.id);
+    await fire(f, routine.id, new Date(), "schedule");
     await drainOutbox(f.db, f.handlers);
     const routinePrompt = systemText(f.provider.calls.at(-1)?.request.system ?? "");
     expect(routinePrompt).toContain("background work that nobody watches");
     expect(routinePrompt).toContain("check the real sources with your tools instead of restating status");
-    // Its first run, asked for now, speaks even without news (ADR 0242); the runs after it only with news.
-    expect(routinePrompt).toContain("When it speaks: this run.");
+    expect(routinePrompt).toContain("When it speaks: only when there is news.");
     expect(routinePrompt).not.toContain("NO_REPLY");
     expect(f.provider.calls.at(-1)?.request.tools?.map((t) => t.name)).toContain("hand_off");
     expect((await f.db.select().from(schema.messages)).filter((m) => m.authorAgentId === f.agent.id)).toEqual([]);
@@ -427,7 +427,7 @@ describe("routines", () => {
     expect(await f.db.select().from(schema.notifications)).toEqual([]);
 
     // The next run compares with this one: its record is in the prompt.
-    await runRoutineNow(routineDeps(), f.owner.id, f.org.id, routine.id);
+    await fire(f, routine.id, new Date(), "schedule");
     await drainOutbox(f.db, f.handlers);
     const nextPrompt = systemText(f.provider.calls.at(-1)?.request.system ?? "");
     expect(nextPrompt).toContain(
@@ -444,6 +444,37 @@ describe("routines", () => {
       status: "silent",
       summary: "",
     });
+  });
+
+  test("every run started by hand answers, even with nothing new and after others that stayed silent", async () => {
+    f = await setup({
+      handOff: true,
+      reply: (req) => ({
+        chunks: [
+          systemText(req.system).includes("# This is a routine run")
+            ? "Nada novo: 0 avaliações."
+            : "Nenhuma avaliação nova.",
+        ],
+      }),
+    });
+    const routine = await channelRoutine(f);
+    await fire(f, routine.id, new Date(), "schedule");
+    await drainOutbox(f.db, f.handlers);
+    const said = async () => (await messagesIn(f, f.general.id)).filter((m) => m.body === "Nenhuma avaliação nova.");
+    expect(await said()).toEqual([]);
+    for (const times of [1, 2]) {
+      await runRoutineNow(routineDeps(), f.owner.id, f.org.id, routine.id);
+      await drainOutbox(f.db, f.handlers);
+      expect(await said()).toHaveLength(times);
+    }
+    const ledger = await listRoutineRuns(f.db, f.owner.id, f.org.id, routine.id);
+    expect(ledger.map((r) => [r.status, r.code])).toEqual([
+      ["reported", "auto_report"],
+      ["reported", "auto_report"],
+      ["silent", null],
+    ]);
+    // The routine's own setting is as it was.
+    expect((await listRoutines(f.db, f.owner.id, f.org.id))[0]?.report).toBe("when_new");
   });
 
   test("hand_off with wake_me: a notice in the conversation, answered by a conversation run in the agent's voice; once per run", async () => {
@@ -511,7 +542,7 @@ describe("routines", () => {
         routineId: routine.id,
         routineRunId: routineRun?.id,
         routineName: "Avaliações",
-        report: "when_new",
+        report: "always",
       },
     });
     // A second hand_off is refused: one report per run.
@@ -548,7 +579,7 @@ describe("routines", () => {
     const [personRun] = await f.db.select().from(schema.agentRuns);
     const [row] = await f.db.select().from(schema.routines).where(eq(schema.routines.id, routine.id));
     if (!row) throw new Error("no routine");
-    const fired = await queueRoutineRun(deps, row, new Date(), "manual");
+    const fired = await queueRoutineRun(deps, row, new Date(), "schedule");
     await executeRoutineRun(routineDeps(), fired?.id ?? "");
     const trigger = (await f.db.select().from(schema.messages)).find((m) => m.meta.routineBrief !== undefined);
     expect(trigger?.meta.steeredRunIds).toBeUndefined();
@@ -568,7 +599,7 @@ describe("routines", () => {
 
     // Without a person's run: their message starts a normal run beside the routine's.
     await drainOutbox(f.db, f.handlers);
-    const again = await queueRoutineRun(deps, row, new Date(Date.now() + 1), "manual");
+    const again = await queueRoutineRun(deps, row, new Date(Date.now() + 1), "schedule");
     await executeRoutineRun(routineDeps(), again?.id ?? "");
     await postPersonMessage(deps, f.owner.id, f.org.id, dm.id, { body: "Ainda aí?" });
     const active = (await f.db.select().from(schema.agentRuns)).filter((r) => r.status === "queued");

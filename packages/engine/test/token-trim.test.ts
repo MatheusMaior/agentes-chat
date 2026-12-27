@@ -82,7 +82,14 @@ test("B3: rarely used conversation tools wait behind find_tools; the team block 
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Ops", handle: "ops", role: "DevOps", instructions: "", credentialId: f.credential.id },
+    {
+      name: "Ops",
+      handle: "ops",
+      role: "DevOps",
+      instructions: "",
+      credentialId: f.credential.id,
+      audienceMode: "everyone",
+    },
     { model: "claude-sonnet-5-5" },
   );
   await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
@@ -106,7 +113,14 @@ test("B5: two agents of a workspace send the same bytes up to the organization's
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Ops", handle: "ops", role: "DevOps", instructions: "Keep it up.", credentialId: f.credential.id },
+    {
+      name: "Ops",
+      handle: "ops",
+      role: "DevOps",
+      instructions: "Keep it up.",
+      credentialId: f.credential.id,
+      audienceMode: "everyone",
+    },
     { model: "claude-sonnet-5-5" },
   );
   // Each one's first message in its DM: no history yet, so the organization's breakpoint is sent (with history the
@@ -609,7 +623,14 @@ async function claudeCodeTurns(fx: Fixture, loadIssues: () => void) {
     fx.db,
     fx.owner.id,
     fx.org.id,
-    { name: "Ops", handle: "ops", role: "DevOps", instructions: "", credentialId: fx.credential.id },
+    {
+      name: "Ops",
+      handle: "ops",
+      role: "DevOps",
+      instructions: "",
+      credentialId: fx.credential.id,
+      audienceMode: "everyone",
+    },
     { model: "claude-sonnet-5-5" },
   );
   const status = (id: string): MachineStatus => ({

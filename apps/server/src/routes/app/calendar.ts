@@ -1,10 +1,12 @@
 import {
   type CalendarDeps,
   calendarRange,
+  composioConnectorsOf,
   confirmCalendarProposal,
   createCalendarEvent,
   deleteCalendarEvent,
   dismissCalendarProposal,
+  externalCalendar,
   respondToEvent,
   updateCalendarEvent,
 } from "@agenteschat/engine";
@@ -179,6 +181,46 @@ export function calendarRoutes(deps: AppDeps) {
       const { orgId } = c.req.valid("param");
       const { from, to } = c.req.valid("query");
       return c.json(await calendarRange(calendar, c.get("user").id, orgId, from, to), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/calendar/external",
+      tags,
+      security,
+      summary: "My own Google Calendar between from and to, through the account I connected; nobody else sees it",
+      request: { params: OrgParams, query: z.object({ from: z.string(), to: z.string() }) },
+      responses: {
+        200: json(
+          z.object({
+            events: z.array(
+              z.object({
+                id: z.string(),
+                title: z.string(),
+                start: z.string(),
+                end: z.string(),
+                allDay: z.boolean(),
+                startDate: Day.nullable().openapi({ description: "All-day events: first day." }),
+                endDate: Day.nullable().openapi({ description: "All-day events: last day (inclusive)." }),
+                location: z.string().nullable(),
+                meetUrl: z.string().nullable().openapi({
+                  description: "The Google Meet it is held in, where its location names no meeting.",
+                }),
+                url: z.string().nullable().openapi({ description: "Its page at Google." }),
+              }),
+            ),
+            reconnectId: z.uuid().nullable().openapi({ description: "The connection to sign in to again." }),
+          }),
+        ),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { from, to } = c.req.valid("query");
+      const external = { db, composio: composioConnectorsOf(adapters.mail), log: deps.log };
+      return c.json(await externalCalendar(external, c.get("user").id, c.req.valid("param").orgId, from, to), 200);
     },
   );
 

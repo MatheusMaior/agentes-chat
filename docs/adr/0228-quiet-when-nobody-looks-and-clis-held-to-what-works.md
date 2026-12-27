@@ -49,9 +49,10 @@ an API key never counting as signed in (#680).
 
 `watchSight` (started once by the web app) follows the page's visibility, the window's focus, the pointer and the
 person's input, and says one of `hidden` (out of sight), `away` (another window has the focus and the pointer isn't
-over this one), `idle` (in sight, no key, click, touch, wheel or pointer move for two minutes) or `present`. The
-pointer over the window counts as looking: a window on a second screen, watched while typing in another. `<html
-data-sight>` carries it to the stylesheets. Everything that moves on its own follows it:
+over this one), `idle` (in sight, no key, click, touch, wheel or pointer move for two minutes, nor anyone switching to
+the tab or window) or `present`. The pointer over the window counts as looking: a window on a second screen, watched
+while typing in another. `<html data-sight>` carries it to the stylesheets. Everything that moves on its own follows
+it:
 
 - **Skies** stand still whenever it isn't `present` (they had their own focus checks and idle timer; both are gone).
 - **Agents** (`agentMotion`): present, an agent at work, waiting on someone, making a face or following the gaze

@@ -355,9 +355,12 @@ export function DrivePage({
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  const asZip = pickedCount > 1 || pickedFolders.length > 0;
   const downloadPicked = async () => {
+    const [one] = picked;
+    if (asZip) await downloads.saveZip({ files: picked.map((a) => a.id), folders: pickedFolders.map((f) => f.id) });
     // A live file as it is now: its versions are checkpoints behind it (ADR 0196 §7).
-    for (const a of picked) await downloads.save(a, undefined, isLiveFileKind(a.kind) ? undefined : a.version);
+    else if (one) await downloads.save(one, undefined, isLiveFileKind(one.kind) ? undefined : one.version);
   };
   const copyLinks = () => {
     const links = picked.map((a) => artifactLink(publicOrigin(), org.id, a.id)).join("\n");
@@ -389,6 +392,14 @@ export function DrivePage({
     pickedCount > 1 && inSelection(kind, id)
       ? [
           { kind: "header", label: t("drive.selected", { count: pickedCount }) },
+          {
+            kind: "item",
+            id: "download",
+            label: t("skills.one.download"),
+            icon: "download",
+            disabled: downloads.zipping,
+            run: () => void downloadPicked(),
+          },
           ...(uploads
             ? ([{ kind: "item", id: "move", label: t("drive.moveToMenu"), icon: "move", run: moveSelection }] as const)
             : []),
@@ -823,9 +834,15 @@ export function DrivePage({
                 clear={{ label: t("drive.clearSelection"), onClear: clearSelection }}
                 container={workArea()}
               >
-                {picked.length > 0 && (
-                  <Button size="sm" variant="ghost" icon="download" onClick={() => void downloadPicked()}>
-                    {t("artifacts.download")}
+                {pickedCount > 0 && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon="download"
+                    loading={downloads.zipping}
+                    onClick={() => void downloadPicked()}
+                  >
+                    {t(asZip ? "skills.one.download" : "artifacts.download")}
                   </Button>
                 )}
                 {canDeleteSelection && (

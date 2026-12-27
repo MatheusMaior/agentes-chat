@@ -1,7 +1,7 @@
 /**
  * This computer's essentials kept current in a screen (ADR 0265 §7): what the system says (`health`), read when the
  * screen opens, whenever the app comes back to the front (Rust's `health://changed`) and when the popover is brought
- * up, with the server here's status, the update check and the night's install switch. The popover keeps the tray, the
+ * up, with the server here's status, the update check and the switch for updates by itself. The popover keeps the tray, the
  * notifications and the site's count with them (`useEssentialsWatch`); the app layer draws the list.
  */
 import type { TFunction } from "i18next";
@@ -68,7 +68,7 @@ export function useHealth(): { health: Health | null; reread: () => void } {
   return { health, reread };
 }
 
-/** Installing updates at night, as the app's settings left it (another web view may change it: `storage`). */
+/** Installing updates by itself, as the app's settings left it (another web view may change it: `storage`). */
 function useAutoUpdate(): boolean {
   const [on, setOn] = useState(() => autoUpdateOn(readPref<boolean | null>(AUTO_UPDATE_PREF, null)));
   useEffect(() => {

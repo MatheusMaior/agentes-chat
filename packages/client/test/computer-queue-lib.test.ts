@@ -101,8 +101,7 @@ test("the view: the viewer's own request is marked, one waiting line whatever ho
   const view = queueView(queue, "me");
   expect(view.waiting.map((w) => w.mine)).toEqual([true, false, false, false]);
   expect(view.full).toBe(true);
-  expect(queueStatusText(en, view)).toBe("In line · starts soon");
-  expect(queueStatusText(pt, view)).toBe("Na fila · começa em seguida");
+  expect(queueStatusText(en, view)).toBeUndefined();
   expect(queueAllStartedText(en, view, NOW)).toBeNull();
   expect(queueButtonText(en, queue)).toBe("Computer · 4 waiting");
   expect(queueButtonText(pt, { ...queue, waiting: [] })).toBe("Computador");
@@ -147,20 +146,14 @@ test("rows: what each turn is for, never its content, where, and its estimate", 
   expect(awayText(en, at(-3), NOW)).toBe("Away 3 min");
 });
 
-test("a waiting turn says plainly whose turn it waits behind", () => {
+test("a waiting turn says its place in line, and the first one that it starts soon", () => {
   const w = (i: number) => queue.waiting[i] ?? null;
-  // Behind the turn just ahead of it, not the first in line.
-  expect(queueWaitText(pt, queue, w(1), agentName)).toBe("Na fila, depois do Theo");
-  expect(queueWaitText(en, queue, w(2), agentName)).toBe("In line, after Kai");
-  // The head waits for room, behind nobody in line.
-  expect(queueWaitText(pt, queue, w(0), agentName)).toBe("Na fila · começa em seguida");
-  // Behind its own other turn, an agent it can't name, or no row yet: the plain line.
-  const again = { ...queue.waiting[0], runId: "q1b", position: 2 } as ComputerQueue["waiting"][number];
-  expect(queueWaitText(en, { ...queue, waiting: [queue.waiting[0], again] } as ComputerQueue, again, agentName)).toBe(
-    "In line · starts soon",
-  );
-  expect(queueWaitText(en, queue, w(2), () => undefined)).toBe("In line · starts soon");
-  expect(queueWaitText(pt, null, null, agentName)).toBe("Na fila · começa em seguida");
+  expect(queueWaitText(pt, "pt-BR", w(0))).toBe("Na fila · começa em seguida");
+  expect(queueWaitText(pt, "pt-BR", w(1))).toBe("Na fila · 2º");
+  expect(queueWaitText(en, "en", w(1))).toBe("In line · 2nd");
+  expect(queueWaitText(en, "en", w(2))).toBe("In line · 3rd");
+  // No row for it yet: the plain line, never a made-up place.
+  expect(queueWaitText(en, "en", null)).toBe("In line · starts soon");
 });
 
 test("how long something has gone on: seconds, minutes, hours, then days past two of them", () => {

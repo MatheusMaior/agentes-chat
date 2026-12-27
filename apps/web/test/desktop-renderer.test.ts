@@ -7,7 +7,8 @@ setupDom();
 
 import { setWindowSeen, sight, watchSight } from "@agenteschat/ui";
 import { applyStyles, drawn, styleOf } from "@agenteschat/ui/testing";
-import { desktopRenderer, desktopReportTags, followWindowSeen } from "@/lib/desktop";
+import { holdReload } from "@/lib/app-version";
+import { desktopRenderer, desktopReportTags, followWindowSeen, offerReloadCuts } from "@/lib/desktop";
 import { appCss } from "./app-css";
 import { atRule } from "./built-css";
 
@@ -83,6 +84,23 @@ test("a Windows app says when its window can be seen; one that doesn't is out of
     delete page.__agentesSeen;
     stop();
     focus.mockRestore();
+  }
+});
+
+test("only the app is told whether a reload would cut something", () => {
+  const page = window as { __agentesDesktop?: object; __agentesReloadCuts?: () => boolean };
+  try {
+    delete page.__agentesDesktop;
+    offerReloadCuts();
+    expect(page.__agentesReloadCuts).toBeUndefined();
+    app({ platform: "mac" });
+    offerReloadCuts();
+    expect(page.__agentesReloadCuts?.()).toBe(false);
+    const release = holdReload();
+    expect(page.__agentesReloadCuts?.()).toBe(true);
+    release();
+  } finally {
+    delete page.__agentesReloadCuts;
   }
 });
 

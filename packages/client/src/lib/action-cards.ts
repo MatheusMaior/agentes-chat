@@ -5,6 +5,7 @@ import {
   type AgentDraft,
   type AgentProposalCard,
   type AiStatus,
+  type ApprovalsLevel,
   type AudienceMode,
   type CalendarProposal,
   type CardDelegate,
@@ -24,6 +25,7 @@ import type { Level } from "./access-levels";
 import { alwaysKindOfWords, workspaceActionContext, workspaceActionWords } from "./actions";
 import { type AppPage, isAppPage } from "./app-pages";
 import { approveAlwaysHint } from "./approval-words";
+import { approvalsLevelText } from "./approvals-level";
 import { type ConnectedItem, connectionActs } from "./connected";
 import { isHttpsUrl, serverCovers } from "./custom-tools";
 import { formatUsd, joinNames } from "./format";
@@ -523,6 +525,26 @@ export function proposalLines(card: AgentProposalCard, viewer: { userId: string;
   ];
 }
 
+/** The draft as it was made: who talks to it is what its creator chose on the card, over what the draft said. */
+export function madeDraft(card: AgentProposalCard): AgentDraft {
+  const { draft } = card.params;
+  const chosen = card.state === "created" ? card.applied?.audience : undefined;
+  if (!chosen) return draft;
+  const rest = (draft.settings ?? []).filter((l) => l.field !== "audience");
+  return { ...draft, settings: [{ field: "audience", to: chosen }, ...rest] };
+}
+
+/** Who a proposal's agent answers to once made: whom its draft names (a person or a role), else whoever creates it. */
+export function proposedOwner(
+  draft: AgentDraft,
+  meId: string,
+): { ownerUserId: string | null; ownerRoleId: string | null } {
+  const role = draft.settings?.find((l) => l.field === "owner_role")?.to as { roleId?: string } | undefined;
+  if (role?.roleId) return { ownerUserId: null, ownerRoleId: role.roleId };
+  const person = draft.settings?.find((l) => l.field === "owner")?.to;
+  return { ownerUserId: typeof person === "string" ? person : meId, ownerRoleId: null };
+}
+
 /** Who a proposal says may talk to its agent, as "Criar agente" sends it; null: it didn't say. */
 export function proposedAudience(
   draft: AgentDraft | undefined,
@@ -951,7 +973,13 @@ export const actionCardWords = (card: WorkspaceActionCard, t: TFunction): Record
  * the sentence says it all. An invite card's lines are each their own (a line break between them), its roles a
  * sentence ("Com os cargos Vendas e Suporte.").
  */
-export function actionCardDetail(card: WorkspaceActionCard, t: TFunction, locale = "en"): string {
+export function actionCardDetail(
+  card: WorkspaceActionCard,
+  t: TFunction,
+  locale = "en",
+  /** As `approvalsLevelText`'s. */
+  asked = false,
+): string {
   const input = card.params.input;
   const keys = (v: unknown) => (Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : []);
   const short = (k: string) => t(`permissions.${k}.short` as never, { defaultValue: k }) as string;
@@ -1028,6 +1056,19 @@ export function actionCardDetail(card: WorkspaceActionCard, t: TFunction, locale
       ]
         .filter(Boolean)
         .join("\n");
+    // Its icon has no name in words: the card draws it (`words.icon`).
+    case "department": {
+      const who = (label: string, id: unknown, name: string | undefined) => {
+        const person = id === null ? t("team.sectors.nobody") : name;
+        return Boolean(person) && `${label}: ${person}`;
+      };
+      return parts(
+        card.params.words.variant !== "create" && renamed,
+        who(t("team.sectors.leadLabel"), input.leadUserId, card.params.words.lead),
+        who(t("team.sectors.backupLabel"), input.backupUserId, card.params.words.backup),
+        text(input.color) && `${t("look.color")}: ${t(`look.colors.${text(input.color)}` as never)}`,
+      );
+    }
     case "remove_ai_key":
       return text(card.params.words.provider);
     // Each number named, a line each: where it is read, and when less is the good way.
@@ -1040,7 +1081,7 @@ export function actionCardDetail(card: WorkspaceActionCard, t: TFunction, locale
           return k.higherIsBetter === false ? `${from} · ${t("rightHand.action.kpiLower")}` : from;
         })
         .join("\n");
-    // What it covers and where to undo it, the line under the approval card's own "Aprovar sempre".
+    // What it covers, as the line under the approval card's own "Aprovar sempre".
     case "approve_always":
       return approveAlwaysHint(
         t,
@@ -1050,7 +1091,7 @@ export function actionCardDetail(card: WorkspaceActionCard, t: TFunction, locale
     // What the level means, in the same line as its choice on the agent's page.
     case "set_approvals_level":
     case "set_agent_approvals_level":
-      return text(input.level) ? (t(`approvalsLevel.${text(input.level)}.text` as never) as string) : "";
+      return text(input.level) ? approvalsLevelText(t, text(input.level) as ApprovalsLevel, asked) : "";
     default:
       return "";
   }

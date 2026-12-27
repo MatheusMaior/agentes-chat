@@ -362,6 +362,258 @@ describe("my own sections in Canais", () => {
   });
 });
 
+describe("agents in my sections", () => {
+  const ADA = `agent:${ADA_ID}`;
+  const ATLAS = `agent:${ATLAS_ID}`;
+  const marketing = (channelIds: string[]) => ({ sections: [{ id: "s1", name: "Marketing", channelIds }] });
+  const agent = (name: string) => within(nav()).getByRole("link", { name: new RegExp(`^${name}`) });
+
+  test("dragged onto a section, or a row in it, an agent leaves Mensagens diretas; dragged back there it returns", async () => {
+    const { state } = await go(viewWith(withChannels(), marketing([RANDOM])));
+    await drag(agent("Ada"), head("Marketing"));
+    expect(namesIn(section("Marketing"))).toEqual(["random", "Ada"]);
+    expect(rowsIn(section("Mensagens diretas"))).toEqual(["Atlas"]);
+    await drag(agent("Atlas"), agent("Ada"));
+    expect(namesIn(section("Marketing"))).toEqual(["random", "Atlas", "Ada"]);
+    expect(views(state).at(-1)).toMatchObject(marketing([RANDOM, ATLAS, ADA]));
+    // Never to Canais, which is the channels'.
+    await drag(agent("Ada"), head("Canais"));
+    expect(namesIn(section("Marketing"))).toEqual(["random", "Atlas", "Ada"]);
+    await drag(agent("Ada"), head("Mensagens diretas"));
+    expect(namesIn(section("Marketing"))).toEqual(["random", "Atlas"]);
+    expect(rowsIn(section("Mensagens diretas"))).toEqual(["Ada"]);
+    // Nor a channel to Mensagens diretas.
+    await drag(channel("random"), head("Mensagens diretas"));
+    expect(namesIn(section("Marketing"))).toEqual(["random", "Atlas"]);
+  });
+
+  test("dragged onto a channel in no section, an agent makes a section with it; onto a loose agent, nothing", async () => {
+    const { state } = await go(viewWith(seedState(), {}));
+    await drag(agent("Ada"), agent("Atlas"));
+    expect(views(state)).toEqual([]);
+    await drag(agent("Ada"), channel("eng"));
+    const saved = views(state).at(-1) as { sections: { channelIds: string[] }[] };
+    expect(saved.sections.map((s) => s.channelIds)).toEqual([[ENG_ID, ADA]]);
+  });
+
+  test("from their menu: Mover para a seção, Nova seção, Tirar da seção; Alt+Shift+↑ moves them inside it", async () => {
+    const { state } = await go(viewWith(withChannels(), marketing([RANDOM, SEO])));
+    await rightClick(agent("Ada"));
+    expect(items()).toEqual(expect.arrayContaining(["Marketing", "Nova seção"]));
+    await pick("Marketing");
+    await act(async () => fireEvent.keyDown(agent("Ada"), { key: "ArrowUp", altKey: true, shiftKey: true }));
+    await settle(3);
+    expect(namesIn(section("Marketing"))).toEqual(["random", "Ada", "seo"]);
+    await rightClick(agent("Ada"));
+    await pick("Tirar da seção");
+    expect(views(state).at(-1)).toMatchObject(marketing([RANDOM, SEO]));
+    expect(rowsIn(section("Mensagens diretas"))).toContain("Ada");
+  });
+
+  test("a section of agents alone shows; closed, it keeps the one that wrote in sight, counted; Favoritos wins", async () => {
+    await withLayout();
+    const state = viewWith(seedState(), marketing([ADA, ATLAS]));
+    seedDm(state, { type: "agent", id: ADA_ID }, { unread: 2 });
+    await go(state);
+    expect(rowsIn(section("Mensagens diretas"))).toEqual([]);
+    await click(within(nav()).getByRole("button", { name: "Marketing" }));
+    expect(shown(agent("Ada"))).toBe(true);
+    expect(shown(nav().querySelector(`[data-agent-row="${ATLAS_ID}"]`) as Element)).toBe(false);
+    expect(within(head("Marketing")).getByRole("img", { name: "2 para você" })).toBeTruthy();
+    cleanup();
+    await go(viewWith(seedState(), { ...marketing([ADA, ATLAS]), favorites: [ADA] }));
+    expect(rowsIn(section("Favoritos"))).toEqual(["Ada"]);
+    expect(rowsIn(section("Marketing"))).toEqual(["Atlas"]);
+  });
+
+  test("closed, a section keeps in sight an agent that waits on me with nothing unread, not one that works", async () => {
+    await withLayout();
+    const state = viewWith(seedState(), marketing([ADA, ATLAS]));
+    const work = { ask: "answer", since: new Date().toISOString(), runId: "r-1", count: 1 };
+    state.agentStatuses = [
+      { agentId: ADA_ID, presence: "waiting", work: { ...work, state: "you" } },
+      { agentId: ATLAS_ID, presence: "working", work: { ...work, runId: "r-2", state: "working" } },
+    ] as never;
+    await go(state);
+    await click(within(nav()).getByRole("button", { name: "Marketing" }));
+    expect(shown(agent("Ada"))).toBe(true);
+    expect(shown(nav().querySelector(`[data-agent-row="${ATLAS_ID}"]`) as Element)).toBe(false);
+  });
+
+  test("a change here leaves alone what I changed on another device since this window read it", async () => {
+    const { state } = await go(viewWith(withChannels(), { ...marketing([RANDOM]), favorites: [`channel:${SEO}`] }));
+    const elsewhere = { ...marketing([RANDOM, ATLAS]), hiddenAgents: [ATLAS_ID] };
+    viewWith(state, { favorites: [`channel:${SEO}`], ...elsewhere });
+    await rightClick(agent("Ada"));
+    await pick("Adicionar aos favoritos");
+    expect(views(state)).toEqual([{ agentSort: "workspace", pins: null, favorites: [`channel:${SEO}`, ADA] }]);
+    expect(state.sidebarView).toMatchObject({ ...elsewhere, favorites: [`channel:${SEO}`, ADA] });
+    // And the answer brings it here.
+    expect(namesIn(section("Favoritos"))).toEqual(["seo", "Ada"]);
+    expect(nav().querySelector(`[data-agent-row="${ATLAS_ID}"]`)).toBeNull();
+  });
+
+  test("Canais closed takes the sections with it, and counts their agents' messages on its header", async () => {
+    await withLayout();
+    const state = viewWith(seedState(), marketing([ADA]));
+    seedDm(state, { type: "agent", id: ADA_ID }, { unread: 2 });
+    await go(state);
+    await click(within(nav()).getByRole("button", { name: "Canais" }));
+    // Drawn again: happy-dom keeps the style it computed for a sibling before the click.
+    cleanup();
+    await go(state);
+    expect(within(nav()).queryByRole("button", { name: "Marketing" })).toBeNull();
+    expect(within(head("Canais")).getByRole("img", { name: "2 para você" })).toBeTruthy();
+  });
+
+  test("the shrunk sidebar still lists them, once each", async () => {
+    await go(viewWith(seedState(), marketing([ADA])));
+    await click(within(nav()).getByRole("button", { name: "Minimizar barra lateral" }));
+    const column = nav().querySelector(".sidebar__col-list") as HTMLElement;
+    expect(column.querySelectorAll(`[data-agent-row="${ADA_ID}"]`)).toHaveLength(1);
+    expect(column.querySelectorAll(`[data-agent-row="${ATLAS_ID}"]`)).toHaveLength(1);
+    await click(within(nav()).getByRole("button", { name: "Expandir barra lateral" }));
+  });
+});
+
+describe("an agent off my list", () => {
+  const ADA = `agent:${ADA_ID}`;
+  const ada = () => nav().querySelector(`[data-agent-row="${ADA_ID}"]`);
+  const hideAda = async () => {
+    await rightClick(within(nav()).getByRole("link", { name: /^Ada/ }));
+    await pick("Esconder desta lista");
+  };
+
+  test("hidden from their row, saved for me; Desfazer puts them back in the favorite's place they had", async () => {
+    const { state } = await go(viewWith(seedState(), { favorites: [ADA, `channel:${ENG_ID}`] }));
+    await hideAda();
+    expect(ada()).toBeNull();
+    expect(views(state).at(-1)).toMatchObject({ hiddenAgents: [ADA_ID] });
+    // Team still has them, and the list says there is one more there.
+    expect(within(nav()).getByRole("link", { name: "Mais 1 agente na Equipe" })).toBeTruthy();
+    await click(screen().getByRole("button", { name: "Desfazer" }));
+    expect(namesIn(section("Favoritos"))).toEqual(["Ada", "eng"]);
+    expect(views(state).at(-1)).toMatchObject({ hiddenAgents: [] });
+  });
+
+  test("out of a section and of a personal workspace's list too", async () => {
+    await go(viewWith(seedState(), { sections: [{ id: "s1", name: "Marketing", channelIds: [ENG_ID, ADA] }] }));
+    await hideAda();
+    expect(namesIn(section("Marketing"))).toEqual(["eng"]);
+    cleanup();
+    const mine = seedState();
+    const org = mine.me?.organizations[0];
+    if (org) org.mode = "personal";
+    await go(mine);
+    await hideAda();
+    expect(ada()).toBeNull();
+  });
+
+  test("back while something waits for me: an unread message, or a question of theirs", async () => {
+    const wrote = viewWith(seedState(), { hiddenAgents: [ADA_ID] });
+    seedDm(wrote, { type: "agent", id: ADA_ID }, { unread: 1 });
+    await go(wrote);
+    expect(ada()).not.toBeNull();
+    cleanup();
+    const asks = viewWith(seedState(), { hiddenAgents: [ADA_ID, ATLAS_ID] });
+    const work = { state: "you", ask: "answer", since: new Date().toISOString(), runId: "r-1", count: 1 };
+    asks.agentStatuses = [{ agentId: ADA_ID, presence: "waiting", work }] as never;
+    await go(asks);
+    expect(rowsIn(section("Mensagens diretas"))).toEqual(["Ada"]);
+  });
+
+  test("opened from the row they are back in, the row stays while their conversation is the open page", async () => {
+    const state = viewWith(seedState(), { hiddenAgents: [ADA_ID] });
+    seedDm(state, { type: "agent", id: ADA_ID }, { unread: 1 });
+    const r = await go(state);
+    await click(within(nav()).getByRole("link", { name: /^Ada/ }));
+    await settle(6);
+    expect(ada()?.querySelectorAll('[data-status="active"]')).toHaveLength(1);
+    for (const d of state.dms) d.unread = 0;
+    await act(async () => void (await r.services.queryClient.invalidateQueries()));
+    await settle(6);
+    expect(ada()?.querySelectorAll('[data-status="active"]')).toHaveLength(1);
+    await click(channel("general"));
+    await settle(6);
+    expect(ada()).toBeNull();
+  });
+
+  test("Alt+Shift+↑/↓ steps past who isn't in sight: in a section, among the sections, among the favorites", async () => {
+    const press = async (el: HTMLElement, key: string) => {
+      await act(async () => fireEvent.keyDown(el, { key, altKey: true, shiftKey: true }));
+      await settle(3);
+    };
+    await go(
+      viewWith(withChannels(), {
+        hiddenAgents: [ADA_ID],
+        favorites: [`agent:${ATLAS_ID}`, ADA, "person:u-joao"],
+        sections: [
+          { id: "s1", name: "Marketing", channelIds: [RANDOM, ADA, SEO] },
+          { id: "s2", name: "Vazia", channelIds: [ADA] },
+          { id: "s3", name: "Plataforma", channelIds: [ENG_ID] },
+        ],
+      }),
+    );
+    await press(channel("random"), "ArrowDown");
+    expect(namesIn(section("Marketing"))).toEqual(["seo", "random"]);
+    await press(within(section("Favoritos")).getByRole("link", { name: /^Atlas/ }), "ArrowDown");
+    expect(namesIn(section("Favoritos"))).toEqual(["João", "Atlas"]);
+    const names = () =>
+      [...nav().querySelectorAll(".sidebar__section--category .sidebar__label")].map((l) => l.textContent);
+    expect(names()).toEqual(["Marketing", "Plataforma"]);
+    await press(within(nav()).getByRole("button", { name: "Plataforma" }), "ArrowUp");
+    expect(names()).toEqual(["Plataforma", "Marketing"]);
+    await rightClick(head("Plataforma"));
+    const up = within(screen().getByRole("menu", { name: "Ações" })).getByRole("menuitem", { name: "Mover para cima" });
+    expect(up.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  test("Personalizar lists who is hidden, each with Mostrar; their conversation's ⋯ shows them again too", async () => {
+    const state = viewWith(seedState(), { hiddenAgents: [ADA_ID, ATLAS_ID] });
+    seedDm(state, { type: "agent", id: ADA_ID });
+    const r = await go(state);
+    expect(rowsIn(section("Mensagens diretas"))).toEqual([]);
+    await rightClick(nav().querySelector(".sidebar__scroll") as HTMLElement);
+    await pick("Personalizar a barra lateral");
+    await click(screen().getByRole("button", { name: "Mostrar na minha lista: Atlas" }));
+    expect(views(state).at(-1)).toMatchObject({ hiddenAgents: [ADA_ID] });
+    await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
+    await settle(2);
+    expect(rowsIn(section("Mensagens diretas"))).toEqual(["Atlas"]);
+    await act(async () =>
+      r.router.navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: ORG_ID, agentId: ADA_ID } }),
+    );
+    await settle(6);
+    const more = screen()
+      .getAllByRole("button", { name: "Mais opções" })
+      .find((b) => !nav().contains(b)) as HTMLElement;
+    await act(async () => {
+      fireEvent.keyDown(more, { key: "Enter" });
+      fireEvent.keyUp(more, { key: "Enter" });
+    });
+    await settle(2);
+    await click(screen().getByRole("menuitem", { name: "Mostrar na minha lista" }));
+    expect(ada()).not.toBeNull();
+    expect(views(state).at(-1)).toMatchObject({ hiddenAgents: [] });
+  });
+
+  test("moved to a section or made a favorite while in sight, a hidden agent stays in sight", async () => {
+    const state = viewWith(seedState(), {
+      hiddenAgents: [ADA_ID, ATLAS_ID],
+      sections: [{ id: "s1", name: "Marketing", channelIds: [ENG_ID] }],
+    });
+    seedDm(state, { type: "agent", id: ADA_ID }, { unread: 1 });
+    seedDm(state, { type: "agent", id: ATLAS_ID }, { unread: 1 });
+    await go(state);
+    await rightClick(within(nav()).getByRole("link", { name: /^Ada/ }));
+    await pick("Marketing");
+    expect(views(state).at(-1)).toMatchObject({ hiddenAgents: [ATLAS_ID] });
+    await rightClick(within(nav()).getByRole("link", { name: /^Atlas/ }));
+    await pick("Adicionar aos favoritos");
+    expect(views(state).at(-1)).toMatchObject({ hiddenAgents: [] });
+  });
+});
+
 describe("the worst case (break-ui, measured by CI's geometry step)", () => {
   test("long names, a long section, a long invited address, 99+ counts: one line each, the tag and count kept", async () => {
     const state = withChannels();
@@ -384,8 +636,12 @@ describe("the worst case (break-ui, measured by CI's geometry step)", () => {
     ];
     viewWith(state, {
       favorites: [`agent:${ADA_ID}`],
-      sections: [{ id: "s1", name: "Lançamento da versão três com parceiros", channelIds: [SEO, RANDOM] }],
+      sections: [
+        { id: "s1", name: "Lançamento da versão três com parceiros", channelIds: [SEO, RANDOM, `agent:${ATLAS_ID}`] },
+      ],
     });
+    const atlas = state.agents.find((a) => a.id === ATLAS_ID);
+    if (atlas) atlas.name = "Planejamento e Operações de Logística Internacional";
     await go(state);
     const joaoRow = within(section("Mensagens diretas")).getByRole("link", { name: /Maria Eduarda/ });
     // On the face's corner, in the presence badge's place.

@@ -170,7 +170,11 @@ function mark(out: SelectWords, text: string, how: Mark) {
 
 /** A text's inline spans, each with its own mark over the block's (`base`). */
 function spans(out: SelectWords, inline: Inline[], base: Mark) {
-  for (const s of inline) mark(out, s.text, { ...base, ...markOf(s) });
+  for (const s of inline) {
+    const how = { ...base, ...markOf(s) };
+    if (s.kind === "link" && s.words) spans(out, s.words, how);
+    else mark(out, s.text, how);
+  }
 }
 
 function markOf(s: Inline): Mark {
@@ -180,8 +184,10 @@ function markOf(s: Inline): Mark {
       return { bold: true };
     case "italic":
       return { italic: true };
+    case "boldItalic":
+      return { bold: true, italic: true };
     case "code":
-      return { mono: true, plate: true, size: "code" };
+      return { ...(s.mark && markOf({ kind: s.mark, text: s.text })), mono: true, plate: true, size: "code" };
     case "id":
       return s.code ? { mono: true, plate: true, size: "code" } : {};
     case "link":

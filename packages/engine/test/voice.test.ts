@@ -17,16 +17,19 @@ import {
   createLiveFile,
   createLocalKeyWrapper,
   createSpeechSettings,
+  deleteMessage,
   envSpeechEngines,
   fileBytesOf,
   MAX_MESSAGE_LENGTH,
   openFileConversation,
   previewMediaKind,
   previewMeta,
+  pruneMessageVersions,
   publishTyping,
   readableBody,
   renderPush,
   replyExcerpt,
+  restoreMessage,
   shareArtifact,
   storedBytes,
   storedFileById,
@@ -150,6 +153,8 @@ describe("agents use the recording itself", () => {
     const file = await fileBytesOf(f.artifactDeps, agent, f.org.id, clipId);
     expect(file).toMatchObject({ contentType: "audio/mp4", bytes: new Uint8Array([1, 2, 3, 4]) });
     expect(file.name).toMatch(/^voice-message-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}\.m4a$/);
+    expect((await fileBytesOf(f.artifactDeps, agent, f.org.id, `${clipId}.m4a`)).name).toBe(file.name);
+    await expect(fileBytesOf(f.artifactDeps, agent, f.org.id, clipId, 3)).rejects.toThrow("too large");
     expect(await storedFileOfArtifact(f.artifactDeps, agent, f.org.id, clipId)).toMatchObject({ size: 4 });
     // A link this server signed for a vendor (ADR 0170 §4) opens it too.
     expect(await storedFileById(f.artifactDeps, f.org.id, clipId)).toMatchObject({ contentType: "audio/mp4", size: 4 });
@@ -690,6 +695,24 @@ describe("retention", () => {
     expect((await messageOf(old))?.body).toBe("oi");
     expect((await clipOf(fresh)).audioDeletedAt).toBeNull();
     expect(await sweepExpiredVoice(deps)).toEqual({ swept: 0, failed: 0 });
+  });
+
+  test("a deleted message's recording is heard by nobody, waits for Undo, and leaves storage when its words are erased", async () => {
+    f = await setup();
+    const deps = voiceDeps([engine("oi")]);
+    const clipId = await sent(deps);
+    const message = await messageOf(clipId);
+    if (!message) throw new Error("no message");
+    const change = { db: f.db, pubsub: f.pubsub };
+    await deleteMessage(change, f.owner.id, f.org.id, message.id);
+    await expect(voiceClipAudio(deps, f.owner.id, f.org.id, clipId)).rejects.toMatchObject({ code: "not_found" });
+    await restoreMessage(change, f.owner.id, f.org.id, message.id);
+    expect(await voiceClipAudio(deps, f.owner.id, f.org.id, clipId)).not.toHaveProperty("expired");
+    await deleteMessage(change, f.owner.id, f.org.id, message.id);
+    await pruneMessageVersions({ db: f.db, blobs: deps.blobs }, new Date(Date.now() + 31 * DAY));
+    const clip = await clipOf(clipId);
+    expect(clip.audioDeletedAt).not.toBeNull();
+    expect(await (await deps.blobs.forConfig(f.org.id, clip.storageConfigId)).get(clip.blobKey)).toBeNull();
   });
 
   test("goes through every page", async () => {

@@ -1,5 +1,6 @@
 import { type LiveRoom, useLivePeers } from "@agenteschat/client";
 import { type SlideView as SlideData, slideText } from "@agenteschat/live/slides";
+import { useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -19,6 +20,8 @@ import {
   useReducedMotion,
 } from "@/ui";
 import { goBack } from "@/ui/navigation";
+import { useNoCallBar } from "../../calls/bar";
+import { holdFullSize } from "../../calls/session";
 import { useSideways } from "../../computer/useSideways";
 import { liveClosed } from "../logic";
 import { LiveUnavailable } from "../shared/LiveBar";
@@ -41,6 +44,10 @@ export function ShowScreen({ id, at, follow }: { id: string; at: string | null; 
   const live = useLiveDoc(id, { kind: "slides" });
   const closed = liveClosed(live);
   const sideways = useSideways(true);
+  useNoCallBar(true);
+  // Under another page (the call's own, answered over it) nobody looks at it: the phone may be at the ear.
+  const inFront = useIsFocused();
+  useEffect(() => (inFront ? holdFullSize() : undefined), [inFront]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the screen opens.
   useEffect(() => {
     sideways.lieDown();

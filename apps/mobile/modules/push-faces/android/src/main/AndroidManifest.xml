@@ -1,9 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Decline is told to the server with the phone asleep (DeclineService). Full screen isn't asked for here: the
+       build does, or not (RINGS_FULL_SCREEN in app.config.ts). -->
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
   <application>
     <!--
       expo-notifications sends its work to the first receiver of this action, by the intent filter's priority (its own
-      is -1): this one presents a push from someone as their conversation, with their face, and leaves the rest as it
-      was (ADR 0071, addendum of 2026-12-10).
+      is -1): this one presents a push from someone as their conversation, with their face, rings a call, and leaves the
+      rest as it was (ADR 0071, addendum of 2026-12-10; ADR 0298).
     -->
     <receiver
       android:name="chat.agentes.pushfaces.FacesNotificationsService"
@@ -13,5 +16,29 @@
         <action android:name="expo.modules.notifications.NOTIFICATION_EVENT" />
       </intent-filter>
     </receiver>
+    <receiver android:name="chat.agentes.pushfaces.DeclineReceiver" android:exported="false" />
+    <service android:name="chat.agentes.pushfaces.DeclineService" android:exported="false" />
+    <service android:name="chat.agentes.pushfaces.RingService" android:exported="false" />
+    <!-- The only two over the lock screen, each in a task of its own, so nothing of the app's comes with them. -->
+    <activity
+      android:name="chat.agentes.pushfaces.RingActivity"
+      android:exported="false"
+      android:showWhenLocked="true"
+      android:turnScreenOn="true"
+      android:theme="@style/AgentesRing"
+      android:launchMode="singleInstance"
+      android:taskAffinity=""
+      android:excludeFromRecents="true"
+      android:screenOrientation="portrait" />
+    <activity
+      android:name="chat.agentes.pushfaces.LockedCallActivity"
+      android:exported="false"
+      android:showWhenLocked="true"
+      android:launchMode="singleTask"
+      android:theme="@style/AgentesRing"
+      android:taskAffinity=":locked_call"
+      android:excludeFromRecents="true"
+      android:screenOrientation="portrait"
+      android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale|locale|layoutDirection" />
   </application>
 </manifest>

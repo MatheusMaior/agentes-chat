@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
-import { createAgent, insertMessage } from "../src";
+import { createAgent, insertMessage, rightHandId } from "../src";
 import { recordToolCall } from "../src/agent-audit";
 import { frictionProblems } from "../src/team-friction";
 import { runTeamWatch } from "../src/team-watch";
@@ -205,6 +205,9 @@ describe("approvals and plans", () => {
     await waited(f.agent.id);
     await waited(f.agent.id);
     // One agent alone waiting is its own status line.
+    expect(await causes()).toEqual([]);
+    // The right hand's wait is on some person's own plan, whatever account its row has.
+    await waited((await rightHandId(f.db, f.org.id)) ?? "");
     expect(await causes()).toEqual([]);
     await waited(ops.id);
     expect(await problems()).toMatchObject([{ cause: "plan_limit", id: accountId, to: f.owner.id }]);

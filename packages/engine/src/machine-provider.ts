@@ -24,7 +24,7 @@ import {
 import { UPLOAD_PART_BYTES } from "@agenteschat/tokens/files";
 import { ARTIFACT_LIMITS } from "./artifacts";
 import { ToolOffError } from "./errors";
-import { type MachineCaller, MachineRequestError, type MachineStatus } from "./machine-hub";
+import { callCommandThroughDrops, type MachineCaller, MachineRequestError, type MachineStatus } from "./machine-hub";
 import { MachineOfflineError, MachinePausedError } from "./machines";
 import { personAtComputerWay, runnerUpdateWay } from "./runner-update";
 
@@ -240,7 +240,8 @@ export function createMachineSandboxProvider(
     onOutput?: (stream: "stdout" | "stderr", chunk: string) => void,
   ): Promise<ExecResult> =>
     guard(id, async () => {
-      const r = await hub.call(
+      const r = await callCommandThroughDrops(
+        hub,
         id,
         {
           agent,

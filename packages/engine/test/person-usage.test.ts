@@ -20,6 +20,7 @@ import {
   setPersonLimits,
 } from "../src";
 import { addMember, adminRoleId, type Fixture, setup } from "./fixtures";
+import { channelRoutine, fire } from "./routine-fixtures";
 
 let f: Fixture | undefined;
 afterEach(async () => {
@@ -138,10 +139,33 @@ test("a plan's turn counts for the person at what it would cost through the API"
   expect([row?.costNanoUsd, row?.billedTo, row?.personId]).toEqual([0, "plan", member.id]);
   expect((await month(f, member.id))?.spentNanoUsd).toBe(callCost);
   const report = await peopleUsage(f.db, f.owner.id, f.org.id);
-  expect(report.plansOnly).toBe(true);
-  expect(report.people.find((p) => p.userId === member.id)).toMatchObject({ estimated: true });
+  expect(report).toMatchObject({ plansOnly: true, totalPaidUsd: 0 });
+  expect(report.people.find((p) => p.userId === member.id)).toMatchObject({ estimated: true, paidUsd: 0 });
   // Their drawer says the same of their month.
-  expect((await personUsageDetail(f.db, f.owner.id, f.org.id, member.id)).estimated).toBe(true);
+  const { db, owner, org } = f;
+  const theirs = () => personUsageDetail(db, owner.id, org.id, member.id);
+  expect(await theirs()).toMatchObject({ estimated: true, paidUsd: 0 });
+
+  // A call through the API key too: that part alone was paid.
+  await f.db.insert(schema.usageRecords).values({
+    orgId: f.org.id,
+    agentId: f.agent.id,
+    personId: member.id,
+    kind: "agent",
+    provider: "anthropic",
+    model: "claude-sonnet-5-5",
+    requestedModel: "claude-sonnet-5-5",
+    inputTokens: 10,
+    outputTokens: 0,
+    costNanoUsd: 2e9,
+  });
+  expect(await theirs()).toMatchObject({ estimated: true, paidUsd: 2 });
+  const both = await peopleUsage(f.db, f.owner.id, f.org.id);
+  expect(both).toMatchObject({ plansOnly: false, totalPaidUsd: 2 });
+  expect(both.totalUsd).toBeGreaterThan(2);
+  // The export says what was paid; the plan's use is in the tokens.
+  const [, line] = (await peopleUsageCsv(f.db, f.owner.id, f.org.id)).split("\n");
+  expect(line?.split(",").slice(5, 7)).toEqual(["1110", "2.0000"]);
 });
 
 test("a plan's turn on a model newer than the catalog still counts, at its maker's most expensive", async () => {
@@ -161,6 +185,36 @@ test("a plan's turn on a model newer than the catalog still counts, at its maker
   const estimate = summedCostNanoUsd(priced?.id ?? "", { ...usage, cacheReadTokens: 0, cacheWriteTokens: 0 });
   expect(estimate).toBeGreaterThan(callCost);
   expect((await month(f, member.id))?.spentNanoUsd).toBe(estimate);
+});
+
+test("a routine's run at its person's limit posts the card where it reports only when started by hand", async () => {
+  f = await setup({ reply: () => ({ chunks: ["ok"], usage }) });
+  const member = await addMember(f.db, f.org.id, "admin", "Mateus");
+  await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: member.id });
+  const routine = await channelRoutine(f, {}, member.id);
+  await setPersonLimits(f.db, f.owner.id, f.org.id, { ...noLimits, default: 1 });
+  await f.db.insert(schema.personUsageMonths).values({
+    orgId: f.org.id,
+    personId: member.id,
+    periodStart: `${new Date().toISOString().slice(0, 8)}01`,
+    spentNanoUsd: 5,
+  });
+  const cards = async () => (await f?.db.select().from(schema.messages))?.filter((m) => m.meta.actionCard) ?? [];
+  await fire(f, routine.id, new Date(), "schedule");
+  await drainOutbox(f.db, f.handlers);
+  expect(await cards()).toEqual([]);
+  await fire(f, routine.id, new Date(), "manual");
+  await drainOutbox(f.db, f.handlers);
+  const runs = await f.db.select().from(schema.agentRuns);
+  expect(runs.map((r) => r.error)).toEqual([PERSON_LIMIT, PERSON_LIMIT]);
+  const posted = await cards();
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).toMatchObject({
+    channelId: f.general.id,
+    threadId: null,
+    authorAgentId: f.agent.id,
+    meta: { actionCard: { kind: "person_limit", state: "limited", userId: member.id } },
+  });
 });
 
 test("at the limit the agent posts the card instead of answering, and a raise turns it into go on", async () => {
@@ -245,13 +299,14 @@ test("admins see counts and cost of a DM, never its title; members see only thei
   expect(row?.costUsd).toBeGreaterThan(0);
   expect(JSON.stringify(report)).not.toContain("private plans");
   const csv = await peopleUsageCsv(f.db, admin.id, f.org.id);
-  expect(csv.split("\n")[0]).toBe("person,email,roles,day,requests,tokens,cost_usd,plan_estimate_usd,agents");
+  expect(csv.split("\n")[0]).toBe("person,email,roles,day,requests,tokens,cost_usd,agents");
   expect(csv).toContain("'=Mateus");
   expect(csv).not.toContain("Lumen");
 
   // A member reads their own month in percentages, never someone else's, nor the people report.
   const own = await personUsageDetail(f.db, member.id, f.org.id, member.id);
   expect(own.money).toBe(false);
+  expect(own).not.toHaveProperty("paidUsd");
   expect(own.limit).not.toHaveProperty("limitUsd");
   expect(own.agents[0]?.amount).toBe(100);
   await expect(personUsageDetail(f.db, member.id, f.org.id, admin.id)).rejects.toThrow();

@@ -45,7 +45,8 @@ export function stopTyping(state: TypingState, channelId: string, userId: string
 export function applyTypingEvent(state: TypingState, event: ChannelEvent, now: number): TypingState {
   if (event.type === "user.typing")
     return applyTyping(state, event.channelId, event.userId, now, event.ttlMs, event.threadId, event.kind);
-  if (event.type !== "message.created") return state;
+  // A message changed in place (its writer edited an old one) is not what they were writing.
+  if (event.type !== "message.created" || event.changed) return state;
   const author = event.message
     ? event.message.author?.type === "person" && event.message.author.id
     : event.authorUserId;

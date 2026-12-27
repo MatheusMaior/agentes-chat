@@ -10,6 +10,7 @@ import {
   agentProposalGroup,
   agentsLike,
   agentsLikeText,
+  answersWords,
   askAgentProposal,
   checkAgentDraft,
   createProposedAgent,
@@ -32,7 +33,7 @@ import { isCustom } from "./connectors/custom";
 import { connectorListing, type ServerCatalog, signsInByOAuth } from "./connectors/listing";
 import { type ServerProbe, serverKey } from "./connectors/oauth-mcp";
 import { isOwnGitAccount } from "./connectors/own-github";
-import { MCP_PRESETS, presetForServer } from "./connectors/presets";
+import { MCP_PRESETS, presetForServer, presetOf } from "./connectors/presets";
 import { CONNECTOR_NAMES } from "./connectors/sites";
 import { cardPlace, NO_PERSON_READS } from "./consultations";
 import { askedActionLater, askedFor, settleRequested } from "./context/asked";
@@ -42,9 +43,11 @@ import { showRows } from "./context/tools";
 import { publishMessageCreated } from "./events";
 import { EXPLAIN_AGENT_TOOL, explainsEmail, explainTools } from "./explain-tools";
 import { agentNamed, editDistance, firstOf } from "./format";
+import { isGitHostId } from "./git/hosts/refs";
+import { createDepartmentAction } from "./lodi-actions/channels";
 import { updateChannel } from "./management";
 import { insertMessage, messageView, parseMentionHandles } from "./messages";
-import { adminsOf, notifyCardWaits } from "./notification-producers";
+import { adminsOf, cardAskGroup, notifyCardWaits } from "./notification-producers";
 import { can, getMembership } from "./organizations";
 import type { RolePermission } from "./permissions";
 import { place } from "./places";
@@ -135,6 +138,7 @@ export const APP_PAGES = {
   delete_workspace: "Deleting this workspace (owners): its email code, typed name and grace period",
   delete_account: "Deleting their whole account, not one workspace: it goes at once and for good after its email code",
   account: "Their profile, password and sign-in methods",
+  appearance: "How the app looks to them: theme, sounds, how conversations read, the sidebar's list of agents",
   ai_accounts: "AI accounts and API keys, typed only in our dialogs",
   workspace: "Workspace settings: name, logo, time zone and the context every agent reads",
   members: "People: members, invitations, requests to join",
@@ -425,7 +429,7 @@ async function connectedAlready(
 ): Promise<ToolOutput | null> {
   const same = (c: { connector: string; serverUrl: string }) =>
     known
-      ? c.connector === known.id || (isCustom(c) && presetForServer(c.serverUrl)?.id === known.id)
+      ? c.connector === known.id || (isCustom(c) && presetOf(c)?.id === known.id)
       : url !== null && serverKey(c.serverUrl) === serverKey(url);
   const working = (await activeConnections(ctx.db, ctx.orgId)).filter(
     (c) =>
@@ -616,7 +620,7 @@ export function createSetupToolSource(deps: {
       },
     ]);
     return {
-      content: `Made at once, as they asked: ${agentNamed(agent)}.${made.ai === "none" ? " It has no AI to think with yet." : ""} ${inApp ? "Its card shows it made. Say it is made, in one line." : undoOnSurface()}`,
+      content: `Made at once, as they asked: ${agentNamed(agent)}. ${answersWords(agent)}${made.ai === "none" ? " It has no AI to think with yet." : ""} ${inApp ? "Its card shows it made. Say it is made, in one line." : undoOnSurface()}`,
       data: { agentProposal: { messageId }, agentId: agent.id },
     };
   };
@@ -1211,10 +1215,10 @@ export function createSetupToolSource(deps: {
           if (!at) return NOBODY_READS;
           const forUserId = await personBehindCall(ctx);
           const acts = await whoActs(ctx, forUserId, "manage_connectors", at.channelId);
-          // Anyone may connect their own (GitHub stays the team's): the card opens on "Pessoal" for them.
+          // Anyone may connect their own (a git host stays the team's): the card opens on "Pessoal" for them.
           const own =
             acts !== "person" &&
-            known?.id !== "github" &&
+            !isGitHostId(known?.id) &&
             !!forUserId &&
             !!(await getMembership(ctx.db, forUserId, ctx.orgId));
           const already = await connectedAlready(ctx, known, url, forUserId);
@@ -1261,6 +1265,22 @@ export function createSetupToolSource(deps: {
             meta: { ...(name ? bodyCode(CONNECT_APP_CARD, { name }) : bodyCode(ADD_MCP_CARD)), actionCard: card },
           });
           if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
+          // A card with no address keeps nothing that says which server answers it, so its row would never leave.
+          if (name)
+            await notifyCardWaits(
+              { db: ctx.db, pubsub: deps.pubsub },
+              {
+                orgId: ctx.orgId,
+                messageId: message.id,
+                ...at,
+                agentId: ctx.agentId,
+                forUserId,
+                ...(own ? {} : { needs: "manage_connectors" as const }),
+                groupKey: cardAskGroup(message.id),
+                why,
+                of: { action: card.kind, label: name },
+              },
+            ).catch(() => {});
           return {
             content: `Posted the card to connect ${name ?? "an MCP server"}: a person signs in or adds its key in the app's dialog, then picks its tools and which agents use it. Once it is connected you get a notice here: go on then with what needs it.${acts === "person" ? "" : own ? " The person who asked connects it as their own: their agents use it when they ask, in their own conversation with them. Connecting it for the whole team is an admin's." : " The person who asked can't connect apps: an admin here does it from the card. Say so, and offer to ask one."} Don't ask for keys or tokens here, and don't say it's connected until you can use its tools.`,
             data: { actionCard: { messageId: message.id } },
@@ -1322,8 +1342,13 @@ export function createSetupToolSource(deps: {
   // Any agent that may set the team up proposes teammates' settings too: the right hand decides another agent's card
   // for the person who asked (ADR 0139), never its own.
   const all = [...tools, offerProxyTool(deps, SETUP_SCOPE), settingsTool(deps)];
-  // The right hand changes its own settings with the card above; every other agent asks for its own here.
-  const others = [...all, settingsTool(deps, true)];
+  // The right hand changes its own settings with the card above, and makes departments with its catalog; every other
+  // agent does both here.
+  const others = [
+    ...all,
+    settingsTool(deps, true),
+    workspaceActionTool({ ...deps, cardsLeft, hopOf }, createDepartmentAction),
+  ];
   // The right hand's own invite card takes the place of the dialog's.
   const lodiInvites = rightHandInvites(deps);
   const rightHand = [
@@ -1795,10 +1820,10 @@ function rightHandCards(deps: { pubsub?: PubSub; context?: ContextDeps }): ToolD
             minLength: 1,
             maxLength: 300,
             description:
-              "The card's first line, above a button that names the screen: the step this person takes there, one sentence addressed to them in their language (\"Add a payment method so your plan renews\"), never the screen's name alone.",
+              "The card's first line, above a button that names the screen: the step this person takes there, one sentence addressed to them in their language (\"Add a payment method so your plan renews\"), never the screen's name alone. Leave it out when your text says the step, as a setting's path does: the card is then its button alone, under your words.",
           },
         },
-        required: ["page", "why"],
+        required: ["page"],
         additionalProperties: false,
       },
       async execute(input, ctx) {
@@ -1825,7 +1850,7 @@ function rightHandCards(deps: { pubsub?: PubSub; context?: ContextDeps }): ToolD
           if (full) return full;
           const forUserId = await personBehindCall(ctx);
           const card: OpenPageCard = { kind: "open_page", forUserId, params };
-          const messageId = await postCard(deps, ctx, at, `Open ${page}: ${params.why}`, {
+          const messageId = await postCard(deps, ctx, at, params.why ? `Open ${page}: ${params.why}` : `Open ${page}`, {
             ...bodyCode(OPEN_PAGE_CARD),
             actionCard: card,
           });
@@ -1833,7 +1858,7 @@ function rightHandCards(deps: { pubsub?: PubSub; context?: ContextDeps }): ToolD
           const membership = forUserId ? await getMembership(ctx.db, forUserId, ctx.orgId) : null;
           const may = !needs || (needs === "manage_owners" ? membership?.role === "owner" : can(membership, needs));
           return {
-            content: `Posted the card that opens ${APP_PAGES[page].split(":")[0]}.${may ? "" : " This person can't use that screen: say who can (an owner or an admin)."} Nothing changed: they act there.`,
+            content: `Posted the card that opens ${APP_PAGES[page].split(":")[0]}. ${params.why ? `It reads "${params.why}": don't say that again in your text.` : "It is its button alone: the step is yours to say, once."}${may ? "" : " This person can't use that screen: say who can (an owner or an admin)."} Nothing changed: they act there.`,
             data: { actionCard: { messageId } },
           };
         } catch (error) {
@@ -2060,8 +2085,10 @@ async function wantedLines(ctx: ToolContext, change: SettingsChangeInput): Promi
   if (change.who_talks) {
     const roles = names(change.who_talks.roles);
     const named = names(change.who_talks.people);
-    if (change.who_talks.everyone === true || roles.length + named.length === 0)
+    if (change.who_talks.everyone === true)
       lines.push({ field: "audience", to: { mode: "everyone", userIds: [], roleIds: [] } });
+    else if (roles.length + named.length === 0)
+      return "Say in who_talks who may talk to it: everyone: true, or roles or people by name.";
     else {
       const rows = await ctx.db
         .select({ id: orgRoles.id, name: orgRoles.name })
@@ -2403,7 +2430,9 @@ const NEW_AGENT_SETTINGS = {
       ] as const
     ).map((k) => {
       const { description, ...bare } = CHANGE_PROPERTIES[k] as { description?: string };
-      return [k, k === "who_talks" || k === "approvals" ? { ...bare, description } : bare];
+      if (k === "who_talks")
+        return [k, { ...bare, description: `Left out: only whoever creates it, who may pick others. ${description}` }];
+      return [k, k === "approvals" ? { ...bare, description } : bare];
     }),
   ),
   additionalProperties: false,

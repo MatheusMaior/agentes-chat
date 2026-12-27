@@ -59,7 +59,7 @@ export function ThreadPage({
   const thread = info.data;
   const dir = useDirectory(org.id);
   // A thread's own page names the tab after it; in a panel, the page beside it keeps the tab.
-  usePageTitle(onClose ? null : [thread && threadTitle(thread, dir.mentionName)]);
+  usePageTitle(onClose ? null : [thread && threadTitle(thread, dir.mentionName, t("channel.deleted"))]);
   // A live file's conversation (ADR 0199): named after the file's kind, with where the file was made on top.
   const file = useFileThread(thread);
   // A thread with a mission (ADR 0029): the mission header; who only reads gets a note.

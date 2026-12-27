@@ -11,6 +11,7 @@ import type {
 } from "../api/types";
 import { type Activity, toolActivity } from "./activity";
 import { maintenanceLine } from "./computer-maintenance";
+import { queueWaitText } from "./computer-queue";
 import { durationText, keepWhole } from "./format";
 import { agentGrammar } from "./grammar";
 import { stopperOf } from "./notices";
@@ -24,6 +25,9 @@ import { usageWindowText } from "./usage-pause";
  */
 
 export type TaskState = "working" | "waiting" | "queued";
+
+/** An admin paused every agent (`TaskWait.code`): the task goes on once an admin resumes them. */
+export const pausedWithAll = (t: Partial<Pick<ManagedTask, "wait">>) => t.wait?.code === "agents_paused";
 
 /** Working, waiting on a person (an ok, an answer), or not started yet. */
 export const taskState = (t: Pick<ManagedTask, "status">): TaskState =>
@@ -100,6 +104,7 @@ export function taskWaitWords(
   const reason = waitsFor(task);
   if (!reason) return null;
   const s = say(t);
+  if (pausedWithAll(task)) return { state: s("taskManager.state.paused"), next: null };
   const w = task.wait ?? null;
   const back = () => s("taskManager.wait.back", { when: backWhen(t, locale, w?.resetsAt ?? null, now) });
   const paused = w?.code === "usage_pause" && w.percent !== null;
@@ -110,9 +115,9 @@ export function taskWaitWords(
       return { state: s(waitsOnYou(task) ? waitKey(reason) : "taskManager.state.okOther"), next: null };
     case "answer":
       return { state: s(waitKey(reason)), next: null };
-    // One state whatever holds the turn (its computer's room or its plan sign-in's): it waits its turn in line.
+    // Its place, as its conversation says it, whatever holds the turn (its computer's room or its plan sign-in's).
     case "computer_busy":
-      return { state: s(waitKey(reason)), next: null };
+      return { state: queueWaitText(t, locale, linePlace(task)), next: null };
     case "computer_offline":
       if (w?.code === "work_queue")
         return { state: s("taskManager.wait.workLine"), next: s("taskManager.wait.workLineNext") };
@@ -376,8 +381,10 @@ function programOf(now: TaskNow | null): TaskProgram | null {
   }
 }
 
-export function taskProgram(t: Pick<ManagedTask, "brain" | "now" | "status">): TaskProgram {
-  if (t.status === "queued") return { kind: "none" };
+export function taskProgram(
+  t: Pick<ManagedTask, "brain" | "now" | "status"> & Partial<Pick<ManagedTask, "wait">>,
+): TaskProgram {
+  if (t.status === "queued" || pausedWithAll(t)) return { kind: "none" };
   const inner = programOf(t.now);
   if (t.brain && COMPUTER_BRAINS.has(t.brain)) {
     const brain = t.brain as "claude_code" | "codex" | "cursor";
@@ -454,7 +461,7 @@ export const opensInChat = (
 /**
  * Where a waiting task's state leads when pressed (what it waits on): the card in its conversation (an ok, an answer),
  * the usage page for its plan or its budget, its computer's line (in line for it) or page (away), or the task's own
- * place (work another agent handed it, a routine's run, behind its own long work). Null when it isn't waiting or the
+ * place (work another agent handed it, a routine's run, behind its own long work, paused with every other agent). Null when it isn't waiting or the
  * reader has nowhere to go.
  */
 export type WaitLead =
@@ -472,7 +479,7 @@ export function waitLeadOf(
   if (!reason) return null;
   if (reason === "plan" || reason === "budget") return { to: "usage" };
   const opens = opensInChat(task) || Boolean(task.background && task.routine);
-  if (task.wait?.code === "work_queue") return opens ? { to: "task" } : null;
+  if (task.wait?.code === "work_queue" || pausedWithAll(task)) return opens ? { to: "task" } : null;
   if (reason === "computer_busy" && task.machine?.id) return { to: "queue", machineId: task.machine.id };
   if (reason === "computer_busy" || reason === "computer_offline")
     return { to: "computer", machineId: task.machine?.id ?? null };
@@ -657,16 +664,18 @@ export const endedState = (e: Pick<EndedTask, "status">): "done" | "stopped" | "
   e.status === "done" ? "done" : e.status === "canceled" ? "stopped" : "failed";
 
 /**
- * How a task ended, in words: done, couldn't finish, or stopped: "You stopped it" only for who stopped it, the name of
- * anyone else or of the agent that stopped it at their word (`agentName`), and a plain "Stopped" when no person did.
+ * How a task ended, in words: done, couldn't finish, stopped for lack of credit, or stopped: "You stopped it" only for
+ * who stopped it, the name of anyone else or of the agent that stopped it at their word (`agentName`), and a plain
+ * "Stopped" when no person did.
  */
 export function endedText(
   t: TFunction,
-  task: Pick<EndedTask, "status" | "stoppedBy">,
+  task: Pick<EndedTask, "status" | "stoppedBy" | "stopped">,
   meId: string | null | undefined,
   agentName: (id: string) => string | undefined = () => undefined,
 ): string {
   const state = endedState(task);
+  if (task.stopped === "credit") return t("taskManager.ended.noCredit");
   if (state === "done") return t("taskManager.ended.done");
   if (state === "failed") return t("taskManager.ended.failed");
   const by = task.stoppedBy;

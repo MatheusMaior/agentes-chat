@@ -24,7 +24,7 @@ import type { BrainKind } from "../src/brains/types";
 import { lighterModels, routineModelOffers } from "../src/routine-model";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
-import { channelRoutine, routineDeps, routineRow } from "./routine-fixtures";
+import { channelRoutine, fire, routineDeps, routineRow } from "./routine-fixtures";
 
 /**
  * A routine's own model (ADR 0331): its runs think with it on the agent's own brain, the agent's conversations never
@@ -84,7 +84,7 @@ test("a routine's runs think with its own model; its agent's conversations keep 
   const lighter = await edit(routine.id, { model: "haiku" });
   expect(lighter.model).toMatchObject({ value: "haiku", label: expect.stringContaining("Haiku") });
 
-  await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+  await fire(f, routine.id, new Date(), "schedule");
   await work();
   await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
   await work();
@@ -95,7 +95,7 @@ test("a routine's runs think with its own model; its agent's conversations keep 
 
   // Back to the agent's.
   expect((await edit(routine.id, { model: null })).model).toBeNull();
-  await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+  await fire(f, routine.id, new Date(), "schedule");
   await work();
   expect(turns.at(-1)?.model).toBe("opus");
 });
@@ -124,7 +124,7 @@ test("on an API key it takes the models that key calls, and lets one go once the
   expect(await codeOf(edit(routine.id, { model: "gpt-6.1-sol" }))).toBe("brain.invalid_model");
   await edit(routine.id, { model: "claude-haiku-5-5" });
 
-  await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+  await fire(f, routine.id, new Date(), "schedule");
   await drainOutbox(f.db, f.handlers);
   expect(f.provider.calls.at(-1)?.request.model).toBe("claude-haiku-5-5");
 
@@ -134,7 +134,7 @@ test("on an API key it takes the models that key calls, and lets one go once the
     apiKey: "sk-test-key-0123456789",
   });
   await setAgent({ model: "gpt-6.1-sol", credentialId: openai.id });
-  await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+  await fire(f, routine.id, new Date(), "schedule");
   await drainOutbox(f.db, f.handlers);
   expect((await getRoutineView(f.db, f.owner.id, f.org.id, routine.id))?.model).toBeNull();
   expect(f.openaiProvider.calls.at(-1)?.request.model).toBe("gpt-6.1-sol");

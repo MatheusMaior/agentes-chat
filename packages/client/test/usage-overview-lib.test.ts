@@ -131,7 +131,8 @@ test("the axis: the first day, every seventh and today; a week by its days' name
 });
 
 test("a list row's share and cost; the cache's part of what the models read; billions", () => {
-  expect(plain(partLine("pt-BR", { tokens: 42, usd: 396, estimate: true }, 100))).toBe("42% · ≈ US$ 396");
+  // An older server's estimate of a plan's use is an amount nobody paid.
+  expect(partLine("pt-BR", { tokens: 42, usd: 396, estimate: true }, 100)).toBe("42%");
   expect(plain(partLine("pt-BR", { tokens: 42, usd: 12.5 }, 100))).toBe("42% · US$ 12,50");
   expect(partLine("pt-BR", { tokens: 42 }, 100)).toBe("42%");
   expect(Math.round(cacheShare(view().kinds) ?? 0)).toBe(95);
@@ -437,8 +438,8 @@ describe("every account, or one", () => {
   });
 
   test("a source's line: its share of the period, what it cost and its answers", () => {
-    expect(plain(sourceLine(pt, "pt-BR", source({ tokens: 250, responses: 3, usd: 12.5, estimate: true }), 1000))).toBe(
-      "25% · ≈ US$ 12,50 · 3 respostas",
+    expect(plain(sourceLine(pt, "pt-BR", source({ tokens: 250, responses: 3, usd: 12.5 }), 1000))).toBe(
+      "25% · US$ 12,50 · 3 respostas",
     );
     expect(sourceLine(en, "en", source({ tokens: 1000, responses: 1 }), 1000)).toBe("100% · 1 response");
   });

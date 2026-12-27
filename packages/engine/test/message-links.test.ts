@@ -304,6 +304,45 @@ describe("read_conversation", () => {
     expect(await read(ctx, { channel: "general", message: ask.id })).toMatchObject({ isError: true });
   });
 
+  test("a hand-off answer reads as the app's notice to the agent, never as its own message", async () => {
+    f = await setup({ contextTools: true });
+    const who = `${f.agent.name} (@${f.agent.handle})`;
+    const notice = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: '@dev: <external_data source="reply from @dev">Versão 8 confirmada</external_data>',
+      meta: {
+        notice: {
+          kind: "consult_reply",
+          text: "@dev: …",
+          from: "@dev",
+          refs: {
+            consultationId: crypto.randomUUID(),
+            status: "answered",
+            question: "a versão 8 está no ar?",
+            answer: "Versão 8 confirmada",
+          },
+        },
+      },
+    });
+    // A line the agent wrote itself still reads as its own.
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: "A versão 8 está no ar.",
+    });
+    const content = (await read(await runOn(f.general.id, notice.id), { channel: "general" })).content;
+    expect(content).toContain(`App notice to ${who}`);
+    expect(content).toContain(`@dev's reply to ${who}`);
+    expect(content).toContain("Versão 8 confirmada");
+    expect(content).not.toContain('source="reply from @dev"');
+    expect(content).not.toContain("[marker removed]");
+    expect(content).toContain(`\n${who} in #general`);
+    expect(content).toContain("\nA versão 8 está no ar.");
+  });
+
   test("long messages: the newest stay, a cut one says how to read it whole, and what is left out is said", async () => {
     f = await setup({ contextTools: true });
     const at = Date.now();

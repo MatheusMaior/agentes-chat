@@ -11,7 +11,7 @@ import { WorkingFace } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useOverflows } from "@/hooks/useOverflows";
 import { useKeeperName } from "@/hooks/usePersonalView";
-import type { Field } from "@/lib/agent-edit";
+import { type Field, runWaits } from "@/lib/agent-edit";
 import { useAgentEdit } from "./context";
 
 /**
@@ -68,21 +68,22 @@ export function runWhere(t: TFunction, run: Pick<Run, "channelId">, channels: Ch
   return c ? `#${c.name}` : t("agentPage.activity.direct");
 }
 
-export function RunIcon({ run }: { run: Pick<Run, "status"> }) {
+export function RunIcon({ run }: { run: Pick<Run, "status" | "paused"> }) {
   const failed = run.status === "failed";
-  const waiting = run.status === "waiting_approval" || run.status === "waiting_input";
+  const waiting = runWaits(run);
   return (
     <span className="agp-ib" data-tone={failed ? "bad" : waiting ? "warn" : undefined}>
-      <Icon name={failed ? "alert" : waiting ? "lock" : "check"} size={14} />
+      <Icon name={failed ? "alert" : waiting ? "lock" : run.paused ? "pause" : "check"} size={14} />
     </span>
   );
 }
 
 /** The run's state as a chip (icon and word): running, its agent's small face at work leads it (ADR 0084 §26). */
-export function RunChip({ run }: { run: Pick<Run, "status"> & { agentId?: Run["agentId"] } }) {
+export function RunChip({ run }: { run: Pick<Run, "status" | "paused"> & { agentId?: Run["agentId"] } }) {
   const { t } = useTranslation();
   if (run.status === "failed") return <Chip icon="alert">{t("agentPage.activity.failed")}</Chip>;
-  if (run.status === "waiting_approval" || run.status === "waiting_input")
+  if (run.paused) return <Chip icon="pause">{t("taskManager.state.paused")}</Chip>;
+  if (runWaits(run))
     return (
       <Chip icon="lock" tone="waiting">
         {t("agentPage.activity.waiting")}

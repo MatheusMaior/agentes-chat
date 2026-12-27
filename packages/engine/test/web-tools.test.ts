@@ -394,6 +394,72 @@ describe("web_fetch", () => {
     expect(out.content).not.toContain("browser");
   });
 
+  test("a page that only speaks of captchas is read: code, JSON, a feed, a long article", async () => {
+    const article = `<h1>How a captcha works</h1><p>Access denied, or are you a robot?</p>${"<p>Lamps and birds tell people from programs.</p>".repeat(60)}`;
+    const pages: [url: string, type: string | null, body: string, says: string][] = [
+      [
+        "https://code.example.com/a.ts",
+        "text/plain; charset=utf-8",
+        "const wall = /captcha|access denied/i;",
+        "const wall",
+      ],
+      ["https://code.example.com/a.html", "text/plain", "<p>Solve the captcha</p>", "Solve the captcha"],
+      ["https://api.example.com/form", "application/json", '{"field":"captcha"}', '"field":"captcha"'],
+      [
+        "https://news.example.com/feed",
+        "application/rss+xml",
+        "<rss><description>A new captcha</description></rss>",
+        "new captcha",
+      ],
+      ["https://news.example.com/article", "text/html; charset=utf-8", article, "How a captcha works"],
+      ["https://news.example.com/untyped", null, article, "How a captcha works"],
+    ];
+    const answer = (type: string | null, body: string, status = 200) => {
+      const res = new Response(body, { status });
+      if (type) res.headers.set("content-type", type);
+      else res.headers.delete("content-type");
+      return res;
+    };
+    const w = web({
+      ...Object.fromEntries(pages.map(([url, type, body]) => [url, () => answer(type, body)])),
+      "https://news.example.com/gone": () => answer("text/html", article, 404),
+    });
+    const read: [string, boolean][] = [];
+    for (const [url, , , says] of pages) {
+      const out = await w.run("web_fetch", { url });
+      read.push([url, !out.isError && out.content.includes(says)]);
+    }
+    expect(read).toEqual(pages.map(([url]) => [url, true]));
+
+    // A missing page is said as missing, whatever its text speaks of.
+    const gone = await w.run("web_fetch", { url: "https://news.example.com/gone" });
+    expect(gone.isError).toBe(true);
+    expect(gone.content).toContain("answered 404 for /gone");
+  });
+
+  test("a short page that asks for a check is a block, a 200 included; a refusing status always is", async () => {
+    const wall = `<html><head><title>One moment</title><script>${"var a = 1;".repeat(400)}</script></head><body><h1>Access denied</h1><p>Please verify you are human to go on to shop.example.com.</p></body></html>`;
+    const w = web({
+      "https://shop.example.com/typed": () => new Response(wall, { headers: { "content-type": "text/html" } }),
+      "https://shop.example.com/untyped": () => {
+        const res = new Response(wall);
+        res.headers.delete("content-type");
+        return res;
+      },
+      "https://shop.example.com/long": () =>
+        new Response(`Solve the captcha. ${"lorem ipsum ".repeat(500)}`, { status: 403 }),
+    });
+    for (const [path, status] of [
+      ["typed", 200],
+      ["untyped", 200],
+      ["long", 403],
+    ]) {
+      const out = await w.run("web_fetch", { url: `https://shop.example.com/${path}` });
+      expect(out.isError).toBe(true);
+      expect(out.content).toContain(`answered ${status} with a captcha or a bot check: it blocks this server`);
+    }
+  });
+
   test("on a self-hosted server, pages and DuckDuckGo go through the lending computer first (ADR 0237)", async () => {
     const lentAsked: { org: string; url: string }[] = [];
     let lending = true;

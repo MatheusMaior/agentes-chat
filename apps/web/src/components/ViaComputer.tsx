@@ -1,4 +1,4 @@
-import { ApiError, keys, useCompleteOAuth, useRelayArm, useRelayOpen } from "@agenteschat/client";
+import { ApiError, type ConnectOutcome, keys, useCompleteOAuth, useRelayArm, useRelayOpen } from "@agenteschat/client";
 import type { BrandLook } from "@agenteschat/client/lib/brand-look";
 import { errorText, oauthReturnText } from "@agenteschat/client/lib/errors";
 import { parseRelayReturn, useRelayWatch } from "@agenteschat/client/lib/relay";
@@ -30,8 +30,8 @@ const GONE = new Set([
  * the agentes.chat desktop app catches it and hands it to this server. The dialog stays while the vendor's page opens in
  * a tab of its own, says which of the person's computers answered ("ready on Ana's MacBook"), offers to open it on one
  * of them from here, and takes the address the sign-in ended on when no app caught it. Coming back to it (or Check
- * again) tells the person's apps once more, for one opened since. It closes once the sign-in ends here; how it failed
- * is said in place, each with one way on.
+ * again) tells the person's apps once more, for one opened since. Once the sign-in ends here, the connect flow goes on
+ * (`onConnected`); how it failed is said in place, each with one way on.
  */
 export function ViaComputer({
   name,
@@ -39,6 +39,7 @@ export function ViaComputer({
   start,
   onRestart,
   onNeither,
+  onConnected,
   onClose,
 }: {
   name: string;
@@ -48,6 +49,8 @@ export function ViaComputer({
   onRestart: () => void;
   /** The vendor refused this way too: the dialog's other ways in (an admin's own app), or why there are none. */
   onNeither: () => void;
+  /** It ended here: the lists the connection comes in are being read again. */
+  onConnected: (connectionId: string, outcome: ConnectOutcome) => void;
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -115,17 +118,16 @@ export function ViaComputer({
     return () => window.removeEventListener("focus", back);
   }, [none]);
 
-  const finished = (connectionId: string | undefined) => {
+  const finished = (connectionId: string | undefined, outcome: ConnectOutcome = "connected") => {
     if (!connectionId) return;
     void qc.invalidateQueries({ queryKey: keys.connections(org.id) });
     void qc.invalidateQueries({ queryKey: keys.customServers(org.id) });
     void qc.invalidateQueries({ queryKey: keys.access(org.id) });
-    toast.show(t("connectors.connectedToast", { name }), "success");
-    onClose();
+    onConnected(connectionId, outcome);
   };
   const ended = done?.connectionId;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when it ends
-  useEffect(() => finished(ended), [ended]);
+  useEffect(() => finished(ended, done?.outcome), [ended]);
 
   const continueThere = () => {
     // Opened in the click itself, so no popup blocker stands in the way; the dialog stays.
@@ -143,7 +145,7 @@ export function ViaComputer({
     }
     setProblem(null);
     complete.mutate(back, {
-      onSuccess: (result) => finished(result.connectionId),
+      onSuccess: (result) => finished(result.connectionId, result.outcome),
       onError: (error) => {
         setPasted("");
         const code = error instanceof ApiError ? error.code : undefined;

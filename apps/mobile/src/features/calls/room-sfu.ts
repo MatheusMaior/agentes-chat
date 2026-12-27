@@ -23,7 +23,7 @@ import { sameSet } from "@agenteschat/client/lib/sets";
 import { MediaStream, mediaDevices, RTCPeerConnection, registerGlobals } from "@livekit/react-native-webrtc";
 import { AppState } from "react-native";
 import { followAppActive, INACTIVE_GRACE_MS } from "@/lib/useAppActive";
-import { routeToSpeaker, startCallAudioSession, stopCallAudioSession } from "./audio-route";
+import { startCallAudioSession, stopCallAudioSession } from "./audio-route";
 import {
   callEndedIn,
   callIsOver,
@@ -59,9 +59,10 @@ export interface RoomHandlers {
   /**
    * Past the library's own retries the room is `lost` (worth a rejoin) or `gone` (deleted or closed: the call may have
    * ended). `removed`: the media server let this device go (taken out, or for this person's newer device); `moved`: the
-   * newer device took the seat. `ended`: the call is over for this device.
+   * newer device took the seat. `away`: let go while the phone paused the app, for longer than a drop reconnects.
+   * `ended`: the call is over for this device.
    */
-  onStatus: (status: "connected" | "reconnecting" | "lost" | "gone" | "ended" | "removed" | "moved") => void;
+  onStatus: (status: "connected" | "reconnecting" | "lost" | "gone" | "ended" | "removed" | "moved" | "away") => void;
   /** My microphone went off: I turned it off, or an owner or admin did for everyone. */
   onMicOff: () => void;
   /** My connection has been poor for a while (or is fine again); my camera sends nothing though it is on. */
@@ -84,7 +85,6 @@ export interface RoomControl {
   setCamera(on: boolean): Promise<void>;
   /** The camera it uses: switched at once while it is on, and the one it turns on with next. */
   setFacing(facing: CameraFacing): Promise<void>;
-  setSpeaker(on: boolean): Promise<void>;
   /** A person's camera (or this phone's own), or the screen they share. */
   videoOf(identity: string, name?: VideoName): VideoSource | null;
   /** A view shows this person's camera at `width`, or their screen; the returned function says it no longer does. */
@@ -95,7 +95,8 @@ export interface RoomControl {
   setHand(up: boolean): Promise<void>;
   /** Turns an agent's camera on or off for everyone in the call (the voice service turns it). */
   setAgentCamera(agentId: string, on: boolean): Promise<void>;
-  disconnect(): Promise<void>;
+  /** `coming`: the same call comes back in a new room, and its audio session stays up for it (`SfuRoomInput.again`). */
+  disconnect(coming?: boolean): Promise<void>;
 }
 
 /** The parts of the realtime connection a call reads. */
@@ -116,6 +117,13 @@ export interface SfuRoomInput {
   mic: boolean;
   /** It joins with the microphone open but off, to turn on later: one never opened can't be. */
   muted?: boolean;
+  /** With nothing connected, it starts on the loudspeaker (the default) or at the ear (`startsOnSpeaker`). */
+  speaker?: boolean;
+  /**
+   * The same call coming back: its sound stays where it was. Its audio session outlives a try that fails, or the sound
+   * would leave the ear between two tries: who gives up on the call ends it (`stopCallAudioSession`).
+   */
+  again?: boolean;
   media(req: MediaRequest): Promise<MediaResponse>;
   /** A new join for this call (`POST …/calls/{callId}/token`): fresh ICE servers. */
   refresh?(): Promise<CallJoin>;
@@ -166,11 +174,11 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
   let micTrack = null as Track | null;
   let sfu: Awaited<ReturnType<OpenSfu>>;
   const refresh = o.refresh;
-  const audioUp = startCallAudioSession();
+  const audioUp = startCallAudioSession({ speaker: o.speaker, again: o.again });
   const start = async () => {
     await audioUp;
-    // The phone's own voice processing (echo cancellation, noise suppression, gain) is always on in its call audio,
-    // with nothing to ask for: the library's constraints have no such keys.
+    // Echo cancellation, noise suppression and gain are on without asking: the library turns one off only for a
+    // constraint that says so (`echoCancellation: false`).
     if (o.mic)
       micTrack = ((await mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0] as unknown as Track) ?? null;
     if (micTrack && o.muted) micTrack.enabled = false;
@@ -214,7 +222,7 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
       .finally(() => micTrack?.stop());
     // Left while the session was still starting: stopped only after, or it would stay on with no call.
     await audioUp.catch(() => undefined);
-    await stopCallAudioSession();
+    if (!o.again) await stopCallAudioSession();
     throw error;
   }
 
@@ -491,7 +499,6 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
       facing = next;
       await camera?.applyConstraints({ facingMode: next });
     },
-    setSpeaker: routeToSpeaker,
     videoOf: (identity, name = "camera") => {
       const track = identity === o.me ? camera : (remote.get(`${identity}/${name}`) ?? null);
       return track ? { streamURL: streamURL(track) } : null;
@@ -525,7 +532,7 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
         wantVideo(key);
       };
     },
-    disconnect: async () => {
+    disconnect: async (coming = false) => {
       closed = true;
       clearInterval(levels);
       clearInterval(link);
@@ -536,7 +543,7 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
       camera?.stop();
       for (const s of streams.values()) s.release();
       streams.clear();
-      await stopCallAudioSession();
+      if (!coming) await stopCallAudioSession();
     },
   };
 
@@ -546,7 +553,7 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
       await Promise.race([flowing, givenUp]);
     } catch (error) {
       clearTimeout(limit);
-      await room.disconnect();
+      await room.disconnect(o.again);
       throw error;
     }
   clearTimeout(limit);

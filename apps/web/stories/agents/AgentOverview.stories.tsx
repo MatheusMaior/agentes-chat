@@ -67,7 +67,7 @@ const asMember = (state: FakeState) => {
   return repos(state);
 };
 
-/** Her apps, each at its level with what asks for approval, GitHub's repositories and her built-in tools. */
+/** Her apps, each at its level with what asks for approval, then her built-in tools. */
 export const WithApps: StoryObj = { ...screen(page, { state: repos, prepare: withApps(false) }), tags: ["narrow"] };
 
 /** A personal app (Walter's journal) after the team's, marked as his. */
@@ -82,26 +82,29 @@ export const AddAppMenu: StoryObj = screen(page, {
   },
 });
 
-/** GitHub down to Read, saved at once: the toast says it, with Undo. */
+/** GitHub down to Read in its dialog: the row says what it was, the save bar holds it. */
 export const LevelChanged: StoryObj = screen(page, {
   state: repos,
   prepare: withApps(false),
   play: async () => {
-    const apps = await region("Apps");
-    const github = await within(apps).findByRole("radiogroup", { name: "Level in GitHub" }, { timeout: 5000 });
-    await userEvent.click(within(github).getByRole("radio", { name: "Read" }));
-    await expect(await body().findByText("Ada now only reads GitHub.", {}, { timeout: 5000 })).toBeVisible();
+    await pressRow("GitHub");
+    const github = within(await body().findByRole("dialog", { name: "GitHub" }, { timeout: 5000 }));
+    await userEvent.click(github.getByRole("radio", { name: "Read" }));
+    await userEvent.click(github.getByRole("button", { name: "Done" }));
+    await expect(await body().findByRole("region", { name: "Unsaved changes" }, { timeout: 5000 })).toBeVisible();
   },
 });
 
 /** Her built-in tools, one level each, saved together. */
 export const BuiltInTools: StoryObj = screen(page, {
   play: async () => {
-    const apps = await region("Apps");
-    await userEvent.click(await within(apps).findByRole("button", { name: "Change" }, { timeout: 5000 }));
-    await body().findByRole("dialog", { name: "Built into agentes" }, { timeout: 5000 });
+    await pressRow("Built-in tools");
+    await body().findByRole("dialog", { name: "Built-in tools" }, { timeout: 5000 });
   },
 });
+
+/** The workspace has apps and she uses none: one line says it, over her built-in tools. */
+export const NoAppYet: StoryObj = { ...screen(page), tags: ["narrow"] };
 
 /** What she does, edited right there, with the way to the whole tab. */
 export const EditWhatSheDoes: StoryObj = screen(page, {

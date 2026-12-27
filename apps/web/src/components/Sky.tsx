@@ -620,6 +620,8 @@ export function SidebarHorizon({ working, total }: { working: number; total: num
   const opts = useMemo<SkyOptions>(
     () => ({
       pixel: 4,
+      // Always on screen, and a slow drift.
+      every: 125,
       surface: "--side",
       palette: (bg) => softTones("sky", bg),
       near: 0,
@@ -633,7 +635,7 @@ export function SidebarHorizon({ working, total }: { working: number; total: num
       },
       blobs: (tt) => {
         const l = level.current;
-        l.now += (l.target - l.now) * 0.04;
+        l.now += (l.target - l.now) * 0.15;
         return [
           [0.3 + 0.2 * S(tt * 0.2), 0.95, 0.05, 0.1 * l.now],
           [0.75 + 0.15 * C(tt * 0.17), 0.9, 0.04, 0.1 * l.now],
@@ -680,6 +682,8 @@ export function WorkspaceSky({ part, rail = false }: { part: "bar" | "side"; rai
   const opts = useMemo<SkyOptions>(
     () => ({
       pixel: WORKSPACE_SKY_PX,
+      // Always on screen: a star twinkles over seconds, a cloud moves about one of its cells a second.
+      every: 250,
       // The icon rail is its own glass; the title bar keeps the sidebar's paper.
       surface: rail && part === "side" ? "--glass-solid" : "--side",
       palette: (bg) => {

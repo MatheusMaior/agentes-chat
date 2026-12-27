@@ -3,6 +3,7 @@ import { createMemoryRateLimiter } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import {
   autoPostNote,
+  buildRunContext,
   chartFileId,
   claimLink,
   confirmLink,
@@ -224,6 +225,22 @@ test("the turn follows the latest person message the run read: a steered surface
   await runHook(answer.id);
   expect(await deliveries()).toHaveLength(1);
   expect((await notificationsOf()).map((n) => n.kind)).toContain("agent_reply");
+});
+
+test("two apps in the same minute: the last talk on the surface holds the answer that went there, not the app's", async () => {
+  const { id: linkId } = await link();
+  const inChat = await runOn(await said("how is the price list?", { via: linkId }));
+  const inApp = await runOn(await said("how is the guest list?"));
+  await runHook((await reply(inApp, "The guest list is late.")).id);
+  await runHook((await reply(inChat, "The price list is ready.")).id);
+  const run = await runOn(await said("and that one?", { via: linkId }));
+  const { system } = await buildRunContext(f.db, run, await lodi(), { maxMessages: 30 });
+  const block = system.find((b) => b.text.startsWith("# The last talk on Example Chat"))?.text;
+  expect(block).toContain(
+    '"how is the price list?"\n- You, 0 min ago: "The price list is ready."\nYou two last talked elsewhere',
+  );
+  expect(block).not.toContain("the guest list");
+  expect(block).not.toContain("The guest list");
 });
 
 test("progress lines, quiet notices and replies outside the DM are never delivered, nor notified as replies", async () => {
@@ -463,14 +480,22 @@ test("the fallback job notifies once; a later taken is late, and after a taken t
   expect((await deliveries()).map((d) => d.outcome).sort()).toEqual(["fallback", "sent"]);
 });
 
-test("rows older than five minutes are not listed, and pruning keeps a week of deliveries", async () => {
+test("rows older than five minutes are not listed, and pruning keeps a week of deliveries and 90 days of replies", async () => {
   const { id: linkId } = await link();
   const run = await runOn(await said("hi", { via: linkId }));
   await queueSurfaceDelivery(f.db, f.org.id, (await reply(run, "Hello")).id);
   await f.db.update(surfaceDeliveries).set({ createdAt: new Date(Date.now() - 6 * 60_000) });
   expect(await listSurfaceDeliveries(deps(), 50)).toEqual([]);
   expect(await pruneSurfaceRows(f.db)).toBe(0);
-  await f.db.update(surfaceDeliveries).set({ createdAt: new Date(Date.now() - 8 * 24 * 3600_000) });
+  await f.db.insert(surfaceDeliveries).values({ orgId: f.org.id, linkId, kind: "nudge" });
+  const aged = (days: number) =>
+    f.db.update(surfaceDeliveries).set({ createdAt: new Date(Date.now() - days * 24 * 3600_000) });
+  await aged(8);
+  expect(await pruneSurfaceRows(f.db)).toBe(1);
+  expect((await deliveries()).map((d) => d.kind)).toEqual(["reply"]);
+  await aged(89);
+  expect(await pruneSurfaceRows(f.db)).toBe(0);
+  await aged(91);
   expect(await pruneSurfaceRows(f.db)).toBe(1);
 });
 

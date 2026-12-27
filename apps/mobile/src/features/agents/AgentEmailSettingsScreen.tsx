@@ -20,7 +20,7 @@ import { Gap, SettingsPage } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory } from "../shared/hooks";
 import { Loaded } from "../shared/parts";
-import { EmailHealthNotice, NoAgentEmail } from "./AgentEmailScreen";
+import { EmailHealthNotice, NoAgentEmail, useAnswersLine } from "./AgentEmailScreen";
 import { ApprovalsLevelRow } from "./ApprovalsLevelRow";
 import { withWriters } from "./agent-email";
 
@@ -42,6 +42,7 @@ export function AgentEmailSettingsScreen({ id }: { id: string }) {
   const reads = Boolean(agent?.email) && editsAgent(agent);
   const settings = useAgentEmailSettings(orgId, id, reads);
   const { update } = useAgentEmailMutations(orgId);
+  const answersLine = useAnswersLine();
   const [typed, setTyped] = useState("");
   const [wrong, setWrong] = useState(false);
   if (!agent || !reads)
@@ -53,6 +54,7 @@ export function AgentEmailSettingsScreen({ id }: { id: string }) {
   const facts = { ...agentGrammar(agent.name), org: org?.name ?? "" };
   // What is being saved shows at once.
   const shown = settings.data && { ...settings.data, ...(update.isPending ? update.variables : {}) };
+  const answers = answersLine(agent, shown ?? {});
   const save = (input: AgentEmailInput, onSuccess?: () => void) =>
     update.mutate({ agentId: id, ...input }, { onError: failed, ...(onSuccess ? { onSuccess } : {}) });
   const add = () => {
@@ -119,6 +121,7 @@ export function AgentEmailSettingsScreen({ id }: { id: string }) {
                   />
                 ))}
               </GroupedList>
+              {answers ? <GroupedFooter>{answers}</GroupedFooter> : null}
               {shown.writers === "team" ? null : (
                 <GroupedFooter>
                   {t(

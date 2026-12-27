@@ -22,10 +22,12 @@ import {
   useSetPlanCredits,
 } from "@agenteschat/client";
 import {
+  accountMark,
   hasOrder,
   newestUsage,
   offersSignInAgain,
   orderAccounts,
+  orderAcrossMakers,
   orderPlaces,
   orderSkipText,
   removableLogins,
@@ -42,7 +44,7 @@ import {
 } from "@agenteschat/client/lib/ai-hub";
 import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { firstName, formatTokensShort, formatUsd, joinNames, namesText } from "@agenteschat/client/lib/format";
+import { firstName, formatTokensShort, joinNames, namesText } from "@agenteschat/client/lib/format";
 import {
   accountName,
   accountShares,
@@ -201,7 +203,7 @@ export function UsesButton({
   return (
     <Button
       size="sm"
-      className="ai-uses"
+      className="ai-uses ai-row__go"
       aria-haspopup="dialog"
       aria-label={button.said}
       onClick={() => connectAi.open({ who: source })}
@@ -244,7 +246,7 @@ function IdleRow({ hub }: { hub: AiHub }) {
       title={t("aiFlow.none")}
       sub={names}
     >
-      <Button size="sm" className="ai-uses" onClick={choose}>
+      <Button size="sm" className="ai-uses ai-row__go" onClick={choose}>
         {t("aiFlow.choose")}
       </Button>
       {picking && (
@@ -274,7 +276,7 @@ function AccountButton({ logins, blocks }: { logins: AiHubAccount[]; blocks: AiH
   const free = full?.free;
   if (connectAi && out)
     return (
-      <Button size="sm" onClick={() => connectAi.open({ again: out.id })}>
+      <Button size="sm" className="ai-row__go" onClick={() => connectAi.open({ again: out.id })}>
         {t(planOf(out.provider) ? "aiAccounts.page.newKey" : "aiAccounts.page.signInAgain")}
       </Button>
     );
@@ -283,6 +285,7 @@ function AccountButton({ logins, blocks }: { logins: AiHubAccount[]; blocks: AiH
     return (
       <Button
         size="sm"
+        className="ai-row__go"
         aria-label={t("aiFlow.pass", { count, name: whoName(t, { account: free }).inline })}
         onClick={() => connectAi.open({ who: { account: free.id }, agentIds: full.agentIds })}
       >
@@ -483,9 +486,7 @@ export function AiAccountsTab({ keys, notes }: { keys?: ReactNode; notes?: React
       {grokLogins.length > 1 && <RemoveGrokLogins logins={grokLogins} />}
       {blocks.length > 0 && <AtTheLimit hub={hub} />}
       {shown && <AccountDialog logins={shown} onClose={() => setOpen(null)} />}
-      {ownShown && (
-        <OwnSignInDialog used={ownShown} money={planUsage.data?.money ?? false} onClose={() => setOwnOpen(null)} />
-      )}
+      {ownShown && <OwnSignInDialog used={ownShown} onClose={() => setOwnOpen(null)} />}
     </section>
   );
 }
@@ -526,25 +527,23 @@ function AccountUse({
   used,
   usage,
   provider,
-  money,
 }: {
   /** The usage views' row of the account: its agents' parts. */
   used: PlanAccountUsage | undefined;
   /** Its newest windows, where the usage views have none. */
   usage: PlanUsage | null;
   provider: string | null;
-  money: boolean;
 }) {
   return (
     <>
       <AccountLimits used={used} usage={usage} provider={provider} />
-      {used && <AccountUseDetail used={used} money={money} />}
+      {used && <AccountUseDetail used={used} />}
     </>
   );
 }
 
 /** The computer's own sign-in ("Conta deste computador"): its use alone, since it has no permissions of its own. */
-function OwnSignInDialog({ used, money, onClose }: { used: PlanAccountUsage; money: boolean; onClose: () => void }) {
+function OwnSignInDialog({ used, onClose }: { used: PlanAccountUsage; onClose: () => void }) {
   const { t } = useTranslation();
   return (
     <Dialog
@@ -563,7 +562,7 @@ function OwnSignInDialog({ used, money, onClose }: { used: PlanAccountUsage; mon
           info={{ name: t("common.about", { label: t("aiHub.detail.limits") }), text: t("usageViews.estimate") }}
         >
           {used.usage ? (
-            <AccountUse used={used} usage={null} provider={used.provider} money={money} />
+            <AccountUse used={used} usage={null} provider={used.provider} />
           ) : (
             <p className="plan-empty">{noWindowsText(t, used)}</p>
           )}
@@ -648,7 +647,6 @@ function AccountDialog({ logins, onClose }: { logins: readonly AiHubAccount[]; o
     (planUsage.data?.accounts ?? []).filter((u) => u.accountId !== null && logins.some((l) => l.id === u.accountId)),
     ai.data,
   )[0];
-  const money = planUsage.data?.money ?? false;
   const agentIds = accountAgentIds(logins);
   const main = page === "main";
   const back = () => setPage("main");
@@ -759,7 +757,7 @@ function AccountDialog({ logins, onClose }: { logins: readonly AiHubAccount[]; o
                 </SettingRows>
               </>
             )}
-            {page === "usage" && used && <AccountUseDetail used={used} money={money} />}
+            {page === "usage" && used && <AccountUseDetail used={used} />}
             {(page === "manage" || page === "use" || page === "reply") && (
               <OptionList<AccountAudienceMode>
                 aria-label={t(`aiHub.detail.${page}`)}
@@ -880,7 +878,7 @@ function AccountLimits({
 }
 
 /** "Uso": its agents and its kinds of use, biggest first, then the month's tokens. */
-function AccountUseDetail({ used, money }: { used: PlanAccountUsage; money: boolean }) {
+function AccountUseDetail({ used }: { used: PlanAccountUsage }) {
   const { t, i18n } = useTranslation();
   const text = planMeterText(t, i18n.language);
   const shares = accountShares(used);
@@ -892,9 +890,6 @@ function AccountUseDetail({ used, money }: { used: PlanAccountUsage; money: bool
       {used.monthTokens > 0 && (
         <div className="plan-details__facts">
           {t("usageViews.monthTokens", { tokens: formatTokensShort(t, i18n.language, used.monthTokens) })}
-          {money && typeof used.equivalentUsd === "number"
-            ? ` · ${t("usageViews.equivalent", { amount: formatUsd(i18n.language, used.equivalentUsd) })}`
-            : null}
         </div>
       )}
     </>
@@ -1034,16 +1029,14 @@ function PickDialog({
 }
 
 /**
- * "Ordem de uso": one box per maker and computer, its accounts numbered first to last (whoever may move one drags it
- * by its place, or presses the place for Mover para cima / para baixo), a signed-out one skipped at the end; then the
- * switch that goes on with the API key once every plan is at its limit.
+ * "Ordem de uso": one box per computer, its accounts numbered first to last whatever their maker (whoever may move one
+ * drags it by its place, or presses the place for Mover para cima / para baixo), a signed-out one skipped at the end.
  */
 function OrderDialog({ hub, onClose }: { hub: AiHub; onClose: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   // The order's own view: a move updates it at once.
   const groups = useAccountOrder(org.id).data?.groups ?? hub.order;
-  const several = new Set(groups.map((g) => g.machineId)).size > 1 || groups.length > 1;
   return (
     <Dialog
       open
@@ -1055,14 +1048,17 @@ function OrderDialog({ hub, onClose }: { hub: AiHub; onClose: () => void }) {
     >
       <div className="ac-dialog__body">
         {groups.map((g) => (
-          <OrderGroup key={`${g.machineId}:${g.kind}`} group={g} computer={several} />
+          <OrderGroup key={`${g.machineId}:${g.kind}`} group={g} computer={groups.length > 1} />
         ))}
       </div>
     </Dialog>
   );
 }
 
-/** One maker's accounts on one computer, in their order: the placed first, the skipped after. */
+/**
+ * One computer's accounts in their order, the placed first, the skipped after. Across makers, each row is led by its
+ * maker's mark; of one maker alone, the heading is.
+ */
 function OrderGroup({ group, computer }: { group: AccountOrderGroup; computer: boolean }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -1077,7 +1073,8 @@ function OrderGroup({ group, computer }: { group: AccountOrderGroup; computer: b
   // skipped), no place at all: no empty column before the names.
   const alone = places.filter((n) => n !== null).length < 2;
   const unplaced = places.every((n) => n === null);
-  const maker = t(`aiAccounts.connect.${group.kind}`);
+  const makers = orderAcrossMakers(group);
+  const maker = makers ? t("aiHub.order.allMakers") : t(`aiAccounts.connect.${group.kind}`);
   const name = computer
     ? t("aiHub.order.group", {
         maker,
@@ -1088,10 +1085,12 @@ function OrderGroup({ group, computer }: { group: AccountOrderGroup; computer: b
     <div className="plan-order">
       <div className="plan-order__head">
         <div className="plan-order__title ac-iconline">
-          <ProviderLogo id={group.kind} size="xs" />
+          {!makers && <ProviderLogo id={group.kind} size="xs" />}
           <span className="ac-hintline">
             <span>{name}</span>
-            <InfoHint name={t("common.about", { label: name })}>{t("usageViews.order.hint")}</InfoHint>
+            <InfoHint name={t("common.about", { label: name })}>
+              {t(makers ? "aiHub.order.allMakersHint" : "usageViews.order.hint")}
+            </InfoHint>
           </span>
         </div>
       </div>
@@ -1105,7 +1104,12 @@ function OrderGroup({ group, computer }: { group: AccountOrderGroup; computer: b
           .filter(Boolean)
           .join(" · ");
         return (
-          <div key={a.id} className="plan-row plan-row--placed" data-skipped={skipped || undefined} {...drop(a.id)}>
+          <div
+            key={a.id}
+            className={makers ? "plan-row plan-row--placed plan-row--maker" : "plan-row plan-row--placed"}
+            data-skipped={skipped || undefined}
+            {...drop(a.id)}
+          >
             {unplaced ? null : alone ? (
               <span className="plan-row__place" aria-hidden={skipped || undefined}>
                 {skipped ? "" : 1}
@@ -1114,6 +1118,7 @@ function OrderGroup({ group, computer }: { group: AccountOrderGroup; computer: b
               place(a.id, title)
             )}
             <div className="plan-row__head">
+              {makers && <ProviderLogo id={accountMark(a)} size="sm" off={a.status !== "active"} className="aa-mark" />}
               <span className="plan-acct__name">
                 <span className="plan-row__title" title={title}>
                   {title}

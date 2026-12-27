@@ -11,6 +11,7 @@ import {
 import { and, eq, schema } from "@agenteschat/db";
 import {
   createAgent,
+  createApiKeyConnection,
   createRole,
   deleteAgent,
   drivePlugin,
@@ -876,6 +877,50 @@ describe("what installing refuses", () => {
     await expect(p.install("whatsapp")).rejects.toBeInstanceOf(NotFoundError);
   });
 
+  test("Telegram: the bot is never given to another agent, also when it takes the place of one every agent had", async () => {
+    const p = await pluginsSetup();
+    const http = (async () =>
+      Response.json({ ok: true, result: { id: 9001, is_bot: true, username: "acme_bot" } })) as unknown as typeof fetch;
+    const connectors = {
+      db: f.db,
+      keyWrappers: [f.keyWrapper],
+      publicUrl: PUBLIC_URL,
+      http,
+      resolveHost: async () => ["93.184.216.34"],
+    };
+    p.deps.connectors = connectors;
+    await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Ops", handle: "ops", role: "Ops", instructions: "", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    const token = `1234567890:${"x".repeat(35)}`;
+    const holders = async (connectionId: string | null) =>
+      (await f.db.select().from(schema.agentScopes))
+        .filter((g) => g.connectionId === connectionId)
+        .map((g) => g.agentId);
+    /** Each agent the bot was ever given to, as the audit log has it. */
+    const given = async (connectionId: string | null) =>
+      (await f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "agent.access_changed")))
+        .filter((a) => (a.details as { connectionId?: string }).connectionId === connectionId)
+        .map((a) => a.targetId);
+    const first = await p.rowOf((await p.install("telegram", { token })).id);
+    expect(first).toMatchObject({ status: "ready" });
+    expect(await holders(first?.connectionId ?? null)).toEqual([f.agent.id]);
+    expect(await given(first?.connectionId ?? null)).toEqual([f.agent.id]);
+
+    await removePlugin(p.deps, f.owner.id, f.org.id, first?.id ?? "");
+    const teams = await createApiKeyConnection(connectors, f.owner.id, f.org.id, {
+      connector: "telegram",
+      apiKey: token,
+    });
+    expect(await holders(teams.id)).toHaveLength(2);
+    const second = await p.rowOf((await p.install("telegram", { token })).id);
+    expect(await holders(second?.connectionId ?? null)).toEqual([f.agent.id]);
+  });
+
   test("Telegram with no connectors on this server: refused, and its key and the install go with it", async () => {
     const p = await pluginsSetup();
     await expect(p.install("telegram", { token: `1234567890:${"x".repeat(35)}` })).rejects.toMatchObject({
@@ -928,6 +973,128 @@ describe("who installs and removes", () => {
     expect((await listPlugins(p.deps, none.id, f.org.id)).map((v) => v.id)).toEqual([view.id]);
     await removePlugin(p.deps, both.id, f.org.id, view.id);
     expect(await p.rowOf(view.id)).toBeUndefined();
+  });
+});
+
+describe("who sees a sign-in under way", () => {
+  /** Bia, who manages agents and connectors, and Nico, a member: neither started the sign-ins below. */
+  async function colleagues() {
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const nico = await addMember(f.db, f.org.id, "member", "nico");
+    const role = await createRole(f.db, f.owner.id, f.org.id, {
+      name: "Sets up agents",
+      permissions: ["manage_agents", "manage_connectors"],
+    });
+    await setMemberRoles(f.db, f.owner.id, f.org.id, bia.id, [role.id]);
+    return { bia, nico, role };
+  }
+  /** An install of the owner's (or `by`'s) waiting on a step, past its time so no look drives it. */
+  const waitingInstall = async (agentId: string, step: string, detail: Row["detail"], by = f.owner.id) => {
+    const [row] = await f.db
+      .insert(agentPlugins)
+      .values({
+        orgId: f.org.id,
+        agentId,
+        plugin: step === "scan" ? "whatsapp" : step === "signIn" ? "x-api" : "heygen",
+        status: "waiting",
+        step,
+        detail,
+        installedByUserId: by,
+        leaseUntil: new Date(Date.now() + 60_000),
+      })
+      .returning();
+    return row as Row;
+  };
+
+  test("its code and page go to who started it; everyone else sees the plugin and its state", async () => {
+    const p = await pluginsSetup();
+    const { bia, nico } = await colleagues();
+    const scan = await waitingInstall(f.agent.id, "scan", {
+      qr: "2@scan-me",
+      code: "ABCD2345",
+      phone: "5511999990000",
+    });
+    const page = await waitingInstall(f.agent.id, "signIn", { url: "https://x.com/i/oauth2/authorize?state=s" });
+    const device = await waitingInstall(f.agent.id, "device", {
+      url: "https://app.heygen.com/oauth/device",
+      code: "WXYZ-2345",
+      said: "Enter code: WXYZ-2345",
+      expired: true,
+    });
+
+    for (const row of [scan, page, device]) {
+      expect((await getPlugin(p.deps, f.owner.id, f.org.id, row.id)).detail).toEqual(row.detail);
+      for (const other of [bia, nico]) {
+        const seen = await getPlugin(p.deps, other.id, f.org.id, row.id);
+        expect(seen).toMatchObject({ id: row.id, status: "waiting", step: row.step, installedByUserId: f.owner.id });
+        expect(seen.detail).toEqual(row.detail.expired ? { expired: true } : {});
+      }
+    }
+    const mine = await listPlugins(p.deps, f.owner.id, f.org.id);
+    expect(mine.map((v) => v.detail)).toEqual([scan.detail, page.detail, device.detail]);
+    const theirs = await listPlugins(p.deps, nico.id, f.org.id, f.agent.id);
+    expect(theirs.map((v) => [v.plugin, v.status, v.detail])).toEqual([
+      ["whatsapp", "waiting", {}],
+      ["x-api", "waiting", {}],
+      ["heygen", "waiting", { expired: true }],
+    ]);
+  });
+
+  test("a private agent's plugins are for who sees how it works alone", async () => {
+    const p = await pluginsSetup();
+    const { bia, nico } = await colleagues();
+    await f.db
+      .update(schema.agents)
+      .set({ ownerUserId: f.owner.id, audienceMode: "owner" })
+      .where(eq(schema.agents.id, f.agent.id));
+    const row = await waitingInstall(f.agent.id, "scan", { qr: "2@scan-me" });
+    expect((await listPlugins(p.deps, f.owner.id, f.org.id)).map((v) => v.id)).toEqual([row.id]);
+    for (const other of [bia, nico]) {
+      expect(await listPlugins(p.deps, other.id, f.org.id)).toEqual([]);
+      expect(await listPlugins(p.deps, other.id, f.org.id, f.agent.id)).toEqual([]);
+      await expect(getPlugin(p.deps, other.id, f.org.id, row.id)).rejects.toBeInstanceOf(NotFoundError);
+    }
+  });
+
+  test("one whose code ran out is installed again by another who may: the new code is theirs alone", async () => {
+    const p = await pluginsSetup();
+    const { bia } = await colleagues();
+    const row = await waitingInstall(f.agent.id, "scan", { expired: true }, bia.id);
+    expect((await getPlugin(p.deps, f.owner.id, f.org.id, row.id)).detail).toEqual({ expired: true });
+    const scanned = gate();
+    let polls = 0;
+    p.computer.answers.status = async () => {
+      if (++polls > 1) await scanned.opened;
+      return statusOut(polls > 1 ? `${QR}${LINKED}` : QR, polls > 1 ? 0 : null);
+    };
+    const again = await p.install("whatsapp");
+    expect(again).toMatchObject({ id: row.id, installedByUserId: f.owner.id });
+    await p.until(row.id, (r) => r.detail.qr === "2@scan-me", "the new code");
+    expect((await getPlugin(p.deps, f.owner.id, f.org.id, row.id)).detail).toEqual({ qr: "2@scan-me" });
+    expect((await getPlugin(p.deps, bia.id, f.org.id, row.id)).detail).toEqual({});
+    await expect(restartPluginSignIn(p.deps, bia.id, f.org.id, row.id)).rejects.toBeInstanceOf(NotFoundError);
+    scanned.open();
+    expect((await p.settled(row.id)).status).toBe("ready");
+  });
+
+  test("who started it goes on with it only while they may install plugins on the agent", async () => {
+    const p = await pluginsSetup();
+    const { bia } = await colleagues();
+    const row = await waitingInstall(
+      f.agent.id,
+      "signIn",
+      { url: "https://x.com/i/oauth2/authorize", state: "st" },
+      bia.id,
+    );
+    expect((await getPlugin(p.deps, bia.id, f.org.id, row.id)).detail).toEqual({
+      url: "https://x.com/i/oauth2/authorize",
+    });
+
+    await setMemberRoles(f.db, f.owner.id, f.org.id, bia.id, []);
+    expect((await getPlugin(p.deps, bia.id, f.org.id, row.id)).detail).toEqual({});
+    await expect(restartPluginSignIn(p.deps, bia.id, f.org.id, row.id)).rejects.toBeInstanceOf(NotFoundError);
+    expect(await finishXSignIn(p.deps, bia.id, { state: "st", code: "c", search: "?state=st&code=c" })).toBeNull();
+    expect(p.computer.calls).toEqual([]);
   });
 });
 

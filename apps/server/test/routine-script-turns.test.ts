@@ -62,7 +62,7 @@ function fakeRunner(protocol: number, limitAtQuestion = false) {
 
 /**
  * The owner's Claude Code agent on their computer, whose runner speaks `protocol`, with a routine of every weekday
- * (often enough for a habit) whose people allow one, run once by hand: the turns its runner was sent, and the run.
+ * (often enough for a habit) whose people allow one, fired once as on its schedule: the turns its runner was sent, and the run.
  */
 async function firedOn(protocol: number, limitAtQuestion = false) {
   t = await createTestServer({ env: { ALLOW_SIGNUP: "true" } });
@@ -89,6 +89,8 @@ async function firedOn(protocol: number, limitAtQuestion = false) {
   expect((await api(`/routines/${id}`, { method: "PATCH", json: { scriptsAllowed: true } })).status).toBe(200);
 
   expect((await api(`/routines/${id}/run`, { json: {} })).status).toBeLessThan(300);
+  // Counted as its schedule's slot: a run by hand would also wake the agent to tell its answer.
+  await t.db.update(schema.routineRuns).set({ trigger: "schedule" }).where(eq(schema.routineRuns.routineId, id));
   for (let i = 0; i < 8; i++) await t.drain();
   const [run] = await t.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, id));
   const [routine] = await t.db.select().from(schema.routines).where(eq(schema.routines.id, id));

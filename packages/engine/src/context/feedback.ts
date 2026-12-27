@@ -1,14 +1,28 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, asc, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  arrayContains,
+  arrayOverlaps,
+  asc,
+  type Database,
+  type Executor,
+  eq,
+  inArray,
+  ne,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { requireChannelAccess } from "../channels";
 import { threadIsConfidential } from "../confidential";
 import { NotFoundError, ValidationError } from "../errors";
 import { publishChannelEvent } from "../events";
+import { followGoAhead, goAheadOn, isThumbsUp } from "../go-ahead";
 import type { Judge } from "../judge";
 import { getMessage, groupReactions } from "../messages";
 import { missedCallText } from "../notices";
 import { notifyReaction } from "../notification-producers";
 import { enqueue } from "../outbox";
+import { indexAgain } from "../search";
 import { queueSurfaceReaction } from "../surfaces/reactions";
 import type { Approval } from "../tools/gateway";
 import {
@@ -21,9 +35,12 @@ import {
 import { recordOutcome } from "./outcomes";
 import { proposeFromItem } from "./proposals";
 
-const { messageReactions, contextUsage, contextItems, messages } = schema;
+const { messageReactions, contextProposals, contextUsage, contextItems, messages } = schema;
 
 const excerpt = (t: string, n = 120) => (t.length > n ? `${t.slice(0, n - 1)}…` : t).replace(/\s+/g, " ");
+
+/** Whether a no to this request teaches its agent: never in work a stranger's email started, who can steer what it says. */
+export const teaches = (approval: Pick<Approval, "origin">) => approval.origin?.stranger !== true;
 
 /**
  * A refused approval teaches the agent (with the reason) and is recorded as
@@ -36,6 +53,7 @@ export async function learnFromRefusal(
   if (approval.status !== "refused") return null;
   // Nothing of a confidential thread becomes memory (ADR 0190): the card's title and the reason given quote it.
   if (await threadIsConfidential(deps.db, approval.orgId, approval.threadRootId)) return null;
+  if (!teaches(approval)) return null;
   const outcome = await recordOutcome(deps.db, {
     orgId: approval.orgId,
     kind: "approval_refused",
@@ -78,6 +96,51 @@ export async function learnFromRefusal(
   return res;
 }
 
+const corrected = (reply: string) => `A person corrected "${excerpt(reply)}"`;
+const CORRECTED_SINCE_DELETED = "A person corrected a reply deleted since";
+
+/** Whether an item is what a person said of this reply (`correctAgentMessage`): theirs, so it outlives the reply. */
+export const correctsReply = (i: Pick<typeof contextItems.$inferSelect, "createdByKind" | "evidence">, id: string) =>
+  i.createdByKind === "person" && i.evidence.some((e) => e.ref.startsWith(`${id}:`));
+
+/**
+ * Corrections of an agent's reply, and the changes proposed from them, quote it: deleted (`gone`), they keep what the
+ * person said without its words; back, they quote it again.
+ */
+export async function requoteCorrections(tx: Executor, reply: typeof messages.$inferSelect, gone: boolean) {
+  const quoted = corrected(reply.body);
+  const [from, to] = gone ? [quoted, CORRECTED_SINCE_DELETED] : [CORRECTED_SINCE_DELETED, quoted];
+  const said = (column: unknown) => sql<string>`replace(${column}, ${from}, ${to})`;
+  const items = await tx
+    .update(contextItems)
+    .set({ content: said(contextItems.content), updatedAt: new Date() })
+    .where(
+      and(
+        eq(contextItems.orgId, reply.orgId),
+        arrayContains(contextItems.sourceIds, [reply.id]),
+        sql`strpos(${contextItems.content}, ${from}) > 0`,
+      ),
+    )
+    .returning({ id: contextItems.id });
+  const ids = items.map((i) => i.id);
+  if (ids.length === 0) return;
+  await indexAgain(tx, reply.orgId, "context_item", ids);
+  await tx
+    .update(contextProposals)
+    .set({
+      proposedText: said(contextProposals.proposedText),
+      diff: said(contextProposals.diff),
+      rationale: said(contextProposals.rationale),
+    })
+    .where(
+      and(
+        eq(contextProposals.orgId, reply.orgId),
+        arrayOverlaps(contextProposals.itemIds, ids),
+        ne(contextProposals.status, "accepted"),
+      ),
+    );
+}
+
 /**
  * A person corrects an agent's reply ("edits to an agent's output"): stored
  * as a verified lesson for that agent, with the reply and the correction as
@@ -106,7 +169,7 @@ export async function correctAgentMessage(
       scopeId: message.authorAgentId,
       agentId: message.authorAgentId,
       subject: `correction ${excerpt(text, 80)}`,
-      content: `A person corrected "${excerpt(message.body)}": ${excerpt(text, 500)}`,
+      content: `${corrected(message.body)}: ${excerpt(text, 500)}`,
       sourceIds: [message.id],
       channelIds: [message.channelId],
       trust: "high",
@@ -133,7 +196,11 @@ export const normalizeReaction = (emoji: string) => {
   return e === "👍" ? "+1" : e === "👎" ? "-1" : emoji.trim();
 };
 
-/** Adds a reaction. 👍/👎 on an agent's reply adjust the relevance of the context it used, via a job. */
+/**
+ * Adds a reaction. 👍/👎 on an agent's reply adjust the relevance of the context it used, via a job. `goAhead`: the
+ * person gave it themselves, so a 👍 on a question an agent put to them starts it or answers its card (`goAheadOn`); left out for an AI app
+ * reacting in their name.
+ */
 export async function addReaction(
   db: Database,
   userId: string,
@@ -141,12 +208,13 @@ export async function addReaction(
   messageId: string,
   reaction: string,
   pubsub?: PubSub,
+  options: { goAhead?: boolean } = {},
 ) {
   const message = await getMessage(db, orgId, messageId);
   if (!message || message.deletedAt || missedCallText(message.meta)) throw new NotFoundError("Message not found");
-  await requireChannelAccess(db, userId, orgId, message.channelId);
+  const access = await requireChannelAccess(db, userId, orgId, message.channelId);
   if (!isValidReaction(reaction)) throw new ValidationError("reaction must be +1, -1 or an emoji");
-  const added = await db.transaction(async (tx) => {
+  const { added, goAhead } = await db.transaction(async (tx) => {
     const inserted = await tx
       .insert(messageReactions)
       .values({ orgId, messageId, userId, reaction })
@@ -155,10 +223,13 @@ export async function addReaction(
     if (inserted.length > 0 && message.authorType === "agent" && (reaction === "+1" || reaction === "-1")) {
       await enqueue(tx, { orgId, kind: "context.feedback", payload: { messageId, reaction } });
     }
-    return inserted.length > 0;
+    const added = inserted.length > 0;
+    const goes = added && options.goAhead && isThumbsUp(reaction);
+    return { added, goAhead: goes ? await goAheadOn(tx, message, userId, access) : null };
   });
   const reactions = await listReactions(db, orgId, messageId);
   await publishChannelEvent(pubsub, { type: "message.reactions", channelId: message.channelId, messageId, reactions });
+  if (goAhead) await followGoAhead({ db, pubsub }, goAhead, userId, orgId);
   // The author of a person's message hears it; never of their own reaction.
   if (added && message.authorType === "person" && message.authorUserId !== userId) {
     await notifyReaction({ db, pubsub }, { orgId, messageId, userId }).catch(() => {});
@@ -254,7 +325,7 @@ export async function addAgentReaction(
  * in the next reflection of the thread as human feedback.
  */
 export async function applyReactionFeedback(
-  db: Database,
+  db: Executor,
   input: { orgId: string; messageId: string; reaction: string },
 ) {
   const [m] = await db

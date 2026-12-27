@@ -57,10 +57,15 @@ export function taskSearch(search: Record<string, unknown>): { open?: string | n
   return { ...openSearch(search), ...m };
 }
 
-/** `validateSearch` for the board: a task's, and `project`, the project whose board it is (`none`: tasks with none). */
-export function boardSearch(search: Record<string, unknown>): ReturnType<typeof taskSearch> & { project?: string } {
+/**
+ * `validateSearch` for the board: a task's, `project`, the project whose board it is (`none`: tasks with none), and
+ * `idle`, only the tasks nobody touched for a month.
+ */
+export function boardSearch(
+  search: Record<string, unknown>,
+): ReturnType<typeof taskSearch> & { project?: string; idle?: 1 } {
   const project = projectFilterOf(search.project);
-  return { ...taskSearch(search), ...(project ? { project } : {}) };
+  return { ...taskSearch(search), ...(project ? { project } : {}), ...(search.idle ? { idle: 1 } : {}) };
 }
 
 /** The thread open in the panel beside a conversation: `reply` puts the focus in its composer, `focus` opens at a message. */

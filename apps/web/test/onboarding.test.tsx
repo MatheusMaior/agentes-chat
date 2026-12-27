@@ -16,6 +16,7 @@ import { ApiError, keys } from "@agenteschat/client";
 import { CUSTOM_LOOK, FIRST_AREAS, type FirstArea } from "@agenteschat/client/lib/first-areas";
 import { cardName } from "@agenteschat/client/lib/import/flow";
 import type { OnboardingStepId } from "@agenteschat/client/lib/onboarding";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { browserTimezone } from "@agenteschat/client/lib/routines";
 import { PHONE_QUERY } from "@agenteschat/ui";
 import { focusManager } from "@tanstack/react-query";
@@ -240,13 +241,13 @@ const settingUp = (
  * The billing service: its public plan list (`null`: it can't be read), and what it takes off for the workspace
  * (`offer`, at `/offer.json`, answered with `offerStatus`). Returns what the browser asked it, and with which cookies.
  */
-const plans = (list: unknown | null, offer: unknown = null, offerStatus = 200) => {
+const plans = (list: unknown | null, offer: unknown = null, offerStatus = 200, choice?: unknown) => {
   const asked: { url: string; credentials: RequestCredentials | undefined }[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     asked.push({ url, credentials: init?.credentials });
     const asksOffer = url.includes("/offer.json");
-    const body = asksOffer ? { offer } : list;
+    const body = asksOffer ? { offer, ...(choice ? { choice } : {}) } : list;
     return body === null
       ? new Response("", { status: 404 })
       : new Response(JSON.stringify(body), {
@@ -1323,6 +1324,52 @@ describe("the plan (agentes.chat Cloud, ADR 0079)", () => {
     expect(calls(state, "orgs.billingLink").map((c) => c.args)).toEqual([[ORG_ID, "onboarding", "team"]]);
   });
 
+  test("the plan picked before signing up: the step opens on it and its period, nothing sent until its button, every plan still a click away", async () => {
+    const yearly = { plan: "personal", period: "year", price: "$20", billed: "$240 por ano" };
+    const left: string[] = [];
+    setNavigateAway((url) => left.push(url));
+    plans(PLANS, { discount_percent: 10, months: 12, prices: { personal: "$18" } }, 200, yearly);
+    const state = settingUp({ held: true, step: "agents", area: "support" });
+    await open(state);
+    expect(box().querySelector(".onb-offer__name b")?.textContent).toBe("Pessoal, anual");
+    expect(box().querySelector(".onb-offer__price")?.textContent).toBe("antes $20$18por mês");
+    expect(box().querySelector(".onb-offer__fine")?.textContent).toBe("$240 por ano");
+    expect(calls(state, "orgs.billingLink")).toEqual([]);
+    expect(left).toEqual([]);
+    await click(button(/^Assinar o plano Pessoal/), 6);
+    await click(button("Ver todos os planos"), 6);
+    expect(calls(state, "orgs.billingLink").map((c) => c.args)).toEqual([
+      [ORG_ID, "onboarding", "personal"],
+      [ORG_ID, "onboarding"],
+    ]);
+    // The period rides beside the token, like the theme; the way to every plan names none.
+    expect(left.map((url) => new URL(url).searchParams.get("period"))).toEqual(["year", null]);
+    cleanup();
+
+    plans(PLANS, null, 200, { plan: "team", period: "month", price: "$49" });
+    await open(settingUp({ held: true, step: "agents", area: "support" }));
+    expect(box().querySelector(".onb-offer__name b")?.textContent).toBe("Equipe, mensal");
+    expect(box().querySelector(".onb-offer__price")?.textContent).toBe("$49por mês");
+  });
+
+  test("a pick that doesn't read, or that the list doesn't have: the recommended plan, as with none", async () => {
+    for (const choice of [
+      { plan: "gone", period: "year", price: "$20" },
+      { plan: "personal", period: "week", price: "$20" },
+      "personal:year",
+    ]) {
+      const left: string[] = [];
+      setNavigateAway((url) => left.push(url));
+      plans(PLANS, null, 200, choice);
+      await open(settingUp({ held: true, step: "agents", area: "support" }));
+      expect(box().querySelector(".onb-offer__name")?.textContent).toContain("Plano Equipe");
+      expect(box().querySelector(".onb-offer__price")?.textContent).toBe("$49por mês");
+      await click(button(/^Assinar o plano Equipe/), 6);
+      expect(left.map((url) => new URL(url).searchParams.has("period"))).toEqual([false]);
+      cleanup();
+    }
+  });
+
   test("nothing taken off (none offered, 0%, no price for this plan, or a failed answer): the plan's own price, no chip, no word of it", async () => {
     for (const [offer, status] of [
       [null, 200],
@@ -1516,6 +1563,27 @@ describe("the AI step, shown once even where the agents already think", () => {
     expect(photoRows()[0]?.text).toBe("IA conectada (concluído)");
     // No billing service: the server is never asked what a referral takes off.
     expect(calls(state, "orgs.billingOffer")).toEqual([]);
+  });
+});
+
+describe("the AI step once the first agent thinks and the right hand still can't", () => {
+  test("Continue, never the question that says the agent doesn't answer; the photo shows its AI as connected", async () => {
+    const state = settingUp({ step: "agents", area: "support" });
+    // A computer's own sign-in: the first agent thinks with it, the right hand can't.
+    Object.defineProperty(state, "aiStatus", {
+      configurable: true,
+      get: () => ({
+        any: true,
+        agents: state.agents.map((a) => ({ agentId: a.id, state: isRightHand(a) ? "no_ai" : "ready" })),
+      }),
+    });
+    await open(state, "/onboarding", 18);
+    expect(heading()).toBe(AI);
+    expect(footActs()).toEqual([expect.stringMatching(/^Continuar/)]);
+    expect(screen().queryAllByRole("button", { name: "Agora não" })).toHaveLength(0);
+    await click(button(/^Continuar/), 16);
+    expect(heading()).toBe(TEAM_PHOTO);
+    expect(photoRows()[0]?.text).toBe("IA conectada (concluído)");
   });
 });
 

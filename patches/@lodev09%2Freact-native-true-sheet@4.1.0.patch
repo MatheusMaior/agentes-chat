@@ -14,3 +14,37 @@ index 82b91f0653c43cf394ef44afc46f067d6646f01c..50317541e1dcb10f7600e2f2bd9f990f
    }
  
    fun resize(detentIndex: Int) {
+diff --git a/android/src/main/java/com/lodev09/truesheet/utils/ScreenUtils.kt b/android/src/main/java/com/lodev09/truesheet/utils/ScreenUtils.kt
+index ecb0934..7d606da 100644
+--- a/android/src/main/java/com/lodev09/truesheet/utils/ScreenUtils.kt
++++ b/android/src/main/java/com/lodev09/truesheet/utils/ScreenUtils.kt
+@@ -1,5 +1,8 @@
+ package com.lodev09.truesheet.utils
+ 
++import android.app.Activity
++import android.content.Context
++import android.content.ContextWrapper
+ import android.content.res.Configuration
+ import android.graphics.Point
+ import android.os.Build
+@@ -59,7 +62,9 @@ object ScreenUtils {
+    * @return Insets with top (status bar) and bottom (navigation bar) values in pixels
+    */
+   fun getInsets(reactContext: ReactContext): Insets {
+-    val activity = reactContext.currentActivity ?: return Insets(0, 0)
++    // agentes: React Native isn't told of the activity of a call over the lock screen (LockedCallActivity), whose surface
++    // is made with it.
++    val activity = reactContext.currentActivity ?: activityOf(reactContext) ?: return Insets(0, 0)
+     val decorView = activity.window?.decorView ?: return Insets(0, 0)
+     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+       getInsetsR(decorView)
+@@ -68,6 +73,9 @@ object ScreenUtils {
+     } ?: Insets(0, 0)
+   }
+ 
++  private fun activityOf(context: Context): Activity? =
++    generateSequence(context) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()
++
+   /**
+    * Get the real physical device screen height, including system bars.
+    * This is consistent across all API levels.

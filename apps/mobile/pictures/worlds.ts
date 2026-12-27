@@ -22,6 +22,9 @@ export function swapped<T>(value: T, to: ReadonlyMap<string, string>): T {
 
 export const DESIGN_ID = "00000000-0000-4000-8000-0000000000c3";
 export const DM_ADA_ID = `dm-${ADA_ID}`;
+export const NORTH_ID = "00000000-0000-4000-8000-000000000002";
+/** Northwind's one channel, which Acme doesn't have. */
+export const LAUNCH_ID = "00000000-0000-4000-8000-0000000000c9";
 const QUESTION_ID = "n-question";
 const REPORTS_FOLDER_ID = "folder-reports";
 const EMPTY_FOLDER_ID = "folder-empty";
@@ -197,6 +200,21 @@ export function pageCards(api: ApiClient) {
     }
     return page;
   };
+}
+
+/** A second workspace, with a channel of its own and the first one's people: what is only in one is told apart. */
+export function northwind(state: FakeState, api: ApiClient) {
+  const [acme] = state.me?.organizations ?? [];
+  if (acme) state.me?.organizations.push({ ...acme, id: NORTH_ID, name: "Northwind" });
+  const { chat, dms } = api;
+  const channelsOf = chat.channels.bind(chat);
+  const dmsOf = dms.list.bind(dms);
+  chat.channels = async (orgId, ...rest) => {
+    const all = await channelsOf(orgId, ...rest);
+    const [first] = all;
+    return orgId === NORTH_ID && first ? [{ ...first, id: LAUNCH_ID, name: "launch", topic: "" }] : all;
+  };
+  dms.list = async (orgId, ...rest) => (orgId === NORTH_ID ? [] : dmsOf(orgId, ...rest));
 }
 
 /** The team's api: the Drive's folders, and #eng's thread kept as the server keeps one a reply opened. */

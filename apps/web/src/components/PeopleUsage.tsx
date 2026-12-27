@@ -24,6 +24,7 @@ import {
   formatDecimal,
   formatInt,
   formatMonth,
+  formatPercent,
   formatShortDate,
   formatUsd,
   relativeTime,
@@ -33,11 +34,12 @@ import { can } from "@agenteschat/client/lib/permissions";
 import {
   chipCounts,
   filterPeople,
+  monthPart,
   PEOPLE_CHIPS,
   type PeopleChip,
   type PeopleSort,
   type PersonRow,
-  personAmount,
+  personShare,
   sortPeople,
   USAGE_PERIODS,
   type UsagePeriodKind,
@@ -79,7 +81,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { type CSSProperties, Fragment, type ReactNode, useEffect, useState } from "react";
+import { type CSSProperties, Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
 import { AskAgentButton } from "@/components/AskAgentButton";
@@ -93,6 +95,8 @@ import { UsageOverview } from "@/components/usage/UsageOverview";
 import { useDirectory } from "@/hooks/useDirectory";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
+import { TYPED_VALUES } from "@/i18n";
+import { Trans } from "@/i18n/Trans";
 import { holdOnScreen, island } from "@/lib/island";
 import { useToast } from "@/lib/toast";
 import type { UsageTab } from "@/pages/settings-sections";
@@ -216,19 +220,62 @@ function placeLine(t: TFunction, place: UsagePlace, agent: string) {
   return t("peopleUsage.now.private", { agent });
 }
 
-/** A month's use against a limit: the amount, of the limit, the bar amber from 80% and red at it. */
-function UseMeter({ p }: { p: PersonRow }) {
+/** "63% of the total": the part a person who used a plan used, where an amount would be one nobody paid. */
+function Share({ of, percent }: ReturnType<typeof personShare>) {
+  const { i18n } = useTranslation();
+  return (
+    <Trans
+      i18nKey={of === "limit" ? "peopleUsage.meter.ofLimit" : "peopleUsage.meter.ofTotal"}
+      values={{ percent: formatPercent(i18n.language, percent) }}
+      components={{ b: <b className="tabular" /> }}
+      // A small part reads "<1%", which is no tag.
+      {...TYPED_VALUES}
+    />
+  );
+}
+
+/** What the API keys charged of a person's use, for beside their share of it; none when plans covered it all. */
+const paidText = (t: TFunction, locale: string, usd: number | undefined) =>
+  usd ? t("usageViews.paid", { amount: formatUsd(locale, usd) }) : null;
+
+/** A limit is this month's: in another period a row is that period's use alone. */
+const withoutLimit = (p: PersonRow): PersonRow => ({
+  ...p,
+  monthUsd: p.costUsd,
+  limitUsd: null,
+  percent: null,
+  state: "none",
+});
+
+/**
+ * A person's use in the table's period: what it cost when the API keys paid all of it, else their share. This month's
+ * stands against their limit, the bar amber from 80% and red at it.
+ */
+function UseMeter({ person: p, data, month }: { person: PersonRow; data: PeopleUsage; month: boolean }) {
   const { t, i18n } = useTranslation();
-  const shown = personAmount(t, i18n.language, p.estimated, p.monthUsd);
+  const share = p.estimated || data.plansOnly ? personShare(p, data.totalUsd) : null;
+  const paid = share && paidText(t, i18n.language, p.paidUsd);
+  const shown = share ? formatPercent(i18n.language, share.percent) : formatUsd(i18n.language, p.monthUsd);
   return (
     <div className="pu-meter" data-state={p.state}>
       <span className="pu-meter__line">
-        <b className="tabular">{shown}</b>
-        <span className="muted">
-          {p.limitUsd === null
-            ? t("peopleUsage.meter.noLimit")
-            : t("peopleUsage.meter.of", { limit: formatDecimal(i18n.language, p.limitUsd) })}
-        </span>
+        {share ? (
+          <span className="pu-meter__share">
+            <Share {...share} />
+            {paid && ` · ${paid}`}
+          </span>
+        ) : (
+          <>
+            <b className="tabular">{shown}</b>
+            {month && (
+              <span className="muted">
+                {p.limitUsd === null
+                  ? t("peopleUsage.meter.noLimit")
+                  : t("peopleUsage.meter.of", { limit: formatDecimal(i18n.language, p.limitUsd) })}
+              </span>
+            )}
+          </>
+        )}
         {p.state === "at" && <span className="pu-meter__at">{t("peopleUsage.chips.at")}</span>}
       </span>
       {p.limitUsd !== null && (
@@ -254,27 +301,30 @@ function PeopleView({ switcher, person, onLimits }: { switcher: ReactNode; perso
   useEffect(() => {
     if (person) setOpen(person);
   }, [person]);
-  const range = usagePeriod(period);
+  // Kept between draws: it starts so many days before now, and another now would be another read each time.
+  const range = useMemo(() => usagePeriod(period), [period]);
   const usage = usePeopleUsage(org.id, range);
   if (usage.isLoading) return <LoadingList count={6} avatar trailing />;
   if (!usage.data) return <ErrorState error={usage.error} onRetry={() => void usage.refetch()} />;
   const data = usage.data;
-  const counts = chipCounts(data.people);
+  const people = period === "month" ? data.people : data.people.map(withoutLimit);
+  const counts = chipCounts(people);
   const roleList = (roles.data?.roles ?? []).filter((r) => r.kind === "custom");
   const roleById = new Map(roleList.map((r) => [r.id, r]));
   const rows = sortPeople(
-    filterPeople(data.people, {
+    filterPeople(people, {
       roleId: roleId === "all" ? null : roleId,
       agentId: agentId === "all" ? null : agentId,
       chips,
     }),
     sort.by,
     sort.desc,
+    data.totalUsd,
     i18n.language,
   );
   const month = capitalize(formatMonth(i18n.language, new Date(`${data.month}-15T12:00:00`)), i18n.language);
-  const head = (by: PeopleSort, label: string, className?: string, hint?: ReactNode) => {
-    const sorter = (
+  const head = (by: PeopleSort, label: string, className?: string) => (
+    <th className={className} aria-sort={sort.by === by ? (sort.desc ? "descending" : "ascending") : undefined}>
       <button
         type="button"
         className="pu-sort"
@@ -283,20 +333,8 @@ function PeopleView({ switcher, person, onLimits }: { switcher: ReactNode; perso
         {label}
         {sort.by === by && <Icon name={sort.desc ? "chevronDown" : "chevronUp"} size={14} />}
       </button>
-    );
-    return (
-      <th className={className} aria-sort={sort.by === by ? (sort.desc ? "descending" : "ascending") : undefined}>
-        {hint ? (
-          <span className="ac-hintline">
-            {sorter}
-            {hint}
-          </span>
-        ) : (
-          sorter
-        )}
-      </th>
-    );
-  };
+    </th>
+  );
   const nobody = data.people.every((p) => p.runs === 0);
   return (
     <>
@@ -304,35 +342,17 @@ function PeopleView({ switcher, person, onLimits }: { switcher: ReactNode; perso
         <div className="pu-head__text">
           <h3 className="pu-title ac-hintline">
             <span>{t("peopleUsage.title")}</span>
-            <InfoHint name={t("common.about", { label: t("peopleUsage.title") })}>
-              {data.plansOnly
-                ? t("common.joinSentences", { a: t("peopleUsage.about"), b: t("peopleUsage.plansAbout") })
-                : t("peopleUsage.about")}
-            </InfoHint>
+            <InfoHint name={t("common.about", { label: t("peopleUsage.title") })}>{t("peopleUsage.about")}</InfoHint>
           </h3>
-          {data.plansOnly ? (
-            // What plans' use would cost through the API: said as that, with why behind the ⓘ.
-            <span className="muted ac-hintline">
-              <span>
-                {t("peopleUsage.subPlans", {
+          <span className="muted">
+            {data.totalPaidUsd
+              ? t("peopleUsage.sub", {
                   month,
                   count: data.people.length,
-                  amount: t("peopleUsage.meter.estimate", { amount: formatUsd(i18n.language, data.totalUsd) }),
-                })}
-              </span>
-              <InfoHint name={t("common.about", { label: t("usageViews.apiPrice") })}>
-                {t("usageViews.apiPriceHint")}
-              </InfoHint>
-            </span>
-          ) : (
-            <span className="muted">
-              {t("peopleUsage.sub", {
-                month,
-                count: data.people.length,
-                amount: formatUsd(i18n.language, data.totalUsd),
-              })}
-            </span>
-          )}
+                  amount: formatUsd(i18n.language, data.totalPaidUsd),
+                })
+              : `${month} · ${t("team.people", { count: data.people.length })}`}
+          </span>
         </div>
         <span className="pu-head__acts">
           <Button
@@ -355,7 +375,10 @@ function PeopleView({ switcher, person, onLimits }: { switcher: ReactNode; perso
           size="sm"
           aria-label={t("peopleUsage.periodLabel")}
           value={period}
-          onValueChange={setPeriod}
+          onValueChange={(next) => {
+            setPeriod(next);
+            if (next !== "month") setChips((l) => l.filter((c) => c === "idle"));
+          }}
           options={USAGE_PERIODS.map((p) => ({ value: p, label: t(`peopleUsage.period.${p}`) }))}
         />
         <Select
@@ -382,7 +405,7 @@ function PeopleView({ switcher, person, onLimits }: { switcher: ReactNode; perso
             ...dir.agents.map((a) => ({ value: a.id, label: a.name })),
           ]}
         />
-        {PEOPLE_CHIPS.map((c) => (
+        {PEOPLE_CHIPS.filter((c) => period === "month" || c === "idle").map((c) => (
           <FilterToggle
             key={c}
             pressed={chips.includes(c)}
@@ -421,17 +444,7 @@ function PeopleView({ switcher, person, onLimits }: { switcher: ReactNode; perso
                   <th>{t("peopleUsage.columns.now")}</th>
                   {head("runs", t("peopleUsage.columns.runs"), "pu-num")}
                   <th>{t("peopleUsage.columns.agents")}</th>
-                  {head(
-                    "usage",
-                    t("peopleUsage.columns.usage"),
-                    undefined,
-                    // A ≈ in any row: what an estimate is, beside the column's name.
-                    rows.some((p) => p.estimated) && (
-                      <InfoHint name={t("common.about", { label: t("usageViews.apiPrice") })}>
-                        {t("usageViews.apiPriceHint")}
-                      </InfoHint>
-                    ),
-                  )}
+                  {head("usage", t(period === "month" ? "peopleUsage.columns.usage" : `peopleUsage.period.${period}`))}
                   <th>{t("peopleUsage.columns.caresFor")}</th>
                   {head("created", t("peopleUsage.columns.created"), "pu-num")}
                 </tr>
@@ -475,7 +488,7 @@ function PeopleView({ switcher, person, onLimits }: { switcher: ReactNode; perso
                         />
                       </td>
                       <td className="pu-use">
-                        <UseMeter p={p} />
+                        <UseMeter person={p} data={data} month={period === "month"} />
                       </td>
                       <td>
                         <Faces ids={p.caresFor} />
@@ -556,7 +569,7 @@ function LiveCard({ live }: { live: PeopleUsage["live"] }) {
 }
 
 /** The month day by day, stacked by agent in their colors, with its legend. */
-function DaysChart({ data, money }: { data: PersonUsage; money: boolean }) {
+function DaysChart({ data }: { data: PersonUsage }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
@@ -581,7 +594,6 @@ function DaysChart({ data, money }: { data: PersonUsage; money: boolean }) {
       })),
     };
   });
-  const amount = (v: number) => (money ? formatUsd(i18n.language, v) : `${Math.round(v)}%`);
   return (
     <div className="pu-days">
       <UsageDays days={columns} label={t("peopleUsage.drawer.days")} />
@@ -602,7 +614,7 @@ function DaysChart({ data, money }: { data: PersonUsage; money: boolean }) {
         {data.agents.map((a) => (
           <span key={a.agentId} className="plan-legend__item">
             <UsageSwatch style={partStyle(dir, a.agentId)} />
-            {agentName(t, dir, a.agentId)} · {amount(a.amount)}
+            {agentName(t, dir, a.agentId)} · {monthPart(i18n.language, data, a.amount)}
           </span>
         ))}
       </div>
@@ -615,8 +627,8 @@ function RecentList({ data }: { data: PersonUsage }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const amount = (v: number) =>
-    data.money ? formatUsd(i18n.language, v) : t("peopleUsage.mine.ofLimit", { percent: Math.round(v) });
+  // One's own list says what the percent is of; the drawer's rows are under their limit already.
+  const ofLimit = !data.money && data.limit.percent !== null;
   if (data.recent.length === 0) return <p className="plan-empty">{t("peopleUsage.drawer.noUse")}</p>;
   return (
     <ul className="pu-recent">
@@ -659,7 +671,9 @@ function RecentList({ data }: { data: PersonUsage }) {
                 {title}
               </span>
             </span>
-            <span className="ac-mediarow__end pu-recent__amount tabular">{amount(r.amount)}</span>
+            <span className="ac-mediarow__end pu-recent__amount tabular">
+              {ofLimit ? <Share of="limit" percent={r.amount} /> : monthPart(i18n.language, data, r.amount)}
+            </span>
             <span className="ac-mediarow__body muted">{line}</span>
           </li>
         );
@@ -698,6 +712,7 @@ function PersonDrawer({ userId, onClose }: { userId: string | null; onClose: () 
   const member = userId ? dir.memberById.get(userId) : undefined;
   const role = data?.roleIds.map((id) => roles.data?.roles.find((r) => r.id === id)).find(Boolean);
   const l = data?.limit;
+  const paid = data?.estimated && paidText(t, i18n.language, data.paidUsd);
   const submitRaise = () => {
     const v = parseAmount(raising ?? "");
     if (!userId || !(v > 0)) return;
@@ -758,15 +773,20 @@ function PersonDrawer({ userId, onClose }: { userId: string | null; onClose: () 
                 marks={[80]}
               />
               <span className="pu-limit__line">
-                {l.reachedAt
-                  ? t("peopleUsage.drawer.reached", {
-                      date: formatShortDate(i18n.language, l.reachedAt),
-                      used: personAmount(t, i18n.language, data.estimated, l.monthUsd ?? 0),
-                    })
-                  : t("peopleUsage.drawer.used", {
-                      used: personAmount(t, i18n.language, data.estimated, l.monthUsd ?? 0),
-                      percent: Math.round(l.percent ?? 0),
-                    })}
+                {l.reachedAt ? (
+                  t("peopleUsage.drawer.reached", {
+                    date: formatShortDate(i18n.language, l.reachedAt),
+                    used: monthPart(i18n.language, data, l.monthUsd ?? 0),
+                  })
+                ) : data.estimated ? (
+                  <Share of="limit" percent={l.percent ?? 0} />
+                ) : (
+                  t("peopleUsage.drawer.used", {
+                    used: formatUsd(i18n.language, l.monthUsd ?? 0),
+                    percent: Math.round(l.percent ?? 0),
+                  })
+                )}
+                {paid && ` · ${paid}`}
               </span>
               {raising === null ? (
                 <span className="pu-limit__acts">
@@ -805,11 +825,14 @@ function PersonDrawer({ userId, onClose }: { userId: string | null; onClose: () 
               )}
             </section>
           ) : (
-            <p className="muted">{t("peopleUsage.drawer.noLimit")}</p>
+            <p className="muted">
+              {t("peopleUsage.drawer.noLimit")}
+              {paid && ` ${paid}`}
+            </p>
           )}
           <section>
             <h4 className="pu-h4">{t("peopleUsage.drawer.days")}</h4>
-            <DaysChart data={data} money={data.money} />
+            <DaysChart data={data} />
           </section>
           {data.agents.length > 0 && (
             <section>
@@ -820,7 +843,7 @@ function PersonDrawer({ userId, onClose }: { userId: string | null; onClose: () 
                     <AgentAvatar agentId={a.agentId} name={agentName(t, dir, a.agentId)} size="sm" />
                     <b>{agentName(t, dir, a.agentId)}</b>
                     <span className="muted">{t("peopleUsage.drawer.runs", { count: a.runs })}</span>
-                    <span className="pu-recent__amount tabular">{formatUsd(i18n.language, a.amount)}</span>
+                    <span className="pu-recent__amount tabular">{monthPart(i18n.language, data, a.amount)}</span>
                   </li>
                 ))}
               </ul>
@@ -1124,7 +1147,7 @@ export function MyUsage() {
           {l.state === "near" || l.state === "at" ? ` ${t("peopleUsage.mine.near")}` : ""}
         </p>
         <h4 className="pu-h4">{t("peopleUsage.drawer.days")}</h4>
-        <DaysChart data={data} money={false} />
+        <DaysChart data={data} />
       </Card>
       <Card className="pu-mine">
         <h4 className="pu-h4">{t("peopleUsage.mine.recent")}</h4>

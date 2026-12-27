@@ -149,12 +149,12 @@ describe("deciding", () => {
     expect(reviewDecisions([close], { close_ticket: "approval" }, new Set(["close_ticket"]))).toEqual([
       { name: "close_ticket", access: "approval", label: close.savedLabel, confirmed: true },
     ]);
-    // Nobody picked it: it stays "Nova" (unconfirmed) at the level it came in with.
+    // Nobody picked them: each stays at its level, and none becomes someone's decision.
     expect(reviewDecisions(tools, {}, new Set()).map((d) => [d.name, d.access, d.confirmed])).toEqual([
-      ["list_tickets", "read", true],
-      ["create_ticket", "write", true],
+      ["list_tickets", "read", false],
+      ["create_ticket", "write", false],
       ["close_ticket", "approval", false],
-      ["delete_customer", "approval", true],
+      ["delete_customer", "approval", false],
     ]);
   });
 });

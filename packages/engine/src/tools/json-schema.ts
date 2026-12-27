@@ -20,8 +20,11 @@ export function validateJson(schema: JsonSchema, value: unknown, path = "input")
   if (typeof value === "string") {
     if (typeof schema.minLength === "number" && value.length < schema.minLength)
       errors.push(`${path}: too short (at least ${schema.minLength} characters)`);
+    // By how much: a model cannot count characters, and would otherwise cut blind.
     if (typeof schema.maxLength === "number" && value.length > schema.maxLength)
-      errors.push(`${path}: too long (at most ${schema.maxLength} characters)`);
+      errors.push(
+        `${path}: too long (at most ${schema.maxLength} characters), ${value.length - schema.maxLength} over`,
+      );
   }
   if (typeof value === "number") {
     if (typeof schema.minimum === "number" && value < schema.minimum) errors.push(`${path}: below ${schema.minimum}`);

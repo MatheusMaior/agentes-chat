@@ -22,7 +22,7 @@ async function fireRoutine(w: World, handle: string, prompt: string, access: "re
     trigger: { type: "schedule", phrase: "a cada hora" },
     access,
   });
-  const queued = await queueRoutineRun({ db: w.db }, await routineRow(w.f, routine.id), new Date(), "manual");
+  const queued = await queueRoutineRun({ db: w.db }, await routineRow(w.f, routine.id), new Date(), "schedule");
   if (!queued) throw new Error("not queued");
   await executeRoutineRun(routineDeps(w.f), queued.id);
   await w.settle();

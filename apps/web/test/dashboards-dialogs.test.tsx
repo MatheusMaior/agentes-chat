@@ -76,20 +76,32 @@ describe("New dashboard (ADR 0135 §8, §10)", () => {
     await settle(4);
     return { ...opened, dialog: screen().getByRole("dialog", { name: "Novo painel" }) };
   };
+  /** What the person may do changes while the dialog is open (the cache holds the old objects: they aren't edited). */
+  const permit = async (
+    state: FakeState,
+    services: Awaited<ReturnType<typeof open>>["services"],
+    permissions: string[],
+  ) => {
+    if (state.me)
+      state.me = { ...state.me, organizations: state.me.organizations.map((org) => ({ ...org, permissions })) };
+    await act(() => services.queryClient.invalidateQueries());
+    await settle(4);
+  };
 
-  test("a name alone: Create dashboard makes it empty, for me only, and opens it", async () => {
+  test("a name alone: Create dashboard makes it empty, for everyone in the workspace, and opens it", async () => {
     const { state, router, dialog } = await start();
     const create = within(dialog).getByRole("button", { name: "Criar painel" }) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
-    // Who sees it is its Share's to change.
-    expect(within(dialog).queryByRole("radiogroup")).toBeNull();
+    expect(within(dialog).getByRole("combobox", { name: "Quem vê" }).textContent).toBe("Todos no workspace");
+    expect(dialog.textContent).not.toContain("Ninguém mais vê");
+    expect(dialog.querySelector(".ac-field__example")?.textContent).toBe("Quem vê o painel vê estes dados.");
     expect(dialog.textContent).toContain("Você também pode pedir a um agente, numa conversa, que monte um.");
     await type(within(dialog).getByLabelText("Nome"), "Metas do trimestre");
     await click(create);
     await settle(6);
     expect(callOf(state, "dashboards.create")?.args[1]).toEqual({
       title: "Metas do trimestre",
-      audience: "private",
+      audience: "workspace",
       roleIds: [],
       editPolicy: "owner",
       editRoleIds: [],
@@ -97,6 +109,46 @@ describe("New dashboard (ADR 0135 §8, §10)", () => {
     expect(router.state.location.pathname).toMatch(new RegExp(`^/org/${ORG_ID}/dashboards/.+`));
     expect(screen().getByRole("heading", { name: "Metas do trimestre", level: 1 })).toBeTruthy();
     expect(screen().getByText("“Metas do trimestre” criado")).toBeTruthy();
+  });
+
+  test("Only me: private from the start", async () => {
+    const { state, dialog } = await start();
+    await type(within(dialog).getByLabelText("Nome"), "Metas do trimestre");
+    await pick(within(dialog).getByRole("combobox", { name: "Quem vê" }), "Só eu");
+    await click(within(dialog).getByRole("button", { name: "Criar painel" }));
+    await settle(6);
+    expect(callOf(state, "dashboards.create")?.args[1]).toMatchObject({ audience: "private", editPolicy: "owner" });
+  });
+
+  test("someone who may not post gets no choice: it says it is private, and is", async () => {
+    const { state, dialog } = await start((s) => {
+      for (const org of s.me?.organizations ?? []) org.permissions = ["read"];
+    });
+    expect(within(dialog).queryByRole("combobox")).toBeNull();
+    expect(dialog.textContent).toContain("Ninguém mais vê até você compartilhar");
+    await type(within(dialog).getByLabelText("Nome"), "Metas do trimestre");
+    await click(within(dialog).getByRole("button", { name: "Criar painel" }));
+    await settle(6);
+    expect(callOf(state, "dashboards.create")?.args[1]).toMatchObject({ audience: "private" });
+  });
+
+  test("losing post while it is open: the choice goes, and what is sent is the private the dialog now says", async () => {
+    const { state, services, dialog } = await start();
+    await type(within(dialog).getByLabelText("Nome"), "Metas do trimestre");
+    await permit(state, services, ["read"]);
+    expect(within(dialog).queryByRole("combobox")).toBeNull();
+    expect(dialog.textContent).toContain("Ninguém mais vê até você compartilhar");
+    await click(within(dialog).getByRole("button", { name: "Criar painel" }));
+    await settle(6);
+    expect(callOf(state, "dashboards.create")?.args[1]).toMatchObject({ audience: "private" });
+  });
+
+  test("gaining post while it is open: the choice comes with everyone picked", async () => {
+    const { state, services, dialog } = await start((s) => {
+      for (const org of s.me?.organizations ?? []) org.permissions = ["read"];
+    });
+    await permit(state, services, ["read", "post"]);
+    expect(within(dialog).getByRole("combobox", { name: "Quem vê" }).textContent).toBe("Todos no workspace");
   });
 });
 

@@ -19,7 +19,7 @@ import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { setNavigateAway } from "@/lib/navigate";
 import { openMenu } from "./catalog";
 import { ADA_ID, createFakeApi, ENG_ID, meWithRole, ORG_ID, seedState } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { addAgentApp, agentAppRow, renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -100,11 +100,9 @@ describe('"Pode fazer merge sem perguntar"', () => {
 
   test("under GitHub: nothing chosen says so; the picker saves at once, outside the save bar", async () => {
     const { state } = await go("?tab=access", withRepos(["acme/app", "acme/api"]));
-    const github = screen().getByRole("radiogroup", { name: "Nível em GitHub" });
-    await click(within(github).getByRole("radio", { name: "Ler e escrever" }));
-    const row = github.closest("li") as HTMLElement;
+    const row = await addAgentApp("GitHub");
     expect(row.textContent).toContain("Pode fazer merge sem perguntar");
-    expect(row.querySelectorAll(".agp-repos__line")[1]?.textContent).toContain("Nenhum repositórioEscolher");
+    expect(row.querySelectorAll(".agp-repos")[1]?.textContent).toContain("Nenhum repositórioEscolher");
     await click(within(row).getByRole("button", { name: "Escolher" }));
     const dialog = screen().getByRole("dialog", { name: "Onde Ada faz merge sem perguntar" });
     // Only what the agent uses.
@@ -131,9 +129,7 @@ describe("agent page: GitHub repositories", () => {
       connection.authType = authType as typeof connection.authType;
       if (permissions) meWithRole(state, permissions);
       await go("?tab=access", state);
-      const github = screen().getByRole("radiogroup", { name: "Nível em GitHub" });
-      await click(within(github).getByRole("radio", { name: "Ler e escrever" }));
-      await click(within(github.closest("li") as HTMLElement).getByRole("button", { name: "Mudar" }));
+      await click(within(await addAgentApp("GitHub")).getByRole("button", { name: "Mudar" }));
       return { state, dialog: screen().getByRole("dialog", { name: "Repositórios da Ada" }) };
     };
     expect(within((await pick("oauth")).dialog).queryByText(note)).toBeNull();
@@ -152,9 +148,7 @@ describe("agent page: GitHub repositories", () => {
 
   test("under GitHub: the chips, Mudar opens the picker, Usar estes goes to the save bar, Salvar sends the list", async () => {
     const { state } = await go("?tab=access", withRepos(["acme/app"]));
-    const github = screen().getByRole("radiogroup", { name: "Nível em GitHub" });
-    await click(within(github).getByRole("radio", { name: "Ler e escrever" }));
-    const row = github.closest("li") as HTMLElement;
+    const row = await addAgentApp("GitHub");
     expect(row.textContent).toContain("Em quais repositórios");
     expect(row.textContent).toContain("acme/app");
 
@@ -173,7 +167,9 @@ describe("agent page: GitHub repositories", () => {
     expect(row.querySelector('[title="Começa por acme/app quando ninguém diz qual."]')?.textContent).toContain(
       "acme/app",
     );
+    await click(within(row).getByRole("button", { name: "Pronto" }));
     expect(saveBar()?.textContent).toContain("Repositórios do GitHub");
+    expect(agentAppRow("GitHub")?.textContent).toContain("Antes: ");
 
     await click(within(saveBar() as HTMLElement).getByRole("button", { name: /^Salvar/ }));
     await settle(8);
@@ -183,9 +179,7 @@ describe("agent page: GitHub repositories", () => {
 
   test("Só alguns with nothing chosen can't be saved; a repository that no longer exists says so", async () => {
     await go("?tab=access", withRepos(["acme/app", "acme/legacy"]));
-    const github = screen().getByRole("radiogroup", { name: "Nível em GitHub" });
-    await click(within(github).getByRole("radio", { name: "Ler" }));
-    const row = github.closest("li") as HTMLElement;
+    const row = await addAgentApp("GitHub");
     expect(row.textContent).toContain("acme/legacy não existe mais");
     await click(within(row).getByRole("button", { name: "Mudar" }));
     const dialog = screen().getByRole("dialog", { name: "Repositórios da Ada" });

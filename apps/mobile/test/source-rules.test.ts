@@ -122,6 +122,16 @@ test("the iPhone's widgets are loaded by the iPhone's files alone: Android has n
   expect(loaders).toEqual([]);
 });
 
+test("what makes room for the keyboard knows where it stands: a call's bar moves every page down", () => {
+  const blind = [...sources].flatMap(([path, code]) =>
+    jsxTags(code, "KeyboardAvoidingView")
+      .filter(({ props }) => !/\bautomaticOffset(?!=)/.test(props))
+      .map(() => path.replace("apps/mobile/src/", "")),
+  );
+  // Its own window, over the bar.
+  expect(blind).toEqual(["features/devices/PhoneLive.tsx"]);
+});
+
 test("no face draws itself again on each frame: only a routine's pixels do, a few times a second", () => {
   expect(where((code) => code.includes("useFrameTime("))).toEqual([
     "src/agent/live.tsx",

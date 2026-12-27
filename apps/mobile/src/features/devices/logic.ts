@@ -131,7 +131,7 @@ export function phonePortrait(p: Pick<PhoneDevice, "platform" | "status">): {
 /** "Android 16 · on Sam's MacBook Pro". */
 export function phoneFacts(t: TFunction, p: Pick<PhoneDevice, "platform" | "osVersion">, hostName: string | null) {
   const os = t(p.platform === "ios" ? "mobile.devices.os.ios" : "mobile.devices.os.android", { version: p.osVersion });
-  return [os, hostName ? t("mobile.devices.onHost", { host: hostName }) : null].filter(Boolean).join(" · ");
+  return [os.trim(), hostName ? t("mobile.devices.onHost", { host: hostName }) : null].filter(Boolean).join(" · ");
 }
 
 /** A join request's facts: "Linux · 203.0.113.7 · Lisbon". */

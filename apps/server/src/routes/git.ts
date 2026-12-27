@@ -12,7 +12,8 @@ export function registerGitProxy(api: OpenAPIHono, deps: GitProxyDeps) {
     const { orgId, connectionId } = c.req.param();
     const prefix = `/api/git/${orgId}/${connectionId}/`;
     const pathname = new URL(c.req.url).pathname;
-    if (!pathname.startsWith(prefix)) return c.text("not found", 404);
+    // The ids in `prefix` are in lower case (`pathOf`); the address is as written.
+    if (pathname.slice(0, prefix.length).toLowerCase() !== prefix.toLowerCase()) return c.text("not found", 404);
     return handleGitProxy(deps, c.req.raw, { orgId, connectionId, path: pathname.slice(prefix.length) });
   });
 }

@@ -2,7 +2,7 @@ import { and, type Database, type Executor, eq, rowsOf, schema, sql } from "@age
 import { agentsByHandle, requireAgentManager } from "./agents";
 import { dashboardSeerSql } from "./dashboards/access";
 import { clientFor, type DatabaseDeps, dbGrants, isServerDatabase, loadDbConnection } from "./databases/connections";
-import { guardSql } from "./databases/guard";
+import { guardSql, runGuarded } from "./databases/guard";
 import { agentDatabasePolicies } from "./databases/policies";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { parseNumber } from "./format";
@@ -295,7 +295,7 @@ async function databaseNow(deps: { db: Database; databases?: Omit<DatabaseDeps, 
     const client = await clientFor({ ...deps.databases, db: deps.db }, connection, database);
     const result = await client.readOnly(
       { statementTimeoutMs: policy.timeoutSeconds * 1000, searchPath: "public" },
-      (run) => run(`select * from (\n${g.body}\n) as agentes_q limit 1`, []),
+      (run) => runGuarded(run, g, policy, `select * from (\n${g.body}\n) as agentes_q limit 1`),
     );
     cell = (result.rows[0] as unknown[] | undefined)?.[0] ?? null;
   } catch (e) {

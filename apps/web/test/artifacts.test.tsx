@@ -421,7 +421,7 @@ describe("artifact viewer", () => {
       ORG_ID,
       new File(['{"ok":true}'], "dados.json", { type: "application/json" }),
     );
-    const bin = await api.artifacts.upload(ORG_ID, new File([new Uint8Array([1, 2, 3])], "dados.bin"));
+    const bin = await api.artifacts.upload(ORG_ID, new File([new Uint8Array([0, 1, 2, 3])], "dados.bin"));
     await renderApp(`/org/${ORG_ID}/drive?artifact=${html.id}`, { api });
     await settle(8);
     const dialog = screen().getByRole("dialog", { name: "materia.html" });
@@ -1091,10 +1091,10 @@ describe("Drive", () => {
     await pick(bar(), /^Mais/, "Copiar links internos");
     await settle(2);
     expect(copied[0]?.split("\n")).toHaveLength(2);
-    await click(within(bar()).getByRole("button", { name: "Baixar" }));
+    await click(within(bar()).getByRole("button", { name: "Baixar .zip" }));
     await settle(4);
-    expect(saved.map((s) => s.name).sort()).toEqual(["organograma-do-time.mmd", "pedidos-mais-comuns-nos-reviews.csv"]);
-    // The browser says nothing until the server answers: the toast does, once for both.
+    expect(saved.map((s) => s.name)).toEqual(["agentes-chat-files.zip"]);
+    // The browser says nothing until the server answers: the toast does.
     expect(screen().getAllByText("Baixando…")).toHaveLength(1);
 
     await click(within(bar()).getByRole("button", { name: "Mover para a lixeira" }));

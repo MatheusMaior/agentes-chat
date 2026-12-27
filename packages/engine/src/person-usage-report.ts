@@ -65,7 +65,10 @@ interface UsageGroup {
   last: Date;
 }
 
-/** API cost, or a plan's tokens at API prices ("≈ … pela API"): one unit for everything. */
+/**
+ * API cost, or a plan's tokens at API prices: one unit to compare people and count a limit by. Where any of it was a
+ * plan's, nobody paid it: it is shown as a part, never as an amount.
+ */
 const amountOf = (g: Pick<UsageGroup, "plan" | "model" | "input" | "output" | "cacheRead" | "cacheWrite" | "cost">) =>
   g.plan ? (apiNano(g.model, g) ?? 0) : g.cost;
 
@@ -347,22 +350,28 @@ export async function peopleUsage(db: Database, actorId: string, orgId: string, 
     liveWork(db, orgId, actorId),
   ]);
   let total = 0;
+  let totalPaid = 0;
   let anyPlan = false;
   let anyApi = false;
   const people = members.map((m) => {
     const mine = groups.filter((g) => g.personId === m.userId);
     let amount = 0;
+    let paid = 0;
     let last: Date | null = null;
     const byAgent = new Map<string, number>();
     for (const g of mine) {
       const a = amountOf(g);
       amount += a;
       if (g.plan) anyPlan = true;
-      else anyApi = true;
+      else {
+        anyApi = true;
+        paid += a;
+      }
       if (g.agentId) byAgent.set(g.agentId, (byAgent.get(g.agentId) ?? 0) + a);
       if (!last || g.last > last) last = g.last;
     }
     total += amount;
+    totalPaid += paid;
     const runsBy = counts.filter((c) => c.personId === m.userId);
     const runs = runsBy.reduce((n, c) => n + c.runs, 0);
     const top = runsBy
@@ -379,6 +388,7 @@ export async function peopleUsage(db: Database, actorId: string, orgId: string, 
       roleIds: m.roleIds ?? [],
       runs,
       costUsd: usd(amount),
+      paidUsd: usd(paid),
       estimated: mine.some((g) => g.plan),
       agents: top,
       ...limitView(limits, { ...m, roleIds: m.roleIds ?? [] }, months.get(m.userId)),
@@ -395,6 +405,7 @@ export async function peopleUsage(db: Database, actorId: string, orgId: string, 
     since: since.toISOString(),
     until: until.toISOString(),
     totalUsd: usd(total),
+    totalPaidUsd: usd(totalPaid),
     /** Only plans were used: amounts are API-equivalents that compare people, not money spent. */
     plansOnly: anyPlan && !anyApi,
     limitsOn: anyPersonLimit(limits),
@@ -449,6 +460,7 @@ export async function personUsageDetail(
   const amounts = daily.map((r) => ({
     day: r.day,
     agentId: r.agent_id,
+    plan: r.plan === true,
     nano: amountOf({
       plan: r.plan === true,
       model: r.model,
@@ -600,6 +612,7 @@ export async function personUsageDetail(
       ? limit
       : { percent: limit.percent, state: limit.state, requested: limit.requested, reachedAt: limit.reachedAt },
     total: show(totalNano),
+    ...(money ? { paidUsd: usd(amounts.reduce((n, a) => n + (a.plan ? 0 : a.nano), 0)) } : {}),
     days: [...days]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, byAgentId]) => ({
@@ -619,8 +632,8 @@ const csvCell = (v: string | number) => {
 };
 
 /**
- * The export (ADR 0141): one row per person per day, never a message's text. Amounts in US$; a plan's at what its
- * tokens would cost through the API, apart.
+ * The export (ADR 0141): one row per person per day, never a message's text. The cost is what the API keys charged; a
+ * plan's use is in the tokens.
  */
 export async function peopleUsageCsv(db: Database, actorId: string, orgId: string, period: UsagePeriod = {}) {
   await requireUsageViewer(db, actorId, orgId);
@@ -665,7 +678,7 @@ export async function peopleUsageCsv(db: Database, actorId: string, orgId: strin
   );
   const days = new Map<
     string,
-    { personId: string; day: string; runs: number; tokens: number; api: number; plan: number; agents: Set<string> }
+    { personId: string; day: string; runs: number; tokens: number; api: number; agents: Set<string> }
   >();
   for (const r of rows) {
     const key = `${r.person_id}|${r.day}`;
@@ -675,18 +688,15 @@ export async function peopleUsageCsv(db: Database, actorId: string, orgId: strin
       runs: 0,
       tokens: 0,
       api: 0,
-      plan: 0,
       agents: new Set<string>(),
     };
-    const counts = { input: Number(r.i), output: Number(r.o), cacheRead: Number(r.cr), cacheWrite: Number(r.cw) };
     d.runs += Number(r.runs);
-    d.tokens += counts.input + counts.output + counts.cacheRead + counts.cacheWrite;
-    if (r.plan) d.plan += apiNano(r.model, counts) ?? 0;
-    else d.api += Number(r.cost);
+    d.tokens += Number(r.i) + Number(r.o) + Number(r.cr) + Number(r.cw);
+    if (!r.plan) d.api += Number(r.cost);
     if (r.agent_id) d.agents.add(agentNames.get(r.agent_id) ?? r.agent_id);
     days.set(key, d);
   }
-  const lines = [["person", "email", "roles", "day", "requests", "tokens", "cost_usd", "plan_estimate_usd", "agents"]];
+  const lines = [["person", "email", "roles", "day", "requests", "tokens", "cost_usd", "agents"]];
   for (const d of [...days.values()].sort(
     (a, b) => a.day.localeCompare(b.day) || a.personId.localeCompare(b.personId),
   )) {
@@ -702,7 +712,6 @@ export async function peopleUsageCsv(db: Database, actorId: string, orgId: strin
       String(d.runs),
       String(d.tokens),
       nanoUsdToUsd(d.api).toFixed(4),
-      nanoUsdToUsd(d.plan).toFixed(4),
       [...d.agents].sort().join("; "),
     ]);
   }

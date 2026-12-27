@@ -67,6 +67,7 @@ export function HereCard({
   const state = hereState(local);
   const running = local.phase === "running" || state.busy;
   const failing = banner === "failing";
+  const tooOld = failing && local.oldProcessor;
   const wentBack = back;
   // Running, the row is its name alone: its state in a word only when it isn't up.
   const line = local.held
@@ -97,9 +98,12 @@ export function HereCard({
               // The light running across the words is their colour: a tone on top would hide it.
               <small
                 data-tone={local.held ? "warn" : state.busy ? undefined : state.tone}
-                className={state.busy && !local.held ? "dk-shimmer" : undefined}
+                className={state.busy && !local.held ? "dk-shimmer" : tooOld ? "ac-hintline" : undefined}
               >
                 {line}
+                {tooOld && (
+                  <InfoHint name={t("common.about", { label: line })}>{t("desktop.oldProcessor.server")}</InfoHint>
+                )}
               </small>
             )
           )}
@@ -114,7 +118,7 @@ export function HereCard({
               onClick={onBackSeen}
             />
           )}
-          {!running && (
+          {!running && !local.oldProcessor && (
             <Button
               size="sm"
               variant={strong ? "primary" : "default"}

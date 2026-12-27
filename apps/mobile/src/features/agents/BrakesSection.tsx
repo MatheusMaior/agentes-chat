@@ -1,4 +1,10 @@
-import { type Agent, type AgentBrakes, BRAKES_DEFAULTS, useUpdateAgent } from "@agenteschat/client";
+import {
+  type Agent,
+  type AgentBrakes,
+  BRAKES_DEFAULTS,
+  useAgentsCallPeople,
+  useUpdateAgent,
+} from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { joinNames } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
@@ -18,17 +24,19 @@ const PRS = [0, 1, 2, 3, 5, 10];
 
 /**
  * The web's Autonomia sem pedido (ADR 0131) on the phone: costly work nobody asked for asks first, how many such jobs
- * at once, PRs an hour, which agents it may call and its project. Saved at once by who manages it; a number is
- * picked from its list in the app's picker (one save), the agents it may call on a screen of their own (each tap
- * saved), and forgetting the remembered answers asks first. Settings' own groups: each header over its group, each
- * note under it.
+ * at once, PRs an hour, whether it may ring people, which agents it may call and its project. Saved at once by who
+ * manages it; a number is picked from its list in the app's picker (one save), the agents it may call on a screen of
+ * their own (each tap saved), and forgetting the remembered answers asks first. Settings' own groups: each header over
+ * its group, each note under it.
  */
 export function BrakesSection({ agent }: { agent: Agent }) {
   const { t } = useTranslation();
   const dir = useDirectory();
   const c = useColors();
   const failed = useFailed();
-  const update = useUpdateAgent(useOrgId(), agent.id);
+  const orgId = useOrgId();
+  const update = useUpdateAgent(orgId, agent.id);
+  const callsPeople = useAgentsCallPeople(orgId);
   // Its brakes are for who manages it (the server's `canManage`), as its apps and budget.
   const editable = managesAgent(agent);
   const saved: AgentBrakes = agent.brakes ?? BRAKES_DEFAULTS;
@@ -109,6 +117,16 @@ export function BrakesSection({ agent }: { agent: Agent }) {
           disabled={!editable}
           onPress={() => pickNumber(t("brakes.prs"), PRS, b.maxPrsPerHour, (n) => ({ maxPrsPerHour: n }))}
         />
+        {callsPeople ? (
+          <GroupedRow
+            label={t("brakes.callPeople")}
+            labelLines={0}
+            hint={{ name: t("common.about", { label: t("brakes.callPeople") }), text: t("brakes.callPeopleHelp") }}
+            toggle={b.callPeople}
+            disabled={!editable}
+            onPress={() => save({ callPeople: !b.callPeople })}
+          />
+        ) : null}
         {b.go.length + b.never.length > 0 ? (
           <GroupedRow
             label={t("brakes.forget")}

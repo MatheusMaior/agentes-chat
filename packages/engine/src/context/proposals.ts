@@ -1,6 +1,7 @@
 import { type BlobStoreResolver, holdEvents, type PubSub } from "@agenteschat/adapters";
 import {
   and,
+  arrayOverlaps,
   asc,
   type Database,
   desc,
@@ -10,6 +11,7 @@ import {
   inArray,
   isNull,
   ne,
+  not,
   or,
   rowsOf,
   schema,
@@ -54,7 +56,7 @@ import { ConflictError, cardRefusal, ForbiddenError, NotFoundError, ValidationEr
 import { publishAgentsChanged, publishUserEvent } from "../events";
 import { cutText } from "../format";
 import type { Judge } from "../judge";
-import { ownTypedSql } from "../message-origin";
+import { cardReplyOf, ownTypedSql } from "../message-origin";
 import { notify, resolveNotifications } from "../notifications";
 import { openChangeSql } from "../open-requests";
 import { can, type Membership, requirePermission } from "../organizations";
@@ -88,7 +90,9 @@ import {
   isQuote,
   itemVisibleIn,
   itemWords,
+  notForgottenSql,
   REFUSED_CHANGE,
+  requireAsRead,
 } from "./items";
 
 const {
@@ -167,8 +171,13 @@ export async function askedWords(
         eq(messages.authorUserId, userId),
       ),
     );
-  return m ? saidText(m) : null;
+  if (!m) return null;
+  return cardReplyOf(m.meta)?.answers?.map(answerLine).join("\n") ?? saidText(m);
 }
+
+/** An answer to an agent's question as a model reads it: which words are the agent's, and which the person's. */
+export const answerLine = (a: { question: string; answer: string | null }) =>
+  `The agent asked "${a.question}", they answered "${a.answer}".`;
 
 /** A message as a request: what it attached is part of it ("install this skill" with its .zip), its files by name. */
 export function saidText(m: { body: string; meta: Record<string, unknown> | null }) {
@@ -363,7 +372,8 @@ export async function offerTextChange(
     proposedText: string;
     proposedByAgentId: string;
     rationale: string;
-    itemIds?: string[];
+    /** The memory it was made from, as it was read. */
+    items?: ContextItem[];
   },
 ): Promise<Proposal | null> {
   const { current, proposedText } = input;
@@ -379,16 +389,84 @@ export async function offerTextChange(
   };
   const same = await sameChange(db, row, ["pending", "rejected"]);
   if (same) return same.status === "pending" ? same : null;
-  const [p] = await db
-    .insert(contextProposals)
-    .values({
-      ...row,
-      proposedByAgentId: input.proposedByAgentId,
-      rationale: input.rationale,
-      itemIds: input.itemIds ?? [],
-    })
-    .returning();
+  const [p] = await db.transaction(async (tx) => {
+    if (input.items?.length) await requireAsRead(tx, input.orgId, input.items);
+    return tx
+      .insert(contextProposals)
+      .values({
+        ...row,
+        proposedByAgentId: input.proposedByAgentId,
+        rationale: input.rationale,
+        itemIds: input.items?.map((i) => i.id) ?? [],
+      })
+      .returning();
+  });
   return p ?? null;
+}
+
+/** A proposal whose memory was forgotten holds no words: nobody is shown it, and it waits for the Undo of its message. */
+const forgottenSql = sql`(${contextProposals.status} = 'stale' and ${contextProposals.proposedText} = '' and cardinality(${contextProposals.itemIds}) > 0)`;
+
+/** What a proposal said and where it stood, for the Undo of the message its memory came from (ADR 0336). */
+export type ForgottenProposal = Pick<Proposal, "id" | "status" | "proposedText" | "diff" | "review">;
+
+/**
+ * Empties the proposals made only from memory that was just forgotten: a waiting one can't be applied anymore. An
+ * applied one stays, its words are the agent's instructions or the workspace's context now. Returns them as they were.
+ */
+export async function forgetProposals(tx: Executor, orgId: string, itemIds: string[]): Promise<Proposal[]> {
+  if (itemIds.length === 0) return [];
+  const rows = await tx
+    .select()
+    .from(contextProposals)
+    .where(
+      and(
+        eq(contextProposals.orgId, orgId),
+        arrayOverlaps(contextProposals.itemIds, itemIds),
+        ne(contextProposals.status, "accepted"),
+        sql`not exists (select 1 from ${contextItems} where ${contextItems.id} = any(${contextProposals.itemIds}) and ${notForgottenSql()})`,
+      ),
+    )
+    .for("update");
+  if (rows.length > 0)
+    await tx
+      .update(contextProposals)
+      .set({ status: "stale", proposedText: "", diff: "", review: null })
+      .where(
+        inArray(
+          contextProposals.id,
+          rows.map((p) => p.id),
+        ),
+      );
+  return rows;
+}
+
+/** Who may decide these hears that they are there again. */
+export async function proposalsBack(deps: { db: Database; pubsub?: PubSub }, proposals: Proposal[]) {
+  for (const p of proposals)
+    for (const userId of await deciders(deps.db, p))
+      await publishUserEvent(deps.pubsub, p.orgId, userId, { type: "proposal.created", proposalId: p.id });
+}
+
+/** Offered on the right hand's own card (`offerTextChange`): a person picks it there, no review reads it. */
+export const isOffered = (p: Pick<Proposal, "agentId" | "proposedByAgentId">) => p.proposedByAgentId !== p.agentId;
+
+/** Puts back what `forgetProposals` took. One that was waiting is reviewed again. */
+export async function restoreProposals(tx: Executor, orgId: string, kept: ForgottenProposal[]): Promise<Proposal[]> {
+  const back: Proposal[] = [];
+  for (const { id, ...said } of kept) {
+    const [p] = await tx
+      .update(contextProposals)
+      .set(said)
+      .where(and(eq(contextProposals.orgId, orgId), eq(contextProposals.id, id), forgottenSql))
+      .returning();
+    if (!p) continue;
+    back.push(p);
+    // With no dedupe key: the review it was queued for may have run and found nothing.
+    if (p.status === "pending" && !isOffered(p))
+      await enqueue(tx, { orgId, kind: SETTLE_JOB, payload: { ids: [id], origin: "memory" satisfies SettleOrigin } });
+  }
+  return back;
 }
 
 /** Each person's one inbox row for the proposals waiting on them: it stays until none does. */
@@ -607,6 +685,7 @@ export async function listProposals(
         options.status ? eq(contextProposals.status, options.status) : undefined,
         options.agentId ? eq(contextProposals.agentId, options.agentId) : undefined,
         options.ids ? inArray(contextProposals.id, options.ids) : undefined,
+        not(forgottenSql),
       ),
     )
     // Pending first: decided ones are what the cap leaves out.
@@ -1063,6 +1142,8 @@ export async function withdrawProposal(deps: { db: Database; pubsub?: PubSub }, 
   return true;
 }
 
+export { cardOf as proposalCard, settled as proposalSettled };
+
 const askGroup = (proposalId: string) => `change_request:${proposalId}`;
 
 /**
@@ -1296,6 +1377,13 @@ async function recordRefusal(db: Database, actorId: string, p: Proposal) {
   const added = changeLine(p).slice(0, 400);
   if (!added) return;
   const agentId = p.proposedByAgentId ?? p.agentId;
+  // It repeats the words of the memory the change was made from, so it goes with the same messages.
+  const from = p.itemIds.length
+    ? await db
+        .select({ sourceIds: contextItems.sourceIds })
+        .from(contextItems)
+        .where(and(eq(contextItems.orgId, p.orgId), inArray(contextItems.id, p.itemIds)))
+    : [];
   await consolidateItem(db, {
     orgId: p.orgId,
     kind: "lesson",
@@ -1303,6 +1391,7 @@ async function recordRefusal(db: Database, actorId: string, p: Proposal) {
     agentId,
     subject: `refused: ${added.slice(0, 100)}`,
     content: `${REFUSED_CHANGE}${added}`,
+    sourceIds: [...new Set(from.flatMap((i) => i.sourceIds))],
     trust: "high",
     evidence: [{ type: "human", ref: p.id, at: new Date().toISOString() }],
     confidence: 0.9,
@@ -1942,7 +2031,12 @@ export async function undoProposal(
         .update(contextItems)
         .set({ status: "active", updatedAt: new Date() })
         .where(
-          and(eq(contextItems.orgId, orgId), inArray(contextItems.id, p.itemIds), eq(contextItems.status, "archived")),
+          and(
+            eq(contextItems.orgId, orgId),
+            inArray(contextItems.id, p.itemIds),
+            eq(contextItems.status, "archived"),
+            notForgottenSql(),
+          ),
         )
         .returning({ id: contextItems.id });
       for (const item of back)

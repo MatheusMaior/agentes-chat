@@ -217,7 +217,7 @@ test("wiki API: a page limited to admins and agents is out of reach for other me
   expect(await folder.json()).toEqual({ folder: "Financeiro", pages: 1 });
   expect((await api(bia, "/wiki/pages/contrato")).status).toBe(403);
   const read = await api(ana, "/wiki/folder-audience?folder=Financeiro");
-  expect(((await read.json()) as { own: { agentIds: unknown } }).own.agentIds).toEqual([]);
+  expect(await read.json()).toMatchObject({ own: { agentIds: [] }, writerAgentId: null });
   const wider = await api(owner, "/wiki/pages/contrato/audience", { method: "PUT", json: { audience: null } });
   expect(wider.status).toBe(400);
   expect(await errorCode(wider)).toBe("wiki.audience_wider_than_folder");

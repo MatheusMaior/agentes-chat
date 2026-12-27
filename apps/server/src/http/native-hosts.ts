@@ -118,6 +118,7 @@ export function isLoopbackHost(host: string | null | undefined) {
  * The guard in front of a native server (ADR 0265 §5), null where the request goes on:
  * - `GET`/`HEAD` `/api/native/here-id` is answered for any Host (`hereIdAnswer`), the one exemption from the rest;
  * - a Host that isn't one of its names gets a 421 (a page that points a name of its own at 127.0.0.1, DNS rebinding);
+ * - the content origin (`contentHost`, ADR 0302) goes on to the app, which answers public files alone there;
  * - `127.0.0.1:<PORT>` and `PUBLIC_URL`'s host are served as themselves, never sent to the other;
  * - a page opened at `localhost:<PORT>` (an HTML GET) goes to `127.0.0.1:<PORT>`, the one loopback cookie jar; its
  *   other requests are answered there as they are;
@@ -126,13 +127,24 @@ export function isLoopbackHost(host: string | null | undefined) {
  *   `{ code: "server.moved", url }` the apps follow (`@agenteschat/client` `checkServer`). Only that exact name, so a
  *   name of someone else's pointed here is still refused.
  */
-export function nativeHostGuard({ port, publicUrl, hereId }: { port: number; publicUrl: string; hereId?: string }) {
+export function nativeHostGuard({
+  port,
+  publicUrl,
+  hereId,
+  contentHost,
+}: {
+  port: number;
+  publicUrl: string;
+  hereId?: string;
+  contentHost?: (req: Request) => boolean;
+}) {
   const loopback = loopbackHost(port);
   const localhost = localhostHost(port);
   const people = hostOf(publicUrl).toLowerCase();
   const peopleOrigin = publicUrl.startsWith("https://") ? originOf(publicUrl) : "";
   const peopleName = peopleOrigin ? new URL(peopleOrigin).hostname : "";
   return (req: Request): Response | null => {
+    if (contentHost?.(req)) return null;
     const here = hereIdAnswer(req, hereId);
     if (here) return here;
     const host = (req.headers.get("host") ?? "").toLowerCase();

@@ -187,6 +187,30 @@ test("the first round only starts cursors; then a comment, a review, an inline c
   expect(await queuedKeys()).toHaveLength(4);
 });
 
+test("a pull request open again on the list counts as open on its tasks, with nothing queued", async () => {
+  await world();
+  const url = "https://github.com/acme/app/pull/12";
+  await f.db.insert(schema.issues).values({
+    orgId: f.org.id,
+    number: 1,
+    title: "Fix the login",
+    status: "in_review",
+    createdByType: "person",
+    createdById: f.owner.id,
+    pullRequests: [{ number: 12, url, openedBy: null, state: "closed" }],
+  });
+  const at = "2026-06-01T10:00:00Z";
+  const pull = { number: 12, html_url: url, state: "open", created_at: "2025-12-30T00:00:00Z", updated_at: at };
+  const gh = fakeGitHub({ "/repos/acme/app/issues": [{ ...pull, closed_at: null, pull_request: {} }] });
+  await poll(gh.http);
+  await rewind();
+  await poll(gh.http);
+  const [task] = await f.db.select().from(schema.issues);
+  expect(task).toMatchObject({ status: "in_review" });
+  expect(task?.pullRequests).toEqual([{ number: 12, url, openedBy: null, at }]);
+  expect(await queuedKeys()).toEqual([]);
+});
+
 test("an unchanged answer is a 304 to its ETag: nothing queued, the cursor stays", async () => {
   await world();
   const gh = fakeGitHub({

@@ -1,4 +1,4 @@
-import { and, type Database, type Executor, eq, inArray, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, inArray, ne, schema, sql } from "@agenteschat/db";
 import { feedingBrief, mailFed, messageRoot, type RunAuthority, runAuthorityById } from "./authority";
 import { getChannelCached } from "./context";
 import { isAgentOnlyDm } from "./dms";
@@ -45,7 +45,8 @@ const SUMMARY_SOURCES_KEPT = 200;
  * land in the one DM, so explicit reads there (search hits, memories, summaries, past steps, files) keep only what
  * was made for the same reader as the run (`readerOf`), as its history does (`forSamePerson` in `context.ts`); a null
  * reader matches only what nobody is behind. An email's room is read the same way, but a member's run reads all of it:
- * a stranger's never reads a member's emails there, nor what the agent answered them, nor in either place the lines the
+ * a stranger's never reads a member's emails there, nor anything the agent wrote, whose words are its own thinking and
+ * may come from a run that looked inside: what was sent is in its email tools. In the agents' DM it reads no line the
  * server wrote for people (`bodyCode`), which name computers, plans and whose they are. Null when `channelId` is neither
  * (a routine's room has its own rule), or all of it may be read. `readerOfCaller` is asked only for one of the two.
  */
@@ -58,7 +59,8 @@ export async function agentsDmReads(
   const channel = await getChannelCached(db as Database, orgId, channelId);
   if (!channel || !isAgentOnlyDm(channel) || isRoutineRoomKey(channel.dmKey)) return null;
   const reader = await readerOfCaller().catch(() => null);
-  if (isMailRoomKey(channel.dmKey) && reader === mailReader(`${channelId}:member`)) return null;
+  const mailRoom = isMailRoomKey(channel.dmKey);
+  if (mailRoom && reader === mailReader(`${channelId}:member`)) return null;
   const stranger = reader?.startsWith("mail:") && !reader.endsWith(":member");
   const people = new Map<string, Promise<string | null>>();
   const personOf = (messageId: string) => {
@@ -89,7 +91,11 @@ export async function agentsDmReads(
         and(
           eq(messages.orgId, orgId),
           inArray(messages.id, unique),
-          stranger ? sql`${messages.meta}->>'bodyCode' is null` : undefined,
+          !stranger
+            ? undefined
+            : mailRoom
+              ? ne(messages.authorType, "agent")
+              : sql`${messages.meta}->>'bodyCode' is null`,
         ),
       );
     if (found.length !== unique.length) return false;
@@ -100,12 +106,14 @@ export async function agentsDmReads(
     ofMessages,
     /**
      * A memory or summary from this DM only when every message it came from was; one from elsewhere passes. A
-     * summary that may cover more messages than it names (a period's, a capped thread's) never does.
+     * summary or profile that may cover more messages than it names (a period's, a capped thread's, an entity's, which
+     * names those of its newest note) never does.
      */
     item: (item: { kind: string; channelIds: string[]; sourceIds: string[] }) => {
       if (!item.channelIds.includes(channelId)) return Promise.resolve(true);
       if (
         item.kind === "period_summary" ||
+        item.kind === "entity_profile" ||
         (item.kind === "thread_summary" && item.sourceIds.length >= SUMMARY_SOURCES_KEPT)
       )
         return Promise.resolve(false);

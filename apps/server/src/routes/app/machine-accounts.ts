@@ -112,7 +112,9 @@ const AccountOrderGroup = z
       }),
     ),
   })
-  .openapi("AccountOrderGroup", { description: "One computer's accounts of one kind, first to last." });
+  .openapi("AccountOrderGroup", {
+    description: "One computer's accounts, first to last, whatever their maker (`kind`: the first's).",
+  });
 
 const AiHub = z
   .object({

@@ -1,11 +1,12 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, eq, gte, inArray, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, gte, inArray, isNotNull, or, schema, sql } from "@agenteschat/db";
 import { recordAudit } from "./audit";
 import { runBrainOf } from "./brains/select";
-import { canceledBy, mayStopRun, runRequester } from "./cancel";
+import { canceledBy, mayContinueRun, runRequester, stillReads } from "./cancel";
 import { catchUpText } from "./catch-up";
 import { ANSWER_ANYWAY_MS, type ClosedNote } from "./catch-up-triage";
 import { settleHandedWorkTrace } from "./consultations";
+import { outcomeUnknown } from "./cut-turn";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors";
 import { publishChannelEvent } from "./events";
 import { continuedTranscript, type Transcript } from "./executor";
@@ -17,17 +18,19 @@ import { personCanPost } from "./routine-state";
 import { ACTIVE_RUN_STATUSES, takeInbox } from "./run-inbox";
 import { placeAfter } from "./run-scope";
 import { runState } from "./run-state";
-import { continuableEnd, INTERRUPTED_BY_RESTART, replyThreadOf } from "./runs";
+import { addRunStep, continuableEnd, creditStopSql, INTERRUPTED_BY_RESTART, replyThreadOf } from "./runs";
+import { assertAgentsOn } from "./standing";
+import { ranBefore } from "./tools/gateway";
 import { announceWork, progressNoteText, reopenWork, updatesThreadOf } from "./works";
 
-const { agentRuns, agents, messages, channels, users } = schema;
+const { agentRuns, agents, approvals, messages, channels, users } = schema;
 
 /**
  * "Continuar" under a reply a person stopped (`POST …/runs/{runId}/continue`):
  * a new run of the same agent, in the same conversation, picks up from the
  * stopped run's conversation plus "[Ana asked you to continue from where you
- * stopped.]". Same people as stopping it (`mayStopRun`). Only a run a person
- * stopped while it ran, long work its AI provider cut off (its end home has
+ * stopped.]". Same people as stopping it (`mayContinueRun`). Only a run a person
+ * stopped while it ran, long work its AI provider or a lack of credit cut off (its end home has
  * `meta.workEnd`), or an answer cut off midway (`cutAnswerOf`); that reply is the new run's trigger, so it continues once,
  * and never while the agent already works in that conversation. The reply gets
  * `continuedRunId` in that meta (`meta.canceled`, `workEnd`…) and the
@@ -41,6 +44,7 @@ export async function continueRun(
 ): Promise<{ runId: string }> {
   const { db } = deps;
   const membership = await requireActiveMembership(db, userId, orgId);
+  await assertAgentsOn(db, orgId);
   const [row] = await db
     .select({
       run: agentRuns,
@@ -49,6 +53,7 @@ export async function continueRun(
       requester: runRequester,
       request: messages.body,
       channelKind: channels.kind,
+      creditStop: creditStopSql(),
     })
     .from(agentRuns)
     .innerJoin(agents, eq(agents.id, agentRuns.agentId))
@@ -61,7 +66,7 @@ export async function continueRun(
   // A catch-up the check skipped (ADR 0136): "Responder mesmo assim" on its note, for everyone who asked in it too.
   const skipped = stopped.status === "done" && carriedAtStart?.catchUpTriage?.outcome === "closed";
   const asked = skipped && carriedAtStart?.catchUpTriage?.askers?.some((a) => a.userId === userId);
-  if (!asked && !(await mayStopRun(db, userId, membership, row)))
+  if (!(asked && (await stillReads(db, userId, stopped))) && !(await mayContinueRun(db, userId, membership, row)))
     throw skipped
       ? new ForbiddenError("Only who asked, the agent's owner or an admin can ask for this", "run.answer_forbidden")
       : new ForbiddenError("Only who asked, the agent's owner or an admin can continue it", "run.continue_forbidden");
@@ -88,7 +93,7 @@ export async function continueRun(
   const reply = await getMessage(db, orgId, replyId);
   // How it ended decides, as at a work's end (`continuableEnd`); a catch-up the check skipped is answered anyway.
   const cut = cutOff && reply?.agentRunId === stopped.id ? cutAnswerOf(reply.meta) : null;
-  if (!reply || (!skipped && !cut && !continuableEnd(stopped))) throw notContinuable();
+  if (!reply || (!skipped && !cut && !row.creditStop && !continuableEnd(stopped))) throw notContinuable();
   // Each continuation reuses the work. After it finishes, resultMessageId points to a different run.
   // A delayed retry of Continue must never revive the old failure from that newer report.
   if (providerCut && (reply.agentRunId !== stopped.id || work?.status !== "failed")) throw notContinuable();
@@ -132,7 +137,7 @@ export async function continueRun(
     : `[${person?.name ?? "A person"} asked you to continue from where you stopped.]${
         work?.progressNote ? `\n\n${progressNoteText(work.progressNote)}` : ""
       }${cut ? cutText(cut) : ""}`;
-  const transcript = continuedTranscript(carried, line, Boolean(cut));
+  const transcript = continuedTranscript(await withActionsRun(db, carried), line, Boolean(cut));
   const request = carried.request ?? row.request;
   if (request) transcript.request = request;
   // What people passed on to the work that it never read before it stopped (`endWork`): the next run reads it first,
@@ -179,6 +184,7 @@ export async function continueRun(
       .returning({ id: agentRuns.id });
     if (!inserted) return false;
     if (work) await reopenWork(tx, work);
+    if (providerCut) await addRunStep(tx, stopped, "context", { continuedRunId: newRunId });
     // A skipped note says who asked for the answer, in its own words ("Ana pediu para eu responder mesmo assim").
     const mark = JSON.stringify({
       continuedRunId: newRunId,
@@ -242,12 +248,13 @@ export async function continueRun(
  */
 function cutAnswerOf(meta: Record<string, unknown>) {
   for (const key of ["brainInterrupted", "interrupted"] as const) {
-    const end = meta[key] as { continuable?: unknown; text?: unknown; tools?: unknown } | undefined;
+    const end = meta[key] as { continuable?: unknown; text?: unknown; tools?: unknown; open?: unknown } | undefined;
     if (end?.continuable === true)
       return {
         key,
         text: typeof end.text === "string" ? end.text : "",
         tools: Array.isArray(end.tools) ? end.tools.filter((x): x is string => typeof x === "string") : [],
+        open: Array.isArray(end.open) ? end.open.filter((x): x is string => typeof x === "string") : [],
       };
   }
   return null;
@@ -259,6 +266,7 @@ function cutText(cut: NonNullable<ReturnType<typeof cutAnswerOf>>) {
   return [
     `\n\n[You were cut off by ${why}, before finishing.`,
     cut.tools.length ? ` Already run, don't repeat what they did: ${cut.tools.join(", ")}.` : "",
+    cut.open.length ? ` ${outcomeUnknown(cut.open)}` : "",
     cut.text ? " What you had written is below. People already read it: go on after it, don't write it again.]" : "]",
     cut.text ? `\n\n${cut.text}` : "",
   ].join("");
@@ -317,6 +325,30 @@ async function answerAnywayText(
   }).catch(() => anyway);
 }
 
+/**
+ * `t` with what its approved actions came to, read from their requests: one may still run as the person continues, and
+ * one whose worker died left nothing on the transcript. Without it the next run is told they never ran.
+ */
+export async function withActionsRun(db: Database, t: Transcript): Promise<Transcript> {
+  const open = (t.pending?.calls ?? []).flatMap((c) => (!c.result && c.approvalId ? [c.approvalId] : []));
+  if (!t.pending || open.length === 0) return t;
+  const ran = await db
+    .select({ id: approvals.id, result: approvals.result })
+    .from(approvals)
+    .where(and(inArray(approvals.id, open), or(isNotNull(approvals.executedAt), isNotNull(approvals.result))));
+  const calls = t.pending.calls.map((c) => {
+    const action = ran.find((a) => a.id === c.approvalId);
+    if (c.result || !action) return c;
+    const { content, isError } = ranBefore(action);
+    // Nothing recorded: it began, and nobody knows its end.
+    return {
+      ...c,
+      result: { content, isError: isError === true, ...(action.result ? {} : { cutShort: true as const }) },
+    };
+  });
+  return { ...t, pending: { calls } };
+}
+
 /** The stop-and-send message left the stopped run's inbox before the restart (handed on already). */
 class AlreadyHandedOn extends Error {}
 
@@ -365,6 +397,7 @@ export async function restartAfterStopAndSend(
   const line = `[${person?.name ?? "A person"} stopped you to say this:]\n\n${said.body}`;
   // It goes on where the stopped run answers, wherever the message that stopped it is (ADR 0214).
   const place = placeAfter(stopped, said);
+  const carried = await withActionsRun(db, transcript);
   const newRunId = Bun.randomUUIDv7();
   const created = await db
     .transaction(async (tx) => {
@@ -382,7 +415,7 @@ export async function restartAfterStopAndSend(
           // The person's message is its stretch (ADR 0089).
           hop: 1,
           stretchId: said.id,
-          transcript: continuedTranscript(transcript, line) as unknown as Record<string, unknown>,
+          transcript: continuedTranscript(carried, line) as unknown as Record<string, unknown>,
           issueId: stopped.issueId,
           brainSessionId: stopped.brainSessionId,
         })

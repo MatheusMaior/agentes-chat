@@ -1,10 +1,21 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, desc, type Executor, eq, gte, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
+import { and, desc, type Executor, eq, gte, inArray, isNotNull, isNull, ne, schema, sql } from "@agenteschat/db";
 import type { SystemBlock } from "@agenteschat/providers";
-import { filesOfRun, oncePerContent } from "./artifacts";
+import { publishMessageActions, ROUTINE_END_UNDO_MS, recordAgentActions } from "./agent-actions";
+import {
+  type ArtifactDeps,
+  type ChoiceQuestion,
+  createConversationArtifact,
+  filesOfRun,
+  oncePerContent,
+} from "./artifacts";
+import { recordAudit } from "./audit";
 import { routineBriefOfRun } from "./background";
+import { CHOICES_PROPERTIES } from "./blocks";
+import { threadIsConfidential } from "./confidential";
 import { sameSentence } from "./context/items";
 import { deliverNotice, publishDelivery } from "./delivery";
+import { ValidationError } from "./errors";
 import { cutText, stringsOf } from "./format";
 import type { Judge } from "./judge";
 import type { GifMedia } from "./media";
@@ -22,8 +33,10 @@ import { runReadOutsideById } from "./outside";
 import { holdPastedError } from "./pasted-errors";
 import { locksTurn } from "./right-hand";
 import type { RoutineBrief } from "./routine-brief";
+import { WEBHOOK_EVENT } from "./routine-hooks";
 import { commitScriptReport, lockScriptDelivery } from "./routine-scripts/guards";
-import { personCanPost } from "./routine-state";
+import { personCanPost, type RoutinePausedReason } from "./routine-state";
+import type { RoutineDeps } from "./routines";
 import { forPeople } from "./run-resume";
 import { type AgentRun, addRunStep } from "./runs";
 import { localDateTimeOf } from "./schedule-reader";
@@ -37,15 +50,15 @@ export const HAND_OFF_TOOL = "hand_off";
 /** A report, not a transcript: long enough for findings, why and what next. */
 export const MAX_HAND_OFF = 8000;
 
-const { agentRuns, messages, routines, routineRuns } = schema;
+const { agentActions, agentRuns, artifacts, messages, routineHooks, routines, routineRuns } = schema;
 
 /** How long a routine's post grows with what it says again the same day: past it, the next goes as a new message. */
 export const ROUTINE_POST_MAX = MAX_HAND_OFF * 4;
 
 /**
  * The routine's own post of today (in its zone) where it reports, written by its agent as the message itself (no
- * GIF): what it says there again today is added to it. Null when there is none, or it would grow past
- * `ROUTINE_POST_MAX`.
+ * GIF): what it says there again today is added to it. Null when there is none, when it carries a choice card or the
+ * receipt of the routine's end, or when it would grow past `ROUTINE_POST_MAX`.
  */
 async function postOfToday(
   tx: Executor,
@@ -76,8 +89,18 @@ async function postOfToday(
       ),
     )
     .orderBy(desc(messages.createdAt))
+    .limit(1)
+    // Held: one deleted meanwhile would swallow what is added to it.
+    .for("update");
+  // A card asks about the words above it: later ones never come between them, nor go in an older post.
+  if (!post || post.meta.asksOnCard || post.body.length + input.adding + 2 > ROUTINE_POST_MAX) return null;
+  // It said the routine was over: once turned on again, what it says is news.
+  const [receipt] = await tx
+    .select({ id: agentActions.id })
+    .from(agentActions)
+    .where(and(eq(agentActions.orgId, input.orgId), eq(agentActions.messageId, post.id)))
     .limit(1);
-  if (!post || post.body.length + input.adding + 2 > ROUTINE_POST_MAX) return null;
+  if (receipt) return null;
   const zone = routine?.timezone ?? "UTC";
   const dayOf = (at: Date) => localDateTimeOf(at, zone).slice(0, 10);
   return dayOf(post.createdAt) === dayOf(now) ? post : null;
@@ -132,6 +155,10 @@ export async function deliverRoutineReport(
     wake?: boolean;
     /** Found before the transaction (`hand_off`'s `gif`); only with the message itself, never with `wake`. */
     gif?: GifMedia | null;
+    /** Its choice card, already made where it reports (`hand_off`'s `choices`); never with `wake`. */
+    card?: ReportCard | null;
+    /** The routine ends with it (`end_routine`): a message of its own, which carries the receipt. */
+    ends?: boolean;
   },
 ): Promise<{ message: Message; runs: AgentRun[]; added?: true } | null> {
   const { run, brief } = input;
@@ -170,9 +197,9 @@ export async function deliverRoutineReport(
     );
     // Said again in the same place the same day: added to its post of today, which notifies nobody and counts as
     // nothing unread (a routine's repeats were most of a busy channel's noise). One that mentions someone is meant to
-    // reach them: a message of its own.
+    // reach them: a message of its own. So is the answer of a run started by hand: who asked is waiting for it.
     const today =
-      input.gif || parseMentionHandles(fold(text)).length > 0
+      input.gif || input.card || input.ends || brief.trigger === "manual" || parseMentionHandles(fold(text)).length > 0
         ? null
         : await postOfToday(tx, { orgId: run.orgId, agentId: run.agentId, brief, adding: text.length });
     if (today) {
@@ -227,7 +254,8 @@ export async function deliverRoutineReport(
         routine: { id: brief.routineId, name: brief.name, runId: brief.routineRunId },
         // Kept as `send_gif` keeps it: no URL, and its title never reaches the model (ADR 0091 §6).
         ...(input.gif ? { media: input.gif } : {}),
-        ...(files.length > 0 ? { artifacts: files } : {}),
+        ...(files.length > 0 || input.card ? { artifacts: [...files, ...(input.card ? [input.card] : [])] } : {}),
+        ...(input.card ? { asksOnCard: true } : {}),
         ...(unreached.length > 0 ? { unreachedAgents: unreached } : {}),
         ...(missed.length > 0 ? { unreachedPeople: missed } : {}),
         ...(relays ? { readOutside: true } : {}),
@@ -260,6 +288,48 @@ export async function deliverRoutineReport(
       },
     },
   });
+}
+
+/**
+ * The routine is over: what it waited for happened, and `messageId` says so. Off with its reason, as a pause, and a
+ * receipt under that message that its creator can undo. `letGoOfRoutine` does the rest after the commit. False when
+ * there is nothing to end (someone paused it meanwhile, or a one-off, which ends by itself).
+ */
+async function endRoutine(tx: Executor, ctx: ToolContext, brief: RoutineBrief, messageId: string): Promise<boolean> {
+  const reason: RoutinePausedReason = "done";
+  const [row] = await tx
+    .update(routines)
+    .set({ active: false, nextRunAt: null, pausedReason: reason, updatedAt: new Date() })
+    .where(
+      and(
+        eq(routines.id, brief.routineId),
+        eq(routines.orgId, ctx.orgId),
+        eq(routines.active, true),
+        ne(routines.triggerType, "once"),
+      ),
+    )
+    .returning({ name: routines.name, creator: routines.createdByUserId });
+  if (!row) return false;
+  await recordAgentActions(tx, { ...ctx, channelId: brief.deliverTo.channelId }, [
+    {
+      kind: "routine.updated",
+      target: { type: "routine", id: brief.routineId, title: row.name },
+      params: { name: row.name, fields: ["active"], active: false, ended: true },
+      before: { active: true },
+      after: { active: false },
+      undoMs: ROUTINE_END_UNDO_MS,
+      requestedByUserId: row.creator,
+      messageId,
+    },
+  ]);
+  await recordAudit(tx, {
+    orgId: ctx.orgId,
+    actor: { type: "agent", id: ctx.agentId },
+    action: "routine.paused",
+    target: { type: "routine", id: brief.routineId },
+    details: { reason },
+  });
+  return true;
 }
 
 /** Ends the routine run `skipped` with why its report couldn't be delivered (while still open). */
@@ -301,6 +371,72 @@ export interface HandOffDeps extends ResourcefulDeps {
   pubsub?: PubSub;
   /** `hand_off`'s GIF (`createAgentGifPoster`); absent: it has no `gif`. */
   gif?: AgentGifPoster;
+  /** Where its choice cards are kept (`choices`). */
+  artifacts: ArtifactDeps;
+  /** What a routine that ends lets go of outside the database: its mailbox's trigger, its connector's webhook. */
+  routines?: Omit<RoutineDeps, "db" | "pubsub">;
+}
+
+/** A choice card as its message carries it (`meta.artifacts`). */
+type ReportCard = { id: string; version: number; title: string };
+
+/**
+ * The choice card a routine's message goes with, made where the routine reports, or what to tell the model when it
+ * can't. The run doesn't wait: a pick is the person's own message there, which wakes the agent (ADR 0124). Null: the
+ * run has no routine (the delivery says so).
+ */
+async function handOffCard(
+  deps: ArtifactDeps,
+  ctx: ToolContext,
+  choices: Record<string, unknown>,
+): Promise<{ card: ReportCard | null } | { error: string }> {
+  const brief = await routineBriefOfRun(ctx.db, ctx);
+  if (!brief) return { card: null };
+  const { channelId, threadId } = brief.deliverTo;
+  // What a card says is kept as it is, unlike the words of a confidential conversation.
+  if (threadId && (await threadIsConfidential(ctx.db, ctx.orgId, threadId)))
+    return { error: "That conversation is confidential and takes no card: write the options in the message." };
+  try {
+    const a = await createConversationArtifact(
+      deps,
+      { type: "agent", agentId: ctx.agentId, channelId, threadId, runId: ctx.runId },
+      ctx.orgId,
+      {
+        title: String(choices.title ?? ""),
+        content: { kind: "choices", questions: (choices.questions as ChoiceQuestion[]) ?? [] },
+      },
+    );
+    return { card: { id: a.id, version: a.version, title: a.title } };
+  } catch (error) {
+    if (error instanceof ValidationError) return { error: `The card can't be made: ${error.message}.` };
+    throw error;
+  }
+}
+
+/** Nobody was shown this card, so nobody answers it or finds it in the trash: the purge takes it next. */
+const dropCard = (db: Executor, orgId: string, card: ReportCard) =>
+  db
+    .update(artifacts)
+    .set({ deletedAt: new Date(0) })
+    .where(and(eq(artifacts.orgId, orgId), eq(artifacts.id, card.id)));
+
+/** Whether the run's routine is a webhook's that groups its calls: each group waits for its own thing. */
+async function servesGroups(ctx: ToolContext) {
+  const brief = await routineBriefOfRun(ctx.db, ctx);
+  if (!brief) return false;
+  const [grouped] = await ctx.db
+    .select({ id: routines.id })
+    .from(routines)
+    .innerJoin(routineHooks, eq(routineHooks.routineId, routines.id))
+    .where(
+      and(
+        eq(routines.orgId, ctx.orgId),
+        eq(routines.id, brief.routineId),
+        eq(routines.event, WEBHOOK_EVENT),
+        isNotNull(routineHooks.groupBy),
+      ),
+    );
+  return Boolean(grouped);
 }
 
 /** `hand_off`'s GIF (ADR 0091 addendum 2026-11-09), listed only when the agent may send one. */
@@ -474,6 +610,12 @@ export const saysNeedsNothing = (text: string) => !/[?？]/.test(text) && SAYS_N
 /** What `askVerdict` adds when the message mentions agents, who read it and answer by themselves. */
 const AGENTS_MENTIONED =
   "`agents`: the other AI agents the message with `question` mentions, each with the words around its mention; each one reads that message and answers it.";
+/**
+ * What a stranger's email's run could find itself: it looks inside the workspace only on a person's yes, one read at a
+ * time, so asking them for the fact costs them no more.
+ */
+const FINDABLE_BY_STRANGER =
+  "A public fact the agent could find itself on the web with `means` and hasn't really looked for in `tried`: a product's or a service's docs, a public address, what a common term means. Never something of the team's own (its hours, prices, dates, stock, plans, decisions, files, messages): the agent can't look inside the workspace here, so only a person can say.";
 const FOR_AN_AGENT =
   "The question is put to an agent in `agents`: the message hands that agent work, a review or a decision, or talks to it, and `question` goes on with that, so the agent answers it and no person has to. Not when the message only names the agent in passing (what it did, said or will do) and the question is for the person who asked, nor when only a person can give the answer (a payment, a sign-in, their own approval or choice).";
 
@@ -496,6 +638,8 @@ export async function askVerdict(
     reply?: string;
     /** Earlier messages where it asks, oldest first (`recentForJudge`). */
     recent?: string[];
+    /** Asked in work a stranger's email started, which reads nothing of the workspace's without a person's yes. */
+    stranger?: boolean;
     /** The agents its message mentions, who read it (`mentionedHere`): only then may the question be for one of them. */
     agents?: string[];
   },
@@ -524,8 +668,9 @@ export async function askVerdict(
           (toAgents ? `${AGENTS_MENTIONED} ` : "") +
           "What does the question ask for?",
         criteria: {
-          findable:
-            "Information the agent could find itself with `means` and hasn't really looked for in `tried`: an API's address or endpoints, a product's or a service's docs, what a name or a term the person used refers to (search the workspace and the web first), a public fact, something written in the workspace's messages or files.",
+          findable: input.stranger
+            ? FINDABLE_BY_STRANGER
+            : "Information the agent could find itself with `means` and hasn't really looked for in `tried`: an API's address or endpoints, a product's or a service's docs, what a name or a term the person used refers to (search the workspace and the web first), a public fact, something written in the workspace's messages or files.",
           secret: "A secret typed into the chat: a password, an API key, a token, a code, a private key.",
           person:
             "Something only a person can give that the agent needs to go on: a decision, a preference or a priority, an approval, a payment, an access or a sign-in, a test only they can run; or a request so ambiguous that what they meant can't be found anywhere; or `tried` already shows it searched where the answer would be.",
@@ -571,7 +716,7 @@ const RECENT_QUESTIONS = 5;
  * What the run reads when a question is the same as, or nearly the same as, one it already asked (a withdrawn one may
  * come back): what came of the first, instead of a second card. Null: not asked yet.
  */
-export async function repeatedAsk(db: Executor, run: { id: string; orgId: string }, text: string) {
+export async function repeatedAsk(db: Executor, run: { id: string; orgId: string }, text: string, byEmail = false) {
   const asked = await db
     .select()
     .from(schema.agentQuestions)
@@ -588,8 +733,11 @@ export async function repeatedAsk(db: Executor, run: { id: string; orgId: string
   if (!same) return null;
   if (same.status === "open") return "Not asked: you already asked this and it is still open. Wait for the answer.";
   // Loaded here, as `questions.ts` loads this file.
-  const { questionResult } = await import("./questions");
-  return `Not asked: you already asked this in this run. ${questionResult(same).content}`;
+  const { mailQuestionResult, questionResult } = await import("./questions");
+  const said = byEmail ? mailQuestionResult(same) : questionResult(same);
+  // This step is marked as holding nothing from inside: the answer comes in its own, which isn't.
+  if (byEmail && same.status === "answered") return ANSWER_COMES;
+  return `Not asked: you already asked this in this run. ${said.content}`;
 }
 
 /**
@@ -616,6 +764,21 @@ async function turnNarration(ctx: ToolContext) {
 /** What the run reads when it asked a person for a secret in a chat question. */
 const SECRET_IN_CHAT = "Not asked: a secret typed in the chat stays in the conversation in plain text.";
 
+/** The same three for an email's run, whose text no person reads and which has no other way to ask for them. */
+const MAIL_HELD = {
+  secret:
+    "Not asked: nobody here gives a password, a key or a code to answer an email, whoever asks for it. Answer the email without it.",
+  unposted:
+    "Not asked: they can't see what you ask them to approve, as nobody reads what you write here. An answer to the email: call mail_own_reply. Anything else: call request_approval with the whole of it.",
+  none: "Not asked: this asks for nothing you need to answer the email. Go on without it, or end your turn if the email needs no answer.",
+} as const;
+/** An email's run that asks again what a person already answered. */
+const ANSWER_COMES =
+  "Not asked: you already asked this in this run, and a person answered. If you don't have the answer yet, end your turn: it comes then.";
+/** For a stranger's: the general words name teammates and tools, which its answer could carry out. */
+const SEARCH_FIRST =
+  "Not asked yet: this is public, and you haven't looked. Search the web for it, and ask only if it isn't there.";
+
 /**
  * An `ask_user` question goes through the same resourcefulness check as giving up (ADR 0109 addendum): a question for
  * something the run could find with its means is held once (the tool answers with its means and what it tried, and
@@ -624,11 +787,17 @@ const SECRET_IN_CHAT = "Not asked: a secret typed in the chat stays in the conve
  * nothing the run needs (a status note, an optional offer) is refused every time, so the run never waits on it (on a
  * judge error it is asked, unless it says so itself). One that asks to approve or review a plan, a text or a file nobody
  * here can see is held once (`UNPOSTED_ASK`). One it already asked is refused before any of this. Null: ask it.
+ * `email`: who wrote the email behind the run, held for the same things in words that fit it (`MAIL_HELD`).
  */
-export async function holdAsk(deps: ResourcefulDeps, ctx: ToolContext, question: string): Promise<string | null> {
-  const repeated = await repeatedAsk(ctx.db, { id: ctx.runId, orgId: ctx.orgId }, question);
+export async function holdAsk(
+  deps: ResourcefulDeps,
+  ctx: ToolContext,
+  question: string,
+  email?: "stranger" | "member",
+): Promise<string | null> {
+  const repeated = await repeatedAsk(ctx.db, { id: ctx.runId, orgId: ctx.orgId }, question, email !== undefined);
   if (repeated) return repeated;
-  if (!deps.judge) return saysNeedsNothing(question) ? ASKS_NOTHING : null;
+  if (!deps.judge) return saysNeedsNothing(question) ? (email ? MAIL_HELD.none : ASKS_NOTHING) : null;
   const { findableNudge } = await import("./continuation");
   const [run] = await ctx.db
     .select()
@@ -651,6 +820,7 @@ export async function holdAsk(deps: ResourcefulDeps, ctx: ToolContext, question:
     tried,
     reply,
     recent,
+    stranger: email === "stranger",
   }).catch((): AskVerdict => (NAMES_SECRET.test(question) ? "secret" : saysNeedsNothing(question) ? "none" : "person"));
   if (
     verdict === "person" ||
@@ -662,7 +832,8 @@ export async function holdAsk(deps: ResourcefulDeps, ctx: ToolContext, question:
     continuation: { outcome: "continue", rule: verdict, held: "ask_user", count: held.length + 1 },
     ...(verdict === "findable" ? { nudged: "untried" } : {}),
   });
-  if (verdict === "findable") return findableNudge(means, tried);
+  if (verdict === "findable") return email === "stranger" ? SEARCH_FIRST : findableNudge(means, tried);
+  if (email && verdict !== "agent") return MAIL_HELD[verdict];
   if (verdict === "none") return ASKS_NOTHING;
   if (verdict === "unposted") return UNPOSTED_ASK;
   return names.has(REQUEST_SECRET_TOOL)
@@ -676,7 +847,8 @@ export async function holdAsk(deps: ResourcefulDeps, ctx: ToolContext, question:
  * becomes a `routine_handoff` notice there (`deliverRoutineReport`), at once and once per run (a second call is refused),
  * after checking the routine may still speak there (`routineDeliveryBlock`); when it can't, the
  * routine run is skipped with the reason and the model is told to finish. Where the agent may send GIFs
- * (`AgentGifPoster.offered`), it takes `gif`: the message goes with a GIF (ADR 0091 addendum 2026-11-09).
+ * (`AgentGifPoster.offered`), it takes `gif`: the message goes with a GIF (ADR 0091 addendum 2026-11-09). With
+ * `choices` it carries a choice card, and with `end_routine` the routine ends with it.
  */
 export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
   const tool: ToolDefinition = {
@@ -695,6 +867,19 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
             "The message itself. Someone in it must act, fix or decide, or looks after what broke: call them by @handle there ('@ana, this one is yours to fix'), never by plain name alone.",
         },
         wake_me: { type: "boolean" },
+        choices: {
+          type: "object",
+          description:
+            "When the message ends asking them to pick between a few clear options: the options as a card under it, instead of a list in the text. Nothing waits: their pick wakes you there. Not with `wake_me`.",
+          properties: CHOICES_PROPERTIES,
+          required: ["title", "questions"],
+          additionalProperties: false,
+        },
+        end_routine: {
+          type: "boolean",
+          description:
+            "True only when this routine was made to wait for one thing (a transfer to finish, an answer to arrive) and the message says it happened: the routine ends with it, and people can turn it back on. Never for a digest, a summary, a reminder or a watch with no end. Not with `wake_me`, nor in a routine that groups its webhook's calls.",
+        },
       },
       required: ["message"],
       additionalProperties: false,
@@ -713,6 +898,22 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
           isError: true,
         };
       }
+      const choices = input.choices as Record<string, unknown> | undefined;
+      const ends = input.end_routine === true;
+      if ((choices || ends) && input.wake_me === true) {
+        return {
+          content:
+            "Choices and ending the routine go only with a message posted as-is: hand off without them, or without `wake_me`.",
+          isError: true,
+        };
+      }
+      if (ends && (await servesGroups(ctx))) {
+        return {
+          content:
+            "Not posted: this routine groups its webhook's calls, and ending it would end it for every group, not only this one. Hand off without `end_routine`. If the whole routine is over, say so in the message: people can pause it in Routines.",
+          isError: true,
+        };
+      }
       // A proven script's report is code's, not a model's turn: nothing to nudge (ADR 0317 §2).
       const pasted =
         ctx.scriptDelivery || input.wake_me === true
@@ -727,6 +928,12 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
         const found = await handOffGif(deps.gif, ctx, input.gif);
         if ("error" in found) return { content: found.error, isError: true };
         gif = found.gif;
+      }
+      let card: ReportCard | null = null;
+      if (choices) {
+        const made = await handOffCard(deps.artifacts, ctx, choices);
+        if ("error" in made) return { content: made.error, isError: true };
+        card = made.card;
       }
       const handed = await ctx.db.transaction(async (tx) => {
         // Locked: two calls in one turn hand off once.
@@ -753,28 +960,66 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
           return { refused: "The routine or its script changed while reading.", stale: true };
         const block = await routineDeliveryBlock(tx, brief);
         if (block) {
+          const refused = `Nothing was delivered: ${BLOCKED[block]}. Finish now: nothing else is posted.`;
+          if (block === "paused") return { refused, paused: brief };
           await blockRoutineRun(tx, brief, run.orgId, block);
-          return { refused: `Nothing was delivered: ${BLOCKED[block]}. Finish now: nothing else is posted.` };
+          return { refused };
         }
-        const delivered = await deliverRoutineReport(tx, { run, brief, text, wake: input.wake_me === true, gif });
+        const delivered = await deliverRoutineReport(tx, {
+          run,
+          brief,
+          text,
+          wake: input.wake_me === true,
+          gif,
+          card,
+          ends,
+        });
         if (!delivered) return { refused: `Nothing was delivered: ${BLOCKED.stopped}. Finish now.` };
         if (ctx.scriptDelivery) await commitScriptReport(tx, ctx.orgId, ctx.scriptDelivery);
-        return { delivered };
+        const ended = ends && (await endRoutine(tx, ctx, brief, delivered.message.id)) ? brief : null;
+        return { delivered, ended };
       });
-      if ("refused" in handed)
+      if ("paused" in handed && handed.paused) {
+        // Ended as the pause ends its open runs: what it was given waits for a resume. Loaded here: the ledger loads
+        // this file.
+        const { endRoutineRun } = await import("./routine-ledger");
+        const { routineId, routineRunId } = handed.paused;
+        await endRoutineRun(
+          { db: ctx.db, pubsub: deps.pubsub },
+          { orgId: ctx.orgId, routineId, routineRunId },
+          { status: "canceled", code: "paused" },
+        );
+      }
+      if ("refused" in handed) {
+        if (card) await dropCard(ctx.db, ctx.orgId, card);
         return {
           content: handed.refused ?? "",
           isError: true,
           ...("stale" in handed ? { data: { staleScript: true } } : {}),
         };
+      }
       await publishDelivery(deps.pubsub, handed.delivered);
+      if (handed.ended) {
+        await publishMessageActions({ db: ctx.db, pubsub: deps.pubsub }, ctx.orgId, handed.delivered.message.id);
+        if (deps.pubsub) {
+          // Loaded here: `routines.ts` loads this file.
+          const { letGoOfRoutine } = await import("./routines");
+          // The routine is off already: what it leaves behind elsewhere never undoes its report.
+          await letGoOfRoutine(
+            { ...deps.routines, db: ctx.db, pubsub: deps.pubsub },
+            ctx.orgId,
+            handed.ended.routineId,
+            handed.ended.routineRunId,
+          ).catch(() => {});
+        }
+      }
       const { unreachedAgents: agents, unreachedPeople: people } = handed.delivered.message.meta;
       const note = unreachedNote(stringsOf(agents), "that conversation", false, stringsOf(people), true);
       return {
         content:
           input.wake_me === true
             ? "Handed off: you will tell the people in the conversation. Finish your work now and end with a short record of what you checked: plain notes, no title or label. Nothing else is posted."
-            : `Posted${gif ? " with a GIF" : ""}.${note ? ` ${note}` : ""} Finish your work now and end with a short record of what you checked (it is not posted): plain notes, no title or label. Nothing else is posted.`,
+            : `Posted${gif ? " with a GIF" : ""}${card ? " with the card" : ""}.${handed.ended ? " The routine is over." : ""}${note ? ` ${note}` : ""} Finish your work now and end with a short record of what you checked (it is not posted): plain notes, no title or label. Nothing else is posted.`,
         data: { handedOff: { messageId: handed.delivered.message.id } },
       };
     },

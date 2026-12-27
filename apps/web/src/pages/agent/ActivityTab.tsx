@@ -44,7 +44,7 @@ import { AskAgentButton } from "@/components/AskAgentButton";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { colorOf } from "@/components/Sky";
-import { groupByDay, isRoutineRun, ownsOrManages, type RunFilter, runMatches } from "@/lib/agent-edit";
+import { groupByDay, isRoutineRun, ownsOrManages, type RunFilter, runMatches, runWaits } from "@/lib/agent-edit";
 import { lookOf } from "@/lib/look";
 import { usageShown } from "@/lib/plan-usage";
 import { BrainDialog } from "./brain/BrainDialog";
@@ -228,7 +228,7 @@ export function ActivityTab() {
   const filtered = list.filter((r) => runMatches(r, filter, q, extra(r)));
   const visible = filtered.slice(0, shown);
   const failures = list.filter((r) => r.status === "failed").length;
-  const waiting = list.filter((r) => r.status === "waiting_approval" || r.status === "waiting_input").length;
+  const waiting = list.filter(runWaits).length;
   const routineCount = list.filter((r) => extra(r).routine).length;
   const spent = usage.data?.find((u) => u.agentId === agent.id)?.costUsd;
   const limit = detail.data?.monthlyBudgetUsd ?? detail.data?.defaultBudgetUsd;

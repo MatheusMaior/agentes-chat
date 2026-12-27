@@ -100,6 +100,8 @@ describe("a file of the Drive itself (ADR 0157, amendment 2026-11-17)", () => {
     expect(await found(caio.id)).toBe(false);
 
     await deleteArtifact(f.artifactDeps, bia.id, f.org.id, sheet.id);
+    // At once, before the job that takes it out of the index.
+    expect(await found(bia.id)).toBe(false);
     const trash = async (userId: string) => (await listDeletedArtifacts(f.db, userId, f.org.id)).map((a) => a.id);
     expect(await trash(bia.id)).toContain(sheet.id);
     expect(await trash(f.owner.id)).toContain(sheet.id);

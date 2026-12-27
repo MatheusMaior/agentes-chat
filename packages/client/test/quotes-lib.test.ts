@@ -5,8 +5,10 @@ import {
   forgetQuotes,
   insertQuote,
   MAX_QUOTES,
+  passageOf,
   postedQuotes,
   QUOTE_CHARS,
+  quoteLines,
   quotePassage,
   rememberQuote,
 } from "../src/lib/quotes";
@@ -75,4 +77,35 @@ test("what the post carries: each passage with its source's id; a message still 
     { text: "b", artifactId: ID },
   ]);
   expect(postedQuotes(undefined)).toEqual([]);
+});
+
+test("quote lines are another message's only while they say its passage", () => {
+  const ada = { type: "agent", id: "a-1" };
+  const from = { kind: "message", messageId: ID, threadId: "t-1", author: ada, authorName: "Ada" };
+  const text = "- one\n\n  two";
+  const meta = {
+    quotes: [
+      { text: "a file's words", source: { kind: "file", artifactId: ID, title: "Plan" } },
+      // Not yet read by the server: no author.
+      { text: "bare", source: { kind: "message", messageId: ID } },
+      { text, source: from },
+      { text: "gone", source: { ...from, deleted: true } },
+      { text: "changed", source: { ...from, editedSince: true } },
+    ],
+  };
+  const [block] = parseMarkdown(`${quoteLines(text)}\nAgreed.`, { breaks: true });
+  const words = block?.type === "quote" ? block.lines.join("\n") : "";
+  expect(passageOf(meta, words)).toEqual({
+    text,
+    messageId: ID,
+    threadId: "t-1",
+    author: ada,
+    authorName: "Ada",
+    edited: false,
+    deleted: false,
+  } as never);
+  expect(passageOf(meta, "gone")).toMatchObject({ deleted: true });
+  expect(passageOf(meta, "changed")).toMatchObject({ edited: true });
+  for (const other of ["gone today", "a file's words", "bare", ""]) expect(passageOf(meta, other)).toBeNull();
+  expect(passageOf(undefined, words)).toBeNull();
 });

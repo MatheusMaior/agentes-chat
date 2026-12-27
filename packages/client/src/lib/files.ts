@@ -1,6 +1,8 @@
-import { DRIVE_FILE_BYTES, UPLOAD_PART_BYTES } from "@agenteschat/tokens/files";
+import { DRIVE_FILE_BYTES, READ_FILE_TYPES, UPLOAD_PART_BYTES } from "@agenteschat/tokens/files";
 import { SKILL_ASSET_BYTES, SKILL_TEXT_BYTES, SKILL_ZIP_BYTES } from "@agenteschat/tokens/skills";
 import { numberFormat } from "./format";
+
+export { MAX_TEXT_PREVIEW_BYTES, textOfBytes } from "@agenteschat/tokens/files";
 
 /**
  * The most a file sent in one request, or read whole, may have. A file sent by a person may be larger, up to what the
@@ -17,21 +19,37 @@ export const SKILL_ZIP_MB = Math.floor(SKILL_ZIP_BYTES / 1024 / 1024);
 
 /** Previews bigger than this are download-only (the bytes load into memory). Videos stream instead: any size plays. */
 export const MAX_PREVIEW_BYTES = 25 * 1024 * 1024;
+/** A camera's raw file or a layered picture, loaded only by the viewer that converts it, is often past that. */
+export const MAX_CONVERTED_BYTES = 100 * 1024 * 1024;
+/** Text shows with its code's colors, or drawn as Markdown, up to this many characters: past them a page stalls. */
+export const MAX_COLORED_CHARS = 200_000;
+/** A notebook's cells or a contact file's people shown, at most: each is a card of its own. */
+export const MAX_FILE_PARTS = 2_000;
+/** Lines and marks, each of them a piece of the page: a browser lays them out in time that grows with their square. */
+const MAX_MARKS = 30_000;
+/** Blocks in blocks are each read again by the one around them. */
+const MAX_DETAILS = 500;
+/** Whether a text is drawn as Markdown or left as the plain text it is: past so much to draw, a page stalls. */
+export const fitsMarkdown = (text: string) =>
+  text.length <= MAX_COLORED_CHARS &&
+  (text.match(/[\n*_`[|~]/g)?.length ?? 0) <= MAX_MARKS &&
+  (text.match(/<details/gi)?.length ?? 0) <= MAX_DETAILS;
 
 /**
  * How a file shows inline: from its bytes (`image`, `pdf`, `video`, `audio`, and `page`, an HTML file drawn as a page
  * in the isolated frame an agent's page runs in, ADR 0019), or as the server read it (ADR 0198): a workbook drawn by
  * the spreadsheet view (`office-sheet`), a deck by the slides view (`office-slides`), a Word document's HTML in an
- * isolated frame (`office-doc`).
+ * isolated frame (`office-doc`), and the same frame for what the server reads out of any other file it knows (an older
+ * or open document, an email, a design file's picture, an archive's list: `office-text`), which has no editable copy.
  */
 export type PreviewKind = "image" | "pdf" | "video" | "audio" | "page" | OfficePreviewKind;
 
 /** The Office previews, which the server reads (`…/preview`) instead of the apps loading the bytes. */
-export type OfficePreviewKind = "office-sheet" | "office-slides" | "office-doc";
+export type OfficePreviewKind = "office-sheet" | "office-slides" | "office-doc" | "office-text";
 
 /** Whether a preview is an Office file's (drawn from the server's reading, never from its bytes). */
 export const isOfficePreview = (kind: PreviewKind | null | undefined): kind is OfficePreviewKind =>
-  kind === "office-sheet" || kind === "office-slides" || kind === "office-doc";
+  kind === "office-sheet" || kind === "office-slides" || kind === "office-doc" || kind === "office-text";
 
 /**
  * The only types previewed inline (ADR 0025): raster images and PDF, loaded
@@ -39,17 +57,28 @@ export const isOfficePreview = (kind: PreviewKind | null | undefined): kind is O
  * media player straight from the download (in parts), never as a page; HTML as a
  * page, only in the isolated frame (no `allow-same-origin`, no network) an agent's
  * page runs in (ADR 0019); and Office files the server reads for the apps to draw
- * (ADR 0198). An SVG is none of them (`isSvgFile`); the rest are download-only.
+ * (ADR 0198). An SVG is none of them (`isSvgFile`), nor a picture most browsers can't draw (`isConvertedPicture`);
+ * the rest show as text when they are text, and are download-only otherwise.
  */
 const PREVIEW: Record<string, PreviewKind> = {
   "image/png": "image",
   "image/jpeg": "image",
   "image/gif": "image",
   "image/webp": "image",
+  "image/avif": "image",
+  "image/apng": "image",
+  "image/bmp": "image",
+  "image/x-ms-bmp": "image",
+  "image/x-icon": "image",
+  "image/vnd.microsoft.icon": "image",
   "application/pdf": "pdf",
   "video/mp4": "video",
   "video/webm": "video",
   "video/quicktime": "video",
+  "video/x-m4v": "video",
+  "video/x-matroska": "video",
+  "video/3gpp": "video",
+  "video/ogg": "video",
   "audio/mpeg": "audio",
   "audio/mp3": "audio",
   "audio/mp4": "audio",
@@ -63,6 +92,9 @@ const PREVIEW: Record<string, PreviewKind> = {
   "audio/webm": "audio",
   "audio/flac": "audio",
   "audio/x-flac": "audio",
+  "audio/aiff": "audio",
+  "audio/x-aiff": "audio",
+  "audio/x-caf": "audio",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "office-sheet",
   "application/vnd.ms-excel": "office-sheet",
   "application/vnd.oasis.opendocument.spreadsheet": "office-sheet",
@@ -71,6 +103,7 @@ const PREVIEW: Record<string, PreviewKind> = {
   "application/vnd.openxmlformats-officedocument.presentationml.presentation": "office-slides",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "office-doc",
   "text/html": "page",
+  ...Object.fromEntries(Object.values(READ_FILE_TYPES).map((type) => [type, "office-text" as const])),
 };
 
 /** "relatorio.final.PDF" → "pdf" ("" without one). */
@@ -86,10 +119,19 @@ const PREVIEW_BY_EXTENSION: Record<string, PreviewKind> = {
   jpeg: "image",
   gif: "image",
   webp: "image",
+  avif: "image",
+  apng: "image",
+  jfif: "image",
+  bmp: "image",
+  ico: "image",
   pdf: "pdf",
   mp4: "video",
   webm: "video",
   mov: "video",
+  m4v: "video",
+  mkv: "video",
+  "3gp": "video",
+  ogv: "video",
   mp3: "audio",
   m4a: "audio",
   aac: "audio",
@@ -98,15 +140,28 @@ const PREVIEW_BY_EXTENSION: Record<string, PreviewKind> = {
   oga: "audio",
   opus: "audio",
   flac: "audio",
+  weba: "audio",
+  aif: "audio",
+  aiff: "audio",
+  caf: "audio",
   xlsx: "office-sheet",
+  xlsm: "office-sheet",
+  xltx: "office-sheet",
+  xltm: "office-sheet",
   xls: "office-sheet",
   ods: "office-sheet",
   csv: "office-sheet",
   tsv: "office-sheet",
   pptx: "office-slides",
+  pptm: "office-slides",
+  ppsx: "office-slides",
+  potx: "office-slides",
   docx: "office-doc",
+  docm: "office-doc",
+  dotx: "office-doc",
   html: "page",
   htm: "page",
+  ...Object.fromEntries(Object.keys(READ_FILE_TYPES).map((ext) => [ext, "office-text" as const])),
 };
 
 /**
@@ -117,9 +172,11 @@ const PREVIEW_BY_EXTENSION: Record<string, PreviewKind> = {
 export function previewKind(contentType: string, name?: string): PreviewKind | null {
   const base = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
   const byType = PREVIEW[base];
-  if (byType) return byType;
+  // A type many formats are inside of (a zip) says less than the name.
+  if (byType && byType !== "office-text") return byType;
   const byName = name ? PREVIEW_BY_EXTENSION[extensionOf(name)] : undefined;
-  return byName && (isOfficePreview(byName) || byName === "audio" || byName === "page") ? byName : null;
+  if (byName && (isOfficePreview(byName) || byName === "audio" || byName === "page")) return byName;
+  return byType ?? null;
 }
 
 /**
@@ -144,8 +201,14 @@ export type FileIconName = "image" | "video" | "document" | "table" | "slides" |
 
 const BY_EXTENSION: Record<string, FileIconName> = {
   pptx: "slides",
+  pptm: "slides",
+  ppsx: "slides",
+  potx: "slides",
   ppt: "slides",
+  pps: "slides",
+  pot: "slides",
   odp: "slides",
+  otp: "slides",
   key: "slides",
   png: "image",
   jpg: "image",
@@ -153,26 +216,57 @@ const BY_EXTENSION: Record<string, FileIconName> = {
   gif: "image",
   webp: "image",
   svg: "image",
+  avif: "image",
+  apng: "image",
+  jfif: "image",
   bmp: "image",
+  ico: "image",
   heic: "image",
+  heif: "image",
+  tif: "image",
+  tiff: "image",
+  psd: "image",
+  ai: "image",
+  odg: "image",
+  sketch: "image",
+  fig: "image",
+  xd: "image",
+  procreate: "image",
+  kra: "image",
+  ora: "image",
   mp4: "video",
   m4v: "video",
   mov: "video",
   webm: "video",
   mkv: "video",
   avi: "video",
+  "3gp": "video",
+  ogv: "video",
   pdf: "document",
   doc: "document",
+  dot: "document",
   docx: "document",
+  docm: "document",
+  dotx: "document",
   odt: "document",
+  ott: "document",
   rtf: "document",
+  epub: "document",
+  pages: "document",
+  eml: "document",
+  msg: "document",
+  ipynb: "document",
   txt: "document",
   md: "document",
   csv: "table",
   tsv: "table",
   xls: "table",
   xlsx: "table",
+  xlsm: "table",
+  xltx: "table",
+  xltm: "table",
   ods: "table",
+  numbers: "table",
   zip: "archive",
   tar: "archive",
   gz: "archive",
@@ -181,6 +275,11 @@ const BY_EXTENSION: Record<string, FileIconName> = {
   xz: "archive",
   "7z": "archive",
   rar: "archive",
+  jar: "archive",
+  apk: "archive",
+  ipa: "archive",
+  whl: "archive",
+  xpi: "archive",
   json: "code",
   js: "code",
   mjs: "code",
@@ -205,7 +304,7 @@ const BY_EXTENSION: Record<string, FileIconName> = {
 
 /** Code files read in the code font, highlighted by their extension; any other text in the app's. */
 const CODE_EXT = new Set(
-  "ts tsx js jsx mjs cjs json py rb go rs java kt swift c h cc cpp hpp cs php sh bash zsh yml yaml toml sql css scss html xml vue svelte lua dart".split(
+  "ts mts cts tsx js jsx mjs cjs json py rb go rs java kt kts swift c h cc cpp hpp cs php sh bash zsh fish ps1 yml yaml toml ini conf cfg env properties sql css scss sass less html xml xsd xsl plist gpx kml drawio vue svelte lua dart r scala ex exs erl hs pl tf graphql gql proto gradle diff patch tex dxf gcode puml gv".split(
     " ",
   ),
 );
@@ -221,9 +320,24 @@ export const isMarkdownFile = (name: string, contentType = "") =>
 export const isSvgFile = (name: string, contentType = "") =>
   extensionOf(name) === "svg" || previewType(contentType) === "image/svg+xml";
 
+const RAW_PICTURES = new Set("dng cr2 cr3 nef nrw arw sr2 orf rw2 raf pef srw".split(" "));
+const CONVERTED_PICTURES = new Set(["heic", "heif", "tif", "tiff", "psd", ...RAW_PICTURES]);
+/** A camera's raw file: what shows of it is the JPEG the camera put inside. */
+export const isRawPicture = (name: string) => RAW_PICTURES.has(extensionOf(name));
+/**
+ * A picture most browsers can't draw (an iPhone's HEIC, a scan's TIFF, a Photoshop file, a camera's raw file): only a
+ * viewer opens it, converted there, so a list or a conversation never pays for that.
+ */
+export const isConvertedPicture = (name: string, contentType = "") =>
+  CONVERTED_PICTURES.has(extensionOf(name)) || /^image\/(?:hei[cf]|tiff)$/.test(previewType(contentType));
+
+/** A font file the viewers show set in itself. */
+export const isFontFile = (name: string) => ["ttf", "otf", "woff", "woff2"].includes(extensionOf(name));
+
 /** A JSON file, by its name or its type (`application/json`, `…+json`): the viewers show it formatted. */
 export const isJsonFile = (name: string, contentType = "") =>
-  extensionOf(name) === "json" || /^application\/(?:[\w.-]+\+)?json$/.test(previewType(contentType));
+  ["json", "geojson", "webmanifest", "har", "excalidraw"].includes(extensionOf(name)) ||
+  /^application\/(?:[\w.-]+\+)?json$/.test(previewType(contentType));
 
 /** An icon for a file from its name, then its type. */
 export function fileIcon(name: string, contentType = ""): FileIconName {
@@ -309,14 +423,25 @@ export function videoClock(seconds: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
+const COMMENTED: Record<string, "image" | "video" | "pdf" | "page"> = {
+  "image/png": "image",
+  "image/jpeg": "image",
+  "image/gif": "image",
+  "image/webp": "image",
+  "video/mp4": "video",
+  "video/webm": "video",
+  "video/quicktime": "video",
+  "application/pdf": "pdf",
+  "text/html": "page",
+};
+
 /**
  * Files with comments in the viewer (ADR 0208), by type: a picture, a video, a PDF, or an HTML file, a page (the
- * server's `mediaOfType`, the same list); null for any other file. Comments there point at a place in them.
+ * server's `mediaOfType`, the same list); null for any other file, one that previews included. Comments there point at
+ * a place in them.
  */
-export function mediaKindOfType(contentType: string | null | undefined): "image" | "video" | "pdf" | "page" | null {
-  const kind = PREVIEW[(contentType ?? "").split(";")[0]?.trim().toLowerCase() ?? ""];
-  return kind === "image" || kind === "video" || kind === "pdf" || kind === "page" ? kind : null;
-}
+export const mediaKindOfType = (contentType: string | null | undefined) =>
+  COMMENTED[previewType(contentType ?? "")] ?? null;
 
 /** `mediaKindOfType` of an artifact as the apps hold it (its `content`, when it carries one); an agent's page too. */
 export function mediaKindOfArtifact(

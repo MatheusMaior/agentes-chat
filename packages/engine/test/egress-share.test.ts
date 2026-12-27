@@ -14,6 +14,7 @@ import {
   type ClaimedStream,
   createEgressFetch,
   createEgressRelay,
+  createMachineHub,
   issueManagedMachine,
   lendingComputers,
   listDevices,
@@ -439,12 +440,13 @@ test("the flag of the computer's way out: only once it was seen on the route its
 
 describe("on a self-hosted server (ADR 0237): people's computers lend to this server's computer and its reads", () => {
   /** A relay whose lending computer `laptop` answers every dial by opening its side on a fake socket. */
-  const lendingRelay = (laptop: string, now?: () => number) => {
+  const lendingRelay = (laptop: string, now?: () => number, publicUrl?: string) => {
     const device = fakeSocket();
     const held: { side: ClaimedStream | null; dials: number } = { side: null, dials: 0 };
     const relay = createEgressRelay({
       db: f.db,
       ...(now ? { now } : {}),
+      ...(publicUrl ? { publicUrl } : {}),
       hub: {
         status: async (id) => ({ online: id === laptop }) as never,
         async call(_machineId, request: MachineRequest) {
@@ -457,9 +459,9 @@ describe("on a self-hosted server (ADR 0237): people's computers lend to this se
     });
     return { relay, device, held };
   };
-  const ask = async (relay: ReturnType<typeof createEgressRelay>, machineId: string) => {
+  const ask = async (relay: ReturnType<typeof createEgressRelay>, machineId: string, host = "shop.example") => {
     const s = fakeSocket();
-    relay.claim(hello("h".repeat(43), { host: "shop.example", port: 443 }), machineId, s.socket);
+    relay.claim(hello("h".repeat(43), { host, port: 443 }), machineId, s.socket);
     await until(() => s.sent.length > 0 || s.closed !== null, "ready or close");
     return s;
   };
@@ -490,6 +492,37 @@ describe("on a self-hosted server (ADR 0237): people's computers lend to this se
       inUse: true,
       only: false,
       stalled: false,
+    });
+  });
+
+  test("this server's own address never goes through a person's computer, and a borrower is told its host", async () => {
+    f = await setup();
+    setServerLending(true);
+    const laptop = await pair(f.owner.id, "Laptop");
+    const vps = await pairMachine(deps(), f.owner.id, f.org.id, { name: "VPS", ...RUNNER });
+    await f.db
+      .update(schema.machines)
+      .set({ kind: "host", egressShare: false })
+      .where(eq(schema.machines.id, vps.machineId));
+    const publicUrl = "https://chat.tailnet.example/";
+    const { relay, held } = lendingRelay(laptop, undefined, publicUrl);
+
+    expect((await ask(relay, vps.machineId, "Chat.tailnet.example.")).closed?.code).toBe(STREAM_CLOSE.refused);
+    expect(held.dials).toBe(0);
+    expect((await ask(relay, vps.machineId)).sent[0]).toBe(JSON.stringify({ type: "stream.ready" }));
+
+    // Lent "only", the workspace chose that everything goes through that computer: a refusal would cut it off.
+    await f.db.update(schema.machines).set({ egressOnly: true }).where(eq(schema.machines.id, laptop));
+    const only = lendingRelay(laptop, undefined, publicUrl);
+    expect((await ask(only.relay, vps.machineId, "chat.tailnet.example")).sent[0]).toBe(
+      JSON.stringify({ type: "stream.ready" }),
+    );
+
+    const runner = fakeRunner(createMachineHub({ ...deps(), replicaId: "replica-u", publicUrl }));
+    await runner.hello(vps.token);
+    expect(runner.sent.find((x) => x.type === "welcome")).toMatchObject({
+      egressProxy: true,
+      publicHost: "chat.tailnet.example",
     });
   });
 

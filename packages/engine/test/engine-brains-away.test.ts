@@ -181,6 +181,44 @@ test("an offline computer, though the workspace has a key: the agent says so onc
   expect(main.at(-1)?.body).toBe("Voltei e respondo.");
 });
 
+for (const { how, status, update } of [
+  { how: "run by the app", status: { os: "windows", protocol: 125, executors: { app: true } }, update: "app" },
+  { how: "connected without the app", status: { os: "windows", protocol: 125 }, update: "command" },
+  { how: "the workspace's own", status: { os: "linux", protocol: 125, kind: "managed" }, update: null },
+] as { how: string; status: Partial<MachineStatus>; update: string | null }[])
+  test(`a computer whose program is too old (${how}): the note says how to update it, and the run goes on once it is back`, async () => {
+    f = await setup();
+    const machineId = await computerAgent(f);
+    const { brain, seen } = scriptedComputerBrain((n) =>
+      n === 0
+        ? [{ type: "error", code: "runner_outdated", message: "Too old.", retryable: true }]
+        : [{ type: "done", text: "Atualizado, respondo." }],
+    );
+    const handlers = createJobHandlers({
+      ...f.jobDeps,
+      brains: { claude_code: () => brain },
+      machines: { status: async (id) => statusOf(id, status) },
+    });
+    await post(f, "@dev oi");
+    await drainOutbox(f.db, handlers);
+    const [run] = await f.db.select().from(schema.agentRuns);
+    expect(run).toMatchObject({ status: "waiting_input", waitingMachineId: machineId });
+    const note = (await timeline(f)).at(-1)?.meta;
+    expect(note?.bodyCode).toBe("brain_unavailable");
+    expect(note?.brainUnavailable).toEqual({
+      brain: "claude_code",
+      code: "runner_outdated",
+      machineId,
+      agentId: f.agent.id,
+      ...(update ? { update: { way: update, computer: "MacBook" } } : {}),
+    });
+
+    expect(await resumeRunsWaitingForMachine(f.db, machineId)).toEqual([run?.id ?? ""]);
+    await drainOutbox(f.db, handlers);
+    expect(seen).toHaveLength(2);
+    expect((await timeline(f)).at(-1)?.body).toBe("Atualizado, respondo.");
+  });
+
 test("a run the API stood in for, parked before the update: the decision resumes it on its computer brain", async () => {
   const gh = fakeGithub();
   let calls = 0;
@@ -300,6 +338,16 @@ test("a computer still gone after that moment: it waits without a word until the
   expect(seen.length).toBe(0);
   const notes = async () => (await timeline(f)).filter((m) => m.meta.bodyCode === "brain_unavailable");
   expect(await notes()).toEqual([]);
+  const waits = async () =>
+    (
+      await f.db
+        .select()
+        .from(schema.agentRunSteps)
+        .where(eq(schema.agentRunSteps.runId, run?.id ?? ""))
+        .orderBy(schema.agentRunSteps.seq)
+    ).filter((s) => s.data.reason === "brain_unavailable");
+  // Nor a failure on the run's trail, until the outage is real.
+  expect((await waits()).map((s) => [s.kind, s.data.code])).toEqual([["context", "machine_offline"]]);
   // A blip (a deploy, a runner dialing again) is no outage yet: no card, no note.
   expect(await outages()).toEqual([]);
   const look = (await f.db.select().from(schema.outbox)).find((j) => j.dedupeKey?.includes(":offline_note:"));
@@ -315,6 +363,7 @@ test("a computer still gone after that moment: it waits without a word until the
   [run] = await f.db.select().from(schema.agentRuns);
   expect(run?.status).toBe("waiting_input");
   expect((await notes()).map((m) => m.meta.brainUnavailable)).toMatchObject([{ code: "machine_offline", machineId }]);
+  expect((await waits()).map((s) => s.kind)).toEqual(["context", "error"]);
   expect(await outages()).toEqual([machineId]);
 
   // Another run of the agent waiting there for the same computer adds nothing.

@@ -3,7 +3,7 @@ import { serverText } from "@agenteschat/i18n";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import { agentsByHandle } from "../agents";
 import { approvalTitleIn } from "../approval-wording";
-import { type ApprovalView, getApproval } from "../approvals";
+import { type ApprovalView, getApproval, takesCertificate } from "../approvals";
 import { connectorMark } from "../connectors/listing";
 import { randomToken, sha256 } from "../crypto";
 import { requireDesktopAccess } from "../desktop";
@@ -222,7 +222,10 @@ async function subjectOf(
   }
   if (grant.kind === "approval") {
     const approval = await getApproval(db, grant.userId, grant.orgId, grant.targetId);
-    if (approval.status !== "pending" || !approval.canDecide) throw new NotFoundError();
+    // The page draws a card, not all that one to read first holds, nor all of a long command, which could copy the
+    // certificate it takes: those are decided in the app.
+    if (approval.status !== "pending" || !approval.canDecide || approval.readFirst || takesCertificate(approval))
+      throw new NotFoundError();
     return { kind: "approval", approval };
   }
   if (grant.kind === "secret") return secretSubject(db, grant);
@@ -415,7 +418,10 @@ async function requestSecretView(
   let personalOnly = false;
   try {
     const kind = cleanKind(asked.kind);
-    if (kind === "contact") return refused("A contact is saved with vault_save: this page is for a password or a key.");
+    if (kind !== "login" && kind !== "key")
+      return refused(
+        "This page is for a password or a key: a contact is saved with vault_save, and a person adds a certificate in the Vault.",
+      );
     const website = kind === "login" ? cleanWebsite(str(asked.website)) : null;
     const keyName = kind === "key" ? cleanKeyName(str(asked.keyName)) : null;
     const username =

@@ -20,13 +20,25 @@
   padding: 0;
 }
 .routine-row {
+  display: flex;
   border-radius: var(--radius-btn);
+}
+/* On the axis of the row's first line; the row's own padding keeps it from the face. */
+.routine-row__pick {
+  display: flex;
+  flex: none;
+  align-items: center;
+  box-sizing: content-box;
+  width: 18px;
+  height: 20px;
+  padding: var(--space-2) 0 0 var(--space-3);
 }
 .routine-row:hover {
   background: var(--plate-soft);
 }
 .routine-row > button {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   display: grid;
   grid-template-columns: 28px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.5fr);
   align-items: start;
@@ -83,19 +95,29 @@
     grid-area: 1 / 3;
   }
 }
-/* What is wrong with it has no room beside the name here: it takes the row's width under it. */
+/* What is wrong with it has no room beside the name here: it takes the row's width under it. So does the sentence, never
+   a column of short lines beside the face. */
 @container calpage (max-width: 480px) {
+  .routine-row__when {
+    grid-column-start: 1;
+    margin-top: 2px;
+  }
   .routine-row__next:has(.ac-chip) {
     grid-area: 3 / 1 / auto / -1;
     justify-content: flex-start;
     margin-top: var(--space-1);
   }
 }
-/* On the narrowest phone the name wraps too, and so does the sentence. */
+/* On the narrowest phone the name has the row to itself: what comes next goes under the sentence. */
 @container calpage (max-width: 340px) {
-  .routine-row__when {
-    grid-column-start: 1;
-    margin-top: 2px;
+  .routine-row > button {
+    grid-template-columns: 28px minmax(0, 1fr);
+  }
+  .routine-row__next {
+    grid-area: 3 / 1 / auto / -1;
+    justify-content: flex-start;
+    font-size: var(--text-sm);
+    line-height: 18px;
   }
 }
 

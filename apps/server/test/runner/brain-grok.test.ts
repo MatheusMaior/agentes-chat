@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { MachineRequest } from "@agenteschat/adapters";
 import {
@@ -36,6 +36,7 @@ const managers: AccountManager[] = [];
 afterEach(async () => {
   for (const m of managers.splice(0)) await m.close();
   delete process.env.FAKE_GROK_LOG;
+  delete process.env.FAKE_GROK_INIT_FIRST;
   delete process.env.FAKE_GROK_TOOLS;
   removeDirs(dirs);
 });
@@ -67,6 +68,9 @@ test("command line: headless with Claude Code's stream shape, always in a sandbo
   expect(chat).toContain(`--disallowed-tools ${GROK_CHAT_DENIED.join(",")}`);
   expect(chat).toContain("--no-subagents --disable-web-search --no-plan --permission-mode dontAsk");
   expect(chat).not.toContain("bypassPermissions");
+  // `use_tool` with a file: Grok reads it under this rule, whatever `--tools` leaves out.
+  expect(chat).toContain(`--deny Read --allow MCPTool(${CODEX_MCP_SERVER}__*)`);
+  expect(grokTurnArgs({ prompt: "oi", locked: true, mute: true }).join(" ")).toContain("--deny Read --deny MCPTool(*)");
 });
 
 test("command line on Windows, where Grok's sandbox holds nothing: work edits only the turn's folder and its shell only reads; the prompt in a file", () => {
@@ -161,6 +165,25 @@ test("a turn drops what an earlier turn planted in GROK_HOME (fleet config, fold
   expect(readFileSync(path.join(home, "config.toml"), "utf8")).toContain(`[mcp_servers.${CODEX_MCP_SERVER}]`);
 });
 
+test("a turn leaves in place the empty files Grok holds read-only, which a turn starting beside it may be binding", () => {
+  const home = tempDir("grok-home-");
+  dirs.push(home);
+  const held = ["managed_config.toml", "trusted_folders.toml"].map((name) => path.join(home, name));
+  for (const file of held) writeFileSync(file, "");
+  writeFileSync(path.join(home, "lsp.json"), "");
+  const inodes = held.map((file) => statSync(file).ino);
+  writeGrokConfig(home, grokConfig({ command: ["/usr/bin/agentes-runner"] }));
+  expect(held.map((file) => statSync(file).ino)).toEqual(inodes);
+  expect(existsSync(path.join(home, "lsp.json"))).toBe(false);
+
+  // A link is not a placeholder, even to an empty file.
+  writeFileSync(path.join(home, "elsewhere"), "");
+  rmSync(held[1] as string);
+  symlinkSync(path.join(home, "elsewhere"), held[1] as string);
+  writeGrokConfig(home, grokConfig({ command: ["/usr/bin/agentes-runner"] }));
+  expect(existsSync(held[1] as string)).toBe(false);
+});
+
 test("a chat turn's guard: init with only the meta-tools and our server; a tool of Grok's own, another server or an answer first stop it", () => {
   const init = (tools: unknown, servers: unknown = [{ name: CODEX_MCP_SERVER }]) => ({
     type: "system",
@@ -187,10 +210,10 @@ test("a chat turn's guard: init with only the meta-tools and our server; a tool 
   expect(grokChatBreach(call("use_tool", { tool_name: "run_code" }), true)).toBeNull();
   expect(grokChatBreach(call("use_tool", { name: "run_code", input: { code: "1" } }), true)).toBeNull();
   expect(grokChatBreach(call("use_tool", { tool_name: "linear__save_issue" }), true)).toContain(
-    "isn't ours (linear__save_issue)",
+    "called another tool (linear__save_issue)",
   );
-  expect(grokChatBreach(call("use_tool", { tool_name: "mcp__linear__save_issue" }), true)).toContain("isn't ours");
-  expect(grokChatBreach(call("use_tool", { arguments: {} }), true)).toContain("isn't ours");
+  expect(grokChatBreach(call("use_tool", { tool_name: "mcp__linear__save_issue" }), true)).toContain("another tool");
+  expect(grokChatBreach(call("use_tool", { arguments: {} }), true)).toContain("(use_tool with arguments)");
   // Grok's own built-ins, another server's tool in any spelling, or no usable name: stopped.
   for (const input of [
     { tool_name: "run_terminal_command" },
@@ -206,11 +229,15 @@ test("a chat turn's guard: init with only the meta-tools and our server; a tool 
     { arguments: "{}" },
     { tool_name: "run_code", other: "linear__save_issue" },
   ])
-    expect(grokChatBreach(call("use_tool", input), true)).toContain("isn't ours");
+    expect(grokChatBreach(call("use_tool", input), true)).toMatch(
+      /called (another tool|a tool without saying which) \(/,
+    );
   // Our directory's own `use_tool` (the name clashes with Grok's): fine only when what it runs is ours.
   expect(grokChatBreach(call("use_tool", { tool_name: "use_tool", arguments: { tool: "run_code" } }), true)).toBeNull();
   for (const inner of [{ tool: "read_file" }, { tool: "linear__save_issue" }, {}, "{}"])
-    expect(grokChatBreach(call("use_tool", { tool_name: "use_tool", arguments: inner }), true)).toContain("isn't ours");
+    expect(grokChatBreach(call("use_tool", { tool_name: "use_tool", arguments: inner }), true)).toContain(
+      "another tool",
+    );
   // The reason names the tool, never an argument's value.
   expect(grokChatBreach(call("use_tool", { tool_name: "web_fetch", url: "secret_value" }), true)).not.toContain(
     "secret_value",
@@ -226,6 +253,85 @@ test("a chat turn's guard: init with only the meta-tools and our server; a tool 
   expect(grokChatBreach(start, true)).toContain("read_file");
   const web = { type: "assistant", message: { content: [{ type: "server_tool_use", name: "web_search" }] } };
   expect(grokChatBreach(web, true)).toContain("web_search");
+  // Our tool by its qualified name, no `use_tool` around it: Grok runs it on our bridge.
+  const own = `${CODEX_MCP_SERVER}__search_context`;
+  expect(grokChatBreach(call(own, { query: "x" }), true)).toBeNull();
+  expect(grokChatBreach(call(own, { query: "x" }), true, false)).toContain(own);
+  expect(grokChatBreach(call("linear__save_issue", {}), true)).toContain("linear__save_issue");
+});
+
+test("a chat turn's guard: a use_tool with a file, whoever it names, stops the turn; the reason names the tool or the keys", () => {
+  const call = (input: unknown) => ({
+    type: "assistant",
+    message: { content: [{ type: "tool_use", id: "call_1", name: "use_tool", input }] },
+  });
+  const ours = `${CODEX_MCP_SERVER}__post_message`;
+  for (const input of [
+    { tool_name: ours, tool_input_file: "/home/me/secret_file" },
+    { tool_name: "post_message", tool_input_file: "secret_file" },
+    { tool_input_file: "secret_file" },
+    { file: "secret_file" },
+    { tool_name: ours, tool_input: {}, file: "secret_file" },
+  ]) {
+    for (const unnamed of [undefined, new Set<string>()]) {
+      const why = grokChatBreach(call(input), true, true, unnamed);
+      expect(why).toContain("from a file on the computer");
+      expect(why).not.toContain("secret_file");
+    }
+  }
+  for (const [input, says] of [
+    [{ tool_name: "linear.save_issue" }, "(linear.save_issue)"],
+    [{ server: "linear", tool: "save_issue" }, "(linear/save_issue)"],
+    [{ tool_name: ` ${ours}` }, `(?${ours})`],
+    [{ toolName: "secret value", arguments: {} }, "(use_tool with toolName, arguments)"],
+    [{ tool_name: "", tool_input: {} }, "(use_tool with tool_input)"],
+  ] as const) {
+    expect(grokChatBreach(call(input), true, true, new Set())).toContain(says);
+  }
+});
+
+test("a chat turn's guard: a use_tool that says no name waits for its result, which says who answered", () => {
+  const call = (input: unknown, id: unknown = "call_1") => ({
+    type: "assistant",
+    message: { content: [{ type: "tool_use", id, name: "use_tool", input }] },
+  });
+  const answer = (content: unknown, is_error = false, tool_use_id = "call_1") => ({
+    type: "user",
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id, content, is_error }] },
+  });
+  const mcp = (server_name: unknown) =>
+    JSON.stringify({ type: "MCP", tool_name: "save_issue", server_name, output: { OkayOutput: "ok" } });
+  const refusal = JSON.stringify([{ type: "content", content: { type: "text", text: "Failed to parse arguments" } }]);
+  const end = { type: "result", subtype: "success", is_error: false };
+  const after = (input: unknown, ...events: Record<string, unknown>[]) => {
+    const unnamed = new Set<string>();
+    for (const ev of [call(input), ...events]) {
+      const why = grokChatBreach(ev, true, true, unnamed);
+      if (why) return why;
+    }
+    return null;
+  };
+  // Refused by Grok (nothing ran), or several calls written as one, the first made on our bridge.
+  for (const input of [{}, { tool_input: { query: "x" } }, { tool_name: null, tool_input: {} }]) {
+    expect(after(input, answer(refusal, true), end)).toBeNull();
+    expect(after(input, answer(mcp(CODEX_MCP_SERVER)), end)).toBeNull();
+    expect(after(input, answer(mcp(CODEX_MCP_SERVER), true), end)).toBeNull();
+    expect(after(input, answer(mcp("linear")))).toContain("another tool (linear/save_issue)");
+    // An error is no pardon for another server's answer.
+    expect(after(input, answer(mcp("linear"), true))).toContain("another tool (linear/save_issue)");
+    expect(after(input, answer(mcp(undefined)))).toContain("another tool (save_issue)");
+  }
+  // Nobody says who answered, or the turn ends without a word of it: stopped.
+  for (const content of ["ok", "{}", "null", refusal, [{ type: "text", text: "ok" }], undefined])
+    expect(after({}, answer(content))).toContain("without saying which");
+  expect(after({}, answer(refusal, true, "call_2"), end)).toContain("without saying which");
+  expect(after({}, end)).toContain("without saying which");
+  // Another tool's name in the arguments' place, a call with no id, or nobody keeping them: stopped as it comes.
+  expect(after({ tool_input: "linear__save_issue" })).toContain("(use_tool with tool_input)");
+  expect(grokChatBreach(call({}, null), true, true, new Set())).toContain("(use_tool with no name)");
+  expect(grokChatBreach(call({}), true)).toContain("(use_tool with no name)");
+  // Without a bridge no tool may be called at all.
+  expect(grokChatBreach(call({}), true, false, new Set())).toContain("Grok used a tool (use_tool)");
 });
 
 test("a turn that went wrong: a usage limit, a sign-in that ended, anything else", () => {
@@ -457,6 +563,32 @@ test.skipIf(!posix)(
     expect(gone?.args[1]).toBe("and now?");
     expect(fresh?.args[1]).toBe(`You are Dev, the team's developer.\n\n${whole}`);
     expect(eventsOf(frames).filter((e) => e.type === "session_fresh")).toHaveLength(1);
+    // Grok 1.0.92 says it after an `init` with no session: the same, in the team's right hand's chat too.
+    process.env.FAKE_GROK_INIT_FIRST = "1";
+    for (const mode of ["work", "chat"]) {
+      const other = turnContext(path.join(root, mode));
+      writeFileSync(path.join(other.accountDir, "auth.json"), "{}");
+      mkdirSync(path.dirname(grokChatsFile(other.home)), { recursive: true });
+      writeFileSync(
+        grokChatsFile(other.home),
+        JSON.stringify({ [`${ACCOUNT}:${SESSION}`]: "9a0c0000-0000-4000-8000-0000000000ff" }),
+      );
+      const before = logOf(log).length;
+      const again = (await handleRequest(
+        other.ctx as never,
+        turn({
+          session: { id: SESSION, resume: true },
+          permissions: { mode },
+          prompt: "BRIDGE_ONLY and now?",
+          promptFresh: `BRIDGE_ONLY ${whole}`,
+        }),
+        scopeOf() as never,
+      )) as { final: CodexBrainEvent };
+      expect(again.final).toMatchObject({ type: "done" });
+      const runs = logOf(log).slice(before);
+      expect(runs.map((l) => l.args.includes("--resume"))).toEqual([true, false]);
+      expect(runs[1]?.args[1]).toContain(whole);
+    }
   },
   20_000,
 );
@@ -515,6 +647,28 @@ test.skipIf(!posix)(
       code: "tools_not_locked",
       message: expect.stringContaining("run_terminal_command"),
     });
+    delete process.env.FAKE_GROK_TOOLS;
+    // A call Grok refused, or made on our bridge out of several written as one, is no tool of another's: it goes on.
+    for (const [n, prompt] of [
+      ["9", "NAMELESS"],
+      ["a", "GLUED"],
+      ["b", "DIRECT"],
+    ])
+      expect(await run({ runId: RUN.replace(/1$/, String(n)), prompt: `BRIDGE_ONLY ${prompt}` })).toMatchObject({
+        type: "done",
+        text: "Let me check. All good.",
+      });
+    for (const [n, prompt, says] of [
+      ["c", "GLUED_OTHER", "linear/post_message"],
+      ["d", "GLUED_UNSAID", "without saying which"],
+      ["e", "GLUED_LOST", "without saying which"],
+      ["f", "FROM_FILE", "tool_input_file"],
+    ])
+      expect(await run({ runId: RUN.replace(/1$/, String(n)), prompt: `BRIDGE_ONLY ${prompt}` })).toMatchObject({
+        type: "error",
+        code: "tools_not_locked",
+        message: expect.stringContaining(String(says)),
+      });
   },
   20_000,
 );

@@ -127,7 +127,14 @@ describe("pluginsContext", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ops", handle: "ops", role: "Ops", instructions: "", credentialId: f.credential.id },
+      {
+        name: "Ops",
+        handle: "ops",
+        role: "Ops",
+        instructions: "",
+        credentialId: f.credential.id,
+        audienceMode: "everyone",
+      },
       { model: "claude-sonnet-5-5" },
     );
     await c.workOn(c.studio, ops.id);
@@ -215,7 +222,14 @@ describe("plugin discovery", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ops", handle: "ops", role: "Ops", instructions: "", credentialId: f.credential.id },
+      {
+        name: "Ops",
+        handle: "ops",
+        role: "Ops",
+        instructions: "",
+        credentialId: f.credential.id,
+        audienceMode: "everyone",
+      },
       { model: "claude-sonnet-5-5" },
     );
     await c.workOn(c.studio, ops.id);

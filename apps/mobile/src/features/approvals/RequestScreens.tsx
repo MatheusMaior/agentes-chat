@@ -88,7 +88,7 @@ function RequestDetails({ approval: a }: { approval: Approval }) {
   const command = approvalCommand(a);
   const said = new Set([...(command?.keys ?? []), ...approvalSaidKeys(a)]);
   const params = Object.fromEntries(Object.entries(a.params ?? {}).filter(([key]) => !said.has(key)));
-  const facts = approvalTable({ ...a, params }, Number.POSITIVE_INFINITY, nameOf, true);
+  const facts = approvalTable({ ...a, params }, Number.POSITIVE_INFINITY, nameOf, true, t("issues.files.title"));
   const detail = !a.connector && !a.email && !command ? approvalDetail(a, { t }) : null;
 
   const call = sentLine(`${a.tool}(${Object.keys(a.params ?? {}).join(", ")})`);

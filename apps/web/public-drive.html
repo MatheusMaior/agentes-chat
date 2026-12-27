@@ -5,7 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="referrer" content="no-referrer" />
     <meta name="robots" content="noindex,nofollow,noarchive" />
-    <title>Drive · agentes.chat</title>
+    <!-- The server puts the page's own title, its language and the notice over a link here (routes/drive-links.ts). -->
+    <title>Drive</title>
+    <script>
+      // The system's theme before the first paint (no flash). The server's policy lets this script run by its hash.
+      document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    </script>
   </head>
   <body>
     <div id="root"></div>

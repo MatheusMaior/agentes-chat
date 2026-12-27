@@ -144,10 +144,11 @@ describe("readable names, subjects and search", () => {
     const tools = reviewToolsOf(pt, SERVER);
     const body = reviewDecisions(tools, { campaign_list: "off", pixel_track: "approval" }, new Set(["pixel_track"]));
     const by = Object.fromEntries(body.map((b) => [b.name, b]));
-    expect(by.campaign_list).toMatchObject({ access: "off", confirmed: true });
+    expect(by.campaign_list).toMatchObject({ access: "off", confirmed: false });
     expect(by.pixel_track).toMatchObject({ access: "approval", confirmed: true });
     expect(by.report_task_run).toMatchObject({ access: "approval", confirmed: false });
-    expect(by.campaign_delete).toMatchObject({ access: "approval", confirmed: true });
+    // Nobody touched it: sent as it is, never as someone's decision.
+    expect(by.campaign_delete).toMatchObject({ access: "approval", confirmed: false });
   });
 });
 

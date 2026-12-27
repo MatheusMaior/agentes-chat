@@ -140,6 +140,7 @@ const CODE_PAGES: Record<string, string> = {
 };
 /** The most pieces of an RTF read: past it, the rest is left out and the text says so. */
 const RTF_TOKENS_MAX = 5_000_000;
+export const REST_UNREAD = "[The rest is past what is read of one file.]";
 
 const WESTERN = new TextDecoder("windows-1252");
 
@@ -172,7 +173,7 @@ export function rtfText(bytes: Uint8Array): string {
   for (let m = RTF_TOKEN.exec(rtf); m; m = RTF_TOKEN.exec(rtf)) {
     if (++tokens > RTF_TOKENS_MAX) {
       flush();
-      return `${tidy(out.join(""))}\n[The rest is past what is read of one file.]`;
+      return `${tidy(out.join(""))}\n${REST_UNREAD}`;
     }
     const [, word, number, hex, sign, brace, plain] = m;
     if (brace === "{") {
@@ -340,15 +341,18 @@ const MSG_NAME_BYTES = 4_096;
 const MSG_HTML_CHARS = 1_000_000;
 const SENT = 0x00390040;
 
-/** An email as its headers and words, the shape `.eml` and `.msg` are both shown in. */
-export const emailText = (mail: {
+/** What `.eml` and `.msg` are both read into. */
+export interface EmailWords {
   from: string;
   to: string;
   cc: string;
   date: Date | null;
   subject: string;
   text: string;
-}) =>
+}
+
+/** An email as its headers and words. */
+export const emailText = (mail: EmailWords) =>
   [
     `From: ${mail.from}`,
     `To: ${mail.to}`,
@@ -360,7 +364,7 @@ export const emailText = (mail: {
   ].join("\n");
 
 /** An Outlook message: its headers and words, and its attachments. */
-export function msgContents(file: CompoundFile): { text: string; files: InnerFile[] } {
+export function msgContents(file: CompoundFile): { email: EmailWords; files: InnerFile[] } {
   const words = (tags: string | readonly string[], storage?: string): string => {
     const stream = (name: string) =>
       storage && (file.sizeOf(name, storage) ?? 0) > MSG_NAME_BYTES ? null : file.stream(name, storage);
@@ -395,14 +399,14 @@ export function msgContents(file: CompoundFile): { text: string; files: InnerFil
       });
     });
   return {
-    text: emailText({
+    email: {
       from: [words(MSG.fromName), address ? `<${address}>` : ""].filter(Boolean).join(" "),
       to: words(MSG.to),
       cc: words(MSG.cc),
       date: sentAt(file.stream("__properties_version1.0")),
       subject: words(MSG.subject),
       text: html ? htmlToText(html.slice(0, MSG_HTML_CHARS)) : words(MSG.text),
-    }),
+    },
     files,
   };
 }

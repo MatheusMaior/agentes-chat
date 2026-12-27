@@ -31,7 +31,7 @@ import {
   type RoutineEventPayload,
   requeueEventRun,
 } from "./routine-events";
-import { assertCanWork, closedOrg } from "./standing";
+import { assertAgentsOn, assertCanWork, closedOrg } from "./standing";
 import type { ToolContext, ToolDefinition, ToolSource } from "./tools/types";
 import { untrustedBlock } from "./untrusted";
 
@@ -403,6 +403,7 @@ export async function sendRoutineHookTest(deps: RoutineHookDeps, routine: Routin
   if (!routine.active) throw new ConflictError("Turn the routine on to test it.", "routine.webhook_paused");
   // "Teste enviado" would be false: a slot on hold passes without running.
   await assertCanWork(deps.db, routine.orgId);
+  await assertAgentsOn(deps.db, routine.orgId);
   const hook = await hookRow(deps, routine);
   if (!(await underLimit(deps, hook))) {
     throw new TooManyError("Too many calls to this routine. Try again in a minute.", "routine.webhook_rate_limited");

@@ -2,16 +2,19 @@ import type { ManagedTask } from "@agenteschat/client";
 import { useCatalog, useContinueTasks, useStopTasks } from "@agenteschat/client";
 import { activityVerb, appLabel } from "@agenteschat/client/lib/activity";
 import { capitalize, joinNames } from "@agenteschat/client/lib/format";
+import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { brainName } from "@agenteschat/client/lib/outages";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import {
   linePlace,
+  pausedWithAll,
   programKey,
   type TaskProgram,
   type TaskWaitGroup,
   taskProgram,
   taskSince,
   taskState,
+  taskTitle,
   taskWaitGroups,
   taskWaitGroupText,
   taskWaitWords,
@@ -45,9 +48,10 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { WorkingFace } from "@/components/AgentAvatar";
+import { WorkingFace, withAgentFace } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { WaitMark } from "@/components/RequestCard";
+import { useStopRoutine } from "@/components/StopRoutineDialog";
 import { useCallLogo } from "@/components/ToolCalls";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useNow } from "@/hooks/useNow";
@@ -71,7 +75,8 @@ export const taskAge = (task: Pick<ManagedTask, "startedAt" | "createdAt">, now:
 
 /**
  * Stops tasks (one at once, several from a confirmation): the stop sound, "Parando…" on them here and on their live
- * block in a conversation, and a toast when some of several couldn't be stopped.
+ * block in a conversation, and a toast when some of several couldn't be stopped. `stopTask` is one task's Parar, with
+ * the agents it asked: a routine's run asks first (render `dialog`), anything else stops at once.
  */
 export function useTaskStop() {
   const { t } = useTranslation();
@@ -79,6 +84,9 @@ export function useTaskStop() {
   const live = useLiveStore();
   const toast = useToast();
   const mutation = useStopTasks(org.id);
+  const { askStop, dialog: routineDialog } = useStopRoutine();
+  // A routine's run that asked other agents: they stop with it, so its question counts them.
+  const [chain, setChain] = useState<ManagedTask | null>(null);
   const [stopping, setStopping] = useState<ReadonlySet<string>>(() => new Set());
   // The reason said with a stop, by task: what its panel shows once it stopped.
   const [said, setSaid] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -113,8 +121,34 @@ export function useTaskStop() {
       },
     );
   };
-  return { stop, stopping, said };
+  const stopTask = (task: ManagedTask) => {
+    const go = () => stop([task.runId], undefined, Boolean(task.helpers));
+    if (!task.background) return go();
+    if (task.helpers) return setChain(task);
+    askStop({
+      title: task.routine?.name ?? taskTitle(t, task),
+      agentId: task.agentId,
+      atLimit: task.held === "plan" || task.held === "budget",
+      onStop: go,
+    });
+  };
+  const dialog = chain ? (
+    <StopAllConfirm
+      agentId={chain.agentId}
+      runIds={[chain.runId]}
+      helpers={chain.helpers}
+      final
+      onClose={() => setChain(null)}
+      onStop={(reason) => stop([chain.runId], reason, true)}
+    />
+  ) : (
+    routineDialog
+  );
+  return { stop, stopTask, askStop, dialog, stopping, said };
 }
+
+/** Paused (near its plan's limit, or with every other agent), or in line. */
+const waitIcon = (task: ManagedTask) => (task.wait?.code === "usage_pause" || pausedWithAll(task) ? "pause" : "clock");
 
 /**
  * A wait: what holds the task and what comes next, in as many lines as they take ("Pausada: plano a 99% da semana",
@@ -130,7 +164,7 @@ function WaitState({ task, line = false }: { task: ManagedTask; line?: boolean }
   const yours = waitsOnYou(task);
   return (
     <WaitLeads task={task} className="tm-state ac-iconline" data-wait={yours || undefined}>
-      {yours ? <WaitMark /> : <Icon name={task.wait?.code === "usage_pause" ? "pause" : "clock"} size={14} />}
+      {yours ? <WaitMark /> : <Icon name={waitIcon(task)} size={14} />}
       <span className="tm-state__text">
         <b>{words.state}</b>
         {words.next && !line && <small>{words.next}</small>}
@@ -308,7 +342,7 @@ export function TaskMark({ task, besideFace = false }: { task: ManagedTask; besi
       ) : state === "waiting" && waitsOnYou(task) ? (
         <WaitMark />
       ) : (
-        <Icon name="clock" size={14} />
+        <Icon name={waitIcon(task)} size={14} />
       )}
     </span>
   );
@@ -423,17 +457,13 @@ export function ProgramStack({ tasks }: { tasks: ManagedTask[] }) {
   );
 }
 
-/**
- * "Parar": the stop square and the word; "Parando…" with the orbit once pressed. `compact`: only the square (a
- * long work's card, where the word crowds the title), its words for screen readers and on hover.
- */
+/** "Parar": the stop square and the word; "Parando…" with the orbit once pressed. */
 export function StopTaskButton({
   label,
   stopping = false,
   onClick,
   title,
   className,
-  compact = false,
 }: {
   label: string;
   stopping?: boolean;
@@ -441,28 +471,8 @@ export function StopTaskButton({
   /** The task it stops, for screen readers ("Parar: Corrigir o link"). */
   title?: string;
   className?: string;
-  compact?: boolean;
 }) {
   const { t } = useTranslation();
-  const said = stopping ? t("taskManager.state.stopping") : label;
-  if (compact)
-    return (
-      <Button
-        size="sm"
-        variant="ghost"
-        iconOnly
-        className={cx("tm-stop", className)}
-        disabled={stopping}
-        aria-label={title && !stopping ? `${label}: ${title}` : said}
-        title={said}
-        onClick={(e) => {
-          e.stopPropagation();
-          onClick();
-        }}
-      >
-        {stopping ? <Spinner size={14} /> : <PixelStop size={12} />}
-      </Button>
-    );
   return (
     <Button
       size="sm"
@@ -560,18 +570,20 @@ function ReasonInput({
 /**
  * "Parar tudo de Dev": what happens ("O que já foi feito fica guardado, e Dev fica sabendo"), an optional reason the
  * agent reads, Cancelar and "Parar 3". `helpers`: one task and the agents it asked, stopped together ("Parar Dev e 3
- * ajudantes?").
+ * ajudantes?"). `final`: that task is a routine's run, which can't be continued.
  */
 export function StopAllConfirm({
   agentId,
   runIds,
   helpers = 0,
+  final = false,
   onClose,
   onStop,
 }: {
   agentId: string;
   runIds: string[];
   helpers?: number;
+  final?: boolean;
   onClose: () => void;
   onStop: (reason: string) => void;
 }) {
@@ -594,7 +606,13 @@ export function StopAllConfirm({
           ? t("taskManager.confirm.chainTitle", { count: helpers, name })
           : t("taskManager.confirm.title", { count, name })
       }
-      description={helpers ? t("taskManager.confirm.chainBody") : t("taskManager.confirm.body", { name })}
+      description={
+        final
+          ? withAgentFace(t("routines.stopBody", agentGrammar(name)), name, agentId)
+          : helpers
+            ? t("taskManager.confirm.chainBody")
+            : t("taskManager.confirm.body", { name })
+      }
       closeLabel={t("common.close")}
       size="sm"
     >

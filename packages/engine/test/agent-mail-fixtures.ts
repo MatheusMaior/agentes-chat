@@ -42,7 +42,7 @@ export async function mailWorld(options: NonNullable<Parameters<typeof setup>[0]
   /** An email that reached `to` (the agent), filed as the job of its webhook does. */
   async function arrives(email: Partial<FakeDelivery> = {}, to = address) {
     const sent = ms.deliver({ from: RUI, to: to.address, ...email });
-    await receiveMail(f.db, { inboxId: to.inboxId, emailId: sent.emailId });
+    await receiveMail(f.db, { inboxId: to.inboxId, emailId: sent.emailId }, undefined, f.gateway);
     const item = (await items()).find((i) => i.providerEmailId === sent.emailId && i.addressId === to.id);
     return { ...sent, item: item as AgentMailItem };
   }

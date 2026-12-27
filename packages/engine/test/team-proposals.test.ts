@@ -2,13 +2,16 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, inArray, isNull, schema } from "@agenteschat/db";
 import {
   BUSINESS_TEMPLATES,
+  checkTeam,
   createAgent,
   createRole,
   createSetupToolSource,
   createTeam,
   createToolGateway,
   denyTeam,
+  expireCardAsks,
   listTeamTemplates,
+  listWaiting,
   NEW_AGENT_DEFAULTS,
   OFFER_ANSWERS_TOOL,
   OFFER_INVITES_TOOL,
@@ -16,7 +19,9 @@ import {
   PERSONAL_TEMPLATES,
   PROPOSE_TEAM_TOOL,
   postPersonMessage,
+  postTeamCard,
   RIGHT_HAND,
+  rightHandDm,
   rightHandPrompt,
   setMemberRoles,
   TEAM_INTERVIEW,
@@ -27,7 +32,7 @@ import {
   updateOrgSettings,
   useTeamTemplate,
 } from "../src";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, everyoneWithout, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -99,6 +104,9 @@ const TEAM = {
   approvals: "As cobranças do Caio esperam a sua aprovação.",
   invite: ["Bruno"],
 };
+
+const waiting = async (fx: Fixture, userId = fx.owner.id) =>
+  (await listWaiting({ db: fx.db }, userId, fx.org.id)).items;
 
 const activeAgents = async (fx: Fixture) =>
   (
@@ -235,6 +243,43 @@ describe("the team card", () => {
     });
     expect(newer.isError).toBeFalsy();
     expect((await cardOf(f, id)).state).toBe("superseded");
+    // The inbox holds the one still open.
+    const newerId = (newer.data as { actionCard: { messageId: string } }).actionCard.messageId;
+    expect(await waiting(f)).toMatchObject([
+      {
+        kind: "change_request",
+        question: "Só a Iara",
+        source: { messageId: newerId, action: "team_proposal", dmId: expect.any(String) },
+      },
+    ]);
+  });
+
+  test("the card waits in the inbox until it is dismissed or runs out, and never on who can't create agents", async () => {
+    f = await setup({ rightHand: true });
+    const offer = async (userId: string) => {
+      await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.orgId, f.org.id));
+      const out = await call(f, await lodiRun(f, userId, "monta o time"), PROPOSE_TEAM_TOOL, TEAM);
+      return (out.data as { actionCard: { messageId: string } }).actionCard.messageId;
+    };
+    const first = await offer(f.owner.id);
+    expect(await waiting(f)).toMatchObject([{ source: { messageId: first } }]);
+    // How many agents is never the row's label, which the phone reads as the place.
+    const [row] = await f.db.select().from(schema.notifications);
+    expect(row?.latest).toMatchObject({ agents: 3 });
+    expect(row?.source).not.toHaveProperty("label");
+    await denyTeam({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, first);
+    expect(await waiting(f)).toEqual([]);
+    await offer(f.owner.id);
+    expect(await expireCardAsks({ db: f.db })).toBe(0);
+    expect(await expireCardAsks({ db: f.db, now: () => new Date(Date.now() + 25 * 3600_000) })).toBe(1);
+    expect(await waiting(f)).toEqual([]);
+
+    const bia = await addMember(f.db, f.org.id, "member", "Bia Rocha");
+    await everyoneWithout(f.db, f.org.id, "create_agents");
+    await offer(bia.id);
+    expect(await waiting(f, bia.id)).toEqual([]);
+    // Her DM isn't the owner's to open.
+    expect(await waiting(f)).toEqual([]);
   });
 
   test("a taken handle or a skill for someone off the team is refused with the reason", async () => {
@@ -311,8 +356,10 @@ describe("the team card", () => {
     const ctx = await lodiRun(f, f.owner.id, "Só o Bruno");
     const out = await call(f, ctx, PROPOSE_TEAM_TOOL, TEAM);
     const id = (out.data as { actionCard: { messageId: string } }).actionCard.messageId;
+    expect(await waiting(f)).toHaveLength(1);
     const made = await createTeam({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, id);
     expect(made.card.state).toBe("created");
+    expect(await waiting(f)).toEqual([]);
     expect(made.card.created?.agentIds).toHaveLength(3);
     // #general existed: only the two new channels are the team's own.
     expect(made.card.created?.channelIds).toHaveLength(2);
@@ -360,6 +407,77 @@ describe("the team card", () => {
     expect(live.filter((r) => made.card.created?.routineIds.includes(r.id))).toEqual([]);
     const [gone] = await f.db.select().from(schema.channels).where(eq(schema.channels.name, "atendimento"));
     expect(gone?.archivedAt).not.toBeNull();
+  });
+
+  const audiences = async (fx: Fixture, ids: string[] = []) =>
+    (await fx.db.select().from(schema.agents).where(inArray(schema.agents.id, ids))).map((a) => a.audienceMode);
+
+  test("its agents answer only whoever creates it, unless the card or their pick says who else; a failed try keeps the pick", async () => {
+    f = await setup({ rightHand: true });
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const at = await rightHandDm(f.db, f.org.id, f.owner.id);
+    const propose = async (team: Record<string, unknown>) => {
+      const params = await checkTeam(deps, { orgId: f.org.id, channelId: at.dm.id, personId: f.owner.id }, team);
+      const place = { orgId: f.org.id, channelId: at.dm.id, threadId: null, agentId: at.lodi.id, runId: null, hop: 0 };
+      return (await postTeamCard(deps, place, params, f.owner.id)).id;
+    };
+    const named = (n: string, extra = {}) => ({
+      ...TEAM,
+      ...extra,
+      skills: [],
+      agents: [
+        { name: `Bot ${n}`, handle: `bot-${n}`, role: `Papel ${n}`, line: `Tarefa ${n}.`, channel: `canal-${n}` },
+      ],
+    });
+    const own = await createTeam(deps, f.owner.id, f.org.id, await propose(named("um")));
+    expect(await audiences(f, own.card.created?.agentIds)).toEqual(["owner"]);
+    const open = await createTeam(deps, f.owner.id, f.org.id, await propose(named("dois", { everyone: true })));
+    expect(await audiences(f, open.card.created?.agentIds)).toEqual(["everyone"]);
+
+    const everyone = { mode: "everyone" as const, userIds: [] };
+    const id = await propose(named("tres"));
+    const [taken] = await f.db
+      .insert(schema.agents)
+      .values({ orgId: f.org.id, name: "Outro", handle: "bot-tres", model: "auto" })
+      .returning();
+    const failed = await createTeam(deps, f.owner.id, f.org.id, id, everyone);
+    expect(failed.card).toMatchObject({ state: "pending", params: { audience: everyone } });
+    await f.db.delete(schema.agents).where(eq(schema.agents.id, taken?.id ?? ""));
+    const picked = await createTeam(deps, f.owner.id, f.org.id, id);
+    expect(await audiences(f, picked.card.created?.agentIds)).toEqual(["everyone"]);
+
+    const used = await useTeamTemplate(deps, f.owner.id, f.org.id, "clinic", "pt-BR");
+    const card = await cardOf(f, used.messageId);
+    expect(await audiences(f, card.created?.agentIds)).toEqual(["owner", "owner", "owner"]);
+    const all = await useTeamTemplate(deps, f.owner.id, f.org.id, "store", "pt-BR", everyone);
+    expect(new Set(await audiences(f, (await cardOf(f, all.messageId)).created?.agentIds))).toEqual(
+      new Set(["everyone"]),
+    );
+  });
+
+  test("created by someone other than who asked for it, its agents answer both", async () => {
+    f = await setup({ rightHand: true });
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const lia = await addMember(f.db, f.org.id, "member", "lia");
+    const { lodi } = await rightHandDm(f.db, f.org.id, f.owner.id);
+    const place = { orgId: f.org.id, channelId: f.general.id, threadId: null, agentId: lodi.id, runId: null, hop: 0 };
+    const agents = [{ name: "Caixa", handle: "caixa", role: "Contas", line: "Fecha o dia.", channel: "contas" }];
+    const params = await checkTeam(
+      deps,
+      { orgId: f.org.id, channelId: f.general.id, personId: lia.id },
+      {
+        ...TEAM,
+        skills: [],
+        agents,
+      },
+    );
+    const card = await postTeamCard(deps, place, params, lia.id);
+    const made = await createTeam(deps, f.owner.id, f.org.id, card.id);
+    const [agent] = await f.db
+      .select()
+      .from(schema.agents)
+      .where(inArray(schema.agents.id, made.card.created?.agentIds ?? []));
+    expect(agent).toMatchObject({ ownerUserId: f.owner.id, audienceMode: "people", audienceUserIds: [lia.id] });
   });
 
   const connectGithub = async (fx: Fixture) => {
@@ -431,6 +549,8 @@ describe("the team card", () => {
     const tried = await createTeam({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, id);
     expect(tried.card.state).toBe("pending");
     expect(tried.card.error?.step).toBe("Caio");
+    // Still open, so it still waits.
+    expect(await waiting(f)).toHaveLength(1);
     expect(tried.card.error).toMatchObject({ status: 409, code: "agent.handle_taken" });
     expect(await activeAgents(f)).not.toContain("iara");
     expect((await f.db.select().from(schema.channels).where(eq(schema.channels.name, "atendimento"))).length).toBe(0);

@@ -12,6 +12,7 @@ import {
   perServerName,
   placeFor,
   prefixesFrom,
+  pushPlace,
   savedServer,
   serverListFrom,
   serverOf,
@@ -213,6 +214,12 @@ export const newAccountPlace = (server: string) =>
 
 /** Where `userId` is already signed in on the server of `target`, when that is another place (`twinPlace`). */
 export const accountTwin = (target: string, userId: string) => twinPlace(target, userId, signedIn, accounts);
+
+/** The place a push is for (its server, and whose it is there); null when this phone is no longer signed in there. */
+export function placeOfPush(push: { server?: string | undefined; user?: string | undefined }): string | null {
+  const to = pushPlace(push.server, place, signedIn, { user: push.user, accounts });
+  return to.kind === "here" ? place : to.kind === "switch" ? to.server : null;
+}
 
 /** The other accounts signed in on the server of `target`, by id: they share this phone's push token there. */
 export const accountsSharing = (target: string) => sharedAccounts(target, signedIn, accounts);

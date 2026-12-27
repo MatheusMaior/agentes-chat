@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import type { FakeState } from "../../test/fake-api";
+import { ADA_ID, ATLAS_ID, type FakeState } from "../../test/fake-api";
 import { ORG_ID, screen } from "../app";
 import { keyFocus, onPage } from "../plays";
 
@@ -187,6 +187,22 @@ const openRow = (name: RegExp) => async () => {
 
 /** "Who uses it": a check per agent, and all of them at once. */
 export const WhoUsesIt: StoryObj = screen(GITHUB, { play: openRow(/^Who uses it/) });
+
+/** Two agents at different levels: one level for both over them, "Mixed" until one is picked. */
+export const WhoUsesItMixed: StoryObj = screen(GITHUB, {
+  prepare: async (api) => {
+    const none = { all: false, connectors: {}, scopes: [], tools: { allow: [], deny: [] } };
+    await api.access.set(ORG_ID, ADA_ID, { ...none, connectors: { "conn-gh": true } });
+    await api.access.set(ORG_ID, ATLAS_ID, {
+      ...none,
+      scopes: [{ connectionId: "conn-gh", scope: "github:repo.read" }],
+    });
+  },
+  play: openRow(/^Who uses it/),
+});
+
+/** Who will use a service, picked before connecting it: the same choice, every agent picked. */
+export const WhoWillUseIt: StoryObj = screen(`${STORE}&app=sentry`, { play: openRow(/^Change: Who uses it/) });
 
 /** "What they can do": the tools by the level they work at, each group with its count. */
 export const WhatTheyCanDo: StoryObj = screen(GITHUB, { play: openRow(/^What they can do/) });

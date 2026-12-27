@@ -110,6 +110,34 @@ describe("a waiting card in a conversation", () => {
     expect(host.hidden).toBe(true);
   });
 
+  test("its stub says the agent's words without their marks, a title of its own as it is", () => {
+    const dock = createRequestDock();
+    const { container } = render(
+      <RequestDockProvider value={dock}>
+        <RequestCard
+          id="q1"
+          kind="question"
+          agent={undefined}
+          label="Pergunta"
+          mine
+          lead="Seu cartão acumula **pontos ou cashback**?"
+          what="Seu cartão acumula **pontos ou cashback**?"
+        />
+        <RequestCard
+          id="q2"
+          kind="secret"
+          agent={undefined}
+          label="Segredo"
+          mine
+          heading={{ title: "__TOKEN__" }}
+          what="__TOKEN__"
+        />
+      </RequestDockProvider>,
+    );
+    const said = [...container.querySelectorAll(".rq-stub__what")].map((el) => el.textContent);
+    expect(said).toEqual(["Seu cartão acumula pontos ou cashback?", "__TOKEN__"]);
+  });
+
   test("outside a conversation (a panel, the inbox) it never docks", () => {
     const { container } = render(
       <RequestCard

@@ -89,6 +89,19 @@ const WAIT_CAUSES: Record<string, string> = {
 const waitCauseOf = (code: unknown) =>
   typeof code === "string" && Object.hasOwn(WAIT_CAUSES, code) ? WAIT_CAUSES[code] : null;
 
+/**
+ * How to update the program an agent waits on (`meta.brainUnavailable.update`): in the app on that computer, or by the
+ * command there. Null where the note doesn't say (an older one, a computer that updates by itself).
+ */
+function updateLine(t: TFunction, wait: unknown): string | null {
+  const update = (wait as { update?: { way?: unknown; computer?: unknown } | null } | null | undefined)?.update;
+  const { way, computer } = update ?? {};
+  if (typeof computer !== "string" || !computer) return null;
+  if (way === "app") return t("chat.body.brain_update_app", { computer });
+  if (way === "command") return t("chat.body.brain_update_command", { computer });
+  return way === "installer" ? t("chat.body.brain_update_installer", { computer }) : null;
+}
+
 /** Why a computer brain's turn stopped after its tools ran (`meta.brainInterrupted.code`), as its note says it. */
 const brainCutKey = (code: unknown) =>
   code === "timeout"
@@ -174,8 +187,11 @@ export function serverBody(t: TFunction, body: string, meta: Meta, locale?: stri
       noAi.reason === "account_on_hold")
       ? `no_ai_${noAi.reason}`
       : null;
-  // The plan's CLI failed: the line says what it said.
-  const cliSaid = noAi?.reason === "cli_failed" && typeof noAi.why === "string" && noAi.why ? noAi.why : null;
+  // The plan's CLI failed: the line says what it said. A guard stopped it: the tool it reached for.
+  const cause =
+    (noAi?.reason === "cli_failed" || noAi?.reason === "plan_tools") && typeof noAi.why === "string" && noAi.why
+      ? noAi.why
+      : null;
   const own =
     signedOut &&
     (noAi?.own === "codex" ||
@@ -264,7 +280,11 @@ export function serverBody(t: TFunction, body: string, meta: Meta, locale?: stri
   }
   // Waiting on something that doesn't pass by itself: its cause and who fixes it, not "until it's back".
   const waitCause = code === "brain_unavailable" ? waitCauseOf(waitNote?.code) : null;
-  if (waitCause) return t(`chat.body.brain_unavailable_${waitCause}`, { ...params, defaultValue: body });
+  if (waitCause) {
+    const said = t(`chat.body.brain_unavailable_${waitCause}`, { ...params, defaultValue: body });
+    const how = waitCause === "outdated" ? updateLine(t, m.brainUnavailable) : null;
+    return how ? `${said}\n\n${how}` : said;
+  }
   // A secret request posted before the body named its agent.
   const anon = code === "secret_request" && typeof params.agent !== "string";
   // Still in line after a long while, whatever holds the turn: one wording, older notes too.
@@ -273,7 +293,7 @@ export function serverBody(t: TFunction, body: string, meta: Meta, locale?: stri
     : signedOut
       ? "no_ai_signed_out"
       : planLine
-        ? `${planLine}${cliSaid ? "Why" : ""}`
+        ? `${planLine}${cause ? "Why" : ""}`
         : anon
           ? "secret_requestAnon"
           : code;
@@ -292,7 +312,7 @@ export function serverBody(t: TFunction, body: string, meta: Meta, locale?: stri
     ...params,
     ...model,
     ...notYours,
-    ...(cliSaid ? { why: cliSaid } : {}),
+    ...(cause ? { why: cause } : {}),
     defaultValue: body,
   });
 }

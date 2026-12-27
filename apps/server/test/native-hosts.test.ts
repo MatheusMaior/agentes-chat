@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { testConfig } from "@agenteschat/config";
+import { isContentHost } from "../src/http/content-host";
 import { loopbackCookies, withLoopbackCookies } from "../src/http/loopback-cookies";
 import {
   atLoopbackBesidePublic,
@@ -44,6 +45,20 @@ describe("the host guard", () => {
     for (const host of ["evil.example", "127.0.0.1:4311", "localhost", `127.0.0.2:${PORT}`]) {
       expect(guard(request(`http://${host}/`, { host, accept: page }))?.status).toBe(421);
     }
+  });
+
+  test("the content address goes on to the app, which answers public files alone there: not even the id", () => {
+    const config = { PUBLIC_URL: PUBLIC, DRIVE_PUBLIC_URL: "https://files.example.com" };
+    const both = nativeHostGuard({ port: PORT, publicUrl: PUBLIC, contentHost: (req) => isContentHost(config, req) });
+    const id = "/api/native/here-id";
+    expect(both(request(`https://files.example.com${id}`))).toBeNull();
+    expect(both(request(`${PUBLIC}${id}`))?.status).toBe(200);
+    expect(both(request("https://evil.example/", { host: "evil.example" }))?.status).toBe(421);
+    // Another port of the app's own name: the port alone tells them apart.
+    const shared = { PUBLIC_URL: PUBLIC, DRIVE_PUBLIC_URL: `${PUBLIC}:8443` };
+    expect(isContentHost(shared, request(`${PUBLIC}:8443/`))).toBe(true);
+    expect(isContentHost(shared, request(`${PUBLIC}/`))).toBe(false);
+    expect(isContentHost({ PUBLIC_URL: PUBLIC, DRIVE_PUBLIC_URL: PUBLIC }, request(`${PUBLIC}/`))).toBe(false);
   });
 
   test("127.0.0.1:<PORT> and PUBLIC_URL's host are each served as themselves, never sent to the other", () => {

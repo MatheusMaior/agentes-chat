@@ -29,6 +29,7 @@ import {
   memoryVisibleChannels,
   NOTEBOOK_MAX,
   NotFoundError,
+  notForgottenSql,
   ownerDecides,
   ownsAgent,
   ownsOrManagesAgent,
@@ -346,9 +347,12 @@ async function memoryViews(db: Database, items: ContextItem[], visible: readonly
     })
     .from(schema.contextItems)
     .where(
-      inArray(
-        schema.contextItems.supersededBy,
-        items.map((i) => i.id),
+      and(
+        inArray(
+          schema.contextItems.supersededBy,
+          items.map((i) => i.id),
+        ),
+        notForgottenSql(),
       ),
     );
   // A version merged in from a channel the viewer can't read isn't quoted.

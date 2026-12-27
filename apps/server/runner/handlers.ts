@@ -28,6 +28,7 @@ import {
   SEARCH_LIMITS,
   STEER_LIMITS,
   TASK_LIMIT_BOUNDS,
+  type WireBrainEvent,
 } from "@agenteschat/adapters/machine-protocol";
 import { redactSecrets } from "@agenteschat/adapters/secret-box";
 import { allowedForOthers, realFoldersFor } from "./access";
@@ -653,42 +654,46 @@ async function doExec(
   if (held && req.approved !== true && !merge) throw new RunnerError("approval_needed", held.message);
   let env = secrets?.env;
   let redact = secrets;
-  if (sealed && req.agent) {
-    // Opened in this process's memory, given to this command's environment only, and redacted from its output
-    // (and for 10 minutes from what else the agent's work sends out: they are armed).
-    const keys = await openExecKeys(runnerVault, String(req.agent.id), sealed);
-    env = { ...(env ?? {}), ...Object.fromEntries(keys.map((k) => [k.name, k.value])) };
-    redact = await agentSecrets(ctx.secretsDir, req.agent);
+  // Opened in this process's memory, given to this command's environment only, and redacted from its output
+  // (and for 10 minutes from what else the agent's work sends out: they are armed).
+  const keys = sealed && req.agent ? await openExecKeys(runnerVault, String(req.agent.id), sealed) : null;
+  try {
+    if (keys) {
+      env = { ...(env ?? {}), ...keys.env };
+      redact = await agentSecrets(ctx.secretsDir, req.agent);
+    }
+    const screen = ctx.appAsks ? await ctx.screen?.().catch(() => undefined) : undefined;
+    if (screen?.shim) {
+      env = { ...(env ?? {}), PATH: `${screen.shim}${path.delimiter}${env?.PATH ?? process.env.PATH ?? ""}` };
+    }
+    const result = await runCommand({
+      command,
+      stdin: req.orcaInput === undefined ? undefined : `${req.orcaInput}\n`,
+      cwd,
+      timeoutSeconds: clampInt(req.timeoutSeconds, 1, 24 * 3600, 60),
+      maxOutputBytes: clampInt(req.maxOutputBytes, 1024, MAX_OUTPUT_BYTES, MAX_OUTPUT_BYTES),
+      signal: scope.signal,
+      onOutput: req.stream === true ? scope.output : undefined,
+      ...(env ? { env } : {}),
+      ...(redact ? { redact: redact.redact, redactHold: redact.hold } : {}),
+      ...(sealed ? { endGroup: true } : {}),
+    });
+    const output = `${result.stderr}\n${result.stdout}`;
+    // A script may go on after a refused screenshot and end well: that refusal still asks.
+    const refused = !ctx.appAsks
+      ? null
+      : result.exitCode !== 0
+        ? permissionOfOutput(output, ctx.platform)
+        : screenRefused(output) && (ctx.platform ?? process.platform) === "darwin"
+          ? "screen"
+          : null;
+    // Screen Recording already on: the capture failed for another reason, and a wait would end at once and wake the
+    // agent to retry the same failure.
+    const permission = refused === "screen" && screen?.on === true ? null : refused;
+    return { ...result, ...(merge ? { merge } : {}), ...(permission ? { permission } : {}) };
+  } finally {
+    await keys?.close();
   }
-  const screen = ctx.appAsks ? await ctx.screen?.().catch(() => undefined) : undefined;
-  if (screen?.shim) {
-    env = { ...(env ?? {}), PATH: `${screen.shim}${path.delimiter}${env?.PATH ?? process.env.PATH ?? ""}` };
-  }
-  const result = await runCommand({
-    command,
-    stdin: req.orcaInput === undefined ? undefined : `${req.orcaInput}\n`,
-    cwd,
-    timeoutSeconds: clampInt(req.timeoutSeconds, 1, 24 * 3600, 60),
-    maxOutputBytes: clampInt(req.maxOutputBytes, 1024, MAX_OUTPUT_BYTES, MAX_OUTPUT_BYTES),
-    signal: scope.signal,
-    onOutput: req.stream === true ? scope.output : undefined,
-    ...(env ? { env } : {}),
-    ...(redact ? { redact: redact.redact, redactHold: redact.hold } : {}),
-    ...(sealed ? { endGroup: true } : {}),
-  });
-  const output = `${result.stderr}\n${result.stdout}`;
-  // A script may go on after a refused screenshot and end well: that refusal still asks.
-  const refused = !ctx.appAsks
-    ? null
-    : result.exitCode !== 0
-      ? permissionOfOutput(output, ctx.platform)
-      : screenRefused(output) && (ctx.platform ?? process.platform) === "darwin"
-        ? "screen"
-        : null;
-  // Screen Recording already on: the capture failed for another reason, and a wait would end at once and wake the
-  // agent to retry the same failure.
-  const permission = refused === "screen" && screen?.on === true ? null : refused;
-  return { ...result, ...(merge ? { merge } : {}), ...(permission ? { permission } : {}) };
 }
 
 /**
@@ -2284,14 +2289,17 @@ export interface RequestObserver {
 }
 
 /**
- * A turn's result with what passed before its own clock (`BrainTurnTimings`): that clock starts in the process that runs
- * the CLI, once the computer had room and the agent's worker was up, so the wait showed in no measure. `beforeMs` is the
- * turn's first event here, less when it came by its own clock.
+ * A turn's final event with what passed before its own clock (`BrainTurnTimings`): that clock starts in the process that
+ * runs the CLI, once the computer had room and the agent's worker was up, so the wait showed in no measure. `beforeMs`
+ * is the turn's first event here, less when it came by its own clock. Any other event comes back as it is.
  */
-function withStartTimes(data: unknown, askedAt: number, firstEventAt: number | undefined, roomMs?: number): unknown {
-  const reply = data as MachineReplies["brain.turn"] | undefined;
-  const final = reply?.final;
-  if (!reply || (final?.type !== "done" && final?.type !== "error") || !final.timings) return data;
+function withStartTimes(
+  final: WireBrainEvent,
+  askedAt: number,
+  firstEventAt: number | undefined,
+  roomMs?: number,
+): WireBrainEvent {
+  if ((final.type !== "done" && final.type !== "error") || !final.timings) return final;
   const { firstEventMs } = final.timings;
   const before =
     firstEventAt === undefined || firstEventMs === undefined ? undefined : firstEventAt - askedAt - firstEventMs;
@@ -2300,7 +2308,7 @@ function withStartTimes(data: unknown, askedAt: number, firstEventAt: number | u
     ...(roomMs === undefined ? {} : { roomMs }),
     ...(before === undefined ? {} : { beforeMs: Math.max(0, before) }),
   };
-  return { ...reply, final: { ...final, timings } };
+  return { ...final, timings };
 }
 
 /** Tests: what admission reads. */
@@ -2314,12 +2322,17 @@ export interface Admission {
   roomPollMs?: number;
 }
 
-/** How long a brain turn runs on after its link to the server dropped, for the next link to take it over. */
+/** How long a brain turn, or a command, runs on after its link dropped, for the next link to take it over. */
 export const HELD_TURN_MS = 2 * 60_000;
+/** The command keys remembered as used (`HeldTurns.started`): far more than one server asks again about. */
+const HELD_KEYS = 10_000;
 /** The most frames a held turn keeps for the next link: past it the oldest go (its result carries the final event). */
 const HELD_TURN_FRAMES = 2_000;
 
-/** One brain turn, wherever its link is: `send` and `reply` are the link's while one has it, null while it is held. */
+/**
+ * One brain turn (or command), wherever its link is: `send` and `reply` are the link's while one has it, null while it
+ * is held.
+ */
 class HeldTurn {
   /** The link that has it: only that one's end holds it (a later link may have taken it over meanwhile). */
   owner: unknown = null;
@@ -2345,10 +2358,16 @@ class HeldTurn {
  * The brain turns of one runner by run (`HELD_TURN_PROTOCOL`), across its links to the server: a link that drops
  * leaves them running for `HELD_TURN_MS`, and a `brain.turn` of the same run on a later link takes the turn over, the
  * frames it sent meanwhile first. A turn the next link doesn't take by then is aborted, as every turn was on a drop.
+ * `once`: the runner's commands by their `hold` (`HELD_EXEC_PROTOCOL`), in an instance of their own. Each key starts one
+ * command ever, and how it ended stays for `holdMs` too: its result may have gone into a link that was already dead.
  */
 export class HeldTurns {
   private readonly byRun = new Map<string, HeldTurn>();
-  constructor(private readonly holdMs = HELD_TURN_MS) {}
+  private readonly used = new Set<string>();
+  constructor(
+    private readonly holdMs = HELD_TURN_MS,
+    private readonly once = false,
+  ) {}
 
   /** Turns running on this computer now, held or not. */
   get size() {
@@ -2363,7 +2382,19 @@ export class HeldTurns {
     return turn !== undefined && !turn.controller.signal.aborted;
   }
 
+  /** `once`: a command was started under this key, whatever became of it. */
+  started(key: string) {
+    return this.used.has(key);
+  }
+
   open(runId: string, controller: AbortController, session: string): HeldTurn {
+    if (this.once) {
+      this.used.add(runId);
+      for (const oldest of this.used) {
+        if (this.used.size <= HELD_KEYS) break;
+        this.used.delete(oldest);
+      }
+    }
     // Another run's held turn on this CLI: that run moved on (canceled or failed while away), and both would share it.
     for (const [id, other] of this.byRun) {
       if (id === runId || other.session !== session || other.owner !== null) continue;
@@ -2378,10 +2409,16 @@ export class HeldTurns {
 
   /** The turn ended: its link gets the result, or it waits for one with its frames. */
   finish(runId: string, turn: HeldTurn, outcome: RequestOutcome) {
-    if (turn.reply) {
-      if (this.byRun.get(runId) === turn) this.byRun.delete(runId);
-      turn.reply(outcome);
-    } else turn.outcome = outcome;
+    if (turn.reply) this.answer(runId, turn, turn.reply, outcome);
+    else turn.outcome = outcome;
+  }
+
+  private answer(runId: string, turn: HeldTurn, reply: (outcome: RequestOutcome) => void, outcome: RequestOutcome) {
+    if (this.once) {
+      turn.outcome = outcome;
+      this.hold(runId, turn, turn.owner);
+    } else if (this.byRun.get(runId) === turn) this.byRun.delete(runId);
+    reply(outcome);
   }
 
   /** Its link dropped: it runs on, its frames kept, until a link takes it or `holdMs` ends it. */
@@ -2411,8 +2448,7 @@ export class HeldTurns {
     turn.timer = undefined;
     for (const frame of turn.frames.splice(0)) send(frame);
     if (turn.outcome !== undefined) {
-      this.byRun.delete(runId);
-      reply(turn.outcome);
+      this.answer(runId, turn, reply, turn.outcome);
       return turn;
     }
     turn.owner = owner;
@@ -2439,8 +2475,8 @@ export class HeldTurns {
  */
 export class RequestRunner {
   private readonly inflight = new Map<string, AbortController>();
-  /** The brain turns this link has (`held`), by request id. */
-  private readonly turnsHere = new Map<string, { runId: string; turn: HeldTurn }>();
+  /** The turns and commands this link has that outlive it, by request id: where each is held, and its key there. */
+  private readonly keptHere = new Map<string, { by: HeldTurns; key: string; turn: HeldTurn }>();
   private closed = false;
   /** Brain turns running now. */
   private turns = 0;
@@ -2467,6 +2503,8 @@ export class RequestRunner {
     private readonly observer?: RequestObserver,
     /** The runner's turns across its links: a turn here outlives this link's end (`HELD_TURN_PROTOCOL`). */
     private readonly held?: HeldTurns,
+    /** Its commands sent with `hold`, the same way (`HELD_EXEC_PROTOCOL`). */
+    private readonly commands?: HeldTurns,
   ) {}
 
   /**
@@ -2643,7 +2681,10 @@ export class RequestRunner {
     }
     // Its run's turn still runs here (its link dropped, or the server lost track of it): taken over, never run twice.
     if (req.op === "brain.turn" && this.held && (this.held.has(req.runId) || req.reattach)) {
-      return this.takeOver(id, req.runId, req.reattach === "stop");
+      return this.takeOver(id, req.op, this.held, req.runId, req.reattach === "stop");
+    }
+    if (req.op === "exec" && (req.reattach || this.commands?.started(req.hold ?? ""))) {
+      return this.takeOver(id, req.op, this.commands, req.hold ?? "", req.reattach === "stop");
     }
     if (this.inflight.size >= MAX_IN_FLIGHT && !PEOPLE_OPS.has(req.op)) {
       this.reply(id, { ok: false, error: { code: "internal", message: "busy" } });
@@ -2720,23 +2761,32 @@ export class RequestRunner {
   }
 
   /** `stop`: its run was canceled while the link was down; the turn ends now, its result to this ask. */
-  private takeOver(id: string, runId: string, stop: boolean): Promise<void> {
+  private takeOver(
+    id: string,
+    op: "brain.turn" | "exec",
+    by: HeldTurns | undefined,
+    key: string,
+    stop: boolean,
+  ): Promise<void> {
     return new Promise((resolve) => {
-      const turn = this.held?.take(runId, this, this.emitFrame, (outcome) => {
+      // A command's output goes out under the id of the request that has it now.
+      const send = (frame: RunnerFrame) => this.emitFrame(frame.type === "output" ? { ...frame, id } : frame);
+      const turn = by?.take(key, this, send, (outcome) => {
         this.inflight.delete(id);
-        this.turnsHere.delete(id);
+        this.keptHere.delete(id);
         this.reply(id, outcome);
         resolve();
       });
-      if (!turn) {
-        const message = "The turn stopped on the computer while it was away from the server";
+      if (!by || !turn) {
+        const what = op === "exec" ? "command" : "turn";
+        const message = `The ${what} stopped on the computer while it was away from the server`;
         this.reply(id, { ok: false, error: { code: "not_found", message } });
         return resolve();
       }
-      this.log(stop ? "held brain.turn stopped: its run was canceled" : "brain.turn taken over on the new link");
+      this.log(stop ? `held ${op} stopped: its run was canceled` : `${op} taken over on the new link`);
       if (turn.owner === this) {
         this.inflight.set(id, turn.controller);
-        this.turnsHere.set(id, { runId, turn });
+        this.keptHere.set(id, { by, key, turn });
       }
       if (stop) turn.controller.abort();
     });
@@ -2801,15 +2851,24 @@ export class RequestRunner {
     if (counted) this.turns++;
     if (req.op === "brain.turn") this.waiting.delete(req.runId);
     this.inflight.set(id, controller);
-    const held =
+    const keep = (by: HeldTurns, key: string, session: string) => ({
+      by,
+      key,
+      turn: by.open(key, controller, session),
+    });
+    const kept =
       req.op === "brain.turn" && this.held && !spoken
-        ? this.held.open(req.runId, controller, brainKey(req.agent?.id ?? "", req.session?.id ?? ""))
-        : null;
-    if (held && req.op === "brain.turn") {
+        ? keep(this.held, req.runId, brainKey(req.agent?.id ?? "", req.session?.id ?? ""))
+        : req.op === "exec" && this.commands && req.hold
+          ? // Its own session: no command ends another.
+            keep(this.commands, req.hold, req.hold)
+          : null;
+    const held = kept?.turn;
+    if (kept && held) {
       held.owner = this;
       held.send = this.emitFrame;
       held.reply = (outcome) => this.reply(id, outcome);
-      this.turnsHere.set(id, { runId: req.runId, turn: held });
+      this.keptHere.set(id, kept);
     }
     // A browser or desktop command is logged when it ends, with how long it took (`browser.act snapshot 812ms`) and
     // what it waited on first (`(install 28.1 s, launch 1.4 s)`).
@@ -2833,14 +2892,20 @@ export class RequestRunner {
     if (!spoken) this.observe(() => this.observer?.started(id, req));
     const emit = (frame: RunnerFrame) => (held ? held.emit(frame) : this.emitFrame(frame));
     let firstEventAt: number | undefined;
+    const roomMs = askedAt === undefined ? undefined : startedAt - askedAt;
+    const timedEvent = (event: WireBrainEvent) => withStartTimes(event, askedAt ?? startedAt, firstEventAt, roomMs);
     const scope: RequestScope = {
       signal: controller.signal,
       output: (stream, chunk) => {
-        if (!this.closed && chunk) this.send({ type: "output", id, stream, chunk });
+        if (!chunk) return;
+        // Not kept while the link is down: the result has all of it.
+        if (held) held.send?.({ type: "output", id, stream, chunk });
+        else if (!this.closed) this.send({ type: "output", id, stream, chunk });
       },
       emit: (frame) => {
         if (turn && frame.type === "brain.event" && frame.event.type !== "session_fresh") firstEventAt ??= Date.now();
-        emit(frame);
+        // The server ends the turn on the streamed final event: the result's alone would rarely be read.
+        emit(turn && frame.type === "brain.event" ? { ...frame, event: timedEvent(frame.event) } : frame);
       },
     };
     if (req.op === "brain.turn" && this.pastFloorTurn === id)
@@ -2852,8 +2917,8 @@ export class RequestRunner {
           return { ok: false, error: { code: "internal", message: "Canceled" } };
         }
         if (turn) {
-          const roomMs = askedAt === undefined ? undefined : startedAt - askedAt;
-          return { ok: true, data: withStartTimes(data, askedAt ?? startedAt, firstEventAt, roomMs) };
+          const reply = data as Partial<MachineReplies["brain.turn"]> | undefined;
+          return { ok: true, data: reply?.final ? { ...reply, final: timedEvent(reply.final) } : data };
         }
         return { ok: true, data };
       })
@@ -2880,12 +2945,12 @@ export class RequestRunner {
         }
         settled?.(outcome);
         if (!spoken) this.observe(() => this.observer?.finished(id, req, outcome));
-        if (held && this.held && req.op === "brain.turn") this.held.finish(req.runId, held, outcome);
+        if (kept) kept.by.finish(kept.key, kept.turn, outcome);
         else this.reply(id, outcome);
       })
       .finally(() => {
         this.inflight.delete(id);
-        this.turnsHere.delete(id);
+        this.keptHere.delete(id);
         if (counted) this.turns--;
         endCallWork?.();
         if (this.reserved === id) this.reserved = null;
@@ -2912,8 +2977,8 @@ export class RequestRunner {
     this.closed = true;
     this.stopRoomWatch();
     for (const [id, c] of this.inflight) {
-      const here = this.turnsHere.get(id);
-      if (here && this.held) this.held.hold(here.runId, here.turn, this);
+      const here = this.keptHere.get(id);
+      if (here) here.by.hold(here.key, here.turn, this);
       else c.abort();
     }
   }

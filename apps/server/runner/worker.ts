@@ -52,6 +52,7 @@ import {
   type WorkerState,
 } from "./supervisor";
 import { type HostedExit, TaskManager } from "./tasks";
+import { sweepCertificates } from "./vault";
 
 /**
  * System mode: one agent's runner (`agentes-runner worker --agent <id>`),
@@ -560,6 +561,7 @@ export class WorkerLink {
 export async function runWorker(o: WorkerOptions): Promise<number> {
   const { home, log } = o;
   mkdirSync(home, { recursive: true, mode: 0o700 });
+  void sweepCertificates();
   const workspaceReal = prepareWorkspace(o.dir);
   const self = o.self ?? { command: selfCommand(currentProcess()), compiled: isCompiled(currentProcess()) };
   const secretsDir = path.join(home, "secrets");

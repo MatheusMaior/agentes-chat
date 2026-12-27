@@ -35,6 +35,12 @@ export type ChatListStyle = (typeof CHAT_LIST_STYLES)[number];
  */
 export const CHAT_AGENT_LISTS = ["dms", "sections"] as const;
 export type ChatAgentList = (typeof CHAT_AGENT_LISTS)[number];
+/**
+ * How wide the messages and the composer get on a large screen, in one centered column; `full` has no limit. The sizes
+ * are `--chat-column` in apps/web/src/chat/looks.css. The phone has no use for it.
+ */
+export const CHAT_WIDTHS = ["full", "narrow", "medium", "wide"] as const;
+export type ChatWidth = (typeof CHAT_WIDTHS)[number];
 
 /** Only what the person chose: a key not here follows the defaults below, so they can change for everyone else. */
 export interface ChatPrefs {
@@ -48,6 +54,8 @@ export interface ChatPrefs {
   listStyle?: ChatListStyle;
   /** Where the sidebar lists agents (`CHAT_AGENT_LISTS`). */
   agentList?: ChatAgentList;
+  /** The conversation's column on the web and the desktop (`CHAT_WIDTHS`). */
+  width?: ChatWidth;
   /** Show every message in full, without folding it behind See more. */
   fullMessages?: boolean;
   /** Requests waiting for me sit over the composer, a line in their message (off unless `true`: the cards stay in the messages). */
@@ -93,6 +101,8 @@ export const listStyleOf = (prefs: ChatPrefs | undefined): ChatListStyle => pref
 /** Owner's decision (ADR 0260): agents sit with the people in Mensagens diretas unless the person moves them out. */
 export const DEFAULT_AGENT_LIST: ChatAgentList = "dms";
 export const agentListOf = (prefs: ChatPrefs | undefined): ChatAgentList => prefs?.agentList ?? DEFAULT_AGENT_LIST;
+export const DEFAULT_CHAT_WIDTH: ChatWidth = "full";
+export const chatWidthOf = (prefs: ChatPrefs | undefined): ChatWidth => prefs?.width ?? DEFAULT_CHAT_WIDTH;
 export const openAtOf = (prefs: ChatPrefs | undefined): ChatOpenAt => prefs?.openAt ?? DEFAULT_OPEN_AT;
 /** Owner's decision: requests stay in their messages unless the person puts them over the composer (Aparência). */
 export const dockRequestsOf = (prefs: ChatPrefs | undefined): boolean => prefs?.dockRequests === true;

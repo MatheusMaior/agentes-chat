@@ -5,13 +5,16 @@ import {
   attachmentDisposition,
   copyImportedFile,
   exportBundle,
+  exportEntries,
   IMPORT_KINDS,
   IMPORT_LIMITS,
   importedSources,
   NEW_AGENT_DEFAULTS,
   NOTE_KINDS,
   readGithubImport,
+  requirePermission,
   ValidationError,
+  zipStream,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
@@ -29,6 +32,7 @@ import {
   requireSession,
   routineConnectorDeps,
   security,
+  zipHeaders,
 } from "./context";
 
 const tags = ["Agents"];
@@ -47,6 +51,9 @@ const ImportedFiles = z
       .openapi({ description: "Files that fit the list but not the limits (200 files, 8 MB), not read." }),
   })
   .openapi("AgentImportFiles");
+
+/** The zips one workspace may export: each is its whole Drive, read and packed as it goes. */
+const EXPORTS_PER_HOUR = { limit: 6, windowMs: 3600_000 };
 
 const Key = z.string().min(1).max(200);
 
@@ -102,6 +109,10 @@ const Bundle = z
           approvals: z.enum(["always", "never"]).optional().openapi({
             description:
               "How much a new agent asks, from the source's approval mode. `never` lands only for who manages agents.",
+          }),
+          department: z.string().max(1000).optional().openapi({
+            description:
+              "Its department's name. A new agent goes to the workspace's department of that name, else to one made with it, only for who manages agents.",
           }),
         }),
       )
@@ -196,6 +207,10 @@ const ImportPlan = z
         targetId: z.string().optional(),
         approvals: z.enum(["always", "never"]).optional().openapi({
           description: "A new agent's own approvals level from the bundle; none: it follows the workspace's.",
+        }),
+        department: z.string().optional().openapi({
+          description:
+            "The department a new agent goes to: the workspace's own of the bundle's name, else one made with it.",
         }),
       }),
     ),
@@ -442,6 +457,52 @@ export function agentImportRoutes(deps: AppDeps) {
       const bundle = await exportBundle(deps.db, c.get("user").id, c.req.valid("param").orgId);
       const day = new Date().toISOString().slice(0, 10);
       return c.json(bundle, 200, { "content-disposition": attachmentDisposition(`agentes-chat-${day}.json`) });
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/export/zip",
+      tags,
+      security,
+      summary: "Download this workspace as a zip: the import bundle, the wiki and the Drive (admins)",
+      description:
+        "`agentes-chat.json` (what `/export` gives, and what an import reads), `wiki/` (a Markdown file per page) and `drive/` (every file as it downloads alone), in their folders. Only the pages and files everyone in the workspace sees: none of a private channel, a direct message or a few people. Ask with `check=1` first: a browser saves a refused download as a file.",
+      request: {
+        params: OrgParams,
+        query: z.object({
+          check: z.literal("1").optional().openapi({ description: "Only whether it can be downloaded, and its name." }),
+        }),
+      },
+      responses: {
+        200: {
+          description: "The zip, or with `check` its name",
+          content: {
+            "application/zip": { schema: z.string().openapi({ format: "binary" }) },
+            "application/json": { schema: z.object({ name: z.string() }) },
+          },
+        },
+        ...errors,
+        429: errorResponse("Too many exports of this workspace in an hour (`rate_limited`)"),
+      },
+    }),
+    async (c) => {
+      const artifacts = deps.extras?.artifacts;
+      if (!artifacts) throw new Error("storage is not configured on this server");
+      const { orgId } = c.req.valid("param");
+      const { check } = c.req.valid("query");
+      const userId = c.get("user").id;
+      // Before the count: who can't export must not use up the workspace's.
+      await requirePermission(deps.db, userId, orgId, "manage_agents");
+      // Counted apart, so the check is what refuses: the download that follows one it let through always goes.
+      const key = `export-zip${check ? "-check" : ""}:${orgId}`;
+      if (!(await deps.adapters.rateLimiter.consume(key, EXPORTS_PER_HOUR)).allowed) {
+        return apiError(c, 429, "rate_limited", "Too many exports. Try again in an hour.");
+      }
+      const name = `agentes-chat-${new Date().toISOString().slice(0, 10)}.zip`;
+      if (check) return c.json({ name }, 200);
+      return c.body(zipStream(await exportEntries(artifacts, userId, orgId)), 200, zipHeaders(name));
     },
   );
 

@@ -1,21 +1,24 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, isNotNull, or, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, inArray, isNotNull, or, schema, sql } from "@agenteschat/db";
+import { OWN_SIGN_IN } from "@agenteschat/providers/plans";
 import { routineBriefOfRun } from "./background";
-import type { ToolResult } from "./brains/types";
+import type { BrainKind, ToolResult } from "./brains/types";
 import { threadIsConfidential } from "./confidential";
 import { deliverNotice, publishDelivery } from "./delivery";
 import { pgSafeJson } from "./format";
 import type { Message } from "./messages";
 import type { Notice } from "./notices";
 import { enqueue } from "./outbox";
+import { askedFromOutside } from "./outsider";
 import { missStaleRoutineRun } from "./routine-firing";
 import { holdsMessages } from "./run-hold";
 import { runState } from "./run-state";
 import type { ArtifactLink } from "./run-tools";
 import { type AgentRun, replyThreadOf } from "./runs";
 import { runStretchOf } from "./stretch";
+import { REPARK_STEADY_MS } from "./usage-pause";
 
-const { agentRuns, machines, messages } = schema;
+const { agentRuns, agents, machines, messages } = schema;
 
 /** A wait the run stopped waiting on (`waits.ts` `detachWait`): its result comes later as a notice. */
 export interface DetachedWait {
@@ -189,7 +192,8 @@ async function noticeRun(tx: Executor, run: Pick<AgentRun, "id" | "orgId">, canJ
  * only written there,
  * for a notice that wakes the agent right after it (`reportHandOffs`) or that no run should read. `joinRun: false`:
  * never read by the run itself, even while it is active (a routine's hand-offs, which come back where it reports). In the caller's
- * transaction; publish with `publishDelivery` after the commit.
+ * transaction; publish with `publishDelivery` after the commit. An agent that isn't in the run's channel is never woken
+ * there.
  */
 export async function deliverNoticeToRun(
   tx: Executor,
@@ -260,7 +264,10 @@ export async function deliverNoticeToRun(
     // Where the run answered, the agent goes on where it did (ADR 0214); elsewhere, as a request made there.
     ...(report ? {} : { after: place }),
   };
-  if (!wake) return deliverNotice(tx, { ...into, wake: false });
+  // An agent that isn't in the channel answered there once (`askedFromOutside`): a run woken by this would answer again,
+  // without the question it was for.
+  if (!wake || (!active && !report && (await askedFromOutside(tx, run))))
+    return deliverNotice(tx, { ...into, wake: false });
   const delivered = await deliverNotice(tx, { ...into, wake: !active });
   if (active) {
     await tx
@@ -291,31 +298,54 @@ export function forPeople(notice: Notice) {
  * (`missStaleRoutineRun`, ADR 0053 §6.4). A run parked on this computer's own refusal or its CLI's failure
  * (`parkOutage`, `outage.machineId`) is queued too: a runner reconnects with what changed there (its shared Claude
  * login passing its self-check again). One whose agent's sign-in never answered a turn stays on its own resume: the
- * computer coming back changes nothing there. Returns the runs queued again.
+ * computer coming back changes nothing there.
+ *
+ * `ai`: the computer never left, and one sign-in there is known to work (`accountId` absent: the computer's own): a
+ * turn of `agentId` went through on it, or (no `agentId`) someone just signed in. Only the runs that waited on that
+ * sign-in or its program (`AI_WAIT_CODES`) go on. A turn proves nothing for another agent refused the plan itself
+ * (`plan_not_owner`). One refused again since its last such wait (`steady`) looks at most every `REPARK_STEADY_MS`
+ * after a turn, and never again once its CLI was stopped twice for a tool of its own: that look costs a whole turn.
+ * Returns the runs queued again, oldest first.
  */
 export async function resumeRunsWaitingForMachine(
   db: Database,
   machineId: string,
-  options: { pubsub?: PubSub; now?: Date } = {},
+  options: { pubsub?: PubSub; now?: Date; ai?: { kind: BrainKind; accountId?: string; agentId?: string } } = {},
 ): Promise<string[]> {
+  const { ai } = options;
+  // Imported on use: `brains/select.ts` first would load the engine's import cycle from the wrong side.
+  const aiCodes = ai ? [...(await import("./brains/select")).AI_WAIT_CODES] : [];
+  const wait = sql`${runState}->'waitingForBrain'`;
   const rows = await db
     .select({
       id: agentRuns.id,
       orgId: agentRuns.orgId,
       background: agentRuns.background,
-      waitId: sql<string | null>`${runState}->'waitingForBrain'->>'waitId'`,
+      waitId: sql<string | null>`${wait}->>'waitId'`,
+      steadyAt: sql<string | null>`case when ${wait} ? 'steady' then ${wait}->>'at' end`,
       updatedAt: agentRuns.updatedAt,
     })
     .from(agentRuns)
+    .innerJoin(agents, eq(agents.id, agentRuns.agentId))
     .where(
       and(
-        or(
-          eq(agentRuns.waitingMachineId, machineId),
-          and(
-            sql`${agentRuns.orgId} = (select ${machines.orgId} from ${machines} where ${machines.id} = ${machineId})`,
-            sql`${runState}->'outage'->>'machineId' = ${machineId}`,
-          ),
-        ),
+        ai
+          ? and(
+              eq(agentRuns.waitingMachineId, machineId),
+              inArray(sql`${wait}->>'code'`, aiCodes),
+              sql`${wait}->>'kind' = ${ai.kind}`,
+              // Waits stored without their sign-in: the agent's own.
+              sql`coalesce(${wait}->>'account', ${agents.brainAccountId}::text, ${OWN_SIGN_IN}) = ${ai.accountId ?? OWN_SIGN_IN}`,
+              sql`(${wait}->>'code' <> 'plan_not_owner' or ${agentRuns.agentId} = ${ai.agentId ?? null}::uuid)`,
+              sql`not (${wait}->>'code' = 'tools_not_locked' and ${wait} ? 'steady')`,
+            )
+          : or(
+              eq(agentRuns.waitingMachineId, machineId),
+              and(
+                sql`${agentRuns.orgId} = (select ${machines.orgId} from ${machines} where ${machines.id} = ${machineId})`,
+                sql`${runState}->'outage'->>'machineId' = ${machineId}`,
+              ),
+            ),
         eq(agentRuns.status, "waiting_input"),
         // The computer coming back says nothing about a plan's limit or a budget.
         sql`coalesce(${runState}->'waitingForBrain'->>'code', '') not in ('plan_limit', 'budget', 'usage_pause')`,
@@ -327,17 +357,21 @@ export async function resumeRunsWaitingForMachine(
           and coalesce(ma.last_success_at, ma.last_used_at) is null))`,
       ),
     )
+    .orderBy(agentRuns.createdAt)
     .limit(200);
+  const now = (options.now ?? new Date()).getTime();
   const resumed: string[] = [];
   for (const r of rows) {
     if (r.background && (await missStaleRoutineRun({ db, pubsub: options.pubsub }, r.id, options.now))) continue;
     resumed.push(r.id);
+    const later = ai?.agentId && r.steadyAt ? Number(r.steadyAt) + REPARK_STEADY_MS : 0;
     await enqueue(db, {
       orgId: r.orgId,
       kind: "agent_run.execute",
       payload: { runId: r.id, ...(r.waitId ? { wait: r.waitId } : {}) },
+      ...(later > now ? { runAt: new Date(later) } : {}),
       // The wait's own id (older waits: when the run started waiting, which no reconnect changes).
-      dedupeKey: `agent_run.execute:${r.id}:brain_back:${r.waitId ?? r.updatedAt.getTime()}`,
+      dedupeKey: `agent_run.execute:${r.id}:${later > now ? "ai_later" : "brain_back"}:${r.waitId ?? r.updatedAt.getTime()}`,
       maxAttempts: 4,
     });
   }

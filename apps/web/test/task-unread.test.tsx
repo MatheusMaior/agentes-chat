@@ -6,7 +6,7 @@ setupDom();
 import { type Message, THREAD_READ_REFRESH_MS } from "@agenteschat/client";
 import { ISSUES_VIEW_DEFAULT } from "@agenteschat/client/lib/issues-view";
 import { applyStyles, styleOf } from "@agenteschat/ui/testing";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { appCss } from "./app-css";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
@@ -102,33 +102,33 @@ describe("mentions of me in a task's conversation (ADR 0145)", () => {
     expect(screen().queryByRole("button", { name: "Marcar tudo como lido" })).toBeNull();
   });
 
-  test("Conversa on the task's page lights up with it; read there, every mark goes", async () => {
+  test("a task with an unread mention opens on its conversation; read there, every mark goes", async () => {
     const { api, at, marked } = await mentioned();
+    const get = api.issues.get;
+    const said = { ...at, count: 1, lastAt: new Date().toISOString(), participants: [], working: false };
+    api.issues.get = async (o, n) => ({ ...(await get(o, n)), conversation: said });
     await renderApp(`/org/${ORG_ID}/issues/131`, { api });
     await settle(8);
-    const toggle = document.querySelector<HTMLElement>(".task-talk__toggle") as HTMLElement;
-    expect(toggle.dataset.unread).toBe("true");
-    expect(mentionsIn(toggle)).toBe("1");
-
-    await act(async () => fireEvent.click(toggle));
-    await settle(10);
-    // The conversation is the side panel threads use, over a scrim, not a card inside the page.
-    const pane = document.querySelector(".issue-page__talk");
-    expect(pane?.classList.contains("thread-panel")).toBe(true);
-    expect(pane?.previousElementSibling?.classList.contains("thread-panel__scrim")).toBe(true);
+    const tab = () => screen().getByRole("tab", { name: /^Conversa/ });
+    expect(tab().getAttribute("aria-selected")).toBe("true");
+    expect(within(screen().getByRole("tabpanel")).getByText(/consegue aprovar o texto hoje/)).toBeTruthy();
     expect(marked).toContain(at.rootId);
     await act(() => Bun.sleep(THREAD_READ_REFRESH_MS));
     await settle(6);
     expect(mentionsIn(tasksRow())).toBeNull();
-    expect(document.querySelector(".task-talk__toggle")?.hasAttribute("data-unread")).toBe(false);
+    expect(mentionsIn(tab())).toBeNull();
   });
 });
 
-test("an unread reply visibly changes Conversa from what it is once read", async () => {
+test("from another tab, an unread reply visibly changes Conversa from what it is once read", async () => {
   const { api } = await mentioned();
+  // Nothing said in it as the task opens: it opens on its details.
+  const get = api.issues.get;
+  api.issues.get = async (o, n) => ({ ...(await get(o, n)), conversation: null });
   await renderApp(`/org/${ORG_ID}/issues/131`, { api });
   await settle(8);
-  const toggle = document.querySelector(".task-talk__toggle") as HTMLElement;
+  const toggle = document.querySelector(".task-talk__tab") as HTMLElement;
+  expect(mentionsIn(toggle)).toBe("1");
   const undo = applyStyles(await appCss("pages/issues.css"));
   try {
     const look = () => ({ color: styleOf(toggle, "color"), weight: Number(styleOf(toggle, "font-weight")) });
@@ -213,30 +213,5 @@ describe("an unread task the board doesn't show (ADR 0145)", () => {
     await renderApp(`/org/${ORG_ID}/issues?open=131`, { api });
     await settle(10);
     expect(document.querySelector("[role=dialog]")?.textContent).toContain(issue.title);
-  });
-
-  test("the line of the conversation in a task's details says what is unread there", async () => {
-    const { api, state } = await mentioned();
-    const { list } = api.issues;
-    const talked = {
-      count: 1,
-      lastAt: new Date().toISOString(),
-      participants: [{ type: "person" as const, id: "u-joao" }],
-    };
-    api.issues.list = async (...args) =>
-      (await list(...args)).map((i) => (i.conversation ? { ...i, conversation: { ...i.conversation, ...talked } } : i));
-    await renderApp(`/org/${ORG_ID}/issues?open=131`, { api });
-    await settle(10);
-    const line = () => document.querySelector<HTMLElement>(".task-talk__summary");
-    expect(line()?.dataset.unread).toBe("true");
-    expect(line()?.querySelector("b")?.textContent).toBe("1 mensagem não lida");
-    expect(mentionsIn(line())).toBe("1");
-    cleanup();
-
-    state.unreadTasks = [];
-    await renderApp(`/org/${ORG_ID}/issues?open=131`, { api });
-    await settle(10);
-    expect(line()?.hasAttribute("data-unread")).toBe(false);
-    expect(line()?.querySelector("b")?.textContent).toBe("1 mensagem");
   });
 });

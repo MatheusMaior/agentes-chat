@@ -32,6 +32,7 @@ import { CONFIDENTIAL_STUB, isConfidential } from "./confidential";
 import { ACCESS_WORD, HOW_TO_WORD } from "./context/items";
 import { personAgentDmKey } from "./dms";
 import { cutText, wordCount } from "./format";
+import { forwardedOf, withForwarded } from "./forwarded";
 import type { ModelGateway } from "./gateway";
 import { mediaOf } from "./media";
 import { readableBody, voiceOf } from "./message-preview";
@@ -45,7 +46,7 @@ import { openOrg } from "./standing";
 import { adminChannelSql, fileSeenSql, fileSharedSql, taskSeenSql } from "./task-access";
 import { visibleWikiPageIds } from "./wiki-links";
 
-const { messages, channelMembers, channels, contextItems, organizationMembers, routines } = schema;
+const { messages, channelMembers, channels, contextItems, organizationMembers, routines, searchDocuments } = schema;
 
 export interface SearchDeps {
   db: Database;
@@ -75,7 +76,10 @@ registerDocumentBuilder("message", async (db, orgId, id) => {
   // message of a confidential thread (ADR 0190): the job that asks for it deletes what was indexed before the mark.
   // Nor a routine's brief: every firing writes the same instructions again, and the copies would bury what was said.
   if (m.deletedAt || isQuietNotice(m.meta) || isConfidential(m.meta) || routineBriefOf(m.meta)) return null;
-  return { orgId, kind: "message", sourceId: m.id, channelIds: [m.channelId], body: m.body, createdAt: m.createdAt };
+  // Found by the words it passes on too (ADR 0337), but for a voice message's, which no list shows (ADR 0100).
+  const passed = forwardedOf(m.meta);
+  const body = passed && !passed.voice ? [m.body, passed.body].filter(Boolean).join("\n\n") : m.body;
+  return { orgId, kind: "message", sourceId: m.id, channelIds: [m.channelId], body, createdAt: m.createdAt };
 });
 
 registerDocumentBuilder("context_item", async (db, orgId, id) => {
@@ -108,6 +112,16 @@ export async function enqueueIndex(tx: Executor, input: { orgId: string; kind: S
     kind: "search.index",
     payload: { kind: input.kind, sourceId: input.sourceId },
   });
+}
+
+/**
+ * `enqueueIndex` for several whose words changed or went: out of the index with the caller's change, so nobody finds
+ * the old ones meanwhile, and in it again by the job with what is left (it also sees to an index kept elsewhere).
+ */
+export async function indexAgain(tx: Executor, orgId: string, kind: SearchKind, ids: string[]) {
+  if (ids.length > 0)
+    await tx.delete(searchDocuments).where(and(eq(searchDocuments.kind, kind), inArray(searchDocuments.sourceId, ids)));
+  for (const id of ids) await enqueueIndex(tx, { orgId, kind, sourceId: id });
 }
 
 /** Job `search.index`: builds the document (or removes it), embeds it if possible, upserts. */
@@ -154,9 +168,14 @@ async function upsertWithEmbeddings(deps: SearchDeps, orgId: string, docs: Searc
   }
   const index = await deps.search.forOrg(orgId);
   await index.upsert(withVectors);
-  // What was deleted since `docs` were built may have left the index before they went in: nothing else takes it out.
+  // What was deleted or changed since `docs` were built may have been indexed again before they went in: nothing else
+  // takes its old words out.
   const gone: SearchDocument[] = [];
-  for (const d of docs) if (!(await builders.get(d.kind)?.(deps.db, orgId, d.sourceId))) gone.push(d);
+  for (const d of docs) {
+    const now = await builders.get(d.kind)?.(deps.db, orgId, d.sourceId);
+    if (!now) gone.push(d);
+    else if (now.body !== d.body || now.title !== d.title) await enqueueIndex(deps.db, d);
+  }
   if (gone.length > 0) await index.delete(gone.map(({ kind, sourceId }) => ({ kind, sourceId })));
   if (failed) throw failure;
 }
@@ -485,7 +504,7 @@ export async function runQueryText(
   db: Executor,
   trigger: Pick<Message, "orgId" | "channelId" | "threadId" | "createdAt" | "body" | "authorType" | "meta">,
 ): Promise<string> {
-  const own = trigger.body.trim();
+  const own = withForwarded(trigger).trim();
   if (!thinTrigger(trigger)) return own;
   const earlier = await db
     .select({ body: messages.body })
@@ -581,6 +600,24 @@ export async function searchVisible(
   });
 }
 
+/** The most hits an index gives (`SearchIndex.query`). */
+const MOST_HITS = 100;
+
+/**
+ * Up to `limit` hits of `search` that `open` keeps. The index also ranks what the reader can't open: where some of it
+ * came up, it searches again for all there is, so none of that takes the place of what the reader can open.
+ */
+// ponytail: the index ranks 50 documents by words and 50 by meaning: more closed ones than that before an open one still hide it. Leave them out in the index's query if it happens.
+export async function openHits(
+  limit: number,
+  search: (limit: number) => Promise<SearchHit[]>,
+  open: (hits: SearchHit[]) => Promise<SearchHit[]>,
+): Promise<SearchHit[]> {
+  const first = await search(limit);
+  const kept = await open(first);
+  return kept.length === first.length ? kept : (await open(await search(MOST_HITS))).slice(0, limit);
+}
+
 /** A person's search filters (ADR 0123): what `searchForUser` takes besides the words. */
 export interface UserSearchFilters extends Pick<SearchQuery, "after" | "before" | "sort"> {
   /** Only these channels and DMs (`in:`); the ones the person can't read are dropped, never searched. */
@@ -637,13 +674,15 @@ export async function searchForUser(
     const gone = new Set(archived.map((r) => r.id));
     hits = hits.filter((h) => h.kind !== "message" || !gone.has(h.sourceId));
   }
-  // A file's document follows a change of who sees it a moment later: the file itself decides.
+  // A file's document follows its trip to the trash and a change of who sees it a moment later: the file decides.
   const files = hits.filter((h) => h.kind === "file").map((h) => h.sourceId);
   if (files.length > 0) {
     const shown = await deps.db
       .select({ id: schema.artifacts.id })
       .from(schema.artifacts)
-      .where(and(inArray(schema.artifacts.id, files), fileSeenSql(sql`${userId}::text`)));
+      .where(
+        and(inArray(schema.artifacts.id, files), isNull(schema.artifacts.deletedAt), fileSeenSql(sql`${userId}::text`)),
+      );
     const seen = new Set(shown.map((f) => f.id));
     hits = hits.filter((h) => h.kind !== "file" || seen.has(h.sourceId));
   }

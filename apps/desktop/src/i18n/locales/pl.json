@@ -410,6 +410,11 @@
     "serverTooOld": "{{host}} wymaga aktualizacji. Poproś o nią osobę, która prowadzi ten serwer.",
     "appTooOld": "Zaktualizuj aplikację, żeby korzystać z {{host}}."
   },
+  "oldProcessor": {
+    "title": "Procesor tego urządzenia ({{device}}) jest za stary",
+    "server": "Serwer lokalny na nim nie działa. Jeśli to maszyna wirtualna, ustaw jej typ procesora na host i uruchom ją ponownie.",
+    "agents": "Agenci nie mogą pracować na tym urządzeniu ({{device}}). Jeśli to maszyna wirtualna, ustaw jej typ procesora na host i uruchom ją ponownie."
+  },
   "here": {
     "title": "Przygotujmy to urządzenie ({{device}})",
     "again": "Działało tu już wcześniej, a jego dane wciąż są w {{path}}.",
@@ -977,6 +982,8 @@
       "downloading": "Pobieranie…",
       "installing": "Instalowanie…",
       "installFailed": "Nie udało się zaktualizować automatycznie. Pobierz i zainstaluj ręcznie.",
+      "autoInstallAway": "Instaluj aktualizacje samodzielnie, gdy nikt nie używa komputera",
+      "autoInstallAwayDesc": "Aplikacja sama się zamyka i otwiera ponownie, nigdy podczas pracy agenta ani rozmowy.",
       "autoInstall": "Instaluj aktualizacje samodzielnie, w nocy",
       "autoInstallDesc": "Serwer i agenci uruchamiają się ponownie na minutę. Jeśli nowa wersja się nie uruchomi, aplikacja sama wróci do poprzedniej.",
       "download": "Pobierz wersję {{version}}",
@@ -1109,7 +1116,7 @@
       "reachAddress": "Twój adres nie prowadzi teraz tutaj.",
       "checkAgain": "Sprawdź ponownie",
       "backup": "Kopia zapasowa co noc",
-      "autoUpdate": "Aktualizuje się samo w nocy",
+      "autoUpdate": "Aktualizuje się samo",
       "updateRequired": "Ta wersja nie może dalej działać.",
       "awake": "Nie usypia, gdy agenci pracują",
       "powerRestart": "Włącza się samo po awarii zasilania"

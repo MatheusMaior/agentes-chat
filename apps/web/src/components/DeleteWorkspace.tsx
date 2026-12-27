@@ -36,6 +36,7 @@ import { AddPasswordDialog } from "@/components/AddPassword";
 import { PlanMoveLine } from "@/components/PlanMove";
 import { useLocalServerHere } from "@/components/ThisMac";
 import { useNow } from "@/hooks/useNow";
+import { useZipDownload } from "@/hooks/useZipDownload";
 import { Trans } from "@/i18n/Trans";
 import {
   forgetSignInOnThisMac,
@@ -43,7 +44,6 @@ import {
   signInAgainOnThisMac,
   takeReturnOnThisMac,
 } from "@/lib/this-mac-proof";
-import { saveExport } from "@/lib/workspace-export";
 import "./deletion.css";
 
 /**
@@ -69,6 +69,7 @@ export function DeleteWorkspaceDialog({
   const plan = usePlanMove(org.id);
   const proof = useDeletionProof(open, org.id, del.error);
   const pending = del.isPending || proof.thisMac.pending;
+  const zip = useZipDownload();
   const [name, setName] = useState("");
   const { reset } = del;
   useEffect(() => {
@@ -131,7 +132,12 @@ export function DeleteWorkspaceDialog({
                 i18nKey="deleteOrg.export"
                 components={{
                   export: (
-                    <button type="button" className="ac-link ac-link--muted" onClick={() => saveExport(api, org.id)} />
+                    <button
+                      type="button"
+                      className="ac-link ac-link--muted"
+                      disabled={zip.busy}
+                      onClick={() => zip.save(() => api.imports.exportZip(org.id))}
+                    />
                   ),
                 }}
               />

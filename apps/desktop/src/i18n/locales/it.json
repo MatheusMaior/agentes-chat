@@ -407,6 +407,11 @@
     "serverTooOld": "{{host}} ha bisogno di un aggiornamento. Chiedilo a chi lo gestisce.",
     "appTooOld": "Aggiorna l'app per usare {{host}}."
   },
+  "oldProcessor": {
+    "title": "Il processore di questo {{device}} è troppo vecchio",
+    "server": "Il server locale non può funzionarci. Se è una macchina virtuale, imposta il suo tipo di processore su host e riavviala.",
+    "agents": "Gli agenti non possono lavorare su questo {{device}}. Se è una macchina virtuale, imposta il suo tipo di processore su host e riavviala."
+  },
   "here": {
     "title": "Prepariamo questo {{device}}",
     "again": "Era già stato eseguito qui e i suoi dati sono ancora in {{path}}.",
@@ -973,6 +978,8 @@
       "downloading": "Download…",
       "installing": "Installazione…",
       "installFailed": "Non è stato possibile aggiornare da solo. Scaricalo e installalo a mano.",
+      "autoInstallAway": "Installa gli aggiornamenti da solo, quando nessuno usa il computer",
+      "autoInstallAwayDesc": "L'app si chiude e si riapre da sola, mai durante il lavoro di un agente o una chiamata.",
       "autoInstall": "Installa gli aggiornamenti da solo, di notte",
       "autoInstallDesc": "Il server e gli agenti si riavviano per un minuto. Se la nuova versione non parte, torna da sola alla precedente.",
       "download": "Scarica la versione {{version}}",
@@ -1104,7 +1111,7 @@
       "reachAddress": "Il tuo indirizzo ora non porta qui.",
       "checkAgain": "Controlla di nuovo",
       "backup": "Backup ogni notte",
-      "autoUpdate": "Si aggiorna da solo di notte",
+      "autoUpdate": "Si aggiorna da solo",
       "updateRequired": "Questa versione non può continuare a funzionare.",
       "awake": "Non va in stop mentre gli agenti lavorano",
       "powerRestart": "Si riavvia da solo dopo un blackout"

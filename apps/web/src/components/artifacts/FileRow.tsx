@@ -29,17 +29,20 @@ function RowBody({
   name,
   children,
   quiet,
+  read = quiet,
 }: {
   icon: IconName;
   name: string;
   children?: ReactNode;
   quiet?: boolean;
+  /** No button over the row says its name. */
+  read?: boolean;
 }) {
   return (
     <span className="artifact-item__body ac-iconline" data-quiet={quiet || undefined}>
       <Icon name={icon} size={20} />
       <span className="artifact-item__words">
-        <span className="artifact-item__name" aria-hidden={quiet ? undefined : true}>
+        <span className="artifact-item__name" aria-hidden={read ? undefined : true}>
           <WholeName name={name} />
         </span>
         {children !== undefined && <span className="artifact-item__end">{children}</span>}
@@ -52,7 +55,7 @@ function RowBody({
  * A file on a message as one line of a list: its kind's icon, its name whole and, at the end, its kind and size. The
  * whole row opens it. Under the pointer or the keyboard's focus Download and More take the end's place; the right
  * click has the same actions. Rows that follow each other are one card (`file-rows.css`), whatever drew them, so a
- * file whose details arrive late joins the list with nothing moving.
+ * file whose details arrive late joins the list with nothing moving. Without `onOpen` it only says what the file is.
  */
 export function FileRow({
   title,
@@ -67,48 +70,52 @@ export function FileRow({
   meta: string;
   /** A live file: who is in it now shows beside its kind. */
   liveId?: string | undefined;
-  actions: () => MenuEntry[];
-  onOpen: () => void;
+  actions?: () => MenuEntry[];
+  onOpen?: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
   const metaId = useId();
-  const save = actions().find((e) => e.kind === "item" && e.id === "download");
+  const save = actions?.().find((e) => e.kind === "item" && e.id === "download");
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: right click only; the open button inside is the accessible way
     <div
       className="artifact-item"
-      onContextMenu={contextMenuHandler(() => [{ kind: "header", label: title }, ...actions()])}
+      onContextMenu={actions && contextMenuHandler(() => [{ kind: "header", label: title }, ...actions()])}
     >
-      <Button
-        variant="bare"
-        className="artifact-item__open"
-        aria-label={t("artifacts.open", { title })}
-        aria-describedby={metaId}
-        onClick={onOpen}
-      />
-      <RowBody icon={icon} name={title}>
+      {onOpen && (
+        <Button
+          variant="bare"
+          className="artifact-item__open"
+          aria-label={t("artifacts.open", { title })}
+          aria-describedby={metaId}
+          onClick={onOpen}
+        />
+      )}
+      <RowBody icon={icon} name={title} read={!onOpen}>
         {liveId && <HereFaces fileId={liveId} className="lf-here--inline" />}
-        <span id={metaId} className="tabular" aria-hidden="true">
+        <span id={metaId} className="tabular" aria-hidden={onOpen ? "true" : undefined}>
           {meta}
         </span>
       </RowBody>
-      <span className="artifact-item__acts">
-        {save?.kind === "item" && (
-          <Button
-            size="sm"
-            variant="ghost"
-            iconOnly
-            icon={save.icon}
-            className="artifact-item__save"
-            aria-label={save.label}
-            title={save.label}
-            onClick={save.run}
-          />
-        )}
-        <MoreMenu label={t("artifacts.more", { title })} title={t("artifacts.moreShort")}>
-          <MenuEntries entries={actions()} />
-        </MoreMenu>
-      </span>
+      {actions && (
+        <span className="artifact-item__acts">
+          {save?.kind === "item" && (
+            <Button
+              size="sm"
+              variant="ghost"
+              iconOnly
+              icon={save.icon}
+              className="artifact-item__save"
+              aria-label={save.label}
+              title={save.label}
+              onClick={save.run}
+            />
+          )}
+          <MoreMenu label={t("artifacts.more", { title })} title={t("artifacts.moreShort")}>
+            <MenuEntries entries={actions()} />
+          </MoreMenu>
+        </span>
+      )}
     </div>
   );
 }

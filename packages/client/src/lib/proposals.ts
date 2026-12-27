@@ -235,6 +235,7 @@ export const namesInternals = (text: string) => INTERNAL.some((re) => re.test(te
  * (packages/engine/src/context/proposal-review.ts, `reviewLine` now): said in the reader's language instead.
  */
 const OLD_SERVER_LINES: Record<string, string> = {
+  "It couldn't be reviewed now, so it wasn't applied.": "proposals.reviewLine.noReviewLegacy",
   "The review gave no answer.": "proposals.reviewLine.noAnswer",
   "Left out after review.": "proposals.reviewLine.leftOut",
   "The rule it made was refused by the content checks.": "proposals.reviewLine.ruleRefused",

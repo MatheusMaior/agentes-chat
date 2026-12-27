@@ -9,6 +9,7 @@ import {
   type ApprovalsLevel,
   acceptCustomSuggestion,
   actionLevel,
+  addAgentRule,
   alwaysOffAt,
   COMMAND_RULE_TOOL,
   COMPOSIO_EXECUTOR,
@@ -23,6 +24,7 @@ import {
   decideApproval,
   deleteAgent,
   ForbiddenError,
+  getAgentAccess,
   grantScopes,
   type InvokeResult,
   insertMessage,
@@ -645,6 +647,94 @@ describe("Aprovar sempre", () => {
       expect(other.approveAlways).toEqual({ tool, actions: [] });
     }
     expect(mcp.calls.map((c) => c.tool)).toEqual(["generate_image"]);
+  });
+
+  test("approved for good on the agent's page before it ever asked, a server's tool runs without a card", async () => {
+    f = await setup();
+    const mcp = imageMcp();
+    const { deps, serverId } = await connectServer(f, mcp, "Pictures", "https://mcp.pictures.example/mcp");
+    const gateway = createToolGateway({ sources: [createConnectorToolSource(deps)] });
+    const ctx = await runOf(f);
+    // What the page offers is what the gateway reads: every tool that asks, by the name its rule is kept by.
+    const tree = await getAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id);
+    const listed = tree.connectors.flatMap((c) => c.scopes.flatMap((s) => s.tools)).filter((t) => t.sensitive);
+    expect(listed.length).toBeGreaterThan(0);
+    const offered = new Map((await createConnectorToolSource(deps).tools(ctx)).map((t) => [t.name, t]));
+    for (const tool of listed) expect(tool.rule).toBe(offered.get(tool.name)?.rememberAs ?? "");
+
+    const at = { connectionId: serverId, tool: "generate_image" };
+    await addAgentRule(f.db, f.owner.id, f.org.id, f.agent.id, at);
+    await addAgentRule(f.db, f.owner.id, f.org.id, f.agent.id, at);
+    expect((await invoke(gateway, ctx, "pictures_generate_image", { prompt: "cover" })).type).toBe("result");
+    expect((await invoke(gateway, ctx, "pictures_delete_image", { id: "img-1", why: WHY })).type).toBe("approval");
+    const added = await f.db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, "agent.approval_rule_added"));
+    expect(added.map((r) => r.details)).toEqual([{ ...at, action: "" }]);
+  });
+
+  test("the page adds no rule for who doesn't decide, a tool that never asks or an agent that reads none", async () => {
+    f = await setup();
+    const { serverId } = await world(f);
+    const member = await addMember(f.db, f.org.id, "member", "bia");
+    const add = (actorId: string, tool: string) =>
+      addAgentRule(f.db, actorId, f.org.id, f.agent.id, { connectionId: serverId, tool });
+    await expect(add(member.id, "close_ticket")).rejects.toBeInstanceOf(ForbiddenError);
+    // The executor is kept by each action it runs, never whole.
+    for (const tool of [COMPOSIO_EXECUTOR, "no_such_tool"])
+      await expect(add(f.owner.id, tool)).rejects.toMatchObject({ code: "approval.always_unavailable" });
+    for (const approvalsLevel of ["always", "never"] as const) {
+      await f.db.update(schema.agents).set({ approvalsLevel }).where(eq(schema.agents.id, f.agent.id));
+      await expect(add(f.owner.id, "close_ticket")).rejects.toMatchObject({ code: "approval.always_unavailable" });
+    }
+    expect(await rules(f)).toEqual([]);
+  });
+
+  test("the agent handed over, or set to always ask, while the page adds a rule: none is kept", async () => {
+    f = await setup();
+    const { serverId } = await world(f);
+    const member = await addMember(f.db, f.org.id, "member", "bia");
+    const own = eq(schema.agents.id, f.agent.id);
+    await f.db.update(schema.agents).set({ ownerUserId: member.id }).where(own);
+    // The change lands after everything read before the rule's own transaction.
+    const addWhile = (change: () => Promise<unknown>) => {
+      const db = new Proxy(f.db, {
+        get: (target, key) =>
+          key === "transaction"
+            ? async (run: Parameters<typeof target.transaction>[0]) => {
+                await change();
+                return target.transaction(run);
+              }
+            : Reflect.get(target, key, target),
+      });
+      return addAgentRule(db, member.id, f.org.id, f.agent.id, { connectionId: serverId, tool: "close_ticket" });
+    };
+    await expect(
+      addWhile(() => f.db.update(schema.agents).set({ approvalsLevel: "always" }).where(own)),
+    ).rejects.toMatchObject({ code: "approval.always_unavailable" });
+    await f.db.update(schema.agents).set({ approvalsLevel: "risky" }).where(own);
+    await expect(
+      addWhile(() => updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { ownerUserId: f.owner.id })),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    expect(await rules(f)).toEqual([]);
+  });
+
+  test("on a personal connection only its person adds a rule, and takes it back without deciding the agent's", async () => {
+    f = await setup();
+    const { serverId } = await world(f);
+    const member = await addMember(f.db, f.org.id, "member", "bia");
+    await f.db
+      .update(schema.connectorConnections)
+      .set({ ownerUserId: member.id })
+      .where(eq(schema.connectorConnections.id, serverId));
+    const at = { connectionId: serverId, tool: "close_ticket" };
+    await expect(addAgentRule(f.db, f.owner.id, f.org.id, f.agent.id, at)).rejects.toBeInstanceOf(ForbiddenError);
+    await addAgentRule(f.db, member.id, f.org.id, f.agent.id, at);
+    const [rule] = await listApprovalRules(f.db, member.id, f.org.id, f.agent.id);
+    expect(rule).toMatchObject({ tool: "close_ticket", action: "" });
+    await removeApprovalRule(f.db, member.id, f.org.id, f.agent.id, rule?.id ?? "");
+    expect(await rules(f)).toEqual([]);
   });
 
   test("a rule is kept by the server's own tool name: it outlives a renamed connection", async () => {

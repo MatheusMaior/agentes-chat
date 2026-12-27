@@ -15,15 +15,27 @@ import { useEffect, useState } from "react";
 import { type LayoutChangeEvent, PixelRatio, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { serverUrl } from "@/lib/server";
 
-/** Marks fetched once per address, as Skia's SVG with a size (a bare viewBox draws at none). */
-const marks = new Map<string, Promise<SkSVG | null>>();
+/** A mark as Skia draws it: a vector one, or the raster of a maker with no vector one. */
+type Mark = { svg: SkSVG } | { image: SkImage };
+
+async function readMark(uri: string): Promise<Mark | null> {
+  const r = await fetch(uri);
+  if (!r.ok) return null;
+  if (uri.endsWith(".png")) {
+    const image = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(new Uint8Array(await r.arrayBuffer())));
+    return image && { image };
+  }
+  // With a size: a bare viewBox draws at none.
+  const svg = Skia.SVG.MakeFromString((await r.text()).replace("<svg", '<svg width="256" height="256"'));
+  return svg && { svg };
+}
+
+/** Marks fetched once per address. */
+const marks = new Map<string, Promise<Mark | null>>();
 function loadMark(uri: string) {
   let hit = marks.get(uri);
   if (!hit) {
-    hit = fetch(uri)
-      .then((r) => (r.ok ? r.text() : null))
-      .then((svg) => (svg ? Skia.SVG.MakeFromString(svg.replace("<svg", '<svg width="256" height="256"')) : null))
-      .catch(() => null);
+    hit = readMark(uri).catch(() => null);
     marks.set(uri, hit);
   }
   return hit;
@@ -43,11 +55,12 @@ const color = (hex: string, alpha = 1) => {
 };
 
 /** The mark at `px`, in `tint` (a one-color mark) or in its maker's colors. */
-function markImage(svg: SkSVG, px: number, tint: string | null): SkImage | null {
+function markImage(mark: Mark, px: number, tint: string | null): SkImage | null {
   const surface = Skia.Surface.Make(px, px);
   if (!surface) return null;
   const canvas = surface.getCanvas();
-  canvas.drawSvg(svg, px, px);
+  if ("svg" in mark) canvas.drawSvg(mark.svg, px, px);
+  else drawMark(canvas, mark.image, 0, 0, px, 1);
   if (tint) {
     const paint = Skia.Paint();
     paint.setColor(color(tint));
@@ -79,7 +92,7 @@ function paint(
   W: number,
   H: number,
   look: BrandLook,
-  svg: SkSVG | null,
+  mark: Mark | null,
   template: "glow" | "pattern",
   surface: string,
   dark: boolean,
@@ -130,10 +143,10 @@ function paint(
         );
       });
     }
-    if (svg) {
+    if (mark) {
       const size = H * 1.9;
       const tint = look.own ? null : dark ? "#ffffff" : mixHex(lead, "#000000", 0.2);
-      const img = markImage(svg, 512, tint);
+      const img = markImage(mark, 512, tint);
       if (img) {
         canvas.save();
         canvas.translate(W - size * 0.34, H * 0.42);
@@ -148,10 +161,10 @@ function paint(
       p.setBlendMode(BlendMode.Overlay);
       p.setAlphaf(dark ? 0.08 : 0.06);
     });
-  } else if (svg) {
+  } else if (mark) {
     const tiles = look.own
-      ? [markImage(svg, 96, null)]
-      : pal.map((c) => markImage(svg, 96, dark ? c : mixHex(c, "#000000", 0.1)));
+      ? [markImage(mark, 96, null)]
+      : pal.map((c) => markImage(mark, 96, dark ? c : mixHex(c, "#000000", 0.1)));
     const step = 46;
     const size = 22;
     const turn = -0.21;
@@ -220,8 +233,8 @@ export function BrandArt({
   useEffect(() => {
     if (!size) return;
     let alive = true;
-    (look.mark ? loadMark(`${serverUrl()}${look.mark}`) : Promise.resolve(null)).then((svg) => {
-      if (alive) setArt(paint(size.w, size.h, look, svg, template, surface, dark, words, soft));
+    (look.mark ? loadMark(`${serverUrl()}${look.mark}`) : Promise.resolve(null)).then((mark) => {
+      if (alive) setArt(paint(size.w, size.h, look, mark, template, surface, dark, words, soft));
     });
     return () => {
       alive = false;

@@ -3,6 +3,7 @@ import type { ComputerMaintenance, MachineTool, PlanDropped } from "../api/types
 import { maintenanceOf } from "./computer-maintenance";
 import { brainTool } from "./machines";
 import { planLabel, planOfAccount } from "./no-ai";
+import { isOfflineNotice } from "./outages";
 
 /**
  * "Computador desconectado": when the computer that runs some agents' brain
@@ -329,11 +330,12 @@ export function messageToolOff(
 }
 
 /**
- * The note waits for its computer to come back (the waiting card), not for room on one that is there (`busy`) nor
- * for a plan's limit to reset: those stay the agent's own words, never "the computer is back".
+ * The note waits for its computer to come back (the waiting card). Any other wait is on a computer that is there (no
+ * room on it, a program to update, a tool turned off, a plan's limit): it stays the agent's own words, which say what
+ * to do, never "the computer is back".
  */
 export const waitsForComputer = (info: Pick<BrainUnavailableInfo, "machineId" | "code"> | null) =>
-  Boolean(info?.machineId) && info?.code !== "busy" && info?.code !== "plan_limit";
+  Boolean(info?.machineId) && isOfflineNotice({ code: info?.code || null });
 
 /**
  * Where the card stands: still waiting (the computer is in the outages and lists the agent), moved (the

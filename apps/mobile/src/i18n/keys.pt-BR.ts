@@ -82,6 +82,12 @@ export const mobilePtBR = {
       menuGetSub: "No seu computador ou num servidor",
       now: "Agora em {{host}}",
       invalid: "Confira o endereço, algo como agentes.example.com.",
+      /** Um endereço em http puro: o app das lojas só fala com servidores por https. */
+      needsHttps:
+        "O app só conecta por https, e {{host}} está em http. Ligue o HTTPS no servidor (a instalação faz isso com o Tailscale) e digite o endereço https:// que ela mostra, ou escaneie o QR code dela.",
+      /** Um endereço digitado na rede local que nenhum https respondeu. */
+      localNoHttps:
+        "Não conseguimos falar com {{host}} por https. O app só conecta por https: ligue o HTTPS no servidor (a instalação faz isso com o Tailscale) e use o endereço https:// que ela mostra.",
       unreachable: "Não conseguimos falar com {{host}}. Confira o endereço e a internet, e tente de novo.",
       unreachableTailscale:
         "Não conseguimos falar com {{host}}. Ele está no Tailscale: abra o app do Tailscale, conecte e tente de novo. Já está conectado? O computador do servidor pode estar dormindo ou com o app fechado.",
@@ -118,6 +124,9 @@ export const mobilePtBR = {
       /** Embaixo da câmera: o endereço, para quem não tem código para escanear. */
       typeAddress: "Digitar o endereço",
       notOurs: "Esse QR code não é de um servidor agentes.chat.",
+      /** O código de um servidor instalado sem HTTPS. */
+      needsHttps:
+        "Esse código abre {{host}} em http. O app só conecta por https: ligue o HTTPS no servidor e escaneie o código novo.",
       cameraTitle: "Usar a câmera",
       cameraText: "Ela só serve para ler o QR code.",
       allow: "Permitir câmera",

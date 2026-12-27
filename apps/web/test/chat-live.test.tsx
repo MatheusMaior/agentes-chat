@@ -1205,7 +1205,7 @@ describe("direct messages with an agent", () => {
     await act(async () => fireEvent.click(within(side).getByRole("button", { name: "Fechar" })));
     expect(screen().queryByRole("complementary", { name: "Perfil da Ada" })).toBeNull();
     expect(document.querySelector(".ac-empty__text")?.textContent).toBe(
-      "Peça para lembrar, esquecer ou trabalhar de outro jeito.",
+      "Peça para lembrar, esquecer ou trabalhar de outro jeito.Só você vê esta conversa.",
     );
     // Empty or not, the DM is Ada's row under Agentes.
     await settle(4);

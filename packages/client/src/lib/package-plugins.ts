@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import { useAllAgents } from "../api/queries";
 import type { Agent, PackageCard } from "../api/types";
 import { usePluginCatalog, usePlugins } from "../plugins/hooks";
-import { isPluginId, type PluginInstall, type PluginRecipe, pluginBusy } from "../plugins/types";
+import { isPluginId, type PluginInstall, type PluginRecipe, pluginStopped, resumesPlugin } from "../plugins/types";
 import { pluginName } from "./plugins";
 
 /**
@@ -36,11 +36,14 @@ export function packagePluginRows(
         ? t("actionCard.connected")
         : !install
           ? t("agentPackage.installPlugin")
-          : install.status === "failed"
-            ? t("plugins.flow.tryAgain")
-            : install.status === "broken"
-              ? t("plugins.settings.reconnect")
-              : t("plugins.settings.resume");
+          : install.status === "broken"
+            ? t("plugins.settings.reconnect")
+            : pluginStopped(install, userId)
+              ? t("plugins.flow.tryAgain")
+              : // Someone else's under way: theirs to finish, so no button until it ends or runs out.
+                resumesPlugin(install, userId)
+                ? t("plugins.settings.resume")
+                : null;
     // Why there's no button, once the package is in: someone else's to install, or gone (the agent, the plugin).
     const note =
       !installed || allowed ? null : agent && recipe ? t("agentPackage.pluginAsk") : t("agentPackage.unavailable");
@@ -56,7 +59,7 @@ export function packagePluginRows(
         install,
         // Under way or waiting on the person: the flow picks it up where it is; ready: its done screen. One that stopped
         // is installed again from the start.
-        installId: install && (pluginBusy(install) || install.status === "ready") ? install.id : null,
+        installId: install && !pluginStopped(install, userId) ? install.id : null,
         action,
         note,
         ready,

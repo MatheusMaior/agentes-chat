@@ -10,11 +10,13 @@ import {
   waitsOnViewerIn,
   workStateOf,
 } from "./agent-work";
-import { ACCESS_COLUMNS, managesAgentSql, ownsAgent, ownsAgentSql } from "./audience";
+import { agentsPauseOf } from "./agents-pause";
+import { ACCESS_COLUMNS, managesAgentSql, managesRoutinesOf, ownsAgent, ownsAgentSql } from "./audience";
 import { runAuthorityById } from "./authority";
 import type { ModelScope } from "./brains/select";
 import { caches, TtlCache } from "./cache";
 import { computerQueue as lineOfComputer, seesRunSql } from "./computer-queue";
+import { creditStops } from "./credit-stops";
 import { isAgentOnlyDm } from "./dms";
 import { NotFoundError } from "./errors";
 import { type CanceledReturn, canceledReturns, type PendingReturn, pendingReturns } from "./follow-through";
@@ -22,7 +24,8 @@ import { type ShownMaintenance, shownMaintenance } from "./machines";
 import { replyExcerpt } from "./messages";
 import { requireActiveMembership } from "./organizations";
 import { pendingIds } from "./recovery";
-import { canceledBySql, personStopOf, replyThreadOf, shownStatusSql } from "./runs";
+import { AGENTS_PAUSED_WAIT } from "./run-state";
+import { canceledBySql, creditStopSql, personStopOf, replyThreadOf, shownStatusSql, wentOnSql } from "./runs";
 import { channelReaderSql } from "./task-access";
 import { mayContinuePause } from "./usage-pause";
 
@@ -72,7 +75,10 @@ export type TaskStatus = "queued" | "running" | "waiting_approval" | "waiting_in
 
 /** What a `waiting_input` run waits on, as its transcript has it (`waitingForBrain`), for the apps to say why. */
 export interface TaskWait {
-  /** The wait's code: `usage_pause`, `plan_limit`, `budget`, `busy`, `work_queue`, or what keeps its computer away. */
+  /**
+   * The wait's code: `usage_pause`, `plan_limit`, `budget`, `busy`, `work_queue`, `agents_paused` (an admin paused every
+   * agent), or what keeps its computer away.
+   */
   code: string;
   /** Runs with the same key wait on the same plan or budget (`usageWaitKey`). */
   key: string | null;
@@ -221,6 +227,10 @@ export interface EndedTask {
   finishedAt: string;
   /** Stopped by a person: who, and the agent that stopped it at their word (the right hand). */
   stoppedBy: { userId: string; name: string; agentId?: string } | null;
+  /** It stopped for lack of credit. */
+  stopped: "credit" | null;
+  /** Continue can take it on (`creditStops`) and the caller may (`continueTasks`; the server checks again). */
+  canContinue: boolean;
 }
 
 /** The workspace's work the caller may not see: how much, never what. */
@@ -234,8 +244,15 @@ export interface HiddenTasks {
 }
 
 export interface TaskManagerView {
+  /** An admin paused every agent and routine: since when and who; null while they work. */
+  paused: { at: string; by: { userId: string; name: string } | null } | null;
   tasks: ManagedTask[];
   ended: EndedTask[];
+  /**
+   * What stopped for lack of credit that the caller may continue and `ended` leaves out: before `since` (`CREDIT_STOP_MS`
+   * at most), or past `TASK_MANAGER_ENDED_MAX`.
+   */
+  stoppedEarlier: EndedTask[];
   hidden: HiddenTasks;
   /** The workspace's computers with turns running or waiting: counts only (everyone sees the line, not its content). */
   computers: ComputerSummary[];
@@ -311,6 +328,8 @@ type Row = {
   card_id: string | null;
   /** Still on only: when another agent handed it this work (`handedAt`). */
   handed_at: string | Date | null;
+  /** Ended only: a lack of credit stopped it (`creditStopSql`). */
+  credit_stop: boolean | string;
 };
 
 /** The fields of `waitingForBrain` (the executor's `Transcript`) the task manager says. */
@@ -377,18 +396,23 @@ const handedAt = () => sql`(case when not r.background and ${agentsOnlyIn("c")} 
   and c.dm_key not like 'mail|%' then (
     select max(ac.created_at) from ${agentConsultations} ac where ac.org_id = r.org_id and ac.target_run_id = r.id) end)`;
 
-/** The runs the caller sees, by status (`active`: still on; else ended since `since`). */
+/** The runs the caller sees, by status (`active`: still on; else ended since `since`, or these ended ones). */
 async function visibleRuns(
   db: Database,
   userId: string,
   orgId: string,
-  which: { active: true } | { active: false; since: Date },
+  which: { active: true } | { active: false; since: Date } | { active: false; ids: string[] },
 ): Promise<Row[]> {
   const status = which.active
     ? sql`r.status in ('queued', 'running', 'waiting_approval', 'waiting_input')`
     : // Stopped to read a message a person sent it (`stoppedToSend`): the task goes on in the run that message
-      // started, so this half of it is no task that ended.
-      sql`r.status in ('done', 'failed', 'canceled') and r.finished_at >= ${which.since.toISOString()}::timestamptz
+      // started, so this half of it is no task that ended. Nor is a failed one another run went on from.
+      sql`r.status in ('done', 'failed', 'canceled') and ${
+        "ids" in which
+          ? sql`r.id = any(${`{${which.ids.join(",")}}`}::uuid[])`
+          : sql`r.finished_at >= ${which.since.toISOString()}::timestamptz`
+      }
+        and not (r.status = 'failed' and ${wentOnSql(sql`r.id`)})
         and not (r.status = 'canceled' and exists (
           select 1 from ${messages} sm
           where sm.org_id = r.org_id and sm.channel_id = r.channel_id and sm.created_at >= r.created_at
@@ -420,7 +444,12 @@ async function visibleRuns(
         ${which.active ? outageIn("r") : sql`false`} as outage,
         ${which.active ? waitSinceIn("r") : sql`null`} as wait_since,
         ${which.active ? CARD_OF_RUN : sql`null`} as card_id,
-        ${which.active ? handedAt() : sql`null`} as handed_at
+        ${which.active ? handedAt() : sql`null`} as handed_at,
+        ${
+          which.active
+            ? sql`false`
+            : sql`(r.status = 'failed' and exists (select 1 from ${agentRuns} where ${agentRuns.id} = r.id and ${creditStopSql()}))`
+        } as credit_stop
       from ${agentRuns} r
       join ${channels} c on c.id = r.channel_id and c.org_id = ${orgId}::uuid
         and c.archived_at is null and c.kind in ('channel', 'dm')
@@ -626,7 +655,8 @@ function runsBelow(edges: Map<string, string[]>, runId: string) {
 function heldOf(r: Row): ManagedTask["held"] {
   const wait = parsed(r.wait);
   if (r.status !== "waiting_input" || !wait?.code) return null;
-  if (wait.code === "busy") return "computer_busy";
+  // Paused with every other agent (`wait.code` says so): in line, for apps that don't know the pause.
+  if (wait.code === "busy" || wait.code === AGENTS_PAUSED_WAIT) return "computer_busy";
   if (wait.code === "plan_limit") return "plan";
   if (wait.code === "budget") return "budget";
   if (wait.code === "usage_pause") return wait.source === "budget" ? "budget" : "plan";
@@ -727,15 +757,19 @@ export async function taskManager(
   const membership = await requireActiveMembership(db, userId, orgId);
   const now = options.now ?? new Date();
   const since = options.since ?? new Date(now.getTime() - 24 * 3600_000);
-  const [active, ended, hidden, asks, followUps, canceledFollowUps, doneToday] = await Promise.all([
-    visibleRuns(db, userId, orgId, { active: true }),
-    visibleRuns(db, userId, orgId, { active: false, since }),
-    hiddenTasks(db, userId, orgId),
-    openAsks(db, orgId),
-    pendingReturns(db, userId, orgId),
-    canceledReturns(db, userId, orgId, since),
-    options.doneToday ? doneSince(db, userId, orgId, since) : undefined,
-  ]);
+  const stops = await creditStops(db, orgId);
+  const [pause, active, ended, creditStopped, hidden, asks, followUps, canceledFollowUps, doneToday] =
+    await Promise.all([
+      agentsPauseOf(db, orgId),
+      visibleRuns(db, userId, orgId, { active: true }),
+      visibleRuns(db, userId, orgId, { active: false, since }),
+      stops.length > 0 ? visibleRuns(db, userId, orgId, { active: false, ids: stops }) : [],
+      hiddenTasks(db, userId, orgId),
+      openAsks(db, orgId),
+      pendingReturns(db, userId, orgId),
+      canceledReturns(db, userId, orgId, since),
+      options.doneToday ? doneSince(db, userId, orgId, since) : undefined,
+    ]);
   const delegations = await delegationsOf(db, userId, orgId, active);
   const { edges, waking } = asks;
   const on = new Set([...(await runsStillOn(db, orgId, [...edges.values()].flat())), ...waking]);
@@ -747,6 +781,8 @@ export async function taskManager(
     threadId: threadOfRow(r),
   });
   const routineOf = (r: Row) => (r.routine_id ? { id: r.routine_id, name: r.routine_name ?? "" } : null);
+  const mayStop = (r: Row) =>
+    truthy(r.manages) || r.requester_id === userId || ownsAgent(ownerOfRow(r), userId, membership.roleIds);
   const tasks: ManagedTask[] = active.map((r) => ({
     runId: r.id,
     agentId: r.agent_id,
@@ -768,7 +804,7 @@ export async function taskManager(
     steps: Number(r.steps ?? 0),
     // Unread, a separate request left for after the task (`after_message_ids`) too.
     pendingMessageIds: pendingIds(r.pending),
-    canStop: truthy(r.manages) || r.requester_id === userId || ownsAgent(ownerOfRow(r), userId, membership.roleIds),
+    canStop: mayStop(r),
     held: heldOf(r),
     line: null,
     wait: waitOf(r),
@@ -779,7 +815,8 @@ export async function taskManager(
     const wait = tasks[i]?.wait;
     return wait?.code === "usage_pause" ? [{ r, wait }] : [];
   });
-  const pausedIds = [...new Set(paused.map(({ r }) => r.agent_id))];
+  const stoppedRoutines = creditStopped.filter((r) => r.routine_id);
+  const pausedIds = [...new Set([...paused.map(({ r }) => r), ...stoppedRoutines].map((r) => r.agent_id))];
   const pausedAgents = pausedIds.length
     ? await db
         .select({ id: agents.id, ...ACCESS_COLUMNS })
@@ -789,7 +826,7 @@ export async function taskManager(
   await Promise.all(
     paused.map(async ({ r, wait }) => {
       wait.canContinue = await mayContinuePause(db, userId, membership, {
-        run: { orgId, agentId: r.agent_id, triggerMessageId: r.trigger_message_id },
+        run: { orgId, agentId: r.agent_id, channelId: r.channel_id, triggerMessageId: r.trigger_message_id },
         requester: r.requester_id,
         ...ownerOfRow(r),
         routineId: r.routine_id,
@@ -811,7 +848,15 @@ export async function taskManager(
     const place = task.held === "computer_busy" ? lines.get(task.runId) : undefined;
     if (place) task.line = place;
   }
-  const endedTasks: EndedTask[] = ended.map((r) => {
+  const waitingForCredit = new Set(creditStopped.map((r) => r.id));
+  // A routine's run goes on as its "Run now" and by that button's rule.
+  const mayContinue = (r: Row) => {
+    if (!waitingForCredit.has(r.id)) return false;
+    const agent = pausedAgents.find((a) => a.id === r.agent_id);
+    if (r.routine_id) return agent !== undefined && managesRoutinesOf(agent, userId, membership);
+    return mayStop(r);
+  };
+  const endedTask = (r: Row): EndedTask => {
     const stop = personStopOf(r.error);
     return {
       runId: r.id,
@@ -826,11 +871,16 @@ export async function taskManager(
       stoppedBy: stop
         ? { userId: stop.userId, name: r.stopper_name ?? "", ...(stop.agentId ? { agentId: stop.agentId } : {}) }
         : null,
+      stopped: truthy(r.credit_stop) ? "credit" : null,
+      canContinue: mayContinue(r),
     };
-  });
+  };
+  const listed = new Set(ended.map((r) => r.id));
   return {
+    paused: pause && { at: pause.at.toISOString(), by: pause.by },
     tasks,
-    ended: endedTasks,
+    ended: ended.map(endedTask),
+    stoppedEarlier: creditStopped.filter((r) => !listed.has(r.id) && mayContinue(r)).map(endedTask),
     hidden,
     computers,
     activity: await agentActivity(db, orgId, now),

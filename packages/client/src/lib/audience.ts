@@ -15,7 +15,7 @@ import { ownerNameOf, ownsAgentAs } from "./agent-owner";
 import { engineOfBrain } from "./brain";
 import { firstName, joinNames } from "./format";
 import { agentGrammar } from "./grammar";
-import { can } from "./permissions";
+import { can, makesAgents } from "./permissions";
 import { isRightHand } from "./right-hand";
 import { isEveryone, sortRoles } from "./roles";
 import { modeKey } from "./workspace-mode";
@@ -319,6 +319,14 @@ export const canEditAudience = (
   myRoleIds: readonly string[] = [],
 ) => managesAgent(agent) || ownsAgentAs(agent, myUserId, myRoleIds);
 
+/** Whether I may duplicate the agent (the server's `duplicateAgent`): I create agents, and own or manage this one. */
+export const duplicatesAgent = (
+  org: Parameters<typeof makesAgents>[0],
+  agent: Pick<Agent, "builtin" | "canManage" | "ownerUserId" | "ownerRoleId">,
+  myUserId: string,
+  myRoleIds: readonly string[] = [],
+) => makesAgents(org) && !isRightHand(agent) && (managesAgent(agent) || ownsAgentAs(agent, myUserId, myRoleIds));
+
 /** What a save sends: the people and roles only when it answers some people. */
 export const audiencePatch = (a: AgentAudience): AgentAudience => ({
   mode: a.mode,
@@ -326,6 +334,26 @@ export const audiencePatch = (a: AgentAudience): AgentAudience => ({
   roleIds: a.mode === "people" ? (a.roleIds ?? []) : [],
   consultable: a.consultable ?? true,
 });
+
+/**
+ * How a new agent starts (the server's `createAgent`): only whoever answers for it talks to it, and no other agent
+ * consults it for anyone else, until its creator shares it.
+ */
+export const PRIVATE_AUDIENCE: AgentAudience = { mode: "owner", userIds: [], roleIds: [], consultable: false };
+
+/**
+ * Who talks to a card's agents until whoever creates them chooses: whom the card `said`, else only them, and the person
+ * it was made for when that is someone else (the server's `askerAudience`).
+ */
+export const startingAudience = (
+  card: { forUserId: string | null },
+  meId: string,
+  said?: AgentAudience | null,
+): AgentAudience => {
+  if (said) return { ...PRIVATE_AUDIENCE, ...said };
+  if (!card.forUserId || card.forUserId === meId) return PRIVATE_AUDIENCE;
+  return { ...PRIVATE_AUDIENCE, mode: "people", userIds: [card.forUserId] };
+};
 
 /** Everyone in the workspace: what "Atende outras pessoas" turned on lets in at most. */
 export const EVERYONE_AUDIENCE: AgentAudience = { mode: "everyone", userIds: [], roleIds: [] };

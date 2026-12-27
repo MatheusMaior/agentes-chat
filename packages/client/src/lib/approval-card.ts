@@ -21,23 +21,34 @@ export function approvalCardItems(list: readonly Approval[] | undefined, message
   return [...byId.values()].sort(byAsked);
 }
 
+/** A command that takes a certificate (engine `takesCertificate`): only its title says so. */
+export const takesCertificate = (a: Pick<Approval, "tool" | "title">) =>
+  a.tool === "run_code" && a.title.startsWith("Use the certificate ");
+
+/** Approved only by itself, where the whole of it is shown: one to read first, or that takes a certificate. */
+export const approvedAlone = (a: Approval) => a.readFirst === true || takesCertificate(a);
+
 /**
  * What "Aprovar tudo" covers: the items still waiting that this person may decide, as listed now (the ids
- * sent, so one joining during the click is never approved unseen), and how many waiting ones they can't.
+ * sent, so one joining during the click is never approved unseen), and how many waiting ones they can't. One to read
+ * first or that takes a certificate (`approvedAlone`) is theirs, and still approved only by itself.
  */
 export function approveAllScope(items: readonly Approval[], now = Date.now()) {
   const waiting = items.filter((a) => a.status === "pending" && new Date(a.expiresAt).getTime() > now);
-  const ids = waiting.filter((a) => a.canDecide).map((a) => a.id);
-  return { ids, waiting: waiting.length, blocked: waiting.length - ids.length };
+  const mine = waiting.filter((a) => a.canDecide);
+  const ids = mine.filter((a) => !approvedAlone(a)).map((a) => a.id);
+  return { ids, waiting: waiting.length, blocked: waiting.length - mine.length };
 }
 
 /**
  * "Aprovar todos" / "Recusar todos" per agent, over every card (the inbox, the phone's list): each agent with at least
- * two waiting requests this person may decide, its own requests in the order asked (what `approveAllScope` covers).
+ * two waiting requests this person may decide, its own requests in the order asked (what `approveAllScope` covers). An
+ * email with files is decided where they are named, which this line doesn't do.
  */
 export function approveAllByAgent(list: readonly Approval[], now = Date.now()) {
   const byAgent = new Map<string, Approval[]>();
-  for (const a of [...list].sort(byAsked)) byAgent.set(a.agentId, [...(byAgent.get(a.agentId) ?? []), a]);
+  const said = list.filter((a) => !a.email?.files?.length);
+  for (const a of said.sort(byAsked)) byAgent.set(a.agentId, [...(byAgent.get(a.agentId) ?? []), a]);
   return [...byAgent.entries()]
     .map(([agentId, items]) => ({ agentId, items, ids: approveAllScope(items, now).ids }))
     .filter((g) => g.ids.length > 1);
@@ -196,11 +207,13 @@ const sameKind = (a: Approval, b: Approval) => kindOf(a) === kindOf(b);
 /**
  * The other requests "Aprovar sempre" on `a` approves with it: those on its card that this person may decide and that
  * the same rule covers. The rule is per connection, which the agent's tool name says, so the same server tool on
- * another account keeps asking, as does a write among SQL reads.
+ * another account keeps asking, as does a write among SQL reads, and one to read first is never approved with others.
  */
 export function approveAlwaysAlso(card: readonly Approval[], a: Approval): string[] {
   if (!a.approveAlways) return [];
-  return card.filter((x) => x.id !== a.id && x.status === "pending" && x.canDecide && sameKind(x, a)).map((x) => x.id);
+  return card
+    .filter((x) => x.id !== a.id && x.status === "pending" && x.canDecide && !x.readFirst && sameKind(x, a))
+    .map((x) => x.id);
 }
 
 /**
@@ -222,7 +235,9 @@ export function approveAlwaysKinds(items: readonly Approval[], now = Date.now())
  * own card.
  */
 export function digestGroups(items: readonly Approval[], now = Date.now()) {
-  const routine = items.filter((a) => asOfNow(a, now).status === "pending" && a.canDecide && a.routine === true);
+  const routine = items.filter(
+    (a) => asOfNow(a, now).status === "pending" && a.canDecide && a.routine === true && !a.readFirst,
+  );
   return { routine: routine.length > 1 ? routine : [] };
 }
 
@@ -294,7 +309,7 @@ export function digestRows(
 
 /**
  * Where a request stands, for its review on the web and the phone. `queued`: approved, its turn not come yet (a
- * request the agent asked before it on its card still waits or runs); `notRun`: approved, but one asked before it was
+ * request the agent asked before it on its card still waits or runs, or an admin paused every agent); `notRun`: approved, but one asked before it was
  * refused or expired after that.
  */
 export type ApprovalPhase =
@@ -318,7 +333,7 @@ export function approvalPhase(a: Approval, now = Date.now(), place?: LinePlace):
     if (a.executedAt) return "done";
     // Approved ahead: it waits for its time, when its routine's run does it.
     if (aheadPhase(a) === "scheduled") return "scheduled";
-    if (place?.waitsOn) return "queued";
+    if (place?.waitsOn || a.agentsPaused) return "queued";
     const since = place?.freeSince ?? a.decidedAt;
     return now - (since ? new Date(since).getTime() : 0) < RUNNING_FOR_MS ? "running" : "done";
   }

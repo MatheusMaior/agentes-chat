@@ -65,11 +65,6 @@ const PlanAccountUsage = PlanAccountInfo.extend({
       description:
         "Handoffs between agents led the week with at least 30 points: the agent that took most of the handed work, which the caller may message.",
     }),
-  equivalentUsd: z
-    .number()
-    .nullable()
-    .optional()
-    .openapi({ description: "`view_usage` only: what the month's tokens would cost through the API." }),
 }).openapi("PlanAccountUsage");
 
 const OrgPlanUsage = z
@@ -96,7 +91,6 @@ const AgentPlanUsage = z
     month: z.string(),
     money: z.boolean(),
     tokens: z.number(),
-    equivalentUsd: z.number().nullable().optional(),
     sources: z.array(
       z.object({
         key: z
@@ -110,7 +104,6 @@ const AgentPlanUsage = z
         share: z.number().openapi({ description: "Share of the agent's month, 0–100." }),
         lastDay: z.string().nullable(),
         now: z.boolean(),
-        equivalentUsd: z.number().nullable().optional(),
         costUsd: z.number().optional(),
         budgetPercent: z.number().optional(),
       }),
@@ -123,10 +116,9 @@ const AgentPlanUsage = z
 const Named = z.object({ agentId: z.uuid(), name: z.string() });
 const Priced = {
   usd: z.number().nullable().optional().openapi({
-    description:
-      "`view_usage` only: what it cost through an API key, plus what its use on plans would cost there; null: no price.",
+    description: "`view_usage` only: what the API keys charged for it; null: all of it on plans, paid whole.",
   }),
-  estimate: z.boolean().optional().openapi({ description: "Part of `usd` is that estimate." }),
+  estimate: z.boolean().optional().openapi({ description: "Always false. Older servers priced the plans' use too." }),
 };
 
 /** What the period, a model, an agent or an account was made of, so the app can show any of them alone. */
@@ -141,7 +133,7 @@ const UsagePart = {
     .number()
     .nullable()
     .optional()
-    .openapi({ description: "`view_usage` only: what the cache spared at the API's price; null: no price." }),
+    .openapi({ description: "`view_usage` only: what the cache spared of what the API keys charged." }),
 };
 
 const UsageOverview = z
@@ -172,8 +164,12 @@ const UsageOverview = z
       .number()
       .nullable()
       .openapi({ description: "Tokens over the span just before (this month: the same days of the last one)." }),
-    usd: z.number().nullable().optional().openapi({ description: "`view_usage` only: everything at the API's price." }),
-    billedUsd: z.number().optional().openapi({ description: "`view_usage` only: what the API keys charged." }),
+    usd: z
+      .number()
+      .nullable()
+      .optional()
+      .openapi({ description: "`view_usage` only: what the API keys charged; null: nothing went through one." }),
+    billedUsd: z.number().optional().openapi({ description: "`view_usage` only: the same as `usd`, 0 for nothing." }),
     models: z.array(
       z.object({
         key: z.string(),

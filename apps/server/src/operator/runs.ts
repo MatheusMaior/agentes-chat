@@ -303,7 +303,7 @@ const Trace = z
             .string()
             .nullable()
             .openapi({
-              description: `An error's: \`transient\`, \`provider_outage\`, \`brain_unavailable\`, \`brain_stalled\`, \`brain_refused\`, \`usage_wait\`, \`no_ai\`, \`canceled\`, \`gave_up\`, \`recovered\`, \`interrupted\`… A \`context\` step's that handed the run's unread messages on to another run (\`redispatchedMessageIds\`): why, one of ${RELEASE_REASONS.map((r) => `\`${r}\``).join(", ")}. A \`context\` step with \`steerTriage\`: how the triage said the agent takes a message sent while it works (\`stop\`, \`interrupt\`, \`add\`, \`answer\`, \`queue\`, \`elsewhere\`). One with \`talkerDecision\`: what the fast reply decided about that message (\`reply\`, \`pass\`, \`error\`, or why it was skipped).`,
+              description: `An error's: \`transient\`, \`provider_outage\`, \`brain_unavailable\`, \`brain_stalled\`, \`brain_refused\`, \`usage_wait\`, \`no_ai\`, \`canceled\`, \`gave_up\`, \`recovered\`, \`interrupted\`… A \`context\` step's that waited in line for a busy computer, or for one just gone or waking: \`brain_unavailable\`, with \`code\` \`busy\` or \`machine_offline\` (an \`error\` step on older runs). A \`context\` step's that handed the run's unread messages on to another run (\`redispatchedMessageIds\`): why, one of ${RELEASE_REASONS.map((r) => `\`${r}\``).join(", ")}. A \`context\` step with \`steerTriage\`: how the triage said the agent takes a message sent while it works (\`stop\`, \`interrupt\`, \`add\`, \`answer\`, \`queue\`, \`elsewhere\`). One with \`talkerDecision\`: what the fast reply decided about that message (\`reply\`, \`pass\`, \`error\`, or why it was skipped).`,
             }),
           toRunId: z.uuid().nullable().openapi({
             description:
@@ -780,6 +780,7 @@ const Explained = z
           description: "A hold a billing service set: no plan yet, a failed payment, or a plan that ended.",
         }),
         deleting: z.boolean(),
+        agentsPaused: z.boolean().openapi({ description: "An admin of the workspace paused every agent (ADR 0340)." }),
       })
       .openapi({ description: "As it is now." }),
     postedJob: Job.nullable().openapi({

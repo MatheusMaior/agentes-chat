@@ -121,6 +121,14 @@ export const words: EmailWords = {
     small: "Der Link gilt 48 Stunden lang. Wenn du das nicht warst, ignoriere diese E-Mail.",
     why: "Du erhältst diese E-Mail, weil diese Adresse auf der Warteliste von agentes.chat eingetragen wurde.",
   },
+  partnerWaitlist: {
+    subject: "Deine Anmeldung zum Partnerprogramm ist da",
+    preheader: "Wir melden uns, wenn die erste Runde startet.",
+    headline: "Deine Anmeldung ist da",
+    body: "Du stehst auf der Warteliste für das Partnerprogramm von agentes.chat. Die erste Runde ist noch nicht gestartet und hat noch keinen Termin.",
+    next: "Wir schauen uns dein Profil an. Wenn die erste Runde startet, melden wir uns unter dieser Adresse und per WhatsApp.",
+    why: "Du erhältst diese E-Mail, weil diese Adresse in einer Anmeldung zum Partnerprogramm von agentes.chat eingetragen wurde. Wenn du das nicht warst, ignoriere diese E-Mail.",
+  },
   earlyAccess: {
     subject: "Deine Einladung zu agentes.chat ist da",
     preheader: (days) => `Erstelle dein Konto innerhalb von ${days} Tagen mit dieser E-Mail-Adresse.`,

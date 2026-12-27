@@ -20,13 +20,25 @@ export interface AheadRequest {
   tool: string;
   input: Record<string, unknown>;
   why: string;
-  /** Makes or finds the run it is for, called only once the call passed every check. */
-  slot(): Promise<{ routineId: string; runAt: Date }>;
+  /** When it goes out. */
+  at: Date;
+  /**
+   * Makes or finds the run it is for, called only once the call passed every check. `unasked`: nobody approves it, so
+   * its run says how it went.
+   */
+  slot(unasked: boolean): Promise<{ routineId: string; runAt: Date }>;
   /** Refused while the same call is already set and waiting: set twice, it would go out twice. */
   once?: boolean;
+  /** The run it is for is a one-off made for it alone, which the person takes back whole with Undo. */
+  undoable?: boolean;
+  /** The words gave an hour and no day, and it fell on another day because today's had passed. */
+  hourPassed?: boolean;
 }
 
-/** `scheduled`: the agent never asks (ADR 0173), so nobody approves it: what the agent reads instead of waiting. */
+/**
+ * `scheduled`: nobody approves it, since the agent never asks (ADR 0173) or it is a post a call now would publish with
+ * no card (ADR 0338): what the agent reads instead of waiting.
+ */
 export type AheadOutcome = { ok: true; approval: ApprovalRow; scheduled?: string } | { ok: false; message: string };
 
 /**
@@ -41,8 +53,18 @@ export const SCRIPT_RESULT_CHARS = 256_000;
  */
 export type UnlistedWhy = "sign_in" | "github_app" | "unreachable";
 
+/** What a person already asked for (`ToolDefinition.asksNobody`). */
+export interface AskedAlready {
+  sure: number;
+  release(): Promise<void>;
+  /** Hears what the call answered, once it is done: what publishes it later asks about their words again. */
+  prepared?(result: string): Promise<void>;
+}
+
 /** Who is calling a tool: always an agent inside a run. */
 export interface ToolContext {
+  /** The small model's opening DM line may only be the first, while the original turn still runs. */
+  openingLine?: boolean;
   db: Database;
   orgId: string;
   agentId: string;
@@ -72,9 +94,10 @@ export interface ToolContext {
    * The call came through the runner's `agentes` MCP bridge (ADR 0032): a
    * computer brain (Claude Code, Codex) on this machine. `taskId`: a mission
    * task's executor (its tools are the mission's, bound to that task). Tools
-   * only for computer brains (`permission_prompt`) look at this.
+   * only for computer brains (`permission_prompt`) look at this. `tokenId`: a run's, checked again as the call goes on
+   * record.
    */
-  bridge?: { machineId: string; taskId?: string };
+  bridge?: { machineId: string; taskId?: string; tokenId?: string };
   /**
    * The run waits on a card its computer brain's call posted this turn (`BridgeIdentity.askOnly`): a call that needs an
    * approval joins that card, and the notebook, memory and follow-up tools still run (`keepsPlan` in gateway.ts); any
@@ -93,6 +116,11 @@ export interface ToolContext {
   background?: boolean;
   /** Only the executor sets this on a verified scheduled update. It never comes from tool arguments. */
   widgetReplay?: { fingerprint: string; updatedAt: Date; alerting: boolean };
+  /**
+   * Set by the gateway for a read a widget's number may come from, never from a call's input: a connected server's JSON
+   * answer stays as written, since the number is read from it by its path, now and at each refresh.
+   */
+  widgetRead?: true;
   /**
    * Only the executor sets this, for the report of a routine's proven script (ADR 0317 §2), never from a call's input:
    * `hand_off` posts it without its resourcefulness hold, which judges a model's turn, not code.
@@ -115,6 +143,8 @@ export interface ToolContext {
   approvedBy?: string;
   /** That approval's id, set with `approvedBy`. One given ahead for a routine is of another run and call than this. */
   approvalId?: string;
+  /** The certificates that approval's card named: its command gets no other (ADR 0144). */
+  certificatesApproved?: string[];
   /**
    * Set by the gateway for our own tools, never a connected server's (`schedule_action`): asks a person now to
    * approve one exact call for a routine's run later, after every check that call meets then (ADR 0015, ahead).
@@ -133,6 +163,11 @@ export interface ToolContext {
    * (ADR 0190), so what it posts goes under the message that asked it (`replyThreadOf`).
    */
   confidential?: boolean;
+  /**
+   * Set by the gateway for one call that asks nobody (`ToolDefinition.everyMember`), never from a call's input nor on
+   * an approved call: the read answers with what every member of the workspace may read, and says nothing of the rest.
+   */
+  everyMember?: true;
   /**
    * Set by whoever runs it (the executor, the bridge), never from a call's input: the run is in a code session's
    * conversation (ADR 0215, `codeSessionContext`). Its `place` (the session's computer and worktree, for the session's
@@ -238,6 +273,8 @@ export interface ToolDefinition {
   toolPrefix?: string;
   /** Needs a person's approval for every call. Merge, deploy and rollback do by their name too. */
   sensitive?: boolean;
+  /** A person of the workspace said this connected app's step asks. */
+  setToAsk?: boolean;
   /**
    * Set by the gateway's listing, never by a source: this agent never asks (ADR 0173), so a call of this tool opens
    * no card whatever its name or marks say.
@@ -259,9 +296,17 @@ export interface ToolDefinition {
   looksOnly?(input: Record<string, unknown>): boolean;
   /**
    * A `sensitive` tool's call with this input asks nobody, and needs no `why`: it runs nothing a person guards
-   * (`keep_running` listing the agent's holds or ending one).
+   * (`keep_running` listing the agent's holds or ending one). `sure`: the judge read in the person's own words that they
+   * asked for it (`context/asked-to-do.ts`), with this much certainty, kept in the audit; `release` when the call then
+   * does nothing.
    */
-  asksNobody?(input: Record<string, unknown>): boolean | Promise<boolean>;
+  asksNobody?(input: Record<string, unknown>): boolean | AskedAlready | Promise<boolean | AskedAlready>;
+  /**
+   * In a run a stranger's email started (`strangerMail`), a call of this read asks nobody: `true` when the tool leaves
+   * out by itself all that some member can't read (`ToolContext.everyMember`), a function when that is decided per call.
+   * Absent: it asks. Never a connected app's: what its server answers is not ours to vouch for.
+   */
+  everyMember?: true | ((input: Record<string, unknown>, ctx: ToolContext) => Promise<boolean>);
   /**
    * A command the computer held for a person (`command.approval_needed`) asks their approval with the call's `why`
    * (in the tool's own schema) on the card (ADR 0053 §3). The `why` alone never makes a call ask.
@@ -339,8 +384,34 @@ export interface ToolDefinition {
    * connected app's own tools, never on one that runs anything its input says (a code workbench, a raw request).
    */
   ahead?: boolean;
-  /** Human summary of a call, for approval cards. */
-  describe?(input: Record<string, unknown>): { title: string; detail?: string };
+  /**
+   * It prepares or publishes a post (`ComposioWay.posts`, `SCHEDULED_POSTS`) and nobody set it to ask: set for later, it
+   * asks only where a call now would.
+   */
+  posts?: true;
+  /** It publishes something the service keeps only this long (ms): never set for a time further away. */
+  keptFor?: number;
+  /**
+   * For a post nobody was asked about: whether it may still go out, nobody having refused or undone it and its person
+   * having written nothing since that holds or changes it (`stillAsked`, in `context/asked-to-do.ts`). `set`: whose order one set for later was, at its time.
+   * `goesOut`: when it will, if not now.
+   */
+  stillAsked?(
+    input: Record<string, unknown>,
+    when?: { goesOut?: Date; set?: { runId: string; person: string; at: Date } },
+  ): Promise<false | Pick<AskedAlready, "prepared">>;
+  /**
+   * Whether a saved yes (a rule, a routine's own actions) covers this call as far as its files go: each is `person`'s,
+   * who the run works for, or this agent's.
+   */
+  ownFiles?(input: Record<string, unknown>, person: string): Promise<boolean>;
+  /** Human summary of a call, for approval cards. `whole`: for one to read first, so nothing of it is left out. */
+  describe?(input: Record<string, unknown>, whole?: boolean): { title: string; detail?: string };
+  /**
+   * Its detail is an email the cards draw as plain text, and keeps itself short: stored word for word, since the card's
+   * cut (`APPROVAL_DETAIL_CHARS`) would take what has to be read.
+   */
+  wholeDetail?: true;
   /**
    * What a call's card names that only the workspace knows (the files it takes, by title), read when it asks: the
    * card's detail in place of `describe`'s.
@@ -412,6 +483,12 @@ export interface ListedFor {
   authority: Promise<RunAuthority | null>;
   /** The run as its claim returned it (its executor's first listing), or as the bridge's frame just read it. */
   claimed?: RunRow;
+  /**
+   * The tools are read to run a call, not to list them. What is listed changes while an agent works, and its program or
+   * its earlier turns may still name what it had: a source gives a tool it stopped listing too, and the tool says why it
+   * doesn't apply now and what to do instead.
+   */
+  calling?: true;
   /** `missionOfRun`, `getSandboxSettings` and `browserProfilesFor`, read when a source first asks, once for all. */
   mission?(): Promise<RunMission | null>;
   sandbox?(): Promise<SandboxSettings>;

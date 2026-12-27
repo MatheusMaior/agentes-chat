@@ -25,7 +25,6 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { rippleOf } from "@/ui/ripple";
-import { CallLine, useCallOn } from "../calls/CallLine";
 import { useWaitingItems } from "../chats/useWaitingItems";
 import { chooseAction } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
@@ -122,10 +121,7 @@ export function useWorkAlong() {
  */
 export function useHasWorkAlong(): boolean {
   const pool = useAlongPool();
-  // A call this phone is in takes the line (ADR 0297): it goes with you across the tabs too.
-  const call = useCallOn() !== null;
-  const line = useSyncExternalStore(alongClock.subscribe, () => workAlong(pool, alongClock.now()) !== null);
-  return call || line;
+  return useSyncExternalStore(alongClock.subscribe, () => workAlong(pool, alongClock.now()) !== null);
 }
 
 /**
@@ -198,8 +194,6 @@ export function WorkAlongLine({ lead, others, inline = false }: { lead: WorkItem
 export function AccessoryLine() {
   const placement = NativeTabs.BottomAccessory.usePlacement();
   const along = useWorkAlong();
-  const call = useCallOn();
-  if (call) return <CallLine session={call} inline={placement === "inline"} />;
   if (!along) return null;
   return <WorkAlongLine lead={along.lead} others={along.others} inline={placement === "inline"} />;
 }
@@ -215,8 +209,7 @@ export function AlongStrip() {
   const reduced = useReducedMotion();
   const safe = useSafeAreaInsets();
   const along = useWorkAlong();
-  const call = useCallOn();
-  if (!along && !call) return null;
+  if (!along) return null;
   return (
     <View pointerEvents="box-none" style={[styles.room, { bottom: alongStripBottom(Platform.OS, safe.bottom) }]}>
       <Animated.View
@@ -229,7 +222,7 @@ export function AlongStrip() {
             : { backgroundColor: colors.raised, borderTopColor: colors.line },
         ]}
       >
-        {call ? <CallLine session={call} /> : along ? <WorkAlongLine lead={along.lead} others={along.others} /> : null}
+        <WorkAlongLine lead={along.lead} others={along.others} />
       </Animated.View>
     </View>
   );

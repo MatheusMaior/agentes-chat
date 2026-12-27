@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import {
+  CERTIFICATE_PROTOCOL,
   createMemoryRateLimiter,
   generateSecretKeyPair,
   LOCAL_MCP_PROTOCOL,
@@ -27,7 +28,9 @@ import {
   createSandboxToolSource,
   createVaultItem,
   createVaultToolSource,
+  decideApprovals,
   declineSecret,
+  deleteVaultItem,
   deliverSecret,
   executeRoutineRun,
   fireRoutineEvent,
@@ -51,6 +54,7 @@ import {
   releaseVaultKeys,
   runnerFailureText,
   savedForSecretRequest,
+  saveMadePassword,
   saveSecretRequestToVault,
   secretLabelOf,
   secretRequestView,
@@ -59,9 +63,11 @@ import {
   TOOL_CALL,
   type ToolContext,
   toolKind,
+  updateSandboxSettings,
   updateVaultItem,
   VAULT_KEY_EXPIRED,
   type VaultDeps,
+  type VaultItemInput,
   vaultListText,
   vaultTypingRefusal,
 } from "../src";
@@ -120,7 +126,7 @@ function fakeComputer(at: { machineId: string; orgId: string }) {
     keys.delete(keyId);
     if (!privateKey) throw new Error("key_expired");
     const value = await openSecret(privateKey, box, vaultAad({ keyId, agentId, use }));
-    opened.push({ use: use.kind === "fill" ? `fill:${use.rule}` : `env:${use.name}`, value });
+    opened.push({ use: use.kind === "fill" ? `fill:${use.rule}` : `${use.kind}:${use.name}`, value });
     return value;
   };
   const answer = async (agentId: string, command: string, args: string[]): Promise<Reply> => {
@@ -190,7 +196,7 @@ function fakeComputer(at: { machineId: string; orgId: string }) {
         case "exec": {
           if (s.execRefuses) throw s.execRefuses();
           for (const k of r.vault?.keys ?? []) {
-            await open(r.vault?.keyId ?? "", k.box, agentId, { kind: "env", name: k.name });
+            await open(r.vault?.keyId ?? "", k.box, agentId, { kind: k.file ? "cert" : "env", name: k.name });
           }
           if (s.execDrops) throw new Error("the connection to the computer dropped");
           return { exitCode: 0, stdout: "200 OK", stderr: "", timedOut: false } as never;
@@ -398,7 +404,7 @@ test("a team's key behind the person's own of the same name says so, in that per
     (await v.call(await v.runFor(userId), "vault_list", { kind: "key" })).content
       .split("\n")
       .find((l) => l.includes(team.id));
-  expect(await line(f.owner.id)).toContain("not the one a command gets: ana's own key of this name goes first");
+  expect(await line(f.owner.id)).toContain("not the one a command gets: ana's own of this name goes first");
   const his = await line(v.bruno.id);
   expect(his).toContain("ACME_API_KEY (team");
   expect(his).not.toContain("goes first");
@@ -737,6 +743,287 @@ test("run_code gives saved keys to one command, sealed for the computer, and rec
     .where(and(eq(schema.auditLog.orgId, f.org.id), eq(schema.auditLog.action, "machine.exec")));
   expect(JSON.stringify(audit?.details)).toContain("ACME_API_KEY");
   expect(JSON.stringify(audit?.details)).not.toContain(KEY_VALUE);
+});
+
+/** The team's certificate ACME_SIGNING, open to every agent, on a computer that takes certificates. */
+async function withCertificate(over: Partial<VaultItemInput> = {}) {
+  const v = await vaultSetup();
+  v.computer.s.protocol = CERTIFICATE_PROTOCOL;
+  const file = Buffer.from("not a real certificate").toString("base64");
+  const certificate = await createVaultItem(v.vault, f.owner.id, f.org.id, {
+    kind: "certificate",
+    scope: "team",
+    title: "Acme signing",
+    keyName: "ACME_SIGNING",
+    certificate: { fileName: "acme-signing.pfx", file, password: "fake-cert-password" },
+    ...over,
+  });
+  const command = {
+    language: "bash",
+    code: 'sign --file "$ACME_SIGNING" --pass "$ACME_SIGNING_PASSWORD" app.exe',
+    keys: ["ACME_SIGNING"],
+  };
+  const level = (approvalsLevel: "always" | "risky" | "never") =>
+    f.db.update(schema.agents).set({ approvalsLevel }).where(eq(schema.agents.id, f.agent.id));
+  const invoke = (ctx: ToolContext, input: Record<string, unknown> = command) =>
+    f.tools?.invoke(ctx, { toolUseId: `tu_${crypto.randomUUID()}`, name: "run_code", input });
+  const opened = { use: "cert:ACME_SIGNING", value: JSON.stringify({ file, password: "fake-cert-password" }) };
+  return { ...v, certificate, command, level, invoke, file, opened };
+}
+
+test("a certificate asks before each command that takes it, with nothing to keep, then goes as a file", async () => {
+  const v = await withCertificate();
+  const ana = await v.runFor(f.owner.id);
+  await v.level("risky");
+  const listed = await v.call(ana, "vault_list", {});
+  expect(listed.content).toContain("ACME_SIGNING (team");
+  expect(listed.content).toContain("acme-signing.pfx");
+  expect(JSON.stringify(listed)).not.toContain(v.file);
+  const asked = await v.invoke(ana);
+  if (asked?.type !== "approval") throw new Error(`expected an approval, got ${JSON.stringify(asked)}`);
+  expect(asked.approval.title).toBe("Use the certificate ACME_SIGNING");
+  expect(asked.approval.detail).toContain(v.command.code);
+  expect(asked.approval.approveAlways ?? null).toBeNull();
+  const all = { ids: [asked.approval.id], decision: "approve" as const, files: true };
+  expect((await decideApprovals(f, f.owner.id, f.org.id, all)).skipped).toEqual(all.ids);
+  expect(v.computer.calls.filter((c) => c.op === "vault.key" || c.op === "exec")).toEqual([]);
+  const done = await f.tools?.executeApproved(ana, {
+    ...asked.approval,
+    status: "approved",
+    decidedByUserId: f.owner.id,
+    executedAt: null,
+  });
+  expect(done?.isError).toBeFalsy();
+  const exec = v.computer.calls.find((c): c is Extract<MachineRequest, { op: "exec" }> => c.op === "exec");
+  expect(exec?.vault?.keys).toMatchObject([{ name: "ACME_SIGNING", file: "pfx" }]);
+  expect(v.computer.opened).toEqual([v.opened]);
+  expect(JSON.stringify(v.computer.calls)).not.toContain(v.file);
+  expect((await usesOf(v.certificate.id)).filter((u) => u.action === "key")).toHaveLength(1);
+  // The next one asks again, and so does an agent that always asks. A key alone doesn't.
+  expect((await v.invoke(ana))?.type).toBe("approval");
+  expect((await v.invoke(ana, { ...v.command, code: "true", keys: ["ACME_API_KEY"] }))?.type).toBe("result");
+  await v.level("always");
+  const always = { ...v.command, why: "The release needs its installer signed with the company's certificate." };
+  const asks = await v.invoke(ana, always);
+  expect(asks?.type === "approval" && asks.approval.title).toBe("Use the certificate ACME_SIGNING");
+});
+
+test("a personal item of a certificate's name goes first: the list and the ask say what the command gets", async () => {
+  const v = await withCertificate();
+  await v.level("risky");
+  const mine = await createVaultItem(v.vault, f.owner.id, f.org.id, {
+    kind: "key",
+    scope: "personal",
+    title: "",
+    keyName: "ACME_SIGNING",
+    secret: KEY_VALUE,
+  });
+  const ana = await v.runFor(f.owner.id);
+  const line = async (ctx: ToolContext) =>
+    (await v.call(ctx, "vault_list", { kind: "certificate" })).content
+      .split("\n")
+      .find((l) => l.includes(v.certificate.id));
+  expect(await line(ana)).toContain("not the one a command gets: ana's own of this name goes first");
+  expect(await line(await v.runFor(v.bruno.id))).not.toContain("goes first");
+  // A key's use, with a key's rules: no card that names a certificate nobody uses.
+  expect((await v.call(ana, "run_code", v.command)).isError).toBeFalsy();
+  expect(v.computer.opened).toEqual([{ use: "env:ACME_SIGNING", value: KEY_VALUE }]);
+  await deleteVaultItem(v.vault, f.owner.id, f.org.id, mine.id);
+  const asked = await v.invoke(ana);
+  expect(asked?.type === "approval" && asked.approval.title).toBe("Use the certificate ACME_SIGNING");
+});
+
+test("an agent's own key never takes the name of a certificate's password", async () => {
+  const v = await withCertificate();
+  const run = { orgId: f.org.id, agentId: f.agent.id, runId: (await v.runFor(f.owner.id)).runId };
+  const save = (keyName: string) => saveMadePassword(v.vault, run, { keyName, title: "" }, KEY_VALUE);
+  await expect(save("ACME_SIGNING_PASSWORD")).rejects.toThrow("the password of the certificate ACME_SIGNING");
+  expect((await save("ACME_OTHER_PASSWORD")).outcome).toBe("created");
+});
+
+test("an Always approve on commands doesn't cover one that takes a certificate", async () => {
+  const v = await withCertificate();
+  await v.level("risky");
+  const ana = await v.runFor(f.owner.id);
+  await updateSandboxSettings(f.db, f.owner.id, f.org.id, { requireApproval: true });
+  await f.db
+    .insert(schema.approvalRules)
+    .values({ orgId: f.org.id, agentId: f.agent.id, tool: "run_code", createdByUserId: f.owner.id });
+  expect((await v.invoke(ana, { language: "python", code: "print(1)" }))?.type).toBe("result");
+  const asked = await v.invoke(ana, { language: "python", code: "print(1)", keys: ["ACME_SIGNING"] });
+  expect(asked?.type === "approval" && asked.approval.title).toBe("Use the certificate ACME_SIGNING");
+});
+
+test("an agent that never asks uses a certificate with no card", async () => {
+  const v = await withCertificate();
+  await v.level("never");
+  expect((await v.call(await v.runFor(f.owner.id), "run_code", v.command)).isError).toBeFalsy();
+  expect(v.computer.opened).toEqual([v.opened]);
+});
+
+test("a routine uses the certificate its creator listed, and asks for one they didn't", async () => {
+  const v = await withCertificate();
+  await v.level("risky");
+  const ctx = await routineCtx();
+  const asked = await v.invoke(ctx);
+  if (asked?.type !== "approval") throw new Error("no approval");
+  expect(asked.approval.title).toBe("Use the certificate ACME_SIGNING");
+  expect(asked.approval.approveAlways ?? null).toBeNull();
+  await f.db
+    .update(schema.routines)
+    .set({ ownActions: ["vault:ACME_SIGNING"] })
+    .where(eq(schema.routines.agentId, f.agent.id));
+  expect((await v.call(ctx, "run_code", v.command)).isError).toBeFalsy();
+  expect(v.computer.opened).toEqual([v.opened]);
+  await v.level("always");
+  const always = { ...v.command, why: "The weekly release needs its installer signed with the certificate." };
+  const again = await v.invoke(ctx, always);
+  expect(again?.type === "approval" && again.approval.title).toBe("Use the certificate ACME_SIGNING");
+});
+
+test("a certificate goes only by a card that named it, whatever its name finds once somebody said yes", async () => {
+  const v = await withCertificate();
+  await v.level("always");
+  const why = "The release needs its installer signed with the company's certificate.";
+  /** `userId`'s run asks for the command, and the owner approves its card once `meanwhile` is done. */
+  const approved = async (userId: string, meanwhile = async () => {}) => {
+    const ctx = await v.runFor(userId);
+    // Its own command each time: the same one would find the card before.
+    const asked = await v.invoke(ctx, {
+      ...v.command,
+      code: `${v.command.code} # ${userId} ${crypto.randomUUID()}`,
+      why,
+    });
+    if (asked?.type !== "approval") throw new Error("no approval");
+    await meanwhile();
+    const decided = { status: "approved" as const, decidedByUserId: f.owner.id, executedAt: null };
+    const ran = await f.tools?.executeApproved(ctx, { ...asked.approval, ...decided });
+    return { title: asked.approval.title, ran };
+  };
+  const certificate = { fileName: "acme-signing.pfx", file: v.file, password: "fake-cert-password" };
+  const named = { kind: "certificate", title: "Acme signing", keyName: "ACME_SIGNING", certificate } as const;
+  await deleteVaultItem(v.vault, f.owner.id, f.org.id, v.certificate.id);
+
+  // The card was for a key: by the time of the yes, its name is a certificate's.
+  const key = await createVaultItem(v.vault, f.owner.id, f.org.id, {
+    ...{ kind: "key", scope: "team", title: "Acme key", keyName: "ACME_SIGNING", secret: "fake-key-value" },
+  });
+  const swapped = await approved(f.owner.id, async () => {
+    await deleteVaultItem(v.vault, f.owner.id, f.org.id, key.id);
+    const team = await createVaultItem(v.vault, f.owner.id, f.org.id, { ...named, scope: "team" });
+    v.certificate.id = team.id;
+  });
+  expect(swapped.title).toBe("Run bash code with ACME_SIGNING");
+  expect(swapped.ran?.content).toContain("No key named ACME_SIGNING");
+
+  // The run can use none by that name, and who approved has one of their own.
+  await deleteVaultItem(v.vault, f.owner.id, f.org.id, v.certificate.id);
+  await createVaultItem(v.vault, f.owner.id, f.org.id, { ...named, scope: "personal" });
+  const lent = await approved(v.bruno.id);
+  expect(lent.title).toBe("Run bash code with ACME_SIGNING");
+  expect(lent.ran?.isError).toBe(true);
+  expect(v.computer.opened).toEqual([]);
+
+  // Asked for as the certificate it is, it goes.
+  const own = await approved(f.owner.id);
+  expect(own.title).toBe("Use the certificate ACME_SIGNING");
+  expect(own.ran?.isError).toBeFalsy();
+  expect(v.computer.opened).toEqual([v.opened]);
+});
+
+test("a card that named one certificate releases no other its command asks for", async () => {
+  const v = await withCertificate();
+  await v.level("always");
+  const certificate = { fileName: "other.pfx", file: v.file, password: "fake-other-password" };
+  const other = { kind: "certificate", title: "Other", keyName: "OTHER_SIGNING", certificate } as const;
+  /** `userId`'s run asks for both names, and the owner approves its card once `meanwhile` is done. */
+  const approved = async (userId: string, meanwhile = async () => {}) => {
+    const ctx = await v.runFor(userId);
+    const asked = await v.invoke(ctx, {
+      ...v.command,
+      code: `${v.command.code} # ${crypto.randomUUID()}`,
+      keys: ["ACME_SIGNING", "OTHER_SIGNING"],
+      why: "The release needs its installer signed with the company's certificate.",
+    });
+    if (asked?.type !== "approval") throw new Error("no approval");
+    expect(asked.approval.title).toBe("Use the certificate ACME_SIGNING");
+    await meanwhile();
+    const decided = { status: "approved" as const, decidedByUserId: f.owner.id, executedAt: null };
+    return f.tools?.executeApproved(ctx, { ...asked.approval, ...decided });
+  };
+  // The second name was a key's on the card, and is a certificate's by the time of the yes.
+  const key = await createVaultItem(v.vault, f.owner.id, f.org.id, {
+    ...{ kind: "key", scope: "team", title: "Other key", keyName: "OTHER_SIGNING", secret: "fake-key-value" },
+  });
+  let team = "";
+  const swapped = await approved(f.owner.id, async () => {
+    await deleteVaultItem(v.vault, f.owner.id, f.org.id, key.id);
+    team = (await createVaultItem(v.vault, f.owner.id, f.org.id, { ...other, scope: "team" })).id;
+  });
+  expect(swapped?.content).toContain("No key named OTHER_SIGNING");
+  // Or the run can use none by that name, and who approved has a certificate of their own.
+  await deleteVaultItem(v.vault, f.owner.id, f.org.id, team);
+  await createVaultItem(v.vault, f.owner.id, f.org.id, { ...other, scope: "personal" });
+  expect((await approved(v.bruno.id))?.isError).toBe(true);
+  expect(v.computer.calls.filter((c) => c.op === "exec")).toEqual([]);
+});
+
+test("a card names every certificate its command takes, however many and long, and releases them all", async () => {
+  const v = await withCertificate();
+  await v.level("always");
+  const names = Array.from({ length: 9 }, (_, i) => `${"SIGNING_".repeat(6)}${i}`);
+  for (const keyName of names) {
+    const certificate = { fileName: "acme-signing.pfx", file: v.file, password: "fake-cert-password" };
+    await createVaultItem(v.vault, f.owner.id, f.org.id, {
+      ...{ kind: "certificate", scope: "team", title: keyName, keyName, certificate },
+    });
+  }
+  const ctx = await v.runFor(f.owner.id);
+  const why = "The release needs its installer signed with the company's certificates.";
+  const asked = await v.invoke(ctx, { ...v.command, keys: names, why });
+  if (asked?.type !== "approval") throw new Error("no approval");
+  expect(asked.approval.title).toBe(`Use the certificate ${names.join(", ")}`);
+  const decided = { status: "approved" as const, decidedByUserId: f.owner.id, executedAt: null };
+  await f.tools?.executeApproved(ctx, { ...asked.approval, ...decided });
+  const exec = v.computer.calls.find((c): c is Extract<MachineRequest, { op: "exec" }> => c.op === "exec");
+  expect(exec?.vault?.keys.map((k) => k.name)).toEqual(names);
+});
+
+test("a certificate never goes to an older computer, nor beside a key that has its password's name", async () => {
+  const v = await withCertificate();
+  await v.level("never");
+  const ana = await v.runFor(f.owner.id);
+  v.computer.s.protocol = CERTIFICATE_PROTOCOL - 1;
+  const old = await v.call(ana, "run_code", v.command);
+  expect(old.isError).toBe(true);
+  expect(old.content).toContain("needs an update to use a certificate from the Vault");
+  v.computer.s.protocol = CERTIFICATE_PROTOCOL;
+  // Another scope may hold a key by the name of its password: the two don't fit one command.
+  await createVaultItem(v.vault, f.owner.id, f.org.id, {
+    kind: "key",
+    scope: "personal",
+    title: "",
+    keyName: "ACME_SIGNING_PASSWORD",
+    secret: KEY_VALUE,
+  });
+  const both = await v.call(ana, "run_code", { ...v.command, keys: ["ACME_SIGNING", "ACME_SIGNING_PASSWORD"] });
+  expect(both.isError).toBe(true);
+  expect(both.content).toContain("Leave ACME_SIGNING_PASSWORD out");
+  expect(v.computer.opened).toEqual([]);
+  // Anything but a command takes keys alone: there a certificate's name finds nothing.
+  const run = { orgId: f.org.id, agentId: f.agent.id, runId: ana.runId };
+  await expect(releaseVaultKeys(v.vault, run, ["ACME_SIGNING"])).rejects.toMatchObject({ code: "not_found" });
+});
+
+test("a certificate not shared with the agent sends it to a person, never to a request card", async () => {
+  const none = { everyone: true, roleIds: [], userIds: [], allAgents: false, agentIds: [] };
+  const v = await withCertificate({ access: none });
+  await v.level("risky");
+  const ana = await v.runFor(f.owner.id);
+  const refused = await v.call(ana, "run_code", v.command);
+  expect(refused.isError).toBe(true);
+  expect(refused.content).toContain("The certificate ACME_SIGNING");
+  expect(refused.content).toContain("request_secret never takes a certificate");
 });
 
 test("run_code refuses keys it can't give: unknown, reserved, someone else's, an old computer", async () => {
@@ -1378,13 +1665,14 @@ test("an agent makes a password: kept in the Vault first, typed into both fields
   expect(made).toMatchObject({ rules: { length: 24, classes: ["lower", "digits"] } });
   const [login] = await madeLogins();
   if (!login) throw new Error("no login");
-  // Its own row: the team's, for this agent, for the site whatever the host.
+  // Its own row: the team's, for every agent as any new team item, for the site whatever the host.
   expect(login).toMatchObject({
     website: "https://accounts.acme.example",
     match: "site",
     ownerUserId: null,
     audienceEveryone: true,
-    agentIds: [f.agent.id],
+    allAgents: true,
+    agentIds: [],
     createdByAgentId: f.agent.id,
   });
   expect(await savedValue(v, login.id)).toBe(MADE);
@@ -1660,6 +1948,57 @@ test("the computer's side: a key made there, for commands, by its name", async (
   v.computer.s.made = ["replacing-the-saved-key"];
   await v.call(ana, "vault_make_password", { name: "ACME_API_KEY" });
   expect((await vaultRow(v.items.key.id)).keyHint).toBeNull();
+});
+
+test("a key an agent makes never replaces a team key it didn't make, another agent's or one typed by hand", async () => {
+  const v = await makerSetup();
+  const ana = await v.runFor(f.owner.id);
+  const make = (value: string) => {
+    v.computer.s.made = [value];
+    return v.call(ana, "vault_make_password", { name: "DB_PASSWORD" });
+  };
+  expect((await make("dev-first-value")).isError).toBeFalsy();
+  const [made] = await f.db.select().from(schema.vaultItems).where(eq(schema.vaultItems.keyName, "DB_PASSWORD"));
+  if (!made) throw new Error("no key");
+  // Its own: a new value under the same name.
+  expect((await make("dev-second-value")).isError).toBeFalsy();
+  expect(await savedValue(v, made.id)).toBe("dev-second-value");
+
+  const bia = await createAgent(
+    f.db,
+    f.owner.id,
+    f.org.id,
+    { name: "Bia", handle: "bia", credentialId: f.credential.id },
+    { model: "claude-sonnet-5-5" },
+  );
+  const everyAgent = { allAgents: true, agentIds: [] };
+  const biaAlone = { allAgents: false, agentIds: [bia.id] };
+  const taken = async (row: Partial<typeof schema.vaultItems.$inferInsert>) => {
+    await f.db.update(schema.vaultItems).set(row).where(eq(schema.vaultItems.id, made.id));
+    const out = await make("dev-other-value");
+    expect(out.isError).toBe(true);
+    expect(out.content).toContain("choose another name");
+  };
+  // One this run can't see counts too: the newest of a name is the one Bia's next command would get.
+  for (const access of [everyAgent, biaAlone])
+    for (const createdByAgentId of [bia.id, null]) {
+      await taken({ createdByAgentId, ...access });
+      expect(await savedValue(v, made.id)).toBe("dev-second-value");
+    }
+  const [manager] = await f.db
+    .insert(schema.vaultConnections)
+    .values({
+      orgId: f.org.id,
+      kind: "onepassword",
+      label: "Acme passwords",
+      secretCiphertext: "fake",
+      wrappedDataKey: "fake",
+      kekId: "fake",
+    })
+    .returning();
+  for (const access of [everyAgent, biaAlone])
+    await taken({ createdByAgentId: null, connectionId: manager?.id, externalRef: "db", ...access });
+  expect(await f.db.$count(schema.vaultItems, eq(schema.vaultItems.keyName, "DB_PASSWORD"))).toBe(1);
 });
 
 // ── What a request is called, and how it ends ────────────────────────────────

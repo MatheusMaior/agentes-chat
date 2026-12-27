@@ -17,6 +17,7 @@ import {
   listMessages,
   POLL_CLOSE_JOB,
   postPersonMessage,
+  removeChannelMember,
   replyToBlock,
   type ToolContext,
   toolKind,
@@ -297,5 +298,16 @@ describe("polls", () => {
     expect(await closePoll(f.artifactDeps, f.org.id, row.id)).not.toBeNull();
     expect(await closePoll(f.artifactDeps, f.org.id, row.id)).toBeNull();
     expect((await getPoll(f.artifactDeps, f.owner.id, f.org.id, row.id)).closedAt).not.toBeNull();
+  });
+
+  test("it closes with its agent out of the channel, which isn't woken there", async () => {
+    const ana = await twoPeople();
+    const row = await ask("@dev vota a data");
+    await removeChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: f.agent.id });
+    const runs = () => f.db.select().from(schema.agentRuns);
+    const before = (await runs()).length;
+    await votePoll(f.artifactDeps, f.owner.id, f.org.id, row.id, [0]);
+    expect((await votePoll(f.artifactDeps, ana.id, f.org.id, row.id, [1])).closedAt).not.toBeNull();
+    expect(await runs()).toHaveLength(before);
   });
 });

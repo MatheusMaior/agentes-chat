@@ -407,6 +407,11 @@
     "serverTooOld": "{{host}} a besoin d'une mise à jour. Demandez-la à la personne qui le gère.",
     "appTooOld": "Mettez l'app à jour pour utiliser {{host}}."
   },
+  "oldProcessor": {
+    "title": "Le processeur de ce {{device}} est trop ancien",
+    "server": "Le serveur local ne peut pas y fonctionner. Si c'est une machine virtuelle, réglez son type de processeur sur host et redémarrez-la.",
+    "agents": "Les agents ne peuvent pas travailler sur ce {{device}}. Si c'est une machine virtuelle, réglez son type de processeur sur host et redémarrez-la."
+  },
   "here": {
     "title": "Préparons ce {{device}}",
     "again": "Il a déjà tourné ici, et ses données sont toujours dans {{path}}.",
@@ -973,6 +978,8 @@
       "downloading": "Téléchargement…",
       "installing": "Installation…",
       "installFailed": "Mise à jour automatique impossible. Téléchargez-la et installez-la manuellement.",
+      "autoInstallAway": "Installer les mises à jour tout seul, quand personne n'utilise l'ordinateur",
+      "autoInstallAwayDesc": "L'app se ferme et se rouvre toute seule, jamais pendant le travail d'un agent ou un appel.",
       "autoInstall": "Installer les mises à jour tout seul, la nuit",
       "autoInstallDesc": "Le serveur et les agents redémarrent pendant une minute. Si la nouvelle version ne démarre pas, l'ancienne revient toute seule.",
       "download": "Télécharger la version {{version}}",
@@ -1104,7 +1111,7 @@
       "reachAddress": "Votre adresse ne mène pas ici en ce moment.",
       "checkAgain": "Vérifier de nouveau",
       "backup": "Sauvegarde chaque nuit",
-      "autoUpdate": "Se met à jour tout seul la nuit",
+      "autoUpdate": "Se met à jour tout seul",
       "updateRequired": "Cette version ne peut plus fonctionner.",
       "awake": "Ne se met pas en veille pendant que les agents travaillent",
       "powerRestart": "Redémarre tout seul après une coupure de courant"

@@ -170,6 +170,14 @@ describe("the skill library as people read it (ADR 0020, amendment of 2026-11-25
     // The same name again is a new skill, never a new version of the first.
     const again = await saveDraftedSkill(deps(f), f.owner.id, f.org.id, { ...draft });
     expect(again.name).toBe("weekly-refunds-2");
+    // A password in the change asked is refused, as one in the first words is.
+    await expect(
+      draftSkill(f.context, f.owner.id, f.org.id, {
+        words: "Answer refunds.",
+        draft,
+        change: "Sign in with password: blue-kite-42",
+      }),
+    ).rejects.toMatchObject({ code: "skill.secret" });
 
     const member = await addMember(f.db, f.org.id, "member", "bruno");
     await expect(

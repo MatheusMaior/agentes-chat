@@ -172,10 +172,6 @@ html:not([data-pointer]) .ag-rc__btn:focus-visible {
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--ink) 35%, transparent);
 }
-.ag-rc.is-undone,
-.ag-rcg__it.is-undone {
-  opacity: 0.8;
-}
 
 /* B: several changes */
 .ag-rcg {

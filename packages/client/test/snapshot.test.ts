@@ -1,10 +1,12 @@
 import { expect, spyOn, test } from "bun:test";
 import { MutationObserver, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
-import type { Me, Message, SnapshotStorage } from "../src/index";
+import type { ApiClient, Me, Message, SnapshotStorage } from "../src/index";
 import {
+  cacheMessage,
   createSnapshot,
   keys,
   MISSIONS_WAITING_COUNT,
+  messagesQuery,
   readSnapshot,
   SNAPSHOT_MAX_AGE_MS,
   SNAPSHOT_VERSION,
@@ -596,6 +598,41 @@ test("an indexed cold chat reads once, never overtakes fresh messages and cannot
   pending[2]?.();
   await tick();
   expect(next.getQueryData(keys.messages("o1", "c3"))).toBeUndefined();
+});
+
+test("a saved copy that lands while the server's page is on its way gives way to it; what came live stays", async () => {
+  const blobs = new Map<string, string>();
+  let land = () => {};
+  const store: SnapshotStorage = {
+    ...memory(),
+    chats: {
+      readNow: () => null,
+      read: (chat) => new Promise((resolve) => (land = () => resolve(blobs.get(chat) ?? null))),
+      write: async (chat, value) => void blobs.set(chat, value),
+      remove: async (chat) => void blobs.delete(chat),
+    },
+  };
+  const at = (id: string, minute: number) => msg(id, { createdAt: `2026-10-21T10:0${minute}:00.000Z` });
+  const qc = new QueryClient();
+  qc.setQueryData(keys.me, me("u1"));
+  qc.setQueryData(keys.messages("o1", "c1"), [at("m1", 1), at("deleted-since", 2), at("m3", 3)]);
+  await createSnapshot(qc, store).flush();
+
+  const next = new QueryClient();
+  const saved = createSnapshot(next, store);
+  await saved.restore();
+  const page = Promise.withResolvers<Message[]>();
+  const api = { chat: { messages: () => page.promise } } as unknown as ApiClient;
+  const read = next.fetchQuery(messagesQuery(api, "o1", "c1"));
+  saved.hydrateChat("o1", "c1");
+  land();
+  await tick();
+  const ids = () => next.getQueryData<Message[]>(keys.messages("o1", "c1"))?.map((m) => m.id);
+  expect(ids()).toEqual(["m1", "deleted-since", "m3"]);
+  cacheMessage(next, "o1", at("live", 5));
+  page.resolve([at("m1", 1), at("m3", 3), at("m4", 4)]);
+  await read;
+  expect(ids()).toEqual(["m1", "m3", "m4", "live"]);
 });
 
 test("a chat whose page left the memory unopened is shown from the device again at the next tap", async () => {

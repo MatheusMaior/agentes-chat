@@ -1,4 +1,5 @@
 import {
+  useAgentGroups,
   useAuthConfig,
   useChannels,
   useLinksShown,
@@ -8,6 +9,7 @@ import {
   useWikiTree,
 } from "@agenteschat/client";
 import { AGENT_SECTIONS, AGENT_TABS, agentSectionKey } from "@agenteschat/client/lib/agent-edit";
+import { groupOf } from "@agenteschat/client/lib/agent-groups";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import {
   canTalk,
@@ -96,6 +98,7 @@ function CommandMenuOpen({
   const calls = useCalls()?.available;
   const dir = useDirectory(org.id);
   const channels = useChannels(org.id);
+  const sectors = useAgentGroups(org.id).data;
   const server = useAuthConfig().data;
   // Linked accounts only for who has anything there, as in the settings list.
   const links = useLinksShown() === true;
@@ -149,7 +152,10 @@ function CommandMenuOpen({
         key: `a:${a.id}`,
         group: goTo,
         label: a.name,
-        sub: a.role ? t("palette.agentRole", { role: a.role }) : t("palette.agent"),
+        // Its department is among its words: typing one finds its agents.
+        sub: [a.role ? t("palette.agentRole", { role: a.role }) : t("palette.agent"), groupOf(sectors, a.id)?.name]
+          .filter(Boolean)
+          .join(" · "),
         keywords: a.handle,
         mark: <AgentAvatar agentId={a.id} size="sm" name={a.name} />,
         onSelect: () => void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId, agentId: a.id } }),
@@ -301,11 +307,13 @@ function CommandMenuOpen({
             name: a.name,
             what: tab === "overview" ? t("palette.agentPage") : t(`agentPage.tabs.${tab}`),
           }),
-          keywords,
+          // Someone it can't be written to has no conversation row: the page is then what its name and its department
+          // find.
+          ...(tab === "overview" && !startsDm(org, a)
+            ? { keywords: [keywords, groupOf(sectors, a.id)?.name].filter(Boolean).join(" ") }
+            : { keywords, subject }),
           mark,
           searchOnly: true,
-          // Someone it can't be written to has no conversation row: the page is then what its name finds.
-          subject: tab === "overview" && !startsDm(org, a) ? undefined : subject,
           onSelect: () =>
             void navigate({
               to: "/org/$orgId/agents/$agentId",
@@ -412,6 +420,7 @@ function CommandMenuOpen({
     help,
     calls,
     channels.data,
+    sectors,
     recents.data,
     dir.authorName,
     wiki.data,

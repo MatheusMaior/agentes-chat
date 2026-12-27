@@ -3,6 +3,8 @@ import { filePath, type MessagePlace, messagePath, parseMessageLink } from "@age
 import { UUID } from "./authority";
 import { channelCard, requireChannelAccess } from "./channels";
 import { NotFoundError } from "./errors";
+import { withForwarded } from "./forwarded";
+import { holdsThreadSql } from "./messages";
 import { missedCallText } from "./notices";
 import { requirePermission } from "./organizations";
 import { quotedUntrusted } from "./untrusted";
@@ -68,6 +70,8 @@ export interface DescribedMessage {
   channelId: string;
   threadId: string | null;
   createdAt: Date;
+  /** When its writer last changed its words; null for an agent's message, whose text only grows (a routine's post). */
+  editedAt: Date | null;
   body: string;
   meta: Record<string, unknown> | null;
   channelKind: string;
@@ -94,7 +98,13 @@ const placeOf = (r: { channelKind: string; channelName: string; sessionTitle: st
       : `#${r.channelName}`;
 
 /** Messages by id (deleted ones left out) with who wrote them, where, and their links: one query. */
-export async function describeMessages(db: Executor, orgId: string, ids: string[]): Promise<DescribedMessage[]> {
+export async function describeMessages(
+  db: Executor,
+  orgId: string,
+  ids: string[],
+  /** The ids may name a thread: its first message counts while the thread goes on, though deleted (it has no words). */
+  { roots = false } = {},
+): Promise<DescribedMessage[]> {
   if (ids.length === 0) return [];
   const rows = await db
     .select({
@@ -102,6 +112,8 @@ export async function describeMessages(db: Executor, orgId: string, ids: string[
       channelId: messages.channelId,
       threadId: messages.threadId,
       createdAt: messages.createdAt,
+      authorType: messages.authorType,
+      editedAt: messages.editedAt,
       body: messages.body,
       meta: messages.meta,
       channelKind: channels.kind,
@@ -117,13 +129,20 @@ export async function describeMessages(db: Executor, orgId: string, ids: string[
     .leftJoin(users, eq(users.id, messages.authorUserId))
     .leftJoin(agents, eq(agents.id, messages.authorAgentId))
     .leftJoin(codeSessions, and(eq(codeSessions.orgId, messages.orgId), eq(codeSessions.channelId, messages.channelId)))
-    .where(and(eq(messages.orgId, orgId), inArray(messages.id, [...new Set(ids)]), isNull(messages.deletedAt)));
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        inArray(messages.id, [...new Set(ids)]),
+        roots ? holdsThreadSql(orgId) : isNull(messages.deletedAt),
+      ),
+    );
   return rows.map((r) => ({
     id: r.id,
     channelId: r.channelId,
     threadId: r.threadId,
     createdAt: r.createdAt,
-    body: missedCallText(r.meta) ?? r.body,
+    editedAt: r.authorType === "person" ? r.editedAt : null,
+    body: missedCallText(r.meta) ?? withForwarded(r),
     meta: r.meta ?? null,
     channelKind: r.channelKind,
     channelName: r.channelName,

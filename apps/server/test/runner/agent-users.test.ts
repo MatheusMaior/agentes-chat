@@ -1590,6 +1590,33 @@ test("a session moves to another folder's project as the sign-in's user, followi
   ]);
 });
 
+test("a transcript the CLI refused to resume is renamed beside itself by the sign-in's user", () => {
+  const calls: string[][] = [];
+  const accounts = new AccountUsers({
+    home: "/nowhere",
+    root: "/nowhere",
+    run: (file, args) => {
+      calls.push([file, ...args]);
+      return { code: 0, output: "" };
+    },
+  });
+  accounts.setAside(AGC, "/s/config/projects/a/x.jsonl");
+  expect(calls).toEqual([
+    [
+      "/usr/bin/setpriv",
+      "--reuid=30000",
+      `--regid=${AUTH_GID}`,
+      "--clear-groups",
+      "--",
+      "/bin/mv",
+      "-f",
+      "--",
+      "/s/config/projects/a/x.jsonl",
+      "/s/config/projects/a/x.jsonl.refused",
+    ],
+  ]);
+});
+
 // ── The self-check ────────────────────────────────────────────────────────────
 
 const FAKE_CLAUDE = path.join(import.meta.dir, "fake-claude.mjs");

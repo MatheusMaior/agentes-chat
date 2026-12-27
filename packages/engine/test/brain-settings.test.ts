@@ -850,7 +850,8 @@ describe("Velocidade (ADR 0149)", () => {
 describe("a plan answers its owner until it answers other people (Atende outras pessoas)", () => {
   test("onto a plan it answers only its owner; turning it on asks nothing and is audited as who may talk to it", async () => {
     const { fx, deps, bia, caio, row, audits } = await world();
-    await setAgentAudience(fx.db, fx.owner.id, fx.org.id, fx.agent.id, { mode: "people", userIds: [bia.id] });
+    const some = { mode: "people" as const, userIds: [bia.id], consultable: true };
+    await setAgentAudience(fx.db, fx.owner.id, fx.org.id, fx.agent.id, some);
     const onPlan = await setAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id, { brain: "claude_code" });
     expect(onPlan).toMatchObject({ brain: "claude_code", onlyOwner: true, canUsePlans: true, ownSignIn: true });
     // The people it answered wait for it to be let out again.

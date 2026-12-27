@@ -5,6 +5,7 @@ import {
   agentsReach,
   audienceModeKey,
   audienceModeTextKey,
+  audienceSummary,
   type EditorsMode,
   type EditorsValue,
   offersConsultable,
@@ -17,6 +18,7 @@ import { isEveryone, PEOPLE_SEARCH_FROM, sortRoles } from "@agenteschat/client/l
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   Avatar,
+  Button,
   Checkbox,
   fold,
   HintLine,
@@ -28,6 +30,7 @@ import {
   RoleMark,
   ScrollArea,
   SearchField,
+  Select,
   SettingRow,
   Switch,
   Token,
@@ -37,6 +40,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { usePersonalView } from "@/hooks/usePersonalView";
 import { RoleChecklist } from "./roles/RoleChecklist";
 
 /** A picture per choice: the whole workspace, the people you pick, only the person responsible. */
@@ -180,6 +184,101 @@ export function AudienceChoice({
         </SettingRow>
       )}
     </div>
+  );
+}
+
+const NEW_MODES: AudienceMode[] = ["owner", "everyone", "people"];
+
+/**
+ * Who will talk to an agent being made (or to a team's), in one row where it is made: only whoever answers for it until
+ * its creator picks everyone, or some people and roles right under it. People already picked (by who proposed the
+ * agent) are named, with a way to change them. Whether other agents consult it for the rest starts off and is its
+ * page's. Nothing for someone alone in a personal workspace, who has nobody else to pick.
+ */
+export function NewAudience({
+  value,
+  onChange,
+  ownerUserId,
+  ownerRoleId = null,
+  idPrefix,
+  disabled = false,
+}: {
+  value: AgentAudience;
+  onChange: (next: AgentAudience) => void;
+  ownerUserId: string | null;
+  ownerRoleId?: string | null;
+  idPrefix: string;
+  disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  const { org, me } = useOrg();
+  const dir = useDirectory(org.id);
+  const { solo } = usePersonalView();
+  const [picking, setPicking] = useState(false);
+  if (solo && value.mode === "owner") return null;
+  const owner = ownerUserId ? dir.memberById.get(ownerUserId)?.name : undefined;
+  const ownerRole = ownerRoleId ? dir.roleName(ownerRoleId) : undefined;
+  const label = (mode: AudienceMode) =>
+    mode !== "owner"
+      ? t(audienceModeKey(org, mode))
+      : ownerRole
+        ? t("audience.mode.ownerRole", { role: ownerRole })
+        : ownerUserId === me.user.id
+          ? t("audience.onlyYouForNow")
+          : owner
+            ? t("audience.summary.owner", { name: owner })
+            : t("audience.mode.owner");
+  const id = `${idPrefix}-who`;
+  const some = value.mode === "people";
+  return (
+    <SettingRow
+      title={t("audience.section")}
+      htmlFor={id}
+      status={
+        some && !picking ? (
+          <>
+            {audienceSummary(
+              t,
+              { audience: value, ownerUserId, ownerRoleId } as Agent,
+              (person) => dir.memberById.get(person)?.name,
+              dir.roleName,
+              org,
+            )}{" "}
+            <Button variant="link" disabled={disabled} onClick={() => setPicking(true)}>
+              {t("profile.audienceEdit")}
+            </Button>
+          </>
+        ) : undefined
+      }
+      under={
+        some && picking && !disabled ? (
+          <AudiencePeoplePicker
+            value={value}
+            onChange={(next) => onChange({ ...value, ...next })}
+            ownerUserId={ownerUserId}
+            ownerRoleId={ownerRoleId}
+            idPrefix={idPrefix}
+          />
+        ) : undefined
+      }
+    >
+      <Select
+        id={id}
+        size="sm"
+        align="end"
+        value={value.mode}
+        disabled={disabled}
+        onValueChange={(mode) => {
+          setPicking(mode === "people");
+          onChange({ ...value, mode });
+        }}
+        options={NEW_MODES.map((mode) => ({
+          value: mode,
+          label: label(mode),
+          leading: <Icon name={AUDIENCE_ICON[mode]} size={16} />,
+        }))}
+      />
+    </SettingRow>
   );
 }
 

@@ -15,6 +15,7 @@ import type { Context } from "hono";
 import type { EventLoopLag } from "../event-loop-lag";
 import { trustPeer } from "../http/client-ip";
 import { apiError, domainErrorResponse, routeOf, validationHook } from "../http/errors";
+import { pathOf } from "../http/path-ids";
 import type { Logger } from "../logger";
 import type { AppDeps } from "../routes/app/context";
 import { createSurfaceApp } from "../surface/app";
@@ -34,6 +35,7 @@ import { registerOperatorMachines } from "./machines";
 import { registerOperatorOrgs } from "./orgs";
 import { registerOperatorOutsideAccess } from "./outside-access";
 import { registerOperatorPeople } from "./people";
+import { registerOperatorPublicLinks } from "./public-links";
 import { registerOperatorReveal } from "./reveal";
 import { registerOperatorRuns } from "./runs";
 import { registerOperatorStanding } from "./standing";
@@ -119,6 +121,7 @@ export function createOperatorApp(deps: OperatorDeps, token: string, readToken?:
   });
   registerOperatorOrgs(api, deps);
   registerOperatorStanding(api, deps);
+  registerOperatorPublicLinks(api, deps);
   registerOperatorLimits(api, deps);
   registerOperatorOutsideAccess(api, deps);
   registerOperatorEvents(api, deps);
@@ -143,13 +146,13 @@ export function createOperatorApp(deps: OperatorDeps, token: string, readToken?:
       title: "agentes.chat operator API",
       version: deps.version,
       description:
-        "Each server process's memory and event loop delay and how long runs wait to be claimed, workspace and account lookups, what a run did and why a message started one or none, what a workspace connected, recorded, asked and scheduled, what a person was notified of and reaches, the messages no run answered, the job queue, the emails queued to an address and what model calls spent, the times a member asked for help, one piece of what a workspace wrote read with a reason and a member's support request answered by email (the reveal door), a workspace told afterwards that its content was read to investigate suspected abuse, workspace standing, billing holds and limits (ADR 0079), a workspace's logo and accent color (ADR 0193), the extra hostnames this server answers on with their look (ADR 0194), outside collaborators (ADR 0191), the events feed and review blocks, the workspaces' computers from an external provisioner, who may sign up (the waiting list and early-access invitations, ADR 0078), how new Claude sign-ins for all agents are made (ADR 0150), and how connectors are used (ADR 0103), for the people who run this instance (ADR 0056).",
+        "Each server process's memory and event loop delay and how long runs wait to be claimed, workspace and account lookups, what a run did and why a message started one or none, what a workspace connected, recorded, asked and scheduled, what a person was notified of and reaches, the messages no run answered, the job queue, the emails queued to an address and what model calls spent, the times a member asked for help, one piece of what a workspace wrote read with a reason and a member's support request answered by email (the reveal door), a workspace told afterwards that its content was read to investigate suspected abuse, workspace standing, ending one public link of a file, billing holds and limits (ADR 0079), a workspace's logo and accent color (ADR 0193), the extra hostnames this server answers on with their look (ADR 0194), outside collaborators (ADR 0191), the events feed and review blocks, the workspaces' computers from an external provisioner, who may sign up (the waiting list and early-access invitations, ADR 0078), how new Claude sign-ins for all agents are made (ADR 0150), and how connectors are used (ADR 0103), for the people who run this instance (ADR 0056).",
     },
     servers: [{ url: OPERATOR_API_PREFIX }],
     security: [{ operator: [] }],
   });
 
-  const app = new OpenAPIHono();
+  const app = new OpenAPIHono({ getPath: pathOf });
   app.onError((error, c) => {
     const mapped = domainErrorResponse(error, c);
     if (mapped) return mapped;

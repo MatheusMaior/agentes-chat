@@ -353,6 +353,22 @@ describe("a change in the workspace that names all it does", () => {
   };
   const cardGroup = () => screen().getByRole("group", { name: "Mudança no workspace" });
 
+  test("a department shows who leads it, its color and its mark before the tap", async () => {
+    const department: WorkspaceActionCard = {
+      ...invite(),
+      params: {
+        action: "department",
+        input: { op: "create", name: "Suporte", leadUserId: "u-joao", color: "rose", icon: "code" },
+        words: { name: "Suporte", variant: "create", lead: "João", color: "rose", icon: "code" },
+        needs: "manage_agents",
+        why: "",
+      },
+    };
+    await goWith(withLodiCard(seedState(), department), department);
+    expect(cardGroup().querySelector(".rq__wt small")?.textContent).toBe("Responsável: João · Cor: Rosa");
+    expect(cardGroup().querySelector(".rq__logo .ac-rolemark")).not.toBeNull();
+  });
+
   test("an invite reads every address and role before the tap; applied, who was left out and why", async () => {
     const state = withLodiCard(seedState(), invite());
     await goWith(state, {

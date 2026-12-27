@@ -10,6 +10,7 @@ import {
   usePushedOptions,
   useScrollUnderPushedOptions,
 } from "@/ui/navigation";
+import { sheetColors } from "@/ui/palette";
 import { useTheme } from "@/ui/theme";
 
 /**
@@ -22,7 +23,7 @@ export default function PreviewKitStack() {
 }
 
 function KitStack() {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   const large = useLargeTitleOptions();
   const pushed = usePushedOptions();
   const scrollUnder = useScrollUnderPushedOptions();
@@ -36,6 +37,10 @@ function KitStack() {
     [colors, pushed, scrollUnder],
   );
   const grouped = useMemo(() => ({ ...page, contentStyle: { backgroundColor: colors.grouped } }), [page, colors]);
+  const sheet = useMemo(
+    () => ({ headerShown: false, contentStyle: { backgroundColor: sheetColors(colors, scheme).grouped } }),
+    [colors, scheme],
+  );
   const chat = useMemo(() => ({ ...pushed, ...chatBarOptions }), [pushed]);
   // A page over a full-bleed cover, as the app's stack pushes You and an agent's page: the pushed bar, clear.
   const cover = useMemo(
@@ -63,6 +68,7 @@ function KitStack() {
         <Stack.Screen name="team-week" options={page} />
         <Stack.Screen name="rows" options={page} />
         <Stack.Screen name="me" options={cover} />
+        <Stack.Screen name="ring" options={sheet} />
       </Stack>
     </PreviewOrg>
   );

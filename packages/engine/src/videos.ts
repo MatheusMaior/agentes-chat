@@ -28,6 +28,7 @@ import type { ModelGateway } from "./gateway";
 import { readPictureFile } from "./live/assets";
 import { insertMessage, messageView } from "./messages";
 import { enqueue, type JobHandlers } from "./outbox";
+import { askedFromOutside } from "./outsider";
 import { type ProviderFailure, providerFailureOf, replyThreadOf } from "./runs";
 import { untrustedBlock } from "./untrusted";
 
@@ -114,7 +115,7 @@ const PROVIDER_CAUSES: Record<ProviderFailure["cause"], string> = {
   no_credit:
     "Its account has no credit left for this (its balance, or the key's own spending limit). Trying again won't help: say so, with its words; an administrator adds credit or raises the key's limit there.",
   invalid_key:
-    "It refused the workspace's key (wrong, revoked or expired). Trying again won't help: say so; an administrator replaces the key in the workspace's settings.",
+    "This provider rejected authentication for video. Do not retry that key or guess why. An administrator can check the connection in workspace settings.",
   no_access:
     "This key may not use this video model. Trying again won't help: say so, with its words; another of the models here may work (generate_video with model).",
   model_unavailable:
@@ -132,10 +133,16 @@ const PROVIDER_CAUSES: Record<ProviderFailure["cause"], string> = {
 
 /** Why a clip wasn't made, for the agent: the provider's own answer when it gave the failure, else the usual. */
 export function videoFailureWords(failure: VideoFailure, said: ProviderFailure | null): string {
-  if (!said) return VIDEO_FAILURES[failure];
+  const access =
+    failure === "no_key" ||
+    (failure === "provider" && said && ["invalid_key", "no_access", "model_unavailable", "ours"].includes(said.cause));
+  const next = access
+    ? " This affects this video service only. Never ask for a key in chat. If asked to make a video, continue yourself with tools you have that meet the brief. For animation with computer access, use import_file for artwork, run_code to render motion and captions with ffmpeg, then verify the MP4 and share it with upload_file. Use only available voices for narration and disclose any missing audio. Respect any requested model. If stuck, explain the specific missing capability without promising work in progress."
+    : "";
+  if (!said) return VIDEO_FAILURES[failure] + next;
   const who = said.provider || "The video AI";
   const answer = said.detail ? `${who} answered:\n${untrustedBlock(`${who} error`, said.detail, 400)}\n` : "";
-  return `${answer}${failure === "blocked" || failure === "too_large" ? VIDEO_FAILURES[failure] : PROVIDER_CAUSES[said.cause]}`;
+  return `${answer}${failure === "blocked" || failure === "too_large" ? VIDEO_FAILURES[failure] : PROVIDER_CAUSES[said.cause]}${next}`;
 }
 
 export interface VideoDeps {
@@ -394,6 +401,24 @@ export async function requestVideo(
         finishedAt: (deps.now ?? (() => new Date()))(),
       })
       .where(eq(videoRequests.id, row.id));
+    // The same model is also sold through OpenRouter. Only a definitive refusal before a job
+    // exists is safe to resubmit. An explicit model pins its route, including on the second call.
+    // The server's own OpenRouter key never takes it: only one the workspace connected.
+    const alternate = "openrouter:google/gemini-omni-1.2-flash";
+    if (
+      !input.model &&
+      model === "gemini-omni-1.2-flash" &&
+      models.includes(alternate) &&
+      !ctx.signal?.aborted &&
+      error instanceof ProviderError &&
+      !error.partial &&
+      !error.retryable &&
+      !isVideoBlocked(error) &&
+      providerCause(error) === "invalid_key" &&
+      (await deps.gateway.hasOwnKey(ctx.orgId, "openrouter"))
+    ) {
+      return requestVideo(deps, ctx, { ...input, model: alternate });
+    }
     throw error;
   }
   const now = (deps.now ?? (() => new Date()))();
@@ -444,7 +469,7 @@ async function checkAgainLater(deps: VideoDeps, row: VideoRow, now: Date) {
   });
 }
 
-/** The agent's notice about a clip (`video_result`, only for it), in its run's conversation; it wakes the agent. */
+/** The agent's notice about a clip (`video_result`, only for it), in its run's conversation; it wakes the agent while it is there. */
 async function noticeTx(tx: Executor, row: VideoRow, text: string, refs: Record<string, string>) {
   return deliverNotice(tx, {
     orgId: row.orgId,
@@ -455,6 +480,7 @@ async function noticeTx(tx: Executor, row: VideoRow, text: string, refs: Record<
     stretchId: row.stretchId,
     notice: { kind: "video_result", text, refs: { videoRequestId: row.id, ...refs } },
     ...(row.runId ? { forRunId: row.runId } : {}),
+    wake: !(await askedFromOutside(tx, row)),
   });
 }
 

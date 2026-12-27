@@ -2,6 +2,7 @@ import { type ErrorBoundaryProps, type NativeStackNavigationOptions, Stack } fro
 import { useMemo, useRef } from "react";
 import { Platform } from "react-native";
 import { slideListeners } from "@/agent/live";
+import { CallTop } from "@/features/calls/CallBar";
 import { CONVERSATION, conversationSlide } from "@/features/chats/home-push";
 import { noteScreenMove } from "@/features/lightbox/screen";
 import { isStill, STILL_PARAM } from "@/features/links/landing";
@@ -105,9 +106,11 @@ export default function AppScreens() {
   }, [defaults]);
   return (
     <AndroidTabsShown.Provider value={tabsShown}>
-      <Stack screenOptions={screenOptions} screenListeners={stackListeners}>
-        <Stack.Screen name="(tabs)" />
-      </Stack>
+      <CallTop inside>
+        <Stack screenOptions={screenOptions} screenListeners={stackListeners}>
+          <Stack.Screen name="(tabs)" />
+        </Stack>
+      </CallTop>
     </AndroidTabsShown.Provider>
   );
 }

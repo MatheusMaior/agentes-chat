@@ -1,6 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
-import { createVaultItem, deleteVaultItem, getVaultItem, listVault, updateVaultItem, type VaultAccess } from "../src";
+import {
+  createVaultItem,
+  deleteVaultItem,
+  getVaultItem,
+  importVaultKeys,
+  listVault,
+  moveVaultItem,
+  updateVaultItem,
+  type VaultAccess,
+  type VaultItemInput,
+} from "../src";
+import { keyWithName } from "../src/vault/items";
 import { itemAad, openItemValue } from "../src/vault/seal";
 import { everythingStored, storedValue, type VaultFixture, vaultSetup } from "./vault-fixtures";
 
@@ -69,7 +80,7 @@ describe("saving", () => {
     expect(v.events.some((e) => (e as { event?: { type?: string } }).event?.type === "vault.changed")).toBe(true);
   });
 
-  test("a team item takes the permission to manage credentials, and starts shared with everyone and no agent", async () => {
+  test("a team item takes the permission to manage credentials, and starts shared with everyone and every agent", async () => {
     v = await vaultSetup();
     const input = {
       kind: "key" as const,
@@ -82,7 +93,7 @@ describe("saving", () => {
       code: "vault.team_needs_permission",
     });
     const item = await createVaultItem(v.deps, v.carla.id, v.f.org.id, input);
-    expect(item.access).toEqual({ everyone: true, roleIds: [], userIds: [], allAgents: false, agentIds: [] });
+    expect(item.access).toEqual({ everyone: true, roleIds: [], userIds: [], allAgents: true, agentIds: [] });
     expect(item.keyHint).toBe("1234");
     expect(item.keyName).toBe("STRIPE_KEY");
     // One key name per scope; a personal one of the same name is another scope.
@@ -136,6 +147,138 @@ describe("saving", () => {
     await expect(
       save({ kind: "contact", scope: "personal", title: "x".repeat(121), contact: { company: "Acme" } }),
     ).rejects.toMatchObject({ code: "vault.too_long" });
+  });
+
+  test("a certificate: its file and password sealed together, only its file's name shown, a new file in its place", async () => {
+    v = await vaultSetup();
+    const file = Buffer.from("not a real certificate").toString("base64");
+    const item = await createVaultItem(v.deps, v.carla.id, v.f.org.id, {
+      kind: "certificate",
+      scope: "team",
+      title: "",
+      keyName: "ACME_SIGNING",
+      certificate: { fileName: "acme-signing.PFX", file, password: " fake password " },
+    });
+    expect(item).toMatchObject({
+      kind: "certificate",
+      title: "ACME_SIGNING",
+      keyName: "ACME_SIGNING",
+      keyHint: "acme-signing.PFX",
+      hasSecret: true,
+      access: { everyone: true, allAgents: true },
+    });
+    // The password as typed, its spaces too.
+    expect(JSON.parse((await storedValue(v, item.id)) ?? "")).toEqual({ file, password: " fake password " });
+    const newer = Buffer.from("another file").toString("base64");
+    const changed = await updateVaultItem(v.deps, v.carla.id, v.f.org.id, item.id, {
+      certificate: { fileName: "renewed.pem", file: newer },
+    });
+    expect(changed.keyHint).toBe("renewed.pem");
+    expect(JSON.parse((await storedValue(v, item.id)) ?? "")).toEqual({ file: newer, password: "" });
+    const views = JSON.stringify([
+      item,
+      await listVault(v.deps, v.carla.id, v.f.org.id),
+      await getVaultItem(v.deps, v.carla.id, v.f.org.id, item.id),
+    ]);
+    const stored = await everythingStored(v);
+    for (const secret of [file, newer, "fake password"]) {
+      expect(views).not.toContain(secret);
+      expect(stored).not.toContain(secret);
+    }
+  });
+
+  test("a certificate's long file name is cut before its ending", async () => {
+    v = await vaultSetup();
+    const save = async (fileName: string, keyName: string) => {
+      const certificate = { fileName, file: "aGk=" };
+      const input = { kind: "certificate", scope: "team", title: "", keyName, certificate } as const;
+      return (await createVaultItem(v.deps, v.carla.id, v.f.org.id, input)).keyHint;
+    };
+    const whole = `${"a".repeat(116)}.pfx`;
+    expect(await save(whole, "WHOLE")).toBe(whole);
+    expect(await save(`${"a".repeat(251)}.PFX`, "CUT")).toBe(`${"a".repeat(115)}….pfx`);
+  });
+
+  test("a certificate that isn't saved: another kind of file, too large, empty, not base64, a name with no room", async () => {
+    v = await vaultSetup();
+    const save = (over: Partial<VaultItemInput>) =>
+      createVaultItem(v.deps, v.carla.id, v.f.org.id, {
+        kind: "certificate",
+        scope: "personal",
+        title: "x",
+        keyName: "ACME_SIGNING",
+        certificate: { fileName: "a.p12", file: "aGk=" },
+        ...over,
+      });
+    const code = (over: Partial<VaultItemInput>) =>
+      save(over).then(
+        () => "saved",
+        (e: { code?: string }) => e.code,
+      );
+    const of = (fileName: string, bytes: number) => ({
+      certificate: { fileName, file: Buffer.alloc(bytes, 1).toString("base64") },
+    });
+    expect(await code(of("a.exe", 10))).toBe("vault.certificate_type");
+    expect(await code(of("pfx", 10))).toBe("vault.certificate_type");
+    expect(await code(of("a.pfx", 32 * 1024 + 1))).toBe("vault.certificate_too_large");
+    expect(await code(of("a.pfx", 0))).toBe("vault.no_value");
+    expect(await code({ certificate: undefined })).toBe("vault.certificate_type");
+    expect(await code({ certificate: { fileName: "a.pfx", file: "aGk=\n" } })).toBe("vault.invalid");
+    expect(await code({ certificate: { fileName: "a.pfx", file: "aGk=", password: "x".repeat(1001) } })).toBe(
+      "vault.too_long",
+    );
+    // Its password's variable is this name and `_PASSWORD`: 64 characters at most, together.
+    expect(await code({ keyName: "A".repeat(56) })).toBe("vault.too_long");
+    expect(await code({ keyName: "A".repeat(55), ...of("a.pfx", 32 * 1024) })).toBe("saved");
+    const saved = (await listVault(v.deps, v.carla.id, v.f.org.id)).items[0];
+    await expect(updateVaultItem(v.deps, v.carla.id, v.f.org.id, saved?.id ?? "", { secret: "x" })).rejects.toThrow(
+      "A certificate has no secret",
+    );
+  });
+
+  test("a certificate's name and its password's are free in their scope, whichever is saved first", async () => {
+    v = await vaultSetup();
+    const { id: userId } = v.carla;
+    const orgId = v.f.org.id;
+    const key = (keyName: string, scope: "personal" | "team" = "team") =>
+      createVaultItem(v.deps, userId, orgId, { kind: "key", scope, title: "", keyName, secret: KEY });
+    const certificate = (keyName: string) =>
+      createVaultItem(v.deps, userId, orgId, {
+        kind: "certificate",
+        scope: "team",
+        title: "",
+        keyName,
+        certificate: { fileName: "a.pem", file: "aGk=" },
+      });
+    const taken = { code: "vault.key_name_taken" };
+    const passwordName = { code: "vault.certificate_password_name" };
+    const cert = await certificate("ACME");
+    await expect(key("ACME")).rejects.toMatchObject(taken);
+    await expect(certificate("ACME")).rejects.toMatchObject(taken);
+    await expect(key("ACME_PASSWORD")).rejects.toMatchObject({
+      ...passwordName,
+      params: { name: "ACME_PASSWORD", certificate: "ACME" },
+    });
+    await key("OTHER_PASSWORD");
+    await expect(certificate("OTHER")).rejects.toMatchObject(passwordName);
+    await expect(updateVaultItem(v.deps, userId, orgId, cert.id, { keyName: "OTHER" })).rejects.toMatchObject(
+      passwordName,
+    );
+    // Two keys may still be called so, and another scope is another name.
+    await key("OTHER");
+    const mine = await key("ACME", "personal");
+    await expect(moveVaultItem(v.deps, userId, orgId, mine.id, "team")).rejects.toMatchObject(taken);
+    // Nothing that saves a key by its name puts it in the certificate's place.
+    await expect(keyWithName(v.f.db, orgId, null, "ACME")).rejects.toMatchObject(taken);
+    await expect(keyWithName(v.f.db, orgId, null, "ACME_PASSWORD")).rejects.toMatchObject(passwordName);
+    expect((await keyWithName(v.f.db, orgId, null, "OTHER_PASSWORD"))?.keyName).toBe("OTHER_PASSWORD");
+    expect(await keyWithName(v.f.db, orgId, null, "FREE_PASSWORD")).toBeUndefined();
+    const imported = await importVaultKeys(v.deps, userId, orgId, {
+      scope: "team",
+      keys: ["ACME", "ACME_PASSWORD", "FREE_PASSWORD"].map((keyName) => ({ keyName, secret: KEY, replace: true })),
+    });
+    expect(imported).toEqual({ added: 1, replaced: 0, skipped: 2 });
+    expect((await rowOf(cert.id)).secretVersion).toBe(1);
   });
 
   test("a contact: its fields sealed at rest, shown to who sees it on its page, never in the list", async () => {

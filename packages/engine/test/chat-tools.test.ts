@@ -6,6 +6,7 @@ import {
   canTalkTo,
   createAgent,
   createChannel,
+  deleteMessage,
   drainOutbox,
   getMembership,
   invokeToolForRun,
@@ -568,4 +569,11 @@ test("post_message with reply_to: in that message's thread, only for a live mess
     content: expect.stringContaining("Posted here as your reply."),
   });
   expect(await inThread(root.id)).toEqual(["Gráfico pronto", "Pronto."]);
+
+  // Its first message deleted, the thread goes on and takes the post.
+  await deleteMessage(deps, f.owner.id, f.org.id, root.id);
+  expect(await use(dm.id, { channel: "general", text: "Mais um", reply_to: root.id })).toMatchObject({
+    isError: false,
+  });
+  expect(await inThread(root.id)).toEqual(["Gráfico pronto", "Pronto.", "Mais um"]);
 });

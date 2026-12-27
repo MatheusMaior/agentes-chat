@@ -514,6 +514,7 @@ function RoutineLine({ routine: r }: { routine: Routine }) {
           />
         </span>
       )}
+      {controls.pauseDialog}
     </li>
   );
 }

@@ -10,6 +10,7 @@ import {
   CardVia,
   useActionCard,
   useAgentProposal,
+  useAskedMeansApproved,
   useAuthConfig,
   useCardProposals,
   useChangeRole,
@@ -54,7 +55,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { can } from "@agenteschat/client/lib/permissions";
 import { settingsSectionNameKey } from "@agenteschat/client/lib/personal-view";
 import { changeView, proposalWhy, removalOf, reviewWords, settingLineText } from "@agenteschat/client/lib/proposals";
-import { Button, Icon } from "@agenteschat/ui";
+import { Button, Icon, RoleMark } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -350,7 +351,10 @@ function SettingsRow({
       icon="refresh"
       loading={redo.isPending}
       onClick={() =>
-        redo.mutate({ agentId: proposer.id, body: t("rightHand.card.redoMessage", g) }, { onError: failed })
+        redo.mutate(
+          { agentId: proposer.id, body: t("rightHand.card.redoMessage", g), untyped: true },
+          { onError: failed },
+        )
       }
     >
       {t("rightHand.card.redo")}
@@ -639,8 +643,9 @@ export function WorkspaceActionCardView({
     />
   );
   // The answer to their own tap says more than the card everyone reads (an address that already held an invitation).
+  const asked = useAskedMeansApproved();
   const own = decide.data?.card;
-  const detail = actionCardDetail(own?.state === "applied" ? own : card, t, i18n.language);
+  const detail = actionCardDetail(own?.state === "applied" ? own : card, t, i18n.language, asked);
   const may = mayApplyCard(card, { userId: me.user.id, may: (key) => can(org, key) });
   const mine = card.forUserId === me.user.id;
   // Whoever applies it for someone else reads who asked, in the conversation and in their inbox.
@@ -712,7 +717,11 @@ export function WorkspaceActionCardView({
       answer={answer}
       lead={card.params.why || sentence}
       object={{
-        logo: <Icon name={actionCardMark(card)} size={20} />,
+        logo: card.params.words.icon ? (
+          <RoleMark color={card.params.words.color ?? "graphite"} icon={card.params.words.icon} size={20} />
+        ) : (
+          <Icon name={actionCardMark(card)} size={20} />
+        ),
         title: sentence,
         ...(detail ? { detail } : {}),
       }}

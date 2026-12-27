@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
 import {
+  addReaction,
   askDecision,
   chooseDecision,
   closeMission,
@@ -13,6 +14,7 @@ import {
   type MissionRunStart,
   missionBrain,
   missionTurnFor,
+  openPersonAgentDm,
   pauseMission,
   postPersonMessage,
   resumeMission,
@@ -57,7 +59,7 @@ function fakeEngine() {
 const missionRow = async () => (await f.db.select().from(schema.missions))[0] as typeof schema.missions.$inferSelect;
 
 /** A Claude Code mission (`/mission` from the web): its planning is an engine run. */
-async function onEngine(options: { executors?: Record<string, unknown> } = {}) {
+async function onEngine(options: { executors?: Record<string, unknown>; goal?: string; inDm?: boolean } = {}) {
   f = await setup({ machines: true, missionTools: true, reply: () => ({ chunks: ["ok"] }) });
   const paired = await pairedMachine(f);
   const runner = missionRunner(f.machineHub as MachineHub, options.executors ? { executors: options.executors } : {});
@@ -66,8 +68,8 @@ async function onEngine(options: { executors?: Record<string, unknown> } = {}) {
   const md = (): MissionDeps => ({ ...f.missionDeps, missionEngine: fake.engine });
   const view = await createMission(md(), f.owner.id, f.org.id, {
     agentId: f.agent.id,
-    channelId: f.general.id,
-    goal: "Build our mobile app",
+    channelId: options.inDm ? (await openPersonAgentDm(f.db, f.org.id, f.owner.id, f.agent.id)).id : f.general.id,
+    goal: options.goal ?? "Build our mobile app",
     title: "Mobile app",
     repoDir: "app",
   });
@@ -143,6 +145,32 @@ describe("missions on the engine (ADR 0032 §6)", () => {
     expect(
       await missionTurnFor(f.db, { orgId: f.org.id, agentId: f.agent.id, threadRootId: crypto.randomUUID() }),
     ).toBeNull();
+  });
+
+  test("a 👍 on its plan or on a decision, though each ends asking the owner in their DM, picks and starts nothing", async () => {
+    const { md, mission } = await onEngine({ goal: "Can you move the site to the new host?", inDm: true });
+    const cards = async (key: string) =>
+      (await f.db.select().from(schema.messages).where(eq(schema.messages.channelId, mission.channelId))).filter(
+        (m) => m.meta[key],
+      );
+    const runs = async () => (await f.db.select().from(schema.agentRuns)).length;
+    const before = await runs();
+    const thumb = async (key: string) => {
+      const [card] = await cards(key);
+      if (!card) throw new Error(`no ${key}`);
+      expect(card.body.trim().endsWith("?")).toBe(true);
+      await addReaction(f.db, f.owner.id, f.org.id, card.id, "+1", f.pubsub, { goAhead: true });
+      expect((await cards(key))[0]?.meta.goAheadBy).toBeUndefined();
+      expect(await runs()).toBe(before);
+    };
+    await thumb("missionPlan");
+    await startMission(md(), f.owner.id, f.org.id, mission.id);
+    await askDecision(md(), await missionRow(), null, {
+      question: "Which database should hold the orders?",
+      options: ["Postgres", "SQLite"],
+      blocking: true,
+    });
+    await thumb("missionDecision");
   });
 
   test("a decision resumes the run paused on it with the decision text; with none paused, a new turn", async () => {

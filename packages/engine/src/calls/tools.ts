@@ -5,18 +5,23 @@ import { agentUsesScreen, browserOnDesktop, endCallControls, openHandoffOn } fro
 import { runBrowserProfile } from "../browser/profiles";
 import { agentBrowserPage, openAgentBrowser } from "../browser/tools";
 import { caches } from "../cache";
+import { dmsSpent, oneMember } from "../chat-tools";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { clockOf } from "../format";
 import { callWhenBack, type MachineCaller } from "../machine-hub";
 import { getMachine } from "../machines";
+import { setNoticePref } from "../notice-prefs";
+import { place } from "../places";
 import { typedPersonBehindCall } from "../requester";
 import { machineScope, type RunRef, screenPersonOf, toolMachineId } from "../right-hand-seats";
 import { REQUEST_PERMISSION_TOOL } from "../tools/permission";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
+import { closedReasons, type NotCalled, RING_REASON_CHARS, startAgentCall } from "./agent-rings";
 import { askedBeforeGuest, callAskBehind, otherWork } from "./asked";
 import { type CallsEngine, inviteByName } from "./bridge";
 import {
+  agentCallsOn,
   CALL_SCREEN_OFF_JOB,
   type CallsDeps,
   callHere,
@@ -30,6 +35,7 @@ import { callControls, requireInCallWith } from "./control";
 import { tellNow } from "./now";
 import { changedAs, keepPace } from "./pace";
 import { callChannel, callTranscript, markedLine } from "./recap";
+import { CALL_PERSON_TOOL, INVITE_TO_CALL_TOOL } from "./tool-names";
 
 const { agents, agentRuns, calls, callParticipants } = schema;
 
@@ -390,7 +396,7 @@ export const callScreenOffJob = (
 
 export const SHARE_CALL_SCREEN_TOOL = "share_call_screen";
 
-export const INVITE_TO_CALL_TOOL = "invite_to_call";
+export { CALL_PERSON_TOOL, INVITE_TO_CALL_TOOL } from "./tool-names";
 
 export const SET_CALL_VOICE_TOOL = "set_call_voice";
 
@@ -561,3 +567,160 @@ export function createCallVoiceToolSource(deps: CallsDeps): ToolSource {
     },
   };
 }
+
+/** Why nobody was rung, as the agent reads it. */
+const notCalledWhy = (why: NotCalled, name: string, closedOn?: string): string =>
+  ({
+    may_not: `you can't ring ${name} from this work, whatever words you give`,
+    not_asked:
+      "nobody was found asking for it. `asked_words` takes the whole sentence that asked, exactly as who you work for wrote or said it to you, or as the routine that runs has it. To ring someone else, that message must name them",
+    again: `you already called ${name} about this, and one ring is all there is`,
+    together: `${name} is in a call with you now. Say it there`,
+    off: "calls aren't on here now",
+    person_off: `${name} takes calls from agents only when they ask for one, and work that read something from outside can't prove they did`,
+    agent_off:
+      "your settings let you call people only when they ask for it, and work that read something from outside can't prove they did",
+    no_device: `nothing of ${name}'s can ring now`,
+    busy: `${name} is in a call, or being called now`,
+    already: `${name} was already called about this`,
+    closed: `${name} asked not to be called for this again. Only they can take that back, with Undo on the line ${
+      closedOn
+        ? `about your call of ${closedOn}, in your conversation with them`
+        : "that call left in their conversation with the agent who made it"
+    }`,
+    not_now: `${name} can't be called about this now`,
+    night: `it is night where ${name} is`,
+    urgent_limit: `agents already called ${name} as often today as they may unless surely asked to`,
+    day_limit: `agents already called ${name} as often today as they may`,
+    no_ai: `your AI can't answer ${name} in a call now`,
+    voice_limit: "this workspace's voice time is used up",
+    failed: "the call couldn't start",
+  })[why];
+
+/**
+ * `call_person` (ADR 0298): the agent rings a person, who asked it to or whom something can't wait for. Whom, how often
+ * and at what hour is `startAgentCall`'s; which work may use it at all, the run policy's. `calls`: read at each listing,
+ * made after the tools.
+ */
+export function createCallPersonToolSource(calls: () => CallsEngine | undefined): ToolSource {
+  const ring = (deps: CallsEngine): ToolDefinition => ({
+    name: CALL_PERSON_TOOL,
+    description:
+      "Ring a person on their devices, to talk now. Two cases only. They asked you to call: copy the sentence that says so in `asked_words`. Or something can't wait until they next look at the chat: harm grows by the minute, and only they can decide or act. Everything else you write: news, finished work nobody asked to be called about, a question that can wait, a reminder, a greeting. You get one ring. If they don't answer, your `message` is left for them: don't write it again and don't call again. Someone other than who you work for: only when that person asked you to call them by name, in `asked_words`. To be called at an hour or every time something happens, set a reminder or a routine that says so. To bring someone into a call you are in: `invite_to_call`. Asked not to call them any more: `stop`.",
+    scope: "",
+    inputSchema: {
+      type: "object",
+      properties: {
+        person: { type: "string", minLength: 1, maxLength: 200, description: "Their name, @handle or email." },
+        reason: {
+          type: "string",
+          maxLength: RING_REASON_CHARS,
+          description:
+            "Why you call, in one line, in their language. It shows on a locked phone: nothing private in it.",
+        },
+        message: {
+          type: "string",
+          maxLength: 4000,
+          description:
+            "What you say first, in one or two sentences, in their language. Links and lists go under a line of only ---: they are written in the chat.",
+        },
+        asked_words: {
+          type: "string",
+          maxLength: 500,
+          description:
+            "The whole sentence that asked for this call, copied exactly. Leave it out only when it can't wait: the ring then says it is urgent.",
+        },
+        stop: {
+          type: "boolean",
+          description:
+            "true: who you work for asked not to be called any more. Only for themselves, with `person` alone.",
+        },
+      },
+      required: ["person"],
+      additionalProperties: false,
+    },
+    describe: (input) =>
+      input.stop === true
+        ? { title: `Stop calling ${named(input)}` }
+        : { title: `Call ${named(input)}`, detail: [input.reason, input.message].filter(Boolean).join("\n\n") },
+    // It rings nobody: what they asked for themselves is done at once, whatever the agent asks before.
+    looksOnly: (input) => input.stop === true,
+    async execute(input, ctx) {
+      const { to, refused } = await oneMember(ctx, named(input));
+      if (refused) return { ...refused, data: { code: "call.incomplete" } };
+      if (input.stop === true) {
+        if ((await typedPersonBehindCall(ctx)) !== to.userId)
+          return {
+            content: `Nothing changed: only ${to.name} can stop the calls to them, in their own words, or in ${place("notifications")}.`,
+            isError: true,
+            data: { code: "call.stop" },
+          };
+        await setNoticePref(ctx.db, ctx.orgId, to.userId, "agentCalls", false);
+        return {
+          content: `Done: from now on agents here call ${to.name} only when they ask for a call. Say so in a few words, and that ${place("notifications")} turns it back on.`,
+          data: { code: "call.stop" },
+        };
+      }
+      const [reason, message, askedWords] = [input.reason, input.message, input.asked_words].map((v) =>
+        typeof v === "string" ? v.trim() : "",
+      );
+      if (!reason || !message)
+        return { content: "Give `reason` and `message`.", isError: true, data: { code: "call.incomplete" } };
+      const spent = await dmsSpent(ctx);
+      if (spent) return spent;
+      const answer = await startAgentCall(deps, {
+        orgId: ctx.orgId,
+        runId: ctx.runId,
+        personId: to.userId,
+        reason,
+        message,
+        askedWords,
+      });
+      if (answer.called)
+        return {
+          content: `Calling ${to.name} now. They aren't in the call until they answer, so never say they are. If they don't, your message is left in your conversation with them: don't write it again and don't call again.`,
+          data: { callId: answer.callId },
+        };
+      const { why, left, closedOn } = answer;
+      return {
+        content: `Not called: ${notCalledWhy(why, to.name, closedOn)}. ${
+          why === "again"
+            ? "What you called to say is with them: said in the call, or left in your conversation. Anything new, write it."
+            : left
+              ? `Your message is in your conversation with ${to.name}: don't write it again and don't call again.`
+              : why === "together"
+                ? "Nothing was written."
+                : why === "may_not"
+                  ? "Nothing was sent: say what matters where you answer."
+                  : "Nothing was sent: if they need to know, write it."
+        }`,
+        isError: !left,
+        data: { code: `call.${why}` },
+      };
+    },
+  });
+  return {
+    name: "call-person",
+    async tools(ctx, run) {
+      const deps = calls();
+      // With no run (a background task's own tools) there is nobody it works for.
+      if (!deps || !ctx.runId || !(await agentCallsOn(deps, ctx.orgId))) return [];
+      const tool = ring(deps);
+      const agent = run && (await getAgentCached(ctx.db, ctx.orgId, ctx.agentId));
+      const closed = agent ? await closedReasons(ctx.db, ctx.orgId, agent, await run.authority, ctx.channelId) : [];
+      if (closed.length === 0) return [tool];
+      const matters = closed.map((reason) => JSON.stringify(reason)).join(", ");
+      return [
+        {
+          ...tool,
+          description: `${tool.description} Who you work for asked not to be called again about: ${matters}. The same matter in other words is one of these too: write instead, unless they ask for a call.`,
+        },
+      ];
+    },
+  };
+}
+
+const named = (input: Record<string, unknown>) =>
+  String(input.person ?? "")
+    .trim()
+    .replace(/^@/, "");

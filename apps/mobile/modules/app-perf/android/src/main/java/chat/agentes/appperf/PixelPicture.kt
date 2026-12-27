@@ -25,7 +25,7 @@ import kotlin.math.sqrt
  * 100 KB, and moving one draws nothing again. A view holds on to the picture it shows: one let go of here never goes
  * blank there.
  */
-internal object PixelPictures {
+object PixelPictures {
   private const val MAX_BYTES = 12 * 1024 * 1024
 
   private val pictures = object : LruCache<String, Bitmap>(MAX_BYTES) {

@@ -1,6 +1,6 @@
 # 0063. Usage views: each plan account by computer, an agent's month, and its part of a limit
 
-- Status: Accepted. Amended 2026-10-30: §5 (a plan's limits where the budget was). Amended 2026-10-31: §5 (your plans' limits in Sua conta and, near a limit, in the account menu; the workspace's budget only where it uses the API; a budget counts only its agent's own calls; the compact bar's color), §6 (the agent sees its own usage)
+- Status: Accepted. Amended 2026-10-30: §5 (a plan's limits where the budget was). Amended 2026-10-31: §5 (your plans' limits in Sua conta and, near a limit, in the account menu; the workspace's budget only where it uses the API; a budget counts only its agent's own calls; the compact bar's color), §6 (the agent sees its own usage). Amended 2026-12-25: no price for a plan's use
 - Date: 2026-10-24
 - Extends: ADR 0026 (budget visibility), ADR 0059 (AI accounts belong to people; §7 usage limits)
 
@@ -28,7 +28,7 @@ Providers only give the whole account's percentage. An agent's part of a window 
 
 ### 4. Who sees what (ADR 0026, ADR 0059)
 
-Everyone in the workspace sees tokens, percentages, windows and an account's name and owner. An account's email only its owner. Money only with `view_usage`: what plan tokens would cost through the API ("≈ US$ … pela API"; the plan is already paid) and the API's real cost and budgets.
+Everyone in the workspace sees tokens, percentages, windows and an account's name and owner. An account's email only its owner. Money only with `view_usage`: the API's real cost and budgets. *Amended 2026-12-25:* what plan tokens would cost through the API ("≈ US$ … pela API") is no longer sent or shown: the plan is already paid, so it is an amount nobody spends (`equivalentUsd`, which older servers still send). It only weighs each agent's part of a window (§2).
 
 ### 5. A plan's limits where the budget was
 

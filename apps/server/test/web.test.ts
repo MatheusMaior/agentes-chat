@@ -228,6 +228,15 @@ describe("web app serving", () => {
     }
   });
 
+  test("what the API answers with runs nothing when a browser opens it, and our pages still run", async () => {
+    const policy = async (path: string) => (await app.request(path)).headers.get("content-security-policy") ?? "";
+    for (const path of ["/api/health", "/api/app/x.png"]) {
+      expect(await policy(path)).toContain("script-src 'none'");
+      expect(await policy(path)).toContain("frame-ancestors 'none'");
+    }
+    expect(await policy("/login")).not.toContain("script-src");
+  });
+
   test("a frame on our pages can't navigate to another site", async () => {
     const policy = (await app.request("/")).headers.get("content-security-policy") ?? "";
     const frames = policy.split(";").find((d) => d.trim().startsWith("frame-src")) ?? "";

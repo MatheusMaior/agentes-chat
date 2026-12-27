@@ -89,8 +89,8 @@ test("team items: who manages credentials creates and edits; a member sees them 
     website: "https://acme.example",
     username: "ops@acme.example",
     hasSecret: true,
-    // A new team item: everyone in the workspace sees it, no agent uses it yet.
-    access: { everyone: true, allAgents: false, agentIds: [] },
+    // A new team item: everyone in the workspace sees it, every agent uses it.
+    access: { everyone: true, allAgents: true, agentIds: [] },
     can: { edit: true, delete: true },
   });
   const key = await create(w.owner, w.vault, {
@@ -129,6 +129,45 @@ test("team items: who manages credentials creates and edits; a member sees them 
   const audit = await (await w.owner(`/api/app/organizations/${w.orgId}/audit?kind=change`)).text();
   expect(audit).not.toContain(PASSWORD);
   expect(audit).not.toContain(KEY_VALUE);
+});
+
+test("a certificate: saved with its file, replaced by a new one, its refusals in codes, and never sent back", async () => {
+  const w = await workspace();
+  const file = Buffer.from("not a real certificate").toString("base64");
+  const certificate = { fileName: "acme.pfx", file, password: "fake password" };
+  const input = { kind: "certificate", scope: "team", title: "", keyName: "ACME_SIGNING", certificate };
+  const made = await create(w.owner, w.vault, input);
+  expect(made.status).toBe(201);
+  expect(made.item).toMatchObject({ kind: "certificate", keyName: "ACME_SIGNING", keyHint: "acme.pfx" });
+  const at = `${w.vault}/items/${made.item?.id}`;
+  const renewed = Buffer.from("another fake").toString("base64");
+  const patched = await w.owner(at, {
+    method: "PATCH",
+    json: { certificate: { fileName: "renewed.pem", file: renewed } },
+  });
+  expect(patched.status).toBe(200);
+  const seen = [
+    made.text,
+    await patched.text(),
+    await (await w.owner(at)).text(),
+    (await overviewOf(w.ana, w.vault)).text,
+  ];
+  for (const secret of [file, renewed, "fake password"]) expect(seen.join()).not.toContain(secret);
+  expect(seen.at(-1)).toContain("renewed.pem");
+  const refused = async (over: object) => {
+    const r = await create(w.owner, w.vault, { ...input, keyName: "OTHER", ...over });
+    return [r.status, (JSON.parse(r.text) as { error?: { code?: string } }).error?.code];
+  };
+  expect(await refused({ certificate: { ...certificate, fileName: "acme.crt" } })).toEqual([
+    400,
+    "vault.certificate_type",
+  ]);
+  const large = Buffer.alloc(32 * 1024 + 1).toString("base64");
+  expect(await refused({ certificate: { ...certificate, file: large } })).toEqual([400, "vault.certificate_too_large"]);
+  expect(await refused({ kind: "key", keyName: "ACME_SIGNING_PASSWORD", secret: KEY_VALUE })).toEqual([
+    409,
+    "vault.certificate_password_name",
+  ]);
 });
 
 test("a team item shared with some people: only they and its managers see it", async () => {

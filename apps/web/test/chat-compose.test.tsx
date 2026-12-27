@@ -571,6 +571,9 @@ describe("attachments", () => {
       arrive();
       await settle(4);
       expect([card() === null, revoked]).toEqual([true, []]);
+      const drafts = JSON.parse(localStorage.getItem("agentes.drafts.u-walter") ?? "{}");
+      expect(drafts[`channel:${ENG_ID}`]?.files).toMatchObject([{ name: "foto.png" }]);
+      expect(drafts[`channel:${GENERAL_ID}`]).toBeUndefined();
       // A jump to one of its messages opens the conversation again, none of its last state kept.
       await go(ENG_ID, { m: "m-1" });
       expect(card()?.dataset.status).toBe("done");

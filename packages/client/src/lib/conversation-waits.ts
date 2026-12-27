@@ -82,11 +82,16 @@ export function useConversationWaits(
   return { waitingOnMe: items, waitingHere, approvalsAway };
 }
 
-/** Read only the thread the visible link opens. The thread list supplies the title while the read is in flight. */
-export function useWaitOrigin(orgId: string, wait: ConversationWait | undefined, dmLabel: string) {
+/**
+ * Read only the thread the visible link opens. The thread list supplies the title while the read is in flight. `gone`:
+ * `threadTitle`'s.
+ */
+export function useWaitOrigin(orgId: string, wait: ConversationWait | undefined, dmLabel: string, gone?: string) {
   const info = useThreadInfo(orgId, wait?.fromThread);
   const title =
-    info.data && !info.isError && info.data.channelId === wait?.source.channelId ? threadTitle(info.data) : "";
+    info.data && !info.isError && info.data.channelId === wait?.source.channelId
+      ? threadTitle(info.data, undefined, gone)
+      : "";
   const channel = wait?.fromChannel;
   return [channel === null ? dmLabel : channel ? `#${channel}` : "", title].filter(Boolean).join(" · ");
 }

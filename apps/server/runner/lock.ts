@@ -9,8 +9,8 @@ import { errnoCode } from "./errors";
  * One runner per home (ADR 0036 §4): `<home>/runner.lock` holds the PID of
  * the runner that took it (`start` or `app`). A second runner on the same
  * home finds a live PID and stops with a clear message; a lock whose PID is
- * gone (a crash) or that an earlier boot left (its PID may be another
- * process's now) is stale and taken over. A native server's data folder is
+ * gone (a crash), is another process's now, or that an earlier boot left is
+ * stale and taken over. A native server's data folder is
  * locked the same way, in its own file (`server.lock`).
  */
 
@@ -22,6 +22,8 @@ export interface LockInfo {
   startedAt: string;
   /** The boot of the computer it was taken in (`bootId`); absent where the system doesn't say (Windows). */
   boot?: string;
+  /** When its process started, as the system counts it (`processStart`); absent where it doesn't say, and in older locks. */
+  started?: string;
   /**
    * What the runner holding it is: the `version` and `protocol` it puts in its `hello`. `status` reports these,
    * never this command's own constants, so a shim from another install can't pass for the runner serving here.
@@ -54,6 +56,29 @@ export function bootId(): string {
 }
 
 /**
+ * When a process started, in the kernel's ticks since the computer booted; "" where it doesn't say (not Linux). A server
+ * that is itself a container (LXC, OpenVZ) keeps its host's boot id when it restarts, so only this tells the runner
+ * that held a lock from another process that got its PID since.
+ */
+export function processStart(pid: number): string {
+  if (process.platform !== "linux") return "";
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    // The name, in parentheses, may hold spaces and parentheses: the fields count from after it (starttime is the 22nd).
+    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** Whether the lock's PID is another process's now. */
+function pidReused(holder: LockInfo): boolean {
+  if (!holder.started) return false;
+  const now = processStart(holder.pid);
+  return now !== "" && now !== holder.started;
+}
+
+/**
  * Whether a lock was taken before this boot of the computer: its boot isn't this one, or, in a lock
  * that doesn't say its boot (Windows), it was taken before the computer started.
  */
@@ -75,6 +100,9 @@ export function pidAlive(pid: number): boolean {
   }
 }
 
+/** Whether the runner that took this lock still runs. */
+export const stillHeld = (holder: LockInfo): boolean => pidAlive(holder.pid) && !pidReused(holder);
+
 function parseLock(text: string): LockInfo | null {
   try {
     const v = JSON.parse(text) as Partial<LockInfo>;
@@ -84,6 +112,7 @@ function parseLock(text: string): LockInfo | null {
       mode: typeof v.mode === "string" ? v.mode : "",
       startedAt: typeof v.startedAt === "string" ? v.startedAt : "",
       ...(typeof v.boot === "string" ? { boot: v.boot } : {}),
+      ...(typeof v.started === "string" && v.started ? { started: v.started } : {}),
       ...(typeof v.version === "string" && v.version ? { version: v.version } : {}),
       ...(typeof v.protocol === "number" ? { protocol: v.protocol } : {}),
     };
@@ -129,11 +158,13 @@ export function acquireLock(
   const name = opts.file ?? LOCK_FILE;
   const file = path.join(home, name);
   mkdirSync(home, { recursive: true, mode: 0o700 });
+  const started = processStart(pid);
   const info: LockInfo = {
     pid,
     mode,
     startedAt: new Date().toISOString(),
     ...(boot ? { boot } : {}),
+    ...(started ? { started } : {}),
     ...(opts.version ? { version: opts.version } : {}),
     ...(opts.protocol === undefined ? {} : { protocol: opts.protocol }),
   };
@@ -158,10 +189,10 @@ export function acquireLock(
       const seen = readText(file);
       if (seen === null) continue;
       const holder = parseLock(seen);
-      if (holder && holder.pid !== pid && !beforeThisBoot(holder, boot) && alive(holder.pid)) {
+      if (holder && holder.pid !== pid && !beforeThisBoot(holder, boot) && !pidReused(holder) && alive(holder.pid)) {
         return { ok: false, holder };
       }
-      // Stale (its process is gone, or an earlier boot's), unreadable, or our own PID from before a restart.
+      // Stale (its process is gone, its PID another's, or an earlier boot's), unreadable, or our own PID from before a restart.
       const aside = `${draft}.stale`;
       try {
         renameSync(file, aside);

@@ -215,6 +215,45 @@ describe("archives", () => {
     });
   });
 
+  test("a workspace's own export: its bundle alone is read, whatever the wiki and the Drive beside it hold", async () => {
+    const bundle = JSON.stringify({
+      format: "agenteschat.bundle",
+      version: 1,
+      source: { app: "agenteschat", ref: "org-1", name: "Acme", files: [] },
+      agents: [{ key: "a1", name: "Ada", handle: "ada" }],
+    });
+    const padded = bundle + " ".repeat(5 * 1024 * 1024);
+    const beside = {
+      "wiki/Guide.md": "# Guide",
+      "drive/report.csv": "a,b",
+      // A file of the Drive that has the bundle's own name is still a file of the Drive.
+      "drive/agentes-chat.json": "{}",
+    };
+    const names = async (read: ReturnType<typeof readImportFiles>) => (await read).files.map((f) => f.name);
+    // Past the limits of any other archive.
+    await withLimits({ entries: 1, unpacked: padded.length, bytes: 100 }, async () => {
+      const { files } = await readImportFiles([archive(zip({ "agentes-chat.json": padded, ...beside }), "acme.zip")]);
+      expect(files.map((f) => f.name)).toEqual(["agentes-chat.json"]);
+      expect(parseImport(files)).toMatchObject({ agents: [{ name: "Ada" }], leftOut: [] });
+    });
+    // Zipped again with its folder, or the folder it was extracted to.
+    const inFolder = Object.entries({ ...beside, "agentes-chat.json": bundle }).map(([k, v]) => [`acme/${k}`, v]);
+    expect(await names(readImportFiles([archive(zip(Object.fromEntries(inFolder)), "acme.zip")]))).toEqual([
+      "agentes-chat.json",
+    ]);
+    const picked = inFolder.map(([path = "", text = ""]) => ({ path, file: new Blob([text]) }));
+    expect(await names(readImportFiles(picked))).toEqual(["agentes-chat.json"]);
+    // Inside a folder of something else it is a file like any other.
+    expect(
+      await names(readImportFiles([archive(zip({ "SOUL.md": "Hi", "notes/agentes-chat.json": "{}" }), "x.zip")])),
+    ).toEqual(["SOUL.md", "notes/agentes-chat.json"]);
+  });
+
+  test("the plain export (.json) is read past the 4 MB cap of other files too", async () => {
+    const { files } = await readImportFiles([new File([" ".repeat(5 * 1024 * 1024)], "agentes-chat-2026-12-25.json")]);
+    expect(files[0]?.text.length).toBe(5 * 1024 * 1024);
+  });
+
   test("a zip from an old Windows tool keeps its accented names (CP850 when not flagged UTF-8)", async () => {
     expect(CP850_HIGH).toHaveLength(128);
     const names = async (z: Uint8Array) => (await readZip(new Blob([z.slice()]))).map((e) => e.name);

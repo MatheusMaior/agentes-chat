@@ -165,17 +165,17 @@ describe("background tasks (ADR 0029)", () => {
     await runner.hello(paired.token);
     const events = f.listen(f.general.id);
 
-    const ask = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
       body: "@dev build the app",
     });
     await drainOutbox(f.db, f.handlers);
     expect(runner.started).toHaveLength(1);
     const start = runner.started[0] as TaskStartRequest;
-    // Claude Code by default, in this conversation's session, for this agent's folder.
+    // Claude Code by default, in a session of its own (named by the task), for this agent's folder.
     expect(start).toMatchObject({
       executor: "claude",
       prompt: "Build the mobile app",
-      session: ask.id,
+      session: start.taskId,
       agent: { id: f.agent.id, handle: "dev" },
     });
     expect(start.resume).toBeUndefined();
@@ -185,10 +185,10 @@ describe("background tasks (ADR 0029)", () => {
       status: "running",
       title: "Build the app",
       channelId: f.general.id,
-      // Asked in the channel: the task reports to the main timeline; the session is the conversation's.
+      // Asked in the channel: the task reports to the main timeline; the session is its own.
       threadRootId: null,
       requestedByUserId: f.owner.id,
-      sessionId: ask.id,
+      sessionId: start.taskId,
     });
     // The tool answered right away, telling the agent not to poll.
     expect(JSON.stringify(f.provider.calls[1]?.request.messages)).toContain("you will be woken in this conversation");
@@ -242,6 +242,58 @@ describe("background tasks (ADR 0029)", () => {
     await drainOutbox(f.db, f.handlers);
     expect(f.provider.calls).toHaveLength(3);
     expect((await taskRow(start.taskId))?.wokeAt).not.toBeNull();
+  });
+
+  test("tasks started in the same turn each run in a session of their own, and resume their own after a restart", async () => {
+    f = await setup({
+      machines: true,
+      reply: (_req, n) =>
+        n === 1
+          ? {
+              chunks: ["Starting both."],
+              toolUses: [
+                { name: "start_task", input: { title: "API", prompt: "Fix the API tests in api/" } },
+                { name: "start_task", input: { title: "Screens", prompt: "Polish the screens in web/" } },
+                { name: "start_task", input: { title: "Docs", prompt: "Update the docs", executor: "codex" } },
+              ],
+            }
+          : { chunks: ["Started."] },
+    });
+    const paired = await pairedMachine();
+    const hub = f.machineHub as MachineHub;
+    const runner = taskRunner(hub);
+    await runner.hello(paired.token);
+    const ask = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev fix the API and polish the screens",
+    });
+    await drainOutbox(f.db, f.handlers);
+    expect(runner.started.map((s) => s.prompt)).toEqual([
+      "Fix the API tests in api/",
+      "Polish the screens in web/",
+      "Update the docs",
+    ]);
+    // Each one a new session, named by its own task: none takes the conversation's or another task's history.
+    expect(runner.started.map((s) => s.session)).toEqual(runner.started.map((s) => s.taskId));
+    for (const start of runner.started) {
+      expect(start.session).toBe(start.taskId);
+      expect(start.session).not.toBe(ask.id);
+      expect(start.resume).toBeUndefined();
+      expect(await taskRow(start.taskId)).toMatchObject({ sessionId: start.taskId, status: "running" });
+    }
+
+    // The computer restarts while they run: each Claude Code task resumes its own session, not the other's.
+    const [api, screens] = runner.started as [TaskStartRequest, TaskStartRequest];
+    await runner.disconnect();
+    await drainOutbox(f.db, f.handlers);
+    const back = taskRunner(hub);
+    await back.hello(paired.token, { tasks: [] });
+    const resumed = Object.fromEntries(back.started.map((s) => [s.session, s]));
+    expect(back.started).toHaveLength(2);
+    expect(resumed[api.taskId]).toMatchObject({ executor: "claude", resume: true });
+    expect(resumed[screens.taskId]).toMatchObject({ executor: "claude", resume: true });
+    for (const start of back.started) {
+      expect(await taskRow(start.taskId)).toMatchObject({ sessionId: start.session, resumedFromId: start.session });
+    }
   });
 
   test("a background task's push the computer holds: it says why and how to ask; with why it asks in the chat, and the approved task starts", async () => {

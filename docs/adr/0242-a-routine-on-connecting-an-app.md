@@ -50,7 +50,7 @@ the rest.
 - A workspace with no agent for me to make routines for sees no line.
 - Mailboxes connect only on the web (the phone manages them), so the phone shows the line for catalog apps only.
 - A renamed routine no longer counts as made: connecting again offers it.
-- "Run now" on a routine that never ran also speaks on that run.
+- "Run now" on a routine that never ran also speaks on that run. *Amended 2026-12-25:* every run started by hand does (ADR 0053, addendum of the same day).
 
 ## Alternatives considered
 

@@ -13,6 +13,7 @@ import {
   looksLikePassword,
   matchesName,
   nameIsPassword,
+  textParts,
   webmailOf,
 } from "../src/lib/text";
 
@@ -241,4 +242,16 @@ test("an address wraps after its @, never inside its domain: none for a trailing
   expect(breaksAfterDots("agents.example.com")).toBe("agents.\u200Bexample.\u200Bcom");
   expect(breaksAfterAt("odd@")).toBe("odd@");
   expect(breaksAfterAt("no address")).toBe("no address");
+});
+
+test("a long text in parts: cut at a line's end, else at a space, never inside a character, and nothing lost", () => {
+  expect(textParts("short\ntext", 20)).toEqual(["short\ntext"]);
+  expect(textParts("one two\nthree\nfour", 14)).toEqual(["one two\nthree", "four"]);
+  expect(textParts("one two three four", 9)).toEqual(["one two", "three", "four"]);
+  expect(textParts("🙂🙂🙂", 3)).toEqual(["🙂", "🙂", "🙂"]);
+  const email = Array.from({ length: 900 }, (_, i) => `Line ${i} of an email`).join("\n");
+  const parts = textParts(email);
+  expect(parts.length).toBeGreaterThan(5);
+  expect(Math.max(...parts.map((part) => part.length))).toBeLessThanOrEqual(2000);
+  expect(parts.join("\n")).toBe(email);
 });

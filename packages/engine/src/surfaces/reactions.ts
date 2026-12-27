@@ -86,7 +86,7 @@ export async function reactFromSurface(
   }
   if (next === null) return done("applied");
   if (!isValidReaction(next)) return done("dropped");
-  await addReaction(db, userId, orgId, message.id, next, pubsub);
+  await addReaction(db, userId, orgId, message.id, next, pubsub, { goAhead: true });
   return done("applied");
 }
 

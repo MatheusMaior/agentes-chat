@@ -91,6 +91,8 @@ export async function frictionProblems(db: Database, orgId: string, now: Date): 
       join machine_accounts ma on ma.id = a.brain_account_id and ma.org_id = ${orgId}
       where m.org_id = ${orgId} and m.author_agent_id = any(${ids}::uuid[]) and m.created_at > ${day}
         and m.deleted_at is null and m.meta->'usageWait'->>'code' = 'plan_limit'
+        -- The right hand waits on each person's own plan, not on its row's account.
+        and a.builtin is null
       group by ma.id, ma.kind, ma.label, ma.named, ma.provider, ma.plan, ma.email, ma.created_by
       having count(distinct m.author_agent_id) >= 2`),
   );

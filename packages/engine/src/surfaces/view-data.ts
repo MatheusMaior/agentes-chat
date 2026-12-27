@@ -191,7 +191,9 @@ export async function viewTask(db: Database, session: SurfaceViewSession, taskId
       ...(a.textParams ? { textParams: a.textParams } : {}),
       ...(a.auto ? { auto: a.auto } : {}),
       createdAt: a.createdAt,
-      author: who(a.author),
+      author: a.textParams?.login
+        ? { type: "person" as const, id: a.textParams.login, name: a.textParams.login, appearance: null }
+        : who(a.author),
       assignee: a.assignee ? who(a.assignee) : null,
     })),
     files: task.artifacts.map((f) => ({ id: f.id, title: f.title })),

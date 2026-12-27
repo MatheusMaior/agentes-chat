@@ -3,7 +3,7 @@ import type { LegalDocument } from "./types";
 export const termsPtBR: LegalDocument = {
   title: "Termos de uso",
   summary: "O acordo para usar o agentes.chat: o seu workspace, os seus agentes e pelo que cada lado responde.",
-  updated: "2026-12-24",
+  updated: "2026-12-26",
   sections: [
     {
       id: "agreement",
@@ -32,8 +32,8 @@ export const termsPtBR: LegalDocument = {
       id: "agents",
       heading: "4. Os agentes e o que eles fazem",
       blocks: [
-        "Os agentes agem conforme as instruções, permissões, conectores, orçamentos e computadores que você e o seu workspace dão a eles. O que um agente faz dentro dessas permissões, incluindo mensagens que envia, código que altera, dados que lê, escreve ou apaga e comandos que roda num computador, é feito em nome do seu workspace, e o seu workspace responde por isso nestes Termos. Cada agente tem uma pessoa responsável por ele.",
-        "Ações difíceis de desfazer viram um pedido de aprovação para uma pessoa antes de acontecer, a não ser que o seu workspace tenha configurado esse agente para agir sem perguntar. Aprovar é decisão sua. O Serviço mostra o que será feito, mas cabe a você conferir.",
+        "Os agentes agem conforme as instruções, permissões, conectores, orçamentos e computadores que você e o seu workspace dão a eles. O que um agente faz dentro dessas permissões, incluindo mensagens que envia, código que altera, dados que lê, escreve ou apaga e comandos que roda num computador, é feito em nome do seu workspace, e o seu workspace responde por isso nestes Termos. Você pode definir uma pessoa ou um cargo como responsável por cada agente. É quem recebe os pedidos de aprovação e os alertas dele. Sem responsável definido, quem recebe são os administradores do workspace. Isso define a quem o agente pergunta. Não muda quem responde por ele nestes Termos: é sempre o seu workspace. Na agentes.chat Cloud, os agentes podem ter endereços de e-mail próprios. Qualquer pessoa pode escrever para eles, a menos que o seu workspace limite isso, e eles podem responder sozinhos.",
+        "Ações difíceis de desfazer só esperam a aprovação de uma pessoa se o seu workspace tiver configurado esse agente para perguntar. Aprovar é decisão sua. O Serviço mostra o que será feito, mas cabe a você conferir.",
         "O que a IA produz pode estar errado, incompleto ou desatualizado, mesmo quando parece seguro. Confira o que os agentes produzem antes de confiar nisso, e não use como substituto de aconselhamento profissional (jurídico, médico, financeiro ou outro) nem como única base para decisões com efeitos jurídicos ou igualmente relevantes sobre pessoas.",
       ],
     },
@@ -168,7 +168,7 @@ export const termsPtBR: LegalDocument = {
       id: "law",
       heading: "16. Lei aplicável",
       blocks: [
-        "Estes Termos, e toda compra feita com base neles, são regidos pelas leis dos Estados Unidos e do estado de Delaware, sem as suas regras de conflito de leis, e as partes se submetem à jurisdição exclusiva dos tribunais estaduais e federais de Delaware.",
+        "Estes Termos, e toda compra feita com base neles, são regidos pelas leis dos Estados Unidos e do estado de Delaware, sem as suas regras de conflito de leis, e, exceto para clientes no Brasil, as partes se submetem à jurisdição exclusiva dos tribunais estaduais e federais de Delaware. Para clientes no Brasil, fica eleito o foro da Comarca da Capital do Estado de São Paulo, com renúncia a qualquer outro.",
       ],
     },
     {

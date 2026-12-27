@@ -56,9 +56,7 @@ describe("requests to approve", () => {
     });
     expect(approvalTitle(pt, image)).toBe("Gerar imagem");
     expect(approveAlwaysOffered(image)).toBe(true);
-    expect(approveAlwaysHint(pt, image, "Ada")).toBe(
-      "Cobre Gerar imagem, de agora em diante, com qualquer valor. Para desfazer: Aplicativos, na página da Ada.",
-    );
+    expect(approveAlwaysHint(pt, image, "Ada")).toBe("Cobre Gerar imagem, de agora em diante, com qualquer valor.");
     expect(approvalRuleWords(pt, { tool: "generate_image", action: "", toolLabel: "Generate image" })).toBe(
       "Gerar imagem",
     );
@@ -119,12 +117,12 @@ describe("Aprovar sempre on the phone", () => {
     expect(approveAlwaysOffered({ ...offered, tool: "deploy_production" })).toBe(true);
   });
 
-  test("under the button, before the tap: what it approves for good, with any values, and where to undo it", async () => {
+  test("under the button, before the tap: what it approves for good, with any values", async () => {
     expect(approveAlwaysHint(await translator("pt-BR"), offered, "Ada")).toBe(
-      "Cobre Comentar numa issue (GitHub), de agora em diante, com qualquer valor. Para desfazer: Aplicativos, na página da Ada.",
+      "Cobre Comentar numa issue (GitHub), de agora em diante, com qualquer valor.",
     );
     expect(approveAlwaysHint(await translator("en"), offered, "Theo")).toBe(
-      "Covers Comment on an issue (GitHub) from now on, with any values. To undo: Apps, on Theo's page.",
+      "Covers Comment on an issue (GitHub) from now on, with any values.",
     );
   });
 
@@ -139,10 +137,10 @@ describe("Aprovar sempre on the phone", () => {
     expect(approveAlwaysLabel(pt, reads)).toBe("Aprovar sempre leituras");
     expect(approveAlwaysLabel(en, offered)).toBe("Always approve");
     expect(approveAlwaysHint(pt, reads, "Theo")).toBe(
-      "Cobre só leituras de Rodar SQL, neste projeto (project_id=p1), de agora em diante. O que muda dados continua pedindo. Para desfazer: Aplicativos, na página do Theo.",
+      "Cobre só leituras de Rodar SQL, neste projeto (project_id=p1), de agora em diante. O que muda dados continua pedindo.",
     );
     expect(approveAlwaysHint(en, reads, "Ada")).toBe(
-      "Covers only reads by Run SQL in this project (project_id=p1) from now on. Anything that changes data still asks. To undo: Apps, on Ada's page.",
+      "Covers only reads by Run SQL in this project (project_id=p1) from now on. Anything that changes data still asks.",
     );
     const rule = { tool: "execute_sql", action: "sql-read:project_id=p1", toolLabel: "Execute sql" };
     expect(approvalRuleWords(pt, rule)).toBe("Leituras de Execute sql · project_id=p1");
@@ -150,10 +148,10 @@ describe("Aprovar sempre on the phone", () => {
     // A tool that takes only the SQL (the reference Postgres server's query): the connection, no empty project.
     const whole = { ...reads, approveAlways: { tool: "query", actions: ["sql-read:"] } };
     expect(approveAlwaysHint(pt, whole, "Theo")).toBe(
-      "Cobre só leituras de Consultar, nesta conexão, de agora em diante. O que muda dados continua pedindo. Para desfazer: Aplicativos, na página do Theo.",
+      "Cobre só leituras de Consultar, nesta conexão, de agora em diante. O que muda dados continua pedindo.",
     );
     expect(approveAlwaysHint(en, whole, "Ada")).toBe(
-      "Covers only reads by Query on this connection from now on. Anything that changes data still asks. To undo: Apps, on Ada's page.",
+      "Covers only reads by Query on this connection from now on. Anything that changes data still asks.",
     );
     expect(approvalRuleWords(pt, { tool: "query", action: "sql-read:", toolLabel: "Query" })).toBe("Leituras de Query");
   });
@@ -162,7 +160,7 @@ describe("Aprovar sempre on the phone", () => {
     const pt = await translator("pt-BR");
     expect(approveAlwaysEntry(pt, offered, "Ada")).toEqual({
       label: "Aprovar sempre",
-      sub: "Cobre Comentar numa issue (GitHub), de agora em diante, com qualquer valor. Para desfazer: Aplicativos, na página da Ada.",
+      sub: "Cobre Comentar numa issue (GitHub), de agora em diante, com qualquer valor. Também aprova os pedidos que cobre e já esperam.",
       offered: true,
     });
     // Offered, but the server would refuse this person (ADR 0273, addendum of 2026-12-16): faint, with why.
@@ -234,7 +232,7 @@ describe("Aprovar sempre on the phone", () => {
     };
     expect(approveAlwaysOffered(routine)).toBe(true);
     expect(approveAlwaysLabel(pt, routine)).toBe("Sempre nesta rotina");
-    expect(approveAlwaysHint(pt, routine, "Ada")).toContain("Para desfazer: configurações da rotina.");
+    expect(approveAlwaysHint(pt, routine, "Ada")).toContain("Fora desta rotina continua pedindo.");
     expect(approveAlwaysToast(pt, "Ada", "Resumo da semana")).toEqual({
       title: "Aprovado. Resumo da semana não pede mais para isso.",
       subtitle: "Para desfazer, vá nas configurações da rotina.",
@@ -273,12 +271,8 @@ describe("git requests on the phone", () => {
     );
     expect(approvalTitle(pt, push)).toBe("Enviar para ana/fix em acme/app (24 h, sem force push)");
     expect(approvalTitle(en, push)).toBe("Push to ana/fix in acme/app (24 h, no force push)");
-    expect(approveAlwaysHint(pt, push, "Ada")).toBe(
-      "Cobre enviar para ana/fix em acme/app, de agora em diante. Para desfazer: Aplicativos, na página da Ada.",
-    );
-    expect(approveAlwaysHint(en, push, "Theo")).toBe(
-      "Covers push to ana/fix in acme/app from now on. To undo: Apps, on Theo's page.",
-    );
+    expect(approveAlwaysHint(pt, push, "Ada")).toBe("Cobre enviar para ana/fix em acme/app, de agora em diante.");
+    expect(approveAlwaysHint(en, push, "Theo")).toBe("Covers push to ana/fix in acme/app from now on.");
     expect(approvalRuleWords(pt, rule)).toBe("enviar para ana/fix em acme/app");
     expect(approvalRuleWords(en, rule)).toBe("push to ana/fix in acme/app");
   });

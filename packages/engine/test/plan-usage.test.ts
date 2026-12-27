@@ -189,7 +189,8 @@ test("an account's windows split by agent and its month by agent; the email for 
   const parts = new Map(fiveHours?.agents?.map((a) => [a.agentId, a.percent]));
   expect((parts.get(f.agent.id) ?? 0) + (parts.get(atlas.id) ?? 0)).toBeCloseTo(60, 0);
   expect(parts.get(f.agent.id) ?? 0).toBeGreaterThan(parts.get(atlas.id) ?? 0);
-  expect(pessoal?.equivalentUsd).toBeGreaterThan(0);
+  // A plan is paid whole: what an agent used of it has no price, for who sees money too.
+  expect(JSON.stringify(mine)).not.toMatch(/usd/i);
   // Atlas thinks with the computer's own sign-in now: it is listed, with no windows known yet.
   const own = mine.accounts.find((a) => a.accountId === null);
   expect(own).toMatchObject({ label: null, usage: null, monthTokens: 0, ownerName: "ana", mine: true, serves: null });
@@ -233,7 +234,8 @@ test("the agent's month: by account and day, the account it uses now, its own si
   ]);
   expect(usage.sources[1]?.account).toMatchObject({ accountId: null, label: null, machineName: "MacBook" });
   expect(usage.sources[2]).toMatchObject({ costUsd: 2, account: null, removed: false });
-  expect(usage.equivalentUsd).toBeGreaterThan(0);
+  // The API's call alone has an amount.
+  expect(JSON.stringify(usage).match(/"\w*usd":[^,}]+/gi)).toEqual(['"costUsd":2']);
   const today = new Date().toISOString().slice(0, 10);
   expect(usage.days[0]?.date.endsWith("-01")).toBe(true);
   expect(usage.days.at(-1)?.date).toBe(today);
@@ -364,6 +366,34 @@ test("parts: use from before a window started stays out of it; a model without a
     ["Atlas", 25.7],
     ["Dev", 4.3],
   ]);
+});
+
+test("a week that began last month splits by all its use, and the month counts only its own", async () => {
+  const { atlas, spend } = await scene();
+  const now = new Date("2026-12-02T12:00:00Z");
+  await f.db
+    .update(schema.machineAccounts)
+    .set({ usage: usage([{ kind: "seven_day", usedPercent: 40, resetsAt: "2026-12-04T12:00:00.000Z" }]) })
+    .where(eq(schema.machineAccounts.id, PESSOAL));
+  await spend(atlas.id, PESSOAL, "claude-sonnet-5-5", 3_000);
+  await f.db.update(schema.usageRecords).set({ createdAt: new Date("2026-11-28T10:00:00Z") });
+  await spend(f.agent.id, PESSOAL, "claude-sonnet-5-5", 1_000);
+  await f.db
+    .update(schema.usageRecords)
+    .set({ createdAt: new Date("2026-12-01T10:00:00Z") })
+    .where(eq(schema.usageRecords.agentId, f.agent.id));
+
+  const week = [
+    ["Atlas", 30],
+    ["Dev", 10],
+  ];
+  const [listed] = (await orgPlanUsage(f.db, f.owner.id, f.org.id, now)).accounts;
+  const { current } = await agentPlanUsage(f.db, f.owner.id, f.org.id, f.agent.id, now);
+  for (const account of [listed, current]) {
+    expect(account?.monthTokens).toBe(1_000);
+    expect(account?.usage?.windows[0]?.agents?.map((a) => [a.name, a.percent])).toEqual(week);
+  }
+  expect(listed?.agents.map((a) => [a.name, a.tokens])).toEqual([["Dev", 1_000]]);
 });
 
 test("a plan's models at a limit of their own reach the usage views, and only those that still hold", async () => {

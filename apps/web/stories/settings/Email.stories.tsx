@@ -35,16 +35,19 @@ const mail = (change?: (fake: FakeAgentEmail) => void, suffix?: string) => (api:
 };
 
 /** The workspace's own domain at one point of its life, and its dialog open there. */
-const domainAt = (shown: EmailDomainShown): StoryObj =>
+const domainAt = (shown: EmailDomainShown, nameServers: string[] | null = null): StoryObj =>
   settingsScreen(SETTINGS, {
-    prepare: mail((fake) => void fake.domain.show(shown, OWN)),
+    prepare: mail((fake) => {
+      fake.domain.nameServers = nameServers;
+      fake.domain.show(shown, OWN);
+    }),
     play: async () => {
       await press(/^agents\.example\.org/);
       await dialogOpen();
     },
   });
 
-/** Settings › Workspace › Email: the domain of the agents' addresses, and which agents have one. */
+/** Settings › Workspace › Agents' email: the domain of the agents' addresses, and which agents have one. */
 export const Email: StoryObj = { ...settingsScreen(SETTINGS, { prepare: mail() }), tags: ["long-text"] };
 
 /** Too many came back as spam: no agent sends for now, over a long domain of the workspace's own. */
@@ -80,10 +83,18 @@ export const DomainRefused: StoryObj = settingsScreen(SETTINGS, {
 
 export const DomainMaking: StoryObj = domainAt("making");
 export const DomainRecords: StoryObj = { ...domainAt("pending"), tags: ["long-text"] };
+/** Managed where one file brings every record in. */
+export const DomainRecordsFile: StoryObj = domainAt("pending", ["ada.ns.cloudflare.com"]);
+/** Managed where they are pasted as text. */
+export const DomainRecordsPaste: StoryObj = domainAt("pending", ["ns-1.awsdns-01.org"]);
+/** Managed where each is added by hand. */
+export const DomainRecordsLink: StoryObj = domainAt("pending", ["dns1.registrar-servers.com"]);
 /** Someone else asked for the domain too: one more record shows whose it is. */
 export const DomainProof: StoryObj = domainAt("proof");
 /** Another mail server is in front of the domain's own record. */
 export const DomainConflict: StoryObj = domainAt("conflict");
+/** The same with ours still to add. */
+export const DomainConflictMissing: StoryObj = domainAt("conflictMissing", ["ada.ns.cloudflare.com"]);
 export const DomainReady: StoryObj = domainAt("ready");
 export const DomainMoving: StoryObj = domainAt("moving");
 export const DomainUsed: StoryObj = domainAt("used");

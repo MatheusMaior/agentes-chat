@@ -12,12 +12,13 @@ name: iOS build
 # Runs only by hand (Actions → Run workflow). See apps/mobile/README.md, "iOS on GitHub Actions".
 #
 # Secrets (repository settings, never in the repo):
-#   APPLE_TEAM_ID: the Apple Developer team that owns chat.agentes.app
+#   APPLE_TEAM_ID: the Apple Developer team that owns the app's bundle id
 #   ASC_API_KEY_ID, ASC_API_ISSUER_ID, ASC_API_KEY_P8: an App Store Connect API key (its id, the issuer id and the
 #     .p8 file's text) with the Admin role, which automatic signing needs
 #   IOS_DEV_CERT_P12, IOS_DEV_CERT_PASSWORD: the development certificate with its private key (a .p12, base64) and
 #     its password. Without them a run still signs, making a certificate of its own (which piles up on the account).
 # Variable (optional): IOS_BUILD_NUMBER_BASE, added to the run number (above the last build in App Store Connect).
+# Variable (optional): APP_ID, the bundle id a fork builds and uploads under; `chat.agentes.app` without it.
 # A secret still set to PLACEHOLDER (made so the names exist) counts as not set.
 on:
   workflow_dispatch:
@@ -63,6 +64,10 @@ on:
         description: "Pictures of the Apple Watch app instead of a build: built for the watchOS Simulator and opened on its sample screens (`-demo`, watch/AgentesWatch/Demo.swift). Nothing goes to TestFlight"
         type: boolean
         default: false
+
+# Empty when the variable isn't set, which app.config.ts reads as the default.
+env:
+  APP_ID: ${{ vars.APP_ID }}
 
 permissions:
   contents: read

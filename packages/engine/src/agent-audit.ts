@@ -26,7 +26,7 @@ import { redactCredentials as masked, shownInput } from "./tool-detail";
 import type { ToolOutput } from "./tools/types";
 import { visibleWikiPageIds } from "./wiki-links";
 
-const { auditLog, agents, approvals, channels, issues, secretRequests, users } = schema;
+const { auditLog, agents, approvals, channels, issues, machines, secretRequests, users } = schema;
 
 /**
  * The audit of what agents do: every tool call that matters, written by the
@@ -146,6 +146,8 @@ export async function recordToolCall(
     approvalRules?: string[] | null;
     /** A call that ran without the card its tool would open, because its agent never asks (ADR 0173). */
     unasked?: boolean;
+    /** A call that ran without its card because the person's own words asked for it: how sure the judge was (ADR 0338). */
+    asked?: number | null;
     about?: ToolCallSubject | null;
     /** A call in a person's own connection: that person, the only one whose audit log shows what it asked. */
     personalOf?: string | null;
@@ -188,6 +190,7 @@ export async function recordToolCall(
       ...(call.secretRequestId ? { secretRequestId: call.secretRequestId } : {}),
       ...(call.approvalRules?.length ? { approvalRules: call.approvalRules } : {}),
       ...(call.unasked ? { approvalsLevel: "never" } : {}),
+      ...(call.asked ? { asked: call.asked } : {}),
       ...(call.about && !call.confidential ? { about: call.about } : {}),
       ...(call.personalOf ? { personalOf: call.personalOf } : {}),
     },
@@ -200,6 +203,24 @@ export async function recordToolCall(
 
 /** The same refusal this many times in a day, in two runs or more, is a wall, not a hiccup. */
 export const REPEATED_FAILURE_TIMES = 3;
+/** Adds to the row of a call that waits for `card`, once it was written. */
+export const noteOnPendingCall = (
+  db: Executor,
+  card: { id: string; orgId: string; runId: string | null },
+  details: Record<string, unknown>,
+) =>
+  db
+    .update(auditLog)
+    .set({ details: sql`${auditLog.details} || ${JSON.stringify(details)}::jsonb` })
+    .where(
+      and(
+        eq(auditLog.orgId, card.orgId),
+        eq(auditLog.runId, card.runId ?? ""),
+        eq(auditLog.action, TOOL_CALL),
+        sql`${auditLog.details} ->> 'approvalId' = ${card.id}`,
+      ),
+    );
+
 /**
  * A refusal's words with what changes between two of the same (ids, long numbers) taken out, cut to their start: two
  * calls refused for the same reason say the same here. Status codes stay. Over a SQL text.
@@ -271,6 +292,7 @@ export async function othersPersonalTools(db: Database, orgId: string, runId: st
 const TOOL_CALL_ECHOES = [
   "message.posted_elsewhere",
   "message.sent_dm",
+  "call.agent_rang",
   "secret.requested",
   "desktop.app_opened",
   "desktop.file_opened",
@@ -318,6 +340,9 @@ export interface AuditRow {
 
 export const AUDIT_PAGE = 50;
 export const AUDIT_PAGE_MAX = 200;
+
+/** Without the server's own numbers on its cards (`context/asked-measure.ts`), which tell a workspace nothing. */
+const unmeasured = ({ measured: _, ...details }: Record<string, unknown>) => details;
 
 /** Tools whose input names a task or a wiki page. */
 const CONTENT_TOOLS = /^(create_issue|update_issue|comment_issue|create_wiki_page|update_wiki_page|link_to_wiki)$/;
@@ -377,6 +402,33 @@ async function hiddenFrom(db: Database, orgId: string, userId: string, rows: Aud
 const CUSTOM_SERVER_ACTIONS: readonly string[] = ["connector.custom_connected", "connector.custom_reconnected"];
 
 /**
+ * What a change keeps of a computer (`machine.paired`, `machine.connected`, `machine.reconnected`,
+ * `device.join_denied`) or of the device someone signed in on (`auth.signed_in_other_device`). By name, so another
+ * action that keeps one is covered too.
+ */
+const COMPUTER_DETAILS: readonly string[] = ["hostname", "os", "arch", "ip", "location"];
+const withoutComputer = (details: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(details).filter(([k]) => !COMPUTER_DETAILS.includes(k)));
+
+/**
+ * The rows that keep those from this reader, as `listDevices` and `listMachines` do (ADR 0025): `view_audit` is not
+ * `configure`, so without it only a row's actor and the computer's owner read them.
+ */
+async function othersComputers(db: Database, orgId: string, userId: string, rows: AuditLogRow[]) {
+  const told = rows.filter(
+    (r) => r.action !== TOOL_CALL && r.actorId !== userId && COMPUTER_DETAILS.some((k) => k in r.details),
+  );
+  const ids = told.flatMap((r) => (r.targetType === "machine" && r.targetId ? [r.targetId] : []));
+  const own = ids.length
+    ? await db
+        .select({ id: machines.id })
+        .from(machines)
+        .where(and(eq(machines.orgId, orgId), inArray(machines.id, ids), eq(machines.pairedByUserId, userId)))
+    : [];
+  return new Set(told.filter((r) => !own.some((m) => m.id === r.targetId)).map((r) => r.id));
+}
+
+/**
  * What a line about someone else's own connection (`personalOf`) keeps for anyone else: its name as others read it
  * (written so, `auditLabel`) and what a save says of the team's, never its tools, their levels or descriptions.
  */
@@ -390,7 +442,7 @@ const othersOwn = (details: Record<string, unknown>, actorId: string) =>
     : details;
 
 /**
- * The org's audit log, newest first, for admins (`configure`): what people
+ * The org's audit log, newest first, for who holds `view_audit`: what people
  * changed and what agents did, with names (an agent or person since removed
  * keeps its id and a null name).
  */
@@ -442,6 +494,7 @@ export async function listAudit(
   for (const r of page)
     if (r.action === TOOL_CALL && typeof r.details.personalOf === "string" && r.details.personalOf !== actorId)
       hidden.add(r.id);
+  const undetailed = can(membership, "configure") ? new Set<string>() : await othersComputers(db, orgId, actorId, page);
 
   const approvalOf = (r: (typeof page)[number]) =>
     typeof r.details.approvalId === "string" ? r.details.approvalId : null;
@@ -518,10 +571,10 @@ export async function listAudit(
           ? { kind: r.details.kind, behind: r.details.behind, input: {} }
           : {}
         : r.action === TOOL_CALL
-          ? r.details
+          ? unmeasured(r.details)
           : auditInput(
               !CUSTOM_SERVER_ACTIONS.includes(r.action)
-                ? othersOwn(r.details, actorId)
+                ? othersOwn(undetailed.has(r.id) ? withoutComputer(r.details) : r.details, actorId)
                 : r.details.personal === true && r.actorId !== actorId
                   ? // Someone else's own server: its address and account stay theirs, as on the lists.
                     {

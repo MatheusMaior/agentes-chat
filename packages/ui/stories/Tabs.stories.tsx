@@ -88,3 +88,22 @@ export const WithMoreOpen: Story = {
     await expect(await body.findByRole("menu", { name: "More" })).toBeVisible();
   },
 };
+/** The panel takes the height left under the strip, so what stands at its foot stays there. */
+export const FillingPanel: Story = {
+  name: "A panel that fills its box",
+  args: {
+    children: (
+      <TabPanel value="profile" fill>
+        <div style={{ flex: "1 1 auto" }}>Ada answers questions about the Acme roadmap.</div>
+        <div>Always at the foot.</div>
+      </TabPanel>
+    ),
+  },
+  decorators: [
+    (Story) => (
+      <div style={{ display: "flex", flexDirection: "column", gap: 16, height: 320, width: "min(480px, 100%)" }}>
+        <Story />
+      </div>
+    ),
+  ],
+};

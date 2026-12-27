@@ -504,8 +504,11 @@ async function mac(state: Record<string, unknown> = {}) {
 test("a real iPhone's helper: built under the Personal Team, checked once on the phone, then ready", async () => {
   const m = await mac();
   // The first look starts the build: the phone shows it's being prepared.
+  expect(m.helper.building).toBe(false);
   expect(m.helper.need(IPHONE, m.xcrun)).toEqual({ state: "preparing", reason: "helper_missing" });
+  expect(m.helper.building).toBe(true);
   expect(await m.settle(null)).toBe(null);
+  expect(m.helper.building).toBe(false);
   const build = m.calls().find((c) => c[0] === "xcrun" && c[2] === "build-for-testing") as string[];
   expect(build).toContain(`DEVELOPMENT_TEAM=${TEAM.id}`);
   expect(build).toContain(`id=${IPHONE}`);

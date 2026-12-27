@@ -3,7 +3,7 @@ import { recordAudit } from "./audit";
 import { CONNECTOR_CATALOG } from "./connectors/catalog";
 import { mcpPreset } from "./connectors/presets";
 import { ConflictError, NotFoundError } from "./errors";
-import { adminsOf } from "./notification-producers";
+import { adminsOf, cardAskGroup } from "./notification-producers";
 import { type NotificationDeps, notify, resolveNotifications } from "./notifications";
 import { can, requirePermission } from "./organizations";
 import type { RolePermission } from "./permissions";
@@ -76,7 +76,11 @@ export async function askAdmins(deps: NotificationDeps, actorId: string, orgId: 
     if (!channel || !agent) throw new NotFoundError("Channel or agent not found");
     Object.assign(source, { channelId: ask.channelId, agentId: ask.agentId, label: channel.name });
   }
-  if (ask.what === "connector") Object.assign(source, await connectCardSource(deps, orgId, ask.messageId));
+  if (ask.what === "connector") {
+    Object.assign(source, await connectCardSource(deps, orgId, ask.messageId));
+    // Sent on, it no longer waits on who sent it. It still waits on whoever it did among those who get the ask.
+    await resolveNotifications(deps, orgId, { groupKey: cardAskGroup(ask.messageId), userIds: [actorId] });
+  }
   const sent = await notify(deps, {
     orgId,
     userIds:

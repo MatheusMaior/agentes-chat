@@ -1,6 +1,6 @@
 import type { ApiClient, AuditRow, GitHubAppInstallation } from "@agenteschat/client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, waitFor, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { rememberPublicUrl } from "@/lib/public-origin";
 import { type FakeState, fakeAppsOf, OPENROUTER_KEY, OPENROUTER_MODELS } from "../../test/fake-api";
 import { ADA_ID, ATLAS_ID, ENG_ID, GENERAL_ID, NOW, ORG_ID } from "../app";
@@ -208,5 +208,30 @@ export const ImportFromFile: StoryObj = settingsScreen(settings("import"), {
   play: async () => {
     await press("I have a file or link");
     await dialogOpen();
+  },
+});
+
+/** Import › who comes: each agent's department at its row's end, the workspace's own with its mark. */
+export const ImportWhoComes: StoryObj = settingsScreen(settings("import"), {
+  state: edit((s) => {
+    s.agentGroups = [{ id: "g-support", name: "Support", agentIds: [ADA_ID], color: "green", icon: "message" }];
+  }),
+  play: async () => {
+    await press("I have a file or link");
+    const agent = (name: string, role: string, department?: string) => ({ key: name, name, role, department });
+    const bundle = {
+      format: "agenteschat.bundle",
+      version: 1,
+      source: { app: "claude", ref: "team", name: "Team" },
+      agents: [
+        agent("Remy", "Answers customers", "Support"),
+        agent("Otis", "Reviews code", "Platform reliability and developer experience"),
+        agent("Tess", "Writes the news"),
+      ],
+    };
+    const file = new File([JSON.stringify(bundle)], "agentes-chat-export.json", { type: "application/json" });
+    const input = (await dialogOpen()).querySelector<HTMLInputElement>('input[type="file"]');
+    await userEvent.upload(input as HTMLInputElement, file);
+    await expect(await page().findByText("Reviews code", {}, { timeout: 5000 })).toBeVisible();
   },
 });

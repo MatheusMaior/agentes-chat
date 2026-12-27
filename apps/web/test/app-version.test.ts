@@ -6,6 +6,7 @@ setupDom();
 import {
   createVersionWatch,
   entryOf,
+  fetchIndexHtml,
   holdReload,
   metaOf,
   reloadForMissingFile,
@@ -23,6 +24,7 @@ import {
   URGENT_PAUSE_MS,
   watchTyping,
 } from "../src/lib/app-version";
+import { boxes, forgetComposerFiles } from "../src/lib/composer-files";
 import { STORAGE_KEYS } from "../src/lib/storage";
 
 const page = (entry: string, oldestGood = "") =>
@@ -65,6 +67,37 @@ describe("app version", () => {
     const dev = createVersionWatch({ loaded: null, fetchHtml: async () => page("/assets/x.js"), onStale: () => {} });
     await dev.check();
     expect(dev.stale).toBe(false);
+  });
+
+  test("an answer that never comes is given up, and the next check asks again", async () => {
+    const limit = new AbortController();
+    const timeout = spyOn(AbortSignal, "timeout").mockImplementation(() => limit.signal);
+    const ask = spyOn(globalThis, "fetch").mockImplementation(
+      ((_url: string, init?: RequestInit) =>
+        new Promise((_, fail) =>
+          init?.signal?.addEventListener("abort", () => fail(new Error("timeout"))),
+        )) as unknown as typeof fetch,
+    );
+    try {
+      const watch = createVersionWatch({
+        loaded: "/assets/index-abc.js",
+        fetchHtml: fetchIndexHtml,
+        onStale: () => {},
+      });
+      let answered: boolean | null = null;
+      void watch.check().then((a) => {
+        answered = a;
+      });
+      limit.abort();
+      await new Promise((done) => setTimeout(done, 0));
+      expect(answered as boolean | null).toBe(false);
+      ask.mockImplementation((async () => new Response(page("/assets/index-def.js"))) as unknown as typeof fetch);
+      expect(await watch.check()).toBe(true);
+      expect(watch.stale).toBe(true);
+    } finally {
+      ask.mockRestore();
+      timeout.mockRestore();
+    }
   });
 });
 
@@ -236,7 +269,7 @@ describe("an old tab moves to the new version at a safe moment", () => {
     expect(reloadOnNavigation({ stale: true, urgent: true })).toBe(true);
   });
 
-  test("typed and unsent text, an open dialog or a hold would be cut", () => {
+  test("typed and unsent text, files waiting to be sent, an open dialog or a hold would be cut", () => {
     stopTyping = watchTyping();
     expect(reloadWouldCut()).toBe(false);
     document.body.innerHTML = '<textarea id="composer"></textarea><div id="rich" contenteditable="true"></div>';
@@ -258,6 +291,17 @@ describe("an old tab moves to the new version at a safe moment", () => {
     expect(reloadWouldCut()).toBe(true);
     document.body.innerHTML = "";
 
+    // Dropped in a conversation that isn't on screen anymore.
+    boxes.set("u1:channel:c1", () => [{ key: "f1", name: "plan.pdf", icon: "file", size: 1, status: "done" }]);
+    expect(reloadWouldCut()).toBe(true);
+    // In the Drive, but its draft doesn't have it (the browser refused to store it).
+    boxes.set("u1:channel:c1", (now) => now.map((f) => ({ ...f, ref: { id: "art-1" }, kept: false })));
+    expect(reloadWouldCut()).toBe(true);
+    // Its draft brings it back.
+    boxes.set("u1:channel:c1", (now) => now.map((f) => ({ ...f, kept: true })));
+    expect(reloadWouldCut()).toBe(false);
+    forgetComposerFiles();
+
     const release = holdReload();
     expect(reloadWouldCut()).toBe(true);
     release();
@@ -275,7 +319,8 @@ describe("an old tab moves to the new version at a safe moment", () => {
       onStale: () => {},
     });
     const later = () => Date.now() + 60 * 60_000;
-    let stop = reloadWhenSafe(watch, later);
+    const settled = () => new Promise((done) => setTimeout(done, 0));
+    let stop = reloadWhenSafe(watch, later, () => 0);
     try {
       // Not stale yet: nothing moves.
       expect(reload).not.toHaveBeenCalled();
@@ -285,11 +330,13 @@ describe("an old tab moves to the new version at a safe moment", () => {
       const field = document.getElementById("field") as HTMLInputElement;
       field.value = "draft";
       field.dispatchEvent(new Event("input", { bubbles: true }));
-      stop = reloadWhenSafe(watch, later);
+      stop = reloadWhenSafe(watch, later, () => 0);
+      await settled();
       expect(reload).not.toHaveBeenCalled();
       stop();
       field.value = "";
-      stop = reloadWhenSafe(watch, later);
+      stop = reloadWhenSafe(watch, later, () => 0);
+      await settled();
       expect(reload).toHaveBeenCalledTimes(1);
       expect(reloadingForNewVersion()).toBe(true);
     } finally {

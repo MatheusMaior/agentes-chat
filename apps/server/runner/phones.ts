@@ -60,7 +60,7 @@ import { isExecutable } from "./executors";
 import { parseIosFlow, runIosFlow } from "./ios-flow";
 import { readJson, writeJson } from "./json-file";
 import { lastLine } from "./lines";
-import { acquireLock, pidAlive, readLock } from "./lock";
+import { acquireLock, readLock, stillHeld } from "./lock";
 import { usualDirs } from "./login-path";
 import { isInside } from "./paths";
 import type { DataSocket } from "./streams";
@@ -593,6 +593,11 @@ export class PhoneManager {
     return true;
   }
 
+  /** An iPhone's test helper is being built (`IosHelper.building`). */
+  buildingHelper() {
+    return this.ios?.building === true;
+  }
+
   /**
    * `phone.repair`: an iPhone's test helper stopped and built again with the Xcode installed now (`IosHelper.repair`),
    * then looked at again. Only a real iPhone on this Mac has one.
@@ -878,7 +883,7 @@ export class PhoneManager {
   /** Since when another process of this OS user (a runner of another workspace, or `start`) holds it; null if none. */
   heldElsewhere(p: { platform: string; serial: string }): string | null {
     const lock = readLock(this.lockDir, lockFileOf(keyOf(p)));
-    return lock && lock.pid !== process.pid && pidAlive(lock.pid) ? lock.startedAt || null : null;
+    return lock && lock.pid !== process.pid && stillHeld(lock) ? lock.startedAt || null : null;
   }
 
   /** What `hello` and `phones.changed` say. */

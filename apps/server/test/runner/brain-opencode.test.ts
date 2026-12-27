@@ -13,6 +13,8 @@ import {
   acpProblem,
   githubConfigDir,
   OPENCODE_CHAT_PERMISSION,
+  OPENCODE_MCP_SERVER,
+  OPENCODE_NAME_MAX,
   OpencodeTurnReader,
   opencodeBridge,
   opencodeConfig,
@@ -28,7 +30,7 @@ import {
 import { accessToStore, effectiveAccess } from "../../runner/config";
 import { detectExecutors, opencodeModelsArgs, parseOpencodeModels } from "../../runner/executors";
 import { handleRequest } from "../../runner/handlers";
-import { CODEX_MCP_SERVER } from "../../runner/mcp";
+import { MCP_NAME_MAX_ENV, TOOL_NAME_MAX } from "../../runner/mcp";
 import type { Spawn } from "../../runner/scope-gate";
 import { LINUX_ARGUMENT_BYTES, LONG_INSTRUCTIONS, longestArgument, removeDirs, tempDir } from "./helpers";
 
@@ -52,7 +54,7 @@ const AGENT = { id: "0193aaaa-bbbb-7ccc-8ddd-eeeeffff00f1", handle: "dev" };
 const ACCOUNT = "0193eeee-0000-7000-8000-0000000000f1";
 const ORG = "0193dddd-0000-7000-8000-000000000001";
 const KEY = "oc_sk_fake0000000000000000";
-const BRIDGE = `${CODEX_MCP_SERVER}_`;
+const BRIDGE = `${OPENCODE_MCP_SERVER}_`;
 const run = (n: number) => RUN.replace(/1$/, String(n));
 const VERSIONS = ["1", "2"] as const;
 
@@ -88,7 +90,7 @@ test("our bridge goes with the session: stdio with the run's token, socket and h
       runnerHome: "/h",
     }),
   ).toEqual({
-    name: CODEX_MCP_SERVER,
+    name: OPENCODE_MCP_SERVER,
     command: "/opt/agentes-runner",
     args: ["--x", "mcp", "--run", RUN],
     env: [
@@ -99,12 +101,21 @@ test("our bridge goes with the session: stdio with the run's token, socket and h
   });
   expect(opencodeBridge({ runId: RUN, token: "tok", url: "https://x/mcp", runnerHome: "/h" })).toEqual({
     type: "http",
-    name: CODEX_MCP_SERVER,
+    name: OPENCODE_MCP_SERVER,
     url: "https://x/mcp",
     headers: [{ name: "Authorization", value: "Bearer tok" }],
   });
   expect(opencodePrompt("You are Dev.", "hi", true)).toBe("You are Dev.\n\nhi");
   expect(opencodePrompt("You are Dev.", "hi", false)).toBe("hi");
+});
+
+test("long connector tool names stay within the 64-character provider limit behind OpenCode's bridge prefix", () => {
+  const bridge = opencodeBridge({ runId: RUN, token: "tok", runnerHome: "/h", nameMax: OPENCODE_NAME_MAX });
+  expect(`${bridge.name}_scrape_creators_v1_facebook_marketplace_search`.length).toBeLessThanOrEqual(64);
+  // The rest our MCP process shortens to what fits.
+  expect(OPENCODE_NAME_MAX).toBe(61);
+  expect(`${bridge.name}_`.length + OPENCODE_NAME_MAX).toBe(TOOL_NAME_MAX);
+  expect("env" in bridge && bridge.env).toContainEqual({ name: MCP_NAME_MAX_ENV, value: "61" });
 });
 
 test("the env: the turn's folder as PWD, gh where it was (AppData on Windows), no inherited OpenCode config, the free tier keyless", () => {
@@ -158,9 +169,11 @@ test("the env: the turn's folder as PWD, gh where it was (AppData on Windows), n
   expect(githubConfigDir({ GH_CONFIG_DIR: "/gh" }, "/h", "linux")).toBe("/gh");
 });
 
-test("sessions are kept per account and folder", () => {
-  expect(opencodeSessionKey(SESSION, undefined, "/w/dev")).toBe(`${SESSION}|/w/dev`);
-  expect(opencodeSessionKey(SESSION, ACCOUNT, "/w/dev/repo")).toBe(`${ACCOUNT}:${SESSION}|/w/dev/repo`);
+test("sessions are kept per account, folder and bridge name", () => {
+  expect(opencodeSessionKey(SESSION, undefined, "/w/dev")).toBe(`${SESSION}|/w/dev|${OPENCODE_MCP_SERVER}`);
+  expect(opencodeSessionKey(SESSION, ACCOUNT, "/w/dev/repo")).toBe(
+    `${ACCOUNT}:${SESSION}|/w/dev/repo|${OPENCODE_MCP_SERVER}`,
+  );
 });
 
 // ── What a turn reads ──────────────────────────────────────────────────────────
@@ -464,9 +477,12 @@ for (const version of VERSIONS) {
         cwd: expect.stringContaining(`dev-${AGENT.id.slice(0, 8)}`),
         mcpServers: [
           {
-            name: CODEX_MCP_SERVER,
+            name: OPENCODE_MCP_SERVER,
             args: ["mcp", "--run", RUN],
-            env: expect.arrayContaining([{ name: "AGENTES_MCP_TOKEN", value: "tok_run" }]),
+            env: expect.arrayContaining([
+              { name: "AGENTES_MCP_TOKEN", value: "tok_run" },
+              { name: MCP_NAME_MAX_ENV, value: String(OPENCODE_NAME_MAX) },
+            ]),
           },
         ],
       });
@@ -542,6 +558,27 @@ for (const version of VERSIONS) {
       const next = await runTurn(ctx, { ...req, runId: RUN.replace(/1$/, "2") } as MachineRequest);
       expect(prompts(log).at(-1)).toBe("and now?");
       expect(next.events.some((e) => e.type === "session_fresh")).toBe(false);
+    },
+    20_000,
+  );
+
+  test.skipIf(!posix)(
+    `OpenCode ${version}: a session from before the bridge's name changed isn't resumed: the new one reads the whole conversation`,
+    async () => {
+      process.env.FAKE_OPENCODE_VERSION = version;
+      const root = tempDir("brain-opencode-");
+      dirs.push(root);
+      const { ctx, home, ws } = turnContext(root);
+      const log = path.join(root, "opencode.log");
+      process.env.FAKE_OPENCODE_LOG = log;
+      const before = `${SESSION}|${path.join(ws, `dev-${AGENT.id.slice(0, 8)}`)}`;
+      mkdirSync(path.join(home, "brain"), { recursive: true });
+      writeFileSync(opencodeSessionsFile(home), JSON.stringify({ [before]: "ses_fake0001" }));
+      const whole = "The conversation so far:\n\nUser: build it\n\nYou: built\n\nNow answer this:\n\nand now?";
+      const req = turn({ session: { id: SESSION, resume: true }, prompt: "and now?", promptFresh: whole });
+      expect((await runTurn(ctx, req)).final).toMatchObject({ type: "done" });
+      expect(methods(log)).toEqual(["initialize", "session/new", "session/prompt"]);
+      expect(prompts(log)).toEqual([`You are Dev, the team's developer.\n\n${whole}`]);
     },
     20_000,
   );

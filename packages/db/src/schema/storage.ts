@@ -550,6 +550,10 @@ export const drivePublicLinks = pgTable(
     /** NULL only when the publisher explicitly chose access until revoked. */
     expiresAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** Set, the operator ended it. The row outlives its expiry and a trashed file: it is what refuses the file a new link. */
+    endedAt: timestamp({ withTimezone: true }),
+    /** Shown to whoever may share the file. */
+    endedReason: text(),
   },
   (t) => [
     uniqueIndex().on(t.orgId, t.artifactId),

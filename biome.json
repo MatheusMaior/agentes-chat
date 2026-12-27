@@ -14,6 +14,7 @@
       "!**/*.html",
       "!docs/design",
       "!**/routeTree.gen.ts",
+      "!packages/i18n/src/settings-map.json",
       "!**/src-tauri/target",
       "!**/src-tauri/gen",
       "!packages/engine/eval/out"

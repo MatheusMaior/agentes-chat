@@ -65,5 +65,7 @@ computer could take other people's agents, whose commands run there as its owner
   the workspace's, or isolation (phase 2).
 - A spilled run keeps thinking there in its own session; if that computer goes, its home takes it in a fresh session
   (as before).
+- Until its first turn there, a spilled run isn't tied to that computer: when it turns out unable to think for it (its
+  plan not signed in, its app too old), the turn goes back home, also after the run waited there for room.
 - Phase 2 (not built): isolation on personal computers (other people's agents there), and the wait line naming where a
   run will think.

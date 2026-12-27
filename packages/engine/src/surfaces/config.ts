@@ -79,6 +79,20 @@ export function surfaceOn(): SurfaceConfig | null {
   return all.find((s) => !replyInApp(s)) ?? null;
 }
 
+/**
+ * The surface a message was bridged from (`meta.via`), null for any other message. A mark without its surface is the
+ * chat surface's, the only one a server had before ADR 0322.
+ */
+export function surfaceOfMessage(meta: Record<string, unknown> | null | undefined): SurfaceConfig | null {
+  const via = meta?.via as { kind?: unknown; surface?: unknown } | undefined;
+  if (via?.kind !== "surface") return null;
+  return typeof via.surface === "string" ? surfaceById(via.surface) : surfaceOn();
+}
+
+/** Whether the person forwarded the message on the surface it came through: its words are someone else's. */
+export const forwardedThrough = (meta: Record<string, unknown> | null | undefined): boolean =>
+  (meta?.via as { forwarded?: unknown } | undefined)?.forwarded === true;
+
 export function surfaceAllowed(email: string, surface: SurfaceConfig | null = surfaceOn()): boolean {
   if (!surface) return false;
   return surface.only === null || surface.only.includes(email.toLowerCase());

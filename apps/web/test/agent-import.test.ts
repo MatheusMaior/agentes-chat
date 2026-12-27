@@ -90,6 +90,8 @@ describe("OpenMausBot", () => {
       ["scout", "Scout", "scout", "Prospect researcher", null, ["pricing-policy", "research-brief"]],
       ["writer", "Quill", "writer", "Outreach writer", null, []],
     ]);
+    // A package is one team: its name is each agent's department.
+    expect(b.agents.map((a) => a.department)).toEqual(["Sales desk", "Sales desk", "Sales desk"]);
     // The soul, then its playbook, then the team's shared instructions.
     expect(b.agents[0]?.instructions).toBe(
       [
@@ -214,6 +216,7 @@ describe("OpenMausBot", () => {
       ["room-lead", "Room Lead", "room-lead", "Launch rehearsal lead", "claude-sonnet-5-5", ["launch-report"]],
       ["priya", "Priya", "priya", "Skeptical procurement manager", null, []],
     ]);
+    expect(b.agents.map((a) => a.department)).toEqual(["Launch Room", "Launch Room"]);
     expect(b.agents[0]?.instructions).toBe(
       "You run launch rehearsals. Invite each visitor in turn, collect their objections, and close with a list of fixes.\n\n" +
         "## Launch Room\n\nRehearse every launch before it goes live, and keep a written log of what was found.",
@@ -1392,6 +1395,19 @@ describe("agentes.chat bundle", () => {
     // Two agents with one name stay two.
     const twins = read({ agents: [writer, { ...writer, key: "writer-b" }] });
     expect(twins.agents.map((a) => a.key)).toEqual(["writer", "writer-writer-b"]);
+  });
+
+  test("an agent's department comes by its name, a key in it removed; none when it has none", () => {
+    const [writer] = ourBundle.agents;
+    const read = (department: unknown) =>
+      parseImport([{ name: "pasted", text: JSON.stringify({ ...ourBundle, agents: [{ ...writer, department }] }) }])
+        .agents[0];
+    expect(read(" Marketing ")?.department).toBe("Marketing");
+    expect(read("token: fake-token-for-tests")?.department).toBe("token [redacted]");
+    for (const none of [null, undefined, "", {}]) expect("department" in (read(none) ?? {})).toBe(false);
+    // A paragraph there is cut to what the server takes: one agent's can't refuse the whole import.
+    expect(read("Marketing and sales. ".repeat(200))?.department?.length).toBeLessThanOrEqual(1000);
+    expect(EXPORT_PROMPT).toContain('"department"');
   });
 
   test("our own export keeps its workspace and its keys", () => {

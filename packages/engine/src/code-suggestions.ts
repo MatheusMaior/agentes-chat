@@ -150,7 +150,7 @@ const nameOf = async (db: Database, userId: string) =>
  * a session that can't open leaves the suggestion waiting again, and the error says why.
  */
 export async function openCodeSuggestion(
-  deps: CodeSessionDeps & { postRequest: (channelId: string, rootId: string, text: string) => Promise<unknown> },
+  deps: Parameters<typeof createCodeSession>[0],
   userId: string,
   orgId: string,
   messageId: string,
@@ -161,7 +161,10 @@ export async function openCodeSuggestion(
   if (!taken) throw new ConflictError("This suggestion was answered already", "code_session.suggestion_gone");
   let session: CodeSessionView;
   try {
-    session = await createCodeSession(deps, userId, orgId, {
+    // Their words were typed where the suggestion is: here they order nothing a second time.
+    const postRequest: typeof deps.postRequest = (channelId, rootId, text) =>
+      deps.postRequest(channelId, rootId, text, { untyped: true });
+    session = await createCodeSession({ ...deps, postRequest }, userId, orgId, {
       agentId: suggestion.agentId,
       repo: suggestion.repo,
       text: suggestion.request,

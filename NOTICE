@@ -52,6 +52,11 @@ Third-party software keeps its own license. The license texts are next to what t
 - apps/desktop/src-tauri/installer/installer.nsi: Tauri's NSIS installer template (Apache-2.0 OR
   MIT, Copyright (c) 2017 - Present Tauri Apps Contributors), changed; apps/desktop/scripts/
   installer-art.ts holds the outlines of a few Funnel Display glyphs (SIL Open Font License 1.1).
+- The web app's assets/libheif-*.wasm and .js, loaded only to show an HEIC picture: libheif with the
+  libde265 decoder (LGPL-3.0 or later), unmodified from the npm package libheif-js 1.23.7, whose
+  repository (https://github.com/catdad-experiments/libheif-js) builds them from
+  https://github.com/strukturag/libheif. Replace that package and build the web app to use another
+  version.
 - packages/engine/assets/fonts: the Onest and Martian Mono fonts (SIL Open Font License 1.1),
   embedded in exported PDFs.
 - The image's /app/fonts (FONTS_DIR), built by scripts/fonts/build.py from the commits

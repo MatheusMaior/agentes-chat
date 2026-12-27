@@ -1,10 +1,27 @@
 import { eventMeeting } from "@agenteschat/ui/meeting-link";
 import { offsetMinutes } from "@agenteschat/ui/timezones";
 import type { TFunction } from "i18next";
-import type { Actor, CalendarEvent, CalendarProposal, CalendarRange, RoutineTarget } from "../api/types";
+import type {
+  Actor,
+  CalendarEvent,
+  CalendarProposal,
+  CalendarRange,
+  ExternalCalendar,
+  RoutineTarget,
+} from "../api/types";
 import type { MeetingPlatform } from "../calls/types";
 import { MEETING_PLATFORMS } from "./call-card";
-import { clockHour, dateFormat, formatTime, joinNames, relativeDay, toYmd, upperFirst, uses12h } from "./format";
+import {
+  clockHour,
+  dateFormat,
+  dateOnly,
+  formatTime,
+  joinNames,
+  relativeDay,
+  toYmd,
+  upperFirst,
+  uses12h,
+} from "./format";
 import { can } from "./permissions";
 import { timezoneName } from "./routines";
 
@@ -143,8 +160,8 @@ export const HOUR_PX = 64;
 export const SNAP_MIN = 15;
 
 export type CalendarView = "day" | "week" | "month" | "agenda";
-/** Where an item comes from (its left color). */
-export type ItemSource = "person" | "agent" | "reminder" | "deadline";
+/** Where an item comes from (its left color); `google`: the viewer's own Google Calendar, which only shows here. */
+export type ItemSource = "person" | "agent" | "reminder" | "deadline" | "google";
 
 export interface CalItem {
   key: string;
@@ -183,15 +200,28 @@ export interface CalItem {
   inCall?: Actor[];
   /** A reminder: the conversation it is posted in. */
   target?: RoutineTarget;
+  /** An event of Google Calendar: its page there. */
+  url?: string | null;
+  /** An event of Google Calendar held in a Google Meet (its `location`): the place it has as well. */
+  room?: string | null;
 }
 
-/** What an item is, as its icon says it: a call here, a meeting elsewhere, an event with neither, a moment, a task. */
-export type ItemMark = "call" | MeetingPlatform | "event" | "reminder" | "task";
+export const GOOGLE_CALENDAR = { name: "Google Calendar", mark: "/brands/googlecalendar.svg" } as const;
 
-export function itemMark(it: Pick<CalItem, "kind" | "call" | "location">): ItemMark {
+/**
+ * What an item is, as its icon says it: a call here, a meeting elsewhere, an event with neither, a moment, a task, or
+ * something of the viewer's own Google Calendar.
+ */
+export type ItemMark = "call" | MeetingPlatform | "event" | "reminder" | "task" | "google";
+
+/** What an event is held in. */
+export const placeMark = (it: Pick<CalItem, "call" | "location">): "call" | MeetingPlatform | "event" =>
+  it.call ? "call" : (eventMeeting(it.location)?.platform ?? "event");
+
+export function itemMark(it: Pick<CalItem, "kind" | "call" | "location"> & { source?: ItemSource }): ItemMark {
   if (it.kind === "reminder") return "reminder";
   if (it.kind === "deadline") return "task";
-  return it.call ? "call" : (eventMeeting(it.location)?.platform ?? "event");
+  return it.source === "google" ? "google" : placeMark(it);
 }
 
 /** The channel an event's call is in, as the viewer knows it (`dm`: named by who is on the other side). */
@@ -288,31 +318,44 @@ export function scheduledRoutines<T extends { id: string }>(list: T[], slots: Ca
   });
 }
 
-/** Only events, reminders and due dates occupy the calendar. Routine forecasts stay separate (ADR 0053). */
-export function toItems(range: CalendarRange | undefined): CalItem[] {
+/** When an event stands on the calendar. All-day: the days themselves (`endDate` inclusive), never shifted by a zone. */
+function eventSpan(e: Pick<CalendarEvent, "allDay" | "startDate" | "endDate" | "start" | "end">) {
+  const start = e.allDay && e.startDate ? startOfDay(dateOnly(e.startDate)) : new Date(e.start);
+  let end = new Date(e.end);
+  if (e.allDay) end = e.endDate ? addDays(dateOnly(e.endDate), 1) : startOfDay(end);
+  return { start, end: end > start ? end : addMinutes(start, 30) };
+}
+
+/**
+ * Only events, reminders and due dates occupy the calendar, with the viewer's own Google Calendar among them. Routine
+ * forecasts stay separate (ADR 0053).
+ */
+export function toItems(range: CalendarRange | undefined, external?: ExternalCalendar): CalItem[] {
   if (!range) return [];
   return [
+    ...(external?.events ?? []).map(
+      (e): CalItem => ({
+        key: `google-${e.id}`,
+        kind: "event",
+        source: "google",
+        title: e.title || GOOGLE_CALENDAR.name,
+        ...eventSpan(e),
+        allDay: e.allDay,
+        recurring: false,
+        people: [],
+        location: e.meetUrl ?? e.location,
+        room: e.meetUrl && e.location,
+        url: e.url,
+      }),
+    ),
     ...range.events.map((e): CalItem => {
       const agentAuthor = e.createdBy.type === "agent";
-      // All-day: the days themselves (`endDate` inclusive), never shifted by a zone.
-      const fromDay = (ymd: string) => {
-        const [y, m, d] = ymd.split("-").map(Number);
-        return new Date(y ?? 2000, (m ?? 1) - 1, d ?? 1);
-      };
-      const start = e.allDay && e.startDate ? fromDay(e.startDate) : new Date(e.start);
-      const end =
-        e.allDay && e.endDate
-          ? addDays(fromDay(e.endDate), 1)
-          : e.allDay
-            ? startOfDay(new Date(e.end))
-            : new Date(e.end);
       return {
         key: e.occurrenceStart ? `${e.seriesId ?? e.id}@${e.occurrenceStart}` : e.id,
         kind: "event",
         source: agentAuthor ? "agent" : "person",
         title: e.title,
-        start,
-        end: end > start ? end : addMinutes(start, 30),
+        ...eventSpan(e),
         allDay: e.allDay,
         // Single events also carry their own id in seriesId. A detached occurrence has a different one.
         recurring:

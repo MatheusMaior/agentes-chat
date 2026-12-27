@@ -35,7 +35,7 @@ export function RoutineRunBars({ routine: r, running }: { routine: Routine; runn
   const [open, setOpen] = useState(false);
   // The finished runs as `runPixels` keeps them: the same order, so a bar's index is its run's.
   const finished = r.recentRuns.filter((x) => runPixelStatus(x.status));
-  const atWork = r.recentRuns.find((x) => isRunAtWork(x.status)) ?? null;
+  const atWork = r.recentRuns.find((x) => isRunAtWork(x.status, x.code)) ?? null;
   const link = picked ? runMessageLink(picked) : null;
   const took = picked?.finishedAt ? formatDuration(t, Date.parse(picked.finishedAt) - Date.parse(picked.at)) : null;
   const head = picked

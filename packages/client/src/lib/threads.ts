@@ -90,13 +90,15 @@ export function timeSpan(locale: string, fromIso: string, toIso: string): string
 
 /**
  * A thread's name: its title, else its first message in plain words. With `nameOf`, its mentions by the names they
- * stand for, as the message shows them ("@Ada", not "@ada").
+ * stand for, as the message shows them ("@Ada", not "@ada"). `gone`: what says that the first message was deleted, in
+ * the reader's language (the server says it in English).
  */
 export const threadTitle = (
-  t: Pick<ThreadInfo, "title" | "rootText">,
+  t: Pick<ThreadInfo, "title" | "rootText" | "rootDeleted">,
   nameOf?: (handle: string) => string | null | undefined,
+  gone?: string,
 ) => {
-  const title = t.title?.trim() || plainLine(t.rootText);
+  const title = t.title?.trim() || (t.rootDeleted && gone) || plainLine(t.rootText);
   return nameOf ? namedMentions(title, nameOf) : title;
 };
 

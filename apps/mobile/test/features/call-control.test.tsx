@@ -1,8 +1,9 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import type { DesktopStatus } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
-import { useEffect } from "react";
+import { act, useEffect } from "react";
 import { fakeBrowserOf, fakeMachinesOf } from "../../../web/test/fake-api";
+import { goTo } from "../native";
 import { ADA_ID, asked, ORG_ID, press, pressable, seedState, settle, show, until, words } from "../render";
 
 /** The stream's page, live from its first moment. */
@@ -15,6 +16,16 @@ function ScreenPage({ onEvent }: { onEvent: (event: object) => void }) {
   return null;
 }
 mock.module("../../src/features/computer/ScreenPage", () => ({ ScreenPage, reportStuck: () => {} }));
+/** Whether somebody looks at it full size, as a call's sound is told. */
+let looked = 0;
+const session = await import("../../src/features/calls/session");
+mock.module("../../src/features/calls/session", () => ({
+  ...session,
+  holdFullSize: () => {
+    looked++;
+    return () => void looked--;
+  },
+}));
 const { ComputerScreen } = await import("../../src/features/computer/ComputerScreen");
 const { MachineScreen } = await import("../../src/features/settings/MachineScreen");
 /** A computer's page, its id known once the server is made. */
@@ -125,4 +136,15 @@ test("a computer's page offers no screen of an agent seen only through a call", 
     await settle(6);
     expect(words().includes("View screen")).toBe(!viaCall);
   }
+});
+
+test("a call answered over the computer's page has nobody looking at it: the phone may be at the ear", async () => {
+  await computer();
+  expect(looked).toBe(1);
+  await act(async () => goTo({ focused: false }));
+  await settle();
+  expect(looked).toBe(0);
+  await act(async () => goTo({ focused: true }));
+  await settle();
+  expect(looked).toBe(1);
 });

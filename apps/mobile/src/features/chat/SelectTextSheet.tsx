@@ -1,4 +1,5 @@
 import type { Message } from "@agenteschat/client";
+import { forwardedOf } from "@agenteschat/client/lib/forward";
 import { isReminderMessage, reminderOf, reminderWords } from "@agenteschat/client/lib/routines";
 import { appAuthor } from "@agenteschat/client/lib/via";
 import { requireNativeView, requireOptionalNativeModule } from "expo";
@@ -69,7 +70,8 @@ export function SelectTextSheet({
   const name = app?.name ?? (dir.nameOf(message.author) || t("mobile.chat.someone"));
   // The words its row shows (`rowWordsOf`), a reminder's without the mentions it opens with.
   const body = useMemo(() => {
-    const words = rowWordsOf(message, t, i18n.language, false).body;
+    // Of one that only passes another on (ADR 0337), that one's.
+    const words = rowWordsOf(message, t, i18n.language, false).body || (forwardedOf(message.meta)?.body ?? "");
     return isReminderMessage(message.meta) && reminderOf(message.meta) && words ? reminderWords(words) : words;
   }, [message, t, i18n.language]);
   return (

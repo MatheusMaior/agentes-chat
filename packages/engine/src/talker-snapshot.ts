@@ -4,7 +4,8 @@ import { runBrainOf } from "./brains/select";
 import type { SteerHandling } from "./judge";
 import type { Message } from "./messages";
 import { latestPlan, missionOfThread, planMark } from "./missions";
-import { type AgentRun, replyThreadOf } from "./runs";
+import { readThreadOf } from "./outsider";
+import type { AgentRun } from "./runs";
 import type { WaitMessageOutcome } from "./waits";
 
 const { agentRunSteps, agentQuestions, agentConsultations, browserHandoffs, messages, users, agents } = schema;
@@ -72,6 +73,8 @@ export function stepLine(kind: string, data: Record<string, unknown>): string | 
     case "approval":
       return "asked for an approval";
     case "error":
+      // A wait in line for a busy computer, as older runs kept it: no problem, and `waitsOf` tells the live one.
+      if (data.reason === "brain_unavailable" && data.code === "busy") return null;
       if (data.reason === "usage_wait")
         return data.code === "budget" ? "ran out of its monthly budget" : "hit its plan's limit";
       // Its computer stopped a CLI that went quiet: sent again from where it was, or (the second time) ended.
@@ -180,7 +183,7 @@ export async function loadTalkerSnapshot(
   },
 ): Promise<TalkerSnapshot> {
   const { run, agent, message, now } = input;
-  const thread = replyThreadOf(run);
+  const thread = await readThreadOf(db, run);
   const conversationWhere = thread
     ? and(eq(messages.channelId, run.channelId), sql`(${messages.threadId} = ${thread} or ${messages.id} = ${thread})`)
     : and(eq(messages.channelId, run.channelId), isNull(messages.threadId));

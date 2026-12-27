@@ -709,10 +709,11 @@ export function liveRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/artifacts/{artifactId}/preview",
       tags,
       security,
-      summary: "An uploaded Office file as the apps draw it (ADR 0198): a workbook, a deck or a document's HTML",
+      summary: "An uploaded file as the apps draw it (ADR 0198): a workbook, a deck or a document's HTML",
       description:
         "Read by the server, never run: the apps draw a workbook with their spreadsheet view, a deck with their " +
-        "slides view, and a document's clean HTML only in an isolated frame. A deck's pictures come from …/preview/media.",
+        "slides view, and a document's clean HTML only in an isolated frame: a Word document's, or what is read out of an " +
+        "older document, an email, a design file or an archive. A deck's pictures come from …/preview/media.",
       request: {
         params: ArtifactParams,
         query: z.object({ version: z.coerce.number().int().min(1).optional() }),

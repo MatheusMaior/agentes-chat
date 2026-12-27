@@ -1,0 +1,34 @@
+/* What a message said before each edit (`MessageHistoryDialog`): versions told apart by space alone. */
+.msg-history,
+.msg-history__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.msg-history__list {
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--msg-text);
+  line-height: var(--msg-line);
+}
+.msg-history p {
+  margin: 0;
+}
+.msg-history__who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.msg-history__at {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  padding-bottom: var(--space-1);
+  font-size: var(--text-sm);
+  line-height: 18px;
+  color: var(--muted);
+}
