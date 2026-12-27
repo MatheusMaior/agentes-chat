@@ -54,7 +54,7 @@ import { useNavigation } from "expo-router";
 import { HeaderHeightContext } from "expo-router/react-navigation";
 import { Fragment, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, StyleSheet, TextInput, type TextInputInstance, View } from "react-native";
+import { StyleSheet, TextInput, type TextInputInstance, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Animated, {
   FadeIn,
@@ -329,7 +329,7 @@ function ListPage({ bar, children }: { bar?: ReactNode; children: ReactNode }) {
   return (
     <View style={[styles.fill, { backgroundColor: c.grouped }]}>
       <PushedHeader title={t("newAgent.title")} solid={false} grouped />
-      <KeyboardAvoidingView behavior="padding" automaticOffset={Platform.OS === "android"} style={styles.fill}>
+      <KeyboardAvoidingView behavior="padding" automaticOffset style={styles.fill}>
         <Animated.ScrollView
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
@@ -1187,7 +1187,7 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
     );
   return (
     <View style={[styles.fill, { backgroundColor: c.grouped }]}>
-      <KeyboardAvoidingView behavior="padding" automaticOffset={Platform.OS === "android"} style={styles.fill}>
+      <KeyboardAvoidingView behavior="padding" automaticOffset style={styles.fill}>
         <Animated.ScrollView
           onScroll={onScroll}
           scrollEventThrottle={16}

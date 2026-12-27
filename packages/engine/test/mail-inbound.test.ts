@@ -237,6 +237,28 @@ test("a Gmail routine watching a user label or All Mail gets a trigger on that f
   expect(await triggerOf(label.id)).toMatchObject({ folder: "Label_7" });
 });
 
+test("a routine on All Mail never fires on mail the mailbox sent or is drafting", async () => {
+  m = await mailSetup();
+  const gmail = await gmailAccount(m);
+  await giveMail(m, gmail.accountId, "read");
+  const triggerOf = async (folder: string) => {
+    const routine = await emailRoutine(m, gmail.accountId, {}, folder);
+    return (await watchOf(m, routine.id))?.externalTriggerId;
+  };
+  const deliver = async (triggerId: string | null | undefined, id: string, folders: string[]) => {
+    const message = mail(id, "ada@example.com", "Hello", { folders });
+    const event = { type: "mail.received", triggerId, connectedAccountId: gmail.connectedAccountId, message };
+    const signed = new Headers({ "webhook-signature": FAKE_COMPOSIO_SIGNATURE });
+    return (await handleComposioWebhook(m.deps, signed, JSON.stringify(event))).fired;
+  };
+  const all = await triggerOf("ALL");
+  expect(await deliver(all, "g1", ["SENT", "ALL"])).toBe(0);
+  expect(await deliver(all, "g2", ["DRAFT", "ALL"])).toBe(0);
+  expect(await deliver(all, "g3", ["Label_7", "ALL"])).toBe(1);
+  // A routine on Sent itself asked for that mail.
+  expect(await deliver(await triggerOf("SENT"), "g4", ["SENT", "ALL"])).toBe(1);
+});
+
 test("a Gmail reconnected: its routines watch again, with triggers on the new Composio account", async () => {
   m = await mailSetup();
   const gmail = await gmailAccount(m);

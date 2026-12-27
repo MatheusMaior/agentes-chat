@@ -545,6 +545,35 @@ describe("Settings › Devices", () => {
     expect(facts[3]?.[1]).not.toContain("present");
   });
 
+  test("someone else's computer: whose it is and its state, with no Details and no version of its phones", async () => {
+    // As the server sends it to a member who neither owns it nor configures the workspace.
+    const asMember = (devices: NonNullable<ReturnType<typeof fakeDevicesOf.get>>) => {
+      const list = acmeDevices();
+      const imac = list.devices.find((d) => d.id === IMAC);
+      if (!imac) throw new Error("fixture");
+      Object.assign(imac, {
+        ...{ hostname: "", arch: "", cpus: null, memoryGb: null, model: null, toolchains: {}, lastSeenAt: null },
+        status: { kind: "offline", lastSeenAt: null },
+        mayManage: false,
+      });
+      for (const p of imac.phones) Object.assign(p, { model: "", osVersion: "", lastSeenAt: null, mayManage: false });
+      devices.set(list);
+    };
+    await open(`/org/${ORG_ID}/settings/devices/${IMAC}`, asMember);
+    const card = screen().getByRole("heading", { name: "Ana's iMac" }).closest(".ac-card") as HTMLElement;
+    expect(within(card).getByText("Ana Costa")).toBeTruthy();
+    expect(within(card).getByText("Offline")).toBeTruthy();
+    expect(within(card).queryByText("Details")).toBeNull();
+    expect(card.querySelector(".dv-facts")).toBeNull();
+    expect(document.querySelector(".dv-row--phone .dv-row__kind")?.textContent).toMatch(/^iOS · USB/);
+    cleanup();
+    await open(`/org/${ORG_ID}/settings/devices/phones/p-ana-iphone`, asMember);
+    expect([...document.querySelectorAll(".dv-facts > div")].map((f) => f.textContent)).toEqual([
+      "SystemiOS",
+      "ConnectionUSB",
+    ]);
+  });
+
   test("a computer's page from an older runner: the system's family, and the processor as its threads", async () => {
     await open(`/org/${ORG_ID}/settings/devices/${MAC}`);
     const card = screen().getByRole("heading", { name: "Sam's MacBook Pro" }).closest(".ac-card") as HTMLElement;
@@ -1198,14 +1227,26 @@ describe("Connect a device", () => {
     expect(dialog.querySelector(".ac-setpath")?.textContent).toBe("SettingsPrivacy & SecurityDeveloper Mode");
   });
 
+  test("an iPhone: only a Mac I may manage guides it, or the way to connect one", async () => {
+    await open(`/org/${ORG_ID}/settings/devices`, (devices) => {
+      const list = acmeDevices();
+      for (const d of list.devices) d.mayManage = false;
+      devices.set(list);
+    });
+    await click(screen().getByRole("button", { name: "Connect a device" }));
+    await click(screen().getByRole("button", { name: /iPhone/ }));
+    const dialog = screen().getByRole("dialog", { name: "Connect an iPhone" });
+    expect(within(dialog).getByRole("button", { name: "Connect a computer" })).toBeTruthy();
+    expect(within(dialog).queryByText(/Sam's MacBook Pro/)).toBeNull();
+  });
+
   test("an iPhone: Xcode installed but not in use, fixed by the Mac behind its password, or the Terminal way", async () => {
-    const blocked = (xcodeBlocked: string, manage = true) => {
+    const blocked = (xcodeBlocked: string) => {
       const list = acmeDevices();
       const mac = list.devices.find((d) => d.id === MAC);
       if (!mac) throw new Error("fixture");
       delete mac.toolchains.xcode;
       Object.assign(mac.toolchains, { xcodeBlocked });
-      mac.mayManage = manage;
       mac.phones = mac.phones.filter((p) => p.id !== IPHONE);
       return list;
     };
@@ -1277,15 +1318,6 @@ describe("Connect a device", () => {
     await refetch(app.services);
     expect(step()?.textContent).toContain("Update the agentes.chat app on Sam's MacBook Pro to fix it with one click.");
     expect(step()?.querySelector(".machine-command")).toBeTruthy();
-    expect(inStep().queryByRole("button", { name: "Fix it for me" })).toBeNull();
-
-    // Someone who doesn't manage the Mac: the cause and the command, no button.
-    app.devices.setXcodeFix({ fix: null });
-    app.devices.set(blocked("license", false));
-    await refetch(app.services);
-    expect(step()?.textContent).toContain(
-      "Xcode on Sam's MacBook Pro waits for its license to be accepted. Run this in Terminal",
-    );
     expect(inStep().queryByRole("button", { name: "Fix it for me" })).toBeNull();
   });
 

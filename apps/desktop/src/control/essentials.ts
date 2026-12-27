@@ -1,9 +1,9 @@
 /**
  * This computer's essentials (ADR 0265 §7): what keeps agents working here and the server here reachable without
  * anyone looking. Each one is on, off (with the one action that turns it on again), still being read, or not one for
- * this computer. Opening at login, the macOS permissions agents need, reach, the nightly backup, installing updates at
- * night and staying awake while serving are on by default, so one that is off needs the person; starting after a
- * power failure and signing in by itself after a restart are macOS's own settings, shown with their way there but
+ * this computer. Opening at login, the macOS permissions agents need, reach, the nightly backup, installing updates by
+ * itself and staying awake while serving are on by default, so one that is off needs the person; starting after a power
+ * failure and signing in by itself after a restart are macOS's own settings, shown with their way there but
  * never counted (automatic login is impossible with FileVault, and a laptop has no power-failure setting).
  * Pure: the popover keeps the tray, the notifications and the site's count with it, the app layer draws the list.
  */
@@ -84,7 +84,7 @@ export type EssentialFix =
   | { kind: "backups" }
   /** The last backup didn't finish or didn't reach its copy: back up now. */
   | { kind: "backupNow" }
-  /** Installing updates at night (`AUTO_UPDATE_PREF`). */
+  /** Installing updates by itself (`AUTO_UPDATE_PREF`). */
   | { kind: "autoUpdate" }
   /** This version can't keep working: install the newer one. */
   | { kind: "update" }
@@ -126,7 +126,7 @@ export interface EssentialsInput {
   /** Null until the first read answers. */
   health: Health | null;
   local: LocalServerStatus;
-  /** Installing updates at night (`autoUpdateOn(readPref(AUTO_UPDATE_PREF))`). */
+  /** Installing updates by itself (`autoUpdateOn(readPref(AUTO_UPDATE_PREF))`). */
   autoUpdate: boolean;
   update: { available: boolean; required: boolean };
   /** This computer's organization homes: agents work here once one is paired. */

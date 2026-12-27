@@ -5,6 +5,7 @@ import {
   ComposioSignatureError,
   createComposioClient,
   createComposioMailConnector,
+  createFakeComposioClient,
   FileTooLargeError,
   gmailMessage,
   gmailQueryFromFilter,
@@ -341,8 +342,8 @@ describe("Composio client", () => {
       g({ query: 'in:inbox subject:"sign in: code"' }),
       g({ labelIds: "Label_42" }),
       g({ labelIds: "Label_42" }),
-      g({ query: "-in:spam -in:trash" }),
-      g({ query: "from:a@x.com" }),
+      g({ query: "-in:sent -in:drafts -in:spam -in:trash" }),
+      g({ query: "from:a@x.com -in:sent -in:drafts -in:spam -in:trash" }),
       { connected_account_id: "ca_o", user_id: "org_1", trigger_config: {} },
     ]);
     expect(upserts.at(-1)?.url).toBe(`${BASE}/trigger_instances/OUTLOOK_MESSAGE_TRIGGER/upsert`);
@@ -968,6 +969,15 @@ describe("Composio mail connector: Outlook", () => {
               size: 5,
               isInline: true,
             },
+            {
+              "@odata.type": "#microsoft.graph.fileAttachment",
+              id: "pdf1",
+              name: "planta.pdf",
+              contentType: "application/pdf",
+              size: 7,
+              isInline: true,
+            },
+            { "@odata.type": "#microsoft.graph.itemAttachment", id: "item1", name: "Conversa antiga", size: 9 },
           ],
         },
       }),
@@ -996,6 +1006,11 @@ describe("Composio mail connector: Outlook", () => {
       messageIdHeader: "<m1@contoso.com>",
       references: ["<a@x>", "<b@x>"],
       attachments: [{ id: "att1", filename: "pauta.docx", contentType: "application/msword", size: 10 }],
+      // What a forward takes along and no tool fetches; a picture in the text is part of the text.
+      attachedToo: [
+        { filename: "planta.pdf", size: 7 },
+        { filename: "Conversa antiga", size: 9 },
+      ],
     });
   });
 
@@ -1172,5 +1187,78 @@ describe("mail helpers", () => {
     parseAddressList(`<!@${"!@".repeat(100_000)}`);
     expect(parseAddressList("!".repeat(200_000))).toEqual([]);
     expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
+
+describe("files on an email through Composio", () => {
+  const files = [
+    { filename: "a.pdf", contentType: "application/pdf", data: new Uint8Array([1]) },
+    { filename: "b.csv", contentType: "", data: new Uint8Array([2]) },
+  ];
+  const base = { to: ["ana@example.com"], cc: [], bcc: [], subject: "Files", text: "Here.", attachments: files };
+  async function open(provider: "gmail" | "outlook") {
+    const fake = createFakeComposioClient();
+    const link = await fake.client.createConnectLink({ toolkit: provider, userId: "org_1", callbackUrl: "https://x" });
+    fake.activate(link.connectedAccountId, "me@example.com");
+    fake.state.answers.set("GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID", { messageId: "m1", threadId: "t1" });
+    for (const slug of ["GMAIL_CREATE_EMAIL_DRAFT", "OUTLOOK_CREATE_DRAFT", "OUTLOOK_CREATE_DRAFT_REPLY"])
+      fake.state.answers.set(slug, { id: "d1" });
+    fake.state.answers.set("OUTLOOK_CREATE_ME_FORWARD_DRAFT", { id: "d1" });
+    const mailbox = await createComposioMailConnector(fake.client).open({
+      id: "a",
+      orgId: "1",
+      provider,
+      via: "composio",
+      address: "me@example.com",
+      externalAccountId: link.connectedAccountId,
+      externalUserId: "org_1",
+    });
+    const attached = (slug: string) =>
+      fake.state.executions.filter((e) => e.slug === slug).map((e) => e.args.attachment);
+    return { mailbox, fake, attached };
+  }
+  const put = (n: number, i: number) => ({
+    name: files[i]?.filename,
+    mimetype: files[i]?.contentType || "application/octet-stream",
+    s3key: `uploads/${n}/${files[i]?.filename}`,
+  });
+
+  test("Gmail's send, reply and draft take one file or a list; its forward takes none, and nothing goes without them", async () => {
+    const { mailbox, fake, attached } = await open("gmail");
+    await mailbox.send(base);
+    expect(attached("GMAIL_SEND_EMAIL")).toEqual([[put(1, 0), put(2, 1)]]);
+    await mailbox.send({ ...base, inReplyTo: "m1", attachments: files.slice(0, 1) });
+    expect(attached("GMAIL_REPLY_TO_THREAD")).toEqual([put(3, 0)]);
+    await mailbox.createDraft({ ...base, attachments: files.slice(0, 1) });
+    expect(attached("GMAIL_CREATE_EMAIL_DRAFT")).toEqual([put(4, 0)]);
+    expect(fake.state.uploads.map((u) => [u.toolkit, u.slug])).toEqual([
+      ["gmail", "GMAIL_SEND_EMAIL"],
+      ["gmail", "GMAIL_SEND_EMAIL"],
+      ["gmail", "GMAIL_REPLY_TO_THREAD"],
+      ["gmail", "GMAIL_CREATE_EMAIL_DRAFT"],
+    ]);
+    await expect(mailbox.send({ ...base, forwardOf: "m1" })).rejects.toThrow("takes no other files");
+    expect(attached("GMAIL_FORWARD_MESSAGE")).toEqual([]);
+  });
+
+  test("Outlook's send and draft take them at once; a reply and a forward get each on its draft before it leaves", async () => {
+    const { mailbox, fake, attached } = await open("outlook");
+    await mailbox.send(base);
+    expect(attached("OUTLOOK_SEND_EMAIL")).toEqual([[put(1, 0), put(2, 1)]]);
+    await mailbox.createDraft({ ...base, attachments: files.slice(0, 1) });
+    expect(attached("OUTLOOK_CREATE_DRAFT")).toEqual([put(3, 0)]);
+    for (const answers of [{ inReplyTo: "m1" }, { forwardOf: "m1" }]) {
+      fake.state.executions.length = 0;
+      await mailbox.send({ ...base, ...answers });
+      expect(fake.state.executions.slice(-3).map((e) => [e.slug, e.args.message_id])).toEqual([
+        ["OUTLOOK_ADD_MAIL_ATTACHMENT", "d1"],
+        ["OUTLOOK_ADD_MAIL_ATTACHMENT", "d1"],
+        ["OUTLOOK_SEND_DRAFT", "d1"],
+      ]);
+    }
+    fake.state.executions.length = 0;
+    fake.state.answers.set("OUTLOOK_ADD_MAIL_ATTACHMENT", new Error("no room"));
+    await expect(mailbox.send({ ...base, inReplyTo: "m1" })).rejects.toThrow("no room");
+    expect(fake.state.executions.some((e) => e.slug === "OUTLOOK_SEND_DRAFT")).toBe(false);
   });
 });

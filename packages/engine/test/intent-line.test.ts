@@ -59,6 +59,13 @@ test("the small model writes it through the gateway as a router call, and an emp
   expect(calls[0]).toMatchObject({ kind: "router", model: "claude-haiku-5-5", agentId: "a1", runId: "r1" });
   expect(String(calls[0]?.messages[0]?.content)).toContain("qual o e-mail do dono do workspace?");
 
+  text = '{"line":"conferindo o pedido","acknowledgement":"Vou conferir o pedido."}';
+  expect(await writer.write({ ...input, direct: true })).toEqual({
+    line: "conferindo o pedido",
+    acknowledgement: "Vou conferir o pedido.",
+  });
+  text = '{"line":"conferindo o pedido","acknowledgement":"Veja https://example.com"}';
+  expect(await writer.write({ ...input, direct: true })).toBe("conferindo o pedido");
   text = '{"line":""}';
   expect(await writer.write({ ...input, message: "oi" })).toBeNull();
   text = "not json";

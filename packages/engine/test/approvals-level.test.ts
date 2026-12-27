@@ -898,6 +898,9 @@ describe("what the agent is told", () => {
     expect(HOW_YOU_WORK).toContain("before actions that can't be undone or leave the organization: merge, deploy");
     expect(howYouWork("risky", false)).toBe(HOW_YOU_WORK);
     expect(howYouWork("always", false)).toBe(HOW_YOU_WORK);
+    // Where a post asked for may need no card, it isn't offered as a draft to approve either.
+    expect(HOW_YOU_WORK).not.toContain("nor offer to only prepare it");
+    expect(howYouWork("risky", false, true)).toContain("with `ask_user`, nor offer to only prepare it: a yes");
     for (const personal of [false, true]) {
       const never = howYouWork("never", personal);
       expect(never).not.toContain("before actions that can't be undone");

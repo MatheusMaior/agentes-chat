@@ -4,6 +4,7 @@ import {
   MailAuthError,
   type MailPoller,
   type MailSummary,
+  writtenInAllMail,
 } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, isNull, lt, or, schema, sql } from "@agenteschat/db";
 import { countComposio } from "../connector-usage";
@@ -93,6 +94,7 @@ export async function ingestMail(
   const wanted = messages.filter(
     (m) =>
       matchesMailFilter(watch.filter, m) &&
+      !writtenInAllMail(watch.folder, m) &&
       // Never hand the agent a message it couldn't read itself.
       (policy.senders.length === 0 || (m.from && matchesAddressRules(policy.senders, m.from.address))) &&
       (policy.windowDays === null || Date.parse(m.date) >= now.getTime() - policy.windowDays * 86_400_000),

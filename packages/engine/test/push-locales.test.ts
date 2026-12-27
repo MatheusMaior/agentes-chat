@@ -93,6 +93,17 @@ test("a language without a word says it in English", () => {
   expect(pushStrings("pt-BR").questionBody).not.toBe(pushStrings("en").questionBody);
 });
 
+test("routines waiting on a plan: how many, and no promise of a reset already past", () => {
+  const push = (more: object) =>
+    renderPush("en", { kind: "routine_waiting_plan", waiting: false, title: "Deploys", ...more });
+  expect(push({ routines: 1 }).body).toBe("Deploys · It runs when the plan resets.");
+  expect(push({ routines: 1, overdue: true }).body).toBe("Deploys");
+  expect(push({ routines: 3, overdue: true })).toEqual({
+    title: "3 routines are waiting for their plan to reset",
+    body: "Tap to open.",
+  });
+});
+
 test("a computer's disk almost full: its name, and the way out", () => {
   expect(renderPush("en", { kind: "computer_disk_full", waiting: false, title: "Build box" })).toEqual({
     title: "Build box's disk is almost full",

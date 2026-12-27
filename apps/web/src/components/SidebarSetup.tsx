@@ -23,6 +23,7 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
+  GroupHeading,
   Icon,
   type IconName,
   Segmented,
@@ -40,7 +41,10 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useDirectory } from "@/hooks/useDirectory";
+import { useSidebarFavorites } from "@/hooks/useSidebarPins";
 import { moveStep } from "@/lib/keys";
+import { AgentAvatar } from "./AgentAvatar";
 import { useOrg } from "./org-context";
 import { sectionName, useSectionOrder } from "./SidebarOrder";
 
@@ -180,6 +184,8 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
   const shown = offeredTools(tools.order, useOverview(org.id).data?.code, items).filter(
     (id) => personal || id !== "waiting",
   );
+  const { hidden, show } = useSidebarFavorites();
+  const hiddenAgents = [...useDirectory(org.id).agentById.values()].filter((a) => hidden.has(a.id));
   // What another device changed since this one loaded shows as the dialog opens.
   useEffect(() => {
     if (open) void refetch();
@@ -285,6 +291,29 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
               ))}
             </ol>
           </>
+        )}
+        {hiddenAgents.length > 0 && (
+          <section>
+            <GroupHeading level={3} title={t("shell.sidebarSetup.hiddenAgents")} />
+            <ul className="sidebar-setup sidebar-setup--order">
+              {hiddenAgents.map((a) => (
+                <li key={a.id} className="sidebar-setup__row">
+                  <span className="sidebar-setup__who ac-iconline">
+                    <AgentAvatar agentId={a.id} name={a.name} size="sm" />
+                    <span className="sidebar-setup__name">{a.name}</span>
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`${t("contextMenu.showInList")}: ${a.name}`}
+                    onClick={() => show(a.id)}
+                  >
+                    {t("shell.sidebarSetup.showAgent")}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
       </DialogBody>
       <DialogFooter>

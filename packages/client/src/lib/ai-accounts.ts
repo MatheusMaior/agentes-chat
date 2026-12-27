@@ -1,4 +1,4 @@
-import { accountOnlyBrain, compareInOrder, NEXT_ACCOUNT_KINDS, OWN_SIGN_IN } from "@agenteschat/providers/plans";
+import { accountOnlyBrain, compareInOrder, nextAccountKinds, OWN_SIGN_IN } from "@agenteschat/providers/plans";
 import type { TFunction } from "i18next";
 import type {
   AccountOrderGroup,
@@ -648,12 +648,12 @@ export function keyRemovalText(
 
 /**
  * The accounts an agent's runs go on with at its plan's limit, after its own, in order (ADR 0041 §6, the server's
- * `nextAccountPlan`): the others of its kind with the CLI's own sign-in (never a key, `movable`) that are signed in and
- * shared between agents (a login made for one agent is lent to that agent only) and serve its owner, in the one order of
- * use (`compareInOrder`: its owner's first, then by `useOrder`, the unplaced after in the order given: oldest first).
+ * `nextAccountPlan`): the others of its computer, whatever their maker (one Gemini account at most), with
+ * the CLI's own sign-in (never a key, `movable`) that are signed in and shared between agents (a login made for one
+ * agent is lent to that agent only) and serve its owner, in the one order of use (`compareInOrder`: its owner's first, then by `useOrder`, the unplaced after in the order given: oldest first).
  * `account` null: its computer's own sign-in of `kind`, which goes on with them too, never the right hand's. Pinned
  * ("Só esta conta"): none, it waits for its own. Null where nothing ever takes its runs: a key's plan, a kind that never
- * moves (Gemini, Grok, Cursor, OpenCode), its account not listed, or the right hand's `scope` on a plan someone else
+ * moves (Grok, Cursor, OpenCode), its account not listed, or the right hand's `scope` on a plan someone else
  * gave its person, the workspace's included (its person's own AI goes on only with that person's accounts, `mine`).
  */
 export function nextAccounts<A extends MachineAccount>(
@@ -669,7 +669,9 @@ export function nextAccounts<A extends MachineAccount>(
 ): A[] | null {
   const own = agent.account === null ? null : accounts.find((a) => a.id === agent.account);
   const kind = own ? own.kind : agent.kind;
-  if (own === undefined || !kind || own?.provider || !NEXT_ACCOUNT_KINDS.includes(kind)) return null;
+  if (own === undefined || !kind || own?.provider) return null;
+  const kinds = nextAccountKinds(kind);
+  if (kinds.length === 0) return null;
   const lent = agent.scope === "workspace" || (agent.scope === "mine" && !own?.mine);
   if (lent) return null;
   if (agent.pinned) return [];
@@ -677,18 +679,22 @@ export function nextAccounts<A extends MachineAccount>(
   // The server says whether each serves the agent's owner (`usable`); an older one only says `serves`.
   const serves = (a: A) => mine(a) || (agent.scope !== "mine" && (a.usable ?? (a.serves ?? "everyone") === "everyone"));
   const person = agent.scope === "mine" ? (accounts.find((a) => a.mine)?.ownerId ?? null) : agent.ownerId;
-  return accounts
-    .filter(
-      (a) =>
-        a.id !== own?.id &&
-        a.kind === kind &&
-        a.provider === null &&
-        a.status === "active" &&
-        a.shared === true &&
-        runMayMoveTo(a) &&
-        serves(a),
-    )
-    .sort(compareInOrder(person));
+  return (
+    accounts
+      .filter(
+        (a) =>
+          a.id !== own?.id &&
+          kinds.includes(a.kind) &&
+          a.provider === null &&
+          a.status === "active" &&
+          a.shared === true &&
+          runMayMoveTo(a) &&
+          serves(a),
+      )
+      .sort(compareInOrder(person))
+      // A run never goes from one Gemini account to another (Google forbids rotating them): the first one only.
+      .filter((a, i, all) => a.kind !== "antigravity" || all.findIndex((b) => b.kind === "antigravity") === i)
+  );
 }
 
 /**
@@ -703,11 +709,31 @@ export function ownSignInGoesFirst(accounts: readonly MachineAccount[], agent: P
 }
 
 /**
- * What an agent's runs do at their plan's limit, under the account in use (web and phone): the accounts of `next`
- * (`nextAccounts`) they go on with, in order, else that it waits for its own.
+ * An account of an agent's order in a line (`accountInLine`), its maker said too when it isn't `kind`'s, the agent's
+ * own maker: "ana@example.com (ChatGPT)".
  */
-export function limitOrderText(t: TFunction, next: readonly (TitledAccount & Pick<MachineAccount, "kind">)[]): string {
-  const [first, second] = next.map((a) => accountInLine(t, a));
+export function accountInChain(
+  t: TFunction,
+  a: TitledAccount & Pick<MachineAccount, "kind">,
+  kind: string | null | undefined,
+): string {
+  const line = accountInLine(t, a);
+  return !kind || a.kind === kind || unnamedAccount(a)
+    ? line
+    : t("agentPage.work.brain.limit.otherMaker", { account: line, maker: t(`aiAccounts.connect.${a.kind}`) });
+}
+
+/**
+ * What an agent's runs do at their plan's limit, under the account in use (web and phone): the accounts of `next`
+ * (`nextAccounts`) they go on with, in order, else that it waits for its own. `kind`: the agent's own maker, so another
+ * maker's account says whose it is.
+ */
+export function limitOrderText(
+  t: TFunction,
+  next: readonly (TitledAccount & Pick<MachineAccount, "kind">)[],
+  kind?: string | null,
+): string {
+  const [first, second] = next.map((a) => accountInChain(t, a, kind));
   if (!first) return t("agentPage.work.brain.limit.waits");
   if (!second) return t("agentPage.work.brain.limit.next", { first });
   if (next.length === 2) return t("agentPage.work.brain.limit.two", { first, second });
@@ -739,9 +765,13 @@ const placedAccounts = <A extends { id: string; sameAs?: string; movable?: boole
 export const orderSkipText = (t: TFunction, a: Pick<MachineAccount, "status"> & { hold?: unknown }): string =>
   t(`aiHub.order.${a.status !== "active" ? "signedOut" : a.hold ? "held" : "oneAgents"}`);
 
-/** Whether there is anything to order: two accounts of one AI on one computer. */
+/** Whether there is anything to order: two accounts on one computer. */
 export const hasOrder = (groups: readonly AccountOrderGroup[]): boolean =>
   groups.some((g) => orderAccounts(g.accounts).length > 1);
+
+/** Whether an order goes across makers: its heading is every provider's then, and each row says its own. */
+export const orderAcrossMakers = (group: Pick<AccountOrderGroup, "accounts">): boolean =>
+  new Set(group.accounts.map((a) => a.kind)).size > 1;
 
 /** The login the server moves an account by (`moveAccountInOrder`): one of the account's logins that has a place. */
 export const orderMover = (logins: readonly { id: string; sameAs?: string; movable?: boolean }[], id: string) =>
@@ -836,3 +866,12 @@ export function accountCardFacts(
 
 /** An account's mark: a key account's coding plan, else its CLI's maker. */
 export const accountMark = (a: Pick<MachineAccount, "kind" | "provider">) => a.provider ?? a.kind;
+
+/**
+ * The account a reply's run went on with at its plan's limit (`meta.wentOn`, ADR 0041 §6), for the quiet chip under
+ * it. Null on any other reply.
+ */
+export function wentOnOf(meta: Record<string, unknown> | null | undefined): { id: string; name: string } | null {
+  const w = meta?.wentOn as { id?: unknown; name?: unknown } | undefined;
+  return w && typeof w.id === "string" && typeof w.name === "string" ? { id: w.id, name: w.name } : null;
+}

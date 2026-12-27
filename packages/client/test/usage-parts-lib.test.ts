@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { resources } from "@agenteschat/i18n";
 import i18next from "i18next";
-import type { UsageOverview } from "../src/api/types";
+import type { AgentGroup, UsageOverview } from "../src/api/types";
 import { overviewSources } from "../src/lib/usage-overview";
 import {
   compareLine,
@@ -18,7 +18,7 @@ import {
   recordUse,
   splitsDays,
   tokensIn,
-  type UsageBy,
+  type UsageWay,
   usageCuts,
   usageFacts,
   usageHours,
@@ -55,7 +55,7 @@ const view = (over: Partial<UsageOverview> = {}): UsageOverview => ({
   kinds: { input: 100, output: 50, cacheRead: 800, cacheWrite: 50 },
   responses: 100,
   before: 800,
-  usd: 526,
+  usd: 38.49,
   billedUsd: 38.49,
   savedUsd: 210,
   hours: both(at(2, 15, 60), at(6, 3, 40)),
@@ -73,14 +73,16 @@ const view = (over: Partial<UsageOverview> = {}): UsageOverview => ({
     name,
     tokens: [500, 200, 100, 50, 30, 20][i] ?? 0,
     responses: [50, 20, 10, 5, 3, 2][i] ?? 0,
-    ...(i === 0 ? { hours: at(6, 3, 40), usd: 300, estimate: true, savedUsd: 120 } : {}),
+    ...(i === 0 ? { hours: at(6, 3, 40), usd: 38.49, savedUsd: 120 } : {}),
   })),
   outlook: null,
   accounts: [],
   api: null,
   ...over,
 });
-const cuts = (by: UsageBy, v = view()) => usageCuts(pt, "pt-BR", v, overviewSources(pt, v.sources ?? []), by);
+const cuts = (by: UsageWay, v = view(), groups: AgentGroup[] = []) =>
+  usageCuts(pt, "pt-BR", v, overviewSources(pt, v.sources ?? []), by, groups);
+const group = (id: string, ...agentIds: string[]): AgentGroup => ({ id, name: `Setor ${id}`, agentIds });
 
 describe("the period by who used it", () => {
   test("past five agents, four rows and one for the others with those out of sight; the full list keeps them all", () => {
@@ -105,6 +107,38 @@ describe("the period by who used it", () => {
       ["GPT-5.5", "Atlas"],
     ]);
     expect(rest).toBeNull();
+  });
+
+  test("by department: each the sum of its agents, those in none with a row, and all of it adds up to the period", () => {
+    const kinds = { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 };
+    const v = view();
+    v.agents = v.agents.map((a) => ({ ...a, kinds, hours: at(1, 9, a.responses ?? 0) }));
+    const list = cuts("departments", v, [group("b", "agent-2", "agent-4"), group("a", "agent-0", "agent-1")]);
+    expect(list.shown.map((c) => [c.name, c.sub, c.tokens, c.mark])).toEqual([
+      ["Setor a", "70 respostas", 700, { color: "graphite", icon: "person" }],
+      ["Setor b", "13 respostas", 130, { color: "graphite", icon: "person" }],
+      ["Sem setor", "7 respostas", 70, { color: "graphite", icon: "person" }],
+    ]);
+    // Agents the reader doesn't see are no department's.
+    expect(list.rest).toMatchObject({ name: "outros agentes", tokens: 100, responses: 10 });
+    expect(list.shown.reduce((sum, c) => sum + c.tokens, list.rest?.tokens ?? 0)).toBe(v.tokens);
+    const [first] = list.shown;
+    expect(first).toMatchObject({ days: [70, 490, 120], kinds: { input: 2, output: 4, cacheRead: 6, cacheWrite: 8 } });
+    expect(first?.hours[33]).toBe(70);
+    // Tokens and shares alone, though a key was charged for Ada.
+    expect(JSON.stringify(list)).not.toMatch(/usd/i);
+    expect(usageFacts(pt, "pt-BR", v, first ?? null).map((f) => f.key)).toEqual(["record", "night", "each"]);
+    expect(recordUse(list, [100, 700, 200], null)).toMatchObject({ at: 1, best: { key: "a" } });
+  });
+
+  test("many departments fold into one row, never the agents in none; an empty department has no row", () => {
+    const agents = Array.from({ length: 8 }, (_, i) => ({ agentId: `agent-${i}`, name: `A${i}`, tokens: 200 - i }));
+    const groups = [...Array.from({ length: 7 }, (_, i) => group(`${i}`, `agent-${i}`)), group("empty", "gone")];
+    const list = cuts("departments", view({ tokens: 1_572, agents }), groups);
+    expect(list.shown.map((c) => c.name)).toEqual(["Setor 0", "Setor 1", "Setor 2", "Sem setor"]);
+    expect(list.rest?.name).toBe("+4 setores");
+    expect(list.all).toHaveLength(8);
+    expect(matchCuts(list, "setor 5").rows.map((c) => c.name)).toEqual(["Setor 5"]);
   });
 
   test("the search is there for a long list alone, and finds a model by its maker", () => {
@@ -166,19 +200,26 @@ describe("the page's words", () => {
     expect(firstDay(view({ before: null }))).toBe(false);
   });
 
-  test("the facts: what it would cost for who sees money, what the keys charged of it, nothing the server left out", () => {
+  test("the facts: what the keys charged for who sees money, nothing on plans alone, nothing the server left out", () => {
     const facts = (v: UsageOverview) => usageFacts(pt, "pt-BR", v, null);
     expect(facts(view()).map((f) => [f.key, plain(f.value)])).toEqual([
       ["record", "2 de dezembro"],
       ["night", "40 respostas"],
       ["each", "10 tokens"],
-      ["cost", "≈ US$ 526"],
+      ["cost", "US$ 38,49"],
     ]);
-    expect(plain(facts(view()).at(-1)?.more)).toContain("US$ 38,49");
-    // All of it on the keys: what it cost, not a guess.
-    const keys = facts(view({ usd: 38.49 })).at(-1);
-    expect([plain(keys?.value), keys?.more]).toEqual(["US$ 38,49", undefined]);
-    expect(facts(view({ usd: undefined, hours: undefined })).map((f) => f.key)).toEqual(["record", "each"]);
+    expect(facts(view()).at(-1)?.label).toBe("Pago pela chave");
+    // An older server adds the plans' use at the API's price: only what was paid shows.
+    expect(plain(facts(view({ usd: 526 })).at(-1)?.value)).toBe("US$ 38,49");
+    const [ada] = cuts("agents").shown;
+    const last = (cut: typeof ada) => usageFacts(pt, "pt-BR", view(), cut ?? null).at(-1)?.key;
+    expect(last(ada)).toBe("cost");
+    expect(last(ada && { ...ada, usd: 300, estimate: true })).toBe("each");
+    expect(facts(view({ usd: null, billedUsd: 0 })).map((f) => f.key)).toEqual(["record", "night", "each"]);
+    expect(facts(view({ usd: undefined, billedUsd: undefined, hours: undefined })).map((f) => f.key)).toEqual([
+      "record",
+      "each",
+    ]);
   });
 
   test("the week's hours: its peak, and what falls out of office hours", () => {
@@ -218,8 +259,8 @@ describe("the pictures people share", () => {
       lead: "Ada carregou o time nas costas.",
       leadLine: "50 das 100 respostas do time",
     });
-    expect(plain(data?.words.cost)).toBe("≈ US$ 526");
-    expect(posterData(pt, "pt-BR", view({ usd: undefined }), "", look)?.words.cost).toBeNull();
+    expect([plain(data?.words.cost), data?.words.receipt.cost]).toEqual(["US$ 38,49", "Pago pela chave"]);
+    expect(posterData(pt, "pt-BR", view({ usd: null, billedUsd: 0 }), "", look)?.words.cost).toBeNull();
   });
 
   test("a period nobody used has no picture", () => {

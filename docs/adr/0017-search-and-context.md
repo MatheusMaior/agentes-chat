@@ -86,3 +86,24 @@ still reads in that person's own runs in a channel, where everyone reads the rep
 the whole workspace, which may open it, so nothing from a DM or a private channel is repeated in a public channel of a
 workspace with more than one person; and an agent's code session counts here only when everyone here also reads it
 (ADR 0215 §19).
+
+## Addendum (2026-12-25): a summary for one person
+
+`POST …/channels/{channelId}/summary` (`summarizeForReader`) sums up a channel's or a DM's last 100 messages, or one
+thread's last 400, for the person who asks, in their app language. Asking an agent in the chat put both the question and
+the answer in front of everyone there.
+
+- Only the answer to the request holds it: no message, run, context item or notification. Its usage row (kind
+  `summary`) names the agent the app shows it from and the person, whose monthly limit it counts toward (ADR 0141).
+- It reads what the person reads, through `requireChannelAccess`, less deleted messages, quiet notices and confidential
+  threads (ADR 0190). A notice that people read goes in as they read it, never the text written for the agent.
+  A file goes in as its name.
+- A channel's threads stay apart in the prompt: each one's question, also one older than those messages, and its replies
+  carry the same number.
+- A message's own line breaks are indented in every prompt that lists messages for a summary or for memory, so its text
+  can't pass for another person's line or lose its `[untrusted]` mark (`asOneEntry`).
+- A message edited or deleted while the model writes has it written once more from what is there, and past a second
+  change it is refused: nobody is shown words that are gone (ADR 0336).
+- It is written on the workspace's summary model, which a workspace with only computer sign-ins doesn't have. The
+  refusal is then `summary.no_model` with the agent to ask in their DM instead.
+- At most 5 a minute per person.

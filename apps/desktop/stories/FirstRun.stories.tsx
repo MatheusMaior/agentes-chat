@@ -108,6 +108,9 @@ export const SetupForeign: StoryObj = first("setup", "&fail=foreign", stepped);
 /** Another app's data in the data folder: used here, or a new database in the app's own folder. */
 export const SetupOtherApp: StoryObj = first("setup", "&fail=otherApp", stepped);
 
+/** This computer's processor can't run the server: another one is the way on. */
+export const OldProcessor: StoryObj = first("setup", "&fail=oldProcessor", stepped);
+
 /** The phone's code, once the server here is reached. */
 export const Done: StoryObj = desktopWindow(
   `window=app&scenario=here&reach=1&first=done&${routeAt({ screen: "firstRun" })}`,

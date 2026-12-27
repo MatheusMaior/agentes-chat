@@ -1,5 +1,18 @@
-import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, gte, inArray, isNull, lte, or, schema, sql } from "@agenteschat/db";
+import { isUuid, type PubSub } from "@agenteschat/adapters";
+import {
+  and,
+  type Database,
+  type Executor,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  or,
+  type SQL,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { clockHour } from "@agenteschat/i18n/format";
 import { localeInfo } from "@agenteschat/i18n/locale";
 import { eventMeeting, LOCATION_MAX } from "@agenteschat/ui/meeting-link";
@@ -1103,8 +1116,25 @@ export async function respondToEvent(
   return viewFor(deps, userId, event);
 }
 
-/** Events a person sees: theirs (invited or created) and those of channels they read. */
-async function visibleEvents(db: Database, userId: string, orgId: string, myChannels: string[], from: Date, to: Date) {
+/** The rows that may have a date between two instants. */
+const during = (from: Date, to: Date) =>
+  and(
+    lte(calendarEvents.startAt, to),
+    or(
+      sql`${calendarEvents.recurrence} <> 'none'`,
+      sql`${calendarEvents.rule} is not null`,
+      gte(calendarEvents.endAt, from),
+    ),
+  );
+
+/** Of the events `which` names, those a person sees: theirs (invited or created) and those of channels they read. */
+async function visibleEvents(
+  db: Database,
+  userId: string,
+  orgId: string,
+  myChannels: string[],
+  which: SQL | undefined,
+) {
   const invited = db
     .select({ id: calendarAttendees.eventId })
     .from(calendarAttendees)
@@ -1122,12 +1152,7 @@ async function visibleEvents(db: Database, userId: string, orgId: string, myChan
       and(
         eq(calendarEvents.orgId, orgId),
         isNull(calendarEvents.deletedAt),
-        lte(calendarEvents.startAt, to),
-        or(
-          sql`${calendarEvents.recurrence} <> 'none'`,
-          sql`${calendarEvents.rule} is not null`,
-          gte(calendarEvents.endAt, from),
-        ),
+        which,
         or(inArray(calendarEvents.id, invited), inArray(calendarEvents.channelId, myChannels)),
       ),
     );
@@ -1143,22 +1168,41 @@ export async function personEvents(
 ) {
   const { db } = deps;
   const mine = await userVisibleChannels(db, orgId, userId, { archived: true });
-  const rows = await visibleEvents(db, userId, orgId, mine, from, to);
+  const rows = await visibleEvents(db, userId, orgId, mine, during(from, to));
   const dates = await expandEvents(db, orgId, rows, from, to);
   const events = await views(deps, dates, await channelsSeen(db, orgId, userId, rows, new Set(mine)));
   return events.sort((a, b) => a.start.localeCompare(b.start));
+}
+
+/** One event by the id `personEvents` gives it, by the same rule; null for any other id. */
+export async function personEvent(
+  deps: Pick<CalendarDeps, "db" | "calls">,
+  userId: string,
+  orgId: string,
+  id: string,
+): Promise<CalendarEventView | null> {
+  if (!isUuid(id)) return null;
+  const mine = await userVisibleChannels(deps.db, orgId, userId, { archived: true });
+  const [row] = await visibleEvents(deps.db, userId, orgId, mine, eq(calendarEvents.id, id));
+  return row ? viewFor(deps, userId, row) : null;
+}
+
+/** A range asked for as two instants (ISO 8601), of at most `maxDays`. */
+export function calendarSpan(fromIso: string, toIso: string, maxDays: number) {
+  const from = new Date(fromIso);
+  const to = new Date(toIso);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) {
+    throw new ValidationError("to must be after from");
+  }
+  if (to.getTime() - from.getTime() > maxDays * 86_400_000) throw new ValidationError("The range is too long");
+  return { from, to };
 }
 
 /** The calendar view: events (with recurrences expanded), routine runs, reminders, issue deadlines and my pending proposals. */
 export async function calendarRange(deps: CalendarDeps, userId: string, orgId: string, fromIso: string, toIso: string) {
   const { db } = deps;
   const membership = await requirePermission(db, userId, orgId, "read");
-  const from = new Date(fromIso);
-  const to = new Date(toIso);
-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) {
-    throw new ValidationError("to must be after from");
-  }
-  if (to.getTime() - from.getTime() > 400 * 86_400_000) throw new ValidationError("The range is too long");
+  const { from, to } = calendarSpan(fromIso, toIso, 400);
   const events = await personEvents(deps, userId, orgId, from, to);
 
   // Being deleted, its routines and reminders run at none of their times, so none shows (ADR 0088 §7).
@@ -1535,19 +1579,17 @@ export async function resolveParticipants(db: Database, orgId: string, refs: str
 }
 
 /**
- * Events an agent may see in this run: those of channels it can read here, and those it attends, of which it tells
- * `person` (who it works for) only the ones they see themselves.
+ * Of the events `which` names, those an agent may see in this run: those of channels it can read here, and those it
+ * attends, of which it tells `person` (who it works for) only the ones they see themselves.
  */
-export async function agentEvents(
-  deps: Pick<CalendarDeps, "db" | "calls">,
+async function agentSees(
+  db: Database,
   orgId: string,
   agentId: string,
   visibleChannelIds: string[],
   person: string | null,
-  from: Date,
-  to: Date,
+  which: SQL | undefined,
 ) {
-  const { db } = deps;
   const attending = db
     .select({ id: calendarAttendees.eventId })
     .from(calendarAttendees)
@@ -1565,7 +1607,7 @@ export async function agentEvents(
       and(
         eq(calendarEvents.orgId, orgId),
         isNull(calendarEvents.deletedAt),
-        lte(calendarEvents.startAt, to),
+        which,
         visibleChannelIds.length > 0
           ? or(inArray(calendarEvents.id, attending), inArray(calendarEvents.channelId, visibleChannelIds))
           : inArray(calendarEvents.id, attending),
@@ -1573,7 +1615,39 @@ export async function agentEvents(
     );
   const channels = new Set(visibleChannelIds);
   const theirs = person ? await userVisibleChannels(db, orgId, person, { archived: true }) : [];
-  const known = person && new Set((await visibleEvents(db, person, orgId, theirs, from, to)).map((r) => r.id));
-  const told = rows.filter((r) => !known || known.has(r.id) || (r.channelId && channels.has(r.channelId)));
-  return views(deps, await expandEvents(db, orgId, told, from, to), channels);
+  const known = person && new Set((await visibleEvents(db, person, orgId, theirs, which)).map((r) => r.id));
+  return rows.filter((r) => !known || known.has(r.id) || (r.channelId && channels.has(r.channelId)));
+}
+
+/** Events an agent may see in this run between two instants, repeating ones expanded. */
+export async function agentEvents(
+  deps: Pick<CalendarDeps, "db" | "calls">,
+  orgId: string,
+  agentId: string,
+  visibleChannelIds: string[],
+  person: string | null,
+  from: Date,
+  to: Date,
+) {
+  const rows = await agentSees(deps.db, orgId, agentId, visibleChannelIds, person, during(from, to));
+  return views(deps, await expandEvents(deps.db, orgId, rows, from, to), new Set(visibleChannelIds));
+}
+
+/**
+ * One event by the id `agentEvents` gives it (a series' id stands for each of its occurrences), by the same rule:
+ * null for an id that is no event, another workspace's, deleted, or one the agent may not see in this run.
+ */
+export async function agentEvent(
+  deps: Pick<CalendarDeps, "db" | "calls">,
+  orgId: string,
+  agentId: string,
+  visibleChannelIds: string[],
+  person: string | null,
+  id: string,
+): Promise<CalendarEventView | null> {
+  if (!isUuid(id)) return null;
+  const [row] = await agentSees(deps.db, orgId, agentId, visibleChannelIds, person, eq(calendarEvents.id, id));
+  if (!row) return null;
+  const [seen] = await views(deps, [{ row, start: row.startAt, end: row.endAt }], new Set(visibleChannelIds));
+  return seen ?? null;
 }

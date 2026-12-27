@@ -54,19 +54,7 @@
   font-size: var(--text-sm);
   font-weight: 600;
 }
-/* Where the issue came from: one event pill (`EventPill`), like the other automatic events of a conversation. */
-.iw-line {
-  margin-inline: var(--thread-indent, calc(16px + var(--name-face) + var(--space-3))) 12px;
-}
-.iw-line__link {
-  color: var(--ink2);
-  text-decoration: none;
-}
-.iw-line__link:hover {
-  color: var(--ink);
-  text-decoration: underline;
-}
-/* The right hand's hand-offs: one chip per task under its reply, opening the task's conversation beside the chat. */
+/* The ways into the views a reply talks about: one chip each under it. */
 .iw-chips {
   display: flex;
   flex-direction: column;
@@ -94,34 +82,247 @@ html:not([data-pointer]) .iw-chip:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
+/* Its title wraps whole instead of being cut. */
 .iw-chip__t {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-}
-/* A view's button: its title wraps whole instead of being cut. */
-.iw-chip__t--wrap {
-  white-space: normal;
   overflow-wrap: anywhere;
+  font-weight: 600;
 }
 /* Its icon stays on the first line of a title that wraps; one line still sits in the middle of the chip's 36px (an
    engine without the line unit centres the icon on the whole title). */
 @supports (top: 1lh) {
-  .iw-chip:has(> .iw-chip__t--wrap) {
+  .iw-chip {
     align-items: flex-start;
     padding-block: calc((var(--space-8) + var(--space-1) - 1lh) / 2);
   }
-  .iw-chip:has(> .iw-chip__t--wrap) > :first-child {
+  .iw-chip > :first-child {
     flex: none;
     translate: 0 calc((1lh - 100%) / 2);
   }
 }
-.iw-chip__agent {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+/*
+ * The tasks an agent took or was handed: one line each, pressed to open under itself. They share one width, so their
+ * states end on one edge, and a state that changes its words moves nothing.
+ */
+.task-lines {
+  container-type: inline-size;
+  display: grid;
+  gap: var(--space-1);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: min(100%, var(--task-line-w));
+  --task-line-w: 560px;
+}
+/* On its own in the conversation it stands where its agent's messages do. */
+.channel__messages > .task-lines {
+  width: auto;
+  margin-inline: var(--thread-indent, calc(var(--space-4) + var(--name-face) + var(--space-3))) var(--space-2);
+}
+.task-line {
+  --line: 20px;
+  --mark: 14px;
+  min-width: 0;
+  border-radius: var(--radius-btn);
+  background: var(--raised);
+  box-shadow: var(--e1), var(--top);
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+.task-line__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--row-py) var(--space-3);
+  border-radius: var(--radius-btn);
+  line-height: var(--line);
+}
+.task-line__head:hover {
+  background: var(--raised-2);
+}
+html:not([data-pointer]) .task-line__head:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+/* Each mark on the first line's middle, however many lines an open title takes. */
+.task-line__head > svg {
   flex: none;
+  translate: 0 calc((var(--line) - 100%) / 2);
+}
+/* The fold's chevron ends the line. */
+.task-line__head > :first-child {
+  order: 1;
   color: var(--muted);
+}
+.task-line__t {
+  min-width: 0;
+  font-weight: 600;
+}
+/* Whole beside a long title, which gives way. */
+.task-line__who {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 25%;
+  height: var(--line);
+  color: var(--muted);
+}
+.task-line__who > :first-child {
+  flex: none;
+}
+.task-line__t,
+.task-line__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-line__state {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: var(--line);
+  margin-inline-start: auto;
+}
+/* Open, a title that was cut reads whole. */
+.task-line[data-open] .task-line__t {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* What it holds starts where the title does. */
+.task-line__body {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-3) calc(var(--space-3) + var(--mark) + var(--space-2));
+  line-height: var(--line);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.task-line__body p {
+  margin: 0;
+}
+.task-line__question {
+  color: var(--ink);
+}
+.task-line__update,
+.task-line__said {
+  color: var(--ink2);
+}
+.task-line__when {
+  font-size: var(--text-xs);
+}
+/* The start of its last words, the rest is one press away. */
+.task-line__said {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  white-space: pre-line;
+}
+/* The way to its question, while that question isn't the next thing under it. */
+.ac-msg:has(+ .ac-msg :is(.rq[data-ask-id], .rq-stub)) .task-line__ask {
+  display: none;
+}
+/* What it does now, changed in place as the work goes. With steps behind it, it opens them. */
+.task-line__now--opens {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  justify-self: start;
+  border-radius: var(--radius-sm);
+}
+.task-line__now--opens > svg {
+  flex: none;
+  translate: 0 calc((var(--line) - 100%) / 2);
+  color: var(--muted);
+}
+.task-line__now--opens:hover,
+.task-line__now--opens:hover > svg {
+  color: var(--ink);
+}
+.task-line__steps {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-line__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.task-line__foot:empty {
+  display: none;
+}
+.task-line__time {
+  margin-inline-start: auto;
+}
+/* On a phone the mark gives the title its room, and a closed line's state is its word without its mark. Opened, the
+   title has the first line to itself, whole, and who has it and how it stands go under it, the state on the edge it
+   had. */
+@container (max-width: 439px) {
+  .task-line__mark,
+  .task-line:not([data-open]) .task-line__state > * > :first-child:not(:last-child) {
+    display: none;
+  }
+  .task-line__body {
+    padding-inline-start: var(--space-3);
+  }
+  .task-line__time {
+    order: -1;
+    flex-basis: 100%;
+  }
+  .task-line[data-open] .task-line__head {
+    flex-wrap: wrap;
+  }
+  .task-line[data-open] .task-line__t {
+    flex: 1 1 calc(100% - var(--space-4) - var(--space-2));
+  }
+  .task-line[data-open] :is(.task-line__who, .task-line__state) {
+    order: 2;
+  }
+  .task-line[data-open] .task-line__who {
+    flex: 1 1 0;
+    max-width: none;
+  }
+  .task-line[data-open] .task-line__state {
+    margin-inline-end: calc(var(--space-4) + var(--space-2));
+  }
+}
+/* Closed there, the face alone says who. */
+@container (min-width: 300px) and (max-width: 439px) {
+  .task-line:not([data-open]) .task-line__name {
+    position: absolute;
+    width: 1px;
+    clip-path: inset(50%);
+  }
+}
+/* The narrowest phone: the longest state would leave the title no words, so every line takes the opened one's two. The
+   state ends on the chevron's edge there, always its word alone, or it would leave a short name one letter. */
+@container (max-width: 299px) {
+  .task-line__head {
+    flex-wrap: wrap;
+  }
+  .task-line__t {
+    flex: 1 1 calc(100% - var(--space-4) - var(--space-2));
+  }
+  .task-line__who,
+  .task-line__state {
+    order: 2;
+  }
+  .task-line__who {
+    flex: 1 1 0;
+    max-width: none;
+  }
+  .task-line .task-line__head .task-line__state {
+    margin-inline-end: 0;
+  }
+  .task-line__state > * > :first-child:not(:last-child) {
+    display: none;
+  }
 }

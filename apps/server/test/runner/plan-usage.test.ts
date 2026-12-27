@@ -689,7 +689,10 @@ test.if(posix)("Codex's probe: account/rateLimits/read on a short-lived app-serv
   ]);
   const rpc = logged(log).flatMap((l) => (typeof l.rpc === "string" ? [l.rpc] : []));
   expect(rpc).toEqual(["initialize", "account/rateLimits/read"]);
-  const pid = Number(logged(log).find((l) => l.start === "app-server")?.pid);
+  const started = logged(log).find((l) => l.start === "app-server");
+  // Open a second or two: with plugins on, it would begin the account's downloads and cut them short each time.
+  expect(started?.args).toEqual(["app-server", "-c", "features.plugins=false"]);
+  const pid = Number(started?.pid);
   await waitFor(() => !alive(pid));
 });
 

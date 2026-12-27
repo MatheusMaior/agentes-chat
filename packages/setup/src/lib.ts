@@ -27,6 +27,8 @@ export const COMPOSE_URL = `${INSTALL_URL}/docker-compose.yml`;
 export const GUIDE_URL = "https://agentes.chat/docs/install-on-a-server";
 export const ISSUES_URL = "https://github.com/agentes-chat/agentes-chat/issues";
 export const IMAGE = "ghcr.io/agentes-chat/agentes:latest";
+/** The newest releases first; the desktop app's and the helpers' tags are among them. */
+export const RELEASES_URL = "https://api.github.com/repos/agentes-chat/agentes-chat/releases?per_page=30";
 /** The compose file's Tailscale serve config is inline (`configs.content`), which Compose reads from 2.23.1 on. */
 export const MIN_COMPOSE = "2.23.1";
 export const DEFAULT_HOSTNAME = "agentes";
@@ -1089,6 +1091,25 @@ export interface RequirementCheck {
   withComputer: boolean;
   /** What to install on Debian or Ubuntu when only some of a group are present. */
   packages?: string[];
+  /** Installed at this path, but it doesn't start (`checkRequirements`' `opens`): not present. */
+  broken?: string;
+}
+
+/** The tools group's packages as people call them, with what agents do with each. */
+const TOOL_WORDS: Record<(typeof CODE_PROGRAMS)[number][1], [name: string, use: string]> = {
+  git: ["Git", "repositories"],
+  ripgrep: ["ripgrep", "file searches"],
+  python3: ["Python 3", "scripts"],
+  nodejs: ["Node.js", "scripts"],
+};
+
+/** `a, b and c`, each once. */
+const listed = (words: string[]) => [...new Set(words)].join(", ").replace(/, ([^,]*)$/, " and $1");
+
+/** Names only what's missing of the tools ("ripgrep (for file searches)"), or all of them when none is. */
+function toolsLabel(missing: (typeof CODE_PROGRAMS)[number][1][]) {
+  const words = (missing.length ? missing : CODE_PROGRAMS.map(([, pkg]) => pkg)).map((pkg) => TOOL_WORDS[pkg]);
+  return `${listed(words.map(([name]) => name))} (for ${listed(words.map(([, use]) => use))})`;
 }
 
 /**
@@ -1106,37 +1127,43 @@ export function checkRequirements(m: {
   needsBun?: boolean;
   /** A regular file executable by the agents. */
   exists: (path: string) => boolean;
+  /** Whether Claude Code or Codex at this path starts (`--version`). Left out, being there is enough. */
+  opens?: (path: string) => boolean;
   linkTarget?: (path: string) => string | null;
   installed?: (pkg: string) => boolean;
   home?: string;
 }): RequirementCheck[] {
   const any = (paths: string[]) => paths.some(m.exists);
+  // Agents start the first copy on their PATH, so that one has to open: a damaged file isn't an installed program.
+  const cli = (id: "claude" | "codex", paths: string[], whole = true): RequirementCheck => {
+    const [name, use] =
+      id === "claude"
+        ? ["Claude Code", "for agents that think with a Claude plan"]
+        : ["Codex", "for agents that think with a ChatGPT plan"];
+    const path = whole ? paths.find(m.exists) : undefined;
+    const broken = path !== undefined && m.opens?.(path) === false;
+    return {
+      id,
+      label: `${name} (${broken ? "it's here, but it doesn't start" : use})`,
+      present: path !== undefined && !broken,
+      withComputer: false,
+      ...(broken ? { broken: path } : {}),
+    };
+  };
   if (m.mac) {
     const at = (name: string) => [
       ...(m.home ? [`${m.home}/.local/bin/${name}`] : []),
       `/opt/homebrew/bin/${name}`,
       `/usr/local/bin/${name}`,
     ];
-    return [
-      {
-        id: "claude",
-        label: "Claude Code (for agents that think with a Claude plan)",
-        present: any(at("claude")),
-        withComputer: false,
-      },
-      {
-        id: "codex",
-        label: "Codex (for agents that think with a ChatGPT plan)",
-        present: any(at("codex")),
-        withComputer: false,
-      },
-    ];
+    return [cli("claude", at("claude")), cli("codex", at("codex"))];
   }
-  const has = (name: string) => any([`/usr/local/bin/${name}`, `/usr/bin/${name}`]);
+  const onPath = (name: string) => [`/usr/local/bin/${name}`, `/usr/bin/${name}`];
+  const has = (name: string) => any(onPath(name));
   // Match cli_whole in the computers' installer. Older installs put only the binary here, without its helpers.
   const codex = "/usr/local/bin/codex";
-  const hasCodex = () => {
-    if (!m.exists(codex)) return m.exists("/usr/bin/codex");
+  const wholeCodex = () => {
+    if (!m.exists(codex)) return true;
     const target = m.linkTarget?.(codex);
     if (target === "/usr/local/lib/codex/bin/codex") return m.exists("/usr/local/lib/codex/bin/codex-code-mode-host");
     return Boolean(target || m.exists("/usr/local/bin/codex-code-mode-host"));
@@ -1159,24 +1186,14 @@ export function checkRequirements(m: {
   ];
   const checks: RequirementCheck[] = [
     ...(m.lite ? [] : screens),
-    {
-      id: "claude",
-      label: "Claude Code (for agents that think with a Claude plan)",
-      present: has("claude"),
-      withComputer: false,
-    },
-    {
-      id: "codex",
-      label: "Codex (for agents that think with a ChatGPT plan)",
-      present: hasCodex(),
-      withComputer: false,
-    },
+    cli("claude", onPath("claude")),
+    cli("codex", onPath("codex"), wholeCodex()),
   ];
   if (m.commands !== false) {
     const tools = CODE_PROGRAMS.filter(([cmd]) => !has(cmd)).map(([, pkg]) => pkg);
     checks.push({
       id: "tools",
-      label: "Git, ripgrep, Python 3 and Node.js (for repositories, file searches and scripts)",
+      label: toolsLabel(tools),
       present: tools.length === 0,
       withComputer: false,
       packages: tools,
@@ -1477,6 +1494,43 @@ export const appLink = (origin: string) => `agenteschat://connect?${new URLSearc
 /** The phone app opens https servers only (a phone also reaches only its own localhost). */
 export const hasAppLink = (url: string) => url.startsWith("https://");
 
+/**
+ * The newest server release in GitHub's list (a tag like `v1.2.3`) when it is newer than the version `running`;
+ * null when there is none, or when either isn't what it should be. The apps' About page follows the same rule.
+ */
+export function newerRelease(releases: unknown, running: unknown): string | null {
+  if (!Array.isArray(releases) || typeof running !== "string" || !/^\d+\.\d+\.\d+/.test(running)) return null;
+  let newest: string | null = null;
+  for (const release of releases as ({ tag_name?: unknown; draft?: unknown; prerelease?: unknown } | null)[]) {
+    const version = /^v(\d+\.\d+\.\d+)$/.exec(String(release?.tag_name))?.[1];
+    if (!version || release?.draft || release?.prerelease) continue;
+    if (!versionAtLeast(newest ?? running, version)) newest = version;
+  }
+  return newest;
+}
+
+/** A newer release than the server's own, and what upgrading to it takes in this folder. */
+export interface Newer {
+  version: string;
+  running: string;
+  /** The compose file Compose reads here. */
+  compose: string;
+  /** AGENTES_IMAGE as set here, which can hold a version. */
+  image: string | null;
+}
+
+/** SELF_HOSTING.md's "Upgrades", for a newer release: the setup says it and never upgrades by itself. */
+export function upgradeStep(n: Newer, computer: boolean): string {
+  const held = n.image && !/:(latest|edge)$/.test(n.image);
+  const words = [
+    `agentes.chat ${n.version} is out, and this server runs ${n.running}.`,
+    ...(held ? [`AGENTES_IMAGE in .env holds the image it runs: set it to ${n.version} first.`] : []),
+    `To upgrade, run this here${computer ? ", then this setup again: it updates the agents' computer" : ""}:`,
+  ];
+  const file = `https://raw.githubusercontent.com/agentes-chat/agentes-chat/v${n.version}/docker-compose.yml`;
+  return `${words.join(" ")}\n$ curl -fsSLo ${n.compose} ${file} && docker compose pull && docker compose up -d`;
+}
+
 /** What the end shows and what `--json` returns, with the agents' computer's failure, if it failed. */
 export function theEnd(p: {
   network: Network;
@@ -1485,6 +1539,7 @@ export function theEnd(p: {
   keyExpiry: string | null;
   choices: { computer: ComputerPlan["state"]; telemetry: OnOff; jev: JevChoice } | null;
   first?: string[];
+  newer?: Newer | null;
   failed: Problem | null;
   ssh: SshTarget;
 }) {
@@ -1498,6 +1553,7 @@ export function theEnd(p: {
       keyExpiry: p.keyExpiry,
       ssh: p.ssh,
     }),
+    ...(p.newer ? [upgradeStep(p.newer, p.choices?.computer === "on")] : []),
   ];
   return {
     link,
@@ -1510,6 +1566,7 @@ export function theEnd(p: {
       url: p.url,
       health: p.app?.health ?? null,
       ownerExists: p.app ? !p.app.firstRun : null,
+      ...(p.newer ? { newerVersion: p.newer.version } : {}),
       appLink: link,
       phoneLink: link,
       ...p.choices,

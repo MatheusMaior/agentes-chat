@@ -6,7 +6,7 @@ import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { addAccount, openWorkspace, problemText } from "@/features/server";
+import { addAccount, addressProblem, openWorkspace, problemText } from "@/features/server";
 import { createApi } from "@/lib/api";
 import { askNewWorkspace, offersNewWorkspaceHere } from "@/lib/new-workspace";
 import { openOrgs } from "@/lib/org-choice";
@@ -355,13 +355,16 @@ export function TeamServerPage() {
   const submit = async () => {
     if (busy || !address.trim()) return;
     const server = normalizeServer(address, { allowHttp: ALLOW_HTTP });
-    if (!server) return setError(t("mobile.auth.server.invalid"));
+    if (!server) {
+      const refused = addressProblem(address);
+      return setError(t(refused.text, { host: refused.host }));
+    }
     setBusy(true);
     setError(null);
     const check = await checkServer(server);
     if (!check.ok) {
       haptics.warning();
-      setError(t(problemText(check.problem, check.server), { host: serverHost(check.server) }));
+      setError(t(problemText(check.problem, check.server, true), { host: serverHost(check.server) }));
       return setBusy(false);
     }
     if (signedInServers().some((place) => serverOf(place) === check.server))

@@ -404,7 +404,7 @@ describe("who a message speaks to", () => {
         f.db,
         f.owner.id,
         f.org.id,
-        { name, handle, role, credentialId: f.credential.id },
+        { name, handle, role, credentialId: f.credential.id, audienceMode: "everyone" },
         { model: "claude-sonnet-5-5" },
       );
       await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: a.id });
@@ -555,7 +555,7 @@ describe("the agent a person last talked to", () => {
         f.db,
         f.owner.id,
         f.org.id,
-        { name, handle: name.toLowerCase(), role, credentialId: f.credential.id },
+        { name, handle: name.toLowerCase(), role, credentialId: f.credential.id, audienceMode: "everyone" },
         { model: "claude-sonnet-5-5" },
       );
     const theo = await make("Theo", "PM");
@@ -876,7 +876,7 @@ describe("Jev strategy end to end", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "QA", handle: "qa", role: "Testing" },
+      { name: "QA", handle: "qa", role: "Testing", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: qa.id });
@@ -1098,7 +1098,7 @@ describe("a message for the agents always gets one (R5)", () => {
         f.db,
         f.owner.id,
         f.org.id,
-        { name, handle: name.toLowerCase(), role, credentialId: f.credential.id },
+        { name, handle: name.toLowerCase(), role, credentialId: f.credential.id, audienceMode: "everyone" },
         { model: "claude-sonnet-5-5" },
       );
     const caio = await make("Caio", "Dev");
@@ -1213,6 +1213,47 @@ describe("a message for the agents always gets one (R5)", () => {
     expect((await r.talk([], "boa tarde bruno", low(0.3))).selected).toEqual([]);
   });
 
+  test("an answer to a colleague minutes after a talk with an agent: that agent needs the normal bar", async () => {
+    const r = await room();
+    const jev =
+      (caio: number, needs: number, ada = 0.1) =>
+      () => ({ nouls: { "@caio": caio, "@ada": ada }, needs });
+    const talk: Line[] = [
+      ["ana", "caio, sobe a correção do login", 4, [r.caio.id]],
+      [{ id: r.caio.id }, "Subi, está no ar.", 3],
+    ];
+    const colleague: Line = ["bruno", "o convite do evento ficou pronto, posso imprimir?", 1];
+    const words = "pode imprimir";
+
+    const toBruno = await r.talk([...talk, colleague], words, jev(0.4, 0.35));
+    expect(toBruno).toMatchObject({ selected: [], runs: [] });
+    expect(toBruno.reacted).toBeUndefined();
+    // Nor does it take a short message the step gives another agent.
+    expect((await r.talk([...talk, colleague], words, jev(0.35, 0.7, 0.6))).selected).toEqual([r.ada.id]);
+    // Nor when the step says an agent is needed and scores every one under the bar: the best placed one answers.
+    const needed = await r.talk([...talk, colleague], words, jev(0.1, 0.6, 0.45));
+    expect(needed.selected).toEqual([r.ada.id]);
+    expect(needed.decision?.reason).toStartWith("default; best");
+    // Nor when no step could read it.
+    expect((await r.talk([...talk, colleague], words, () => new Error("down"))).selected).toEqual([]);
+
+    // The same words right after the agent's own message are for it.
+    expect((await r.talk(talk, words, jev(0.4, 0.35))).selected).toEqual([r.caio.id]);
+    // So is a message that names it, or two people taking turns with it, at a good score.
+    expect((await r.talk([...talk, colleague], "caio, pode imprimir", jev(0.4, 0.35))).selected).toEqual([r.caio.id]);
+    // Naming it still counts when their talk is older than continuity's window.
+    const olderTalk: Line[] = [
+      ["ana", "caio, sobe a correção do login", 20, [r.caio.id]],
+      [{ id: r.caio.id }, "Subi, está no ar.", 19],
+    ];
+    expect((await r.talk([...olderTalk, colleague], "caio, pode imprimir", jev(0.1, 0.6, 0.45))).selected).toEqual([
+      r.caio.id,
+    ]);
+    const turns = await r.talk([...talk, ["bruno", "caio, e o cadastro?", 1]], "e a tela de senha?", jev(0.55, 0.6));
+    expect(turns.selected).toEqual([r.caio.id]);
+    expect(turns.decision?.reason).toStartWith("follow-up");
+  });
+
   test("'vocês viram o erro?' right after a colleague: nobody, unless Jev hears it said to every agent", async () => {
     const r = await room();
     const before: Line[] = [["bruno", "o deploy quebrou de novo", 1]];
@@ -1291,7 +1332,7 @@ describe("Jev on a social message", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "QA", handle: "qa" },
+      { name: "QA", handle: "qa", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: qa.id });

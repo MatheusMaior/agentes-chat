@@ -236,8 +236,16 @@ html:not([data-pointer]) .agora-row:has(.tm-hit:focus-visible, > a:focus-visible
   z-index: 1;
 }
 @media (hover: hover) {
-  .agora-row:not(:hover, :focus-within) > .agora-row__more.ac-btn:not([data-state="open"]) {
+  .agora-row > .agora-row__more:not([data-state="open"]) {
     opacity: 0;
+  }
+  .agora-row:hover > .agora-row__more:not([data-state="open"]),
+  .agora-row:focus-within > .agora-row__more:not([data-state="open"]) {
+    opacity: 1;
+  }
+  .agora-row:hover > .agora-row__more:disabled:not([data-state="open"]),
+  .agora-row:focus-within > .agora-row__more:disabled:not([data-state="open"]) {
+    opacity: 0.5;
   }
 }
 /*

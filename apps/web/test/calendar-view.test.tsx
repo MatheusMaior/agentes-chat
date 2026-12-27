@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { CalendarEvent, CalendarProposal, CalendarReminder } from "@agenteschat/client";
+import type { CalendarEvent, CalendarProposal, CalendarReminder, ExternalEvent } from "@agenteschat/client";
 import { addDays, HOUR_PX } from "@agenteschat/client/lib/calendar";
 import { toYmd } from "@agenteschat/client/lib/format";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
@@ -65,17 +65,36 @@ const reminder = (over: Partial<CalendarReminder> = {}): CalendarReminder => ({
   ...over,
 });
 
+/** Something of the viewer's own Google Calendar. */
+const google = (title: string, from: Date, to: Date, over: Partial<ExternalEvent> = {}): ExternalEvent => ({
+  id: title,
+  title,
+  start: from.toISOString(),
+  end: to.toISOString(),
+  allDay: false,
+  startDate: null,
+  endDate: null,
+  location: null,
+  meetUrl: null,
+  url: "https://calendar.example.com/event?eid=1",
+  ...over,
+});
+
 /** The calendar with only these things on it, at `search`. */
 async function go(
   {
     events = [],
     reminders = [],
     proposals = [],
+    external = [],
+    reconnectId = null,
     prepare,
   }: {
     events?: CalendarEvent[];
     reminders?: CalendarReminder[];
     proposals?: CalendarProposal[];
+    external?: ExternalEvent[];
+    reconnectId?: string | null;
     prepare?: (state: FakeState) => void;
   } = {},
   search = "",
@@ -92,6 +111,7 @@ async function go(
     deadlines: [],
     proposals: proposals.filter((p) => inside(p.start, from, to)),
   });
+  api.calendar.external = async () => ({ events: external, reconnectId });
   const app = await renderApp(`/org/${ORG_ID}/calendar${search}`, { api });
   await settle(8);
   return { ...app, state, api };
@@ -117,6 +137,79 @@ const viewMenu = async (name: string) => {
   await press("Enter", screen().getByRole("button", { name: /^Visualização, / }));
   await click(screen().getByRole("menuitem", { name: new RegExp(`^${name}`) }));
 };
+
+describe("my own Google Calendar", () => {
+  test("its events stand among the others under its mark, and open to when, where and their page at Google", async () => {
+    await go({
+      events: [event("ev-1", "Planejamento", at(15), at(16))],
+      external: [google("Dentista", at(14, 30), at(15), { location: "Sala 2", meetUrl: MEET })],
+    });
+    expect(document.querySelectorAll(".cal-list li")).toHaveLength(2);
+    expect(row("Dentista").querySelector(".cal-list__where")?.textContent).toBe("Google Calendar, 30 min");
+    expect(row("Dentista").querySelector(".cal-mark img")?.getAttribute("src")).toBe("/brands/googlecalendar.svg");
+    await click(screen().getByText("Dentista"));
+    const open = card("Dentista");
+    expect(open.getByRole("link", { name: "Abrir no Google Calendar" }).getAttribute("href")).toBe(
+      "https://calendar.example.com/event?eid=1",
+    );
+    expect(open.getByText("Google Meet")).toBeTruthy();
+    expect(open.getByText("Sala 2")).toBeTruthy();
+    expect(open.getByRole("link", { name: /^Entrar, / }).getAttribute("href")).toBe(MEET);
+    // Who may configure the workspace edits any event of it, never one of these.
+    expect(open.queryByRole("button", { name: "Mais opções" })).toBeNull();
+  });
+
+  test("in the week it can't be dragged, where an event of the workspace can", async () => {
+    await go(
+      {
+        events: [event("ev-1", "Planejamento", at(15), at(16), { createdBy: { type: "person", id: "u-joao" } })],
+        external: [google("Dentista", at(9), at(10))],
+      },
+      "?view=week",
+    );
+    expect(block("Planejamento").querySelectorAll(".cal-week__edge")).toHaveLength(1);
+    expect(block("Dentista").querySelectorAll(".cal-week__edge")).toHaveLength(0);
+  });
+
+  test("a sign-in to make again is one link in the header, to that connection", async () => {
+    await go();
+    expect(screen().queryByRole("link", { name: "Reconectar o Google Calendar" })).toBeNull();
+    cleanup();
+    await go({ reconnectId: "conn-1" });
+    const link = screen().getByRole("link", { name: "Reconectar o Google Calendar" });
+    expect(decodeURIComponent(link.getAttribute("href") ?? "")).toBe(
+      `/org/${ORG_ID}/settings/connectors?service=on:conn-1`,
+    );
+  });
+
+  test("an account disconnected in the settings is gone when the calendar opens again", async () => {
+    const { api, router } = await go({ external: [google("Dentista", at(14, 30), at(15))] });
+    expect(row("Dentista")).toBeTruthy();
+    api.calendar.external = async () => ({ events: [], reconnectId: null });
+    const params = { orgId: ORG_ID };
+    await act(async () => void router.navigate({ to: "/org/$orgId/routines", params }));
+    await settle(8);
+    expect(screen().queryByText("Dentista")).toBeNull();
+    await act(async () => void router.navigate({ to: "/org/$orgId/calendar", params }));
+    await settle(8);
+    expect(document.querySelector(".cal-page")).toBeTruthy();
+    expect(screen().queryByText("Dentista")).toBeNull();
+  });
+
+  test("while it can't be read, the calendar shows as it is", async () => {
+    const { api, router } = await go({ events: [event("ev-1", "Planejamento", at(15), at(16))] });
+    api.calendar.external = async () => {
+      throw new Error("down");
+    };
+    await act(
+      async () =>
+        void router.navigate({ to: "/org/$orgId/calendar", params: { orgId: ORG_ID }, search: { view: "week" } }),
+    );
+    await settle(8);
+    expect(block("Planejamento")).toBeTruthy();
+    expect(screen().queryByRole("alert")).toBeNull();
+  });
+});
 
 describe("the header", () => {
   test("the month, the way through it, one view menu, calendar or routines, Create and nothing else", async () => {

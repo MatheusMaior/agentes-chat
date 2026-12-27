@@ -135,7 +135,28 @@ const linkSteps = (): TaskSteps => ({
   ],
 });
 
-export const Overview: StoryObj = screen(path, { state: { taskManager: busy() } });
+export const Overview: StoryObj = screen(path, { state: { taskManager: { ...busy(), paused: null } } });
+
+const noCredit = (runId: string, agentId: string, label: string) =>
+  ended({ runId, agentId, label, status: "failed", stopped: "credit", canContinue: true });
+
+/** What a lack of credit stopped, in the list of what ended: why, Continue on each and one button for all. */
+export const StoppedNoCredit: StoryObj = screen(path, {
+  state: {
+    taskManager: {
+      ...busy(),
+      ended: [
+        noCredit("r-cancel", ADA_ID, "Fix the cancel link"),
+        noCredit("r-notes", ATLAS_ID, "Draft the release notes"),
+        { ...noCredit("r-theirs", ADA_ID, "Review pull request 231"), canContinue: false },
+        ...busy().ended,
+      ],
+      stoppedEarlier: [
+        { ...noCredit("r-digest", ATLAS_ID, "Summarize the week's reviews"), finishedAt: ago(4 * 24 * 60) },
+      ],
+    },
+  },
+});
 
 /** Ada's card chosen as the page opens (`?agent=`): her tasks alone. */
 export const OneAgent: StoryObj = screen(`${path}?agent=${ADA_ID}`, { state: { taskManager: busy() } });
@@ -147,6 +168,37 @@ export const StepsOpen: StoryObj = screen(`${path}?task=r-link`, {
 
 export const NothingRunning: StoryObj = screen(path, {
   state: { taskManager: { tasks: [], ended: [], activity: {} } },
+});
+
+/** An admin paused every agent: who and since when first among what waits, with Resume; their tasks say Paused. */
+export const EveryonePaused: StoryObj = screen(path, {
+  state: {
+    taskManager: {
+      ...busy(),
+      paused: { at: ago(2), by: { userId: "u-joao", name: "João" } },
+      tasks: busy().tasks.map((t) =>
+        t.status === "running"
+          ? {
+              ...t,
+              status: "waiting_input" as const,
+              held: "computer_busy" as const,
+              work: null,
+              wait: {
+                code: "agents_paused",
+                key: null,
+                plan: null,
+                model: null,
+                scope: null,
+                percent: null,
+                window: null,
+                resetsAt: null,
+                canContinue: false,
+              },
+            }
+          : t,
+      ),
+    },
+  },
 });
 
 const menus = {

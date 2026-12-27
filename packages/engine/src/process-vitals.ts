@@ -1,4 +1,5 @@
 import { and, type Database, desc, eq, gt, lt, rowsOf, schema, sql } from "@agenteschat/db";
+import { ROOM_WAIT } from "./run-timings";
 
 const { serverProcesses, agentRuns, agentRunSteps } = schema;
 
@@ -53,8 +54,7 @@ export async function runClaimWaits(db: Database, now = new Date()) {
         from ${agentRuns} r
         where r.created_at > ${at(RUN_CLAIM_HORIZON_MS)} and not r.background
           and (r.started_at > ${at(RUN_CLAIM_WINDOW_MS)} or (r.status = 'queued' and r.started_at is null))
-          and not exists (select 1 from ${agentRunSteps} s where s.run_id = r.id
-            and s.kind = 'error' and s.data->>'reason' = 'brain_unavailable' and s.data->>'code' = 'busy')
+          and not exists (select 1 from ${agentRunSteps} s where s.run_id = r.id and ${ROOM_WAIT})
       ), prompt as materialized (
         select other.org_id as org_id, other.created_at as created_at, other.started_at as started_at
         from ${agentRuns} other

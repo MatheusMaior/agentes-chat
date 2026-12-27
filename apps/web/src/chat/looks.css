@@ -47,6 +47,31 @@
 }
 
 /*
+ * Largura da conversa (`data-width`): the messages and the composer share one centered column. The list itself keeps
+ * the whole width, so its scrollbar stays at the edge and the wheel works anywhere; only its sides grow.
+ */
+[data-width="narrow"] {
+  --chat-column: 760px;
+}
+[data-width="medium"] {
+  --chat-column: 960px;
+}
+[data-width="wide"] {
+  --chat-column: 1200px;
+}
+@media (min-width: 761px) {
+  [data-width]:not([data-width="full"]) .channel__messages {
+    padding-inline: calc(max(0px, (100% - var(--chat-column)) / 2) + var(--space-2));
+  }
+  [data-width]:not([data-width="full"]) .channel__composer {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: var(--chat-column);
+    margin-inline: auto;
+  }
+}
+
+/*
  * The agent at work, the conversation's last row (`.working-tail`), stands on its look's columns as a row with a face
  * does (Confortável's and Esquerda's are its own). In Bolhas: its face in the bubbles' face column (28, the rows' 8 in),
  * its words where the bubbles' words and the name over them start, past the bubbles' gap (8) and their words' inset
@@ -258,11 +283,14 @@
   width: 13px;
   bottom: -3px;
 }
+/* However tall the quote is: with no `top` of their own the clock and the face start where the row's line does. */
 .ac-msg[data-look="compact"]:has(> .ac-msg__reply) > .ac-msg__clock {
-  top: calc(var(--msg-line) / 2 + 15px);
+  top: auto;
+  translate: 0 calc(var(--msg-line) / 2 - 8px);
 }
 .ac-msg[data-look="compact"]:has(> .ac-msg__reply) > .ac-msg__avatar {
-  top: calc(var(--msg-line) / 2 + 14px);
+  top: auto;
+  translate: 0 calc(var(--msg-line) / 2 - 9px);
 }
 .ac-msg[data-look="compact"] .ac-msg__avatar {
   position: absolute;
@@ -306,7 +334,7 @@
 .ac-msg[data-look="compact"] .ac-msg__text .md > :is(ul, ol) {
   margin: 2px 0 0;
 }
-.ac-msg[data-look="compact"] .ac-msg__text .md > :is(.md__table, .code-card) {
+.ac-msg[data-look="compact"] .ac-msg__text .md > :is(.md__table, .code-card, .md__original) {
   max-width: min(100%, var(--msg-card-w));
   margin-block: 4px;
 }

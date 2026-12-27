@@ -207,6 +207,7 @@ export const EMAILS: Record<string, Sample | ((locale: EmailLocale) => Sample)> 
     email: "joao@example.com",
     url: `${APP}/?confirm=wl_8Hq2`,
   },
+  partner_waitlist: { kind: "partner_waitlist", locale: "en", url: APP },
   early_access: {
     kind: "early_access",
     locale: "en",

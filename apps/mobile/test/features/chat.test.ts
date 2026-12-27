@@ -30,6 +30,7 @@ import {
   eventLineOf,
   hangsUnder,
   hidesBody,
+  type Inline,
   type LineWords,
   leavingWords,
   lineFit,
@@ -767,6 +768,90 @@ describe("markdown", () => {
       { kind: "text", text: "x e logo e " },
       { kind: "code", text: "https://y" },
     ]);
+  });
+  test("links and code inside bold and italic read as they do outside", () => {
+    const href = "https://github.com/example/app/pull/12";
+    const linkIn = (kind: "bold" | "italic", text: string): Inline => ({
+      kind: "link",
+      text,
+      href,
+      words: [{ kind, text }],
+    });
+    expect(parseInline(`**The menu is in [#12](${href}), for @ada.**`)).toEqual([
+      { kind: "bold", text: "The menu is in " },
+      linkIn("bold", "#12"),
+      { kind: "bold", text: ", for " },
+      { kind: "mention", text: "@ada" },
+      { kind: "bold", text: "." },
+    ]);
+    for (const mark of ["*", "_"])
+      expect(parseInline(`${mark}see [the page](${href}) now${mark}`)).toEqual([
+        { kind: "italic", text: "see " },
+        linkIn("italic", "the page"),
+        { kind: "italic", text: " now" },
+      ]);
+    expect(parseInline("**run `bun test` first**")).toEqual([
+      { kind: "bold", text: "run " },
+      { kind: "code", text: "bun test", mark: "bold" },
+      { kind: "bold", text: " first" },
+    ]);
+    expect(parseInline(`**see _[this](${href}) page_**`)).toEqual([
+      { kind: "bold", text: "see " },
+      { kind: "link", text: "this", href, words: [{ kind: "boldItalic", text: "this" }] },
+      { kind: "boldItalic", text: " page" },
+    ]);
+    // An address as its own words, or bare, is a pill: no marks in it.
+    expect(parseInline(`**[${href}](${href})**`)).toEqual([{ kind: "link", text: href, href }]);
+    expect(parseInline(`**${href}.**`)).toEqual([
+      { kind: "link", text: href, href },
+      { kind: "bold", text: "." },
+    ]);
+  });
+  test("a link's own words carry marks, and open nothing else", () => {
+    const href = "https://example.com/a";
+    expect(parseInline(`[the **new** \`api\`](${href})`)).toEqual([
+      {
+        kind: "link",
+        text: "the new api",
+        href,
+        words: [
+          { kind: "text", text: "the " },
+          { kind: "bold", text: "new" },
+          { kind: "text", text: " " },
+          { kind: "code", text: "api" },
+        ],
+      },
+    ]);
+    expect(parseInline(`[@ada at https://example.com/b_c_d](${href})`)).toEqual([
+      { kind: "link", text: "@ada at https://example.com/b_c_d", href },
+    ]);
+    // Asterisks and underscores that mark nothing stay in the words, in a link, in italic and outside.
+    for (const typed of ["2*3*4 is 24", "use *args and **kwargs", "2 * 3 * 4", "a _ b _ c"]) {
+      expect(parseInline(`[${typed}](${href})`)).toEqual([{ kind: "link", text: typed, href }]);
+      expect(parseInline(typed)).toEqual([{ kind: "text", text: typed }]);
+    }
+    expect(parseInline("_2*3*4_")).toEqual([{ kind: "italic", text: "2*3*4" }]);
+    expect(parseInline("un**believ**able, (*so*)")).toEqual([
+      { kind: "text", text: "un" },
+      { kind: "bold", text: "believ" },
+      { kind: "text", text: "able, (" },
+      { kind: "italic", text: "so" },
+      { kind: "text", text: ")" },
+    ]);
+  });
+  test("inside bold, an unsafe address and an image are just their words; an unclosed mark stays as typed", () => {
+    expect(parseInline("**open [this](javascript:x) ![logo](https://example.com/l.png)**")).toEqual([
+      { kind: "bold", text: "open this logo" },
+    ]);
+    expect(parseInline("**see [docs](https://example.com)")).toEqual([
+      { kind: "text", text: "**see " },
+      { kind: "link", text: "docs", href: "https://example.com" },
+    ]);
+    expect(parseInline("**see [docs](https://example.com**")).toEqual([
+      { kind: "bold", text: "see [docs](" },
+      { kind: "link", text: "https://example.com", href: "https://example.com" },
+    ]);
+    expect(parseInline("**run `bun**")).toEqual([{ kind: "bold", text: "run `bun" }]);
   });
   test("blocks: paragraphs, lists, headings, quotes, code", () => {
     const blocks = parseBlocks(

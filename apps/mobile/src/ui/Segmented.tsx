@@ -141,7 +141,9 @@ function SlidingSegments({ items, value, onChange, wide = false, size }: Segment
               >
                 {item.label}
               </RNText>
-              {item.count !== undefined ? <Count value={item.count} size={15} color={colors.muted} /> : null}
+              {item.count !== undefined ? (
+                <Count value={item.count} max={item.max} size={15} color={colors.muted} />
+              ) : null}
             </View>
           </Pressable>
         );
@@ -230,7 +232,7 @@ function ConnectedButtons({ items, value, onChange, wide = false }: SegmentedPro
               {item.label}
             </RNText>
             {item.count !== undefined ? (
-              <Count value={item.count} size={14} weight={weights.medium} color={ink} />
+              <Count value={item.count} max={item.max} size={14} weight={weights.medium} color={ink} />
             ) : null}
           </Pressable>
         );

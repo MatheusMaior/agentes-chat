@@ -21,6 +21,7 @@ async function addInfra() {
       role: "Infrastructure",
       instructions: "You run the servers.",
       credentialId: f.credential.id,
+      audienceMode: "everyone",
     },
     { model: "claude-sonnet-5-5" },
   );

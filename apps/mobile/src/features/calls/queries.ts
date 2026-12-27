@@ -1,4 +1,15 @@
-import { ApiError, keys, type Me, type MeetingPlatform, useApi } from "@agenteschat/client";
+import {
+  ApiError,
+  askedNow,
+  callsWithoutMySeat,
+  followMySeat,
+  keys,
+  type Me,
+  type MeetingPlatform,
+  presenceWithoutMySeat,
+  useApi,
+  withoutMySeat,
+} from "@agenteschat/client";
 import { answerWithin } from "@agenteschat/client/lib/errors";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
@@ -6,7 +17,7 @@ import { useRealtime } from "@/providers/realtime";
 import { useOrgId } from "../shared/hooks";
 import { callsApiOf } from "./api";
 import { JOIN_LIMIT_MS } from "./logic";
-import type { AgentVoicePatch } from "./routes";
+import type { AgentVoicePatch, CallsApi } from "./routes";
 import type { CallPresence, CallView } from "./types";
 
 /** The calls' own query keys, under the workspace's. */
@@ -65,7 +76,10 @@ export function useLiveCalls(enabled: boolean) {
   const orgId = useOrgId();
   return useQuery({
     queryKey: callKeys.live(orgId),
-    queryFn: () => calls.live(orgId),
+    queryFn: async () => {
+      const asked = askedNow();
+      return callsWithoutMySeat(await calls.live(orgId), asked);
+    },
     enabled,
     staleTime: 15_000,
     refetchInterval: enabled ? 30_000 : false,
@@ -99,7 +113,10 @@ export function useCallPresence(): ReadonlyMap<string, CallPresence> {
   const available = useCallsAvailable();
   const q = useQuery({
     queryKey: callKeys.presence(orgId),
-    queryFn: () => calls.presence(orgId),
+    queryFn: async () => {
+      const asked = askedNow();
+      return presenceWithoutMySeat(orgId, await calls.presence(orgId), asked);
+    },
     enabled: available,
     select: byWho,
     staleTime: 15_000,
@@ -110,6 +127,18 @@ export function useCallPresence(): ReadonlyMap<string, CallPresence> {
   return q.data ?? NO_PRESENCE;
 }
 
+/** One call as its screens read it. */
+export async function readCall(calls: CallsApi, orgId: string, callId: string) {
+  const asked = askedNow();
+  return withoutMySeat(await calls.get(orgId, callId), asked);
+}
+
+/** This phone's own seat, taken or given up, in what every screen reads of the calls. */
+export function useMySeat() {
+  const qc = useQueryClient();
+  useEffect(() => followMySeat(qc, callKeys), [qc]);
+}
+
 /** One call, kept current by its conversation's `call.*` events; a guest in it, who may not follow that, by their own. */
 export function useCall(callId: string | null) {
   const calls = useCalls();
@@ -118,7 +147,7 @@ export function useCall(callId: string | null) {
   const { connection } = useRealtime();
   const q = useQuery({
     queryKey: callKeys.call(orgId, callId ?? ""),
-    queryFn: () => calls.get(orgId, callId ?? ""),
+    queryFn: () => readCall(calls, orgId, callId ?? ""),
     enabled: Boolean(callId),
     retry: false,
     meta: { quiet: true },
@@ -131,7 +160,7 @@ export function useCall(callId: string | null) {
       const type = (event as { type?: string }).type ?? "";
       if (!type.startsWith("call.")) return;
       const call = (event as { call?: CallView }).call;
-      if (call?.id === callId) qc.setQueryData(callKeys.call(orgId, callId), call);
+      if (call?.id === callId) qc.setQueryData(callKeys.call(orgId, callId), withoutMySeat(call));
       else void qc.invalidateQueries({ queryKey: callKeys.call(orgId, callId) });
       void qc.invalidateQueries({ queryKey: callKeys.live(orgId) });
     };

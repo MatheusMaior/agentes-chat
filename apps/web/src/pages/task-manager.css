@@ -198,7 +198,11 @@ html:not([data-pointer]) .tm-row:has(.tm-hit:focus-visible) {
 .tm-row--agent .tm-hit {
   font-weight: 650;
 }
-.tm-cell--act > * {
+.tm-cell--go {
+  justify-content: flex-end;
+}
+.tm-cell--act > *,
+.tm-cell--go > * {
   position: relative;
   z-index: 1;
 }
@@ -262,9 +266,15 @@ html:not([data-pointer]) .tm-row:has(.tm-hit:focus-visible) {
   flex-direction: column;
   gap: var(--space-2);
 }
+.tm-ended__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
 .tm-more {
   display: inline-flex;
-  align-self: flex-start;
   align-items: center;
   gap: 8px;
   height: var(--control-h-sm);
@@ -293,13 +303,18 @@ html:not([data-pointer]) .tm-more:focus-visible {
   transform: rotate(90deg);
 }
 .tm-row--ended {
-  grid-template-columns: minmax(0, 1fr) 190px 96px;
+  /* How it ended on one line, then a time or Continue whole, in every language. */
+  grid-template-columns: minmax(0, 1fr) 216px 144px;
 }
 .tm-row--ended:first-child {
   border-top: 0;
 }
 .tm-row--ended .tm-hit {
   color: var(--ink2);
+}
+/* The day it ended, on the line's end; under the words where there are no columns. */
+.tm-row--ended .tm-hit > .tm-hit__state {
+  display: inline;
 }
 
 @media (max-width: 760px) {

@@ -104,7 +104,7 @@ export interface AccountBrainsOptions {
   /** `<runner home>/account-brains`: the system text each session began with. */
   root: string;
   accounts: Pick<AccountManager, "isCliShared" | "cliSharedState" | "sharedCommand" | "noteRateLimit">;
-  users: Pick<AccountUsers, "ensure" | "room" | "bridge" | "carry">;
+  users: Pick<AccountUsers, "ensure" | "room" | "bridge" | "carry" | "setAside">;
   workers: AgentWorkers;
   /** The folders the agent may use besides its own: root's own word, what a turn's cwd is checked against. */
   grants: (agentId: string) => Promise<string[]>;
@@ -420,6 +420,7 @@ export class AccountBrains {
         return { command: accounts.sharedCommand(l.prefix), env: l.env, cwd: l.home };
       },
       carry: (from, to) => users.carry(signIn, from, to),
+      setAside: (file) => users.setAside(signIn, file),
       bridge: (frame: DelegatedFrame) => workers.bridge({ ...frame, agent, socketPath }),
       cancel: (session) => workers.tell(agent.id, { type: "turn.cancel", session }),
       detach: (session) => workers.tell(agent.id, { type: "turn.detach", session }),

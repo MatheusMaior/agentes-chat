@@ -29,7 +29,7 @@ export function manyUsageRows(state: FakeState) {
     const view = fakeUsageOverview(money, period);
     const part = (percent: number) => ({
       tokens: (view.tokens * percent) / 100,
-      ...(money ? { usd: ((view.usd ?? 0) * percent) / 100, estimate: true } : {}),
+      ...(money ? { usd: ((view.usd ?? 0) * percent) / 100 } : {}),
     });
     const models = [
       ["claude-opus-5-5", "Claude Opus 5.5", "anthropic", 58],
@@ -49,6 +49,18 @@ export function manyUsageRows(state: FakeState) {
       agents: state.agents.map(({ id, name }, i) => ({ agentId: id, name, ...part(team[i]?.[2] ?? 0) })),
     };
   };
+  return state;
+}
+
+/** The same eleven agents in departments, some in none. */
+export function usageByDepartment(state: FakeState) {
+  manyUsageRows(state);
+  const ids = state.agents.map((a) => a.id);
+  state.agentGroups = [
+    { id: "g-support", name: "Atendimento", agentIds: ids.slice(3, 9), color: "teal", icon: "message" },
+    { id: "g-eng", name: "Engenharia", agentIds: ids.slice(0, 2), color: "violet", icon: "code" },
+    { id: "g-new", name: "Jurídico", agentIds: [] },
+  ];
   return state;
 }
 

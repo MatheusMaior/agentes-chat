@@ -557,7 +557,11 @@ test("a chat turn's kill: any tool_call of Cursor's own, started or completed; o
   expect(cursorChatBreach(call({ mcpToolCall: { args: { name: "github-create_issue" } } }, "completed"))).toContain(
     "mcp",
   );
-  expect(cursorChatBreach(call({ function: { name: "web_search" } }))).toContain("function");
+  expect(cursorChatBreach(call({ function: { name: "web_search" } }))).toContain("(function: web_search)");
+  // The reason says which server's tool it was.
+  expect(cursorChatBreach(call({ mcpToolCall: { args: another } }))).toContain("(mcp: github/github-search)");
+  expect(cursorChatBreach(call({ mcpToolCall: { args: {} } }))).toContain("(mcp)");
+  expect(cursorChatBreach(call({ readToolCall: { args: { name: "secret_file" } } }))).toContain("(read)");
   expect(cursorChatBreach(call({}))).toContain("unknown");
 });
 

@@ -170,7 +170,7 @@ describe("agents apply their improvements (ADR 0219)", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ada", handle: "ada", role: "Dev", instructions: "Seja breve." },
+      { name: "Ada", handle: "ada", role: "Dev", instructions: "Seja breve.", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     const { proposals } = await proposeChange(
@@ -487,7 +487,7 @@ describe("the review's why reaches people in their language, with no internal na
       fx.db,
       fx.owner.id,
       fx.org.id,
-      { name: "Bia", handle: "bia", role: "Suporte", instructions: "Seja breve." },
+      { name: "Bia", handle: "bia", role: "Suporte", instructions: "Seja breve.", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     return { member, bia };
@@ -607,7 +607,13 @@ describe("a left-out change never stays waiting on a click", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ada", handle: `ada${Math.random().toString(36).slice(2, 6)}`, role: "Dev", instructions: "Seja breve." },
+      {
+        name: "Ada",
+        handle: `ada${Math.random().toString(36).slice(2, 6)}`,
+        role: "Dev",
+        instructions: "Seja breve.",
+        audienceMode: "everyone",
+      },
       { model: "claude-sonnet-5-5" },
     );
     const { proposals } = await proposeChange(

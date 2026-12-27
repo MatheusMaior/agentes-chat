@@ -58,7 +58,8 @@ export function endsAsking(text: string): boolean {
   if (!last) return false;
   return ASKS_AT_END.test(last.replace(/\uFE0F/g, ""));
 }
-const ASKS_AT_END = /\?[\s"'»”’)*_~\p{Extended_Pictographic}]*$/u;
+/** Japanese and Chinese end a question with "？", Arabic with "؟". */
+const ASKS_AT_END = /[?？؟][\s"'»”’」』）)*_~\p{Extended_Pictographic}]*$/u;
 
 /**
  * A reply that ends asking (`endsAsking`), split into what leads to its question and the question: the last sentence
@@ -69,8 +70,10 @@ export function splitLastQuestion(text: string): { lead: string; question: strin
   const body = text.trimEnd();
   const lineStart = body.lastIndexOf("\n") + 1;
   const line = body.slice(lineStart);
-  // Its last sentence starts after the last ". ", "! " or "? " before the line's final question mark.
-  const breaks = [...line.slice(0, line.lastIndexOf("?")).matchAll(/[.!?…]["'»”’)*_]*\s+/g)];
+  // Its last sentence starts after the last ". ", "! " or "? " before the line's final question mark; Japanese and
+  // Chinese put no space after theirs.
+  const mark = Math.max(line.lastIndexOf("?"), line.lastIndexOf("？"), line.lastIndexOf("؟"));
+  const breaks = [...line.slice(0, mark).matchAll(/[.!?؟…]["'»”’)*_]*\s+|[。！？]["'»”’」』）)*_]*\s*/g)];
   const last = breaks.at(-1);
   const at = lineStart + (last ? (last.index ?? 0) + last[0].length : 0);
   const lifted = body

@@ -211,30 +211,6 @@ describe("deciding a request", () => {
     inOrder("Approves a future action: it runs by itself", "Hold to approve");
   });
 
-  test("a read an outsider's email asked for says where what it finds can go: card, card of several, sheet", async () => {
-    const line = "What this finds can go into the answer to marco@example.net, which is sent without asking again.";
-    const origin = { kind: "unattended" as const, answersTo: "marco@example.net" };
-    const read = (over: Partial<Approval> = {}) =>
-      send({
-        tool: "read_wiki_page",
-        scope: "wiki:read",
-        connector: null,
-        params: { slug: "prices" },
-        origin,
-        ...over,
-      });
-    for (const [ui, ...requests] of [
-      [inChat, read()],
-      [inChat, read(), read({ id: "other" })],
-      [<Sheet key="sheet" id="send" />, read()],
-    ] as const) {
-      await show(ui, { state: withApprovals(...requests) });
-      expect(words()).toContain(line);
-    }
-    await show(<Sheet id="send" />, { state: withApprovals(read({ status: "approved", canDecide: false })) });
-    expect(words()).not.toContain(line);
-  });
-
   test("who may not decide gets no buttons, and reads who can", async () => {
     const theirs = send({ canDecide: false, ownerUserId: "u-joao" });
     await show(<Sheet id="send" />, { state: withApprovals(theirs) });

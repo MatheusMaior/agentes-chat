@@ -92,7 +92,10 @@ function Block({
             disabled={!onToggleTask}
             hitSlop={10}
             accessibilityRole="checkbox"
-            accessibilityLabel={b.runs.map((run) => (run.kind === "link" ? run.label : run.text)).join("")}
+            accessibilityLabel={b.runs
+              .flatMap((run) => (run.kind === "link" ? run.label : run.inline))
+              .map((span) => span.text)
+              .join("")}
             accessibilityState={{ checked: b.done, disabled: !onToggleTask }}
             // Ink, as a task's criteria check: blue is the agents' color, and a fixed white broke on dark.
             style={({ pressed }) => [
@@ -162,7 +165,7 @@ function Runs({
     <>
       {runs.map((r, i) => {
         // biome-ignore lint/suspicious/noArrayIndexKey: runs are positional
-        if (r.kind === "text") return <Spans key={i} inline={parseInline(r.text)} />;
+        if (r.kind === "text") return <Spans key={i} inline={r.inline} />;
         const page = resolveWikiLink(pages, r.title);
         return (
           <TapText
@@ -176,7 +179,7 @@ function Runs({
                 : [styles.missing, { color: c.faint, textDecorationColor: c.faint }]
             }
           >
-            {r.label}
+            <Spans inline={[r.label]} />
           </TapText>
         );
       })}

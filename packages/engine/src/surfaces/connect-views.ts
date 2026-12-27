@@ -396,6 +396,8 @@ export async function decideViewApproval(
   await requireChangePermission(deps.db, userId, orgId, "read");
   const decided = await decideApproval(deps, userId, orgId, targetId, {
     decision: input.decision,
+    // The page's title names them (`approvalTitle`).
+    files: true,
     ...(input.reason ? { reason: input.reason } : {}),
     ...(surfaceOn() ? { surface: surfaceOn()?.id } : {}),
   });

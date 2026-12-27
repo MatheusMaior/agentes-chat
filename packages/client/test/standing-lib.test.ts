@@ -27,6 +27,13 @@ describe("a restriction's line on agentes.chat Cloud, by its kind, never its sto
     expect(restrictionLine(t, "run.org_suspended", { reason: "Terms 5: spam", cloud: "true" })).toBe(
       `standing.suspendedFor {"reason":"Terms 5: spam"}. ${CONTEST}`,
     );
+    // One file's public link, the same way.
+    expect(restrictionLine(t, "drive.link_ended", { reason: "Terms 5: phishing", ...cloud })).toBe(
+      `publicLink.ended {"reason":"Terms 5: phishing"}. ${CONTEST}`,
+    );
+    expect(restrictionLine(t, "drive.link_ended", { reason: "Copyright" })).toBe(
+      'publicLink.ended {"reason":"Copyright"}',
+    );
     // Silent: only that it is paused, nothing to contest.
     expect(restrictionLine(t, "org.paused", cloud)).toBe("standing.paused");
     expect(restrictionLine(t, "org.suspended", cloud)).toBe("standing.suspended");

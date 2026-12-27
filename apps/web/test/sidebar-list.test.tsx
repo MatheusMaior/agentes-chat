@@ -189,6 +189,32 @@ describe("where the agents are listed", () => {
     expect(part("people")?.querySelector(`[data-agent-row="${ADA_ID}"]`)).not.toBeNull();
   });
 
+  test("Mensagens diretas' ⋯ opens the page of everything unread", async () => {
+    const { router } = await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: createFakeApi(team()) });
+    await settle(8);
+    const menu = await openMenu("Opções de Mensagens diretas");
+    await click(within(menu).getByRole("menuitem", { name: "Não lidas" }));
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/unreads`);
+  });
+
+  test("a personal workspace opens it from Mensagens diretas' menu and, with nobody else in it, the sidebar's", async () => {
+    for (const alone of [false, true]) {
+      const state = team();
+      const org = state.me?.organizations[0];
+      if (org) org.mode = "personal";
+      if (alone) state.members = state.members.filter((m) => m.userId === state.me?.user.id);
+      const { router } = await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: createFakeApi(state) });
+      await settle(8);
+      const head = within(nav()).queryByRole("button", { name: "Mensagens diretas" });
+      expect(head === null).toBe(alone);
+      await act(async () => fireEvent.contextMenu(head ?? (nav().querySelector(".sidebar__agents-plain") as Element)));
+      await settle(2);
+      await click(screen().getByRole("menuitem", { name: "Não lidas" }));
+      expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/unreads`);
+      cleanup();
+    }
+  });
+
   test("a personal workspace has the same choice: apart, its list keeps the agents in no sector and each sector has its part", async () => {
     const state = team();
     const org = state.me?.organizations[0];

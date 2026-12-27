@@ -4,6 +4,6 @@
     "modules": ["PushFacesModule"]
   },
   "android": {
-    "modules": ["chat.agentes.pushfaces.PushFacesModule"]
+    "modules": ["chat.agentes.pushfaces.PushFacesModule", "chat.agentes.pushfaces.CallRingModule"]
   }
 }

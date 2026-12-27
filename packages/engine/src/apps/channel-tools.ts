@@ -26,7 +26,6 @@ import { dmReads, markChannelRead, markChannelUnread, openDm, setChannelMuted } 
 import { ConflictError, ValidationError } from "../errors";
 import { channelMembersDetail, updateChannel } from "../management";
 import { appWordsMeta } from "../message-origin";
-import { postPersonMessage } from "../messages";
 import { listMembers, requirePermission } from "../organizations";
 import { CHANNEL_KEYS } from "../permissions";
 import { listPins, pinMessage, unpinMessage } from "../pins";
@@ -46,6 +45,8 @@ import {
   unarchiveThread,
   updateThread,
 } from "../threads";
+import { appFileLink } from "./file-links";
+import { MESSAGE_FILES, postFromApp, requireSendsFiles } from "./files";
 import type { AppPrincipal } from "./grants";
 import { type AppsToolDeps, cleanUntrusted, linkTo, matches, page, type RegisterTool } from "./tools";
 import { AGENT_REF, appWrites, CURSOR, ID, int, KEY, LIMIT, list, named, needFields, text } from "./writes";
@@ -64,6 +65,7 @@ export const APP_CHANNEL_TOOLS = {
   channel_members: "manage",
   chat_actions: "write",
   send_message: "write",
+  upload_file: "write",
 } as const;
 
 const PEOPLE = list(text(64, 1), 50).describe("User ids (from list_people)");
@@ -122,6 +124,14 @@ export function registerChannelTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
   /** The app's own message id for a key: the same key posts once (`send_to_agent`'s scheme). */
   const clientIdOf = (key: string | undefined) =>
     `app:${sha256(`${p.grantId}:${key ?? randomBytes(12).toString("hex")}`).slice(0, 40)}`;
+  /** As `send_to_agent`'s: the person's request, written by their AI (ADR 0250 addendum of 2026-12-13). */
+  const sentHere = {
+    origin: "mcp" as const,
+    meta: {
+      via: { kind: "app", grantId: p.grantId, name: p.app.name, brand: p.app.brand, host: p.app.host },
+      ...appWordsMeta(p.scopes),
+    },
+  };
   const artifacts = () => {
     if (!deps.artifacts) throw new ValidationError("This server keeps no blocks.");
     return deps.artifacts;
@@ -638,6 +648,7 @@ export function registerChannelTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
               const out = await answerChoices(replies(), p.userId, p.orgId, field("block_id"), {
                 picks: args.option_ids as number[],
                 clientId: clientIdOf(args.idempotency_key),
+                ...sentHere,
               });
               deps.wakeWorkers?.();
               return on("artifact", field("block_id"), { message_id: out.message.id });
@@ -649,6 +660,7 @@ export function registerChannelTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
               const message = await replyToBlock(replies(), p.userId, p.orgId, field("block_id"), {
                 text: field("text"),
                 clientId: clientIdOf(args.idempotency_key),
+                ...sentHere,
               });
               deps.wakeWorkers?.();
               return on("artifact", field("block_id"), { message_id: message.id });
@@ -673,6 +685,7 @@ export function registerChannelTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
           channel_id: ID.optional(),
           person: text(64, 1).optional(),
           thread_id: ID.optional(),
+          files: MESSAGE_FILES,
           idempotency_key: text(64, 1).describe("The same key sends once"),
         })
         .strict(),
@@ -690,23 +703,12 @@ export function registerChannelTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
           await w.allowSend();
           const channelId =
             args.channel_id ?? (await openDm(deps.db, p.userId, p.orgId, { userId: args.person as string }, opts)).id;
-          const message = await postPersonMessage(
-            { db: deps.db, pubsub: deps.pubsub, judge: deps.judge, talker: deps.talker, gifs: deps.gifs },
-            p.userId,
-            p.orgId,
-            channelId,
-            {
-              body: args.text,
-              threadId: args.thread_id ?? null,
-              clientId: clientIdOf(args.idempotency_key),
-              origin: "mcp",
-              // As `send_to_agent`'s: the person's request, written by their AI (ADR 0250 addendum of 2026-12-13).
-              meta: {
-                via: { kind: "app", grantId: p.grantId, name: p.app.name, brand: p.app.brand, host: p.app.host },
-                ...appWordsMeta(p.scopes),
-              },
-            },
-          );
+          const message = await postFromApp(deps, p, channelId, {
+            body: args.text,
+            threadId: args.thread_id ?? null,
+            clientId: clientIdOf(args.idempotency_key),
+            files: args.files,
+          });
           deps.wakeWorkers?.();
           return {
             target: { type: "message", id: message.id },
@@ -720,6 +722,40 @@ export function registerChannelTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
         },
         args,
       );
+    },
+  );
+
+  tool(
+    "upload_file",
+    {
+      scope: "write",
+      title: "Upload a file from a computer",
+      description:
+        "Returns a command that uploads a file (up to 95 MB) from the computer it runs on into the conversation with channel_id, person or agent, and its file_id for send_message or send_to_agent.",
+      input: z
+        .object({
+          name: text(200, 1).describe("With its extension"),
+          channel_id: ID.optional(),
+          person: text(64, 1).optional(),
+          agent: text(64, 1).optional(),
+          thread_id: ID.optional(),
+        })
+        .strict(),
+      readOnly: false,
+      destructive: false,
+      idempotent: false,
+      openWorld: false,
+    },
+    async (args) => {
+      if ([args.channel_id, args.person, args.agent].filter(Boolean).length !== 1)
+        throw new ValidationError("Give one of channel_id, person or agent.");
+      requireSendsFiles(p);
+      const to = args.agent ? { agentId: (await w.agentByRef(args.agent)).id } : { userId: args.person as string };
+      return appFileLink(deps, p, {
+        name: args.name,
+        channelId: args.channel_id ?? (await openDm(deps.db, p.userId, p.orgId, to, opts)).id,
+        threadId: args.thread_id ?? null,
+      });
     },
   );
 }

@@ -831,6 +831,11 @@ export function egressOfflineText(t: TFunction, m: Pick<Machine, "kind" | "egres
   return t(lent.stalled ? "machines.egress.stalled" : "machines.egress.offline", { name: lent.name });
 }
 
+/** The computer its agents used only the internet of was removed: they no longer do. */
+export function egressOnlyEndedText(t: TFunction, m: Pick<Machine, "egressOnlyEnded">): string | null {
+  return m.egressOnlyEnded ? t("machines.egress.onlyEnded", { name: m.egressOnlyEnded.name }) : null;
+}
+
 /**
  * A computer whose agents wait for its own internet (`Machine.noInternet`): ours reconnecting the workspace's computer,
  * or the computer's own connection down. Null: nothing waits on it.

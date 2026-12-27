@@ -188,11 +188,13 @@ export const contextMenusOn = () => show !== null;
 
 /**
  * `onContextMenu` for something with its own menu (a message, a channel): the innermost one wins, and
- * typing or selected text keep the system's menu.
+ * typing or selected text keep the system's menu. Only on the thing itself: React hands it the right clicks in what it
+ * opened over the page too (a dialog), whose words are not its own.
  */
 export function contextMenuHandler(build: (e: MouseEvent) => MenuEntry[]) {
   return (e: MouseEvent) => {
     if (e.defaultPrevented || !contextMenusOn() || keepsSystemMenu(e.target)) return;
+    if (e.target instanceof Node && !e.currentTarget.contains(e.target)) return;
     // A long press on touch fires `contextmenu` too: the row's own long press answers it (`Message` `menu`).
     if ((e.nativeEvent as PointerEvent).pointerType === "touch" || matchesNow(TOUCH)) return;
     const entries = build(e);

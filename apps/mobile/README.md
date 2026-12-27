@@ -46,6 +46,28 @@ One time, in GitHub → Settings → Secrets and variables → Actions:
 
 A preview APK installs over an earlier one only when both were signed with the same key.
 
+### A call's ring without a server
+
+The preview app (never production's, whose build leaves the code out) rings the phone from a link, by the same way in as
+Firebase's push. Open it in the phone's browser, or `adb shell am start -a android.intent.action.VIEW -d '<link>'`:
+
+- `agentesring://start?after=8`: a ring in 8 seconds, time to lock the phone or leave the app. Also `name`,
+  `workspace`, `kind=agent`, `reason` (why it calls), `seconds` (how long it rings), and `org` and `call` (the ids of a
+  call going on, which Answer then joins and Decline refuses; made-up ones otherwise).
+- `agentesring://over?after=3`: that ring was answered elsewhere.
+- `agentesring://miss?after=3`: that ring was missed.
+
+**Android build** with `screens` (an emulator run's number) and `rings` in `tours` walks them on the emulator, the phone
+in use and locked, and keeps a picture of each moment (`.github/scripts/android-rings.sh`).
+
+### A call without a server
+
+With `pictures` on as well, that run opens the app on the made-up workspace (`apps/mobile/pictures`), whose calls connect
+inside the app: a call's id is its script (`pictures/calls.ts`), and `agenteschat://call/<id>?answer=1` joins one that
+rings. `calls` in `tours` walks one with the app away, swiped away, on another workspace and locked, and fails when a
+heartbeat or the way back is missing (`.github/scripts/android-calls.sh`). `call-sound` walks where one sounds: at the
+ear, with the network gone, through a phone call and once the server stops answering (`.github/scripts/android-call-sound.sh`).
+
 ## iOS on GitHub Actions
 
 Run **iOS build** (Actions → Run workflow): production only, sent to TestFlight (or, with "Send to TestFlight" off,
@@ -133,6 +155,7 @@ Set in the build's environment (the Android and iOS workflows):
 | `APPLE_TEAM_ID` | The Apple team that signs the iOS app and its share extension (the iOS workflow's secret). | none |
 | `IOS_BUILD_NUMBER` | The build's number on iOS (the iOS workflow's run). | from the config |
 | `APP_VARIANT` | `development` / `preview` / `production`: name and bundle id suffix, so all three install side by side. | `production` |
+| `APP_ID` | Bundle id (iOS) and package (Android), for a build signed under another Apple team or Play account. The share extension, the widget and the app group follow it; the server lists it in `APPLE_APP_BUNDLE_ID`, `ANDROID_APP_PACKAGE` and `APNS_APP_IDS`. Both workflows read it from the repository variable `APP_ID`: the Firebase check, the Play Store upload and the TestFlight status follow it. | `chat.agentes.app` |
 
 Why the API URL must equal the public URL: React Native's WebSocket adds an `Origin` derived from the URL
 (`wss://host` → `https://host`). The server accepts a request without `Origin` that carries

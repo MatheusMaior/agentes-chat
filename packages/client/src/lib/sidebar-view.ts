@@ -7,7 +7,7 @@ export type PinKind = keyof SidebarPins;
 /** AGENTES' orders, as its ⋯ menu lists them (`AGENT_SORTS`, packages/engine/src/sidebar-items.ts). */
 export const AGENT_SORTS = ["workspace", "mine", "working"] as const satisfies readonly SidebarView["agentSort"][];
 
-/** The view of someone who never changed it. */
+/** The view of someone who never changed it. No `hiddenAgents`: a change saved before the view loads keeps the stored ones. */
 export const SIDEBAR_VIEW_DEFAULT: SidebarView = {
   agentSort: "workspace",
   pins: null,
@@ -161,28 +161,50 @@ export function toggleFavorite(list: readonly string[], key: string): string[] |
   return [...list, key];
 }
 
-/** `item` one step up (-1) or down (1) in `list`; the same list at either end. */
-export function moveBy<T>(list: readonly T[], item: T, delta: -1 | 1): T[] {
+/**
+ * `item` one step up (-1) or down (1) in `list`, past its neighbour among the ones `shown` (absent: all): one the
+ * person doesn't see would make the step look like nothing happened. The same list at either end.
+ */
+export function moveBy<T>(list: readonly T[], item: T, delta: -1 | 1, shown: (other: T) => boolean = () => true): T[] {
   const i = list.indexOf(item);
-  const j = i + delta;
+  let j = i + delta;
+  while (j >= 0 && j < list.length && !shown(list[j] as T)) j += delta;
   if (i < 0 || j < 0 || j >= list.length) return [...list];
   const out = [...list];
   [out[i], out[j]] = [out[j] as T, out[i] as T];
   return out;
 }
 
-// ── Channel sections, each person's own (ADR 0260) ──
+// ── Agents off my list ──
+
+/** At most this many hidden agents (`SIDEBAR_HIDDEN_LIMIT`, packages/engine/src/sidebar-items.ts). */
+export const SIDEBAR_HIDDEN_LIMIT = 200;
+
+/** `view` with the agent off my list. Its place in Favoritos or a section stays, for when it is back. */
+export const hideAgent = (view: SidebarView, agentId: string): SidebarView => ({
+  ...view,
+  // The last one first: past the limit the oldest gives way, most likely an agent since deleted.
+  hiddenAgents: [...new Set([agentId, ...(view.hiddenAgents ?? [])])].slice(0, SIDEBAR_HIDDEN_LIMIT),
+});
+
+/** `view` with the agent back on my list. */
+export const showAgent = (view: SidebarView, agentId: string): SidebarView =>
+  view.hiddenAgents?.includes(agentId)
+    ? { ...view, hiddenAgents: view.hiddenAgents.filter((id) => id !== agentId) }
+    : view;
+
+// ── Sections, each person's own (ADR 0260): what they hold is a channel's id, or an agent's `favoriteKey` ──
 
 /** A section's name, as typed, at most this long (`SIDEBAR_SECTION_NAME_MAX` in the engine). */
 export const SIDEBAR_SECTION_NAME_MAX = 40;
 /** A new section's id: unique among one person's sections, no crypto needed (Hermes has no `randomUUID`). */
 export const newSectionId = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-/** The section a channel is in, or null. */
+/** The section a channel or an agent is in, or null. */
 export const sectionOfChannel = (sections: readonly SidebarChannelSection[], channelId: string) =>
   sections.find((s) => s.channelIds.includes(channelId))?.id ?? null;
 
-/** Sections with no channel left go away (ADR 0260 §2). */
+/** Sections with nothing left go away (ADR 0260 §2). */
 const kept = (sections: SidebarChannelSection[]) => sections.filter((s) => s.channelIds.length > 0);
 
 /**
@@ -235,15 +257,28 @@ export const renameSection = (sections: readonly SidebarChannelSection[], id: st
 export const removeSection = (sections: readonly SidebarChannelSection[], id: string) =>
   sections.filter((s) => s.id !== id);
 
-/** A section one step up or down among the others. */
-export function moveSectionBy(sections: readonly SidebarChannelSection[], id: string, delta: -1 | 1) {
+/** A section one step up or down among the others `shown` (by id; absent: all). */
+export function moveSectionBy(
+  sections: readonly SidebarChannelSection[],
+  id: string,
+  delta: -1 | 1,
+  shown?: (id: string) => boolean,
+) {
   const section = sections.find((s) => s.id === id);
-  return section ? moveBy(sections, section, delta) : [...sections];
+  return section ? moveBy(sections, section, delta, shown && ((s) => shown(s.id))) : [...sections];
 }
 
-/** A channel one step up or down inside its section (a channel in none stays: Canais keeps the workspace's order). */
-export function moveChannelBy(sections: readonly SidebarChannelSection[], channelId: string, delta: -1 | 1) {
+/**
+ * A channel or an agent one step up or down inside its section, among the ones `shown` there (absent: all). One in no
+ * section stays: Canais keeps the workspace's order.
+ */
+export function moveChannelBy(
+  sections: readonly SidebarChannelSection[],
+  channelId: string,
+  delta: -1 | 1,
+  shown?: (channelId: string) => boolean,
+) {
   return sections.map((s) =>
-    s.channelIds.includes(channelId) ? { ...s, channelIds: moveBy(s.channelIds, channelId, delta) } : s,
+    s.channelIds.includes(channelId) ? { ...s, channelIds: moveBy(s.channelIds, channelId, delta, shown) } : s,
   );
 }

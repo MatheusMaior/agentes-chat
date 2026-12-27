@@ -32,9 +32,14 @@ export function workHelpers(fixture: () => Fixture) {
   const messages = () => fixture().db.select().from(schema.messages).orderBy(schema.messages.createdAt);
 
   /** A run that started on `body` and is working now (its job not run: the test drives it). */
-  async function working(body: string, threadId?: string, channelId?: string): Promise<AgentRun> {
+  async function working(
+    body: string,
+    threadId?: string,
+    channelId?: string,
+    userId = fixture().owner.id,
+  ): Promise<AgentRun> {
     const before = new Set((await runs()).map((r) => r.id));
-    await ask(body, threadId, fixture().owner.id, channelId);
+    await ask(body, threadId, userId, channelId);
     const run = (await runs()).find((r) => !before.has(r.id));
     if (!run) throw new Error("no run started");
     const [moved] = await fixture()

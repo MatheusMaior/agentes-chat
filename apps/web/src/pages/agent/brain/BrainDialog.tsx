@@ -2,7 +2,7 @@ import type { AgentBrain, AgentBrainInput, BrainKind, MachineAccount, MachineAcc
 import { useAgents, useAiChoice, useAiStatus, useApi, useSetComputerTarget, useUpdateAgent } from "@agenteschat/client";
 import { type BrainLink, brainLinkParts } from "@agenteschat/client/lib/agent-edit";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
-import { accountInLine, limitOrderText } from "@agenteschat/client/lib/ai-accounts";
+import { accountInChain, accountInLine, limitOrderText } from "@agenteschat/client/lib/ai-accounts";
 import type { AiChoiceRow, AiChoice as AiChoiceValue } from "@agenteschat/client/lib/ai-choice";
 import { EVERYONE_AUDIENCE, managesAgent } from "@agenteschat/client/lib/audience";
 
@@ -47,6 +47,7 @@ import { UseOnAgentsDialog } from "@/components/ai/UseOnAgents";
 import { WhoThinksDialog } from "@/components/ai/WhoThinksDialog";
 import { TeamScene, useDawn } from "@/components/arrival/TeamScene";
 import { type ConnectAiRequest, useConnectAi } from "@/components/connect-ai-context";
+import { Fold } from "@/components/Fold";
 import { useOrg } from "@/components/org-context";
 import { useWidenAsk } from "@/components/ReachLines";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -54,7 +55,7 @@ import { useAdminsLock } from "@/hooks/usePersonalView";
 import { modelLimitText } from "@/lib/plan-usage";
 import { useToast } from "@/lib/toast";
 import { useAgentEdit } from "../context";
-import { BrainLine, ContextField, Fold, PickList, PinAccount, SpeedField, useGlide } from "./pieces";
+import { BrainLine, ContextField, PickList, PinAccount, SpeedField, useGlide } from "./pieces";
 import { type BrainRow, useBrainState } from "./state";
 import { useRefresh, useWork } from "./work";
 import "./brain-dialog.css";
@@ -801,7 +802,7 @@ function BrainFlow({
     // At its limit the new account takes its runs now; before it, one more stays as backup, next in its order.
     const add = alone && signs && !ownFirst ? onAdd : null;
     const text = s.goesOnWith
-      ? t("agentPage.work.brain.limit.now", { account: accountInLine(t, s.goesOnWith) })
+      ? t("agentPage.work.brain.limit.now", { account: accountInChain(t, s.goesOnWith, s.kind) })
       : s.limitedNow
         ? [
             t("agentPage.work.brain.limit.waitsNow"),
@@ -809,7 +810,7 @@ function BrainFlow({
           ]
             .filter(Boolean)
             .join(" ")
-        : limitOrderText(t, next);
+        : limitOrderText(t, next, s.kind);
     const choice = s.savedCard;
     return (
       <SettingNote icon={s.goesOnWith || (!s.limitedNow && next.length > 0) ? "layers" : "clock"} live>
@@ -1026,7 +1027,7 @@ function BrainFlow({
             onOpen={() => setFold(fold === key ? null : key)}
           />
           <Fold id={`bd-fold-${key}`} open={fold === key}>
-            {content}
+            <div className="bd-fold__in">{content}</div>
           </Fold>
         </>
       );

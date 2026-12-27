@@ -810,6 +810,16 @@ describe("the order of use at a limit (ADR 0041 §6)", () => {
     expect(at(view({ accountPinned: true }))).toEqual({ moves: false, waits: true, with: null });
   });
 
+  test("another maker's account of its order takes its runs at its limit", () => {
+    const mixed = view({
+      accounts: [
+        account("own", { usage: limited, shared: true, useOrder: 0 }),
+        account("chatgpt", { kind: "codex", usage: usage(20), shared: true, useOrder: 1 }),
+      ],
+    });
+    expect(at(mixed)).toEqual({ moves: true, waits: false, with: "chatgpt" });
+  });
+
   test("on its computer's own sign-in, the accounts of its order take its runs at its limit too", () => {
     const own = view({ account: null, ownSignIn: true, ownUsage: { claude_code: limited } });
     expect(at(own)).toEqual({ moves: true, waits: false, with: "next" });

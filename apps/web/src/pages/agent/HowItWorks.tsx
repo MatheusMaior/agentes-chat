@@ -1,6 +1,13 @@
 import type { ApprovalsLevel } from "@agenteschat/client";
-import { useAgentDetail, useAiChoice, useChangeWhenAsks, useUndoWhenAsks, useUsage } from "@agenteschat/client";
-import { APPROVALS_LEVELS, approvalsLevelOf } from "@agenteschat/client/lib/approvals-level";
+import {
+  useAgentDetail,
+  useAiChoice,
+  useAskedMeansApproved,
+  useChangeWhenAsks,
+  useUndoWhenAsks,
+  useUsage,
+} from "@agenteschat/client";
+import { APPROVALS_LEVELS, approvalsLevelOf, approvalsLevelText } from "@agenteschat/client/lib/approvals-level";
 import { managesAgent, readsAgentEmail } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatMonth, formatPercent, formatUsd } from "@agenteschat/client/lib/format";
@@ -82,6 +89,7 @@ function AsksRow() {
   const change = useChangeWhenAsks(org.id);
   const undo = useUndoWhenAsks(org.id);
   const level = (change.isPending ? change.variables?.level : undefined) ?? approvalsLevelOf(agent);
+  const asked = useAskedMeansApproved();
   const title = t("approvalsLevel.whenAsks");
   const choose = (next: ApprovalsLevel) => {
     if (next === level || change.isPending || undo.isPending) return;
@@ -98,7 +106,7 @@ function AsksRow() {
     );
   };
   // "Nunca" in its first sentence, its one exception behind the title's ⓘ.
-  const text = level === "never" ? t("approvalsLevel.never.short") : t(`approvalsLevel.${level}.text`);
+  const text = level === "never" ? t("approvalsLevel.never.short") : approvalsLevelText(t, level, asked);
   const hint =
     level === "never"
       ? { name: t("common.about", { label: title }), text: t("approvalsLevel.never.exception") }

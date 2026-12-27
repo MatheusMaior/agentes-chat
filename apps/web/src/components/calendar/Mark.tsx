@@ -1,6 +1,12 @@
 import type { Actor, CalendarProposal } from "@agenteschat/client";
 import { useCallsAvailable, useChannels, useDms, useLiveCalls } from "@agenteschat/client";
-import { type CalItem, type CallPlace, type ItemMark, placeText } from "@agenteschat/client/lib/calendar";
+import {
+  type CalItem,
+  type CallPlace,
+  GOOGLE_CALENDAR,
+  type ItemMark,
+  placeText,
+} from "@agenteschat/client/lib/calendar";
 import { MEETING_PLATFORMS } from "@agenteschat/client/lib/call-card";
 import { Icon, type IconName } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
@@ -13,23 +19,22 @@ const ICON = {
   task: "stageTodo",
 } as const satisfies Partial<Record<ItemMark, IconName>>;
 
+/** The services with a mark of their own. */
+const BRANDS = { ...MEETING_PLATFORMS, google: GOOGLE_CALENDAR };
+const isBrand = (mark: ItemMark): mark is keyof typeof BRANDS => mark in BRANDS;
+
 /** What a mark says, for the pointer and a screen reader. */
 export function useMarkName() {
   const { t } = useTranslation();
-  return (mark: ItemMark) =>
-    mark === "meet" || mark === "teams" ? MEETING_PLATFORMS[mark].name : t(`calendar.mark.${mark}`);
+  return (mark: ItemMark) => (isBrand(mark) ? BRANDS[mark].name : t(`calendar.mark.${mark}`));
 }
 
-/** What an item is, by one small mark: Google Meet's and Teams' own, else ours. Its name is in the words beside it. */
+/** What an item is, by one small mark: Google Meet's, Teams' and Google Calendar's own, else ours. Its name is in the words beside it. */
 export function Mark({ mark, size = 14 }: { mark: ItemMark; size?: 12 | 14 | 18 | 20 }) {
   const name = useMarkName()(mark);
   return (
     <span className="cal-mark" data-mark={mark} title={name} style={{ width: size, height: size }} aria-hidden="true">
-      {mark === "meet" || mark === "teams" ? (
-        <img src={MEETING_PLATFORMS[mark].mark} alt="" />
-      ) : (
-        <Icon name={ICON[mark]} />
-      )}
+      {isBrand(mark) ? <img src={BRANDS[mark].mark} alt="" /> : <Icon name={ICON[mark]} />}
     </span>
   );
 }

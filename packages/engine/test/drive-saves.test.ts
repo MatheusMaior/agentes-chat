@@ -139,7 +139,14 @@ const addBia = async () => {
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Bia", handle: "bia", role: "Dados", instructions: "Answer.", credentialId: f.credential.id },
+    {
+      name: "Bia",
+      handle: "bia",
+      role: "Dados",
+      instructions: "Answer.",
+      credentialId: f.credential.id,
+      audienceMode: "everyone",
+    },
     { model: "claude-sonnet-5-5" },
   );
   await grantScopes(f.db, f.org.id, bia.id, DRIVE);
@@ -647,11 +654,11 @@ describe("a routine's own files", () => {
         .filter((m) => m.authorAgentId === f.agent.id)
         .map((m) => ((m.meta.artifacts ?? []) as { title: string }[]).map((a) => a.title));
     const routine = await channelRoutine(f);
-    await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+    await fire(f, routine.id, new Date(), "schedule");
     await drainOutbox(f.db, f.handlers);
     expect(await cards()).toEqual([["Relatório 1"]]);
     // The same routine later that day: added to its post of today, still one card for the same bytes.
-    await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+    await fire(f, routine.id, new Date(), "schedule");
     await drainOutbox(f.db, f.handlers);
     const [posted] = (await messagesIn(f, f.general.id)).filter((m) => m.authorAgentId === f.agent.id);
     expect(posted?.body).toContain("Relatório pronto.\n\nRelatório pronto.");
@@ -1041,7 +1048,7 @@ test("what an agent outside the person's audience made in the agents' DM doesn't
   const bia = await addBia();
   await f.db
     .update(schema.agents)
-    .set({ ownerUserId: f.owner.id, audienceMode: "owner" })
+    .set({ ownerUserId: f.owner.id, audienceMode: "owner", consultable: true })
     .where(eq(schema.agents.id, bia.id));
   await join(lia.id);
   const asked = await runAfter(f.agent.id, f.general.id, "@dev pergunta bia", lia.id);

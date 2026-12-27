@@ -7,6 +7,7 @@ import {
   editAgentNotebook,
   ForbiddenError,
   insertMessage,
+  NOTEBOOK_CEILING,
   NOTEBOOK_MAX,
   notebookPrompt,
   openPersonAgentDm,
@@ -134,13 +135,55 @@ describe("the agent's notebook (ADR 0167, addendum of 2026-12-02)", () => {
     expect(await readNotebook(f.db, f.org.id, f.agent.id, null)).toBeNull();
   });
 
-  test("too long: a self-fixing error, nothing saved", async () => {
+  /** A section of exactly `length` characters, its heading included. */
+  const section = (heading: string, length: number) => `${heading}\n${"x".repeat(length - heading.length - 1)}`;
+
+  test("a little over is saved, saying by how much and which sections are the biggest", async () => {
     f = await setup({ toolSources: [createNotebookToolSource()] });
     const run = await runIn(f.general.id);
-    const out = await invoke(run, "notebook_write", { content: "x".repeat(NOTEBOOK_MAX + 1) });
+    const releasesLen = NOTEBOOK_MAX - 3000;
+    await invoke(run, "notebook_write", {
+      content: `${section("## Now", 1000)}\n${section("## Releases", releasesLen)}`,
+    });
+    const out = await invoke(run, "notebook_write", { content: section("## Notes", 2300), mode: "append" });
+    const page = (await readNotebook(f.db, f.org.id, f.agent.id, null))?.content ?? "";
+    expect(out.isError).toBeUndefined();
+    expect(page.endsWith(section("## Notes", 2300))).toBe(true);
+    const over = page.length - NOTEBOOK_MAX;
+    expect(over).toBeGreaterThan(0);
+    expect(out.content).toContain(
+      `Saved your shared page (${page.length} of ${NOTEBOOK_MAX} characters). It is ${over} over`,
+    );
+    expect(out.content).toMatch(
+      new RegExp(`"## Releases" ${String(releasesLen).slice(0, -1)}\\d, "## Notes" 2300, "## Now" 100\\d\\.`),
+    );
+    // The next run, which never saw that warning, reads the whole page and that it is over.
+    expect(await prompt(f.general.id)).toBe(
+      `# Your notebook\n(${over} characters over its ${NOTEBOOK_MAX}: shorten it when you next write it.)\n${page}`,
+    );
+  });
+
+  test("past the ceiling: a self-fixing error with the same figures, nothing saved", async () => {
+    f = await setup({ toolSources: [createNotebookToolSource()] });
+    const run = await runIn(f.general.id);
+    const length = NOTEBOOK_CEILING + 1;
+    const out = await invoke(run, "notebook_write", { content: "x".repeat(length) });
     expect(out.isError).toBe(true);
-    expect(out.content).toContain(`at most ${NOTEBOOK_MAX} characters and this is ${NOTEBOOK_MAX + 1}. Shorten it`);
+    expect(out.content).toContain(
+      `at most ${NOTEBOOK_CEILING} characters and this is ${length}. Cut at least ${length - NOTEBOOK_MAX}`,
+    );
+    // No headings, no section list.
+    expect(out.content).not.toContain("Biggest sections");
     expect(await readNotebook(f.db, f.org.id, f.agent.id, null)).toBeNull();
+  });
+
+  test("a page over the size written after outside content is not cut in the prompt", async () => {
+    f = await setup();
+    const content = `${"x".repeat(NOTEBOOK_MAX + 500)} the last line`;
+    await writeNotebook(f.db, { orgId: f.org.id, agentId: f.agent.id, userId: null, content, readOutside: true });
+    const text = await prompt(f.general.id);
+    expect(text).toContain("the last line\n</external_data>");
+    expect(text).not.toContain("more characters cut");
   });
 
   test("a version written after outside content stays data until a person writes the page", async () => {

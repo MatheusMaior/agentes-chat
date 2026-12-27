@@ -13,6 +13,7 @@ import {
   drainOutbox,
   eligibleMissionAgents,
   getMission,
+  isAgentTask,
   type MachineHub,
   MISSION_STUCK,
   machineExecutors,
@@ -377,6 +378,52 @@ describe("missions with executor agent (ADR 0029)", () => {
     expect((await f.db.select().from(schema.agentRuns)).some((r) => r.triggerMessageId === notice?.id)).toBe(true);
   });
 
+  test("an agent's own Claude Code task in a mission thread resumes its own session after a restart, still the agent's", async () => {
+    const { view, runner, paired } = await agentMission();
+    await startMission(md(), f.owner.id, f.org.id, view.id);
+    await drainOutbox(f.db, f.handlers);
+    const mission = await missionRow();
+    const row = await startMachineTask(
+      { db: f.db, pubsub: f.pubsub, call: (f.machineHub as MachineHub).call },
+      {
+        orgId: f.org.id,
+        agent: { id: f.agent.id, handle: "dev" },
+        machineId: mission.machineId as string,
+        protocol: MACHINE_PROTOCOL_VERSION,
+        machineName: "MacBook",
+        channelId: f.general.id,
+        threadRootId: view.threadId,
+        runId: null,
+        requestedByUserId: f.owner.id,
+        title: "Refactor",
+        executor: "claude",
+        prompt: "Refactor the parser",
+        ownSession: true,
+        missionId: mission.id,
+      },
+    );
+    expect(row.sessionId).toBe(row.id);
+    expect(runner.started.at(-1)).toMatchObject({ taskId: row.id, session: row.id });
+    await runner.close();
+    const back = missionRunner(f.machineHub as MachineHub, { executors: {}, tasks: [] });
+    await back.hello(paired.token);
+    await drainOutbox(f.db, f.handlers);
+    const [resumed] = await f.db
+      .select()
+      .from(schema.machineTasks)
+      .where(eq(schema.machineTasks.resumedFromId, row.id));
+    // Its own session again, tagged as the mission's like the first: no item session's tools.
+    expect(resumed).toMatchObject({ sessionId: row.id, missionId: mission.id, resumeCount: 1 });
+    // It waits in the mission's queue (ADR 0044) with what it starts with: no `mission` tools, its own session.
+    const asked = resumed?.startRequest as Record<string, unknown> | null;
+    expect(asked).toMatchObject({ sessionId: row.id, resume: true, missionId: mission.id });
+    expect(asked?.mission).toBeUndefined();
+    expect(await isAgentTask(f.db, resumed as NonNullable<typeof resumed>)).toBe(true);
+    // A mission item's session resumed (a session id of the mission's own) is not the agent's.
+    const item = { id: crypto.randomUUID(), threadRootId: view.threadId, resumedFromId: row.id };
+    expect(await isAgentTask(f.db, { ...item, sessionId: crypto.randomUUID() })).toBe(false);
+  });
+
   test("tasks in a mission thread run on the mission's computer, are the mission's, and are refused before Start (only read-only commands) and while paused", async () => {
     const { view, runner } = await agentMission();
     await drainOutbox(f.db, f.handlers);
@@ -585,7 +632,7 @@ describe("missions with executor agent (ADR 0029)", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ops", handle: "ops", role: "Infra", credentialId: f.credential.id },
+      { name: "Ops", handle: "ops", role: "Infra", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ops.id });

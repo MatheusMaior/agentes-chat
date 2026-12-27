@@ -1,5 +1,5 @@
 import type { CatchUpClosed, Message } from "@agenteschat/client";
-import { keys, useApi, useUsageQueue } from "@agenteschat/client";
+import { keys, useApi, useRetryUsageQueue, useUsageQueue } from "@agenteschat/client";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -26,6 +26,7 @@ import { useTranslation } from "react-i18next";
 import { useConnectAi } from "@/components/connect-ai-context";
 import { useOrg } from "@/components/org-context";
 import { RequestDone, RequestOpen } from "@/components/RequestCard";
+import { useStopRoutine } from "@/components/StopRoutineDialog";
 import { SeeUsageQueue, UsageQueueDialog } from "@/components/UsageQueue";
 import { useWhoThinks } from "@/components/who-thinks-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -84,34 +85,41 @@ export function DontRunButton({
   may,
   count = 1,
   state,
+  routine,
 }: {
   runId: string | null;
   may: boolean;
   count?: number;
   /** A card that locks its other buttons on it keeps the state itself. */
   state?: ReturnType<typeof useDontRun>;
+  /** The run is this routine's: it asks first, as every stop of one does. */
+  routine?: { title: string | null; agentId: string };
 }) {
   const { t } = useTranslation();
   const own = useDontRun(runId);
   const dontRun = state ?? own;
+  const { askStop, dialog } = useStopRoutine();
   if (!runId) return null;
   return (
-    <TextAction
-      pending={dontRun.pending}
-      disabled={!may}
-      title={t(may ? "usageCard.dontRunHint" : "usageCard.dontRunForbidden")}
-      onClick={dontRun.run}
-    >
-      {count > 1 ? t("usageCard.dontRunThese", { count }) : t("usageCard.dontRun")}
-    </TextAction>
+    <>
+      <TextAction
+        pending={dontRun.pending}
+        disabled={!may}
+        title={t(may ? "usageCard.dontRunHint" : "usageCard.dontRunForbidden")}
+        onClick={routine ? () => askStop({ ...routine, atLimit: true, onStop: dontRun.run }) : dontRun.run}
+      >
+        {count > 1 ? t("usageCard.dontRunThese", { count }) : t("usageCard.dontRun")}
+      </TextAction>
+      {dialog}
+    </>
   );
 }
 
 /**
  * Under an agent's "I'll answer when the plan resets", one waiting pill: the waiting square and who waits until when
- * ("Ada volta às 9:00"), everything else behind its ⋯: the way out for whoever may take it (`usageWaitFix`: another
- * account of its AI or another AI it has, another model, a higher budget), "Ver fila" and "Não rodar". When the plan was last read shows on
- * hover.
+ * ("Ada volta às 9:00"), everything else behind its ⋯: "Tentar agora" at a plan's limit, the way out for whoever may
+ * take it (`usageWaitFix`: another account of its AI or another AI it has, another model, a higher budget), "Ver fila"
+ * and "Não rodar". When the plan was last read shows on hover.
  */
 export function UsageWaitCancel({ message, wait }: { message: Message; wait: UsageWait }) {
   const { t, i18n } = useTranslation();
@@ -125,8 +133,20 @@ export function UsageWaitCancel({ message, wait }: { message: Message; wait: Usa
   const fix = usageWaitFix(message.meta, { admin, owner: owns });
   const may = mayContinueUsage(wait, me.user.id, owns ? me.user.id : null, admin);
   const dontRun = useDontRun(wait.runId);
+  const toast = useToast();
+  const retry = useRetryUsageQueue(org.id, agentId);
+  // Refused again it looks as before, so the toast says the press was heard; not tried at all, the error says why.
+  const tryNow = async () => {
+    try {
+      const { resumed } = await retry.mutateAsync();
+      if (resumed > 0) toast.show(t("usageCard.trying"));
+    } catch (error) {
+      toast.show(errorText(t, error), "error");
+    }
+  };
   const now = useNow(60_000);
-  const queue = useUsageQueue(org.id, agentId, planLimitNote(message.meta));
+  const atPlanLimit = planLimitNote(message.meta);
+  const queue = useUsageQueue(org.id, agentId, atPlanLimit);
   const [queueOpen, setQueueOpen] = useState(false);
   const connect = useConnectAi();
   const thinks = useWhoThinks();
@@ -166,13 +186,18 @@ export function UsageWaitCancel({ message, wait }: { message: Message; wait: Usa
         title={usageCheckedText(t, message.meta, queue.data?.checkedAt, now) ?? undefined}
         menu={
           <>
+            {may && atPlanLimit && (
+              <MenuItem disabled={retry.isPending || dontRun.pending} onSelect={() => void tryNow()}>
+                {t("usageCard.tryNow")}
+              </MenuItem>
+            )}
             {fix && onFix && <MenuItem onSelect={onFix}>{t(`usageCard.${fix}`)}</MenuItem>}
             {fix === "addAccount" && thinks && (
               <MenuItem onSelect={() => thinks.open(agentId)}>{t("usageCard.chooseBrain")}</MenuItem>
             )}
             {agentId && <MenuItem onSelect={() => setQueueOpen(true)}>{t("queue.see")}</MenuItem>}
             {may && wait.runId && (
-              <MenuItem disabled={dontRun.pending} onSelect={() => void dontRun.run()}>
+              <MenuItem disabled={retry.isPending || dontRun.pending} onSelect={() => void dontRun.run()}>
                 {wait.count > 1 ? t("usageCard.dontRunThese", { count: wait.count }) : t("usageCard.dontRun")}
               </MenuItem>
             )}

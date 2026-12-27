@@ -118,7 +118,14 @@ export async function seed(t: TestServer, origin: string) {
     (
       await json<{ id: string }>(
         api("/agents", {
-          json: { name, handle, model: "claude-sonnet-5-5", credentialId: credential.id, monthlyBudgetUsd: 50 },
+          json: {
+            name,
+            handle,
+            model: "claude-sonnet-5-5",
+            credentialId: credential.id,
+            monthlyBudgetUsd: 50,
+            audience: { mode: "everyone", userIds: [] },
+          },
         }),
       )
     ).id;

@@ -4,6 +4,7 @@ import {
   apiBudgets,
   manyUsageRows,
   usageAtTheLimit,
+  usageByDepartment,
   usageFirstDay,
   usageNone,
   usageRunsOut,
@@ -38,7 +39,7 @@ export const Usage: StoryObj = { ...settingsScreen(URL_OF), tags: ["long-text"] 
 /** The same section for a member with no extra permissions. */
 export const Member: StoryObj = settingsScreen(URL_OF, { state: asMember });
 
-/** The ways to look, by place: agents, models, accounts. Found by where they are: long-text stories play in German too. */
+/** The ways to look, by place: agents, departments where there are any, models, accounts. Found by where they are: long-text stories play in German too. */
 const lookBy = async (at: 1 | 2 | 3) => {
   await onPage(".uso-cuts");
   await userEvent.click(await onPage(`.uso-by [role="radio"]:nth-of-type(${at})`));
@@ -47,6 +48,12 @@ const lookBy = async (at: 1 | 2 | 3) => {
 /** Eleven agents: the biggest ones with a tone each in the days' chart, the others folded in one gray part. */
 export const Summaries: StoryObj = {
   ...settingsScreen(URL_OF, { state: manyUsageRows }),
+  tags: ["long-text", "mid-width"],
+};
+
+/** The same period by department, for a workspace that has them: each in its own colour, the agents in none last. */
+export const ByDepartment: StoryObj = {
+  ...settingsScreen(URL_OF, { state: usageByDepartment, play: () => lookBy(2) }),
   tags: ["long-text", "mid-width"],
 };
 

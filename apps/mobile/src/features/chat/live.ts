@@ -1,6 +1,7 @@
 import {
   type AgentQuestion,
   ApiError,
+  agentCallUpdateOf,
   applyBrowserHandoff,
   applyChannelEvent,
   applyConsultEvent,
@@ -324,6 +325,9 @@ function applyToCache(qc: QueryClient, orgId: string, channelId: string, event: 
     cacheMessageMeta(qc, orgId, recording.channelId, recording.messageId, () => ({
       callRecording: recording.recording,
     }));
+  // What an agent's call left: no more calls about that, or taken back, as the person said on another device.
+  const asked = agentCallUpdateOf(event);
+  if (asked) cacheMessageMeta(qc, orgId, asked.channelId, asked.messageId, () => ({ agentCall: asked.agentCall }));
   // Lodi's outside meeting moved on: let in, showing something, or over.
   const met = callMeetingUpdateOf(event);
   if (met) cacheCallMeeting(qc, orgId, met);

@@ -12,3 +12,8 @@ test("where the sidebar lists agents is kept when known, dropped when not", () =
   expect(chatPrefsOf({ agentList: "sections" })).toEqual({ agentList: "sections" });
   expect(chatPrefsOf({ agentList: "sideways" })).toEqual({});
 });
+
+test("the conversation's width is kept when known, dropped when not", () => {
+  expect(chatPrefsOf({ width: "narrow" })).toEqual({ width: "narrow" });
+  expect(chatPrefsOf({ width: 760 })).toEqual({});
+});

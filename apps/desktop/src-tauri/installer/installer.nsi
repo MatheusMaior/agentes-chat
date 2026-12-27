@@ -847,6 +847,37 @@ Section WebView2
   ${EndIf}
 SectionEnd
 
+; agentes.chat: with no window to ask in, a file that can't be written is skipped and the rest installed: a new app with an
+; old helper. So each file is looked at before any is replaced. A helper still ending or an antivirus reading one gets 30
+; seconds in all; past that nothing is installed, and the version that is here opens again (.onInstFailed). With a window,
+; the copy itself asks.
+Var FileWaitsLeft
+Function WaitForFile
+  Pop $R8
+  StrCpy $R8 "$INSTDIR\$R8"
+  ${IfNot} ${FileExists} $R8
+    Return
+  ${EndIf}
+  ; As the copy does: read-only is no reason to wait.
+  SetFileAttributes $R8 NORMAL
+  ${Do}
+    ClearErrors
+    FileOpen $R9 $R8 a
+    ${IfNot} ${Errors}
+      FileClose $R9
+      Return
+    ${EndIf}
+    ${If} $FileWaitsLeft = 0
+      ${If} ${Silent}
+        Abort
+      ${EndIf}
+      Return
+    ${EndIf}
+    IntOp $FileWaitsLeft $FileWaitsLeft - 1
+    Sleep 500
+  ${Loop}
+FunctionEnd
+
 Section Install
   SetOutPath $INSTDIR
 
@@ -855,6 +886,22 @@ Section Install
   !endif
 
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+
+  StrCpy $FileWaitsLeft 60
+  Push "${MAINBINARYNAME}.exe"
+  Call WaitForFile
+  {{#each binaries}}
+    Push "{{this}}"
+    Call WaitForFile
+  {{/each}}
+  {{#each resources}}
+    Push "{{this.[1]}}"
+    Call WaitForFile
+  {{/each}}
+
+  ; agentes.chat: the web app's files carry their content in their names, so the version here would leave its own beside the
+  ; new ones at every update, and the uninstaller would not know them. Every file to replace can be written by now.
+  RMDir /r "$INSTDIR\web"
 
   ; agentes.chat: one line while the files are copied, not each file's name.
   SetDetailsPrint textonly
@@ -968,6 +1015,14 @@ Function .onInstSuccess
       ${GetOptions} $CMDLINE "/ARGS" $R0
       nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$R0"
     ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; agentes.chat: the app closed for this update, which wasn't installed: it opens again, told so (comeback.rs).
+Function .onInstFailed
+  ${GetOptions} $CMDLINE "/R" $R0
+  ${IfNot} ${Errors}
+    nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "--not-updated"
   ${EndIf}
 FunctionEnd
 

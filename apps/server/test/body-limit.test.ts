@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { ARTIFACT_LIMITS, IMPORT_LIMITS } from "@agenteschat/engine";
 import { SKILL_ZIP_BASE64_CHARS } from "@agenteschat/tokens/skills";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { API_BODY_BYTES, apiBodyMax, uploadRoom } from "../src/http/body-limit";
 import { createTestServer, ORIGIN, type TestServer } from "./harness";
 
@@ -112,6 +112,21 @@ test("uploads wait for room past the process's budget, then get 503 with a retry
   expect(await refused.json()).toMatchObject({ error: { code: "server_busy" } });
   brief.release.shift()?.();
   expect((await big).status).toBe(200);
+  // A route outside `/api/*` says what it holds and answers in its own words.
+  const own = uploadRoom(100, 50);
+  const app = new Hono().post("*", async (c) => {
+    await own(c, async () => {}, { bytes: 10, full: () => c.text("full", 503) });
+    return c.res;
+  });
+  let release = () => {};
+  const held = own({} as Context, () => new Promise<void>((resolve) => (release = resolve)), {
+    bytes: 100,
+    full: () => new Response(),
+  });
+  const full = await app.request("/mcp", { method: "POST" });
+  expect([full.status, full.headers.get("retry-after"), await full.text()]).toEqual([503, "10", "full"]);
+  release();
+  await held;
   // One that finds room once the first ends goes on, with a wait no busy machine runs out; what isn't an upload
   // never waits, even with the room full.
   const patient = room(10_000);

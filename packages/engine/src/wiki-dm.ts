@@ -2,13 +2,20 @@ import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, schema, sql } from "@agenteschat/db";
 import { deliverNotice, publishDelivery } from "./delivery";
 import { openPersonAgentDm } from "./dms";
-import { ownTyped } from "./message-origin";
+import { asksAsPerson } from "./message-origin";
 
 const { channels, messages } = schema;
 
 /** What the channel's run is told in place of the page: never its title or text. */
 export const RESTRICTED_HERE =
   "Part of what was asked is restricted: not everyone in this conversation may see it, so its text isn't available to you here. The person who asked gets the whole answer in your DM with them, right away, and is notified there; that DM only answers and makes a change they asked to that restricted part, so anything else they asked you to do is yours to do here. Here, answer only what you can without it, and don't say that it's restricted or that you're answering by DM. If nothing is left to do or answer here, pass. Don't guess what it says.";
+
+/**
+ * The same, where no DM takes the question (a DM of its own, an agent's message): the page is there, only not here, so
+ * the run stops asking for it instead of reading it as missing and trying again.
+ */
+export const RESTRICTED_NOT_HERE =
+  "Part of what was asked is restricted: not everyone in this conversation may see it, so its text isn't available to you here, and asking for it again here gets the same answer. Don't guess what it says: answer only what you can without it, and say in one short line that it's restricted and that the person who needs it can ask you in your DM with them.";
 
 export interface HeldRun {
   orgId: string;
@@ -79,7 +86,7 @@ export async function sendHeldToDm(deps: { db: Database; pubsub?: PubSub }, run:
           heldFrom: run.runId,
           heldIn: run.channelId,
           personId: userId,
-          ...(ownTyped(asked) ? {} : { relayed: "1" }),
+          ...(asksAsPerson(asked) ? {} : { relayed: "1" }),
         },
       },
     });

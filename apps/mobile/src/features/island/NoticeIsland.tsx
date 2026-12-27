@@ -29,7 +29,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
-import { setIslandLive } from "@/lib/push";
+import { setIslandOrg } from "@/lib/push";
 import { useAppActive } from "@/lib/useAppActive";
 import { useOrg } from "@/providers/org";
 import { useRealtime } from "@/providers/realtime";
@@ -54,6 +54,7 @@ import { router } from "@/ui/navigation";
 import { withAlpha } from "@/ui/palette";
 import { os } from "@/ui/Text";
 import { useNoticeTitle } from "../activity/noticeTitle";
+import { useCallBarRoom } from "../calls/bar";
 import { useRowDirectory } from "../chat/row-data";
 import { isDashboardNotice } from "../dashboards/logic";
 import { notificationHref, notificationWebPath } from "../links/logic";
@@ -100,6 +101,7 @@ export function NoticeIsland() {
   const { width: windowWidth, height: screenHeight } = useWindowDimensions();
   const foldRoom = useFoldRoom();
   const { status } = useRealtime();
+  const orgId = useOrgId();
   const snap = useSyncExternalStore(island.subscribe, island.get, island.get);
   const [open, setOpen] = useState(false);
   const [openHeight, setOpenHeight] = useState(OPEN_GUESS);
@@ -111,9 +113,9 @@ export function NoticeIsland() {
 
   // Up with the socket live: the system's banner stays away (nothing shows twice).
   useEffect(() => {
-    setIslandLive(status === "open");
-    return () => setIslandLive(false);
-  }, [status]);
+    setIslandOrg(status === "open" ? orgId : null);
+    return () => setIslandOrg(null);
+  }, [status, orgId]);
 
   // Time runs out only for a notice still in its time (a shrunk one waits without it), and only with the app in front.
   const counting = snap.items.some((i) => !i.small);
@@ -142,13 +144,15 @@ export function NoticeIsland() {
     if (snap.items.length) haptics.medium();
   }, [snap.seq, snap.items.length]);
 
-  const camera = os === "ios" && insets.top >= CAMERA_INSET;
+  // Never on the call's own buttons, nor on its green beside the camera: with a call on, all of it is under its bar.
+  const call = useCallBarRoom();
+  const camera = os === "ios" && insets.top >= CAMERA_INSET && call === 0;
   // A folded phone keeps the whole overlay on one side of the hinge (ADR 0212). Only a waiting reminder
   // shares a line with the camera. The preview and actions always start below the safe area.
   const room = camera ? null : foldRoom;
   const width = windowWidth - (room ? room.left + room.right : 0);
   const shape: IslandShape = open ? "open" : small ? "small" : "pill";
-  const top = islandTop(shape, insets.top, camera, os);
+  const top = islandTop(shape, insets.top + call, camera, os);
   // Open, it stops above the bottom edge, or above the keyboard while one is up, and scrolls inside: long choices and
   // a reply's field never run off the screen or under the keys.
   const openMax = screenHeight - top - (keyboardHeight > 0 ? keyboardHeight + 12 : insets.bottom + 16);
@@ -230,7 +234,7 @@ export function NoticeIsland() {
             {shape === "small" ? (
               <ReminderBackdrop camera={camera} width={width} />
             ) : (
-              <NoticeBackdrop n={lead.n} width={width} top={top} height={h} />
+              <NoticeBackdrop n={lead.n} width={width} top={call ? top - insets.top - call : top} height={h} />
             )}
             <Animated.View style={[styles.content, reveal]}>
               <Animated.View
@@ -288,7 +292,10 @@ function useAgentColor(n: AppNotification) {
   return actor?.type === "agent" ? agentLook(dir.anyAgent(actor.id)).color : undefined;
 }
 
-/** The glass reaches the top edge and fades back into the conversation, beyond the touch area. */
+/**
+ * The glass reaches the top edge, or the call's bar, `top` over it, and fades back into the conversation, beyond the
+ * touch area.
+ */
 function NoticeBackdrop({
   n,
   width,

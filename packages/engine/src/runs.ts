@@ -1,5 +1,5 @@
 import { providerAppealUrl } from "@agenteschat/adapters";
-import { and, type Executor, eq, isNull, notInArray, type SQL, schema, sql } from "@agenteschat/db";
+import { and, type Executor, eq, inArray, isNull, notInArray, or, type SQL, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import { PROVIDERS, type ProviderCause, ProviderError, providerCause } from "@agenteschat/providers";
@@ -9,10 +9,11 @@ import { BRAIN_NAMES, type ComputerBrainKind, planName, SYSTEM_REFUSED } from ".
 import { kickSignInLine } from "./computer-queue";
 import { UNREADABLE_KEY } from "./errors";
 import { cutText, pgSafeJson } from "./format";
+import { queueTaskWorkEnded } from "./issue-work";
 import { recordRunFinished } from "./operator-events";
-import { runState } from "./run-state";
+import { AGENTS_PAUSED_WAIT, runState } from "./run-state";
 import { markSetupUsed } from "./setup-checklist";
-import { standingErrorDetail } from "./standing";
+import { BILLING_HOLDS, standingErrorDetail, standingText } from "./standing";
 import { cliErrorWords, redactCredentials } from "./tool-detail";
 import type { ToolContext } from "./tools/types";
 
@@ -20,7 +21,7 @@ import type { ToolContext } from "./tools/types";
 export const RUN_HEARTBEAT_MS = 20_000;
 export const RUN_STALE_MS = 2 * 60_000;
 
-const { agentRuns, agentRunSteps } = schema;
+const { agentRuns, agentRunSteps, runToolTokens } = schema;
 
 export type AgentRun = typeof agentRuns.$inferSelect;
 export type RunStatus = AgentRun["status"];
@@ -39,6 +40,14 @@ export function outageParkedOf(run: Pick<AgentRun, "status" | "waitingMachineId"
   return run.status === "waiting_input" && !run.waitingMachineId && Boolean(t?.outage) && !t?.waitingForBrain;
 }
 
+/** For a select over `agent_runs`: parked by an admin's pause of all agents (`agents-pause.ts`), until Resume. */
+export const pausedByAdminSql = sql<boolean>`(${agentRuns.status} = 'waiting_input'
+  and coalesce(${runState}->'waitingForBrain'->>'code' = ${AGENTS_PAUSED_WAIT}::text, false))`;
+
+/** `pausedByAdminSql` for a raw select over `agent_runs r`. */
+export const pausedRowSql = sql`(r.status = 'waiting_input'
+  and coalesce(coalesce(r.state, r.transcript)->'waitingForBrain'->>'code' = ${AGENTS_PAUSED_WAIT}::text, false))`;
+
 /**
  * For a select over `agent_runs`: it ended without answering, so its receipt reads "didn't reply": it passed and posted
  * nothing anywhere (the `passed` step is `silent`, `endQuietly`), or it was canceled before it started.
@@ -52,7 +61,8 @@ export const passedSql = sql<boolean>`((${agentRuns.status} = 'done' and ${agent
 
 /**
  * For a select over `agent_runs`: waiting for its computer, in line for room (`queued`) or for it to be back (`away`),
- * or long work waiting in the agent's line of work (`line`, ADR 0121): nobody is asked anything.
+ * or long work waiting in the agent's line of work (`line`, ADR 0121): nobody is asked anything. A run an admin's pause
+ * of all agents parked reads as in line too, a word every app has: it goes on by itself on Resume.
  */
 export const computerWaitSql = sql<
   "queued" | "away" | "line" | "offline" | "reconnecting" | null
@@ -62,6 +72,7 @@ export const computerWaitSql = sql<
   when ${runState}->'waitingForBrain' ? 'noInternet' then 'offline'
   when ${runState}->'waitingForBrain'->>'restart' = 'true' then 'reconnecting' else 'away' end)
   when ${agentRuns.status} = 'running' and ${agentRuns.waitingMachineId} is not null then 'queued'
+  when ${pausedByAdminSql} then 'queued'
   when ${agentRuns.status} = 'waiting_input' and ${runState}->'waitingForBrain'->>'code' = 'work_queue' then 'line' end)`;
 
 /**
@@ -362,6 +373,27 @@ export function cliWords(failure: CliFailure): string {
   return "brain" in of ? of.words || (of.ended ?? "") : (of.provider.said ?? "");
 }
 
+/** "Codex used a tool of its own (tool_call: view_image), so…": what a guard's stop (`tools_not_locked`) names. */
+const STOPPED_FOR = /\btools?(?: of its own)?(?: here)? \((.*)\)(?:, so the turn stopped|\s*$)/s;
+
+/**
+ * The tools a guard's stop names, for the line a person reads: at most three, each cut to what a tool's name is made
+ * of (the model writes it). Empty when the runner's words name none: an older runner's bare `tool_call` is an item's
+ * type, not a tool.
+ */
+export function stoppedForTools(message: string): string {
+  const names = (STOPPED_FOR.exec(message)?.[1] ?? "").split(", ").map((said) =>
+    said
+      .replace(/^(?:\w+: |MCP )/, "")
+      .replace(/[^\w.:/-]+/g, "")
+      .slice(0, 64),
+  );
+  return names
+    .filter((n) => n && n !== "tool_call" && n !== "unknown")
+    .slice(0, 3)
+    .join(", ");
+}
+
 /**
  * A CLI's failure as its run stores it (`runErrorDetail` reads it back): the provider's as a key's
  * (`provider_error: cause@Claude: …`, `gave_up: …` after the outage's waits), else `cli_failed: Claude Code: what it
@@ -478,6 +510,49 @@ export const noAiWhySql = sql<{ code?: string; model?: string } | null>`(case wh
   (select ${agentRunSteps.data} from ${agentRunSteps} where ${agentRunSteps.runId} = agent_runs.id
   and ${agentRunSteps.kind} = 'error' and ${agentRunSteps.data}->>'reason' = 'no_ai'
   order by ${agentRunSteps.seq} desc limit 1) end)`;
+
+/**
+ * A failed run the money behind it stopped: its provider's account has no credit left, or the workspace's plan does (a
+ * billing hold, a kept message's `plan_hold` included). Built on each call: this file and `standing.ts` import each
+ * other's neighbours.
+ */
+export const creditStopSql = () =>
+  sql<boolean>`coalesce(agent_runs.status = 'failed' and (agent_runs.error like 'provider_error: no_credit@%'
+    or agent_runs.error like 'gave_up: no_credit@%'
+    or agent_runs.error in (${sql.join(
+      BILLING_HOLDS.map((reason) => sql`${standingText({ state: "hold", notice: "shown", reason })}`),
+      sql`, `,
+    )})
+    or ${noAiWhySql}->>'code' = 'plan_hold'), false)`;
+
+/**
+ * A `no_ai` run that resumed (after an approval or a question) or met a signed-out tool in a later turn may
+ * have done things; starting it over would do them again, and deleting it would take its approvals,
+ * questions and steps with it.
+ */
+const WORK_STEPS = ["tool_call", "message", "approval"] as const;
+
+/**
+ * A tool call that only looked: a tool directory's search, or one of our own read tools. There is no read-only mark on
+ * a tool, so these are named; anything else (a connected app's tool, a computer's command, a write) may have changed
+ * something.
+ */
+const LOOKED_ONLY = sql`coalesce(${agentRunSteps.data}->>'name' like '%find_tools' or (${agentRunSteps.data}->'builtIn' = 'true'::jsonb
+  and ${agentRunSteps.data}->>'name' ~ ${"^(web_search|web_fetch|read_\\w+|list_\\w+|search_\\w+|notebook_read|load_skill|set_status|say_now)$"}), false)`;
+
+/** SQL: a step that did something. `lookedCounts`: so does a call that only looked. */
+export const workStep = (lookedCounts: boolean) =>
+  lookedCounts
+    ? inArray(agentRunSteps.kind, [...WORK_STEPS])
+    : or(
+        inArray(agentRunSteps.kind, ["message", "approval"]),
+        and(eq(agentRunSteps.kind, "tool_call"), sql`not ${LOOKED_ONLY}`),
+      );
+
+/** The step a failed run keeps once another run went on from it: the task manager stops listing it. */
+export const wentOnSql = (runId: SQL) =>
+  sql`exists (select 1 from ${agentRunSteps} go where go.run_id = ${runId} and go.kind = 'context'
+    and go.data->>'continuedRunId' is not null)`;
 
 /**
  * The stable code (and params) of a run's stored `error`, for the app to
@@ -665,6 +740,7 @@ export type SystemStopReason = (typeof SYSTEM_STOP_REASONS)[number];
 
 const WORKSPACE_STOPS: Record<string, SystemStopReason> = {
   "run.org_paused": "workspace_paused",
+  "run.org_agents_paused": "workspace_paused",
   "run.org_suspended": "workspace_suspended",
   "run.org_deleting": "workspace_deleting",
 };
@@ -817,9 +893,12 @@ export async function transitionRun(
         );
     }
     // Failed or stopped, its requests no longer hold the agent's later actions on their cards (ADR 0182). A run that
-    // ends done settled its own on resuming (and woke the line there): no query on every reply.
+    // ends done settled its own on resuming (and woke the line there): no query for them on every reply.
     if (to !== "done") await wakeLineOfRun(db, row.id);
-    else await markSetupUsed(db, row.orgId, row.agentId);
+    else {
+      await markSetupUsed(db, row.orgId, row.agentId);
+      await queueTaskWorkEnded(db, row);
+    }
   }
   return row ?? null;
 }
@@ -879,27 +958,57 @@ export async function runAtWork(db: Executor, runId: string): Promise<boolean> {
 /**
  * Appends a step to a run's trail (numbered in order). Two at once read the same last number, and the unique
  * `(run_id, seq)` would fail the whole run: the loser takes the next one.
+ *
+ * The run's row is locked before the step is written, as its foreign key would only after: a transaction that holds the
+ * run and adds a step of its own would wait on this one for the number, and this one on it for the run. So a transaction
+ * that writes a step and also locks its run (`for update`) locks it first.
+ *
+ * `tokenId`: the bridge token of the call this step records. False: it was revoked, the call's turn ended, and the call
+ * must not run. The token's row stays share-locked until the step is committed, so whoever revokes it and then reads
+ * the steps finds this one, or this call finds it revoked. A plain read in the same statement would let both miss: its
+ * snapshot is older than its commit.
  */
 export async function addRunStep(
   db: Executor,
   run: Pick<AgentRun, "id" | "orgId">,
   kind: StepKind,
   data: Record<string, unknown>,
-) {
+  tokenId?: string,
+): Promise<boolean> {
   const safe = pgSafeJson(data);
+  const next = sql`(select coalesce(max(${agentRunSteps.seq}), 0) + 1 from ${agentRunSteps} where ${agentRunSteps.runId} = ${run.id})`;
+  const held = db
+    .$with("held")
+    .as(db.select({ id: agentRuns.id }).from(agentRuns).where(eq(agentRuns.id, run.id)).for("key share"));
+  const afterRun = sql`0 * (select count(*) from ${held})::int`;
+  const token =
+    tokenId !== undefined
+      ? db.$with("token").as(
+          db
+            .select({ live: sql<boolean>`${runToolTokens.revokedAt} is null`.as("live") })
+            .from(runToolTokens)
+            .where(eq(runToolTokens.id, tokenId))
+            .for("share"),
+        )
+      : null;
   for (let i = 0; i < STEP_TRIES; i++) {
-    const added = await db
-      .insert(agentRunSteps)
-      .values({
-        orgId: run.orgId,
-        runId: run.id,
-        kind,
-        data: safe,
-        seq: sql`(select coalesce(max(${agentRunSteps.seq}), 0) + 1 from ${agentRunSteps} where ${agentRunSteps.runId} = ${run.id})`,
-      })
-      .onConflictDoNothing()
-      .returning({ id: agentRunSteps.id });
-    if (added.length > 0) return;
+    const step = { orgId: run.orgId, runId: run.id, kind, data: safe };
+    const [added] = token
+      ? await db
+          .with(token, held)
+          .insert(agentRunSteps)
+          // Both are read among the row's own values, so they are locked before the step is written. The token first, as
+          // whoever revokes one in a transaction takes them: the run first would wait on it, and it on this one.
+          .values({ ...step, seq: sql`${next} + 0 * (select count(*) from ${token})::int + ${afterRun}` })
+          .onConflictDoNothing()
+          .returning({ live: sql<boolean>`coalesce((select ${token.live} from ${token}), false)` })
+      : await db
+          .with(held)
+          .insert(agentRunSteps)
+          .values({ ...step, seq: sql`${next} + ${afterRun}` })
+          .onConflictDoNothing()
+          .returning({ live: sql<boolean>`true` });
+    if (added) return added.live;
   }
   throw new Error(`No free step number on run ${run.id}`);
 }

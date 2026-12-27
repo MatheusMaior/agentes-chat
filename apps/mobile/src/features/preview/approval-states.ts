@@ -73,6 +73,9 @@ function asked(summary: string, details: string) {
   };
 }
 
+const READ_FIRST_BODY =
+  "Olá, Rui,\n\nEntregamos 40 cadeiras no Porto em 6 dias úteis. Acima de 30 unidades, o preço do catálogo cai 8%.\n\nAda";
+
 export interface ApprovalState {
   /** The step of the walk that shows it, and its picture's name. */
   name: string;
@@ -252,6 +255,31 @@ export const APPROVAL_STATES: readonly ApprovalState[] = [
       params: { permission: "connector:conn-gh" },
       why: "Vou consultar os PRs abertos em acme/loja e listar os que esperam sua revisão. Nenhum PR será alterado.",
       createdAt: today(10, 12),
+    }),
+  },
+  {
+    name: "11-read-first",
+    approval: request(13, {
+      tool: "mail_own_reply",
+      scope: "",
+      title: "Reply by email",
+      params: { email_id: "preview-email-1", text: READ_FIRST_BODY },
+      why: "Um e-mail de Rui Prado <rui@example.net>, sobre “Prazo de 40 cadeiras”. O prazo veio da página Condições de venda, na wiki.",
+      createdAt: today(10, 20),
+      readFirst: true,
+      learns: false,
+      email: {
+        verb: "reply",
+        mailbox: "ada@acme.agents.example.com",
+        provider: "",
+        from: "ada@acme.agents.example.com",
+        to: ["rui@example.net"],
+        cc: [],
+        bcc: [],
+        subject: "Re: Prazo de 40 cadeiras",
+        body: READ_FIRST_BODY,
+        original: null,
+      },
     }),
   },
 ];

@@ -34,7 +34,12 @@ export type VaultKindFilter = "all" | VaultItemKind;
 export const VAULT_KINDS: readonly VaultItemKind[] = ["login", "key", "contact"];
 
 /** Each kind's icon (the web's: a globe for a login, a key, a person for contact details). */
-export const KIND_ICON: Record<VaultItemKind, IconName> = { login: "globe", key: "key", contact: "person" };
+export const KIND_ICON: Record<VaultItemKind, IconName> = {
+  login: "globe",
+  key: "key",
+  certificate: "shield",
+  contact: "person",
+};
 
 /** How many items each tab lists, and the connections the viewer sees. */
 export function vaultCounts(o: Pick<VaultOverview, "items" | "connections"> | undefined): Record<VaultTab, number> {

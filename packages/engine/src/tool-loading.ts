@@ -5,6 +5,7 @@ import { isConfidentialRun } from "./confidential";
 import { cutText } from "./format";
 import { JevOffError } from "./jev-key";
 import type { Judge, JudgeGroup } from "./judge";
+import { askedFromOutside } from "./outsider";
 import { isPlatformCapError, PLATFORM_CAP } from "./platform-cap";
 import { inChannelRun } from "./run-scope";
 import { replyThreadOf } from "./runs";
@@ -203,12 +204,12 @@ const RECENT_MESSAGES = 6;
 
 /**
  * The latest messages where the run answers, oldest first, for the judge:
- * the thread when it has replies, else the channel's top level. Only the
- * last week (the table is partitioned by time).
+ * the thread when it has replies, else the channel's top level (never for an
+ * agent asked from outside the channel, `askedFromOutside`). Only the last week (the table is partitioned by time).
  */
 export async function recentForJudge(
   db: Database,
-  run: { orgId: string; channelId: string; threadRootId: string; triggerMessageId: string },
+  run: { orgId: string; agentId: string; channelId: string; threadRootId: string; triggerMessageId: string },
 ): Promise<string[]> {
   const m = schema.messages;
   const since = gt(m.createdAt, new Date(Date.now() - 7 * 24 * 3600_000));
@@ -220,7 +221,7 @@ export async function recentForJudge(
     .where(and(base, or(eq(m.threadId, run.threadRootId), eq(m.id, run.threadRootId))))
     .orderBy(desc(m.createdAt))
     .limit(RECENT_MESSAGES + 1);
-  if (rows.length <= 1) {
+  if (rows.length <= 1 && !(await askedFromOutside(db, run))) {
     rows = await db
       .select(pick)
       .from(m)

@@ -179,11 +179,6 @@
 }
 
 /* ── Choosing what comes, a step at a time ───────────────────────────────── */
-/* Out of an ActionRow, the text takes what the box and the face leave. */
-.imp-choice .imp-row > .imp-row__text {
-  flex: 1;
-  min-width: 0;
-}
 /* Every row's first line is 20px tall (a face's row keeps the face's 24px). */
 .imp-choice .imp-row {
   --imp-line: 20px;

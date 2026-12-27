@@ -71,11 +71,12 @@ No worker holds the machine token. For `push`, the worker reads or zips the file
 - `hello.tasks` lists every task in `worker-tasks.json` as `running`, whether its worker runs or not: the server keeps them, and each worker sends `task.done` again until it is acknowledged.
 - A worker that stops fails what it was running. It starts again after a backoff (1 s, doubling to 60 s while it keeps stopping soon after starting): at once when it has tasks to watch, else on its agent's next request. One that doesn't say hello within 20 s is stopped.
 - When the supervisor restarts, its workers see their stdin close and exit; background tasks keep running (ADR 0029) and the next workers pick them up from their journals.
+- `recent-agents.json`, in root's home, keeps the 8 agents that last had a turn. As the runner starts, the workers of those with one in the last 24 h start before anyone writes, one after another, once nothing was asked for an agent in 5 s and while 1.5 GiB are free: the first turn after a runner update doesn't wait for its worker, and one already waiting shares the computer with none of these starts.
 
 ## Consequences
 
 - Agents of different people can share one computer: files, sign-ins, browser profiles and processes belong to each agent's uid. An agent's code can rewrite its own worker's state but never get another agent's work accepted.
-- A worker costs tens of MB, and only agents that work have one.
+- A worker costs tens of MB, and only agents that work, or did in the last day, have one.
 - The limits in `config.json` (tasks, brains) apply to each agent.
 - Accounts (ADR 0041) stay in root's home: in a worker, a turn that names an account fails with `account_missing` until that account's folder belongs to the agent's user.
 - Chrome's debugging port and the browser stream have no authentication of their own. In system mode each agent has a fixed pair in TCP ports 10000–29999, and a systemd cgroup bind policy prevents another agent from taking that pair. Since 2026-11-01 (ADR 0096) the policy denies only the pairs of the computer's uid range, so `bind(0)` works, and the runner's nftables table lets an agent into a local listener only when the listener was made in its own slice, on any port and at once, in place of the owner rules kept from `ss` every 2 s; root's and the computer's own listeners refuse agents but for DNS and the listed services. Each agent also has its own temporary folders and adb port there. A probe as the agent must pass before any of its processes starts.

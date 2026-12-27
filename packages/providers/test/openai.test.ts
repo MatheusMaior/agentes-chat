@@ -8,6 +8,7 @@ import {
   MODEL_CATALOG,
   openAIError,
   ProviderError,
+  providerCause,
 } from "../src";
 
 const sse = (events: Record<string, unknown>[], tail = "") =>
@@ -414,20 +415,23 @@ describe("what a failure says", () => {
   const frame = (code: string, message: string) =>
     `event: error\ndata: ${JSON.stringify({ type: "error", error: { code, message } })}\n\n`;
 
-  test("no credit inside a stream, with no status: its words and code, and no retry", async () => {
-    const e = await failed(frame("insufficient_quota", "You exceeded your current quota, please check your plan."));
-    expect(e).toMatchObject({
-      message:
-        "no prepaid credit left at the provider (429 insufficient_quota): You exceeded your current quota, please check your plan.",
-      retryable: false,
-      status: 429,
+  // OpenAI answers an account with no credit with either code.
+  for (const code of ["insufficient_quota", "credit_balance_exhausted"]) {
+    test(`no credit inside a stream, with no status: its words and code, and no retry (${code})`, async () => {
+      const e = await failed(frame(code, "Add credit."));
+      expect(e).toMatchObject({
+        message: `no prepaid credit left at the provider (429 ${code}): Add credit.`,
+        retryable: false,
+        status: 429,
+      });
+      expect(e && providerCause(e)).toBe("no_credit");
     });
-  });
 
-  test("no credit on a 429 never reads as a rate limit", async () => {
-    const body = JSON.stringify({ error: { code: "insufficient_quota", message: "Add credit." } });
-    expect(await failed(body, 429)).toMatchObject({ retryable: false, status: 429 });
-  });
+    test(`no credit on a 429 never reads as a rate limit (${code})`, async () => {
+      const body = JSON.stringify({ error: { code, message: "Add credit." } });
+      expect(await failed(body, 429)).toMatchObject({ retryable: false, status: 429 });
+    });
+  }
 
   test("a rate limit inside a stream is still one", async () => {
     expect(await failed(frame("rate_limit_exceeded", "Slow down."))).toMatchObject({ retryable: true, status: 429 });

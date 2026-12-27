@@ -1,4 +1,4 @@
-import { type Message, sendHelpers, usePostMessage } from "@agenteschat/client";
+import { type Message, sendHelpers, UNTYPED, usePostMessage } from "@agenteschat/client";
 import { waitDecider } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName } from "@agenteschat/client/lib/format";
@@ -112,7 +112,7 @@ function DeviceWaitPill({
       options: usable.map((d) => ({ key: d.id, label: d.name, sub: statusView(t, d.status, when).label })),
     });
     const name = usable.find((d) => d.id === key)?.name;
-    if (name) sendHelpers(post).send(t("mobile.devices.wait.useInstead", { name }), m.threadId);
+    if (name) sendHelpers(post).send(t("mobile.devices.wait.useInstead", { name }), m.threadId, UNTYPED);
   };
   const permission = info.reason === "permission" ? t(`devices.permission.names.${info.detail ?? ""}` as never) : null;
   const why =

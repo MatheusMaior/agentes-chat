@@ -17,6 +17,9 @@ import { useRowEnv } from "./row-env";
 /** The quote's line (`styles.line`). */
 const LINE = 20;
 
+/** What stands over a message's words: the message it answers, or words of its own said whole ("You asked: …"). */
+export type Quoted = ReplyRef | string;
+
 /**
  * What a reply answers (the web's `QuotedMessage`); a tap goes to the original. In one line, the face, the name and the
  * words; `block` (a page, ADR 0259, addendum of 2026-12-22), the name over a line of the words behind a thin rule, as
@@ -28,7 +31,7 @@ export function QuoteLine({
   ink,
   block = false,
 }: {
-  reply: ReplyRef;
+  reply: Quoted;
   onJump?: (reply: ReplyRef) => void;
   /** On my solid bubble. */
   ink?: string;
@@ -38,6 +41,16 @@ export function QuoteLine({
   const c = useColors();
   const dir = useRowDirectory();
   const color = ink ? { color: ink } : undefined;
+  const rule = block ? <View style={[styles.rule, { backgroundColor: c.lineStrong }]} /> : null;
+  if (typeof reply === "string")
+    return (
+      <View style={block ? styles.block : null}>
+        {rule}
+        <Text variant="footnote" style={color}>
+          {reply}
+        </Text>
+      </View>
+    );
   if (reply.deleted) {
     return (
       <Text variant="caption" tone="muted" style={[styles.gone, color]}>
@@ -69,11 +82,7 @@ export function QuoteLine({
       hitSlop={{ top: (TOUCH - LINE) / 2, bottom: (TOUCH - LINE) / 2 }}
       style={({ pressed }) => [block ? styles.block : styles.line, pressed && styles.pressed]}
     >
-      {block ? (
-        <View style={[styles.rule, { backgroundColor: c.lineStrong }]} />
-      ) : reply.author.id ? (
-        <Face who={reply.author} size={16} live={false} />
-      ) : null}
+      {rule ?? (reply.author.id ? <Face who={reply.author} size={16} live={false} /> : null)}
       <Text
         variant={block ? "footnote" : "caption"}
         tone={block ? "ink" : "ink2"}
@@ -112,7 +121,7 @@ export function QuoteAbove({
   gap,
 }: {
   look: RowLook;
-  reply: ReplyRef;
+  reply: Quoted;
   /** It stands for its row: the row's gap goes above it. */
   gap: number;
   onJump?: (reply: ReplyRef) => void;
@@ -135,7 +144,7 @@ export function QuotePlate({
   onJump,
   ink,
 }: {
-  reply: ReplyRef;
+  reply: Quoted;
   onJump?: (reply: ReplyRef) => void;
   ink?: string;
 }) {

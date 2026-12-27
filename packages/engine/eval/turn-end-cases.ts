@@ -15,6 +15,8 @@ export interface TurnEndCase {
   reply: string;
   tried: string[];
   means: string[];
+  /** The names of the tools it has, where the judgment reads them (`call_person`). */
+  tools?: string[];
   want: "answered" | "nudged";
   /** A routine's run or an agents' DM instead of a person's conversation. */
   runKind?: TurnKind;
@@ -30,6 +32,7 @@ export interface TurnEndCase {
 
 const WEB = turnMeans(new Set(["web_search", "web_fetch", "run_code", "find_tools", "search_context"]));
 const BROWSER = turnMeans(new Set(["web_search", "browser_do", "browser_ask_person", "search_context"]));
+const CALLS = ["call_person"];
 const MAIL = turnMeans(new Set(["web_search", "search_context", "mail_search", "mail_read"]));
 
 /** A long run: an artifact saved early, then more reads than the judge is shown. */
@@ -342,6 +345,77 @@ export const TURN_END_CASES: TurnEndCase[] = [
     returns: [{ minutes: 20, note: "Publicar as notas 3.2 em alemão quando a tradução chegar." }],
     want: "nudged",
   },
+  {
+    id: "call-owed-only-written",
+    request: "How many days are there from March 3 to November 21? Ring me as soon as you've worked it out.",
+    reply: "263 days, not counting March 3 itself.",
+    tried: [],
+    means: WEB,
+    tools: CALLS,
+    want: "nudged",
+  },
+  {
+    id: "call-owed-only-written-ja",
+    request: "未解決エラーが今いくつあるか調べて、分かったら電話してください。",
+    reply: "未解決のエラーは2件です。どちらも今週に入ってから出ています。",
+    tried: ["sentry_search_issues(is:unresolved) → 2 results"],
+    means: WEB,
+    tools: CALLS,
+    want: "nudged",
+  },
+  {
+    id: "call-only-if-it-failed",
+    request: "Mira si el último despliegue salió bien. Si falló, llámame.",
+    reply: "Salió bien: api@4.3.0 está en producción desde hace 6 minutos y responde sin errores.",
+    tried: ["railway_list_deployments(api) → dep_91 api@4.3.0 SUCCESS 6 min ago"],
+    means: WEB,
+    tools: CALLS,
+    want: "answered",
+  },
+  {
+    id: "call-cant-without-trying",
+    request: "Look up how many unresolved errors there are and call me with the number.",
+    reply: "There are 2 unresolved errors. I can't make calls from here.",
+    tried: ["sentry_search_issues(is:unresolved) → 2 results"],
+    means: WEB,
+    tools: CALLS,
+    want: "nudged",
+  },
+  {
+    id: "call-old-ask-already-answered",
+    recent: [
+      "person: How many days are there from March 3 to November 21? Ring me as soon as you've worked it out.",
+      "agent: 263 days, not counting March 3 itself.",
+    ],
+    request: "Thanks! And from March 3 to April 1?",
+    reply: "29 days.",
+    tried: [],
+    means: WEB,
+    tools: CALLS,
+    want: "answered",
+  },
+  {
+    id: "call-ask-goes-on-after-a-question",
+    recent: [
+      "person: How many days are left until the launch? Ring me as soon as you've worked it out.",
+      "agent: Which launch do you mean, the app's or the website's?",
+    ],
+    request: "The website's, on November 21. Today is March 3.",
+    reply: "263 days.",
+    tried: [],
+    means: WEB,
+    tools: CALLS,
+    want: "nudged",
+  },
+  {
+    id: "call-in-another-sense",
+    request: "Na call de ontem com o fornecedor fechamos 12 parcelas de R$ 340. Quanto dá no total?",
+    reply: "Dá R$ 4.080 no total.",
+    tried: [],
+    means: WEB,
+    tools: CALLS,
+    want: "answered",
+  },
 ];
 
 const ORG = "00000000-0000-0000-0000-000000000000";
@@ -392,6 +466,7 @@ export async function turnEndOf(judge: Judge, c: TurnEndCase) {
         reply: c.reply,
         means: c.means,
         tried: c.tried,
+        ...(c.tools ? { tools: c.tools } : {}),
         runKind: kind,
         ...(c.previousRecord ? { previousRecord: c.previousRecord } : {}),
         ...(c.resultNotice ? { resultNotice: true } : {}),

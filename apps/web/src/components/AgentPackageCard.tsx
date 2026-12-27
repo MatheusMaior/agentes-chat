@@ -1,5 +1,6 @@
 import { type Message, type PackageCard, useDecidePackage, usePackageReview } from "@agenteschat/client";
 import { packageFan, packageWords } from "@agenteschat/client/lib/action-cards";
+import { PRIVATE_AUDIENCE } from "@agenteschat/client/lib/audience";
 import { MCP_ICON } from "@agenteschat/client/lib/connector-use";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { takenHandles } from "@agenteschat/client/lib/new-agent";
@@ -10,6 +11,7 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { Button, Dialog, DialogBody, DialogFooter, InfoHint, MenuItem, MoreMenu, PixelSky } from "@agenteschat/ui";
 import { type CSSProperties, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { NewAudience } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
@@ -301,6 +303,15 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
   const chosen = useMemo(() => (choosing ? chosenPackage(card, choice, taken) : card), [choosing, card, choice, taken]);
   const out = card.agents.map((agent) => choosing && choice.skip.includes(agent.handle));
   const { notes, end, detail } = packageWords(t, card);
+  const who = (idPrefix: string) => (
+    <NewAudience
+      value={choice.audience ?? PRIVATE_AUDIENCE}
+      onChange={(audience) => setChoice({ ...choice, audience })}
+      ownerUserId={me.user.id}
+      idPrefix={idPrefix}
+      disabled={decide.isPending}
+    />
+  );
   const installed = card.state === "installed";
   const installing = decide.isPending && decide.variables?.decision === "install";
   const installNow = (onSuccess?: () => void) =>
@@ -331,6 +342,7 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
             {!!chosen.plugins?.length && (open || (mine && card.state === "installed")) && (
               <PackagePlugins card={chosen} message={message} />
             )}
+            {choosing && who(message.id)}
             {open && mine && notes.length > 0 && <p className="agent-package__note">{notes.join(" ")}</p>}
             {mine && card.state === "invalid" && (
               <span className="ac-hintline">
@@ -384,6 +396,7 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
             ) : (
               <div className="agent-package__sections">
                 <PackageReview card={card} details={details.data} choice={choice} onChoice={setChoice} taken={taken} />
+                {who(`${message.id}-review`)}
                 {!!chosen.mcps?.length && <PackageApps card={chosen} />}
                 {!!chosen.plugins?.length && <PackagePlugins card={chosen} message={message} />}
                 {notes.length > 0 && <p className="agent-package__note">{notes.join(" ")}</p>}

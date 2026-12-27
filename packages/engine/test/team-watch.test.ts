@@ -989,7 +989,7 @@ describe("what it fixes", () => {
     await closeRoutineRun(ledger(), run, { status: "failed", ...routineFailureEnd(error) });
   };
   const failOnce = async (routineId: string, minutesAgo: number, error: string) =>
-    failRun((await fire(f, routineId, minutesFromNow(-minutesAgo))).id, error);
+    failRun((await fire(f, routineId, minutesFromNow(-minutesAgo), "schedule")).id, error);
   const slotIn = (routineId: string, minutes: number) =>
     f.db
       .update(schema.routines)
@@ -1051,6 +1051,20 @@ describe("what it fixes", () => {
     expect(await notificationsOf(f, "routine_failed")).toHaveLength(1);
     expect((await f.db.select().from(schema.routineRuns)).filter((r) => r.status === "queued")).toHaveLength(0);
     expect(f.provider.calls).toHaveLength(0);
+  });
+
+  test("a run started by hand that fails is told every time, with no quiet retry", async () => {
+    f = await setup({ rightHand: true });
+    const routine = await channelRoutine(f);
+    await farSlot(routine.id);
+    for (const told of [1, 2]) {
+      await failRun((await fire(f, routine.id, minutesFromNow(told - 30), "manual")).id, DOWN);
+      expect(await notificationsOf(f, "routine_failed")).toHaveLength(told);
+    }
+    expect((await f.db.select().from(schema.routineRuns)).filter((r) => r.status === "queued")).toHaveLength(0);
+    // On its schedule the same streak stays told once.
+    await failOnce(routine.id, 10, DOWN);
+    expect(await notificationsOf(f, "routine_failed")).toHaveLength(2);
   });
 
   test("a failure of the routine's own, a close slot or the switch off is told at once, with no retry", async () => {

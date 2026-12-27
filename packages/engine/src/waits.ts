@@ -1,17 +1,18 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, inArray, schema } from "@agenteschat/db";
 import { getAgentCached } from "./agents";
-import { type BrowserHandoffRow, finishHandoff } from "./browser/handoff";
+import { type BrowserHandoffRow, finishHandoff, rewriteHandoffNotes } from "./browser/handoff";
 import type { AgentConsultationRow } from "./consultations";
 import { endDeviceWaitCards, isDeviceWaitId } from "./device-waits";
 import { cutText } from "./format";
 import type { Judge } from "./judge";
+import { inMillisecondOf } from "./message-place";
 import type { Message } from "./messages";
 import { enqueue } from "./outbox";
 import type { DetachedWait, StoredTranscript } from "./run-resume";
 import type { AgentRun } from "./runs";
 
-const { agentConsultations, agentRuns, agents, browserHandoffs } = schema;
+const { agentConsultations, agentRuns, agents, browserHandoffs, messages } = schema;
 
 /** What a person's message did to the wait of the run it reached (`agent.run.wait_message`). */
 export interface WaitMessageOutcome {
@@ -317,7 +318,18 @@ export async function onMessageWhileWaiting(
         .then(() => true)
         // Not theirs to end (someone else in control, no access) or already over: it wakes instead.
         .catch(() => false);
-      if (ended) return { waitKind: first.kind, outcome: "resolved" };
+      if (ended) {
+        // Edited or deleted while the judge read it: the change found no note of its words. One not committed yet is
+        // waited for.
+        const [now] = await deps.db
+          .select({ body: messages.body })
+          .from(messages)
+          .where(and(eq(messages.id, message.id), inMillisecondOf(messages.createdAt, message.createdAt)))
+          .for("share");
+        if (now && now.body !== message.body)
+          await rewriteHandoffNotes(deps, run.orgId, [run.id], [message.body, now.body]);
+        return { waitKind: first.kind, outcome: "resolved" };
+      }
     }
   }
 

@@ -15,7 +15,7 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-const line = (reason: string): Message => ({
+const line = (reason: string, why?: string): Message => ({
   id: "m-line",
   channelId: `dm-${LODI_ID}`,
   threadId: null,
@@ -25,18 +25,18 @@ const line = (reason: string): Message => ({
   agentRunId: "r-line",
   meta: {
     bodyCode: "no_ai",
-    noAi: { agentId: LODI_ID, forUserId: "u-walter", reason, intent: "task", runId: "r-line" },
+    noAi: { agentId: LODI_ID, forUserId: "u-walter", reason, ...(why ? { why } : {}), intent: "task", runId: "r-line" },
   },
   createdAt: NOW.toISOString(),
 });
 
-const lodiOnPlan = (reason: string) => {
+const lodiOnPlan = (reason: string, why?: string) => {
   const state = withRightHand(
     seedState({ aiStatus: { any: true, agents: [{ agentId: LODI_ID, state: "waiting" }] } }),
     { brain: { kind: "claude_code", model: "Sonnet" } },
   );
   seedDm(state, { type: "agent", id: LODI_ID });
-  state.messages.push(line(reason));
+  state.messages.push(line(reason, why));
   return state;
 };
 
@@ -63,12 +63,14 @@ test("its plan's computer away: one plain line in its DM, and Usar uma chave de 
     expect(within(dialog).getByRole("button", { name })).toBeTruthy();
 });
 
-test("a guard stopped its plan's AI: the line says so in a sentence, and Tentar de novo (the kit's button) answers again", async () => {
-  const state = lodiOnPlan("plan_tools");
+test("a guard stopped its plan's AI: the line names the tool it reached for, and Tentar de novo (the kit's button) answers again", async () => {
+  const state = lodiOnPlan("plan_tools", "view_image");
   await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api: createFakeApi(state) });
   await settle(8);
   const card = document.querySelector(".rq-open") as HTMLElement;
-  expect(card.textContent).toContain("Lodi parou: a IA do plano tentou usar uma ferramenta fora do agentes.chat.");
+  expect(card.textContent).toContain(
+    "Lodi parou: a IA do plano tentou usar uma ferramenta fora do agentes.chat (view_image).",
+  );
   // One turn stopped, not the plan: never "move to a key".
   expect(within(card).queryByRole("button", { name: "Usar uma chave de API" })).toBeNull();
   const retry = within(card).getByRole("button", { name: "Tentar de novo" });

@@ -23,6 +23,7 @@ import { platformOf } from "../control/platform";
 import type { ServerList, ServerWorkspaces } from "../control/server";
 import type { ThisMacRequest } from "../control/this-mac";
 import type { TrayState } from "../control/tray";
+import type { UpdateMoment } from "../control/version";
 import type { CoverParts, ReportFacts } from "../report/report";
 import {
   type AppInfo,
@@ -133,6 +134,9 @@ export function createTauriHost(): Host {
     setAutostart: (on) => invoke<void>("autostart_set", { on }),
     notify: (title, body) => invoke<void>("notify", { title, body }),
     installUpdate: () => invoke<boolean>("update_install"),
+    updateMoment: () => invoke<UpdateMoment>("update_moment"),
+    fetchUpdate: () => invoke<boolean>("update_fetch"),
+    finishUpdate: (install) => invoke<void>("update_finish", { install }),
     cancelUpdate: () => invoke<void>("update_cancel"),
     onUpdateProgress: (cb) => subscribe<[number, number | null]>("update://progress", ([got, total]) => cb(got, total)),
     setNotch: (on) => invoke<void>("notch_set", { on }),

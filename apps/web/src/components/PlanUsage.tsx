@@ -183,7 +183,7 @@ export function ApiCard() {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
   const { org } = useOrg();
-  const data = usePlanUsage(org.id).data;
+  const data = usePlanUsage(org.id, true, true).data;
   const dir = useDirectory(org.id);
   const provider = apiProviderOf(AUTO, useModels().data?.models ?? []);
   if (!data || data.api.length === 0) return null;

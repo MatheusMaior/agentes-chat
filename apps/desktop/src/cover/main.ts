@@ -397,6 +397,11 @@ function showHere(state: NonNullable<ReturnType<typeof coverHere>>, status: Loca
     say(fillIn(status.keepable ? strings.here.otherApp : strings.here.foreign, { folder: status.dir }));
     const other: Act = status.keepable ? [strings.here.keepData, keepData] : [strings.tray.quit, quit];
     buttons([other], [strings.here.newDatabase, newDatabase], report);
+  } else if (status.oldProcessor) {
+    // Starting it again can't help.
+    title(fill(strings.oldProcessor.title));
+    say(fill(strings.oldProcessor.server));
+    buttons([], another);
   } else {
     title(fill(words.failing));
     say(strings.settings.server.failingLine);

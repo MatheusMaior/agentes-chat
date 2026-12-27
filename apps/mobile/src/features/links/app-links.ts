@@ -1,4 +1,5 @@
 import type { ApiClient, MessageCard } from "@agenteschat/client";
+import { emailFolder } from "@agenteschat/client/lib/agent-email";
 import { messagePath } from "@agenteschat/client/lib/message-links";
 import { isSurfaceLinkResult } from "@agenteschat/client/lib/surface-links";
 import { liveActivityTargetOf } from "../live-activity/props";
@@ -23,6 +24,7 @@ export type AppLink = { href: string } | { web: string } | null;
 /** Settings sections the app has, by the web's section id (apps/web/src/pages/settings-sections.ts). */
 export const SETTINGS_SCREENS: Record<string, string> = {
   account: "/me/account",
+  appearance: "/me/appearance",
   notifications: "/me/notifications",
   links: "/me/linked-accounts",
   apps: "/settings/apps",
@@ -82,6 +84,9 @@ function queryOf(query: string): Record<string, string> {
   return out;
 }
 
+/** The folder an email conversation was opened from, when its link says one. */
+const mailFolder = (q: Record<string, string>) => (emailFolder(q.folder) ? `&folder=${q.folder}` : "");
+
 /** Inside a workspace (`/org/<id>/…`): the app's screen, or null when the app has none. */
 function workspaceScreen(rest: string[], q: Record<string, string>): Record<string, string | null> | string | null {
   const [page = "", id, sub] = rest;
@@ -114,7 +119,7 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
       if (!sub && q.tab === "usage") return `/agent-usage/${id}`;
       // Its email, or one conversation of it (`mail`, ADR 0333).
       if (!sub && q.tab === "email")
-        return isSafeId(q.mail) ? `/agent-email-thread/${id}?thread=${q.mail}` : `/agent-email/${id}`;
+        return isSafeId(q.mail) ? `/agent-email-thread/${id}?thread=${q.mail}${mailFolder(q)}` : `/agent-email/${id}`;
       return sub === "memory" ? `/memory?agent=${id}` : `/agent/${id}`;
     case "approvals":
       return open ? `/approval/${open}` : "/activity";

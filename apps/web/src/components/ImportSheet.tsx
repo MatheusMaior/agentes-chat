@@ -211,7 +211,7 @@ export function ImportSheet({
     },
   });
   // Choosing what comes, a step at a time, once there is a plan.
-  const choice = useChoiceSheet({ flow, todos, apply, onClose, one: Boolean(one) });
+  const choice = useChoiceSheet({ flow, orgId, todos, apply, onClose, one: Boolean(one) });
   picked.current = choice?.one ?? null;
   const card = shown === "file" ? null : shown;
   const { mcp, method, paths } = useImportMethod(flow, orgId, card, Boolean(one));

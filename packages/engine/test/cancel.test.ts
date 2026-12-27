@@ -166,7 +166,7 @@ describe("canceling a run", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Bot", handle: "bot", ownerUserId: caio.id },
+      { name: "Bot", handle: "bot", ownerUserId: caio.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: hers.id });

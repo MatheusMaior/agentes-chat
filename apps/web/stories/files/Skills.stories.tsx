@@ -83,6 +83,18 @@ export const Detail: StoryObj = {
   parameters: { layout: "fullscreen", covers: { route: "/org/$orgId/skills/$skillId" } },
 };
 
+/** A password typed into a skill's text: saving asks first. */
+export const PasswordInText: StoryObj = screen(skills, {
+  play: async () => {
+    const [first] = await page().findAllByRole("link", { name: /PR review/ }, { timeout: 5000 });
+    await userEvent.click(first as HTMLElement);
+    await userEvent.click(await page().findByRole("radio", { name: "Edit" }, { timeout: 5000 }));
+    await userEvent.type(await page().findByRole("textbox", { name: "Text" }), " Sign in with password: blue-kite-42");
+    await press(/^Save as v/);
+    await dialogOpen("This looks like a key or password");
+  },
+});
+
 /** A skill's ⋯ in the list: "Teach another agent" opens who has it, over the list. */
 export const RowTeach: StoryObj = screen(skills, {
   play: async () => {

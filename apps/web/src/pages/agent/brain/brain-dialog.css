@@ -173,19 +173,9 @@ html:not([data-pointer]) .bd-line:focus-visible {
   box-shadow: var(--focus-ring);
   border-radius: 8px;
 }
-/* What a line opens under itself grows open (its rows from 0 to their height) and closes back. */
-.bd-fold {
-  display: grid;
+/* What a line opens under itself (`Fold`), across the dialog's columns. */
+.bd-lines > .fold {
   grid-column: 1 / -1;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 240ms var(--out);
-}
-.bd-fold[data-open] {
-  grid-template-rows: 1fr;
-}
-.bd-fold__clip {
-  min-height: 0;
-  overflow: hidden;
 }
 .bd-fold__in {
   display: flex;
@@ -201,7 +191,6 @@ html:not([data-pointer]) .bd-line:focus-visible {
   text-wrap: pretty;
 }
 @media (prefers-reduced-motion: reduce) {
-  .bd-fold,
   .bd-line__chev {
     transition: none;
   }

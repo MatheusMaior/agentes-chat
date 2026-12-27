@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import {
   BROWSER_WARM_PROTOCOL,
   DESKTOP_PROTOCOL,
   DESKTOP_SWITCH_PROTOCOL,
+  machineRpcTopic,
   PHONE_SCREEN_PROTOCOL,
   type RunnerAccess,
   type RunnerInfo,
@@ -10,7 +11,7 @@ import {
   TERMINAL_CWD_PROTOCOL,
 } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
-import { BROWSER_SCOPE, DESKTOP_SCOPE, grantScopes } from "@agenteschat/engine";
+import { BROWSER_SCOPE, DESKTOP_SCOPE, grantScopes, HANDOVER_EVERY_MS } from "@agenteschat/engine";
 import { connectUrl } from "../runner/config";
 import { RunnerConnection } from "../runner/connection";
 import type { DesktopSessions } from "../runner/desktop-session";
@@ -108,6 +109,8 @@ const SESSION: Record<string, unknown> = {
   },
   "desktop.session.stop": { stopped: true },
   "browser.warm": { started: true },
+  "browser.stream.start": { mode: "watch" },
+  "browser.stream.stop": { stopped: true },
 };
 
 /**
@@ -388,6 +391,54 @@ test("control taken from a call: the others there go on watching and get the per
   expect([hers.closed, mine.closed, runner.data[1]?.got]).toEqual([null, null, []]);
   realtime.close();
   runner.ws.close();
+});
+
+test("another process asks for the computer's link: kept while someone watches its desktop or its agent's browser", async () => {
+  await Promise.race([server.stop(true), Bun.sleep(500)]);
+  await t.close();
+  t = await createTestServer({ env: { ALLOW_SIGNUP: "true", SHUTDOWN_HANDOVER_MS: "5000" } });
+  server = listen(t);
+  const { owner, org, machine, desktop } = await seeded();
+  await grantScopes(t.db, org.orgId, org.agentId, [{ connectionId: null, scope: BROWSER_SCOPE }]);
+  const runner = await connectRunner(machine.token, {
+    hello: { access: { ...ACCESS, tools: { ...ACCESS.tools, browser: true } } as RunnerAccess },
+  });
+  const closed = new Promise<number>((resolve) => runner.ws.addEventListener("close", (e) => resolve(e.code)));
+  const [row] = await t.db.select().from(schema.machines).where(eq(schema.machines.id, machine.machineId));
+  let refusals = 0;
+  t.adapters.pubsub.subscribe(machineRpcTopic("asker"), (e) => {
+    if (e.type === "machine.handover_refused") refusals++;
+  });
+  const ask = () =>
+    t.adapters.pubsub.publish(machineRpcTopic(row?.connectedReplica as string), {
+      type: "machine.handover",
+      machineId: machine.machineId,
+      from: "asker",
+    });
+  // Past the minute a link is left where it is.
+  setSystemTime(Date.now() + HANDOVER_EVERY_MS);
+  try {
+    const viewer = openViewer(desktop, owner);
+    await until(() => runner.data[0]?.ready === true, "the desktop");
+    await ask();
+    await until(() => refusals === 1, "the desktop's refusal");
+    viewer.socket.close();
+    await until(() => runner.data[0]?.closed != null, "the desktop's end");
+
+    const { socket } = await realtimeOf(owner, org.orgId);
+    socket.send(JSON.stringify({ type: "browser.watch", agentId: org.agentId }));
+    await until(() => t.engine.browserLive.watchingOn(machine.machineId), "the browser's view");
+    await ask();
+    await until(() => refusals === 2, "the browser's refusal");
+    socket.send(JSON.stringify({ type: "browser.unwatch", agentId: org.agentId }));
+    await until(() => !t.engine.browserLive.watchingOn(machine.machineId), "the browser's end");
+
+    await ask();
+    expect(await closed).toBe(1012);
+    expect(refusals).toBe(2);
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("a phone's screen through the server: its pictures to the person (base64 for the phone app), their input back in control", async () => {

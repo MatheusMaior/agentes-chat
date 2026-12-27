@@ -3,18 +3,20 @@
  * inbox per agent, all in one team, reached with one full access key.
  *
  * Such a key reads the content of held mail too, and sending a draft with it counts there as a person's approval.
- * So this adapter hands out no text, headers or files of an email that isn't clean or released, and whoever sends a
- * draft has to hold it first.
+ * So this adapter hands out no text, headers or files of an email that isn't clean or released, unless its caller asks
+ * for a person who wants to see one (`received` with `held`), and whoever sends a draft has to hold it first.
  */
 import { simpleParser } from "mailparser";
 import { arr, type Obj, obj, parseAddressList, str, toIsoDate } from "./composio-mail";
 import { isUuid } from "./machine-protocol";
-import { FileTooLargeError, type MailAddress, MailAuthError, MailError } from "./mail";
+import { FileTooLargeError, type MailAddress, MailAuthError, MailError, type MailFile } from "./mail";
 import { readCapped } from "./read-capped";
 import { verifyStandardWebhook } from "./standard-webhooks";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+/** What MillionSend takes of files on one email, before base64. */
+export const AGENT_MAIL_FILES_MAX_BYTES = 10 * 1024 * 1024;
 /** How long to wait for a request that is still running under the same key. */
 const SAME_KEY_RETRY_MS = 5000;
 
@@ -78,11 +80,11 @@ export interface ReceivedMail {
   replyTo: string[];
   subject: string;
   at: string;
-  /** Lower-case names, a repeated header's values joined by newlines. Empty unless the verdict is clean or released. */
+  /** Lower-case names, a repeated header's values joined by newlines. Empty for a held one, unless asked for. */
   headers: Record<string, string>;
-  /** Without hidden text, quotes and signature where MillionSend could take them out. Null unless clean or released. */
+  /** Without hidden text, quotes and signature where MillionSend could take them out. Null for a held one, unless asked for. */
   text: string | null;
-  /** Empty unless the verdict is clean or released. */
+  /** Empty for a held one, unless asked for. */
   attachments: { id: string; name: string; size: number; contentType: string }[];
 }
 
@@ -123,6 +125,8 @@ export interface AgentMailDraft {
   subject: string;
   text: string;
   answers?: { threadId: string; emailId: string };
+  /** `AGENT_MAIL_FILES_MAX_BYTES` in all; a program or a script among them is refused (`validation_error`). */
+  attachments?: MailFile[];
 }
 
 /** A domain at MillionSend. */
@@ -169,16 +173,23 @@ export interface AgentMail {
   removeDomain(id: string): Promise<void>;
   /** Where email for any domain of the team goes: the MX of `domain`. */
   receivingMx(): Promise<{ host: string; priority: number }>;
-  /** One email as this inbox got it; null when it is gone, or never reached it. */
-  received(emailId: string, inboxId: string): Promise<ReceivedMail | null>;
+  /**
+   * One email as this inbox got it; null when it is gone, or never reached it. `held`: with what it says also when its
+   * verdict isn't clean or released, for a person who looks at it or lets it through, never for an agent.
+   */
+  received(emailId: string, inboxId: string, o?: { held: boolean }): Promise<ReceivedMail | null>;
+  /**
+   * Lets an email in quarantine through to its inbox. `held`: the screening looked again and holds it all the same.
+   * `not_held`: it isn't in quarantine there, or any more, or it is gone.
+   */
+  release(inboxId: string, emailId: string): Promise<"released" | "held" | "not_held">;
   /** What every inbox of the team got since then, newest first, 100 at a time; `held`: only what is held. */
   receivedSince(q: { since: Date; held: boolean; after?: string }): Promise<{ items: ReceivedRef[]; next?: string }>;
-  /** `not_found` for a file of an email this inbox didn't get, or whose verdict here isn't clean or released. */
-  attachment(
-    inboxId: string,
-    emailId: string,
-    attachmentId: string,
-  ): Promise<{ filename: string; contentType: string; data: Uint8Array }>;
+  /**
+   * `not_found` for a file of an email this inbox didn't get, or whose verdict here isn't clean or released.
+   * `suspicious`: one of that verdict will do too, as its caller holds those by itself and let this one out.
+   */
+  attachment(inboxId: string, emailId: string, attachmentId: string, o?: { suspicious: boolean }): Promise<MailFile>;
   /**
    * Answers one email by MillionSend's rules for agents. It goes to the email's Reply-To when it has one, and not to
    * its sender: unless `replyTo` is empty or `from` alone, use `createDraft`, which names its recipients. Held, it
@@ -226,6 +237,33 @@ function retryAfterMs(res: Response): number | undefined {
 }
 
 const addressesOf = (value: unknown) => parseAddressList(value).map((a) => a.address);
+
+/**
+ * The most a MillionSend before 0.33 gives of `extracted_text`. It cuts there, or one before inside a pair, and doesn't
+ * say so. A newer one gives more, and says in `extracted.truncated` whether that is all.
+ */
+export const EXTRACTED_MAX = 32_000;
+const CUT_THERE = "[… the rest of this email is longer than the mail service passes on. Its sender didn't cut it.]";
+
+/** `text` as MillionSend cleans `extracted_text`: it keeps the control characters, and Postgres stores no NUL. */
+const cleaned = (text: string) =>
+  text
+    .replace(/\r\n?/g, "\n")
+    .replace(/[^\P{Cc}\n\t]/gu, "")
+    .trimStart();
+
+/**
+ * What a person sees of the email, without hidden text, quoted history or signature. A longer one goes on from its
+ * plain text, unless it came as HTML too: then the plain part may say what the HTML doesn't show, so the end tells of
+ * the cut instead. The plain part alone where the HTML shows nothing.
+ */
+function textOf({ extracted_text, extracted, text, html }: Obj): string {
+  const [seen, whole] = [str(extracted_text), cleaned(str(text) ?? "")];
+  if (seen === undefined) return whole;
+  const { truncated } = obj(extracted);
+  if (typeof truncated === "boolean" ? !truncated : seen.length < EXTRACTED_MAX - 1) return seen;
+  return html == null && whole.startsWith(seen) ? whole : `${seen}\n${CUT_THERE}`;
+}
 
 /**
  * The mailboxes the From headers name, their display names decoded, without the control characters an encoded one can
@@ -420,7 +458,7 @@ export function createAgentMail(options: {
     return home;
   }
 
-  async function received(emailId: string, inboxId: string): Promise<ReceivedMail | null> {
+  async function received(emailId: string, inboxId: string, o?: { held: boolean }): Promise<ReceivedMail | null> {
     // `cid`: without it every picture comes inside the HTML, which is not read.
     const answer = await request("GET", `/emails/receiving/${idOf(emailId)}?html_format=cid`);
     if (answer.status === 404) return null;
@@ -430,7 +468,7 @@ export function createAgentMail(options: {
     const here = reached.find((i) => i.inbox_id === inboxId);
     if (!here) return null;
     const verdict = (str(here.verdict) ?? "pending") as AgentMailVerdict;
-    const readable = verdict === "clean" || verdict === "released";
+    const readable = o?.held || verdict === "clean" || verdict === "released";
     let screening = obj(data.screening);
     if (data.inbox_id !== inboxId) {
       // That one is for the oldest inbox the email reached: this inbox's own is on its copy. Missing there (still
@@ -467,7 +505,7 @@ export function createAgentMail(options: {
       subject: str(data.subject) ?? "",
       at: toIsoDate(data.created_at) ?? new Date(0).toISOString(),
       headers: readable ? headers : {},
-      text: readable ? (str(data.extracted_text) ?? str(data.text) ?? "") : null,
+      text: readable ? textOf(data) : null,
       attachments: readable
         ? arr(data.attachments)
             .map(obj)
@@ -560,6 +598,14 @@ export function createAgentMail(options: {
 
     received,
 
+    async release(inboxId, emailId) {
+      const answer = await post(inboxId, `/quarantine/${idOf(emailId)}/release`, {});
+      if (answer.status === 409 && answer.data.name === "held_by_screening") return "held";
+      if (answer.status === 404) return "not_held";
+      if (!ok(answer)) throw refused(answer);
+      return "released";
+    },
+
     async receivedSince({ since, held, after }) {
       const query = new URLSearchParams({ since: since.toISOString(), limit: "100" });
       if (held) query.set("quarantined", "true");
@@ -578,10 +624,11 @@ export function createAgentMail(options: {
       return { items, ...(data.has_more === true && last ? { next: last.emailId } : {}) };
     },
 
-    async attachment(inboxId, emailId, attachmentId) {
+    async attachment(inboxId, emailId, attachmentId, o) {
       // The key opens every inbox's files, held ones too, and the ids come from a model.
-      const mail = await received(emailId, inboxId);
-      if (!mail?.attachments.some((a) => a.id === attachmentId)) {
+      const mail = await received(emailId, inboxId, { held: o?.suspicious ?? false });
+      const waits = mail?.verdict === "quarantined" || mail?.verdict === "pending";
+      if (waits || !mail?.attachments.some((a) => a.id === attachmentId)) {
         throw new AgentMailError("This inbox has no such file", false, "not_found");
       }
       const { data } = await call("GET", `/emails/receiving/${idOf(emailId)}/attachments/${idOf(attachmentId)}`);
@@ -629,8 +676,13 @@ export function createAgentMail(options: {
       };
     },
 
-    async createDraft({ inboxId, to, cc, bcc, subject, text, answers }) {
-      const content = { to, cc, bcc, subject, text };
+    async createDraft({ inboxId, to, cc, bcc, subject, text, answers, attachments = [] }) {
+      const files = attachments.map(({ filename, contentType, data }) => ({
+        filename,
+        content: Buffer.from(data).toString("base64"),
+        content_type: contentType,
+      }));
+      const content = { to, cc, bcc, subject, text, ...(files.length > 0 ? { attachments: files } : {}) };
       const made = await post(inboxId, "/drafts", {
         ...content,
         ...(answers ? { thread_id: idOf(answers.threadId), reply_to_email_id: idOf(answers.emailId) } : {}),
@@ -640,7 +692,7 @@ export function createAgentMail(options: {
       if (made.status === 200) {
         // The unsent one that already answers this email, as it was.
         const path = `/inboxes/${idOf(inboxId)}/drafts/${draftId}`;
-        const patched = await request("PATCH", path, { ...content, attachments: null });
+        const patched = await request("PATCH", path, { attachments: null, ...content });
         if (patched.status === 409) {
           throw draftChanged();
         }

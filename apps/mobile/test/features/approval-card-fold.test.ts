@@ -120,7 +120,9 @@ describe("the approval card in a conversation", () => {
     expect(ask.indexOf("<WhereLine")).toBeLessThan(ask.indexOf("{detail}"));
     const details = src("approvals/RequestScreens.tsx");
     expect(details).toContain("const detail = !a.connector && !a.email && !command ? approvalDetail(a, { t }) : null;");
-    expect(details).toContain("const facts = approvalTable({ ...a, params }, Number.POSITIVE_INFINITY, nameOf, true);");
+    expect(details).toMatch(
+      /const facts = approvalTable\(\s*{ \.\.\.a, params },\s*Number\.POSITIVE_INFINITY,\s*nameOf,\s*true,/,
+    );
   });
 
   test("only other approvers need a waiting line, with all names and only while the request waits", () => {

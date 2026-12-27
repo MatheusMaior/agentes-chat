@@ -217,9 +217,17 @@ export function whatsappLoginScript(phone: string | null): string {
 export const whatsappCheckScript = () =>
   [prelude("whatsapp"), '"$B/wacli" --json auth status', `echo "${MARK} checked"`].join("\n");
 
-/** Keeps the link alive and the mirror fresh (WhatsApp drops a linked device that stays away for weeks). */
+/**
+ * Keeps the link alive and the mirror fresh (WhatsApp drops a linked device that stays away for weeks). Without `--once`
+ * a sync goes on for ever, whatever `--idle-exit` says; quiet, it doesn't show the person as available meanwhile, which
+ * would hold back their phone's notifications.
+ */
 export const whatsappKeepScript = () =>
-  [prelude("whatsapp"), '"$B/wacli" sync --idle-exit 30s >/dev/null 2>&1', '"$B/wacli" --json auth status'].join("\n");
+  [
+    prelude("whatsapp"),
+    '"$B/wacli" sync --once --presence-mode quiet --idle-exit 30s >/dev/null 2>&1',
+    '"$B/wacli" --json auth status',
+  ].join("\n");
 
 // ── X API (xurl) ─────────────────────────────────────────────────
 

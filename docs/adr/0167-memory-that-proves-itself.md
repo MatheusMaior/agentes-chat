@@ -187,8 +187,10 @@ one included, now has a notebook, kept by the server (`packages/engine/src/noteb
   first turn, so a write never changes its cached prefix). `notebook_read` (`context:read`) reads them as they are now;
   `notebook_write` (`memory:write`, so it follows the approvals level like any memory write) replaces the page or
   appends to it. Both act on the run's own agent: they take no agent id.
-- A page holds at most 8,000 characters. Past that, the write is refused with the length and how to fix it (shorten,
-  merge, write the whole page again), which the agent does by itself.
+- A page should hold at most 8,000 characters. An agent cannot count them, so refusing a page a little over only made it
+  rewrite the whole page blind: up to 10,000 the write is saved, saying by how much it is over and which sections are
+  the biggest, and the prompt says so until the page is shortened. Past 10,000 the write is refused with the same
+  figures. A person's edit in the app stays at 8,000.
 - A version written by a run that read outside content is marked and reaches the model inside the outside-data
   envelope, as data. An agent rewriting a marked page keeps the mark; only a person's edit in the app clears it.
 - A confidential thread's run never writes the shared page.

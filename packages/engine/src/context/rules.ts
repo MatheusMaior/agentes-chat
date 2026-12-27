@@ -1,6 +1,6 @@
 import { and, desc, type Executor, eq, isNull, ne, or, schema } from "@agenteschat/db";
 import { decidesAgentApprovals } from "../approval-rules";
-import { type AuthorityRun, fedByWebhook, type RunAuthority, runAuthority } from "../authority";
+import { type AuthorityRun, actsForNobody, type RunAuthority, runAuthority } from "../authority";
 import { caches, rulesPresenceKey } from "../cache";
 import { cutExpandable, cutText } from "../format";
 import { routineCreatorOf } from "../requester";
@@ -16,11 +16,11 @@ const RULES_NAMED = 40;
 
 /**
  * Whose rules a run follows: the person it acts for (the trigger's chain, `runAuthority`), else the creator of the
- * routine that feeds it, unless a webhook's calls do (`fedByWebhook`). Never message text: another agent's "they
+ * routine that feeds it, unless it acts for nobody (`actsForNobody`). Never message text: another agent's "they
  * approved" names nobody here.
  */
 export const ruleReaderOf = (authority: RunAuthority) =>
-  authority.personId ?? (fedByWebhook(authority) ? null : routineCreatorOf(authority));
+  authority.personId ?? (actsForNobody(authority) ? null : routineCreatorOf(authority));
 
 const activeRulesOf = (orgId: string, agentId: string) =>
   and(

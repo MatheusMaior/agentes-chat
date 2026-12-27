@@ -764,7 +764,7 @@ async function refusal(
       if (named.length > 1) return `two departments are called "${name}": ask the person to rename one of them first.`;
       return named.length
         ? null
-        : `there is no department called "${name}" here: create it first (workspace_action department, or ask the person to), then propose the move again.`;
+        : `there is no department called "${name}" here: create it first (workspace_action department, or ask the person to), then propose the move again. Already asked for and not made yet: wait, you are woken once it is.`;
     }
     default: {
       const [channel] = await db

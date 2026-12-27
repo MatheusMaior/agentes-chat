@@ -1,7 +1,8 @@
-import type { Agent, Channel } from "@agenteschat/client";
+import type { Agent, AgentCopy, Channel } from "@agenteschat/client";
 import {
   useArchiveChannel,
   useDms,
+  useDuplicateAgent,
   useDuplicateChannel,
   useMarkChannelRead,
   useMarkChannelUnread,
@@ -12,8 +13,9 @@ import {
 } from "@agenteschat/client";
 import { hidesAgentPage } from "@agenteschat/client/lib/agent-facts";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
-import { editsAgent, managesAgent, startsDm } from "@agenteschat/client/lib/audience";
+import { duplicatesAgent, editsAgent, managesAgent, startsDm } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { joinNames } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { leavesChannel, managesChannel } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
@@ -282,11 +284,57 @@ export function useChannelMenu() {
   };
 }
 
+/** The most characters an agent's name takes (`AgentFields` on the server). */
+const AGENT_NAME_MAX = 80;
+
+/** What a copy may go without, as the app calls each. */
+const COPY_PART = {
+  group: "agentPage.fields.group",
+  reports_to: "team.reportsTo.label",
+  mailbox: "mail.routine.mailbox",
+  database: "database.name",
+  computer: "agentPage.fields.machine",
+  ai: "rightHand.field.ai_account",
+} as const satisfies Record<AgentCopy["left"][number], string>;
+
+/** "Duplicar" in an agent's menus: the copy's page opens, where its person names it. */
+export function useAgentCopy() {
+  const { t } = useTranslation();
+  const { org, me } = useOrg();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const myRoleIds = useMyRoleIds();
+  const duplicate = useDuplicateAgent(org.id);
+  return {
+    allowed: (a: Parameters<typeof duplicatesAgent>[1]) => duplicatesAgent(org, a, me.user.id, myRoleIds),
+    pending: duplicate.isPending,
+    run: (a: Pick<Agent, "id" | "name">) => {
+      const room = AGENT_NAME_MAX - t("rolesPage.copyName", { name: "" }).length;
+      // Not `mutate`'s callbacks: they are dropped with the component, and an agent's card closes as its menu runs this.
+      duplicate
+        .mutateAsync({ agentId: a.id, name: t("rolesPage.copyName", { name: a.name.slice(0, room).trimEnd() }) })
+        .then(
+          ({ agent: copy, left }) => {
+            if (left.length > 0) {
+              const what = joinNames(
+                left.map((part) => t(COPY_PART[part])),
+                t,
+              );
+              toast.show(t("agentPage.duplicateLeft", { what }), "neutral");
+            }
+            void navigate({ to: "/org/$orgId/agents/$agentId", params: { orgId: org.id, agentId: copy.id } });
+          },
+          (e) => toast.show(errorText(t, e), "error"),
+        );
+    },
+  };
+}
+
 /**
  * An agent (sidebar row, its face or name in a message, its card's ⋯): talk (where its DM opens for me, `startsDm`), its
  * profile, its computer (`openComputer`, where the caller knows this person may open it), mention, copy @, mark its DM
- * read, edit (who edits it), its link, stop while it works, archive and delete (who manages it, never the right hand),
- * its id.
+ * read, edit (who edits it), duplicate (`useAgentCopy`), its link, stop while it works, archive and delete (who manages
+ * it, never the right hand), its id.
  */
 export function useAgentMenu() {
   const { t } = useTranslation();
@@ -304,9 +352,10 @@ export function useAgentMenu() {
   const favorites = useSidebarFavorites();
   const myRoleIds = useMyRoleIds();
   const dir = useDirectory(org.id);
+  const copy = useAgentCopy();
   const archiveDialog = useArchiveAgentDialog();
   const deleteDialog = useDeleteAgentDialog();
-  /** `extra`: the sidebar row's own items (Mudar de grupo), after Fixar no topo. */
+  /** `extra`: the caller's own items (a section to move to). `inList`: its row in the sidebar, which hides it from there. */
   return (
     a: Pick<
       Agent,
@@ -314,6 +363,7 @@ export function useAgentMenu() {
     >,
     extra: MenuEntry[] = [],
     openComputer?: () => void,
+    inList = false,
   ): MenuEntry[] => {
     const dm = dms?.find((d) => d.with.id === a.id);
     // Its owner and who manages it land on its settings; who only edits how it works (its "Quem pode editar", ADR 0085
@@ -370,7 +420,7 @@ export function useAgentMenu() {
           ] satisfies MenuEntry[])
         : []),
       // The right hand has its own row on top of the sidebar.
-      ...(isRightHand(a) ? [] : [favorites.entry("agent", a.id)]),
+      ...(isRightHand(a) ? [] : [favorites.entry("agent", a.id), ...favorites.hiddenEntry(a.id, inList)]),
       ...mention(a.handle),
       ...copyHandle(a.handle),
       ...markRead(dm?.channelId, dm?.unread ?? 0, othersWroteLast(dm?.lastMessage, me.user.id)),
@@ -384,6 +434,18 @@ export function useAgentMenu() {
               label: t("contextMenu.editAgent"),
               icon: "edit",
               run: () => page(settles ? "settings" : "instructions"),
+            },
+          ] satisfies MenuEntry[])
+        : []),
+      ...(copy.allowed(a)
+        ? ([
+            {
+              kind: "item",
+              id: "duplicate",
+              label: t("agentPage.duplicate", agentGrammar(a.name)),
+              icon: "copy",
+              disabled: copy.pending,
+              run: () => copy.run(a),
             },
           ] satisfies MenuEntry[])
         : []),

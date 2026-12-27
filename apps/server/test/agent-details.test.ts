@@ -51,7 +51,12 @@ test("someone an agent doesn't answer sees only its public card, on every route 
   expect(made.status).toBe(201);
   const rex = (await made.json()) as { id: string };
   const open = await owner(`${org}/agents`, {
-    json: { name: "Ana", handle: "ana", instructions: "Answer support questions." },
+    json: {
+      name: "Ana",
+      handle: "ana",
+      instructions: "Answer support questions.",
+      audience: { mode: "everyone", userIds: [] },
+    },
   });
   const ana = (await open.json()) as { id: string };
 
@@ -212,7 +217,12 @@ test("an agent's playbook comes with its plain summary, only for its owner and a
   const bia = await joinByInvitation(t, owner, orgId, "bia@example.com");
   const org = `/api/app/organizations/${orgId}`;
   const made = await owner(`${org}/agents`, {
-    json: { name: "Ana", handle: "ana", instructions: "Answer support questions." },
+    json: {
+      name: "Ana",
+      handle: "ana",
+      instructions: "Answer support questions.",
+      audience: { mode: "everyone", userIds: [] },
+    },
   });
   const ana = (await made.json()) as { id: string };
   const item = (kind: "note" | "fact", title: string, content: string) => ({

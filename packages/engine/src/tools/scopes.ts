@@ -17,12 +17,13 @@ import { codingToolBaseName } from "@agenteschat/providers/coding";
 import { managesAgent, REACH_COLUMNS } from "../audience";
 import { recordAudit } from "../audit";
 import { caches } from "../cache";
+import { fullToolScope } from "../connectors/catalog";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { requirePermission } from "../organizations";
 import { isRightHand, RIGHT_HAND_GRANTS } from "../right-hand";
 import type { ToolDefinition } from "./types";
 
-const { agentScopes, agents, mailAccounts, dbConnections, users } = schema;
+const { agentScopes, agents, connectorConnections, mailAccounts, dbConnections, users } = schema;
 
 /**
  * Mail grants (`agent_scopes` rows whose connection is a mailbox, ADR 0038)
@@ -198,7 +199,7 @@ export const BUILTIN_SCOPES: Record<string, { label: string; description: string
   "vault:read": {
     label: "See the Vault",
     description:
-      "See the logins, keys and contact details the Vault shares with it, and use them: it types saved passwords and uses saved keys without ever seeing them.",
+      "See the logins, keys, certificates and contact details the Vault shares with it, and use them: it types saved passwords and uses saved keys without ever seeing them.",
   },
   "vault:write": {
     label: "Edit Vault contacts",
@@ -353,12 +354,35 @@ export async function freshGrantedKeys(db: Executor, orgId: string, agentId: str
   return loadScopeKeys(db, orgId, agentId);
 }
 
+/**
+ * Agents' grants as everything reads them, oldest first: one tool's under the name the agent calls (`fullToolScope`),
+ * once, however its row was stored. Whoever compares a grant's tool reads it here, never from the table.
+ */
+export async function grantRows(db: Executor, where: SQL | undefined) {
+  const rows = await db
+    .select({
+      agentId: agentScopes.agentId,
+      connectionId: agentScopes.connectionId,
+      scope: agentScopes.scope,
+      connector: connectorConnections.connector,
+      toolPrefix: connectorConnections.toolPrefix,
+    })
+    .from(agentScopes)
+    .leftJoin(connectorConnections, eq(connectorConnections.id, agentScopes.connectionId))
+    .where(where)
+    .orderBy(asc(agentScopes.createdAt), asc(agentScopes.scope));
+  const out = new Map<string, ScopeGrant & { agentId: string }>();
+  for (const { agentId, connectionId, scope: stored, connector, toolPrefix } of rows) {
+    const scope = connector && toolPrefix ? fullToolScope({ connector, toolPrefix }, stored) : stored;
+    const key = `${agentId}|${grantKey(connectionId, scope)}`;
+    if (!out.has(key)) out.set(key, { agentId, connectionId, scope });
+  }
+  return [...out.values()];
+}
+
 async function loadScopeKeys(db: Executor, orgId: string, agentId: string): Promise<Set<string>> {
   const [rows, [agent]] = await Promise.all([
-    db
-      .select({ connectionId: agentScopes.connectionId, scope: agentScopes.scope })
-      .from(agentScopes)
-      .where(and(eq(agentScopes.orgId, orgId), eq(agentScopes.agentId, agentId))),
+    grantRows(db, and(eq(agentScopes.orgId, orgId), eq(agentScopes.agentId, agentId))),
     db
       .select({ builtin: schema.agents.builtin })
       .from(schema.agents)
@@ -383,11 +407,8 @@ export async function hasScope(
 }
 
 export async function listAgentScopes(db: Database, orgId: string, agentId: string): Promise<ScopeGrant[]> {
-  return db
-    .select({ connectionId: agentScopes.connectionId, scope: agentScopes.scope })
-    .from(agentScopes)
-    .where(and(eq(agentScopes.orgId, orgId), eq(agentScopes.agentId, agentId)))
-    .orderBy(asc(agentScopes.createdAt));
+  const rows = await grantRows(db, and(eq(agentScopes.orgId, orgId), eq(agentScopes.agentId, agentId)));
+  return rows.map(({ connectionId, scope }) => ({ connectionId, scope }));
 }
 
 /**

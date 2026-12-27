@@ -255,7 +255,7 @@ describe("who a message speaks to, for the small model", () => {
         f.db,
         f.owner.id,
         f.org.id,
-        { name, handle: name.toLowerCase() },
+        { name, handle: name.toLowerCase(), audienceMode: "everyone" },
         { model: "claude-sonnet-5-5" },
       );
       await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: a.id });
@@ -331,7 +331,13 @@ describe("routeMessage", () => {
   test("each candidate's `can` names the connections it may use (a question about Sentry goes to who has it)", async () => {
     f = await setup();
     const make = (handle: string) =>
-      createAgent(f.db, f.owner.id, f.org.id, { name: handle, handle }, { model: "claude-sonnet-5-5" });
+      createAgent(
+        f.db,
+        f.owner.id,
+        f.org.id,
+        { name: handle, handle, audienceMode: "everyone" },
+        { model: "claude-sonnet-5-5" },
+      );
     const atlas = await make("atlas");
     const ada = await make("ada");
     for (const a of [atlas, ada])
@@ -362,7 +368,13 @@ describe("routeMessage", () => {
   test("candidates are filtered by code: channel members, active, auto-reply on", async () => {
     f = await setup();
     const make = (handle: string) =>
-      createAgent(f.db, f.owner.id, f.org.id, { name: handle, handle }, { model: "claude-sonnet-5-5" });
+      createAgent(
+        f.db,
+        f.owner.id,
+        f.org.id,
+        { name: handle, handle, audienceMode: "everyone" },
+        { model: "claude-sonnet-5-5" },
+      );
     const qa = await make("qa");
     const ops = await make("ops");
     await make("outsider"); // not in #general
@@ -406,7 +418,13 @@ describe("routeMessage", () => {
   test("an agent's message brings in one more agent only on a clear pick, never itself, never from an answer to an answer", async () => {
     f = await setup();
     const make = async (handle: string) => {
-      const a = await createAgent(f.db, f.owner.id, f.org.id, { name: handle, handle }, { model: "claude-sonnet-5-5" });
+      const a = await createAgent(
+        f.db,
+        f.owner.id,
+        f.org.id,
+        { name: handle, handle, audienceMode: "everyone" },
+        { model: "claude-sonnet-5-5" },
+      );
       await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: a.id });
       return a;
     };
@@ -455,7 +473,7 @@ describe("routeMessage", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "ops", handle: "ops" },
+      { name: "ops", handle: "ops", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ops.id });
@@ -499,7 +517,7 @@ describe("routeMessage", () => {
         f.db,
         f.owner.id,
         f.org.id,
-        { name: "ops", handle: "ops" },
+        { name: "ops", handle: "ops", audienceMode: "everyone" },
         { model: "claude-sonnet-5-5" },
       );
       await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ops.id });
@@ -544,7 +562,7 @@ describe("routeMessage", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "ops", handle: "ops" },
+      { name: "ops", handle: "ops", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ops.id });
@@ -607,7 +625,7 @@ describe("routeMessage", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "ops", handle: "ops" },
+      { name: "ops", handle: "ops", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     const bia = await addMember(f.db, f.org.id, "member", "bia");
@@ -715,6 +733,17 @@ describe("routeMessage", () => {
       await ask(20);
       await postPersonMessage({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, f.general.id, { body: "almoço?" });
       expect(await route((await post("pode sim")).id)).toEqual([]);
+    });
+
+    test("a quote of the agent's message is still for it right after someone else spoke", async () => {
+      const { bia, ask, route } = await room();
+      const question = await ask(3);
+      await postPersonMessage({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, f.general.id, { body: "almoço?" });
+      const quote = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+        body: "pode sim",
+        replyTo: question.id,
+      });
+      expect(await route(quote.id)).toEqual([f.agent.id]);
     });
 
     test("not hours later", async () => {
@@ -1044,7 +1073,7 @@ describe("LLM strategy (end to end through the outbox)", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "QA", handle: "qa", credentialId: f.credential.id },
+      { name: "QA", handle: "qa", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: qa.id });
@@ -1108,7 +1137,7 @@ describe("what the router reads, and a person's messages in a row", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ada", handle: "ada", role: "Marketing", credentialId: f.credential.id },
+      { name: "Ada", handle: "ada", role: "Marketing", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ada.id });
@@ -1435,7 +1464,7 @@ describe("a person alone with the team (R2, ADR 0137)", () => {
         f.db,
         f.owner.id,
         f.org.id,
-        { name, handle: name.toLowerCase() },
+        { name, handle: name.toLowerCase(), audienceMode: "everyone" },
         { model: "claude-sonnet-5-5" },
       );
       await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: a.id });
@@ -1676,7 +1705,7 @@ describe("a question to each agent, then one fact they share", () => {
         f.db,
         f.owner.id,
         f.org.id,
-        { name: "Theo", handle: "theo" },
+        { name: "Theo", handle: "theo", audienceMode: "everyone" },
         { model: "claude-sonnet-5-5" },
       );
       await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: theo.id });
@@ -1742,7 +1771,7 @@ describe("named agents, a lone agent's follow-ups and system lines", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ada", handle: "ada", role: "Marketing", credentialId: f.credential.id },
+      { name: "Ada", handle: "ada", role: "Marketing", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ada.id });
@@ -2077,7 +2106,7 @@ describe("named agents, a lone agent's follow-ups and system lines", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Bia", handle: "bia", role: "Finance", credentialId: f.credential.id },
+      { name: "Bia", handle: "bia", role: "Finance", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: bia.id });

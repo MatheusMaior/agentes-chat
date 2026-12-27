@@ -26,8 +26,10 @@ import {
   SEND_VIEW_LINK_TOOL,
   setIssueAudience,
   setSurface,
+  settleLinkedPull,
   surfaceViewInfo,
   surfaceViewSession,
+  updateIssue,
   VIEW_CONTROL_MS,
   VIEW_LINK_MS,
   VIEW_SESSIONS_PER_LINK,
@@ -496,10 +498,16 @@ describe("what a page reads", () => {
     const { session: secret } = await openSurfaceView(f.db, tokenOf(view?.url ?? ""));
     const session = await surfaceViewSession(f.db, secret);
 
+    // Merged by a GitHub account that is nobody's here: its name, not the person's who linked it.
+    const url = "https://github.com/acme/app/pull/7";
+    await updateIssue(deps, person(f.owner.id), f.org.id, one.id, { addPullRequest: { number: 7, url } });
+    await settleLinkedPull(deps, f.org.id, { url, state: "merged" }, { actor: null, login: "octocat" });
+
     const task = await viewTask(f.db, session, one.id);
+    expect(task.activity.at(-1)?.author).toMatchObject({ type: "person", name: "octocat" });
     expect(task).toMatchObject({
       number: 1,
-      status: "todo",
+      status: "in_review",
       description: "Fechar o mês.",
       criteria: [{ text: "Números conferidos", done: false }],
     });

@@ -177,6 +177,7 @@ function setup(kind: "own" | "shared", over: Partial<VoiceBrainsOptions> = {}) {
       cwd: room,
     }),
     carry: never("a transcript"),
+    setAside: never("a transcript"),
     bridge: never("a bridge"),
     cancel: never("a cancel"),
     detach: never("a detach"),
@@ -264,6 +265,7 @@ for (const kind of ["own", "shared"] as const) {
     `${kind} sign-in: opened at the join and kept between answers, locked, with nothing of the call left on the disk`,
     async () => {
       const s = setup(kind);
+      expect(s.v.inCall()).toBe(false);
       expect(await s.warm()).toEqual({ open: true, started: true });
       expect(await s.warm()).toEqual({ open: true, started: false });
       const hi = [them("Ana: hi")];
@@ -274,6 +276,7 @@ for (const kind of ["own", "shared"] as const) {
       const b = await s.say(voice([...hi, me("answer 1"), them("Ana: and?")]));
       expect(b.final).toMatchObject({ type: "done", text: "answer 2" });
       expect(s.reads()[1]?.content).toBe(said("You: answer 1", "Ana: and?"));
+      expect(s.v.inCall()).toBe(true);
       const [start, ...others] = s.starts();
       expect(others).toEqual([]);
       expect(start?.system).toStartWith("You are Pico.");
@@ -287,6 +290,7 @@ for (const kind of ["own", "shared"] as const) {
       expect(after("--session-id")).not.toBe(SESSION(1));
       // Closed at the end of the call, with its files.
       expect(await s.warm(true)).toEqual({ open: false, started: false });
+      expect(s.v.inCall()).toBe(false);
       await waitFor(() => !alive(start?.pid));
       const files = kind === "own" ? path.join(s.home, "voice-brains") : s.room;
       await waitFor(() => readdirSync(files).length === 0);

@@ -355,6 +355,7 @@ describe("the review's line as people read it (ADR 0219)", () => {
 
   test("the server's own lines from before read in the reader's language, on any change", () => {
     const lines: [string, string][] = [
+      ["It couldn't be reviewed now, so it wasn't applied.", "proposals.reviewLine.noReviewLegacy"],
       ["The review gave no answer.", "proposals.reviewLine.noAnswer"],
       ["Left out after review.", "proposals.reviewLine.leftOut"],
       ["The rule it made was refused by the content checks.", "proposals.reviewLine.ruleRefused"],

@@ -1,5 +1,5 @@
 import { TRACKER_LIMITS } from "@agenteschat/analytics";
-import { FEEDBACK_INBOX_BYTES } from "@agenteschat/engine";
+import { APP_FILES_PATH, FEEDBACK_INBOX_BYTES } from "@agenteschat/engine";
 import { SKILL_ZIP_BASE64_CHARS } from "@agenteschat/tokens/skills";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -18,8 +18,8 @@ export const API_BODY_BYTES = 8 * MIB;
 
 /**
  * Routes that cap their own body: the uploads and imports with their own answer when it is too large, the webhooks
- * and a computer's upload, which count the bytes as they read them, and the git proxy, which passes a push through
- * without holding it.
+ * and a computer's upload, which count the bytes as they read them, an AI app's file, and the git proxy, which passes
+ * a push through without holding it.
  */
 const OWN_LIMIT = [
   ...MULTIPART_PATHS,
@@ -31,6 +31,7 @@ const OWN_LIMIT = [
   /^\/api\/hooks\//,
   /^\/api\/github-app\/webhook$/,
   /^\/api\/git\//,
+  new RegExp(`^${APP_FILES_PATH}$`),
 ];
 
 /** A skill's folder as a base64 zip: what the import's own schema accepts, and the fields around it. */
@@ -75,20 +76,27 @@ const limiter = (maxSize: number) => {
 export const UPLOAD_BUDGET_BYTES = 128 * MIB;
 export const UPLOAD_WAIT_MS = 30_000;
 
-/** Uploads take their declared size from `budget` while their route runs; `apiBodyLimit` holds the process's one. */
+/**
+ * Uploads take their declared size from `budget` while their route runs; `withUploadRoom` holds the process's one.
+ * `own`: a route outside `/api/*`, with the bytes it holds and its own answer when there is no room.
+ */
 export function uploadRoom(budget = UPLOAD_BUDGET_BYTES, waitMs = UPLOAD_WAIT_MS) {
   let held = 0;
   const waiting = new Set<() => void>();
-  return async (c: Context, next: () => Promise<void>): Promise<void> => {
-    const size = Number(c.req.header("content-length") ?? 0);
-    if (!(size > 0) || !UPLOADS.some((p) => p.test(c.req.path))) return next();
+  return async (
+    c: Context,
+    next: () => Promise<void>,
+    own?: { bytes: number; full: () => Response },
+  ): Promise<void> => {
+    const size = own?.bytes ?? Number(c.req.header("content-length") ?? 0);
+    if (!(size > 0) || !(own || UPLOADS.some((p) => p.test(c.req.path)))) return next();
     const deadline = Date.now() + waitMs;
     while (held > 0 && held + size > budget) {
       const left = deadline - Date.now();
       if (left <= 0) {
         c.header("retry-after", "10");
         // Set, not returned: it runs as another middleware's `next`, whose answer is the context's.
-        c.res = apiError(c, 503, "server_busy", "Too many uploads at once here: try again in a moment");
+        c.res = own?.full() ?? apiError(c, 503, "server_busy", "Too many uploads at once here: try again in a moment");
         return;
       }
       await new Promise<void>((resolve) => {
@@ -110,7 +118,7 @@ export function uploadRoom(budget = UPLOAD_BUDGET_BYTES, waitMs = UPLOAD_WAIT_MS
     }
   };
 }
-const withUploadRoom = uploadRoom();
+export const withUploadRoom = uploadRoom();
 
 /** The bodies `withUploadRoom` counts: files, their parts, imports and another server's feedback. */
 const UPLOADS = [

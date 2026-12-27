@@ -1,7 +1,7 @@
 import type { ArtifactFileContent, OfficePreview as OfficePreviewData } from "@agenteschat/client";
 import { ApiError, isLiveFileKind, useOfficePreview, useOpenAs } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { type OfficePreviewKind, previewKind } from "@agenteschat/client/lib/files";
+import { fileIcon, type OfficePreviewKind, previewKind } from "@agenteschat/client/lib/files";
 import { can } from "@agenteschat/client/lib/permissions";
 import { Button, cx, EmptyState, Icon, type IconName, Skeleton, SkeletonGroup } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
@@ -38,13 +38,15 @@ const ICON: Record<OfficePreviewKind, IconName> = {
   "office-sheet": "spreadsheet",
   "office-slides": "slides",
   "office-doc": "document",
+  "office-text": "document",
 };
 
 /**
  * An uploaded Office file in the viewer (ADR 0198), drawn from the server's reading of it, never from its bytes here: a
  * workbook on the spreadsheet's own grid (read-only), a deck as its slides one under another, a Word document as clean
  * HTML in the isolated frame. A quiet line over it says what the file is, with "Editar como planilha / apresentação /
- * documento", which makes an editable copy beside it (the upload stays as it was).
+ * documento", which makes an editable copy beside it (the upload stays as it was). What the server only reads out (an
+ * older document, an email, an archive's list) has no such copy, so no line.
  */
 export function OfficePreview({
   artifactId,
@@ -63,7 +65,9 @@ export function OfficePreview({
   const { org } = useOrg();
   const query = useOfficePreview(org.id, artifactId, version);
   const preview = query.data;
-  const bar = <OfficeBar artifactId={artifactId} content={content} kind={kind} preview={preview ?? null} />;
+  const bar = kind !== "office-text" && (
+    <OfficeBar artifactId={artifactId} content={content} kind={kind} preview={preview ?? null} />
+  );
 
   if (query.isError) {
     // The server read the file and can't draw it (a format it doesn't take, a broken file): only the download is left.
@@ -72,7 +76,7 @@ export function OfficePreview({
       <div className="lf-office lf-office--state">
         <EmptyState
           size="panel"
-          icon={ICON[kind]}
+          icon={kind === "office-text" ? fileIcon(content.name, content.contentType) : ICON[kind]}
           title={unreadable ? t("live.office.failed") : t("live.office.loadFailed")}
           actions={
             unreadable ? undefined : <Button onClick={() => void query.refetch()}>{t("live.office.retry")}</Button>
@@ -86,7 +90,7 @@ export function OfficePreview({
   if (!preview) {
     return (
       <div className="lf-office" data-kind={kind}>
-        <div className="lf-office__bar">{bar}</div>
+        {bar && <div className="lf-office__bar">{bar}</div>}
         <OfficeSkeleton kind={kind} label={t("live.office.loading")} />
       </div>
     );
@@ -100,7 +104,7 @@ export function OfficePreview({
   }
   return (
     <div className="lf-office" data-kind={kind}>
-      <div className="lf-office__bar">{bar}</div>
+      {bar && <div className="lf-office__bar">{bar}</div>}
       <div className={cx("lf-office__view", preview.kind === "document" && "lf-office__view--doc")}>
         {preview.kind === "deck" ? (
           <DeckView deck={preview.deck} />

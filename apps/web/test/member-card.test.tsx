@@ -275,11 +275,35 @@ describe("an agent's card", () => {
       "Mencionar",
       "Copiar @ada",
       "Editar agente",
+      "Duplicar Ada",
       "Copiar link",
       "Arquivar agente",
       "Apagar agente",
       "Copiar ID",
     ]);
+  });
+
+  test("Duplicar from ⋯ opens the copy once the server answers, the card long closed, and says what it goes without", async () => {
+    const state = seedState();
+    state.copyLeft = ["mailbox", "ai"];
+    const api = createFakeApi(state);
+    const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+    const duplicate = api.agents.duplicate;
+    api.agents.duplicate = async (...args) => {
+      await answered;
+      return duplicate(...args);
+    };
+    const { router } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    await press(within(await openCard("Ada")).getByRole("button", { name: "Mais" }));
+    await click(screen().getByRole("menuitem", { name: "Duplicar Ada" }));
+    await settle(4);
+    expect(screen().queryByRole("dialog", { name: "Perfil" })).toBeNull();
+    await act(async () => answer());
+    await settle(8);
+    const copy = state.agents.find((a) => a.name === "Ada (cópia)");
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/agents/${copy?.id}`);
+    expect(screen().getByText("Ficou de fora da cópia: Caixa de e-mail e Conta de IA.")).toBeTruthy();
   });
 
   test("Sem IA is a row of its own under the names, the card's gap above it", async () => {

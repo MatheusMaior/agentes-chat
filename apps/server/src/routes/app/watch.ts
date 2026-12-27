@@ -35,10 +35,10 @@ const WatchItem = z
     resumesAt: z.number().nullable(),
     line: z.string().openapi({ description: "The agent's line, in the person's language." }),
     look: Look,
-    approval: z
-      .object({ id: z.uuid(), title: z.string(), why: z.string(), expiresAt: z.number() })
-      .nullable()
-      .openapi({ description: "An approval to decide (`POST …/approvals/{id}/approve` or `refuse`)." }),
+    approval: z.object({ id: z.uuid(), title: z.string(), why: z.string(), expiresAt: z.number() }).nullable().openapi({
+      description:
+        "An approval to decide (`POST …/approvals/{id}/approve` or `refuse`). Null on one decided on the phone: one that has to be read first, or an email with files.",
+    }),
   })
   .openapi("WatchItem");
 

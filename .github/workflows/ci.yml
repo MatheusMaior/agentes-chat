@@ -168,16 +168,34 @@ jobs:
               - "packages/db/**"
               - "packages/modules/**"
               - "packages/setup/**"
+            # The server's tests read four of the web's files: the pages it fills in, its icon and the logo of emails already sent.
             backend:
               - "apps/server/**"
               - "install.sh"
-            # The layout check runs in the web tests' job, so a change to its rules alone must run that job too.
+              - "apps/web/index.html"
+              - "apps/web/public-drive.html"
+              - "apps/web/public/icon-512.png"
+              - "apps/web/public/email/logo-ink.png"
+            # The layout check runs in the web tests' job, so a change to its rules alone must run that job too, as one to
+            # how the settings map is made.
             web:
               - "apps/web/**"
               - "scripts/geometry/**"
+              - "scripts/settings-map.ts"
               - "packages/ui/**"
+            # And what the phone's tests take from the web: its fakes and test helpers, what those import, its brand images.
             mobile:
               - "apps/mobile/**"
+              - "apps/web/test/fake-*.ts"
+              - "apps/web/test/fakes/**"
+              - "apps/web/test/fixtures/devices.ts"
+              - "apps/web/test/{code-session-fixture,jsx-scan,ratchet}.ts"
+              - "apps/web/stories/english.ts"
+              - "apps/web/src/calls/*.ts"
+              - "apps/web/src/lib/{recurrence,unseen}.ts"
+              - "apps/web/src/{meeting,recorder}/handle.ts"
+              - "apps/web/src/components/RightHandIntro.tsx"
+              - "apps/web/public/brands/**"
             desktop:
               - "apps/desktop/**"
               - ".github/actions/apt-packages/**"
@@ -654,12 +672,14 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     env:
-      # The engine's own folder only: the suites in its subfolders are not part of this job. The phone's test reads the
-      # engine's role icons, and a change to the engine alone does not run the apps' tests.
+      # The engine's own folder only: the suites in its subfolders are not part of this job. The last three read the
+      # engine's role icons, the server's app links and the setup's logo, and a change to those alone does not run the
+      # apps' tests.
       PATHS: >-
         packages/engine/test/*.test.ts packages/adapters packages/analytics packages/config packages/db packages/modules
         packages/providers packages/client packages/i18n packages/tokens packages/setup packages/live apps/server
-        apps/mobile/test/features/roles.test.ts
+        apps/mobile/test/features/roles.test.ts apps/mobile/test/features/app-links.test.ts
+        packages/ui/test/logo-mark.test.ts
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *setup-bun
@@ -908,10 +928,12 @@ jobs:
           (env.SHARED == 'true' || env.WEB == 'true' || env.MOBILE == 'true' || env.DESKTOP == 'true')
         timeout-minutes: 5
         run: |
-          # Only the apps whose code changed (shared packages change both). The guard on what their tests may pin lives
-          # with the web's tests, which a change to one app alone does not run: it runs here too. So do the phone tests
-          # that hold it to the kit's icons, the kit's tokens.css and the engine's role icons, which change without it.
+          # Only the apps whose code changed (shared packages change both). The guards on their words and on what their
+          # tests may pin live with the web's tests, which a change to one app alone does not run: they run here too. So do
+          # the phone tests that hold it to the kit's icons, the kit's tokens.css and the engine's role icons, which change
+          # without it.
           paths=(
+            apps/web/test/i18n-guard.test.ts
             apps/web/test/text-pin-ratchet.test.ts
             apps/mobile/test/status-icons.test.ts
             apps/mobile/test/features/card-corners.test.ts
@@ -919,6 +941,35 @@ jobs:
           )
           if [ "$SHARED" = true ] || [ "$MOBILE" = true ]; then paths+=(apps/mobile/test); fi
           if [ "$SHARED" = true ] || [ "$WEB" = true ] || [ "$DESKTOP" = true ]; then paths+=(apps/desktop/test); fi
+          # Tests of the backend's, the web's and the kit's suites that read an app's own files: a change to that app alone
+          # does not run those suites (a shared one runs them all).
+          if [ "$SHARED" != true ]; then
+            paths+=(
+              packages/engine/test/surfaces-no-pin.test.ts
+              packages/i18n/test/{help,lodi-gender,no-ellipsis-labels}.test.ts
+              packages/setup/test/lib.test.ts
+              packages/ui/test/app-icons.test.ts
+            )
+            if [ "$MOBILE" = true ]; then
+              paths+=(apps/server/test/runner/iphone-wifi.test.ts packages/ui/test/watch-accessories.test.ts)
+            fi
+            if [ "$DESKTOP" = true ]; then
+              paths+=(
+                apps/web/test/{built,glass,mono-ligatures,reduced-motion,scrollbars,wrap-and-fit}-css.test.ts
+                apps/web/test/{css-round,dialog-primitive,dom-guard,sibling-rules,spacing-ratchet}.test.ts
+                packages/ui/test/{icon-lines,no-blink,title-tips}.test.ts
+              )
+            fi
+            if [ "$WEB" = true ]; then
+              paths+=(
+                packages/client/test/{blocks-lib,field-limits}.test.ts
+                packages/engine/test/{email,places}.test.ts
+                packages/tokens/test/tokens.test.ts
+              )
+            fi
+          fi
+          # bun passes over a path that matches nothing: a moved test would leave the lists without a word.
+          for path in "${paths[@]}"; do [ -e "$path" ] || { echo "::error::No test at $path"; exit 1; }; done
           # Shared runners render the apps' windows far slower than a laptop: the web new-event step's limit, not bun's 5 s.
           # Each file in a process of its own (--parallel): the phone's rendered tests stand in for react-native, which must
           # not reach another file. Workers as the web's.
@@ -1328,8 +1379,11 @@ jobs:
   build:
     name: Image (${{ matrix.slug }})
     needs: [changes, static, typecheck, bundle, catalog, browser, test-backend, secrets, compose]
+    # Only this repository pushes to ghcr.io/agentes-chat: a fork's token can't, so a public fork's push to main
+    # would fail here on every code change while its tests pass.
     if: >-
       github.event_name == 'push' && needs.changes.outputs.image == 'true' &&
+      github.repository_owner == 'agentes-chat' &&
       (github.ref_type == 'tag' || !github.event.repository.private) &&
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     strategy:

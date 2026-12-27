@@ -11,6 +11,7 @@ import {
 import { eq, schema } from "@agenteschat/db";
 import type { ToolImage } from "@agenteschat/providers";
 import { getAgentCached } from "./agents";
+import { fileHitsForAgent } from "./artifacts";
 import { recordAudit } from "./audit";
 import { kickRoomQueue } from "./computer-queue";
 import { getContextItems, personMayRead } from "./context/items";
@@ -55,7 +56,7 @@ import { type RunToolTokenCheck, verifyRunToolToken } from "./run-tool-tokens";
 import { bridgeToolsFor, finishToolForRun, invokeToolForRun } from "./run-tools";
 import { addRunStep } from "./runs";
 import { SANDBOX_FILES_SCOPE, SANDBOX_SCOPE } from "./sandbox";
-import { agentSearchChannels, searchVisible } from "./search";
+import { agentSearchChannels, openHits, searchVisible } from "./search";
 import { standingRefusal } from "./standing";
 import { maskSecrets } from "./tool-detail";
 import { createToolGateway, type ToolGateway } from "./tools/gateway";
@@ -579,15 +580,23 @@ async function run(
     case "get_context": {
       if (!deps.search) return "Search is not available on this server.";
       const visible = await agentSearchChannels(deps.db, mission.orgId, mission.agentId, mission.channelId);
-      const found = await wikiHitsForAgent(
-        deps.db,
-        { type: "agent", agentId: mission.agentId, requestedByUserId: mission.ownerId, channelId: mission.channelId },
-        await searchVisible(deps.search, {
-          orgId: mission.orgId,
-          text: str(args.query).slice(0, 500),
-          visibleChannelIds: visible,
-          limit: 6,
-        }),
+      const { search } = deps;
+      const actor = {
+        type: "agent" as const,
+        agentId: mission.agentId,
+        requestedByUserId: mission.ownerId,
+        channelId: mission.channelId,
+      };
+      const found = await openHits(
+        6,
+        (limit) =>
+          searchVisible(search, {
+            orgId: mission.orgId,
+            text: str(args.query).slice(0, 500),
+            visibleChannelIds: visible,
+            limit,
+          }),
+        async (hits) => fileHitsForAgent(deps.db, mission, await wikiHitsForAgent(deps.db, actor, hits)),
       );
       const items = new Map(
         (

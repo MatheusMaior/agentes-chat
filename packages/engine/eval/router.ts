@@ -609,6 +609,18 @@ export const ROUTER_CASES: RouterCase[] = [
     answers: [],
   },
   {
+    id: "pt-default-people-talking-after-agent",
+    lang: "pt",
+    kind: "default",
+    before: [
+      { from: "Ana", text: "Ada, corrige o teste de login" },
+      { from: "@ada", text: "Corrigi, o build está verde." },
+      { from: "Walter", text: "@ana o convite do evento ficou pronto, posso imprimir?" },
+    ],
+    message: "pode imprimir",
+    answers: [],
+  },
+  {
     id: "en-default-to-room",
     lang: "en",
     kind: "default",

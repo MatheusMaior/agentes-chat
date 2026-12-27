@@ -1,6 +1,6 @@
 {
   "identifier": "popover",
-  "description": "The menu bar popover: live state, pause, access requests (and the folder picker for a folder asked for from the apps), the tray icon and its menu, notifications, the servers (to name the one open now and open it) and their workspaces (to offer this computer to one once), open at login once the site pairs this computer and, on a Mac, whether its permissions are on (Prepare this Mac opens while one isn't), the app layer's screens in the main window (This computer's settings, the offer, Prepare, the first run: ADR 0265), this computer's essentials (open at login, the macOS permissions with the notifications' own prompt, what keeps the server here up: `health_get`) for the tray, a notification when one falls and the site (`health_publish`), the microphone's privacy pane and the Local Network prompt when the site asks for them, the server here (its state, start, stop, restart, its organizations' connections), the night's update install, and the system's own dialog before quitting while agents work here.",
+  "description": "The menu bar popover: live state, pause, access requests (and the folder picker for a folder asked for from the apps), the tray icon and its menu, notifications, the servers (to name the one open now and open it) and their workspaces (to offer this computer to one once), open at login once the site pairs this computer and, on a Mac, whether its permissions are on (Prepare this Mac opens while one isn't), the app layer's screens in the main window (This computer's settings, the offer, Prepare, the first run: ADR 0265), this computer's essentials (open at login, the macOS permissions with the notifications' own prompt, what keeps the server here up: `health_get`) for the tray, a notification when one falls and the site (`health_publish`), the microphone's privacy pane and the Local Network prompt when the site asks for them, the server here (its state, start, stop, restart, its organizations' connections), the update the app installs by itself (whether this is a moment for it, its download, its install), and the system's own dialog before quitting while agents work here.",
   "windows": ["popover"],
   "permissions": [
     "core:default",
@@ -44,6 +44,8 @@
     "allow-accessibility-access",
     "allow-network-ask",
     "allow-privacy-open",
-    "allow-update-install"
+    "allow-update-moment",
+    "allow-update-fetch",
+    "allow-update-finish"
   ]
 }

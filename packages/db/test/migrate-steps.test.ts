@@ -121,3 +121,32 @@ test("the open jobs' key index: one built by hand is kept, one a cut-short build
     await close();
   }
 });
+
+test("the mailbox's migration holds no two tables at once, and ends the same when it is run again", async () => {
+  const at = migrations.findIndex((m) => m.sql.some((s) => s.includes('"agent_mail_spam_senders"')));
+  expect(at).toBeGreaterThan(0);
+  const pg = new PGlite({ extensions: { vector } });
+  const db = drizzle(pg);
+  const made = async () =>
+    (
+      await pg.query(
+        `select c.relname as name, i.indisvalid as valid from pg_index i join pg_class c on c.oid = i.indexrelid
+           where c.relname like 'agent_mail_%'
+         union all select conname, convalidated from pg_constraint
+           where conrelid in ('agent_mail_reads'::regclass, 'agent_mail_spam_senders'::regclass) order by 1`,
+      )
+    ).rows;
+  try {
+    await migrateInSteps(db, migrationsFolder, at);
+    expect(await refusal(db)).toContain("CONCURRENTLY cannot run inside a transaction block");
+    await migrateInSteps(db, migrationsFolder, at + 1);
+    const once = await made();
+    expect(once.length).toBeGreaterThan(10);
+    expect(once.every((r) => (r as { valid: boolean }).valid)).toBe(true);
+    await pg.exec(`delete from drizzle.__drizzle_migrations where created_at = ${migrations[at]?.folderMillis}`);
+    await migrateInSteps(db, migrationsFolder, at + 1);
+    expect(await made()).toEqual(once);
+  } finally {
+    await pg.close();
+  }
+}, 180_000);

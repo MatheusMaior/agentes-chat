@@ -20,6 +20,7 @@ import {
 } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, isNull, lt, ne, or, schema, sql } from "@agenteschat/db";
 import { getAgent, requireAgentManager } from "../agents";
+import { ACCESS_COLUMNS, type AgentAccessFields, listsAgentTo, managesAgent } from "../audience";
 import { recordAudit } from "../audit";
 import {
   type ConnectorDeps,
@@ -31,7 +32,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { publishOrgEvent, publishVaultChanged } from "../events";
 import type { MachineCaller } from "../machine-hub";
 import { computerTarget, MachineOfflineError, MachinePausedError } from "../machines";
-import { can, requirePermission } from "../organizations";
+import { can, type Membership, requirePermission } from "../organizations";
 import { isRightHand } from "../right-hand";
 import { createRoutine, deleteRoutine, type RoutineDeps } from "../routines";
 import { CONNECTOR_ALL } from "../tools/scopes";
@@ -131,7 +132,7 @@ export const PLUGIN_CHECK_EVERY_MS = 6 * 60 * 60_000;
 /** A waiting invitation is looked at by the sweep this often. */
 const ASK_SWEEP_EVERY_MS = 10 * 60_000;
 
-/** What an install's screen shows of `detail`: nothing secret, nothing only the server uses. */
+/** What an install's screen shows of `detail` to who goes on with it (`maySignIn`): nothing only the server uses. */
 const SHOWN_DETAIL = [
   "qr",
   "code",
@@ -147,6 +148,14 @@ const SHOWN_DETAIL = [
   "link",
   "phone",
 ] as const;
+/** What anyone who sees the agent gets of it: how far it is, and the bot's public link. */
+const STATE_DETAIL = [
+  "linked",
+  "phase",
+  "need",
+  "expired",
+  "link",
+] as const satisfies readonly (typeof SHOWN_DETAIL)[number][];
 
 export interface PluginInstallView {
   id: string;
@@ -170,9 +179,10 @@ export interface PluginInstallView {
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
-function viewOf(row: Row, machineName: string | null): PluginInstallView {
+function viewOf(row: Row, signsIn: boolean, machineName: string | null): PluginInstallView {
   const detail: PluginInstallView["detail"] = {};
-  for (const key of SHOWN_DETAIL) if (row.detail[key] !== undefined) detail[key] = row.detail[key];
+  for (const key of signsIn ? SHOWN_DETAIL : STATE_DETAIL)
+    if (row.detail[key] !== undefined) detail[key] = row.detail[key];
   return {
     id: row.id,
     plugin: row.plugin as PluginId,
@@ -192,8 +202,14 @@ function viewOf(row: Row, machineName: string | null): PluginInstallView {
   };
 }
 
-async function viewsOf(db: Database, rows: Row[]): Promise<PluginInstallView[]> {
-  const ids = [...new Set(rows.map((r) => r.machineId).filter((id): id is string => Boolean(id)))];
+/** An install as someone sees it. `signsIn`: they go on with its sign-in (`maySignIn`), so its code and page show. */
+interface Seen {
+  row: Row;
+  signsIn: boolean;
+}
+
+async function viewsOf(db: Database, seen: Seen[]): Promise<PluginInstallView[]> {
+  const ids = [...new Set(seen.map(({ row }) => row.machineId).filter((id): id is string => Boolean(id)))];
   const names = new Map<string, string>();
   if (ids.length > 0) {
     const found = await db
@@ -202,26 +218,63 @@ async function viewsOf(db: Database, rows: Row[]): Promise<PluginInstallView[]> 
       .where(inArray(schema.machines.id, ids));
     for (const m of found) names.set(m.id, m.name);
   }
-  return rows.map((r) => viewOf(r, r.machineId ? (names.get(r.machineId) ?? null) : null));
+  return seen.map(({ row, signsIn }) =>
+    viewOf(row, signsIn, row.machineId ? (names.get(row.machineId) ?? null) : null),
+  );
+}
+
+/** One install, for who started it. */
+const ownView = async (db: Database, row: Row) => (await viewsOf(db, [{ row, signsIn: true }]))[0] as PluginInstallView;
+
+/**
+ * Who goes on with an install's sign-in, and so sees its code, its page and what its program said: who started it (the
+ * account that signs in is theirs to pick, as a computer's AI accounts are), while they may still install on the agent.
+ */
+const maySignIn = (row: Row, agent: AgentAccessFields, actorId: string, membership: Membership) =>
+  row.installedByUserId === actorId && managesAgent(agent, actorId, membership) && can(membership, "manage_connectors");
+
+/** The installs a member sees: those of the agents their lists name (`listsAgentTo`), so not of one private to others. */
+async function seenInstalls(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  of: { agentId?: string; id?: string },
+): Promise<Seen[]> {
+  const membership = await requirePermission(db, actorId, orgId, "read");
+  const rows = await db
+    .select({ row: agentPlugins, agent: ACCESS_COLUMNS })
+    .from(agentPlugins)
+    .innerJoin(agents, eq(agents.id, agentPlugins.agentId))
+    .where(
+      and(
+        eq(agentPlugins.orgId, orgId),
+        of.agentId ? eq(agentPlugins.agentId, of.agentId) : undefined,
+        of.id ? eq(agentPlugins.id, of.id) : undefined,
+      ),
+    )
+    .orderBy(agentPlugins.createdAt);
+  return rows
+    .filter(({ agent }) => listsAgentTo(agent, actorId, membership))
+    .map(({ row, agent }) => ({ row, signsIn: maySignIn(row, agent, actorId, membership) }));
+}
+
+async function seenInstall(db: Database, actorId: string, orgId: string, id: string): Promise<Seen> {
+  const [seen] = await seenInstalls(db, actorId, orgId, { id });
+  if (!seen) throw new NotFoundError("Plugin not found", "plugin.not_found");
+  return seen;
 }
 
 const publishPluginsChanged = (pubsub: PubSub | undefined, orgId: string) =>
   publishOrgEvent(pubsub, { type: "org.broadcast", orgId, event: { type: "plugins.changed" } });
 
-/** The workspace's plugins (every agent's, or one agent's): for anyone in it, like the agents' pages. */
+/** The plugins (every agent's, or one agent's) of the agents a member's lists name: a sign-in's code only to its own. */
 export async function listPlugins(
   deps: Pick<PluginDeps, "db">,
   actorId: string,
   orgId: string,
   agentId?: string,
 ): Promise<PluginInstallView[]> {
-  await requirePermission(deps.db, actorId, orgId, "read");
-  const rows = await deps.db
-    .select()
-    .from(agentPlugins)
-    .where(and(eq(agentPlugins.orgId, orgId), agentId ? eq(agentPlugins.agentId, agentId) : undefined))
-    .orderBy(agentPlugins.createdAt);
-  return viewsOf(deps.db, rows);
+  return viewsOf(deps.db, await seenInstalls(deps.db, actorId, orgId, { agentId }));
 }
 
 async function rowOf(db: Database, orgId: string, id: string): Promise<Row> {
@@ -238,10 +291,9 @@ async function rowOf(db: Database, orgId: string, id: string): Promise<Row> {
  * restart, a deploy) picks it up again here.
  */
 export async function getPlugin(deps: PluginDeps, actorId: string, orgId: string, id: string) {
-  await requirePermission(deps.db, actorId, orgId, "read");
-  const row = await rowOf(deps.db, orgId, id);
-  if (resumable(row, nowOf(deps))) void drivePlugin(deps, row.id);
-  const [view] = await viewsOf(deps.db, [row]);
+  const seen = await seenInstall(deps.db, actorId, orgId, id);
+  if (resumable(seen.row, nowOf(deps))) void drivePlugin(deps, seen.row.id);
+  const [view] = await viewsOf(deps.db, [seen]);
   return view as PluginInstallView;
 }
 
@@ -471,7 +523,7 @@ export async function installPlugin(
     try {
       const ready = await connectTelegram(deps, actorId, row, values[0]?.value ?? "");
       await publishPluginsChanged(deps.pubsub, orgId);
-      return (await viewsOf(db, [ready]))[0] as PluginInstallView;
+      return ownView(db, ready);
     } catch (error) {
       // Nothing of a refused bot stays: its key and the install go.
       await dropVaultItems(deps, actorId, orgId, row.vaultItemIds);
@@ -481,7 +533,7 @@ export async function installPlugin(
   }
   await publishPluginsChanged(deps.pubsub, orgId);
   void drivePlugin(deps, row.id);
-  return (await viewsOf(db, [row]))[0] as PluginInstallView;
+  return ownView(db, row);
 }
 
 /** A variable name free in that scope of the Vault: the plain one, else with a number. */
@@ -495,7 +547,6 @@ async function freeKeyName(db: Database, orgId: string, ownerUserId: string | nu
       .where(
         and(
           eq(vaultItems.orgId, orgId),
-          eq(vaultItems.kind, "key"),
           isNull(vaultItems.connectionId),
           ownerUserId ? eq(vaultItems.ownerUserId, ownerUserId) : isNull(vaultItems.ownerUserId),
           eq(vaultItems.keyName, name),
@@ -545,7 +596,7 @@ const TELEGRAM_ROUTINE_PROMPT = [
 
 /**
  * Telegram's plugin: the workspace's bot connected by its token (ADR 0170), its tools for this agent alone, and a
- * routine of the agent's that answers what people write to it. One bot per workspace: a second is refused.
+ * routine of the agent's that answers what people write to it. One bot per workspace: a new token takes its place.
  */
 async function connectTelegram(deps: PluginDeps, actorId: string, row: Row, token: string): Promise<Row> {
   const { db } = deps;
@@ -553,7 +604,11 @@ async function connectTelegram(deps: PluginDeps, actorId: string, row: Row, toke
   if (!connectors) throw new ConflictError("Connectors aren't available on this server", "plugin.no_connectors");
   let connection: Awaited<ReturnType<typeof createApiKeyConnection>>;
   try {
-    connection = await createApiKeyConnection(connectors, actorId, row.orgId, { connector: "telegram", apiKey: token });
+    connection = await createApiKeyConnection(connectors, actorId, row.orgId, {
+      connector: "telegram",
+      apiKey: token,
+      initialAgentIds: [row.agentId],
+    });
   } catch (error) {
     if (error instanceof ConflictError)
       throw new ConflictError("Telegram is already connected", "plugin.telegram_taken");
@@ -562,7 +617,7 @@ async function connectTelegram(deps: PluginDeps, actorId: string, row: Row, toke
     }
     throw error;
   }
-  // Its tools for this agent only: a new team connection is given to every agent first.
+  // In place of a bot connected before, it took over that one's grants: this agent alone keeps them.
   await db
     .delete(agentScopes)
     .where(and(eq(agentScopes.connectionId, connection.id), ne(agentScopes.agentId, row.agentId)));
@@ -1150,7 +1205,7 @@ async function sealedFor(
 
 /**
  * A new code to scan (or, with `phone`, a code to type on the phone), or a new sign-in page: the one before stops.
- * Only who installed it, while it waits on that step.
+ * Only who goes on with it (`maySignIn`), while it waits on that step.
  */
 export async function restartPluginSignIn(
   deps: PluginDeps,
@@ -1161,9 +1216,8 @@ export async function restartPluginSignIn(
   /** `app`: asked from the phone app, so the new sign-in page comes back to the app (`X_APP_RETURN`). */
   opts: { app?: boolean } = {},
 ): Promise<PluginInstallView> {
-  await requirePermission(deps.db, actorId, orgId, "read");
-  const row = await rowOf(deps.db, orgId, id);
-  if (row.installedByUserId !== actorId) throw new NotFoundError("Plugin not found", "plugin.not_found");
+  const { row, signsIn } = await seenInstall(deps.db, actorId, orgId, id);
+  if (!signsIn) throw new NotFoundError("Plugin not found", "plugin.not_found");
   const step = row.step;
   if (row.status !== "waiting" || (step !== "scan" && step !== "signIn" && step !== "device" && step !== "ask")) {
     throw new ConflictError("It isn't waiting for a sign-in", "plugin.not_waiting");
@@ -1181,7 +1235,7 @@ export async function restartPluginSignIn(
     .returning();
   await publishPluginsChanged(deps.pubsub, orgId);
   void drivePlugin(deps, row.id);
-  return (await viewsOf(deps.db, [next ?? row]))[0] as PluginInstallView;
+  return ownView(deps.db, next ?? row);
 }
 
 /** The X sign-in waiting on this `state`, when it waits on that step. */
@@ -1212,8 +1266,8 @@ export async function xSignInFromApp(deps: Pick<PluginDeps, "db">, state: string
 
 /**
  * X sends the person's browser back here after they allowed the app (`xCallbackUrl`): the install is found by the
- * sign-in's `state`, only for who started it, and the computer gets the address so xurl finishes the sign-in. Null:
- * none waits for it (an old tab, another person's link).
+ * sign-in's `state`, only for who goes on with it (`maySignIn`), and the computer gets the address so xurl finishes
+ * the sign-in. Null: none waits for it (an old tab, another person's link).
  */
 export async function finishXSignIn(
   deps: PluginDeps,
@@ -1222,6 +1276,7 @@ export async function finishXSignIn(
 ): Promise<{ orgId: string; agentId: string; id: string } | null> {
   const row = await waitingXSignIn(deps.db, query.state);
   if (!row || row.installedByUserId !== actorId) return null;
+  if (!(await seenInstall(deps.db, actorId, row.orgId, row.id)).signsIn) return null;
   const at = { orgId: row.orgId, agentId: row.agentId, id: row.id };
   if (query.error || !query.code) {
     await save(deps, row, {

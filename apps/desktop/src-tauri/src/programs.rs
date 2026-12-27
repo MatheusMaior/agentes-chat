@@ -2,7 +2,7 @@
 //! layer can ask. The bundled runner owns the packages, verified downloads and readiness checks.
 
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Mutex, TryLockError};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -11,6 +11,11 @@ use tauri::{AppHandle, Manager};
 use crate::local_server::{app_window, runner_binary};
 
 static INSTALL: Mutex<()> = Mutex::new(());
+
+/// A program is being installed now.
+pub(crate) fn installing() -> bool {
+    matches!(INSTALL.try_lock(), Err(TryLockError::WouldBlock))
+}
 
 /// The manual install buttons in ProgramHelp. No arbitrary path, query or redirect parameter.
 pub(crate) fn is_program_page(url: &str) -> bool {

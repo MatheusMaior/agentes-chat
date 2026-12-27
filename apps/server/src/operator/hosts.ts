@@ -7,8 +7,10 @@ import {
   listHosts,
   normalizeHost,
   putHost,
+  ValidationError,
 } from "@agenteschat/engine";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
+import { isContentHost } from "../http/content-host";
 import { apiError, errorResponse } from "../http/errors";
 import { body, json, noContent } from "../routes/app/context";
 import { AccentColor } from "../routes/app/schemas";
@@ -74,10 +76,11 @@ const hostJson = (h: HostLook) => ({
   updatedAt: h.updatedAt.toISOString(),
 });
 
-/** This server's own hosts, which never register: `PUBLIC_URL`'s and each of `EXTRA_TRUSTED_ORIGINS`. */
+/** This server's own hosts, which never register: `PUBLIC_URL`'s, `DRIVE_PUBLIC_URL`'s and each of `EXTRA_TRUSTED_ORIGINS`. */
 export const ownHosts = (config: Config) =>
   new Set(
-    [config.PUBLIC_URL, ...(config.EXTRA_TRUSTED_ORIGINS ?? [])]
+    [config.PUBLIC_URL, config.DRIVE_PUBLIC_URL, ...(config.EXTRA_TRUSTED_ORIGINS ?? [])]
+      .filter((url) => url !== undefined)
       .map((url) => normalizeHost(new URL(url).hostname))
       .filter((h): h is string => h !== null),
   );
@@ -109,7 +112,7 @@ export function registerOperatorHosts(api: OpenAPIHono, { db, config, blobs }: O
       path: "/hosts/{host}",
       tags,
       summary: "Register a hostname, or replace its look (ADR 0194)",
-      description: `On that host the pages before sign-in show its name, logo and accent, and sign-in is by email alone. Point the hostname at this server and serve a certificate for it first: the server only answers what reaches it. It runs no bot check, and nothing ties an account to a host, so any account's email lookup, password sign-in and reset can be asked there: what guards them is the limits per network, tighter on registered hosts (10 email lookups in 10 minutes and 5 sign-ups in 15 minutes per network, for all of them together), and the wrong passwords per account (10 in 15 minutes from one network, 50 from all), each counted in a server process's memory, so a restart starts them again (ADR 0075). Applies at once on this process and within 30 s on the others. Refusals: \`host.invalid\` (not a hostname: no scheme, port or path, at least one dot), \`host.own\` (\`PUBLIC_URL\`'s host or one of \`EXTRA_TRUSTED_ORIGINS\`), \`host.too_many\` (409, past ${HOSTS_MAX}), \`host.needs_https\` (409, \`PUBLIC_URL\` isn't https, so the session cookies a registered host sets would carry no Secure flag), and a logo's as for a workspace's (\`logo.type\`, \`logo.too_large\`, \`logo.not_base64\`, \`logo.empty\`).`,
+      description: `On that host the pages before sign-in show its name, logo and accent, and sign-in is by email alone. Point the hostname at this server and serve a certificate for it first: the server only answers what reaches it. It runs no bot check, and nothing ties an account to a host, so any account's email lookup, password sign-in and reset can be asked there: what guards them is the limits per network, tighter on registered hosts (10 email lookups in 10 minutes and 5 sign-ups in 15 minutes per network, for all of them together), and the wrong passwords per account (10 in 15 minutes from one network, 50 from all), each counted in a server process's memory, so a restart starts them again (ADR 0075). Applies at once on this process and within 30 s on the others. Refusals: \`host.invalid\` (not a hostname: no scheme, port or path, at least one dot), \`host.own\` (the host of \`PUBLIC_URL\`, \`DRIVE_PUBLIC_URL\` or one of \`EXTRA_TRUSTED_ORIGINS\`, or a name under \`DRIVE_PUBLIC_URL\`'s), \`host.too_many\` (409, past ${HOSTS_MAX}), \`host.needs_https\` (409, \`PUBLIC_URL\` isn't https, so the session cookies a registered host sets would carry no Secure flag), and a logo's as for a workspace's (\`logo.type\`, \`logo.too_large\`, \`logo.not_base64\`, \`logo.empty\`).`,
       request: { params: HostParams, body: body(HostLookBody) },
       responses: { 200: json(Host), ...errors, 409: errorResponse("Too many hosts, or `PUBLIC_URL` isn't https") },
     }),
@@ -120,7 +123,11 @@ export function registerOperatorHosts(api: OpenAPIHono, { db, config, blobs }: O
           "host.needs_https",
         );
       }
-      const look = await putHost(store(), own, c.req.valid("param").host, c.req.valid("json"));
+      const { host } = c.req.valid("param");
+      const name = normalizeHost(host);
+      if (name && isContentHost(config, new Request(`https://${name}/`)))
+        throw new ValidationError("The app never opens under DRIVE_PUBLIC_URL's address", "host.own");
+      const look = await putHost(store(), own, host, c.req.valid("json"));
       return c.json(hostJson(look), 200);
     },
   );

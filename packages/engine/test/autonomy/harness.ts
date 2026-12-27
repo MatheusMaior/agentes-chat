@@ -70,6 +70,8 @@ export interface JudgeTable {
    * `{ main, controller }` when the two questions read the same turn differently (main counts an offer as done).
    */
   followThrough?: (state: Record<string, unknown>) => Verdict | { main: Verdict; controller: Verdict };
+  /** Beside the end-of-turn judgment, for a run that may ring a person: probability it owes a call (default 0). */
+  owesCall?: (state: Record<string, unknown>) => number;
   /**
    * An agent's @mention of `handle`: main asks "is it a hand-off?" (`handoff`), wake-by-default asks "does it need
    * nothing?" (`needsNothing`). Default: a plain hand-off (0.9 / 0.05). `"fail"`: the judge errors.
@@ -194,6 +196,7 @@ export async function world(options: WorldOptions) {
     const handleOf = () => (q.instructions as { agent?: { handle?: string } } | undefined)?.agent?.handle?.slice(1);
     switch (kind) {
       case "follow_through": {
+        if (id === "call") return table.owesCall?.(state) ?? 0;
         const choices = Object.keys((q as { criteria?: Record<string, string> }).criteria ?? {});
         const v = table.followThrough?.(state) ?? "done";
         const mainQuestion = choices.includes("unkept");
@@ -258,7 +261,14 @@ export async function world(options: WorldOptions) {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: capitalized(handle), handle, role: "", instructions: "", credentialId: f.credential.id },
+      {
+        name: capitalized(handle),
+        handle,
+        role: "",
+        instructions: "",
+        credentialId: f.credential.id,
+        audienceMode: "everyone",
+      },
       { model: "claude-sonnet-5-5" },
     );
     agents[handle] = agent;

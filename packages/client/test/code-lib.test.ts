@@ -11,6 +11,8 @@ describe("codeLabel", () => {
     expect(codeLabel("bash")).toBe("Bash");
     expect(codeLabel("elixir")).toBe("elixir");
     expect(codeLabel("")).toBe("");
+    // A name from outside, never what every object inherits.
+    for (const name of ["__proto__", "constructor"]) expect(codeLabel(name)).toBe(name);
   });
 });
 
@@ -93,6 +95,9 @@ describe("formatJson", () => {
     expect(formatJson('  [1,{"a":null}]\n')).toBe('[\n  1,\n  {\n    "a": null\n  }\n]');
     for (const text of ["", "42", '"text"', "{bad}", '{ "a": 1 } trailing', "SELECT 1"])
       expect(formatJson(text)).toBeNull();
+    // A few KB of lists in lists, whose indents alone would come to hundreds of megabytes.
+    expect(formatJson("[".repeat(10_000) + "]".repeat(10_000))).toBeNull();
+    expect(formatJson(`${"[".repeat(100)}1${"]".repeat(100)}`)).toContain(`\n${"  ".repeat(100)}1\n`);
   });
 
   test("a JSON key reads apart from the strings it maps to", () => {

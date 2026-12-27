@@ -192,7 +192,7 @@ describe("Criar agente: steps", () => {
     expect(metaOf("Painel de vendas e atendimento da filial sul")).toBe(HOST);
     expect(metaOf("GitHub")).toBeNull();
     // Never on a line of its own under the logo.
-    for (const row of rows) expect(row.querySelector(".ac-mediarow__body")?.textContent).not.toContain(HOST);
+    for (const row of rows) expect(row.querySelector(".ac-mediarow__body")?.textContent ?? "").not.toContain(HOST);
   });
 
   test("a role is required; picking one fills the rest (name, @, look, instructions, levels, channels, model)", async () => {
@@ -1523,7 +1523,7 @@ describe("Criar agente: what gets created", () => {
     const audience = screen().getByRole("radiogroup", { name: "Quem pode falar com a Iris" });
     expect(
       within(audience)
-        .getByRole("radio", { name: /^Todos do workspace/ })
+        .getByRole("radio", { name: /^Só o responsável/ })
         .getAttribute("aria-checked"),
     ).toBe("true");
     await click(within(audience).getByRole("radio", { name: /^Só algumas pessoas/ }));
@@ -1558,13 +1558,46 @@ describe("Criar agente: what gets created", () => {
     expect(channels.map((c) => c.channelId).sort()).toEqual([ENG_ID, GENERAL_ID].sort());
   });
 
+  test("a department, once there are any: picked beside the channels, reviewed, and where it goes", async () => {
+    const state = seedState();
+    state.agentGroups = [{ id: "g-1", name: "Qualidade", agentIds: [] }];
+    await open(state);
+    await startAs("QA");
+    await proceed(3);
+    await pick(screen().getByRole("combobox", { name: "Setor" }), "Qualidade");
+    await proceed(2);
+    expect(document.querySelector(".newag__review")?.textContent).toContain("SetorQualidade");
+    await click(screen().getByRole("button", { name: "Criar Iris" }));
+    await settle(8);
+    const iris = state.agents.find((a) => a.name === "Iris")?.id;
+    expect(state.calls.find((c) => c.method === "agentGroups.move")?.args.slice(1)).toEqual([
+      iris,
+      { groupId: "g-1", index: undefined },
+    ]);
+  });
+
+  test("with nobody responsible, narrowed to some people: the switch for other agents says what is sent, off", async () => {
+    await open();
+    await startAs("QA");
+    await proceed(3);
+    await pick(screen().getByRole("combobox", { name: "Responsável" }), /Administradores/);
+    const audience = screen().getByRole("radiogroup", { name: "Quem pode falar com a Iris" });
+    await click(within(audience).getByRole("radio", { name: /^Só algumas pessoas/ }));
+    expect(
+      screen()
+        .getByRole("switch", { name: /Outros agentes podem consultar/ })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
   test("'Só o responsável' needs an owner", async () => {
     await open();
     await startAs("QA");
     await proceed(3);
     const audience = screen().getByRole("radiogroup", { name: "Quem pode falar com a Iris" });
     const only = within(audience).getByRole("radio", { name: /^Só o responsável/ });
-    await click(only);
+    const everyone = within(audience).getByRole("radio", { name: /^Todos do workspace/ });
+    expect(only.getAttribute("aria-checked")).toBe("true");
     // Every option of the picker is one size: "Admins" (no owner) says what it means behind its ⓘ, not on a second line.
     const owner = screen().getByRole("combobox", { name: "Responsável" });
     owner.focus();
@@ -1573,12 +1606,20 @@ describe("Criar agente: what gets created", () => {
     expect(none.querySelector(".ac-menu__desc")).toBeNull();
     expect(none.querySelector(".ac-menu__hint")?.textContent).toBe("Recebem os avisos e aprovam");
     await pick(owner, /Administradores/);
-    await click(continueButton());
-    expect(title()).toBe("Onde trabalha e com quem");
-    // With nobody responsible the choice is off, and its line says why.
+    // With nobody responsible nobody could use it: it answers everyone, the choice is off, and its line says why.
+    expect(everyone.getAttribute("aria-checked")).toBe("true");
     expect(only.hasAttribute("disabled")).toBe(true);
     expect(only.textContent).toContain("Defina um responsável para usar esta opção.");
-    await click(within(audience).getByRole("radio", { name: /^Todos do workspace/ }));
+    // Back to a person before anything was picked: private again.
+    await pick(owner, /^João/);
+    expect(only.getAttribute("aria-checked")).toBe("true");
+    // Picked on purpose, it holds nobody back but the missing owner.
+    await click(everyone);
+    await click(only);
+    await pick(owner, /Administradores/);
+    await click(continueButton());
+    expect(title()).toBe("Onde trabalha e com quem");
+    await click(everyone);
     await proceed();
     expect(title()).toBe("Modelo e orçamento");
   });

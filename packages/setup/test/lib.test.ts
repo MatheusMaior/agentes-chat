@@ -40,7 +40,9 @@ import {
   lastLine,
   memoryEntries,
   missingRequirements,
+  type Newer,
   networkOf,
+  newerRelease,
   nextSteps,
   normalizeDomain,
   outputLine,
@@ -67,6 +69,7 @@ import {
   tailscaleKeyProblem,
   telemetryOf,
   theEnd,
+  upgradeStep,
   upsertEnv,
   versionAtLeast,
   wayIn,
@@ -1180,6 +1183,62 @@ describe("the end", () => {
     ).toMatchObject({ steps: expect.arrayContaining(["Run it."]), result: { ownerExists: null, health: null } });
   });
 
+  test("a newer release: the newest server one on GitHub, and nothing when the answer isn't one", () => {
+    const release = (tag_name: string, over = {}) => ({ tag_name, draft: false, prerelease: false, ...over });
+    const releases = [
+      release("desktop-v9.0.0"),
+      release("setup-v8.0.0"),
+      release("v1.11.0", { draft: true }),
+      release("v1.10.1-rc.1"),
+      release("v1.10.1", { prerelease: true }),
+      release("v1.9.0"),
+      release("v1.10.0"),
+      null,
+      {},
+    ];
+    expect(newerRelease(releases, "1.9.0")).toBe("1.10.0");
+    expect(newerRelease(releases, "1.10.0")).toBeNull();
+    // A build of main can be ahead of the latest release.
+    expect(newerRelease(releases, "2.0.0")).toBeNull();
+    for (const running of [undefined, "", "dev"]) expect(newerRelease(releases, running)).toBeNull();
+    for (const answer of [null, "bundle", { message: "API rate limit exceeded" }, []])
+      expect(newerRelease(answer, "1.9.0")).toBeNull();
+  });
+
+  test("a newer release is a next step with its commands: the setup again only for the agents' computer", () => {
+    const newer: Newer = { version: "1.10.0", running: "1.9.0", compose: "docker-compose.yml", image: null };
+    const end = (computer: "on" | "off", newer: Newer | null) =>
+      theEnd({
+        network: "local",
+        url: "http://localhost:3000",
+        app: { health: { status: "ok", version: "1.9.0" }, firstRun: false },
+        keyExpiry: null,
+        choices: { computer, telemetry: "on", jev: "off" },
+        newer,
+        failed: null,
+        ssh: SSH,
+      });
+    const commands =
+      "\n$ curl -fsSLo docker-compose.yml https://raw.githubusercontent.com/agentes-chat/agentes-chat/v1.10.0/docker-compose.yml && docker compose pull && docker compose up -d";
+    const on = end("on", newer);
+    expect(on.steps.at(-1)).toBe(
+      `agentes.chat 1.10.0 is out, and this server runs 1.9.0. To upgrade, run this here, then this setup again: it updates the agents' computer:${commands}`,
+    );
+    expect(on.result).toMatchObject({ ok: true, newerVersion: "1.10.0", nextSteps: on.steps });
+    expect(end("off", newer).steps.at(-1)).toBe(
+      `agentes.chat 1.10.0 is out, and this server runs 1.9.0. To upgrade, run this here:${commands}`,
+    );
+    expect(end("on", null).steps.join()).not.toContain("is out");
+    expect(end("on", null).result).not.toHaveProperty("newerVersion");
+    // The file Compose reads here is the one replaced, and an image held at a version has to move first.
+    expect(upgradeStep({ ...newer, compose: "compose.yaml" }, false)).toContain("curl -fsSLo compose.yaml https://");
+    const held = "AGENTES_IMAGE in .env holds the image it runs: set it to 1.10.0 first.";
+    const image = "ghcr.io/agentes-chat/agentes";
+    expect(upgradeStep({ ...newer, image: `${image}:1.9.0` }, false)).toContain(held);
+    expect(upgradeStep({ ...newer, image: `${image}@sha256:${"0".repeat(64)}` }, false)).toContain(held);
+    expect(upgradeStep({ ...newer, image: `${image}:latest` }, false)).not.toContain(held);
+  });
+
   test("next steps: the tailnet, the phone, and the key that would expire", () => {
     const steps = nextSteps({
       network: "tailscale",
@@ -1546,7 +1605,7 @@ describe("the compose file the setup drives", () => {
         // biome-ignore lint/suspicious/noTemplateCurlyInString: Compose's interpolation, not a template literal
         "${DOMAIN:-localhost} {",
         "\trequest_body /mcp* {",
-        "\t\tmax_size 128KiB",
+        "\t\tmax_size 16MiB",
         "\t}",
         "\treverse_proxy agentes:3000",
         "\thandle_errors 502 503 504 {",
@@ -1694,6 +1753,59 @@ describe("what the agents need", () => {
       expect(missing()).toEqual(["desktop"]);
       paths.add(`/usr/bin/${cmd}`);
     }
+  });
+
+  test("a Claude Code or Codex that doesn't start is missing, and says which file it is", () => {
+    const paths = new Set(["/usr/bin/claude", "/usr/local/bin/claude", "/usr/bin/codex"]);
+    const dead = new Set<string>();
+    const look = (over = {}) =>
+      checkRequirements({
+        mac: false,
+        simple: true,
+        arch: "x64",
+        exists: (file) => paths.has(file),
+        opens: (file) => !dead.has(file),
+        ...over,
+      });
+    const one = (id: Requirement, over = {}) => look(over).find((c) => c.id === id);
+    expect(one("claude")).toMatchObject({ present: true, label: expect.stringMatching(/^Claude Code \(for/) });
+    expect(one("codex")).toMatchObject({ present: true, label: expect.stringMatching(/^Codex \(for/) });
+    // The agents' PATH reads /usr/local/bin first: a good copy after a dead one doesn't help them.
+    dead.add("/usr/local/bin/claude").add("/usr/bin/codex");
+    expect(one("claude")).toMatchObject({
+      present: false,
+      broken: "/usr/local/bin/claude",
+      label: "Claude Code (it's here, but it doesn't start)",
+    });
+    expect(one("codex")).toMatchObject({ present: false, broken: "/usr/bin/codex" });
+    expect(missingRequirements(look(), ["claude", "codex"], false).map((c) => c.id)).toEqual(["claude", "codex"]);
+    // One that isn't there isn't broken.
+    paths.delete("/usr/bin/codex");
+    expect(one("codex")).toMatchObject({ present: false, label: expect.stringMatching(/^Codex \(for/) });
+    expect(one("codex")?.broken).toBeUndefined();
+    // A Mac too.
+    const mac = { mac: true, simple: false, arch: "arm64", home: "/Users/ana" };
+    paths.add("/Users/ana/.local/bin/claude");
+    expect(one("claude", mac)?.present).toBe(true);
+    dead.add("/Users/ana/.local/bin/claude");
+    expect(one("claude", mac)).toMatchObject({ present: false, broken: "/Users/ana/.local/bin/claude" });
+  });
+
+  test("the tools' line names what is missing, not the whole group", () => {
+    const paths = new Set(["/usr/bin/git", "/usr/bin/rg", "/usr/bin/python3", "/usr/bin/node"]);
+    const tools = () =>
+      checkRequirements({ mac: false, simple: true, arch: "x64", exists: (file) => paths.has(file) }).find(
+        (c) => c.id === "tools",
+      );
+    const whole = "Git, ripgrep, Python 3 and Node.js (for repositories, file searches and scripts)";
+    expect(tools()).toMatchObject({ present: true, label: whole });
+    paths.delete("/usr/bin/rg");
+    expect(tools()).toMatchObject({ present: false, label: "ripgrep (for file searches)", packages: ["ripgrep"] });
+    paths.delete("/usr/bin/python3");
+    paths.delete("/usr/bin/node");
+    expect(tools()?.label).toBe("ripgrep, Python 3 and Node.js (for file searches and scripts)");
+    paths.clear();
+    expect(tools()?.label).toBe(whole);
   });
 
   test("repair a current system runner without reinstalling it, and honor the selected groups", () => {

@@ -3,9 +3,6 @@ import { memo, useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { PERF_BENCH } from "@/lib/perf-bench";
-import { Glass, useTheme } from "@/ui";
-import { liftedSurface } from "@/ui/field-surface";
-import { CallLine, useCallOn } from "../calls/CallLine";
 import { onPlaceAsked } from "../links/place-asked";
 import { stage } from "../preview/stage";
 import { useOrgId } from "../shared/hooks";
@@ -16,11 +13,6 @@ import { type BarControl, useBarState } from "./control";
 import { SearchLayer } from "./SearchLayer";
 import type { BarMotion } from "./use-bar-motion";
 
-/** The call this phone is in, over the field: its line's height. */
-const CALL = 44;
-/** The room it takes over the bar, which the roots' lists keep too. */
-export const CALL_ROOM = CALL + BAR.gap;
-
 export interface BottomBarProps {
   control: BarControl;
   motion: BarMotion;
@@ -29,7 +21,6 @@ export interface BottomBarProps {
   /** Unread conversations, and what waits on you: a dot on their places. */
   chats: number;
   waiting: number;
-  onCall: boolean;
 }
 
 /**
@@ -42,15 +33,7 @@ export interface BottomBarProps {
  * the search opened its children, the focused field among them, were moved into the new one, which took the keyboard
  * down on the iPhone.
  */
-export const BottomBar = memo(function BottomBar({
-  control,
-  motion,
-  parts,
-  glass,
-  chats,
-  waiting,
-  onCall,
-}: BottomBarProps) {
+export const BottomBar = memo(function BottomBar({ control, motion, parts, glass, chats, waiting }: BottomBarProps) {
   const searching = useBarState(control, (s) => s.searching);
   const { lift } = motion;
   const rides = useAnimatedStyle(() => ({ transform: [{ translateY: -lift.get() }] }), [lift]);
@@ -64,31 +47,12 @@ export const BottomBar = memo(function BottomBar({
       {searching ? <SearchLayer control={control} motion={motion} parts={parts} /> : null}
       <BarPlaces control={control} motion={motion} parts={parts} chats={chats} waiting={waiting} />
       <Animated.View pointerEvents="box-none" style={[styles.field, { bottom: parts.field }, rides]}>
-        {onCall ? <CallOver glass={glass} /> : null}
         <BarField control={control} motion={motion} glass={glass} />
       </Animated.View>
       <SearchEnds control={control} />
     </View>
   );
 });
-
-/** The call this phone is in, as wide as the field and on the same glass. It reads the call itself: who speaks draws only it. */
-function CallOver({ glass }: { glass: boolean }) {
-  const { colors, fieldEdges } = useTheme();
-  const call = useCallOn();
-  if (!call) return null;
-  return (
-    <Glass
-      liquid={glass}
-      solid={!glass}
-      interactive={false}
-      // Without the glass, clipped to its round ends: Android's ripple fills the line.
-      style={[styles.call, glass ? styles.clear : [liftedSurface(colors, fieldEdges), styles.clipped]]}
-    >
-      <CallLine session={call} />
-    </Glass>
-  );
-}
 
 /**
  * What puts the search away besides its ×, in a leaf that draws nothing: another workspace, and whatever goes to one of
@@ -119,9 +83,5 @@ function SearchEnds({ control }: { control: BarControl }) {
 }
 
 const styles = StyleSheet.create({
-  field: { position: "absolute", left: BAR.side, right: BAR.side, gap: BAR.gap },
-  call: { height: CALL, borderRadius: CALL / 2, borderCurve: "continuous", flexDirection: "row" },
-  // Not clipped to its box: the shadow the system draws around its glass is what lifts it.
-  clear: { overflow: "visible" },
-  clipped: { overflow: "hidden" },
+  field: { position: "absolute", left: BAR.side, right: BAR.side },
 });

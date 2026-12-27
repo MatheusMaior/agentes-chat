@@ -156,9 +156,16 @@ export const envVars = {
       .refine(isOrigin, "must be an http or https origin such as https://files.example.com, with no path")
       .optional(),
     description:
-      "Optional origin for anonymous Drive links, including direct file URLs for agents. Point this host at the same server's /api/public-drive/, /s/ and /assets/ without a sign-in gate. It grants no app access. Unset: use the workspace's registered host or PUBLIC_URL.",
+      "Optional origin for anonymous Drive links, including direct file URLs for agents: a separate domain, so what people and agents publish never answers from the app's. Point it at the same server without a sign-in gate. There the server answers those links, the page that opens them and the report form alone, and the app's own addresses send older links to it. An address the app itself is opened at (PUBLIC_URL, EXTRA_TRUSTED_ORIGINS) only names the links. Unset: use the workspace's registered host or PUBLIC_URL.",
     section: "Server",
     example: "https://files.example.com",
+  },
+  CONTENT_REPORT_EMAIL: {
+    schema: z.email().optional(),
+    description:
+      "Where reports of public Drive links go. Set, with email on (MILLIONSEND_API_KEY or SMTP_URL), every public link offers Report, a short form anyone can send without an account: one email per report, with the link and the ids of its workspace, file and author. Unset (default): no Report.",
+    section: "Server",
+    example: "abuse@example.com",
   },
   EXTRA_TRUSTED_ORIGINS: {
     schema: z
@@ -227,6 +234,13 @@ export const envVars = {
       "On SIGTERM, how long the server keeps serving while `/api/health` answers 503, before it stops taking requests. Behind a reverse proxy with an active health check (and a retry window), set it above the check's interval so the proxy stops sending requests here first and holds them for the next instance instead of failing them (2000 for a check every second). 0 (default): stop taking requests at once.",
     section: "Server",
   },
+  SHUTDOWN_HANDOVER_MS: {
+    // At most 15 s: it is spent inside the runs' own time to finish, so the stop fits docker-compose's 40 s as before.
+    schema: z.coerce.number().int().min(0).max(15_000).default(0),
+    description:
+      "On SIGTERM, over how long this process closes its connected computers' links, one by one, so each dials again within a second and lands on another process; the apps' connections go one by one too, over `SHUTDOWN_RUN_DRAIN_MS`, since each app then reads what it shows again. Only for several app processes behind a reverse proxy that sends new connections to one its health check (`/api/health`, every second) finds healthy: with it on, a live view opened on a process that doesn't hold its computer's link also asks for that link, at most once a minute for one computer. At most 15000; 5000 is enough for a few hundred computers. How a whole stop adds up: `SHUTDOWN_DELAY_MS` (2 seconds at least with this on, 5 at most), then `SHUTDOWN_RUN_DRAIN_MS` (20 seconds at most, both times counted in it), then up to 9 seconds to store what is left: 34 seconds at most, inside docker-compose's 40-second stop grace. 0 (default), for a single process: links close together at the stop, and the computers come back spread over 30 seconds.",
+    section: "Server",
+  },
   SHUTDOWN_RUN_DRAIN_MS: {
     // At most 20 s: with the 5 s checkpoint grace after it the stop fits the desktop app's 25 s kill timeout, and with SHUTDOWN_DELAY_MS (5 s at most) too, docker-compose's 40 s stop grace.
     schema: z.coerce.number().int().min(0).max(20_000).optional(),
@@ -255,7 +269,7 @@ export const envVars = {
   MACHINE_HELLOS_AT_ONCE: {
     schema: z.coerce.number().int().min(0).default(16),
     description:
-      "How many connected computers' hellos (the first message after each reconnect: a dozen database reads and writes) one process works on at once. One more is turned away and its computer tries again 2 to 10 seconds later, a moment of its own, so a restart that drops every computer at once doesn't take the whole database pool when they come back. One computer has at most one hello in the count; keep it under `DATABASE_POOL_MAX`. The process's vitals count the ones turned away. 0: no cap.",
+      "How many connected computers' hellos (the first message after each reconnect: a dozen database reads and writes) one process works on at once. The next ones wait in line, holding no database connection, so a restart that drops every computer at once doesn't take the whole pool when they come back. One that waited 20 seconds is turned away and its computer tries again 2 to 10 seconds later. One computer has at most one hello in the count; keep it under `DATABASE_POOL_MAX`. The process's vitals count the ones turned away. 0: no cap.",
     section: "Server",
   },
   OUTBOX_MAX_IN_FLIGHT: {
@@ -498,6 +512,18 @@ export const envVars = {
     schema: z.stringbool().default(true),
     description:
       "Ask the models that keep their notes between tool calls apart from the reply (Claude's progress updates, OpenAI's reasoning summaries) to send them, so the conversation shows what an agent is doing while it works. Their reasoning stays hidden either way. Off = only the words a model writes as text.",
+    section: "Agents",
+  },
+  ASKED_MEANS_APPROVED: {
+    schema: z.stringbool().default(false),
+    description:
+      "At the level that asks only for what is risky, a social post a person already asked for in their own typed words goes out, now or at the time they set, without a card asking them again. So does a public link to a Drive file, at the level that never asks too. Whether they asked is read by Jev, and for a post by the workspace's small model without it; with nothing to read it, or in any doubt, the card opens. Instagram then also takes a Drive file by its id. Off = every such post and link asks as any other action.",
+    section: "Agents",
+  },
+  ASKED_MEASURE: {
+    schema: z.stringbool().default(false),
+    description:
+      "For whoever tunes when agents ask. When a card opens for a connected app's action on a person's request, at the level that asks only for what is risky, Jev is also asked whether their own words had already asked for it: at most 5 cards a minute per workspace, never in a confidential thread. The card opens as always and waits for nothing. Only the answers, as numbers, and the rule that would have kept the card are stored, beside the card in the audit log. Jev reads the person's words and the action, on this server's key (`TYPESAFE_API_KEY`): without one, only the rule is kept. What it costs is this server's: no part of the workspace's usage nor of its platform AI for the month. `bun run report:asked` counts them by kind of action.",
     section: "Agents",
   },
   ROUTER_ENABLED: {
@@ -1304,6 +1330,15 @@ export const envVars = {
       "While you try it out: only the workspaces with these ids (separated by commas) have email addresses for agents. Unset (default): every workspace.",
     section: "Email for agents",
     example: "7eeb9517-aed7-40d7-ad65-500be42ed147",
+  },
+  AGENT_MAIL_NEW_ADDRESSES: {
+    schema: z
+      .stringbool()
+      .transform((on) => (on ? "on" : "off") as "on" | "off")
+      .default("on"),
+    description:
+      "Every agent gets an email address by itself. `off`: no agent does, new or old, until this is on again. Addresses there are keep working, and an agent whose email a person turns on still gets one. A copy of an agent made meanwhile has its email off until a person turns it on.",
+    section: "Email for agents",
   },
   AGENT_MAIL_OWN_DOMAIN_ORGS: {
     schema: commaList(

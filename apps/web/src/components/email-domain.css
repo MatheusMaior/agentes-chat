@@ -5,104 +5,90 @@
 .email-domain__suggested {
   align-self: flex-start;
 }
-/* The records share the columns: the first as wide as its longest word in any language. */
-.email-records {
-  display: grid;
-  grid-template-columns: minmax(72px, max-content) minmax(0, 2fr) minmax(0, 3fr) minmax(96px, max-content);
-  gap: var(--space-6) var(--space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* How many records are left to add, over them, and the way there at the line's end. */
+.email-records__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
-.email-record {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: subgrid;
-  align-items: start;
-  row-gap: var(--space-2);
-  font-size: var(--text-md);
-  line-height: 20px;
+.email-records__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }
-/* What each column is, over the first record; on a phone over every one. */
-.email-record__label {
-  grid-column: 1 / -1;
+.email-records__count {
   font-size: var(--text-sm);
   color: var(--muted);
 }
-.email-record:not(:first-child) .email-record__label {
-  display: none;
+.email-records__acts {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+  margin-inline-start: auto;
 }
-.email-record__type {
-  display: flex;
-  flex-direction: column;
-}
-.email-record__cell {
+/* One record on its line: its state, its type in a column of its own, its name. */
+.email-record__line {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  align-items: baseline;
   column-gap: var(--space-2);
 }
-@supports (top: 1lh) {
-  .email-record__copy {
-    margin-block: calc((1lh - var(--control-h-sm)) / 2);
-  }
+.email-record__line code {
+  margin-inline-end: var(--space-1);
+}
+.email-record__line > b {
+  font-weight: 600;
 }
 .email-record code {
   overflow-wrap: anywhere;
 }
-/* A key is hundreds of letters nobody reads: three lines of it, all of it in the copy. */
-.email-record__cell > code {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
 .email-record small {
+  white-space: nowrap;
   font-size: var(--text-sm);
   color: var(--muted);
 }
 .email-record__state {
-  color: var(--muted);
-}
-.email-record:first-child > .email-record__state {
-  margin-block-start: var(--space-4);
-}
-@supports (top: 1lh) {
-  .email-record:first-child > .email-record__state {
-    margin-block-start: 1lh;
-  }
+  display: grid;
+  /* On the line of the name and the value under it. */
+  place-items: center start;
+  color: var(--faint);
 }
 .email-record__state[data-state="found"] {
   color: var(--ok);
 }
-.email-record__state[data-state="fix"] {
+.email-record__state:is([data-state="missing"], [data-state="attention"]) {
   color: var(--attention);
 }
 .email-record__note {
-  grid-column: 2 / -1;
-  margin: 0;
+  font-size: var(--text-sm);
   color: var(--ink);
 }
-@media (max-width: 760px) {
-  .email-records {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .email-record__type {
-    flex-direction: row;
-    align-items: baseline;
-    gap: var(--space-2);
-  }
-  .email-record:first-child > .email-record__state {
-    margin-block-start: 0;
-  }
-  .email-record__cell,
-  .email-record__note {
-    grid-column: 1 / -1;
-  }
-  .email-record:not(:first-child) .email-record__cell > .email-record__label {
-    display: block;
-  }
-  .email-record__type > .email-record__label {
-    display: none;
-  }
+.email-record__facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+.email-record__cell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-2);
+}
+.email-record__cell > dt {
+  grid-column: 1 / -1;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.email-record__cell > dd {
+  min-width: 0;
+  margin: 0;
+}
+/* A key is hundreds of letters nobody reads: three lines of it, all of it in the copy. */
+.email-record__cell code {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
 }

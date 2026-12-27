@@ -316,7 +316,9 @@ describe("uploaded files in the Drive", () => {
     const api = createFakeApi(seedState());
     const art = await api.artifacts.upload(
       ORG_ID,
-      new File(["8BPS"], "capa.psd", { type: "image/vnd.adobe.photoshop" }),
+      new File([new Uint8Array([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c, 0, 4])], "pacote.7z", {
+        type: "application/x-7z-compressed",
+      }),
     );
     const notes = await api.artifacts.upload(
       ORG_ID,
@@ -324,7 +326,7 @@ describe("uploaded files in the Drive", () => {
     );
     await renderApp(`/org/${ORG_ID}/drive?artifact=${art.id}`, { api });
     await settle(8);
-    let dialog = screen().getByRole("dialog", { name: "capa.psd" });
+    let dialog = screen().getByRole("dialog", { name: "pacote.7z" });
     expect(dialog.querySelectorAll("img")).toHaveLength(0);
     expect(dialog.querySelectorAll("iframe")).toHaveLength(0);
     expect(dialog.textContent).toContain("Sem prévia para este tipo de arquivo.");
@@ -1357,8 +1359,11 @@ describe("realtime: machines and agent computers", () => {
     applyMachineEvent(qc, ORG_ID, { type: "machine.updated", machineId: "m1", name: "Sala 2" } as never);
     expect(qc.getQueryData<Machine[]>(keys.machines(ORG_ID))?.[0]?.name).toBe("Sala 2");
     expect(qc.getQueryData<AgentComputer>(keys.computer(ORG_ID, ADA_ID))?.target).toMatchObject({ name: "Sala 2" });
+    qc.setQueryData(keys.machines(ORG_ID), qc.getQueryData(keys.machines(ORG_ID)));
     applyMachineEvent(qc, ORG_ID, { type: "machine.deleted", machineId: "m1" } as never);
     expect(qc.getQueryData<Machine[]>(keys.machines(ORG_ID))).toEqual([]);
+    // The others are asked again: one's page may name the removed computer.
+    expect(qc.getQueryState(keys.machines(ORG_ID))?.isInvalidated).toBe(true);
     expect(applyMachineEvent(qc, ORG_ID, { type: "agent.typing" })).toBe(false);
   });
 

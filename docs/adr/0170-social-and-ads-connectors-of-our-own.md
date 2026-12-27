@@ -1,7 +1,8 @@
 # 0170. Social and ads connectors of our own: X, TikTok, Threads, Meta Ads and Telegram
 
 - Status: Accepted (built: Telegram, X, Threads, Meta Ads, and TikTok's reads and drafts; TikTok's Direct Post and its
-  card wait for TikTok's audit)
+  card wait for TikTok's audit). Amended 2026-12-25 by ADR 0338: §4's links also serve Instagram's posts through
+  Composio, and may keep to one version of the file
 - Date: 2026-11-10
 - Extends: ADR 0016 (connectors: the workspace connects once, our scope catalog, agent grants), ADR 0107 (Composio only
   on its own OAuth app), ADR 0156 (tools of ours beside a catalog connector), ADR 0015 (Tool Gateway and approvals),
@@ -200,7 +201,8 @@ WhatsApp connect through Composio's own apps, in another change.
 4. **Tools and what asks.** Product rule: ordinary writes, publishing included, run on their own for an agent that has
    the write scope; what destroys or grants access asks a person, and money too. Grants work as for any connection
    (every agent gets `connector:*` on a first connection; levels per agent on its page). "Aprovar sempre" is offered on
-   deletes and moderation, never on spend or access. A routine's writes keep ADR 0053's rule (its creator's own
+   deletes and moderation, never on spend or access. *Amended 2026-12-25:* on every tool that asks, since ADR 0173 §11,
+   from its card and from the agent's page; the "every time" below is what asks until someone does. A routine's writes keep ADR 0053's rule (its creator's own
    actions). Reads end in `.read`, so the run policy reads them as reads.
 
    | Service | Scope (`id:`) | Tools | Asks |
@@ -253,7 +255,13 @@ WhatsApp connect through Composio's own apps, in another change.
    days), so `list_chats` follows `my_chat_member` (added, removed, made admin) and `read_messages` reads a chat's last
    ones. A message in a private chat with the bot, or one in a group that mentions or answers it, fires the routines
    whose trigger is that bot (ADR 0053 events, dedupe `telegram:{connectionId}:{update_id}`), so an agent can answer
-   people on Telegram through a routine its creator set up.
+   people on Telegram through a routine its creator set up. A routine hears only a bot its agent may read (the bot's
+   `read_messages`), and a person's own bot only when the routine is theirs, checked when it is saved and again as each
+   message arrives (`hearsTelegramBot`, the rule ADR 0130 §4 has for connector events). With no bot connected it is
+   saved and hears nothing. A routine that hears no bot says so on its page and in the list (`trigger.lacks`: no `bot`,
+   or its agent's `access`). It hears its creator's own bot, also one connected later, so only its creator puts it on
+   Telegram or changes where it reports, by an edit or an Undo: anyone else takes it over first, and it then hears that
+   bot no more. The web's "When" offers it as a choice of its own, always, and connects a bot from there.
 6. **Errors and limits, in words, with one way out.** One `call` per service maps the vendor's answer to the tool
    result the agent reads (`isError`, `data.code`), as `composioFailure` does, and the agent's reply carries it to the
    person:

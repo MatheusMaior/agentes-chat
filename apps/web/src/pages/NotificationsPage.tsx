@@ -47,6 +47,7 @@ import {
   type InboxFilter,
   inboxFilterKey,
   inboxListFilter,
+  isCardAsk,
   isExpandable,
   isHistoryFilter,
   MENTION_RE,
@@ -63,6 +64,7 @@ import {
   workspaceHeadline,
 } from "@agenteschat/client/lib/notifications";
 import { usageLimitLine } from "@agenteschat/client/lib/person-usage";
+import { planNearLimitLine } from "@agenteschat/client/lib/plan-usage";
 import { proposerOf } from "@agenteschat/client/lib/proposals";
 import { routineNotificationWords } from "@agenteschat/client/lib/routine-view";
 import { secretNoticeLine } from "@agenteschat/client/lib/secret-requests";
@@ -203,6 +205,8 @@ function sourceOf(t: TFunction, n: AppNotification, channelName: (id: string) =>
   // Agents failing in many conversations: each says its own when the row opens. Several skipped catch-ups open
   // the agent's queue, which lists where each was.
   if (runFailedGroupOf(n) || (n.kind === "catch_up_closed" && n.count > 1)) return null;
+  // A plan almost at its limit is no place's: its row has room for when it renews.
+  if (n.kind === "plan_near_limit") return null;
   let icon: IconName = "channel";
   let label = "";
   const device = deviceNoticeOf(n);
@@ -219,6 +223,7 @@ function sourceOf(t: TFunction, n: AppNotification, channelName: (id: string) =>
   else if (n.kind === "composio_limit") [icon, label] = ["wallet", t("notifications.source.usage")];
   else if (n.kind === "platform_ai_refused") [icon, label] = ["wallet", t("settings.section.billing")];
   else if (n.kind === "mail_paused" || n.kind === "mail_domain") [icon, label] = ["mail", t("settings.section.email")];
+  else if (n.kind === "mail_unanswered") [icon, label] = ["mail", t("agentPage.tabs.email")];
   else if (n.kind === "skill_update") [icon, label] = ["book", t("skills.title")];
   // What agents applied themselves (ADR 0219): their history is Agent improvements.
   else if (n.kind === "proposal_applied") [icon, label] = ["bulb", t("proposals.title")];
@@ -624,16 +629,18 @@ function itemWords(t: TFunction, n: AppNotification, dir: Dir, channelName: (id:
           : widgetLine
             ? widgetLine
             : // What the right hand found is the headline itself: nothing under it says it again.
-              n.kind === "team_watch" || n.kind === "budget_paused"
+              n.kind === "team_watch" || n.kind === "budget_paused" || n.kind === "mail_unanswered"
               ? null
               : // What an agent applied (ADR 0219): the newest change, in a line.
                 n.kind === "proposal_applied"
                 ? (l.title ?? null)
                 : why
                   ? sayWords(t, why, l.text ?? "")
-                  : media === "voice"
-                    ? mediaWord(t, media)
-                    : latestText(t, l) || (media ? mediaWord(t, media) : l.text);
+                  : n.kind === "plan_near_limit"
+                    ? planNearLimitLine(t, locale, l)
+                    : media === "voice"
+                      ? mediaWord(t, media)
+                      : latestText(t, l) || (media ? mediaWord(t, media) : l.text);
   const statusMove = n.kind === "issue_status" && (l.statusFrom || l.statusTo);
   // Where it happened and a task's move, in plain words.
   const where =
@@ -769,7 +776,8 @@ function InboxRow({
       )}
       data-n={n.id}
       aria-current={s.cur || undefined}
-      aria-label={unread ? t("notifications.unreadItem", { name: accessible }) : accessible}
+      // With nobody behind it and no subject, the row's own words are its name, "unread" among them.
+      aria-label={accessible ? (unread ? t("notifications.unreadItem", { name: accessible }) : accessible) : undefined}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey) h.onOpenNew(n);
         else h.onSelect(n);
@@ -800,6 +808,7 @@ function InboxRow({
       <span className="ib-row__end">
         {clock ? formatTime(i18n.language, n.updatedAt) : whenText(t, i18n.language, n.updatedAt)}
       </span>
+      {unread && !accessible && <span className="ac-visually-hidden">{t("shell.unreadMark")}</span>}
     </Button>
   );
 }
@@ -1131,7 +1140,7 @@ function InboxRead({
         </h2>
         {n.kind === "reaction"
           ? l.quote && <p className="ib-read__say">{t("notifications.quote", { text: l.quote })}</p>
-          : n.kind !== "change_request" && said}
+          : (n.kind !== "change_request" || isCardAsk(n)) && said}
         {/* A finished run says nothing extra: only a stopped one shows where it stopped. */}
         {steps && failed && (
           <div className="nt-steprow">
@@ -1143,7 +1152,7 @@ function InboxRead({
             <span className="ib-read__warn">{stepWords}</span>
           </div>
         )}
-        {n.kind === "change_request" && <ChangeRequestCard n={n} say={said} />}
+        {n.kind === "change_request" && !isCardAsk(n) && <ChangeRequestCard n={n} say={said} />}
         {n.kind === "usage_limit" && <UsageLimitActions n={n} />}
         <DeviceNoticeActions n={n} />
         <NoInternetNoticeActions n={n} />

@@ -1,6 +1,7 @@
 import {
   type BrowserTraffic,
   HEARTBEAT_MS,
+  isEgressHost,
   type MachineEgress,
   type MachineLoad,
   type MachineRequest,
@@ -149,6 +150,8 @@ export interface ConnectionOptions {
     proxy: string | null;
     /** `EGRESS_ONLY_PROTOCOL`: its workspace uses only the lending computer's internet. */
     egressOnly: boolean;
+    /** The host of the server's public address; null: an older server, or not a host. */
+    publicHost: string | null;
   }) => void;
   /** Protocol 9: the server's `agents` frame (the agents that use this machine). */
   onAgents?: (agents: unknown, deleted: unknown) => void;
@@ -193,16 +196,24 @@ export class RunnerConnection {
   private live: ((frame: RunnerFrame) => void) | null = null;
   /** Brain turns outlive a dropped link (`HELD_TURN_PROTOCOL`): the next session takes them over. */
   private readonly held: HeldTurns;
+  /** So do commands sent with `hold` (`HELD_EXEC_PROTOCOL`). */
+  private readonly heldCommands: HeldTurns;
   private readonly log: (line: string) => void;
 
   constructor(private readonly opts: ConnectionOptions) {
     this.log = opts.log ?? (() => {});
     this.held = new HeldTurns(opts.heldTurnMs);
+    this.heldCommands = new HeldTurns(opts.heldTurnMs, true);
   }
 
   /** Brain turns running on this computer, a held one included. */
   get turns() {
     return this.held.size;
+  }
+
+  /** Commands sent with `hold` running on this computer, a held one included. */
+  get commands() {
+    return this.heldCommands.size;
   }
 
   /** Whether a session is welcomed right now. */
@@ -226,7 +237,10 @@ export class RunnerConnection {
         continue;
       }
       const end = await this.session();
-      if (end.outcome) return end.outcome;
+      if (end.outcome) {
+        this.endHeld();
+        return end.outcome;
+      }
       if (this.stopped) break;
       if (this.parked) continue;
       if (this.redial) {
@@ -286,7 +300,14 @@ export class RunnerConnection {
   stop() {
     this.stopped = true;
     this.endSession?.();
+    this.endHeld();
     this.wake?.();
+  }
+
+  /** No link comes back for what is held, also when none is up now: a command's processes would outlive the runner. */
+  private endHeld() {
+    this.held.abortAll();
+    this.heldCommands.abortAll();
   }
 
   private sleep(ms: number) {
@@ -343,6 +364,7 @@ export class RunnerConnection {
         undefined,
         opts.observer,
         this.held,
+        this.heldCommands,
       );
       const tasks = opts.tasks ?? opts.context.tasks;
 
@@ -352,7 +374,6 @@ export class RunnerConnection {
         if (watchdog) clearTimeout(watchdog);
         if (this.live === send) this.live = null;
         runner.close();
-        if (this.stopped) this.held.abortAll();
         tasks?.detach();
         opts.mcp?.detach();
         if (this.stopped) socket?.close(RUNNER_STOPPED_CLOSE, "stopped");
@@ -401,6 +422,7 @@ export class RunnerConnection {
               egressProxy: frame.egressProxy === true,
               proxy: typeof frame.proxy === "string" ? frame.proxy : null,
               egressOnly: frame.egressOnly === true,
+              publicHost: isEgressHost(frame.publicHost) ? frame.publicHost : null,
             });
             // First: a supervisor passes what this server does with a repeated call on to its workers' welcome.
             opts.mcp?.attach(send, { mcpOnce: frame.mcpOnce === true });

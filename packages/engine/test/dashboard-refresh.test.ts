@@ -119,8 +119,8 @@ function shownWidget(dashboardId: string, input: Partial<Parameters<typeof inser
 }
 
 /** One manual run of a widget's routine, started but not executed (its agent run stays queued). */
-async function fireWidget(routineId: string) {
-  const queued = await queueRoutineRun({ db: f.db }, await routineRow(f, routineId), new Date(), "manual");
+async function fireWidget(routineId: string, trigger: "schedule" | "manual" = "manual") {
+  const queued = await queueRoutineRun({ db: f.db }, await routineRow(f, routineId), new Date(), trigger);
   if (!queued) throw new Error("slot taken");
   await executeRoutineRun(routineDeps(f), queued.id);
   return routineRunRow(f, queued.id);
@@ -436,6 +436,8 @@ describe("the refresh run", () => {
     await closeRoutineRun(ledger, await agentRunRow(f, silent.agentRunId), { status: "done", text: "Nada mudou." });
     expect(await widgetOf(w.id)).toMatchObject({ status: "failed", failureCode: "no_update" });
     expect(await routineRunRow(f, silent.id)).toMatchObject({ status: "failed", code: "no_update" });
+    // Asked for by hand, its words still go nowhere: a widget speaks only through update_widget.
+    expect(await agentMessagesPeopleSee()).toEqual([]);
     expect((await routineRow(f, routineId)).failuresInRow).toBe(1);
   });
 
@@ -510,6 +512,46 @@ describe("the refresh run", () => {
     expect(calls).toBe(2);
     expect(await widgetOf(w.id)).toMatchObject({ status: "failed", failureCode: "no_update" });
     expect((await f.db.select().from(schema.routineRuns))[0]).toMatchObject({ status: "failed", code: "no_update" });
+  });
+
+  test("a refresh by hand owes no answer: the slot that replaces it stays the schedule's, and a failed one is retried", async () => {
+    f = await setup({ rightHand: true });
+    const b = await board();
+    const w = await shownWidget(b.id, { schedule: "day" });
+    const routineId = (await syncWidgetRoutine(dash(), f.org.id, w.id, { ensure: true })) ?? "";
+    await f.db
+      .update(schema.routines)
+      .set({ nextRunAt: new Date(Date.now() + 5 * 3_600_000) })
+      .where(eq(schema.routines.id, routineId));
+    const waiting = await fireWidget(routineId);
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "waiting_input", transcript: { messages: [], waitingForBrain: { code: "budget", waitId: "w1" } } })
+      .where(eq(schema.agentRuns.id, waiting.agentRunId ?? ""));
+    const slot = await fireWidget(routineId, "schedule");
+    expect((await routineRunRow(f, waiting.id)).status).toBe("superseded");
+    expect(slot).toMatchObject({ status: "started", trigger: "schedule" });
+    const ledger = { db: f.db, pubsub: f.pubsub };
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "done" })
+      .where(eq(schema.agentRuns.id, slot.agentRunId ?? ""));
+    await f.db
+      .update(schema.routineRuns)
+      .set({ status: "silent", finishedAt: new Date() })
+      .where(eq(schema.routineRuns.id, slot.id));
+
+    const failing = await fireWidget(routineId);
+    const error = "provider_error: down@Claude: 529 overloaded";
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "failed", error })
+      .where(eq(schema.agentRuns.id, failing.agentRunId ?? ""));
+    await closeRoutineRun(ledger, await agentRunRow(f, failing.agentRunId), {
+      status: "failed",
+      code: "provider_error",
+    });
+    expect((await f.db.select().from(schema.routineRuns)).filter((r) => r.status === "queued")).toHaveLength(1);
   });
 
   test("update_widget is applied once per run and only by its own run", async () => {

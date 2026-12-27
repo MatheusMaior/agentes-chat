@@ -18,7 +18,8 @@ export const WAITLIST_MAX_SENDS = 5;
 /** The confirmation link works for this long. */
 export const WAITLIST_LINK_TTL_MS = 48 * 3600_000;
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+/** One bare address: a name, brackets or a list would reach the email's recipient as typed in a public form. */
+const EMAIL = /^[^\s@,;:<>()[\]"]+@[^\s@,;:<>()[\]"]+\.[^\s@,;:<>()[\]"]{2,}$/;
 /** What `randomToken()` makes: base64url, 32 characters for 24 bytes. */
 export const WAITLIST_TOKEN = /^[A-Za-z0-9_-]{32}$/;
 

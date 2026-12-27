@@ -12,10 +12,9 @@ import {
 } from "@agenteschat/client/lib/approval-kind";
 import {
   alwaysRoutineName,
-  approvalAnswersTo,
   approvalTitle,
-  approveAlwaysHint,
   approveAlwaysLabel,
+  approveAlwaysMenuHint,
   approveAlwaysOffWhy,
   approveAlwaysSeveralHint,
   decisionOutcome,
@@ -30,7 +29,6 @@ import { useTranslation } from "react-i18next";
 import { useWhenAsksChoice } from "@/components/ApprovalsLevelDialog";
 import { OpenDetailsContext } from "@/components/details-link";
 import { prepareBurst } from "@/components/Sky";
-import { softBreaks } from "@/lib/soft-breaks";
 import { useToast } from "@/lib/toast";
 import { useOpenAgentPanel } from "./agent-panel-context";
 import { useOrg } from "./org-context";
@@ -136,7 +134,7 @@ function useApproveAlways(agent: Agent | undefined) {
 
 /**
  * The ⋯ at the end of a request's one row of buttons: "Aprovar sempre" ("Aprovar sempre leituras" for a SQL tool's
- * reads) where the request offers it, saying under its name exactly what it covers and where to undo it, else faint
+ * reads) where the request offers it, saying under its name exactly what it covers, waiting requests too, else faint
  * with why it's off for this person (ADR 0273, addendum of 2026-12-16), never hidden from who decides it; and "Mudar
  * quando perguntar" with the agent's choice now, for who may set it.
  *
@@ -180,7 +178,7 @@ export function ApprovalMore({
           <MenuItem
             icon={offered ? "check" : "lock"}
             disabled={!offered}
-            description={why ?? approveAlwaysHint(t, approval, forGood.name)}
+            description={why ?? approveAlwaysMenuHint(t, approval, forGood.name)}
             onSelect={() => forGood.run(approval, also, spot.current)}
           >
             {approveAlwaysLabel(t, approval)}
@@ -253,22 +251,11 @@ export function ApprovalGroupMore({
   );
 }
 
-/**
- * What a yes covers besides the action, on its card and in its details: the later run of one prepared ahead, and when,
- * or the answer to someone outside that what it finds can go into.
- */
+/** A request for an action prepared ahead: that approving covers a later run, and when (its card, its details). */
 export function AheadLine({ approval, className }: { approval: Approval; className: string }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const zone = useRoutineZone(org.id, approval.routineId);
-  const answers = approvalAnswersTo(t, approval);
-  if (answers)
-    return (
-      <p className={cx(className, "ac-iconline")}>
-        <Icon name="external" size={16} />
-        <span>{softBreaks(answers, "@.")}</span>
-      </p>
-    );
   if (aheadPhase(approval) !== "asking" || !approval.runAt) return null;
   return (
     <p className={cx(className, "ac-iconline")}>

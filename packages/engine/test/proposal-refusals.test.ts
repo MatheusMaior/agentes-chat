@@ -33,7 +33,7 @@ const teammate = (handle: string) =>
     f.db,
     f.owner.id,
     f.org.id,
-    { name: handle, handle, role: "Dev", instructions: "Seja breve." },
+    { name: handle, handle, role: "Dev", instructions: "Seja breve.", audienceMode: "everyone" },
     { model: "claude-sonnet-5-5" },
   );
 

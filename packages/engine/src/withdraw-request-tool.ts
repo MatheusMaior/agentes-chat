@@ -1,7 +1,7 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import { withdrawApproval } from "./approvals";
-import { samePrincipal } from "./authority";
+import { mailFed, runAuthorityById, samePrincipal } from "./authority";
 import { withdrawHandoff } from "./browser/handoff";
 import { withdrawProposal } from "./context/proposals";
 import { hasOpenRequest, isAsk, openRequestHere, WITHDRAW_REQUEST_TOOL, WITHDRAW_RULE } from "./open-requests";
@@ -76,8 +76,12 @@ export function createWithdrawRequestToolSource(deps: { pubsub?: PubSub } = {}):
         return (await withdrawApproval(d, ctx, id, reason))
           ? { content: "Withdrawn: it will not be done, and nobody waits on it." }
           : { content: "It was just decided or expired: nothing to withdraw." };
+      // An email's question sits in a person's DM: the turn there answered them, not whoever wrote the email. Its run
+      // goes on to answer them, and hears no reason said in private (as `withdrawApproval`).
+      const byEmail = waiting && mailFed(await runAuthorityById(ctx.db, ctx.orgId, waiting.id));
       const moot =
         waiting &&
+        !byEmail &&
         isAsk(open) &&
         (await withdrawMoot(
           d,
@@ -112,10 +116,10 @@ export function createWithdrawRequestToolSource(deps: { pubsub?: PubSub } = {}):
   };
   return {
     name: "withdraw-request",
-    async tools(ctx) {
+    async tools(ctx, listed) {
       // A routine's background run keeps to its task, as in its context.
       if (ctx.background) return [];
-      return (await hasOpenRequest(ctx.db, ctx)) ? [tool] : [];
+      return listed?.calling || (await hasOpenRequest(ctx.db, ctx)) ? [tool] : [];
     },
   };
 }

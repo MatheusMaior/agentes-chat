@@ -277,11 +277,12 @@ describe("My Home as a mural (ADR 0135)", () => {
     await click(within(card).getByRole("button", { name: "Permitir" }));
     const dialog = await screen().findByRole("dialog", { name: "Deixar Ada usar isto sem perguntar?" });
     const text = dialog.textContent ?? "";
-    // Each tool with its app, what it covers, where to undo it; only the one not proven a read is cautioned.
+    // Each tool with its app, what it covers; only the one not proven a read is cautioned.
     expect(text).toContain("“Run report” em Acme CRM");
     expect(text).toContain("Acme CRM não marca isto como só leitura");
     expect(text).toContain("projeto acme");
-    expect(text).toContain("na página da Ada");
+    // Allowing keeps the rule alone: it says nothing of requests already waiting.
+    expect(text).not.toContain("já esperam");
     expect(text).not.toContain("Banco não marca");
     // Nothing is allowed before the person says so.
     await click(within(dialog).getByRole("button", { name: "Cancelar" }));

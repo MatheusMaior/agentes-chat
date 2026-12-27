@@ -15,7 +15,7 @@ import {
   useStartFirstAgent,
   type WorkspaceMode,
 } from "@agenteschat/client";
-import { billingHoldOf } from "@agenteschat/client/lib/billing";
+import { billingHoldOf, planChoiceOf, planDiscountOf } from "@agenteschat/client/lib/billing";
 import { accountOutOfReach } from "@agenteschat/client/lib/deletion";
 import { errorCode, errorText } from "@agenteschat/client/lib/errors";
 import {
@@ -81,7 +81,7 @@ import { sendNewLink } from "@/lib/email-confirmation";
 import { lookOf } from "@/lib/look";
 import { useOpenParam } from "@/lib/open-param";
 import { usePaidPlan, usePaidReturn } from "@/lib/paid-return";
-import { usePlanDiscount, usePlanOffer } from "@/lib/plan-offer";
+import { useBillingAnswer, usePlanOffer } from "@/lib/plan-offer";
 import { returnPlace } from "@/lib/return-to";
 import { STORAGE_KEYS, sessionStore, storage } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
@@ -253,6 +253,9 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
     status.isStale && status.isFetching
       ? undefined
       : (teamThinks(ids, status.data) ?? (listed ? teamThinks(listed, status.data) : undefined));
+  // The first agent already thinks, whoever else still has no AI (a computer's own sign-in, which the right hand can't
+  // use): the step goes on with Continue, never asking whether to leave that agent without one.
+  const agentThinks = thinks === true || (firstAgent ? teamThinks([firstAgent.id], status.data) === true : false);
   // Its first delivery armed (or gone): past the agent step for good, the work never offered again (ADR 0264 addendum).
   const armed = Boolean(row?.armedAt || row?.firedAt);
   const rail = railState({
@@ -289,9 +292,9 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
   }, [step]);
   const asking = orgId === null;
   // Read from the first step, so the plan step has it when it opens.
-  const plans = usePlanOffer(i18n.language, { alone: personalNow });
+  const cut = useBillingAnswer(orgId, i18n.language, can(mine, "manage_billing"));
+  const plans = usePlanOffer(i18n.language, { alone: personalNow, choice: planChoiceOf(cut.answer) });
   const offer = plans.offer;
-  const cut = usePlanDiscount(orgId, i18n.language, offer?.key, can(mine, "manage_billing"));
   // What this tab came back from buying, by its name: over the AI step and on the photo's first row.
   const bought = usePaidPlan(orgId ?? "", mine?.standing);
   const boughtPlan = usePlanOffer(i18n.language, { key: bought?.plan, enabled: Boolean(bought?.plan) });
@@ -954,7 +957,7 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
             agent={agentFace}
             area={area === "custom" ? null : area}
             offer={offer}
-            discount={cut.discount}
+            discount={planDiscountOf(cut.answer, offer?.key)}
             personal={personalNow}
             confirming={paid}
             skipping={open.isPending}
@@ -988,7 +991,7 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
             // Left for later: the plan's row still to do, the first delivery waiting for it.
             planWaiting={rail.planLater && held}
             personal={personalNow}
-            ai={rail.thinks ? (aiLabel ?? "") : null}
+            ai={agentThinks ? (aiLabel ?? "") : null}
             leaving={open.isPending}
             // Without a plan, the right hand's DM, whose card leads with the plan; else the first agent's.
             onNext={() => open.mutate(rail.planLater && held ? "skipped" : "done")}
@@ -1026,10 +1029,10 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
             ) : undefined
           }
           title={t("onboarding.flow.ai.title")}
-          // Agents that already think (a server's own key) go on with Continue; else connecting later asks first,
+          // An agent that already thinks (a server's own key) goes on with Continue; else connecting later asks first,
           // and that question says what waits without an AI.
           acts={
-            thinks === true ? (
+            agentThinks ? (
               <Button
                 variant="primary"
                 kbd={["↵"]}
@@ -1043,7 +1046,7 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
             ) : undefined
           }
           wayOut={
-            thinks === true ? undefined : (
+            agentThinks ? undefined : (
               <WayOut loading={aiAnswered.isPending || open.isPending} onClick={() => setSkipAsk(true)} />
             )
           }

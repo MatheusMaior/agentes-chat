@@ -56,14 +56,17 @@ export const PLUGIN_INPUT_STEPS: readonly PluginStep[] = ["keys", "file", "token
 export const drivenSteps = (recipe: Pick<PluginRecipe, "steps">) =>
   recipe.steps.filter((s) => !PLUGIN_INPUT_STEPS.includes(s));
 
-/** The words of an install that stopped or broke, by its code; the computer by name where the line says it. */
+/**
+ * The words of an install that stopped or broke, by its code; the computer by name where the line says it. One still
+ * waiting is a sign-in that ran out (`pluginStopped`).
+ */
 export function pluginErrorText(
   t: TFunction,
   exists: (key: string) => boolean,
-  install: Pick<PluginInstall, "error" | "machine">,
+  install: Pick<PluginInstall, "status" | "error" | "machine">,
 ) {
   const tt = t as unknown as (key: string, options?: Record<string, unknown>) => string;
-  const key = `plugins.error.${install.error ?? "failed"}`;
+  const key = `plugins.error.${install.error ?? (install.status === "waiting" ? "signin_failed" : "failed")}`;
   return tt(exists(key) ? key : "plugins.error.failed", {
     computer: install.machine?.name ?? t("plugins.flow.theComputer"),
   });

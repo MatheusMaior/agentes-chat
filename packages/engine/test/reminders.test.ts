@@ -102,6 +102,24 @@ describe("one-off times", () => {
     });
   });
 
+  test("an hour with no day, read as tomorrow's, says today's has passed", async () => {
+    const said = async (day_said: boolean, local_date_time: string, in_minutes = 0) => {
+      const model = createLlmScheduleReader({
+        gateway: {
+          complete: async () =>
+            ({ text: JSON.stringify({ status: "ok", in_minutes, local_date_time, day_said }) }) as never,
+        },
+        resolveModel: async () => "cheap-model",
+      });
+      const r = await parseWhen(model, { orgId: "org", text: "noon", timezone: sp, now });
+      return r.ok && r.hourPassed === true;
+    };
+    expect(await said(false, "2026-10-16T12:00")).toBe(true);
+    expect(await said(false, "2026-10-15T18:00")).toBe(false);
+    expect(await said(true, "2026-10-16T12:00")).toBe(false);
+    expect(await said(false, "", 24 * 60)).toBe(false);
+  });
+
   test("the model reader asks the org's cheap model with today's date, weekday and time in the zone", async () => {
     const requests: OrgCall[] = [];
     const reader = createLlmScheduleReader({
@@ -120,7 +138,10 @@ describe("one-off times", () => {
     });
     const [call] = requests;
     expect(call).toMatchObject({ orgId: "org", model: "cheap-model", kind: "summary" });
-    expect(call?.outputSchema).toMatchObject({ type: "object", required: ["status", "in_minutes", "local_date_time"] });
+    expect(call?.outputSchema).toMatchObject({
+      type: "object",
+      required: ["status", "in_minutes", "local_date_time", "day_said"],
+    });
     const sent = JSON.parse(String(call?.messages[0]?.content));
     expect(sent).toEqual({
       now: { date: "2026-10-15", weekday: "Thursday", time: "12:00", timezone: sp },

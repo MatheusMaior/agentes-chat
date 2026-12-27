@@ -449,6 +449,12 @@ test("a request listed as a link alone, or whose buttons never arrived, is decid
   }
   const sent = await shown(linkId);
   await closeAs("sent");
+  // Its row is kept longer than its buttons work.
+  const deliveredAgo = (days: number) =>
+    f.db.update(surfaceDeliveries).set({ createdAt: new Date(Date.now() - days * 24 * 3_600_000) });
+  await deliveredAgo(8);
+  expect(await codeOf(decide(sent.row.id))).toBe("surface.approval_gone");
+  await deliveredAgo(6);
   expect((await decide(sent.row.id)).outcome).toBe("approved");
 });
 
@@ -869,6 +875,7 @@ test("no buttons for a listed act with an argument its text doesn't know, or one
     letter({ body: undefined }),
     letter({ in_reply_to: "m1" }),
     letter({ attachments: ["file-1"] }),
+    letter({ file_ids: [crypto.randomUUID()] }),
   ];
   for (const values of cases) expect([values.params, await textOf(values)]).toEqual([values.params, null]);
 });

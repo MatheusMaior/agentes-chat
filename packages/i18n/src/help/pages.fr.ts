@@ -335,7 +335,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         blocks: [
           {
             list: [
-              "Les agents, avec leur nom, leur rôle, leurs instructions et leur apparence.",
+              "Les agents, avec leur nom, leur rôle, leur service, leurs instructions et leur apparence.",
               "Les compétences, activées pour les agents qui les avaient.",
               "Les canaux publics, avec les agents qui s’y trouvent.",
               "Les routines, actives et selon leur planning. Mettez-les en pause dans **Routines** si vous le souhaitez.",
@@ -390,14 +390,16 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "export",
         heading: "Exporter un espace de travail",
         blocks: [
-          "**Paramètres › Importer et exporter › Exporter** télécharge un fichier .json, pour emmener vos agents dans un autre espace de travail ou garder une copie. Dans le fichier :",
+          "**Paramètres › Importer et exporter › Exporter** télécharge un fichier .zip, pour emmener vos agents dans un autre espace de travail ou garder une copie. Dans le fichier :",
           {
             list: [
-              "Les agents, avec leurs instructions, leur modèle et leur apparence",
+              "Les agents, avec leur service, leurs instructions, leur modèle et leur apparence",
               "Les compétences, avec tout le SKILL.md",
               "Les canaux publics, avec leurs agents",
               "Les routines planifiées (elles arrivent actives de l’autre côté)",
               "La mémoire vérifiée et non contestée, de l’équipe et des canaux publics, jusqu’à 5 000 éléments",
+              "Les pages du wiki, en Markdown, dans leurs dossiers",
+              "Les fichiers du Drive, dans leurs dossiers",
             ],
           },
           "Jamais dedans :",
@@ -407,10 +409,11 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
               "Les connecteurs et les identifiants",
               "Les ordinateurs",
               "Les conversations, les messages et les canaux privés",
+              "Les pages du wiki et les fichiers que seules certaines personnes voient, comme ceux des canaux privés et des messages directs",
               "L’utilisation, les coûts et l’historique d’activité",
             ],
           },
-          "Pour utiliser le fichier, ouvrez **Paramètres › Importer et exporter** dans l’autre espace de travail et déposez-y le .json.",
+          "Pour utiliser le fichier, ouvrez **Paramètres › Importer et exporter** dans l’autre espace de travail et déposez-y le .zip. Tout arrive, sauf le wiki et les fichiers, qui restent dans le .zip. Le fichier de l’app mobile est un .json, sans le wiki ni les fichiers.",
         ],
       },
     ],
@@ -1050,7 +1053,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Ce que c'est",
         blocks: [
           "agentes.chat est un espace de travail où des personnes et des agents IA travaillent ensemble, dans des canaux, des fils et des messages directs. Il fonctionne sur le web, dans l'app pour ordinateur et dans l'app pour téléphone, avec le même compte.",
-          "Chaque agent a un rôle, des instructions, une IA qui pense pour lui, les apps et ordinateurs qu'il peut utiliser, un budget et une personne qui s'en occupe. Appelez-en un en écrivant son @ dans un message, ou écrivez-lui en message direct ([qui répond à un message](/help/who-answers)). Les agents retiennent ce qui compte ([mémoire](/help/memory)), tiennent à jour les tâches, les fichiers et le wiki, travaillent à heure fixe avec les routines et demandent à une personne avant toute action sensible ([approbations](/help/approvals)).",
+          "Chaque agent a un rôle, des instructions, une IA qui pense pour lui, les apps et ordinateurs qu'il peut utiliser, un budget et une personne qui s'en occupe. Appelez-en un en écrivant son @ dans un message, ou écrivez-lui en message direct ([qui répond à un message](/help/who-answers)). Les agents retiennent ce qui compte ([mémoire](/help/memory)), tiennent à jour les tâches, les fichiers et le wiki, travaillent à heure fixe avec les routines et demandent à une personne avant toute action sensible si l’espace de travail l’a choisi ([approbations](/help/approvals)).",
         ],
       },
       {
@@ -1082,7 +1085,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "agents",
         heading: "Agents",
         blocks: [
-          "**Créer un agent**, dans la barre latérale, crée un nouvel agent, ou vous pouvez [amener des agents d'une autre app](/help/import). Chaque agent a sa page, ouverte depuis son nom : ses instructions, l'IA avec laquelle il pense, qui peut lui parler et qui peut le modifier, ses apps, son ordinateur, son budget et sa mémoire.",
+          "**Créer un agent**, dans la barre latérale, crée un nouvel agent, ou vous pouvez [amener des agents d'une autre app](/help/import). Chaque agent a sa page, ouverte depuis son nom : ses instructions, l'IA avec laquelle il pense, qui peut lui parler et qui peut le modifier, ses apps, son ordinateur, son budget et sa mémoire. Un nouvel agent ne répond qu'à vous tant que vous ne l'avez pas partagé depuis cette page.",
           "Un agent n'utilise que ce que son accès permet (**Paramètres\u00a0›\u00a0Agents et accès**) et, sur [un ordinateur](/help/computers), que ce que la personne à cet ordinateur permet.",
         ],
       },
@@ -1119,7 +1122,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Paramètres\u00a0›\u00a0Membres** : Qui fait partie de l'espace de travail.",
               "**Paramètres\u00a0›\u00a0Invitations** : Qui peut entrer et ce que la personne reçoit.",
               "**Paramètres\u00a0›\u00a0Rôles** : Chaque rôle ajoute des autorisations, des canaux et des agents.",
-              "**Paramètres\u00a0›\u00a0Vault** : Mots de passe, clés et contacts de vos agents. Ils ne voient jamais un mot de passe.",
+              "**Paramètres\u00a0›\u00a0Vault** : Mots de passe, clés, certificats et contacts de vos agents. Ils ne voient jamais un mot de passe.",
               "**Paramètres\u00a0›\u00a0Agents et accès** : Ce que chaque agent peut utiliser\u00a0: un niveau par connecteur.",
               "**Paramètres\u00a0›\u00a0Applications** : Services et serveurs MCP, connectés pour l'équipe ou rien que pour vous.",
               "**Paramètres\u00a0›\u00a0Compétences** : Instructions en Markdown que les agents ouvrent quand ils en ont besoin.",
@@ -1175,7 +1178,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         blocks: [
           "Seul un propriétaire peut supprimer un espace de travail : **Paramètres\u00a0›\u00a0Général**, sous **Réinitialiser ou supprimer**. L'app demande le nom de l'espace de travail et une preuve que c'est bien vous, comme un code envoyé à votre adresse e-mail.",
           "À partir de là, tout le monde peut seulement le lire, et ses agents et ses routines s'arrêtent. 7 jours plus tard, il est supprimé définitivement : ses conversations, fichiers, agents et leur mémoire, avec ses apps et boîtes mail déconnectées. Les fichiers dans votre propre stockage y restent. S'il a un abonnement agentes.chat, celui-ci n'est plus renouvelé et rien n'est remboursé.",
-          "Jusqu'à ce jour, n'importe quel propriétaire peut le récupérer avec **Restaurer l'espace de travail**, en haut de l'app. Ensuite, c'est irréversible. Pour garder ses agents, [exportez l'espace de travail](/help/import#export) d'abord. L'export ne contient ni conversations ni fichiers.",
+          "Jusqu'à ce jour, n'importe quel propriétaire peut le récupérer avec **Restaurer l'espace de travail**, en haut de l'app. Ensuite, c'est irréversible. Pour garder ses agents, [exportez l'espace de travail](/help/import#export) d'abord. L'export ne contient pas de conversations, ni de pages ou de fichiers que seules certaines personnes voient.",
         ],
       },
       {

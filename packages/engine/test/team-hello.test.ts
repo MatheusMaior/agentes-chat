@@ -10,7 +10,7 @@ import {
   TEAM_HELLO_JOB,
   useTeamTemplate,
 } from "../src";
-import { type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, setup } from "./fixtures";
 
 /*
  * The team says hi in #general once it can work (ADR 0162): when the first plan starts, or when a template team is
@@ -92,6 +92,23 @@ describe("after the first plan", () => {
       .from(schema.outbox)
       .where(and(eq(schema.outbox.orgId, f.org.id), eq(schema.outbox.kind, "notifications.message")));
     expect(notified).toHaveLength(0);
+  });
+
+  test("with other people here, only the agents that answer everyone say hi, and only they join #general", async () => {
+    f = await setup({ rightHand: true });
+    await addMember(f.db, f.org.id, "member", "bia");
+    await hold("payment");
+    await makeStore();
+    await f.db.update(schema.agents).set({ audienceMode: "everyone" }).where(eq(schema.agents.name, "Otto"));
+    await hold(null);
+    await drainInTime();
+    expect((await hellos()).map((h) => h.name)).toEqual(["Lodi", "Otto"]);
+    const seated = await f.db
+      .select({ name: schema.agents.name })
+      .from(schema.channelMembers)
+      .innerJoin(schema.agents, eq(schema.agents.id, schema.channelMembers.agentId))
+      .where(eq(schema.channelMembers.channelId, f.general.id));
+    expect(seated.map((a) => a.name)).not.toContain("Iara");
   });
 
   test("while nothing here thinks, Lodi asks for an AI instead of starting the work: the plan brings none", async () => {

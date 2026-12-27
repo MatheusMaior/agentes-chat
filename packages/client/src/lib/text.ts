@@ -234,6 +234,25 @@ export function excerpt(text: string, max: number, lines = 3) {
   return `${(space > 0 ? cut.slice(0, space) : cut).replace(/[\s,;:]+$/, "")}…`;
 }
 
+/**
+ * A text in parts of at most `max` characters, cut at a line's end, else at a space: drawn one under another they read
+ * as the whole. For a view that draws nothing past a height (a phone's text).
+ */
+export function textParts(text: string, max = 2000): string[] {
+  const parts: string[] = [];
+  let rest = text;
+  while (rest.length > max) {
+    const head = rest.slice(0, max + 1);
+    const line = head.lastIndexOf("\n");
+    const at = line > 0 ? line : head.lastIndexOf(" ");
+    // No place to cut: between two characters, never inside one.
+    const end = at > 0 ? at : /[\uD800-\uDBFF]$/.test(rest.slice(0, max)) ? max - 1 : max;
+    parts.push(rest.slice(0, end));
+    rest = rest.slice(at > 0 ? end + 1 : end);
+  }
+  return [...parts, rest];
+}
+
 export { matchesName } from "@agenteschat/tokens/names";
 
 /** Text made safe inside HTML, as text or as an attribute value (quoted either way). */
@@ -281,6 +300,19 @@ export const sentText = (text: string) => text.replace(DIRECTION, visibleText);
  */
 export const sentLine = (text: string) =>
   [...text].every((c) => isInvisible(c) || !c.trim()) ? "" : sentText(text).replace(/\s+/g, " ").trim();
+
+/**
+ * A file's name to save it under, with nothing in it that can't be seen, so it ends as it reads. A joiner stays between
+ * two letters or emoji that may need it, as in Persian. Empty for one with nothing to see in it.
+ */
+export const savedFileName = (name: string) => {
+  const chars = [...oneSpaced(name)];
+  const mayJoin = (c = "") => c > "\u007f";
+  return chars
+    .filter((c, i) => !isInvisible(c) || (/[\u200c\u200d]/.test(c) && mayJoin(chars[i - 1]) && mayJoin(chars[i + 1])))
+    .join("")
+    .trim();
+};
 
 const oneSpaced = (text: string) => text.replace(/\s+/g, " ").trim();
 

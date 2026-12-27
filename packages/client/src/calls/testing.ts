@@ -128,7 +128,7 @@ export function fakeSfuServer(initial: CallTrack[] = []) {
     inFlight: 0,
     overlapped: false,
     nextMid: 100,
-    failNext: null as null | { op: string; code: string },
+    failNext: null as null | { op: string; code: string; params?: Record<string, unknown> },
     /** The next subscribe's tracks fail on the media server (a track it doesn't know yet). */
     failTracks: false,
     /** Who this device is: its state's hand and weak connection become its marks, its published tracks join the list. */
@@ -161,9 +161,9 @@ export function fakeSfuServer(initial: CallTrack[] = []) {
       await new Promise((r) => setTimeout(r, 1));
       s.inFlight--;
       if (s.failNext && s.failNext.op === req.op) {
-        const code = s.failNext.code;
+        const { code, params } = s.failNext;
         s.failNext = null;
-        throw new FakeApiError(code);
+        throw Object.assign(new FakeApiError(code), { params });
       }
       switch (req.op) {
         case "open":

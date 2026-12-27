@@ -21,7 +21,7 @@ import {
 } from "@agenteschat/db";
 import { getAgent, getAgentCached } from "./agents";
 import type { ArtifactDeps } from "./artifacts";
-import { audienceSql, managesAgent, managesAgentSql, ownsAgentSql } from "./audience";
+import { audienceSql, listsAgentSql, managesAgent, managesAgentSql, ownsAgentSql } from "./audience";
 import { recordAudit } from "./audit";
 import { requireChannelAccess } from "./channels";
 import { eligibleChannelAgents } from "./dispatch";
@@ -45,7 +45,7 @@ import {
   waitsInQueue,
 } from "./machine-tasks";
 import { MachineOfflineError, type MachineRow, shownOnline } from "./machines";
-import { insertMessage, type Message, messageView } from "./messages";
+import { holdsThreadSql, insertMessage, type Message, messageView } from "./messages";
 import { missionAllowRules, pendingCommandCounts, pendingCommandsSql } from "./mission-command-rules";
 import { MISSION_LIMITS, OPEN_MISSION_STATUSES as OPEN_STATUSES } from "./mission-limits";
 import { MISSION_RULES } from "./mission-rules";
@@ -77,6 +77,7 @@ import { enqueue } from "./outbox";
 import { maySql } from "./permissions";
 import { runnerUpdateWay } from "./runner-update";
 import type { SearchDeps } from "./search";
+import { pauseRefusal } from "./standing";
 import { autoThreadTitle, createThreadFromRange } from "./threads";
 import { createWikiPage } from "./wiki";
 
@@ -583,13 +584,14 @@ export async function postMissionMessage(
 /** Marks the `.agentes/` files for writing and schedules the (debounced) sync. */
 export async function requestFilesSync(db: Executor, mission: Pick<MissionRow, "id" | "orgId">, delayMs = 2000) {
   await db.update(missions).set({ filesDirtyAt: new Date() }).where(eq(missions.id, mission.id));
-  const at = Date.now() + delayMs;
+  // At the end of its window: a request that joins it never finds it already run.
+  const window = Math.floor((Date.now() + delayMs) / 5000) + 1;
   await enqueue(db, {
     orgId: mission.orgId,
     kind: "mission.sync_files",
     payload: { missionId: mission.id },
-    dedupeKey: `mission.sync_files:${mission.id}:${Math.floor(at / 5000)}`,
-    runAt: new Date(at),
+    dedupeKey: `mission.sync_files:${mission.id}:${window}`,
+    runAt: new Date(window * 5000),
     maxAttempts: 3,
   });
 }
@@ -611,6 +613,8 @@ export interface MissionView {
   /** The `decision` finding's text: the one question left for the person (null: none). */
   openQuestion: string | null;
   status: MissionStatus;
+  /** In a list, active with nothing running: an admin paused every agent, so nobody works on it now. */
+  agentsPaused?: true;
   repoDir: string;
   /**
    * The mission's own copy of the project (ADR 0044): its branch and where it
@@ -948,12 +952,17 @@ export async function listMissions(deps: MissionDeps, userId: string, orgId: str
       .limit(limit),
     missionCounts(deps.db, userId, orgId, input),
   ]);
+  const views = await missionViews(
+    deps.db,
+    rows,
+    userId,
+    await managedAgentIds(deps.db, orgId, userId, [...new Set(rows.map((r) => r.agentId))]),
+  );
+  const paused = await pauseRefusal(deps.db, orgId);
   return {
-    missions: await missionViews(
-      deps.db,
-      rows,
-      userId,
-      await managedAgentIds(deps.db, orgId, userId, [...new Set(rows.map((r) => r.agentId))]),
+    // A coding task already on the computer goes on through a pause.
+    missions: views.map(
+      (m): MissionView => (paused && m.status === "active" && m.runningTasks === 0 ? { ...m, agentsPaused: true } : m),
     ),
     counts,
   };
@@ -1205,9 +1214,9 @@ export async function createMission(
       .select({ root: messages, createdBy: threads.createdBy })
       .from(messages)
       .leftJoin(threads, and(eq(threads.orgId, messages.orgId), eq(threads.rootMessageId, messages.id)))
-      .where(and(eq(messages.id, rootId), eq(messages.orgId, orgId)));
+      .where(and(eq(messages.id, rootId), eq(messages.orgId, orgId), holdsThreadSql(orgId)));
     const root = found?.root;
-    if (!root || root.threadId || root.deletedAt) throw new NotFoundError("Thread not found");
+    if (!root || root.threadId) throw new NotFoundError("Thread not found");
     channelId = root.channelId;
     const theirs = root.authorUserId === userId || found?.createdBy === userId;
     if (!theirs && root.authorUserId) rootAuthor = root.authorUserId;
@@ -3331,13 +3340,13 @@ export interface EligibleAgent {
 }
 
 /**
- * "Nova missão": every agent of the organization, each saying whether it can
+ * "Nova missão": every agent the caller's lists name (`listsAgentTo`), each saying whether it can
  * run a mission for the caller: a connected computer that allows commands
  * with a runner on protocol 14 or later (ADR 0044), and the caller in its audience.
  * The others carry the reason. Eligible first. One query.
  */
 export async function eligibleMissionAgents(deps: Pick<MissionDeps, "db">, userId: string, orgId: string) {
-  await requirePermission(deps.db, userId, orgId, "read");
+  const membership = await requirePermission(deps.db, userId, orgId, "read");
   const rows = rowsOf<{
     id: string;
     handle: string;
@@ -3368,6 +3377,7 @@ export async function eligibleMissionAgents(deps: Pick<MissionDeps, "db">, userI
       from ${schema.agents} agents
       left join ${machines} mc on mc.id = agents.machine_id and mc.org_id = agents.org_id and mc.deleted_at is null
       where agents.org_id = ${orgId}::uuid and agents.archived_at is null
+        and ${listsAgentSql("agents", sql`${userId}::text`, membership)}
       order by agents.name`),
   );
   const list = rows.map((r): EligibleAgent => {

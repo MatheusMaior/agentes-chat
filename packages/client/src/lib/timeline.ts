@@ -2,6 +2,7 @@ import type { Approval, Message, ReplyRef } from "../api/types";
 import type { LiveRun } from "../realtime/streams";
 import { choiceAnsweredBelow } from "./choices";
 import { messageMediaOf } from "./media";
+import { wordsGone } from "./message-changes";
 import {
   answeredNotices,
   isAgentOnlyNotice,
@@ -45,6 +46,10 @@ export const PLACE_KEPT_MS = 10 * 60_000;
 /** When the server posted a message (ms): its id is a UUIDv7 from the clock at its insert. NaN for an id made here. */
 export const postedAtOf = (id: string) => Number.parseInt(id.slice(0, 8) + id.slice(9, 13), 16);
 
+/** When a message was posted (ISO), read off its id where nothing else says it; empty for an id that holds no time. */
+export const postedIso = (id: string) =>
+  /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-/i.test(id) ? new Date(postedAtOf(id)).toISOString() : "";
+
 /**
  * The id of the message the server posted last, wherever its place (one placed before its post, `PLACE_KEPT_MS`, sits
  * above what came after it). Messages still on their way (`local-…`) are left out.
@@ -70,11 +75,18 @@ export function upsertMessage(list: Message[] | undefined, message: Message): Me
   return [...rest, message].sort(byTime);
 }
 
+const savedCopies = new WeakSet<Message>();
+/** These come from this device's saved copy, not from the server (`withLocalCopies`). */
+export function markSaved(list: readonly Message[]) {
+  for (const m of list) savedCopies.add(m);
+}
+
 /**
  * A list read again from the server, keeping my messages of the list before that are still on their way or wait to
  * go out (`waits`, by `clientId`) while the server doesn't have them (no message of its with their `clientId`). One
  * the server refused goes with the read. `start` is the list when the read began: a message that came live while it
- * was on its way (in `before`, not in `start`) is kept too, since a read made before it was written lacks it.
+ * was on its way (in `before`, not in `start`) is kept too, since a read made before it was written lacks it. Not one
+ * of this device's saved copy, which can land in that same moment: the server may have deleted it since.
  */
 export function withLocalCopies(
   read: Message[],
@@ -88,7 +100,7 @@ export function withLocalCopies(
   const kept = (before ?? []).filter((m) =>
     m.local
       ? (m.local === "pending" || waits(m.clientId)) && !written.has(m.clientId)
-      : !had.has(m.id) && !readIds.has(m.id),
+      : !had.has(m.id) && !readIds.has(m.id) && !savedCopies.has(m),
   );
   return kept.length === 0 ? read : [...read, ...kept].sort(byTime);
 }
@@ -219,6 +231,7 @@ export function buildTimeline(messages: Message[], approvals: Approval[], runs: 
             author: root.author,
             authorName: "",
             excerpt: quoteExcerpt(listedText(root.body, root.meta)),
+            ...(wordsGone(root) ? { deleted: true } : {}),
             ...(rootMedia ? { media: rootMedia } : {}),
           }
         : undefined;

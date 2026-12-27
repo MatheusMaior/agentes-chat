@@ -3,10 +3,12 @@ import { schema } from "@agenteschat/db";
 import { systemText, textOf } from "@agenteschat/providers";
 import { heldReplyRead, UNPOSTED_NUDGE } from "../src/continuation";
 import { deliverNotice } from "../src/delivery";
+import { UNHEARD_NOTE } from "../src/executor";
 import { UNPOSTED_ASK } from "../src/hand-off";
 import type { Judge } from "../src/judge";
-import { closeWorlds, type World, world } from "./autonomy/harness";
+import { closeWorlds, type Turn, type World, world } from "./autonomy/harness";
 import { assertInvariants } from "./autonomy/invariants";
+import { ALL_GITHUB_SCOPES, fakeGithub } from "./tool-fixtures";
 
 // The turn-end controller (ADR 0097, addendum 2026-11-10) never loses a reply it held back, never makes a person wait
 // on an extra turn for a reply it already wrote, and never nudges a promise something already keeps. On the autonomy harness: the real engine, the fake provider, scripted judgments.
@@ -249,8 +251,65 @@ test("work asked out loud in a call: a line promising the work is held back, and
   await assertInvariants(w);
 });
 
+describe("work asked out loud in a call, asked for more as its answer is written: the run's next words are all it hears", () => {
+  const MARCH = "Março teve doze pedidos.";
+  /** Rui, asked `then` while he writes `MARCH`. The judge would join any two replies. */
+  const asked = async (then: string, next: string | Turn) => {
+    let second: Promise<unknown>;
+    const w: World = await world({
+      agents: ["rui"],
+      setup: { toolSources: [fakeGithub().source] },
+      judge: { heldReply: () => "both" },
+      script: {
+        rui: ({ n }) => {
+          if (n > 1) return typeof next === "string" ? { text: next } : next;
+          second = askInCall(w, then);
+          return { text: MARCH, hold: second };
+        },
+      },
+    });
+    await w.grant(
+      "rui",
+      ALL_GITHUB_SCOPES.map((s) => s.scope),
+    );
+    await askInCall(w, "Quantos pedidos teve março?");
+    await w.settle();
+    expect(await w.runs("rui")).toHaveLength(1);
+    const read = textOf(requestsOf(w, "rui")[1]?.at(-1)?.content ?? "");
+    expect(read.indexOf(UNHEARD_NOTE)).toBeGreaterThanOrEqual(0);
+    expect(read.indexOf(then)).toBeGreaterThan(read.indexOf(UNHEARD_NOTE));
+    await assertInvariants(w);
+    return (await w.posts("rui")).map((p) => p.body);
+  };
+
+  test("a correction: the first answer is never told", async () => {
+    const APRIL = "Abril teve vinte pedidos.";
+    expect(await asked("Eu disse abril, não março.", APRIL)).toEqual([APRIL]);
+  });
+
+  test("another request: the one reply answers both, once", async () => {
+    const BOTH = "Março teve doze pedidos, e a reunião é às três.";
+    expect(await asked("E que horas é a reunião?", BOTH)).toEqual([BOTH]);
+  });
+
+  test("nothing to add: the first answer goes out as it was", async () => {
+    expect(await asked("Isso, só isso mesmo.", "")).toEqual([MARCH]);
+  });
+
+  test("another request that stops for an approval: what it writes there goes before the card, however short", async () => {
+    const input = { repo: "acme/app", pr: 42, why: "The tests passed and Ana asked for the merge in the call." };
+    const [said, card, ...rest] = await asked("E faz o merge do 42.", {
+      text: MARCH,
+      calls: [{ name: "github_merge_pr", input }],
+    });
+    expect(said).toBe(MARCH);
+    expect(card).toBeDefined();
+    expect(rest).toEqual([]);
+  });
+});
+
 /** Rui asked out loud in a call, as the voice service hands it over (`voiceHandoff`). */
-const askInCall = (w: World) =>
+const askInCall = (w: World, words = "Como fechou novembro?") =>
   w.db.transaction((tx) =>
     deliverNotice(tx, {
       orgId: w.org.id,
@@ -262,8 +321,8 @@ const askInCall = (w: World) =>
       notice: {
         kind: "call_ask",
         from: "Ana",
-        text: 'Ana asked you this out loud just now: "Como fechou novembro?"',
-        refs: { personId: w.owner.id, callId: crypto.randomUUID(), words: "Como fechou novembro?" },
+        text: `Ana asked you this out loud just now: "${words}"`,
+        refs: { personId: w.owner.id, callId: crypto.randomUUID(), words },
       },
     }),
   );

@@ -21,7 +21,7 @@
   }
   /* A lone file is as wide as what it says; on a phone's width it is a list of one. */
   @media (min-width: 641px) {
-    .artifact-cards:not([data-documents]) > .artifact-item:only-child {
+    .artifact-cards:not([data-documents], .email-files) > .artifact-item:only-child {
       width: fit-content;
       min-width: min(100%, 320px);
       max-width: min(100%, 480px);
@@ -57,8 +57,8 @@
     --list-start: var(--msg-card-r);
     --list-end: var(--msg-card-cut);
   }
-  /* On a card already (a mission's delivery), the list stands on the card's well. */
-  .ac-msgcard .artifact-cards {
+  /* On a card already (a mission's delivery), the list stands on the card's well. An email's files have one of their own. */
+  .ac-msgcard .artifact-cards:not(.email-files) {
     --list-face: var(--msg-card-well);
   }
   /* The whole row opens the file; its plate and its ring stand in the card's air. */

@@ -223,6 +223,9 @@ impl Runners {
 
     /// A new, empty home (the caller then sends `pair.start`).
     pub fn add(&self, app: &AppHandle) -> Result<String, String> {
+        if crate::processor::too_old() {
+            return Err(crate::processor::OLD_PROCESSOR.into());
+        }
         let root = orgs_root(app)?;
         self.prepare(&root);
         let id = new_id();
@@ -267,12 +270,18 @@ impl Runners {
             tauri::async_runtime::spawn(async move {
                 let mut lines = LineSplitter::default();
                 let mut exit_code: Option<i32> = None;
+                let mut silent = true;
                 while let Some(event) = rx.recv().await {
                     match event {
                         CommandEvent::Stdout(bytes) => {
+                            silent = false;
                             for (line, kind) in lines.push(&bytes) {
                                 handle_line(&app, &id, generation, &line, kind);
                             }
+                        }
+                        CommandEvent::Stderr(bytes) if silent => {
+                            silent = false;
+                            crate::local_server::hear(&app, &String::from_utf8_lossy(&bytes));
                         }
                         CommandEvent::Terminated(payload) => {
                             exit_code = payload.code;
@@ -311,8 +320,11 @@ impl Runners {
         }
     }
 
-    /// Starts the runner again after the backoff, unless it was stopped meanwhile.
+    /// Starts the runner again after the backoff, unless it was stopped meanwhile or this processor can't run it.
     fn schedule_restart(&self, app: &AppHandle, home_id: &str) {
+        if crate::processor::too_old() {
+            return;
+        }
         let delay = {
             let mut map = self.lock();
             let Some(runner) = map.get_mut(home_id) else { return };

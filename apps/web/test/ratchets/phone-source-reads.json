@@ -97,6 +97,7 @@
   "apps/mobile/test/native-build.test.ts": 1,
   "apps/mobile/test/nav.test.ts": 3,
   "apps/mobile/test/pane.test.ts": 1,
+  "apps/mobile/test/patched-modules.test.ts": 2,
   "apps/mobile/test/pill-room.test.ts": 1,
   "apps/mobile/test/press-content.test.ts": 1,
   "apps/mobile/test/provider-logo.test.ts": 3,

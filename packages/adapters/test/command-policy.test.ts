@@ -1768,7 +1768,7 @@ describe("plugins (ADR 0280)", () => {
   test("what only reads stays the agent's own to run", () => {
     const bin = "~/.local/share/agentes-plugins/bin";
     for (const command of [
-      "wacli sync --idle-exit 20s",
+      "wacli sync --once --presence-mode quiet --idle-exit 20s",
       "wacli --json chats list --limit 20",
       `${bin}/wacli --json messages list --chat "Acme team" --limit 30`,
       'wacli --json messages search "invoice"',

@@ -24,6 +24,7 @@ import {
   prepareDevinHome,
 } from "../../runner/devin-home";
 import { parseDevinModels } from "../../runner/executors";
+import { MCP_NAME_MAX_ENV } from "../../runner/mcp";
 import type { Spawn } from "../../runner/scope-gate";
 import { LINUX_ARGUMENT_BYTES, LONG_INSTRUCTIONS, longestArgument, removeDirs, tempDir } from "./helpers";
 
@@ -370,6 +371,8 @@ test.skipIf(!posix)(
     expect(bridge?.name).toBe("agenteschat_agentes");
     expect(bridge?.args.slice(-3)).toEqual(["mcp", "--run", RUN]);
     expect(bridge?.env.map((e) => e.name)).toContain("AGENTES_MCP_TOKEN");
+    // OpenCode's alone.
+    expect(bridge?.env.map((e) => e.name)).not.toContain(MCP_NAME_MAX_ENV);
     // A new session: the engine's context leads the prompt.
     expect(logOf(t.log).find((l) => l.method === "session/prompt" && l.text !== undefined)?.text).toBe(
       "You are Dev.\n\nrun the tests",

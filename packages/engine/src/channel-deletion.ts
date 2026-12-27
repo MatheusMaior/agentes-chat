@@ -41,6 +41,8 @@ const {
   messagePins,
   messageReactions,
   messages,
+  messageForwards,
+  messageVersions,
   missions,
   notifications,
   searchDocuments,
@@ -228,6 +230,8 @@ export async function purgeChannel(
     }
     for (const table of [
       messages,
+      messageForwards,
+      messageVersions,
       threads,
       threadReflections,
       messagePins,

@@ -137,6 +137,22 @@ test("words that didn't reach the app come back to where they were written", asy
   expect(panel().getByText("No check results")).toBeTruthy();
 });
 
+test("the app at work: Esc in the box never stops it, not even one that something over the page holds back", async () => {
+  const { panel, actions } = await chat({ task: task({ state: "working", text: null }), steps: fixSteps() });
+  await click(document.querySelector(".coding-card__head") as HTMLElement);
+  await settle(10);
+  const layer = document.body.appendChild(document.createElement("div"));
+  layer.setAttribute("data-esc-layer", "");
+  try {
+    await press(panel().getByRole("textbox"), "Escape");
+    await settle(5);
+    expect(actions).toEqual([]);
+    expect(panel().getByRole("button", { name: "Stop" })).toBeTruthy();
+  } finally {
+    layer.remove();
+  }
+});
+
 test("the merge button merges, and waits for checks that failed", async () => {
   let merged = 0;
   const merge = (_: FakeState, api: ApiClient) => {

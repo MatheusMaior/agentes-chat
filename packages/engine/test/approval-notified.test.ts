@@ -7,6 +7,7 @@ import {
   notifiedIds,
   postPersonMessage,
   queueApprovalDigests,
+  setApprovalWording,
   type ToolSource,
   updateAgent,
 } from "../src";
@@ -81,6 +82,31 @@ test("an agent with a responsável tells only them; the other admin still decide
   const mails = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "email.send"));
   const digests = mails.map((m) => m.payload as { to: string[]; template: { kind: string } });
   expect(digests.filter((p) => p.template.kind === "approval_digest").map((p) => p.to)).toEqual([[bruno.email]]);
+});
+
+test("the email of what still waits says each request as its card does, in the person's language", async () => {
+  const { bruno } = await world();
+  await f.db.update(schema.agents).set({ ownerUserId: bruno.id }).where(eq(schema.agents.id, f.agent.id));
+  await f.db.update(schema.users).set({ locale: "pt-BR" }).where(eq(schema.users.id, bruno.id));
+  const row = await ask(bruno.id);
+  await f.db.update(schema.approvals).set({ detail: "Price list.xlsx" }).where(eq(schema.approvals.id, row.id));
+  setApprovalWording((locale, approval) => `[${locale}] ${approval.tool}: ${approval.detail}`);
+  try {
+    expect(await queueApprovalDigests(f.db, "http://localhost:3000", 1, new Date(Date.now() + 2 * 3600_000))).toBe(1);
+  } finally {
+    setApprovalWording(null);
+  }
+  const mails = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "email.send"));
+  expect(mails.map((m) => m.payload)).toContainEqual(
+    expect.objectContaining({
+      to: [bruno.email],
+      template: expect.objectContaining({
+        kind: "approval_digest",
+        locale: "pt-BR",
+        items: [expect.objectContaining({ title: "[pt-BR] goal_upsert: Price list.xlsx" })],
+      }),
+    }),
+  );
 });
 
 test("with no responsável the admins are told, as the picker says", async () => {

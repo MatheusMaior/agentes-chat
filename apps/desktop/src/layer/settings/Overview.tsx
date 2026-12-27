@@ -17,6 +17,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useStore } from "../../app";
 import { macStateOf } from "../../control/tray";
+import { useLocalServer } from "../../hooks";
 import { useThisComputerShape } from "../../ui/bits";
 import { hintFor } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
@@ -31,6 +32,7 @@ export function Overview({ ctx }: { ctx: SettingsContext }) {
   const shape = useThisComputerShape();
   const toast = useToast();
   const { homes, essentials, offers } = ctx;
+  const local = useLocalServer();
   const empty = offers !== null && !homes.length && !offers.length;
   const current = homes.find((h) => h.status?.machine)?.status?.machine?.name ?? "";
   const [renaming, setRenaming] = useState(false);
@@ -170,7 +172,12 @@ export function Overview({ ctx }: { ctx: SettingsContext }) {
           {offers === null && !homes.length ? (
             <SkeletonList count={2} label={t("common.loading")} />
           ) : empty ? (
-            <EmptyState size="inline" title={t("desktop.settings.overview.empty")} />
+            <EmptyState
+              size="inline"
+              title={t(local.oldProcessor ? "desktop.oldProcessor.title" : "desktop.settings.overview.empty")}
+            >
+              {local.oldProcessor && t("desktop.oldProcessor.agents")}
+            </EmptyState>
           ) : (
             <WhoUses homes={homes} offers={offers ?? []} primary={needs === 0} />
           )}

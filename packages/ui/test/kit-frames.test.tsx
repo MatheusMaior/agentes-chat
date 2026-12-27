@@ -223,6 +223,24 @@ describe("Section, SettingRow and the one fold", () => {
     expect(row.lastElementChild?.className).toBe("ac-setrow__under");
   });
 
+  test("a marked row keeps its state line and its value in one line of words, its chevron at the end", () => {
+    const { container } = render(
+      <SettingRow
+        mark={<i />}
+        title="Tracker"
+        status="Asks before 2 actions"
+        value="Read and write"
+        onOpen={() => {}}
+      />,
+    );
+    expect([...container.querySelectorAll(".ac-setrow__text > .ac-setrow__line > *")].map((c) => c.className)).toEqual([
+      "ac-setrow__status",
+      "ac-setrow__value",
+    ]);
+    expect(container.querySelector(".ac-setrow__end")?.children).toHaveLength(1);
+    expect(body().getByRole("button", { description: "Asks before 2 actions" }).textContent).toContain("Tracker");
+  });
+
   test("a setting row with a switch is its label; one that opens is a button with a chevron; a value before the end", () => {
     let on = false;
     render(

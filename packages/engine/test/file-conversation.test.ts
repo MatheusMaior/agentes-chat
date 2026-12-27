@@ -52,6 +52,7 @@ import {
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { makeLiveFile, personActor } from "./live-fixtures";
+import { png } from "./office-fixtures";
 
 /**
  * A live file's conversation (ADR 0199): a `file` channel of its own with one hidden root, read by whoever reads the
@@ -821,6 +822,34 @@ describe("an agent's tools on a picture's, a video's or a PDF's comments (ADR 02
       isError: true,
       content: "No such comment here. The comments with a pin are numbered 1 to 1.",
     });
+  });
+
+  test("a comment's picture past 3000 px a side is shown as a smaller copy, or left out when none can be made", async () => {
+    await withTools();
+    const logo = await upload("logo.png", PNG, { title: "Logo" });
+    const at = await openFileConversation(f.artifactDeps, f.owner.id, f.org.id, logo.id);
+    const by = personActor(f.owner.id);
+    const wide = png(3200, 40, () => [0, 0, 255, 255]);
+    // A header that says 9000 × 9000, more than is ever decoded here.
+    const huge = png(1, 1, () => [255, 0, 0, 255]);
+    const header = new DataView(huge.buffer, huge.byteOffset);
+    header.setUint32(16, 9000);
+    header.setUint32(20, 9000);
+    const crop = await putMarkPicture(f.artifactDeps, by, f.org.id, logo.id, wide);
+    const frame = await putMarkPicture(f.artifactDeps, by, f.org.id, logo.id, huge);
+    const { ctx } = await mention(at, "@dev o que é isto?", {
+      artifactId: logo.id,
+      selection: { label: "1", mark: { x: 0, y: 0, w: 1, h: 1 }, version: 1, crop: crop.id, frame: frame.id },
+    });
+
+    const out = await ok(ctx, LOOK_AT_COMMENT, { comment: "1" });
+    expect(out.images?.map((i) => i.mediaType)).toEqual(["image/webp"]);
+    const shown = Buffer.from(out.images?.[0]?.data ?? "", "base64");
+    expect(await new Bun.Image(shown).metadata()).toMatchObject({ width: 2000, height: 25 });
+    expect(out.content).toContain(
+      "[A picture of 3200 × 40 pixels is shown to you as a smaller copy, at most 2000 a side.",
+    );
+    expect(out.content).toContain("[A picture of 9000 × 9000 pixels is not shown to you:");
   });
 
   test("comment_on_file posts the agent's words with the next pin, where it says or where the judge sees it", async () => {

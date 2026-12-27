@@ -201,7 +201,15 @@ export {
   type DialogSize,
   useUnsavedInDialog,
 } from "./components/Dialog";
-export { Diff, type DiffBlock, type DiffKind, type DiffLine, diffBlocks, diffLines } from "./components/Diff";
+export {
+  Diff,
+  type DiffBlock,
+  type DiffKind,
+  type DiffLine,
+  diffBlocks,
+  diffLines,
+  diffWords,
+} from "./components/Diff";
 export { Disclosure } from "./components/Disclosure";
 export {
   EMOJI_COLUMNS,

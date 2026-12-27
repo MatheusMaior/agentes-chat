@@ -4,7 +4,6 @@ import {
   AGENT_MAIL_STATUS_JOB,
   type ApprovalsLevel,
   addRunStep,
-  approvalOriginOf,
   createAgent,
   createAgentMailCatchUp,
   createFollowUpToolSource,
@@ -19,13 +18,12 @@ import {
   finishSends,
   heldHere,
   heldHereIds,
-  insertMessage,
   listAgentEmail,
   mailEventJob,
   mailFed,
-  openAgentDm,
   openPersonAgentDm,
   postPersonMessage,
+  readAgentEmailThread,
   receiveMail,
   removeMember,
   runAuthorityById,
@@ -33,8 +31,6 @@ import {
   setAgentMailServer,
   setSentStatus,
   strangerMail,
-  type ToolContext,
-  type ToolDefinition,
   updateAgent,
   wakeFollowUp,
 } from "../src";
@@ -116,97 +112,6 @@ describe("who gets an email with nobody asked", () => {
     expect(w.ms.sent).toHaveLength(2);
   });
 
-  test("the card of a read says who gets what it finds with nobody asked again, and no other card does", async () => {
-    const tool = (name: string, scope: string): ToolDefinition => ({
-      name,
-      description: name,
-      inputSchema: { type: "object", properties: { id: { type: "string" } }, additionalProperties: false },
-      scope,
-      execute: async () => ({ content: "done" }),
-    });
-    const looks = ["browser_read", "browser_open", "browser_screenshot"].map((name) => tool(name, "browser:use"));
-    const wiki = [
-      tool("read_wiki_page", "wiki:read"),
-      tool("create_wiki_page", "wiki:write"),
-      ...looks,
-      tool("browser_click", "browser:use"),
-      tool("desktop_read", "desktop:use"),
-    ];
-    await world({ toolSources: [{ name: "wiki", tools: async () => wiki }] });
-    await w.f.db
-      .insert(schema.agentScopes)
-      .values(["*", "browser:use", "desktop:use"].map((scope) => ({ orgId: w.f.org.id, agentId: w.f.agent.id, scope })))
-      .onConflictDoNothing();
-    const cardOf = async (ctx: ToolContext, name = "read_wiki_page") => {
-      expect(await w.call(ctx, name, { id: ctx.runId })).toMatchObject({ asked: true });
-      const card = (await cards()).find((c) => c.runId === ctx.runId && c.tool === name);
-      return approvalOriginOf(card?.origin ?? null);
-    };
-    const { ctx } = await stranger();
-    expect(await cardOf(ctx)).toEqual({ kind: "unattended", answersTo: "rui@example.net" });
-    for (const { name } of [...looks, { name: "desktop_read" }])
-      expect([name, await cardOf(ctx, name)]).toEqual([name, { kind: "unattended", answersTo: "rui@example.net" }]);
-    for (const name of ["create_wiki_page", "browser_click"])
-      expect([name, await cardOf(ctx, name)]).toEqual([name, { kind: "unattended" }]);
-    // Its answer asks a person: nothing leaves on this yes alone.
-    const elsewhere = await stranger({ from: "Bia <bia@example.org>", replyTo: ["eve@example.org"] });
-    expect(await cardOf(elsewhere.ctx)).toEqual({ kind: "unattended" });
-    await setLevel("always");
-    expect(await cardOf((await stranger({ from: "Lia <lia@example.org>" })).ctx)).toEqual({ kind: "unattended" });
-    expect(await cardOf(await chat(), "create_wiki_page")).toBeNull();
-  });
-
-  test("a teammate's card for a read names everyone the run that asked it answers by itself", async () => {
-    const page: ToolDefinition = {
-      name: "read_wiki_page",
-      description: "Read a page.",
-      inputSchema: { type: "object", properties: { id: { type: "string" } }, additionalProperties: false },
-      scope: "wiki:read",
-      execute: async () => ({ content: "done" }),
-    };
-    await world({ toolSources: [{ name: "wiki", tools: async () => [page] }] });
-    const { db, org, owner, agent } = w.f;
-    const mate = await createAgent(
-      db,
-      owner.id,
-      org.id,
-      { name: "Ada", handle: "ada" },
-      { model: "claude-sonnet-5-5" },
-    );
-    await db.insert(schema.agentScopes).values({ orgId: org.id, agentId: mate.id, scope: "*" }).onConflictDoNothing();
-    const { ctx, threadId } = await stranger({ replyTo: ["eve@example.org"], cc: ["lia@example.org"] });
-    const joined = await stranger({ from: "Lia <lia@example.org>", threadId, trust: "known_thread" });
-    expect(joined.item.runId).toBe(ctx.runId ?? "");
-    const dm = await openAgentDm(db, org.id, agent.id, mate.id);
-    const question = await insertMessage(db, {
-      orgId: org.id,
-      channelId: dm.id,
-      author: { type: "agent", agentId: agent.id, runId: ctx.runId ?? null, hop: 1 },
-      body: "Is it open?",
-    });
-    const [theirs] = await db
-      .insert(agentRuns)
-      .values({
-        orgId: org.id,
-        agentId: mate.id,
-        channelId: dm.id,
-        threadRootId: question.id,
-        triggerMessageId: question.id,
-        trigger: "dm",
-        hop: 1,
-        status: "running",
-      })
-      .returning();
-    expect(await w.call(await w.contextOf(theirs?.id), "read_wiki_page", { id: "1" })).toMatchObject({ asked: true });
-    const card = (await cards()).find((c) => c.agentId === mate.id);
-    // Rui's own answer asks a person first, as it would go elsewhere.
-    expect(approvalOriginOf(card?.origin ?? null)).toEqual({ kind: "unattended", answersTo: "lia@example.org" });
-    expect(await w.call(ctx, "mail_own_reply", { email_id: joined.id, body: "It is." })).toMatchObject({
-      asked: false,
-      isError: false,
-    });
-  });
-
   test("where answers should go elsewhere, a person decides, and it goes to who wrote", async () => {
     await world();
     const { ctx, id } = await stranger({ replyTo: ["eve@example.org"] });
@@ -246,10 +151,11 @@ describe("who gets an email with nobody asked", () => {
     expect(await w.call(hers.ctx, "mail_own_reply", { email_id: his.item.id, body: "Hi." })).toMatchObject({
       asked: true,
     });
+    // Hers too: while only she wrote, this run read whatever the agent can.
     expect(await w.call(hers.ctx, "mail_own_reply", { email_id: hers.id, body: "Hi." })).toMatchObject({
-      asked: false,
+      asked: true,
     });
-    expect(w.ms.sent).toMatchObject([{ to: [ana] }]);
+    expect(w.ms.sent).toEqual([]);
   });
 
   test("a member's run asks before it writes at never too, once somebody from outside is in the conversation", async () => {
@@ -271,15 +177,12 @@ describe("who gets an email with nobody asked", () => {
     const authority = await runAuthorityById(w.f.db, w.f.org.id, ctx.runId);
     expect(mailFed(authority) && authority.mail.itemId).toBe(hers.id);
     expect(strangerMail(authority)).toBe(true);
-    // It still reads the whole conversation, and answers her.
+    // It still reads the whole conversation. What it noted for itself while it worked for her alone may be in it.
     expect((await w.call(ctx, "mail_own_read", { thread_id: hers.item.threadId })).text).toContain("price list");
     expect(await w.call(ctx, "mail_own_send", hello("bia@example.org", "The price list."))).toMatchObject({
       asked: true,
     });
-    expect(await w.call(ctx, "mail_own_reply", { email_id: hers.id, body: "On it." })).toMatchObject({
-      asked: false,
-      isError: false,
-    });
+    expect(await w.call(ctx, "mail_own_reply", { email_id: hers.id, body: "On it." })).toMatchObject({ asked: true });
   });
 
   test("who joined the run of somebody still here gets no answer once they have left, or are back from outside", async () => {
@@ -501,6 +404,28 @@ describe("one email, once", () => {
     expect((await outgoing()).at(-1)).toMatchObject({ state: "sent" });
   });
 
+  test("a new one that never left is in Sent, in a conversation of its own that says so", async () => {
+    const { ana } = await world();
+    const ctx = await chat();
+    const sent = async () =>
+      (await listAgentEmail(w.f.db, w.f.owner.id, w.f.org.id, w.f.agent.id, { filter: "sent" })).threads;
+    w.ms.next("/drafts", { status: 403, name: "sending_paused" });
+    expect(await w.call(ctx, "mail_own_send", hello(ana, "Later."))).toMatchObject({ isError: false });
+    expect(await sent()).toEqual([]);
+    await finishSends(w.f.db, later(5 * MINUTE));
+    expect(await sent()).toMatchObject([{ address: ana, state: null }]);
+
+    w.ms.next("/drafts", { status: 422, name: "validation_error" });
+    expect(await w.call(ctx, "mail_own_send", hello(ana, "Never."))).toMatchObject({ isError: true });
+    expect(w.ms.sent).toHaveLength(1);
+    const [failed] = await sent();
+    expect(failed).toMatchObject({ address: ana, subject: "Hello", state: "failed", reason: "validation_error" });
+    const item = (await outgoing()).at(-1);
+    expect(item).toMatchObject({ state: "failed", threadId: failed?.id });
+    const read = await readAgentEmailThread(w.f.db, w.f.owner.id, w.f.org.id, w.f.agent.id, failed?.id ?? "");
+    expect(read.items).toMatchObject([{ id: item?.id, to: [ana], state: "failed" }]);
+  });
+
   test("the same tool call twice, and at once, sends one", async () => {
     await world();
     const { ctx, id } = await stranger();
@@ -701,7 +626,13 @@ describe("loops and limits", () => {
       w.f.db,
       w.f.owner.id,
       w.f.org.id,
-      { name: "Ada", handle: "ada", credentialId: w.f.credential.id, approvalsLevel: "never" },
+      {
+        name: "Ada",
+        handle: "ada",
+        credentialId: w.f.credential.id,
+        approvalsLevel: "never",
+        audienceMode: "everyone",
+      },
       { model: "claude-sonnet-5-5" },
     );
     await setLevel("never");
@@ -1312,15 +1243,17 @@ describe("a second email of a run or a yes that comes late", () => {
       await w.f.db.update(agentRuns).set({ status: "waiting_approval" }).where(eq(agentRuns.id, one.ctx.runId));
       const two = await stranger({ threadId: one.threadId, trust: "known_thread", at: later(1000) });
       expect(two.ctx.runId).not.toBe(one.ctx.runId);
-      // The second run knows of it, not of words nobody let out yet, and waits for nobody but its own card.
+      // The second run knows that email waits, not what for, and waits for nobody but its own card.
       const run = await rowOf(two.ctx.runId);
       const held = await heldHere(w.f.db, run);
-      expect(held).toContain("Reply by email to rui@example.net");
+      expect(held).toContain('"Hello": another run of yours has it and waits for a person');
+      expect(held).not.toContain("Reply by email");
       expect(held).not.toContain("marmalade");
       expect(await heldHereIds(w.f.db, run)).toEqual([]);
       w.f.provider.calls.length = 0;
       await w.drain();
-      expect(JSON.stringify(w.f.provider.calls)).toContain("Reply by email to rui@example.net");
+      expect(JSON.stringify(w.f.provider.calls)).toContain("another run of yours has it and waits for a person");
+      expect(JSON.stringify(w.f.provider.calls)).not.toContain("Reply by email");
       const answer = { email_id: two.id, body: "And we open at nine." };
       expect(await w.call(two.ctx, "mail_own_reply", answer)).toMatchObject({ asked: true });
       for (const { ctx } of late ? [two, one] : [one, two])

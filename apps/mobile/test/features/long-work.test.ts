@@ -102,8 +102,8 @@ test("where a tap or swipe goes in the main timeline, a thread and an older work
   expect(workDestination({ ...flat, question })).toMatchObject({ messageId: "a1", pending: null });
   expect(
     workDestination({ ...flat, threadId: "root", homeThreadId: "root", state: "waiting_input", question }),
-  ).toMatchObject({ threadId: "root", messageId: "q1", label: "work.openThread" });
-  expect(workDestination(work())).toMatchObject({ threadId: "a1", messageId: null, label: "work.openThread" });
+  ).toMatchObject({ threadId: "root", messageId: "q1", label: "work.openConversation" });
+  expect(workDestination(work())).toMatchObject({ threadId: "a1", messageId: null, label: "work.openConversation" });
   expect(replyToWorkHere({ threadId: null, longWork: flat })).toBe(true);
   expect(replyToWorkHere({ threadId: null, meta: { workEnd: { id: flat.id } } })).toBe(true);
   expect(replyToWorkHere({ threadId: "root", longWork: flat })).toBe(false);
@@ -113,9 +113,8 @@ test("where a tap or swipe goes in the main timeline, a thread and an older work
 
 test("only the requester can take live or queued work into its own thread and back from there", () => {
   const flat = work({ threadId: null });
-  const move = { runId: "r1", inThread: true, label: "work.continueInThread" } as const;
+  const move = { runId: "r1", inThread: true, label: "work.postInThread" } as const;
   expect(workThreadAction(flat, "me", false)).toEqual(move);
-  expect(workThreadAction(flat, "me", false, true)).toEqual({ ...move, label: "work.continueInThisThread" });
   expect(workThreadAction({ ...flat, status: "queued" }, "me", false)).toEqual(move);
   expect(workThreadAction(flat, "me", true)).toBeNull();
   const moved = work({ homeThreadId: "a1" });
@@ -130,7 +129,7 @@ test("only the requester can take live or queued work into its own thread and ba
   expect(workThreadAction(moved, "me", true)).toEqual({
     runId: "r1",
     inThread: false,
-    label: "work.backToMain",
+    label: "work.postInMain",
   });
   expect(workThreadAction(moved, "me", false)).toBeNull();
   for (const other of [null, undefined, "bia"]) {

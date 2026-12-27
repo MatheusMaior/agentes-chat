@@ -131,6 +131,7 @@ function worst(base: Issue): Issue[] {
       criteria: criteria(2, 2),
       assignees: [{ type: "person", id: "u-ale" }],
       conversation: talk(2),
+      idleSince: `${day(-1412)}T00:00:00.000Z`,
     }),
     // Nobody on it yet, due today: no third part at all.
     task({
@@ -207,8 +208,9 @@ const go = async (layout: "board" | "list" = "board", path = "issues") => {
   const list = api.issues.list;
   api.issues.list = async (orgId, filters) => {
     const own = await list(orgId, filters);
-    return [...own, ...worst(own[0] as Issue)];
+    return [...own, ...worst(own[0] as Issue)].filter((i) => !filters?.idle || i.idleSince);
   };
+  api.issues.idleCount = async () => 1284;
   const r = await renderApp(`/org/${ORG_ID}/${path}`, { api });
   await settle(8);
   return { ...r, api, state };
@@ -238,6 +240,7 @@ describe("Tarefas at their worst", () => {
     expect(cardOf(7).querySelector(".issue-card__state")?.textContent).toBe("Trabalhando");
     expect(cardOf(9931).querySelector(".issue-card__state")?.textContent).toBe("Parado há 21 dias");
     expect(cardOf(455).querySelector(".issue-card__who .ac-who > b")?.textContent).toBe(LONG_PERSON);
+    expect(cardOf(455).querySelector(".issue-card__state")?.textContent).toMatch(/^Sem movimento há 141\d dias$/);
     // Nobody on it: the title and the facts, no "Sem responsável" in its place.
     expect(cardOf(133).querySelector(".issue-card__who")).toBeNull();
     expect(facts(cardOf(133))).toEqual(["#133", "financeiro", "hoje"]);

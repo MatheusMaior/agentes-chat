@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
+import { eq, schema, sql } from "@agenteschat/db";
 import { type ModelRequest, systemText } from "@agenteschat/providers";
 import {
   ASK_CHOICES_LINE,
@@ -14,6 +14,7 @@ import {
   getArtifact,
   getChoices,
   HOW_YOU_WORK,
+  insertMessage,
   listArtifacts,
   listMessages,
   MAX_MESSAGE_LENGTH,
@@ -25,6 +26,7 @@ import {
   ValidationError,
   validateContent,
 } from "../src";
+import { runReadOutsideById } from "../src/outside";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -159,6 +161,25 @@ test("Outra resposta: what the person wrote reaches the agent in place of an opt
   expect(later.answer?.others).toEqual(["Só depois da reunião de sexta"]);
   const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, message.id));
   expect(run?.agentId).toBe(f.agent.id);
+});
+
+test("the answer carries that its card was written after reading outside, whatever is still in the conversation", async () => {
+  f = await setup({ blockTools: true, reply: agent });
+  await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "agent", agentId: f.agent.id, runId: null, hop: 0, stretchId: null },
+    body: "From the inbox.",
+    meta: { readOutside: true },
+  });
+  const row = await asked();
+  const { message } = await answerChoices(deps(), f.owner.id, f.org.id, row.id, { picks: [2], others: ["Não"] });
+  await f.db.delete(schema.messages).where(sql`${schema.messages.meta} ? 'readOutside'`);
+  expect(message.meta).toMatchObject({ choiceReply: { outside: true } });
+  // Theirs all the same: only the question isn't.
+  expect(message.meta.readOutside).toBeUndefined();
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, message.id));
+  expect(await runReadOutsideById(f.db, f.org.id, run?.id ?? "")).toBe(true);
 });
 
 test("a long written answer reaches the agent whole: it holds what a chat message holds", async () => {

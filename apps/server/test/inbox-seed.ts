@@ -79,6 +79,7 @@ export async function seedInbox(t: TestServer, origin: string) {
           model: "claude-sonnet-5-5",
           credentialId: credential.id,
           monthlyBudgetUsd: 50,
+          audience: { mode: "everyone", userIds: [] },
         },
       }),
     );

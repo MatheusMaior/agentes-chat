@@ -16,7 +16,7 @@ import { diskSpace } from "@agenteschat/adapters/host-stats";
  * again once if it stops. Nothing of it reaches agentes.chat's own servers, whose engines are set.
  */
 
-export const SPEECH_RELEASE = "speech-helper-v0.1.0";
+export const SPEECH_RELEASE = "speech-helper-v0.1.1";
 const RELEASE_URL = `https://github.com/agentes-chat/agentes-chat/releases/download/${SPEECH_RELEASE}`;
 
 /** tools/speech-helper/models.txt, file by file (a test keeps them the same). */
@@ -62,13 +62,13 @@ export const SPEECH_TARGETS = {
   "linux-arm64": "aarch64-unknown-linux-gnu",
 } as const;
 
-/** The helper's sha256 per target, from speech-helper-v0.1.0's SHA256SUMS. */
+/** The helper's sha256 per target, from speech-helper-v0.1.1's SHA256SUMS. */
 const HELPER_SHA256: Partial<Record<string, string>> = {
-  "aarch64-apple-darwin": "8b4ed9687e2e0d5dda3d1df35ed00555bfba7fc2cd74578ea9e6611a9a02462b",
-  "x86_64-apple-darwin": "745bcda55d078498a6a4c5f09a0bdd141eb7ee18dc84df09d9229238e1d84495",
-  "x86_64-pc-windows-msvc": "899299fc4dd94618a8152f8edae06cafca8930c0aa97e72a608bd57783c438fe",
-  "x86_64-unknown-linux-gnu": "bebe620b2a8715204429f64b58ab1bd24a6f6221dfbf3a82879bd3b599ffdd77",
-  "aarch64-unknown-linux-gnu": "7d6137114978891b57b70d807abca25306732562dd77153527f5e73c2015e6af",
+  "aarch64-apple-darwin": "fcb39a9f3f0a68e625dc51ba334b98f0cb0e949475e2390b7c1381ac65544244",
+  "x86_64-apple-darwin": "c7101bb8bfe0be428c111096f32b55b6a2984a77898e769c867e6af2a35fea16",
+  "x86_64-pc-windows-msvc": "cb12a7618ac5aa12604c067a8512e8b8b2ce4f8958a9ddeb821ddcc8eb437eaf",
+  "x86_64-unknown-linux-gnu": "71d384406a8a222266a08dba7d1e5bd664b2d9b4270d67191fd13f862f0ffbb9",
+  "aarch64-unknown-linux-gnu": "27a54a0eb126e9fa7a2ece44e3a897b5cc4be40675bcdb1dc985b67ad2ebe09e",
 };
 
 /** Above the download: the files are renamed into place, with room left over. */
@@ -115,7 +115,7 @@ export interface LocalSpeech {
   /** The running helper as an engine; null when it isn't. */
   engine(): SpeechEngine | null;
   status(): LocalSpeechStatus;
-  /** At boot: the helper again when it was set up here. */
+  /** At boot: the helper again when it was set up here, brought to this release first when an older one set it up. */
   resume(): Promise<void>;
   stop(): void;
 }
@@ -254,6 +254,8 @@ export function createLocalSpeech(deps: LocalSpeechDeps): LocalSpeech {
     if (!dir) return;
     await mkdir(models, { recursive: true });
     aborter = new AbortController();
+    // Another release's files may share these names: each is checked by its hash once, then trusted.
+    const checked = (await readFile(doneMark, "utf8").catch(() => "")).includes(SPEECH_RELEASE);
     let done = 0;
     for (const m of files) {
       const to = join(models, m.path);
@@ -272,7 +274,7 @@ export function createLocalSpeech(deps: LocalSpeechDeps): LocalSpeech {
     if (process.platform !== "win32") await chmod(helper, 0o755);
     for (const m of files) {
       const to = join(models, m.path);
-      if (existsSync(to)) continue;
+      if (checked && existsSync(to)) continue;
       await mkdir(dirname(to), { recursive: true });
       await fetchFile(`${RELEASE_URL}/${m.path.replace("/", "-")}`, to, m.sha256, onBytes);
     }
@@ -407,8 +409,6 @@ export function createLocalSpeech(deps: LocalSpeechDeps): LocalSpeech {
     },
     async resume() {
       if (!dir || !existsSync(doneMark)) return;
-      const mark = await readFile(doneMark, "utf8").catch(() => "");
-      if (!mark.includes(SPEECH_RELEASE)) return;
       working = run().finally(() => {
         working = null;
       });

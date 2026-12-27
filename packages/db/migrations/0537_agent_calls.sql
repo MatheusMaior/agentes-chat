@@ -1,0 +1,2 @@
+ALTER TABLE "calls" ADD COLUMN "agent_ring" jsonb;--> statement-breakpoint
+CREATE INDEX "calls_agent_ring" ON "calls" USING btree (("agent_ring"->>'personId'),"started_at") WHERE "calls"."agent_ring" is not null;

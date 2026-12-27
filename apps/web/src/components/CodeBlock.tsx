@@ -10,11 +10,19 @@ import { useGrowFrom } from "@/lib/grow";
  * highlights its whole block again at every key, and each of those versions would stay.
  */
 const HIGHLIGHTS = new BoundedMap<string, CodeToken[][]>(300_000, (key) => key.length);
+/**
+ * The browser lays out a block's lines, and a line's colored pieces, in time that grows with the square of how many
+ * they are: a list of 100,000 numbers, or a script kept on one line, would hold the page for a minute. Past these it is
+ * drawn as the plain text it is.
+ */
+const MAX_LINES = 10_000;
+const MAX_PIECES = 1_000;
 export function highlightedCode(text: string, lang: string) {
   const key = `${lang}\n${text}`;
   let lines = HIGHLIGHTS.get(key);
   if (!lines) {
     lines = highlightCode(text, lang);
+    if (lines.length > MAX_LINES || lines.some((line) => line.length > MAX_PIECES)) lines = [[{ kind: "plain", text }]];
     HIGHLIGHTS.set(key, lines);
   }
   return lines;

@@ -404,7 +404,7 @@ describe("the workspace's own words, in a conversation somebody from outside com
       w.f.db,
       w.f.owner.id,
       w.f.org.id,
-      { name: handle, handle, credentialId: w.f.credential.id },
+      { name: handle, handle, credentialId: w.f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await w.drain();
@@ -585,7 +585,7 @@ describe("held email", () => {
       w.f.db,
       w.f.owner.id,
       w.f.org.id,
-      { name: "Ada", handle: "ada", credentialId: w.f.credential.id },
+      { name: "Ada", handle: "ada", credentialId: w.f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await w.drain();

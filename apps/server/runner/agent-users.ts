@@ -1393,6 +1393,12 @@ export class AccountUsers {
     this.run(SETPRIV, [...id, "/bin/sh", "-c", CARRY_SESSION, "sh", path.dirname(to), from, to]);
   }
 
+  /** A transcript Claude Code refused to resume, renamed beside itself (kept), as the sign-in's user. */
+  setAside(user: AccountUser, file: string) {
+    const id = [`--reuid=${user.uid}`, `--regid=${user.gid}`, "--clear-groups", "--"];
+    this.run(SETPRIV, [...id, "/bin/mv", "-f", "--", file, `${file}.refused`]);
+  }
+
   /** The agent's CLIs on every sign-in stop (`stopAccountScopes`); nothing runs where there are no sign-ins. */
   stopScopes(uid: number) {
     if (readAccountUsers(this.opts.home).length > 0) stopAccountScopes(uid, this.opts.run);

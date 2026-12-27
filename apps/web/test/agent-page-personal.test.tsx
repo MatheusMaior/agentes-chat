@@ -3,9 +3,9 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { cleanup, within } from "@testing-library/react";
 import { ADA_ID, createFakeApi, ORG_ID, seedState } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { agentAppRow, openAgentApp, renderApp, screen, settle } from "./render";
 
 /* A personal workspace's agent page (ADR 0159 §3): a team's tabs and sections, what one person rarely needs under a fold. */
 
@@ -65,26 +65,11 @@ describe("a personal workspace's agent page", () => {
     expect(heading("Identidade e jeito")).not.toBeNull();
   });
 
-  test("Apps shows its apps; the built-in areas and rules are under one fold, closed", async () => {
+  test("Apps shows its apps under their own words, then Approvals and the built-in tools on a row each", async () => {
     await go("?tab=access");
     expect(heading("Os seus apps")).not.toBeNull();
-    const fold = screen().getByText("Ferramentas e regras").closest("details") as HTMLDetailsElement;
-    expect(fold.open).toBe(false);
-    expect(fold.textContent).toContain("Nativos do agentes");
-    // A level changed in there and not saved: the fold is open when the tab comes back.
-    await act(async () =>
-      fireEvent.click(
-        within(within(fold).getByRole("radiogroup", { name: "Nível em Drive", hidden: true })).getByRole("radio", {
-          name: "Ler e escrever",
-          hidden: true,
-        }),
-      ),
-    );
-    for (const name of [/^Skills/, /^Aplicativos/]) {
-      await act(async () => fireEvent.mouseDown(within(bar()).getByRole("tab", { name }), { button: 0 }));
-      await settle(4);
-    }
-    const again = screen().getByText("Ferramentas e regras").closest("details") as HTMLDetailsElement;
-    expect(again.open).toBe(true);
+    expect(agentAppRow("Aprovações")).toBeTruthy();
+    const dialog = await openAgentApp("Ferramentas nativas");
+    expect(within(dialog).getByRole("radiogroup", { name: "Nível em Drive" })).toBeTruthy();
   });
 });

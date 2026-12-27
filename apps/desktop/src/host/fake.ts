@@ -102,9 +102,12 @@ export interface HereOptions {
   serving?: boolean;
   /**
    * The step that fails, or whose data is in the folder (the database step): `foreign`, a database another build
-   * migrated; `otherApp`, another app's data, which the person may use.
+   * migrated; `otherApp`, another app's data, which the person may use; `oldProcessor`, a processor the
+   * runner refused.
    */
-  fail?: SetupStep | "foreign" | "otherApp";
+  fail?: SetupStep | "foreign" | "otherApp" | "oldProcessor";
+  /** `?old=1`: this computer's processor can't run the server or agents' work. */
+  oldProcessor?: boolean;
   /** Why reach didn't turn on (`?reason=`; HTTPS off by default). */
   reason?: ServeProblem["reason"];
   hold?: SetupStep;
@@ -297,6 +300,7 @@ export function createFakeHost(
     bundled: true,
     dir: "/Users/voce/.agentes",
     usage: here.usage !== false,
+    oldProcessor: !!here.oldProcessor,
     ...(scenario === "here"
       ? {
           installed: "app" as const,
@@ -773,6 +777,10 @@ export function createFakeHost(
           reject("cancelled");
         };
       }),
+    // Someone is at the computer.
+    updateMoment: async () => ({ idleSecs: 0, cuts: false, unopened: false, busy: false, serverHere: local.run }),
+    fetchUpdate: async () => false,
+    finishUpdate: async () => {},
     cancelUpdate: async () => dropUpdate?.(),
     onUpdateProgress: (cb) => {
       progressListeners.add(cb);
@@ -875,7 +883,10 @@ export function createFakeHost(
           say({ step, state: "warn", reason });
           continue;
         }
-        if ((here.fail === "foreign" || here.fail === "otherApp") && step === "database") {
+        if (
+          (here.fail === "foreign" || here.fail === "otherApp" || here.fail === "oldProcessor") &&
+          step === "database"
+        ) {
           say({ step, state: "failed" });
           throw here.fail;
         }

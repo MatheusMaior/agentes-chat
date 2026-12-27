@@ -35,7 +35,7 @@ A workspace with many agents (an import brings twenty or more, for several compa
 - Two moves at the same time may give two agents the same place in a group. The order then falls back on when they were created, and the next move numbers the group again.
 - Pins are ids the server doesn't check against channels, agents or people: the apps show only the ones the person still sees, and a stale one costs one of the five places until it is unpinned. Checking them would mean reading three tables on every save for no visible gain.
 - "Trabalhando primeiro" reorders as agents start and stop; a drop while it is on lands by what the person sees, which can differ from the workspace's order inside the group.
-- An import run twice makes its groups twice unless the importer looks for a group of the same name first (`listAgentGroups`).
+- An import looks for a group of the same name before it makes one (ADR 0055, addendum of 2026-12-25), so run twice it makes none twice.
 
 ## Amendment (2026-11-04): groups are setores (ADR 0148)
 

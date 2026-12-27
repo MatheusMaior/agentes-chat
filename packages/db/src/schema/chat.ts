@@ -405,6 +405,88 @@ export const messagePins = pgTable(
 );
 
 /**
+ * What a message said before its writer edited or deleted it, and when (ADR 0336): one row per change, holding the
+ * message as it was right before it. `edit`: the earlier words, with whatever looks like a credential masked, shown to
+ * whoever reads the conversation. `delete`: everything the row held (`meta.undo`: what else went with it), for Undo and
+ * nobody's to read. `restore`: only that it came back. `meta.passedOn`: no change of its own, but what it passes on was
+ * deleted or came back (`messageForwards` keeps the words); agents are told by it. Deleted words are erased after 30 days
+ * (`pruneMessageVersions`). `message_created_at` is the message's partition key; no foreign key to the partitioned
+ * `messages`.
+ */
+export const messageVersions = pgTable(
+  "message_versions",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid().notNull(),
+    channelId: uuid().notNull(),
+    messageId: uuid().notNull(),
+    messageCreatedAt: timestamp({ withTimezone: true }).notNull(),
+    kind: text().$type<"edit" | "delete" | "restore">().notNull(),
+    body: text().notNull().default(""),
+    meta: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    byUserId: text().references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }).onDelete("cascade"),
+    index().on(t.messageId, t.createdAt),
+    index().on(t.channelId, t.createdAt),
+    // The daily prune.
+    index("message_versions_due").on(t.createdAt).where(sql`${t.kind} <> 'edit'`),
+    check("message_versions_kind", sql`${t.kind} in ('edit', 'delete', 'restore')`),
+  ],
+);
+
+/** What a message brought from the ones it passes on, beside their words (`messageForwards.brought`). */
+export interface ForwardBrought {
+  /** Its files. `of`: whose, as a place in `source_ids`. `copied`: a copy placed there for this message alone. */
+  files: { id: string; of: number; copied?: true }[];
+  /** Whose GIF or sticker its `meta.media` is; absent when it is its own or there is none. */
+  media?: number;
+}
+
+/** A forwarded message as it was before a source of its words was deleted (`messageForwards.kept`). */
+export interface ForwardKept {
+  /** The first of `source_ids` that is gone: the words shown end where that one's start. */
+  at: number;
+  /** `meta.forwarded`, `meta.media` and the files it brought, as `meta.artifacts` had them. */
+  forwarded: Record<string, unknown>;
+  media?: unknown;
+  artifacts: { id: string }[];
+  /** Copied files that went to the trash with the words. */
+  trashed: string[];
+  /** From this source on, the words were erased for good. */
+  erased?: number;
+}
+
+/**
+ * The messages whose words a forwarded one carries (`meta.forwarded`, ADR 0337), so that deleting one of them reaches it
+ * (ADR 0336). Several when it passes on a message that quoted another under its comment: `starts` says where in the
+ * forwarded text each one's words begin, and everything after belongs to that one too. No foreign key to the
+ * partitioned `messages`; `message_created_at` is the partition key of the message that carries them.
+ */
+export const messageForwards = pgTable(
+  "message_forwards",
+  {
+    messageId: uuid().primaryKey(),
+    orgId: uuid().notNull(),
+    channelId: uuid().notNull(),
+    messageCreatedAt: timestamp({ withTimezone: true }).notNull(),
+    sourceIds: uuid().array().notNull(),
+    starts: integer().array().notNull(),
+    brought: jsonb().$type<ForwardBrought>().notNull(),
+    kept: jsonb().$type<ForwardKept>(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }).onDelete("cascade"),
+    index().using("gin", t.sourceIds),
+    index().on(t.channelId),
+  ],
+);
+
+/**
  * Idempotent sends: the `clientId` a person's app gave a message it posted. A resend with the same
  * (org, person, clientId), e.g. a retry after the response was lost, gets the message already written
  * instead of a second one (and second runs). Claimed in the same statement that writes the message

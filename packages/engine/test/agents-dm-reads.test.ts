@@ -6,6 +6,7 @@ import {
   createAgent,
   createArtifactToolSource,
   createContextToolSource,
+  createFileArtifact,
   createRoutine,
   createScheduleToolSource,
   indexSource,
@@ -250,6 +251,23 @@ describe("the agents' DM reads only what was made for the same person (consultat
     const bobTools = await toolsOf(createArtifactToolSource(f.artifactDeps), forBob.infra);
     expect((await bobTools("list_artifacts", {})).content).not.toContain("Payroll export");
     expect(await bobTools("read_artifact", { artifact_id: id })).toMatchObject({ isError: true });
+  });
+
+  test("the same file brought back for two people is one file each", async () => {
+    const { forAna, forBob } = await twoConsultations();
+    const bring = async ({ agentId, channelId, runId }: ToolContext) =>
+      (
+        await createFileArtifact(f.artifactDeps, { type: "agent", agentId, channelId, runId }, f.org.id, {
+          title: "plan.txt",
+          name: "plan.txt",
+          bytes: new TextEncoder().encode("the plan"),
+          byProduct: true,
+        })
+      ).id;
+    const ana = await bring(forAna.infra);
+    const bob = await bring(forBob.infra);
+    expect(bob).not.toBe(ana);
+    expect([await bring(forAna.infra), await bring(forBob.infra)]).toEqual([ana, bob]);
   });
 });
 

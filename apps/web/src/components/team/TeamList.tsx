@@ -39,7 +39,18 @@ type GroupBy = "sector" | "owner" | "none";
 const ROW_CHANNELS = 1;
 
 /** Equipe › Lista (ADR 0148): the agents (sortable, filtered, by setor or owner) and the people. */
-export function TeamList({ team, groups }: { team: Team; groups: AgentGroup[] }) {
+export function TeamList({
+  team,
+  groups,
+  pickedIds,
+  setPicked,
+}: {
+  team: Team;
+  groups: AgentGroup[];
+  /** The agents picked, the page's to hold: its archived list has a selection too, and one bar shows at a time. */
+  pickedIds: ReadonlySet<string>;
+  setPicked: (ids: ReadonlySet<string>) => void;
+}) {
   const { t } = useTranslation();
   const look = useTeamLookups(groups);
   const agents = team.agents.filter((a) => !look.isLodi(a));
@@ -58,13 +69,25 @@ export function TeamList({ team, groups }: { team: Team; groups: AgentGroup[] })
     />
   );
   return tab === "agents" ? (
-    <AgentsTable agents={agents} groups={groups} who={who} />
+    <AgentsTable agents={agents} groups={groups} who={who} pickedIds={pickedIds} setPicked={setPicked} />
   ) : (
     <PeopleTable agents={agents} groups={groups} who={who} />
   );
 }
 
-function AgentsTable({ agents, groups, who }: { agents: TeamAgent[]; groups: AgentGroup[]; who: ReactNode }) {
+function AgentsTable({
+  agents,
+  groups,
+  who,
+  pickedIds,
+  setPicked,
+}: {
+  agents: TeamAgent[];
+  groups: AgentGroup[];
+  who: ReactNode;
+  pickedIds: ReadonlySet<string>;
+  setPicked: (ids: ReadonlySet<string>) => void;
+}) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const look = useTeamLookups(groups);
@@ -84,7 +107,6 @@ function AgentsTable({ agents, groups, who }: { agents: TeamAgent[]; groups: Age
   // Picked to change together (Mudar IA, setor, responsável): the ones I manage or answer for.
   const pickable = (a: TeamAgent) => managesAgent(a) || ownsAgentAs(a, me.user.id, look.myRoleIds);
   const picks = agents.some(pickable);
-  const [pickedIds, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const rows = sortTeam(
     filterTeam(agents, {
       filter,
@@ -93,6 +115,7 @@ function AgentsTable({ agents, groups, who }: { agents: TeamAgent[]; groups: Age
       myRoleIds: look.myRoleIds,
       waitingIds: waiting,
       channelName: (id) => look.channelById.get(id)?.name,
+      sectorName: (id) => look.sectorOf(id)?.name,
     }),
     sort.by,
     sort.desc,
@@ -123,15 +146,14 @@ function AgentsTable({ agents, groups, who }: { agents: TeamAgent[]; groups: Age
   const columns = 5 + (showSector ? 1 : 0) + (showOwner ? 1 : 0) + (manages ? 1 : 0) + (picks ? 1 : 0);
   const chosen = rows.filter((a) => pickedIds.has(a.id) && pickable(a));
   const shownPickable = rows.filter(pickable);
-  const pick = (ids: readonly string[], on: boolean) =>
-    setPicked((now) => {
-      const next = new Set(now);
-      for (const id of ids) {
-        if (on) next.add(id);
-        else next.delete(id);
-      }
-      return next;
-    });
+  const pick = (ids: readonly string[], on: boolean) => {
+    const next = new Set(pickedIds);
+    for (const id of ids) {
+      if (on) next.add(id);
+      else next.delete(id);
+    }
+    setPicked(next);
+  };
   // The count joins the title's own words, so a title led by a face or a mark shares their baseline.
   const section = (key: string, title: (count: ReactNode) => ReactNode, list: TeamAgent[]) =>
     list.length === 0 ? null : (

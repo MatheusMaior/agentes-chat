@@ -78,6 +78,46 @@ test("approvals API: list, approve (resumes the run), and decisions are final", 
   expect(one.status).toBe("approved");
 });
 
+test("approvals API: one that holds something from inside is approved by itself, by who says they read it", async () => {
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, channelId, agentId } = await seedOrg(owner);
+  await grantScopes(t.db, orgId, agentId, [{ connectionId: null, scope: "github:pr.merge" }]);
+  await owner(`/api/app/organizations/${orgId}/channels/${channelId}/messages`, { json: { body: "@dev merge 42" } });
+  await t.drain();
+  await t.db.update(schema.approvals).set({ origin: { kind: "unattended", stranger: true, inside: true } });
+  const api = async (path: string, json?: Record<string, unknown>) => {
+    const response = await owner(`/api/app/organizations/${orgId}/approvals${path}`, json && { json });
+    return { status: response.status, body: await response.json() };
+  };
+  const { body: list } = await api("?status=pending");
+  const [card] = (list as { approvals: { id: string }[] }).approvals;
+  expect(card).toMatchObject({ readFirst: true, learns: false, origin: null });
+  const id = card?.id ?? "";
+  expect(await api(`/${id}/approve`, {})).toMatchObject({
+    status: 409,
+    body: { error: { code: "approval.read_first" } },
+  });
+  expect(await api("/decide", { ids: [id], decision: "approve" })).toMatchObject({
+    status: 200,
+    body: { approvals: [], skipped: [id] },
+  });
+  // An email with files also takes that they were named, which an app older than them never says.
+  const [asked] = await t.db.select().from(schema.approvals);
+  const email = { tool: "mail_own_send", params: { file_ids: [crypto.randomUUID()] } };
+  await t.db.update(schema.approvals).set(email);
+  expect(await api(`/${id}/approve`, { read: true })).toMatchObject({ status: 409 });
+  await t.db.update(schema.approvals).set({ origin: null });
+  expect(await api("/decide", { ids: [id], decision: "approve" })).toMatchObject({ body: { skipped: [id] } });
+  await t.db.update(schema.approvals).set({ origin: asked?.origin, tool: asked?.tool, params: asked?.params });
+  expect(await api(`/${id}/approve`, { read: true, files: true })).toMatchObject({
+    status: 200,
+    body: { status: "approved" },
+  });
+  await t.drain();
+  expect(merged).toEqual([{ pr: 42 }]);
+});
+
 test("approvals API: an action approved ahead is on its routine and withdrawn with cancel before its time", async () => {
   const owner = browser(t);
   await signUp(owner, "owner@example.com");

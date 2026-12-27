@@ -7,9 +7,11 @@ import {
   type FavoriteKind,
   favoriteKey,
   favoritesOf,
+  hideAgent,
   moveBy,
   parseFavorite,
   SIDEBAR_VIEW_DEFAULT,
+  showAgent,
   toggleFavorite,
 } from "@agenteschat/client/lib/sidebar-view";
 import { useTranslation } from "react-i18next";
@@ -22,7 +24,7 @@ import { useDirectory } from "./useDirectory";
  * Favoritos (ADR 0260): people, agents and channels the person keeps on top of the sidebar, in their order, and the
  * menu item that adds or removes one. Saved per person (`…/me/sidebar/view`); never saved, they start from the pins
  * of before, else (day one) the person's own agents. A personal workspace (ADR 0159) shows its favorite agents and
- * conversations on top of their own lists (`pins`).
+ * conversations on top of their own lists (`pins`). Also the agents they took off their list (`hidden`).
  */
 export function useSidebarFavorites() {
   const { t } = useTranslation();
@@ -35,8 +37,8 @@ export function useSidebarFavorites() {
   const dms = useDms(org.id).data;
   const groups = useAgentGroups(org.id).data;
   const channels = useChannels(org.id).data;
-  const hidden = hiddenAgentIds(org, dir.agents);
-  const listed = dir.agents.filter((a) => !hidden.has(a.id));
+  const unlisted = hiddenAgentIds(org, dir.agents);
+  const listed = dir.agents.filter((a) => !unlisted.has(a.id));
   const lastActive = new Map<string, string>();
   for (const d of dms ?? [])
     if (d.with.type === "agent" && d.lastMessage) lastActive.set(d.with.id, d.lastMessage.createdAt);
@@ -63,8 +65,15 @@ export function useSidebarFavorites() {
       toast.show(t("sidebarFavorites.full"), "info");
       return;
     }
-    save((from) => toggleFavorite(from, key) ?? from);
+    const adds = kind === "agent" && !list.includes(key);
+    // Put among the favorites, a hidden agent is wanted in sight again.
+    setView((now) => {
+      const from = favoritesOf(now, dayOne, known);
+      return { ...(adds ? showAgent(now, id) : now), favorites: toggleFavorite(from, key) ?? from };
+    });
   };
+  const hidden: ReadonlySet<string> = new Set(saved?.hiddenAgents);
+  const show = (agentId: string) => setView((now) => showAgent(now, agentId));
   const ids = (kind: FavoriteKind) =>
     list.flatMap((key) => (key.startsWith(`${kind}:`) ? [key.slice(kind.length + 1)] : []));
   const pins: SidebarPins = { agents: ids("agent"), channels: ids("channel"), people: ids("person") };
@@ -78,8 +87,9 @@ export function useSidebarFavorites() {
     pins,
     isFavorite: (kind: FavoriteKind, id: string) => list.includes(favoriteKey(kind, id)),
     toggle,
-    /** One step up (-1) or down (1) among the favorites. */
-    move: (key: string, delta: -1 | 1) => save((from) => moveBy(from, key, delta)),
+    /** One step up (-1) or down (1) among the favorites `shown`. */
+    move: (key: string, delta: -1 | 1, shown: (key: string) => boolean) =>
+      save((from) => moveBy(from, key, delta, shown)),
     /** `key` before `before` (null: at the end): a favorite dragged onto another. */
     place: (key: string, before: string | null) =>
       save((from) => {
@@ -97,5 +107,37 @@ export function useSidebarFavorites() {
       icon: "star",
       run: () => toggle(kind, id),
     }),
+    /** The agents I took off my list, by id. */
+    hidden,
+    show,
+    /** "Hide from this list" for an agent's row, "Show in my list" wherever a hidden one is reached (`inList` false). */
+    hiddenEntry: (agentId: string, inList: boolean): MenuEntry[] =>
+      hidden.has(agentId)
+        ? [
+            {
+              kind: "item",
+              id: "show-in-list",
+              label: t("contextMenu.showInList"),
+              icon: "eye",
+              run: () => show(agentId),
+            },
+          ]
+        : inList && saved?.hiddenAgents
+          ? [
+              {
+                kind: "item",
+                id: "hide-from-list",
+                label: t("contextMenu.hideFromList"),
+                icon: "eyeOff",
+                run: () => {
+                  setView((now) => hideAgent(now, agentId));
+                  toast.show(t("contextMenu.hiddenFromList"), "info", {
+                    label: t("channelCategories.undo"),
+                    run: () => show(agentId),
+                  });
+                },
+              },
+            ]
+          : [],
   };
 }

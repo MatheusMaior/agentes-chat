@@ -449,6 +449,15 @@ export function wikiAccessOf(d: WikiAccessDraft): WikiAccess {
   };
 }
 
+/**
+ * A new level for every agent. Lowered from "edit", the agent that wrote most of the folder's pages (`writerId`) gets a
+ * row that keeps it editing, unless it already has one: a row taken out stays as "none", so it isn't added again.
+ */
+export function withAgentsLevel(d: WikiAccessDraft, level: WikiLevel, writerId?: string | null): WikiAccessDraft {
+  const keeps = writerId && d.agents === "edit" && level !== "edit" && !(writerId in d.agentRows);
+  return { ...d, agents: level, ...(keeps ? { agentRows: { ...d.agentRows, [writerId]: "edit" } } : {}) };
+}
+
 /** Whether a draft limits anything. */
 export const wikiAccessLimited = (a: WikiAccess) => Boolean(a.audience || a.agentIds || a.editors || a.agentEditorIds);
 

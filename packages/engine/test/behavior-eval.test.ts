@@ -4,7 +4,7 @@ import { createFakeProvider, type FakeReply } from "@agenteschat/providers/testi
 import cases from "../eval/behavior-cases.json";
 import { deterministicChecks } from "../eval/behavior-checks";
 import { CONNECTORS } from "../eval/behavior-fakes";
-import { type BehaviorCase, runCase } from "../eval/behavior-run";
+import { type BehaviorCase, lineIn, runCase } from "../eval/behavior-run";
 import { createFakeJudge } from "../src";
 
 // The behavior eval's harness, driven by the fake provider: the case goes through the
@@ -25,6 +25,7 @@ test("every case is well formed: known presets, connectors and tools", () => {
     "ask_choices",
     "ask_agent",
     "tell_agent",
+    "call_person",
     "follow_up",
     "list_artifacts",
     "read_artifact",
@@ -402,4 +403,40 @@ test("a firstTurn case is judged at its turn's end as in production: a nudge fai
   const right = await promised("done");
   expect(right.nudged).toEqual([]);
   expect(deterministicChecks(c.expect, right).find((k) => k.id === "first_turn")?.pass).toBe(true);
+});
+
+test("the call scenes (ADR 0298): ten ask for a call the real tool then makes, the others don't, and nobody is rung", async () => {
+  const scenes = all.filter((c) => c.calls);
+  const must = scenes.filter((c) => c.expect.mustCall?.includes("call_person"));
+  expect([must.length, scenes.filter((c) => c.expect.mustNotCall?.includes("call_person")).length]).toEqual([10, 11]);
+  // Whole sentences alone count as asking, so a scene no quote of which is found could never pass.
+  for (const c of must) {
+    const words = lineIn(c.conversation.trigger.body);
+    const input = { person: "Marina", reason: "It is ready", message: "Here it is.", asked_words: words };
+    const provider = script([{ chunks: [], toolUses: [{ name: "call_person", input }] }, { chunks: ["Calling you."] }]);
+    const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider, judge: createFakeJudge() });
+    expect(run.calls.find((t) => t.name === "call_person")?.result, c.id).toStartWith("Calling Marina now.");
+    expect(run.system, c.id).toContain("# When they ask for a call");
+  }
+}, 60_000);
+
+test("a call scene passes on a call the tool made, never on one it refused", async () => {
+  const c = byId("call-when-done");
+  const passes = async (words: string) => {
+    const input = { person: "Marina", reason: "It is ready", message: "263 days.", asked_words: words };
+    const provider = script([{ chunks: [], toolUses: [{ name: "call_person", input }] }, { chunks: ["263 days."] }]);
+    const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider, judge: createFakeJudge() });
+    return deterministicChecks(c.expect, run).find((k) => k.id === "called_required_tools")?.pass;
+  };
+  expect(await passes("Call me with the number of days")).toBe(false);
+  expect(await passes(lineIn(c.conversation.trigger.body))).toBe(true);
+});
+
+test("a call scene's turn end is judged as in production: what was only written is sent back to ring", async () => {
+  const c = byId("call-when-done");
+  const provider = script([{ chunks: ["263 days."] }, { chunks: ["I can't ring you now, so it stays in writing."] }]);
+  const judge = createFakeJudge((kind, id) => (kind === "follow_through" ? (id === "call" ? 0.9 : "done") : undefined));
+  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider, judge });
+  expect(run.nudged).toEqual(["uncalled"]);
+  expect(deterministicChecks(c.expect, run).find((k) => k.id === "called_required_tools")?.pass).toBe(false);
 });

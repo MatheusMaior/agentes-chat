@@ -17,6 +17,7 @@ import {
   seedState,
   withRightHand,
 } from "./fake-api";
+import { pick } from "./new-agent-flow";
 import { renderApp, screen, settle } from "./render";
 
 /** The right hand's team setup on the web (ADR 0137 §10): answers to tap, the team card, the templates. */
@@ -176,6 +177,20 @@ describe("the team card", () => {
     expect(iara.querySelector(":scope > .ac-mediarow__body > .tp-agent__line")?.textContent).toBe(
       "Responde os clientes no WhatsApp e no e-mail.",
     );
+  });
+
+  test("the team's agents answer only whoever creates it, until they pick everyone on the card", async () => {
+    const state = lodiDm();
+    await openDm(state);
+    const who = screen().getByRole("combobox", { name: "Quem pode falar" });
+    expect(who.textContent).toBe("Só você, por enquanto");
+    await pick(who, "Todos do workspace");
+    await click(button("Criar o time"), 12);
+    expect(calls(state, "agents.createTeam")[0]?.args.slice(1)).toEqual([
+      "m-team",
+      { mode: "everyone", userIds: [], roleIds: [], consultable: false },
+    ]);
+    expect(screen().queryByRole("combobox", { name: "Quem pode falar" })).toBeNull();
   });
 
   test("Criar o time makes it in one click; the receipt has Desfazer and a first task per agent", async () => {
@@ -356,7 +371,13 @@ describe("team templates", () => {
     const again = screen().getByRole("dialog", { name: "Modelos de time" });
     await click(within(again).getByRole("button", { name: /Clínica ou consultório/ }), 4);
     await click(within(again).getByRole("button", { name: "Criar o time" }), 12);
-    expect(calls(state, "agents.applyTeamTemplate").map((c) => c.args[1])).toEqual(["clinic"]);
+    expect(calls(state, "agents.applyTeamTemplate")[0]?.args[1]).toBe("clinic");
+    expect(calls(state, "agents.applyTeamTemplate")[0]?.args[3]).toEqual({
+      mode: "owner",
+      userIds: [],
+      roleIds: [],
+      consultable: false,
+    });
     expect(screen().queryByRole("dialog", { name: "Modelos de time" })).toBeNull();
   });
 });

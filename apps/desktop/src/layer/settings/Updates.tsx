@@ -4,7 +4,7 @@ import { Button, Disclosure, MenuItem, MoreMenu, Section, SettingRow, Switch } f
 import { type ReactNode, useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useHost } from "../../app";
-import { AUTO_UPDATE_PREF, autoUpdateOn, noteLines } from "../../control/version";
+import { AUTO_UPDATE_PREF, autoUpdateOn, installRefused, noteLines, UPDATE_TRY_PREF } from "../../control/version";
 import { readPref, type UpdateCheck, useAppInfo, useLocalServer } from "../../hooks";
 import { hintFor } from "../../ui/settings";
 import { useFailed, useToast } from "../../ui/Toast";
@@ -24,9 +24,12 @@ export function Updates({ update }: { update: UpdateCheck }) {
   const { latest, available, required } = update.state;
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState<{ got: number; total: number | null } | null>(null);
-  const [manual, setManual] = useState(false);
+  const [asked, setManual] = useState(false);
+  // Also where the app tried by itself and this computer refused it.
+  const manual = asked || installRefused(readPref(UPDATE_TRY_PREF, null), latest?.version);
   const local = useLocalServer();
-  // Installing at night is on by default; the essentials follow a change here (`writeAutoUpdate`).
+  // On by default; the essentials follow a change here (`writeAutoUpdate`). With the server here, only at night.
+  const autoTitle = t(local.run ? "desktop.prefs.updates.autoInstall" : "desktop.prefs.updates.autoInstallAway");
   const [auto, setAuto] = useState(() => autoUpdateOn(readPref<boolean | null>(AUTO_UPDATE_PREF, null)));
   useEffect(() => {
     const reread = () => setAuto(autoUpdateOn(readPref<boolean | null>(AUTO_UPDATE_PREF, null)));
@@ -144,8 +147,12 @@ export function Updates({ update }: { update: UpdateCheck }) {
         </SettingRow>
         <SettingRow
           htmlFor="auto-update"
-          title={t("desktop.prefs.updates.autoInstall")}
-          hint={hintFor(t, t("desktop.prefs.updates.autoInstall"), t("desktop.prefs.updates.autoInstallDesc"))}
+          title={autoTitle}
+          hint={hintFor(
+            t,
+            autoTitle,
+            t(local.run ? "desktop.prefs.updates.autoInstallDesc" : "desktop.prefs.updates.autoInstallAwayDesc"),
+          )}
         >
           <Switch
             id="auto-update"

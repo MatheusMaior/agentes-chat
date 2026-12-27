@@ -47,7 +47,7 @@ const addInfra = () =>
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Infra", handle: "infra", role: "Infrastructure", credentialId: f.credential.id },
+    { name: "Infra", handle: "infra", role: "Infrastructure", credentialId: f.credential.id, audienceMode: "everyone" },
     { model: "claude-sonnet-5-5" },
   );
 

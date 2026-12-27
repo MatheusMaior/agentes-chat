@@ -2,6 +2,7 @@ import { type Executor, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { askedOfSql } from "./approvals";
 import { managesAgentSql, ownsAgentSql } from "./audience";
 import { caches } from "./cache";
+import { AGENTS_PAUSED_WAIT } from "./run-state";
 import { replyThreadOf } from "./runs";
 import { MAX_HANDOFF_LINKS } from "./stretch";
 import { channelReaderSql } from "./task-access";
@@ -202,10 +203,10 @@ export async function viewerFacts(
 const truthy = (v: boolean | string | null | undefined) => v === true || v === "t";
 const iso = (v: string | Date) => new Date(v).toISOString();
 
-/** Waits whose word is the agent's out of office, not its work's. */
-const LIMIT_WAITS = new Set(["plan_limit", "budget", "usage_pause"]);
+/** Waits whose word is the agent's out of office or the whole workspace's pause, not its work's. */
+const LIMIT_WAITS = new Set(["plan_limit", "budget", "usage_pause", AGENTS_PAUSED_WAIT]);
 
-/** How one run stands for the viewer, or null for none worth a line (a wait on its plan or budget). */
+/** How one run stands for the viewer, or null for none worth a line (a wait on its plan or budget, a pause of all agents). */
 export function workStateOf(r: {
   status: string;
   onMachine: boolean;

@@ -958,6 +958,7 @@ describe('"Sempre nesta rotina": a routine\'s card keeps its kind for that routi
     ["a deploy", "VERCEL_CREATE_NEW_DEPLOYMENT"],
     ["a deletion", "SLACK_DELETE_MESSAGE"],
     ["a removal", "NOTION_REMOVE_PAGE"],
+    ["an overwrite", "GOOGLEDRIVE_UPLOAD_UPDATE_FILE"],
     ["a payment", "STRIPE_CREATE_PAYMENT_INTENT"],
     ["a refund", "STRIPE_CREATE_REFUND"],
   ])("never covers %s: its card offers the agent's Aprovar sempre, not the routine's", async (_kind, slug) => {

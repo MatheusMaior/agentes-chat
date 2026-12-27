@@ -216,7 +216,15 @@ export async function personalAgents(
   orgId: string,
   rows: Pick<ConnectorConnection, "id" | "ownerUserId">[],
 ) {
-  const ids = rows.filter((r) => r.ownerUserId).map((r) => r.id);
+  return connectionAgents(
+    db,
+    orgId,
+    rows.filter((r) => r.ownerUserId).map((r) => r.id),
+  );
+}
+
+/** The live agents with a grant of their own on each connection, denials aside. */
+export async function connectionAgents(db: Database, orgId: string, ids: string[]) {
   const out = new Map<string, string[]>();
   if (ids.length === 0) return out;
   const grants = await db

@@ -215,6 +215,20 @@ test("a server nobody adapted offers its sessions with # by the JSON it declares
   expect((await owner(link, { json: { action: "send", prompt: "And the tests" } })).status).toBe(409);
 });
 
+test("a team app another admin signs in to again lists its sessions to them, no longer to who added it", async () => {
+  const { t, owner, base, mine } = await connected(declared);
+  const [own] = (await mine()).sessions;
+  const admin = await joinByInvitation(t, owner, base.split("/").at(-1) ?? "", "bia@example.com", { role: "admin" });
+  const theirs = async () => (await (await admin(`${base}/coding-sessions`)).json()) as Listed;
+  expect((await theirs()).connected).toBe(false);
+  const again = await admin(`${base}/connectors/custom`, {
+    json: { serverUrl: url, apiKey: "runs_other_67890", connectionId: own?.connectionId },
+  });
+  expect(again.status).toBe(200);
+  expect((await theirs()).sessions.map((s) => s.connectionId)).toEqual([own?.connectionId ?? ""]);
+  expect(await mine()).toEqual({ connected: false, sessions: [] });
+});
+
 test("an app that only lists and reads its sessions can be followed, and nobody is offered to write or stop", async () => {
   const { send: _, stop: __, steps: ___, ...looks } = declared;
   const { owner, base, channelId, mine } = await connected(looks);

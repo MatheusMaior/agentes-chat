@@ -77,6 +77,8 @@ describe("the catalog of tool names", () => {
       ["mcp__higgsfield__generate_image", "Generate image", "Gerar imagem"],
       ["higgsfield-generate-image", "Generate image", "Gerar imagem"],
       ["ONE_DRIVE_ONEDRIVE_LIST_ITEMS", "List files", "Listar arquivos"],
+      ["google_drive_upload_update_file", "Replace file", "Substituir arquivo"],
+      ["google_drive_trash_file", "Move to trash", "Mover para a lixeira"],
       ["MICROSOFT_TEAMS_TEAMS_LIST", "List teams", "Listar equipes"],
       ["stripe_2_list_customers", "List customers", "Listar clientes"],
       ["getJiraIssue", "See Jira issue", "Ver issue do Jira"],

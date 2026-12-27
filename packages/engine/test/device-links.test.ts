@@ -6,13 +6,18 @@ import {
   connectLinkInfo,
   connectLinkState,
   createConnectLink,
+  createRole,
   denyDeviceCode,
   denyDeviceJoin,
   ForbiddenError,
+  listAudit,
   listDevices,
   NotFoundError,
   openConnectLink,
   pollDeviceToken,
+  recordAudit,
+  recordNewSignIn,
+  setMemberRoles,
   sha256Hex,
   startLinkedDeviceCode,
   ValidationError,
@@ -149,4 +154,57 @@ test("a link's info for the desktop app: the workspace and its maker while it wa
   expect(await connectLinkInfo(f.db, link.code, new Date(Date.parse(link.expiresAt) + 1))).toBeNull();
   await startLinkedDeviceCode(deps(), link.code, BUILD_BOX, fromAddress);
   expect(await connectLinkInfo(f.db, link.code)).toBeNull();
+});
+
+test("the activity log tells a computer's details to who may configure, a row's actor and its owner, never to view_audit alone", async () => {
+  f = await setup();
+  const role = await createRole(f.db, f.owner.id, f.org.id, { name: "Auditors", permissions: ["view_audit"] });
+  const [rui, lia] = await Promise.all(["rui", "lia"].map((name) => addMember(f.db, f.org.id, "member", name)));
+  if (!rui || !lia) throw new Error("no members");
+  for (const m of [rui, lia]) await setMemberRoles(f.db, f.owner.id, f.org.id, m.id, [role.id]);
+  const asks = async () => {
+    const link = await createConnectLink({ db: f.db }, PUBLIC_URL, rui.id, f.org.id, "computer");
+    const { deviceCode } = await startLinkedDeviceCode(deps(), link.code, BUILD_BOX, fromAddress);
+    const { request } = await connectLinkState({ db: f.db }, rui.id, f.org.id, link.id);
+    return { deviceCode, requestId: request?.id as string };
+  };
+  const joins = await asks();
+  const { machineId } = await approveDeviceJoin(deps(), rui.id, f.org.id, joins.requestId, { name: "Build server" });
+  expect(await pollDeviceToken(deps(), joins.deviceCode)).toMatchObject({ ok: true });
+  await denyDeviceJoin(deps(), rui.id, f.org.id, (await asks()).requestId);
+  const about = { hostname: "build-box", os: "linux", arch: "x64", ip: "203.0.113.20", location: "Lisbon, PT" };
+  // Reconnected by someone else who may configure: its owner isn't the row's actor.
+  await recordAudit(f.db, {
+    orgId: f.org.id,
+    actor: { type: "person", id: f.owner.id },
+    action: "machine.reconnected",
+    target: { type: "machine", id: machineId },
+    details: { name: "Build server", ...about, wasRemoved: false, agents: [] },
+  });
+  const signIn = { via: "code" as const, browser: "chrome 142", sessionId: "s1" };
+  const signInFrom = { os: "windows", ip: "203.0.113.7" };
+  await recordNewSignIn(deps(), { userId: rui.id, orgId: f.org.id, ...signIn, ...signInFrom });
+
+  const detailsOf = async (userId: string) => {
+    const { rows } = await listAudit(f.db, userId, f.org.id, { kind: "change" });
+    return Object.fromEntries(
+      rows.filter((r) => /^(machine|device|auth)\./.test(r.action)).map((r) => [r.action, r.details]),
+    );
+  };
+  const { hostname, os, ip } = about;
+  for (const userId of [f.owner.id, rui.id])
+    expect(await detailsOf(userId)).toEqual({
+      "machine.connected": { name: "Build server", ...about },
+      "machine.paired": { name: "Build server", hostname, os },
+      "machine.reconnected": { name: "Build server", ...about, wasRemoved: false, agents: [] },
+      "device.join_denied": { name: expect.any(String), hostname, ip },
+      "auth.signed_in_other_device": { ...signIn, ...signInFrom },
+    });
+  expect(await detailsOf(lia.id)).toEqual({
+    "machine.connected": { name: "Build server" },
+    "machine.paired": { name: "Build server" },
+    "machine.reconnected": { name: "Build server", wasRemoved: false, agents: [] },
+    "device.join_denied": { name: expect.any(String) },
+    "auth.signed_in_other_device": signIn,
+  });
 });

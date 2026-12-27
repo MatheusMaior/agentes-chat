@@ -7,7 +7,7 @@ import { defaultDatabasePolicy } from "@agenteschat/client/lib/databases";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { connectionLine, openConnection, openStore, pick, service } from "./catalog";
 import { ADA_ID, ATLAS_ID, createFakeApi, fakeDatabasesOf, ORG_ID, seedState } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { addAgentApp, agentAppRow, renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -239,16 +239,16 @@ describe("the agent's database access", () => {
     await databases.client.connect(ORG_ID, { label: "Produção", url: "postgres://reader:pw@db.acme.com/app" });
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api });
     await settle(10);
-    expect(screen().getByRole("heading", { name: "Bancos de dados" })).toBeTruthy();
-    const level = screen().getByRole("radiogroup", { name: "Nível em Produção" });
+    // Not used yet: in "Adicionar app", which opens it at "Ler".
+    expect(agentAppRow("Produção")).toBeNull();
+    const row = await addAgentApp("Produção");
+    const level = within(row).getByRole("radiogroup", { name: "Nível em Produção" });
     expect(
       within(level)
         .getAllByRole("radio")
         .map((r) => r.textContent),
     ).toEqual(["Sem acesso", "Ler"]);
-    await click(within(level).getByRole("radio", { name: "Ler" }));
-    const row = level.closest("li") as HTMLElement;
-    await click(within(row).getByLabelText("Regras em Produção"));
+    expect(within(level).getByRole("radio", { name: "Ler" }).getAttribute("aria-checked")).toBe("true");
     await settle(4);
     await type(within(row).getByRole("textbox", { name: "Colunas que ele nunca vê" }), "nada");
     await click(within(row).getByRole("button", { name: "Adicionar em Colunas que ele nunca vê" }));
@@ -268,6 +268,7 @@ describe("the agent's database access", () => {
       },
     });
     expect(screen().getByText("Acesso de Ada ao banco salvo.")).toBeTruthy();
+    expect(agentAppRow("Produção")?.textContent).toBe("ProduçãoLer");
   });
 });
 
@@ -325,11 +326,8 @@ describe("Quais bancos: one database, or every database of the server", () => {
     });
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api });
     await settle(10);
-    const level = screen().getByRole("radiogroup", { name: "Nível em Clientes" });
-    await click(within(level).getByRole("radio", { name: "Ler" }));
-    const row = level.closest("li") as HTMLElement;
+    const row = await addAgentApp("Clientes");
     expect(row.textContent).toContain("Todos os bancos de Clientes");
-    await click(within(row).getByLabelText("Regras em Clientes"));
     await settle(4);
     expect(row.textContent).toContain("Tabelas (vistas em cliente_a)");
     expect(row.textContent).toContain("Somando todos os bancos.");

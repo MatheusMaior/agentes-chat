@@ -32,6 +32,23 @@ export function runnerUpdateOf(
 }
 
 /**
+ * How the person updates a computer whose program is too old to answer, for the note its agent leaves while it waits:
+ * in the agentes.chat app there (`app`), else as `runnerUpdateOf` says. Null: the workspace's own computer, which
+ * updates by itself.
+ */
+export type NoteUpdateWay = "app" | "command" | "installer";
+export const noteUpdateWay = (m: {
+  kind?: string | null;
+  os: string;
+  protocol: number;
+  executors?: { mode?: string; app?: true } | null;
+}): NoteUpdateWay | null => {
+  if (m.kind === "managed") return null;
+  if (m.kind === "host" || m.executors?.mode === "system") return "installer";
+  return runByApp(m) ? "app" : "command";
+};
+
+/**
  * How a computer too old for something gets its update, said to the agent that tells the person. The workspace's own
  * computer (`managed`) updates by itself; this server's computer (`host`) and one that runs every agent as its own
  * user (system mode) take the install command again, as root. Their runners all refuse `agentes-runner update`.

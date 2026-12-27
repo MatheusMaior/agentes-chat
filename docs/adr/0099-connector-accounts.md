@@ -53,3 +53,11 @@ couldn't before. Such a connection is unlike the others: it has no tools, is put
 a chat. It is the person's account in their code sessions, where the commits, the push and the pull request of what
 they ask go out as them. The workspace's connection to that host stays the team's, and is the only one the git
 proxy, the repository lists and the agents' tools read.
+
+## Addendum (2026-12-25): one name for a tool, in the access tree too
+
+The access tree listed the tools of our own connectors (ADR 0170) by the catalog's bare name (`send_message`), while the agent calls them with their connection's prefix (`telegram_send_message`). A tool turned off from the tree was stored as `deny:send_message`, which denied nothing; one given alone gave nothing; a denial stored under the name the agent calls read as on, and the next save of any app dropped it; and every run was told that none of the app's tools had reached it.
+
+- **`catalogToolName`** (`connectors/catalog.ts`) is a catalog tool's one name: its connection's prefix and the catalog's name, but for the git tools, served under the catalog's name (ADR 0227).
+- **Grants stored under a bare name hold as they are.** `grantRows` (`tools/scopes.ts`), which every comparison of a grant's tool reads, gives each row its full name (`fullToolScope`) by the connection it is on, so it never reaches another connection's tool of the same name. `setAgentAccess` stores the full name whatever it is sent, so the next save of that agent rewrites its rows, and an app opened before the update still saves a denial that holds.
+- **No migration.** A deploy migrates while the previous version still serves, and a rollback runs it on the migrated database: that version reads a renamed denial as a tool that is on, and drops it with the next save.

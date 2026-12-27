@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
-import { ARTIFACT_LIMITS, setOrgLimits, zip } from "@agenteschat/engine";
+import { ARTIFACT_LIMITS, listZip, setOrgLimits, zip } from "@agenteschat/engine";
 import {
   type Browser,
   browser,
@@ -419,6 +419,41 @@ describe("imports and the export", () => {
       notes: x.notes.map((n) => n.content),
     });
     expect(names(copy)).toEqual(names(exported));
+  });
+});
+
+describe("the export as a zip", () => {
+  test("asked about first, then streamed; for who may export, whose refusals never use up the workspace's 6 an hour", async () => {
+    const { b, orgId } = await owner({});
+    const base = `/api/app/organizations/${orgId}`;
+    const form = new FormData();
+    form.append("file", new File(["hello"], "notes.txt", { type: "text/plain" }));
+    expect((await b(`${base}/artifacts/files`, { method: "POST", body: form })).status).toBe(201);
+    expect((await b(`${base}/wiki/pages`, { json: { title: "Guide", body: "Hi" } })).status).toBe(201);
+
+    const member = await joinByInvitation(t as TestServer, b, orgId, "member@example.com");
+    for (let i = 0; i < 7; i++) expect((await member(`${base}/export/zip?check=1`)).status).toBe(403);
+    expect((await member(`${base}/export/zip`)).status).toBe(403);
+    expect((await browser(t as TestServer)(`${base}/export/zip`)).status).toBe(401);
+
+    const check = await b(`${base}/export/zip?check=1`);
+    expect(check.status).toBe(200);
+    const { name } = (await check.json()) as { name: string };
+    expect(name).toMatch(/^agentes-chat-\d{4}-\d{2}-\d{2}\.zip$/);
+    const res = await b(`${base}/export/zip`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/zip");
+    expect(res.headers.get("content-disposition")).toContain(`filename="${name}"`);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    const paths = listZip(new Uint8Array(await res.arrayBuffer())).map((e) => e.path);
+    expect(paths).toEqual(["agentes-chat.json", "wiki/Guide.md", "drive/notes.txt"]);
+
+    for (let i = 1; i < 6; i++) expect((await b(`${base}/export/zip?check=1`)).status).toBe(200);
+    const refused = await b(`${base}/export/zip?check=1`);
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toMatchObject({ error: { code: "rate_limited" } });
+    // What an earlier check let through still downloads.
+    expect((await b(`${base}/export/zip`)).status).toBe(200);
   });
 });
 

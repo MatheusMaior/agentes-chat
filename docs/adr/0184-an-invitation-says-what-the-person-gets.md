@@ -91,6 +91,8 @@ can say what comes with it.
 - A link whose people get in at once ("Entra direto"): left for later. ADR 0068 holds: every link asks.
 - Getting a cargo puts the person in its channels at once, as Discord does: that changes ADR 0125. An invitation
   ticks the cargo's channels instead, and people who get the cargo later join when they want.
-- Agents as access only, with no pin: every agent talks to everyone by default, so the field would do nothing.
+- Agents as access only, with no pin: every agent talked to everyone by default, so the field would have done nothing.
+  *Amended 2026-12-25:* a new agent starts private (ADR 0085, addendum), so naming it in an invitation is also what
+  opens it to the person.
 - Telling the workspace's own link apart by its choices alone: a 7-day link with nothing else would then be picked up
   as the workspace's and renewed to 30 days. `plain` says which one it is.

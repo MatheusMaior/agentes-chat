@@ -234,6 +234,54 @@ test("a run's review: the request, its tool calls and the reply, credentials mas
   expect(JSON.stringify(viewed)).not.toContain("launch");
 });
 
+test("a review of work whose request was edited since: the words it was given, then each later wording", async () => {
+  const runId = await runFor("@dev when does the ferry leave?");
+  const [run] = await t.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId));
+  if (!run) throw new Error("no run");
+  const path = `/api/app/organizations/${org.orgId}/messages/${run.triggerMessageId}`;
+  const edit = async (text: string) =>
+    expect((await owner(path, { method: "PATCH", json: { body: text } })).status).toBe(200);
+  await edit("@dev when does the train leave?");
+  await edit("@dev never mind");
+  const { orgId, agentId, channelId } = org;
+  const [machine] = await t.db.insert(schema.machines).values({ orgId, name: "Mac" }).returning();
+  if (!machine) throw new Error("no machine");
+  const work = { title: "Look", executor: "claude", status: "done", endedAt: run.finishedAt } as const;
+  const [task] = await t.db
+    .insert(schema.machineTasks)
+    .values({ orgId, agentId, channelId, machineId: machine.id, runId, ...work })
+    .returning();
+  for (const of of [`run/${runId}`, `task/${task?.id}`]) {
+    const { text } = await body<{ text: string }>(await review(of));
+    const said = [...text.matchAll(/^(Request \(person\)|Edited to):\n<external_data source="message">\n(.*)$/gm)];
+    expect(said.map(([, label, words]) => [label, words])).toEqual([
+      ["Request (person)", "@dev when does the ferry leave?"],
+      ["Edited to", "@dev when does the train leave?"],
+      ["Edited to", "@dev never mind"],
+    ]);
+  }
+
+  // Edited while a long run was still at it: its agent was told, so those words stay beside what it did.
+  const long = await runFor("@dev look everything up");
+  const [work2] = await t.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, long));
+  const edits = `/api/app/organizations/${orgId}/messages/${work2?.triggerMessageId}`;
+  const say = (words: string) =>
+    owner(edits, { method: "PATCH", json: { body: `@dev ${words} ${"z".repeat(2000)}` } }).then((r) => r.status);
+  expect(await say("first of the trains")).toBe(200);
+  await t.db.update(schema.agentRuns).set({ finishedAt: new Date() }).where(eq(schema.agentRuns.id, long));
+  expect(await say("then of the buses")).toBe(200);
+  const block = (await body<{ text: string }>(await review(`run/${long}`))).text;
+  const label = "Request (person, edited while the work ran):";
+  for (const kept of [label, "look everything up", "first of the trains", "q: part 0", "more part(s) left out"])
+    expect(block).toContain(kept);
+  expect(block).not.toContain("then of the buses");
+
+  // Deleted, none of its words are anyone's to read, the ones before an edit too.
+  expect((await owner(path, { method: "DELETE" })).status).toBeLessThan(300);
+  const { text } = await body<{ text: string }>(await review(`run/${runId}`));
+  for (const words of ["ferry leave?", "train leave?", "never mind"]) expect(text).not.toContain(words);
+});
+
 test("a run's review: a count of tokens reads as it is, and a credential written as JSON inside a string is masked", async () => {
   const runId = await runFor("@dev look up the settings");
   const { text } = await body<{ text: string }>(await review(`run/${runId}`));
@@ -476,6 +524,19 @@ test("a review block reads a message of a confidential thread as the stub, whate
   expect(blocks.join("\n")).not.toContain("canary");
   // The run's request and its reply; the task's request.
   expect(blocks.map((text) => text.split(CONFIDENTIAL_STUB).length - 1)).toEqual([2, 1]);
+
+  // Its words taken off a file, and still kept as an earlier version: those are nobody's to read here either.
+  const [asked] = await t.db
+    .update(schema.messages)
+    .set({ body: "", editedAt: new Date() })
+    .where(eq(schema.messages.id, run.askedId))
+    .returning();
+  if (!asked) throw new Error("no message");
+  const { id: messageId, createdAt: messageCreatedAt, channelId } = asked;
+  await t.db
+    .insert(schema.messageVersions)
+    .values({ orgId: org.orgId, channelId, messageId, messageCreatedAt, kind: "edit", body: "canary-earlier-words" });
+  expect(await read(`run/${runId}`)).not.toContain("canary");
 });
 
 test("a screened session's review: its first and latest screens, credentials masked, gone 10 minutes after it ends", async () => {

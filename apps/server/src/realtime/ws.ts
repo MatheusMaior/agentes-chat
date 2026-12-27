@@ -46,6 +46,7 @@ import {
   touchLastSeen,
 } from "@agenteschat/engine";
 import type { Auth, SessionUser } from "../auth";
+import { isContentHost } from "../http/content-host";
 import { busyResponse, MAX_SOCKETS_PER_PERSON, retryAfterSeconds } from "../load-shed";
 import type { Logger } from "../logger";
 import { allowedOrigins, requestOriginAllowed, sessionJoinsCalls } from "../routes/app/context";
@@ -73,6 +74,8 @@ import type { StreamSocketData, StreamSockets } from "./streams";
  * couldn't answer (its session, its membership, a channel): a saturated pool isn't hit again by every tab at once.
  */
 const DB_RETRY_AFTER_S = 5;
+/** A stopping process ends the apps' sockets this far apart (`leaveOneByOne`), or closer to fit its time. */
+const APP_LEAVES_EVERY_MS = 100;
 
 /**
  * WebSocket endpoint `GET /api/ws?orgId=<uuid>` (docs/adr/0010-realtime.md).
@@ -856,13 +859,14 @@ export function createRealtime(deps: RealtimeDeps) {
     /** Called from `Bun.serve`'s fetch for `/api/ws`. Returns a Response on refusal, undefined once upgraded. */
     /**
      * `Bun.serve`'s fetch: upgrades `/api/ws` and `/api/machines/connect`,
-     * and hands everything else to `next` (the HTTP app).
+     * and hands everything else to `next` (the HTTP app). The content origin has no socket: the app answers there.
      */
     fetch(
       req: Request,
       server: Bun.Server<SocketData>,
       next: (req: Request) => Response | Promise<Response>,
     ): Response | Promise<Response | undefined> | undefined {
+      if (isContentHost(deps.config, req)) return next(req);
       const path = new URL(req.url).pathname;
       if (path === realtime.path) return realtime.upgrade(req, server);
       if (path === BROWSER_FRAMES_PATH && deps.browserLive) return upgradeFrames(req, server);
@@ -1203,6 +1207,24 @@ export function createRealtime(deps: RealtimeDeps) {
       const closing = [...browsers];
       for (const ws of closing) ws.close(1001, retryAfterReason(1 + Math.floor(random() * 3), "server restarting"));
       return closing.length;
+    },
+    /** Shutdown: an app that shows an agent's browser follows its computer at once (`handOverLinks` moves those last). */
+    closeWatching() {
+      for (const ws of [...browsers]) if (ws.data.browsers.size > 0) ws.close(1001, "server restarting");
+    },
+    /**
+     * Shutdown with another process ready: the apps' sockets close one by one over `ms` at most, each to dial the next
+     * process at once. Until its turn an app hears everything here.
+     */
+    async leaveOneByOne(ms: number) {
+      const leaving = [...browsers];
+      const apart = Math.min(APP_LEAVES_EVERY_MS, ms / leaving.length);
+      const from = Date.now();
+      for (const [i, ws] of leaving.entries()) {
+        const wait = from + i * apart - Date.now();
+        if (wait > 0) await Bun.sleep(wait);
+        ws.close(1001, "server restarting");
+      }
     },
     websocket: {
       ...realtime.websocket,

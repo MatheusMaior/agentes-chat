@@ -16,4 +16,7 @@ test("the git proxy is mounted at /api/git on every server and asks for the comp
   });
   expect(bad.status).toBe(401);
   expect((await t.app.request(`/api/git/${org}/${conn}/not-a-repo`)).status).toBe(404);
+  // The same ids in capitals reach the proxy too.
+  const capitals = `/api/git/${org.toUpperCase()}/${conn.toUpperCase()}/acme/app.git/info/refs?service=git-upload-pack`;
+  expect((await t.app.request(capitals)).status).toBe(401);
 });

@@ -126,6 +126,31 @@ export async function changeOfRun(db: Executor, orgId: string, routineRunId: str
   return widgetChangeOf(rr?.event ?? null);
 }
 
+type WidgetWords = Pick<WidgetRow, "createdByUserId" | "promptBy" | "alertBy" | "alertEnabled" | "alertCondition">;
+
+/**
+ * Who wrote what the widget asks its agent: its instructions, and its alert's condition while that is on. Who last
+ * decided on it (`createdByUserId`) counts too. Null: words nobody can be named for.
+ */
+const writersOf = (w: WidgetWords): (string | null)[] => [
+  // Null, not empty: a row the version before `prompt_by` wrote.
+  ...(w.promptBy === null ? [w.createdByUserId] : w.promptBy.length > 0 ? w.promptBy : [null]),
+  ...(w.createdByUserId === null ? [] : [w.createdByUserId]),
+  ...(w.alertEnabled && w.alertCondition.trim() ? [w.alertBy] : []),
+];
+
+/** Whether someone else than `runsAs`, or nobody known, wrote part of what the widget asks its agent. */
+export const mixedWords = (w: WidgetWords, runsAs: string | null) => writersOf(w).some((by) => by !== runsAs);
+
+/**
+ * The writers (`promptBy`) of instructions an agent rewrote for `by`: it folds what they asked into words it read, so
+ * those keep their writers. `also`: someone else whose words it read.
+ */
+export function foldedBy(w: WidgetWords, by: string, also: string | null = null): string[] {
+  const all = new Set([...writersOf(w), by, ...(also ? [also] : [])]);
+  return all.has(null) ? [] : [...all].filter((id) => id !== null);
+}
+
 /** A routine run's event as a person's change request (`{ type: "widget.change", text, byUserId }`), or null. */
 export function widgetChangeOf(
   event: Record<string, unknown> | null,
@@ -230,9 +255,11 @@ export async function holdWidgetForAi(deps: LedgerDeps, widget: WidgetRow, board
 
 /**
  * A refresh that ended without changing the widget (stopped, replaced): it shows what it showed before (its data,
- * or its failure); a first build that never got data fails as `stopped`.
+ * or its failure); a first build that never got data fails as `stopped`. Replaced by the next run (`superseded`), it
+ * still updates: that run settles it.
  */
 async function settleWidget(deps: LedgerDeps, widget: WidgetRow, board: DashboardRow, code: string) {
+  if (code === "superseded") return;
   if (widget.status !== "updating" && widget.status !== "building") return;
   if (!widget.spec && !widget.failureCode) {
     await failWidget(deps, widget, board, { code });

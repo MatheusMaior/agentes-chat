@@ -71,8 +71,8 @@ function ThreadTitle({ thread }: { thread: ThreadInfo }) {
   // The new title while the server saves it (no flash of the old one).
   const [saving, setSaving] = useState<string | null>(null);
   // Edited as written; shown with its mentions by name, as the message below shows them.
-  const title = threadTitle(thread);
-  const shown = threadTitle(thread, dir.mentionName);
+  const title = threadTitle(thread, undefined, t("channel.deleted"));
+  const shown = threadTitle(thread, dir.mentionName, t("channel.deleted"));
   const canEdit = thread.canManage && thread.state !== "archived";
   const commit = (typed: string) => {
     const next = typed.replace(/\s+/g, " ");

@@ -159,7 +159,7 @@ fn send(app: &AppHandle) {
 }
 
 #[cfg(target_os = "macos")]
-fn notify_status() -> NotifyPermission {
+pub fn notify_status() -> NotifyPermission {
     mac::status().map_or(NotifyPermission::Granted, permission_of)
 }
 
@@ -182,7 +182,7 @@ fn notify_ask() -> NotifyPermission {
 }
 
 #[cfg(target_os = "macos")]
-mod mac {
+pub mod mac {
     use std::ffi::{c_char, CStr};
     use std::sync::mpsc;
     use std::time::Duration;
@@ -222,7 +222,8 @@ mod mac {
         }
     }
 
-    fn center() -> Option<*mut AnyObject> {
+    /// None outside a bundle.
+    pub fn center() -> Option<*mut AnyObject> {
         if !bundled() {
             return None;
         }
@@ -250,17 +251,23 @@ mod mac {
 
     /// The system's prompt (shown only while the app was never asked); returns once the person answered.
     pub fn ask() {
-        let Some(center) = center() else { return };
         let (tx, rx) = mpsc::channel();
-        let answer = RcBlock::new(move |granted: Bool, _error: *mut AnyObject| {
-            let _ = tx.send(granted.as_bool());
+        request(move |granted, _error| {
+            let _ = tx.send(granted);
         });
+        let _ = rx.recv_timeout(ASK_WAIT);
+    }
+
+    /// The same without waiting: `then` hears whether the app may notify, at once when the person answered before, and
+    /// the system's NSError (nil: none), alive for the call.
+    pub fn request(then: impl Fn(bool, *mut AnyObject) + 'static) {
+        let Some(center) = center() else { return };
+        let answer = RcBlock::new(move |granted: Bool, error: *mut AnyObject| then(granted.as_bool(), error));
         // SAFETY: the shared center, options as `UNAuthorizationOptions` (NSUInteger); the framework copies the block
         // and calls it once, on a queue of its own, with a BOOL and an NSError or nil.
         unsafe {
             let _: () = msg_send![center, requestAuthorizationWithOptions: OPTIONS, completionHandler: &*answer];
         }
-        let _ = rx.recv_timeout(ASK_WAIT);
     }
 }
 

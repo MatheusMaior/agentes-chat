@@ -21,6 +21,7 @@ import { Button, IconButton, useReducedMotion } from "@/ui";
 import { goBack } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
 import { ThemeSchemeOverride } from "@/ui/theme";
+import { useNoCallBar } from "../calls/bar";
 import { Dusk } from "./Dusk";
 import { fitPoster } from "./logic";
 import { usePosterImage } from "./pictures";
@@ -42,6 +43,7 @@ export function UsageRecap({ period: asked }: { period: string | undefined }) {
   // The screen behind has it already.
   const view = useUsageOverview(useOrgId(), period, null).data;
   const data = usePosterData(view);
+  useNoCallBar(true);
   const [sharing, setSharing] = useState<PosterId | null>(null);
   return (
     <View style={styles.screen}>

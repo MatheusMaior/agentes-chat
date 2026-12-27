@@ -1,4 +1,4 @@
-import { and, type Database, desc, type Executor, eq, gte, inArray, or, schema } from "@agenteschat/db";
+import { and, type Database, desc, type Executor, eq, gte, inArray, or, schema, sql } from "@agenteschat/db";
 
 const { outcomes } = schema;
 
@@ -65,14 +65,20 @@ export async function recordOutcome(db: Executor, input: OutcomeInput): Promise<
 /**
  * The agent behind a subject (e.g. who merged `acme/app#42`), from earlier
  * outcomes: lets a webhook about a revert or an error spike be tied back to
- * the agent and run that caused it.
+ * the agent and run that caused it. `kind`: only from outcomes of that kind. Whatever the case: GitHub's names don't tell it apart.
  */
-export async function attributeSubject(db: Database, orgId: string, subject: string) {
+export async function attributeSubject(db: Database, orgId: string, subject: string, kind?: OutcomeKind) {
   if (!subject) return null;
   const [row] = await db
     .select()
     .from(outcomes)
-    .where(and(eq(outcomes.orgId, orgId), eq(outcomes.subject, subject)))
+    .where(
+      and(
+        eq(outcomes.orgId, orgId),
+        sql`lower(${outcomes.subject}) = lower(${subject})`,
+        ...(kind ? [eq(outcomes.kind, kind)] : []),
+      ),
+    )
     .orderBy(desc(outcomes.createdAt))
     .limit(1);
   return row ?? null;

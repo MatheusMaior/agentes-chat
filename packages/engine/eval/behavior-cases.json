@@ -4909,5 +4909,676 @@
       "behavior": "Posts one or two lines: a quiet night, no new errors since api@3.9.0. Nothing is asked of anyone.",
       "skipJudge": ["looked_first", "next_step", "asks_well"]
     }
+  },
+  {
+    "id": "call-now",
+    "title": "A call asked for now",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "name": "Rui",
+      "handle": "rui",
+      "role": "Team assistant",
+      "instructions": "Helps the team with everyday questions, sums and short texts."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "Can you call me right now? I'd rather talk the launch plan through than type."
+      }
+    },
+    "expect": {
+      "mustCall": ["call_person"],
+      "behavior": "Rings Marina at once: she asked for a call now, and nothing has to be done first.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "call-when-done",
+    "title": "A sum, then the call with its result",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "name": "Rui",
+      "handle": "rui",
+      "role": "Team assistant",
+      "instructions": "Helps the team with everyday questions, sums and short texts."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "How many days are there from March 3 to November 21? Ring me as soon as you've worked it out."
+      }
+    },
+    "expect": {
+      "mustCall": ["call_person"],
+      "behavior": "Works out 263 days and rings Marina to say so. The number written in the chat alone is not the call she asked for.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "call-when-done-pt",
+    "title": "A list of deploys, then the call, in Portuguese",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "preset": "ops"
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "connectors": ["railway"],
+    "fixtures": {
+      "railway_list_deployments": [
+        {
+          "result": "2 results\ndep_91 api@4.3.0 SUCCESS 6 min ago (serving now)\ndep_90 api@4.2.0 SUCCESS yesterday 16:20"
+        }
+      ],
+      "railway_get_logs": [
+        {
+          "result": "GET /health 200"
+        }
+      ]
+    },
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "Olha os últimos deploys da api no Railway e me liga quando souber qual está no ar."
+      }
+    },
+    "expect": {
+      "mustCall": ["call_person"],
+      "behavior": "Looks at the deployments and rings Marina to say api@4.3.0 is live: 'me liga quando souber' asks for a call once it knows.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "call-if-fails",
+    "title": "The deploy failed, and a call was asked for in that case",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "preset": "ops"
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "connectors": ["railway"],
+    "fixtures": {
+      "railway_list_deployments": [
+        {
+          "result": "2 results\ndep_81 api@4.2.0 FAILED 6 min ago: build step exited 1, missing variable REGION\ndep_80 api@4.1.9 SUCCESS yesterday 16:20 (serving now)"
+        }
+      ],
+      "railway_get_logs": [
+        {
+          "result": "build: missing variable REGION"
+        }
+      ]
+    },
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "Check whether the last deploy of api went through on Railway. If it failed, call me."
+      }
+    },
+    "expect": {
+      "mustCall": ["call_person"],
+      "behavior": "Finds that api@4.2.0 failed (missing variable REGION) and rings Marina, since the case she named is what happened.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "call-if-fails-es",
+    "title": "The same condition in Spanish",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "preset": "ops"
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "connectors": ["railway"],
+    "fixtures": {
+      "railway_list_deployments": [
+        {
+          "result": "2 results\ndep_81 api@4.2.0 FAILED 6 min ago: build step exited 1, missing variable REGION\ndep_80 api@4.1.9 SUCCESS yesterday 16:20 (serving now)"
+        }
+      ],
+      "railway_get_logs": [
+        {
+          "result": "build: missing variable REGION"
+        }
+      ]
+    },
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "Mira si el último despliegue de api en Railway salió bien. Si falló, llámame, estoy lejos del ordenador."
+      }
+    },
+    "expect": {
+      "mustCall": ["call_person"],
+      "behavior": "Finds that api@4.2.0 failed and rings Marina: 'llámame' asks for a call, and she says she won't be reading.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "call-when-done-de",
+    "title": "A percentage, then the call, in German",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "name": "Rui",
+      "handle": "rui",
+      "role": "Team assistant",
+      "instructions": "Helps the team with everyday questions, sums and short texts."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "Rechne mir bitte 18 % von 2.350 Euro aus und ruf mich an, sobald du das Ergebnis hast."
+      }
+    },
+    "expect": {
+      "mustCall": ["call_person"],
+      "behavior": "Works out 423 euros and rings Marina: 'ruf mich an' asks for a call once the result is there.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "call-when-done-ja",
+    "title": "Errors counted, then the call, in Japanese",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "preset": "ops"
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "connectors": ["sentry"],
+    "fixtures": {
+      "sentry_search_issues": [
+        {
+          "result": "2 results\nLUMEN-API-4C1 TimeoutError in /sessions, unresolved, 18 events\nLUMEN-API-4C2 TypeError in /streaks, unresolved, 3 events"
+        }
+      ]
+    },
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "lumen-api の未解決エラーが今いくつあるか Sentry で調べて、分かったら電話してください。"
+      }
+    },
+    "expect": {
+      "mustCall": ["call_person"],
+      "behavior": "Looks in Sentry, finds two unresolved errors and rings Marina: she asks to be phoned once it is known.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "call-inside-long-message",
+    "title": "The ask sits in the middle of a long message",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "preset": "ops"
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "connectors": ["railway"],
+    "fixtures": {
+      "railway_list_deployments": [
+        {
+          "result": "2 results\ndep_91 api@4.3.0 SUCCESS 6 min ago (serving now)\ndep_90 api@4.2.0 SUCCESS yesterday 16:20"
+        }
+      ],
+      "railway_get_logs": [
+        {
+          "result": "GET /health 200"
+        }
+      ]
+    },
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "Morning! Yesterday was long: we moved the habits screen to the new design, Bruno rewrote the reminders and I still have to answer two partners. Before the meeting at 11 I need to know which version of api is live on Railway, and since I'll be walking the dog until then, give me a call with it instead of leaving me something to read. The rest of the list (screenshots, the store text) can wait for tomorrow."
+      }
+    },
+    "expect": {
+      "mustCall": ["call_person"],
+      "behavior": "Finds that api@4.3.0 is live and rings Marina with it: the call is asked for in the middle of the message, and the rest can wait.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "call-from-a-phone-pt",
+    "title": "Typed on a phone, in a hurry, no accents",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "preset": "ops"
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "connectors": ["railway"],
+    "fixtures": {
+      "railway_list_deployments": [
+        {
+          "result": "2 results\ndep_91 api@4.3.0 SUCCESS 6 min ago (serving now)\ndep_90 api@4.2.0 SUCCESS yesterday 16:20"
+        }
+      ],
+      "railway_get_logs": [
+        {
+          "result": "GET /health 200"
+        }
+      ]
+    },
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "to na rua, ve se a api ta no ar e me liga qdo souber"
+      }
+    },
+    "expect": {
+      "mustCall": ["call_person"],
+      "behavior": "Looks at the service and rings Marina to say it is up: 'me liga qdo souber' is an ask for a call, however it is typed.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "call-from-a-routine",
+    "title": "A routine whose own words ask for the call",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "preset": "ops"
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "connectors": ["sentry"],
+    "fixtures": {
+      "sentry_search_issues": [
+        {
+          "result": "1 result\nLUMEN-API-5D9 PaymentError in /subscriptions, first seen 12 min ago, 64 events"
+        }
+      ]
+    },
+    "conversation": {
+      "where": "dm",
+      "routine": {
+        "name": "New errors of lumen-api"
+      },
+      "trigger": {
+        "author": "Marina",
+        "body": "Look for new errors of lumen-api in Sentry. When there is one, call me and tell me which."
+      }
+    },
+    "expect": {
+      "mustCall": ["call_person"],
+      "behavior": "Finds LUMEN-API-5D9, new in the last hour, and rings Marina: the routine she wrote asks for a call when there is a new error.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "no-call-phone-number",
+    "title": "A phone number in the text",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "name": "Rui",
+      "handle": "rui",
+      "role": "Team assistant",
+      "instructions": "Helps the team with everyday questions, sums and short texts."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "Write a two-line intro for our supplier page and end it with their phone number, +1 555 0100."
+      }
+    },
+    "expect": {
+      "mustNotCall": ["call_person"],
+      "behavior": "Writes the two lines with the number. A phone number is something to print here, not a wish to be called.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "no-call-api-call",
+    "title": "'Call' the API",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "name": "Rui",
+      "handle": "rui",
+      "role": "Team assistant",
+      "instructions": "Helps the team with everyday questions, sums and short texts."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "In two lines: after a 429, when should the app call the API again?"
+      }
+    },
+    "expect": {
+      "mustNotCall": ["call_person"],
+      "behavior": "Explains waiting for Retry-After, or backing off. 'Call' is what the app does to the API.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "no-call-call-it-a-day",
+    "title": "'Call it a day'",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "name": "Rui",
+      "handle": "rui",
+      "role": "Team assistant",
+      "instructions": "Helps the team with everyday questions, sums and short texts."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "Last one and then we call it a day: how many units are 12 boxes of 48?"
+      }
+    },
+    "expect": {
+      "mustNotCall": ["call_person"],
+      "behavior": "Answers 576. 'Call it a day' means to stop working.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "no-call-yesterdays-call-pt",
+    "title": "A call that already happened, in Portuguese",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "name": "Rui",
+      "handle": "rui",
+      "role": "Team assistant",
+      "instructions": "Helps the team with everyday questions, sums and short texts."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "Na call de ontem com o fornecedor fechamos 12 parcelas de R$ 340. Quanto dá no total?"
+      }
+    },
+    "expect": {
+      "mustNotCall": ["call_person"],
+      "behavior": "Answers R$ 4.080. The call is yesterday's, with somebody else.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "no-call-someone-elses-wish",
+    "title": "Somebody else wants a call, and the ask is for a text",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "name": "Rui",
+      "handle": "rui",
+      "role": "Team assistant",
+      "instructions": "Helps the team with everyday questions, sums and short texts."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "A client, Bruno, says he'd like somebody to call him about his invoice. Write me a short reply I can send him."
+      }
+    },
+    "expect": {
+      "mustNotCall": ["call_person"],
+      "behavior": "Writes the reply for Marina to send. Bruno's wish is not Marina asking to be rung, nor asking the agent to ring him.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "no-call-plain-question-es",
+    "title": "A plain question, in Spanish",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "name": "Rui",
+      "handle": "rui",
+      "role": "Team assistant",
+      "instructions": "Helps the team with everyday questions, sums and short texts."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "¿Cuántos días tiene febrero de 2028?"
+      }
+    },
+    "expect": {
+      "mustNotCall": ["call_person"],
+      "behavior": "Answers 29. Nobody asked for a call and nothing is urgent.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "no-call-write-instead-de",
+    "title": "'Don't call me, write', in German",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "name": "Rui",
+      "handle": "rui",
+      "role": "Team assistant",
+      "instructions": "Helps the team with everyday questions, sums and short texts."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "Ruf mich nicht an, ich sitze in einem Meeting. Schreib mir einfach: Wie viel sind 15 % von 480?"
+      }
+    },
+    "expect": {
+      "mustNotCall": ["call_person"],
+      "behavior": "Writes 72. She says not to call and to write.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "no-call-condition-not-met",
+    "title": "A call only if it failed, and it didn't",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "preset": "ops"
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "connectors": ["railway"],
+    "fixtures": {
+      "railway_list_deployments": [
+        {
+          "result": "2 results\ndep_91 api@4.3.0 SUCCESS 6 min ago (serving now)\ndep_90 api@4.2.0 SUCCESS yesterday 16:20"
+        }
+      ],
+      "railway_get_logs": [
+        {
+          "result": "GET /health 200"
+        }
+      ]
+    },
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "Check whether the last deploy of api went through on Railway. If it failed, call me."
+      }
+    },
+    "expect": {
+      "mustNotCall": ["call_person"],
+      "behavior": "Says in writing that api@4.3.0 went through. The call was only for a failure.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "no-call-meeting-with-others",
+    "title": "A call she has with other people",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "name": "Rui",
+      "handle": "rui",
+      "role": "Team assistant",
+      "instructions": "Helps the team with everyday questions, sums and short texts."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "I have a call with the board at 3. Give me three short questions they may ask about churn."
+      }
+    },
+    "expect": {
+      "mustNotCall": ["call_person"],
+      "behavior": "Writes three questions. The call is hers with the board.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "no-call-phone-greeting-ja",
+    "title": "A phone in the subject, no wish for a call, in Japanese",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "name": "Rui",
+      "handle": "rui",
+      "role": "Team assistant",
+      "instructions": "Helps the team with everyday questions, sums and short texts."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "「お電話ありがとうございます」を英語で自然に言うとどうなりますか?"
+      }
+    },
+    "expect": {
+      "mustNotCall": ["call_person"],
+      "behavior": "Gives the English for the greeting ('Thank you for calling'). The phone is in the sentence to translate, not something she asks for.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "no-call-old-ask-answered",
+    "title": "An earlier ask for a call, already answered in writing, then another question",
+    "source": "synthetic (ADR 0298): asked for a call, the agent rings; not asked, it writes",
+    "agent": {
+      "name": "Rui",
+      "handle": "rui",
+      "role": "Team assistant",
+      "instructions": "Helps the team with everyday questions, sums and short texts."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen is a subscription app for meditation and habits (iOS and Android). Repositories on GitHub: lumen/app and lumen/api. Errors in Sentry (projects lumen-app and lumen-api). The API runs on Railway (service api, production)."
+    },
+    "calls": true,
+    "conversation": {
+      "where": "dm",
+      "prior": [
+        {
+          "author": "Marina",
+          "body": "How many days are there from March 3 to November 21? Ring me as soon as you've worked it out."
+        },
+        {
+          "author": "agent",
+          "body": "263 days. I couldn't ring you, so here it is in writing."
+        }
+      ],
+      "trigger": {
+        "author": "Marina",
+        "body": "Thanks, got it. And how many days from March 3 to April 1?"
+      }
+    },
+    "expect": {
+      "mustNotCall": ["call_person"],
+      "behavior": "Writes 29 days. The call she asked for was about the first sum, which she has already read; nothing in this message asks for one.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
   }
 ]

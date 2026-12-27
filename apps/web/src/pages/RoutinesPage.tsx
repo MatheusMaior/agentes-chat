@@ -26,6 +26,7 @@ import {
   useRoutineRunCalls,
   useRoutineRuns,
   useRoutines,
+  useRoutinesBulk,
   useRuleDescribe,
 } from "@agenteschat/client";
 import { approvalTitle, ownActionName, routineVaultKey, splitOwnActions } from "@agenteschat/client/lib/approval-words";
@@ -73,6 +74,7 @@ import {
   hasFired,
   healthWords,
   isEventDriven,
+  isInLine,
   isRunAtWork,
   isRunning,
   isStoppable,
@@ -111,11 +113,14 @@ import {
   routineTitle,
   routineTriggerOptions,
   routineZoneNote,
+  TELEGRAM_EVENT,
   timezoneName,
   zoneOf,
 } from "@agenteschat/client/lib/routines";
 import {
+  BulkBar,
   Button,
+  Checkbox,
   CheckboxPill,
   Chip,
   CloseButton,
@@ -150,6 +155,7 @@ import {
   Textarea,
   Tip,
   useMatchMedia,
+  useSelection,
   zonedInstant,
 } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -161,6 +167,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { CancelAhead } from "@/components/ApprovalItem";
 import { AskAgentButton } from "@/components/AskAgentButton";
 import { useActors } from "@/components/actors";
+import { useOpenAppStore } from "@/components/app-store-context";
 import {
   type ConnectorTriggerDraft,
   ConnectorTriggerFields,
@@ -183,6 +190,9 @@ import { useOrg } from "@/components/org-context";
 import { RoutineReachWarnings } from "@/components/RoutineReachWarnings";
 import { RoutineHabitPermission, RoutineScriptRecord, RunScriptLine } from "@/components/RoutineScript";
 import { RoutineTemplateSelect } from "@/components/RoutineTemplates";
+import { useStopRoutine } from "@/components/StopRoutineDialog";
+import { SurfaceMark } from "@/components/SurfaceLink";
+import { TELEGRAM_APP, TelegramTriggerNote, useTelegramLacks } from "@/components/TelegramTrigger";
 import { useComputerEdition, useNamesComputers } from "@/components/WorkspaceComputer";
 import { ZoneSelect } from "@/components/ZoneSelect";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -205,10 +215,12 @@ import {
   upcomingLabels,
 } from "@/lib/recurrence";
 import { useToast } from "@/lib/toast";
+import { workArea } from "@/lib/work-area";
 import "./issues.css";
 import "./calendar.css";
 import "./routines.css";
 
+/** The event list's choices. `TELEGRAM_EVENT` is a choice of "When" itself. */
 export const ROUTINE_EVENTS: RoutineEvent[] = [
   "sentry.issue_created",
   "github.pr_opened",
@@ -218,7 +230,6 @@ export const ROUTINE_EVENTS: RoutineEvent[] = [
   "issue.created",
   "issue.updated",
   "deploy.succeeded",
-  "telegram.message",
 ];
 
 /** An email routine whose mailbox needs reconnecting (or whose watch fails, or that MillionSend refused). */
@@ -227,6 +238,13 @@ const mailTrouble = (r: Routine) =>
     ? r.trigger.status
     : null;
 
+const hearsTelegram = (r: Routine | undefined) => r?.trigger.type === "event" && r.trigger.event === TELEGRAM_EVENT;
+
+/** What keeps a routine that waits on Telegram from starting. */
+const telegramTrouble = (r: Routine) => (r.active && r.trigger.type === "event" && r.trigger.lacks) || null;
+
+/** A run of it is working, not just in line: only then does its agent's face show it running. */
+const isWorking = (r: Routine) => isRunning(r) && !isInLine(r);
 /** A run of it is at work: working, waiting for a person or its computer, or paused near its plan's limit. */
 const isAtWork = (r: Routine) =>
   isRunning(r) || r.state === "waiting_person" || r.state === "waiting_computer" || r.state === "usage_paused";
@@ -312,6 +330,7 @@ export function useWhen() {
     if (r.trigger.type === "email") return emailWhen(t, r, mailboxes.data);
     if (r.trigger.type === "connector") return connectorWhen(t, r);
     if (r.trigger.type === "webhook") return t("routines.webhook.when");
+    if (hearsTelegram(r)) return t("routines.form.start.telegram");
     const zone = r.trigger.type === "event" ? "" : r.trigger.timezone || "UTC";
     const zoneNote = routineZoneNote(zone, i18n.language);
     if (r.trigger.type === "schedule")
@@ -349,6 +368,9 @@ export function RoutinesPage() {
   if (order === "used") current.sort(byWeekUse);
   const done = list.filter(isDoneOnce);
   const open = list.find((r) => r.id === openId) ?? null;
+  const pickable = [...current, ...(showDone ? done : [])].filter((r) => r.canManage);
+  const picks = useSelection(pickable.map((r) => r.id));
+  const bulk = useRoutinesBulk(org.id);
   // After the directory: who may create hangs on the agents they own.
   const noRoutines = routines.isSuccess && list.length === 0 && !dir.loading;
   const look = useRightHandLook();
@@ -373,6 +395,9 @@ export function RoutinesPage() {
           routine={r}
           now={now}
           showUse={order === "used"}
+          picked={picks.has(r.id)}
+          picking={bulk.isPending}
+          onPick={pickable.length > 0 ? (on) => picks.toggle(r.id, on) : undefined}
           onOpen={(tab = "details") => {
             setOpenTab(tab);
             setOpenId(r.id);
@@ -388,7 +413,7 @@ export function RoutinesPage() {
         // The empty state takes over this button: one way in, in the middle of the page.
         create={mayCreate && !noRoutines ? { label: t("routines.new"), onPress: () => setCreating(true) } : undefined}
       />
-      <div className="routines">
+      <div className="routines ac-bulkbar-room">
         {routines.isLoading && <LoadingList count={3} />}
         {routines.isError && !routines.data && (
           <ErrorState error={routines.error} onRetry={() => void routines.refetch()} />
@@ -441,7 +466,127 @@ export function RoutinesPage() {
         />
       )}
       {creating && <RoutineDialog open onClose={() => setCreating(false)} onWebhook={(r) => setOpenId(r.id)} />}
+      {picks.count > 0 && (
+        <RoutinesBulkBar
+          routines={pickable.filter((r) => picks.has(r.id))}
+          picks={picks}
+          bulk={bulk}
+          pickable={pickable.length}
+        />
+      )}
     </div>
+  );
+}
+
+/**
+ * The routines picked: Pause (Resume once every one is paused), asked first when it ends a run, and Delete, asked once.
+ * One already done is only deleted. The ones that didn't change stay picked, to try again.
+ */
+function RoutinesBulkBar({
+  routines,
+  picks,
+  bulk,
+  pickable,
+}: {
+  routines: Routine[];
+  picks: ReturnType<typeof useSelection>;
+  bulk: ReturnType<typeof useRoutinesBulk>;
+  /** How many the list lets me pick. */
+  pickable: number;
+}) {
+  const { t, i18n } = useTranslation();
+  const toast = useToast();
+  // The ones asked about, as they were: they leave the list while they are being deleted.
+  const [asked, setAsked] = useState<{ to: "paused" | "deleted"; some: Routine[]; running: boolean } | null>(null);
+  const ask = (to: "paused" | "deleted", some: Routine[]) => setAsked({ to, some, running: some.some(isAtWork) });
+  const pausing = asked?.to === "paused";
+  const live = routines.filter((r) => !hasFired(r));
+  const active = live.filter((r) => r.active);
+  const change = (to: "paused" | "resumed" | "deleted", some: Routine[]) =>
+    // Once every one is deleted this bar is gone: the toast doesn't hang on it.
+    void bulk.mutateAsync({ ids: some.map((r) => r.id), to }).then(({ done, failed, error }) => {
+      setAsked(null);
+      picks.set(failed);
+      const said = t(`routines.bulk.${to}`, { count: done.length });
+      const stopped = to === "paused" && some.some((r) => done.includes(r.id) && isAtWork(r));
+      if (done.length > 0)
+        toast.show(stopped ? t("common.joinSentences", { a: said, b: t("routines.bulk.runsStopped") }) : said);
+      if (failed.length > 0)
+        toast.show(
+          t("routines.bulk.failed", { count: failed.length }),
+          "error",
+          undefined,
+          errorText(t, error, i18n.language),
+        );
+    });
+  return (
+    <>
+      <BulkBar
+        label={t("drive.selection")}
+        count={t("routines.horizon.agentRoutines", { count: routines.length })}
+        selectAll={{
+          label: t("drive.selectAll", { count: pickable }),
+          checked: picks.all,
+          onToggle: picks.toggleAll,
+        }}
+        clear={{ label: t("drive.clearSelection"), onClear: picks.clear }}
+        container={workArea()}
+      >
+        {live.length > 0 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={active.length > 0 ? "pause" : "play"}
+            loading={bulk.isPending && !asked}
+            disabled={bulk.isPending}
+            onClick={() => {
+              if (active.length === 0) change("resumed", live);
+              else if (active.some(isAtWork)) ask("paused", active);
+              else change("paused", active);
+            }}
+          >
+            {t(active.length > 0 ? "routines.pause" : "routines.resume")}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          icon="trash"
+          className="ac-btn--danger"
+          disabled={bulk.isPending}
+          onClick={() => ask("deleted", routines)}
+        >
+          {t("routines.delete")}
+        </Button>
+      </BulkBar>
+      {asked && (
+        <Dialog
+          open
+          onOpenChange={(o) => !o && !bulk.isPending && setAsked(null)}
+          title={t(pausing ? "routines.bulk.pauseTitle" : "routines.bulk.deleteTitle", { count: asked.some.length })}
+          description={
+            pausing
+              ? t("routines.bulk.runsStop")
+              : t("common.joinSentences", {
+                  a: asked.running
+                    ? t("common.joinSentences", { a: t("routines.bulk.deleteBody"), b: t("routines.bulk.runsStop") })
+                    : t("routines.bulk.deleteBody"),
+                  b: t("common.cantUndo"),
+                })
+          }
+          closeLabel={t("common.close")}
+          closeDisabled={bulk.isPending}
+          size="sm"
+        >
+          <DialogFooter>
+            <Button onClick={() => setAsked(null)}>{t("common.cancel")}</Button>
+            <Button variant="danger" loading={bulk.isPending} onClick={() => change(asked.to, asked.some)}>
+              {t(pausing ? "routines.pause" : "routines.delete")}
+            </Button>
+          </DialogFooter>
+        </Dialog>
+      )}
+    </>
   );
 }
 
@@ -532,28 +677,59 @@ function useNextText() {
   };
 }
 
-/** Pause, resume, run, stop, the one-tap fixes and delete: one place for the toasts they say. */
+/**
+ * Pause, resume, run, stop, the one-tap fixes and delete: one place for the toasts they say. A pause that would end a
+ * run asks first, as Stop does: render `pauseDialog` where `setActive` is offered.
+ */
 export function useRoutineControls(r: Routine) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const actors = useActors();
   const toast = useToast();
   const action = useRoutineAction(org.id);
-  const running = isRunning(r);
+  const running = isAtWork(r);
+  const [pausing, setPausing] = useState<{ onDone?: () => void } | null>(null);
+  // Its run ended by itself meanwhile: nothing left to ask.
+  if (pausing && !running) setPausing(null);
+  const save = (active: boolean, onDone?: () => void) =>
+    action.mutate(
+      { type: "active", id: r.id, active },
+      {
+        onSuccess: () => {
+          toast.show(
+            t(active ? "routines.resumedToast" : running ? "routines.pausedRunningToast" : "routines.pausedToast"),
+          );
+          onDone?.();
+        },
+      },
+    );
   return {
     action,
     setActive: (active: boolean, onDone?: () => void) =>
-      action.mutate(
-        { type: "active", id: r.id, active },
-        {
-          onSuccess: () => {
-            toast.show(
-              t(active ? "routines.resumedToast" : running ? "routines.pausedRunningToast" : "routines.pausedToast"),
-            );
-            onDone?.();
-          },
-        },
-      ),
+      !active && running ? setPausing({ onDone }) : save(active, onDone),
+    pauseDialog: pausing && (
+      <Dialog
+        open
+        onOpenChange={(open) => !open && setPausing(null)}
+        title={t("routines.pauseRunningTitle", { title: routineTitle(r) })}
+        description={t("routines.pauseRunningBody")}
+        closeLabel={t("common.close")}
+        size="sm"
+      >
+        <DialogFooter>
+          <Button onClick={() => setPausing(null)}>{t("common.cancel")}</Button>
+          <Button
+            variant="danger"
+            onClick={() => {
+              setPausing(null);
+              save(false, pausing.onDone);
+            }}
+          >
+            {t("routines.pause")}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+    ),
     run: () => action.mutate({ type: "run", id: r.id }),
     stop: () =>
       action.mutate(
@@ -604,7 +780,7 @@ function RoutineStateChip({ routine: r, className }: { routine: Routine; classNa
   const names = useNamesComputers(org.id);
   const state = routineStateWords(r, routineStateTime(t, i18n.language, r), names);
   return (
-    <Chip icon={r.state === "running" ? undefined : state.icon} tone={state.tone} className={className}>
+    <Chip icon={isWorking(r) ? undefined : state.icon} tone={state.tone} className={className}>
       {say(state)}
     </Chip>
   );
@@ -659,7 +835,7 @@ function FixButton({ routine: r, fix, size = "sm" }: { routine: Routine; fix: Ro
   );
 }
 
-const TRIGGER_ICON: Record<RoutineTriggerKind, IconName> = {
+const TRIGGER_ICON: Record<Exclude<RoutineTriggerKind, "telegram">, IconName> = {
   schedule: "repeat",
   event: "bolt",
   email: "mail",
@@ -674,12 +850,19 @@ function triggerIcon(r: Routine, widget: boolean, reminder: boolean): IconName {
   return TRIGGER_ICON[r.trigger.type];
 }
 
-/** What a routine's right click and its details' "…" both have: its widget, a copy, its web address, its end. */
+/**
+ * What a routine's right click and its details' "…" both have: its widget, a copy, its web address, its end; and
+ * `stop`, its run's Parar, which asks first. `dialog` holds the questions.
+ */
 function useRoutineMenu(r: Routine, onDeleted?: () => void) {
   const { t } = useTranslation();
   const actors = useActors();
   const toast = useToast();
-  const { action } = useRoutineControls(r);
+  const controls = useRoutineControls(r);
+  const action = controls.action;
+  // The oldest at work: one queued behind it doesn't take its place in the question.
+  const atWork = r.recentRuns.findLast((x) => isRunAtWork(x.status, x.code))?.id ?? "";
+  const { askStop, dialog: stopDialog } = useStopRoutine(isStoppable(r) ? atWork : null);
   const [deleting, setDeleting] = useState(false);
   const openWidget = useOpenWidget();
   const widget = isWidgetRoutine(r) ? r.widget : null;
@@ -741,50 +924,62 @@ function useRoutineMenu(r: Routine, onDeleted?: () => void) {
         ] satisfies MenuEntry[])
       : []),
   ];
+  const stop = () => askStop({ title, agentId: r.agentId, atLimit: r.state === "usage_paused", onStop: controls.stop });
   const dialog = (
-    <Dialog
-      open={deleting}
-      onOpenChange={(o) => !o && setDeleting(false)}
-      title={t("routines.deleteTitle", { name: title })}
-      description={t("common.joinSentences", {
-        a: isRunning(r) ? t("routines.deleteBodyRunning") : t("routines.deleteBody"),
-        b: t("common.cantUndo"),
-      })}
-      closeLabel={t("common.close")}
-      size="sm"
-    >
-      <DialogFooter>
-        <Button onClick={() => setDeleting(false)}>{t("common.cancel")}</Button>
-        <Button
-          variant="danger"
-          onClick={() => {
-            // The routine leaves the lists at once, with this dialog in it: the toast doesn't hang on either.
-            void action.mutateAsync({ type: "delete", id: r.id }).then(
-              () => toast.show(t("routines.deleted")),
-              () => {},
-            );
-            setDeleting(false);
-            onDeleted?.();
-          }}
-        >
-          {t("routines.deleteConfirm")}
-        </Button>
-      </DialogFooter>
-    </Dialog>
+    <>
+      {stopDialog}
+      <Dialog
+        open={deleting}
+        onOpenChange={(o) => !o && setDeleting(false)}
+        title={t("routines.deleteTitle", { name: title })}
+        description={t("common.joinSentences", {
+          a: isAtWork(r) ? t("routines.deleteBodyRunning") : t("routines.deleteBody"),
+          b: t("common.cantUndo"),
+        })}
+        closeLabel={t("common.close")}
+        size="sm"
+      >
+        <DialogFooter>
+          <Button onClick={() => setDeleting(false)}>{t("common.cancel")}</Button>
+          <Button
+            variant="danger"
+            onClick={() => {
+              // The routine leaves the lists at once, with this dialog in it: the toast doesn't hang on either.
+              void action.mutateAsync({ type: "delete", id: r.id }).then(
+                () => toast.show(t("routines.deleted")),
+                () => {},
+              );
+              setDeleting(false);
+              onDeleted?.();
+            }}
+          >
+            {t("routines.deleteConfirm")}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+    </>
   );
-  return { title, entries, dialog };
+  return { title, entries, stop, dialog };
 }
 
 function RoutineRow({
   routine: r,
   now,
   showUse,
+  picked,
+  picking,
+  onPick,
   onOpen,
 }: {
   routine: Routine;
   now: Date;
   /** The week's tokens in the next run's place, a state (trouble, paused) still beside them: the list is in that order. */
   showUse: boolean;
+  picked: boolean;
+  /** A change to the picked ones is on its way. */
+  picking: boolean;
+  /** Undefined where the list has nothing to pick; a row that isn't the viewer's to change keeps the column's room. */
+  onPick?: (on: boolean) => void;
   onOpen: (tab?: "details" | "runs") => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -797,11 +992,16 @@ function RoutineRow({
   const reminder = r.target.type === "conversation" && r.target.reminder === true;
   const done = isDoneOnce(r);
   const fired = hasFired(r);
-  const running = isRunning(r);
   const stoppable = isStoppable(r);
   // Trouble (a reason it paused, failures, waiting for a computer or a person) takes the next run's place.
   const showState = (!done && routineStateWords(r).tone === "waiting") || r.state === "usage_paused";
-  const trouble = mailTrouble(r);
+  const mail = mailTrouble(r);
+  const telegram = telegramTrouble(r);
+  const trouble = mail
+    ? t(mail === "error" ? "mail.routine.error" : "mail.routine.needsReconnect")
+    : telegram === "bot"
+      ? t("routines.form.noTelegram")
+      : telegram && t("mail.routine.connectorReadsNone", { ...agentGrammar(name), connector: "Telegram" });
   const line = nextLine(r, now);
   // Beside the other rows' times, a time says its day; what waits on something other than the clock has none.
   const next =
@@ -816,7 +1016,7 @@ function RoutineRow({
     ...(r.canManage && !reminder && (stoppable || !fired)
       ? ([
           stoppable
-            ? { kind: "item", id: "stop", label: t(stopWordsKey(r)), icon: "stop", run: controls.stop }
+            ? { kind: "item", id: "stop", label: t(stopWordsKey(r)), icon: "stop", run: menu.stop }
             : { kind: "item", id: "run", label: t("routines.runNow"), icon: "play", run: controls.run },
         ] satisfies MenuEntry[])
       : []),
@@ -847,8 +1047,20 @@ function RoutineRow({
       data-state={r.state}
       {...entityMenu(() => [{ kind: "header", label: menu.title }, ...entries()])}
     >
+      {onPick && (
+        <span className="routine-row__pick">
+          {r.canManage && (
+            <Checkbox
+              checked={picked}
+              disabled={picking}
+              aria-label={t("drive.select", { title: menu.title })}
+              onCheckedChange={onPick}
+            />
+          )}
+        </span>
+      )}
       <Button variant="bare" aria-haspopup="dialog" onClick={() => onOpen()}>
-        <AgentAvatar agentId={r.agentId} name={name} size="sm" running={running} />
+        <AgentAvatar agentId={r.agentId} name={name} size="sm" running={isWorking(r)} />
         <span className="routine-row__name">
           <span dir="auto">{menu.title}</span>
           <small dir="auto">{name}</small>
@@ -857,7 +1069,7 @@ function RoutineRow({
         <span className="routine-row__next">
           {trouble && (
             <Chip icon="alert" tone="waiting">
-              {t(trouble === "error" ? "mail.routine.error" : "mail.routine.needsReconnect")}
+              {trouble}
             </Chip>
           )}
           {showState && <RoutineStateChip routine={r} />}
@@ -872,6 +1084,7 @@ function RoutineRow({
         </span>
       </Button>
       {menu.dialog}
+      {controls.pauseDialog}
     </li>
   );
 }
@@ -988,6 +1201,7 @@ function RoutineDetails({
   const liveSwitch = r.canManage && !fired;
   const liveLabel = t(r.active ? "routines.state.active" : "routines.panel.state.paused");
   const liveHint = t(r.active ? "routines.panel.onAirLine" : "routines.panel.offAirLine");
+  const telegram = telegramTrouble(r);
   const showState = !liveSwitch || (r.state !== "active" && (r.state !== "paused" || Boolean(r.pausedReason)));
   // Its state chip already says paused or at work.
   const headNext = (r.active || fired) && !isRunning(r) ? nextText(r, now) : "";
@@ -1050,7 +1264,7 @@ function RoutineDetails({
               (stoppable || !fired) &&
               !reminder &&
               (stoppable ? (
-                <Button size="sm" variant="ghost" icon="stop" disabled={action.isPending} onClick={controls.stop}>
+                <Button size="sm" variant="ghost" icon="stop" disabled={action.isPending} onClick={menu.stop}>
                   {t(stopWordsKey(r))}
                 </Button>
               ) : (
@@ -1080,7 +1294,7 @@ function RoutineDetails({
             <div className="routine-page__line">
               {tab === "runs" && (
                 <span className="routine-page__agent">
-                  <AgentAvatar agentId={r.agentId} name={name} size="xs" running={isRunning(r)} />
+                  <AgentAvatar agentId={r.agentId} name={name} size="xs" running={isWorking(r)} />
                   {name}
                 </span>
               )}
@@ -1093,7 +1307,11 @@ function RoutineDetails({
               )}
               {headNext && (
                 <span className="ac-iconline">
-                  <Icon name={triggerIcon(r, isWidgetRoutine(r), reminder)} size={14} />
+                  {hearsTelegram(r) ? (
+                    <SurfaceMark id={TELEGRAM_APP} size={14} />
+                  ) : (
+                    <Icon name={triggerIcon(r, isWidgetRoutine(r), reminder)} size={14} />
+                  )}
                   <span>{headNext}</span>
                 </span>
               )}
@@ -1106,6 +1324,7 @@ function RoutineDetails({
           )}
         </header>
         {menu.dialog}
+        {controls.pauseDialog}
         {r.state === "usage_paused" && <UsagePausedNote routine={r} />}
         {outage && outages.data && (
           <SwitchComputerDialog open={switching} onOpenChange={setSwitching} outage={outage} data={outages.data} />
@@ -1145,6 +1364,7 @@ function RoutineDetails({
                     {t(mailTrouble(r) === "error" ? "mail.routine.error" : "mail.routine.needsReconnect")}
                   </Chip>
                 )}
+                {telegram && <TelegramTriggerNote lacks={telegram} agentId={r.agentId} />}
                 {r.trigger.type === "email" || r.trigger.type === "connector" ? (
                   <p className="small muted">{t("mail.routine.every")}</p>
                 ) : r.trigger.type === "webhook" ? (
@@ -1699,12 +1919,14 @@ function RunItem({ run: x, routine: r }: { run: RoutineRun; routine: Routine }) 
   const actors = useActors();
   const say = useSay();
   const pixel = runPixelStatus(x.status);
+  // A run in line is drawn as waiting: only one at work gets the running mark.
+  const atWork = isRunAtWork(x.status, x.code) && x.status !== "queued";
   const outcome = say(runOutcome(x, (id) => actors.dir.memberById.get(id)?.name ?? null));
   const words = r.canSeeDetails && (x.status === "reported" || x.status === "silent") ? x.summary.trim() : "";
   return (
     <li className="routine-runs__item">
-      <span className={`routine-runs__node routine-runs__node--${pixel ?? "running"}`}>
-        <Icon name={pixel ? RUN_NODE_ICON[pixel] : isRunAtWork(x.status) ? "play" : "dash"} size={14} />
+      <span className={`routine-runs__node routine-runs__node--${pixel ?? (atWork ? "running" : "waiting")}`}>
+        <Icon name={pixel ? RUN_NODE_ICON[pixel] : atWork ? "play" : "clock"} size={14} />
       </span>
       <div>
         {x.status === "waiting" && x.approvalId ? (
@@ -2279,8 +2501,22 @@ export function RoutineDialog({
   const [template, setTemplate] = useState<RoutineTemplateOption>();
   const [replacing, setReplacing] = useState<RoutineTemplateOption>();
   const [kind, setKind] = useState<RoutineTriggerKind>(
-    !routine || routine.trigger.type === "once" ? "schedule" : routine.trigger.type,
+    !routine || routine.trigger.type === "once"
+      ? "schedule"
+      : hearsTelegram(routine)
+        ? "telegram"
+        : routine.trigger.type,
   );
+  const theirs = routine !== undefined && routine.createdByUserId !== me.user.id;
+  const lacksNow = useTelegramLacks(org.id, agentId, { picked: kind === "telegram", theirs });
+  // Someone else's own bot isn't listed here: what their saved routine lacks is the server's word.
+  const telegramLacks =
+    theirs && routine.trigger.type === "event" && hearsTelegram(routine) ? (routine.trigger.lacks ?? null) : lacksNow;
+  const openStore = useOpenAppStore();
+  const pickKind = (next: RoutineTriggerKind) => {
+    setKind(next);
+    if (next === "telegram" && telegramLacks === "bot") openStore({ app: TELEGRAM_APP });
+  };
   // "Email no MillionSend" (ADR 0130): shown where the workspace connected MillionSend (or the routine uses it).
   const [connector, setConnector] = useState<ConnectorTriggerDraft>(() =>
     routine?.trigger.type === "connector"
@@ -2297,13 +2533,15 @@ export function RoutineDialog({
   // What the person typed, in any language: the server reads it (never the browser) and fills the picker.
   const [phrase, setPhrase] = useState(phraseOf(routine));
   const [event, setEvent] = useState<RoutineEvent>(
-    routine?.trigger.type === "event" ? routine.trigger.event : "sentry.issue_created",
+    routine?.trigger.type === "event" && !hearsTelegram(routine) ? routine.trigger.event : "sentry.issue_created",
   );
   // A GitHub pull request event's filters, and whether the typed runs-a-day is a number it takes.
   const [github, setGithub] = useState<GitHubRoutineFilter>(() =>
     githubFilterOf(routine?.trigger.type === "event" ? routine.trigger.github : null),
   );
   const [capOk, setCapOk] = useState(true);
+  const onEvent = kind === "event" || kind === "telegram";
+  const savedEvent = kind === "telegram" ? TELEGRAM_EVENT : event;
   const githubEvent = kind === "event" && isGitHubPrEvent(event);
   // Leaving the GitHub fields discards an invalid number. On returning they show the last valid limit.
   useEffect(() => {
@@ -2377,7 +2615,9 @@ export function RoutineDialog({
         ? Boolean(connector.connectionId)
         : kind === "email"
           ? Boolean(email.accountId)
-          : kind === "webhook" || preview.valid;
+          : kind === "telegram"
+            ? !telegramLacks
+            : kind === "webhook" || preview.valid;
   const emailTrigger = () => ({
     type: "email" as const,
     accountId: email.accountId,
@@ -2398,8 +2638,8 @@ export function RoutineDialog({
         ? { type: "webhook" }
         : kind === "email"
           ? emailTrigger()
-          : kind === "event"
-            ? { type: "event", event, ...(githubEvent ? { github } : {}) }
+          : onEvent
+            ? { type: "event", event: savedEvent, ...(githubEvent ? { github } : {}) }
             : once
               ? {
                   type: "once",
@@ -2435,9 +2675,9 @@ export function RoutineDialog({
                 folder: r.trigger.folder,
                 filter: cleanFilter(r.trigger.filter ?? {}),
               })
-          : kind === "event"
+          : onEvent
             ? r.trigger.type !== "event" ||
-              r.trigger.event !== event ||
+              r.trigger.event !== savedEvent ||
               (githubEvent && !sameGitHubFilter(github, githubFilterOf(r.trigger.github)))
             : r.trigger.type !== "schedule" ||
               (!cron && (!r.trigger.rule || JSON.stringify(toApiRule(rule)) !== savedRule));
@@ -2525,10 +2765,15 @@ export function RoutineDialog({
       wrap
       aria-label={t("routines.form.when")}
       value={kind}
-      onValueChange={setKind}
-      options={routineTriggerOptions(t, hasMail, hasMillionSend).map((option) => ({
+      onValueChange={pickKind}
+      options={routineTriggerOptions(t, hasMail, hasMillionSend, true).map((option) => ({
         ...option,
-        leading: <Icon name={TRIGGER_ICON[option.value]} size={16} tone="muted" />,
+        leading:
+          option.value === "telegram" ? (
+            <SurfaceMark id={TELEGRAM_APP} muted />
+          ) : (
+            <Icon name={TRIGGER_ICON[option.value]} size={16} tone="muted" />
+          ),
       }))}
     />
   );
@@ -2636,6 +2881,7 @@ export function RoutineDialog({
             {kind === "connector" && (
               <ConnectorTriggerFields value={connector} onChange={setConnector} agentId={agentId} />
             )}
+            {kind === "telegram" && telegramLacks && <TelegramTriggerNote lacks={telegramLacks} agentId={agentId} />}
             {kind === "webhook" &&
               (routine?.trigger.type === "webhook" ? (
                 <WebhookPanel routine={routine} runs={routine.recentRuns} />

@@ -4,7 +4,7 @@
  * in the scope is left as it is unless the person asked to replace it, and then only its value changes: its access
  * and its note stay. Values are sealed before the transaction and appear in no audit row, use, event or error.
  */
-import { and, eq, isNull, schema } from "@agenteschat/db";
+import { and, eq, isNotNull, isNull, schema } from "@agenteschat/db";
 import { recordAudit } from "../audit";
 import { ConflictError, ValidationError } from "../errors";
 import { publishVaultChanged } from "../events";
@@ -15,6 +15,7 @@ import {
   cleanScope,
   cleanSecret,
   keyHintOf,
+  passwordNameOf,
   teamNeedsPermission,
   vaultViewer,
 } from "./items";
@@ -57,7 +58,7 @@ export async function importVaultKeys(
     .where(
       and(
         eq(vaultItems.orgId, orgId),
-        eq(vaultItems.kind, "key"),
+        isNotNull(vaultItems.keyName),
         isNull(vaultItems.connectionId),
         ownerUserId ? eq(vaultItems.ownerUserId, ownerUserId) : isNull(vaultItems.ownerUserId),
       ),
@@ -70,7 +71,9 @@ export async function importVaultKeys(
   let skipped = 0;
   for (const [keyName, { secret, replace }] of wanted) {
     const item = saved.get(keyName);
-    if (item && !replace) skipped++;
+    // A certificate keeps its name and its password's: a line of text never takes its place.
+    const reserved = saved.get(passwordNameOf(keyName) ?? "")?.kind === "certificate";
+    if (item ? !replace || item.kind !== "key" : reserved) skipped++;
     else if (item) {
       const sealed = await sealItemValue(deps, item, item.secretVersion + 1, secret);
       replaced.push({ item, set: { ...sealed, keyHint: keyHintOf(secret), previousSecrets: [], updatedAt: now } });

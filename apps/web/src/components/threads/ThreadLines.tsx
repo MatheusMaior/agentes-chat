@@ -290,7 +290,7 @@ export function ThreadStartLine({
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const title = thread ? threadTitle(thread, dir.mentionName) : start.title;
+  const title = thread ? threadTitle(thread, dir.mentionName, t("channel.deleted")) : start.title;
   const moved = thread?.context?.moved ?? start.moved;
   const open = (
     <Button size="sm" variant={moved ? "default" : "ghost"} asChild>
@@ -346,7 +346,10 @@ export function ClosedThreadLine({ thread }: { thread: ThreadInfo }) {
       <span className="thread-closed__text ac-iconline">
         <Icon name="check" size={16} />
         <span>
-          {t("threads.line.closed", { title: threadTitle(thread, dir.mentionName), count: threadMessageCount(thread) })}
+          {t("threads.line.closed", {
+            title: threadTitle(thread, dir.mentionName, t("channel.deleted")),
+            count: threadMessageCount(thread),
+          })}
         </span>
       </span>
       <span className="thread-closed__actions">
@@ -460,7 +463,7 @@ export function ChannelThreadsButton({
               <AuthorFace author={thread.rootAuthor} name={dir.authorName(thread.rootAuthor)} size="md" />
             </span>
             <span className="ac-mediarow__head thread-pop__name ac-captop">
-              <b>{threadTitle(thread, dir.mentionName)}</b>
+              <b>{threadTitle(thread, dir.mentionName, t("channel.deleted"))}</b>
             </span>
             {(threadStatus(thread) !== "open" || threadWorkState(thread)) && (
               <span className="ac-mediarow__end ac-captop">

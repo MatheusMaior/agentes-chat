@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { CallAgentAi, CallRecapCard, Message, SocketFactory } from "@agenteschat/client";
+import { ApiError, type CallAgentAi, type CallRecapCard, type Message, type SocketFactory } from "@agenteschat/client";
 import { formatTime } from "@agenteschat/client/lib/format";
 import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
@@ -178,6 +178,67 @@ describe("calls in a conversation", () => {
     expect(bar?.querySelector(`[aria-label="Ada"]`)).not.toBeNull();
     expect(within(bar as HTMLElement).getByRole("button", { name: "Entrar" })).toBeTruthy();
     expect(state.calls.some((c) => c.method === "calls.leave")).toBe(true);
+  });
+
+  test("left: from that moment no list has me in the call, whatever the server still says, nor when it never heard; refused, its word stands", async () => {
+    const state = withCall(seedState(), {}, [ADA_ID], ["u-joao"]);
+    const me = state.me?.user.id ?? "";
+    const api = createFakeApi(state);
+    /** The server's answer to a leave, when the test says. */
+    let answer: (failed?: Error) => void = () => {};
+    const leaves: (number | undefined)[] = [];
+    const leave = api.calls.leave;
+    api.calls.leave = async (org, call, ago) => {
+      leaves.push(ago);
+      const failed = await new Promise<Error | undefined>((go) => (answer = go));
+      if (failed) throw failed;
+      return leave(org, call);
+    };
+    const { sockets } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(6);
+    const socket = sockets.sockets.find((s) => s.url.includes("/api/ws")) ?? sockets.last();
+    await act(async () => socket.open());
+    /** Who the sidebar's tree and the bar to join say is there. */
+    const there = () => ({
+      sidebar: [...document.querySelectorAll(".voice-roster__name")].map((el) => el.textContent),
+      bar: [...document.querySelectorAll(".call-strip__who [aria-label]")].map((el) => el.getAttribute("aria-label")),
+    });
+    const join = async () => {
+      await click(screen().getByRole("button", { name: "Entrar" }));
+      expect(there().sidebar).toEqual(["Ada", "João", "Walter"]);
+    };
+    const without = { sidebar: ["Ada", "João"], bar: ["Ada", "João"] };
+    const again = async () => {
+      await act(async () => socket.push({ type: "event", scope: "org", event: { type: "calls.changed" } }));
+      await settle(8);
+    };
+    await join();
+    await click(within(stage()).getByRole("button", { name: "Sair" }), 1);
+    expect(there()).toEqual(without);
+    // Something else changes in the call, told and read with my seat still in it.
+    const call = state.voiceCalls?.live[0];
+    expect(call?.participants.some((p) => p.id === me && p.state === "in")).toBe(true);
+    await act(async () =>
+      socket.push({ type: "event", scope: "user", event: { type: "call.updated", channelId: ENG_ID, call } }),
+    );
+    await again();
+    expect(there()).toEqual(without);
+    // Never heard there: told again, with my seat still off every list.
+    await act(async () => answer(new TypeError("Failed to fetch")));
+    await again();
+    expect(there()).toEqual(without);
+    await act(() => Bun.sleep(1_100));
+    expect(leaves).toEqual([undefined, expect.any(Number)]);
+    await act(async () => answer());
+    await settle(8);
+    expect(there()).toEqual(without);
+
+    await join();
+    await click(within(stage()).getByRole("button", { name: "Sair" }));
+    expect(there()).toEqual(without);
+    await act(async () => answer(new ApiError(409, "call.unavailable", "No calls here")));
+    await settle(8);
+    expect(there().sidebar).toEqual(["Ada", "João", "Walter"]);
   });
 
   test("joined on another device: this tab says so and offers Join here, and never leaves for the other device", async () => {
@@ -2451,6 +2512,35 @@ describe("a dropped call", () => {
     expect(within(stage()).queryByRole("alert")).toBeNull();
   });
 
+  test("media that would go on retrying for ever is let go past the limit: Couldn't reconnect", async () => {
+    const state = withCall(seedState(), {});
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const media = state.voiceCalls?.room?.signal;
+    expect(media?.aborted).toBe(false);
+    const realNow = Date.now;
+    const realTimeout = globalThis.setTimeout;
+    let atLimit: (() => void) | undefined;
+    try {
+      globalThis.setTimeout = ((run: () => void, ms?: number) => {
+        if (ms === undefined || ms < 110_000 || ms > 120_000) return realTimeout(run, ms);
+        atLimit = run;
+        return realTimeout(() => {}, 0);
+      }) as typeof setTimeout;
+      await drop("reconnecting");
+      globalThis.setTimeout = realTimeout;
+      expect(atLimit).toBeDefined();
+      Date.now = () => realNow() + 2 * 60_000;
+      await act(async () => atLimit?.());
+      await settle(10);
+    } finally {
+      globalThis.setTimeout = realTimeout;
+      Date.now = realNow;
+    }
+    expect(within(stage()).getByRole("alert").textContent).toContain("Não foi possível reconectar");
+    expect(media?.aborted).toBe(true);
+  });
+
   test("Leave after Couldn't reconnect leaves the call", async () => {
     const state = withCall(seedState(), { down: true });
     await open(state);
@@ -2463,6 +2553,14 @@ describe("a dropped call", () => {
     } finally {
       Date.now = realNow;
     }
+    // Let go by the media server meanwhile, as it does with a device it hears nothing of.
+    const calls = state.voiceCalls;
+    const mine = (p: { id: string }) => p.id === state.me?.user.id;
+    if (calls)
+      calls.live = calls.live.map((c) => ({
+        ...c,
+        participants: c.participants.map((p) => (mine(p) ? { ...p, state: "left" as const } : p)),
+      }));
     await click(within(within(stage()).getByRole("alert")).getByRole("button", { name: "Sair" }));
     expect(screen().queryByRole("region", { name: "A chamada" })).toBeNull();
     expect(state.calls.some((c) => c.method === "calls.leave")).toBe(true);

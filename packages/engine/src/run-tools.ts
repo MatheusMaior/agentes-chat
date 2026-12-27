@@ -3,9 +3,16 @@ import { and, type Database, type Executor, eq, inArray, isNull, type SQL, schem
 import { linkRunActions, publishMessageActions } from "./agent-actions";
 import { announceAgentStatus, followWork } from "./agent-status";
 import { PLAN_ANSWER_TOOL } from "./ai-accounts/reply";
-import { openApprovalCard, publishApproval, replacedApprovals, supersedeApprovals } from "./approvals";
-import { authorityOfRun } from "./authority";
+import {
+  approvalOriginOf,
+  openApprovalCard,
+  publishApproval,
+  replacedApprovals,
+  supersedeApprovals,
+} from "./approvals";
+import { authorityOfRun, mailFed } from "./authority";
 import type { BrainTool, ToolResult } from "./brains/types";
+import { CALL_PERSON_TOOL } from "./calls/tool-names";
 import { withCallSignal } from "./cancel";
 import { readableChannelIds } from "./channels";
 import { codeSessionContext } from "./code-sessions";
@@ -13,11 +20,12 @@ import { type CodeSuggestion, codeSuggestionOf } from "./code-suggestions";
 import { isConfidential, threadIsConfidential } from "./confidential";
 import { announceConsultationChange, asksThroughAsker, cardOrigin } from "./consultations";
 import { APPROVAL_PAUSE_NEXT, getChannelCached } from "./context";
+import { stripInvisible } from "./email/inert";
 import { NotFoundError } from "./errors";
 import { type MemoryUpdate, publishChannelEvent, publishMessageCreated, takeStepWords } from "./events";
 import { type PendingFeedbackOffer, pendingFeedbackOfferOf } from "./feedback-offers";
 import type { ContactOffer } from "./feedback-tools";
-import { pgSafeStringify } from "./format";
+import { inertLinks, pgSafeStringify } from "./format";
 import type { Judge } from "./judge";
 import { queueLiveActivityRun } from "./live-activity-queue";
 import { insertMessage, type Message, messageView, workRequest } from "./messages";
@@ -37,14 +45,21 @@ import { PASS_TOOL } from "./reply-policy";
 import { routineBriefOf } from "./routine-brief";
 import { BOUNDARY_IN_FLIGHT, heldHereIds } from "./run-inbox";
 import { type RunRow, runColumns } from "./run-state";
-import type { BridgeIdentity } from "./run-tool-tokens";
+import { type BridgeIdentity, runTokenRevoked } from "./run-tool-tokens";
 import { type AgentRun, replyThreadOf } from "./runs";
 import { isSayNow, type SaidNow } from "./say-now";
 import { publishSecret, type SecretRequestRow, secretLabelOf, secretRequestView, syncSecretMessage } from "./secrets";
 import type { SurfaceViewRef } from "./surfaces/views";
 import { artifactToolDetail, promptAnswer, promptPoll, toolCode, toolCommand, toolDetail } from "./tool-detail";
 import { directoryRole, HARNESS_PREFIX, ON_DEMAND_USE, resolveDirectoryTool } from "./tools/directory";
-import { type Approval, type InvokeResult, isSensitive, TASK_CANT_ASK, type ToolGateway } from "./tools/gateway";
+import {
+  type Approval,
+  emailLine,
+  type InvokeResult,
+  isSensitive,
+  TASK_CANT_ASK,
+  type ToolGateway,
+} from "./tools/gateway";
 import { WIDGET_UP_FRONT_MAX, widgetUpFront, withWhy } from "./tools/run-policy";
 import type { LeftCommand, ToolContext, ToolDefinition, ToolOutput } from "./tools/types";
 import { WEB_READ_TOOLS } from "./web-tools";
@@ -854,7 +869,7 @@ async function locate(db: Database, id: BridgeIdentity, read?: RunRow): Promise<
       readRun: run,
       ...(codeSession ? { codeSession } : {}),
       replyInThread: run.replyInThread,
-      ...(id.machineId ? { bridge: { machineId: id.machineId } } : {}),
+      ...(id.machineId ? { bridge: { machineId: id.machineId, ...(id.tokenId ? { tokenId: id.tokenId } : {}) } } : {}),
       ...(id.askOnly ? { askOnly: true } : {}),
       ...(run.brain ? { thinksWith: run.brain } : {}),
       // Tools on demand (ADR 0043): the same list the run's turns see.
@@ -922,9 +937,12 @@ export async function bridgeToolsFor(deps: RunToolsDeps, id: BridgeIdentity, rea
   // Our own tools before the connectors': a cap on the list (`MCP_TOOLS_MAX`) only ever drops connector tools.
   const ordered = [...tools.filter((t) => !t.connectionId), ...tools.filter((t) => t.connectionId)];
   const authority = await behind;
-  // The line before slow work (ADR 0207) is in hand from the first round, never behind a computer brain's tool search.
+  // In hand from the first round, never behind a computer brain's tool search: the line before slow work (ADR 0207), and
+  // the call a person asked for (ADR 0298), which a quick turn that never searches answers in writing.
   if (!(authority?.kind === "routine" && authority.brief?.widget))
-    return ordered.map((t) => (isSayNow(t.name) ? { ...brainToolOf(t), upFront: true } : brainToolOf(t)));
+    return ordered.map((t) =>
+      isSayNow(t.name) || t.name === CALL_PERSON_TOOL ? { ...brainToolOf(t), upFront: true } : brainToolOf(t),
+    );
   // A widget's refresh (ADR 0135 §5): what it reads with and answers through, in hand from the first round.
   let room = WIDGET_UP_FRONT_MAX;
   return ordered.map((t) => (widgetUpFront(t) && room-- > 0 ? { ...brainToolOf(t), upFront: true } : brainToolOf(t)));
@@ -974,7 +992,8 @@ export async function invokeToolForRun(
   if (run && where) await recordBridgeEffects(deps, run, where, use, outcome);
   const wait = outcome.type === "result" && !outcome.output.isError ? waitOf(outcome.output.data) : null;
   const suspend = async (pause: RunPause, r: RunRow): Promise<BridgeCallResult> => {
-    const result = await suspendRunForTool(deps, r, { id: call.id, name: call.name }, pause);
+    const from = { id: call.id, name: call.name, ...(id.tokenId ? { tokenId: id.tokenId } : {}) };
+    const result = await suspendRunForTool(deps, r, from, pause);
     return result.isError ? { result, code: "bridge.run_not_running" } : { result };
   };
   if (wait && run) {
@@ -1159,13 +1178,21 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
   // A consulted run asks from the agents' DM, or a handed task's conversation the person isn't in
   // (`asksThroughAsker`), which no person reads: its questions and secret requests go where the person behind it
   // asked, like its approvals (the gateway already placed those).
+  const authority = requests.questions.length > 0 ? await authorityOfRun(tx, run) : null;
+  const fromEmail = mailFed(authority);
   const origin =
-    !brief &&
-    requests.questions.length + requests.secretRequestIds.length > 0 &&
-    (run.trigger === "dm" || (await asksThroughAsker(tx, run)))
-      ? await cardOrigin(tx, run.orgId, run.id, run.channelId)
+    fromEmail ||
+    (!brief &&
+      requests.questions.length + requests.secretRequestIds.length > 0 &&
+      (run.trigger === "dm" || (await asksThroughAsker(tx, run))))
+      ? await cardOrigin(tx, run.orgId, run.id, run.channelId, fromEmail)
       : null;
   const asked = origin ? { channelId: origin.channelId, threadId: origin.threadId } : home;
+  // The email itself stays in a room nobody opens: a question's card says whose it is, as an approval's does.
+  const email = fromEmail ? inertLinks(await emailLine(tx, run.orgId, authority)) : "";
+  // Whoever wrote it can steer the agent's words on the card: no address in them is a link, and each text is one line
+  // with nothing hidden, so none of them passes for the server's line about the email.
+  const shown = (text: string) => (fromEmail ? inertLinks(stripInvisible(text)) : text);
   // Several works may ask in the same timeline, out of order. Each card points back to its own request.
   const request =
     run.workId && !confidential && !brief && !origin && !home.threadId
@@ -1239,11 +1266,12 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
   for (const ask of requests.questions) {
     // These choices are the requester’s alone, even in a room they left.
     const requestedForUserId =
-      ask.kind === "location" || ask.kind === "skill" || ask.kind === "coding"
+      origin?.readerId ??
+      (ask.kind === "location" || ask.kind === "skill" || ask.kind === "coding"
         ? (ask.requestedForUserId ?? null)
         : ((await reader(ask.requestedForUserId)) ??
           (await impliedAddressee(tx, run, asked, ask.text)) ??
-          (await reader(work?.asker)));
+          (await reader(work?.asker))));
     const [inserted] = await tx
       .insert(agentQuestions)
       .values({
@@ -1255,8 +1283,8 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
         channelId: asked.channelId,
         threadId: asked.threadId,
         toolUseId: ask.toolUseId,
-        text: ask.text,
-        choices: ask.kind === "location" ? null : ask.choices,
+        text: shown(ask.text),
+        choices: ask.kind === "location" ? null : (ask.choices?.map(shown) ?? null),
         ...(ask.kind === "location" ? { kind: "location" as const } : {}),
         requestedForUserId,
         expiresAt: new Date(Date.now() + QUESTION_TTL_MS),
@@ -1264,7 +1292,12 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
       .onConflictDoNothing()
       .returning();
     if (!inserted) continue;
-    const message = await card(asked, ask.text, questionCardMeta(inserted, ask.why ?? ""));
+    const why = [email, shown(ask.why ?? "")].filter(Boolean).join("\n\n");
+    const message = await card(asked, inserted.text, {
+      ...questionCardMeta(inserted, why),
+      ...(email ? { emailLine: email } : {}),
+      ...(fromEmail ? { readOutside: true } : {}),
+    });
     const [linked] = await tx
       .update(agentQuestions)
       .set({ messageId: message.id })
@@ -1286,7 +1319,7 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
       ...bodyCode("approval_request", { title: approval.title }),
       approvalId: approval.id,
       ...(approval.why ? { why: approval.why } : {}),
-      ...(approval.origin ? { origin: approval.origin } : {}),
+      ...(approval.origin ? { origin: approvalOriginOf(approval.origin) } : {}),
     };
     const elsewhere = !brief && approval.channelId !== run.channelId;
     const placed = elsewhere ? await cardOrigin(tx, run.orgId, run.id, run.channelId) : null;
@@ -1368,7 +1401,8 @@ export async function publishPauseCards(deps: { db: Database; pubsub?: PubSub },
  * The run row is locked first and its state decides before anything is
  * posted: `running` → it suspends; already waiting on a call bridged in this
  * turn (two gated calls at once) → this call joins the pending calls; anything
- * else (ended, canceled, waiting for its computer) → nothing is posted, the
+ * else (ended, canceled, waiting for its computer, or the call's own turn ended:
+ * another may be running in its place) → nothing is posted, the
  * gated request is canceled and the brain reads an error.
  *
  * Returns the `ToolResult` the brain reads: stop and end the turn.
@@ -1376,7 +1410,7 @@ export async function publishPauseCards(deps: { db: Database; pubsub?: PubSub },
 export async function suspendRunForTool(
   deps: RunToolsDeps,
   run: RunRow,
-  call: { id: string; name: string },
+  call: { id: string; name: string; tokenId?: string },
   gated: RunPause,
 ): Promise<ToolResult> {
   const { db } = deps;
@@ -1387,7 +1421,7 @@ export async function suspendRunForTool(
   const posted = await db.transaction(async (tx) => {
     // Lock and decide first: the card is posted only when the pending call is kept too.
     const [locked] = await tx
-      .select({ status: agentRuns.status, transcript: agentRuns.transcript })
+      .select({ status: agentRuns.status, transcript: agentRuns.transcript, cut: agentRuns.mailSetAside })
       .from(agentRuns)
       .where(eq(agentRuns.id, run.id))
       .for("update");
@@ -1403,7 +1437,9 @@ export async function suspendRunForTool(
       (locked?.status === "waiting_approval" || locked?.status === "waiting_input") &&
       !transcript?.waitingForBrain &&
       (transcript?.pending?.calls ?? []).some((c) => c.bridged === true);
-    if (!locked || (locked.status !== "running" && !joinsPause)) {
+    // Read under the run's lock: who ended that turn revokes first, then waits for this lock to see the pause.
+    const turnOver = call.tokenId !== undefined && (await runTokenRevoked(tx, call.tokenId));
+    if (!locked || locked.cut || turnOver || (locked.status !== "running" && !joinsPause)) {
       // Nothing waits on it: the request the gateway made is canceled, nothing is posted.
       if (gated.type === "approval") {
         await tx
@@ -1445,7 +1481,8 @@ export async function suspendRunForTool(
       // Asked in a turn still running: a decision before it ends resumes the run only once it ends.
       inTurn: true,
       ...(gated.type === "approval" ? { approvalId: gated.approval.id } : {}),
-      ...(questionId ? { questionId, askedAt: Date.now() } : {}),
+      askedAt: Date.now(),
+      ...(questionId ? { questionId } : {}),
       ...(gated.type === "question" && gated.kind === "coding" ? { codingLaunch: gated.launch } : {}),
       ...(gated.type === "secret" ? { secretRequestId: gated.requestId } : {}),
       ...(gated.type === "wait" ? { waitId: gated.id } : {}),

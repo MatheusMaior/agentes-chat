@@ -1,17 +1,43 @@
+diff --git a/android/src/main/java/expo/modules/notifications/badge/BadgeHelper.kt b/android/src/main/java/expo/modules/notifications/badge/BadgeHelper.kt
+index 1c41d99729045a1afa352b23a204fb87a47bd7a5..b261abaa259f1f319951c8ccc5c8fab92d0b7187 100644
+--- a/android/src/main/java/expo/modules/notifications/badge/BadgeHelper.kt
++++ b/android/src/main/java/expo/modules/notifications/badge/BadgeHelper.kt
+@@ -12,12 +12,9 @@ object BadgeHelper {
+ 
+   fun setBadgeCount(context: Context, badgeCount: Int): Boolean {
+     return try {
+-      if (badgeCount == 0) {
+-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+-        notificationManager.cancelAll()
+-      } else {
+-        ShortcutBadger.applyCountOrThrow(context.applicationContext, badgeCount)
+-      }
++      // agentes: 0 takes the number off the icon (ShortcutBadger's own `removeCount` sends it) and nothing else. The
++      // library emptied the whole tray here, with what other workspaces and accounts had in it and a call ringing.
++      ShortcutBadger.applyCountOrThrow(context.applicationContext, badgeCount)
+       BadgeHelper.badgeCount = badgeCount
+       true
+     } catch (e: ShortcutBadgeException) {
 diff --git a/ios/ExpoNotifications/Permissions/ExpoNotificationsPermissionsRequester.swift b/ios/ExpoNotifications/Permissions/ExpoNotificationsPermissionsRequester.swift
+index f6848888677fcc0bed9154cf8e921b5da7dd7de4..42d4176331914d2bffa3b0a277c12dccf5ab2fd1 100644
 --- a/ios/ExpoNotifications/Permissions/ExpoNotificationsPermissionsRequester.swift
 +++ b/ios/ExpoNotifications/Permissions/ExpoNotificationsPermissionsRequester.swift
-@@ -30,5 +30,5 @@
+@@ -29,7 +29,7 @@ public class ExpoNotificationsPermissionsRequester: NSObject, EXPermissionsReque
+     return result
    }
-
+ 
 -  private func getPermissionsAsync() async -> [AnyHashable: Any] {
 +  func getPermissionsAsync() async -> [AnyHashable: Any] {
      let settings = await UNUserNotificationCenter.current().notificationSettings()
      return makePermissionsResult(from: settings)
+   }
 diff --git a/ios/ExpoNotifications/Permissions/PermissionsModule.swift b/ios/ExpoNotifications/Permissions/PermissionsModule.swift
+index c98a625935915304adf44d7eee01de96dadcff2c..c687dbbf901cba9e9bcf13899473c91bc45feeff 100644
 --- a/ios/ExpoNotifications/Permissions/PermissionsModule.swift
 +++ b/ios/ExpoNotifications/Permissions/PermissionsModule.swift
-@@ -19,9 +19,8 @@
+@@ -17,13 +17,12 @@ public class PermissionsModule: Module {
+     }
+ 
      AsyncFunction("getPermissionsAsync") { (promise: Promise) in
 -      appContext?
 -        .permissions?
@@ -27,3 +53,5 @@ diff --git a/ios/ExpoNotifications/Permissions/PermissionsModule.swift b/ios/Exp
 +        promise.legacyResolver(EXPermissionsService.parsePermission(fromRequester: permission))
 +      }
      }
+ 
+     AsyncFunction("requestPermissionsAsync") { (requestedPermissions: NotificationPermissionRecord, promise: Promise) in

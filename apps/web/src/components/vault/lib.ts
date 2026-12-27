@@ -1,17 +1,10 @@
-import type {
-  VaultAccess,
-  VaultContactFields,
-  VaultItem,
-  VaultItemKind,
-  VaultMatch,
-  VaultScope,
-} from "@agenteschat/client";
+import type { VaultContactFields, VaultItem, VaultItemKind, VaultMatch } from "@agenteschat/client";
 import { VAULT_KEY_NAME } from "@agenteschat/client/lib/vault";
 import type { IconName } from "@agenteschat/ui";
 
 /*
- * The Vault's words and rules as the web reads them (ADR 0144): what a row says, what a search finds, the access a new
- * item starts with, and the checks a form makes before the server makes them again.
+ * The Vault's words and rules as the web reads them (ADR 0144): what a row says, what a search finds, and the
+ * checks a form makes before the server makes them again.
  */
 
 /** A key's variable name: the server's `SECRET_NAME` (UPPER_SNAKE, a letter first, 64 at most). */
@@ -37,7 +30,12 @@ export type ContactField = (typeof CONTACT_FIELDS)[number];
 /** Limits the server checks too (spec of the API): the form stops there instead of failing on Save. */
 export const LIMITS = { title: 120, description: 300, website: 2048, username: 200, contact: 300 } as const;
 
-export const KIND_ICON: Record<VaultItemKind, IconName> = { login: "globe", key: "key", contact: "person" };
+export const KIND_ICON: Record<VaultItemKind, IconName> = {
+  login: "globe",
+  key: "key",
+  certificate: "shield",
+  contact: "person",
+};
 
 /**
  * Whether an item's words take three lines or more beside who may use it, which goes under them then: "some" in a list
@@ -48,13 +46,6 @@ export function longWords(item: VaultItem): "some" | "all" | undefined {
   const line = where.filter(Boolean).join(" · ").length;
   if (item.title.length > 68 || line > 79) return "all";
   return item.title.length > 44 || line > 54 ? "some" : undefined;
-}
-
-/** The access a new item starts with: a personal one for any agent its owner asks, a team one seen by everyone. */
-export function defaultAccess(scope: VaultScope, agentIds: string[] = []): VaultAccess {
-  return scope === "personal"
-    ? { everyone: false, roleIds: [], userIds: [], allAgents: agentIds.length === 0, agentIds }
-    : { everyone: true, roleIds: [], userIds: [], allAgents: false, agentIds };
 }
 
 /**

@@ -149,6 +149,7 @@ test("the app hears that guests can be brought in only where the voice service c
     recording: true,
     guests: true,
     ownAi: false,
+    agentCalls: false,
   });
 });
 

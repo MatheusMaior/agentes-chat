@@ -255,6 +255,7 @@ test.if(posix)("a shared sign-in: root's process speaks, and the agent's worker 
       room: () => {},
       bridge: () => "/run/agentes-bridge/21000/mcp.sock",
       carry: () => {},
+      setAside: () => {},
     },
     workers,
     grants: async () => [],

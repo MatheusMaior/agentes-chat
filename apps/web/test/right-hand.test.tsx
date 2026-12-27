@@ -254,7 +254,8 @@ describe("the right hand elsewhere", () => {
     expect(screen().queryByRole("button", { name: "Montar o time" })).toBeNull();
     // A tap is the person's own message. Answered, the top of its DM asks what it asks anyone.
     await click(screen().getByRole("button", { name: "Vendas" }));
-    expect(state.messages.some((m) => m.author.type === "person" && m.body === "Vendas")).toBe(true);
+    // It says who worded it.
+    expect(state.messages.find((m) => m.author.type === "person" && m.body === "Vendas")?.meta?.untyped).toBe(true);
     expect(document.querySelector(".channel__messages")?.textContent).toContain("Como prefere que eu fale com você?");
   });
 

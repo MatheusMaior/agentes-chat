@@ -144,6 +144,10 @@ export interface PlanOffer {
   name: string;
   price?: string;
   people?: number;
+  /** The period the person picked it on before signing up (`planChoiceOf`): the price is then a month's on it. */
+  period?: PlanPeriod;
+  /** What a yearly one is billed, in the billing service's words. */
+  billed?: string;
 }
 
 const PLAN_KEY = /^[a-z][a-z0-9_]{0,31}$/;
@@ -175,6 +179,40 @@ export function planOfferOf(json: unknown, key?: string, alone = false): PlanOff
       ? plan.people
       : undefined;
   return { key: wanted, name, ...(price ? { price } : {}), ...(people ? { people } : {}) };
+}
+
+/**
+ * The plan and period the person picked before signing up, as the billing service kept them in this browser (its
+ * `offer.json`'s `choice`, ADR 0079): the plan's key, its price a month on that period and, on a yearly one, what the
+ * year is billed. Null when it kept none, or one that doesn't read whole.
+ */
+export interface PlanChoice {
+  plan: string;
+  period: PlanPeriod;
+  price: string;
+  billed?: string;
+}
+
+export function planChoiceOf(json: unknown): PlanChoice | null {
+  const choice = (json as { choice?: unknown } | null | undefined)?.choice;
+  if (!choice || typeof choice !== "object") return null;
+  const { plan, period: asked, price: written, billed: total } = choice as Record<string, unknown>;
+  const period = PLAN_PERIODS.find((p) => p === asked);
+  const price = shortText(written, 24);
+  const billed = shortText(total, 80);
+  if (typeof plan !== "string" || !PLAN_KEY.test(plan) || !period || !price) return null;
+  return { plan, period, price, ...(billed ? { billed } : {}) };
+}
+
+/**
+ * The plan the onboarding's plan step opens on: the one picked before signing up (`choice`), at its price on its
+ * period, while the billing service's list still has it, else the one the list recommends (`planOfferOf`).
+ */
+export function openingOfferOf(json: unknown, choice: PlanChoice | null, alone = false): PlanOffer | null {
+  const picked = choice && planOfferOf(json, choice.plan);
+  if (!picked) return planOfferOf(json, undefined, alone);
+  const { period, price, billed } = choice;
+  return { ...picked, period, price, ...(billed ? { billed } : {}) };
 }
 
 /**

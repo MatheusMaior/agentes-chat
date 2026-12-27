@@ -4,6 +4,7 @@ import { ANALYTICS_ROWS_MAX, analyticsRange } from "./connector-usage";
 import { getOrMake } from "./format";
 import { heavyRead } from "./operator-paging";
 import { apiNano, tokensOf } from "./plan-usage";
+import { COMPUTER_WAIT, ROOM_WAIT } from "./run-timings";
 import { runErrorDetail } from "./runs";
 
 /**
@@ -29,6 +30,7 @@ const FAILURE_OF: Record<string, Failure> = {
   "run.credential_wrong_provider": "noAi",
   "run.agent_paused": "paused",
   "run.org_paused": "paused",
+  "run.org_agents_paused": "paused",
   "run.org_suspended": "paused",
   "run.org_deleting": "paused",
   "run.budget_exceeded": "paused",
@@ -103,9 +105,6 @@ async function workAnalytics(db: Database, query: { from: string; to: string }, 
     orgId ? sql` and ar.org_id = ${orgId}` : sql``
   }`;
   const runKey = orgId ? sql`ar.agent_id` : sql`ar.org_id`;
-  // Waits for room are steps (`brain_unavailable`, `busy`), written once per wait; it lasts until the run's next step
-  // (`roomFound` when the computer takes the turn), its end or now.
-  const busyStep = sql`s.kind = 'error' and s.data->>'reason' = 'brain_unavailable' and s.data->>'code' = 'busy'`;
   // How long the wait step `s` of the run `ar` lasted: until the run's next step, its end or now, like the peak below.
   const waitSec = sql`extract(epoch from least(coalesce(${nextStepAt}, ar.finished_at, now()), ${end}::timestamptz)
     - s.created_at)::float8`;
@@ -133,7 +132,7 @@ async function workAnalytics(db: Database, query: { from: string; to: string }, 
             when tm.author_type = 'person' then 'person'
             else 'other'
           end as origin,
-          exists (select 1 from agent_run_steps s where s.run_id = ar.id and ${busyStep}) as waited,
+          exists (select 1 from agent_run_steps s where s.run_id = ar.id and ${ROOM_WAIT}) as waited,
           extract(epoch from rm.created_at - ar.created_at)::float8 as reply_sec
         from agent_runs ar
         -- The time bounds let Postgres prune the monthly partitions of messages per run.
@@ -173,7 +172,7 @@ async function workAnalytics(db: Database, query: { from: string; to: string }, 
         select ${runKey} as key, s.created_at as since,
           least(coalesce(${nextStepAt}, ar.finished_at, now()), ${end}::timestamptz) as until
         from agent_runs ar join agent_run_steps s on s.run_id = ar.id
-        where ${runsIn} and ${busyStep}
+        where ${runsIn} and ${ROOM_WAIT}
       ), e as (
         select key, since as t, 1 as d from w union all select key, until, -1 from w
       ), c as (
@@ -211,7 +210,7 @@ async function workAnalytics(db: Database, query: { from: string; to: string }, 
         select 'brain_unavailable:' || coalesce(s.data->>'code', 'other') || coalesce(':' || (s.data->>'room'), '')
           as cause, ${waitSec} as sec
         from agent_runs ar join agent_run_steps s on s.run_id = ar.id
-        where ${runsIn} and s.kind = 'error' and s.data->>'reason' = 'brain_unavailable'
+        where ${runsIn} and ${COMPUTER_WAIT}
         union all
         select 'provider_outage', ${waitSec}
         from agent_runs ar join agent_run_steps s on s.run_id = ar.id
@@ -317,7 +316,7 @@ async function workAnalytics(db: Database, query: { from: string; to: string }, 
       cacheWrite: Number(u.cacheWrite),
     };
     const cost = Number(u.cost);
-    // A plan's tokens cost nothing here: priced like the plan card's "≈ … pela API" (`apiNano`).
+    // A plan's tokens cost nothing here: priced at the API's list price (`apiNano`).
     const equivalent = u.payer === "plan" ? (apiNano(u.model, counts) ?? 0) : cost;
     const add = (t: Tokens) => {
       t.input += counts.input;

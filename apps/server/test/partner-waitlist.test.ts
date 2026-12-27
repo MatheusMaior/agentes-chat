@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { schema } from "@agenteschat/db";
+import { EmailError } from "@agenteschat/adapters";
+import { eq, schema, sql } from "@agenteschat/db";
+import { LOCALE_CODES } from "@agenteschat/i18n/locale";
 import { browser, createTestServer, fakeCloudflare, type TestServer, tokenMadeOn, turnstileCheck } from "./harness";
 
 /** The landing page's own site. */
@@ -23,7 +25,7 @@ const ana = {
   answers: { city: " Recife ", kind: "agency", segments: ["health", "retail"], site: "", consent: "yes" },
 };
 
-test("the landing's form joins: the entry, then through the outbox a contact with only partner_ keys, no email", async () => {
+test("the landing's form joins: the entry, then through the outbox a contact with only partner_ keys", async () => {
   const res = await browser(t)(PATH, { json: ana, origin: LANDING });
   expect(res.status).toBe(202);
   expect(await res.json()).toEqual({ ok: true });
@@ -42,7 +44,6 @@ test("the landing's form joins: the entry, then through the outbox a contact wit
   expect(await t.db.select().from(schema.waitlistEntries)).toEqual([]);
   expect(t.email.contacts).toEqual([]);
   await t.drain();
-  expect(t.email.sent).toEqual([]);
   expect(t.email.contacts).toEqual([
     {
       email: "ana@example.com",
@@ -61,6 +62,119 @@ test("the landing's form joins: the entry, then through the outbox a contact wit
       },
     },
   ]);
+});
+
+test("a new entry gets one receipt, in the form's language, with nothing the person typed in it", async () => {
+  const anon = browser(t);
+  const typed = {
+    name: "Zq9name evil.example",
+    whatsapp: "+5511987650000",
+    answers: { city: "Zq9city", site: "https://zq9site.example", segments: ["Zq9segment"] },
+  };
+  for (const [i, locale] of LOCALE_CODES.entries()) {
+    const headers = { "x-forwarded-for": `203.0.113.${i + 1}` };
+    expect((await anon(PATH, { json: { ...typed, email: `zq9p${i}@example.com`, locale }, headers })).status).toBe(202);
+  }
+  await t.drain();
+  expect(t.email.sent).toHaveLength(LOCALE_CODES.length);
+  for (const [i, locale] of LOCALE_CODES.entries()) {
+    const mine = t.email.sent.filter((m) => m.to.join() === `zq9p${i}@example.com`);
+    expect({ locale, sent: mine.length }).toEqual({ locale, sent: 1 });
+    const { subject, html, text } = mine[0] ?? { subject: "", html: "", text: "" };
+    expect(html).toContain(`<html lang="${locale}"`);
+    const said = `${subject}\n${html}\n${text}`;
+    expect({ locale, typed: said.match(/zq9|evil\.example|98765/i)?.[0] ?? null }).toEqual({ locale, typed: null });
+  }
+});
+
+test("only a bare address: one wrapped in a name or in a list is refused, and nothing is sent", async () => {
+  const anon = browser(t);
+  for (const email of [
+    "ana<ana@example.com>",
+    "<ana@example.com>",
+    "bia,ana@example.com",
+    "ana@example.com,",
+    "bia;ana@example.com",
+    '"ana"@example.com',
+  ]) {
+    const res = await anon(PATH, { json: { ...ana, email } });
+    expect({ email, status: res.status, code: await errorCode(res) }).toEqual({
+      email,
+      status: 400,
+      code: "invalid_email",
+    });
+  }
+  await t.drain();
+  expect(t.email.sent).toEqual([]);
+  expect(await t.db.select().from(schema.partnerWaitlistEntries)).toEqual([]);
+});
+
+test("sent again at the same moment or much later, or by someone already on the list: no second receipt", async () => {
+  const anon = browser(t);
+  await t.db.insert(schema.partnerWaitlistEntries).values({
+    email: "bia@example.com",
+    name: "Bia",
+    whatsapp: "+5511912345678",
+  });
+  expect((await anon(PATH, { json: { ...ana, email: "bia@example.com" } })).status).toBe(202);
+  const both = await Promise.all([
+    anon(PATH, { json: ana }),
+    anon(PATH, { json: { ...ana, email: "ANA@EXAMPLE.COM" } }),
+  ]);
+  expect(both.map((r) => r.status)).toEqual([202, 202]);
+  await t.drain();
+  expect(t.email.sent.map((m) => m.to)).toEqual([["ana@example.com"]]);
+  // Old jobs and their keys are gone by then: the entry itself says the receipt was sent.
+  await t.db.delete(schema.outbox);
+  await t.db.delete(schema.outboxDedupe);
+  expect((await anon(PATH, { json: ana })).status).toBe(202);
+  await t.drain();
+  expect(t.email.sent).toHaveLength(1);
+  expect(await t.db.select().from(schema.partnerWaitlistEntries)).toHaveLength(2);
+});
+
+test("an application that isn't saved sends nothing, whichever step of saving fails", async () => {
+  const anon = browser(t);
+  const steps = [
+    ["partner_waitlist_entries", "name <> 'Ana Souza'"],
+    ["outbox", "kind <> 'partner_waitlist.contact'"],
+  ] as const;
+  for (const [table, check] of steps) {
+    await t.db.execute(sql.raw(`alter table ${table} add constraint broken check (${check})`));
+    expect((await anon(PATH, { json: ana })).status).toBe(500);
+    await t.db.execute(sql.raw(`alter table ${table} drop constraint broken`));
+    await t.drain();
+    expect(await t.db.select().from(schema.partnerWaitlistEntries)).toEqual([]);
+    expect(t.email.sent).toEqual([]);
+  }
+  expect((await anon(PATH, { json: ana })).status).toBe(202);
+  await t.drain();
+  expect(t.email.sent.map((m) => m.to)).toEqual([["ana@example.com"]]);
+});
+
+test("the email service down for hours, then back: the same message under the same key, one entry", async () => {
+  const { send } = t.email;
+  const down = 7;
+  const keys: (string | undefined)[] = [];
+  t.email.send = async (m) => {
+    keys.push(m.idempotencyKey);
+    if (keys.length <= down) throw new EmailError("down", true, 503);
+    return send(m);
+  };
+  expect((await browser(t)(PATH, { json: ana })).status).toBe(202);
+  for (let i = 0; i < down; i++) {
+    await t.drain();
+    expect(t.email.sent).toEqual([]);
+    await t.db
+      .update(schema.outbox)
+      .set({ nextAttemptAt: new Date(0) })
+      .where(eq(schema.outbox.kind, "email.send"));
+  }
+  await t.drain();
+  expect(t.email.sent.map((m) => m.to)).toEqual([["ana@example.com"]]);
+  const [entry, ...others] = await t.db.select().from(schema.partnerWaitlistEntries);
+  expect(others).toEqual([]);
+  expect(keys).toEqual(Array(down + 1).fill(`partner-waitlist:${entry?.id}`));
 });
 
 test("the same email again updates the entry and its contact; the first join date stays", async () => {

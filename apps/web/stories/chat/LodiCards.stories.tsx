@@ -1,4 +1,4 @@
-import type { AgentProposalCard, Message, TeamProposalCard } from "@agenteschat/client";
+import type { AgentProposalCard, Message, TeamProposalCard, WorkspaceActionCard } from "@agenteschat/client";
 import type { TeamWeekCard } from "@agenteschat/client/lib/team-week";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
@@ -27,6 +27,7 @@ const meta = {
         "components/TeamPlan.tsx",
         "components/TeamWeekCard.tsx",
         "components/ActionCard.tsx",
+        "components/RightHandCards.tsx",
         "components/AgentPackageCard.tsx",
         "components/PackageReview.tsx",
         "components/plugins/PluginFlow.tsx",
@@ -153,12 +154,27 @@ const WEEK: TeamWeekCard = {
   dismissedAt: null,
 };
 
+const DEPARTMENT: WorkspaceActionCard = {
+  kind: "workspace_action",
+  forUserId: "u-walter",
+  params: {
+    action: "department",
+    input: { op: "create", name: "Support", leadUserId: "u-joao", color: "rose", icon: "message" },
+    words: { name: "Support", variant: "create", lead: "João", color: "rose", icon: "message" },
+    needs: "manage_agents",
+    why: "The support agents have no department yet.",
+  },
+  state: "pending",
+  decidedByUserId: null,
+  decidedAt: null,
+};
+
 /** Lodi's DM with one card from it: the team it proposes, or the team's week. */
 const lodiWith =
   (
     bodyCode: string,
     body: string,
-    card: TeamProposalCard | TeamWeekCard | AgentProposalCard,
+    card: TeamProposalCard | TeamWeekCard | AgentProposalCard | WorkspaceActionCard,
     bodyParams: Record<string, string>,
   ) =>
   (s: FakeState) => {
@@ -181,6 +197,11 @@ const lodiWith =
 const proposal = lodiWith("team_proposal", "Proposed a team: Iris, Max.", TEAM, { names: "Iris, Max" });
 const week = lodiWith("team_week", "Your team's week is ready", WEEK, { from: WEEK.from, to: WEEK.to });
 const agent = lodiWith("agent_proposal", "Proposed a new agent, Nora.", AGENT, { name: "Nora" });
+
+/** A department to create: its mark, who leads it and its color, all it sets before the tap. */
+export const CreateDepartment: StoryObj = screen(DM, {
+  state: lodiWith("action_workspace", "Proposed department (name: Support)", DEPARTMENT, {}),
+});
 
 /** Lodi proposes one agent: its why, the agent and its role, Create and test. What it gets stays folded. */
 export const AgentProposal: StoryObj = screen(DM, { state: agent });

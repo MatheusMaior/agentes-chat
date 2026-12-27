@@ -15,7 +15,7 @@ import {
   orgDbConnections,
   serverDatabases,
 } from "./connections";
-import { allowedRelations, guardSql, hiddenColumnsOf, relationAllowed } from "./guard";
+import { allowedRelations, guardSql, hiddenColumnsOf, relationAllowed, runGuarded } from "./guard";
 import { identPath, parseIdentPath, quoteIdent } from "./identifiers";
 import { agentDatabasePolicies, type DatabasePolicy } from "./policies";
 import { cellValue, formatRows, MAX_ROWS, wrapRows } from "./text";
@@ -372,7 +372,7 @@ export function createDatabaseToolSource(deps: DatabaseToolDeps): ToolSource {
             const client = await clientFor({ ...deps, db: ctx.db }, connection, database);
             const result = await client.readOnly(
               { statementTimeoutMs: policy.timeoutSeconds * 1000, searchPath: "public" },
-              (run) => run(text, params),
+              (run) => runGuarded(run, g, rules, text, params),
             );
             const ms = Date.now() - started;
             const out = formatRows(result);

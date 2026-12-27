@@ -146,3 +146,36 @@ desktops, their programs and holds. `resume` dials at once.
 ## Addendum (2026-11-27): no standby while an agent's turn runs (protocol 93)
 
 A standby drops the link, and the guard asks for it before its last census, so a pause asked while an agent's turn ran cut that turn even when the census then called the pause off. From `HELD_TURN_PROTOCOL` the runner turns a new ask down while a turn runs there (`refusesStandby`): `standby-ack.json` carries `refused` with why, `agentes-runner standby` prints it and exits 1, and the guard reads that as a refused pause (`sleepBlocked`). That ask stays void after the turn ends; the next pause asks again. A renewal while in standby and a resume are as before.
+
+Amended 2026-12-24: a command that outlives its link (`HELD_EXEC_PROTOCOL`, ADR 0025 §5e) refuses it the same way.
+
+## Addendum (2026-12-25): the agent starts its programs again after a restart
+
+A program or browser hold ends with a restart of the computer, and its agent only read so at its next turn: a bot stayed
+off until somebody wrote to it.
+
+- `keep_running` takes `restart` (up to 1000 characters), the command that starts the program again, kept on the hold
+  (`machine_holds.restart`) with what looks like a credential masked (`redactCredentials`). Changing a hold keeps it
+  unless a new one is given. No message carries it: the agent gets it from `keep_running`, which says when a part is
+  masked.
+- At the hello after a restart, each agent whose program or browser holds ended `restarted` gets one job
+  (`machine.holds_restarted`), due within the next two minutes at random, since a host's reboot brings many computers
+  back at once. It wakes the agent with what stopped and why it ran (`wakeForRestartedHolds`), in the conversation of
+  the run that last kept one of them (a routine's: where it reports), for whoever is behind that run. An agent that can't
+  answer there any more is woken in the DM it has with its owner, for nobody; with none, not at all, since a new DM
+  would show up empty in the owner's list.
+- The notice's message is served to whoever reads that conversation, so it names only what was kept in it and counts the
+  rest, which `keep_running` lists.
+- A computer that went away again is looked for from a minute to an hour apart, for the seven days an ended hold is told
+  to its agent: its next hello has nothing live to end, so it would queue no wake.
+- A hold taken after the hello came isn't in it, and isn't ended by it.
+- The job is queued in the transaction that ends the holds. It leaves out what the agent kept again meanwhile, by its
+  command or its name, and wakes nobody when nothing is left.
+- The server runs nothing by itself: the agent does, under its own approvals level, after looking at what already runs
+  (a service may have brought the program back).
+- The notice is a `wait_result`, which only its agent reads, and the turn may end in silence. People hear of it only when
+  a program doesn't start, in the agent's words.
+- A time's hold is taken again as before and wakes nobody, and neither does a program that stopped by itself
+  (`exited`): starting that again could go on forever.
+- After three restarts within a day the agent is no longer woken: a computer that keeps restarting, maybe because of
+  that very program, would wake it each time. Its next turn lists the hold with its command, as every ended hold.

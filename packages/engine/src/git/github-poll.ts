@@ -2,6 +2,7 @@ import { and, type Database, desc, eq, gte, inArray, isNull, schema } from "@age
 import { reachableFromInternet } from "../apps/urls";
 import { activeConnections, type ConnectorDeps } from "../connectors/connections";
 import { teamGitHub } from "../connectors/own-github";
+import { settleLinkedPull } from "../issues";
 import type { ResolveHost } from "../net-guard";
 import { connectionToken } from "./branches";
 import { type AppPermissions, appRepoToken, type GitHubAppConfig, type GitHubHttp } from "./github-app";
@@ -341,7 +342,12 @@ async function pollRepo(r: Round, repo: string, authored: number[]) {
       const opened = event === "issues" ? { issue: target } : { pull_request: { ...target, head } };
       await queue(event, { action: "opened", sender: i.user, ...opened });
     }
-    // Only an item an agent opened hears its close; who closed it is on the item alone (the app's own isn't news).
+    // The list tells no reopening apart from any other change, but one open now is open.
+    if (i.pull_request && i.state === "open") {
+      await settleLinkedPull({ db: r.db }, r.orgId, { url: str(i.html_url), state: "open", at: str(i.updated_at) });
+    }
+    // Only an item an agent opened hears its close; who closed it is on the item alone (the app's
+    // own reaches only its tasks).
     if (i.state !== "closed" || !after(i.closed_at, since) || !authored.includes(Number(i.number))) continue;
     const closer = obj(obj(await readJson(r, repo, `issues/${Number(i.number)}`)).closed_by);
     if (typeof closer.id !== "number") continue;

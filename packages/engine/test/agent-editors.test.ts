@@ -104,7 +104,13 @@ type World = Awaited<ReturnType<typeof world>>;
 
 /** An agent `ownerUserId` owns (none: nobody's), made by the workspace's owner; it answers everyone. */
 const agentOf = (ownerUserId: string | null, name: string, extra: Partial<AgentInput> = {}) =>
-  createAgent(f.db, f.owner.id, f.org.id, { name, handle: name.toLowerCase(), ownerUserId, ...extra }, MODEL);
+  createAgent(
+    f.db,
+    f.owner.id,
+    f.org.id,
+    { name, handle: name.toLowerCase(), ownerUserId, audienceMode: "everyone", ...extra },
+    MODEL,
+  );
 
 /** Kept to its owner: a private agent. */
 const keepPrivate = (w: World, agentId: string) =>

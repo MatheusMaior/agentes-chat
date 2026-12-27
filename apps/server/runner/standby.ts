@@ -50,18 +50,19 @@ export function standbyOn(ask: StandbyAsk | null, uptime = os.uptime(), boot = b
 }
 
 /**
- * A new ask in force that the runner turns down: a turn runs here (`turns`), and a standby would drop its link, a sleep
- * after it freeze it. `answered`: the last ask it answered; `inStandby`: it is in standby already (a renewal).
+ * A new ask in force that the runner turns down: turns or commands run here (`running`), and a standby would drop their
+ * link, a sleep after it freeze them. `answered`: the last ask it answered; `inStandby`: it is in standby already (a
+ * renewal).
  */
 export function refusesStandby(
   ask: StandbyAsk | null,
   answered: string | null,
   inStandby: boolean,
-  turns: number,
+  running: number,
   uptime = os.uptime(),
   boot = bootId(),
 ): boolean {
-  return ask !== null && ask.id !== answered && !inStandby && turns > 0 && standbyOn(ask, uptime, boot);
+  return ask !== null && ask.id !== answered && !inStandby && running > 0 && standbyOn(ask, uptime, boot);
 }
 
 /** The runner applied the ask `id`, or turned it down (`refused`, why, for the one who asked). */

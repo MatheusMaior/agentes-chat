@@ -26,6 +26,8 @@ export interface AutonomySettings {
   /** Its project (a repository, a product): agents of different projects don't call each other unless allowed. */
   project: string;
   otherProjects: boolean;
+  /** It may call a person, in a call, for something urgent they didn't ask to be called about (ADR 0298). */
+  callPeople: boolean;
 }
 
 /**
@@ -43,6 +45,7 @@ export const AUTONOMY_DEFAULTS: AutonomySettings = {
   callAgentIds: [],
   project: "",
   otherProjects: false,
+  callPeople: true,
 };
 
 const kinds = (v: unknown) =>
@@ -66,6 +69,7 @@ export function autonomySettings(raw: unknown): AutonomySettings {
       : [],
     project: typeof r.project === "string" ? r.project.trim().slice(0, 80) : "",
     otherProjects: r.otherProjects === true,
+    callPeople: r.callPeople !== false,
   };
 }
 

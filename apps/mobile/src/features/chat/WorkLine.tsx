@@ -7,13 +7,11 @@ import {
   useApi,
   useRoutineAction,
   useRoutineRun,
-  useSetWorkThread,
   type WorkView,
   workRunOf,
 } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { type ConsultPairItem, workPairItem } from "@agenteschat/client/lib/consult-group";
-import { errorText } from "@agenteschat/client/lib/errors";
 import { relativeTime, upperFirst } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { handedFinished, heldBack } from "@agenteschat/client/lib/issues";
@@ -26,7 +24,6 @@ import {
   workIsOver,
   workLine,
   workPlanProgress,
-  workThreadAction,
   workWaitsOnPerson,
 } from "@agenteschat/client/lib/long-work";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -35,7 +32,7 @@ import { isRunAtWork } from "@agenteschat/client/lib/routine-view";
 import { plainWords, talkCardFailedFoot, talkCardWorkFoot, talkStateOfWork } from "@agenteschat/client/lib/talk-line";
 import { workNow } from "@agenteschat/client/lib/work";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocalSearchParams, useNavigation } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { createContext, type ReactNode, useCallback, useContext, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Alert, type StyleProp, StyleSheet, useWindowDimensions, View, type ViewStyle } from "react-native";
@@ -105,7 +102,7 @@ function useLine(work: WorkView, inUpdatesThread = false) {
 }
 
 /** A message in the main timeline stays there when opened from a task or a progress card. */
-const workHref = (work: WorkView) => {
+export const workHref = (work: WorkView) => {
   const { threadId, messageId } = workDestination(work);
   return chatHref(work.channelId, threadId, messageId);
 };
@@ -127,7 +124,6 @@ function Line({
   onSee,
   below,
   inUpdatesThread,
-  changePlace,
   handed: asHanded,
 }: {
   work: WorkView;
@@ -136,7 +132,6 @@ function Line({
   onSee?: () => void;
   below?: ReactNode;
   inUpdatesThread?: boolean;
-  changePlace?: ReactNode;
   /** Under the reply that handed it: "Handed to Atlas · working on it · step 3 of 5 · 2 min", Stop or the result. */
   handed?: boolean;
 }) {
@@ -275,7 +270,6 @@ function Line({
         go={go}
         halt={halt}
         detail={!inUpdatesThread && inWorkThread(work) ? null : detail && { ...detail, recent }}
-        changePlace={changePlace}
       />
     );
   }
@@ -329,14 +323,12 @@ function WorkBubble({
   go,
   halt,
   detail,
-  changePlace,
 }: {
   title: string;
   state: string;
   after: string;
   go?: WorkAction;
   halt?: WorkAction;
-  changePlace?: ReactNode;
   /** `recent`: the steps before what it does now, oldest first; the line opens them, newest first. */
   detail?: { text: string; asks: boolean; recent?: string[] } | null;
 }) {
@@ -372,7 +364,7 @@ function WorkBubble({
                 paddingLeft: edges.x,
                 paddingRight: halt ? SPACE[1] : edges.x,
                 paddingTop: top.title,
-                paddingBottom: changePlace ? 0 : edges.y,
+                paddingBottom: edges.y,
               },
               pressed && go && styles.pressed,
             ]}
@@ -445,11 +437,6 @@ function WorkBubble({
                 ))
               : null}
           </Pressable>
-          {changePlace ? (
-            <View style={{ paddingHorizontal: edges.x, paddingBottom: SPACE[1], alignItems: "flex-start" }}>
-              {changePlace}
-            </View>
-          ) : null}
         </View>
         {halt ? (
           <View style={[styles.workStop, { marginTop: top.stop }]}>
@@ -558,64 +545,19 @@ function Action({ action: a }: { action: WorkAction }) {
  * root whose thread link shows (`threaded`), unless it waits on someone, nor inside that thread, where its updates
  * are the messages under it and the line doesn't repeat the last one.
  */
-export function MessageWorkLine({
-  message,
-  threaded,
-  canMove,
-}: {
-  message: Message;
-  threaded?: boolean;
-  canMove: boolean;
-}) {
+export function MessageWorkLine({ message, threaded }: { message: Message; threaded?: boolean }) {
   const { thread } = useLocalSearchParams<{ thread?: string }>();
-  const me = useRowMeId();
-  const { t } = useTranslation();
-  const toast = useToast();
-  const navigation = useNavigation();
-  const move = useSetWorkThread(useOrgId(), message.channelId);
   const work = message.longWork;
   if (!work) return null;
   const inside = Boolean(work.threadId && thread === work.threadId);
-  const change =
-    canMove && !message.threadId && !message.meta?.confidential && (!thread || inside)
-      ? workThreadAction(work, me, inside, threaded)
-      : null;
   const hidden =
     work.threadId && !inside
       ? inWorkThread(work)
         ? workIsOver(work)
         : threaded && !workWaitsOnPerson(work)
       : !workDestination(work).pending;
-  const changePlace = async () => {
-    if (move.isPending || !change) return;
-    // A live move can unmount the row. Still follow the work unless the person left the screen.
-    try {
-      const { work: fresh } = await move.mutateAsync(change);
-      if (!navigation.isFocused()) return;
-      if (fresh.threadId) router.push(workHref(fresh));
-      else router.dismissTo(workHref(fresh));
-    } catch (error) {
-      toast({ title: errorText(t, error), icon: "x" });
-    }
-  };
   return (
-    <Line
-      work={work}
-      inUpdatesThread={inside}
-      onThread={hidden ? undefined : () => router.push(workHref(work))}
-      changePlace={
-        change ? (
-          <Button
-            variant="text"
-            size="sm"
-            label={t(change.label)}
-            onPress={changePlace}
-            loading={move.isPending}
-            wrap
-          />
-        ) : null
-      }
-    />
+    <Line work={work} inUpdatesThread={inside} onThread={hidden ? undefined : () => router.push(workHref(work))} />
   );
 }
 

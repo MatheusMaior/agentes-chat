@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ConnectorDef, ToolDecision } from "../src/api/types";
+import { sharedLevel } from "../src/lib/access-levels";
 import {
   checkedLevel,
   connectChoices,
@@ -189,4 +190,11 @@ describe("connectChosen", () => {
     expect(connectChosen(all, mine, (id) => id === "a")).toEqual({ agents: [{ id: "a" }, { id: "c" }], total: 3 });
     expect(connectChosen(all, mine, () => false)).toEqual({ agents: [{ id: "c" }], total: 3 });
   });
+});
+
+test("one level for several agents: the one they share, none while they differ or there is nobody", () => {
+  expect(sharedLevel(["write", "write"])).toBe("write");
+  expect(sharedLevel(["custom", "custom"])).toBe("custom");
+  expect(sharedLevel(["read", "custom", "read"])).toBeNull();
+  expect(sharedLevel([])).toBeNull();
 });

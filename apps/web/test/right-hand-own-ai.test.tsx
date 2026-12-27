@@ -15,7 +15,7 @@ import {
   seedState,
   withRightHand,
 } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { agentAppRow, renderApp, screen, settle } from "./render";
 
 /**
  * ADR 0137 §11: "Sua IA" is every person's, the workspace's AI is the admins', and every row of Lodi's settings has the
@@ -314,7 +314,8 @@ test("Lodi's page has five tabs: its settings, its instructions, what it may use
   await settle(8);
   expect(tabs()[2]?.getAttribute("aria-selected")).toBe("true");
   // The same cards as any agent's: its apps and mailboxes. Its settings are the other tab.
-  for (const id of ["ac-connectors", "ac-builtin"]) expect(document.getElementById(id)).toBeTruthy();
+  expect(document.getElementById("ac-connectors")).toBeTruthy();
+  expect(agentAppRow("Ferramentas nativas")).toBeTruthy();
   expect(document.getElementById("ac-skills")).toBeNull();
   expect(screen().queryByRole("button", { name: /^Como funciona/ })).toBeNull();
   // No sky, tabs of an agent's own work or archive: it is part of the workspace.

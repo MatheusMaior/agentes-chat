@@ -1,3 +1,8 @@
+import type { Message, ReplyRef } from "../api/types";
+import { forwardedOf } from "./forward";
+import { plainLine } from "./markdown";
+import { listedText } from "./voice";
+
 /**
  * "Citar": a passage selected in a message or a document goes into the draft as Markdown quote lines at the caret,
  * with the caret on the line under it for the comment, and several accumulate in one draft. Where each passage came
@@ -95,4 +100,62 @@ export function postedQuotes(
     if (typeof id !== "string" || !UUID.test(id)) return [];
     return [q.source.kind === "message" ? { text: q.text, messageId: id } : { text: q.text, artifactId: id }];
   });
+}
+
+/** A passage of `meta.quotes`, as the server wrote it, and the message it is from. */
+export interface QuotedPassage {
+  text: string;
+  messageId: string;
+  threadId: string | null;
+  author: ReplyRef["author"];
+  authorName: string;
+  /** Its writer changed it since, and it no longer says the passage (ADR 0336). */
+  edited: boolean;
+  deleted: boolean;
+}
+
+/**
+ * The passage these quote lines of a message are (`words`, without their "> "), when it came from another message.
+ * Null for lines the person typed or changed, and for a file's words.
+ */
+export function passageOf(meta: Record<string, unknown> | undefined, words: string): QuotedPassage | null {
+  const list = Array.isArray(meta?.quotes) ? meta.quotes : [];
+  if (list.length === 0) return null;
+  const passage = quotePassage(words);
+  for (const q of list) {
+    const from = q?.source;
+    if (typeof q?.text !== "string" || from?.kind !== "message" || !from.author) continue;
+    if (typeof from.messageId !== "string" || quotePassage(q.text) !== passage) continue;
+    return {
+      text: passage,
+      messageId: from.messageId,
+      threadId: typeof from.threadId === "string" ? from.threadId : null,
+      author: from.author,
+      authorName: typeof from.authorName === "string" ? from.authorName : "",
+      edited: from.editedSince === true,
+      deleted: from.deleted === true,
+    };
+  }
+  return null;
+}
+
+/** Words alone: their marks, spaces and case don't count, as for the server (`holdsPassage` in the engine's messages.ts). */
+const bareWords = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * `m` with what its quotes say of the message `sourceId`, now `source` (null: deleted), as the server writes it in the
+ * row (`copiesOf`): no event brings a message that only quotes a changed one. The same message when it quotes none of it.
+ */
+export function withQuotesOf(m: Message, sourceId: string, source: Pick<Message, "body" | "meta"> | null): Message {
+  const quotes = m.meta?.quotes;
+  if (!Array.isArray(quotes) || !quotes.some((q) => q?.source?.messageId === sourceId)) return m;
+  const words = source ? [listedText(source.body, source.meta), forwardedOf(source.meta)?.body ?? ""].join("\n") : "";
+  const said = [plainLine(words), words].map(bareWords);
+  const now = quotes.map((q) => {
+    if (q?.source?.messageId !== sourceId) return q;
+    const { editedSince: _, deleted: __, ...from } = q.source;
+    const holds = said.some((w) => w.includes(bareWords(String(q.text))));
+    return { ...q, source: { ...from, ...(!source ? { deleted: true } : holds ? {} : { editedSince: true }) } };
+  });
+  return { ...m, meta: { ...m.meta, quotes: now } };
 }

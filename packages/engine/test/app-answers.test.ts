@@ -3,6 +3,7 @@ import { eq, schema } from "@agenteschat/db";
 import {
   activityLine,
   addChannelMember,
+  addRunStep,
   answerQuestion,
   BROWSER_SCOPE,
   countUnreadThreads,
@@ -90,6 +91,24 @@ async function runPosts(triggerMessageId: string, body: string, meta: Record<str
   await drainOutbox(f.db, f.handlers);
   return m;
 }
+/** A run that `from` woke, as another agent's or the same one's later turn is. */
+async function wokenBy(from: { id: string; channelId: string }, hop = 2) {
+  const [run] = await f.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: from.channelId,
+      threadRootId: from.id,
+      triggerMessageId: from.id,
+      trigger: "mention",
+      hop,
+      status: "running",
+    })
+    .returning();
+  if (!run) throw new Error("no run");
+  return run;
+}
 async function withBia() {
   const bia = await addMember(f.db, f.org.id, "member", "bia");
   await listMembers(f.db, f.org.id); // assigns handles
@@ -172,8 +191,8 @@ test("the live line says for whom it doesn't count, and counts for the rest", as
   const asked = await say(dm.id, "Any errors overnight?", { app: true });
   const quiet = messageView(await runPosts(asked.id, "None"));
   expect(activityLine(quiet)).toMatchObject({ counts: true, quietFor: f.owner.id, last: { preview: "None" } });
-  await say(dm.id, "And now?");
-  expect(activityLine(messageView(await runPosts(asked.id, "Still none")))).not.toHaveProperty("quietFor");
+  const typed = await say(dm.id, "And now?");
+  expect(activityLine(messageView(await runPosts(typed.id, "Still none")))).not.toHaveProperty("quietFor");
 });
 
 test("naming me in the answer notifies and counts", async () => {
@@ -417,4 +436,84 @@ test("the app's request passed on to another agent stays quiet all the way", asy
   await drainOutbox(f.db, f.handlers);
   expect(await kinds()).toEqual([]);
   expect((await dmRow(dm.id))?.unread).toBe(0);
+});
+
+test("what I type loose in the channel while my app's work goes on leaves its answers quiet, and its own is mine", async () => {
+  f = await setup();
+  const asked = await say(f.general.id, `@${f.agent.handle} fix the slow page`, { app: true });
+  await markChannelRead(f.db, f.owner.id, f.org.id, f.general.id);
+  await Bun.sleep(2);
+  const typed = await say(f.general.id, `@${f.agent.handle} good morning`, { hold: true });
+  await f.db.delete(schema.outbox);
+
+  // The end of its work, the agent it passes it to, and its own later turn, hours after.
+  await runPosts(asked.id, "The page is fast again");
+  const passedOn = await runPosts(asked.id, "Can you check it?");
+  await wokenBy(passedOn);
+  await runPosts(passedOn.id, "Checked, it holds");
+  const wake = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+    body: "Look at the page again",
+    meta: { notice: { kind: "follow_up", text: "Look again", refs: { runId: (await runOf(asked.id)).id, wake: "1" } } },
+  });
+  await wokenBy(wake);
+  await runPosts(wake.id, "Still fast this morning");
+  expect(await kinds()).toEqual([]);
+  expect((await channelRow())?.unreadCount).toBe(0);
+
+  // What needs me still counts, and so does the answer to what I typed.
+  await runPosts(passedOn.id, "Which one goes live?", { questionId: "00000000-0000-4000-8000-000000000001" });
+  expect((await channelRow())?.unreadCount).toBe(1);
+  await runPosts(typed.id, "Good morning!");
+  expect(await kinds()).toEqual(["agent_reply"]);
+  expect((await channelRow())?.unreadCount).toBe(2);
+});
+
+test("in a DM too: what I type while my app's work goes on in the background has its own answer", async () => {
+  f = await setup();
+  const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+  const asked = await say(dm.id, "Fix the slow page", { app: true });
+  await Bun.sleep(2);
+  await say(dm.id, "What's for lunch?");
+  await markChannelRead(f.db, f.owner.id, f.org.id, dm.id);
+  await Bun.sleep(2);
+  await runPosts(asked.id, "The page is fast again");
+  expect((await dmRow(dm.id))?.unread).toBe(0);
+});
+
+test("what I type into a run of my app's request, of any agent in it, makes the answers after it mine too", async () => {
+  f = await setup();
+  const asked = await say(f.general.id, `@${f.agent.handle} fix the slow page`, { app: true });
+  const passedOn = await runPosts(asked.id, "Can you check it?");
+  const second = await wokenBy(passedOn);
+  const third = await wokenBy(await runPosts(passedOn.id, "Checking with the others"), 3);
+  await runPosts(third.triggerMessageId, "It holds");
+  expect(await kinds()).toEqual([]);
+
+  // Posted loose, then read by the second run: only its step says so (the router's pick, a mention's job).
+  await Bun.sleep(2);
+  const typed = await say(f.general.id, "Look at the images too", { hold: true });
+  await f.db.delete(schema.outbox);
+  expect(typed.meta).not.toHaveProperty("steeredRunIds");
+  await runPosts(third.triggerMessageId, "Nothing else");
+  expect(await kinds()).toEqual([]);
+  await addRunStep(f.db, second, "context", { steeredMessageIds: [typed.id] });
+  await runPosts(third.triggerMessageId, "The images are fine too");
+  expect(await kinds()).toEqual(["agent_reply"]);
+});
+
+test("what I type in the thread the app's answer goes to makes it mine, never what I type outside it", async () => {
+  f = await setup();
+  const root = await say(f.general.id, "Release checklist", { app: true, hold: true });
+  const asked = await say(f.general.id, `@${f.agent.handle} is the build green?`, { app: true, threadId: root.id });
+  await Bun.sleep(2);
+  await say(f.general.id, "Lunch is here", { hold: true });
+  await f.db.delete(schema.outbox);
+  expect((await runPosts(asked.id, "It is green", {}, root.id)).meta).toHaveProperty("answersAppOf", f.owner.id);
+  await Bun.sleep(2);
+  await say(f.general.id, "I'm following this one", { threadId: root.id, hold: true });
+  await f.db.delete(schema.outbox);
+  expect((await runPosts(asked.id, "And the tests passed", {}, root.id)).meta).not.toHaveProperty("answersAppOf");
 });

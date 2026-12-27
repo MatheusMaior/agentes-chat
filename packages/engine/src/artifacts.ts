@@ -24,7 +24,7 @@ import {
   sql,
 } from "@agenteschat/db";
 import type { LiveMode } from "@agenteschat/live/protocol";
-import { DRIVE_FILE_BYTES } from "@agenteschat/tokens/files";
+import { DRIVE_FILE_BYTES, READ_FILE_TYPES } from "@agenteschat/tokens/files";
 import {
   type BlockSpec,
   BlockSpecError,
@@ -38,7 +38,7 @@ import { ownsAgentSql } from "./audience";
 import { recordAudit } from "./audit";
 import { runAuthorityById, runPerson, UUID } from "./authority";
 import { routineBriefOfRun } from "./background";
-import { threadIsConfidential } from "./confidential";
+import { confidentialThreadSql, threadIsConfidential } from "./confidential";
 import { answersAgentsOnly, peopleSee } from "./consultations";
 import { isAgentOnlyDm, openDm } from "./dms";
 import { markdownToDocx } from "./docx";
@@ -46,11 +46,11 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from ".
 import { publishChannelEvent, publishListChanged } from "./events";
 import { MODEL_FILE_READ_BYTES, type ModelFile, openForModel, tooBigToReadNote, transcriptKey } from "./file-reader";
 import { FontError, fontMediaType, readFont, sniffFont } from "./fonts/sfnt";
-import { andList, formatBytes, tableToCsv } from "./format";
+import { andList, cutText, formatBytes, tableToCsv } from "./format";
 import { imageSize, pictureSize, videoSize } from "./image-size";
 import { originOfActor } from "./live/access";
 import { type FileConversationSummary, fileConversationSummaries } from "./live/conversation";
-import { documentExport } from "./live/document-export";
+import { documentExport, documentFitsPdf, exportPictureBytes } from "./live/document-export";
 import { type MediaKind, mediaOfType } from "./live/media";
 import {
   documentFromMarkdown,
@@ -71,6 +71,7 @@ export { tableToCsv };
 import { assertStorageRoom } from "./limits";
 import { can, getMembership, requireActiveMembership } from "./organizations";
 import { runItselfReadOutside } from "./outside";
+import { askedFromOutside } from "./outsider";
 import { markdownToPdf } from "./pdf";
 import { maySql } from "./permissions";
 import { routineCreatorOf } from "./requester";
@@ -88,6 +89,7 @@ import {
   taskReaderSql,
 } from "./task-access";
 import { hasScope } from "./tools/scopes";
+import type { ToolDefinition } from "./tools/types";
 
 const { artifacts, artifactVersions, channels, channelMembers } = schema;
 
@@ -657,18 +659,21 @@ const CONTENT_TYPES: Record<string, string> = {
   jpeg: "image/jpeg",
   gif: "image/gif",
   webp: "image/webp",
+  avif: "image/avif",
+  apng: "image/apng",
+  jfif: "image/jpeg",
+  bmp: "image/bmp",
+  ico: "image/x-icon",
+  heic: "image/heic",
+  heif: "image/heif",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+  psd: "image/vnd.adobe.photoshop",
   svg: "image/svg+xml",
-  zip: "application/zip",
-  gz: "application/gzip",
-  tgz: "application/gzip",
-  tar: "application/x-tar",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  doc: "application/msword",
   xls: "application/vnd.ms-excel",
-  ppt: "application/vnd.ms-powerpoint",
-  odt: "application/vnd.oasis.opendocument.text",
   ods: "application/vnd.oasis.opendocument.spreadsheet",
   txt: "text/plain; charset=utf-8",
   log: "text/plain; charset=utf-8",
@@ -684,6 +689,10 @@ const CONTENT_TYPES: Record<string, string> = {
   mp4: "video/mp4",
   webm: "video/webm",
   mov: "video/quicktime",
+  m4v: "video/x-m4v",
+  mkv: "video/x-matroska",
+  "3gp": "video/3gpp",
+  ogv: "video/ogg",
   mp3: "audio/mpeg",
   wav: "audio/wav",
   ogg: "audio/ogg",
@@ -693,6 +702,16 @@ const CONTENT_TYPES: Record<string, string> = {
   aac: "audio/aac",
   flac: "audio/flac",
   weba: "audio/webm",
+  aif: "audio/aiff",
+  aiff: "audio/aiff",
+  caf: "audio/x-caf",
+  ics: "text/calendar; charset=utf-8",
+  vcf: "text/vcard; charset=utf-8",
+  ttf: "font/ttf",
+  otf: "font/otf",
+  woff: "font/woff",
+  woff2: "font/woff2",
+  ...READ_FILE_TYPES,
   ...Object.fromEntries(CODE_EXTENSIONS.map((ext) => [ext, "text/plain; charset=utf-8"])),
 };
 
@@ -715,18 +734,23 @@ export function fileContentType(name: string, given?: string | null): string {
   return plain ? g : "application/octet-stream";
 }
 
-/** The original file name, cleaned: no folders, no control characters, at most 255 characters (extension kept). */
-export function cleanFileName(raw: string): string {
+/**
+ * The original file name, cleaned: no folders, no control characters, at most 255 characters (extension kept).
+ * `untitled`: the name of one with nothing left, which is refused without it.
+ */
+export function cleanFileName(raw: string, untitled?: string): string {
   const base = (raw.split(/[\\/]/).at(-1) ?? "")
     // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
     .replace(/[\u0000-\u001f\u007f"]/g, "")
     .trim();
-  if (!base || base === "." || base === "..")
+  if (!base || base === "." || base === "..") {
+    if (untitled) return untitled;
     throw new ValidationError("the file needs a name", "artifact.file_name_required");
+  }
   const max = ARTIFACT_LIMITS.fileNameChars;
   if (base.length <= max) return base;
   const ext = extensionOf(base);
-  return ext && ext.length < 20 ? `${base.slice(0, max - ext.length - 1)}.${ext}` : base.slice(0, max);
+  return ext && ext.length < 20 ? `${cutText(base, max - ext.length - 1)}.${ext}` : cutText(base, max);
 }
 
 const isTextFile = (name: string, contentType: string) =>
@@ -961,6 +985,10 @@ function readersSeeSql(channelId: string) {
   ) as SQL;
 }
 
+/** The whole workspace sees the file, now and later: shared with everyone, or in a public channel. Over `artifacts`. */
+const fileForEveryoneSql = () => sql`(${artifactCol("share")} = 'everyone' or exists (select 1 from ${channels} oc
+    where oc.id = ${artifactCol("channel_id")} and oc.kind = 'channel' and oc.visibility = 'public'))`;
+
 /**
  * Of these files, those everyone who reads `channelId` sees (`readersSeeSql`), now and later: one the whole workspace
  * sees (shared with everyone, or in a public channel) wherever that is, any other never in the Drive (null) or a public
@@ -968,8 +996,6 @@ function readersSeeSql(channelId: string) {
  */
 export async function readersSee(db: Executor, ids: string[], channelId: string | null): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
-  const everyone = sql`(${artifactCol("share")} = 'everyone' or exists (select 1 from ${channels} oc
-    where oc.id = ${artifactCol("channel_id")} and oc.kind = 'channel' and oc.visibility = 'public'))`;
   const rows = await db
     .select({ id: artifacts.id })
     .from(artifacts)
@@ -978,18 +1004,66 @@ export async function readersSee(db: Executor, ids: string[], channelId: string 
         inArray(artifacts.id, ids),
         channelId
           ? or(
-              everyone,
+              fileForEveryoneSql(),
               and(
                 readersSeeSql(channelId),
                 sql`not exists (select 1 from ${channels} pc where pc.id = ${channelId}::uuid and pc.kind = 'channel'
                   and pc.visibility = 'public')`,
               ),
             )
-          : everyone,
+          : fileForEveryoneSql(),
       ),
     );
   return new Set(rows.map((r) => r.id));
 }
+
+/**
+ * One an agent hands on as every member's (`ToolContext.everyMember`): not a confidential thread's, as its messages.
+ * The file may not know its thread: one attached on the web, or to the thread's first message, has none. The messages
+ * that carry it say so, as `confidential-prune.ts` reads them.
+ */
+const fileToHandOnSql = () =>
+  and(
+    fileForEveryoneSql(),
+    not(confidentialThreadSql(artifactCol("org_id"), artifactCol("thread_id"))),
+    sql`not exists (select 1 from ${schema.confidentialThreads} ct join ${schema.messages} cm on cm.org_id = ct.org_id
+      and cm.channel_id = ct.channel_id and (cm.id = ct.root_message_id or cm.thread_id = ct.root_message_id)
+      where ct.org_id = ${artifactCol("org_id")}
+        and cm.meta ? 'artifacts' and cm.meta->'artifacts' @> jsonb_build_array(jsonb_build_object('id', ${artifactCol("id")}::text)))`,
+  ) as SQL;
+
+/**
+ * Of these files, those an agent hands on as every member's (`fileToHandOnSql`): none is in the trash, which only who
+ * may delete a file sees, and none is closed to this agent.
+ */
+export async function filesForEveryone(
+  db: Executor,
+  { orgId, agentId }: { orgId: string; agentId: string },
+  ids: string[],
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db
+    .select({ id: artifacts.id })
+    .from(artifacts)
+    .where(
+      and(
+        eq(artifacts.orgId, orgId),
+        inArray(artifacts.id, ids),
+        isNull(artifacts.deletedAt),
+        fileToHandOnSql(),
+        not(fileClosedToAgent(agentId)),
+      ),
+    );
+  return new Set(rows.map((r) => r.id));
+}
+
+/** `ToolDefinition.everyMember` of a tool that reads the file its `field` names (`filesForEveryone`). */
+export const readsFileForEveryone =
+  (field: string): Exclude<ToolDefinition["everyMember"], true | undefined> =>
+  async (input, ctx) => {
+    const id = input[field];
+    return typeof id === "string" && UUID.test(id) && (await filesForEveryone(ctx.db, ctx, [id])).has(id);
+  };
 
 /**
  * Where what a run says lands (`placeFile`): its conversation, or for a room no person reads, where the people its run
@@ -1413,6 +1487,32 @@ function fileClosedToAgent(agentId: string) {
   const named = sql`(${agentId}::uuid = any(${artifacts.agentViewIds}) or ${agentId}::uuid = any(${artifacts.agentEditIds}))`;
   return sql`(coalesce(${artifacts.agentBase}, '') = 'none' and not ${named}
     and (${artifacts.createdByType} <> 'agent' or ${artifacts.createdById} <> ${agentId}))`;
+}
+
+/**
+ * What a search over everything hands an agent, without the files it can't open: in the trash since (the index follows
+ * a moment later) or closed to it (the index doesn't know).
+ */
+export async function fileHitsForAgent<T extends { kind: string; sourceId: string }>(
+  db: Executor,
+  agent: { orgId: string; agentId: string },
+  hits: T[],
+): Promise<T[]> {
+  const ids = hits.filter((h) => h.kind === "file").map((h) => h.sourceId);
+  if (ids.length === 0) return hits;
+  const rows = await db
+    .select({ id: artifacts.id })
+    .from(artifacts)
+    .where(
+      and(
+        eq(artifacts.orgId, agent.orgId),
+        inArray(artifacts.id, ids),
+        isNull(artifacts.deletedAt),
+        not(fileClosedToAgent(agent.agentId)),
+      ),
+    );
+  const open = new Set(rows.map((r) => r.id));
+  return hits.filter((h) => h.kind !== "file" || open.has(h.sourceId));
 }
 
 /** Closed to agents by whoever shares it (ADR 0202), but for the agent that made it or one named on it. */
@@ -2048,6 +2148,43 @@ async function savedFileContent(
   return storedFileContent(name, blob, (await store.get(blob.key))?.body ?? new Uint8Array(0));
 }
 
+/** The file the actor already keeps of these bytes in this very thread (another's may be erased with it, ADR 0190). */
+async function sameBytesHere(
+  db: Database,
+  actor: ArtifactActor,
+  orgId: string,
+  place: { channelId: string | null; threadId: string | null },
+  bytes: Uint8Array,
+) {
+  if (!place.channelId) return null;
+  const author = authorOf(actor);
+  const rows = await db
+    .select({ artifact: artifacts, version: artifactVersions })
+    .from(artifacts)
+    .innerJoin(
+      artifactVersions,
+      and(eq(artifactVersions.artifactId, artifacts.id), eq(artifactVersions.version, artifacts.currentVersion)),
+    )
+    .where(
+      and(
+        eq(artifacts.orgId, orgId),
+        eq(artifacts.channelId, place.channelId),
+        place.threadId ? eq(artifacts.threadId, place.threadId) : isNull(artifacts.threadId),
+        eq(artifacts.kind, "file"),
+        eq(artifacts.untrusted, true),
+        eq(artifacts.createdByType, author.type),
+        eq(artifacts.createdById, author.id),
+        isNull(artifacts.deletedAt),
+        eq(artifactVersions.sha256, sha256Hex(bytes)),
+      ),
+    )
+    .orderBy(desc(artifacts.updatedAt))
+    .limit(5);
+  // In the agents' DM, one made for another person isn't read here.
+  for (const row of rows) if (await canRead(db, actor, orgId, row.artifact)) return row;
+  return null;
+}
+
 /**
  * Stores any bytes as a `file` artifact (version 1), with the original name,
  * type, size and SHA-256 (ADR 0025). Always untrusted: downloaded as an
@@ -2068,11 +2205,23 @@ export async function createFileArtifact(
     folderId?: string | null;
     note?: string | null;
     author?: ArtifactAuthor;
-    /** What a tool brought back for the agent to work on, not saved for anyone: it stays in the run's conversation. */
+    /**
+     * What a tool brought back for the agent to work on, not saved for anyone: it stays in the run's conversation, and
+     * the same bytes brought again are the file already there.
+     */
     byProduct?: boolean;
   },
 ): Promise<ArtifactDetailView> {
   const place = await (input.byProduct ? placeNew : placeFile)(deps.db, actor, orgId, input);
+  const same = input.byProduct && input.bytes ? await sameBytesHere(deps.db, actor, orgId, place, input.bytes) : null;
+  if (same) {
+    const { artifact, version } = same;
+    return detail(
+      view(artifact, editableKind(artifact.kind)),
+      version.version,
+      fileContent(version, input.bytes ?? null),
+    );
+  }
   const file = fileInput(deps, input);
   const { artifact, blob } = await insertArtifact(deps, actor, orgId, {
     ...place,
@@ -2429,6 +2578,12 @@ async function contentOf(deps: ArtifactDeps, a: ArtifactRow, v: VersionRow): Pro
   }
 }
 
+/** What an artifact holds and where it lives, for the server's own work on it (a poll's close): nobody's access is checked. */
+export async function artifactContent(deps: ArtifactDeps, orgId: string, artifactId: string) {
+  const a = await loadArtifact(deps.db, orgId, artifactId);
+  return a && { channelId: a.channelId, content: await contentOf(deps, a, await versionRow(deps.db, a)) };
+}
+
 /**
  * A block's parts at `version`, or null for a page or anything else: what the agent's context computes the block's
  * results from (`blockStateNotes`). The context only names blocks of messages the run already reads.
@@ -2483,20 +2638,112 @@ export async function storedFileOfArtifact(
   };
 }
 
+/** What a file written here goes to another app as, when its id names no format. The other kinds don't go. */
+const SENT_AS: Partial<Record<ArtifactKind, ArtifactFileFormat>> = {
+  document: "pdf",
+  spreadsheet: "xlsx",
+  slides: "pptx",
+  table: "csv",
+};
+const SENT_FORMATS: ReadonlySet<string> = new Set(["pdf", "docx", "md", "xlsx", "csv", "pptx"]);
+/** An export is made whole in memory, several times its size, on a server every workspace shares. */
+export const SENT_EXPORT_MAX_BYTES = 50 * 1024 * 1024;
+const SENT_ID = /^([0-9a-f-]{36})(?:\.(\w+))?$/i;
+
+/** A file on its way out of the workspace (`sentFileOf`): what a card says of it, and its bytes. */
+export interface SentFile {
+  /** As it was asked for: the file's id, with the format when it was given one. */
+  id: string;
+  /** The state of the file these are of: an uploaded file's or a table's version, a live file's last change after an `h`. */
+  pin: string;
+  name: string;
+  contentType: string;
+  size: number;
+  read(): Promise<Uint8Array>;
+}
+
 /**
- * An uploaded file's bytes as the actor reads it, for a connector that posts it elsewhere (ADR 0170). A voice clip's
- * id gives its recording.
+ * A file as the actor reads it, for what posts it elsewhere (ADR 0170): an uploaded file's own and a voice clip's
+ * recording by the clip's id (an ending after the id must be the file's own), and a file written here as its download,
+ * in the format its id ends with (`<id>.docx`) or its kind's (`SENT_AS`; a document whose letters our PDFs can't draw
+ * goes as Word). Refused over `maxBytes`, a file written here over `SENT_EXPORT_MAX_BYTES` too; without `maxBytes`, only
+ * what was uploaded or recorded is taken. `pin`: that state of it and no other, so a live file changed since is refused.
+ * No `actor`: this server goes on with a file an agent sent, which was checked then.
  */
-export async function fileBytesOf(deps: ArtifactDeps, actor: ArtifactActor, orgId: string, artifactId: string) {
-  if (!UUID.test(artifactId)) throw new ValidationError(`${artifactId} isn't a Drive file's id`);
-  const voice = await recordingFor(deps, actor, orgId, artifactId);
-  if (voice) return { name: voice.name, contentType: voice.contentType, bytes: await voice.read() };
-  const a = await readable(deps, actor, orgId, artifactId);
+export async function sentFileOf(
+  deps: ArtifactDeps,
+  actor: ArtifactActor | null,
+  orgId: string,
+  fileId: string,
+  maxBytes?: number,
+  pin?: string,
+): Promise<SentFile> {
+  const [, id = "", ending] = SENT_ID.exec(fileId) ?? [];
+  if (!UUID.test(id)) throw new ValidationError(`${fileId} isn't a Drive file's id`);
+  const ext = ending?.toLowerCase();
+  const checkStored = (name: string, size: number) => {
+    if (ext && ext !== extensionOf(name)) {
+      throw new ValidationError("this file was uploaded and goes as it is: give its id alone");
+    }
+    if (maxBytes !== undefined) assertFileSize(size, maxBytes);
+  };
+  const voice = actor ? await recordingFor(deps, actor, orgId, id) : await voiceRecording(deps, null, orgId, id);
+  if (voice) {
+    const { name, contentType, size } = voice;
+    checkStored(name, size);
+    return { id: fileId, pin: "1", name, contentType, size, read: () => voice.read() };
+  }
+  const a = actor ? await readable(deps, actor, orgId, id) : await loadArtifact(deps.db, orgId, id);
+  if (!a) throw new NotFoundError("Artifact not found", "artifact.not_found");
+  const own = SENT_AS[a.kind];
+  if (own && maxBytes !== undefined) {
+    if (ext && !SENT_FORMATS.has(ext)) {
+      throw new ValidationError(
+        `${ext.toUpperCase()} export is not available for this file`,
+        "artifact.format_unavailable",
+      );
+    }
+    const format = (ext as ArtifactFileFormat | undefined) ?? own;
+    const max = Math.min(maxBytes, SENT_EXPORT_MAX_BYTES);
+    const live = isLiveArtifactKind(a.kind);
+    const version = live ? a.currentVersion : pin ? Number(pin) : a.currentVersion;
+    const out = await downloadOf(deps, a, {
+      format,
+      sent: { maxBytes: max, orWord: !ext },
+      ...(live ? {} : { version }),
+    });
+    const now = live ? `h${out.head}` : String(version);
+    if (pin && pin !== now) throw new ConflictError("this file was changed since", "artifact.changed_since");
+    assertFileSize(out.body.byteLength, max);
+    // Its title as people read it: a download's name keeps only the letters A to Z.
+    const name = cleanFileName(`${a.title.replace(/[\\/]/g, "-")}.${extensionOf(out.filename)}`);
+    const { body, contentType } = out;
+    return { id: fileId, pin: now, name, contentType, size: body.byteLength, read: async () => body };
+  }
   if (a.kind !== "file") throw new ValidationError(`this artifact is a ${a.kind}, not an uploaded file`);
-  const v = await versionRow(deps.db, a);
-  const { body } = await readVersion(deps, a, v);
+  const v = await versionRow(deps.db, a, pin ? Number(pin) : undefined);
   const name = v.fileName ?? "file";
-  return { name, contentType: fileContentType(name, v.contentType), bytes: body };
+  checkStored(name, v.size);
+  return {
+    id: fileId,
+    pin: String(v.version),
+    name,
+    contentType: fileContentType(name, v.contentType),
+    size: v.size,
+    read: async () => (await readVersion(deps, a, v)).body,
+  };
+}
+
+/** `sentFileOf` with its bytes, for what sends it at once. */
+export async function fileBytesOf(
+  deps: ArtifactDeps,
+  actor: ArtifactActor,
+  orgId: string,
+  fileId: string,
+  maxBytes?: number,
+) {
+  const { name, contentType, read } = await sentFileOf(deps, actor, orgId, fileId, maxBytes);
+  return { name, contentType, bytes: await read() };
 }
 
 /**
@@ -2507,6 +2754,7 @@ export async function storedFileById(
   deps: ArtifactDeps,
   orgId: string,
   artifactId: string,
+  version?: number,
 ): Promise<StoredDownload | null> {
   if (!UUID.test(artifactId) || !UUID.test(orgId)) return null;
   const voice = await voiceRecording(deps, null, orgId, artifactId).catch(() => null);
@@ -2526,7 +2774,7 @@ export async function storedFileById(
     .from(artifacts)
     .where(and(eq(artifacts.orgId, orgId), eq(artifacts.id, artifactId), isNull(artifacts.deletedAt)));
   if (a?.kind !== "file") return null;
-  return storedOf(deps, a, await versionRow(deps.db, a));
+  return storedOf(deps, a, await versionRow(deps.db, a, version));
 }
 
 /**
@@ -2859,6 +3107,8 @@ export interface ArtifactFilters {
   folderId?: string | null;
   /** The trash instead: files deleted in the last `ARTIFACT_TRASH_DAYS`, for an agent to restore. */
   inTrash?: boolean;
+  /** Only the files the whole workspace sees. */
+  everyMember?: boolean;
 }
 
 export type ArtifactSort = "recent" | "name" | "kind";
@@ -2870,7 +3120,7 @@ export const ARTIFACT_PAGE_MAX = 200;
 const KIND_ORDER = ["document", "spreadsheet", "slides", "canvas", "table", "diff", "diagram", "html", "file"];
 
 /** The files the actor can see that pass `filters` (all but the kinds), as SQL, and what an agent's DM reads. */
-async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, filters: ArtifactFilters) {
+export async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, filters: ArtifactFilters) {
   await requireMember(db, actor, orgId);
   let visible: string[];
   let dm: AgentsDmReads | null = null;
@@ -2897,8 +3147,10 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
     if (await agentRoom(db, orgId, actor.channelId)) ownRoom = madeInRoomSql(actor.channelId);
     if (filters.requesterUserId) {
       const shared = await requesterSharedChannels(db, orgId, actor.agentId, filters.requesterUserId);
-      // A run where the agent isn't a member (the right hand, called by name) still lists that conversation.
+      // A run where the agent isn't a member (the right hand, called by name) still lists that conversation, but not
+      // one asked from outside a channel: it opens a file its thread carries by id.
       const here =
+        !(await askedFromOutside(db, { orgId, agentId: actor.agentId, channelId: actor.channelId })) &&
         (await getMembership(db, filters.requesterUserId, orgId)) &&
         (await readsWhereItLives(db, filters.requesterUserId, orgId, actor.channelId));
       visible = [...new Set([...visible, ...shared, ...(here ? [actor.channelId] : [])])];
@@ -2922,6 +3174,8 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
     .filter(Boolean)
     .slice(0, 12);
   const madeBy = (a: ArtifactAuthor) => and(eq(artifacts.createdByType, a.type), eq(artifacts.createdById, a.id));
+  // A private channel's name is not every member's: a word that finds its files would tell it.
+  const named = filters.everyMember ? sql` and ${channels.visibility} = 'public'` : sql``;
   const where = and(
     eq(artifacts.orgId, orgId),
     filters.inTrash ? inTrash() : isNull(artifacts.deletedAt),
@@ -2934,6 +3188,7 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
       widened,
     ),
     closedToAgent ? not(closedToAgent) : undefined,
+    filters.everyMember ? fileToHandOnSql() : undefined,
     filters.folderId === null
       ? isNull(artifacts.folderId)
       : filters.folderId
@@ -2957,7 +3212,7 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
     filters.who ? eq(artifacts.createdByType, filters.who === "agents" ? "agent" : "person") : undefined,
     ...words.map(
       (w) =>
-        sql`(${artifacts.title} ilike ${`%${w}%`} or ${artifacts.excerpt} ilike ${`%${w}%`} or exists (select 1 from ${channels} where ${channels.id} = ${artifacts.channelId} and ${channels.kind} = 'channel' and ${channels.name} ilike ${`%${w}%`}))`,
+        sql`(${artifacts.title} ilike ${`%${w}%`} or ${artifacts.excerpt} ilike ${`%${w}%`} or exists (select 1 from ${channels} where ${channels.id} = ${artifacts.channelId} and ${channels.kind} = 'channel' and ${channels.name} ilike ${`%${w}%`}${named}))`,
     ),
   );
   return { where, dm, visible };
@@ -3218,6 +3473,67 @@ async function madeForAgentsOnly(db: Database, orgId: string, artifactId: string
 }
 
 /**
+ * A copy of a file as it is now, in `channelId` (an agent's: its run's conversation). A live file is copied whole: its
+ * document at its head and its pictures (ADR 0196 §8).
+ */
+async function copyArtifact(
+  deps: ArtifactDeps,
+  actor: ArtifactActor,
+  orgId: string,
+  a: ArtifactRow,
+  channelId: string | null,
+): Promise<ArtifactView> {
+  const kind = a.kind;
+  if (isLiveArtifactKind(kind)) return copyLiveArtifact(deps, actor, orgId, a, kind, { channelId });
+  const v = await versionRow(deps.db, a, undefined);
+  const body = (await readVersion(deps, a, v)).body;
+  if (kind !== "file") {
+    return createArtifact(deps, actor, orgId, { title: a.title, content: decode(kind, body), channelId });
+  }
+  return createFileArtifact(deps, actor, orgId, {
+    title: a.title,
+    name: v.fileName ?? "file",
+    bytes: body,
+    contentType: v.contentType,
+    channelId,
+  });
+}
+
+/**
+ * A file of a message a person forwards to `channelId` (ADR 0337): the same one when whoever reads there may open it
+ * already (it lives there, is shared with the workspace or lives in a public channel), else a copy placed there as the
+ * person's. Returns its id, or null for one that doesn't go: deleted, one they can't open, a poll or a choice card,
+ * which belong to the conversation that answers them.
+ */
+export async function bringArtifact(
+  deps: ArtifactDeps,
+  actor: Extract<ArtifactActor, { type: "person" }>,
+  orgId: string,
+  artifactId: string,
+  channelId: string,
+): Promise<string | null> {
+  const a = await loadArtifact(deps.db, orgId, artifactId);
+  if (!a || a.kind === "poll" || a.kind === "choices" || !(await canRead(deps.db, actor, orgId, a))) return null;
+  if (a.channelId === channelId || a.share === "everyone") return a.id;
+  const [origin] = a.channelId
+    ? await deps.db
+        .select({ kind: channels.kind, visibility: channels.visibility })
+        .from(channels)
+        .where(and(eq(channels.id, a.channelId), eq(channels.orgId, orgId)))
+    : [];
+  if (origin?.kind === "channel" && origin.visibility === "public") return a.id;
+  const copy = await copyArtifact(deps, actor, orgId, a, channelId);
+  await recordAudit(deps.db, {
+    orgId,
+    actor: { type: "person", id: actor.userId },
+    action: "artifact.shared",
+    target: { type: "artifact", id: a.id },
+    details: { fromChannelId: a.channelId, toChannelId: channelId, copyId: copy.id },
+  });
+  return copy.id;
+}
+
+/**
  * An agent brings an artifact into its run's conversation (`share_artifact`). Visible here already (same channel,
  * org-wide, shared with the workspace or a public channel, or already where a room's run saves its files): the same
  * file is attached. From a DM or a private channel: a copy is saved here, so the people here can open it, when the
@@ -3303,23 +3619,7 @@ export async function shareArtifact(
   let shared: ArtifactView = view(a, editableKind(a.kind));
   let copied = false;
   if (!openHere) {
-    const kind = a.kind;
-    if (isLiveArtifactKind(kind)) {
-      // A live file is copied whole: its document at its head and its pictures (ADR 0196 §8).
-      shared = await copyLiveArtifact(deps, actor, orgId, a, kind, {});
-    } else {
-      const v = await versionRow(db, a, undefined);
-      const body = (await readVersion(deps, a, v)).body;
-      shared =
-        kind === "file"
-          ? await createFileArtifact(deps, actor, orgId, {
-              title: a.title,
-              name: v.fileName ?? "file",
-              bytes: body,
-              contentType: v.contentType,
-            })
-          : await createArtifact(deps, actor, orgId, { title: a.title, content: decode(kind, body) });
-    }
+    shared = await copyArtifact(deps, actor, orgId, a, null);
     copied = true;
   }
   await recordAudit(db, {
@@ -4027,35 +4327,36 @@ export async function renameArtifact(
 /**
  * Deletes a file, by a person or by an agent's `delete_files` (`requireDeleter` says who may). It leaves the Drive
  * and search; messages that show it say it was removed. It can be restored for 30 days; then its contents are purged.
- * Audited.
+ * Audited. `by` null: this server, for a file that goes with the message it was made for, whoever may still open it.
  */
 export async function deleteArtifact(
   deps: ArtifactDeps,
-  by: string | ArtifactActor,
+  by: string | ArtifactActor | null,
   orgId: string,
   artifactId: string,
 ): Promise<{ id: string; title: string }> {
-  const actor = actorFrom(by);
-  const a = await readable(deps, actor, orgId, artifactId);
+  const actor = by === null ? null : actorFrom(by);
+  const a = actor ? await readable(deps, actor, orgId, artifactId) : await loadArtifact(deps.db, orgId, artifactId);
+  if (!a) throw new NotFoundError("Artifact not found", "artifact.not_found");
   // A poll or a block is part of its conversation's history, never the Drive's to throw away.
-  if (actor.type === "agent" && !a.inDrive) {
+  if (actor?.type === "agent" && !a.inDrive) {
     throw new ValidationError(`a ${a.kind} lives in its conversation, not in the Drive`, "artifact.not_in_drive");
   }
-  const person = await requireDeleter(deps.db, actor, orgId, a, "delete");
+  const person = actor && (await requireDeleter(deps.db, actor, orgId, a, "delete"));
   await deps.db.transaction(async (tx) => {
     await tx.update(artifacts).set({ deletedAt: new Date() }).where(eq(artifacts.id, a.id));
-    // Restoring from the trash must never restore public access.
-    await tx
-      .delete(schema.drivePublicLinks)
-      .where(and(eq(schema.drivePublicLinks.orgId, orgId), eq(schema.drivePublicLinks.artifactId, a.id)));
+    // Restoring from the trash must never restore public access, nor lift an operator's end: that row stays, expired.
+    const publicLink = and(eq(schema.drivePublicLinks.orgId, orgId), eq(schema.drivePublicLinks.artifactId, a.id));
+    await tx.delete(schema.drivePublicLinks).where(and(publicLink, isNull(schema.drivePublicLinks.endedAt)));
+    await tx.update(schema.drivePublicLinks).set({ expiresAt: new Date() }).where(publicLink);
     await enqueueIndex(tx, { orgId, kind: "file", sourceId: a.id });
     await recordAudit(tx, {
       orgId,
-      actor: authorOf(actor),
+      actor: actor ? authorOf(actor) : { type: "system", id: null },
       action: "artifact.deleted",
       target: { type: "artifact", id: a.id },
       details: { title: a.title },
-      ...auditRun(actor, person),
+      ...(actor && auditRun(actor, person)),
     });
   });
   if (a.channelId) {
@@ -4078,13 +4379,13 @@ export interface TrashedArtifactView {
 }
 
 /** A trashed file this person or agent can still read (as `readable` for live files), else null. */
-async function deletedRow(db: Database, actor: ArtifactActor, orgId: string, id: string) {
+async function deletedRow(db: Database, actor: ArtifactActor | null, orgId: string, id: string) {
   if (!UUID.test(id)) return null;
   const [a] = await db
     .select()
     .from(artifacts)
     .where(and(eq(artifacts.id, id), eq(artifacts.orgId, orgId), sql`${artifacts.deletedAt} is not null`));
-  return a && (await canRead(db, actor, orgId, a)) ? a : null;
+  return a && (!actor || (await canRead(db, actor, orgId, a))) ? a : null;
 }
 
 /** The titles of the files of `ids` that this person or agent reads, in the trash or not, in the order given. */
@@ -4153,14 +4454,14 @@ export async function listDeletedArtifacts(
   return out;
 }
 
-/** Brings a deleted file back (within 30 days), for the same people and agents who may delete it. */
+/** Brings a deleted file back (within 30 days), for the same people and agents who may delete it (null: this server). */
 export async function restoreArtifact(
   deps: ArtifactDeps,
-  by: string | ArtifactActor,
+  by: string | ArtifactActor | null,
   orgId: string,
   artifactId: string,
 ) {
-  const actor = actorFrom(by);
+  const actor = by === null ? null : actorFrom(by);
   const a = await deletedRow(deps.db, actor, orgId, artifactId);
   if (!a?.deletedAt) throw new NotFoundError("Artifact not found", "artifact.not_found");
   if (purgeAt(a.deletedAt).getTime() <= Date.now()) {
@@ -4168,7 +4469,7 @@ export async function restoreArtifact(
       days: ARTIFACT_TRASH_DAYS,
     });
   }
-  const person = await requireDeleter(deps.db, actor, orgId, a, "restore");
+  const person = actor && (await requireDeleter(deps.db, actor, orgId, a, "restore"));
   // Out of the trash, what it keeps on this server's storage counts against the limit again.
   const [kept] = await deps.db
     .select({ bytes: sql<string>`coalesce(sum(${artifactVersions.size}), 0)` })
@@ -4187,11 +4488,11 @@ export async function restoreArtifact(
     await enqueueIndex(tx, { orgId, kind: "file", sourceId: a.id });
     await recordAudit(tx, {
       orgId,
-      actor: authorOf(actor),
+      actor: actor ? authorOf(actor) : { type: "system", id: null },
       action: "artifact.restored",
       target: { type: "artifact", id: a.id },
       details: { title: a.title },
-      ...auditRun(actor, person),
+      ...(actor && auditRun(actor, person)),
     });
     return updated;
   });
@@ -4217,7 +4518,9 @@ async function dropVersions(deps: ArtifactDeps, list: { version: VersionRow; org
  * messages can still say "File removed" with its title.
  */
 export async function purgeDeletedArtifacts(deps: ArtifactDeps, now = new Date()) {
-  await deps.db.delete(schema.drivePublicLinks).where(sql`${schema.drivePublicLinks.expiresAt} <= ${now}`);
+  await deps.db
+    .delete(schema.drivePublicLinks)
+    .where(and(sql`${schema.drivePublicLinks.expiresAt} <= ${now}`, isNull(schema.drivePublicLinks.endedAt)));
   const cutoff = new Date(now.getTime() - ARTIFACT_TRASH_DAYS * 86_400_000);
   const gone = sql`${artifacts.deletedAt} < ${cutoff.toISOString()}::timestamptz`;
   const versions = await deps.db
@@ -4413,7 +4716,29 @@ export async function artifactFile(
   artifactId: string,
   options: { version?: number; format?: ArtifactFileFormat } = {},
 ): Promise<{ body: Uint8Array; contentType: string; filename: string }> {
-  const a = await readable(deps, { type: "person", userId }, orgId, artifactId);
+  return downloadOf(deps, await readable(deps, { type: "person", userId }, orgId, artifactId), options);
+}
+
+interface DownloadOptions {
+  version?: number;
+  format?: ArtifactFileFormat;
+  /**
+   * A live file on its way to another app (`fileBytesOf`): refused before its pictures are read when they alone pass
+   * `maxBytes`, and with `orWord` a document goes as Word when our PDFs can't draw its letters.
+   */
+  sent?: { maxBytes: number; orWord: boolean };
+}
+
+interface Download {
+  body: Uint8Array;
+  contentType: string;
+  filename: string;
+  /** A live file's: the number of the last change in it (0 with no live document). */
+  head?: number;
+}
+
+/** `artifactFile` of a file already checked for who reads it. */
+async function downloadOf(deps: ArtifactDeps, a: ArtifactRow, options: DownloadOptions): Promise<Download> {
   const v = await versionRow(deps.db, a, options.version);
   if (isLiveArtifactKind(a.kind)) return liveFile(deps, a, a.kind, v, options);
   if (a.kind === "file") {
@@ -4500,11 +4825,12 @@ export function setLiveExporter(exporter: LiveExporter | null) {
 }
 
 /** A live file's document at its head, or at its latest version when it has no live document (never one made here). */
-async function liveHeadDoc(deps: ArtifactDeps, a: ArtifactRow): Promise<Y.Doc> {
+async function liveHeadDoc(deps: ArtifactDeps, a: ArtifactRow): Promise<{ doc: Y.Doc; head: number }> {
   const stored = await loadStored(deps.db, a.orgId, a.id);
-  if (stored) return docOf(stored.state, stored.changes);
+  if (stored) return { doc: docOf(stored.state, stored.changes), head: stored.seq };
   const v = await versionRow(deps.db, a);
-  return versionDoc(a.kind as LiveArtifactKind, (await readVersion(deps, a, v)).body, v.contentType);
+  const { body } = await readVersion(deps, a, v);
+  return { doc: versionDoc(a.kind as LiveArtifactKind, body, v.contentType), head: 0 };
 }
 
 /** A live file's download: its head (no version asked) or a version's snapshot, as the exporter writes it. */
@@ -4513,26 +4839,29 @@ async function liveFile(
   a: ArtifactRow,
   kind: LiveArtifactKind,
   v: VersionRow,
-  options: { version?: number; format?: ArtifactFileFormat },
-): Promise<{ body: Uint8Array; contentType: string; filename: string }> {
-  const doc =
+  options: DownloadOptions,
+): Promise<Download> {
+  const { doc, head } =
     options.version === undefined
       ? await liveHeadDoc(deps, a)
-      : versionDoc(kind, (await readVersion(deps, a, v)).body, v.contentType);
+      : { doc: versionDoc(kind, (await readVersion(deps, a, v)).body, v.contentType), head: undefined };
   try {
-    const format = options.format ?? null;
+    const { sent } = options;
+    if (sent) assertFileSize(await exportPictureBytes(deps, a, kind, doc), sent.maxBytes);
+    const format =
+      sent?.orWord && kind === "document" && !documentFitsPdf(a.title, doc) ? "docx" : (options.format ?? null);
     if (kind === "document") {
       // Written here, with or without the Office exporter (ADR 0200).
       const out = await documentExport(deps, a, doc, format);
-      return { body: out.body, contentType: out.contentType, filename: fileName(a, v.version, out.ext) };
+      return { body: out.body, contentType: out.contentType, filename: fileName(a, v.version, out.ext), head };
     }
     if (liveExporter) {
       const out = await liveExporter({ deps, artifact: a, kind, doc, format });
-      return { body: out.body, contentType: out.contentType, filename: fileName(a, v.version, out.ext) };
+      return { body: out.body, contentType: out.contentType, filename: fileName(a, v.version, out.ext), head };
     }
     if (kind === "canvas" && (format === null || format === "json")) {
       const body = new TextEncoder().encode(JSON.stringify(doc.toJSON()));
-      return { body, contentType: "application/json", filename: fileName(a, v.version, "json") };
+      return { body, contentType: "application/json", filename: fileName(a, v.version, "json"), head };
     }
     const asked = (format ?? EXTENSIONS[kind]).toUpperCase();
     throw new ValidationError(`${asked} export is not available on this server`, "artifact.format_unavailable");
@@ -4860,7 +5189,7 @@ export async function copyLiveArtifact(
     sharing?: FileSharing;
   },
 ): Promise<ArtifactView> {
-  const doc = await liveHeadDoc(deps, a);
+  const { doc } = await liveHeadDoc(deps, a);
   try {
     return await insertLiveArtifact(deps, actor, orgId, {
       kind,

@@ -4,12 +4,14 @@ import {
   canEditEvent,
   eventLink,
   eventZoneNote,
+  GOOGLE_CALENDAR,
   isOnNow,
   isOver,
   itemMark,
   itemWhen,
   mayJoin,
   myRsvp,
+  placeMark,
 } from "@agenteschat/client/lib/calendar";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { namesText, toYmd } from "@agenteschat/client/lib/format";
@@ -33,6 +35,7 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { actorKey, useActors } from "@/components/actors";
 import { useOrg } from "@/components/org-context";
+import { inlineWords } from "@/lib/markdown";
 import { fromApiRule, ruleSentence } from "@/lib/recurrence";
 import { JoinButton } from "./JoinButton";
 import { Mark, useCallPeople, usePlace } from "./Mark";
@@ -107,12 +110,40 @@ function Faces({ label, who, answers }: { label: string; who: Actor[]; answers?:
   );
 }
 
-function CardHead({ title, menu }: { title: string; menu?: ReactNode }) {
+/** More than a few lines in the card. */
+const isLong = (text: string) => text.length > 160 || text.split("\n").length > 3;
+
+function CardHead({ title, long, menu }: { title: ReactNode; long?: boolean; menu?: ReactNode }) {
   return (
     <div className="cal-card__head">
-      <h3 dir="auto">{title}</h3>
+      <h3 dir="auto" data-long={long || undefined}>
+        {title}
+      </h3>
       {menu && <MoreMenu className="cal-card__more">{menu}</MoreMenu>}
     </div>
+  );
+}
+
+/** Where an event is held, with the way in, and what is under it. */
+function PlaceRow({ item, now, children }: { item: CalItem; now: Date; children?: ReactNode }) {
+  const place = usePlace()(item);
+  if (!place.text) return null;
+  const mark = placeMark(item);
+  const link = mark === "event" && eventLink(item.location);
+  return (
+    <CardRow
+      icon={place.channel?.voice ? "volume" : mark === "event" ? link ? "link" : "pin" : <Mark mark={mark} size={18} />}
+      end={mayJoin(item, now) && <JoinButton item={item} main={isOnNow(item, now)} />}
+    >
+      {link ? (
+        <a className="ac-link" href={link.href} title={link.href} target="_blank" rel="noreferrer">
+          {link.label}
+        </a>
+      ) : (
+        <span dir="auto">{place.text}</span>
+      )}
+      {children}
+    </CardRow>
   );
 }
 
@@ -143,7 +174,6 @@ export function EventCard({
   const actors = useActors();
   const live = isOnNow(item, now);
   const over = isOver(item, now);
-  const place = usePlace()(item);
   const lodi = useLodi(event.location);
   const inCall = useCallPeople(event, live);
   const editable = canEditEvent(org, event.createdBy, actors.meId);
@@ -156,12 +186,10 @@ export function EventCard({
   );
   const rule = event.rule && event.rule.freq !== "once" ? fromApiRule(event.rule, toYmd(item.start)) : null;
   const zone = eventZoneNote(event, browserTimezone() ?? "UTC", i18n.language);
-  const mark = itemMark(item);
-  const link = mark === "event" && eventLink(event.location);
   const { description } = event;
   const notes = description && (
     <p className="cal-card__notes" dir="auto">
-      {description}
+      {inlineWords(description)}
     </p>
   );
   const under = [
@@ -193,27 +221,13 @@ export function EventCard({
           <small key={String(line)}>{line}</small>
         ))}
       </CardRow>
-      {place.text && (
-        <CardRow
-          icon={
-            place.channel?.voice ? "volume" : mark === "event" ? link ? "link" : "pin" : <Mark mark={mark} size={18} />
-          }
-          end={mayJoin(item, now) && <JoinButton item={item} main={live} />}
-        >
-          {link ? (
-            <a className="ac-link" href={link.href} title={link.href} target="_blank" rel="noreferrer">
-              {link.label}
-            </a>
-          ) : (
-            <span dir="auto">{place.text}</span>
-          )}
-          {inCall.length > 0 && (
-            <small>
-              {t("calendar.whoIsIn", { count: inCall.length, names: namesText(t, inCall.map(actors.name), 3) })}
-            </small>
-          )}
-        </CardRow>
-      )}
+      <PlaceRow item={item} now={now}>
+        {inCall.length > 0 && (
+          <small>
+            {t("calendar.whoIsIn", { count: inCall.length, names: namesText(t, inCall.map(actors.name), 3) })}
+          </small>
+        )}
+      </PlaceRow>
       {people.length > 0 && (
         <CardRow icon="members">
           <Faces
@@ -225,11 +239,7 @@ export function EventCard({
       )}
       {description && (
         <CardRow icon="note">
-          {description.length > 160 || description.split("\n").length > 3 ? (
-            <Disclosure summary={t("calendar.form.description")}>{notes}</Disclosure>
-          ) : (
-            notes
-          )}
+          {isLong(description) ? <Disclosure summary={t("calendar.form.description")}>{notes}</Disclosure> : notes}
         </CardRow>
       )}
       {(agents.length > 0 || goes || (lodi.offered && editable && !over)) && (
@@ -311,6 +321,31 @@ export function LodiRow({
   );
 }
 
+/** An event of the viewer's own Google Calendar, opened: when, where, and its page there, where it is changed. */
+export function GoogleCard({ item, now }: { item: CalItem; now: Date }) {
+  const { t, i18n } = useTranslation();
+  return (
+    <section className="cal-card" aria-label={item.title}>
+      <CardHead title={item.title} />
+      <CardRow icon="clock">
+        {itemWhen(t, i18n.language, item, now)}
+        {item.allDay && <small>{t("calendar.allDay")}</small>}
+      </CardRow>
+      <PlaceRow item={item} now={now} />
+      {item.room && <PlaceRow item={{ ...item, location: item.room }} now={now} />}
+      <CardRow icon={<Mark mark="google" size={18} />}>
+        {item.url ? (
+          <a className="ac-link" href={item.url} target="_blank" rel="noreferrer">
+            {t("calendar.external.open")}
+          </a>
+        ) : (
+          GOOGLE_CALENDAR.name
+        )}
+      </CardRow>
+    </section>
+  );
+}
+
 /** A reminder or a task due, opened: what it is, whose, and the one thing to do with it. */
 export function ItemCard({ item, now, onCancel }: { item: CalItem; now: Date; onCancel?: () => void }) {
   const { t, i18n } = useTranslation();
@@ -323,7 +358,8 @@ export function ItemCard({ item, now, onCancel }: { item: CalItem; now: Date; on
   return (
     <section className="cal-card" aria-label={item.title}>
       <CardHead
-        title={task ? t("calendar.deadline", { number: item.issueNumber, title: item.title }) : item.title}
+        title={task ? t("calendar.deadline", { number: item.issueNumber, title: item.title }) : inlineWords(item.title)}
+        long={!task && isLong(item.title)}
         menu={
           onCancel && (
             <MenuItem icon="trash" onSelect={onCancel}>

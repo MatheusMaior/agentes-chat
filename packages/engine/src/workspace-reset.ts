@@ -159,6 +159,8 @@ export const RESET_ERASES = [
   "agent_learning_days",
   "agent_mail_domains",
   "agent_mail_items",
+  "agent_mail_reads",
+  "agent_mail_spam_senders",
   "agent_mail_threads",
   "agent_notebook_versions",
   "agent_pictures",
@@ -250,8 +252,10 @@ export const RESET_ERASES = [
   "mail_watches",
   "meeting_invites",
   "message_client_ids",
+  "message_forwards",
   "message_pins",
   "message_reactions",
+  "message_versions",
   "mission_decisions",
   "mission_deliveries",
   "mission_events",
@@ -463,7 +467,14 @@ export async function resetWorkspace(
       select org_id, ${made.id}::uuid, user_id from ${organizationMembers} where org_id = ${orgId}::uuid`);
     await tx
       .update(organizations)
-      .set({ onboardingStep: "context", onboardedAt: null, resetRequestedAt: null, resetRequestedBy: null })
+      .set({
+        onboardingStep: "context",
+        onboardedAt: null,
+        resetRequestedAt: null,
+        resetRequestedBy: null,
+        agentsPausedAt: null,
+        agentsPausedByUserId: null,
+      })
       .where(eq(organizations.id, orgId));
     await recordAudit(tx, {
       orgId,

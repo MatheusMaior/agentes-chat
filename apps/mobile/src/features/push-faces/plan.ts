@@ -14,8 +14,14 @@ export interface WantedFace {
   key: string | null;
 }
 
-/** What an agent's face is drawn from: its look. */
-export const agentFaceKey = (look: string) => `a|${look}`;
+/**
+ * How an agent's ring drawings are written: raised as they change (`ringNumbers`, or the commands in
+ * src/agent/drawing-numbers.ts), here and in `RingArt` (RingFace.kt in modules/push-faces), which plays no other.
+ */
+export const RING_FORMAT = 3;
+
+/** What an agent's face is drawn from: its look, and how its ring's drawings, saved with it, are written. */
+export const agentFaceKey = (look: string) => `a${RING_FORMAT}|${look}`;
 
 /** What a person's face is read from: their photo's address (a new photo has a new one). */
 export const personFaceKey = (uri: string) => `p|${uri}`;

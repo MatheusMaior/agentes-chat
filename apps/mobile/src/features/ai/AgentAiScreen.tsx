@@ -3,6 +3,7 @@ import { keys, useAgentBrain, useAiAccounts, useAiChoice, useApi, useMachines, u
 import { CLI_OF_BRAIN } from "@agenteschat/client/lib/activity";
 import {
   accountChoices,
+  accountInChain,
   accountInLine,
   accountSub,
   limitOrderText,
@@ -427,8 +428,8 @@ function AgentAiPage({ agentId }: { agentId: string }) {
     chain.next === null || signedOut || waits
       ? null
       : chain.goesOnWith
-        ? t("agentPage.work.brain.limit.now", { account: accountInLine(t, chain.goesOnWith) })
-        : limitOrderText(t, chain.next);
+        ? t("agentPage.work.brain.limit.now", { account: accountInChain(t, chain.goesOnWith, kind) })
+        : limitOrderText(t, chain.next, kind);
   const ownRow = view !== undefined && kind !== null && ownSignInListed(view, row, kind);
   const choices = view ? accountChoices(accounts, [view.account]) : [];
   const adds = allowed && view?.canManageAccounts === true;

@@ -382,7 +382,7 @@ export function codeSessionRoutes(deps: AppDeps) {
   // A session opened by `userId`: its request goes in as their own message, through the chat's path.
   const openingAs = (userId: string, orgId: string) => ({
     ...sessions(),
-    postRequest: (channelId: string, rootId: string, text: string) =>
+    postRequest: (channelId: string, rootId: string, text: string, meta?: Record<string, unknown>) =>
       postPersonMessage(
         {
           db,
@@ -394,7 +394,7 @@ export function codeSessionRoutes(deps: AppDeps) {
         userId,
         orgId,
         channelId,
-        { body: text, threadId: rootId },
+        { body: text, threadId: rootId, meta },
       ),
   });
 

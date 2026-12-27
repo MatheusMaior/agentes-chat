@@ -1,9 +1,17 @@
-import type { CanceledReturn, ComputerSummary, EndedTask, ManagedTask, PendingReturn } from "@agenteschat/client";
-import { useCancelFollowUp, useTaskManager } from "@agenteschat/client";
+import type {
+  AgentsPause,
+  CanceledReturn,
+  ComputerSummary,
+  EndedTask,
+  ManagedTask,
+  PendingReturn,
+} from "@agenteschat/client";
+import { useCancelFollowUp, useContinueTasks, usePauseAgents, useTaskManager } from "@agenteschat/client";
 import { returnClock, returnWhen } from "@agenteschat/client/lib/agent-work";
 import { listsAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { formatLineTime } from "@agenteschat/client/lib/format";
+import { dayLabel, daysBetween, formatLineTime, keepWhole, timeAgo } from "@agenteschat/client/lib/format";
+import { can } from "@agenteschat/client/lib/permissions";
 import {
   type AgentTasks,
   agentCardLine,
@@ -46,6 +54,7 @@ import {
   type IconName,
   MenuItem,
   MoreMenu,
+  MorphRoom,
   PageHeader,
   PixelSpinner,
   PixelStop,
@@ -126,7 +135,7 @@ export function TaskManagerPage({
   const view = useTaskManager(org.id, { since: todayStart() });
   const now = useNow(1_000);
   const programText = useProgramText();
-  const { stop, stopping, said } = useTaskStop();
+  const { stop, stopTask, dialog, stopping, said } = useTaskStop();
   const [q, setQ] = useState("");
   // The agent card chosen (null: Todos), the task row chosen (a run id), the agents opened in the table.
   const [card, setCard] = useState<string | null>(agent ?? null);
@@ -136,7 +145,8 @@ export function TaskManagerPage({
   const [selected, setSelected] = useState<string | null>(null);
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const [shut, setShut] = useState<ReadonlySet<string>>(() => new Set());
-  const [endedOpen, setEndedOpen] = useState(false);
+  // Null: folded, unless something there can go on.
+  const [endedChoice, setEndedChoice] = useState<boolean | null>(null);
   // Which "Parar tudo" confirmation is open: the toolbar's, or an agent row's (`row:<id>`).
   const [confirm, setConfirm] = useState<StopAsk | null>(null);
   // The task whose steps are open in the panel ("Ver passos"); it stays open after the task ends.
@@ -149,6 +159,9 @@ export function TaskManagerPage({
   const openTask = useOpenTask();
   const toast = useToast();
   const cancelReturn = useCancelFollowUp(org.id);
+  const goOn = useContinueTasks(org.id);
+  const pauseAll = usePauseAgents(org.id);
+  const mayPause = can(org, "administrator");
   // The returns being canceled: their ⋯ waits on its spinner, then the row leaves.
   const [canceling, setCanceling] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -193,6 +206,7 @@ export function TaskManagerPage({
   if (card) addCard(card);
 
   const selTask = all.find((task) => task.runId === selected);
+  const panelTask = all.find((task) => task.runId === panel);
   const stoppableOf = (agentId: string) =>
     tasksOf(all, agentId)
       .filter((task) => task.canStop && !stopping.has(task.runId))
@@ -213,10 +227,11 @@ export function TaskManagerPage({
       if (!next.delete(key)) next.add(key);
       return next;
     });
-  const stopOne = (task: ManagedTask) => stop([task.runId]);
   /** The stop of a task that asked other agents: it and they, after a confirmation. */
   const stopChain = (task: ManagedTask) =>
-    setConfirm({ agentId: task.agentId, runIds: [task.runId], helpers: task.helpers, told: true });
+    task.background
+      ? stopTask(task)
+      : setConfirm({ agentId: task.agentId, runIds: [task.runId], helpers: task.helpers, told: true });
 
   const row = (task: ManagedTask, look: "grouped" | "flat" | "agent") => (
     <TaskRow
@@ -241,7 +256,7 @@ export function TaskManagerPage({
       onSelect={() => pick(task.runId)}
       onSteps={() => setPanel(task.runId)}
       onOpen={() => openTask(task)}
-      onStop={() => stopOne(task)}
+      onStop={() => stopTask(task)}
     />
   );
 
@@ -258,7 +273,7 @@ export function TaskManagerPage({
       </Button>
     ) : selTask?.canStop ? (
       // While its stop is on the way, the same button waits in place.
-      <Button size="sm" variant="ghost" loading={stopping.has(selTask.runId)} onClick={() => stopOne(selTask)}>
+      <Button size="sm" variant="ghost" loading={stopping.has(selTask.runId)} onClick={() => stopTask(selTask)}>
         <PixelStop size={12} />
         {t(selTask.helpers ? "taskManager.actions.stopAll" : "taskManager.actions.stopTask")}
       </Button>
@@ -274,10 +289,31 @@ export function TaskManagerPage({
       </Button>
     ) : null;
 
+  // Undefined on an older server, which can't pause them.
+  const pauseTool = mayPause && view.data?.paused === null && (
+    <Button
+      size="sm"
+      variant="ghost"
+      icon="pause"
+      wrap
+      loading={pauseAll.isPending}
+      onClick={() => pauseAll.mutate(true)}
+    >
+      {t("taskManager.pause.button")}
+    </Button>
+  );
+
   const endedShown = (e: EndedTask) =>
     (!card || e.agentId === card) &&
     (!query || `${taskTitle(t, e)} ${nameOf(e.agentId)}`.toLocaleLowerCase().includes(query));
-  const ended = (view.data?.ended ?? []).filter(endedShown);
+  const earlier = (view.data?.stoppedEarlier ?? []).filter(endedShown);
+  const ended = [...(view.data?.ended ?? []).filter(endedShown), ...earlier];
+  const continuable = ended.filter((e) => e.canContinue).map((e) => e.runId);
+  const continueEnded = (runIds: string[]) => {
+    // It stays open once nothing there can go on anymore.
+    setEndedChoice(true);
+    goOn.mutate(runIds);
+  };
   // The returns agents set ("Retornos"), and those canceled today, by the same card and search.
   const returnShown = (r: Pick<PendingReturn, "agentId" | "about" | "channelName">) =>
     (!card || r.agentId === card) &&
@@ -316,7 +352,8 @@ export function TaskManagerPage({
         ))}
       </TaskSection>
     ) : null;
-  // What ended today, the latest first: tasks and the returns that won't come.
+  // What ended today, the latest first: tasks and the returns that won't come. With them, what a lack of credit stopped
+  // on the days before.
   const endedRows = [
     ...ended.map((e) => ({
       at: e.finishedAt,
@@ -329,6 +366,9 @@ export function TaskManagerPage({
           meId={me.user.id}
           selected={panel === e.runId}
           onOpen={() => setPanel(e.runId)}
+          continuing={goOn.isPending && goOn.variables.includes(e.runId)}
+          busy={goOn.isPending}
+          onContinue={() => continueEnded([e.runId])}
         />
       ),
     })),
@@ -345,6 +385,8 @@ export function TaskManagerPage({
       ),
     })),
   ].sort((a, b) => b.at.localeCompare(a.at));
+  const endedTitle = t(earlier.length > 0 ? "missions.list.ended" : "taskManager.ended.title");
+  const endedOpen = endedChoice ?? continuable.length > 0;
 
   return (
     <OpenQueue.Provider value={setQueueOf}>
@@ -383,7 +425,21 @@ export function TaskManagerPage({
           }
         />
 
-        {view.data && <CapacityStrip causes={causes} lined={lined} computers={computers} onQueue={setQueueOf} />}
+        {view.data && (
+          // The list under it glides as a cause comes or goes: a press on Pause never makes it jump.
+          <MorphRoom pace="panel">
+            <CapacityStrip
+              paused={view.data.paused ?? null}
+              onResume={mayPause ? () => pauseAll.mutate(false) : null}
+              resuming={pauseAll.isPending}
+              now={now}
+              causes={causes}
+              lined={lined}
+              computers={computers}
+              onQueue={setQueueOf}
+            />
+          </MorphRoom>
+        )}
 
         {view.isLoading && <LoadingList count={4} avatar={false} />}
         {view.isError && !view.data && <ErrorState error={view.error} onRetry={() => void view.refetch()} />}
@@ -426,11 +482,12 @@ export function TaskManagerPage({
         )}
 
         {view.data && all.length === 0 && !hidden?.total && (
-          <EmptyState size="page" agent={look} mood="deal" title={t("taskManager.empty.title")}>
+          <EmptyState size="page" agent={look} mood="deal" title={t("taskManager.empty.title")} actions={pauseTool}>
             {t("taskManager.empty.body")}
           </EmptyState>
         )}
         {hidden?.total ? <p className="tm-none">{t("taskManager.hiddenLine", { count: hidden.total })}</p> : null}
+        {all.length === 0 && hidden?.total && pauseTool ? <div className="tm-tools">{pauseTool}</div> : null}
 
         {/* No task on: the returns still list, in the same table (and its width's rules). */}
         {view.data && all.length === 0 && returnsSection && (
@@ -444,8 +501,9 @@ export function TaskManagerPage({
             <div className="tm-tools">
               <h2>{heading}</h2>
               {/* A selected task's actions (each row's ⋯ has them too); nothing greyed out while none is. */}
-              {(selTask || stopTool) && (
+              {(selTask || stopTool || pauseTool) && (
                 <span className="tm-tools__acts">
+                  {pauseTool}
                   {selTask && (
                     <Button size="sm" variant="ghost" icon="list" onClick={() => setPanel(selTask.runId)}>
                       {t("taskManager.actions.steps")}
@@ -552,12 +610,29 @@ export function TaskManagerPage({
 
         {/* A fold only for what ended: an empty one would open on nothing. */}
         {endedRows.length > 0 && (
-          <section className="tm-ended" aria-label={t("taskManager.ended.title")}>
-            <button type="button" className="tm-more" aria-expanded={endedOpen} onClick={() => setEndedOpen((o) => !o)}>
-              <Icon name="chevronRight" size={16} className="tm-more__chevron" />
-              {t("taskManager.ended.title")}
-              <CountChip size="sm">{endedRows.length}</CountChip>
-            </button>
+          <section className="tm-ended" aria-label={endedTitle}>
+            <div className="tm-ended__head">
+              <button
+                type="button"
+                className="tm-more"
+                aria-expanded={endedOpen}
+                onClick={() => setEndedChoice(!endedOpen)}
+              >
+                <Icon name="chevronRight" size={16} className="tm-more__chevron" />
+                {endedTitle}
+                <CountChip size="sm">{endedRows.length}</CountChip>
+              </button>
+              {continuable.length > 1 && (
+                <Button
+                  size="sm"
+                  loading={goOn.isPending && goOn.variables.length > 1}
+                  disabled={goOn.isPending}
+                  onClick={() => continueEnded(continuable)}
+                >
+                  {t("issues.now.continueAllCount", { count: continuable.length })}
+                </Button>
+              )}
+            </div>
             {endedOpen && <ul className="tm-list tm-list--ended ac-card">{endedRows.map((r) => r.node)}</ul>}
           </section>
         )}
@@ -569,12 +644,12 @@ export function TaskManagerPage({
             <TaskPanel
               key={panel}
               runId={panel}
-              task={all.find((task) => task.runId === panel)}
-              ended={view.data?.ended.find((e) => e.runId === panel)}
+              task={panelTask}
+              ended={[...(view.data?.ended ?? []), ...(view.data?.stoppedEarlier ?? [])].find((e) => e.runId === panel)}
               stopping={stopping.has(panel)}
               said={said.get(panel)}
               now={now}
-              onStop={() => stop([panel], undefined, Boolean(all.find((task) => task.runId === panel)?.helpers))}
+              onStop={() => panelTask && stopTask(panelTask)}
               onClose={() => {
                 setPanel(null);
                 onTaskClosed?.();
@@ -589,6 +664,7 @@ export function TaskManagerPage({
             onStop={(reason) => stop(confirm.runIds, reason, confirm.told)}
           />
         )}
+        {dialog}
         {queueOf && (
           <QueueDialog
             machineId={queueOf}
@@ -605,14 +681,24 @@ export function TaskManagerPage({
 
 /**
  * Over the cards, while work waits: what got done today and how much waits, then what holds it, one row a cause
- * (`causeWords`) with its count and its one way out. Hidden when nothing waits.
+ * (`causeWords`) with its count and its one way out. An admin's pause of every agent holds it all, so it comes first,
+ * whether or not a task waits. Hidden when nothing waits.
  */
 function CapacityStrip({
+  paused,
+  onResume,
+  resuming,
+  now,
   causes,
   lined,
   computers,
   onQueue,
 }: {
+  paused: AgentsPause | null;
+  /** Null for who may not let them go on. */
+  onResume: (() => void) | null;
+  resuming: boolean;
+  now: number;
   causes: WaitCause[];
   /** Computers with a line that aren't a cause already. */
   lined: ComputerSummary[];
@@ -620,10 +706,12 @@ function CapacityStrip({
   onQueue: (machineId: string) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const navigate = useNavigate();
   const openTask = useOpenTask();
-  if (causes.length + lined.length === 0) return null;
+  const count = causes.length + lined.length + (paused ? 1 : 0);
+  if (count === 0) return null;
+  const ago = paused ? keepWhole(timeAgo(t, paused.at, now)) : "";
   const row = (cause: WaitCause) => {
     const first = cause.tasks[0] as ManagedTask;
     const words = causeWords(t, i18n.language, cause, computers);
@@ -653,9 +741,26 @@ function CapacityStrip({
   };
   return (
     <section className="tm-causes" aria-label={t("taskManager.capacity.label")}>
-      <GroupHeading title={t("taskManager.capacity.label")} count={causes.length + lined.length} />
+      <GroupHeading title={t("taskManager.capacity.label")} count={count} />
       <ul className="tm-computers__list ac-card">
         {[
+          ...(paused
+            ? [
+                {
+                  key: "paused",
+                  name: t("taskManager.pause.title"),
+                  fact: !paused.by
+                    ? ago
+                    : paused.by.userId === me.user.id
+                      ? t("taskManager.pause.byYou", { ago })
+                      : t("taskManager.pause.by", { name: paused.by.name, ago }),
+                  lead: <Icon name="pause" size={18} />,
+                  act: t("taskManager.pause.resume"),
+                  onAct: onResume,
+                  loading: resuming,
+                },
+              ]
+            : []),
           ...causes.map((cause) => ({ key: cause.key, ...row(cause) })),
           ...lined.map((c) => ({
             key: c.id,
@@ -675,11 +780,18 @@ function CapacityStrip({
                 <b>{r.name}</b>
                 {r.fact && <small>{r.fact}</small>}
               </Tip>
-              <Tip button look="ac-msg__tip tm-tip" tip={rowTip(r.name, [r.fact])}>
-                <Button variant="link" aria-label={`${r.act}: ${r.name}`} onClick={r.onAct}>
-                  {r.act}
-                </Button>
-              </Tip>
+              {r.onAct && (
+                <Tip button look="ac-msg__tip tm-tip" tip={rowTip(r.name, [r.fact])}>
+                  <Button
+                    variant="link"
+                    loading={"loading" in r && r.loading}
+                    aria-label={`${r.act}: ${r.name}`}
+                    onClick={r.onAct}
+                  >
+                    {r.act}
+                  </Button>
+                </Tip>
+              )}
             </li>
           );
         })}
@@ -1022,7 +1134,8 @@ const ENDED_ICON: Record<"done" | "stopped" | "failed", IconName> = {
 /**
  * What ended today, one line: the task, its agent and where, how it ended (and who stopped it), how long it took. The
  * row opens its panel, as a task still on does: its steps and "Abrir na conversa". With no room for the columns, how
- * it ended is its mark.
+ * it ended is its mark. One that stopped for lack of credit has Continue in place of its time, for who may; one from the
+ * days before says which day.
  */
 function EndedRow({
   task,
@@ -1031,6 +1144,9 @@ function EndedRow({
   meId,
   selected,
   onOpen,
+  continuing,
+  busy,
+  onContinue,
 }: {
   task: EndedTask;
   agentName: string;
@@ -1039,14 +1155,19 @@ function EndedRow({
   meId: string;
   selected: boolean;
   onOpen: () => void;
+  continuing: boolean;
+  /** Another one is on its way: one press at a time. */
+  busy: boolean;
+  onContinue: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const state = endedState(task);
   const word = endedText(t, task, meId, nameOf);
   const took = formatDuration(
     t,
     Math.max(0, Date.parse(task.finishedAt) - Date.parse(task.startedAt ?? task.finishedAt)),
   );
+  const day = daysBetween(task.finishedAt, new Date()) > 0 ? dayLabel(t, i18n.language, task.finishedAt) : null;
   const sub = [agentName, taskPlace(t, task)].filter(Boolean).join(" · ");
   return (
     <li className="tm-row tm-row--ended" data-selected={selected || undefined}>
@@ -1057,7 +1178,8 @@ function EndedRow({
         <RowName
           title={taskTitle(t, task)}
           sub={sub}
-          tip={[sub, `${word} · ${took}`]}
+          state={day}
+          tip={[sub, [word, took, day].filter(Boolean).join(" · ")]}
           aria-pressed={selected}
           onClick={onOpen}
         />
@@ -1068,7 +1190,21 @@ function EndedRow({
           <Icon name={ENDED_ICON[state]} size={14} />
         </span>
       </span>
-      <span className="tm-cell tm-cell--time ac-num">{took}</span>
+      {task.canContinue ? (
+        <span className="tm-cell tm-cell--go">
+          <Button
+            size="sm"
+            loading={continuing}
+            disabled={busy}
+            aria-label={`${t("common.continue")}: ${taskTitle(t, task)}`}
+            onClick={onContinue}
+          >
+            {t("common.continue")}
+          </Button>
+        </span>
+      ) : (
+        <span className="tm-cell tm-cell--time ac-num">{took}</span>
+      )}
     </li>
   );
 }

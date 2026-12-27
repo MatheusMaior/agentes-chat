@@ -123,7 +123,7 @@ export function AgentTasksPanel({
   const dir = useDirectory(org.id);
   const navigate = useNavigate();
   const now = useNow(30_000);
-  const { stop, stopping } = useTaskStop();
+  const { stop, stopTask, dialog, stopping } = useTaskStop();
   const [confirming, setConfirming] = useState(false);
   useEscClose(onClose);
   const name = dir.anyAgent(agentId)?.name ?? t("channel.unknownAgent");
@@ -172,7 +172,7 @@ export function AgentTasksPanel({
                   here={task.channelId === channelId}
                   now={now}
                   stopping={stopping.has(task.runId)}
-                  onStop={() => stop([task.runId], undefined, Boolean(task.helpers))}
+                  onStop={() => stopTask(task)}
                 />
               ))}
             </ul>
@@ -206,6 +206,7 @@ export function AgentTasksPanel({
           </>
         )}
       </footer>
+      {dialog}
     </SidePanel>
   );
 }

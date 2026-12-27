@@ -22,6 +22,7 @@ import { OrgProvider } from "@/components/org-context";
 import { forgetComposerDrafts } from "@/hooks/useComposerDraft";
 import { createI18n, type LocaleCode, setLocale } from "@/i18n";
 import { queryVisible } from "@/lib/activity-dom";
+import { forgetComposerFiles } from "@/lib/composer-files";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
 import { createToastStore } from "@/lib/toast";
 import { RealtimeProvider } from "@/realtime/context";
@@ -115,6 +116,38 @@ export async function pickMore(scope: HTMLElement, name: string) {
   if (!item) throw new Error(`no "${name}" in the menu`);
   await act(async () => fireEvent.click(item));
   await settle(4);
+}
+
+/** A row of an agent's Apps tab (an app, a mailbox, a database, Approvals…), by its name; null when it isn't there. */
+export const agentAppRow = (name: string): HTMLElement | null =>
+  [...document.querySelectorAll<HTMLElement>(".ac-setrow--mark")].find(
+    (row) => row.querySelector(".ac-setrow__title")?.textContent === name,
+  ) ?? null;
+
+const topDialog = () => screen().getAllByRole("dialog").at(-1) as HTMLElement;
+
+/** Opens that row, and hands back its dialog. */
+export async function openAgentApp(name: string) {
+  const row = agentAppRow(name);
+  if (!row) throw new Error(`no "${name}" on the Apps tab`);
+  await act(async () => fireEvent.click(row));
+  await settle(6);
+  return topDialog();
+}
+
+/** Gives the agent an app it doesn't use yet, from "Adicionar app", and hands back the dialog it opens. */
+export async function addAgentApp(name: string) {
+  const trigger = screen().getByRole("button", { name: "Adicionar app" });
+  trigger.focus();
+  await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
+  await settle(4);
+  const item = within(screen().getByRole("menu"))
+    .getAllByRole("menuitem")
+    .find((i) => entryName(i) === name);
+  if (!item) throw new Error(`no "${name}" to add`);
+  await act(async () => fireEvent.click(item));
+  await settle(6);
+  return topDialog();
 }
 
 /**
@@ -296,6 +329,8 @@ export async function renderApp(
   }
   // Messages shown whole live as long as the app does: a reload, or the next test, starts with none.
   shownWhole.clear();
+  // Files in the composers live in memory: a reload starts with the ones each draft kept.
+  forgetComposerFiles();
   // Each app starts in its own language (pt-BR), whatever page language a test before it showed (`showIn`).
   document.documentElement.lang = "";
   forgetExits();

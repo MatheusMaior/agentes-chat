@@ -15,8 +15,16 @@ android {
     versionCode 1
     versionName '1.0.0'
   }
+  // Frames that stop as One UI stops them (src/preview): in the preview app alone, by the build's own variant.
+  if (System.getenv('APP_VARIANT') == 'preview') {
+    ['debug', 'release'].each { type ->
+      sourceSets[type].java.srcDir 'src/preview/java'
+      sourceSets[type].manifest.srcFile 'src/preview/AndroidManifest.xml'
+    }
+  }
 }
 
 dependencies {
   implementation 'androidx.core:core:1.17.0'
+  implementation 'com.facebook.react:react-android'
 }

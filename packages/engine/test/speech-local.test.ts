@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLocalSpeech, type LocalSpeechDeps, SPEECH_MODELS } from "../src";
+import { createLocalSpeech, type LocalSpeechDeps, SPEECH_MODELS, SPEECH_RELEASE } from "../src";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -116,6 +116,33 @@ test("set up here: the helper and the models come from our release, checked, the
   // Only its own files: the folder itself may be a volume's mount point.
   expect(readdirSync(dir)).toEqual(["kept.txt"]);
   expect(after.status()).toEqual({ state: "off" });
+});
+
+test("set up by an older release: the server again brings the new helper and keeps the models it already has", async () => {
+  const dir = folder();
+  mkdirSync(join(dir, "models/parakeet"), { recursive: true });
+  writeFileSync(join(dir, "agentes-speech"), "the old helper");
+  writeFileSync(join(dir, "models/parakeet/encoder.int8.onnx"), MODEL);
+  writeFileSync(join(dir, "models/parakeet/tokens.txt"), "another release's tokens");
+  writeFileSync(join(dir, "installed.json"), JSON.stringify({ release: "speech-helper-v0.0.1" }));
+  const { fetch, asked } = release();
+  const local = createLocalSpeech({
+    dir,
+    fetch,
+    spawn: helper("listens").spawn,
+    models,
+    helperSha256: {},
+    machine: () => BIG,
+  });
+  await local.resume();
+  expect(await settled(local)).toEqual({ state: "ready" });
+  expect(asked.map((a) => a.name)).toEqual([
+    "manifest.json",
+    "agentes-speech-aarch64-apple-darwin",
+    "parakeet-tokens.txt",
+  ]);
+  expect(readFileSync(join(dir, "agentes-speech"))).toEqual(Buffer.from(HELPER));
+  expect(readFileSync(join(dir, "installed.json"), "utf8")).toContain(SPEECH_RELEASE);
 });
 
 test("a download stopped after its last byte, before its check, is checked as it is (the server answers 416)", async () => {

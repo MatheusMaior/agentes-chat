@@ -151,3 +151,32 @@ test("common credential shapes are masked: cloud keys, JWTs, passwords in addres
   expect(masked("Authorization: Bearer fake-token-0000")).toBe("Authorization: Bearer ***");
   expect(masked("the authorization header was missing")).toBe("the authorization header was missing");
 });
+
+test("a password a command takes by a name of its own is masked, and an ordinary command stays as it is", () => {
+  for (const [command, masked] of [
+    ["curl -u ada:fake-value https://example.com", "curl -u ada:*** https://example.com"],
+    ["curl -s --user 'ada:fake-value' https://example.com", "curl -s --user 'ada:***' https://example.com"],
+    ["mysql -h db -u app -pfake-value shop", "mysql -h db -u app -p*** shop"],
+    ["sshpass -p fake-value ssh ada@example.com", "sshpass -p *** ssh ada@example.com"],
+    ["redis-cli -h db -a fake-value ping", "redis-cli -h db -a *** ping"],
+    ["redis-server --requirepass fake-value", "redis-server --requirepass ***"],
+    ["./bot --pass=fake-value --port 80", "./bot --pass=*** --port 80"],
+    ["SMTP_PASS=fake-value ./run.sh", "SMTP_PASS=*** ./run.sh"],
+    ["openssl rsa -passin pass:fake-value -in k.pem", "openssl rsa -passin pass:*** -in k.pem"],
+    // A Telegram bot's token, the shape alone.
+    [`./bot 123456789:${"AA"}${"f".repeat(33)}`, "./bot ••••"],
+  ] as const)
+    expect(redactCredentials(command)).toBe(masked);
+  for (const plain of [
+    "mysql -u app -p shop",
+    "docker run -p 80:80 web",
+    "./run.sh --bypass cache",
+    "curl -u ada https://example.com",
+    "cd ~/bot && nohup ./run.sh &",
+  ])
+    expect(redactCredentials(plain)).toBe(plain);
+  // In line with the text's length, however often a command's name is in it.
+  const start = performance.now();
+  for (const run of ["curl ", "mysql ", "--pass", "a_"]) redactCredentials(run.repeat(40_000));
+  expect(performance.now() - start).toBeLessThan(3_000);
+});

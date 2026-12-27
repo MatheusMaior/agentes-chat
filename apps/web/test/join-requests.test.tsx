@@ -1082,7 +1082,7 @@ describe("Members › Convidar pessoas", () => {
     const { invite, line } = await note("owner");
     expect(line).toBeTruthy();
     expect(hintOf("Seus agentes só atendem você.", invite).text).toBe(
-      "Num plano, você pode deixar cada um atender outras pessoas na página dele.",
+      "Você pode deixar cada um atender outras pessoas na página dele.",
     );
     // Before the addresses it's about.
     const to = within(invite).getByLabelText("Para");

@@ -30,6 +30,7 @@ import {
   isLiveArtifactKind,
   type LiveArtifactKind,
   type LivePicture,
+  readsFileForEveryone,
   requireLiveFile,
 } from "../artifacts";
 import { TtlCache } from "../cache";
@@ -2872,6 +2873,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
     description:
       "Read a live spreadsheet: its sheets, then one sheet's cells as rows (row numbers, column letters, values as shown). `range` reads part of it (B2:C40, Sheet 2!A1:F9); `formulas` also gives each formula, in English; a long sheet goes on at `offset` (rows). Read a file before changing it when you don't know what is in it.",
     scope: "drive:read",
+    everyMember: readsFileForEveryone("file"),
     inputSchema: {
       type: "object",
       properties: {
@@ -3129,6 +3131,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
     description:
       "Read a live presentation: each slide's number, id and layout, its elements (ids, roles, boxes on the 1920×1080 slide, text as Markdown, pictures, charts, tables) and its speaker notes. A long deck goes on at `offset` (slides).",
     scope: "drive:read",
+    everyMember: readsFileForEveryone("file"),
     inputSchema: {
       type: "object",
       properties: { file: FILE_INPUT, offset: { type: "integer", minimum: 0 } },
@@ -3358,6 +3361,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
     description:
       "Read a live canvas: its frames with the shapes in each (type, id, position and size, text, its look, who made it, a picture's asset id, crop and the prompt it was made from; lines, arrows and pen strokes too), then what is in no frame. Pen strokes are people's marks (a circle around a picture, a scribble): read them as pointing at what they cover. A screen (what add_html or capture_page put on) is one line; `screen` (its group's id or name) gives its markup instead, with what people changed on it written in: change it with edit_html. A long read goes on at `offset` (lines; a screen's characters).",
     scope: "drive:read",
+    everyMember: readsFileForEveryone("file"),
     inputSchema: {
       type: "object",
       properties: {
@@ -3634,7 +3638,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
       "- `start_image`: a picture file's id (one posted here, or one you made with generate_image) as the clip's first frame; `end_image` its last, and the clip moves from one to the other. They keep a character, a product or a place the same from clip to clip.",
       "- `caption`: what your message with the clip says, in the people's language (short; the clip speaks for itself).",
       "- `follow_up`: what you will do once it is made (join the clips, send it on); you are woken with it. Leave it out when the clip is the answer.",
-      `Models here: ${models.map(videoModelLine).join("; ")}. The first is the default; name one only when a person asks for it, or for what only it does.`,
+      `Models here: ${models.map(videoModelLine).join("; ")}. The first is the default. Set model for a requested provider or model. If it is missing here, check your own tools and never silently substitute another provider. With no model specified, a rejected Gemini key can route the same model through connected OpenRouter.`,
     ].join("\n"),
     scope: "drive:write",
     inputSchema: {

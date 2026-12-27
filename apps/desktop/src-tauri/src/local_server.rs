@@ -34,7 +34,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::Mutex;
+use std::sync::{Mutex, TryLockError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -75,6 +75,8 @@ mod exit {
     pub const UPGRADE: i32 = 4;
     pub const PORT: i32 = 5;
     pub const MISMATCH: i32 = 6;
+    /// Bun's own, before the server's code runs: it refuses this processor (`processor.rs`).
+    pub const OLD_PROCESSOR: i32 = 134;
 }
 
 // ───────────────────────────── the folder ─────────────────────────────
@@ -817,23 +819,27 @@ fn ready_pid(folder: &Folder) -> Option<u32> {
     pid_in(&folder.ready())
 }
 
-/// A server that `file` names and that still runs (its own command line names `native.js`), with that line.
-fn live_server(file: &Path) -> Option<(u32, String)> {
+/// The command line of the process with this pid, while it runs.
+fn command_line(pid: u32) -> Option<String> {
     #[cfg(unix)]
     {
-        let pid = pid_in(file)?;
-        if pid == std::process::id() || !pid_alive(pid) {
+        if !pid_alive(pid) {
             return None;
         }
         let out = Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output().ok()?;
-        let line = String::from_utf8_lossy(&out.stdout).into_owned();
-        line.contains("native.js").then_some((pid, line))
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = file;
-        None
+        crate::windows_process::Held::open(pid)?.command_line()
     }
+}
+
+/// A server that `file` names and that still runs (its own command line names `native.js`), with that line.
+fn live_server(file: &Path) -> Option<(u32, String)> {
+    let pid = pid_in(file).filter(|pid| *pid != std::process::id())?;
+    let line = command_line(pid)?;
+    line.contains("native.js").then_some((pid, line))
 }
 
 /// A server of this folder that `file` names and that still runs: its own command line names `native.js` and
@@ -858,10 +864,22 @@ fn leftover(folder: &Folder) -> Option<u32> {
 }
 
 fn stop_leftover(app: &AppHandle, folder: &Folder) {
-    if let Some(pid) = leftover(folder) {
-        note(app, format!("stopping a server left running from this folder (pid {pid})"));
-        stop_pid(pid, STOP_GRACE, || leftover(folder).is_none());
+    end_leftover(folder, |pid| note(app, format!("stopping a server left running from this folder (pid {pid})")));
+}
+
+/// [`stop_leftover`] without the app: `say` hears the pid before it is ended.
+fn end_leftover(folder: &Folder, say: impl FnOnce(u32)) {
+    let Some(pid) = leftover(folder) else { return };
+    // Windows reuses pids: this one stays the same process's while it is held, so the server checked again here
+    // is the one that gets ended.
+    #[cfg(windows)]
+    let Some(_held) = crate::windows_process::Held::open(pid) else { return };
+    #[cfg(windows)]
+    if leftover(folder) != Some(pid) {
+        return;
     }
+    say(pid);
+    stop_pid(pid, STOP_GRACE, || leftover(folder).is_none());
 }
 
 /// A database a setup made and never finished (`setup-pending`) holds nothing of anyone's: it goes with `files/`,
@@ -923,6 +941,10 @@ pub fn next_after(on_purpose: bool, code: Option<i32>, answered: bool, failed: u
     }
     if !answered && code == Some(exit::UPGRADE) {
         return Next::Upgrade { from: update_from.map(str::to_string) };
+    }
+    // Another try, or another version of the server, meets the same processor.
+    if !answered && code == Some(exit::OLD_PROCESSOR) {
+        return Next::GiveUp;
     }
     if !answered && failed >= MAX_FAILED_STARTS {
         // A port or a folder another program holds says nothing about the version: going back wouldn't help.
@@ -1185,6 +1207,15 @@ fn save_here(app: &AppHandle, here: &HereFile) {
     }
 }
 
+/// Quitting now would cut something short in it: a setup, a backup, a restore, a start still moving its files.
+pub fn busy(app: &AppHandle) -> bool {
+    if matches!(app.state::<LocalServer>().busy.try_lock(), Err(TryLockError::WouldBlock)) {
+        return true;
+    }
+    let inner = state(app);
+    inner.setting_up.is_some() || files_moving(inner.launching, inner.pid, inner.phase)
+}
+
 /// Whether the app runs the server here.
 pub fn runs(app: &AppHandle) -> bool {
     let here = state(app).here.clone();
@@ -1334,6 +1365,8 @@ pub struct Status {
     phase: Phase,
     /// `Phase::Foreign` over data another app left that this build may read: the person can choose to use it.
     keepable: bool,
+    /// Neither the server nor agents' work runs on this computer's processor (`processor.rs`).
+    old_processor: bool,
     /// Its loopback address (a terminal install's too, from its `server.json`).
     url: Option<String>,
     /// The address the window on this computer opens: the app's own server's loopback one (ADR 0265 §5).
@@ -1513,6 +1546,7 @@ pub fn status(app: &AppHandle, welcome: bool) -> Status {
         run,
         owner: here.owner,
         phase,
+        old_processor: crate::processor::too_old(),
         keepable: phase == Phase::Foreign && folder.as_ref().is_some_and(|f| others(app, f)),
         url: port.map(loopback_url).or_else(|| ready.as_ref().and_then(|r| r["url"].as_str().map(str::to_string))),
         local_url: port.filter(|_| run).map(loopback_url),
@@ -1574,7 +1608,8 @@ fn set_phase(app: &AppHandle, phase: Phase) {
 /// the tries ran out), since nobody can use it meanwhile.
 fn failed(app: &AppHandle) {
     set_phase(app, Phase::Failing);
-    notify(app, "hereFailing", "hereFailingBody", None);
+    let body = if crate::processor::too_old() { "hereOldProcessor" } else { "hereFailingBody" };
+    notify(app, "hereFailing", body, None);
     // A page of it already on screen gets the cover back, with Try again and Copy details.
     crate::cover::over_server_here(app);
 }
@@ -1584,6 +1619,14 @@ fn foreign(app: &AppHandle) {
     set_phase(app, Phase::Foreign);
     notify(app, "hereFailing", "hereFailingBody", None);
     crate::cover::over_server_here(app);
+}
+
+/// What the runner binary printed first, or why a step of the setup failed: when it refuses this processor, every
+/// window hears it. Never its later lines, which can carry anything agents wrote.
+pub fn hear(app: &AppHandle, text: &str) {
+    if crate::processor::heard(text) {
+        emit_status(app);
+    }
 }
 
 fn note(app: &AppHandle, line: String) {
@@ -1628,6 +1671,10 @@ fn start_now(app: &AppHandle) -> Result<(), String> {
         note(app, format!("{} holds another app's data", folder.0.display()));
         foreign(app);
         return Ok(());
+    }
+    // Before an update copies its files and the database aside for a start that can't happen.
+    if crate::processor::too_old() {
+        return Err(crate::processor::OLD_PROCESSOR.into());
     }
     let kept = app.state::<LocalServer>().keep.load(SeqCst);
     let version = app.package_info().version.to_string();
@@ -1713,7 +1760,10 @@ fn spawn(app: &AppHandle, phase: Phase) -> Result<(), String> {
     if let Some(stderr) = child.stderr.take() {
         let app = app.clone();
         std::thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            for (n, line) in BufReader::new(stderr).lines().map_while(Result::ok).enumerate() {
+                if n == 0 {
+                    hear(&app, &line);
+                }
                 note(&app, line.chars().take(500).collect());
             }
         });
@@ -2323,25 +2373,40 @@ fn save_owner(app: &AppHandle, owner: bool) {
 }
 
 fn notify(app: &AppHandle, title: &str, body: &str, version: Option<&str>) {
-    use tauri_plugin_notification::NotificationExt;
     let labels = crate::menus::labels(app);
     let Some(title) = labels.get(title) else { return };
     let body = labels.get(body).cloned().unwrap_or_default();
     let fill = |s: &str| s.replace("{version}", version.unwrap_or(""));
-    *NOTICE_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-    let _ = app.notification().builder().title(fill(title)).body(fill(&body)).show();
+    *NOTICE_OPENS.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now() + NOTICE_OPENS_FOR);
+    crate::notices::show(app, crate::notices::Notice::new(fill(title), fill(&body)));
 }
 
-/// When the server here last told something with the system's notification.
-static NOTICE_AT: Mutex<Option<Instant>> = Mutex::new(None);
+/// Until when the app coming forward is a click on the server here's last notification.
+static NOTICE_OPENS: Mutex<Option<Instant>> = Mutex::new(None);
 /// A click on that notification brings the app forward within this long: the popover opens, where its banner
 /// says what happened and how to fix it.
 const NOTICE_OPENS_FOR: Duration = Duration::from_secs(30);
+/// A Mac tells one click twice, in either order: the window's focus and the app reopened. Both are that click, or the
+/// second would bring the main window over the popover. Elsewhere it is told once.
+const SAME_CLICK: Duration = if cfg!(target_os = "macos") { Duration::from_secs(1) } else { Duration::ZERO };
 
-/// The app came forward (its Dock icon, its window): true once, within `NOTICE_OPENS_FOR` of a notification of the
-/// server here, and the caller opens the popover.
+/// The app came forward (its Dock icon, its window): true for one coming, within `NOTICE_OPENS_FOR` of a notification of
+/// the server here, and the caller opens the popover.
 pub fn take_notice_click() -> bool {
-    NOTICE_AT.lock().unwrap_or_else(|e| e.into_inner()).take().is_some_and(|at| at.elapsed() <= NOTICE_OPENS_FOR)
+    notice_clicked(&mut NOTICE_OPENS.lock().unwrap_or_else(|e| e.into_inner()), Instant::now())
+}
+
+/// The main window comes for something else (a message's notification, a link, the menu): its focus is no click on the
+/// server here's notification, and no popover comes over it. Only on a Mac, which never has the app itself bring the
+/// window for that click; elsewhere a click can come as the app opened again.
+#[cfg(target_os = "macos")]
+pub fn no_notice_click() {
+    *NOTICE_OPENS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+fn notice_clicked(opens: &mut Option<Instant>, now: Instant) -> bool {
+    *opens = opens.filter(|until| now <= *until).map(|until| until.min(now + SAME_CLICK));
+    opens.is_some()
 }
 
 // ───────────────────────────── setting it up ─────────────────────────────
@@ -2372,6 +2437,7 @@ fn ended(app: &AppHandle, name: &'static str, why: String) -> String {
     if cancelled(app) {
         return "cancelled".into();
     }
+    hear(app, &why);
     note(app, why);
     step(app, name, "failed");
     name.to_string()
@@ -3263,13 +3329,19 @@ pub async fn local_server_install(app: AppHandle, webview: tauri::Webview, choic
 /// app's list leaves it. Its window closed meanwhile (hidden): a notification when it failed, and opening the app
 /// brings the window back on that step; else the window goes (`open_app` brings back any hidden one).
 fn set_up(app: &AppHandle, choice: &Choice) -> Result<(), String> {
+    if crate::processor::too_old() {
+        return Err(crate::processor::OLD_PROCESSOR.into());
+    }
     let (was_run, reach_before) = (state(app).here.run, reached(app));
     let way_before = state(app).here.way.clone();
     let listed = crate::servers::get(app).servers;
     let folder = folder(app).ok_or("no home folder")?;
     app.state::<LocalServer>().cancel.store(false, SeqCst);
     state(app).setting_up = Some(Instant::now());
-    let result = install(app, choice);
+    let result = install(app, choice).map_err(|why| {
+        let old = why != "cancelled" && crate::processor::too_old();
+        if old { crate::processor::OLD_PROCESSOR.into() } else { why }
+    });
     if result.is_err() {
         // Another app's unfinished setup isn't this one's to undo.
         let pending = folder.pending().is_file() && !others(app, &folder);
@@ -3828,6 +3900,19 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn a_click_a_mac_tells_twice_opens_the_popover_both_times_and_no_later_coming_does() {
+        let sent = Instant::now();
+        let mut opens = Some(sent + NOTICE_OPENS_FOR);
+        let click = sent + Duration::from_secs(4);
+        assert!(notice_clicked(&mut opens, click), "the window's focus");
+        let again = notice_clicked(&mut opens, click + Duration::from_millis(80));
+        assert_eq!(again, cfg!(target_os = "macos"), "the app reopened, by the same click");
+        assert!(!notice_clicked(&mut opens, click + Duration::from_secs(3)), "the person's own coming, later");
+        assert!(!notice_clicked(&mut Some(sent + NOTICE_OPENS_FOR), sent + Duration::from_secs(31)), "too long after it");
+        assert!(!notice_clicked(&mut None, sent));
+    }
+
+    #[test]
     fn a_reports_log_tail_is_read_from_the_end() {
         let file = std::env::temp_dir().join(format!("agentes-tail-{}.log", std::process::id()));
         fs::write(&file, (0..100).map(|n| format!("line {n}\n")).collect::<String>()).unwrap();
@@ -4258,6 +4343,10 @@ mod tests {
         assert_eq!(next_after(false, Some(5), false, MAX_FAILED_STARTS, None), Next::GiveUp);
         assert_eq!(next_after(false, Some(5), false, MAX_FAILED_STARTS, Some("0.6.0")), Next::GiveUp);
         assert_eq!(next_after(false, Some(3), false, MAX_FAILED_STARTS, Some("0.6.0")), Next::GiveUp);
+        // Bun refuses this processor: nothing to try again, and the version before the update would meet it too.
+        assert_eq!(next_after(false, Some(134), false, 1, None), Next::GiveUp);
+        assert_eq!(next_after(false, Some(134), false, 1, Some("0.6.0")), Next::GiveUp);
+        assert_eq!(next_after(false, Some(134), true, 0, None), Next::Restart(Duration::from_secs(1)));
         // Another app's or build's database: the person chooses, at the first exit. Mid-update (an app put back to an
         // older version included) the previous version comes back at once instead.
         assert_eq!(next_after(false, Some(6), false, 1, None), Next::Foreign);
@@ -4294,9 +4383,25 @@ mod tests {
         assert_eq!(next_after(false, None, false, failed_starts(0, true), None), Next::GiveUp);
     }
 
+    /// A program that waits, with `args` in its command line, on any system.
+    fn waiting(args: &[&std::ffi::OsStr]) -> Child {
+        #[cfg(unix)]
+        let mut command = Command::new("sh");
+        #[cfg(unix)]
+        command.args(["-c", "sleep 30; :"]);
+        // `pause` takes no arguments and waits on the pipe.
+        #[cfg(windows)]
+        let mut command = Command::new("cmd");
+        #[cfg(windows)]
+        command.args(["/C", "pause"]).stdin(Stdio::piped());
+        // What outlives it must not hold the test run's output.
+        command.args(args).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap()
+    }
+
     #[test]
     fn only_the_child_that_wrote_server_json_is_the_server() {
-        let folder = Folder(temp("ready").join(".agentes"));
+        // A space in the path, as in many people's home folder.
+        let folder = Folder(temp("ready pid").join(".agentes"));
         fs::create_dir_all(&folder.0).unwrap();
         assert_eq!(ready_pid(&folder), None, "nothing listens for this folder yet");
         fs::write(folder.ready(), r#"{"pid":4242,"url":"http://127.0.0.1:4310"}"#).unwrap();
@@ -4306,17 +4411,50 @@ mod tests {
         // A pid that is gone, or another program's, isn't a server of this folder.
         fs::write(folder.ready(), format!(r#"{{"pid":{}}}"#, i32::MAX)).unwrap();
         assert_eq!(folder_server(&folder, &folder.ready()), None);
-        let mut other = Command::new("sleep").arg("30").spawn().unwrap();
+        let mut other = waiting(&[]);
         fs::write(folder.ready(), format!(r#"{{"pid":{}}}"#, other.id())).unwrap();
         assert_eq!(folder_server(&folder, &folder.ready()), None);
         let _ = other.kill();
         let _ = other.wait();
+        // A server of another folder runs, and isn't this folder's.
+        let mut theirs = waiting(&["native.js".as_ref(), folder.0.with_file_name(".other").as_os_str()]);
+        fs::write(folder.ready(), format!(r#"{{"pid":{}}}"#, theirs.id())).unwrap();
+        assert_eq!(folder_server(&folder, &folder.ready()), None);
+        let _ = theirs.kill();
+        let _ = theirs.wait();
         // A live server of this folder: its command line names native.js and the folder.
-        let mut server = Command::new("sh").args(["-c", "sleep 30; :", "native.js"]).arg(&folder.0).spawn().unwrap();
+        let mut server = waiting(&["native.js".as_ref(), folder.0.as_os_str()]);
         fs::write(folder.ready(), format!(r#"{{"pid":{}}}"#, server.id())).unwrap();
         assert_eq!(folder_server(&folder, &folder.ready()), Some(server.id()));
         let _ = server.kill();
         let _ = server.wait();
+        assert_eq!(folder_server(&folder, &folder.ready()), None, "it ended");
+        fs::remove_dir_all(folder.0.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_server_left_running_from_this_folder_is_ended_and_no_other() {
+        let folder = Folder(temp("left running").join(".agentes"));
+        fs::create_dir_all(&folder.0).unwrap();
+        let lock = |pid: u32| fs::write(folder.lock(), format!(r#"{{"pid":{pid}}}"#)).unwrap();
+        // The lock names a pid that another folder's server has now.
+        let mut theirs = waiting(&["native.js".as_ref(), folder.0.with_file_name(".other").as_os_str()]);
+        lock(theirs.id());
+        end_leftover(&folder, |_| panic!("not this folder's server"));
+        assert!(theirs.try_wait().unwrap().is_none(), "it still runs");
+        let _ = theirs.kill();
+        let _ = theirs.wait();
+        // This folder's own, still running.
+        let mut server = waiting(&["native.js".as_ref(), folder.0.as_os_str()]);
+        lock(server.id());
+        let mut said = None;
+        end_leftover(&folder, |pid| said = Some(pid));
+        assert_eq!(said, Some(server.id()));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while server.try_wait().unwrap().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(server.try_wait().unwrap().is_some(), "it ended");
         fs::remove_dir_all(folder.0.parent().unwrap()).unwrap();
     }
 

@@ -161,6 +161,38 @@ export async function outsiderRunLeft(
   );
 }
 
+// ── Left without an answer ────────────────────────────────────────────────────
+
+/**
+ * `agent_mail_items.flags` of an email from somebody outside, proven to be who wrote it, that got no answer because of
+ * whom the agent, or its AI plan, answers. Written as it comes in: one from before this has none and is told to nobody.
+ */
+export const LEFT_OUT = "left_out";
+
+/** Has who decides for the agent `agentId` told of such emails, or of what became of them (`tellUnanswered`). */
+export const AGENT_MAIL_UNANSWERED_JOB = "agent_mail.unanswered";
+
+export const unansweredGroup = (agentId: string) => `mail_unanswered:${agentId}`;
+
+export const unansweredJob = ({ orgId, agentId }: { orgId: string; agentId: string }): EnqueueInput => ({
+  orgId,
+  kind: AGENT_MAIL_UNANSWERED_JOB,
+  payload: { agentId },
+});
+
+/** An email is stored within this of the minute it queued its job in. */
+const STORED_WITHIN_MS = 15_000;
+
+/** The same once for all that come in within a minute, after it: a hundred emails are one look and one line. */
+export function unansweredSoonJob(at: { orgId: string; agentId: string }): EnqueueInput {
+  const minute = Math.floor(Date.now() / MINUTE_MS);
+  return {
+    ...unansweredJob(at),
+    dedupeKey: `${AGENT_MAIL_UNANSWERED_JOB}:${at.agentId}:${minute}`,
+    runAt: new Date((minute + 1) * MINUTE_MS + STORED_WITHIN_MS),
+  };
+}
+
 /** Whether a conversation had as many answers as it may without a person: one a person approved starts it over. */
 export async function answersTooFast(db: Executor, threadId: string, now: Date): Promise<boolean> {
   const [row] = await db

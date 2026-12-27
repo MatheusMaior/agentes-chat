@@ -30,6 +30,7 @@ const ops = () =>
       role: "Ops",
       instructions: "Answer in English.\nNever deploy on Fridays.",
       credentialId: f.credential.id,
+      audienceMode: "everyone",
     },
     { model: "claude-sonnet-5-5" },
   );

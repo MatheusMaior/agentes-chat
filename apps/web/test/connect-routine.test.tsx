@@ -92,11 +92,14 @@ describe("the routine an app brings, started as it connects (ADR 0242)", () => {
     expect(toasts()).toEqual([`stripe conectado.Ada já começou a rotina ${ROUTINE}.Ajustar`]);
   });
 
-  test("its switch in the connection's dialog pauses it and turns it back on", async () => {
+  test("its switch in the connection's dialog asks before the pause that ends its first run, and turns it back on", async () => {
     const { api } = workspace();
     await connected(api);
     await toastAction("Ajustar");
     await click(routineSwitch());
+    const ask = screen().getByRole("dialog", { name: `Pausar “${ROUTINE}”?` });
+    expect((await made(api))[0]?.active).toBe(true);
+    await click(within(ask).getByRole("button", { name: "Pausar" }));
     await settle(6);
     expect((await made(api))[0]?.active).toBe(false);
     expect(routineSwitch().getAttribute("aria-checked")).toBe("false");
@@ -104,6 +107,16 @@ describe("the routine an app brings, started as it connects (ADR 0242)", () => {
     await settle(6);
     expect((await made(api))[0]?.active).toBe(true);
     expect(routineSwitch().getAttribute("aria-checked")).toBe("true");
+  });
+
+  test("its switch is off limits to who may not change the routine", async () => {
+    const { api } = workspace();
+    await connected(api);
+    const list = api.routines.list;
+    api.routines.list = async (orgId) => (await list(orgId)).map((r) => ({ ...r, canManage: false }));
+    await toastAction("Ajustar");
+    await settle(6);
+    expect(routineSwitch()).toHaveProperty("disabled", true);
   });
 
   test("not made (connected before, or taken back): the row says who would run it, and its switch makes it, with Undo", async () => {

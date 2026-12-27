@@ -330,6 +330,65 @@ describe("the sky's loop", () => {
     }
   });
 
+  test("a sky with a pace of its own draws at it, and the page is asked for no frame in between", async () => {
+    await new Promise((r) => setTimeout(r, 100));
+    const page = canvasPage({ width: 40, height: 40 });
+    // The timer the loop waits on, on the page's clock.
+    let due = Number.POSITIVE_INFINITY;
+    let run = () => {};
+    const later = spyOn(globalThis, "setTimeout").mockImplementation(((cb: () => void, ms: number) => {
+      due = performance.now() + ms;
+      run = cb;
+      return 1;
+    }) as unknown as typeof setTimeout);
+    let turn = 0;
+    let moves = true;
+    const stop = startSky(page.canvas, () => ({
+      ...opts,
+      light: 0,
+      sprites: 0,
+      every: 250,
+      // Each frame its own flat picture, or always the same one.
+      base: (u, v) => (u === 0 && v === 0 && moves ? ++turn % 2 : turn % 2),
+    }));
+    /** Runs `ms` of the page; how many of its frames were asked for. */
+    const play = (ms: number) => {
+      let asked = 0;
+      for (const end = performance.now() + ms; performance.now() < end; ) {
+        page.frames(16);
+        if (performance.now() >= due) {
+          due = Number.POSITIVE_INFINITY;
+          run();
+        }
+        asked += page.pending();
+      }
+      return asked;
+    };
+    try {
+      play(300);
+      const before = page.draws();
+      const asked = play(4000);
+      expect(page.draws() - before).toBeGreaterThanOrEqual(14);
+      expect(page.draws() - before).toBeLessThanOrEqual(17);
+      // Three around each picture at most, of the 240 the screen had.
+      expect(asked).toBeLessThan(60);
+      // A picture that came out the same is not painted again, and one that changes is.
+      moves = false;
+      play(500);
+      const still = page.draws();
+      play(2000);
+      expect(page.draws()).toBe(still);
+      moves = true;
+      play(600);
+      expect(page.draws()).toBeGreaterThan(still);
+    } finally {
+      stop();
+      page.frames(100);
+      later.mockRestore();
+      page.close();
+    }
+  });
+
   test("with reduced motion: one still frame and no loop after it; asked again (a theme, new options), one more", async () => {
     const page = await skyPage(true);
     try {

@@ -505,7 +505,7 @@ export const SCENARIOS: Scenario[] = [
         h.f.db,
         h.f.owner.id,
         h.f.org.id,
-        { name: "QA", handle: "qa" },
+        { name: "QA", handle: "qa", audienceMode: "everyone" },
         { model: "claude-sonnet-5-5" },
       );
       await addChannelMember(h.f.db, h.f.owner.id, h.f.org.id, h.f.general.id, { agentId: qa.id });

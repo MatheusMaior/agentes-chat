@@ -14,7 +14,7 @@ import { router } from "@/ui/navigation";
 import { confirmAction, SettingsPage } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
-import { useDirectory, useErrorToast, useOrgId } from "../shared/hooks";
+import { useDirectory, useErrorToast, useMeId, useOrgId } from "../shared/hooks";
 import { goBack, successHaptic } from "../shared/parts";
 import { SheetHostProvider, useSheet } from "../shared/SheetHost";
 import { ConnectorIcon } from "./ConnectorIcon";
@@ -32,8 +32,9 @@ export const openInstalledPlugin = (id: string) =>
 /** What an installed plugin's row says under its name, by its state (the web's `PluginState`). */
 function useInstallLine() {
   const { t, i18n } = useTranslation();
+  const meId = useMeId() ?? "";
   return (install: PluginInstall) =>
-    installLine(install, {
+    installLine(install, meId, {
       ready: t("plugins.state.ready"),
       installing: t("plugins.state.installing"),
       waiting: t("plugins.state.waiting"),
@@ -43,8 +44,8 @@ function useInstallLine() {
 
 /**
  * The team's installed plugins (ADR 0280), a group of Conectores of their own as on the web's Settings › Connectors:
- * each row its mark, name and agent, its state under it (in amber when it needs the person). One under way or waiting
- * on the person opens its install where it is, one that stopped starts it again, one in use opens its screen.
+ * each row its mark, name and agent, its state under it (in amber when it needs the person). One of theirs under way
+ * opens its install where it is, one that stopped starts it again, one in use opens its screen.
  */
 export function InstalledPlugins({
   installs,
@@ -56,11 +57,12 @@ export function InstalledPlugins({
   const { t } = useTranslation();
   const sheet = useSheet();
   const dir = useDirectory();
+  const meId = useMeId() ?? "";
   const line = useInstallLine();
   const list = installs.filter((p) => recipes.some((r) => r.id === p.plugin));
   if (list.length === 0) return null;
   const open = (p: PluginInstall) => {
-    const opens = installOpens(p);
+    const opens = installOpens(p, meId);
     if (opens === "page") return openInstalledPlugin(p.id);
     sheet.open(<PluginSheet plugin={p.plugin} agentId={p.agentId} installId={opens === "flow" ? p.id : null} />);
   };

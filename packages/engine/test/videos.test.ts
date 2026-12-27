@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
-import { PROVIDER_IDS, videoBlockedError } from "@agenteschat/providers";
+import { PROVIDER_IDS, ProviderError, videoBlockedError } from "@agenteschat/providers";
 import { createFakeProvider, type FakeVideoReply } from "@agenteschat/providers/testing";
 import {
   agentBudgetState,
@@ -11,6 +11,7 @@ import {
   createVideos,
   insertMessage,
   type ModelGateway,
+  removeChannelMember,
   requestVideo,
   runVideoCheck,
   type ToolContext,
@@ -39,6 +40,8 @@ let gateway: ModelGateway;
 let deps: VideoDeps;
 /** What the fake provider does with the next clips (each test may script it); absent: made on the first check. */
 let script: ((call: number) => FakeVideoReply | Error) | null;
+/** The providers the server has a key of its own for (none unless a test says so). */
+let serverKeys: string[];
 let provider: ReturnType<typeof createFakeProvider>;
 /** The source, made once the deps exist (the fixture's Tool Gateway reads it through `lazy`). */
 let source: ToolSource | null = null;
@@ -47,12 +50,15 @@ const lazy: ToolSource = { name: "live-files", tools: async (ctx) => (source ? s
 beforeEach(async () => {
   f = await setup({ budgetNanoUsd: 5_000_000_000, toolSources: [lazy] });
   script = null;
+  serverKeys = [];
   provider = createFakeProvider(undefined, { video: (_request, call) => script?.(call) ?? {} });
   gateway = createModelGateway({
     db: f.db,
     keyWrappers: [f.keyWrapper],
     providers: Object.fromEntries(PROVIDER_IDS.map((id) => [id, provider])),
-    platformCredentials: { resolve: async () => null },
+    platformCredentials: {
+      resolve: async (_orgId, name) => (serverKeys.includes(name) ? { apiKey: "server-owned" } : null),
+    },
   });
   deps = { db: f.db, artifacts: f.artifactDeps, gateway, pubsub: f.pubsub };
 });
@@ -242,6 +248,51 @@ describe("a clip from start to post", () => {
     expect(await videoUsage()).toHaveLength(1);
   });
 
+  test("a rejected default Gemini key starts the same clip through connected OpenRouter and bills once", async () => {
+    await gemini();
+    await openrouter();
+    script = (call) => (call === 1 ? new ProviderError("Unauthorized", false, 401) : {});
+    const started = await requestVideo(deps, ctxOf(await runFor()), {
+      prompt: "a kite",
+      seconds: 8,
+      aspect: "9:16",
+      caption: "Flight",
+    });
+    expect(provider.videoCalls[1]).toMatchObject({
+      apiKey: "sk-or-v1-test-key-1234567890",
+      request: { model: "google/gemini-omni-1.2-flash", prompt: "a kite", seconds: 8, aspect: "9:16" },
+    });
+    expect(await checkJobs()).toHaveLength(1);
+    expect((await agentBudgetState(f.db, f.org.id, f.agent.id)).reservedNanoUsd).toBe(OMNI_8S);
+    await runVideoCheck(deps, f.org.id, started.id);
+    expect(await requestRow(started.id)).toMatchObject({ status: "done", provider: "openrouter" });
+    expect(await videoUsage()).toHaveLength(1);
+    expect((await agentMessages()).map((m) => m.body)).toEqual(["Flight"]);
+  });
+
+  test("with only the server's OpenRouter key, a rejected Gemini key sends the clip nowhere else", async () => {
+    serverKeys = ["openrouter"];
+    await gemini();
+    script = () => new ProviderError("Unauthorized", false, 401);
+    await expect(requestVideo(deps, ctxOf(await runFor()), { prompt: "a kite" })).rejects.toThrow();
+    expect(provider.videoCalls).toHaveLength(1);
+    expect(await checkJobs()).toHaveLength(0);
+  });
+
+  test("a pinned route, an ambiguous timeout or a content refusal never sends the clip elsewhere", async () => {
+    await gemini();
+    await openrouter();
+    const ctx = ctxOf(await runFor());
+    script = () => new ProviderError("Unauthorized", false, 401);
+    await expect(requestVideo(deps, ctx, { prompt: "kite", model: "gemini-omni-1.2-flash" })).rejects.toThrow();
+    script = () => new ProviderError("timeout", true, 504);
+    await expect(requestVideo(deps, ctx, { prompt: "kite" })).rejects.toThrow();
+    script = () => videoBlockedError("refused");
+    await expect(requestVideo(deps, ctx, { prompt: "kite" })).rejects.toThrow();
+    expect(provider.videoCalls).toHaveLength(3);
+    expect(await checkJobs()).toHaveLength(0);
+  });
+
   test("what the model can't make is adjusted and said; OpenRouter's reported cost is what is billed", async () => {
     await openrouter();
     script = () => ({ costNanoUsd: 700_000_000 });
@@ -281,6 +332,18 @@ describe("a clip from start to post", () => {
 });
 
 describe("a clip that isn't made", () => {
+  test("an agent taken out of the channel meanwhile isn't woken there", async () => {
+    await gemini();
+    script = () => ({ fail: videoBlockedError("the prompt names a real person") });
+    const started = await requestVideo(deps, ctxOf(await runFor()), { prompt: "someone famous dancing" });
+    await removeChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: f.agent.id });
+    const runs = () => f.db.select().from(schema.agentRuns);
+    const before = (await runs()).length;
+    await runVideoCheck(deps, f.org.id, started.id);
+    expect((await agentMessages()).filter((m) => noticeOf(m)?.kind === "video_result")).toHaveLength(1);
+    expect(await runs()).toHaveLength(before);
+  });
+
   test("refused by the provider: nothing billed, the request failed, the agent told why", async () => {
     await gemini();
     script = () => ({ fail: videoBlockedError("the prompt names a real person") });
@@ -349,6 +412,24 @@ describe("generate_video, as a run calls it", () => {
     if (r?.type !== "result") throw new Error(`expected a result, got ${r?.type}`);
     return r.output;
   }
+
+  test("with only Gemini, an authentication failure leaves no work pending or key in the tool reply", async () => {
+    const docs = liveDocsFor(f, "a");
+    try {
+      await gemini();
+      source = createLiveFileToolSource({ artifacts: f.artifactDeps, live: docs, videos: createVideos(deps) });
+      script = () => new ProviderError("API key not valid: AQ.gemini-test-key-1234", false, 400);
+      const out = await call(await runFor(), { prompt: "a kite" });
+      expect(out.isError).toBe(true);
+      expect(out.content).toContain("Gemini");
+      expect(out.content).not.toContain("AQ.gemini-test-key-1234");
+      expect(provider.videoCalls).toHaveLength(1);
+      expect(await checkJobs()).toHaveLength(0);
+      expect((await agentBudgetState(f.db, f.org.id, f.agent.id)).reservedNanoUsd).toBe(0);
+    } finally {
+      await docs.stop();
+    }
+  });
 
   test("offered only with a video model; answers at once that the clip is on its way", async () => {
     const docs = liveDocsFor(f, "a");

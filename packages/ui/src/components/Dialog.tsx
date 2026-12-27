@@ -106,8 +106,8 @@ export interface DialogProps {
    */
   initialFocus?: RefObject<HTMLElement | null>;
   /**
-   * The content is a screen of its own with its own way out (a flow's ×): no head, the title for screen readers only,
-   * `closeLabel` unused.
+   * The content is a screen of its own with its own way out (a flow's ×): no head, the title and the description for
+   * screen readers only, `closeLabel` unused.
    */
   bare?: boolean;
   /**
@@ -374,7 +374,9 @@ export function Dialog({
             {descriptionAside}
           </p>
         ) : (
-          <RDialog.Description className="ac-dialog__desc">{description}</RDialog.Description>
+          <RDialog.Description className={bare ? "ac-visually-hidden" : "ac-dialog__desc"}>
+            {description}
+          </RDialog.Description>
         ))}
       {children}
     </DialogShell>

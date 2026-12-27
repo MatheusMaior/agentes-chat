@@ -728,9 +728,13 @@ user_desktop() {
   desktop_packages || true
 }
 
-# Check a download before putting it on PATH. A broken executable there would look installed on the next setup.
+# Whether $1 starts: it prints its version, within 10 seconds where there is timeout (not on a Mac). A download is
+# checked before it goes on the PATH, so a broken one never replaces a working one.
 cli_version() {
-  VERSION=$("$1" --version 2>/dev/null) && [ -n "$VERSION" ]
+  LIMIT=""
+  if command -v timeout >/dev/null 2>&1; then LIMIT="timeout 10"; fi
+  # shellcheck disable=SC2086
+  VERSION=$($LIMIT "$1" --version 2>/dev/null </dev/null) && [ -n "$VERSION" ]
 }
 
 # Claude Code for every user (an agent's PATH is /usr/local/bin:/usr/bin:/bin): Anthropic's installer, run in a home
@@ -818,12 +822,20 @@ cli_whole() {
   fi
 }
 
-# $1 (claude or codex) at $2, named $3: kept when it is there whole (it updates itself), else installed with install_$1.
+# $1 (claude or codex) at $2, named $3: kept when it is there whole and starts (it updates itself), else installed with
+# install_$1.
 get_cli() {
-  WHERE="" VERSION=""
-  if [ ! -x "$2" ] || ! cli_whole "$1" "$2"; then
+  WHERE="" WHAT="" VERSION=""
+  if [ ! -x "$2" ]; then
     WHAT="Installing $3"
-    [ ! -x "$2" ] || WHAT="Installing $3 again, whole: it lacked the helpers it starts"
+  elif ! cli_whole "$1" "$2"; then
+    WHAT="Installing $3 again, whole: it lacked the helpers it starts"
+  elif ! cli_version "$2"; then
+    WHAT="Installing $3 again: the one in $2 doesn't start"
+  fi
+  if [ -n "$WHAT" ]; then
+    # What a broken one printed isn't the new one's version (on a Mac, install_claude doesn't read that).
+    VERSION=""
     if ! t_run "$WHAT" "install_$1"; then
       t_tail "$T_LOG"
       t_warn "Installing $3 failed: run this again, or install it yourself"

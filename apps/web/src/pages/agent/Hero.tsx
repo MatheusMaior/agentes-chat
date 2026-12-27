@@ -6,6 +6,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { useAgentCopy } from "@/components/entity-menus";
 import { NoAiChip } from "@/components/NoAi";
 import { useOrg } from "@/components/org-context";
 import { AgentCover } from "@/components/Sky";
@@ -67,6 +68,7 @@ export function AgentHero({
   const { agent, draft, viewer, goTo, saved } = useAgentEdit();
   const detail = useAgentDetail(org.id, agent.id);
   const live = useLiveRun(agent.id);
+  const copy = useAgentCopy();
   const stopped = useAiStatus(org.id).data?.agents.find((a) => a.agentId === agent.id)?.signedOut;
   const busy = Boolean(live && live.status !== "waiting_approval");
   const name = draft.name.trim() || agent.name;
@@ -115,6 +117,11 @@ export function AgentHero({
                   }}
                 >
                   {t("agent.editIdentity")}
+                </MenuItem>
+              )}
+              {copy.allowed(agent) && (
+                <MenuItem icon="copy" disabled={copy.pending} onSelect={() => copy.run(agent)}>
+                  {t("agentPage.duplicate", g)}
                 </MenuItem>
               )}
               <MenuItem icon="book" onSelect={() => goTo("memory")}>

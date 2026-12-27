@@ -93,12 +93,19 @@ test("an agent's proposal of a new agent: created from the card with what the pe
   expect((await asMember("/agents", { json: { name: "Ada", handle: "ada", proposal: first } })).status).toBe(403);
 
   // Created from the card, with the person's edits.
+  // Whom an app says talks to it, with nobody asked, holds nothing: the card named nobody, so it is theirs alone.
   const created = await api("/agents", {
-    json: { name: "Ada Lovelace", handle: "ada-l", role: "Design", proposal: first },
+    json: {
+      name: "Ada Lovelace",
+      handle: "ada-l",
+      role: "Design",
+      proposal: first,
+      audience: { mode: "everyone", userIds: [] },
+    },
   });
   expect(created.status).toBe(201);
   const agent = (await created.json()) as { id: string; name: string; handle: string; role: string };
-  expect(agent).toMatchObject({ name: "Ada Lovelace", handle: "ada-l", role: "Design" });
+  expect(agent).toMatchObject({ name: "Ada Lovelace", handle: "ada-l", role: "Design", audienceMode: "owner" });
   expect(await (await api(`/agent-proposals/${first}`)).json()).toMatchObject({
     state: "created",
     agentId: agent.id,
@@ -106,6 +113,18 @@ test("an agent's proposal of a new agent: created from the card with what the pe
   });
   expect((await api(`/agent-proposals/${first}/deny`, { json: {} })).status).toBe(409);
   expect((await api("/agents", { json: { name: "Ada 2", handle: "ada-2", proposal: first } })).status).toBe(409);
+
+  // Chosen in the review, it holds.
+  const chosen = await api("/agents", {
+    json: {
+      name: "Ada 3",
+      handle: "ada-3",
+      proposal: await ask(),
+      audience: { mode: "everyone", userIds: [] },
+      audienceChosen: true,
+    },
+  });
+  expect(await chosen.json()).toMatchObject({ audienceMode: "everyone" });
 
   // Another one, denied: the card stays, marked.
   const second = await ask();

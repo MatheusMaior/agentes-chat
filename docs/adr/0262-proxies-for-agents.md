@@ -37,7 +37,8 @@ company's egress), as they can lend their own computer's internet (ADR 0237).
 5. **Test.** "Test" asks this server to make one request through the proxy to Cloudflare's trace and shows the address
    and country agents come out at (30 tests an hour per person). The proxy is dialled at the address its check just
    resolved, never by its name again. The proxy is tested from the server, not from the
-   computer.
+   computer. The web also tests a saved proxy once as its card opens, for who may change it, and says so when it
+   fails; Devices names every computer with a proxy of its own.
 6. **From the chat.** "Use the proxy socks5://user:pass@host:1080 for the browser" makes the agent call `offer_proxy`
    with the host only; the card carries the address without its password and points to the person's message. Saving
    reads it from that message again, then hides the password (`user:•••@`) there and in every copy since an hour

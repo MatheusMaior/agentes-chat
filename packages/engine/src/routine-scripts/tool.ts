@@ -239,6 +239,7 @@ export default async function ({ tools, state, report, silent, escalate, ai, now
 - tools.<name>(args): your reads only (never a write), by their listed names; each answers { text, data, json() } and throws when the tool fails.
 - state: an object you change in place, kept between firings that end well. It starts as this trial leaves it.
 - End with report(message) (posted as-is where the routine reports, as your hand_off would), silent(note) (nothing new: the note is the record) or escalate(reason, facts) (this firing needs you: you run with them).
+- A routine made to wait for one thing: escalate when it happens, so you tell the people and end the routine. A script can't end it.
 - It need not do every firing. One that stays silent when nothing changed and hands you the rest (escalate, with what it read) already spares you most of a routine that seldom has news, and is right for one whose news needs your judgment or an action.
 - silent() tells the people nothing changed, so only after reading what it needed: when it can't read or find what it looks for (a field missing, an answer of another shape), it escalates.
 - Await every call and inspect at least one source response (.text, .data or .json()). A failed read or an unfinished call hands the work back to you.

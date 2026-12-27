@@ -2,42 +2,43 @@ import type { AgentQuestion, WorkView } from "@agenteschat/client";
 import { ADA_ID, ENG_ID, type FakeState, NOW, withChatPrefs } from "../../test/fake-api";
 import { lineOf } from "./open-page";
 
+const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
+
+/** Ada's background work `id`, begun `minutes` before the fake clock's now. Over a minute later unless `fields` say. */
+export const workOf = (id: string, minutes: number, fields: Partial<WorkView> & { title: string }): WorkView => ({
+  id,
+  agentId: ADA_ID,
+  channelId: ENG_ID,
+  status: "done",
+  state: null,
+  how: "agent",
+  anchorMessageId: id,
+  threadId: null,
+  homeThreadId: null,
+  runId: `run-${id}`,
+  requestedByUserId: "u-walter",
+  startedAt: ago(minutes),
+  finishedAt: ago(minutes - 1),
+  nextUpdateAt: null,
+  lastUpdate: null,
+  plan: [],
+  issue: null,
+  resultMessageId: null,
+  queuePosition: null,
+  pausedUntil: null,
+  canceledByUserId: null,
+  errorCode: null,
+  ...fields,
+});
+
 /** Four separate turns, each with its own request, result or status. Keep over five minutes between turns. */
 export function workConversation(state: FakeState) {
   withChatPrefs(state, { channelStyle: "bubbles" });
   state.approvals = [];
   state.messages = state.messages.filter((m) => m.channelId !== ENG_ID);
   const agent = { type: "agent", id: ADA_ID } as const;
-  const at = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
-  const job = (id: string, title: string, minutes: number, fields: Partial<WorkView>) => {
-    const longWork: WorkView = {
-      id,
-      agentId: ADA_ID,
-      channelId: ENG_ID,
-      title,
-      status: "done",
-      state: null,
-      how: "agent",
-      anchorMessageId: id,
-      threadId: null,
-      homeThreadId: null,
-      runId: `run-${id}`,
-      requestedByUserId: "u-walter",
-      startedAt: at(minutes),
-      finishedAt: at(minutes - 1),
-      nextUpdateAt: null,
-      lastUpdate: null,
-      plan: [],
-      issue: null,
-      resultMessageId: null,
-      queuePosition: null,
-      pausedUntil: null,
-      canceledByUserId: null,
-      errorCode: null,
-      ...fields,
-    };
-    return lineOf(id, ENG_ID, agent, title, minutes, { longWork });
-  };
+  const job = (id: string, said: string, minutes: number, fields: Partial<WorkView>) =>
+    lineOf(id, ENG_ID, agent, said, minutes, { longWork: workOf(id, minutes, { title: said, ...fields }) });
   state.messages.push(
     {
       ...job("import", "I'll check the source files.", 22, {
@@ -84,7 +85,7 @@ export function workConversation(state: FakeState) {
       state: "working",
       finishedAt: null,
       startedAt: new Date(Date.now() - 120_000).toISOString(),
-      lastUpdate: { text: "Checking the page sizes.", at: at(1), seq: 1 },
+      lastUpdate: { text: "Checking the page sizes.", at: ago(1), seq: 1 },
     }),
   );
   return state;

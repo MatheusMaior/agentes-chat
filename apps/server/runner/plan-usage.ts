@@ -9,6 +9,7 @@ import {
   type PlanWindowKind,
 } from "@agenteschat/adapters/machine-protocol";
 import { type PlanId, planOf } from "@agenteschat/providers/plans";
+import { CODEX_NO_PLUGINS } from "./codex-plugins";
 import { endTree } from "./exec";
 import { cliSpawn } from "./executors";
 
@@ -548,7 +549,7 @@ export function checkClaudeToken(p: UsageProbe, prev: PlanUsage | undefined): Pr
 export function probeCodexUsage(p: UsageProbe, prev?: PlanUsage): Promise<PlanUsage | null> {
   return jsonLines(
     p,
-    ["app-server"],
+    ["app-server", ...CODEX_NO_PLUGINS],
     (send) => send({ id: 1, method: "initialize", params: { clientInfo: { name: "agentes_runner", version: "1" } } }),
     (msg, send) => {
       if (msg.id === 1) {

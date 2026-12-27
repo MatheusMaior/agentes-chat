@@ -114,6 +114,7 @@ export const SF_SYMBOLS: Record<IconName, { sf: SFSymbolName; fill?: SFSymbolNam
   members: { sf: "person.2", fill: "person.2.fill" },
   person: { sf: "person", fill: "person.fill" },
   replyTo: { sf: "arrowshape.turn.up.left", fill: "arrowshape.turn.up.left.fill" },
+  forward: { sf: "arrowshape.turn.up.right", fill: "arrowshape.turn.up.right.fill" },
   swap: { sf: "arrow.left.arrow.right" },
   updown: { sf: "chevron.up.chevron.down" },
   grip: { sf: "line.3.horizontal" },
@@ -162,6 +163,9 @@ export const SF_SYMBOLS: Record<IconName, { sf: SFSymbolName; fill?: SFSymbolNam
   video: { sf: "video", fill: "video.fill" },
   videoOff: { sf: "video.slash", fill: "video.slash.fill" },
   captions: { sf: "captions.bubble", fill: "captions.bubble.fill" },
+  // Three waves: the iPhone's own mark for a call's loudspeaker.
+  speakerphone: { sf: "speaker.wave.3", fill: "speaker.wave.3.fill" },
+  headphones: { sf: "headphones" },
   hand: { sf: "hand.raised", fill: "hand.raised.fill" },
 };
 
@@ -228,6 +232,7 @@ export const TILE_TINTS: Partial<Record<IconName, TileTint>> = {
   eyeoff: "teal",
   reply: "teal",
   replyTo: "teal",
+  forward: "teal",
   message: "teal",
   join: "teal",
   // Files and media.

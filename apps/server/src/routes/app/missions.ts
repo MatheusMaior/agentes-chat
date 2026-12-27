@@ -109,6 +109,10 @@ const Mission = z
       .nullable()
       .openapi({ description: "The `decision` finding's text: the one question left for the person (null: none)." }),
     status: Status,
+    agentsPaused: z.literal(true).optional().openapi({
+      description:
+        "In a list, active with nothing running: an admin paused every agent (ADR 0340), so nobody works on it now.",
+    }),
     repoDir: z.string(),
     branch: z.string().nullable().openapi({
       description:
@@ -398,7 +402,7 @@ export function missionRoutes(deps: AppDeps) {
       tags,
       security,
       summary:
-        '"Nova missão": every agent, eligible ones first, each saying whether it can run a mission for you (a connected computer with commands on and a recent runner; you can talk to it) and why not',
+        '"Nova missão": every agent your lists name, eligible ones first, each saying whether it can run a mission for you (a connected computer with commands on and a recent runner; you can talk to it) and why not',
       request: { params: OrgParams },
       responses: { 200: json(z.object({ agents: z.array(EligibleAgent) })), ...errors },
     }),

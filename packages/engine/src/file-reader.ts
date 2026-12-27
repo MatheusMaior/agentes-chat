@@ -16,7 +16,18 @@ import {
 } from "./archive";
 import { fileContentType } from "./artifacts";
 import { MODEL_IMAGE_BYTES, sniffModelImage } from "./avatars";
-import { docText, emailText, epubText, isRtf, msgContents, odfText, pptText, rtfText } from "./document-text";
+import {
+  docText,
+  type EmailWords,
+  emailText,
+  epubText,
+  isRtf,
+  msgContents,
+  odfText,
+  pptText,
+  REST_UNREAD,
+  rtfText,
+} from "./document-text";
 import { ValidationError } from "./errors";
 import { decodeXmlEntities, formatBytes, tableToCsv, textOfBytes } from "./format";
 import { imageSize } from "./image-size";
@@ -40,9 +51,9 @@ import { untrustedBlock } from "./untrusted";
 
 /** A file past this is never read whole to be shown: a note says so. */
 export const MODEL_FILE_READ_BYTES = 50_000_000;
-/** The longest side a picture shown to an AI may have (Anthropic refuses the whole request past it). */
-const MODEL_IMAGE_SIDE = 8_000;
-/** The copy made of a picture past either limit: its longest side, the most a request with many pictures takes. */
+/** The longest side a picture shown to an AI may have: past it Anthropic refuses a request with over 20 pictures. */
+const MODEL_IMAGE_SIDE = 3_000;
+/** The longest side of the copy made of a picture past either limit. */
 const SMALLER_SIDE = 2_000;
 /** Bigger pictures aren't decoded here: their pixels alone would take hundreds of MB. */
 const DECODE_PIXELS = 50_000_000;
@@ -84,6 +95,8 @@ export interface ModelFile {
   images?: ToolImage[];
   /** One sentence on what was shown, or why it can't be and the way out. */
   note: string;
+  /** A PDF shown as itself: its own text too, whole, for a reader that may take no PDFs (`openedFile` of an AI app). */
+  pdfText?: string;
   /** An audio file, which may be one inside the file asked for: its words come from the speech service. */
   audio?: ReadFile;
   /** It holds files `inside` can open. */
@@ -110,6 +123,13 @@ const DOCUMENT_EXTENSIONS = new Set(
 const OLD_OFFICE: Record<string, string> = { doc: "docx", xls: "xlsx", ppt: "pptx" };
 const WITH_COMPUTER = "With a computer, import_file copies it there to open with your own tools.";
 
+/** A note as a connected AI app reads it: it opens files with `read_workspace` and has none of the agents' own tools. */
+export const noteForApp = (note: string) =>
+  note
+    .replace(/ With a computer, import_file [^.]{0,300}\./g, "")
+    .replace(/: review_media .{0,600}? Without a computer, tell/, " here. Tell")
+    .replace("call read_artifact with this file's id", "read it again with the same id");
+
 /** The type a file's name and declared type say (`.ts` declared `video/mp2t` is code, not video). */
 export const isAudioFile = (name: string, contentType: string) =>
   contentType.startsWith("audio/") || AUDIO_EXTENSIONS.has(extensionOf(name));
@@ -123,7 +143,24 @@ const typeName = (contentType: string) =>
   /^[a-z]{1,20}\/[a-z0-9.+-]{1,80}(?=;|\s|$)/i.exec(contentType)?.[0] ?? "of no known type";
 
 const isZip = (b: Uint8Array) => b[0] === 0x50 && b[1] === 0x4b && (b[2] === 0x03 || b[2] === 0x05);
-const isPdf = (b: Uint8Array) => b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46;
+export const isPdf = (b: Uint8Array) => b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46;
+
+/** How the files people send begin, in hex: PDF, pictures, archives and Office, sound and video. */
+const FILE_START =
+  /^(25504446|89504e47|ffd8ff|47494638|52494646|504b0[35]|1f8b08|d0cf11e0|377abcaf|52617221|4f676753|494433|664c6143|1a45dfa3|.{8}66747970)/;
+
+/** Whether bytes are a file's by themselves, whatever name they came under: a known format, or clean UTF-8 text. */
+export function looksLikeFile({ name, contentType, bytes }: ReadFile): boolean {
+  const start = Buffer.from(bytes.subarray(0, 8)).toString("hex");
+  if (FILE_START.test(start) || isTar(bytes)) return true;
+  // An MP3 or AAC with no header of its own: two bytes other things begin with too.
+  if (/^fff[1-9ab]/.test(start) && isAudioFile(name, contentType)) return true;
+  try {
+    return !/[^\P{Cc}\t\n\f\r]/u.test(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    return false;
+  }
+}
 
 // Uploaded files are untrusted: every pattern here runs in linear time (no quantifier that can re-scan what another
 // start already scanned), so a crafted file can't stall the server.
@@ -265,6 +302,38 @@ function smallerPicture(bytes: Uint8Array): Promise<Uint8Array | null> {
   );
 }
 
+/**
+ * A tool's result with its pictures no wider nor taller than a model takes: one past `MODEL_IMAGE_SIDE` goes as a
+ * smaller copy, or not at all when none can be made, and the text says which. Bytes are each tool's own limit.
+ */
+export async function fitModelPictures<T extends { content: string; images?: ToolImage[] }>(output: T): Promise<T> {
+  if (!output.images?.length) return output;
+  const images: ToolImage[] = [];
+  const notes: string[] = [];
+  for (const image of output.images) {
+    const bytes = Buffer.from(image.data, "base64");
+    const px = imageSize(bytes);
+    if (!px || Math.max(px.width, px.height) <= MODEL_IMAGE_SIDE) {
+      images.push(image);
+      continue;
+    }
+    const small = await smallerPicture(bytes);
+    const picture = `A picture of ${px.width} × ${px.height} pixels`;
+    if (small) {
+      images.push({ ...image, mediaType: "image/webp", data: Buffer.from(small).toString("base64") });
+      notes.push(
+        `[${picture} is shown to you as a smaller copy, at most ${SMALLER_SIDE} a side. If a detail is too small to read in it, say so.]`,
+      );
+    } else {
+      notes.push(
+        `[${picture} is not shown to you: past the ${MODEL_IMAGE_SIDE} a side an AI takes, and no smaller copy of it could be made.]`,
+      );
+    }
+  }
+  if (notes.length === 0) return output;
+  return { ...output, content: [output.content, ...notes].join("\n"), images };
+}
+
 /** A PDF's text, page by page, as far as `PDF_TEXT_PAGES` and `PDF_TEXT_MS` go: "" when none can be read (a scan). */
 export async function pdfText(
   bytes: Uint8Array,
@@ -391,7 +460,7 @@ async function openFile(file: ReadFile, inside: string | undefined, level: numbe
   }
   try {
     const document = documentOf(file, held, new Budget(OFFICE_LIMITS.unpackedBytes));
-    if (document) return { ...document, ...(held?.files.length ? { holdsFiles: true } : {}) };
+    if (document) return { ...withFiles(document, held), ...(held?.files.length ? { holdsFiles: true } : {}) };
   } catch (error) {
     return { note: unreadNote(error, size) };
   }
@@ -422,7 +491,11 @@ async function openPdf(file: ReadFile, read: ModelFile): Promise<ModelFile> {
   const pdf = read.images?.[0];
   if (pdf) {
     const body = unread ? `${text}\n[${unread.trim()}]` : text;
-    return { ...read, images: [{ ...pdf, text: untrustedBlock(`file ${file.name}`, body, MODEL_PDF_TEXT_CHARS) }] };
+    return {
+      ...read,
+      images: [{ ...pdf, text: untrustedBlock(`file ${file.name}`, body, MODEL_PDF_TEXT_CHARS) }],
+      pdfText: body,
+    };
   }
   return {
     text,
@@ -433,15 +506,15 @@ async function openPdf(file: ReadFile, read: ModelFile): Promise<ModelFile> {
 /** The files a zip, a tar or an email holds; an email's own words with them. */
 interface Held {
   files: InnerFile[];
-  email?: string;
+  email?: EmailWords;
 }
 
 async function filesIn({ name, contentType, bytes }: ReadFile): Promise<Held | null> {
   if (isZip(bytes)) return { files: apart(zipFiles(bytes)) };
   if (isTar(bytes)) return { files: apart(tarFiles(bytes)) };
   if (isCompoundFile(bytes) && extensionOf(name) === "msg") {
-    const { text, files } = msgContents(new CompoundFile(bytes));
-    return { files: apart(files), email: text };
+    const { email, files } = msgContents(new CompoundFile(bytes));
+    return { files: apart(files), email };
   }
   if (extensionOf(name) !== "eml" && !contentType.startsWith("message/rfc822")) return null;
   // One its parser refuses (too many parts, no such headers) is read as any other file.
@@ -455,7 +528,7 @@ async function filesIn({ name, contentType, bytes }: ReadFile): Promise<Held | n
         heldFile(a.filename || `attachment-${i + 1}`, a.bytes, { contentType: a.contentType }),
       ),
     ),
-    email: emailText({ ...mail, from: people(mail.from), to: people(mail.to), cc: people(mail.cc) }),
+    email: { ...mail, from: people(mail.from), to: people(mail.to), cc: people(mail.cc) },
   };
 }
 
@@ -476,18 +549,21 @@ function apart(files: InnerFile[]): InnerFile[] {
 /** Said in place of a sheet, a slide or a chapter that isn't there, is damaged, or doesn't fit in what is read. */
 const PART_UNREAD = "[Not read: it is damaged or missing, or past what is read of one file.]";
 
-/** A document as its text; null for a file that is none. */
+/** A document as an AI is shown it: its text, then the files it holds. */
+const withFiles = <T extends { text: string }>(document: T, held: Held | null): T => ({
+  ...document,
+  text: `${document.text || "(no text in it)"}${held ? filesLine(held) : ""}`,
+});
+
+/** A document as its text ("" when it has none); null for a file that is none. */
 function documentOf(
   { name, bytes }: ReadFile,
   held: Held | null,
   budget: Budget,
 ): { text: string; note: string } | null {
   const ext = extensionOf(name);
-  const said = (text: string, note: string) => ({
-    text: `${text || "(no text in it)"}${held ? filesLine(held) : ""}`,
-    note,
-  });
-  if (held?.email !== undefined) return said(held.email, "It is an email: its headers and its words follow.");
+  const said = (text: string, note: string) => ({ text, note });
+  if (held?.email) return said(emailText(held.email), "It is an email: its headers and its words follow.");
   if (isRtf(bytes)) return said(rtfText(bytes), "Its text, read out of the document, follows.");
   if (isCompoundFile(bytes)) return oldDocument(bytes, budget);
   if (!held || !isZip(bytes)) return null;
@@ -604,8 +680,9 @@ async function listingOf(files: InnerFile[], what: string, size?: string): Promi
         // The server's other work goes on between two documents.
         await new Promise((next) => setImmediate(next));
         const file = { name: f.path, contentType: f.contentType ?? "", bytes };
-        const read = documentOf(file, await filesIn(file), budget);
-        if (read) return read;
+        const inner = await filesIn(file);
+        const read = documentOf(file, inner, budget);
+        if (read) return withFiles(read, inner);
       }
       const text = textOfBytes(bytes);
       if (text === null) return { why: document ? UNREADABLE : "not plain text" };
@@ -802,6 +879,48 @@ export function xlsxText(
     })
     .concat(sheets.length > SHEETS_MAX ? [`[${sheets.length - SHEETS_MAX} more sheets, not shown.]`] : [])
     .join("\n\n");
+}
+
+/** A document's text without what is said to an AI, in English, of the parts left out: an ellipsis in its place. */
+const withoutOurWords = (text: string) =>
+  text
+    .replaceAll(PART_UNREAD, "…")
+    .replaceAll(REST_UNREAD, "…")
+    .replace(/^\[(?:Only the first \d+ rows are shown|\d+ more sheets, not shown)\.\]$/gm, "…");
+
+/** What a file the apps don't draw themselves holds, as a person is shown it (`readForPerson`). */
+export interface PersonFile {
+  /** An email: its files are the ones attached to it. */
+  email?: EmailWords;
+  /** A document's words, its headings and slides marked as Markdown marks headings. */
+  document?: string;
+  /** The text of a file that is plain text. */
+  text?: string;
+  /** What an archive or an email holds. */
+  files?: InnerFile[];
+}
+
+/**
+ * A document, an email or an archive for a person to look at: the same readers and limits an AI's reading has, with
+ * none of the words said to an AI. Null for a file that is none of them. `packed`: it came out of a gzip, whose own
+ * content isn't opened again (one can hold itself for ever).
+ */
+export async function readForPerson(file: ReadFile, packed = false): Promise<PersonFile | null> {
+  if (isGzip(file.bytes) && !packed) {
+    const max = OFFICE_LIMITS.unpackedBytes;
+    const inner = await gunzipped(file, max).catch((error: NodeJS.ErrnoException) => {
+      throw error.code === "ERR_BUFFER_TOO_LARGE" ? officeTooLarge("unpacked") : error;
+    });
+    const read = await readForPerson({ ...inner, contentType: fileContentType(inner.name) }, true);
+    return read ?? { files: [heldFile(inner.name, inner.bytes)] };
+  }
+  const held = await filesIn(file);
+  if (held?.email) return held;
+  const document = documentOf(file, held, new Budget(OFFICE_LIMITS.unpackedBytes));
+  if (document) return { document: withoutOurWords(document.text) };
+  if (held) return held;
+  const text = textOfBytes(file.bytes);
+  return text === null ? null : { text };
 }
 
 /** Where a file version's transcript is kept, beside its bytes: made once, gone with them. */

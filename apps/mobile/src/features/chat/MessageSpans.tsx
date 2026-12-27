@@ -41,6 +41,7 @@ import {
   CHAT_TEXT_MAX_SCALE,
   chatCellOf,
   chatCodeOf,
+  type Emphasis,
   fitTableColumns,
   type Inline,
   mentionTintIn,
@@ -88,14 +89,10 @@ export function Spans({
         const key = `${i}-${s.kind}`;
         switch (s.kind) {
           case "bold":
-            return (
-              <RNText key={key} style={styles.bold}>
-                {s.text}
-              </RNText>
-            );
           case "italic":
+          case "boldItalic":
             return (
-              <RNText key={key} style={styles.italic}>
+              <RNText key={key} style={emphasis[s.kind]}>
                 {s.text}
               </RNText>
             );
@@ -103,7 +100,7 @@ export function Spans({
             return (
               // Keep the narrow padding with the code. A breakable thin space paints an empty strip
               // at the end of the previous line when the first word wraps on iOS.
-              <RNText key={key} style={[styles.inlineCode, codeSize, code]}>
+              <RNText key={key} style={[s.mark && emphasis[s.mark], styles.inlineCode, codeSize, code]}>
                 {`\u202f${s.text}\u202f`}
               </RNText>
             );
@@ -137,7 +134,7 @@ export function Spans({
                     <SiteIcon host={cited} size={CITED_ICON} />
                   </View>
                 ) : null}
-                {s.text}
+                {s.words ? <Spans inline={s.words} ink={ink} /> : s.text}
               </LinkWords>
             );
           }
@@ -609,3 +606,9 @@ const styles = StyleSheet.create({
   cited: { paddingRight: 4, transform: [{ translateY: 2 }] },
   inlineCode: { fontFamily: MONO, fontSize: 15 },
 });
+
+const emphasis: Record<Emphasis, StyleProp<TextStyle>> = {
+  bold: styles.bold,
+  italic: styles.italic,
+  boldItalic: [styles.bold, styles.italic],
+};

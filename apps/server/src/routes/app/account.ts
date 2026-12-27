@@ -476,6 +476,10 @@ export function accountRoutes(deps: AppDeps) {
               description:
                 "The largest file this server takes (`MAX_FILE_MB`, ADR 0328): over 8 MiB it goes up in parts (`POST /api/app/organizations/{orgId}/uploads`).",
             }),
+            askedMeansApproved: z.boolean().openapi({
+              description:
+                "At the level that asks only for what is risky, what a person asked for in their own words may go out without a card (`ASKED_MEANS_APPROVED`, ADR 0338): the apps say so where they explain that level.",
+            }),
             turnstileSiteKey: z.string().nullable().openapi({
               description:
                 "The bot check's site key (`TURNSTILE_SITE_KEY`, ADR 0075): pages run Cloudflare Turnstile and send its token in `x-captcha-response`. Null: no check, and nothing loads from Cloudflare; always null on a registered host (`host`), which runs no check.",
@@ -575,6 +579,7 @@ export function accountRoutes(deps: AppDeps) {
           referralsUrl: config.REFERRALS_URL ?? null,
           cloud: isAgentesCloud(config.PUBLIC_URL),
           maxFileBytes: maxFileBytes(config),
+          askedMeansApproved: config.ASKED_MEANS_APPROVED,
           turnstileSiteKey: look ? null : (deps.adapters.humanCheck?.siteKey ?? null),
           errorReports: reportsTo(config.SENTRY_WEB_DSN),
           desktopErrorReports: reportsTo(config.SENTRY_DESKTOP_DSN ?? config.SENTRY_WEB_DSN),

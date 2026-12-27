@@ -133,7 +133,7 @@ export const BuiltInOpen: StoryObj = settingsScreen(opened(ADA_ID), {
   },
   play: async () => {
     const dialog = await dialogOpen("Ada");
-    await userEvent.click(await within(dialog).findByText("Built into agentes", {}, { timeout: 5000 }));
+    await userEvent.click(await within(dialog).findByText("Built-in tools", {}, { timeout: 5000 }));
     await expect(await within(dialog).findByRole("list", { name: "Built-in" })).toBeVisible();
   },
 });

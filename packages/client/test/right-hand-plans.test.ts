@@ -66,6 +66,27 @@ test("its plan's CLI failing: the line says what the CLI said, in the reader's l
     expect(t(planLineKey("cli_failed", card?.why), { name: "Lodi", why: card?.why })).toBe(line);
     expect(serverBody(t, "…", said("cli_failed", "spawn bwrap ENOENT"))).toBe(body);
   }
+  // A guard's stop names the tool the plan's AI reached for, the same way.
+  const tool = noAiCardOf(said("plan_tools", "view_image"));
+  expect(tool).toMatchObject({ planLine: "plan_tools", why: "view_image" });
+  for (const [lng, line, body] of [
+    [
+      "pt-BR",
+      "Lodi parou: a IA do plano tentou usar uma ferramenta fora do agentes.chat (view_image).",
+      "Parei: a IA do meu plano tentou usar uma ferramenta fora do agentes.chat (view_image).",
+    ],
+    [
+      "en",
+      "Lodi stopped: the plan's AI tried to use a tool outside agentes.chat (view_image).",
+      "I stopped: my plan's AI tried to use a tool outside agentes.chat (view_image).",
+    ],
+  ] as const) {
+    const i18n = i18next.createInstance();
+    void i18n.init({ lng, fallbackLng: "en", resources, initAsync: false });
+    const t = i18n.t.bind(i18n) as TFunction;
+    expect(t(planLineKey("plan_tools", tool?.why), { name: "Lodi", why: tool?.why })).toBe(line);
+    expect(serverBody(t, "…", said("plan_tools", "view_image"))).toBe(body);
+  }
   // A card from before, with no words: its line as it was.
   expect(planLineKey("cli_failed")).toBe("noAi.rightHand.cli_failed");
   const stub = ((key: string) => key) as unknown as TFunction;

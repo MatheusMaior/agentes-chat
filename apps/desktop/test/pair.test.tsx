@@ -20,9 +20,12 @@ import { createDesktopI18n } from "../src/i18n";
 import { Settings } from "../src/layer/settings/Settings";
 import { ToastProvider } from "../src/ui/Toast";
 import { WindowView } from "../src/WindowView";
+import { noRelease } from "./release";
 import { until } from "./until";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+noRelease();
 
 /** The app layer (ADR 0265) on `route` (This computer's settings by default), with `view` drawn in it. */
 async function mount(
@@ -518,6 +521,24 @@ describe("pairing from the app", () => {
       expect(host.layer.route).toBeNull();
       expect(store.getSnapshot().homes).toHaveLength(homes);
     }));
+
+  test("a pair link on a processor agents can't work on: said at once, with nothing to try", () =>
+    mount(
+      { screen: "pairLink", server: FAKE_SERVER, code: FAKE_LINKS.live },
+      layer,
+      async (el) => {
+        await until(() => el.querySelector("h1")?.textContent === "This Mac's processor is too old");
+        expect(el.querySelector(".dk-sh__lead")?.textContent).toStartWith("Agents can't work on this Mac.");
+        expect(button(el, "Connect")).toBeUndefined();
+        expect(button(el, "Try again")).toBeUndefined();
+      },
+      {
+        host: (host) => {
+          const read = host.localServer;
+          host.localServer = async () => ({ ...(await read()), oldProcessor: true });
+        },
+      },
+    ));
 
   test("a pair link on a Mac with a permission off: once it's in, Prepare follows as its own route", () =>
     mount({ screen: "pairLink", server: FAKE_SERVER, code: FAKE_LINKS.live }, layer, async (el, host) => {

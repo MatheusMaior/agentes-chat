@@ -15,6 +15,7 @@ import {
   chooseDecision,
   closeMission,
   createAgent,
+  createArtifact,
   createJobHandlers,
   createMission,
   createMissionHooks,
@@ -324,6 +325,24 @@ describe("missions (ADR 0029)", () => {
     const found = JSON.stringify(await mainCall("get_context", { query: "relatórios secretos" }));
     expect(found).toContain("do dono");
     expect(found).not.toContain("do bob");
+  });
+
+  test("get_context: files closed to the agent stay out and hide none it may open", async () => {
+    await proposed();
+    const add = async (title: string, markdown: string) => {
+      const doc = await createArtifact(f.artifactDeps, { type: "person", userId: f.owner.id }, f.org.id, {
+        title,
+        channelId: f.general.id,
+        content: { kind: "document", markdown },
+      });
+      await indexSource(f.context, { orgId: f.org.id, kind: "file", sourceId: doc.id });
+    };
+    for (let n = 1; n <= 7; n++) await add(`Harbour price list ${n}`, "Harbour price list.");
+    await f.db.update(schema.artifacts).set({ agentBase: "none" });
+    await add("Open notes", "What the harbour asks for, with its price and a list.");
+    const found = JSON.stringify(await mainCall("get_context", { query: "harbour price list" }));
+    expect(found).toContain("Open notes");
+    expect(found).not.toContain("Harbour price list");
   });
 
   test("proposed from a flat DM: its home is a new thread and the agent's reply in the DM carries the link card", async () => {
@@ -1106,8 +1125,13 @@ describe("missions (ADR 0029)", () => {
       eligible: true,
       canManage: false,
     });
-    await setAgentAudience(f.db, f.owner.id, f.org.id, f.agent.id, { mode: "owner", userIds: [] });
+    const cleo = await addMember(f.db, f.org.id, "member", "cleo");
+    await setAgentAudience(f.db, f.owner.id, f.org.id, f.agent.id, { mode: "people", userIds: [cleo.id] });
     expect((await elig(bia.id)).find((a) => a.agentId === f.agent.id)?.reason).toBe("not_in_audience");
+    // Private, it isn't named to them at all; its owner still has it.
+    await setAgentAudience(f.db, f.owner.id, f.org.id, f.agent.id, { mode: "owner", userIds: [] });
+    expect(JSON.stringify(await elig(bia.id))).not.toContain(f.agent.id);
+    expect((await elig()).map((a) => a.agentId)).toContain(f.agent.id);
     await runner.close();
     const offline = (await elig()).find((a) => a.agentId === f.agent.id);
     expect(offline).toMatchObject({ eligible: true, ready: false, machine: { online: false } });

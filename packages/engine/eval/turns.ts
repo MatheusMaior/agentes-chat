@@ -225,11 +225,9 @@ const deploys: ToolSource = {
   ],
 };
 
-/** Every built-in tool source a production agent has, tools on demand, one teammate, the made-up deploy connector. */
-export async function turnsWorld(
-  options: Pick<NonNullable<Parameters<typeof setup>[0]>, "reply" | "judge" | "workspaceComputer"> = {},
-) {
-  const f = await setup({
+/** Every built-in tool source a production agent has, tools on demand, the made-up deploy connector. */
+export const everyToolSource = () =>
+  ({
     contextTools: true,
     askUser: true,
     permissionTools: true,
@@ -262,8 +260,13 @@ export async function turnsWorld(
       createWebToolSource({}),
       deploys,
     ],
-    ...options,
-  });
+  }) satisfies Parameters<typeof setup>[0];
+
+/** A workspace with `everyToolSource` and one teammate. */
+export async function turnsWorld(
+  options: Pick<NonNullable<Parameters<typeof setup>[0]>, "reply" | "judge" | "workspaceComputer"> = {},
+) {
+  const f = await setup({ ...everyToolSource(), ...options });
   await grantScopes(f.db, f.org.id, f.agent.id, [
     { connectionId: null, scope: "sandbox:run" },
     { connectionId: null, scope: "issues:write" },

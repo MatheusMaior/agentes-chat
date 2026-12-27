@@ -226,6 +226,8 @@ export interface EventPillActionProps {
   expanded?: boolean;
   /** What a request waiting for the viewer asks for ("Connect", "Try again"): the kit's small button, as on the web. */
   primary?: boolean;
+  /** Quieter than the action beside it (one that lasts, "Don't call me for this"): the muted color. */
+  muted?: boolean;
   /** Drawn as this glyph alone (the ⋯ that opens the rest), `label` its name for screen readers. */
   icon?: IconName;
   accessibilityHint?: string;
@@ -240,6 +242,7 @@ export function EventPillAction({
   loading = false,
   expanded,
   primary = false,
+  muted = false,
   icon,
   accessibilityHint,
 }: EventPillActionProps) {
@@ -301,7 +304,12 @@ export function EventPillAction({
           <Icon name={icon} size={16} color={c.ink2} />
         </View>
       ) : (
-        <Text variant="label" tone="ink2" numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE}>
+        <Text
+          variant="label"
+          tone={muted ? "muted" : "ink2"}
+          numberOfLines={1}
+          maxFontSizeMultiplier={CHROME_MAX_SCALE}
+        >
           {label}
         </Text>
       )}
@@ -387,7 +395,7 @@ const styles = StyleSheet.create({
   actionIcon: { width: ACTION_H, paddingHorizontal: 0, justifyContent: "center" },
   // A word under the sentence: no plate of its own but the press, 16 between two.
   actionUnder: { paddingHorizontal: 0, minHeight: ACTION_UNDER_H, borderRadius: 6 },
-  slotUnder: { flexDirection: "row", marginHorizontal: UNDER_SLOP_X },
+  slotUnder: { flexDirection: "row", flexShrink: 1, marginHorizontal: UNDER_SLOP_X },
   // The button beside the sentence keeps the line's middle, and under it stands a step off the sentence.
   primary: { justifyContent: "center", paddingLeft: 4 },
   primaryUnder: { justifyContent: "center", paddingTop: 4, paddingBottom: 8 },

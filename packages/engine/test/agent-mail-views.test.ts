@@ -167,13 +167,34 @@ describe("an agent's email", () => {
       lastIsOurs: true,
     });
     expect(page.threads.find((t) => t.subject === "Spam")?.snippet).toBe("");
-    expect(page.counts).toEqual({ waiting: 1, held: 1 });
+    expect(page.counts).toMatchObject({ waiting: 1, held: 1 });
+
+    // In Sent, the newest one sent that didn't arrive is said before what waits or is held, and only that one.
+    const bounced: Item = { direction: "out", state: "bounced", reason: "soft_bounce" };
+    const asks = await run(agent.id, "waiting_approval");
+    await asking(asks);
+    await thread(agent, "Bounced, and waits", [bounced, { direction: "in", runId: asks.id }]);
+    await thread(agent, "Never left, and held", [
+      { direction: "out", state: "failed", reason: "expired" },
+      { direction: "in", state: "held", reason: "spam" },
+    ]);
+    await thread(agent, "Bounced, then arrived", [bounced, { direction: "out", state: "delivered" }]);
+    const inFolder = async (filter: "sent" | "inbox") =>
+      states(await listAgentEmail(f.db, f.owner.id, f.org.id, agent.id, { filter }));
+    expect(await inFolder("sent")).toEqual({
+      "Bounced, then arrived": [null, null],
+      "Never left, and held": ["failed", "expired"],
+      "Bounced, and waits": ["failed", "soft_bounce"],
+      Bounced: ["failed", "bounced"],
+      Answered: [null, null],
+    });
+    expect((await inFolder("inbox"))["Bounced, and waits"]).toEqual(["waiting", null]);
 
     const waiting = await listAgentEmail(f.db, f.owner.id, f.org.id, agent.id, { filter: "waiting" });
-    expect(waiting.threads.map((t) => t.subject)).toEqual(["Needs a yes"]);
+    expect(waiting.threads.map((t) => t.subject)).toEqual(["Bounced, and waits", "Needs a yes"]);
     const held = await listAgentEmail(f.db, f.owner.id, f.org.id, agent.id, { filter: "held" });
-    expect(held.threads.map((t) => t.subject)).toEqual(["Spam"]);
-    expect(held.counts).toEqual({ waiting: 1, held: 1 });
+    expect(held.threads.map((t) => t.subject)).toEqual(["Never left, and held", "Spam"]);
+    expect(held.counts).toMatchObject({ waiting: 2, held: 2 });
   });
 
   test("one that waits says whether what waits in it is the reader's to decide", async () => {
@@ -221,12 +242,14 @@ describe("an agent's email", () => {
     await ended("Refused", { status: "refused" });
     await ended("Something else", { ...failed, tool: "send_email" });
     await ended("Written again", failed, [{ text: "Here it is." }]);
+    await ended("Answered after a no", { status: "refused" }, [{ text: "Here it is." }]);
     expect(states(await listAgentEmail(f.db, f.owner.id, f.org.id, f.agent.id))).toEqual({
       "Too late": ["not_answered", "expired"],
       Stopped: ["not_answered", "not_sent"],
-      Refused: [null, null],
+      Refused: ["not_answered", "refused"],
       "Something else": [null, null],
       "Written again": [null, null],
+      "Answered after a no": [null, null],
     });
   });
 
@@ -404,6 +427,42 @@ describe("an agent's email", () => {
     await setAccountServes({ db: f.db }, f.owner.id, f.org.id, plan.id, "owner");
     await updateAgentEmail(f.db, f.owner.id, f.org.id, lodi.id, { writers: "team" });
     expect(await notice()).toBeNull();
+  });
+
+  test("an agent that answers only some people says so while others may write, after what stops more", async () => {
+    await world();
+    const { agents, machineAccounts, organizations } = schema;
+    const set = (values: Partial<typeof agents.$inferInsert>) =>
+      f.db.update(agents).set(values).where(eq(agents.id, f.agent.id));
+    const notice = async () => {
+      const { notice } = await listAgentEmail(f.db, f.owner.id, f.org.id, f.agent.id);
+      // Its settings say the same.
+      expect((await getAgentEmail(f.db, f.owner.id, f.org.id, f.agent.id)).notice).toBe(notice);
+      return notice;
+    };
+    const writers = (input: Parameters<typeof updateAgentEmail>[4]) =>
+      updateAgentEmail(f.db, f.owner.id, f.org.id, f.agent.id, input);
+    expect(await notice()).toBeNull();
+    for (const audienceMode of ["owner", "people"] as const) {
+      await set({ audienceMode });
+      expect(await notice()).toBe("audience");
+      await writers({ writers: "list", writerRules: ["@example.org"] });
+      expect(await notice()).toBe("audience");
+      expect((await writers({ writers: "team" })).notice).toBeNull();
+      expect(await notice()).toBeNull();
+      expect((await writers({ writers: "anyone" })).notice).toBe("audience");
+    }
+    const { machineId } = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, {
+      name: "Mac",
+      protocol: ACCOUNTS_PROTOCOL,
+      exec: true,
+    });
+    const plan = { id: crypto.randomUUID(), orgId: f.org.id, machineId, kind: "claude_code" as const, label: "Plan" };
+    await f.db.insert(machineAccounts).values({ ...plan, status: "active", createdBy: f.owner.id, replyMode: "owner" });
+    await set({ brain: "claude_code", brainAccountId: plan.id });
+    expect(await notice()).toBe("plan");
+    await f.db.update(organizations).set({ standing: "hold" }).where(eq(organizations.id, f.org.id));
+    expect(await notice()).toBe("workspace_paused");
   });
 
   test("one conversation: the oldest first, a held email's text left out, and who let each one go", async () => {

@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["CallAudioModule"]
+  },
+  "android": {
+    "modules": ["chat.agentes.callaudio.CallAudioModule"]
+  }
+}

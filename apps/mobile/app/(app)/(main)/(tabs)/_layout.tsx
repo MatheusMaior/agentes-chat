@@ -1,21 +1,19 @@
 import { memo, useLayoutEffect, useState } from "react";
-import { useCallOn } from "@/features/calls/CallLine";
 import { useUnreadConversations, useWaitingCount } from "@/features/shared/queries";
 import { AppTabs } from "@/features/tabs/AppTabs";
 import { useHasWorkAlong } from "@/features/work-along/WorkAlong";
 
 /**
- * What the bar shows besides its places: Conversas' unread conversations, what waits on you in Caixa, whether a work
- * line goes along, and whether this phone is in a call. Threads with something new count on their row in the menu.
+ * What the bar shows besides its places: Conversas' unread conversations, what waits on you in Caixa, and whether a work
+ * line goes along. Threads with something new count on their row in the menu.
  */
 interface BarNow {
   chats: number;
   waiting: number;
   along: boolean;
-  onCall: boolean;
 }
 
-const QUIET: BarNow = { chats: 0, waiting: 0, along: false, onCall: false };
+const QUIET: BarNow = { chats: 0, waiting: 0, along: false };
 
 /**
  * Reads what the bar shows, in a leaf of its own that draws nothing. The lists behind it (conversations, runs) refresh
@@ -26,8 +24,7 @@ const BarSources = memo(function BarSources({ onChange }: { onChange: (now: BarN
   const chats = useUnreadConversations();
   const waiting = useWaitingCount();
   const along = useHasWorkAlong();
-  const onCall = useCallOn() !== null;
-  useLayoutEffect(() => onChange({ chats, waiting, along, onCall }), [onChange, chats, waiting, along, onCall]);
+  useLayoutEffect(() => onChange({ chats, waiting, along }), [onChange, chats, waiting, along]);
   return null;
 });
 

@@ -408,6 +408,13 @@ export const desktopPtBR = {
     appTooOld: "Atualize o app para usar {{host}}.",
   },
   /** "Neste computador" (FirstRun.tsx): the form, getting it ready, and what already runs here. */
+  oldProcessor: {
+    title: "O processador deste {{device}} é antigo demais",
+    server:
+      "O servidor local não roda nele. Se for uma máquina virtual, mude o tipo de processador dela para host e reinicie.",
+    agents:
+      "Os agentes não conseguem trabalhar neste {{device}}. Se for uma máquina virtual, mude o tipo de processador dela para host e reinicie.",
+  },
   here: {
     title: "Vamos preparar este {{device}}",
     again: "Os dados da instalação anterior estão em {{path}}.",
@@ -1018,6 +1025,8 @@ export const desktopPtBR = {
       downloading: "Baixando…",
       installing: "Instalando…",
       installFailed: "Não deu para atualizar sozinho. Baixe e instale à mão.",
+      autoInstallAway: "Instalar atualizações sozinho, quando ninguém estiver usando o computador",
+      autoInstallAwayDesc: "O app fecha e reabre sozinho, nunca durante o trabalho de um agente ou uma chamada.",
       autoInstall: "Instalar atualizações de madrugada",
       autoInstallDesc:
         "O servidor e os agentes reiniciam por um minuto. Se a versão nova não abrir, volta sozinho para a anterior.",
@@ -1147,7 +1156,7 @@ export const desktopPtBR = {
       reachAddress: "O seu endereço não leva até aqui agora.",
       checkAgain: "Ver de novo",
       backup: "Backup toda noite",
-      autoUpdate: "Atualizações automáticas de madrugada",
+      autoUpdate: "Atualizações automáticas",
       updateRequired: "Esta versão não consegue continuar funcionando.",
       awake: "Impedir o repouso enquanto os agentes trabalham",
       powerRestart: "Reiniciar após uma queda de energia",

@@ -1,5 +1,5 @@
 import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
-import { eq, schema } from "@agenteschat/db";
+import { eq, schema, tracingLogger } from "@agenteschat/db";
 import {
   type Brain,
   type BrainEvent,
@@ -94,6 +94,25 @@ export async function secondRun(fx: Fixture, triggerMessageId: string, hop = 1) 
     dedupeKey: `agent_run.execute:${run.id}`,
   });
   return run;
+}
+
+/**
+ * Has `work` happen right before the first statement that matches. It must open a transaction at once: PGlite is one
+ * session that takes statements in order, so that transaction ends before the statement runs. Returns the restore.
+ */
+export function justBefore(matches: (query: string, params: string) => boolean, work: () => Promise<unknown>) {
+  const { logQuery } = tracingLogger;
+  const restore = () => {
+    tracingLogger.logQuery = logQuery;
+  };
+  tracingLogger.logQuery = (query = "", params: unknown[] = []) => {
+    if (matches(query, JSON.stringify(params))) {
+      restore();
+      void work();
+    }
+    logQuery();
+  };
+  return restore;
 }
 
 /** Opens once, from outside the turn. */

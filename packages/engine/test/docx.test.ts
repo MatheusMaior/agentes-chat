@@ -78,6 +78,29 @@ test("markdown becomes a Word document: headings, inline styles, links, lists, q
   expect(p["docProps/core.xml"]).toContain("<dc:title>Março</dc:title>");
 });
 
+test("a link and code inside bold or italic keep both marks; an unsafe address and underscores in words stay typed", () => {
+  const p = parts(
+    markdownToDocx(
+      "**See [plan](https://example.com/a), run `bun`, not [this](javascript:x) my_file_name até_já_é** and *open [notes](https://example.com/b)*",
+    ),
+  );
+  const doc = p["word/document.xml"] ?? "";
+  expect(doc).toContain(
+    '<w:hyperlink r:id="rLink1"><w:r><w:rPr><w:b/><w:rStyle w:val="Hyperlink"/></w:rPr><w:t xml:space="preserve">plan</w:t></w:r></w:hyperlink>',
+  );
+  expect(doc).toContain(
+    '<w:hyperlink r:id="rLink2"><w:r><w:rPr><w:i/><w:rStyle w:val="Hyperlink"/></w:rPr><w:t xml:space="preserve">notes</w:t></w:r></w:hyperlink>',
+  );
+  expect(doc).toMatch(
+    /<w:b\/><w:rFonts w:ascii="Martian Mono"[^>]*\/><w:sz w:val="19"\/><\/w:rPr><w:t xml:space="preserve">bun</,
+  );
+  expect([...doc.matchAll(/<w:t [^>]*>([^<]*)<\/w:t>/g)].map((m) => m[1]).join("")).toBe(
+    "See plan, run bun, not [this](javascript:x) my_file_name até_já_é and open notes",
+  );
+  expect(p["word/_rels/document.xml.rels"]).toContain('Id="rLink2"');
+  expect(p["word/_rels/document.xml.rels"]).not.toContain("javascript");
+});
+
 test("inline marks are read in linear time, however many are never closed", () => {
   const doc = parts(markdownToDocx("a [b](https://c.example) **d** [e](f"))["word/document.xml"] ?? "";
   expect(doc).toContain('<w:hyperlink r:id="rLink1">');

@@ -260,10 +260,34 @@ describe("one-click MCP connectors", () => {
     expect(classifyByRules({ name: "text_to_speech", readOnlyHint: true })?.level).toBe("read");
   });
 
+  test("Executor: one click at its hosted server, or the address of one's own; code-mode runs ask, lookups read", () => {
+    const url = "https://mcp.executor.sh/mcp";
+    for (const cloud of [true, false]) {
+      expect(connectorListing({ oauthApps: {}, cloud }).find((e) => e.id === "executor")).toMatchObject({
+        kind: "remote_mcp",
+        serverUrl: url,
+        available: true,
+        auth: ["oauth", "api_key"],
+        address: "optional",
+        iconUrl: "/brands/executor.png",
+      });
+    }
+    // No other one-click server offers an address of one's own.
+    expect(
+      connectorListing({ oauthApps: {} })
+        .filter((e) => e.kind === "remote_mcp" && e.address)
+        .map((e) => e.id),
+    ).toEqual(["executor"]);
+    const preset = mcpPreset("executor");
+    const level = (name: string) => classifyByRules({ name }, preset?.readTools, [], preset?.askTools)?.level;
+    for (const name of ["call", "execute", "resume"]) expect(level(name)).toBe("approval");
+    for (const name of ["search", "describe", "skills"]) expect(level(name)).toBe("read");
+  });
+
   test("every connector in the catalog has a logo the web app serves", () => {
     const web = resolve(import.meta.dir, "../../../apps/web/public");
     for (const b of Object.values(CONNECTOR_BRANDS)) {
-      expect(existsSync(`${web}/${b.own ? "brands" : "connectors"}/${b.file}.svg`)).toBe(true);
+      expect(existsSync(`${web}/${b.own ? "brands" : "connectors"}/${b.file}.${b.png ? "png" : "svg"}`)).toBe(true);
     }
     const missing = connectorListing({ oauthApps: {} })
       .filter((e) => !e.iconUrl)

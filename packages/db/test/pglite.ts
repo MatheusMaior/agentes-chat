@@ -76,7 +76,7 @@ async function start(): Promise<Resettable> {
  * had work running, or was used for more than statements (listeners live in PGlite, outside the snapshot), really closes.
  */
 function lend(from: Resettable): PGlite {
-  let running = 0;
+  const running = new Set<Promise<unknown>>();
   let reusable = reusing;
   let closed = false;
   return new Proxy(from.pg, {
@@ -87,15 +87,19 @@ function lend(from: Resettable): PGlite {
         if (closed) return Promise.reject(new Error("PGlite is closed"));
         if (key === "close") {
           closed = true;
-          if (!reusable || running > 0) return pg.close();
-          idle.push(from);
-          return Promise.resolve();
+          if (reusable && running.size === 0) {
+            idle.push(from);
+            return Promise.resolve();
+          }
+          // PGlite closed under a query spins forever: the whole test process hangs, and names no test. A query ends by
+          // itself, a transaction left open may not.
+          return Promise.race([Promise.allSettled(running), Bun.sleep(1_000)]).then(() => pg.close());
         }
         if (key !== "query" && key !== "exec" && key !== "transaction") reusable = false;
         const result: unknown = member.apply(pg, args);
         if (!(result instanceof Promise)) return result;
-        running++;
-        return result.finally(() => running--);
+        running.add(result);
+        return result.finally(() => running.delete(result));
       };
     },
   });

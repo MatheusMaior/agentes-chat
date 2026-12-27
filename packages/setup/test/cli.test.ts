@@ -55,7 +55,7 @@ test.skipIf(process.platform !== "linux")(
         `case "$1 $2" in
         "version --format") echo 27.0.0 ;;
         "compose version") echo 2.27.0 ;;
-        "compose exec") echo '{"health":{"status":"ok"},"firstRun":false}' ;;
+        "compose exec") echo '{"health":{"status":"ok","version":"1.0.0"},"firstRun":false}' ;;
         "compose up") ;;
         *) exit 1 ;;
       esac`,
@@ -85,18 +85,26 @@ test.skipIf(process.platform !== "linux")(
       ])
         mkdirSync(join(dir, path), { recursive: true });
       writeFileSync(join(dir, "docker-compose.yml"), "services: {}\n");
+      // What GitHub answers about the releases: nothing usable until the test says so.
+      let releases = "bundle";
       const run = async (installer: string, ...flags: string[]) => {
         // Only the child sees the simulated uid, system files, runner and local app.
         const script = `import { mock } from "bun:test";
+          import * as childProcess from "node:child_process";
           import * as fs from "node:fs";
-          const local = {...fs};
+          const local = {...fs}, { spawnSync } = childProcess;
           const at = path => path.startsWith("/") && !path.startsWith(process.cwd()) ? process.cwd()+path : path;
           mock.module("node:fs", () => ({
             ...local, ...Object.fromEntries(["existsSync", "readFileSync", "statSync", "readlinkSync"].map(name =>
               [name, (path, ...args) => local[name](at(path), ...args)]))
           }));
+          mock.module("node:child_process", () => ({
+            ...childProcess, spawnSync: (file, ...args) => spawnSync(at(file), ...args)
+          }));
           process.getuid = () => 0;
-          globalThis.fetch = async url => new Response(url.endsWith("install.sh") ? ${JSON.stringify(installer)} : "bundle");
+          globalThis.fetch = async url => new Response(
+            url.endsWith("install.sh") ? ${JSON.stringify(installer)}
+              : url.startsWith("https://api.github.com/") ? ${JSON.stringify(releases)} : "bundle");
           const {main} = await import(${JSON.stringify(CLI)});
           process.exitCode = await main(["--network","local","--email","skip","--telemetry","off","--json",...${JSON.stringify(flags)}]);`;
         const child = Bun.spawn([process.execPath, "-e", script], {
@@ -114,9 +122,11 @@ test.skipIf(process.platform !== "linux")(
         return { code, err, result: JSON.parse(out) };
       };
 
+      // A program that starts: it says its version.
+      const starts = "printf '#!/bin/sh\\necho 1.0.0\\n'";
       const old = `echo "$1 $2" >> calls
         if [ "$1" = --requirements ]; then
-          : > usr/bin/claude && chmod 755 usr/bin/claude
+          ${starts} > usr/bin/claude && chmod 755 usr/bin/claude
           echo Done
         else
           printf bundle > opt/agentes-runner/agentes-runner.mjs
@@ -150,7 +160,7 @@ test.skipIf(process.platform !== "linux")(
       const repair = `${TOOLS_SUPPORT}
         echo "$1 $2" >> calls
         for cmd in codex ${DESKTOP_PROGRAMS.map(([cmd]) => cmd).join(" ")}; do
-          : > "usr/bin/$cmd" && chmod 755 "usr/bin/$cmd"
+          ${starts} > "usr/bin/$cmd" && chmod 755 "usr/bin/$cmd"
         done`;
       expect((await run(repair, "--requirements", "none")).code).toBe(0);
       expect(read("calls")).toBe("--requirements claude,codex\n--system --desktop\n");
@@ -160,6 +170,28 @@ test.skipIf(process.platform !== "linux")(
       expect((await run(repair)).result.requirements).toEqual([]);
       expect(read("calls")).toBe("--requirements claude,codex\n--system --desktop\n--requirements desktop,codex\n");
       expect(read("host-computer-token")).toBe(token);
+      // A Claude Code that is there but doesn't start is missing. An older server's installer leaves it there, so what
+      // to do says to delete it: running the setup again alone would end the same way.
+      writeFileSync(join(dir, "usr/bin/claude"), "#!/bin/sh\nexit 1\n");
+      const kept = await run(`${TOOLS_SUPPORT}
+        echo Done`);
+      expect(kept.code).toBe(1);
+      expect(kept.result).toMatchObject({ ok: false, missingRequirements: ["claude"] });
+      expect(kept.result.fix).toBe(
+        "agentes.chat is up. Delete what doesn't start (rm /usr/bin/claude), then run the setup again in this folder with --requirements claude.",
+      );
+      expect(kept.result).not.toHaveProperty("newerVersion");
+      // A current one replaces it. With a newer release out, the end says so, and nothing is upgraded.
+      releases = JSON.stringify([{ tag_name: "v1.1.0", draft: false, prerelease: false }]);
+      const mended = await run(`${TOOLS_SUPPORT}
+        ${starts} > usr/bin/claude`);
+      expect(mended.code).toBe(0);
+      expect(mended.result).toMatchObject({ ok: true, requirements: ["claude"], newerVersion: "1.1.0" });
+      expect(mended.result.nextSteps.at(-1)).toContain(
+        "agentes.chat 1.1.0 is out, and this server runs 1.0.0. To upgrade, run this here, then this setup again",
+      );
+      expect(mended.err).toContain("agentes-chat/v1.1.0/docker-compose.yml && docker compose pull");
+      expect(read("docker-compose.yml")).toBe("services: {}\n");
       // A current server reports a failed --version even if there's an executable on disk.
       rmSync(join(dir, "usr/bin/claude"));
       const failed = await run(`${TOOLS_SUPPORT}

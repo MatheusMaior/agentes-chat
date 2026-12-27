@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -1095,6 +1096,23 @@ esac
     expect(partial.status).toBe(0);
     expect(partial.out).toContain("Installing Codex again, whole");
     expect(existsSync(pc.at("lib/codex/bin/codex-code-mode-host"))).toBe(true);
+
+    // One that is there but doesn't start is installed again, whatever it printed.
+    for (const [id, name, version] of [
+      ["claude", "Claude Code", "2.1.319"],
+      ["codex", "Codex", "0.167.0"],
+    ] as const) {
+      const where = pc.at(`bin/${id}`);
+      for (const dead of ["#!/bin/sh\necho 9.9.9\nexit 1\n", "\u007fELF damaged", "#!/bin/sh\n"]) {
+        writeFileSync(realpathSync(where), dead, { mode: 0o755 });
+        const mended = pc.install(script, ["--requirements", id]);
+        expect(mended.status).toBe(0);
+        expect(mended.out).toContain(`Installing ${name} again: the one in ${where} doesn't start`);
+        expect(mended.out).toContain(`${name} ${version}, in ${where}`);
+        expect(mended.out).not.toContain("9.9.9");
+        expect(readFileSync(where, "utf8")).toContain(version);
+      }
+    }
     lone();
 
     // A download that doesn't match the release's sums is never installed, and the lone binary stays as it was.
@@ -1114,6 +1132,32 @@ esac
     expect(readdirSync(pc.at("lib"))).toEqual([]);
   },
   30_000,
+);
+
+test.skipIf(process.platform === "win32")(
+  "--requirements on a Mac: a Claude Code that doesn't start is installed again, and the version said is the new one's",
+  () => {
+    const mac = fakeComputer({}, "Darwin");
+    for (const tool of ["bash", "head", "mktemp", "rm"]) {
+      const real = Bun.which(tool);
+      if (real && !existsSync(path.join(mac.sys, tool))) symlinkSync(real, path.join(mac.sys, tool));
+    }
+    const claude = path.join(mac.home, ".local/bin/claude");
+    mkdirSync(path.dirname(claude), { recursive: true });
+    writeFileSync(claude, "#!/bin/sh\necho 9.9.9\nexit 1\n", { mode: 0o755 });
+    writeFileSync(
+      path.join(mac.fake, "curl"),
+      `#!/bin/sh
+while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift 2 ;; *) shift ;; esac; done
+echo 'printf "#!/bin/sh\\necho 2.1.319\\n" > "$HOME/.local/bin/claude"' > "$out"
+`,
+      { mode: 0o755 },
+    );
+    const r = mac.install(installScript("https://agentes.test"), ["--requirements", "claude"]);
+    expect(r.out).toContain(`Installing Claude Code again: the one in ${claude} doesn't start`);
+    expect(r.out).toContain(`Claude Code 2.1.319, in ${claude}`);
+    expect(r.status).toBe(0);
+  },
 );
 
 test.skipIf(process.platform === "win32")(
@@ -1173,7 +1217,9 @@ test.skipIf(process.platform === "win32")(
     expect(r.status).toBe(REQUIREMENTS_INCOMPLETE);
     expect(r.out).toContain("Installing Google Chrome failed");
     expect(r.out).toContain("Installing the packages for the agents' screens failed");
-    expect(r.out).toContain("but didn't start");
+    expect(r.out).toContain(`Installing Claude Code again: the one in ${pc.at("bin/claude")} doesn't start`);
+    expect(r.out).toContain("Installing Claude Code failed");
+    expect(readFileSync(pc.at("bin/claude"), "utf8")).toContain("exit 127");
     expect(r.out).toContain("Installing Codex failed");
     expect(r.out).toContain("Installing Git, ripgrep, Python 3 and Node.js failed");
     expect(lastLine(r.err)).toBe("Still missing for the agents: browser desktop claude codex tools");

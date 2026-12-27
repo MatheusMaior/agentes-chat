@@ -58,10 +58,13 @@ afterEach(async () => {
   await current?.close();
 });
 
-/** ana owns @dev; bia is a member in #general. */
+/** ana owns @dev, whom other agents may consult; bia is a member in #general. */
 async function world() {
   f = await setup({ reply: () => ({ chunks: ["ok"] }) });
-  await f.db.update(schema.agents).set({ ownerUserId: f.owner.id }).where(eq(schema.agents.id, f.agent.id));
+  await f.db
+    .update(schema.agents)
+    .set({ ownerUserId: f.owner.id, consultable: true })
+    .where(eq(schema.agents.id, f.agent.id));
   const bia = await addMember(f.db, f.org.id, "member", "bia");
   await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
   return { bia };
@@ -134,7 +137,7 @@ describe("who can talk to the agent", () => {
     });
   });
 
-  test("default is everyone; owner or admins change it (members can't), audited; members must be in the org", async () => {
+  test("one that answers everyone: owner or admins change it (members can't), audited; members must be in the org", async () => {
     const { bia } = await world();
     const [row] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
     expect(row).toMatchObject({ audienceMode: "everyone", audienceUserIds: [] });
@@ -146,7 +149,7 @@ describe("who can talk to the agent", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Bot", handle: "bot", ownerUserId: bia.id },
+      { name: "Bot", handle: "bot", ownerUserId: bia.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     expect((await setAgentAudience(f.db, bia.id, f.org.id, hers.id, { mode: "owner", userIds: [] })).audienceMode).toBe(
@@ -169,12 +172,12 @@ describe("who can talk to the agent", () => {
     ).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  test("a personal workspace's new agent answers only its owner; one given an audience, or none, and those there keep theirs", async () => {
+  test("a new agent answers only its owner, in a team's workspace and a personal one; one given an audience, or nobody's, and those there keep theirs", async () => {
     const { bia } = await world();
     const model = { model: "claude-sonnet-5-5" };
     await updateOrgSettings(f.db, f.owner.id, f.org.id, { mode: "personal" });
     const mine = await createAgent(f.db, f.owner.id, f.org.id, { name: "Casa", handle: "casa" }, model);
-    // Made while the person was alone: whoever joins later isn't answered until its owner says so (ADR 0159).
+    // Whoever joins later isn't answered until its owner says so (ADR 0159).
     expect(mine).toMatchObject({ audienceMode: "owner", audienceUserIds: [], ownerUserId: f.owner.id });
     expect(canTalkTo(mine, f.owner.id, NO_PERSON)).toBe(true);
     expect(canTalkTo(mine, bia.id, NO_PERSON)).toBe(false);
@@ -198,10 +201,10 @@ describe("who can talk to the agent", () => {
     // The agent already there keeps its own.
     const [before] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
     expect(before?.audienceMode).toBe("everyone");
-    // Back to a team's: a new agent answers everyone again.
+    // A team's workspace is no different (ADR 0085 addendum).
     await updateOrgSettings(f.db, f.owner.id, f.org.id, { mode: "team" });
     const team = await createAgent(f.db, f.owner.id, f.org.id, { name: "Time", handle: "time" }, model);
-    expect(team.audienceMode).toBe("everyone");
+    expect(audienceOf(team)).toEqual({ mode: "owner", userIds: [], roleIds: [], consultable: false });
   });
 
   test("a new agent starts with every app the team connected, a custom server too; the calendar only in a personal workspace; a member's starts with none", async () => {
@@ -442,7 +445,7 @@ describe("who can talk to the agent", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ops", handle: "ops", ownerUserId: f.owner.id },
+      { name: "Ops", handle: "ops", ownerUserId: f.owner.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: ops.id });
@@ -776,7 +779,7 @@ describe("who sees every agent in Equipe's lists (view_all_agents)", () => {
         f.db,
         f.owner.id,
         f.org.id,
-        { name, handle: name.toLowerCase(), credentialId: f.credential.id },
+        { name, handle: name.toLowerCase(), credentialId: f.credential.id, audienceMode: "everyone" },
         { model: "claude-sonnet-5-5" },
       );
     const bento = await make("Bento");
@@ -823,7 +826,7 @@ describe("who sees every agent in Equipe's lists (view_all_agents)", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Bento", handle: "bento", credentialId: f.credential.id },
+      { name: "Bento", handle: "bento", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.update(schema.agents).set({ ownerUserId: duda.id }).where(eq(schema.agents.id, bento.id));

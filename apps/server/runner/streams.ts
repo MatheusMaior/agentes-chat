@@ -202,6 +202,8 @@ export function openDataSocket(opts: {
   });
 }
 
+type StreamKind = "desktop" | "terminal" | "browserView" | "phone" | "egress";
+
 /**
  * The data sockets of one connection to the server (its URL and the
  * machine's token): all of them close when that connection ends for good
@@ -209,7 +211,7 @@ export function openDataSocket(opts: {
  * pairing it was opened under.
  */
 export class DataSockets {
-  private readonly open = new Set<DataSocket>();
+  private readonly open = new Map<DataSocket, StreamKind>();
   /** Goes up with every `closeAll`. */
   private turn = 0;
 
@@ -217,7 +219,7 @@ export class DataSockets {
 
   async dial(
     streamId: string,
-    kind: "desktop" | "terminal" | "browserView" | "phone" | "egress",
+    kind: StreamKind,
     signal?: AbortSignal,
     egress?: { host: string; port: number },
   ): Promise<DataSocket> {
@@ -248,13 +250,18 @@ export class DataSockets {
       socket.close(STREAM_CLOSE.restarting, "the computer's runner stopped");
       throw new RunnerError("internal", "The connection to the server ended while the stream opened");
     }
-    this.open.add(socket);
+    this.open.set(socket, kind);
     return socket;
+  }
+
+  /** Someone sees or uses something here through one of them: any but a lent connection's, which a loan never lacks. */
+  watched(): boolean {
+    return [...this.open.values()].some((kind) => kind !== "egress");
   }
 
   closeAll() {
     this.turn++;
-    for (const socket of [...this.open]) socket.close(STREAM_CLOSE.restarting, "the computer's runner stopped");
+    for (const socket of [...this.open.keys()]) socket.close(STREAM_CLOSE.restarting, "the computer's runner stopped");
     this.open.clear();
   }
 }

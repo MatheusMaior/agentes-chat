@@ -453,12 +453,14 @@ describe("agents and the calendar", () => {
     // The tools read the real clock.
     clock = new Date();
     const url = link();
-    await event({ title: "Board only", location: url, participants: [lodi], start: at(MIN) });
+    const board = await event({ title: "Board only", location: url, participants: [lodi], start: at(MIN) });
     const bia = await addMember(f.db, f.org.id, "member", "bia-asks");
     const hers = await openPersonAgentDm(f.db, f.org.id, bia.id, lodi.id);
-    const told = await tool("list_events", await asked(bia.id, hers.id), {});
+    const inHers = await asked(bia.id, hers.id);
+    const told = await tool("list_events", inHers, {});
     expect(told.content).not.toContain("Board only");
     expect(told.content).not.toContain(url);
+    expect((await tool("get_event", inHers, { id: board.id })).isError).toBe(true);
     // Nor in a channel, where Lodi answers for whoever asks.
     await f.db
       .insert(schema.channelMembers)
@@ -467,8 +469,11 @@ describe("agents and the calendar", () => {
     const inChannel = await asked(bia.id, f.general.id);
     expect(inChannel.agentId).toBe(lodi.id);
     expect((await tool("list_events", inChannel, {})).content).not.toContain("Board only");
+    expect((await tool("get_event", inChannel, { id: board.id })).isError).toBe(true);
     const own = await openPersonAgentDm(f.db, f.org.id, f.owner.id, lodi.id);
-    expect((await tool("list_events", await asked(f.owner.id, own.id), {})).content).toContain(url);
+    const inOwn = await asked(f.owner.id, own.id);
+    expect((await tool("list_events", inOwn, {})).content).toContain(url);
+    expect((await tool("get_event", inOwn, { id: board.id })).content).toContain(url);
   });
 
   test("a proposal brings only the agents its card names, hides the meeting's link, and waits for a person's yes", async () => {

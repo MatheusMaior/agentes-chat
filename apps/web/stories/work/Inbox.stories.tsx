@@ -114,6 +114,76 @@ export const Today: StoryObj = screen(path, {
   },
 });
 
+/** A plan almost at its weekly limit, named by its account's email, and one at a single model's. */
+export const PlanNearLimit: StoryObj = {
+  ...screen(path, {
+    state: {
+      notifications: [
+        notification({
+          id: "n-near",
+          kind: "plan_near_limit",
+          source: { accountId: "acct-ana", machineId: "mac-1" },
+          latest: {
+            plan: "ana@example.com · Max",
+            provider: "claude_code",
+            percent: 90,
+            window: "seven_day",
+            resetsAt: ago(-3 * 24 * 60),
+          },
+          createdAt: ago(4),
+          updatedAt: ago(4),
+        }),
+        notification({
+          id: "n-near-model",
+          kind: "plan_near_limit",
+          source: { accountId: "acct-max", machineId: "mac-1" },
+          latest: {
+            plan: "Research · Max",
+            provider: "claude_code",
+            percent: 93,
+            window: "seven_day_opus",
+            resetsAt: ago(-24 * 60),
+          },
+          createdAt: ago(6),
+          updatedAt: ago(6),
+        }),
+        ...items(),
+      ],
+    },
+  }),
+  tags: ["narrow", "long-text"],
+};
+
+/** Cards agents posted that wait for an answer in their conversation: a team, an app to connect, a skill to install. */
+export const CardsWaiting: StoryObj = {
+  ...screen(path, {
+    state: {
+      notifications: [
+        ...(
+          [
+            ["n-team", ADA_ID, "team_proposal", undefined, "Four agents for customer support."],
+            ["n-app", ADA_ID, "connect_app", "Notion", "To read the product specs."],
+            ["n-skill", ATLAS_ID, "install_skill", "release-notes", "Writes the notes of each release for you."],
+          ] as const
+        ).map(([id, agentId, action, label, text], i) =>
+          notification({
+            id,
+            kind: "change_request",
+            waiting: true,
+            actors: [{ type: "agent", id: agentId }],
+            source: { channelId: ENG_ID, messageId: "m-1", agentId, action, label },
+            latest: { text, ...(label ? {} : { agents: 4 }) },
+            createdAt: ago(4 + i),
+            updatedAt: ago(4 + i),
+          }),
+        ),
+        ...items(),
+      ],
+    },
+  }),
+  tags: ["narrow", "long-text"],
+};
+
 export const Waiting: StoryObj = screen(`${path}?filter=waiting`, { state: { notifications: items() } });
 
 export const Empty: StoryObj = screen(path, { state: { notifications: [] } });

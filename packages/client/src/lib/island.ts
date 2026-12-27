@@ -1,4 +1,4 @@
-import type { AppNotification, Channel, MediaKind, NotificationEvent } from "../api/types";
+import type { AppNotification, Channel, MediaKind, NotificationEvent, NotificationKind } from "../api/types";
 import { mediaKindOf } from "./media";
 import { channelOf, headlineNames, isSnoozed, type TeamWatchCause, teamWatchOf } from "./notifications";
 
@@ -87,8 +87,71 @@ export function noticeLine(
   return (first ?? second ?? "") || (media ? mediaWord(media) : "");
 }
 
+/**
+ * `notice.elsewhere` (the server's `NoticeElsewhereEvent`): a notification of any workspace of mine, in the words of its
+ * push. An app with another workspace open says it as it is, since it holds none of that one's people or conversations.
+ */
+export interface NoticeElsewhere {
+  orgId: string;
+  orgName: string;
+  notificationId: string;
+  at: string;
+  kind: NotificationKind;
+  waiting: boolean;
+  title: string;
+  body: string;
+  /** The phone of mine it is about: `device.in_use` has a Stop for it. */
+  phoneId?: string;
+}
+
+/** The event read, or null for any other one, or a broken one. */
+export function noticeElsewhereOf(event: { type: string }): NoticeElsewhere | null {
+  if (event.type !== "notice.elsewhere") return null;
+  const { orgId, orgName, notificationId, at, kind, waiting, title, body, phoneId } = event as Partial<NoticeElsewhere>;
+  if (typeof orgId !== "string" || typeof notificationId !== "string" || typeof kind !== "string") return null;
+  if (typeof title !== "string" || !title) return null;
+  const text = (value: unknown) => (typeof value === "string" ? value : "");
+  return {
+    orgId,
+    orgName: text(orgName),
+    notificationId,
+    at: text(at),
+    kind,
+    waiting: waiting === true,
+    title,
+    body: text(body),
+    ...(typeof phoneId === "string" && phoneId ? { phoneId } : {}),
+  };
+}
+
+/** A title that ends with the workspace it is from, as a browser's push has it. */
+export const titleFrom = (title: string, orgName: string) => (orgName ? `${title} · ${orgName}` : title);
+
+/** What the island holds: a notification of the workspace open, or one of another (`elsewhere`), which only opens. */
+export type IslandNotice = AppNotification & { elsewhere?: NoticeElsewhere };
+
+/**
+ * Another workspace's notice for the island. Never `waiting`: this app isn't told when it is settled there, so a
+ * reminder of it would stay for good.
+ */
+export const islandNoticeOf = (elsewhere: NoticeElsewhere): IslandNotice => ({
+  id: elsewhere.notificationId,
+  kind: elsewhere.kind,
+  waiting: false,
+  actors: [],
+  count: 1,
+  source: {},
+  latest: {},
+  readAt: null,
+  doneAt: null,
+  snoozedUntil: null,
+  createdAt: elsewhere.at,
+  updatedAt: elsewhere.at,
+  elsewhere,
+});
+
 export interface IslandItem {
-  n: AppNotification;
+  n: IslandNotice;
   /** Time left on screen; at zero it leaves, or, waiting on me, shrinks. */
   left: number;
   /** Shrunk to the small island: waiting on me, past its time or put away once. */
@@ -128,7 +191,7 @@ export function createIsland({ life = ISLAND_LIFE_MS, max = ISLAND_MAX }: { life
       };
     },
     /** A notification arrives, or the same one again (merged, updated): on top, with its time back. */
-    arrive(n: AppNotification) {
+    arrive(n: IslandNotice) {
       seq += 1;
       items = [{ n, left: life, small: false, seq }, ...without(n.id)];
       while (items.length > max) {

@@ -49,6 +49,9 @@ const Thread = z
     channelKind: z.enum(["channel", "dm", "task", "file", "code"]),
     title: z.string().nullable().openapi({ description: "Null: show `rootText`." }),
     rootText: z.string(),
+    rootDeleted: z.literal(true).optional().openapi({
+      description: "Its first message was deleted and the thread goes on: `rootText` only says so, in English.",
+    }),
     rootAuthor: Actor,
     state: State,
     createdBy: z.string().nullable(),

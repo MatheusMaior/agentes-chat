@@ -1,4 +1,10 @@
-import { checkServer, normalizeServer, type ServerCheck, serverHost } from "@agenteschat/client/lib/server";
+import {
+  checkServer,
+  normalizeServer,
+  refusedHttpHost,
+  type ServerCheck,
+  serverHost,
+} from "@agenteschat/client/lib/server";
 import { useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -30,7 +36,8 @@ export default function Connect() {
   const { t } = useTranslation();
   const session = useSession();
   const params = useLocalSearchParams<{ server?: string; token?: string }>();
-  const server = normalizeServer(typeof params.server === "string" ? params.server : "", { allowHttp: ALLOW_HTTP });
+  const linked = typeof params.server === "string" ? params.server : "";
+  const server = normalizeServer(linked, { allowHttp: ALLOW_HTTP });
   const token = typeof params.token === "string" && params.token ? params.token : undefined;
   const [attempt, setAttempt] = useState(0);
   const [check, setCheck] = useState<ServerCheck | null>(null);
@@ -88,12 +95,18 @@ export default function Connect() {
 
   const leave = () => landOn(session.signedIn ? "/" : "/sign-in");
 
-  if (!server)
+  if (!server) {
+    // A server set up without HTTPS: say so, not just that the link is wrong.
+    const httpHost = refusedHttpHost(linked, { allowHttp: ALLOW_HTTP });
     return (
-      <AuthScaffold title={t("mobile.auth.connect.notALink")}>
+      <AuthScaffold
+        title={t("mobile.auth.connect.notALink")}
+        subtitle={httpHost ? t("mobile.auth.server.needsHttps", { host: httpHost }) : undefined}
+      >
         <Button variant="primary" wide label={t("mobile.common.close")} onPress={leave} />
       </AuthScaffold>
     );
+  }
 
   const target = check?.server ?? server;
   const host = serverHost(target);

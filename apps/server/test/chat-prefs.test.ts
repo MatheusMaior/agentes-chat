@@ -66,6 +66,12 @@ test("how conversations look: only what the person chose, each person's own, mer
   expect((await put(owner, { fullMessages: false })).status).toBe(200);
   expect((await prefsOf(owner))?.fullMessages).toBe(false);
 
+  // The conversation's width: one of the steps, and saving it again changes nothing.
+  expect((await put(owner, { width: "huge" })).status).toBe(400);
+  const narrowed = await (await put(owner, { width: "narrow" })).json();
+  expect(narrowed).toMatchObject({ width: "narrow", textSize: "xl" });
+  expect(await (await put(owner, { width: "narrow" })).json()).toEqual(narrowed);
+
   const stranger = browser(t);
   await signUp(stranger, "stranger@example.com");
   expect((await put(stranger, { dmStyle: "left" })).status).toBe(403);

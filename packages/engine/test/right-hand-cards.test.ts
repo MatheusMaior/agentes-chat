@@ -133,7 +133,10 @@ test("only the right hand has them, and its prompt offers them instead of refusi
     triggerMessageId: trigger.id,
   });
   expect(dev.map((t) => t.name)).not.toContain(OFFER_APPROVALS_TOOL);
-  expect(dev.map((t) => t.name)).not.toContain(WORKSPACE_ACTION_TOOL);
+  // Of the catalog, any other agent has one entry: making a department.
+  expect(dev.find((t) => t.name === WORKSPACE_ACTION_TOOL)?.inputSchema).toMatchObject({
+    properties: { action: { enum: ["department"] }, input: { properties: { op: { enum: ["create"] } } } },
+  });
   const prompt = await rightHandPrompt(
     { db: f.db },
     { orgId: f.org.id, agent: lodi, personId: f.owner.id, inDm: true },
@@ -364,6 +367,18 @@ describe("offer_open_page", () => {
     expect(why).toContain("the step this person takes there");
     expect(why).toContain("one sentence addressed to them");
     expect(why).toContain("never the screen's name alone");
+  });
+
+  test("a card never says what the text above it says: no why, its button alone; with one, the result says not to", async () => {
+    f = await setup({ rightHand: true });
+    const ctx = await lodiRun(f, f.owner.id, "where do I turn off sounds?");
+    const bare = await call(f, ctx, OFFER_OPEN_PAGE_TOOL, { page: "appearance" });
+    expect(bare.isError).toBeFalsy();
+    expect(bare.content).toContain("It is its button alone");
+    expect((await lastCard(f, "open_page")).card.params).toEqual({ page: "appearance", why: "" });
+    const why = "Add a payment method so your plan renews.";
+    const said = await call(f, ctx, OFFER_OPEN_PAGE_TOOL, { page: "billing", why });
+    expect(said.content).toContain(`It reads "${why}": don't say that again in your text.`);
   });
 
   test("the right hand's card cap holds across every kind", async () => {

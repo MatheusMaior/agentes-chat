@@ -17,6 +17,7 @@ import { channelsInSector, writeChannelOrder } from "./channel-sectors";
 import { channelAudienceSql, managesChannel } from "./channels";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishOrgEvent } from "./events";
+import { cutText } from "./format";
 import { getMembership, type Membership, requirePermission } from "./organizations";
 import { ROLE_COLORS, ROLE_ICONS } from "./permissions";
 import { forgetTeam } from "./team";
@@ -52,12 +53,12 @@ export interface AgentGroupDeps {
   pubsub?: PubSub;
 }
 
-const MAX_GROUPS = 50;
+export const MAX_GROUPS = 50;
 
 const groupNotFound = () => new NotFoundError("Group not found", "agent_group.not_found");
 
 const cleanName = (name: string) => {
-  const n = name.trim().slice(0, 80);
+  const n = cutText(name.trim(), 80).trim();
   if (!n) throw new ValidationError("name is required");
   return n;
 };
@@ -75,6 +76,10 @@ const requireNameFree = (groups: { id: string; name: string }[], name: string, s
       id: taken.id,
     });
 };
+
+/** Held to the end of the transaction by whoever sets a name, so two at once never take the same (`requireNameFree`). */
+const lockNames = (tx: Executor, orgId: string) =>
+  tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`agent-groups:${orgId}`}))`);
 
 /** `item` at `index` among `others` (clamped to the ends). */
 const placeAt = <T>(others: T[], item: T, index: number) => {
@@ -238,7 +243,7 @@ export async function listAgentGroups(db: Database, userId: string, orgId: strin
 /**
  * Adds a group after the others, with `agentIds` in it in that order (out of any group they were in), and `channelIds`
  * ("Novo setor com #canal", ADR 0240). Owners and admins, with agents they manage (`requireAgents`) and channels they
- * may move (`requireChannels`). An import brings its sections of agents in through this too, one call per section.
+ * may move (`requireChannels`). An import makes a department through this too, with its first agent.
  */
 export async function createAgentGroup(
   deps: AgentGroupDeps,
@@ -253,6 +258,7 @@ export async function createAgentGroup(
   if (channelIds.length) await requireChannels(deps.db, orgId, channelIds, { userId, membership });
   const look = await lookOf(deps.db, orgId, { color: input.color, icon: input.icon });
   await deps.db.transaction(async (tx) => {
+    await lockNames(tx, orgId);
     const groups = await groupRows(tx, orgId);
     if (groups.length >= MAX_GROUPS) {
       throw new ValidationError(`A workspace holds at most ${MAX_GROUPS} groups`, "agent_group.too_many", {
@@ -283,14 +289,15 @@ export async function updateAgentGroup(
   patch: AgentGroupPatch,
 ): Promise<AgentGroupView[]> {
   await requirePermission(deps.db, userId, orgId, "manage_agents");
-  const groups = await groupRows(deps.db, orgId);
-  const group = groups.find((g) => g.id === groupId);
-  if (!group) throw groupNotFound();
   const name = patch.name === undefined ? undefined : cleanName(patch.name);
-  if (name !== undefined) requireNameFree(groups, name, group.id);
   const set = { ...(await lookOf(deps.db, orgId, patch)), ...(name === undefined ? {} : { name }) };
   const index = patch.index;
   await deps.db.transaction(async (tx) => {
+    if (name !== undefined) await lockNames(tx, orgId);
+    const groups = await groupRows(tx, orgId);
+    const group = groups.find((g) => g.id === groupId);
+    if (!group) throw groupNotFound();
+    if (name !== undefined) requireNameFree(groups, name, group.id);
     if (Object.keys(set).length > 0) await tx.update(agentGroups).set(set).where(eq(agentGroups.id, group.id));
     if (index === undefined) return;
     const order = placeAt(
@@ -414,18 +421,29 @@ export async function moveAgentToGroup(
   const { groupId, index } = input;
   await deps.db.transaction(async (tx) => {
     if (groupId === null) return placeAgents(tx, orgId, null, [agentId]);
+    // Held, so a delete at the same time (`deleteAgentGroup`) leaves it not found here, never a broken foreign key.
     const [group] = await tx
       .select({ id: agentGroups.id })
       .from(agentGroups)
-      .where(and(eq(agentGroups.id, groupId), eq(agentGroups.orgId, orgId)));
+      .where(and(eq(agentGroups.id, groupId), eq(agentGroups.orgId, orgId)))
+      .for("key share");
     if (!group) throw groupNotFound();
     const others = await tx
-      .select({ id: agents.id })
+      .select({ id: agents.id, at: agents.groupPosition })
       .from(agents)
       .where(and(eq(agents.orgId, orgId), eq(agents.groupId, group.id), isNull(agents.archivedAt)))
       .orderBy(asc(agents.groupPosition), asc(agents.createdAt));
+    // The end moves nobody else: an import puts agents there one by one, and numbering them all each time grows with
+    // the square of them.
+    if (index === undefined) {
+      await tx
+        .update(agents)
+        .set({ groupId: group.id, groupPosition: (others.at(-1)?.at ?? -1) + 1 })
+        .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)));
+      return;
+    }
     const ids = others.map((a) => a.id).filter((id) => id !== agentId);
-    await placeAgents(tx, orgId, group.id, placeAt(ids, agentId, index ?? ids.length));
+    await placeAgents(tx, orgId, group.id, placeAt(ids, agentId, index));
   });
   return announce(deps, userId, orgId);
 }

@@ -46,8 +46,23 @@ mock.module("expo-audio", () => ({
   },
 }));
 
-const { setSoundVolume } = await import("../src/lib/sounds");
+/** What went out as the call's own, on Android. */
+const asCall: { uri: string; volume: number }[] = [];
+let android = false;
+mock.module("../src/lib/call-audio", () => ({
+  phoneSound: () => null,
+  watchPhoneSound: () => () => undefined,
+  setNearEar: () => undefined,
+  playInCall: (uri: string, volume: number) => {
+    if (android) asCall.push({ uri, volume });
+    return android;
+  },
+  pickSystemOutput: () => undefined,
+}));
+
+const { playSoundsInCall, setSoundVolume } = await import("../src/lib/sounds");
 const { callAudio, endCallAudio } = await import("../src/lib/audio-mode");
+const { playSound } = await import("@agenteschat/client/lib/sounds");
 
 test("in a call the app's sounds keep the audio session: a sound ending never stops the call's audio", async () => {
   setSoundVolume("normal");
@@ -62,4 +77,23 @@ test("in a call the app's sounds keep the audio session: a sound ending never st
   setSoundVolume("normal");
   // After the call the app's own player again, not a new one.
   expect(made.map((m) => m.keeps)).toEqual([false, true]);
+});
+
+test("on Android a call's sounds are part of the call, with none of the app's screens up, and no other's", async () => {
+  android = true;
+  const before = made.length;
+  // Answered over the lock screen: nothing of the app set its player up.
+  playSound("mute");
+  expect(asCall).toEqual([]);
+  callAudio(() => undefined);
+  playSoundsInCall();
+  playSound("mute");
+  await Bun.sleep(10);
+  expect(asCall.map((s) => s.uri)).toEqual([expect.stringContaining("-mute.wav")]);
+  expect(asCall[0]?.volume).toBeGreaterThan(0);
+  expect(made.length).toBe(before);
+  await endCallAudio();
+  playSound("unmute");
+  expect(asCall).toHaveLength(1);
+  android = false;
 });

@@ -1,5 +1,5 @@
 import { useApi, useAuthConfig } from "@agenteschat/client";
-import { planDiscountOf, planOfferOf } from "@agenteschat/client/lib/billing";
+import { openingOfferOf, type PlanChoice, planOfferOf } from "@agenteschat/client/lib/billing";
 import { useQuery } from "@tanstack/react-query";
 
 /** How long the plan list may take: past it the onboarding names no plan rather than wait. */
@@ -15,17 +15,23 @@ async function readBilling(url: string, init?: RequestInit) {
  * The plan the onboarding offers (or the one `key` names, a paid return's), read by the browser from the billing service's public plan list in the person's
  * language: this server never names a plan nor a price (ADR 0079 §6). `offer` is null without a billing service, and
  * when the list can't be read in time: the onboarding then names no plan. `loading` while the list is on its way.
- * `alone`: a personal workspace, offered the plan for one person.
+ * `alone`: a personal workspace, offered the plan for one person. `choice`: the plan picked before signing up, which the
+ * onboarding opens on (`openingOfferOf`).
  */
 export function usePlanOffer(
   locale: string,
-  { key, alone = false, enabled = true }: { key?: string; alone?: boolean; enabled?: boolean } = {},
+  {
+    key,
+    alone = false,
+    choice = null,
+    enabled = true,
+  }: { key?: string; alone?: boolean; choice?: PlanChoice | null; enabled?: boolean } = {},
 ) {
   const billingUrl = useAuthConfig().data?.billingUrl ?? null;
   const plans = useQuery({
     queryKey: ["planOffer", billingUrl, locale],
     queryFn: () => readBilling(`${billingUrl?.replace(/\/+$/, "")}/plans.json?locale=${encodeURIComponent(locale)}`),
-    select: (json: unknown) => planOfferOf(json, key, alone),
+    select: (json: unknown) => (key ? planOfferOf(json, key) : openingOfferOf(json, choice, alone)),
     enabled: billingUrl !== null && enabled,
     retry: 0,
     staleTime: 10 * 60_000,
@@ -35,13 +41,14 @@ export function usePlanOffer(
 }
 
 /**
- * What the billing service takes off the plan `key` for this workspace and person (`planDiscountOf`), in the person's
- * language: the decision Checkout's coupon follows. Read at the address this server seals for the workspace
- * (`orgs.billingOffer`, ADR 0079), with the browser's cookies: before its first billing link, the workspace is
- * nobody's referral yet, and only the billing service's own cookie knows the link the person came by. Null without a
- * billing service, for whoever doesn't manage billing (`enabled` false), and when it takes nothing off.
+ * What the billing service answers for this workspace and person, in the person's language: what it takes off each plan
+ * (`planDiscountOf`), the decision Checkout's coupon follows, and the plan picked before signing up (`planChoiceOf`).
+ * Read at the address this server seals for the workspace (`orgs.billingOffer`, ADR 0079), with the browser's cookies:
+ * before its first billing link, the workspace is nobody's referral yet, and only the billing service's own cookies know
+ * the link the person came by and the plan they picked. Null without a billing service and for whoever doesn't manage
+ * billing (`enabled` false).
  */
-export function usePlanDiscount(orgId: string | null, locale: string, key: string | undefined, enabled: boolean) {
+export function useBillingAnswer(orgId: string | null, locale: string, enabled: boolean) {
   const api = useApi();
   const billingUrl = useAuthConfig().data?.billingUrl ?? null;
   const offer = useQuery({
@@ -51,10 +58,9 @@ export function usePlanDiscount(orgId: string | null, locale: string, key: strin
       url.searchParams.set("locale", locale);
       return readBilling(url.href, { credentials: "include" });
     },
-    select: (json: unknown) => planDiscountOf(json, key),
     enabled: billingUrl !== null && orgId !== null && enabled,
     retry: 0,
     staleTime: 10 * 60_000,
   });
-  return { discount: offer.data ?? null, loading: offer.isLoading };
+  return { answer: offer.data ?? null, loading: offer.isLoading };
 }

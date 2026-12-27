@@ -109,6 +109,14 @@ export const words: EmailWords = {
     small: "链接 48 小时内有效。如果不是你本人操作，请忽略这封邮件。",
     why: "你收到这封邮件，是因为有人在 agentes.chat 候补名单中填写了这个地址。",
   },
+  partnerWaitlist: {
+    subject: "我们已收到你的合作伙伴计划申请",
+    preheader: "首期开放时，我们会通知你。",
+    headline: "我们已收到你的申请",
+    body: "你已在 agentes.chat 合作伙伴计划的候补名单上。首期尚未开放，日期也未确定。",
+    next: "我们会查看你的资料。首期开放时，我们会通过这个邮箱和 WhatsApp 通知你。",
+    why: "你收到这封邮件，是因为有人在 agentes.chat 合作伙伴计划的申请中填写了这个地址。如果不是你本人操作，请忽略这封邮件。",
+  },
   earlyAccess: {
     subject: "你的 agentes.chat 邀请到了",
     preheader: (days) => `请在 ${days} 天内用这个邮箱地址创建账号。`,

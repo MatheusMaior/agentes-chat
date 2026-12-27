@@ -275,7 +275,13 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
             // Its audience takes me, but its plan answers only its owner: why, and the way out, before I write.
             <PlanOwnerOnlyNote agent={agent} />
           ) : undefined,
-        emptyText: agent ? t("dm.emptyAgent", agentGrammar(agent.name)) : undefined,
+        emptyText: agent ? (
+          <>
+            {t("dm.emptyAgent", agentGrammar(agent.name))}
+            <br />
+            {t("dm.onlyYou")}
+          </>
+        ) : undefined,
         emptyTitle: agent ? t("chat.sayHiAgent", agentGrammar(agent.name)) : t("chat.sayHiPerson", { name }),
         suggestions: agent && !noDm ? greetingSuggestions(t, agent.role) : [],
       }}

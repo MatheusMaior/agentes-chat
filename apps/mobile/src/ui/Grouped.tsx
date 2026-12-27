@@ -583,9 +583,10 @@ interface RowProps {
    * A word button at the row's end, before its marks (an agent's "View screen" on a computer's page): the kit's small
    * secondary button, on the label's line, or under the words it would squeeze past two lines (`buttonUnder`, for words
    * asked whole). `said` names it for VoiceOver, which has it as one of the row's actions.
-   * `disabled`: the button alone is off, the row stays whole (an app an agent will connect once it is named).
+   * `disabled`: the button alone is off, the row stays whole (an app an agent will connect once it is named). `main`:
+   * the screen's one next step, in the ink.
    */
-  action?: { label: string; said?: string; onPress: () => void; disabled?: boolean };
+  action?: { label: string; said?: string; onPress: () => void; disabled?: boolean; main?: boolean };
   disabled?: boolean;
   onPress?: () => void;
   /** An × at the row's end that takes it off the list; VoiceOver merges it into the row, so it is the row's action too. */
@@ -1055,7 +1056,7 @@ function Row({
       accessibilityElementsHidden
     >
       <Button
-        variant="secondary"
+        variant={action.main ? "primary" : "secondary"}
         size="sm"
         label={action.label}
         onPress={action.onPress}

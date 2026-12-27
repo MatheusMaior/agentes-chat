@@ -1,5 +1,5 @@
 import { maskSecretFields } from "@agenteschat/adapters";
-import { and, asc, type Database, eq, inArray, type SQL, schema, sql } from "@agenteschat/db";
+import { and, asc, type Database, eq, gt, inArray, type SQL, schema, sql } from "@agenteschat/db";
 import { CONFIDENTIAL_NOT_SHOWN, CONFIDENTIAL_STUB, confidentialThreadSql, threadIsConfidential } from "./confidential";
 import { getMessage, type Message } from "./messages";
 import { recordContentViewed } from "./operator-events";
@@ -16,7 +16,7 @@ import { untrustedBlock } from "./untrusted";
  * envelopes, and every read leaves a `content.viewed` event.
  */
 
-const { agentRuns, agentRunSteps, machineTasks } = schema;
+const { agentRuns, agentRunSteps, machineTasks, messageVersions } = schema;
 
 export const REVIEW_MAX_BYTES = 12_000;
 /** Characters kept of each piece before the whole block is fitted. */
@@ -33,6 +33,8 @@ const CUT = {
 const TOOL_STEPS_READ = 200;
 const OUTPUT_LINES = 30;
 const FILES_SHOWN = 20;
+/** Of a request edited more often, the block says that it doesn't show it all. */
+const EDITS_READ = 100;
 /** Room kept for the line that says what was left out. */
 const NOTE_BYTES = 120;
 
@@ -79,26 +81,58 @@ const labeled = (rank: number, label: string, source: string, text: string | nul
   text ? [{ rank, text: `${label}:\n${quoted(source, text, max)}` }] : [];
 
 /**
- * A message as a block carries it. Of a confidential thread (ADR 0190) it is the stub whatever its stored body: one
+ * A message as a block carries it. Of a confidential thread (ADR 0190) it is the stub, never edited, whatever its row: one
  * written while the thread's mark was being committed keeps its words until `sealStragglers` seals it.
  */
 async function messageOf(db: Database, orgId: string, id: string): Promise<Message | null> {
   const message = await getMessage(db, orgId, id);
-  if (!message?.body || !(await threadIsConfidential(db, orgId, message.threadId ?? message.id))) return message;
-  return { ...message, body: CONFIDENTIAL_STUB };
+  if (!message || !(await threadIsConfidential(db, orgId, message.threadId ?? message.id))) return message;
+  return { ...message, body: message.body && CONFIDENTIAL_STUB, editedAt: null };
 }
 
-/** The message that started the work: what was asked, the strongest sign of intent. */
-const request = (message: Message | null) =>
-  message
-    ? labeled(
-        1,
-        `Request (${message.authorType}${message.deletedAt ? ", deleted since" : ""})`,
-        "message",
-        message.body,
-        CUT.message,
-      )
-    : [];
+/**
+ * The message that started the work: what was asked, the strongest sign of intent. Edited since the work `began`
+ * (ADR 0336), it is the words the work was given, and each later wording comes after them: agents are told of an edit
+ * while they work, so the label says of such an edit, and the wording that stood when the work `ended` goes in as early
+ * as the first. The others are last in line for the room, so no number of edits leaves out what the work did.
+ */
+async function request(db: Database, message: Message | null, began: Date, ended: Date | null): Promise<Part[]> {
+  if (!message) return [];
+  const before =
+    message.editedAt && !message.deletedAt
+      ? await db
+          .select({ body: messageVersions.body, until: messageVersions.createdAt })
+          .from(messageVersions)
+          .where(
+            and(
+              eq(messageVersions.orgId, message.orgId),
+              eq(messageVersions.messageId, message.id),
+              eq(messageVersions.kind, "edit"),
+              gt(messageVersions.createdAt, began),
+            ),
+          )
+          .orderBy(asc(messageVersions.createdAt), asc(messageVersions.id))
+          .limit(EDITS_READ)
+      : [];
+  const stood = before.filter(({ until }) => !ended || until <= ended).length;
+  const often = before.length === EDITS_READ;
+  const note = message.deletedAt
+    ? ", deleted since"
+    : often
+      ? ", edited too often to show it all"
+      : stood > 0
+        ? ", edited while the work ran"
+        : "";
+  return [...before, message].flatMap(({ body }, i) =>
+    labeled(
+      i === 0 || i === stood ? 1 : 5,
+      i === 0 ? `Request (${message.authorType}${note})` : "Edited to",
+      "message",
+      body,
+      CUT.message,
+    ),
+  );
+}
 
 /** The parts in their order, leaving out the lowest-ranked ones that don't fit (and saying how many). */
 function assemble(parts: Part[]): string {
@@ -167,6 +201,7 @@ async function runReview(db: Database, runId: string): Promise<OperatorReview | 
         text: `${name}\n${quoted("tool input", inputLines(s.data.input), CUT.toolInput)}\n${output}`,
       };
     });
+  const asked = await request(db, trigger, run.createdAt, run.finishedAt);
   const error = runErrorDetail(run.error)?.errorCode;
   const header = [
     `Run ${run.id} of agent ${run.agentId}, workspace ${run.orgId}.`,
@@ -175,7 +210,7 @@ async function runReview(db: Database, runId: string): Promise<OperatorReview | 
   ].join("\n");
   const text = assemble([
     { rank: 0, text: header },
-    ...request(trigger),
+    ...asked,
     ...calls,
     ...labeled(2, "Reply", "message", reply?.body, CUT.message),
   ]);
@@ -203,12 +238,16 @@ async function taskReview(db: Database, taskId: string): Promise<OperatorReview 
     .select({
       id: agentRuns.id,
       triggerMessageId: agentRuns.triggerMessageId,
+      createdAt: agentRuns.createdAt,
       confidential: sql<boolean>`${confidentialThreadSql(sql`${agentRuns.orgId}`, sql`${agentRuns.threadRootId}`)}`,
     })
     .from(agentRuns)
     .where(sql`${agentRuns.id} = ${taskRunSql(sql`${task.id}::uuid`)}`);
   // The request is shown of the task's own run: one started again has none.
-  const trigger = origin?.id === task.runId ? await messageOf(db, task.orgId, origin.triggerMessageId) : null;
+  const asked =
+    origin?.id === task.runId
+      ? await request(db, await messageOf(db, task.orgId, origin.triggerMessageId), origin.createdAt, task.endedAt)
+      : [];
   // A task that a run of a confidential thread started (ADR 0190), or that the server started again from one, is
   // that run's work: which texts it holds, never the texts. Its request reads as the stub.
   const part: typeof labeled = origin?.confidential
@@ -222,7 +261,7 @@ async function taskReview(db: Database, taskId: string): Promise<OperatorReview 
   const text = assemble([
     { rank: 0, text: header },
     ...part(1, "Title", "task title", task.title, CUT.title),
-    ...request(trigger),
+    ...asked,
     ...part(2, "Prompt", "task prompt", task.prompt, CUT.prompt),
     ...part(2, "Command", "task command", task.command, CUT.command),
     ...part(2, "Result", "task output", task.result, CUT.output),

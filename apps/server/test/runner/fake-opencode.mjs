@@ -71,6 +71,7 @@ const locked = config.permission?.["*"] === "deny";
 let askId = 0;
 let lingerMs = 0;
 let stuck = false;
+let bridgeServer = "ag";
 const asked = new Map();
 let running = null;
 const send = (m) => process.stdout.write(`${JSON.stringify(m)}\n`);
@@ -219,11 +220,12 @@ async function prompt(id, params) {
       content: text(output),
     });
   }
+  const bridgeCall = `${bridgeServer}_post`;
   update(sid, {
     sessionUpdate: "tool_call",
     toolCallId: "call_2",
-    ...(v2 ? { name: "agenteschat_agentes_post" } : {}),
-    title: "agenteschat_agentes_post",
+    ...(v2 ? { name: bridgeCall } : {}),
+    title: bridgeCall,
     kind: "other",
     status: "pending",
   });
@@ -263,12 +265,14 @@ function handle(m) {
         ...(v2 ? { _meta: { steering: { supported: true } } } : {}),
       });
     case "session/new": {
+      if (typeof m.params?.mcpServers?.[0]?.name === "string") bridgeServer = m.params.mcpServers[0].name;
       const id = `ses_fake${String(Object.keys(sessions()).length + 1).padStart(4, "0")}`;
       const model = config.model ?? "opencode/big-pickle";
       keep(id, model);
       return reply({ sessionId: id, configOptions: configOptions(model) });
     }
     case "session/resume":
+      if (typeof m.params?.mcpServers?.[0]?.name === "string") bridgeServer = m.params.mcpServers[0].name;
       if (!(m.params.sessionId in sessions())) {
         return v2
           ? error(-32602, `Invalid params: session not found: ${m.params.sessionId}`, { sessionId: m.params.sessionId })

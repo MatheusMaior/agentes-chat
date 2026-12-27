@@ -259,6 +259,10 @@
 .rq__warning[data-tone="warn"] {
   color: var(--warn);
 }
+/* What to do before deciding: in ink, over the words it is about. */
+.rq__warning--read {
+  color: var(--ink);
+}
 .rq__warning .ac-icon {
   flex: none;
 }
@@ -293,6 +297,32 @@
 }
 .rq__preview .rq-change .md > :first-child {
   margin-top: 0;
+}
+/* A post on its card's face, on the words' own edge: its files, then the start of its text. */
+.rq-post {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.rq__item > .rq-post {
+  margin-top: 0;
+}
+.rq-post .rq-change {
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.rq-post .rq-change > p {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 21px;
+  color: var(--ink2);
+}
+.rq-post .rq-change .md {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
 }
 /* "Ver …" under the preview, its words on the card's edge (its plate reaches out by its padding). */
 .rq > .rq__more {
@@ -462,6 +492,13 @@ html:not([data-pointer]) .rq__more:focus-visible {
 .rq__more[aria-expanded="true"] svg {
   transform: rotate(90deg);
 }
+/* Who will talk to the agents a card makes, a step under what the card says of them. */
+.rq__who {
+  margin-top: var(--space-3);
+}
+.rq__who:empty {
+  display: none;
+}
 /* What "Ver …" opens: the whole action. "Aprovar sempre" and where the request came from live here too. */
 /* On a card it is a well of the card (ADR 0259, addendum of 2026-12-14): its well's color, 8 from the card's edges,
    the card's corner less those 8. 16 in from its sides, as a card's: a ghost button reaching out by its plate from a
@@ -613,7 +650,7 @@ html:not([data-pointer]) .rq__more:focus-visible {
 .rq__origin {
   margin: 0;
   font-size: var(--text-sm);
-  color: var(--faint);
+  color: var(--muted);
 }
 /* What is filled in stands on the buttons' edges, 8 from the card's, with their corners. */
 .rq__field {
@@ -1357,6 +1394,19 @@ html:not([data-pointer]) .rq__receipt:focus-visible {
   font-size: var(--text-sm);
   line-height: 20px;
 }
+/* An outsider's email, as typed. */
+.rq-trigger__text--plain {
+  font-size: var(--text-sm);
+  line-height: 20px;
+  white-space: pre-wrap;
+}
+.rq-trigger__text--plain.is-folded {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  overflow: hidden;
+}
 .rq-trigger__open {
   font-size: var(--text-xs);
   line-height: 18px;
@@ -1611,6 +1661,9 @@ html:not([data-pointer]) .rh-intro__preset:focus-visible {
   line-height: 23px;
 }
 /* "Ver detalhes" follows the words it explains: no rule over it. */
+.rqp__sec > .rqp__read {
+  margin: 0 0 var(--space-3);
+}
 .rqp__sec--rows {
   display: flex;
   flex-direction: column;
@@ -1641,6 +1694,9 @@ html:not([data-pointer]) .rh-intro__preset:focus-visible {
   border-top: 1px solid var(--line);
   /* The inbox's pane surface, so what scrolls under it doesn't show through. */
   background: var(--pane, var(--raised));
+}
+.rqp__dock--end {
+  position: static;
 }
 .rqp__acts {
   display: flex;

@@ -306,7 +306,11 @@ const dashboardAction: WorkspaceAction = {
   input: {
     type: "object",
     properties: {
-      dashboard: TITLE("Its title."),
+      dashboard: {
+        type: "string",
+        maxLength: 200,
+        description: "Its title, or 'home'/empty for your Home board (remove_widget).",
+      },
       op: { enum: ["delete", "remove_widget"] },
       widget: TITLE("The widget's title (remove_widget)."),
     },
@@ -315,15 +319,31 @@ const dashboardAction: WorkspaceAction = {
   },
   mode: "card",
   needs: null,
-  async resolve(ctx, _person, input) {
-    const boards = await ctx.db
-      .select({ id: dashboards.id, name: dashboards.title })
+  async resolve(ctx, person, input) {
+    const rows = await ctx.db
+      .select({
+        id: dashboards.id,
+        name: dashboards.title,
+        kind: dashboards.kind,
+        ownerUserId: dashboards.ownerUserId,
+      })
       .from(dashboards)
       .where(and(eq(dashboards.orgId, ctx.orgId), isNull(dashboards.deletedAt)));
-    const board = oneNamed(boards, str(input.dashboard), "dashboard");
+    const ownHome = rows.find((row) => row.kind === "home" && row.ownerUserId === person);
+    const wanted = str(input.dashboard);
+    const key = wanted.trim().toLowerCase();
+    const board =
+      input.op === "remove_widget" && (key === "" || key === "home") && ownHome
+        ? ownHome
+        : oneNamed(
+            rows.filter((row) => row.kind !== "home" || (input.op === "remove_widget" && row.ownerUserId === person)),
+            wanted,
+            "dashboard",
+          );
     if (typeof board === "string") return board;
+    const boardName = board.kind === "home" ? "Home" : board.name;
     if (input.op !== "remove_widget")
-      return { input: { dashboardId: board.id, op: "delete" }, words: words({ name: board.name, variant: "delete" }) };
+      return { input: { dashboardId: board.id, op: "delete" }, words: words({ name: boardName, variant: "delete" }) };
     const widgets = await ctx.db
       .select({ id: dashboardWidgets.id, name: dashboardWidgets.title })
       .from(dashboardWidgets)
@@ -332,7 +352,7 @@ const dashboardAction: WorkspaceAction = {
     if (typeof widget === "string") return widget;
     return {
       input: { dashboardId: board.id, widgetId: widget.id, op: "remove_widget" },
-      words: { name: board.name, widget: widget.name, variant: "remove_widget" },
+      words: { name: boardName, widget: widget.name, variant: "remove_widget" },
     };
   },
   async run(deps, actorId, orgId, input) {

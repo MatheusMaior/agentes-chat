@@ -49,30 +49,31 @@ interface Inline {
   link?: number;
 }
 
-/** Inline Markdown: **bold**, *italic* / _italic_, `code`, [text](url). */
-function inline(text: string, links: string[]): Inline[] {
+/** Inline Markdown: **bold**, *italic* / _italic_, `code`, [text](url). `around`: the emphasis `text` stands in. */
+function inline(text: string, links: string[], around: Pick<Inline, "bold" | "italic"> = {}): Inline[] {
   const out: Inline[] = [];
   let last = 0;
   for (const [at, end] of inlineMarks(text)) {
     const token = text.slice(at, end);
-    if (at > last) out.push({ text: text.slice(last, at) });
-    if (token.startsWith("**")) out.push({ text: token.slice(2, -2), bold: true });
-    else if (token.startsWith("`")) out.push({ text: token.slice(1, -1), code: true });
+    if (at > last) out.push({ ...around, text: text.slice(last, at) });
+    if (token.startsWith("**")) out.push(...inline(token.slice(2, -2), links, { ...around, bold: true }));
+    else if (token.startsWith("`")) out.push({ ...around, text: token.slice(1, -1), code: true });
     else if (token.startsWith("[")) {
       const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(token);
       const url = link?.[2] ?? "";
       if (link && /^(https?:|mailto:)/i.test(url)) {
         links.push(url);
-        out.push({ text: link[1] ?? "", link: links.length });
-      } else out.push({ text: token });
-    } else out.push({ text: token.slice(1, -1), italic: true });
+        out.push({ ...around, text: link[1] ?? "", link: links.length });
+      } else out.push({ ...around, text: token });
+    } else out.push(...inline(token.slice(1, -1), links, { ...around, italic: true }));
     last = end;
   }
-  if (last < text.length) out.push({ text: text.slice(last) });
+  if (last < text.length) out.push({ ...around, text: text.slice(last) });
   return out;
 }
 
 const isSpace = (ch: string) => /\s/.test(ch);
+const isWord = (ch: string) => /[\p{L}\p{M}\p{N}_]/u.test(ch);
 
 /**
  * The first index at or after `from` whose character `stops`, or the text's length. Searches whose `from` only grows
@@ -95,7 +96,7 @@ function scanner(text: string, stops: (ch: string) => boolean) {
 /**
  * The inline marks of `text` as `[start, end)`, where this pattern finds them, the first of its forms that fits at
  * each place, then on past it:
- *   /\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|_[^_\s][^_]*_|\[[^\]]+\]\([^)\s]+\)/g
+ *   /\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|(?<![\p{L}\p{M}\p{N}_])_[^_\s][^_]*_(?![\p{L}\p{M}\p{N}_])|\[[^\]]+\]\([^)\s]+\)/gu
  * By index, each closing character looked for from a place that only moves forward: the pattern reads the rest of
  * the text again from each `[`, `*`, `` ` `` or `_` that nothing closes, quadratic in the text's length.
  */
@@ -126,9 +127,9 @@ function inlineMarks(text: string): [number, number][] {
       return close > p + 1 && close < n ? close + 1 : -1;
     }
     if (ch === "_") {
-      if (!opens("_")) return -1;
+      if (!opens("_") || isWord(text.charAt(p - 1))) return -1;
       const close = underscore(p + 2);
-      return close < n ? close + 1 : -1;
+      return close < n && !isWord(text.charAt(close + 1)) ? close + 1 : -1;
     }
     if (ch === "[") {
       const close = bracket(p + 1);

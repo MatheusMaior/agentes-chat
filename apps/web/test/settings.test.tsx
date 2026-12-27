@@ -565,7 +565,9 @@ describe("Configurações do workspace", () => {
       "Ada · 30% · 4,5 mi tokens",
       "Atlas · 11% · 600 mil tokens",
     ]);
-    expect(plans.textContent).toContain("5,1 mi tokens este mês · ≈ US$\u00a092,00 pelo preço da API");
+    expect(plans.textContent).toContain("5,1 mi tokens este mês");
+    // The plan is already paid: its tokens have no price.
+    expect(plans.textContent).not.toContain("US$");
     await act(async () => fireEvent.keyDown(plans, { key: "Escape" }));
     await settle(2);
     await usageTab();

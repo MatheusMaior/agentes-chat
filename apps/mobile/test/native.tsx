@@ -109,11 +109,14 @@ export const phone = {
   /** It vibrates over and over until told to stop. */
   vibrating: false,
   back: 0,
+  /** How many views keep the screen on. */
+  awake: 0,
   noSheets: false,
   /** What the system's files picker hands over: none, the person closed it. */
   picks: [] as { uri: string; name: string; size?: number }[],
   /** The window's width: a phone's held upright; a large screen's shows two panes. */
   width: 390,
+  height: 844,
   /** The system's text size, 1 at its default. */
   fontScale: 1,
   /** The screen's address parameters (`useLocalSearchParams`). */
@@ -207,6 +210,7 @@ export function resetPhone() {
     noSheets: false,
     picks: [],
     width: 390,
+    height: 844,
     fontScale: 1,
     params: {},
   });
@@ -339,6 +343,8 @@ function useSpokenActions(own: RefObject<Any>, p: Props) {
 }
 
 function View({ ref, children, ...p }: Props) {
+  const bare = [children].flat().find((c) => (typeof c === "string" && c !== "") || typeof c === "number");
+  if (bare !== undefined) throw new Error(`words in a View, which draws none: put "${bare}" in a Text`);
   const own = useNative(ref, p);
   useSpokenActions(own, p);
   // A part pressed by a gesture (a toast's Undo) says so to screen readers: their double tap is its press here.
@@ -500,13 +506,19 @@ const WINDOW = {
   get width() {
     return phone.width;
   },
-  height: 844,
+  get height() {
+    return phone.height;
+  },
   scale: 3,
   get fontScale() {
     return phone.fontScale;
   },
 };
 const listener = () => ({ remove: noop });
+/** Who hears Android's Back, the last to ask first. */
+const backs: (() => boolean | null | undefined)[] = [];
+/** Android's Back pressed; false: nobody took it. */
+export const pressBack = () => [...backs].reverse().some((hears) => hears());
 
 const system = only("Platform", {
   OS: "ios",
@@ -599,7 +611,13 @@ standIn("react-native", () => ({
     addEventListener: hear,
     sendAccessibilityEvent: (to: HTMLElement, what: string) => void phone.said.push(`${what}: ${to.textContent}`),
   }),
-  BackHandler: { addEventListener: listener, exitApp: noop },
+  BackHandler: {
+    addEventListener: (_event: string, hears: (typeof backs)[number]) => {
+      backs.push(hears);
+      return { remove: () => void (backs.includes(hears) && backs.splice(backs.indexOf(hears), 1)) };
+    },
+    exitApp: noop,
+  },
   Dimensions: only("Dimensions", { get: () => WINDOW, addEventListener: listener }),
   PixelRatio: only("PixelRatio", {
     get: () => 3,
@@ -618,6 +636,8 @@ type Href = string | { pathname: string; params?: Record<string, string | number
 /** What `Stacked` holds over its first screen, the top one last, and how it draws them; none: a screen on its own. */
 let over: Href[] = [];
 let stack: ((over: Href[]) => void) | null = null;
+/** Its first screens are up. */
+let up = true;
 /** The routes `Stacked` draws. */
 let routes: string[] = [];
 const put = (next: Href[]) => {
@@ -670,14 +690,16 @@ const useParams = () => {
   );
   return React.useContext(Placed)?.params ?? first;
 };
-/** Changes the parameters of the screen on top. */
-const setParams = (params: Record<string, string>) => {
+/** Changes the parameters of the screen on top, those of its path too. */
+const setParams = (params: Record<string, string | undefined>) => {
   const top = over.at(-1);
   if (top) {
-    const now = Object.fromEntries(new URLSearchParams(resolveHref(top).split("?")[1]));
-    return put([...over.slice(0, -1), { pathname: pathOf(top), params: { ...now, ...params } }]);
+    const is = routed(top, routes);
+    const now = is?.params ?? Object.fromEntries(new URLSearchParams(resolveHref(top).split("?")[1]));
+    const next: Record<string, string> = JSON.parse(JSON.stringify({ ...now, ...params }));
+    return put([...over.slice(0, -1), { pathname: is?.route ?? pathOf(top), params: next }]);
   }
-  phone.params = { ...phone.params, ...params };
+  phone.params = JSON.parse(JSON.stringify({ ...phone.params, ...params }));
   tell("params");
 };
 const pathOf = (to: Href) => resolveHref(to).split("?")[0] as string;
@@ -695,18 +717,32 @@ function routed(to: Href, routes: string[]) {
 }
 /**
  * A flow's screens as the phone stacks them: what one pushes covers it, its state kept, and back uncovers it. `screens`:
- * each by its route's path; one that isn't there is only told (`phone.opened`).
+ * each by its route's path; one that isn't there is only told (`phone.opened`). `starts`: the app starts with these
+ * over the first, and its router says that nothing can be dismissed until they are up.
  */
-export function Stacked({ first, screens }: { first: ReactNode; screens: Record<string, ComponentType> }) {
-  const [links, setLinks] = useState<Href[]>([]);
-  useEffect(() => {
+export function Stacked({
+  first,
+  screens,
+  starts = [],
+}: {
+  first: ReactNode;
+  screens: Record<string, ComponentType>;
+  starts?: Href[];
+}) {
+  const [links, setLinks] = useState(starts);
+  useLayoutEffect(() => {
     stack = setLinks;
     routes = Object.keys(screens);
+    over = starts;
+    up = starts.length === 0;
     return () => {
       stack = null;
       routes = [];
       over = [];
     };
+  }, []);
+  useEffect(() => {
+    up = true;
   }, []);
   const drawn = links.flatMap((to, i) => {
     const { route, params } = routed(to, Object.keys(screens)) ?? {};
@@ -729,7 +765,7 @@ const router = only("router", {
   dismiss: (screens = 1) => back(screens),
   dismissAll: () => back(over.length || 1),
   canGoBack: () => true,
-  canDismiss: () => true,
+  canDismiss: () => up,
   setParams,
 });
 
@@ -809,6 +845,8 @@ export function ScreenBar() {
     <>
       <Bar options={options} />
       {typeof options.header === "object" ? options.header : null}
+      {/* A sheet route's own footer, pinned under what it scrolls. */}
+      {options.footer ?? null}
     </>
   ) : null;
 }
@@ -822,6 +860,7 @@ const navigation = only("navigation", {
   },
   dispatchSync: noop,
   goBack: router.back,
+  setParams,
   getParent: () => undefined,
   getState: () => ({ routes: [{ key: "under", name: "under" }], index: 0 }),
   isFocused: () => true,
@@ -839,7 +878,18 @@ standIn("expo-router", () => ({
     ),
   useSegments: () => [],
   useRoute: () => ({ key: "screen", name: "screen", params: useParams() }),
-  useNavigation: () => navigation,
+  // In `Stacked`, what the system tells one screen alone too: `tell("sheetWillDismiss 1")`, by its place.
+  useNavigation: () => {
+    const at = React.useContext(Placed)?.at;
+    return React.useMemo(() => {
+      if (at === undefined) return navigation;
+      const addListener = (event: string, run: () => void) => {
+        const hears = [hear(event, run), hear(`${event} ${at}`, run)];
+        return () => hears.forEach((h) => void h.remove());
+      };
+      return only("navigation", { ...navigation, addListener });
+    }, [at]);
+  },
   useRootNavigationState: () => ({ routes: [], index: 0 }),
   useIsFocused: () => {
     const inApp = useSyncExternalStore(
@@ -1293,9 +1343,12 @@ standIn("expo-glass-effect", () => ({ GlassView, isLiquidGlassAvailable: () => t
 
 // ---------------------------------------------------------------- the window and the keyboard
 
+/** The status bar and the home indicator: none, unless what is drawn takes some of it for itself. */
+const SafeAreaInsetsContext = React.createContext({ top: 0, bottom: 0, left: 0, right: 0 });
 standIn("react-native-safe-area-context", () => ({
   SafeAreaProvider: View,
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  SafeAreaInsetsContext,
+  useSafeAreaInsets: () => React.useContext(SafeAreaInsetsContext),
   useSafeAreaFrame: () => ({ x: 0, y: 0, width: WINDOW.width, height: WINDOW.height }),
 }));
 /** The keyboard as its library follows it: how high it stands (negative while up) and how far along its way. */
@@ -1398,6 +1451,14 @@ standIn("expo-crypto", () => ({
   randomUUID: () => crypto.randomUUID(),
   getRandomBytes: (n: number) => crypto.getRandomValues(new Uint8Array(n)),
   getRandomValues: (a: Uint8Array<ArrayBuffer>) => crypto.getRandomValues(a),
+}));
+/** The screen is kept on while something asks for it. */
+standIn("expo-keep-awake", () => ({
+  useKeepAwake: () =>
+    useEffect(() => {
+      phone.awake++;
+      return () => void phone.awake--;
+    }, []),
 }));
 standIn("expo-status-bar", () => ({ StatusBar: () => null }));
 standIn("expo-screen-orientation", () => ({

@@ -73,3 +73,16 @@ default.
 - Videos show in the workspace's and the agent's usage as their own kind.
 - Clips on a canvas, and a board of scenes to arrange and join, are left for later: today a clip is a file in the
   conversation and the Drive.
+
+## Amendment 2026-12-26. A rejected default Gemini key
+
+When a request leaves the model open and Gemini definitively rejects authentication before accepting the job,
+the engine can submit the same Gemini Omni Flash clip once through OpenRouter if the workspace has it connected,
+with a key of its own: the server's OpenRouter key (`PLATFORM_OPENROUTER_API_KEY`) doesn't count. This sends the
+prompt and any frames to that provider and uses its billing. Both routes have the same catalog price and support
+the same clip settings. The first attempt stays recorded as failed with its reservation released. The second goes
+through all the usual access and budget checks and uses its own request and job.
+
+Naming a model pins the route. A content refusal, a timeout or a failure after acceptance never triggers this
+switch. Without a usable generator, an agent with a computer can still render an animation locally when that
+meets the request.

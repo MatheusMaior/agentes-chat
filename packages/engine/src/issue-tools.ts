@@ -6,6 +6,7 @@ import { type ArtifactDeps, fileRefOf, shareArtifact } from "./artifacts";
 import { canTalkTo, speakerFor } from "./audience";
 import { UUID } from "./authority";
 import { callableAgents, notCallableText } from "./brakes";
+import { isConfidential } from "./confidential";
 import { consultationOrigin } from "./consultations";
 import { NotFoundError } from "./errors";
 import { cutText } from "./format";
@@ -27,6 +28,7 @@ import {
   pageOfIssues,
   rightHandPrivateBoardOwner,
   setCriterion,
+  tasksForEveryone,
   updateIssue,
   type WorkActor,
 } from "./issues";
@@ -68,7 +70,10 @@ const failed = (error: unknown): ToolOutput => ({
   content: `Failed: ${error instanceof Error ? error.message : String(error)}`,
   isError: true,
 });
-/** The right hand's tasks are its person's, in their DM (ADR 0137 §13): in a channel, others read the reply. */
+/**
+ * The right hand's tasks are its person's, in their DM (ADR 0137 §13): in a channel, others read the reply. Those every
+ * member sees (`ToolContext.everyMember`) are nobody's alone.
+ */
 const ONLY_IN_DM: ToolOutput = {
   content:
     "Tasks only where one person alone reads you: your private conversation with them, or a routine or widget of theirs that only they see (a widget on their Home or a private board of theirs). Others read this one.",
@@ -207,9 +212,10 @@ async function commentsOf(deps: IssueDeps, ctx: ToolContext, i: IssueView, offse
   let size = 0;
   for (const { id } of found) {
     const m = byId.get(id);
-    const text = m
-      ? `${m.who}, ${m.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC\n${cutText(m.body, 1_500)}`
-      : "";
+    const text =
+      m && !(ctx.everyMember && isConfidential(m.meta))
+        ? `${m.who}, ${m.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC\n${cutText(m.body, 1_500)}`
+        : "";
     if (shown.length > 0 && size + text.length > COMMENTS_CHARS) break;
     shown.unshift(text);
     size += text.length + 2;
@@ -245,7 +251,8 @@ async function describeIssue(
     criteria ? `Acceptance criteria:\n${criteria}` : "",
     i.pullRequests.length ? `PRs: ${i.pullRequests.map((p) => p.url).join(", ")}` : "",
     i.githubUrl ? `GitHub: ${i.githubUrl}` : "",
-    i.after
+    // It names another task, which not everyone who sees this one may see.
+    i.after && !ctx.everyMember
       ? `Comes after #${i.after.number} (${i.after.status}): its agent starts on its own when that one is done.`
       : "",
     offset > 0 ? "" : await commentsOf(deps, ctx, i, 0),
@@ -288,7 +295,10 @@ async function find(deps: IssueDeps, ctx: ToolContext, ref: string, reader?: str
   const key = issueKey(ref);
   try {
     if (key.id !== undefined && !UUID.test(key.id)) throw new NotFoundError();
-    return await getIssue(deps.db, reader ? { type: "person", userId: reader } : actorOf(ctx), ctx.orgId, key);
+    const task = await getIssue(deps.db, reader ? { type: "person", userId: reader } : actorOf(ctx), ctx.orgId, key);
+    if (ctx.everyMember && !(await tasksForEveryone(deps.db, ctx.orgId, [task.id])).has(task.id))
+      throw new NotFoundError();
+    return task;
   } catch (error) {
     if (!(error instanceof NotFoundError)) throw error;
     throw new NotFoundError(
@@ -610,9 +620,10 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
       description:
         "List the board's actual columns in order, including empty and custom columns. Use the id as column in list_issues, create_issue or update_issue.",
       scope: "issues:read",
+      everyMember: true,
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       async execute(_input, ctx) {
-        if ((await boardAccess(deps, ctx)).away) return ONLY_IN_DM;
+        if (!ctx.everyMember && (await boardAccess(deps, ctx)).away) return ONLY_IN_DM;
         const columns = await boardColumns(deps.db, ctx.orgId);
         return { content: columns.map((c) => `- ${c.name ?? c.stage} [${c.stage}] id=${c.id}`).join("\n") };
       },
@@ -622,6 +633,7 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
       description:
         "Find tasks by words, number, status or exact board column (list_issue_columns). Pass issue for its details, link and comments.",
       scope: "issues:read",
+      everyMember: true,
       inputSchema: {
         type: "object",
         properties: {
@@ -651,7 +663,7 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
       },
       async execute(input, ctx) {
         try {
-          const access = await boardAccess(deps, ctx);
+          const access = ctx.everyMember ? { away: false, reader: null, direct: false } : await boardAccess(deps, ctx);
           if (access.away) return ONLY_IN_DM;
           const offset = Number(input.offset ?? 0);
           if (str(input.issue))
@@ -676,6 +688,7 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
                   : projectOf(input)
                     ? (await projectByName(deps, ctx.orgId, projectOf(input), "list")).id
                     : undefined,
+              everyMember: ctx.everyMember,
             },
             { offset, size: ISSUES_PAGE },
           );

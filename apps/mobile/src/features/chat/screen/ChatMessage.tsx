@@ -1,5 +1,6 @@
 import type { Message, MessageReceipt, ReplyRef, ThreadInfo } from "@agenteschat/client";
 import { runPosition } from "@agenteschat/client/lib/chat";
+import type { WorkMove } from "@agenteschat/client/lib/long-work";
 import { routineReplyOf } from "@agenteschat/client/lib/routines";
 import { memo, useCallback, useContext, useMemo, useState } from "react";
 import { View } from "react-native";
@@ -32,6 +33,7 @@ export interface RowHands {
   onSelectText: (m: Message) => void;
   onMission: (goal: string, threadId: string) => void;
   onRemind: (m: Message) => void;
+  onMoveWork: (change: WorkMove) => void;
   /** "+" beside a held message's quick reactions: every other emoji (`ReactionPicker`). */
   onMoreReactions: (m: Message) => void;
   onRetry: (m: Message) => void;
@@ -111,7 +113,7 @@ export const ChatMessage = memo(function ChatMessage({
   if (PERF_BENCH) markChatOpening("firstRow");
   const c = useColors();
   const dir = useRowDirectory();
-  const { onReply, onSelectText, onMission, onRemind, onMoreReactions } = hands;
+  const { onReply, onSelectText, onMission, onRemind, onMoveWork, onMoreReactions } = hands;
   const reply = useCallback(() => onReply(m), [onReply, m]);
   // A page keeps a routine's own report in the message's menu: picked, the message opens with it over its words.
   const opened = useContext(OpenedMessagesContext);
@@ -139,6 +141,7 @@ export const ChatMessage = memo(function ChatMessage({
       onMission,
       onRemind,
       onReply: canReply ? onReply : undefined,
+      onMoveWork: canReply ? onMoveWork : undefined,
       // Its words in a sheet to select: copied anywhere, quoted where I can write (`SelectTextSheet`).
       onSelectText,
       onMoreReactions: m.local ? undefined : onMoreReactions,
@@ -151,6 +154,7 @@ export const ChatMessage = memo(function ChatMessage({
       menuThread,
       onMission,
       onRemind,
+      onMoveWork,
       canReply,
       onReply,
       onSelectText,

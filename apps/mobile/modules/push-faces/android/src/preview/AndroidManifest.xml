@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- agentesring://start?after=8, agentesring://over, agentesring://miss (RingPreviewActivity says the rest). A scheme
+         of its own, so the link never asks which of the phone's agentes apps should open it. -->
+    <activity
+      android:name="chat.agentes.pushfaces.RingPreviewActivity"
+      android:exported="true"
+      android:excludeFromRecents="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.NoDisplay">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="agentesring" />
+      </intent-filter>
+    </activity>
+    <service android:name="chat.agentes.pushfaces.RingPreviewService" android:exported="false" />
+  </application>
+</manifest>

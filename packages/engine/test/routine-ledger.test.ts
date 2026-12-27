@@ -1,6 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
-import { closeRoutineRun, reapRoutineRuns, routineFailureCode, setRoutineActive } from "../src";
+import {
+  closeRoutineRun,
+  createIssue,
+  ensureTaskConversation,
+  notifyRoutineFinished,
+  reapRoutineRuns,
+  routineFailureCode,
+  setRoutineActive,
+} from "../src";
 import { type Fixture, setup } from "./fixtures";
 import {
   agentRunRow,
@@ -25,7 +33,7 @@ test("fatigue: the first failure after a good run notifies once, the fifth in a 
   f = await setup();
   const routine = await channelRoutine(f);
   const failOnce = async (minutesAgo: number) => {
-    const rr = await fire(f, routine.id, minutesFromNow(-minutesAgo));
+    const rr = await fire(f, routine.id, minutesFromNow(-minutesAgo), "schedule");
     const run = await agentRunRow(f, rr.agentRunId);
     await closeRoutineRun(ledger(), run, { status: "failed", code: "provider_error", detail: "provider_error: 529" });
     await f.db.update(schema.agentRuns).set({ status: "failed" }).where(eq(schema.agentRuns.id, run.id));
@@ -65,7 +73,7 @@ test("fatigue: the first failure after a good run notifies once, the fifth in a 
   expect((await notificationsOf(f, "routine_paused"))[0]?.doneAt).not.toBeNull();
 
   // A good run ends the streak's notification.
-  const good = await fire(f, routine.id, minutesFromNow(-10));
+  const good = await fire(f, routine.id, minutesFromNow(-10), "schedule");
   await closeRoutineRun(ledger(), await agentRunRow(f, good.agentRunId), { status: "done", text: "Tudo certo." });
   expect(await routineRunRow(f, good.id)).toMatchObject({ status: "silent", summary: "Tudo certo." });
   expect((await notificationsOf(f, "routine_failed"))[0]?.doneAt).not.toBeNull();
@@ -182,4 +190,27 @@ test("the reaper closes rows whose run ended, fails rows whose job died, and sta
   expect(jobs).toHaveLength(1);
   // Closed rows stay closed: the next tick finds nothing.
   expect(await reapRoutineRuns(ledger())).toBe(0);
+});
+
+test("a report in a task's conversation reaches the routine's creator, who reads the task but isn't told there", async () => {
+  f = await setup();
+  const routine = await channelRoutine(f);
+  const task = await createIssue(ledger(), { type: "person", userId: f.owner.id }, f.org.id, { title: "Reviews" });
+  const room = await ensureTaskConversation(f.db, task.id);
+  const report = { orgId: f.org.id, routineId: routine.id, messageId: crypto.randomUUID(), text: "All good." };
+  await notifyRoutineFinished(ledger(), {
+    ...report,
+    routineRunId: crypto.randomUUID(),
+    channelId: room.channelId,
+    threadId: room.rootId,
+  });
+  expect(await notificationsOf(f, "routine_finished")).toMatchObject([{ userId: f.owner.id }]);
+  // In a channel they are in, they see it there.
+  await notifyRoutineFinished(ledger(), {
+    ...report,
+    routineRunId: crypto.randomUUID(),
+    channelId: f.general.id,
+    threadId: null,
+  });
+  expect(await notificationsOf(f, "routine_finished")).toHaveLength(1);
 });

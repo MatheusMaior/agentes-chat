@@ -25,7 +25,7 @@ import {
   seedState,
 } from "./fake-api";
 import { hintOf, shownText } from "./hint";
-import { proceed, startAs } from "./new-agent-flow";
+import { pick, proceed, startAs } from "./new-agent-flow";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -233,24 +233,58 @@ describe("Quem pode falar com a Ada", () => {
     expect(within(document.body).queryByRole("button", { name: "Pedir para falar" })).toBeNull();
   });
 
-  test("Criar agente: everyone by default, sent with the new agent", async () => {
+  test("Criar agente: only its owner by default, and everyone once picked, sent with the new agent", async () => {
     const state = await go("agents/new");
     await startAs("PM");
     await proceed(3);
     const group = screen().getByRole("radiogroup", { name: "Quem pode falar com o Theo" });
     expect(
       within(group)
-        .getByRole("radio", { name: /Todos do workspace/ })
+        .getByRole("radio", { name: /Só o responsável/ })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    await click(within(group).getByRole("radio", { name: /Só o responsável/ }));
     expect(document.body.textContent).toContain("Só Walter fala com o Theo.");
+    // No other agent consults it for anyone else, either.
+    expect(
+      screen()
+        .getByRole("switch", { name: /Outros agentes podem consultar/ })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+    await click(within(group).getByRole("radio", { name: /Todos do workspace/ }));
     await proceed(2);
     await click(screen().getByRole("button", { name: "Criar Theo" }));
     await settle(6);
     expect(
       (state.calls.find((c) => c.method === "agents.create")?.args[1] as { audience?: unknown } | undefined)?.audience,
-    ).toEqual({ mode: "owner", userIds: [], roleIds: [], consultable: true });
+    ).toEqual({ mode: "everyone", userIds: [], roleIds: [], consultable: false });
+  });
+
+  test("the new agent's dialog: only me until I pick everyone or someone right there", async () => {
+    const make = async (choose?: (who: HTMLElement, dialog: HTMLElement) => Promise<void>) => {
+      const state = await go("team");
+      await click(screen().getAllByRole("button", { name: "Criar agente" })[0] as HTMLElement);
+      await settle(8);
+      const dialog = screen().getByRole("dialog", { name: "Criar agente" });
+      await click(within(dialog).getByRole("option", { name: /^Iris/ }));
+      await click(within(dialog).getByRole("button", { name: /^Continuar/ }));
+      const who = within(dialog).getByRole("combobox", { name: "Quem pode falar" });
+      expect(who.textContent).toBe("Só você, por enquanto");
+      await choose?.(who, dialog);
+      await click(within(dialog).getByRole("button", { name: /^Criar Iris/ }));
+      await settle(8);
+      cleanup();
+      return (state.calls.find((c) => c.method === "agents.create")?.args[1] as { audience?: unknown } | undefined)
+        ?.audience;
+    };
+    const none = { userIds: [], roleIds: [], consultable: false };
+    expect(await make()).toEqual({ mode: "owner", ...none });
+    expect(await make((who) => pick(who, "Todos do workspace"))).toEqual({ mode: "everyone", ...none });
+    expect(
+      await make(async (who, dialog) => {
+        await pick(who, "Só algumas pessoas ou cargos");
+        await click(within(dialog).getByRole("checkbox", { name: /João/ }));
+      }),
+    ).toEqual({ mode: "people", ...none, userIds: ["u-joao"] });
   });
 
   test("Criar agente: Só algumas pessoas with nobody picked says only me for now and is sent restricted", async () => {
@@ -266,7 +300,7 @@ describe("Quem pode falar com a Ada", () => {
     await settle(6);
     expect(
       (state.calls.find((c) => c.method === "agents.create")?.args[1] as { audience?: unknown } | undefined)?.audience,
-    ).toEqual({ mode: "people", userIds: [], roleIds: [], consultable: true });
+    ).toEqual({ mode: "people", userIds: [], roleIds: [], consultable: false });
   });
 });
 

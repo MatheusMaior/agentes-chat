@@ -10,8 +10,9 @@ import {
   splitsDays,
   type UsageCut,
   type UsageCuts,
+  type UsageWay,
 } from "@agenteschat/client/lib/usage-parts";
-import { ChartTip, useChartCursor, useElementSize } from "@agenteschat/ui";
+import { ChartTip, RoleMark, useChartCursor, useElementSize } from "@agenteschat/ui";
 import {
   type DayPlan,
   dayAt,
@@ -59,7 +60,7 @@ function paint(canvas: HTMLCanvasElement | null, plan: DayPlan, groups: readonly
 
 /**
  * The period's days as columns of squares, each square a round number of tokens (ADR 0296, addendum of 2026-12-23): by
- * who used them, or one of them alone lit over the rest. The record day carries the face that used it most.
+ * who used them, or one of them alone lit over the rest. The record day carries the face or the department's mark that used it most.
  */
 export function DayChart({
   view,
@@ -70,9 +71,9 @@ export function DayChart({
   onUnit,
 }: {
   view: UsageOverview;
-  cuts: UsageCuts;
+  cuts: UsageCuts<UsageWay>;
   tones: CutTones;
-  /** One agent, model or account alone, in its tone. */
+  /** One agent, department, model or account alone, in its tone. */
   focus: { cut: UsageCut; tone: string } | null;
   label: string;
   /** How many tokens a square stands for, once the chart has a size. */
@@ -117,7 +118,7 @@ export function DayChart({
     if (unit > 0) onUnit?.(unit);
   }, [unit, onUnit]);
 
-  // The record: of everything, or of the one alone; with agents, under the face that used that day the most.
+  // The record: of everything, or of the one alone; with agents or departments, under the one that used that day the most.
   const record = first || !drawn ? null : recordUse(cuts, totals.slice(0, view.days.length), focus?.cut ?? null);
   const best = record?.best;
   const place = record && recordPlace(plan, totals, record.at);
@@ -155,7 +156,11 @@ export function DayChart({
               data-side={place.before ? "start" : undefined}
               style={{ left: across(middle), top: place.top, opacity: arrived }}
             >
-              {best && <AgentAvatar agentId={best.key} name={best.name} size="sm" />}
+              {best?.mark ? (
+                <RoleMark {...best.mark} size={24} />
+              ) : (
+                best && <AgentAvatar agentId={best.key} name={best.name} size="sm" />
+              )}
               <b>{tokens(record.tokens)}</b>
             </span>
           )}

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { domWindow, setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -13,8 +13,10 @@ import {
   useRestoreAccount,
 } from "@agenteschat/client";
 import { CLOUD_SERVER } from "@agenteschat/client/lib/server";
+import { ptBR } from "@agenteschat/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { fileSaver } from "@/components/artifacts/fileSaver";
 import { createFakeApi, ENG_ID, meAsAdmin, ORG_ID, seedState } from "./fake-api";
 import { createFakeAuth } from "./fake-auth";
 import { renderApp, renderPage, screen, settle } from "./render";
@@ -160,6 +162,31 @@ describe("deleting a workspace (Configurações › Geral)", () => {
     expect(screen().queryByRole("dialog")).toBeNull();
     // Out of the address too: restored, Geral doesn't open the dialog again.
     expect(router.state.location.search).not.toHaveProperty("delete");
+  });
+
+  test("its export downloads from the dialog, and a refusal is said, never saved as a file", async () => {
+    const saved = spyOn(fileSaver, "save").mockImplementation(() => {});
+    try {
+      const state = seedState({ exportError: new ApiError(429, "rate_limited", "Too many exports.") });
+      await open(`/org/${ORG_ID}/settings/general?delete=1`, { state });
+      const dialog = screen().getByRole("dialog", { name: "Apagar Acme?" });
+      expect(dialog.textContent).toContain(
+        "O arquivo tem agentes, skills, rotinas, páginas da wiki e arquivos compartilhados, sem conversas.",
+      );
+      const link = within(dialog).getByRole("button", { name: "Exporte antes" });
+      await click(link);
+      await settle(2);
+      expect(saved).not.toHaveBeenCalled();
+      expect(document.body.textContent).toContain(ptBR.common.tooMany);
+      state.exportError = undefined;
+      await click(link);
+      await settle(2);
+      expect(saved.mock.calls).toEqual([
+        [`/api/app/organizations/${ORG_ID}/export/zip`, "agentes-chat-2026-12-25.zip"],
+      ]);
+    } finally {
+      saved.mockRestore();
+    }
   });
 
   test("a code refused says why under its field, which empties for the next one", async () => {

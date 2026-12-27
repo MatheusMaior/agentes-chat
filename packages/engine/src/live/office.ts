@@ -59,6 +59,7 @@ import { createLiveFile, createTableSpreadsheet } from "./create";
 import type { LiveDocs } from "./docs";
 import { documentExport, liveAssetBytes, liveFontBytes } from "./document-export";
 import { fileFonts } from "./file-fonts";
+import { isReadFile, readFileHtml } from "./read-file";
 import { loadHeadDoc } from "./store";
 
 /**
@@ -69,7 +70,7 @@ import { loadHeadDoc } from "./store";
  * `officeLiveExporter`).
  */
 
-/** An uploaded Office file as the apps draw it: a workbook or a deck in their views, a document as clean HTML. */
+/** An uploaded file as the apps draw it: a workbook or a deck in their views, anything else read as clean HTML. */
 export type OfficePreview =
   | { kind: "workbook"; workbook: WorkbookData }
   | { kind: "deck"; deck: DeckData }
@@ -131,10 +132,6 @@ function previewBytes(preview: OfficePreview): number {
 }
 
 /** The Office file behind an artifact at a version: what it is and where its bytes are. */
-async function officeSource(deps: ArtifactDeps, actor: ArtifactActor, orgId: string, fileId: string, version?: number) {
-  return officeSourceOf(await getArtifact(deps, actor, orgId, fileId, version));
-}
-
 function officeSourceOf(detail: Awaited<ReturnType<typeof getArtifact>>) {
   const content = detail.content;
   if (content.kind !== "file") throw officeUnsupported(detail.title);
@@ -158,8 +155,12 @@ function asOfficeError(error: unknown): Error {
   return officeUnreadable();
 }
 
-async function readPreview(bytes: Uint8Array, kind: OfficeFileKind, name: string, type: string) {
+/** `null`: a file the apps show as the page the server reads it into (`isReadFile`). */
+async function readPreview(bytes: Uint8Array, kind: OfficeFileKind | null, name: string, type: string) {
   try {
+    if (kind === null) {
+      return { kind: "document", html: await readFileHtml({ name, contentType: type, bytes }) } as const;
+    }
     if (kind === "workbook") return { kind, workbook: await readWorkbook(bytes, name, type) } as const;
     if (kind === "deck") return { kind, deck: readPptx(bytes) } as const;
     return { kind, html: await docxToHtml(bytes) } as const;
@@ -168,7 +169,7 @@ async function readPreview(bytes: Uint8Array, kind: OfficeFileKind, name: string
   }
 }
 
-/** An uploaded Office file (at a version, else its latest) as the apps draw it, for whoever reads the file. */
+/** An uploaded Office file, or another the server reads (at a version, else its latest), as the apps draw it, for whoever reads the file. */
 export async function officePreview(
   deps: ArtifactDeps,
   actor: ArtifactActor,
@@ -176,7 +177,14 @@ export async function officePreview(
   fileId: string,
   version?: number,
 ): Promise<OfficePreview> {
-  const source = await officeSource(deps, actor, orgId, fileId, version);
+  const detail = await getArtifact(deps, actor, orgId, fileId, version);
+  const { content } = detail;
+  const page =
+    content.kind === "file" &&
+    !officeFormatOf(content.name, content.contentType) &&
+    isReadFile(content.name, content.contentType);
+  if (page && content.size > OFFICE_LIMITS.inputBytes) throw officeTooLarge("size");
+  const source = page ? { content, kind: null, version: detail.shownVersion } : officeSourceOf(detail);
   const key = `${orgId}:${fileId}:${source.version}:${source.content.sha256}`;
   const cached = previews.get(key);
   if (cached) return cached;

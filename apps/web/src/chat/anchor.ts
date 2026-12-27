@@ -7,10 +7,12 @@
  */
 
 const centering = new WeakMap<HTMLElement, HTMLElement>();
+/** Frames a jump is looked after for: the rows it brings on screen have their heights by then, on a slow computer too. */
+const LOOKS = 12;
 
 /**
  * Rows outside the viewport can still have estimated heights. Lay out the list before the jump so
- * Chromium can anchor it, then center again after the next frame has drawn the surrounding rows.
+ * Chromium can anchor it, then center again as the frames after it draw the surrounding rows.
  * A smooth scroll across skipped rows can stop at the old position, leaving the choices offscreen.
  * Only glide to a target already overlapping the viewport. A newer jump wins on the same list.
  */
@@ -25,16 +27,36 @@ export function centerChatItem(list: HTMLElement, item: HTMLElement, smooth = fa
       return;
     }
   }
-  item.scrollIntoView?.({ block: "center" });
+  landChatItem(list, item, "center");
+}
+
+/** Takes the list to `item` at once, and keeps it there while the rows around it take their heights. */
+export function landChatItem(list: HTMLElement, item: HTMLElement, block: "center" | "start") {
+  item.scrollIntoView?.({ block });
   centering.set(list, item);
-  // Layout follows the frame callbacks. Wait for a task after the frame, as the card can grow then.
-  requestAnimationFrame(() =>
-    setTimeout(() => {
-      if (centering.get(list) !== item) return;
-      centering.delete(list);
-      if (list.contains(item)) item.scrollIntoView?.({ block: "center" });
-    }, 0),
-  );
+  // Layout follows the frame callbacks. Wait for a task after the frame, as the card can grow then. The rows above can
+  // take their heights frames later still, and the browser lets go of the place when the list itself is resized in that
+  // frame (the bar that led here leaves): look a while longer, and go back only for a list that changed. A person who
+  // moves it meanwhile keeps it where they take it.
+  const over = new AbortController();
+  for (const gesture of ["wheel", "touchstart", "pointerdown", "keydown"])
+    list.addEventListener(gesture, () => over.abort(), { passive: true, signal: over.signal });
+  let size = "";
+  const look = (left: number) =>
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        if (centering.get(list) !== item) return over.abort();
+        if (!left || over.signal.aborted || !list.contains(item)) {
+          over.abort();
+          return void centering.delete(list);
+        }
+        const now = `${list.scrollHeight} ${list.clientHeight}`;
+        if (now !== size) item.scrollIntoView?.({ block });
+        size = now;
+        look(left - 1);
+      }, 0),
+    );
+  look(LOOKS);
 }
 
 /** A row whose height changed: its top now, in the list's content (0 = the content's top), and its height before and now. */

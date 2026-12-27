@@ -125,6 +125,8 @@ const bodyOf = (raw: string) => Buffer.from(raw.slice(raw.indexOf("\r\n\r\n") + 
 interface FakeMessage {
   uid: number;
   flags: Set<string>;
+  /** Gmail's labels (`X-GM-LABELS`); left out like on any other server. */
+  labels?: string[];
   raw: Buffer;
   structure: MessageStructureObject;
   parts: Record<string, Buffer>;
@@ -156,6 +158,7 @@ class FakeImap implements ImapSession {
     raw: string,
     options: {
       flags?: string[];
+      labels?: string[];
       structure?: MessageStructureObject;
       parts?: Record<string, Buffer>;
       decoded?: Record<string, Buffer>;
@@ -170,6 +173,7 @@ class FakeImap implements ImapSession {
     folder.messages.push({
       uid,
       flags: new Set(options.flags ?? []),
+      ...(options.labels ? { labels: options.labels } : {}),
       raw: Buffer.from(raw, "latin1"),
       structure: options.structure ?? {
         type: contentType?.[1]?.toLowerCase() ?? "text/plain",
@@ -257,6 +261,7 @@ class FakeImap implements ImapSession {
       out.push({
         uid,
         flags: [...m.flags],
+        ...(m.labels ? { labels: m.labels } : {}),
         envelope: {
           ...(parsed.date ? { date: parsed.date } : {}),
           ...(parsed.subject ? { subject: parsed.subject } : {}),
@@ -893,6 +898,35 @@ describe("IMAP connector", () => {
     ]);
   });
 
+  test("files of ours go beside a forwarded message's, on a new email and on a draft; past the limit nothing does", async () => {
+    const { imap, smtp, options } = mailbox();
+    imap.add("INBOX", MULTIPART, {
+      structure: MULTIPART_STRUCTURE,
+      parts: { "1": Buffer.from("Report attached.") },
+      decoded: { "2": Buffer.from("%PDF-1.4\n") },
+    });
+    const provider = await createImapMailConnector(options).open(account());
+    const data = new TextEncoder().encode("a;b");
+    const mail = { to: ["carla@x.com"], cc: [], bcc: [], subject: "Prices", text: "Here." };
+    const attachments = [{ filename: "preços.csv", contentType: "text/csv", data }];
+    const names = async (raw = "") =>
+      (await simpleParser(Buffer.from(raw))).attachments.map((a) => [a.filename, a.content.toString()]);
+    await provider.send({ ...mail, attachments });
+    expect(await names(smtp.sent[0]?.raw)).toEqual([["preços.csv", "a;b"]]);
+    await provider.send({ ...mail, attachments, forwardOf: "INBOX:7:1" });
+    expect(await names(smtp.sent[1]?.raw)).toEqual([
+      ["preços.csv", "a;b"],
+      ["report.pdf", "%PDF-1.4\n"],
+    ]);
+    const big = {
+      filename: "big.bin",
+      contentType: "application/octet-stream",
+      data: new Uint8Array(26 * 1024 * 1024),
+    };
+    await expect(provider.send({ ...mail, attachments: [big] })).rejects.toThrow("too large");
+    expect(smtp.sent).toHaveLength(2);
+  });
+
   test("createDraft appends to Drafts with \\Draft and returns its id (also without UIDPLUS)", async () => {
     const { imap, smtp, options } = mailbox();
     const provider = await createImapMailConnector(options).open(account());
@@ -988,6 +1022,39 @@ describe("IMAP poller", () => {
     expect(third).toEqual({ messages: [], state: { lastUid: 4, uidValidity: 7 } });
     expect(imap.calls.some((c) => c.startsWith("SELECT"))).toBe(false);
     expect(imap.folders.get("INBOX")?.messages.every((m) => m.flags.size === 0)).toBe(true);
+  });
+
+  test("Gmail's All Mail leaves out what the mailbox sent or is drafting, and moves past it", async () => {
+    const { imap, options } = mailbox();
+    const path = "[Gmail]/Todos os e-mails";
+    imap.folder(path, 7, "\\All");
+    imap.add(path, PLAIN, { labels: ["\\Inbox", "Clients"] });
+    imap.add(path, HTML_ONLY, { labels: ["\\Sent"] });
+    imap.add(path, HTML_ONLY, { labels: ["\\Drafts"] });
+    imap.add(path, HTML_ONLY, { labels: ["\\Draft"] });
+    imap.add(path, HTML_ONLY, { flags: ["\\Draft"] });
+    imap.add(path, LATIN1, { labels: [] });
+    imap.add(path, HTML_ONLY, { labels: ["\\Sent", "Clients"] });
+    const poller = createImapPoller(options);
+    const all = await poller.newMessages(account(), path, { lastUid: 0, uidValidity: 7 });
+    expect(all.messages.map((m) => parseMessageId(m.id).uid)).toEqual([1, 6]);
+    expect(all.state).toEqual({ lastUid: 7, uidValidity: 7 });
+    // A batch of nothing but the mailbox's own mail still advances, or the next check would stop at it again.
+    const own = await poller.newMessages(account(), path, { lastUid: 1, uidValidity: 7 }, { limit: 3 });
+    expect(own).toEqual({ messages: [], state: { lastUid: 4, uidValidity: 7 } });
+  });
+
+  test("any other folder keeps the mailbox's own mail", async () => {
+    const { imap, options } = mailbox();
+    imap.folder("[Gmail]/All Mail", 7, "\\All");
+    imap.folder("Clients");
+    const poller = createImapPoller(options);
+    for (const path of ["INBOX", "Sent Messages", "Drafts", "Clients"]) {
+      imap.add(path, PLAIN, { labels: ["\\Sent"] });
+      imap.add(path, HTML_ONLY, { labels: ["\\Drafts"], flags: ["\\Draft"] });
+      const result = await poller.newMessages(account(), path, { lastUid: 0, uidValidity: 7 });
+      expect(result.messages.map((m) => parseMessageId(m.id).uid)).toEqual([1, 2]);
+    }
   });
 });
 

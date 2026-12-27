@@ -160,20 +160,35 @@ describe("installing on an agent", () => {
   });
 
   test("an installed row opens its install where it is, starts again when it stopped, else its screen", () => {
-    expect(installOpens({ status: "installing" })).toBe("flow");
-    expect(installOpens({ status: "waiting" })).toBe("flow");
-    expect(installOpens({ status: "failed" })).toBe("again");
-    expect(installOpens({ status: "broken" })).toBe("again");
-    expect(installOpens({ status: "ready" })).toBe("page");
+    const mine = { installedByUserId: "u-nico", detail: {} };
+    const theirs = { installedByUserId: "u-lia", detail: {} };
+    expect(installOpens({ status: "installing", ...mine }, "u-nico")).toBe("flow");
+    expect(installOpens({ status: "waiting", ...mine }, "u-nico")).toBe("flow");
+    // Someone else's sign-in is theirs to finish: its own screen, with Remove.
+    expect(installOpens({ status: "installing", ...theirs }, "u-nico")).toBe("page");
+    expect(installOpens({ status: "waiting", ...theirs }, "u-nico")).toBe("page");
+    // One whose code ran out: theirs starts again from the start, one's own asks for a new code where it is.
+    expect(installOpens({ status: "waiting", ...theirs, detail: { expired: true } }, "u-nico")).toBe("again");
+    expect(installOpens({ status: "waiting", ...mine, detail: { expired: true } }, "u-nico")).toBe("flow");
+    for (const by of [mine, theirs]) {
+      expect(installOpens({ status: "failed", ...by }, "u-nico")).toBe("again");
+      expect(installOpens({ status: "broken", ...by }, "u-nico")).toBe("again");
+      expect(installOpens({ status: "ready", ...by }, "u-nico")).toBe("page");
+    }
   });
 
   test("its line: the account and its state, in amber when it needs the person", () => {
     const words = { ready: "Em dia", installing: "Instalando", waiting: "Esperando você", stopped: "Parou" };
-    expect(installLine({ status: "ready", account: "@acme" }, words)).toEqual({ text: "@acme · Em dia", amber: false });
-    expect(installLine({ status: "ready", account: null }, words)).toEqual({ text: "Em dia", amber: false });
-    expect(installLine({ status: "installing", account: null }, words)).toEqual({ text: "Instalando", amber: false });
-    expect(installLine({ status: "waiting", account: null }, words)).toEqual({ text: "Esperando você", amber: true });
-    expect(installLine({ status: "broken", account: "@acme" }, words)).toEqual({ text: "Parou", amber: true });
+    const lineOf = (status: PluginInstall["status"], account: string | null, by = "u-nico", detail = {}) =>
+      installLine({ status, account, detail, installedByUserId: by }, "u-nico", words);
+    expect(lineOf("ready", "@acme")).toEqual({ text: "@acme · Em dia", amber: false });
+    expect(lineOf("ready", null)).toEqual({ text: "Em dia", amber: false });
+    expect(lineOf("installing", null)).toEqual({ text: "Instalando", amber: false });
+    expect(lineOf("waiting", null)).toEqual({ text: "Esperando você", amber: true });
+    // Someone else's sign-in asks nothing of this person.
+    expect(lineOf("waiting", null, "u-lia")).toEqual({ text: "Instalando", amber: false });
+    expect(lineOf("waiting", null, "u-lia", { expired: true })).toEqual({ text: "Parou", amber: true });
+    expect(lineOf("broken", "@acme")).toEqual({ text: "Parou", amber: true });
   });
 
   test("a code to type on HeyGen's page: the agent at work until it comes, then the code, a new one once it ran out", () => {

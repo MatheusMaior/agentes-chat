@@ -1,5 +1,6 @@
 import { SCREEN_KINDS } from "@agenteschat/adapters";
 import {
+  agentCallsOn,
   askAdmins,
   askToTalk,
   decideTalkAsk,
@@ -46,7 +47,8 @@ export const NotificationSource = z.object({
     .optional()
     .openapi({ description: "`change_request`: the proposal to decide (`POST …/proposals/{id}/accept`)." }),
   action: z.string().optional().openapi({
-    description: "`change_request` of a right hand's card (`messageId`, `GET …/action-cards/{messageId}`): its action.",
+    description:
+      "`change_request` of a right hand's card (`messageId`, `GET …/action-cards/{messageId}`): its action. `team_proposal`, `connect_app` and `install_skill` are answered on the card in the conversation; `label` is the app or the skill, `latest.agents` how many agents.",
   }),
   screen: z.enum(SCREEN_KINDS).optional(),
   agentId: z
@@ -74,6 +76,9 @@ export const NotificationSource = z.object({
     .openapi({ description: "`plan_lent`: the plan's account (`POST …/ai-accounts/{id}/take-back`)." }),
   requestId: z.string().optional().openapi({
     description: "`device.access_request`, `device.join_request`: the request; `talk_request`: the talk ask to decide.",
+  }),
+  mailThreadId: z.string().optional().openapi({
+    description: "`mail_unanswered` of one conversation: which, in the email of the agent `agentId`.",
   }),
   label: z.string().optional(),
 });
@@ -136,6 +141,11 @@ const Notification = z
         .int()
         .optional()
         .openapi({ description: "`computer_down`, `computer_back`: the runs that waited for the computer." }),
+      agents: z
+        .number()
+        .int()
+        .optional()
+        .openapi({ description: "`change_request` of a team's card: how many agents it proposes." }),
       calls: z.number().int().optional().openapi({
         description: "`computer_down`, `computer_back`: the webhook calls its agents' routines took meanwhile.",
       }),
@@ -154,8 +164,27 @@ const Notification = z
         .openapi({ description: "`run_failed`: every run the row stands for, failed for one cause close together." }),
       plan: z.string().optional().openapi({
         description:
-          "`run_failed` on a computer brain: the plan's name its cause names; `plan_lent`, `plan_model_dropped`: the plan's.",
+          "`run_failed` on a computer brain: the plan's name its cause names; `plan_lent`, `plan_model_dropped`, `plan_near_limit`, `routine_waiting_plan`: the plan's.",
       }),
+      resetsAt: z.string().optional().openapi({
+        description:
+          "`routine_waiting_plan`, `plan_near_limit`: when the plan's limit resets (ISO), when the plan said.",
+      }),
+      provider: z
+        .string()
+        .optional()
+        .openapi({ description: "`plan_near_limit`: its coding plan's id, else its CLI's (`zai`, `claude_code`)." }),
+      window: z.string().optional().openapi({
+        description:
+          "`plan_near_limit`: the limit almost full (`seven_day`, `seven_day_opus`, `seven_day_sonnet`, `monthly`).",
+      }),
+      percent: z.number().optional().openapi({
+        description: "`usage_limit`: the share of the person's limit used; `plan_near_limit`: of the plan's.",
+      }),
+      routineIds: z
+        .array(z.string())
+        .optional()
+        .openapi({ description: "`routine_waiting_plan`: the routines that wait, which `count` counts." }),
       nowModel: z.string().optional().openapi({
         description: "`plan_model_dropped`: the model the agent's turns run now (`title`: the one that left).",
       }),
@@ -207,7 +236,7 @@ const TalkAsk = z
 
 const NoticeCategory = z.enum(NOTICE_CATEGORIES).openapi({
   description:
-    "`waiting` (approvals, questions, help in the browser, anything waiting on you), `waitingEmail` (the email about approvals still waiting, no device's), `replies` (an agent's answer to you), `mentions` (people's mentions and DMs), `agentMentions` (agents' mentions and DMs), `threads`, `tasks`, `routines` (missions and routines that stopped or failed), `computers`, `reactions`.",
+    "`waiting` (approvals, questions, help in the browser, anything waiting on you), `waitingEmail` (the email about approvals still waiting, no device's), `replies` (an agent's answer to you), `mentions` (people's mentions and DMs), `agentMentions` (agents' mentions and DMs), `agentCalls` (no notification: whether an agent may ring you, in a call, when something is urgent; off, only when you ask), `threads`, `tasks`, `routines` (missions and routines that stopped or failed), `computers`, `reactions`.",
 });
 const NoticePrefs = z.object({
   categories: z.array(z.object({ id: NoticeCategory, on: z.boolean() })),
@@ -216,8 +245,9 @@ const NoticePrefs = z.object({
 /** Categories an installed phone app from before them has no words for: its settings would show their key. */
 const NEWER_CATEGORIES: ReadonlySet<string> = new Set(["waitingEmail", "agentMentions"]);
 const AllQuery = z.object({
-  all: z.enum(["1"]).optional().openapi({
-    description: "`1`: every category. Without it (older apps), `waitingEmail` and `agentMentions` are left out.",
+  all: z.enum(["1", "2"]).optional().openapi({
+    description:
+      "`2`: every category, `agentCalls` where agents may call people. `1`: without `agentCalls`. Absent: without `waitingEmail` and `agentMentions` either. Older apps have no words for those.",
   }),
 });
 
@@ -232,13 +262,19 @@ export function notificationRoutes(deps: AppDeps) {
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
   const nd = { db, pubsub: adapters.pubsub };
-  /** What this app shows: `waitingEmail` only where the server sends email. */
-  const shownPrefs = (view: NoticePrefsView, all: boolean): NoticePrefsView => ({
-    ...view,
-    categories: view.categories.filter(
-      ({ id }) => (all || !NEWER_CATEGORIES.has(id)) && (id !== "waitingEmail" || adapters.email.delivers === true),
-    ),
-  });
+  /** What this app shows: `waitingEmail` only where the server sends email, `agentCalls` where agents may call. */
+  const shownPrefs = async (view: NoticePrefsView, orgId: string, all?: "1" | "2"): Promise<NoticePrefsView> => {
+    const calls = all === "2" && deps.extras?.calls;
+    const agentCalls = calls && (await agentCallsOn(calls, orgId));
+    return {
+      ...view,
+      categories: view.categories.filter(({ id }) =>
+        id === "agentCalls"
+          ? agentCalls
+          : (all || !NEWER_CATEGORIES.has(id)) && (id !== "waitingEmail" || adapters.email.delivers === true),
+      ),
+    };
+  };
 
   app.openapi(
     createRoute({
@@ -391,7 +427,7 @@ export function notificationRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId } = c.req.valid("param");
       const view = await noticePrefsView(db, orgId, c.get("user").id);
-      return c.json(shownPrefs(view, c.req.valid("query").all === "1"), 200);
+      return c.json(await shownPrefs(view, orgId, c.req.valid("query").all), 200);
     },
   );
 
@@ -412,11 +448,11 @@ export function notificationRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId } = c.req.valid("param");
       const { category, on } = c.req.valid("json");
-      const all = c.req.valid("query").all === "1";
+      const { all } = c.req.valid("query");
       const userId = c.get("user").id;
       // An app that shows one switch for both means both: it has no other to quiet the agents'.
       if (!all && category === "mentions") await setNoticePref(db, orgId, userId, "agentMentions", on);
-      return c.json(shownPrefs(await setNoticePref(db, orgId, userId, category, on), all), 200);
+      return c.json(await shownPrefs(await setNoticePref(db, orgId, userId, category, on), orgId, all), 200);
     },
   );
 

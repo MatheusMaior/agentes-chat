@@ -4,13 +4,14 @@ import {
   accountablePerson,
   fedByRoutine,
   messageRoot,
+  mixedWidget,
   personOfMessage,
   type RunAuthority,
   runAuthority,
   runAuthorityById,
   transcriptKeys,
 } from "./authority";
-import { ownTyped } from "./message-origin";
+import { ownBodySql, ownTyped } from "./message-origin";
 import type { Audience } from "./task-access";
 import type { ToolContext } from "./tools/types";
 import type { WikiActor } from "./wiki";
@@ -98,7 +99,7 @@ export async function triggerPerson(
     userId: messages.authorUserId,
     meta: messages.meta,
     origin: messages.origin,
-    body: messages.body,
+    body: ownBodySql(),
   };
   const [m] = await ctx.db
     .select({ ...fields, channelId: messages.channelId, threadId: messages.threadId, createdAt: messages.createdAt })
@@ -196,7 +197,8 @@ export const personBehindRun = (db: Executor, orgId: string, triggerMessageId: s
  * Whose rooms and agents a routine reaches (ADR 0053 §2, amended 2026-10-31): its creator's. It posts
  * only where they can post and wakes only agents they can talk to, and still never acts as them (no files of
  * theirs, nothing in their name). The same for a run its work or report woke (`fedByRoutine`: a tell_agent's
- * run in the agents' DM, the run its report wakes), so one hop never reaches further. Null for any other run.
+ * run in the agents' DM, the run its report wakes), so one hop never reaches further. Null for any other run, and for a
+ * widget's update that carries someone else's words (`mixedWidget`).
  */
 export const routineCreatorOf = (authority: RunAuthority): string | null =>
   actingRoutineOf(authority)?.creatorUserId ?? null;
@@ -204,7 +206,7 @@ export const routineCreatorOf = (authority: RunAuthority): string | null =>
 /** The brief of a routine whose creator is still there (whose reach it has); null otherwise. */
 const actingRoutineOf = (authority: RunAuthority) => {
   const brief = authority.kind !== "person" && fedByRoutine(authority) ? (authority.brief ?? null) : null;
-  return brief?.creatorUserId ? brief : null;
+  return brief?.creatorUserId && !mixedWidget(authority) ? brief : null;
 };
 
 /** `actingRoutineOf` for a call's run. */
@@ -224,10 +226,16 @@ export async function routineCreatorOfCall(ctx: Pick<ToolContext, "orgId" | "run
 export const wikiPersonOf = (authority: RunAuthority): string | null =>
   authority.personId ?? routineCreatorOf(authority);
 
-/** The agent of a tool call, as the wiki sees it (see `WikiActor`). */
+/**
+ * The agent of a tool call, as the wiki sees it (see `WikiActor`). For what every member reads, nobody's and nowhere: no
+ * page limited to people, and none said to be hidden from the conversation.
+ */
 export async function wikiActorOfCall(
-  ctx: Pick<ToolContext, "orgId" | "runId" | "triggerMessageId" | "agentId" | "channelId"> & { db: Executor },
+  ctx: Pick<ToolContext, "orgId" | "runId" | "triggerMessageId" | "agentId" | "channelId" | "everyMember"> & {
+    db: Executor;
+  },
 ): Promise<WikiActor> {
+  if (ctx.everyMember) return { type: "agent", agentId: ctx.agentId, requestedByUserId: null, channelId: null };
   const person = await personBehindCall(ctx);
   const requestedByUserId = person ?? (await routineCreatorOfCall(ctx));
   return { type: "agent", agentId: ctx.agentId, requestedByUserId, channelId: ctx.channelId };

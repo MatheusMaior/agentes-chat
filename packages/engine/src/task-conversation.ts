@@ -1,4 +1,4 @@
-import { and, type Database, type Executor, eq, inArray, isNull, rowsOf, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, inArray, isNull, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { quietNoticeSql } from "./notices";
 import { admitTaskAgents } from "./task-access";
 
@@ -175,6 +175,11 @@ export async function moveIssueComments(db: Database): Promise<number> {
   return moved;
 }
 
+/** The thread a task's work goes on in; `working`: the work is under way, whichever thread its run answers in. */
+export interface WorkThreadRef extends TaskConversationRef {
+  working: boolean;
+}
+
 /** What a task's card and dialog show of its conversation: its replies, who took part, an agent at work now. */
 export interface TaskConversationSummary extends TaskConversationRef {
   count: number;
@@ -186,18 +191,54 @@ export interface TaskConversationSummary extends TaskConversationRef {
 
 const LIVE = sql`('queued', 'running', 'waiting_approval', 'waiting_input')`;
 
-/** The conversations of these tasks, in one query (a whole board). */
+/** A message `m` of the conversation of the task `task` (its alias), as its readers see it. */
+export const conversationMessageSql = (task: SQL) => sql`m.org_id = ${task}.org_id
+  and m.channel_id = ${task}.conversation_channel_id and m.thread_id = ${task}.conversation_root_id
+  and m.deleted_at is null and not ${quietNoticeSql(sql`m.meta`)}`;
+
+/**
+ * The conversations of these tasks (a whole board): each one's own once anybody wrote there, else the thread its
+ * work is in (`threads`, by task, only the ones the reader reads: ADR 0334), else its own, still empty.
+ */
 export async function taskConversationSummaries(
   db: Database,
   rows: Pick<IssueRow, "id" | "orgId" | "conversationChannelId" | "conversationRootId">[],
+  threads: Map<string, WorkThreadRef> = new Map(),
+): Promise<Map<string, TaskConversationSummary>> {
+  const orgId = rows[0]?.orgId;
+  if (!orgId) return new Map();
+  const out = await summariesAt(
+    db,
+    orgId,
+    rows.flatMap((r) =>
+      r.conversationChannelId && r.conversationRootId
+        ? [{ issueId: r.id, channelId: r.conversationChannelId, rootId: r.conversationRootId }]
+        : [],
+    ),
+  );
+  const elsewhere = rows.flatMap((r) => {
+    const thread = out.get(r.id)?.count ? undefined : threads.get(r.id);
+    return thread ? [{ issueId: r.id, ...thread }] : [];
+  });
+  for (const [id, summary] of await summariesAt(db, orgId, elsewhere))
+    out.set(id, { ...summary, working: summary.working || Boolean(threads.get(id)?.working) });
+  return out;
+}
+
+/**
+ * One query for all. A thread whose root was deleted goes on while it has replies (ADR 0336), else it is none. A task's
+ * own channel is all its thread's.
+ */
+async function summariesAt(
+  db: Database,
+  orgId: string,
+  places: (TaskConversationRef & { issueId: string })[],
 ): Promise<Map<string, TaskConversationSummary>> {
   const out = new Map<string, TaskConversationSummary>();
-  const withOne = rows.filter((r) => r.conversationChannelId && r.conversationRootId);
-  if (withOne.length === 0) return out;
-  const orgId = withOne[0]?.orgId as string;
-  const ids = `{${withOne.map((r) => r.id).join(",")}}`;
-  const shown = sql`m.org_id = i.org_id and m.channel_id = i.conversation_channel_id
-    and m.thread_id = i.conversation_root_id and m.deleted_at is null and not ${quietNoticeSql(sql`m.meta`)}`;
+  if (places.length === 0) return out;
+  const list = (pick: (p: (typeof places)[number]) => string) => `{${places.map(pick).join(",")}}`;
+  const shown = sql`m.org_id = ${orgId}::uuid and m.channel_id = i.channel_id
+    and m.thread_id = i.root_id and m.deleted_at is null and not ${quietNoticeSql(sql`m.meta`)}`;
   const found = rowsOf<{
     id: string;
     channel_id: string;
@@ -207,19 +248,22 @@ export async function taskConversationSummaries(
     participants: { type: "person" | "agent"; id: string }[] | string | null;
     working: boolean | string;
   }>(
-    await db.execute(sql`select i.id, i.conversation_channel_id as channel_id, i.conversation_root_id as root_id,
-        s.count, s.last_at,
+    await db.execute(sql`select i.id, i.channel_id, i.root_id, s.count, s.last_at,
         (select coalesce(json_agg(json_build_object('type', p.author_type, 'id', p.who) order by p.first), '[]')
           from (select m.author_type, coalesce(m.author_user_id, m.author_agent_id::text) as who,
               min(m.created_at) as first
             from ${messages} m where ${shown} and coalesce(m.author_user_id, m.author_agent_id::text) is not null
             group by 1, 2 order by min(m.created_at) limit 5) p) as participants,
-        exists (select 1 from ${schema.agentRuns} r where r.org_id = i.org_id
-          and r.channel_id = i.conversation_channel_id and r.status in ${LIVE}) as working
-      from ${issues} i
+        exists (select 1 from ${schema.agentRuns} r where r.org_id = ${orgId}::uuid
+          and r.channel_id = i.channel_id and (c.kind = 'task' or r.thread_root_id = i.root_id)
+          and r.status in ${LIVE}) as working
+      from unnest(${list((p) => p.issueId)}::uuid[], ${list((p) => p.channelId)}::uuid[],
+        ${list((p) => p.rootId)}::uuid[]) as i(id, channel_id, root_id)
+      join ${channels} c on c.org_id = ${orgId}::uuid and c.id = i.channel_id
+      join ${messages} root on root.org_id = c.org_id and root.id = i.root_id
       cross join lateral (select count(*)::int as count, max(m.created_at) as last_at from ${messages} m
         where ${shown}) s
-      where i.org_id = ${orgId}::uuid and i.id = any(${ids}::uuid[])`),
+      where root.deleted_at is null or s.count > 0`),
   );
   for (const r of found) {
     const lastAt = r.last_at === null ? null : new Date(r.last_at).toISOString();

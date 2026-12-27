@@ -21,7 +21,7 @@ import {
 } from "@agenteschat/db";
 import { type AppLocale, appLocale, isAppLocale, LOCALE_CODES } from "@agenteschat/i18n/locale";
 import { enqueueAccountContact } from "./account-contacts";
-import { agentMailFor, ownDomainAllowed, renameInboxes } from "./agent-mail/addresses";
+import { agentMailFor, givesAddresses, ownDomainAllowed, renameInboxes } from "./agent-mail/addresses";
 import { type AgentStyle, isAgentStyle, saveAgentStyle } from "./agent-style";
 import { dropAgentRules } from "./approval-rules";
 import { revokeMemberApps } from "./apps/revoke";
@@ -207,7 +207,14 @@ function agentMailOf(
   const domain = agentMailFor(orgId)?.domain;
   if (!domain) return {};
   const suffix = agentEmailSuffix(domain, slug, own);
-  return { agentMail: { domain, suffix, newAgents: newAgents ?? true, ownDomain: ownDomainAllowed(orgId) } };
+  return {
+    agentMail: {
+      domain,
+      suffix,
+      newAgents: (newAgents ?? true) && givesAddresses(),
+      ownDomain: ownDomainAllowed(orgId),
+    },
+  };
 }
 
 export async function listMemberships(db: Database, userId: string): Promise<Membership[]> {

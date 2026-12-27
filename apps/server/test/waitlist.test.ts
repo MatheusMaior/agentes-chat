@@ -180,9 +180,11 @@ test("joining again resends the link at most every 2 minutes and 5 times; only t
 
 test("a bad email or body is refused with a stable code", async () => {
   const anon = browser(t);
-  const bad = await anon("/api/waitlist", { json: { email: "not-an-email" } });
-  expect(bad.status).toBe(400);
-  expect(await errorCode(bad)).toBe("invalid_email");
+  for (const email of ["not-an-email", "ana<ana@acme.com>", "bia,ana@acme.com"]) {
+    const bad = await anon("/api/waitlist", { json: { email } });
+    expect(bad.status).toBe(400);
+    expect(await errorCode(bad)).toBe("invalid_email");
+  }
   const wrongLocale = await anon("/api/waitlist", { json: { email: "a@acme.com", locale: "xx" } });
   expect(wrongLocale.status).toBe(400);
   expect(await errorCode(wrongLocale)).toBe("invalid_request");

@@ -84,14 +84,15 @@ export function withNamed<A extends Pick<MachineAccount, "label" | "kind" | "pro
 const movable = (a: AiAccounts["accounts"][number]) => a.movable ?? (a.shared === true && a.status === "active");
 
 /**
- * The order of use as the server lists it: the viewer's Claude and ChatGPT sign-ins, by computer and kind, those a run
- * never moves to last.
+ * The order of use as the server lists it: Claude, ChatGPT and Gemini sign-ins, one order per computer, those a run
+ * never moves to last. None for a computer with Gemini alone.
  */
 function orderGroups(ai: AiAccounts): AccountOrderGroup[] {
   const groups: AccountOrderGroup[] = [];
+  const kinds = ["claude_code", "codex", "antigravity"];
   const listed = ai.accounts
     .map((a, i) => ({ a, i }))
-    .filter(({ a }) => (a.kind === "claude_code" || a.kind === "codex") && a.provider === null)
+    .filter(({ a }) => kinds.includes(a.kind) && a.provider === null)
     .sort(
       (x, y) =>
         Number(movable(y.a)) - Number(movable(x.a)) ||
@@ -99,7 +100,7 @@ function orderGroups(ai: AiAccounts): AccountOrderGroup[] {
         x.i - y.i,
     );
   for (const { a } of listed) {
-    let g = groups.find((x) => x.machineId === a.machineId && x.kind === a.kind);
+    let g = groups.find((x) => x.machineId === a.machineId);
     if (!g) {
       g = { machineId: a.machineId, computer: a.computer, kind: a.kind, accounts: [] };
       groups.push(g);
@@ -107,7 +108,7 @@ function orderGroups(ai: AiAccounts): AccountOrderGroup[] {
     // An admin may move anyone's: a fixture says so with its own `canMove`.
     g.accounts.push({ ...withNamed(a), movable: movable(a), canMove: (a as { canMove?: boolean }).canMove ?? a.mine });
   }
-  return groups;
+  return groups.filter((g) => g.accounts.some((a) => a.kind !== "antigravity"));
 }
 
 export interface FakeMachines {
@@ -468,7 +469,11 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
         return { serves, agentIds: [] };
       },
       // Read whenever an order renders: not logged.
-      accountOrder: async () => ({ groups: clone(orderGroups(ai)), keyFallback, canConfigure: true }),
+      accountOrder: async () => ({
+        groups: clone(orderGroups(ai)),
+        keyFallback,
+        canConfigure: true,
+      }),
       setAccountPermissions: async (orgId, accountId, input) => {
         log("machines.setAccountPermissions", orgId, accountId, input);
         const nobody = { mode: "owner" as const, userIds: [], roleIds: [] };
@@ -501,7 +506,7 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
         others.splice(Math.min(index, others.length), 0, moved);
         const ids = others.flat().map((a) => a.id);
         for (const a of ai.accounts) if (ids.includes(a.id)) a.useOrder = ids.indexOf(a.id);
-        return clone(orderGroups(ai).find((g) => g.machineId === group.machineId && g.kind === group.kind) ?? group);
+        return clone(orderGroups(ai).find((g) => g.accounts.some((a) => a.id === accountId)) ?? group);
       },
       renameAccount: async (orgId, machineId, accountId, label) => {
         log("machines.renameAccount", orgId, machineId, accountId, label);

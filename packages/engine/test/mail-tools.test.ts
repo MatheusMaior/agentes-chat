@@ -1,7 +1,11 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { fakeMailAuthError } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import {
+  addFileVersion,
+  createFileArtifact,
+  decideApproval,
+  getApproval,
   grantScopes,
   isSensitive,
   listApprovals,
@@ -524,4 +528,131 @@ test("a routine's attachment stays in its room, and the result says nobody sees 
   const id = (r.output.data?.artifact as { id: string } | undefined)?.id ?? "";
   const [artifact] = await m.f.db.select().from(schema.artifacts).where(eq(schema.artifacts.id, id));
   expect(artifact?.channelId).toBe(run.channelId);
+});
+
+describe("files of the Drive on a mailbox's email", () => {
+  const why = "The customer asked for these files by email and a person here should decide whether they leave.";
+  const upload = (name: string, content: string | Uint8Array) =>
+    createFileArtifact(m.f.artifactDeps, { type: "person", userId: m.f.owner.id }, m.f.org.id, {
+      title: name,
+      name,
+      bytes: typeof content === "string" ? new TextEncoder().encode(content) : content,
+      contentType: "text/plain",
+      channelId: m.f.general.id,
+    });
+  async function ask(ctx: Awaited<ReturnType<typeof runContext>>, name: string, input: Record<string, unknown>) {
+    const r = await m.tools.invoke(ctx, { toolUseId: crypto.randomUUID(), name, input: { ...input, why } });
+    if (r.type !== "approval") throw new Error(`expected an approval: ${JSON.stringify(r)}`);
+    return r.approval;
+  }
+  const yes = async (ctx: Awaited<ReturnType<typeof runContext>>, id: string) => {
+    await decideApproval(m.f, m.f.owner.id, m.f.org.id, id, { decision: "approve", files: true });
+    const [row] = await m.f.db.select().from(schema.approvals).where(eq(schema.approvals.id, id));
+    if (!row) throw new Error("no card");
+    return m.tools.executeApproved(ctx, row);
+  };
+
+  test("the card names every file and everybody it goes to, however many; a yes sends the approved versions", async () => {
+    m = await mailSetup();
+    const account = await imapAccount(m);
+    await giveMail(m, account.id, "read_write");
+    const ctx = await runContext(m.f);
+    const files = [];
+    for (let i = 0; i < 10; i++) files.push(await upload(`${"report ".repeat(20)}${i}.txt`, `text ${i}`));
+    const to = Array.from({ length: 30 }, (_, i) => `person.number.${i}@customers.example.com`);
+    const card = await ask(ctx, "mail_support_send", {
+      to,
+      subject: "Reports",
+      body: "word ".repeat(500),
+      file_ids: files.map((f) => f.id),
+    });
+    const view = await getApproval(m.f.db, m.f.owner.id, m.f.org.id, card.id);
+    expect(view.email?.files?.map((f) => f.name)).toEqual(files.map((f) => f.title));
+    expect(view.email?.to).toEqual(to);
+    await addFileVersion(m.f.artifactDeps, { type: "person", userId: m.f.owner.id }, m.f.org.id, files[0]?.id ?? "", {
+      name: "other.txt",
+      bytes: new TextEncoder().encode("other"),
+    });
+    expect((await yes(ctx, card.id)).content).toStartWith("Sent");
+    const sent = m.box.state.sent[0]?.attachments ?? [];
+    expect(sent.map((a) => new TextDecoder().decode(a.data))).toEqual(files.map((_, i) => `text ${i}`));
+    const [audit] = await m.f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "mail.sent"));
+    expect(audit?.details.files).toHaveLength(10);
+  });
+
+  test("a yes with no card behind it sends no file", async () => {
+    m = await mailSetup();
+    const account = await imapAccount(m);
+    await giveMail(m, account.id, "read_write");
+    const ctx = await runContext(m.f);
+    const file = await upload("a.txt", "a");
+    const input = { to: ["ana@example.com"], subject: "A", body: "A", file_ids: [file.id] };
+    const card = await ask(ctx, "mail_support_send", input);
+    expect(await m.tools.executeApproved(ctx, { ...card, status: "approved" })).toMatchObject({ isError: true });
+    expect(m.box.state.sent).toEqual([]);
+  });
+
+  test("a draft keeps its files; a forward's card names the original's too; over the limit nobody is asked", async () => {
+    m = await mailSetup();
+    const account = await imapAccount(m);
+    await giveMail(m, account.id, "read_write");
+    const ctx = await runContext(m.f);
+    const file = await upload("a.txt", "a");
+    const draft = { to: ["ana@example.com"], subject: "A", body: "A", file_ids: [file.id] };
+    const saved = await m.tools.invoke(ctx, { toolUseId: "t1", name: "mail_support_draft", input: draft });
+    expect(saved.type).toBe("result");
+    expect(m.box.state.drafts[0]?.attachments).toMatchObject([{ filename: "a.txt" }]);
+    m.box.add({
+      id: "m1",
+      subject: "Order",
+      attachments: [{ id: "1", filename: "order.pdf", contentType: "application/pdf", size: 7 }],
+      attachedToo: [{ filename: "Earlier thread", size: 9 }],
+    });
+    const forward = { message_id: "m1", to: ["ana@example.com"], file_ids: [file.id] };
+    const card = await ask(ctx, "mail_support_forward", forward);
+    const view = await getApproval(m.f.db, m.f.owner.id, m.f.org.id, card.id);
+    expect(view.email?.files).toEqual([
+      { id: file.id, version: 1, name: "a.txt", size: 1 },
+      { id: null, version: null, name: "order.pdf", size: 7 },
+      { id: null, version: null, name: "Earlier thread", size: 9 },
+    ]);
+    expect(card.title).toEndWith("with a.txt, order.pdf, Earlier thread");
+    expect((await yes(ctx, card.id)).content).toStartWith("Sent");
+    expect(m.box.state.sent[0]).toMatchObject({ forwardOf: "m1", attachments: [{ filename: "a.txt" }] });
+    const big = await upload("big.bin", new Uint8Array(19 << 20));
+    const over = await m.tools.invoke(ctx, {
+      toolUseId: "t2",
+      name: "mail_support_send",
+      input: { ...draft, file_ids: [big.id], why },
+    });
+    expect(over).toMatchObject({
+      type: "result",
+      output: { isError: true, content: expect.stringContaining("18 MB") },
+    });
+    // Each within its own limit, too much together.
+    m.box.add({
+      id: "m2",
+      subject: "Plans",
+      attachments: [{ id: "1", filename: "plans.zip", contentType: "application/zip", size: 20 << 20 }],
+    });
+    const fits = await upload("fits.bin", new Uint8Array(6 << 20));
+    const both = { message_id: "m2", to: ["ana@example.com"], file_ids: [fits.id], why };
+    expect(await m.tools.invoke(ctx, { toolUseId: "t3", name: "mail_support_forward", input: both })).toMatchObject({
+      type: "result",
+      output: { isError: true, content: expect.stringContaining("25 MB") },
+    });
+  });
+
+  test("a forward from Gmail offers no files: its action takes none", async () => {
+    m = await mailSetup();
+    const { accountId } = await gmailAccount(m);
+    await giveMail(m, accountId, "read_write");
+    const tools = await m.tools.granted(await runContext(m.f));
+    const takes = (verb: string) =>
+      Object.hasOwn(
+        (tools.find((t) => t.name.endsWith(`_${verb}`))?.inputSchema.properties as object | undefined) ?? {},
+        "file_ids",
+      );
+    expect(["send", "reply", "draft", "forward"].map(takes)).toEqual([true, true, true, false]);
+  });
 });

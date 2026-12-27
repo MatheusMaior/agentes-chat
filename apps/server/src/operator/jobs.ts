@@ -122,7 +122,7 @@ const Usage = z
           }),
           billedTo: z.string().openapi({
             description:
-              "`org` (a provider's API, the workspace's key or the instance's), `platform` (the instance's own services) or `plan` (a coding CLI's plan). One group has a row for each.",
+              "`org` (a provider's API, the workspace's key or the instance's), `platform` (the instance's own services), `plan` (a coding CLI's plan) or `server` (what this server asked about the workspace for itself, in none of its reports). One group has a row for each.",
           }),
           ...Spent,
         }),

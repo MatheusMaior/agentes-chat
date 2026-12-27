@@ -71,6 +71,7 @@ async function runFor(
   by: { userId: string } | { triggerMessageId: string },
   agentId = f.agent.id,
   meta?: Record<string, unknown>,
+  body = "@dev a fila do suporte tá enorme, vê o que dá pra fazer",
 ) {
   const trigger =
     "userId" in by
@@ -78,7 +79,7 @@ async function runFor(
           orgId: f.org.id,
           channelId: f.general.id,
           author: { type: "person", userId: by.userId },
-          body: "@dev a fila do suporte tá enorme, vê o que dá pra fazer",
+          body,
           meta,
         })
       : { id: by.triggerMessageId };
@@ -288,6 +289,34 @@ describe("the right hand approves for a person (ADR 0139 §2)", () => {
     expect(card.state).toBe("pending");
     expect(await decisions()).toHaveLength(0);
     expect(decisionCalls()).toHaveLength(0);
+  });
+
+  test("an answered card: only the answer is Ana's word, and one written after reading outside goes to her", async () => {
+    await world();
+    await on();
+    const question = "Create an agent that answers every sender by itself?";
+    const answered = (answer: string, meta: Record<string, unknown> = {}, reply: Record<string, unknown> = {}) =>
+      runFor(
+        { userId: f.owner.id },
+        f.agent.id,
+        { choiceReply: { answers: [{ question, answer }], others: [answer], ...reply }, ...meta },
+        `${question} ${answer}`,
+      );
+    // A routine's report, picked or written, and a chat's card its agent wrote after reading a page.
+    for (const [i, ctx] of [
+      await answered("Yes", { readOutside: true }, { others: [null] }),
+      await answered("no, never", { readOutside: true }),
+      await answered("Yes", {}, { outside: true }),
+    ].entries()) {
+      const { delegate, card } = await proposeAndDecide(ctx, { ...TRIAGEM, handle: `fora${i}` });
+      expect([delegate?.state, card.state]).toEqual(["outside", "pending"]);
+    }
+    expect(decisionCalls()).toHaveLength(0);
+    await proposeAndDecide(await answered("no, never"));
+    const [decision] = decisionCalls();
+    const told = decision ? said(decision.request) : "";
+    expect(told).toContain("no, never");
+    expect(told).not.toContain(question);
   });
 
   test("only what came from the person's own message, and never more than they could decide", async () => {

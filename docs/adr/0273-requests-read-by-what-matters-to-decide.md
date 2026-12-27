@@ -444,8 +444,8 @@ Code: phone `src/ui/button-sizes.ts` (`ask`, `evenHalves`), `ui/Decision.tsx` (`
 ## Addendum 2026-12-23: one width and one row of actions for every card in a conversation
 
 1. **One width.** A card in a message is at most `--msgcard-w` (tokens.css) wide, whatever it holds: requests,
-   proposals, packages, GitHub events, background work, missions. The dock over the composer keeps that width. Content
-   an agent made (a file, a chart, a table) keeps its own, `--msg-card-w`.
+   proposals, packages, GitHub events, background work, missions. The dock over the composer kept that width until the
+   addendum of 2026-12-25. Content an agent made (a file, a chart, a table) keeps its own, `--msg-card-w`.
 2. **One row of actions.** `RequestFoot` holds the main action, one other, the rest behind the card's ⋯ and, last and
    quiet, what puts the card away. The main one ends the row. The phone's cards say the same actions in the same order.
 3. **Two words for no.** "Refuse" answers a request for permission, "Not now" puts an offer away. "Skip" stays for a
@@ -455,3 +455,15 @@ Code: phone `src/ui/button-sizes.ts` (`ask`, `evenHalves`), `ui/Decision.tsx` (`
 
 Code: `packages/ui` `styles/tokens.css`, `styles/components.css` (`.ac-msgcard`), `components/Message.tsx`; web
 `components/RequestCard.tsx` (`RequestFoot`), `request-card.css`, `request-dock.css`; phone `features/chat/asks.tsx`.
+
+## Addendum 2026-12-25: the web's dock follows the field, not a message's card
+
+The dock had taken the message cards' 440 (addendum of 2026-12-23, item 1). Under a wider composer it hung from the
+field's start, a box of its own with an empty half beside it.
+
+1. **Its width is the field's, less `--composer-side` on each side**, at every window size. A card in a message keeps
+   `--msgcard-w`.
+2. **What stands for a request elsewhere (its stub, the bar over the composer) reads without Markdown's marks**, on the
+   web and the phone, when it says the agent's own words.
+
+Code: web `components/request-dock.css`, `components/RequestCard.tsx`; phone `features/chat/asks.tsx`.

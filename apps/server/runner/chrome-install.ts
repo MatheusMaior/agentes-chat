@@ -139,6 +139,10 @@ export class ChromeInstaller {
     return this.plan !== null;
   }
 
+  get installing() {
+    return this.running !== null;
+  }
+
   /** Why the last install failed, until one succeeds. */
   lastFailure(): string | null {
     return this.failed?.why ?? null;

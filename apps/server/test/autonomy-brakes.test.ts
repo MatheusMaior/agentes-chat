@@ -8,7 +8,14 @@ import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type Test
 let t: TestServer;
 afterEach(() => t.close());
 
-type Brakes = { costly: string; maxUnrequested: number; callAgents: string; callAgentIds: string[]; never: string[] };
+type Brakes = {
+  costly: string;
+  maxUnrequested: number;
+  callAgents: string;
+  callAgentIds: string[];
+  never: string[];
+  callPeople: boolean;
+};
 
 test("an agent's brakes: defaults on the agent, given on create, merged on PATCH, and a proposal decided only by who may", async () => {
   t = await createTestServer();
@@ -21,7 +28,7 @@ test("an agent's brakes: defaults on the agent, given on create, merged on PATCH
     id: string;
     brakes: Brakes;
   };
-  expect(created.brakes).toMatchObject({ costly: "go", maxUnrequested: 2, callAgents: "all" });
+  expect(created.brakes).toMatchObject({ costly: "go", maxUnrequested: 2, callAgents: "all", callPeople: true });
   const braked = (await (
     await owner(`${org}/agents`, {
       json: { name: "Rui", handle: "rui", brakes: { callAgents: "some", callAgentIds: [created.id] } },
@@ -42,7 +49,7 @@ test("an agent's brakes: defaults on the agent, given on create, merged on PATCH
 
   const patched = await owner(`${org}/agents/${created.id}`, {
     method: "PATCH",
-    json: { brakes: { callAgents: "none", maxUnrequested: 5 } },
+    json: { brakes: { callAgents: "none", maxUnrequested: 5, callPeople: false } },
   });
   expect(patched.status).toBe(200);
   const again = await owner(`${org}/agents/${created.id}`, { method: "PATCH", json: { brakes: { costly: "ask" } } });
@@ -50,6 +57,7 @@ test("an agent's brakes: defaults on the agent, given on create, merged on PATCH
     costly: "ask",
     maxUnrequested: 5,
     callAgents: "none",
+    callPeople: false,
   });
 
   // A run nobody asked for wants to install packages: the card is for the agent's owner.

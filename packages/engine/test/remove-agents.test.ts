@@ -66,7 +66,7 @@ const receipts = (fx: Fixture) =>
 
 async function team(fx: Fixture) {
   const make = (name: string, handle: string) =>
-    createAgent(fx.db, fx.owner.id, fx.org.id, { name, handle }, NEW_AGENT_DEFAULTS);
+    createAgent(fx.db, fx.owner.id, fx.org.id, { name, handle, audienceMode: "everyone" }, NEW_AGENT_DEFAULTS);
   return [await make("Ana", "ana"), await make("Bruno", "bruno"), await make("Caio", "caio")];
 }
 

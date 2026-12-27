@@ -15,7 +15,7 @@ import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, StyleSheet, TextInput, View } from "react-native";
+import { StyleSheet, TextInput, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -182,7 +182,7 @@ export function AddressScreen({
     <View style={[styles.fill, { backgroundColor: c.grouped }]}>
       {/* The clear bar over the art: the system's back alone. */}
       <PushedHeader title="" plate solid={false} grouped />
-      <KeyboardAvoidingView behavior="padding" automaticOffset={Platform.OS === "android"} style={styles.fill}>
+      <KeyboardAvoidingView behavior="padding" automaticOffset style={styles.fill}>
         <Animated.ScrollView
           style={styles.fill}
           onScroll={onScroll}

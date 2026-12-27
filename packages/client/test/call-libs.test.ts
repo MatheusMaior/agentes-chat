@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import {
+  agentCallUpdateOf,
   applyCallEvent,
   callKeys,
   callPointerOf,
@@ -11,6 +12,8 @@ import {
   callRingOverOf,
 } from "../src/calls";
 import {
+  agentCallOf,
+  agentMissedOf,
   callIdentity,
   callMissedOf,
   callRecapOf,
@@ -609,6 +612,44 @@ describe("the captions' box follows the newest line", () => {
   test("a line that grows while the box is on its way down doesn't stop it halfway", () => {
     expect(captionsFollow(atEnd, box(290, 460)).follows).toBe(true);
   });
+});
+
+test("what an agent's call left: on its own message alone, and closed only by whom it called", () => {
+  const callMissed = {
+    v: 1,
+    callId: "c1",
+    from: { kind: "agent", id: "ada", name: "Ada" },
+    to: { kind: "person", id: "ana", name: "Ana" },
+    how: "declined",
+    reason: "The report is ready",
+    words: "call me when the report is ready",
+  };
+  const meta = { callMissed, agentCall: { callId: "c1", personId: "ana", closed: true } };
+  const line = agentMissedOf({ author: { type: "agent" }, meta });
+  expect(line).toEqual({
+    from: { kind: "agent", id: "ada" },
+    to: { kind: "person", id: "ana" },
+    how: "declined",
+    reason: callMissed.reason,
+    words: callMissed.words,
+  });
+  // The line a call between two people leaves is nobody's message.
+  const people = { callMissed: { ...callMissed, from: { kind: "person", id: "bia" } } };
+  expect(agentMissedOf({ author: { type: "person" }, meta })).toBeNull();
+  expect(agentMissedOf({ author: { type: "agent" }, meta: people })).toBeNull();
+
+  expect(agentCallOf(meta, "ana")).toEqual({ callId: "c1", personId: "ana", closed: true });
+  expect(agentCallOf(meta, "bia")).toBeNull();
+  expect(agentCallOf({ callMissed }, "ana")).toBeNull();
+  const why = { callId: "c1", personId: "ana", reason: "The report is ready" };
+  expect(agentCallOf({ agentCall: why }, "ana")).toEqual({ ...why, closed: false });
+  const event = { type: "agent_call.updated", channelId: "d1", threadId: null, messageId: "m1" };
+  expect(agentCallUpdateOf({ ...event, agentCall: { callId: "c1", personId: "ana" } } as { type: string })).toEqual({
+    channelId: "d1",
+    messageId: "m1",
+    agentCall: { callId: "c1", personId: "ana", closed: false },
+  });
+  expect(agentCallUpdateOf({ ...event, agentCall: {} } as { type: string })).toBeNull();
 });
 
 test("a missed call's line: who missed it and who called read each their side of it; a broken one is none", () => {

@@ -6,6 +6,7 @@ import {
   checkServer,
   connectLink,
   helpUrl,
+  isLocalNetwork,
   isLoopback,
   isPortMove,
   isTailnet,
@@ -14,6 +15,7 @@ import {
   pairLink,
   parseConnectLink,
   readInstance,
+  refusedHttpHost,
   serverHost,
   webSettingsUrl,
   withoutTrailingSlashes,
@@ -84,6 +86,46 @@ describe("server addresses", () => {
     expect(isLoopback("http://localhost:3000")).toBe(true);
     expect(isLoopback("https://agentes.tail1234.ts.net")).toBe(false);
     expect(isLoopback("not a url")).toBe(false);
+  });
+
+  test("an http address refused for its http alone names its host, so the app can say it needs https", () => {
+    expect(refusedHttpHost("http://192.168.0.12:3000")).toBe("192.168.0.12:3000");
+    expect(refusedHttpHost("  HTTP://Chat.Example.com/login ")).toBe("chat.example.com");
+    expect(refusedHttpHost("http://chat.example.com", { allowHttp: true })).toBe("chat.example.com");
+    expect(refusedHttpHost("http://mac-mini.local:3000", { allowHttp: "loopback" })).toBe("mac-mini.local:3000");
+    // From a connect link (a QR code), its server read the same way.
+    const link = `agenteschat://connect?server=${encodeURIComponent("http://192.168.0.12:3000")}&token=${"a".repeat(24)}`;
+    expect(refusedHttpHost(link)).toBe("192.168.0.12:3000");
+    expect(parseConnectLink(link)).toBeNull();
+  });
+
+  test("no https line where http is taken, or where the address is wrong for another reason", () => {
+    expect(refusedHttpHost("http://192.168.0.12:3000", { allowHttp: true })).toBeNull();
+    expect(refusedHttpHost("http://localhost:3000", { allowHttp: "loopback" })).toBeNull();
+    for (const other of [
+      "https://chat.example.com",
+      "chat.example.com",
+      "192.168.0.12:3000",
+      "ftp://files.example.com",
+      "http://ana:segredo@chat.example.com",
+      "http://chat example.com",
+      "http://",
+      "agenteschat://connect?server=https%3A%2F%2Fchat.example.com",
+      `http://${"a".repeat(3000)}.example.com`,
+    ])
+      expect(refusedHttpHost(other)).toBeNull();
+  });
+
+  test("the local network: private IPv4, .local and this device", () => {
+    for (const local of [
+      "https://192.168.0.12:3000",
+      "https://10.0.0.5",
+      "https://172.20.1.1",
+      "https://mac-mini.local",
+    ])
+      expect(isLocalNetwork(local)).toBe(true);
+    for (const other of ["https://agentes.tail1234.ts.net", "https://172.40.1.1", "https://chat.example.com", "x"])
+      expect(isLocalNetwork(other)).toBe(false);
   });
 
   test("not a server address", () => {

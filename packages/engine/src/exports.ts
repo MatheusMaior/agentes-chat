@@ -1,13 +1,31 @@
 import { and, arrayContained, asc, type Database, desc, eq, inArray, isNull, ne, or, schema } from "@agenteschat/db";
+import { serverText } from "@agenteschat/i18n";
+import { EXPORT_BUNDLE_FILE } from "@agenteschat/tokens/files";
+import type { ArtifactDeps } from "./artifacts";
 import { managesAgent } from "./audience";
+import { openDrive } from "./drive-zip";
 import { type BundleRoutine, type BundleRule, IMPORT_LIMITS, type MigrationBundle, NOTE_KINDS } from "./imports";
-import { requirePermission } from "./organizations";
+import { requireActiveMembership, requirePermission } from "./organizations";
+import { personLocale } from "./requester";
 import { RIGHT_HAND } from "./right-hand";
 import { WEBHOOK_EVENT } from "./routine-hooks";
 import type { RoutineTarget } from "./routines";
+import { wikiPageVisibleSql } from "./wiki-links";
+import { type ZipStreamEntry, zipPaths } from "./zip";
 
-const { organizations, agents, skills, skillFiles, agentSkills, channels, channelMembers, routines, contextItems } =
-  schema;
+const {
+  organizations,
+  agentGroups,
+  agents,
+  skills,
+  skillFiles,
+  agentSkills,
+  channels,
+  channelMembers,
+  routines,
+  contextItems,
+  wikiPages,
+} = schema;
 
 /** A stored skill as a `SKILL.md`: name, description and the rest of its frontmatter, then the body. */
 export function skillMarkdown(s: {
@@ -83,7 +101,7 @@ function bundleRoutine(r: RoutineRow, publicChannels: Set<string>, dms: Set<stri
 /**
  * This workspace as a migration bundle (ADR 0055; `GET …/export`, admins),
  * importable into another one (self-host ↔ Cloud) through `applyImport`.
- * Keys are our ids. Agents with their look and the skills they have on,
+ * Keys are our ids. Agents with their look, their department's name and the skills they have on,
  * only the ones the person manages (`managesAgent`: owners and administrators
  * every one, ADR 0085 addendum of 2026-11-17), so a private agent's
  * instructions never leave with who merely holds "Editar qualquer agente";
@@ -98,7 +116,7 @@ function bundleRoutine(r: RoutineRow, publicChannels: Set<string>, dms: Set<stri
 export async function exportBundle(db: Database, actorId: string, orgId: string): Promise<MigrationBundle> {
   const membership = await requirePermission(db, actorId, orgId, "manage_agents");
   const [org] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, orgId));
-  const [allAgents, skillRows, channelRows] = await Promise.all([
+  const [allAgents, skillRows, channelRows, departments] = await Promise.all([
     db
       .select()
       .from(agents)
@@ -123,7 +141,9 @@ export async function exportBundle(db: Database, actorId: string, orgId: string)
         ),
       )
       .orderBy(asc(channels.createdAt)),
+    db.select({ id: agentGroups.id, name: agentGroups.name }).from(agentGroups).where(eq(agentGroups.orgId, orgId)),
   ]);
+  const departmentOf = new Map(departments.map((d) => [d.id, d.name]));
   const agentRows = allAgents.filter((a) => managesAgent(a, actorId, membership));
   const agentIds = agentRows.map((a) => a.id);
   const skillIds = skillRows.map((s) => s.id);
@@ -248,6 +268,7 @@ export async function exportBundle(db: Database, actorId: string, orgId: string)
       model: a.model,
       appearance: a.appearance ?? {},
       skills: skillsOn.filter((s) => s.agentId === a.id).map((s) => s.skillId),
+      ...(a.groupId ? { department: departmentOf.get(a.groupId) } : {}),
     })),
     skills: skillRows.map((s) => ({ key: s.id, markdown: skillMarkdown(s) })),
     channels: channelRows.map((c) => ({
@@ -269,4 +290,62 @@ export async function exportBundle(db: Database, actorId: string, orgId: string)
     todo: [],
     leftOut,
   };
+}
+
+/**
+ * The workspace's export with its wiki and its Drive (ADR 0055; `GET …/export/zip`): `exportBundle`'s JSON, which an
+ * import reads, each wiki page as Markdown and each file as it downloads alone, in their folders. Only what everyone in
+ * the workspace sees: a page or a file limited to some people stays, the pages listed in `leftOut`. Each entry is read,
+ * and checked again, as the archive reaches it. A file whose bytes can't be had is named in `missing-files.txt`.
+ */
+export async function exportEntries(deps: ArtifactDeps, actorId: string, orgId: string) {
+  const { db } = deps;
+  const bundle = await exportBundle(db, actorId, orgId);
+  const pages = (restricted: boolean) =>
+    and(eq(wikiPages.orgId, orgId), isNull(wikiPages.deletedAt), eq(wikiPages.restricted, restricted));
+  const limited = await db
+    .select({ title: wikiPages.title, folder: wikiPages.folder })
+    .from(wikiPages)
+    .where(and(pages(true), wikiPageVisibleSql(actorId)))
+    .orderBy(asc(wikiPages.id));
+  for (const p of limited) {
+    bundle.leftOut.push({ kind: "page", label: p.folder ? `${p.folder}/${p.title}` : p.title, reason: "limited_page" });
+  }
+
+  return (async function* (): AsyncGenerator<ZipStreamEntry> {
+    const encoder = new TextEncoder();
+    yield { path: EXPORT_BUNDLE_FILE, data: encoder.encode(JSON.stringify(bundle)) };
+
+    const place = zipPaths();
+    const folders = new Map([["", "wiki/"]]);
+    const folderOf = (folder: string): string => {
+      const known = folders.get(folder);
+      if (known) return known;
+      const cut = folder.lastIndexOf("/");
+      const path = `${place(folderOf(folder.slice(0, Math.max(cut, 0))), folder.slice(cut + 1))}/`;
+      folders.set(folder, path);
+      return path;
+    };
+    const ids = await db.select({ id: wikiPages.id }).from(wikiPages).where(pages(false)).orderBy(asc(wikiPages.id));
+    for (const { id } of ids) {
+      await requireActiveMembership(db, actorId, orgId);
+      const [page] = await db
+        .select()
+        .from(wikiPages)
+        .where(and(eq(wikiPages.id, id), pages(false)));
+      if (!page) continue;
+      yield {
+        // The title, not the slug: the wiki's own Markdown import names a page after its file.
+        path: place(folderOf(page.folder), page.title, ".md"),
+        data: encoder.encode(page.body),
+        modified: page.updatedAt,
+      };
+    }
+
+    const missing = yield* openDrive(deps, actorId, orgId, place, "drive");
+    if (missing.length > 0) {
+      const lead = serverText(await personLocale(db, actorId), "settings.import.missingFiles");
+      yield { path: "missing-files.txt", data: encoder.encode(`${[lead, "", ...missing].join("\n")}\n`) };
+    }
+  })();
 }

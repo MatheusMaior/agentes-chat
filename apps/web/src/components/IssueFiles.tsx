@@ -98,23 +98,24 @@ export function useIssueFileAdd(issue: Issue, onSent?: (count: number) => void) 
 
 /**
  * A file pasted anywhere in the task (its description being edited, the Anexos tab, a click on the page) joins its
- * attachments, as in the chat. `root` is the task's details: a paste in something beside them (the conversation
- * panel, a dialog over them) isn't theirs, one on the page around them (nothing focused) is. A field that takes
- * files itself (a comment's box) takes them first.
+ * attachments, as in the chat. `root` is the task's details: a paste in something beside them (a dialog over them)
+ * isn't theirs, one on the page around them (nothing focused) is. A field that takes files itself (a message's box)
+ * takes them first. No `onFiles`: none are taken now.
  */
-export function useIssueFilePaste(root: RefObject<HTMLElement | null>, onFiles: (files: File[]) => void) {
+export function useIssueFilePaste(root: RefObject<HTMLElement | null>, onFiles?: (files: File[]) => void) {
   const filesNow = useRef(onFiles);
   filesNow.current = onFiles;
   useEffect(() => {
     const paste = (e: globalThis.ClipboardEvent) => {
       const target = e.target;
       const box = root.current;
-      if (e.defaultPrevented || !box || !(target instanceof Node)) return;
+      const take = filesNow.current;
+      if (e.defaultPrevented || !take || !box || !(target instanceof Node)) return;
       if (!box.contains(target) && !target.contains(box)) return;
       const pasted = pastedFiles(e.clipboardData);
       if (pasted.length === 0) return;
       e.preventDefault();
-      filesNow.current(pasted);
+      take(pasted);
     };
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);

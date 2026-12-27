@@ -228,6 +228,8 @@ export const ICONS = {
   person: [c(12, 8.4, 3.8), p("M5 20.4c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5")],
   // The web's reply arrow on this grid. `reply` here is the web's thread drawing.
   replyTo: [p("M9.6 6 4.8 10.8l4.8 4.8M4.8 10.8h8.4a6 6 0 0 1 6 6v1.8")],
+  // The reply arrow the other way round, as the web's.
+  forward: [p("m14.4 6 4.8 4.8-4.8 4.8M19.2 10.8h-8.4a6 6 0 0 0-6 6v1.8")],
   // The web's swap arrows on this grid: one agent asking another, between their faces.
   swap: [p("M4.8 8.4h13.8M15.6 5.4l3 3-3 3M19.2 15.6H5.4M8.4 12.6l-3 3 3 3")],
   // A menu's mark after a row's value (the system's pop-up button): a chevron up over a chevron down.
@@ -335,6 +337,9 @@ export const ICONS = {
   video: [r(3, 6.5, 12.5, 11, 2.5), p("M15.5 10.5 21 7.5v9l-5.5-3")],
   videoOff: [r(3, 6.5, 12.5, 11, 2.5), p("M15.5 10.5 21 7.5v9l-5.5-3"), p("M3 3.5l18 17")],
   captions: [r(3, 5.5, 18, 13, 2.5), p("M10.5 10.2a2.3 2.3 0 1 0 0 3.6M17 10.2a2.3 2.3 0 1 0 0 3.6")],
+  // Where a call sounds: the loudspeaker (the phone sending its sound out), and headphones or earbuds.
+  speakerphone: [r(7.5, 3, 9, 18, 2.2), p("M11 17.8h2"), p("M4.4 8.6a6 6 0 0 0 0 6.8M19.6 8.6a6 6 0 0 1 0 6.8")],
+  headphones: [p("M4 16V12a8 8 0 0 1 16 0v4"), r(4, 14, 4, 6, 1.6), r(16, 14, 4, 6, 1.6)],
   // A raised hand in a call: the web's (kit `hand`) on this grid.
   hand: [
     p(

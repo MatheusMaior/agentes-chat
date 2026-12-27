@@ -615,7 +615,8 @@ test("a routine's paused slot: its people hear it, and Rodar agora runs it now",
   const [routine] = await f.db.select().from(schema.routines);
   await runRoutineNow({ db: f.db, pubsub: f.pubsub, context: f.context }, f.owner.id, f.org.id, routine?.id ?? "");
   await drainOutbox(f.db, handlers);
-  expect(seen).toHaveLength(1);
+  // Its run, then the one that tells its people what came of it.
+  expect(seen).toHaveLength(2);
   const [paused] = await runs(f);
   expect(paused?.status).not.toBe("waiting_input");
 });

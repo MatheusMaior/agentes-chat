@@ -222,6 +222,7 @@ function RoutineLine({ routine: r, onGo }: { routine: Routine; onGo: () => void 
           />
         </span>
       )}
+      {controls.pauseDialog}
     </li>
   );
 }

@@ -187,9 +187,10 @@ test("agent brain: defaults, who may, letting others talk to a plan, what the co
   const olderPatch = await audience("everyone", { acceptPlanTerms: true });
   expect(olderPatch.status).toBe(200);
   expect(((await olderPatch.json()) as { audienceMode: string }).audienceMode).toBe("everyone");
-  // Each change of who may talk to it is audited as such, never as an acceptance.
+  // Each change of who may talk to it is audited as such, never as an acceptance (it was made for everyone).
   const changes = await t.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "agent.audience_changed"));
   expect(changes.map((a) => (a.details as { to: { mode: string } }).to.mode)).toEqual([
+    "everyone",
     "owner",
     "everyone",
     "owner",

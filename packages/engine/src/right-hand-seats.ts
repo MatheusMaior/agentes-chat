@@ -1,7 +1,7 @@
 import type { AgentScope } from "@agenteschat/adapters";
 import { and, asc, type Database, desc, type Executor, eq, isNotNull, isNull, schema, sql } from "@agenteschat/db";
 import { getAgentCached, workspaceHomeId } from "./agents";
-import { fedByWebhook, fromApp, runAuthorityById, UUID } from "./authority";
+import { actsForNobody, fromApp, runAuthorityById, UUID } from "./authority";
 import { BROWSER_SCOPE, DESKTOP_SCOPE } from "./browser/types";
 import { ForbiddenError, NotFoundError } from "./errors";
 import type { MachineCaller } from "./machine-hub";
@@ -428,7 +428,7 @@ export async function runSeat(ctx: SeatRun): Promise<string> {
     const behind = await personBehindCall(run);
     if (behind) return behind === reader ? reader : SHARED_SEAT;
     const authority = run.runId ? await runAuthorityById(ctx.db, ctx.orgId, run.runId) : null;
-    return fedByWebhook(authority) || fromApp(authority) ? SHARED_SEAT : reader;
+    return actsForNobody(authority) || fromApp(authority) ? SHARED_SEAT : reader;
   }
   return (await rightHandReader(run)) ?? SHARED_SEAT;
 }

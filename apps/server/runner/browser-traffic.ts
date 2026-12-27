@@ -217,7 +217,7 @@ const FRAME_WORLD = "agentes-frames";
 const FRAME_CALL_MS = 3_000;
 
 /** The ids of a frame tree's frames (`Page.getFrameTree`): a tab's own, never an out-of-process frame's. */
-function frameIds(node: unknown): string[] {
+export function frameIds(node: unknown): string[] {
   if (!isObject(node)) return [];
   const frame = isObject(node.frame) && typeof node.frame.id === "string" ? [node.frame.id] : [];
   const children = Array.isArray(node.childFrames) ? node.childFrames : [];

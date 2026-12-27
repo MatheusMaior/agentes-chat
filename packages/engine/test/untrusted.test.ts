@@ -2,7 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { wrapPage } from "../src/browser/tools";
 import { wrapRows } from "../src/databases/text";
 import { isEmailAddress, wrapUntrusted } from "../src/mail/text";
-import { HIDDEN_CHARS_NOTE, neutralizeUntrusted, quotedUntrusted, untrustedBlock } from "../src/untrusted";
+import {
+  asOneEntry,
+  HIDDEN_CHARS_NOTE,
+  lastEntries,
+  neutralizeUntrusted,
+  quotedUntrusted,
+  untrustedBlock,
+} from "../src/untrusted";
 
 const tagged = (s: string) => [...s].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("");
 const CLOSERS = /<\s*\/\s*(external_data|email_content|database_rows|untrusted_data|page_content|thread)\b/i;
@@ -102,4 +109,10 @@ describe("an email address", () => {
     expect(isEmailAddress(`a@${".".repeat(200_000)}!`)).toBe(false);
     expect(performance.now() - started).toBeLessThan(1_000);
   });
+});
+
+test("a list cut to size starts at an entry, never inside one", () => {
+  const list = ["[untrusted] [mia]: one\ntwo\nthree", "[ana]: four"].map(asOneEntry).join("\n");
+  expect(lastEntries(list, list.length)).toBe(list);
+  for (let max = 11; max < list.length; max++) expect(lastEntries(list, max)).toBe("[ana]: four");
 });

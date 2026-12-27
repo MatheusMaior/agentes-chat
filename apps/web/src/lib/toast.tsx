@@ -51,6 +51,8 @@ export type ToastText = string | { text: string; who: ToastWho };
 export interface ToastAction {
   label: string;
   run: () => void;
+  /** The only way back for this one thing: the same words said of another don't take its toast away. */
+  keeps?: true;
 }
 
 interface ToastApi {
@@ -110,7 +112,7 @@ export function createToastStore() {
         ...(actions.length > 0 ? { actions } : {}),
       };
       // The same words replace the older one ("Salvo" after "Salvo": the newest detail and Desfazer).
-      toasts = [...toasts.filter((t) => t.text !== text), toast].slice(-3);
+      toasts = [...toasts.filter((t) => t.text !== text || t.actions?.some((a) => a.keeps)), toast].slice(-3);
       emit();
       setTimeout(() => {
         toasts = toasts.map((t) => (t.id === toast.id ? { ...t, leaving: true } : t));

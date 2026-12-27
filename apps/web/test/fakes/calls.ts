@@ -109,6 +109,8 @@ export interface FakeVoiceCalls {
   guests?: boolean;
   /** Agents here speak on their own AI in calls (its `ownAi`); false unless a test turns it on. */
   ownAi?: boolean;
+  /** Agents here may call people (its `agentCalls`); left out, as an older server does, unless a test turns it on. */
+  agentCalls?: boolean;
   /** Outside meetings by id, on a server that offers them; `meetingRefuses` refuses what is asked with this code. */
   meetings?: Record<string, CallMeetingCard>;
   meetingRefuses?: `meeting.${string}`;
@@ -167,6 +169,7 @@ export function createFakeCalls(
       recording: calls().available && calls().recordable !== false,
       ...(calls().guests === undefined ? {} : { guests: calls().guests }),
       ...(calls().ownAi && { ownAi: true }),
+      ...(calls().agentCalls && { agentCalls: true }),
     }),
     ringing: async (ringId) => {
       const rings = calls().rings ?? [];
@@ -268,6 +271,7 @@ export function createFakeCalls(
       return find(callId);
     },
     transcript: async (_orgId, callId) => ({ items: calls().transcripts[callId] ?? [] }),
+    closeAgentCall: async (_orgId, callId, closed) => record("calls.closeAgentCall", callId, closed),
     makeTasks: async (_orgId, callId) => {
       record("calls.makeTasks", callId);
       const card = calls().recaps[callId];

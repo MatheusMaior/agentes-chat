@@ -130,17 +130,6 @@
   gap: var(--space-2);
 }
 
-/* Before a key file is picked: Choose file at the end of the input's frame, the kit's height. */
-.plugin-choose {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-1) 0 var(--space-3);
-}
-.plugin-file__pick {
-  margin-left: auto;
-}
-
 /* The code to type on the phone: eight characters in two halves. */
 .plugin-pair {
   display: flex;

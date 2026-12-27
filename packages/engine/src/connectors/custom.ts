@@ -36,11 +36,9 @@ import {
   type ConnectOutcome,
   type ConnectorConnection,
   checkLabel,
-  connectionHeaders,
   freeLabel,
   freeToolPrefix,
   grantInitialAccess,
-  noteRefusedSignIn,
   OAUTH_STATE_TTL_MS,
   oauthRedirectUri,
   oauthRedirectUris,
@@ -49,8 +47,9 @@ import {
   secretHeaders,
   toolPrefixOf,
   toolPrefixOfConnection,
+  withConnectionHeaders,
 } from "./connections";
-import type { McpCallResult, McpConnect, McpSession, McpTool } from "./mcp";
+import type { McpCallResult, McpConnect, McpSession } from "./mcp";
 import {
   authServerMetadata,
   discoveryFailed,
@@ -81,10 +80,11 @@ import {
   computerReturn,
   type McpPreset,
   presetForServer,
+  presetOf,
   serverUrlShown,
 } from "./presets";
 import { checkRequestHeaders, type RequestHeader } from "./request-headers";
-import { type McpServerInfo, refreshServerIcon } from "./server-icon";
+import { refreshServerIcon } from "./server-icon";
 
 const { connectorConnections, customTools, oauthStates, agentScopes, agents } = schema;
 
@@ -224,6 +224,8 @@ export interface CustomServerView {
   iconUrl: string | null;
   /** A service through Composio (ADR 0107): its page signs in, and its address means nothing to people. */
   via?: "composio";
+  /** The one-click server it is at an address of one's own (`McpPreset.address`): its preset's id. */
+  preset?: string;
   /** `needs_reconnect`: its sign-in stopped working (a Composio account too), and it has no tools until Reconectar. */
   status: "active" | "needs_reconnect";
   /** Why its tools couldn't be read the last time we asked (short, the server's or the SDK's words); null when read. */
@@ -401,6 +403,7 @@ function view(c: ConnectorConnection, tools: ToolRow[], whole = true, actorId?: 
     headerNames: whole ? (c.headerNames ?? []) : [],
     iconUrl: c.icon,
     ...(composioToolkitOf(c.serverUrl) ? { via: "composio" as const } : {}),
+    ...(c.preset ? { preset: c.preset } : {}),
     status: c.status === "needs_reconnect" ? "needs_reconnect" : "active",
     toolsError: c.status === "needs_reconnect" ? null : c.lastError,
     tools: mine.map((t) => toolView(t, prefix)),
@@ -577,12 +580,14 @@ export async function storeCustomConnection(
     /** A personal connection's person; null or absent: the team's. Accounts are told apart within each owner's. */
     owner?: string | null;
     initialAgentIds?: string[] | null;
+    /** A one-click server at an address of one's own: its preset's id, kept on a new connection (`presetOf`). */
+    preset?: string | null;
   },
 ): Promise<{ connection: ConnectorConnection; outcome: ConnectOutcome }> {
   const owner = input.owner ?? null;
   const wrapper = deps.keyWrappers[0];
   if (!wrapper) throw new Error("no key wrapper");
-  const preset = presetForServer(input.serverUrl);
+  const preset = presetOf(input);
   const reached = {
     serverUrl: input.serverUrl,
     orgId: input.orgId,
@@ -638,6 +643,7 @@ export async function storeCustomConnection(
     // New credentials: whatever stopped working before is behind it.
     status: "active",
     lastError: null,
+    signedInByUserId: input.actorId,
     ...(input.composio ? { composioAccountId: input.composio.accountId } : {}),
   };
   if (target) {
@@ -697,6 +703,7 @@ export async function storeCustomConnection(
             label,
             toolPrefix,
             serverUrl: input.serverUrl,
+            preset: preset?.address ? preset.id : null,
             ...credentials,
             createdByUserId: input.actorId,
             ownerUserId: owner,
@@ -713,7 +720,7 @@ export async function storeCustomConnection(
             authType: input.authType,
             label,
             account: named,
-            everyAgent: !owner,
+            everyAgent: !owner && !input.initialAgentIds,
             ...(owner ? { personal: true } : {}),
           },
         });
@@ -734,7 +741,7 @@ export async function storeCustomConnection(
         userId: input.actorId,
         event: "connector_connected",
         props: {
-          app: presetForServer(input.serverUrl)?.id ?? composioToolkitOf(input.serverUrl) ?? "custom",
+          app: preset?.id ?? composioToolkitOf(input.serverUrl) ?? "custom",
           auth: input.composio ? "composio" : input.authType,
           personal: owner !== null,
         },
@@ -768,10 +775,11 @@ async function liveAccounts(db: Executor, orgId: string, key: string, owner: str
 
 /** Asks the provider which account a stored connection is (its own credentials) and keeps the answer. */
 async function fillAccount(deps: CustomDeps, c: ConnectorConnection) {
-  const spec = presetForServer(c.serverUrl)?.account;
-  if (!spec || !deps.connect) return null;
-  try {
-    const session = await deps.connect(c, await connectionHeaders(deps, c));
+  const spec = presetOf(c)?.account;
+  const { connect } = deps;
+  if (!spec || !connect) return null;
+  return withConnectionHeaders(deps, c, async (headers) => {
+    const session = await connect(c, headers);
     try {
       const account = await askAccount(session, spec);
       if (account) await keepAccount(deps.db, c, account);
@@ -779,10 +787,7 @@ async function fillAccount(deps: CustomDeps, c: ConnectorConnection) {
     } finally {
       await session.close().catch(() => {});
     }
-  } catch (error) {
-    await noteRefusedSignIn(deps.db, c, error);
-    return null;
-  }
+  }).catch(() => null);
 }
 
 /** The provider's name for the account, refreshed; its id only when none was known (a sign-in never changes it). */
@@ -794,6 +799,27 @@ async function keepAccount(db: Database, c: ConnectorConnection, account: Provid
     .set({ accountLabel: account.name, ...(c.accountId ? {} : { accountId: account.id }) })
     .where(eq(connectorConnections.id, c.id));
   caches.connections.delete(`${c.orgId}:active`);
+}
+
+/** What a server says of itself: its tools, name and instructions, and the account its sign-in reaches. */
+async function readServer(deps: CustomDeps, c: ConnectorConnection) {
+  const { connect } = deps;
+  if (!connect) throw new Error("no MCP connect configured");
+  const spec = presetOf(c)?.account;
+  return withConnectionHeaders(deps, c, async (headers) => {
+    const session = await connect(c, headers);
+    try {
+      const listed = await session.listTools();
+      return {
+        listed,
+        info: session.serverInfo?.() ?? null,
+        instructions: instructionsOf(session),
+        account: listed.some((t) => t.name === spec?.tool) ? await askAccount(session, spec).catch(() => null) : null,
+      };
+    } finally {
+      await session.close().catch(() => {});
+    }
+  });
 }
 
 /** The server couldn't be reached or its tools couldn't be listed; the reason is kept as the server's `toolsError`. */
@@ -811,35 +837,24 @@ export class ToolsUnreadable extends Error {}
  * no level ever gets looser here.
  */
 export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection) {
-  const preset = presetForServer(c.serverUrl);
-  let listed: McpTool[];
-  let info: McpServerInfo | null = null;
-  let instructions: string | null = null;
-  let account: ProviderAccount | null = null;
-  try {
-    if (!deps.connect) throw new Error("no MCP connect configured");
-    const session = await deps.connect(c, await connectionHeaders(deps, c));
-    try {
-      listed = await session.listTools();
-      info = session.serverInfo?.() ?? null;
-      instructions = instructionsOf(session);
-      if (listed.some((t) => t.name === preset?.account?.tool)) {
-        account = await askAccount(session, preset?.account).catch(() => null);
-      }
-    } finally {
-      await session.close().catch(() => {});
-    }
-  } catch (error) {
+  const preset = presetOf(c);
+  const { listed, info, instructions, account } = await readServer(deps, c).catch(async (error: unknown) => {
     const reason = oneLine(error instanceof Error ? error.message : String(error), 200) || "failed";
     deps.log?.warn("custom connector tools unreadable", { orgId: c.orgId, connectionId: c.id, reason });
-    await noteRefusedSignIn(deps.db, c, error);
-    // A connection marked to reconnect keeps its own reason.
+    // A connection marked to reconnect keeps its own reason, and one signed in again meanwhile has none: a Reconnect
+    // changes `updatedAt`, a token refresh doesn't. In milliseconds, as `c` has it: the column keeps microseconds.
     await deps.db
       .update(connectorConnections)
       .set({ lastError: reason })
-      .where(and(eq(connectorConnections.id, c.id), eq(connectorConnections.status, "active")));
+      .where(
+        and(
+          eq(connectorConnections.id, c.id),
+          eq(connectorConnections.status, "active"),
+          sql`date_trunc('milliseconds', ${connectorConnections.updatedAt}) = ${c.updatedAt.toISOString()}::timestamptz`,
+        ),
+      );
     throw new ToolsUnreadable(reason, { cause: error });
-  }
+  });
   if (account) await keepAccount(deps.db, c, account);
   const composio = composioServiceOf(c.serverUrl);
   if (!composio) await seedToolPins(deps.db, c, listed);
@@ -990,16 +1005,18 @@ export async function connectCustomServer(
     headers?: RequestHeader[];
     /** The actor's own connection, which any member adds, instead of the team's (who manages connectors). */
     personal?: boolean;
-    /** Restrict a new personal account's initial grants. Existing grants never change on a sign-in. */
+    /** The agents a new account is for (every one when absent). Existing grants never change on a sign-in. */
     initialAgentIds?: string[];
     /** Its sign-in comes back through the person's desktop app (ADR 0299). */
     viaComputer?: boolean;
+    /** The one-click server typed at an address of one's own (`McpPreset.address`): its preset's id. */
+    preset?: string;
   },
 ): Promise<CustomConnectStart> {
   const personal = input.personal === true;
   await requireConnect(deps.db, actorId, orgId, personal);
-  if (input.initialAgentIds && (!personal || input.connectionId)) {
-    throw new ValidationError("Select agents only for a new personal connection");
+  if (input.initialAgentIds && input.connectionId) {
+    throw new ValidationError("Select agents only for a new connection");
   }
   const owner = personal ? actorId : null;
   const signInOnly = (serverUrl: string) =>
@@ -1020,7 +1037,10 @@ export async function connectCustomServer(
     : null;
   // Reconectar asks at the account's own address, however it was typed again: what it keeps goes nowhere else.
   const serverUrl = target?.serverUrl ?? url.toString();
-  const label = input.label?.trim() || presetForServer(serverUrl)?.label || url.hostname;
+  // Reconectar keeps the account's own preset; a one-click server typed at an address of one's own brings its own.
+  const from = presetOf({ serverUrl, preset: target ? target.preset : input.preset });
+  const kept = from?.address ? from.id : null;
+  const label = input.label?.trim() || from?.label || url.hostname;
   const apiKey = input.apiKey?.trim();
   // The account's own secret is opened only to carry its headers over; a list in the request replaces them unread.
   const saved = !input.headers && target?.headerNames?.length ? await savedHeaders(deps, target) : {};
@@ -1038,6 +1058,7 @@ export async function connectCustomServer(
       connectionId: input.connectionId,
       initialAgentIds: input.initialAgentIds,
       owner,
+      preset: kept,
     });
     await syncCustomTools(deps, connection).catch(() => {});
     return {
@@ -1048,7 +1069,7 @@ export async function connectCustomServer(
   };
   if (apiKey && apiKey.length < 8) throw new ValidationError("The key looks too short", "connector.key_too_short");
   // Its server takes no key, or the vendor's terms forbid asking for one: on the Cloud it signs in only (ADR 0107).
-  const preset = (apiKey || headers) && presetForServer(serverUrl);
+  const preset = (apiKey || headers) && from;
   if (preset && (preset.oauthOnly || (preset.cloudOAuthOnly && isAgentesCloud(deps.publicUrl)))) {
     throw signInOnly(serverUrl);
   }
@@ -1067,6 +1088,7 @@ export async function connectCustomServer(
   const started = beginMcpOAuth(deps, actorId, orgId, {
     connector: "custom",
     serverUrl,
+    preset: kept,
     label,
     resource: probe.resource,
     issuer: probe.issuer,
@@ -1114,8 +1136,11 @@ export async function beginMcpOAuth(
     initialAgentIds?: string[];
     /** The person asked to sign in through the computer (the server refused our return address, they said). */
     viaComputer?: boolean;
+    /** A one-click server at an address of one's own: the preset the connection keeps. */
+    preset?: string | null;
   },
 ): Promise<Exclude<CustomConnectStart, { status: "connected" }>> {
+  const from = presetOf(input);
   // A vendor that lets in only the apps it listed and apps on a person's computer: through the desktop app.
   const listed = closedToGateways(input.serverUrl, input.issuer);
   if (listed && input.viaComputer !== true) {
@@ -1132,7 +1157,7 @@ export async function beginMcpOAuth(
   if (!meta) throw discoveryFailed(input.issuer);
   // Worked out again each time: a client still in use keeps the scope it was registered with, maybe without
   // offline_access.
-  const asked = oauthScope(meta, [...(presetForServer(input.serverUrl)?.scopes ?? input.scopes)]);
+  const asked = oauthScope(meta, [...(from?.scopes ?? input.scopes)]);
   const https = oauthRedirectUri(deps.publicUrl);
   // Started at the server's loopback origin (ADR 0265 §5): back there when its client was registered with it, since
   // this computer's own browser may not reach `PUBLIC_URL`; else `PUBLIC_URL`'s, as everywhere else.
@@ -1144,7 +1169,7 @@ export async function beginMcpOAuth(
     redirectUris: oauthRedirectUris(deps),
     returns,
     scope: asked,
-    preferCimd: !wantsRelay && presetForServer(input.serverUrl)?.prefersCimd === true,
+    preferCimd: !wantsRelay && from?.prefersCimd === true,
     relay: wantsRelay,
   });
   const name = computer?.label ?? input.label ?? new URL(input.serverUrl).hostname;
@@ -1209,6 +1234,7 @@ export async function beginMcpOAuth(
     resource: input.resource,
     label: input.label ?? null,
     connectionId: input.connectionId ?? null,
+    preset: input.preset ?? null,
     personal: input.personal === true,
     initialAgentIds: input.initialAgentIds,
     redirectUri: redirectUri === https ? null : redirectUri,

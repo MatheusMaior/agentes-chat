@@ -281,6 +281,7 @@ export function agentMailOf(
     | "AGENT_MAIL_WEBHOOK_SECRET"
     | "AGENT_MAIL_DOMAIN"
     | "AGENT_MAIL_ONLY_ORGS"
+    | "AGENT_MAIL_NEW_ADDRESSES"
     | "AGENT_MAIL_OWN_DOMAIN_ORGS"
   >,
 ) {
@@ -294,6 +295,8 @@ export function agentMailOf(
     domain: AGENT_MAIL_DOMAIN,
     /** The only workspaces that have it; null: every one. */
     onlyOrgs: config.AGENT_MAIL_ONLY_ORGS ?? null,
+    /** Agents get an address by themselves. */
+    newAddresses: config.AGENT_MAIL_NEW_ADDRESSES === "on",
     /** The workspaces that may have a domain of their own; null: every one. */
     ownDomainOrgs: ownDomainOrgs.includes("*") ? null : ownDomainOrgs,
   };

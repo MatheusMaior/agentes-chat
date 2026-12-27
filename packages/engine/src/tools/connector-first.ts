@@ -2,7 +2,7 @@ import { urlsIn } from "@agenteschat/adapters";
 import { and, desc, eq, gt, isNull, or, schema, sql } from "@agenteschat/db";
 import { type ConnectorState, connectorStates, type ServerCatalog } from "../connectors/listing";
 import { connectorsForUrl } from "../connectors/sites";
-import { ownTypedSql } from "../message-origin";
+import { ownBodySql, ownTypedSql } from "../message-origin";
 import { ownerOnlyPerson } from "../personal-use";
 import { place } from "../places";
 import { secretSite } from "../secret-request-tool";
@@ -114,7 +114,7 @@ async function personSaid(ctx: ToolContext, words: string) {
   if (said.length < 2) return false;
   const { messages } = schema;
   const rows = await ctx.db
-    .select({ body: messages.body })
+    .select({ body: ownBodySql() })
     .from(messages)
     .where(
       and(

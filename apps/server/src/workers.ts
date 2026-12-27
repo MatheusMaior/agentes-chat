@@ -20,6 +20,7 @@ import {
   type DesktopControl,
   drainJobs,
   dropMissingAccounts,
+  endLatePausedRuns,
   enqueue,
   enqueueAccountContacts,
   enqueueAutonomyReport,
@@ -36,6 +37,7 @@ import {
   expireAgentProposalAsks,
   expireApprovals,
   expireBrowserHandoffs,
+  expireCardAsks,
   expireConsultations,
   expireFolderRequests,
   expireQuestions,
@@ -70,6 +72,7 @@ import {
   pruneEmailChanges,
   pruneJoinRequests,
   pruneMessageClientIds,
+  pruneMessageVersions,
   pruneOperatorEvents,
   pruneRoutineHookCalls,
   pruneSurfaceRows,
@@ -92,6 +95,8 @@ import {
   retryStoppedWidgets,
   runDueWikiGitSyncs,
   type SiteIcons,
+  settleAllUnanswered,
+  settlePlanNearLimits,
   sweepBrowserDevices,
   sweepEndedInboxes,
   sweepExpiredVoice,
@@ -384,7 +389,10 @@ export const WORKER_INTERVALS_MS = {
    * sign-in's limit while their agent has room on another go on there (`wakeParkedWithRoom`).
    */
   planRechecks: 60_000,
-  /** AI accounts a computer's list left out past their grace, with no list since (`dropMissingAccounts`). */
+  /**
+   * AI accounts a computer's list left out past their grace, with no list since (`dropMissingAccounts`), and the
+   * near-limit notices of plans now gone or renewed (`settlePlanNearLimits`).
+   */
   missingAccounts: 60_000,
   /** Phones whose setup sat on one step for 10 minutes, each reported once (`claimStuckPhoneSetups`). */
   phoneSetups: 60_000,
@@ -553,6 +561,7 @@ export function startWorkers(deps: WorkerDeps) {
     });
   every("missingAccounts", WORKER_INTERVALS_MS.missingAccounts, async () => {
     await dropMissingAccounts({ db, pubsub: deps.pubsub });
+    await settlePlanNearLimits({ db, pubsub: deps.pubsub });
   });
   every("skillUpdates", WORKER_INTERVALS_MS.skillUpdates, async () => {
     if ((await enqueueSkillUpdates(db)) > 0) void ticks.get("outbox")?.();
@@ -591,7 +600,7 @@ export function startWorkers(deps: WorkerDeps) {
       async () => {
         if (!(await sweepsHere(db, deps.role))) return;
         if (!(await claimSweep(db, "agentMailSends", WORKER_INTERVALS_MS.agentMail - 5_000))) return;
-        const tried = await finishSends(db);
+        const tried = await finishSends(db, new Date(), deps);
         if (tried > 0) log.info("went on with agents' unsent email", { tried });
       },
       bootDelay,
@@ -612,6 +621,12 @@ export function startWorkers(deps: WorkerDeps) {
       bootDelay,
     );
   }
+  // With the feature off too: the lines it left go away.
+  every("agentMailUnanswered", WORKER_INTERVALS_MS.agentMailCatchUp, async () => {
+    if (!(await sweepsHere(db, deps.role))) return;
+    if (await claimSweep(db, "agentMailUnanswered", WORKER_INTERVALS_MS.agentMailCatchUp - 5_000))
+      await settleAllUnanswered({ db, pubsub: deps.pubsub });
+  });
   daily("agentMailRetention", async () => {
     // Turned off since, the email there is still goes in its time; where it was never on, nothing of it is read.
     if (!deps.agentMail && !(await sweptBefore(db, "agentMail"))) return;
@@ -721,8 +736,10 @@ export function startWorkers(deps: WorkerDeps) {
   every("consultations", WORKER_INTERVALS_MS.approvals, async () => {
     const expired = await expireConsultations({ db, pubsub: deps.pubsub, judge: deps.context?.judge });
     if (expired > 0) log.info("agent consultations expired", { expired });
-    const asks = await expireAgentProposalAsks({ db, pubsub: deps.pubsub });
-    if (asks > 0) log.info("expired agent proposals left the inbox", { asks });
+    const asks =
+      (await expireAgentProposalAsks({ db, pubsub: deps.pubsub })) +
+      (await expireCardAsks({ db, pubsub: deps.pubsub }));
+    if (asks > 0) log.info("expired cards left the inbox", { asks });
   });
 
   every("folderRequests", WORKER_INTERVALS_MS.approvals, async () => {
@@ -741,6 +758,9 @@ export function startWorkers(deps: WorkerDeps) {
       { onError: (runId, error) => log.warn("a stale run couldn't be recovered", { runId, error: String(error) }) },
     );
     if (r.resumed.length + r.failed.length + r.requeued.length > 0) log.info("stale runs recovered", r);
+    // Held too long by a pause of all agents: it never runs (ADR 0340).
+    const late = await endLatePausedRuns({ db, pubsub: deps.pubsub });
+    if (late > 0) log.info("runs paused for too long ended", { runs: late });
     // Long work whose run ended without closing it (a crash between the two) gets its end, once (ADR 0121 §7).
     const closed = await reconcileWorks({ db, pubsub: deps.pubsub });
     if (closed > 0) log.warn("background works closed by the sweep", { works: closed });
@@ -871,6 +891,12 @@ export function startWorkers(deps: WorkerDeps) {
   daily("confidentialPrune", async () => {
     const pruned = await pruneConfidential({ db, pubsub: deps.pubsub, blobs: voice?.blobs });
     if (pruned.sealed + pruned.messages + pruned.runs > 0) log.info("confidential threads pruned", pruned);
+  });
+
+  // Deleted messages past their time for Undo lose their words (ADR 0336).
+  daily("messageVersions", async () => {
+    const erased = await pruneMessageVersions({ db, blobs: voice?.blobs });
+    if (erased > 0) log.info("deleted messages erased", { erased });
   });
 
   every("notifications", WORKER_INTERVALS_MS.notifications, async () => {

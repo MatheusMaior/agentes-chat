@@ -267,6 +267,11 @@ export async function launch(bin: string, profile: string, touch = false, wholeF
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
       "--allow-file-access-from-files",
+      // Chrome on Linux downloads its hyphenation dictionaries a minute or two after it starts, and a page that asked
+      // before keeps going without them: of a screen's two tabs, one hyphenated a long name (`hyphens: auto`) and the
+      // other didn't, a line apart, which `cascadeorder` read as a tie between two sheets. Without the download, no
+      // page on Linux ever hyphenates.
+      "--disable-component-update",
       // Text advances as on every machine, not hinted to this one's pixels.
       "--font-render-hinting=none",
       "--hide-scrollbars",
@@ -457,6 +462,7 @@ export const SELF_TESTED = [
   "headmeet",
   "sidehead",
   "headglyph",
+  "dockwidth",
   "cardbleed",
   "dialogshell",
   "pagebox",

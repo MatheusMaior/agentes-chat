@@ -76,6 +76,82 @@ export function watchLoad(
   };
 }
 
+/** A read that started no query for this long gives its place up: it waits on a computer or a provider, not on the database. */
+const READ_PLACE_MS = 1_000;
+/**
+ * A read that waited this long in line is turned away: the app tries again at a moment of its own. The apps give a read
+ * up after 30 seconds (`READ_TIMEOUT_MS`).
+ */
+const READ_WAIT_MS = 20_000;
+
+/**
+ * The apps' reads, at most `atOnce` at a time; the next ones wait in line. A read makes its queries one after another:
+ * when hundreds share the pool at once (every open app reading again after a restart), each query of each waits for a
+ * connection, so the ones with most queries take longest and nothing else gets one. The line takes one read of each
+ * person (`who`) in turn, so nobody waits behind another's whole screen, and of one person the newest and the oldest by
+ * turns: what they just opened goes before what their app reads again by itself, and none is passed over for ever.
+ * Null: it waited too long and was not read.
+ */
+export function readsInLine(atOnce: number, { placeMs = READ_PLACE_MS, waitMs = READ_WAIT_MS } = {}) {
+  let reading = 0;
+  /** Each person's waiting reads, the oldest first; the person at the front has the next turn. */
+  const line = new Map<string, { reads: Set<() => void>; newest: boolean }>();
+  const leaveLine = (who: string, go: () => void) => {
+    const theirs = line.get(who);
+    theirs?.reads.delete(go);
+    if (theirs?.reads.size === 0) line.delete(who);
+  };
+  const turn = (who: string) =>
+    new Promise<boolean>((resolve) => {
+      const go = () => {
+        clearTimeout(late);
+        resolve(true);
+      };
+      const late = setTimeout(() => {
+        leaveLine(who, go);
+        resolve(false);
+      }, waitMs);
+      const theirs = line.get(who);
+      if (theirs) theirs.reads.add(go);
+      else line.set(who, { reads: new Set([go]), newest: true });
+    });
+  const next = () => {
+    const [first] = line;
+    if (!first) return false;
+    const [who, theirs] = first;
+    const go = [...theirs.reads].at(theirs.newest ? -1 : 0);
+    theirs.newest = !theirs.newest;
+    line.delete(who);
+    if (go) theirs.reads.delete(go);
+    if (theirs.reads.size > 0) line.set(who, theirs);
+    go?.();
+    return true;
+  };
+  /** `queries`: how many this read has started so far. */
+  return async <T>(who: string, read: () => Promise<T>, queries = () => 0): Promise<T | null> => {
+    if (reading < atOnce) reading++;
+    else if (!(await turn(who))) return null;
+    let left = false;
+    let started = queries();
+    const leave = () => {
+      if (left) return;
+      left = true;
+      clearInterval(timer);
+      if (!next()) reading--;
+    };
+    const timer = setInterval(() => {
+      const before = started;
+      started = queries();
+      if (started === before) leave();
+    }, placeMs);
+    try {
+      return await read();
+    } finally {
+      leave();
+    }
+  };
+}
+
 /** 5 to 15 seconds: clients turned away together don't all come back in the same second. */
 export const retryAfterSeconds = (random = Math.random) => 5 + Math.floor(random() * 11);
 

@@ -130,6 +130,18 @@ test("the data sockets of a session all close when it ends", async () => {
   expect(s.closes).toEqual([1000, 1001]);
 });
 
+test("someone watches through a data socket until it closes; a connection lent to the workspace is nobody watching", async () => {
+  const s = streamServer();
+  const streams = new DataSockets({ url: s.url, token: TOKEN });
+  await streams.dial(STREAM_ID, "egress", undefined, { host: "example.com", port: 443 });
+  expect(streams.watched()).toBe(false);
+  const desktop = await streams.dial(STREAM_ID, "desktop");
+  expect(streams.watched()).toBe(true);
+  desktop.close();
+  await waitFor(() => !streams.watched());
+  streams.closeAll();
+});
+
 test("what root relayed: each kind's payload both ways once the stream is ready, written whole only when it changed", async () => {
   const s = streamServer();
   const t = streamServer();

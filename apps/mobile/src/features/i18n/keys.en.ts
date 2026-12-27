@@ -1117,6 +1117,8 @@ export const featureKeysEn = {
       /** An agent's model left its plan's list (`plan_model_dropped`): `runs` the model it uses now. */
       plan_model_dropped_one: "{{model}} left {{plan}}. {{names}} is using {{runs}} for now",
       plan_model_dropped_other: "{{model}} left {{plan}}. {{names}} is using {{runs}} for now",
+      /** A plan almost at its weekly or monthly limit (`plan_near_limit`). */
+      plan_near_limit: "{{plan}} used {{percent}}% of its limit",
       /** Someone else's plan left the agent (`audience_narrowed`): its owner's own plan answers only them. */
       audience_narrowed_one: "Only you can talk to {{names}} now: someone else's plan left it",
       audience_narrowed_other: "Only you can talk to {{names}} now: someone else's plan left them",
@@ -3618,7 +3620,7 @@ export const featureKeysEn = {
     skipped: "skipped",
     /** The order's group of a computer: its maker and the computer ("Claude · Walter's MacBook"). */
     orderGroup: "{{plan}} · {{computer}}",
-    noOrder: "With two accounts of the same AI on one computer, their order shows here.",
+    noOrder: "With two accounts on one computer, their order shows here.",
     keyFallback: "Go on with the API key when every plan is at its limit",
     keyFallbackHint:
       "After the last account, agents go on with the workspace's API key, which is paid per use. Missions never move to the key.",
@@ -3759,7 +3761,7 @@ export const featureKeysEn = {
       now: "now",
     },
   },
-  /** Calls on the phone (ADR 0297): the call's screen, the line over the tabs, a ring, the recap, an agent's voice. */
+  /** Calls on the phone (ADR 0297): the call's page, its bar over the pages, a ring, the recap, an agent's voice. */
   phoneCall: {
     call: "Call",
     joinCall: "Join the call",
@@ -3778,9 +3780,14 @@ export const featureKeysEn = {
     openChat: "Open the chat",
     mute: "Mute",
     unmute: "Unmute",
-    cameraOn: "Camera",
-    cameraOff: "Stop camera",
+    /** A call's switches: the thing's name whether it is on or off. The microphone here, never the other person's sound. */
+    microphone: "Microphone",
+    camera: "Camera",
+    /** The loudspeaker, as the phone's own calls name it. */
     speaker: "Speaker",
+    /** In the list of what the call can sound through: the phone held to the ear, and headphones by a wire. */
+    earpiece: "Phone",
+    headphones: "Headphones",
     more: "More",
     leave: "Leave",
     captionsOn: "Show captions",
@@ -3790,6 +3797,9 @@ export const featureKeysEn = {
     inviteTitle: "Invite to the call",
     you: "You",
     speaking: "{{name}} is speaking",
+    thinking: "{{name}} is thinking",
+    /** The phone's own call came in: this one waits, its microphone off. */
+    otherCall: "You're on another call",
     chip: {
       thinking: "Thinking",
       working: "Working",
@@ -3822,7 +3832,6 @@ export const featureKeysEn = {
     endedLength: "It lasted {{time}}.",
     endedOther: "Everyone left the call.",
     /** This phone's seat went to the same person's other device (one device per person in a call). */
-    movedTitle: "On another device",
     movedText: "You joined this call on another device.",
     /** Takes the call back to this phone. */
     joinHere: "Join here",
@@ -3833,6 +3842,9 @@ export const featureKeysEn = {
     voiceNoteWaits: "Voice messages wait until the call ends",
     channel: "Calls",
     channelDescription: "Someone calling you",
+    /** Notifications, where Android withholds full screen from the app: opens the phone's own switch for it. */
+    fullScreen: "Full-screen calls",
+    fullScreenHint: "Your phone shows calls as a banner. Allow full screen to see them over the lock screen.",
     recap: {
       title: "Call recap",
       /** Among a recap's facts: people from outside the workspace were in it. */

@@ -102,7 +102,7 @@ Answer briefly."
 "# What you can do
 You can:
 - Your tools for: Organization context and memory, Your notes (memory)
-- On demand: Issues (2), More of the conversation (reading a channel or a message by its link, stickers, your status, reply style, threads, a channel's agents and its lead, the agents' directory, your usage, instruction changes, your own settings, the agents' line on commits, feedback on this app) (3). Find the one you need with \`find_tools\` and run it with \`use_tool\` (also any tool named here that isn't in your tool list). Search before saying you can't do something. For an app you have no tools for (Google Drive, Gmail…), \`find_tools\` also says how to get it: guide the person to connect it instead of saying it doesn't exist; when none can be connected and it has a web version, use that in your browser.
+- On demand: Issues (2), More of the conversation (reading a channel or a message by its link, stickers, your status, reply style, threads, a channel's agents and its lead, the agents' directory, creating a department, your usage, instruction changes, your own settings, the agents' line on commits, feedback on this app) (3). Find the one you need with \`find_tools\` and run it with \`use_tool\` (also any tool named here that isn't in your tool list). Search before saying you can't do something. For an app you have no tools for (Google Drive, Gmail…), \`find_tools\` also says how to get it: guide the person to connect it instead of saying it doesn't exist; when none can be connected and it has a web version, use that in your browser.
 - When something took figuring out (several tries, a new API, a script), save how you did it with \`save_how_to\` before you answer. Next time, find it there and reuse it.
 Done right away, no approval (the person sees each change under your reply with Undo for a few minutes): \`forget\`, \`remember\`, \`save_how_to\`, \`update_memory\`.
 ## Your means
@@ -129,7 +129,7 @@ Beyond this, you can't. Never say you did or can do, offer or promise something 
       "name": "expand",
     },
     {
-      "description": "More tools available on demand: Issues (2), More of the conversation (reading a channel or a message by its link, stickers, your status, reply style, threads, a channel's agents and its lead, the agents' directory, your usage, instruction changes, your own settings, the agents' line on commits, feedback on this app) (3). Search by task, or by service or program for plugins. Shows tool names, inputs, approvals and how to request access. Search before saying you can't do something. Run one with \`use_tool\` ({"tool": its name, "arguments": its input}).",
+      "description": "More tools available on demand: Issues (2), More of the conversation (reading a channel or a message by its link, stickers, your status, reply style, threads, a channel's agents and its lead, the agents' directory, creating a department, your usage, instruction changes, your own settings, the agents' line on commits, feedback on this app) (3). Search by task, or by service or program for plugins. Shows tool names, inputs, approvals and how to request access. Search before saying you can't do something. Run one with \`use_tool\` ({"tool": its name, "arguments": its input}).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

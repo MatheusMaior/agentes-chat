@@ -97,3 +97,8 @@ The installed card is a receipt of what was installed: its agents as made, in th
 only the connections, plugins and routines asked for by agents that came, under their new handles. The steps after
 installation read it as before, and the audit entry records its totals. A skill or column whose name is taken still
 stops the install, and the sender can now leave it out and install the rest without sending the file again.
+
+## Addendum (2026-12-25): who talks to a package's agents
+
+A package names nobody who talks to its agents, so each starts answering only the sender (ADR 0085, addendum "a new
+agent starts private"). The card and its review ask "Quem pode falar" once for all of them (`PackageChoices.audience`).

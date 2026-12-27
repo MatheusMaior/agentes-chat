@@ -255,7 +255,10 @@ test("long articles are read whole, then as their starts once old, and expand re
   const [midTurn] = await renderSteered(f.db, f.org.id, [m.id]);
   expect(midTurn?.text).toContain(`expand ${m.id}#3 reopens it`);
   expect(midTurn?.text.length).toBeLessThan(5000);
-  expect(midTurn?.said).toEndWith("while you were working]: summarize these");
+  expect(midTurn?.said).toContain(
+    "while you were working]: summarize these\n(posted by them publicly on Example Social, mentioning this workspace's account there",
+  );
+  expect(midTurn?.said).not.toContain("Title 1");
   const old = read(30);
   expect(old).not.toMatch(/END-\d/);
   expect(old).toContain("Title 3");

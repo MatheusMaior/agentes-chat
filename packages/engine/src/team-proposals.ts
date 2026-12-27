@@ -5,6 +5,8 @@ import { recordAgentActions } from "./agent-actions";
 import {
   agentsLike,
   agentsLikeText,
+  answersWords,
+  askerAudience,
   checkRoutine,
   type DraftPlace,
   giveSuggestedAi,
@@ -23,7 +25,7 @@ import {
 } from "./agents";
 import type { AiStatusDeps } from "./ai-status";
 import { AGENT_LOOK, type AgentAppearance, setAgentAppearance, validateAppearance } from "./appearance";
-import { managesAgent } from "./audience";
+import { type AudienceInput, managesAgent } from "./audience";
 import { recordAudit } from "./audit";
 import { invalidateOrg } from "./cache";
 import {
@@ -46,6 +48,8 @@ import { publishAgentsChanged, publishChannelEvent, publishMessageCreated } from
 import { agentNamed } from "./format";
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
 import type { Notice } from "./notices";
+import { cardAskGroup, notifyCardWaits } from "./notification-producers";
+import { resolveNotifications } from "./notifications";
 import { can, getMembership, requirePermission } from "./organizations";
 import { firstIn, productEvent } from "./product-events";
 import { personBehindCall } from "./requester";
@@ -137,6 +141,8 @@ export interface TeamParams {
   apps?: string[];
   /** People named as working there, for "Convidar …" after it is created. */
   invite: string[];
+  /** Who talks to each of its agents, when the card says so; else only whoever creates them, until they choose. */
+  audience?: AudienceInput;
   /** From "Usar este modelo": the template's id. */
   template?: string;
 }
@@ -370,6 +376,7 @@ export async function checkTeam(
     approvals: str(input.approvals).slice(0, 300),
     invite: [...new Set(list(input.invite).map(str).filter(Boolean))].slice(0, 10),
     apps: apps.map((a) => a.label),
+    ...(input.everyone === true ? { audience: { mode: "everyone" as const, userIds: [], roleIds: [] } } : {}),
     ...(str(input.template) ? { template: str(input.template) } : {}),
   };
 }
@@ -462,6 +469,9 @@ async function writeCard(
     )
     .returning({ id: messages.id });
   if (row) {
+    // A create that failed left it open: it still waits.
+    if (card.state !== "pending" && card.state !== "creating")
+      await resolveNotifications(deps, message.orgId, { groupKey: cardAskGroup(message.id) }).catch(() => 0);
     await publishChannelEvent(deps.pubsub, {
       type: "team.proposal.updated",
       channelId: message.channelId,
@@ -556,9 +566,16 @@ const stepped = async <T>(step: string, run: () => Promise<T>) => {
  * (`create_agents`), in one transaction. Skills are an admin's (`manage_agents`): without that right
  * they are left out, named on the receipt, and the rest is made.
  * A step that fails undoes the whole team; the card stays open with that step and its reason. Its AI comes after,
- * as for a single proposal (`suggestAgentAi`: as "Criar agente" starts, for the clicker).
+ * as for a single proposal (`suggestAgentAi`: as "Criar agente" starts, for the clicker). `chosen`: who talks to its
+ * agents, as they picked on the card.
  */
-export async function createTeam(deps: TeamDeps, userId: string, orgId: string, messageId: string) {
+export async function createTeam(
+  deps: TeamDeps,
+  userId: string,
+  orgId: string,
+  messageId: string,
+  chosen?: AudienceInput,
+) {
   const found = await teamMessage(deps.db, userId, orgId, messageId);
   const membership = await requirePermission(deps.db, userId, orgId, "create_agents");
   const { message, card } = found;
@@ -566,9 +583,10 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
   if (Date.parse(card.expiresAt) <= Date.now()) {
     throw new ConflictError("This team card expired", "team_proposal.expired");
   }
-  const claimed: TeamProposalCard = { ...card, state: "creating", error: null };
+  const audience = chosen ?? card.params.audience ?? askerAudience(card.forUserId, userId);
+  const p: TeamParams = audience ? { ...card.params, audience } : card.params;
+  const claimed: TeamProposalCard = { ...card, params: p, state: "creating", error: null };
   if (!(await writeCard(deps, message, claimed, "pending"))) throw decided();
-  const p = card.params;
   const admin = can(membership, "manage_agents");
   const skipped: TeamCreated["skipped"] = [];
   let made: Omit<TeamCreated, "noAi" | "skipped"> & { agents: Agent[] };
@@ -622,6 +640,7 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
               handle: a.handle,
               role: a.role,
               instructions: a.instructions,
+              ...(p.audience ? { audience: p.audience } : {}),
               // Its chat's checklist asks to connect the apps its job still needs (ADR 0164), read until said more.
               ...(a.later?.length
                 ? { setup: { role: null, apps: Object.fromEntries(a.later.map((id) => [id, "read"])) } }
@@ -669,7 +688,7 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
     });
   } catch (error) {
     const step = error instanceof StepError ? error.step : p.agents.map((a) => a.name).join(", ");
-    const back: TeamProposalCard = { ...card, error: teamFailure(step, error) };
+    const back: TeamProposalCard = { ...card, params: p, error: teamFailure(step, error) };
     await writeCard(deps, message, back, "creating");
     return { card: back, noAi: [] as string[] };
   }
@@ -688,6 +707,7 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
   const { agents: _agents, ...ids } = made;
   const done: TeamProposalCard = {
     ...card,
+    params: p,
     state: "created",
     error: null,
     decidedByUserId: userId,
@@ -701,7 +721,7 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
   await tellProposer(
     deps,
     message,
-    `${person?.name ?? "A person"} created ${(await isPersonalWorkspace(deps.db, orgId)) ? "their agents" : "the team"}: ${who}; ${ids.routineIds.length} routines${ids.skillIds.length ? `, ${ids.skillIds.length} skills` : ""}.${skipped.includes("skills") ? " The skills wait for an admin." : ""}${skipped.includes("weekly") ? " Your weekly check wasn't made: only who manages your routines makes it." : ""} The card already offers a first task per agent${(await isPersonalWorkspace(deps.db, orgId)) ? "" : " and inviting the people"}: say it is ready in one short line, without repeating them.`,
+    `${person?.name ?? "A person"} created ${(await isPersonalWorkspace(deps.db, orgId)) ? "their agents" : "the team"}: ${who}; ${ids.routineIds.length} routines${ids.skillIds.length ? `, ${ids.skillIds.length} skills` : ""}.${skipped.includes("skills") ? " The skills wait for an admin." : ""}${skipped.includes("weekly") ? " Your weekly check wasn't made: only who manages your routines makes it." : ""}${made.agents[0] ? ` ${answersWords(made.agents[0])}` : ""} The card already offers a first task per agent${(await isPersonalWorkspace(deps.db, orgId)) ? "" : " and inviting the people"}: say it is ready in one short line, without repeating them.`,
   );
   return { card: done, noAi };
 }
@@ -971,7 +991,7 @@ function teamSchema(personal: boolean): JsonSchema {
         maxLength: 300,
         description: personal
           ? "The card's first line, in their language, e.g. '3 agents for your home, your money and your training. You talk to each one in its own chat.'"
-          : "The card's first line, in their language: '3 agentes para a Acme, cada um no seu canal. Você e o Bruno falam com eles por lá.'",
+          : "The card's first line, in their language: '3 agentes para a Acme, cada um no seu canal.'",
       },
       agents: {
         type: "array",
@@ -1053,6 +1073,11 @@ function teamSchema(personal: boolean): JsonSchema {
         description: personal
           ? "Only people they asked to bring in (family, someone who helps them), by name or email, to invite once their agents exist."
           : "The people they said work there, by name or email, to invite once the team exists.",
+      },
+      everyone: {
+        type: "boolean",
+        description:
+          "Only when they said everyone in the workspace talks to these agents. Else only whoever creates them does, and picks who else on the card.",
       },
       also_new: {
         type: "boolean",
@@ -1214,6 +1239,20 @@ export function teamTools(deps: {
               data: { actionCard: { messageId: message.id } },
             };
           }
+          await notifyCardWaits(
+            { db: ctx.db, pubsub: deps.pubsub },
+            {
+              orgId: ctx.orgId,
+              messageId: message.id,
+              ...at,
+              agentId: ctx.agentId,
+              forUserId,
+              needs: "create_agents",
+              groupKey: cardAskGroup(message.id),
+              why: params.lead,
+              of: { action: TEAM_PROPOSAL_CARD, agents: params.agents.length },
+            },
+          ).catch(() => {});
           // A personal workspace's card is "Create the agents", for their own agents (ADR 0159).
           const content = (await isPersonalWorkspace(ctx.db, ctx.orgId))
             ? `Posted the card of their agents: ${made} Nothing exists until a person creates them from the card: you'll be told. Say in one short line that it is ready to review.`

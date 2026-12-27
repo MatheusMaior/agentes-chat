@@ -2,8 +2,16 @@ import { and, type Executor, eq, inArray, or, rowsOf, type SQL, schema, sql } fr
 import { TtlCache } from "./cache";
 import { enqueue } from "./outbox";
 
-const { agentPictures, agentRuns, confidentialThreads, contextItems, messages, notifications, searchDocuments } =
-  schema;
+const {
+  agentPictures,
+  agentRuns,
+  artifacts,
+  confidentialThreads,
+  contextItems,
+  messages,
+  notifications,
+  searchDocuments,
+} = schema;
 
 /**
  * Confidential results (ADR 0190). A server the operator vouches for (`MCP_CALLER_IDENTITY`) marks a tool result as
@@ -61,6 +69,33 @@ export async function confidentialThread(
 
 export const threadIsConfidential = async (db: Executor, orgId: string, rootId: string): Promise<boolean> =>
   (await confidentialThread(db, orgId, rootId)) !== null;
+
+/**
+ * Which of these files belong to a confidential thread: made in it, or on one of its messages. Read from the threads,
+ * of which most workspaces have none, so the cost doesn't grow with the files.
+ */
+export async function confidentialFiles(db: Executor, orgId: string, fileIds: string[]): Promise<Set<string>> {
+  if (fileIds.length === 0) return new Set();
+  // Compared as text below, with what a message's `meta` and the caller hold.
+  const ids = `{${fileIds.join(",").toLowerCase()}}`;
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      select a.id::text as id from ${confidentialThreads} ct
+        join ${artifacts} a on a.org_id = ct.org_id and a.thread_id = ct.root_message_id
+        where ct.org_id = ${orgId}::uuid and a.id = any(${ids}::uuid[])
+      union
+      select f->>'id' from ${confidentialThreads} ct
+        join ${messages} m on m.channel_id = ct.channel_id
+          and (m.id = ct.root_message_id or m.thread_id = ct.root_message_id)
+        cross join lateral jsonb_array_elements(
+          case when jsonb_typeof(m.meta->'artifacts') = 'array' then m.meta->'artifacts' else '[]'::jsonb end) f
+        where ct.org_id = ${orgId}::uuid and f->>'id' = any(${ids}::text[])`),
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
+export const fileIsConfidential = async (db: Executor, orgId: string, fileId: string): Promise<boolean> =>
+  (await confidentialFiles(db, orgId, [fileId])).size > 0;
 
 /**
  * Whether what thinks for a run (`ToolContext.thinksWith`) is what a confidential thread's words stay with: one

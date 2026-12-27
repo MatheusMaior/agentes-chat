@@ -34,10 +34,13 @@ import type { CodeSetup } from "../git/machine";
 import type { OwnMcpFields, OwnMcpWithheld } from "../local-mcp";
 import {
   computerBackSoon,
+  HELD_TURN_DROPS,
+  HELD_TURN_WAIT_MS,
   type MachineCaller,
   type MachineCallOptions,
   MachineRequestError,
   type MachineStatus,
+  stopHeld,
   TurnLeftError,
 } from "../machine-hub";
 import {
@@ -411,14 +414,6 @@ export function busyRefusal(error: unknown): BrainEvent | null {
   return null;
 }
 
-/**
- * How long a turn whose computer dropped waits for it, still running, before the drop stands. Under the runner's
- * `HELD_TURN_MS`, so the turn is still held there when the computer is back in time.
- */
-export const HELD_TURN_WAIT_MS = 90_000;
-/** Drops one turn rides through: a computer that keeps dropping is left to the engine's own wait. */
-const HELD_TURN_DROPS = 3;
-
 const NO_HAND_OVER = "The computer can't hand a running turn over";
 
 /** The computer no longer runs the turn it was asked to hand over (`BrainTurn.reattach`): it ended or stopped there. */
@@ -456,7 +451,7 @@ export async function callTurnThroughDrops(
     (reattach && (await hub.savedTurn?.(machineId, request.runId, waitMs).catch(() => null))) || null;
   const ended = await saved();
   if (ended) return ended;
-  for (let drops = 0; ; drops++) {
+  for (let drops = 0; ; ) {
     try {
       return await hub.call<"brain.turn">(
         machineId,
@@ -475,7 +470,8 @@ export async function callTurnThroughDrops(
       if (reattach && stopping() && error instanceof MachineRequestError && error.code === "canceled")
         throw new TurnLeftError();
       const away = reattach && !dropped && error instanceof MachineOfflineError;
-      if (!(away || error instanceof MachineDroppedError) || drops >= HELD_TURN_DROPS) throw dropped ?? error;
+      if (!(error instanceof MachineDroppedError && error.serverStop)) drops++;
+      if (!(away || error instanceof MachineDroppedError) || drops > HELD_TURN_DROPS) throw dropped ?? error;
       if (error instanceof MachineDroppedError) dropped ??= error;
       const canceled = () => call.signal?.aborted === true;
       const back = canceled()
@@ -487,7 +483,7 @@ export async function callTurnThroughDrops(
         if (stopping()) {
           const status = await hub.status(machineId).catch(() => null);
           if (reattach || (status?.protocol ?? 0) >= HELD_TURN_PROTOCOL) throw new TurnLeftError();
-        } else void stopHeldTurn(hub, machineId, request, waitMs);
+        } else void stopHeld(hub, machineId, { op: "brain.turn", ...request }, waitMs);
         throw new MachineRequestError("canceled", "canceled");
       }
       if (!back)
@@ -495,29 +491,6 @@ export async function callTurnThroughDrops(
       const status = await hub.status(machineId).catch(() => null);
       if ((status?.protocol ?? 0) < HELD_TURN_PROTOCOL) throw dropped ?? new TurnGoneError(NO_HAND_OVER);
     }
-  }
-}
-
-/**
- * Once the computer is back within `waitMs`, it ends the canceled run's turn it may still hold (`reattach: "stop"`).
- * Never wakes it: a computer that sleeps holds no turn.
- */
-async function stopHeldTurn(
-  hub: Pick<MachineCaller, "call" | "status">,
-  machineId: string,
-  request: BrainTurnRequest & { agent?: AgentScope },
-  waitMs: number,
-) {
-  for (const until = Date.now() + waitMs; ; await Bun.sleep(1_000)) {
-    const status = await hub.status(machineId).catch(() => null);
-    if (status?.online) {
-      if ((status.protocol ?? 0) < HELD_TURN_PROTOCOL) return;
-      await hub
-        .call<"brain.turn">(machineId, { op: "brain.turn", ...request, reattach: "stop" }, { timeoutMs: 30_000 })
-        .catch(() => {});
-      return;
-    }
-    if (Date.now() >= until) return;
   }
 }
 

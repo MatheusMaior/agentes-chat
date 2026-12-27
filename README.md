@@ -26,8 +26,8 @@
 </p>
 
 Agents join your channels and DMs with a role, an owner and a budget, work where everyone can see,
-and ask before anything sensitive. They think with Claude, ChatGPT and Codex, Gemini, Grok or any
-OpenRouter model, use MCP tools, and get a computer and a browser of their own. Self-hosting is
+and ask before acting as much as you choose. They think with Claude, ChatGPT and Codex, Gemini,
+Grok or any OpenRouter model, use MCP tools, and get a computer and a browser of their own. Self-hosting is
 free and always will be (AGPL-3.0, no license key), or use agentes.chat Cloud, the paid, hosted
 option: both run this same codebase. Changing it without publishing your changes, or reselling it
 under your own brand? There is a [commercial license](COMMERCIAL.md).

@@ -5,10 +5,19 @@ import { appLocale } from "@agenteschat/i18n/locale";
 import { AUTO_MODEL } from "@agenteschat/providers";
 import type { Agent } from "./agents";
 import { accountOrderSql } from "./ai-accounts/chain";
+import { planKeyFallbackOn } from "./ai-accounts/fallback";
 import { accountDisplayName, accountNameColumns } from "./ai-accounts/name";
 import { accountServesSql } from "./ai-accounts/serves";
 import { recordAudit } from "./audit";
-import { accountablePerson, fedByRoutine, fedByWebhook, personOfMessage, runAuthorityById } from "./authority";
+import {
+  accountablePerson,
+  actsForNobody,
+  fedByRoutine,
+  fedByWebhook,
+  mailFed,
+  personOfMessage,
+  runAuthorityById,
+} from "./authority";
 import type { BrainUnavailability, ModelScope } from "./brains/select";
 import { isComputerBrain } from "./brains/types";
 import { caches } from "./cache";
@@ -301,7 +310,7 @@ export async function scrubRightHandReply(
 /**
  * Who a run of the right hand reads for (ADR 0137 §13): the person behind it, in their own DM with it. A routine's own
  * run reads for its creator where only they read what it says (`readByCreatorAlone`): only they set what it does
- * (`updateRoutine`), unless a webhook's calls feed it (`fedByWebhook`). Null anywhere else, since others read a reply in
+ * (`updateRoutine`), unless it acts for nobody (`actsForNobody`). Null anywhere else, since others read a reply in
  * a channel, and for any other agent.
  */
 export async function rightHandReader(
@@ -311,7 +320,7 @@ export async function rightHandReader(
   const behind = await personBehindCall(ctx);
   if (behind) return (await readsAlone(ctx.db, ctx.channelId, behind, ctx.agentId)) ? behind : null;
   const authority = ctx.runId ? await runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : null;
-  const creator = authority && !fedByWebhook(authority) ? accountablePerson(authority) : null;
+  const creator = authority && !actsForNobody(authority) ? accountablePerson(authority) : null;
   if (!creator) return null;
   if (await readsAlone(ctx.db, ctx.channelId, creator, ctx.agentId)) return creator;
   const brief = authority?.kind === "routine" ? authority.brief : null;
@@ -568,8 +577,10 @@ export async function servingPlans(
  * what answered and `plan` the plan that couldn't, for the line under the reply (`postStandInLine`); `code` is why.
  * `viaKind`: another plan or the key (billed by use); `sameMaker`: another plan of the failing plan's own maker, a
  * failover that costs nothing extra and gets no line.
- * `keyOnly`: mid-turn, where only the key can take over the same transcript. Null: nothing can, and the run fails
- * `no_ai` with its card, whose way out is the workspace's (payment on a hold, else Connect).
+ * `keyOnly`: mid-turn, where only the key can take over the same transcript. At its plan's limit the key takes over as
+ * for any agent: only with `planKeyFallbackOn`, never for one model's limit (`scope`). Null: nothing can, and the run
+ * waits for the plan at its limit, else fails `no_ai` with its card, whose way out is the workspace's (payment on a
+ * hold, else Connect).
  */
 export interface RightHandStandIn {
   brain: string;
@@ -593,7 +604,7 @@ export async function rightHandStandIn(
   agent: Pick<Agent, "orgId" | "model" | "credentialId" | "brainAccountId"> & Partial<Pick<Agent, "brain">>,
   person: string | null,
   code: string,
-  options: { keyOnly?: boolean } = {},
+  options: { keyOnly?: boolean; scope?: ModelScope } = {},
 ): Promise<RightHandStandIn | null> {
   const { db } = deps;
   const [failing] = agent.brainAccountId
@@ -633,6 +644,7 @@ export async function rightHandStandIn(
       };
   }
   if (!deps.gateway || (agent.brain ?? "model") === "model") return null;
+  if (code === "plan_limit" && (options.scope || !(await planKeyFallbackOn(db, agent.orgId)))) return null;
   const { modelReady } = await import("./ai-status");
   if (!(await modelReady({ db, gateway: deps.gateway }, { ...agent, brain: "model" } as never))) return null;
   return { brain: "model", via: await keyLabel(db, agent), plan, code, viaKind: "key", sameMaker: false };
@@ -771,13 +783,14 @@ export async function ownAiPerson(db: Executor, orgId: string, people: readonly 
 }
 
 /**
- * The person a right hand's run thinks for: who is behind it, else for a run a routine started or its report woke,
+ * The person a right hand's run thinks for: who is behind it, the member whose email it answers, else for a run a routine started or its report woke,
  * whoever that firing picked (`RoutineBrief.aiUserId`: of who set the work up, the first whose AI could think). A
  * brief with no pick: its widget's creator, then the routine's (`ownAiPerson`). Null: the workspace's AI, for nobody.
  */
 async function thinksFor(db: Executor, run: Pick<AgentRun, "orgId" | "id" | "triggerMessageId">) {
   const authority = await runAuthorityById(db, run.orgId, run.id);
   if (authority.personId) return authority.personId;
+  if (mailFed(authority) && authority.memberId) return authority.memberId;
   // A run with no row yet reads as an agent's: the person behind its message, as `personBehindCall` says it.
   if (authority.kind === "unattended" && authority.reason === "agent")
     return run.triggerMessageId ? personOfMessage(db, run.orgId, run.triggerMessageId) : null;
@@ -836,9 +849,9 @@ export async function rightHandPlanRefusal(
 }
 
 /**
- * The line its DM shows when its plan can't think (ADR 0137 §7): it never falls back to an API key, nor waits with a
- * spinner. Its computer asleep or paused, the plan at its limit (or only its model's, the region that model needs, or
- * that model switched off for the key: `scope`), a plan that answers only its owner (to someone else, or to a run no
+ * Why its plan can't think, as its DM's line and a call say it (ADR 0137 §7). Its computer asleep or paused, the plan
+ * at its limit (or only its model's, the region that model needs, or that model switched off for the key: `scope`; said
+ * in a call alone, since a run waits for the plan), a plan that answers only its owner (to someone else, or to a run no
  * person asked for), a program to update or turned off there, the plan's CLI not installed, or what any agent says.
  */
 export function rightHandNoAiReason(code: string, scope?: ModelScope): NoAiCardReason {

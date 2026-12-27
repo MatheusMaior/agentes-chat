@@ -35,7 +35,7 @@ Scoring is deterministic checks (a reading tool before the answer, no asking per
 
 ## Round 2: act with undo, missions that arrive investigated
 
-**Act with undo.** Internal, reversible changes need no permission: the agent does them and its reply carries one receipt per change with "Desfazer" for `UNDO_WINDOW_MS` (5 minutes; every undo or redo opens the window again), then the receipt stays as history.
+**Act with undo.** Internal, reversible changes need no permission: the agent does them and its reply carries one receipt per change with "Desfazer" for `UNDO_WINDOW_MS` (5 minutes; every undo or redo opens the window again), then the receipt stays as history. A routine its agent ended keeps it for 7 days (ADR 0053, addendum of 2026-12-25).
 
 - Covered (only through agent tools, never people's own edits): issue created, issue fields changed (status, priority, assignee, labels, due date, title, description, criteria), issue assigned, memory saved / changed / forgotten, routine created (same creation rules as before: active) or changed, agent added to a channel (`add_agent_to_channel`, new), wiki page created or edited (agents still write the wiki only when a person asks), thread renamed or closed (`update_thread`, new). The two new tools act with the rights of the person who asked.
 - Not covered, still approvals: merge, deploy, rollback, anything that leaves the organization (email, messages outside, payments) and deletes that can't be restored.

@@ -35,9 +35,11 @@ describe("forms clear the keyboard on both systems and ask before changes go", (
 describe("real steps, never content swapped in place", () => {
   test("a request's sheet refuses as the cards do: the system's alert on iOS, Cancelar never a drawn Voltar", () => {
     const sheet = src("approvals/ApprovalSheet.tsx");
-    expect(sheet).toContain('if (Platform.OS === "ios") promptRefusal(t, name, (why) => done("refuse", false, why));');
+    expect(sheet).toContain(
+      'if (Platform.OS === "ios") promptRefusal(t, a, name, (why) => done("refuse", false, why));',
+    );
     expect(sheet).not.toContain('t("mobile.common.back")');
     expect(sheet).toContain("onPress={startRefusing ? onClose : () => onRefusing(false)}");
-    expect(src("approvals/parts.tsx")).toContain("promptRefusal(t, name, send);");
+    expect(src("approvals/parts.tsx")).toContain("promptRefusal(t, a, name, send);");
   });
 });

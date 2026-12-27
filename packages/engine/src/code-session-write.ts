@@ -2,6 +2,7 @@ import type { PubSub } from "@agenteschat/adapters";
 import { and, type Executor, eq, gte, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { announceCodeSession } from "./code-session-events";
 import type { CodeSessionRow } from "./code-sessions";
+import { pausedByAdminSql } from "./runs";
 
 /**
  * One writer per code session (ADR 0215 §15): the worktree's files change one turn or task at a time. A run in the
@@ -148,7 +149,12 @@ export async function codeSessionWriter(
 ): Promise<CodeSessionWriter | null> {
   if (row.writerRunId) {
     const [run] = await db
-      .select({ id: agentRuns.id, threadRootId: agentRuns.threadRootId, status: agentRuns.status })
+      .select({
+        id: agentRuns.id,
+        threadRootId: agentRuns.threadRootId,
+        status: agentRuns.status,
+        paused: pausedByAdminSql,
+      })
       .from(agentRuns)
       .where(
         and(
@@ -164,7 +170,12 @@ export async function codeSessionWriter(
         kind: "conversation",
         n: await conversationOf(db, row, run.threadRootId),
         threadId: run.threadRootId,
-        waits: run.status === "waiting_approval" ? "approval" : run.status === "waiting_input" ? "input" : null,
+        waits:
+          run.status === "waiting_approval"
+            ? "approval"
+            : run.status === "waiting_input" && !run.paused
+              ? "input"
+              : null,
         runId: run.id,
       };
     }

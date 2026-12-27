@@ -11,6 +11,7 @@ import {
   type KeyWrapper,
   PushError,
   type PushSender,
+  personTopic,
   type RealtimeEvent,
   userTopic,
 } from "@agenteschat/adapters";
@@ -528,6 +529,7 @@ describe("push delivery", () => {
       "replies",
       "mentions",
       "agentMentions",
+      "agentCalls",
       "routines",
       "computers",
     ]);
@@ -1735,6 +1737,177 @@ describe("web push delivery", () => {
     await markNotificationRead(deps(), bia.id, f.org.id, mention?.id ?? "", true);
     await drainOutbox(f.db, handlers, { now: new Date(Date.now() + PUSH_ACTIVE_DELAY_MS + 1000) });
     expect(webPush.sent).toHaveLength(1);
+  });
+});
+
+describe("the person's apps open in another workspace", () => {
+  /** Bia, of Acme and of a bakery, with no device: what her apps hear wherever they are, and Ana's mention of her. */
+  async function inTwo({ bakery = true } = {}) {
+    f = await setup();
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    await listMembers(f.db, f.org.id);
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
+    if (bakery) await createOrganization(f.db, bia.id, { name: "Padaria do Zé" });
+    const heard: RealtimeEvent[] = [];
+    f.pubsub.subscribe(personTopic(bia.id), (event) => heard.push(event));
+    const mention = (body = "@bia pode revisar?") =>
+      postPersonMessage(deps(), f.owner.id, f.org.id, f.general.id, { body });
+    const drain = (push?: PushSender) => drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, push }));
+    const row = async () => {
+      const rows = await f.db.select().from(schema.notifications).where(eq(schema.notifications.userId, bia.id));
+      return rows[0];
+    };
+    return { bia, heard, mention, drain, row };
+  }
+
+  test("hear it once, in the words of its push and named after its workspace", async () => {
+    const { heard, mention, drain, row } = await inTwo();
+    await mention();
+    await drain();
+    const n = await row();
+    expect(heard).toEqual([
+      {
+        type: "notice.elsewhere",
+        orgId: f.org.id,
+        orgName: f.org.name,
+        notificationId: n?.id ?? "",
+        at: n?.updatedAt.toISOString() ?? "",
+        kind: "mention",
+        waiting: false,
+        title: "ana mencionou você",
+        body: "@bia pode revisar?",
+      },
+    ]);
+  });
+
+  test("at once while the push itself waits for them to read it, and not again when it goes", async () => {
+    const { bia, heard, mention, row } = await inTwo();
+    await registerPushDevice(f.db, bia.id, { token: TOKEN_BIA, platform: "ios", locale: "pt-BR" });
+    const presence = createMemoryPresence();
+    await presence.connect(f.org.id, bia.id, "socket-1");
+    const push = createFakePushSender();
+    await mention();
+    await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, push, presence }));
+    expect([heard.length, push.sent.length]).toEqual([1, 0]);
+    await deliverPush({ db: f.db, push, presence, pubsub: f.pubsub }, (await row())?.id ?? "", { held: true });
+    expect([heard.length, push.sent.length]).toEqual([1, 1]);
+  });
+
+  test("a job tried again names the same news, though a reply merged into it meanwhile", async () => {
+    const { bia, heard, row } = await inTwo();
+    await registerPushDevice(f.db, bia.id, { token: TOKEN_BIA, platform: "ios", locale: "pt-BR" });
+    const replied = (text: string, now: Date) =>
+      notify(
+        { ...deps(), now: () => now },
+        {
+          orgId: f.org.id,
+          userIds: [bia.id],
+          kind: "agent_reply",
+          groupKey: "reply:1",
+          actor: { type: "agent", id: f.agent.id },
+          source: { channelId: f.general.id },
+          latest: { text },
+        },
+      );
+    const first = new Date();
+    await replied("O relatório está pronto.", first);
+    const push = createFakePushSender({ failing: [TOKEN_BIA] });
+    await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, push }));
+    await replied("E a planilha também.", new Date(first.getTime() + 1000));
+    push.failing.clear();
+    await f.db
+      .update(schema.outbox)
+      .set({ nextAttemptAt: new Date(0) })
+      .where(eq(schema.outbox.kind, "push.send"));
+    await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, push }));
+    expect(push.sent).toHaveLength(1);
+    expect((await row())?.count).toBe(2);
+    const at = first.toISOString();
+    expect(heard).toMatchObject([
+      { notificationId: (await row())?.id, at },
+      { notificationId: (await row())?.id, at },
+    ]);
+  });
+
+  test("a phone of theirs in use is named, for the app's Stop", async () => {
+    const { bia, heard, drain } = await inTwo();
+    await notify(deps(), {
+      orgId: f.org.id,
+      userIds: [bia.id],
+      kind: "device.in_use",
+      groupKey: "device-in-use:1",
+      actor: { type: "agent", id: f.agent.id },
+      source: { phoneId: "phone-1", label: "Pixel 8" },
+    });
+    await drain();
+    expect(heard).toMatchObject([{ kind: "device.in_use", phoneId: "phone-1" }]);
+  });
+
+  test("nothing with one workspace, a kind turned off there, or what was read before it went", async () => {
+    const alone = await inTwo({ bakery: false });
+    await alone.mention();
+    expect(await pushJobs()).toEqual([]);
+    await f.close();
+
+    const off = await inTwo();
+    await setNoticePref(f.db, f.org.id, off.bia.id, "mentions", false);
+    await off.mention();
+    await off.drain();
+    expect(off.heard).toEqual([]);
+    await f.close();
+
+    const read = await inTwo();
+    await read.mention();
+    await drainOutbox(f.db, {
+      "notifications.message": createJobHandlers(f.jobDeps)["notifications.message"] as JobHandler,
+    });
+    await markNotificationRead(deps(), read.bia.id, f.org.id, (await read.row())?.id ?? "", true);
+    await read.drain();
+    expect(read.heard).toEqual([]);
+  });
+
+  test("nor from a workspace they may not read as it goes: suspended, their account blocked, or no longer theirs", async () => {
+    for (const closes of ["suspended", "blocked", "left"] as const) {
+      const { bia, heard, mention, drain, row } = await inTwo();
+      await registerPushDevice(f.db, bia.id, { token: TOKEN_BIA, platform: "ios", locale: "pt-BR" });
+      const push = createFakePushSender();
+      await mention();
+      await drainOutbox(f.db, {
+        "notifications.message": createJobHandlers(f.jobDeps)["notifications.message"] as JobHandler,
+      });
+      expect(await row()).toBeTruthy();
+      if (closes === "suspended")
+        await f.db
+          .update(schema.organizations)
+          .set({ standing: "suspended" })
+          .where(eq(schema.organizations.id, f.org.id));
+      else if (closes === "blocked")
+        await f.db.update(schema.users).set({ blockedAt: new Date() }).where(eq(schema.users.id, bia.id));
+      else await f.db.delete(schema.organizationMembers).where(eq(schema.organizationMembers.userId, bia.id));
+      await drain(push);
+      expect([closes, heard.length, push.sent.length]).toEqual([closes, 0, 0]);
+      if (closes !== "left") await f.close();
+    }
+  });
+
+  test("a call's ring has its own event: no notice, and no job with no device to ring", async () => {
+    const { bia, heard, drain } = await inTwo();
+    const ring = () =>
+      notify(deps(), {
+        orgId: f.org.id,
+        userIds: [bia.id],
+        kind: "call_incoming",
+        groupKey: `call:${crypto.randomUUID()}`,
+        waiting: true,
+        actor: { type: "user", id: f.owner.id },
+        source: { channelId: f.general.id },
+      });
+    await ring();
+    expect(await pushJobs()).toEqual([]);
+    await registerPushDevice(f.db, bia.id, { token: TOKEN_BIA, platform: "ios", locale: "pt-BR" });
+    await ring();
+    await drain(createFakePushSender());
+    expect(heard).toEqual([]);
   });
 });
 

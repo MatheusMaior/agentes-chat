@@ -34,15 +34,7 @@ async function overChats(root: ReactNode = null, inset = 34) {
     return (
       <TabFoot.Provider value={{ node: null, height: barRoom("ios", inset, parts), bar: held.motion.foot }}>
         {root}
-        <BottomBar
-          control={control}
-          motion={held.motion}
-          parts={parts}
-          glass={false}
-          chats={0}
-          waiting={0}
-          onCall={false}
-        />
+        <BottomBar control={control} motion={held.motion} parts={parts} glass={false} chats={0} waiting={0} />
       </TabFoot.Provider>
     );
   }

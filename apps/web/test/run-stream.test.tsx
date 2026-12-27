@@ -307,10 +307,11 @@ describe("live row and Parar", () => {
     }
   });
 
-  test("Esc with an empty composer stops the latest run I may stop, right away", async () => {
+  test("Esc with an empty composer twice stops the latest run I may stop", async () => {
     const { state, ev } = await open();
     await ev({ type: "agent.run", ...ids, status: "running" });
     await settle(2);
+    await act(async () => fireEvent.keyDown(window, { key: "Escape" }));
     await act(async () => fireEvent.keyDown(window, { key: "Escape" }));
     await settle(2);
     expect(screen().queryByRole("dialog")).toBeNull();

@@ -150,6 +150,20 @@ describe("pins, excerpts and what the agents read", () => {
     );
   });
 
+  test("plainExcerpt reads only the start of a page, whatever fills the rest", () => {
+    const start = performance.now();
+    expect(plainExcerpt(`The start. ${"[[".repeat(200_000)}`, "", 11)).toBe("The start.…");
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
+  test("plainExcerpt starts at the page's words: past its front matter, code and an embedded picture, however long", () => {
+    const logo = `![Logo](data:image/png;base64,${"iVBORw0KGgo".repeat(2_000)}==)`;
+    const code = `\`\`\`\n${"let a = 1;\n".repeat(2_000)}\`\`\``;
+    const tags = `---\ntags: [${"fruit, ".repeat(2_000)}pears]\n---\n`;
+    for (const start of [`${logo}\n`, `${code}\n`, tags])
+      expect(plainExcerpt(`${start}The pears are ripe.`).replace(/^!Logo /, "")).toBe("The pears are ripe.");
+  });
+
   test("plainExcerpt cuts on a word", () => {
     expect(plainExcerpt("uma frase bem longa aqui", "", 12)).toBe("uma frase…");
     expect(plainExcerpt("---\ntags: [a]\n---\n# Título\nTexto", "Título")).toBe("Texto");

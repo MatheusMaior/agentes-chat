@@ -2,7 +2,7 @@ import { and, asc, eq, schema } from "@agenteschat/db";
 import { codingAppIds, codingApps } from "@agenteschat/providers/coding";
 import { UUID } from "../authority";
 import { escapeRegExp } from "../format";
-import { ownTyped } from "../message-origin";
+import { ownBody, ownTyped } from "../message-origin";
 import { getMessage } from "../messages";
 import { personBehindCall } from "../requester";
 import type { ToolContext } from "../tools/types";
@@ -37,7 +37,7 @@ export async function codingRequestTexts(ctx: ToolContext): Promise<string[]> {
       ),
     )
     .orderBy(asc(q.answeredAt));
-  return [message.body, ...answers.flatMap(({ answer }) => (answer ? [answer] : []))];
+  return [ownBody(message), ...answers.flatMap(({ answer }) => (answer ? [answer] : []))];
 }
 
 // App names come from the same catalog as the picker. A mention alone can make a choice ambiguous.

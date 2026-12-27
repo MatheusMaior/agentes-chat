@@ -165,16 +165,22 @@ export const saidKey = (orgId: string, key: string) => `right_hand.said:${orgId}
 
 /**
  * True the first time `key` is said in this workspace, false for ever after: a finished outbox row that is never
- * claimed, whose dedupe key is the memory. Its payload is cleared with old jobs, the key stays.
+ * claimed, whose dedupe key is the memory. Its payload (`about`, read by `saidAbout`) is cleared with old jobs, the key
+ * stays.
  */
-export async function saidOnce(db: Executor, orgId: string, key: string): Promise<boolean> {
+export async function saidOnce(
+  db: Executor,
+  orgId: string,
+  key: string,
+  about: Record<string, unknown> = {},
+): Promise<boolean> {
   const now = new Date();
   const rows = await db
     .insert(outbox)
     .values({
       orgId,
       kind: "right_hand.said",
-      payload: {},
+      payload: about,
       status: "done",
       nextAttemptAt: now,
       completedAt: now,
@@ -183,6 +189,20 @@ export async function saidOnce(db: Executor, orgId: string, key: string): Promis
     .onConflictDoNothing()
     .returning({ id: outbox.id });
   return rows.length > 0;
+}
+
+/** What `saidOnce` kept with `key` lately, or null. */
+export async function saidAbout(db: Executor, orgId: string, key: string): Promise<Record<string, unknown> | null> {
+  const [row] = await db
+    .select({ about: outbox.payload })
+    .from(outbox)
+    .where(eq(outbox.dedupeKey, saidKey(orgId, key)));
+  return row?.about ?? null;
+}
+
+/** Forgets `key`, so `saidOnce` is true for it again: what it stood for didn't happen. */
+export async function unsay(db: Executor, orgId: string, key: string) {
+  await db.delete(outbox).where(eq(outbox.dedupeKey, saidKey(orgId, key)));
 }
 
 /** Rewrites a message's card (`meta.actionCard`) where it stands and tells who has the conversation open. */

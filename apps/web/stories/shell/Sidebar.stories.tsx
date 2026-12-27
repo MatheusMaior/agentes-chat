@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { type FakeState, fakeMachinesOf, meWithRole } from "../../test/fake-api";
 import { account, MAC } from "../ai-accounts/shared";
-import { ATLAS_ID, ENG_ID, NOW, ORG_ID, screen, storyI18n } from "../app";
+import { ADA_ID, ATLAS_ID, ENG_ID, NOW, ORG_ID, screen, storyI18n } from "../app";
 import { groupFaces } from "../chat/group-faces";
 import { keyFocus, rightClick } from "../plays";
 import { edited, openAccountMenu, openNav, openWorkspaceMenu, showMenuButtons } from "./shell";
@@ -37,6 +37,16 @@ const personal = edited((s: FakeState) => {
 
 /** A workspace that is one person's own: the person on top, the agents with no header. */
 export const Personal: StoryObj = screen(path, { state: personal, play: openNav });
+
+/** A pinned agent and a pinned group conversation on top of their lists: one gap down each list, pinned or not. */
+export const PersonalPinned: StoryObj = screen(path, {
+  state: edited((s) => {
+    groupFaces(s, true);
+    s.sidebarView = { agentSort: "workspace", pins: { agents: [ATLAS_ID], channels: [ENG_ID], people: [] } };
+  }),
+  play: openNav,
+});
+PersonalPinned.name = "Personal with pinned rows";
 
 /** Two agents together, three and four in a mosaic, and the fifth counted on the picture. */
 export const GroupPortraits: StoryObj = screen(path, {
@@ -289,40 +299,87 @@ export const MoreToolsOpen: StoryObj = {
 };
 MoreToolsOpen.name = "More tools open";
 
+const openCustomize = async () => {
+  await openNav();
+  const more = await waitFor(
+    () => {
+      const button = [...document.querySelectorAll<HTMLElement>("button.sidebar__more")].find((b) =>
+        b.checkVisibility(),
+      );
+      if (!button) throw new Error("No More button in sight");
+      return button;
+    },
+    { timeout: 5000 },
+  );
+  await userEvent.click(more);
+  const items = await waitFor(
+    () => {
+      const found = document.querySelectorAll<HTMLElement>(".sidebar__more-menu button.sidebar__more-item");
+      if (found.length === 0) throw new Error("More did not open");
+      return found;
+    },
+    { timeout: 5000 },
+  );
+  await userEvent.click(items[items.length - 1] as HTMLElement);
+  await waitFor(() => expect(document.querySelector(".sidebar-setup")).not.toBeNull(), { timeout: 5000 });
+};
+
 /**
  * Customize sidebar, reached from the More popover: every tool's choices on one line, the third one's words too. Found by
  * their classes, so German pictures it as well.
  */
 export const CustomizeSidebarOpen: StoryObj = {
+  ...screen(path, { play: openCustomize }),
+  tags: ["long-text", "narrow"],
+};
+CustomizeSidebarOpen.name = "Customize sidebar open";
+
+/** The agents taken off the list, at the dialog's end, one with a long name: Show brings each back. */
+export const CustomizeSidebarHiddenAgents: StoryObj = {
   ...screen(path, {
+    state: edited((s) => {
+      const ada = s.agents.find((a) => a.id === ADA_ID);
+      if (ada) ada.name = "International Customer Service Assistant";
+      s.sidebarView = { agentSort: "workspace", pins: null, hiddenAgents: [ADA_ID, ATLAS_ID] };
+    }),
     play: async () => {
-      await openNav();
-      const more = await waitFor(
-        () => {
-          const button = [...document.querySelectorAll<HTMLElement>("button.sidebar__more")].find((b) =>
-            b.checkVisibility(),
-          );
-          if (!button) throw new Error("No More button in sight");
-          return button;
-        },
-        { timeout: 5000 },
-      );
-      await userEvent.click(more);
-      const items = await waitFor(
-        () => {
-          const found = document.querySelectorAll<HTMLElement>(".sidebar__more-menu button.sidebar__more-item");
-          if (found.length === 0) throw new Error("More did not open");
-          return found;
-        },
-        { timeout: 5000 },
-      );
-      await userEvent.click(items[items.length - 1] as HTMLElement);
-      await waitFor(() => expect(document.querySelector(".sidebar-setup")).not.toBeNull(), { timeout: 5000 });
+      await openCustomize();
+      const rows = document.querySelectorAll("section > .sidebar-setup .sidebar-setup__row");
+      expect(rows).toHaveLength(2);
+      rows[1]?.scrollIntoView({ block: "nearest" });
     },
   }),
   tags: ["long-text", "narrow"],
 };
-CustomizeSidebarOpen.name = "Customize sidebar open";
+CustomizeSidebarHiddenAgents.name = "Customize sidebar with hidden agents";
+
+/** A section of one's own holding a channel and an agent, and that agent's right click: hide, move to a section. */
+export const AgentInOwnSection: StoryObj = screen(path, {
+  state: edited((s) => {
+    s.sidebarView = {
+      agentSort: "workspace",
+      pins: null,
+      favorites: [],
+      sections: [{ id: "s-launch", name: "Launch", channelIds: [ENG_ID, `agent:${ADA_ID}`] }],
+    };
+  }),
+  play: async () => {
+    await showMenuButtons();
+    const row = await waitFor(
+      () => {
+        const found = [
+          ...document.querySelectorAll<HTMLElement>(`.sidebar__section--category [data-agent-row="${ADA_ID}"] a`),
+        ].find((a) => a.checkVisibility());
+        if (!found) throw new Error("No agent in the section");
+        return found;
+      },
+      { timeout: 5000 },
+    );
+    await rightClick(row);
+    await expect(await page().findByRole("menu", {}, { timeout: 5000 })).toBeVisible();
+  },
+});
+AgentInOwnSection.name = "Agent in a section of one's own";
 
 /**
  * A channel's right click, read, its newest message someone else's: Mark as unread, and the whole menu, with no

@@ -6,6 +6,8 @@ import { setTimeout as wait } from "node:timers/promises";
 const { ASC_API_KEY_ID: kid, ASC_API_ISSUER_ID: iss, IOS_BUILD_NUMBER: number, RUNNER_TEMP } = process.env;
 if (!number || !/^[1-9]\d{0,9}$/.test(number)) throw new Error("Expected a numeric TestFlight build number");
 const key = process.env.ASC_API_KEY_P8 || readFileSync(`${RUNNER_TEMP}/AuthKey.p8`);
+// The bundle id the build was made under (app.config.ts has the same default).
+const appId = process.env.APP_ID || "chat.agentes.app";
 const once = process.argv.includes("--once");
 const encode = (data) => Buffer.from(JSON.stringify(data)).toString("base64url");
 
@@ -31,7 +33,7 @@ async function read(path, { optional = false } = {}) {
 }
 
 async function report() {
-  const { data } = await read("/v1/apps?filter[bundleId]=chat.agentes.app");
+  const { data } = await read(`/v1/apps?filter[bundleId]=${appId}`);
   if (data.length !== 1) throw new Error("Could not identify the iOS app");
   const app = data[0].id;
   const path = `/v1/builds?filter[app]=${app}&filter[version]=${number}&filter[buildAudienceType]=INTERNAL_ONLY&include=buildBetaDetail`;

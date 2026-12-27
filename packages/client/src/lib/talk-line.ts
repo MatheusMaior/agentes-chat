@@ -45,7 +45,8 @@ export function talkStateOfWork(
   if (w.status === "done") return null;
   if (w.status === "failed") return { key: "chat.consultPair.notFinished", tone: "failed" };
   if (w.status === "canceled") return { key: "chat.consultPair.stopped", tone: "failed" };
-  if (w.status === "queued" || w.state === "queued") return { key: "chat.consultPair.queued", tone: "working" };
+  if (w.status === "queued" || w.state === "queued" || w.state === "agents_paused")
+    return { key: "chat.consultPair.queued", tone: "working" };
   const mine = Boolean(meId && w.requestedByUserId === meId);
   if (w.state === "waiting_approval")
     return approvalWaitsOn(w, meId)

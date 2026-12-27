@@ -210,7 +210,8 @@ export function useAppIconBadge() {
   useEffect(() => {
     if (total !== null) void Notifications.setBadgeCountAsync(total).catch(() => {});
   }, [total]);
-  // Signed out (the app's stack goes away): no workspace's number stays on the icon.
+  // The app's stack goes away (signed out, another server): no workspace's number stays on the icon. The number alone:
+  // what the tray shows is other workspaces' and accounts' too (a patch keeps Android's 0 from emptying it).
   useEffect(() => () => void Notifications.setBadgeCountAsync(0).catch(() => {}), []);
 }
 

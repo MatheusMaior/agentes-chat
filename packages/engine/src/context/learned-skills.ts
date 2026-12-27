@@ -44,6 +44,8 @@ import {
   insertContextItem,
   looksLikeSecret,
   mergeEvidence,
+  requireAsRead,
+  skipChanged,
 } from "./items";
 import { overlap } from "./judgments";
 import { askedWords, proposeSettings, proposeSkillChange, queueSettle } from "./proposals";
@@ -849,6 +851,7 @@ async function promoteCluster(deps: ContextDeps, orgId: string, agentId: string,
     .orderBy(desc(contextUsage.createdAt))
     .limit(1);
   await db.transaction(async (tx) => {
+    await requireAsRead(tx, orgId, cluster);
     const [skill] = await tx
       .insert(skills)
       .values({
@@ -932,7 +935,8 @@ export async function shareAcrossAgents(deps: ContextDeps, orgId: string) {
   for (const group of groups.values()) {
     if (new Set(group.map((g) => g.agentId)).size < 2) continue;
     const newest = [...group].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())[0] as ContextItem;
-    await db.transaction(async (tx) => {
+    const done = db.transaction(async (tx) => {
+      await requireAsRead(tx, orgId, group);
       const item = await insertContextItem(tx, {
         orgId,
         kind: newest.kind,
@@ -960,8 +964,9 @@ export async function shareAcrossAgents(deps: ContextDeps, orgId: string) {
         );
       for (const g of group)
         await enqueue(tx, { orgId, kind: "search.index", payload: { kind: "context_item", sourceId: g.id } });
+      return true;
     });
-    shared++;
+    if (await done.catch(skipChanged)) shared++;
   }
   return shared;
 }

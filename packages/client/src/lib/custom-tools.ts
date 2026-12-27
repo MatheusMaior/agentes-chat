@@ -53,6 +53,19 @@ export const isGitHostAddress = (v: string) => {
  */
 export const isServerUrl = (v: string) => /^https?:\/\/[^\s/]+/i.test(v.trim());
 
+/**
+ * Where a one-click server connects when the person typed an address of their own (a self-hosted copy, an
+ * organization's address): that address, with the one-click server's path after it when it has none. Null when the
+ * address isn't one (`isServerUrl`).
+ */
+export function ownServerUrl(presetUrl: string, typed: string): string | null {
+  const s = typed.trim();
+  if (!isServerUrl(s) || !URL.canParse(s)) return null;
+  const url = new URL(s);
+  if (url.pathname === "/" && !url.search) url.pathname = new URL(presetUrl).pathname;
+  return url.toString();
+}
+
 /** Same MCP address, ignoring a trailing slash and case. */
 export const sameServer = (a: string | null | undefined, b: string | null | undefined) =>
   Boolean(a && b) && (a ?? "").replace(/\/+$/, "").toLowerCase() === (b ?? "").replace(/\/+$/, "").toLowerCase();

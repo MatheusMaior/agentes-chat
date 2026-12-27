@@ -1,8 +1,9 @@
 name: Desktop
 
-# The desktop app for macOS, Windows and Linux. Started by hand on main with `release` = fix/feature/major: one
+# The desktop app for macOS, Windows and Linux. Started by hand on main with `release` = fix/feature/major, or on a
+# `release/desktop-*` branch at an older commit of main, whose version commit then reaches main by a pull request: one
 # job bumps the version (patch/minor/major) in tauri.conf.json, package.json and Cargo.toml, commits and tags
-# `desktop-v<version>` on main; jobs build it (macOS universal, signed with our Developer ID and
+# `desktop-v<version>` there; jobs build it (macOS universal, signed with our Developer ID and
 # notarized when the Apple secrets are set, ad-hoc signed without them; Windows NSIS and Linux AppImage and deb,
 # each for x64 and ARM64 on a runner of that architecture),
 # each with the updater bundle signed with the updater key;
@@ -97,13 +98,27 @@ jobs:
           HAS_KEY: ${{ secrets.RELEASE_DEPLOY_KEY != '' }}
         run: |
           if [ "$HAS_KEY" != "true" ]; then
-            echo "::error::The RELEASE_DEPLOY_KEY secret is missing: a release pushes its version commit to main with that deploy key"
+            echo "::error::The RELEASE_DEPLOY_KEY secret is missing: a release pushes its version commit with that deploy key"
             exit 1
           fi
-          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            echo "::error::Releases are cut from main (this run is on $GITHUB_REF); pick release = none for a test build"
-            exit 1
-          fi
+          BRANCH="${GITHUB_REF#refs/heads/}"
+          case "$BRANCH" in
+            main) ;;
+            # A release of an older commit of main, when main has gone on to what no server runs yet.
+            release/desktop-*)
+              BASE=$(git merge-base HEAD origin/main) || { echo "::error::$BRANCH shares no commit with main"; exit 1; }
+              EXTRA=$(git diff --no-renames --name-only "$BASE" HEAD -- . ':(exclude).github/workflows/desktop.yml')
+              git diff --quiet HEAD origin/main -- .github/workflows/desktop.yml || EXTRA="$EXTRA .github/workflows/desktop.yml"
+              if [ -n "$EXTRA" ]; then
+                echo "::error::$BRANCH may hold a commit of main and main's own desktop.yml, nothing else. Not so:" $EXTRA
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::Releases are cut from main or a release/desktop-* branch (this run is on $GITHUB_REF); pick release = none for a test build"
+              exit 1
+              ;;
+          esac
           CURRENT=$(jq -r .version apps/desktop/src-tauri/tauri.conf.json)
           IFS=. read -r MAJOR MINOR PATCH <<< "$CURRENT"
           case "$RELEASE" in
@@ -132,13 +147,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "chore(desktop): $NEXT"
-          # main may move while this runs: rebase onto it and retry. Commit and tag go up
-          # together (--atomic), so a rejected push never leaves a tag outside main.
+          # main may move while this runs: rebase onto it and retry. A release/desktop-* branch that moved holds
+          # something the check above never saw, so its push is refused. Commit and tag go up together (--atomic),
+          # so a rejected push never leaves a tag outside the branch.
           for attempt in 1 2 3; do
-            git pull --rebase origin main
+            if [ "$BRANCH" = main ]; then git pull --rebase origin main; fi
             git tag -f -a "$TAG" -m "$NOTES"
-            if git push --atomic origin HEAD:main "refs/tags/$TAG"; then break; fi
-            if [ "$attempt" = 3 ]; then echo "::error::Couldn't push the version to main"; exit 1; fi
+            if git push --atomic origin "HEAD:$BRANCH" "refs/tags/$TAG"; then break; fi
+            if [ "$attempt" = 3 ]; then echo "::error::Couldn't push the version to $BRANCH"; exit 1; fi
           done
           echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
 

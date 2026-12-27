@@ -44,7 +44,7 @@ export function pageLocale(c: Context): AppLocale {
   return appLocale([saved, cookie]) ?? requestLocale(c.req.header("accept-language")) ?? "en";
 }
 
-const escapeHtml = (s: string) =>
+export const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch] ?? ch);
 
 const BODY = bodyPath(2, 2, 28);

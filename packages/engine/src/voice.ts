@@ -15,6 +15,7 @@ import {
   lt,
   ne,
   or,
+  type SQL,
   schema,
   sql,
 } from "@agenteschat/db";
@@ -482,6 +483,14 @@ export async function voiceClipAudio(
     .where(and(eq(voiceClips.id, clipId), eq(voiceClips.orgId, orgId)));
   if (!clip || clip.status === "dropped") throw new NotFoundError();
   await requireChannelAccess(deps.db, userId, orgId, clip.channelId);
+  // Its message deleted: the recording waits for Undo, and nobody hears it.
+  const [said] = clip.messageId
+    ? await deps.db
+        .select({ deletedAt: messages.deletedAt })
+        .from(messages)
+        .where(and(eq(messages.orgId, orgId), eq(messages.id, clip.messageId)))
+    : [];
+  if (said?.deletedAt) throw new NotFoundError();
   const expiry = expiryOf(clip.createdAt, deps.retentionDays);
   if (clip.audioDeletedAt || (clip.status !== "pending" && expiry && expiry.getTime() <= Date.now())) {
     return { expired: true };
@@ -630,14 +639,30 @@ async function dropAudio(deps: Pick<VoiceDeps, "db" | "blobs">, clip: ClipAudio)
   await deps.db.update(voiceClips).set({ audioDeletedAt: new Date() }).where(eq(voiceClips.id, clip.id));
 }
 
+type DropDeps = { db: Database; blobs?: BlobStoreResolver };
+
 /**
  * A thread's voice messages lose the words made out of them, and their recordings leave storage where `blobs` says
  * how (one that can't be deleted now stays for the next call).
  */
-export async function dropThreadVoice(
-  deps: { db: Database; blobs?: BlobStoreResolver },
-  thread: { orgId: string; channelId: string; rootMessageId: string },
-) {
+export const dropThreadVoice = (deps: DropDeps, thread: { orgId: string; channelId: string; rootMessageId: string }) =>
+  dropClips(
+    deps,
+    and(
+      eq(voiceClips.orgId, thread.orgId),
+      eq(voiceClips.channelId, thread.channelId),
+      or(eq(voiceClips.threadId, thread.rootMessageId), eq(voiceClips.messageId, thread.rootMessageId)),
+    ),
+  );
+
+/** `dropThreadVoice` for one message, deleted for good. */
+export const dropMessageVoice = (deps: DropDeps, m: { orgId: string; channelId: string; messageId: string }) =>
+  dropClips(
+    deps,
+    and(eq(voiceClips.orgId, m.orgId), eq(voiceClips.channelId, m.channelId), eq(voiceClips.messageId, m.messageId)),
+  );
+
+async function dropClips(deps: DropDeps, which: SQL | undefined) {
   const clips = await deps.db
     .select({
       id: voiceClips.id,
@@ -647,14 +672,7 @@ export async function dropThreadVoice(
       heard: voiceClips.audioDeletedAt,
     })
     .from(voiceClips)
-    .where(
-      and(
-        eq(voiceClips.orgId, thread.orgId),
-        eq(voiceClips.channelId, thread.channelId),
-        or(eq(voiceClips.threadId, thread.rootMessageId), eq(voiceClips.messageId, thread.rootMessageId)),
-        or(isNotNull(voiceClips.text), isNull(voiceClips.audioDeletedAt)),
-      ),
-    );
+    .where(and(which, or(isNotNull(voiceClips.text), isNull(voiceClips.audioDeletedAt))));
   if (clips.length === 0) return;
   await deps.db
     .update(voiceClips)

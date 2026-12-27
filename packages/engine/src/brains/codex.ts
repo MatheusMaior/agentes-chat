@@ -326,6 +326,13 @@ const DEVIN_CLI: CliBrainSpec = {
         },
 };
 
+/**
+ * What a Windows runner from before #3440 answers when its check of Codex's sandbox gives none, whole and always the
+ * same: it asks a Codex on the PATH only, never the copy it fetched itself. A later runner goes on with why, and that
+ * one is shown as it is.
+ */
+const OLD_WINDOWS_CHECK_MESSAGE = "Couldn't check whether Windows can isolate Codex's commands on this computer.";
+
 /** The CLI never started: Linux refused its command line for an argument of 128 KiB or more. */
 const argumentTooLong = (event: BrainEvent) => event.type === "error" && /\bE2BIG\b/.test(event.message);
 
@@ -590,7 +597,19 @@ export class CodexBrain implements Brain {
           };
           continue;
         }
-        if (event.type === "error") ended = true;
+        if (event.type === "error") {
+          ended = true;
+          // An update of that computer's program is the way out, not another try: the run says so and waits for it.
+          if (event.code === "codex_failed" && event.message === OLD_WINDOWS_CHECK_MESSAGE) {
+            yield {
+              type: "error",
+              code: "runner_outdated",
+              message: `The agentes.chat program on the computer is too old to check whether Windows can isolate ${name}'s commands. Its new version fixes this. ${runnerUpdateWay(status)}`,
+              retryable: true,
+            };
+            continue;
+          }
+        }
         yield event;
       }
     } finally {

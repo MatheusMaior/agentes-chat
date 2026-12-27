@@ -92,7 +92,7 @@ const stalledWork: Parameters<typeof screen>[1] = {
 export const Stalled: StoryObj = screen(path, {
   ...stalledWork,
   play: async () => {
-    await expect(await onPage(".issues-stalledcount")).toBeVisible();
+    await expect(await onPage(".issues-countlink")).toBeVisible();
   },
 });
 
@@ -100,7 +100,44 @@ export const Stalled: StoryObj = screen(path, {
 export const StalledOpen: StoryObj = screen(path, {
   ...stalledWork,
   play: async () => {
-    await userEvent.click(await onPage(".issues-stalledcount"));
+    await userEvent.click(await onPage(".issues-countlink"));
     await expect(await page().findByRole("dialog", {}, { timeout: 5000 })).toBeVisible();
+  },
+});
+
+/** Tasks nobody touched for a month, for so many days, beside work that stopped. */
+const idleWork: Parameters<typeof screen>[1] = {
+  prepare: (api) => {
+    const list = api.issues.list;
+    const days: Record<number, number> = { 128: 38, 131: 47, 132: 163 };
+    api.issues.list = async (orgId, { idle, ...filters } = {}) =>
+      (await list(orgId, filters))
+        .map((i) => {
+          const n = days[i.number];
+          return n ? { ...i, idleSince: new Date(NOW.getTime() - n * 86_400_000).toISOString() } : i;
+        })
+        .filter((i) => !idle || i.idleSince);
+    api.issues.idleCount = async () => Object.keys(days).length;
+  },
+};
+
+/** Each idle task says for how long after who has it, and the page's counts say how many there are. */
+export const Idle: StoryObj = screen(path, {
+  ...idleWork,
+  play: async () => {
+    await expect(await onPage(".issues-countlink")).toBeVisible();
+  },
+});
+
+export const IdleInTheList: StoryObj = screen(path, {
+  ...idleWork,
+  state: { issuesView: { ...ISSUES_VIEW_DEFAULT, layout: "list" } },
+});
+
+/** The count pressed: only the idle tasks, and the same place gives the board back. */
+export const OnlyIdle: StoryObj = screen(`${path}?idle=1`, {
+  ...idleWork,
+  play: async () => {
+    await expect(await onPage(".issues-countlink[aria-pressed=true]")).toBeVisible();
   },
 });

@@ -25,6 +25,8 @@ export interface FilterItem {
   /** Words, or text of its own sizes inside the label's (Segmented only: Tamanho do texto's growing A's). */
   label: ReactNode;
   count?: number;
+  /** Past this the count shows "max+" (Segmented only). */
+  max?: number;
   /** A small icon before the label (Segmented only). */
   icon?: IconName;
   /** What a screen reader says where the label doesn't say it in words (Segmented only). */

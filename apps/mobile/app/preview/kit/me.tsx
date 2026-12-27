@@ -3,6 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { MeScreen } from "@/features/me/MeScreen";
+import { NotificationsPage } from "@/features/me/PreferencePages";
 import { ME_ORGS, meStandInCache, silentApi } from "@/features/preview/me-stand-in";
 import { stage } from "@/features/preview/stage";
 import { useTour } from "@/features/preview/tour";
@@ -35,6 +36,7 @@ const STEPS: [string, number][] = [
  * and six agents of their own (`me-stand-in`). Nothing reaches the server: the screen has a cache of its own and an API
  * that never answers. It walks itself (`useTour`): at rest, then scrolled step by step under the bar. `?v=rest` holds
  * it at rest for the whole walk, so whenever the script takes its picture, the picture is of the page at rest.
+ * `?v=notices` is You's Notifications instead, at rest.
  */
 export default function PreviewKitMe() {
   const { v } = useLocalSearchParams<{ v?: string }>();
@@ -44,7 +46,7 @@ export default function PreviewKitMe() {
   useTour(
     [
       { name: "me-rest", ms: v === "rest" ? REST_ONLY_MS : STEP_MS },
-      ...(v === "rest" ? [] : STEPS).map(([name, y]) => ({
+      ...(v ? [] : STEPS).map(([name, y]) => ({
         name,
         ms: STEP_MS,
         run: () => stage.scroll?.current?.scrollTo({ y, animated: false }),
@@ -56,9 +58,7 @@ export default function PreviewKitMe() {
   return (
     <QueryClientProvider client={cache}>
       <ApiProvider client={api}>
-        <PreviewOrg orgs={ME_ORGS}>
-          <MeScreen />
-        </PreviewOrg>
+        <PreviewOrg orgs={ME_ORGS}>{v === "notices" ? <NotificationsPage /> : <MeScreen />}</PreviewOrg>
       </ApiProvider>
     </QueryClientProvider>
   );

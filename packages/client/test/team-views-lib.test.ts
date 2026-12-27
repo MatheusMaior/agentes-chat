@@ -45,7 +45,7 @@ describe("Equipe's views (ADR 0148)", () => {
     expect(noSectorsCopy(false).text).toBe("team.sectors.emptyViewer");
   });
 
-  test("the list: a filter, then a search by name, role or a channel's name", () => {
+  test("the list: a filter, then a search by name, role, department or a channel's name", () => {
     const names = (list: TeamAgent[]) => list.map((a) => a.name);
     const all = [ada, kai, milo];
     const base = { q: "", meId: "u-amara", channelName: (id: string) => ({ "c-eng": "engenharia" })[id] };
@@ -55,6 +55,8 @@ describe("Equipe's views (ADR 0148)", () => {
     expect(names(filterTeam(all, { ...base, filter: "waiting", waitingIds: new Set(["Kai"]) }))).toEqual(["Kai"]);
     expect(names(filterTeam(all, { ...base, filter: "all", q: "ENGEN" }))).toEqual(["Ada", "Kai"]);
     expect(names(filterTeam(all, { ...base, filter: "all", q: "finan" }))).toEqual(["Milo"]);
+    const sectorName = (id: string) => (id === "Milo" ? "Diretoria" : undefined);
+    expect(names(filterTeam(all, { ...base, filter: "all", q: "diret", sectorName }))).toEqual(["Milo"]);
   });
 
   test("sorting by a column puts the empty ones last either way", () => {

@@ -69,7 +69,7 @@ const LABELS: Record<string, string> = {
 /** "ts" → "TypeScript", "sql" → "SQL"; an unknown name as written; "" when the block has none. */
 export function codeLabel(lang: string): string {
   const key = lang.trim().toLowerCase();
-  return LABELS[key] ?? lang.trim();
+  return (Object.hasOwn(LABELS, key) && LABELS[key]) || lang.trim();
 }
 
 const words = (s: string) => new Set(s.split(" "));
@@ -219,13 +219,16 @@ function tokenizeLine(line: string, syntax: Syntax, state: { inBlock: boolean })
   return out;
 }
 
+/** The indent grows with each list in a list: 20 KB of `[` would come to 200 MB. */
+const FORMATTED_CHARS = 1_000_000;
+
 /** The languages a block is JSON in. */
 export const isJsonLang = (lang: string) => lang.trim().toLowerCase() === "json";
 
 /**
  * A JSON object or array as people read it: one value a line, indented two spaces, every key, string and number
  * exactly as written (a long id never rounded, as `JSON.stringify(JSON.parse(…))` would). Null when `text` isn't an
- * object or array of valid JSON.
+ * object or array of valid JSON, or comes to more than `FORMATTED_CHARS`.
  */
 export function formatJson(text: string): string | null {
   const raw = text.trim();
@@ -239,6 +242,7 @@ export function formatJson(text: string): string | null {
   let out = "";
   let depth = 0;
   for (let i = 0; i < raw.length; i++) {
+    if (out.length > FORMATTED_CHARS) return null;
     const ch = raw[i] as string;
     if (ch === '"') {
       let j = i + 1;

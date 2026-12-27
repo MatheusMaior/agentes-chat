@@ -924,10 +924,10 @@ test("the posts a public surface's message replied to or quoted show as quotes o
     ];
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(8);
-    const quote = document.querySelector(".msg-quote--outside");
-    expect(quote?.tagName).toBe("SPAN");
-    expect(quote?.textContent).toBe("@someone_elseOur launch is on Friday.");
-    expect(quote?.querySelector("a")).toBeNull();
+    const quote = document.querySelector(".fwd");
+    expect(quote?.textContent).toContain("@someone_elseOur launch is on Friday.");
+    expect(quote?.closest("a, button")).toBeNull();
+    expect(quote?.querySelector("a, button")).toBeNull();
     cleanup();
   }
 });
@@ -998,14 +998,14 @@ test("a public post's via line opens the post, its quote the post it quoted and 
   ];
   await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
   await settle(8);
-  const worst = [...document.querySelectorAll<HTMLAnchorElement>(".msg-quote--outside a")].slice(2);
-  expect(worst.map((a) => a.className)).toEqual(["msg-quote__who", "msg-quote__excerpt", "msg-quote__excerpt"]);
+  const outside = [...document.querySelectorAll<HTMLAnchorElement>(".fwd a")];
+  // Its author's profile and the post, twice; the last one's address names no author, so it opens the post alone.
+  expect(outside.length).toBe(5);
   const via = document.querySelector<HTMLAnchorElement>("a.ac-msg__via");
   expect(via?.getAttribute("href")).toBe("https://social.example.com/walter/status/1001");
   expect([via?.target, via?.rel]).toEqual(["_blank", "noopener noreferrer"]);
   expect(via?.getAttribute("aria-description")).toBe("Enviada por Walter pelo Example social");
-  const links = [...document.querySelectorAll<HTMLAnchorElement>(".msg-quote--outside a")].slice(0, 2);
-  expect(links.map((a) => [a.textContent, a.getAttribute("href"), a.rel])).toEqual([
+  expect(outside.slice(0, 2).map((a) => [a.textContent?.replace(/^.*@/, "@"), a.getAttribute("href"), a.rel])).toEqual([
     ["@someone_else", "https://social.example.com/someone_else", "noopener noreferrer"],
     ["Our launch is on Friday.", "https://social.example.com/someone_else/status/900", "noopener noreferrer"],
   ]);

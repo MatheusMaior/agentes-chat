@@ -18,6 +18,14 @@
 .cn-system > :is(.call-recap, .call-meeting) {
   margin-top: 0;
 }
+/* An AI account a run went on with, on a phone: on a line of its own, whether it is in the order or not. A button never
+   wraps inside the words around it, so beside them it would leave the pill as wide as the row and its words ending far
+   from its edge. */
+@media (max-width: 640px) {
+  .cn-pill--account .channel-ref {
+    display: block;
+  }
+}
 /* Inside a message, in place of one of its parts, or under a stopped reply: already in the text's column. */
 .cn-pill--part,
 .ac-msg__body .cn-pill {

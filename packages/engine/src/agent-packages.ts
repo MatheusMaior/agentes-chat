@@ -195,6 +195,7 @@ function choose(parsed: Prepared, choices: PackageChoices, taken: Set<string>) {
   const board = details.board && !choices.noBoard ? details.board : undefined;
   return {
     handles,
+    audience: choices.audience,
     /** In the package's order, keyed by their package handle (`from`): what routines, tasks and requests name. */
     agents: coming.map(({ agent, edit, handle }) => ({
       from: agent.handle,
@@ -286,7 +287,8 @@ async function install(deps: PackageDeps, userId: string, orgId: string, via: st
   if (chosen.wiki.length) await requirePermission(db, userId, orgId, "edit_wiki");
   const made = new Map<string, string>();
   for (const { from, skills: _, ...agent } of chosen.agents) {
-    const row = await createAgent(db, userId, orgId, agent, NEW_AGENT_DEFAULTS, {
+    const input = { ...agent, ...(chosen.audience ? { audience: chosen.audience } : {}) };
+    const row = await createAgent(db, userId, orgId, input, NEW_AGENT_DEFAULTS, {
       via,
       pubsub,
       fromPackage: true,

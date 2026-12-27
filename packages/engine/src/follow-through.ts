@@ -824,7 +824,7 @@ export async function wakeFollowUp(deps: { db: Database; pubsub?: PubSub }, orgI
  * the run that set it, who can still post there: neither changed since (a removal doesn't cancel the line, its time
  * does).
  */
-async function stillHere(tx: Executor, run: AgentRun, channelId: string) {
+export async function stillHere(tx: Executor, run: AgentRun, channelId: string) {
   // An agents' DM no person reads (`returnPlaceOf`'s last place): its agent is all it needs.
   const channel = await getChannelCached(tx, run.orgId, channelId);
   if (channel && isAgentOnlyDm(channel)) {

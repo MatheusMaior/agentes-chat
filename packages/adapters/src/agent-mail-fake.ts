@@ -1,5 +1,11 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { type AgentMail, type AgentMailTrust, type AgentMailVerdict, createAgentMail } from "./agent-mail";
+import {
+  type AgentMail,
+  type AgentMailTrust,
+  type AgentMailVerdict,
+  createAgentMail,
+  EXTRACTED_MAX,
+} from "./agent-mail";
 import type { DomainDns } from "./domain-dns";
 
 interface FakeInbox {
@@ -34,12 +40,21 @@ interface FakeReceived {
   replyTo: string[];
   subject: string;
   text: string;
+  html: string | null;
   heldReason: string | null;
   reasons: string[];
   authentication: { spf: string; dkim: string; dmarc: string };
   headers: Record<string, string>;
   attachments: { id: string; name: string; contentType: string; data: Uint8Array }[];
   virus: boolean;
+}
+
+/** A file on an email that leaves, as it came over the wire. */
+interface FakeFile {
+  filename: string;
+  /** Base64. */
+  content: string;
+  content_type: string;
 }
 
 /** An email that left, as whoever got it would see it. */
@@ -53,6 +68,7 @@ export interface FakeSentEmail {
   bcc: string[];
   subject: string;
   text: string;
+  attachments: FakeFile[];
   /** Sent as a draft, so past MillionSend's own rules. */
   approved: boolean;
   /** `queued` while MillionSend itself still holds it. */
@@ -70,6 +86,7 @@ interface FakeDraft {
   bcc: string[];
   subject: string | null;
   text: string | null;
+  attachments: FakeFile[];
   status: "draft" | "pending_approval" | "sent" | "rejected" | "expired";
   reasons: string[];
   emailId: string | null;
@@ -82,6 +99,8 @@ export interface FakeDelivery {
   from: string;
   subject?: string;
   text?: string;
+  /** It came as HTML too, which says the same. */
+  html?: string;
   toHeader?: string[];
   cc?: string[];
   replyTo?: string[];
@@ -163,8 +182,8 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
   const dns = {
     mx: new Map<string, { host: string; priority: number }[]>(),
     txt: new Map<string, string[]>(),
-    /** Names that are zones. */
-    ns: new Set<string>(),
+    /** Zones, each with its name servers. */
+    ns: new Map<string, string[]>(),
     /** No lookup gets an answer. */
     down: false,
   };
@@ -172,7 +191,7 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
   const resolver: DomainDns = {
     mx: (name) => looked(dns.mx.get(name) ?? []),
     txt: (name) => looked(dns.txt.get(name) ?? []),
-    hasNs: (name) => looked(dns.ns.has(name)),
+    ns: (name) => looked(dns.ns.get(name) ?? []),
   };
   const inboxes = new Map<string, FakeInbox>();
   const received = new Map<string, FakeReceived>();
@@ -191,6 +210,10 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
     holdReplies: [] as string[],
     /** The key the server takes. */
     apiKey,
+    /** The screening finds a held email unsafe again when somebody lets it through. */
+    holdsAgain: false,
+    /** The most it extracts of an email, said in `extracted.truncated`; null: a server that doesn't say. */
+    extracts: null as number | null,
   };
 
   const wireInbox = (i: FakeInbox) => ({
@@ -215,7 +238,7 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
     email_id: d.emailId,
     status: d.status,
     approval_reasons: d.reasons,
-    attachments: [],
+    attachments: d.attachments.map(({ filename }) => ({ filename })),
   });
   const wireSent = (e: FakeSentEmail) => ({
     id: e.id,
@@ -287,6 +310,7 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
       bcc: [],
       subject: null,
       text: null,
+      attachments: [],
       status: "draft",
       reasons: [],
       emailId: null,
@@ -357,7 +381,7 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
         const draft = unsentAnswer(inbox, emailId) ?? newDraft(inbox, { answers: emailId });
         return { draft: Object.assign(draft, fields, { status: "pending_approval", reasons: [...state.holdReplies] }) };
       }
-      return { sent: leave(inbox, { ...fields, approved: false }) };
+      return { sent: leave(inbox, { ...fields, attachments: [], approved: false }) };
     });
   }
 
@@ -378,6 +402,7 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
         bcc: draft.bcc,
         subject: draft.subject ?? "",
         text: draft.text ?? "",
+        attachments: draft.attachments,
         approved: true,
       });
       Object.assign(draft, { status: "sent", emailId: email.id, threadId: email.threadId, reasons: [] });
@@ -405,6 +430,7 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
     for (const field of ["to", "cc", "bcc"] as const) if (field in body) draft[field] = strings(body[field]);
     if ("subject" in body) draft.subject = body.subject === null ? null : String(body.subject);
     if ("text" in body) draft.text = body.text === null ? null : String(body.text);
+    if ("attachments" in body) draft.attachments = (body.attachments as FakeFile[] | null) ?? [];
   }
 
   function underInbox(call: Call, inbox: FakeInbox, rest: string): Answer {
@@ -425,6 +451,8 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
     if (replied) return reply(call, inbox, replied[1] ?? "", replied[2] ?? "");
     const [, threadId, emailId = ""] = /^\/threads\/([^/]+)\/emails\/([^/]+)$/.exec(rest) ?? [];
     if (threadId) return threadEmail(call, inbox, threadId, emailId);
+    const quarantined = /^\/quarantine\/([^/]+)\/release$/.exec(rest)?.[1];
+    if (quarantined) return releaseOne(inbox, quarantined);
     if (rest === "/drafts") return createDraft(call, inbox);
     const [, id = "", action] = /^\/drafts\/([^/]+)(\/send)?$/.exec(rest) ?? [];
     if (action) return sendDraft(call, inbox, id);
@@ -439,6 +467,16 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
     }
     if (method === "PATCH") fill(draft, body);
     return answer(200, wireDraft(draft));
+  }
+
+  function releaseOne(inbox: FakeInbox, emailId: string): Answer {
+    const here = received.get(emailId)?.inboxes.find((i) => i.inbox_id === inbox.id);
+    if (here?.verdict !== "quarantined") return missing("No quarantined email with this id in the inbox");
+    if (state.holdsAgain) {
+      return refusal(409, "held_by_screening", "Screening found phishing, so the email stays in quarantine");
+    }
+    here.verdict = "released";
+    return answer(200, { object: "inbox_release", inbox_id: inbox.id, email_id: emailId });
   }
 
   /** An inbox's own copy of an email: the only read that tells its trust and held reason when it isn't the oldest. */
@@ -470,6 +508,13 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
     return answer(200, { object: "list", has_more: all.length > from + limit, data: page.map(wireListed) });
   }
 
+  /** Only this text is without control characters. */
+  function extracted(text: string) {
+    const whole = text.replace(/[^\P{Cc}\n\t]/gu, "").trim();
+    const kept = whole.slice(0, state.extracts ?? EXTRACTED_MAX);
+    return { extracted_text: kept, ...(state.extracts ? { extracted: { truncated: kept !== whole } } : {}) };
+  }
+
   function receivedOne(id: string): Answer {
     const email = received.get(id);
     if (!email) return missing("Email");
@@ -477,9 +522,9 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
       ...wireListed(email),
       object: "email",
       screening: wireScreening(email, email.inboxes[0]),
-      html: null,
+      html: email.html,
       text: email.text,
-      extracted_text: email.text,
+      ...extracted(email.text),
       headers: { from: email.from, subject: email.subject, ...email.headers },
       authentication: email.authentication,
     });
@@ -738,6 +783,7 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
         replyTo: email.replyTo ?? [],
         subject: email.subject ?? "Hello",
         text: email.text ?? "Hello there.",
+        html: email.html ?? null,
         heldReason: email.heldReason ?? null,
         reasons: email.reasons ?? [],
         authentication: { spf: "pass", dkim: "pass", dmarc: "pass", ...email.authentication },

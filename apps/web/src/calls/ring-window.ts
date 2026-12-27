@@ -73,9 +73,15 @@ export function useRingWindow(since: number | null) {
     const click = (e: MouseEvent) => {
       if (stray && e.detail > 0) drop(e);
     };
+    // A minimized window takes half a second out of a Mac's Dock, after the app answered: it is there from here on.
+    const shows = () => {
+      if (document.visibilityState === "visible" && !document.hasFocus()) settle();
+    };
+    document.addEventListener("visibilitychange", shows);
     window.addEventListener("pointerdown", press, true);
     window.addEventListener("click", click, true);
     return () => {
+      document.removeEventListener("visibilitychange", shows);
       window.removeEventListener("pointerdown", press, true);
       window.removeEventListener("click", click, true);
       newest = 0;

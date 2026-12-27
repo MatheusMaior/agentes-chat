@@ -19,6 +19,7 @@ import {
   resolveApps,
   setAgentAccess,
   setAgentScopes,
+  setConnectionLevel,
   toolAccess,
   ValidationError,
 } from "../src";
@@ -91,6 +92,35 @@ describe("agent access", () => {
     };
     return { deps, gateway, ctx };
   }
+
+  test("taking one connection from an agent with every tool leaves it the others by name", async () => {
+    f = await setup();
+    const [github, telegram] = await Promise.all(
+      ["github", "telegram"].map(async (connector) => {
+        const [row] = await f.db
+          .insert(schema.connectorConnections)
+          .values({
+            orgId: f.org.id,
+            connector,
+            toolPrefix: connector,
+            label: connector,
+            serverUrl: `https://${connector}.example.com`,
+            authType: "none",
+          })
+          .returning();
+        return row?.id as string;
+      }),
+    );
+    const at = [f.db, f.owner.id, f.org.id, f.agent.id] as const;
+    await setAgentAccess(...at, { ...none, all: true });
+    await setConnectionLevel(...at, github as string, "none");
+    const held = (await replaceableGrants(f.db, f.org.id, f.agent.id)).map((g) => grantKey(g.connectionId, g.scope));
+    expect(held).toContain(`${telegram}|connector:*`);
+    expect(held).toContain("builtin|issues:write");
+    expect(
+      held.filter((key) => key === "builtin|*" || key.startsWith(`${github}|`) || key.includes("sandbox")),
+    ).toEqual([]);
+  });
 
   test("all covers a connector added later; deny overrides all; sensitive tools still ask for approval", async () => {
     f = await setup();

@@ -19,6 +19,7 @@ import {
   ProviderError,
   parseCustomModel,
   parseEndpointModels,
+  providerCause,
   setCustomModels,
 } from "../src";
 import { scripted, sse } from "./scripted";
@@ -560,6 +561,23 @@ describe("calls", () => {
     expect(error).toBeInstanceOf(ProviderError);
     expect((error as ProviderError).message).toContain("model llama-9 not found");
   });
+
+  // An endpoint that is OpenAI, or a gateway passing its answer on: its codes, not a rate limit to wait out.
+  for (const code of ["insufficient_quota", "credit_balance_exhausted"]) {
+    test(`Chat Completions: an account with no credit is never waited out, on a 429 or in the stream (${code})`, async () => {
+      const body = { error: { code, message: "Add credit." } };
+      for (const answer of [scripted(JSON.stringify(body), 429), scripted(sse([body]))]) {
+        const error = await createCustomProvider({ fetch: answer.fetcher, maxRetries: 0 })
+          .stream(
+            { model: id, system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 100 },
+            { apiKey: "k-123456789", endpoint: { style: "openai", baseURL: "https://gw.example/v1" }, onDelta() {} },
+          )
+          .catch((e: unknown) => e);
+        expect(error).toMatchObject({ retryable: false, status: 429, said: "Add credit." });
+        expect(providerCause(error as ProviderError)).toBe("no_credit");
+      }
+    });
+  }
 
   test("a tool result's image goes to Claude on an Anthropic-compatible endpoint, never to another company's model", async () => {
     const reply = sse([

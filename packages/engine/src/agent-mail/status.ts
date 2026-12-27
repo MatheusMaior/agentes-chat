@@ -1,5 +1,6 @@
-import type { AgentMailEvent } from "@agenteschat/adapters";
+import type { AgentMailEvent, PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, gt, inArray, or, schema, sql } from "@agenteschat/db";
+import { publishListChanged } from "../events";
 import { adminsOf } from "../notification-producers";
 import { type NotificationDeps, notify, resolveNotifications } from "../notifications";
 import { recordOperatorEvent } from "../operator-events";
@@ -59,6 +60,7 @@ export async function setSentStatus(
   db: Database,
   { emailId, kind, permanent }: SentStatus,
   now = new Date(),
+  pubsub?: PubSub,
 ): Promise<"unknown" | undefined> {
   const [sent] = await db
     .select({ orgId: agentMailItems.orgId })
@@ -102,6 +104,7 @@ export async function setSentStatus(
     });
     await tellOfPause(tx, orgId, await emailHealth(tx, orgId, now), now);
   });
+  await publishListChanged(pubsub, orgId, "email");
 }
 
 /** Tells the workspace's admins that its agents can't send, once a pause; looks again when it should be over. */

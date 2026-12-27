@@ -6,6 +6,8 @@ import {
   type PluginInstall,
   type PluginRecipe,
   pluginBusy,
+  pluginStopped,
+  resumesPlugin,
 } from "@agenteschat/client";
 import type { CodingTile } from "@agenteschat/client/lib/coding-store";
 import { pairingCode, pluginKey } from "@agenteschat/client/lib/plugins";
@@ -82,22 +84,29 @@ export function defaultPluginAgent<T extends { id: string }>(
 }
 
 /**
- * Where an installed plugin's row goes: one the server is still at or that waits on the person (`flow`, its install
- * picked up again) or that stopped (`again`, installed from the start), else its own screen (`page`).
+ * Where an installed plugin's row goes: one of this person's under way (`flow`, its install picked up again), one that
+ * stopped (`again`, installed from the start), else its own screen (`page`), someone else's under way too.
  */
-export function installOpens(install: Pick<PluginInstall, "status">): "flow" | "again" | "page" {
-  if (install.status === "failed" || install.status === "broken") return "again";
-  return pluginBusy(install) ? "flow" : "page";
+export function installOpens(
+  install: Pick<PluginInstall, "status" | "detail" | "installedByUserId">,
+  userId: string,
+): "flow" | "again" | "page" {
+  if (pluginStopped(install, userId)) return "again";
+  return resumesPlugin(install, userId) ? "flow" : "page";
 }
 
-/** What an installed plugin's row says under its name, by its state: in amber when it needs the person. */
+/**
+ * What an installed plugin's row says under its name, by its state: in amber when it needs the person. A sign-in waits
+ * for who started it: to anyone else, the install is under way until its code runs out, and stopped then.
+ */
 export function installLine(
-  install: Pick<PluginInstall, "status" | "account">,
+  install: Pick<PluginInstall, "status" | "account" | "detail" | "installedByUserId">,
+  userId: string,
   words: { ready: string; installing: string; waiting: string; stopped: string },
 ): { text: string; amber: boolean } {
-  if (install.status === "failed" || install.status === "broken") return { text: words.stopped, amber: true };
-  if (install.status === "waiting") return { text: words.waiting, amber: true };
-  if (install.status === "installing") return { text: words.installing, amber: false };
+  if (pluginStopped(install, userId)) return { text: words.stopped, amber: true };
+  if (install.status === "waiting" && resumesPlugin(install, userId)) return { text: words.waiting, amber: true };
+  if (pluginBusy(install)) return { text: words.installing, amber: false };
   return { text: [install.account, words.ready].filter(Boolean).join(" · "), amber: false };
 }
 

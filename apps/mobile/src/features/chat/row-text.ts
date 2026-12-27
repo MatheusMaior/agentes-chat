@@ -2,12 +2,13 @@ import type { Message } from "@agenteschat/client";
 import { foldTalk, TALK_LINE_CHARS, talksToAgent } from "@agenteschat/client/lib/agent-talk";
 import { callRecapOf } from "@agenteschat/client/lib/call-card";
 import { mentionsReader } from "@agenteschat/client/lib/everyone";
+import { forwardedOf } from "@agenteschat/client/lib/forward";
 import { workAnchorBody } from "@agenteschat/client/lib/long-work";
 import { hasWideBlock } from "@agenteschat/client/lib/markdown";
 import { serverBody } from "@agenteschat/client/lib/message-body";
 import { isStandInLine } from "@agenteschat/client/lib/no-ai";
 import { reminderBody } from "@agenteschat/client/lib/routines";
-import { listedText } from "@agenteschat/client/lib/voice";
+import { ownText } from "@agenteschat/client/lib/voice";
 import { splitCanceled } from "@agenteschat/client/lib/work";
 import type { TFunction } from "i18next";
 import { agentsByHandleIn, BLOCKS_KEPT_CHARS, blocksOf, hidesBody } from "./logic";
@@ -56,7 +57,7 @@ function keptFor(m: Message, t: TFunction, language: string, names: boolean): Wo
   // task ran is said only where the workspace has more than one computer.
   const said = hidesBody(m)
     ? ""
-    : reminderBody(splitCanceled(serverBody(t, listedText(m.body, meta), meta, language, names), meta).body, meta);
+    : reminderBody(splitCanceled(serverBody(t, ownText(m.body, meta), meta, language, names), meta).body, meta);
   // A long work's anchor once it's over: no promise left, and dimmed (its line says how it ended). The right hand's
   // stand-in line is its pill's sentence (`NoAiCard`): no text above it too.
   const body = callRecapOf(meta) || isStandInLine(meta) ? "" : m.longWork ? workAnchorBody(said, m.longWork) : said;
@@ -73,7 +74,9 @@ export function rowWordsOf(m: Message, t: TFunction, language: string, names: bo
 /** Whether a row's words hold a table or code (`hasWideBlock`), worked out once for them. */
 export function rowWideOf(m: Message, t: TFunction, language: string, names: boolean): boolean {
   const entry = keptFor(m, t, language, names);
-  entry.wide ??= Boolean(entry.words.body) && hasWideBlock(entry.words.body);
+  entry.wide ??= [entry.words.body, forwardedOf(m.meta)?.body].some(
+    (text) => Boolean(text) && hasWideBlock(text ?? ""),
+  );
   return entry.wide;
 }
 

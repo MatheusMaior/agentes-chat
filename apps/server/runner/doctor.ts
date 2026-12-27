@@ -16,8 +16,8 @@ import { chromeVersion, findChrome } from "./browser";
 import { effectiveAccess, readStoredConfig } from "./config";
 import { shortTime } from "./daemon";
 import { errnoCode } from "./errors";
-import { detectExecutors } from "./executors";
-import { pidAlive, readLock } from "./lock";
+import { codexCandidates, detectExecutors, ownCommand } from "./executors";
+import { readLock, stillHeld } from "./lock";
 import { labelOf, PhoneManager, POLL_MS, phoneNotReady } from "./phones";
 import { userUnitLinger } from "./service";
 import { probeToolchains } from "./toolchains";
@@ -146,9 +146,38 @@ const versionOf = (line: string) => /\d+(?:\.\d+)+/.exec(line)?.[0] ?? line;
 
 const APPS = ["claude", "codex", "cursor", "opencode", "grok", "antigravity", "devin"] as const;
 
+/**
+ * `found`, with a Claude Code or Codex whose file is there but gave no version among the `broken`. One so damaged that
+ * the system can't even run it ends as a program that isn't installed does (exit 127), or without a word.
+ */
+export function withUnopened(
+  found: Executors,
+  fileOf = (name: "claude" | "codex") => (name === "codex" ? codexCandidates()[0] : null) ?? ownCommand(name),
+): Executors {
+  const broken = { ...found.broken };
+  for (const name of ["claude", "codex"] as const) {
+    const file = found[name] || broken[name] ? null : fileOf(name);
+    if (file) broken[name] = `${file} --version gave no version`;
+  }
+  return Object.keys(broken).length ? { ...found, broken } : found;
+}
+
 function appChecks(found: Executors): Check[] {
   const checks = APPS.flatMap((name): Check[] => {
     const app = found[name];
+    const error = found.broken?.[name];
+    if (!app && error) {
+      const label = TOOL_LABELS[name];
+      return [
+        {
+          key: `app:${name}`,
+          status: "needs",
+          title: `${label} is installed but doesn't start`,
+          detail: [error],
+          fix: `Install ${label} again.`,
+        },
+      ];
+    }
     if (!app) return [];
     const title = `${TOOL_LABELS[name]} ${versionOf(app.version)}`;
     if (app.loggedIn === false)
@@ -370,7 +399,7 @@ export function connections(home: string): DoctorConnection[] | null {
         name: stored.name ?? os.hostname(),
         server: stored.server,
         org: stored.orgName ?? "",
-        running: lock !== null && pidAlive(lock.pid),
+        running: lock !== null && stillHeld(lock),
         ...(stored.managedBy ? { managedBy: stored.managedBy } : {}),
         system: stored.mode === "system",
         commands: effectiveAccess(stored).tools.commands,
@@ -397,7 +426,7 @@ export function localSources(home: string): DoctorSources {
       const exe = findChrome();
       return exe ? { version: chromeVersion(exe) } : null;
     },
-    apps: async () => (await detectExecutors()).found,
+    apps: async () => withUnopened((await detectExecutors()).found),
     toolchains: () => probeToolchains(),
     phones: async () => {
       await phones.poll();

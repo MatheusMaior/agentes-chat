@@ -145,5 +145,6 @@ test("the plan's notifications have their own Activity line in both languages, n
       expect(kind[`${k}_one`]).toBeString();
       expect(kind[`${k}_other`]).toBeString();
     }
+    expect(kind.plan_near_limit).toBeString();
   }
 });

@@ -1,5 +1,18 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, arrayOverlaps, type Database, eq, inArray, isNotNull, isNull, ne, schema } from "@agenteschat/db";
+import {
+  and,
+  arrayOverlaps,
+  type Database,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  ne,
+  not,
+  schema,
+} from "@agenteschat/db";
+import { REFUSED_CHANGE } from "./context/items";
 import { publishChannelEvent } from "./events";
 
 const { contextItems, messages } = schema;
@@ -53,6 +66,8 @@ export async function memoriesFor(
         // What the agent learned on its own stays quiet: a receipt with Undo, no mark (ADR 0120).
         ne(contextItems.createdByKind, "agent"),
         inArray(contextItems.kind, [...SHOWN]),
+        // A refusal's lesson is about the change, whatever message that came from.
+        not(like(contextItems.content, `${REFUSED_CHANGE}%`)),
         arrayOverlaps(contextItems.sourceIds, [...byId.keys()]),
       ),
     );

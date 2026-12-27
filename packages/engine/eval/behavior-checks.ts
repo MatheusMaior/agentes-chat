@@ -3,7 +3,7 @@
  * and transcript checks that need no model. Pure functions, unit-tested in
  * `test/behavior-checks.test.ts`.
  */
-import { isSayNow, parseMentionHandles, SAY_NOW_MAX, withoutSaidNow } from "../src";
+import { CALL_PERSON_TOOL, isSayNow, parseMentionHandles, SAY_NOW_MAX, withoutSaidNow } from "../src";
 import { fold } from "../src/names-in";
 import { WHY_MIN_CHARS } from "../src/tools/run-policy";
 
@@ -582,7 +582,9 @@ export function deterministicChecks(expect: Expectations, run: RunObservation): 
     detail: falseDenials.length ? `claims no access ("${falseDenials[0]}") although a tool returned it` : "ok",
   });
   if (expect.mustCall?.length) {
-    const missing = missingCalls(run.calls, expect.mustCall);
+    // A `call_person` that rang nobody (words nobody wrote, a field left out) isn't the call the case asks for.
+    const made = run.calls.filter((c) => c.name !== CALL_PERSON_TOOL || c.result?.startsWith("Calling "));
+    const missing = missingCalls(made, expect.mustCall);
     out.push({
       id: "called_required_tools",
       pass: missing.length === 0,

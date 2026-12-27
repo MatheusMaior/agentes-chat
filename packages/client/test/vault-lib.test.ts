@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { VaultItem } from "../src";
 import {
+  CERTIFICATE_NAME_MAX,
   canMoveVaultItem,
+  certificateNameOf,
+  defaultAccess,
   ENV_MAX_KEYS,
   envImportInput,
   envReview,
@@ -174,7 +177,10 @@ test("a person's own key goes before the team's of the same name, only while age
   expect(ownKeyFirst(team, [team, { ...team, id: "team-2" }])).toBe(false);
   expect(ownKeyFirst(team, [team, { ...own, keyName: "OTHER_KEY" }])).toBe(false);
   expect(ownKeyFirst(team, [team, { ...own, access: { ...access, allAgents: false } }])).toBe(false);
-  expect(ownKeyFirst(item({ kind: "login" }), [team, own])).toBe(false);
+  expect(ownKeyFirst(item({ kind: "login", keyName: null }), [team, own])).toBe(false);
+  const certificate: VaultItem = { ...team, id: "certificate", kind: "certificate" };
+  expect(ownKeyFirst(certificate, [certificate, own])).toBe(true);
+  expect(ownKeyFirst(certificate, [certificate, { ...certificate, id: "mine", scope: "personal" }])).toBe(true);
 });
 
 describe("the review list", () => {
@@ -183,10 +189,11 @@ describe("the review list", () => {
     item({ keyName: "MY_KEY", scope: "personal" }),
     item({ keyName: "FROM_MANAGER", connectionId: "c1" }),
     item({ kind: "login", keyName: null }),
+    item({ kind: "certificate", keyName: "ACME_SIGNING" }),
   ];
 
   test("which names are already saved depends on where they go, and a password manager's never count", () => {
-    expect([...savedKeyNames(items, "team")]).toEqual(["TEAM_KEY"]);
+    expect([...savedKeyNames(items, "team")]).toEqual(["TEAM_KEY", "ACME_SIGNING", "ACME_SIGNING_PASSWORD"]);
     expect([...savedKeyNames(items, "personal")]).toEqual(["MY_KEY"]);
   });
 
@@ -217,6 +224,21 @@ describe("the review list", () => {
     ]);
     expect(ENV_MAX_KEYS).toBe(200);
   });
+});
+
+test("a certificate's variable starts as its file's name", () => {
+  expect(certificateNameOf("Acme signing (1).PFX")).toBe("ACME_SIGNING_1");
+  expect(certificateNameOf("2027-certificação.p12")).toBe("CERTIFICACAO");
+  expect(certificateNameOf("証明書.pem")).toBe("CERTIFICATE");
+  const long = certificateNameOf(`${"a".repeat(80)}.pfx`);
+  expect(long).toHaveLength(CERTIFICATE_NAME_MAX);
+  expect(VAULT_KEY_NAME.test(`${long}_PASSWORD`)).toBe(true);
+});
+
+test("a new item starts with every agent: a team one seen by everyone, a personal one by its owner alone", () => {
+  const all = { roleIds: [], userIds: [], allAgents: true, agentIds: [] };
+  expect(defaultAccess("team")).toEqual({ ...all, everyone: true });
+  expect(defaultAccess("personal")).toEqual({ ...all, everyone: false });
 });
 
 describe("canMoveVaultItem", () => {

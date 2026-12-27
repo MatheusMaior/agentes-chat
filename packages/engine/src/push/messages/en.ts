@@ -17,6 +17,8 @@ export interface PushStrings {
   callIncomingBody: string;
   callMissedTitle: (actor: string) => string;
   callMissedBody: string;
+  /** Why an agent calls, when nobody asked it to and it can't wait: the ring's own line. */
+  callUrgent: (reason: string) => string;
   missionStoppedTitle: string;
   routineFailedTitle: string;
   runFailedTitle: (actor: string) => string;
@@ -32,6 +34,7 @@ export interface PushStrings {
   /** Two or more routines wait for the same computer: one push says how many. */
   routinesStalledTitle: (count: number) => string;
   routinesStalledBody: (computer: string) => string;
+  routinesWaitingPlanTitle: (count: number) => string;
   routineWaitingPlanTitle: string;
   routineWaitingPlanBody: string;
   planResetUnknownTitle: (plan: string) => string;
@@ -172,6 +175,7 @@ export const en: PushStrings = {
   callIncomingBody: "Tap to answer.",
   callMissedTitle: (a) => `Missed call from ${a}`,
   callMissedBody: "Tap to call back.",
+  callUrgent: (reason) => `Urgent: ${reason}`,
   missionStoppedTitle: "A mission stopped",
   routineFailedTitle: "A routine didn't finish",
   runFailedTitle: (a) => `${a} couldn't finish`,
@@ -186,6 +190,7 @@ export const en: PushStrings = {
   routineStalledBody: (c) => `It runs when ${c} is back.`,
   routinesStalledTitle: (n) => `${n} routines are waiting for their computer`,
   routinesStalledBody: (c) => `They run when ${c} is back.`,
+  routinesWaitingPlanTitle: (n) => `${n} routines are waiting for their plan to reset`,
   routineWaitingPlanTitle: "A routine is waiting for its plan to reset",
   routineWaitingPlanBody: "It runs when the plan resets.",
   planResetUnknownTitle: (p) => `${p} didn't say when its limit resets`,

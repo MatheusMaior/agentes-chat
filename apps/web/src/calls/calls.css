@@ -868,6 +868,12 @@ html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
   gap: var(--space-2);
 }
 
+/* "No more calls about this", before its Undo. */
+.call-dont {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
 /* A call ringing me: the caller's face, rings going out from it, then who and where, centred. */
 .call-ring {
   display: flex;
@@ -924,6 +930,11 @@ html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
 .call-ring__words b {
   font-size: var(--text-lg);
   line-height: 1.3;
+}
+
+.call-ring__words p {
+  margin: 0;
+  text-wrap: balance;
 }
 
 .call-ring__words span {

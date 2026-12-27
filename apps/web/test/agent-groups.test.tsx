@@ -314,3 +314,94 @@ describe("the Group field on the agent's page", () => {
     expect(document.querySelector(".agp-id__more")?.textContent).toContain("Integrations");
   });
 });
+
+describe("a department where agents are picked", () => {
+  /** Go to's rows of agents, for a typed query. */
+  const found = async (query: string) => {
+    await act(async () => fireEvent.keyDown(window, { key: "k", metaKey: true }));
+    await settle(4);
+    await type(screen().getByRole("combobox", { name: "Ir para, ou pedir a um agente" }), query);
+    await settle(2);
+    return within(screen().getByRole("listbox", { name: "Resultados" }))
+      .getAllByRole("option")
+      .map((o) => o.textContent ?? "")
+      .filter((o) => !o.startsWith("Pedir"));
+  };
+
+  test("typing it in Go to finds its agents, each row saying it", async () => {
+    await go(withGroups());
+    expect((await found("integrations"))[0]).toStartWith("Atlasagente · Ops · Integrations");
+    cleanup();
+    await go(seedState());
+    expect((await found("integrations")).some((o) => o.startsWith("Atlas"))).toBe(false);
+  });
+
+  test("one I edit but can't write to is found by it on their page", async () => {
+    const state = asMember(withGroups());
+    const atlas = state.agents.find((a) => a.id === ATLAS_ID);
+    const audience = { mode: "people", userIds: [] };
+    Object.assign(atlas ?? {}, { audience, ownerUserId: "u-joao", canManage: false, canEdit: true });
+    await go(state);
+    expect((await found("integrations")).filter((o) => o.startsWith("Atlas"))).toEqual(["Atlas · Página do agente↵"]);
+  });
+
+  test("Equipe's search finds them too", async () => {
+    localStorage.setItem("agentes.team.view", "list");
+    await go(withGroups(), "team");
+    await type(screen().getByRole("searchbox"), "integr");
+    await settle(2);
+    const rows = [...document.querySelectorAll(".team-table tbody tr:not(.team-table__section)")];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toContain("Atlas");
+  });
+
+  /** The new agent's dialog on its last step, from a role. */
+  const dialog = async (state: ReturnType<typeof seedState>) => {
+    await go(state, "team");
+    await click(
+      within(document.querySelector(".ac-pagehead") as HTMLElement).getByRole("button", { name: "Criar agente" }),
+    );
+    const root = screen().getByRole("dialog", { name: "Criar agente" });
+    await click(within(root).getByRole("option", { name: /^Iris/ }));
+    await click(within(root).getByRole("button", { name: /^Continuar/ }));
+    return root;
+  };
+  const moves = (state: ReturnType<typeof seedState>) =>
+    state.calls.filter((c) => c.method === "agentGroups.move").map((c) => c.args.slice(1));
+  const createdId = (state: ReturnType<typeof seedState>) => state.agents.find((a) => a.name === "Iris")?.id ?? "";
+
+  test("a new agent: the field once there are departments, none at first; the one picked is where it goes", async () => {
+    const state = withGroups();
+    const root = await dialog(state);
+    const field = within(root).getByRole("combobox", { name: "Setor" });
+    expect(field.textContent).toBe("Sem setor");
+    field.focus();
+    await act(async () => fireEvent.keyDown(field, { key: "Enter" }));
+    // No way out of the form in the list: leaving would throw it away.
+    expect(
+      screen()
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Sem setor", "Integrations"]);
+    await click(screen().getByRole("option", { name: "Integrations" }));
+    await click(within(root).getByRole("button", { name: /^Criar Iris/ }));
+    await settle(8);
+    expect(moves(state)).toEqual([[createdId(state), { groupId: INTEGRATIONS }]]);
+  });
+
+  test("left at none it goes nowhere; no departments, or no right to arrange agents, no field", async () => {
+    const state = withGroups();
+    const root = await dialog(state);
+    await click(within(root).getByRole("button", { name: /^Criar Iris/ }));
+    await settle(8);
+    expect(createdId(state)).not.toBe("");
+    expect(moves(state)).toEqual([]);
+    cleanup();
+    expect(within(await dialog(seedState())).queryByRole("combobox", { name: "Setor" })).toBeNull();
+    cleanup();
+    const maker = withGroups();
+    const org = asMember(maker).me?.organizations[0];
+    if (org) org.permissions = [...(org.permissions ?? []), "create_agents"].filter((p) => p !== "manage_agents");
+    expect(within(await dialog(maker)).queryByRole("combobox", { name: "Setor" })).toBeNull();
+  });
+});

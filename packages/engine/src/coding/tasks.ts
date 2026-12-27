@@ -30,7 +30,15 @@ import { publishChannelEvent, publishMessageCreated } from "../events";
 import { followThread } from "../follows";
 import { cutText, plainWords } from "../format";
 import { ownTyped } from "../message-origin";
-import { getMessage, insertMessage, insertMessageWithRuns, isThreadArchived, messageView } from "../messages";
+import {
+  getMessage,
+  holdsThreadSql,
+  insertMessage,
+  insertMessageWithRuns,
+  isThreadArchived,
+  messageView,
+  threadRoot,
+} from "../messages";
 import { can } from "../organizations";
 import { enqueue } from "../outbox";
 import { type AgentQuestionRow, QUESTION_TTL_MS } from "../questions";
@@ -170,8 +178,8 @@ export async function requireVisibleOrigin(db: Database, task: CodingTask) {
     .where(and(match(task.orgId, task.id), visibleCodingTask));
   if (!visible) throw new NotFoundError();
   if (task.threadId) {
-    const root = await getMessage(db, task.orgId, task.threadId);
-    if (!root || root.channelId !== task.channelId || root.deletedAt || root.threadId) throw new NotFoundError();
+    const root = await threadRoot(db, task.orgId, task.threadId);
+    if (root?.channelId !== task.channelId) throw new NotFoundError();
   }
 }
 
@@ -530,8 +538,8 @@ export async function startCodingTask(
   const existingThread = ctx.threadRootId === ctx.triggerMessageId ? null : ctx.threadRootId;
   if (existingThread) {
     if (await isThreadArchived(deps.db, orgId, existingThread)) throw new ForbiddenError();
-    const root = await getMessage(deps.db, orgId, existingThread);
-    if (!root || root.channelId !== channelId || root.threadId || root.deletedAt) throw new NotFoundError();
+    const root = await threadRoot(deps.db, orgId, existingThread);
+    if (root?.channelId !== channelId) throw new NotFoundError();
     // Tasks launched inside an ordinary discussion keep the person's message as their thread root.
     const [bound] = await deps.db
       .select({ id: tasks.id })
@@ -1040,7 +1048,7 @@ export async function channelCodingTasks(db: Database, actorId: string, orgId: s
         sql`${threads.state} is distinct from 'archived'`,
         or(
           isNull(tasks.threadId),
-          and(sql`${messages.id} is not null`, isNull(messages.deletedAt), isNull(messages.threadId)),
+          and(sql`${messages.id} is not null`, holdsThreadSql(orgId), isNull(messages.threadId)),
         ),
         or(
           running,

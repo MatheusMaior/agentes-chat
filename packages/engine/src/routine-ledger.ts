@@ -1,5 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
+import { and, type Database, desc, type Executor, eq, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
 import { routineBriefOfRun, routineOfRun } from "./background";
 import { confidentialThreadSql } from "./confidential";
 import { widgetRoutineEnded } from "./dashboards/refresh-ledger";
@@ -14,6 +14,7 @@ import {
   notifyRoutineScriptActive,
   resolveRoutineTrouble,
 } from "./notification-producers";
+import { settleRoutinePlanWaits } from "./notifications";
 import { enqueue } from "./outbox";
 import { lodiFor, lodiSwitches, saidKey, saidOnce } from "./right-hand-proactive";
 import { startGatheredRun } from "./routine-events";
@@ -202,24 +203,124 @@ async function retryOutsideFailure(
   });
 }
 
+/** A scheduled run that found no AI waits for it only when its next slot is at least this far (weekly, monthly). */
+export const ROUTINE_AI_WAIT_GAP_MS = 6 * 86_400_000;
+/** The longest it waits. */
+export const ROUTINE_AI_WAIT_MAX_MS = 14 * 86_400_000;
+/** Its wait ends this long before the next slot: later, the two would do the same work one after the other. */
+export const ROUTINE_AI_WAIT_CLEAR_MS = 86_400_000;
+/** How often it looks whether its agent can think again. */
+export const ROUTINE_AI_WAIT_POLL_MS = 3600_000;
+
+/** The next look of a run that waits for its agent's AI, never past the end of its wait. */
+export async function enqueueAiLook(
+  tx: Executor,
+  run: { id: string; orgId: string },
+  until: Date,
+  now: Date,
+  after = ROUTINE_AI_WAIT_POLL_MS,
+) {
+  await enqueue(tx, {
+    orgId: run.orgId,
+    kind: "routine.run",
+    payload: { routineRunId: run.id },
+    dedupeKey: `routine.run:${run.id}:ai:${now.getTime()}`,
+    runAt: new Date(Math.min(now.getTime() + after, until.getTime())),
+    maxAttempts: 3,
+  });
+}
+
+/**
+ * The slot a run works for: its own time, but for one that waited for its agent's AI (`event.waitedSince`), whose `at`
+ * is when it started. What was approved ahead is bound to the slot, and its lateness counts from it.
+ */
+export const slotOf = (run: Pick<typeof routineRuns.$inferSelect, "at" | "event">): Date =>
+  typeof run.event?.waitedSince === "string" ? new Date(run.event.waitedSince) : run.at;
+
+/**
+ * A scheduled run found no AI and its next slot is days away: beside its failure, one run waits (`event.waitingAi`:
+ * until when; `event.waitedSince`: its slot) and starts once the agent can think again (`holdForAi`). Once per slot,
+ * so a sign-in that comes and goes never starts it over and over. Never after a run that did something before it lost
+ * its AI: starting over would do it twice. A run by hand that took a waiting run's place and found no AI either leaves
+ * that same wait behind.
+ */
+async function waitForAi(deps: LedgerDeps, ended: RoutineRunRef, now = new Date()) {
+  const { db } = deps;
+  const [row] = await db
+    .select({ run: routineRuns, routine: routines })
+    .from(routineRuns)
+    .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(and(eq(routineRuns.id, ended.routineRunId), eq(routineRuns.orgId, ended.orgId)));
+  if (row?.routine.triggerType !== "schedule") return;
+  const { run, routine } = row;
+  const { didWork } = await import("./no-ai");
+  if (run.agentRunId && (await didWork(db, run.agentRunId))) return;
+  const event =
+    run.trigger === "manual"
+      ? await waitItReplaced(db, run)
+      : run.trigger === "schedule"
+        ? waitOfSlot(run, routine.nextRunAt)
+        : null;
+  if (!event || new Date(event.waitingAi) <= now) return;
+  await db.transaction(async (tx) => {
+    const [waiting] = await tx
+      .insert(routineRuns)
+      .values({ orgId: ended.orgId, routineId: ended.routineId, at: now, trigger: "schedule", event })
+      .onConflictDoNothing()
+      .returning();
+    if (waiting) await enqueueAiLook(tx, waiting, new Date(event.waitingAi), now);
+  });
+}
+
+type AiWait = { waitingAi: string; waitedSince: string };
+
+function waitOfSlot(run: typeof routineRuns.$inferSelect, next: Date | null): AiWait | null {
+  const slot = run.at.getTime();
+  if (run.event?.waitedSince || !next || next.getTime() - slot < ROUTINE_AI_WAIT_GAP_MS) return null;
+  const until = Math.min(next.getTime() - ROUTINE_AI_WAIT_CLEAR_MS, slot + ROUTINE_AI_WAIT_MAX_MS);
+  return { waitingAi: new Date(until).toISOString(), waitedSince: run.at.toISOString() };
+}
+
+/** The wait of the run just before this one, when this one ended it. */
+async function waitItReplaced(db: Executor, run: typeof routineRuns.$inferSelect): Promise<AiWait | null> {
+  const [before] = await db
+    .select({ status: routineRuns.status, event: routineRuns.event })
+    .from(routineRuns)
+    .where(and(eq(routineRuns.routineId, run.routineId), lt(routineRuns.createdAt, run.createdAt)))
+    .orderBy(desc(routineRuns.createdAt))
+    .limit(1);
+  const { waitingAi, waitedSince } = before?.event ?? {};
+  return before?.status === "superseded" && typeof waitingAi === "string" && typeof waitedSince === "string"
+    ? { waitingAi, waitedSince }
+    : null;
+}
+
 /**
  * Whether a routine's failure is told now. The first of a streak is, unless the right hand tries it once more first
  * (`retryOutsideFailure`). A failure held back so is told at the streak's next one, whichever run that is (the
  * retry, the run a person started in its place, the next slot when the retry never ran), once. A good run in
- * between leaves nothing to tell.
+ * between leaves nothing to tell. A run a person started by hand is told every time and never tried again by itself:
+ * they are waiting for its answer.
  */
 async function tellsRoutineFailure(
   deps: LedgerDeps,
   ended: RoutineRunRef & { code: string | null },
   failures: number,
   active: boolean,
+  /** A widget's failure is its widget's to say, and its refresh is tried again whoever started it. */
+  widget: boolean,
 ): Promise<boolean> {
+  const [run] = await deps.db
+    .select({ trigger: routineRuns.trigger })
+    .from(routineRuns)
+    .where(and(eq(routineRuns.id, ended.routineRunId), eq(routineRuns.orgId, ended.orgId)));
+  const byHand = !widget && run?.trigger === "manual";
   const lastGood = await lastGoodRun(deps.db, ended.routineId);
-  if (failures === 1) return !(active && (await retryOutsideFailure(deps, ended, lastGood)));
-  return (
+  if (failures === 1) return byHand || !(active && (await retryOutsideFailure(deps, ended, lastGood)));
+  const held =
     (await wasSaid(deps.db, ended.orgId, routineRetryKey(ended.routineId, lastGood))) &&
-    (await saidOnce(deps.db, ended.orgId, heldToldKey(ended.routineId, lastGood)))
-  );
+    (await saidOnce(deps.db, ended.orgId, heldToldKey(ended.routineId, lastGood)));
+  return byHand || held;
 }
 
 /**
@@ -258,6 +359,8 @@ export async function closeRoutineRun(
   if (end.status === "done" && agentRun && !sealed) {
     const reported = await reportEveryTime(deps, run, agentRun.agentId, ref, recordOf(end.text));
     if (reported === "no_report") final = { status: "failed", code: "no_report" };
+    // As the pause ends its open runs: what it was given waits for a resume.
+    else if (reported === "paused") final = { status: "canceled", code: "paused" };
     else if (reported) {
       await afterRoutineRunEnded(deps, { ...ref, status: "skipped", code: reported, event: null });
       return { routineId: ref.routineId, routineRunId: ref.routineRunId, status: "skipped" };
@@ -275,7 +378,7 @@ export async function closeRoutineRun(
 /**
  * `always`: a run that ended without handing off delivers its final text as the report. Returns null
  * when nothing else is needed, `no_report` when there was no text, or the block code when the report
- * could no longer be delivered (the row then ended `skipped`).
+ * could no longer be delivered (the row then ended `skipped`; `paused` leaves it open for its caller to end).
  */
 async function reportEveryTime(
   deps: LedgerDeps,
@@ -294,6 +397,7 @@ async function reportEveryTime(
   if (!record) return "no_report";
   const outcome = await deps.db.transaction(async (tx) => {
     const block = await routineDeliveryBlock(tx, brief);
+    if (block === "paused") return { block };
     if (block) {
       await tx
         .update(routineRuns)
@@ -384,7 +488,7 @@ export async function endRoutineRun(
  * What follows a routine run's end (ADR 0053 §6): a good run (reported or silent) resets the failure
  * streak and resolves its failure and outage notifications; a failure counts in `failures_in_row`
  * (the first after a good run notifies once, with its coded reason for the app to say, unless the right hand tries
- * it once more first: `tellsRoutineFailure`; the fifth in a row pauses the routine: `failing`); the emails of an email run that didn't finish are released to
+ * it once more first, and every one of a run started by hand: `tellsRoutineFailure`; the fifth in a row pauses the routine: `failing`); the emails of an email run that didn't finish are released to
  * the next run (§6.8), a webhook run's calls go back to its line (`releaseHookCalls`); and the event run gathered while it worked starts (§6.3). A widget's routine (ADR 0135 §5)
  * tells its widget first (`widgetRoutineEnded`): an end without data counts as a failure, and its widget's own
  * `widget_failed` replaces the routine's notification. Never throws into the ending.
@@ -434,7 +538,7 @@ export async function afterRoutineRunEnded(
         });
       // A widget's routine is retried the same way: its own notice is its widget's, done by its next good update.
       const tell = r
-        ? await tellsRoutineFailure(deps, ended, r.failures, r.active).catch(() => r.failures === 1)
+        ? await tellsRoutineFailure(deps, ended, r.failures, r.active, widget !== null).catch(() => r.failures === 1)
         : false;
       if (tell && !widget) {
         await notifyRoutineFailed(deps, {
@@ -445,6 +549,15 @@ export async function afterRoutineRunEnded(
         }).catch(() => {});
       }
       if (r?.active && r.failures >= ROUTINE_FATIGUE_LIMIT) await pauseRoutine(deps, r, "failing");
+      else if (r?.active && !widget && ended.code === "no_ai") await waitForAi(deps, ended).catch(() => {});
+    } else if (status === "missed" && ended.code === "waiting_plan_late" && !widget) {
+      // Its plan reset too late for its slot: told once, where its wait on the plan stayed in the inbox.
+      await notifyRoutineFailed(deps, {
+        orgId: ended.orgId,
+        routineId: ended.routineId,
+        streakKey: ended.routineRunId,
+        reason: ended.code,
+      }).catch(() => {});
     }
     if (
       ["failed", "canceled", "superseded", "missed"].includes(ended.status) &&
@@ -456,6 +569,9 @@ export async function afterRoutineRunEnded(
       await releaseHookCalls(deps, ended.routineRunId, ended);
     }
   } finally {
+    // One that gave way to the next slot leaves its routine waiting: that slot's run goes on from there.
+    if (ended.status !== "superseded")
+      await settleRoutinePlanWaits(deps, ended.orgId, ended.routineId, ended.line?.agentRunId).catch(() => {});
     await startGatheredRun(deps, ended.routineId).catch(() => false);
     await publishRoutineRuns(deps.pubsub, ended.orgId, ended.routineId);
   }

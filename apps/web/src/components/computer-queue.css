@@ -114,6 +114,13 @@ html:not([data-pointer]) .cq__open:focus-visible {
 .cq__row .ac-avatar {
   margin: 1px;
 }
+/* On a phone Stop goes under the words, which it would squeeze to a sliver. */
+@media (max-width: 640px) {
+  .cq__row > .tm-stop {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+}
 .cq__row[data-mine] {
   background: var(--agent-soft);
 }

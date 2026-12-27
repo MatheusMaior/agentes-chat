@@ -1,4 +1,4 @@
-import type { Agent, CustomServer, ToolDecision } from "@agenteschat/client";
+import type { Agent, CustomServer, Routine, ToolDecision } from "@agenteschat/client";
 import {
   keys,
   refreshConnectionUsers,
@@ -11,7 +11,6 @@ import {
   useGitHubApp,
   useMoveConnectionToTeam,
   useRenameConnection,
-  useRoutineAction,
   useRoutines,
 } from "@agenteschat/client";
 import {
@@ -21,6 +20,7 @@ import {
   levelIn,
   resourcesOf,
   saveLevels,
+  sharedLevel,
 } from "@agenteschat/client/lib/access-levels";
 import { canEditAudience, managesAgent } from "@agenteschat/client/lib/audience";
 import { brandLook } from "@agenteschat/client/lib/brand-look";
@@ -103,6 +103,7 @@ import { useMyRoleIds } from "@/hooks/useMyRoleIds";
 import { Trans } from "@/i18n/Trans";
 import { fromApiRule, ruleSentence } from "@/lib/recurrence";
 import { useToast } from "@/lib/toast";
+import { useRoutineControls } from "@/pages/RoutinesPage";
 import { ToolSearch } from "./ToolReview";
 import "./connectors.css";
 
@@ -436,7 +437,7 @@ function useWho(item: ConnectedItem) {
     }
   };
   // A check on gives the connection's top level (an agent already on part of it keeps that); off takes it away.
-  const check = (ids: readonly string[], on: boolean) =>
+  const check = (ids: readonly string[], on: boolean): void =>
     void save(
       ids
         .map((id) => ({ id, to: on ? checkedLevel(levels, level(id)) : "none" }))
@@ -446,13 +447,26 @@ function useWho(item: ConnectedItem) {
   const tail = (a: Agent) =>
     choices.length > 0 && level(a.id) !== "none" ? (
       <LevelMenu
-        name={a.name}
+        label={t("connectorUse.who.levelOf", { name: a.name })}
         value={level(a.id)}
         choices={choices}
         busy={busy}
         onChange={(to) => void save([{ id: a.id, to }])}
       />
     ) : null;
+  // The level at the end of the row over several agents: one for every one of them that has the connection.
+  const allTail = (agents: readonly Agent[]) => {
+    const ids = agents.filter((a) => level(a.id) !== "none").map((a) => a.id);
+    return choices.length > 0 && ids.length > 0 ? (
+      <LevelMenu
+        label={t("connectorUse.who.allLevel")}
+        value={sharedLevel(ids.map(level))}
+        choices={choices}
+        busy={busy}
+        onChange={(to) => void save(ids.map((id) => ({ id, to })))}
+      />
+    ) : null;
+  };
   // Under its name, its role; with no level to pick, the part it has, when it has only part.
   const line = (a: Agent) => {
     const l = level(a.id);
@@ -474,8 +488,51 @@ function useWho(item: ConnectedItem) {
     save,
     check,
     tail,
+    allTail,
     line,
   };
+}
+
+type Who = ReturnType<typeof useWho>;
+
+/**
+ * Who a connection will be for, before it exists: what `useWho` answers, with nothing saved. `list`: the agents this
+ * person could change once it is there. `off`: the ones taken off, so an agent they can't change stays on, as it would
+ * after connecting.
+ */
+export function whoToBe(list: Agent[], off: readonly string[], setOff: (off: string[]) => void) {
+  const level = (id: string): LevelState => (off.includes(id) ? "none" : "write");
+  const check = (ids: readonly string[], on: boolean) =>
+    setOff(on ? off.filter((id) => !ids.includes(id)) : [...new Set([...off, ...ids])]);
+  return {
+    list,
+    loaded: true,
+    level,
+    levels: ["none", "write"],
+    busy: false,
+    save: async (wanted) => {
+      for (const on of [true, false]) {
+        const ids = wanted.filter((c) => (c.to !== "none") === on).map((c) => c.id);
+        if (ids.length > 0) check(ids, on);
+      }
+    },
+    check,
+    tail: () => null,
+    allTail: () => null,
+    line: (a) => a.role || null,
+  } satisfies WhoShown;
+}
+
+/** What the choice and the checks read. */
+type WhoShown = Pick<
+  Who,
+  "list" | "loaded" | "level" | "levels" | "busy" | "save" | "check" | "tail" | "allTail" | "line"
+>;
+
+/** "Quem usa" of a connection, each change saved at once. */
+function WhoPage({ item }: { item: ConnectedItem }) {
+  const { t } = useTranslation();
+  return <WhoChoice who={useWho(item)} name={itemName(t, item)} />;
 }
 
 /**
@@ -486,10 +543,9 @@ function useWho(item: ConnectedItem) {
  * than one level, an agent that has it says its level at the end of its row, and the level opens a menu ("Ler", "Ler e
  * escrever"; "Personalizado" only as what it is now, picked tool by tool on its own page).
  */
-function WhoPage({ item }: { item: ConnectedItem }) {
+export function WhoChoice({ who, name }: { who: WhoShown; name: string }) {
   const { t } = useTranslation();
-  const who = useWho(item);
-  const { list, level, levels, busy, save, check, tail, line } = who;
+  const { list, level, levels, busy, save, check, tail, allTail, line } = who;
   // "Agentes específicos" chosen while every agent still has it: the list opens, and nothing changes until a check does.
   const [choosing, setChoosing] = useState(false);
   const [pickOpen, setPickOpen] = useState(false);
@@ -527,6 +583,7 @@ function WhoPage({ item }: { item: ConnectedItem }) {
       </Locked>
     );
   const chosen = list.filter((a) => level(a.id) !== "none");
+  const every = chosen.length > 1 ? allTail(chosen) : null;
   const mode = choosing
     ? "some"
     : whoMode(
@@ -581,6 +638,17 @@ function WhoPage({ item }: { item: ConnectedItem }) {
                     <p className="small muted">{t("connectorUse.who.none")}</p>
                   ) : (
                     <ul className="conn-who__list" aria-label={t("connectorUse.who.picked", { count: chosen.length })}>
+                      {every && (
+                        <li className="conn-who__row ac-mediarow ac-mediarow--row ac-mediarow--control">
+                          <span className="ac-mediarow__face">
+                            <Icon name="members" size={20} className="conn-who__every" />
+                          </span>
+                          <span className="ac-mediarow__head">
+                            <b>{t("connectorUse.who.every")}</b>
+                          </span>
+                          {every}
+                        </li>
+                      )}
                       {chosen.map((a) => (
                         <li key={a.id} className="conn-who__row ac-mediarow ac-mediarow--row ac-mediarow--control">
                           <AgentLine agent={a} line={line(a)} />
@@ -600,7 +668,7 @@ function WhoPage({ item }: { item: ConnectedItem }) {
       </DialogBody>
       <AgentsPickDialog
         open={pickOpen}
-        subtitle={itemName(t, item)}
+        subtitle={name}
         who={who}
         onClose={() => {
           setPickOpen(false);
@@ -613,18 +681,19 @@ function WhoPage({ item }: { item: ConnectedItem }) {
 }
 
 /**
- * An agent's level at the end of its row: the level in words and a menu of the ones to pick. "Personalizado" (tools
- * picked one by one on the agent's page) is only shown as what it is now: picking a level replaces it.
+ * A level at the end of a row (an agent's, or one for every agent under it): the level in words and a menu of the ones
+ * to pick. "Personalizado" (tools picked one by one on the agent's page) is only shown as what it is now: picking a
+ * level replaces it. `null`: the agents differ, so no level is marked.
  */
 function LevelMenu({
-  name,
+  label,
   value,
   choices,
   busy,
   onChange,
 }: {
-  name: string;
-  value: LevelState;
+  label: string;
+  value: LevelState | null;
   choices: Level[];
   busy: boolean;
   onChange: (level: Level) => void;
@@ -634,28 +703,22 @@ function LevelMenu({
     ...choices.map((l) => ({ value: l as LevelState, label: t(`access.level.${l}`) })),
     ...(value === "custom" ? [{ value: "custom" as LevelState, label: t("access.level.custom") }] : []),
   ];
-  const named = t("connectorUse.who.levelOf", { name });
+  const words = value ? t(`access.level.${value}`) : t("connectorUse.who.mixed");
   return (
     <span className="ac-mediarow__end">
       <Menu
-        label={named}
+        label={label}
         align="end"
         trigger={
-          <Button
-            variant="ghost"
-            size="sm"
-            className="conn-level"
-            disabled={busy}
-            aria-label={`${named}: ${t(`access.level.${value}`)}`}
-          >
-            {t(`access.level.${value}`)}
+          <Button variant="ghost" size="sm" className="conn-level" disabled={busy} aria-label={`${label}: ${words}`}>
+            {words}
             <Icon name="chevronDown" size={14} className="conn-level__more" />
           </Button>
         }
       >
         <MenuRadioGroup
-          label={name}
-          value={value}
+          label={label}
+          value={value ?? ""}
           onValueChange={(l) => l !== "custom" && onChange(l as Level)}
           options={options}
         />
@@ -720,9 +783,9 @@ function AgentCheck({
 /**
  * A check per agent the person may give the connection to, a search once the list is long, each check saved at once,
  * and a "Selecionar todos" row over them that turns every agent shown (the search's, while one is typed) on or off at
- * once. "Escolher agentes" and connecting's last step show it.
+ * once and puts the ones that are on at one level. "Escolher agentes" and connecting's last step show it.
  */
-function WhoChecks({ who }: { who: ReturnType<typeof useWho> }) {
+function WhoChecks({ who }: { who: WhoShown }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const q = query.trim().toLocaleLowerCase();
@@ -760,6 +823,7 @@ function WhoChecks({ who }: { who: ReturnType<typeof useWho> }) {
             <label htmlFor="conn-who-all" className="conn-who__pick conn-who__all">
               {t("connectorUse.who.all")}
             </label>
+            {who.allTail(shown)}
           </div>
         ) : null}
         {shown.map((a) => (
@@ -787,7 +851,7 @@ function AgentsPickDialog({
 }: {
   open: boolean;
   subtitle: string;
-  who: ReturnType<typeof useWho>;
+  who: WhoShown;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -1079,7 +1143,6 @@ function RoutineRow({ app }: { app: string | null }) {
   const { org } = useOrg();
   const routines = useRoutines(org.id);
   const agents = useAgents(org.id);
-  const action = useRoutineAction(org.id);
   const offer = useRoutineOffer(app, agents.data, agents.isPending);
   const start = useStartRoutine();
   const found = connectRoutineOf(app);
@@ -1101,19 +1164,34 @@ function RoutineRow({ app }: { app: string | null }) {
     : offer.agent
       ? t(`connectFlow.routine.${found.template}`, { name: offer.agent.name })
       : t("connectFlow.routine.noAgent");
-  const on = made ? made.active : false;
   return (
     <SettingRow title={name} sub={line} htmlFor="conn-routine">
+      {made ? (
+        <MadeRoutineSwitch routine={made} />
+      ) : (
+        <Switch
+          id="conn-routine"
+          checked={false}
+          disabled={!offer.agent}
+          onCheckedChange={(next) => next && start(offer)}
+        />
+      )}
+    </SettingRow>
+  );
+}
+
+function MadeRoutineSwitch({ routine: r }: { routine: Routine }) {
+  const controls = useRoutineControls(r);
+  return (
+    <>
       <Switch
         id="conn-routine"
-        checked={on}
-        disabled={action.isPending || (!made && !offer.agent)}
-        onCheckedChange={(next) => {
-          if (made) action.mutate({ type: "active", id: made.id, active: next });
-          else if (next) start(offer);
-        }}
+        checked={r.active}
+        disabled={!r.canManage || controls.action.isPending}
+        onCheckedChange={(on) => controls.setActive(on)}
       />
-    </SettingRow>
+      {controls.pauseDialog}
+    </>
   );
 }
 

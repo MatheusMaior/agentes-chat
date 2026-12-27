@@ -40,7 +40,14 @@ async function delegated(root?: string) {
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Infra", handle: "infra", role: "Servers", instructions: "You run them.", credentialId: f.credential.id },
+    {
+      name: "Infra",
+      handle: "infra",
+      role: "Servers",
+      instructions: "You run them.",
+      credentialId: f.credential.id,
+      audienceMode: "everyone",
+    },
     { model: "claude-sonnet-5-5" },
   );
   await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {

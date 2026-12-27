@@ -239,7 +239,8 @@ fn refresh(app: &AppHandle, all: bool) {
         let Ok(url) = server.parse::<Url>() else { continue };
         let cookie = cookie_header(window_cookies.iter().filter(|c| sent_to(*c, &url)).map(|c| (c.name(), c.value())));
         let here = crate::local_server::is_here(app, server);
-        let agents_here = main_window::agents_here(server, here)
+        let agents_here = !crate::processor::too_old()
+            && main_window::agents_here(server, here)
             && home.as_ref().is_some_and(|h| !crate::discover::served_here(h, server));
         match ask(agent, server, &cookie, &mut logos) {
             Some(answer) => next.push(ServerWorkspaces { here, agents_here, ..answer }),

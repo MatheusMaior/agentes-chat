@@ -1067,7 +1067,7 @@ export function createSurfaceApp(deps: AppDeps, surfaces: readonly BridgedSurfac
       tags,
       summary: "A linked sender's reaction in the chat, added, changed or taken away, as their own in the app",
       description:
-        "As the person's own reaction in the app, with the app's checks: only on a message of their conversation with the assistant in the workspace their link answers in. A reaction to something with no core message (a line of your own, a template) is yours to drop: never call this for it. Never a message: no run starts, nothing is marked read.",
+        "As the person's own reaction in the app, with the app's checks: only on a message of their conversation with the assistant in the workspace their link answers in. A reaction to something with no core message (a line of your own, a template) is yours to drop: never call this for it. Never a message, and nothing is marked read. A run starts only for a 👍, in any skin tone, on a question the assistant asked them: it is their yes.",
       request: { body: { required: true, content: { "application/json": { schema: Reaction } } } },
       responses: {
         200: json(Reacted),

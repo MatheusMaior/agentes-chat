@@ -13,9 +13,9 @@ import { type LocalServerStatus, NO_SERVER, type Tailnet } from "./control/local
 import type { ServerWorkspaces } from "./control/server";
 import type { Home } from "./control/store";
 import {
-  CHECK_EVERY_MS,
   type LatestRelease,
   latestUrl,
+  nextCheckIn,
   parseLatest,
   type UpdateState,
   updateStateOf,
@@ -105,8 +105,8 @@ export interface UpdateCheck {
 }
 
 /**
- * The "Versão nova" check against our server (ADR 0036 §9). `auto`: at start and every 6 hours
- * (the popover window, which owns the tray icon); otherwise only when asked (Preferences).
+ * The "Versão nova" check against our server (ADR 0036 §9): once at the start. `auto`: again every 6 hours, sooner
+ * after one that failed (the popover window, which owns the tray icon); otherwise only when asked (Preferences).
  */
 export function useUpdateCheck(auto: boolean): UpdateCheck {
   const info = useAppInfo();
@@ -143,10 +143,19 @@ export function useUpdateCheck(auto: boolean): UpdateCheck {
   }, [version, arch, os]);
 
   useEffect(() => {
-    if (!auto || !version) return;
-    void check();
-    const timer = setInterval(() => void check(), CHECK_EVERY_MS);
-    return () => clearInterval(timer);
+    if (!version) return;
+    let live = true;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = async () => {
+      failures = (await check()) ? 0 : failures + 1;
+      if (auto && live) timer = setTimeout(look, nextCheckIn(failures));
+    };
+    void look();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
   }, [auto, version, check]);
 
   return { state: updateStateOf(version ?? "0.0.0", latest), checkedAt, checking, failed, check, version };

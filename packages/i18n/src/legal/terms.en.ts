@@ -3,7 +3,7 @@ import type { LegalDocument } from "./types";
 export const termsEn: LegalDocument = {
   title: "Terms of Use",
   summary: "The agreement for using agentes.chat: your workspace, your agents, and what each side is responsible for.",
-  updated: "2026-12-24",
+  updated: "2026-12-26",
   sections: [
     {
       id: "agreement",
@@ -32,8 +32,8 @@ export const termsEn: LegalDocument = {
       id: "agents",
       heading: "4. Agents and what they do",
       blocks: [
-        "Agents act on the instructions, permissions, connectors, budgets and computers that you and your workspace give them. What an agent does within those permissions, including messages it sends, code it changes, data it reads, writes or deletes, and commands it runs on a computer, is done on your workspace's behalf, and your workspace is responsible for it under these Terms. Each agent has a person responsible for it.",
-        "Actions that are hard to undo become an approval request for a person before they happen, unless your workspace set that agent to act without asking. Approving one is your decision. The Service shows what will be done, but you are responsible for reviewing it.",
+        "Agents act on the instructions, permissions, connectors, budgets and computers that you and your workspace give them. What an agent does within those permissions, including messages it sends, code it changes, data it reads, writes or deletes, and commands it runs on a computer, is done on your workspace's behalf, and your workspace is responsible for it under these Terms. You can put a person or a role in charge of each agent. They receive its approval requests and alerts. With nobody in charge, your workspace's admins receive them. This decides who is asked. It does not change who is responsible: your workspace is, in every case. On agentes.chat Cloud, agents can have email addresses of their own. Anyone can write to them there, unless your workspace limits it, and they can answer by themselves.",
+        "Actions that are hard to undo wait for a person's approval only if your workspace set that agent to ask. Approving one is your decision. The Service shows what will be done, but you are responsible for reviewing it.",
         "AI output can be wrong, incomplete or out of date, even when it sounds confident. Review what agents produce before relying on it, and do not use it as a substitute for professional advice (legal, medical, financial or otherwise) or as the only basis for decisions with legal or similarly significant effects on people.",
       ],
     },
@@ -168,7 +168,7 @@ export const termsEn: LegalDocument = {
       id: "law",
       heading: "16. Governing law",
       blocks: [
-        "These Terms, and every purchase made under them, are governed by the laws of the United States and the State of Delaware, excluding conflict-of-law rules, and the parties submit to the exclusive jurisdiction of the state and federal courts located in Delaware.",
+        "These Terms, and every purchase made under them, are governed by the laws of the United States and the State of Delaware, excluding conflict-of-law rules, and, except for customers in Brazil, the parties submit to the exclusive jurisdiction of the state and federal courts located in Delaware. Para clientes no Brasil, fica eleito o foro da Comarca da Capital do Estado de São Paulo, com renúncia a qualquer outro.",
       ],
     },
     {

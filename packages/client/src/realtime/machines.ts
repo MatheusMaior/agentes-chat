@@ -281,6 +281,8 @@ export function applyMachineEvent(qc: QueryClient, orgId: string, event: { type:
       break;
     case "machine.deleted":
       qc.setQueryData<Machine[]>(list, (old) => old?.filter((m) => m.id !== machineId));
+      // Another computer's page may say it: the one its agents used only the internet of (`egressOffline`).
+      void qc.invalidateQueries({ queryKey: list });
       // Its agents are left with no computer (`agent.computer` events follow; refetch anyway).
       void qc.invalidateQueries({ queryKey: keys.computers(orgId) });
       // The server's own computer, stopped here, offers to come back.
@@ -524,7 +526,7 @@ function prefetchCard(
  * when someone left). `agents.changed` and `channels.changed` (the team, or the channels and who is in them) read
  * again every list that shows them, open or cached, whoever changed them and however, and so do `artifacts.changed`
  * (the Drive), `wiki.page.updated`, `calendar.changed` (with my own `calendar.invited` and `calendar.proposal`),
- * `routines.changed` and `memory.changed` (what agents learned on their own). Returns whether the event was one of
+ * `routines.changed`, `memory.changed` (what agents learned on their own) and `email.changed` (their own addresses' email). Returns whether the event was one of
  * these.
  */
 export function applyWorkspaceEvent(qc: QueryClient, orgId: string, event: { type: string }): boolean {
@@ -702,6 +704,11 @@ export function applyWorkspaceEvent(qc: QueryClient, orgId: string, event: { typ
   // Someone changed it, I was invited, or an agent proposes me an event.
   if (event.type === "calendar.changed" || event.type === "calendar.invited" || event.type === "calendar.proposal") {
     readList(qc, `${orgId}:calendar`, { queryKey: keys.calendar(orgId) });
+    return true;
+  }
+  // An agent's own email came in, left or was moved, or I read some on another device. The event names no agent.
+  if (event.type === "email.changed") {
+    readList(qc, `${orgId}:email`, { queryKey: keys.agentsEmail(orgId) });
     return true;
   }
   // What agents learned on their own: every agent's memory list (the event names none).

@@ -262,8 +262,8 @@ interface IdleClis {
 }
 
 /**
- * Short of memory, one idle CLI closes: a Claude Code, else a Codex app-server, else the waiting turn's own Claude Code
- * (`spare`), which a turn would start again at once.
+ * Short of memory, one idle CLI closes: a Claude Code, else a Codex app-server, the waiting turn's own session (`spare`)
+ * last in either, which that turn would start again at once.
  */
 export async function reclaimIdleCli(claude: IdleClis, codex: IdleClis, spare?: string, count = 1): Promise<boolean> {
   const closing: Promise<boolean>[] = [];
@@ -271,13 +271,13 @@ export async function reclaimIdleCli(claude: IdleClis, codex: IdleClis, spare?: 
   while (closing.length < count && claude.idleCandidate(spare)?.spare === false)
     closing.push(claude.reclaimIdle(spare));
   if (closing.length > 0) return (await Promise.all(closing)).includes(true);
-  return (await codex.reclaimIdle()) || claude.reclaimIdle(spare);
+  return (await codex.reclaimIdle(spare)) || claude.reclaimIdle(spare);
 }
 
 /** What `reclaimIdleCli` would close. */
 export function idleCliCandidate(claude: IdleClis, codex: IdleClis, spare?: string): IdleCli | null {
   const c = claude.idleCandidate(spare);
-  return c && !c.spare ? c : (codex.idleCandidate() ?? c);
+  return c && !c.spare ? c : (codex.idleCandidate(spare) ?? c);
 }
 
 /** Codex's small model per sign-in, looked up at most hourly (each lookup starts the CLI). */

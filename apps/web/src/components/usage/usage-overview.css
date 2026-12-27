@@ -67,7 +67,8 @@ p.uso-status,
 /* The number and, at the end of its line, what the chart is split by; then the days and who used them, edge to edge. */
 .uso-main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--uso-side);
+  /* As wide as the blocks' headings, wider when the choices need it: none is cut where there is room. */
+  grid-template-columns: minmax(0, 1fr) minmax(var(--uso-side), max-content);
   gap: var(--space-6) var(--uso-gap);
 }
 /* Centred on the line of what the number counts, the comparison's free under it. */
@@ -430,8 +431,7 @@ html:not([data-pointer]) .uso-cut:focus-visible {
 .uso-facts > div {
   min-width: 0;
 }
-.uso-facts dt,
-.uso-facts .uso-facts__more {
+.uso-facts dt {
   font-size: var(--text-sm);
   line-height: 18px;
   font-weight: 400;

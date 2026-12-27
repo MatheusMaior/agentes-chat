@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ActiveRun } from "../src/api/types";
 import { firstUnreadId } from "../src/lib/chat-look";
-import { landedAfter, lastPostedId, PLACE_KEPT_MS, postedAtOf } from "../src/lib/timeline";
+import { landedAfter, lastPostedId, PLACE_KEPT_MS, postedAtOf, postedIso } from "../src/lib/timeline";
 import { applyChannelEvent, emptyStreams, reconcileRuns } from "../src/realtime/streams";
 
 /** A UUIDv7 as the server makes them: its first 48 bits are the clock at the insert (ms). */
@@ -34,6 +34,9 @@ test("what landed after a read: written after it, or posted since in a place bef
   const placedBefore = { createdAt: "2026-11-08T16:33:23.000Z" };
   expect(postedAtOf(v7(read + 12_000))).toBe(read + 12_000);
   expect(Number.isNaN(postedAtOf("local-abc"))).toBe(true);
+  expect(postedIso(v7(read))).toBe(new Date(read).toISOString());
+  // A random id, and one of a message still on its way, say no time.
+  for (const id of ["0193b6a4-7c1e-4d2a-9f3b-1a2b3c4d5e6f", "local-abc"]) expect(postedIso(id)).toBe("");
   // Posted after the read, in its earlier place: new to whoever read then.
   expect(landedAfter({ ...placedBefore, id: v7(read + 12_000) }, read)).toBe(true);
   // Posted before the read.

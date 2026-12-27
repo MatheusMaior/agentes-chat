@@ -43,6 +43,7 @@ import {
   transitionRun,
 } from "../src";
 import { afterSteered } from "../src/steering";
+import { stepLine } from "../src/talker-snapshot";
 import {
   computerAgent,
   opening,
@@ -221,7 +222,12 @@ test("no room on the computer: nothing in the chat, the person's message says it
     .select()
     .from(schema.agentRunSteps)
     .where(eq(schema.agentRunSteps.runId, run?.id ?? ""));
-  expect(steps.filter((s) => s.data.reason === "brain_unavailable")).toHaveLength(1);
+  // Waiting its turn is no failure: a `context` step, never an `error` one.
+  const inLine = steps.filter((s) => s.data.reason === "brain_unavailable");
+  expect(inLine.map((s) => s.kind)).toEqual(["context"]);
+  // Nor does the fast reply hear of a problem, from this step or from the `error` one older runs kept.
+  expect(["context", "error"].map((kind) => stepLine(kind, inLine[0]?.data ?? {}))).toEqual([null, null]);
+  expect(stepLine("error", { reason: "brain_unavailable", code: "machine_offline" })).not.toBeNull();
 
   // Room: the turn runs and the answer comes.
   await drainOutbox(f.db, handlers, { now: new Date(Date.now() + 2 * COMPUTER_BUSY_RETRY_MS + 2_000) });

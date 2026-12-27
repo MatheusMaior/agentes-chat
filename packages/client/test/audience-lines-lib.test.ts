@@ -18,6 +18,7 @@ import {
   planOwnerOnlyText,
   setupPlanOpens,
   setupPlanQuestion,
+  startingAudience,
   startsDm,
   unavailableNotice,
   widenQuestion,
@@ -335,4 +336,13 @@ describe("a personal workspace's audience words (ADR 0159)", () => {
     ).toBe("audience.summary.everyonePersonal");
     expect(audienceSummary(t, open, () => undefined)).toBe("audience.summary.everyone");
   });
+});
+
+test("who talks to a card's agents until someone chooses: whom the card said, else whoever creates them and who asked", () => {
+  const alone = { mode: "owner" as const, userIds: [], roleIds: [], consultable: false };
+  expect(startingAudience({ forUserId: "u1" }, "u1")).toEqual(alone);
+  expect(startingAudience({ forUserId: null }, "u1")).toEqual(alone);
+  expect(startingAudience({ forUserId: "u2" }, "u1")).toEqual({ ...alone, mode: "people", userIds: ["u2"] });
+  const said = { mode: "everyone" as const, userIds: [] };
+  expect(startingAudience({ forUserId: "u2" }, "u1", said)).toEqual({ ...alone, mode: "everyone" });
 });

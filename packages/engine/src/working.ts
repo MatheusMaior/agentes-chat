@@ -3,7 +3,7 @@ import { anchorsSql } from "./agent-work";
 import { replyExcerpt } from "./messages";
 import { requirePermission } from "./organizations";
 import { pendingIds } from "./recovery";
-import { replyThreadOf } from "./runs";
+import { pausedRowSql, replyThreadOf } from "./runs";
 
 const { agentRuns, channels, channelMembers, threads } = schema;
 
@@ -42,7 +42,7 @@ export interface WorkingRun {
  * "Trabalhando agora" for any member: agent runs in progress (queued,
  * running, waiting for an approval or an answer) in the channels and DMs
  * they are in, newest first. A run waiting for its computer to come back (a computer brain
- * offline, ADR 0032 §5) isn't working: it's left out. Only conversations they read: never someone
+ * offline, ADR 0032 §5), or parked by an admin's pause of all agents, isn't working: it's left out. Only conversations they read: never someone
  * else's DM, a private channel they're not in, nor agents' own DMs: work one agent handed another there shows where
  * it was handed off (`anchorsSql`), with the agent it works for. No cost, no internals.
  */
@@ -85,7 +85,7 @@ export async function listWorkingRuns(db: Database, userId: string, orgId: strin
         and c.archived_at is null and c.kind in ('channel', 'dm')
       join ${channelMembers} cm on cm.org_id = ${orgId}::uuid and cm.channel_id = c.id and cm.user_id = ${userId}
       left join ${threads} t on t.org_id = ${orgId}::uuid and t.root_message_id = a.thread_root_id
-      where r.waiting_machine_id is null
+      where r.waiting_machine_id is null and not ${pausedRowSql}
       order by r.created_at desc, r.id desc
       limit ${MAX_WORKING_RUNS}`),
   );

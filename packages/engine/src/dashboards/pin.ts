@@ -11,6 +11,7 @@ import { canTalkTo, speakerOf } from "../audience";
 import { requireChannelAccess } from "../channels";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { requireActiveMembership } from "../organizations";
+import { onlyTheirWords } from "../personal-use";
 import { requireDashboard } from "./access";
 import { insertWidget, widgetView } from "./service";
 import {
@@ -131,6 +132,9 @@ export async function pinMessageAsWidget(
     spec: chart.spec,
     sourceMessageId: message.id,
     createdByUserId: actorId,
+    // Its instructions hold the message's text: whoever asked for that message had a say in it.
+    othersWords:
+      !message.agentRunId || !(await onlyTheirWords({ db: deps.db, orgId, runId: message.agentRunId }, actorId)),
     // A title the person typed is theirs; the chart's own is its agent's (ADR 0135 §17).
     titleSetByUser: Boolean(input.title?.trim()),
   });

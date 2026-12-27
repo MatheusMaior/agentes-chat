@@ -1,5 +1,5 @@
 import type { UsageOverview as Overview, UsageOverviewPeriod } from "@agenteschat/client";
-import { useUsageOverview } from "@agenteschat/client";
+import { useAgentGroups, useOverview, useUsageOverview } from "@agenteschat/client";
 import { formatTokensShort } from "@agenteschat/client/lib/format";
 import { USAGE_PERIODS } from "@agenteschat/client/lib/person-usage";
 import { accountName, planMeterText } from "@agenteschat/client/lib/plan-usage";
@@ -18,8 +18,8 @@ import {
   posterData,
   statusLine,
   tokensIn,
-  type UsageBy,
   type UsageCut,
+  type UsageWay,
   usageCuts,
 } from "@agenteschat/client/lib/usage-parts";
 import {
@@ -55,15 +55,17 @@ import "./usage-overview.css";
 /*
  * Configurações › IA e uso › Consumo (ADR 0296): every account, or one, and a period. Whether the agents' AI lasts, in
  * a line; then the period as one page (addendum of 2026-12-23): its number, its days and who used them, by agent, by
- * model or by account, each a pointer away from having the page to itself. One account opens with its limits now. The
- * period's pictures and its story (`UsageShare`, `UsageRecap`) are of every account.
+ * department, by model or by account, each a pointer away from having the page to itself. One account opens with its
+ * limits now. The period's pictures and its story (`UsageShare`, `UsageRecap`) are of every account.
  */
 export function UsageOverview({ orgId, children }: { orgId: string; children?: ReactNode }) {
   const { t } = useTranslation();
   const [period, setPeriod] = useState<UsageOverviewPeriod>("month");
+  // This read also controls whether the API cards below the overview appear.
+  useOverview(orgId, true);
   const [account, setAccount] = useState<string | null>(null);
   const phone = useMatchMedia(PHONE_QUERY);
-  const query = useUsageOverview(orgId, period, account);
+  const query = useUsageOverview(orgId, period, account, true);
   const view = query.data;
   const sources = useMemo(() => overviewSources(t, view?.sources ?? []), [t, view?.sources]);
   // An account that is gone (removed since it was picked) shows every account again.
@@ -240,11 +242,19 @@ function Limits({ view, source }: { view: Overview; source: OverviewSource }) {
   );
 }
 
+const WAY_LABEL = {
+  agents: "usageOverview.by.agents",
+  departments: "team.view.sectors",
+  models: "usageOverview.by.models",
+  accounts: "usageOverview.by.accounts",
+} as const satisfies Record<UsageWay, string>;
+
 const DAYS_LABEL = {
   agents: "usageOverview.days.byAgent",
+  departments: "usageOverview.days.byDepartment",
   models: "usageOverview.days.label",
   accounts: "usageOverview.days.byAccount",
-} as const satisfies Record<UsageBy, string>;
+} as const satisfies Record<UsageWay, string>;
 
 /** The period: its number, its days and who used them, then its numbers, its hours and what the tokens were. */
 function Period({
@@ -262,19 +272,24 @@ function Period({
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
-  const ways = useMemo(
-    () =>
-      (["agents", "models", "accounts"] as const).filter((by) =>
-        by === "agents" ? view.agents.length > 0 : by === "models" ? view.models.length > 0 : sources.length > 0,
-      ),
-    [view, sources],
-  );
-  const [picked, setBy] = useState<UsageBy>("agents");
+  const { org } = useOrg();
+  const groups = useAgentGroups(org.id).data;
+  const ways = useMemo(() => {
+    const has: Record<UsageWay, boolean> = {
+      agents: view.agents.length > 0,
+      // A department may hold only channels.
+      departments: !!groups?.some((g) => view.agents.some((a) => g.agentIds.includes(a.agentId))),
+      models: view.models.length > 0,
+      accounts: sources.length > 0,
+    };
+    return (["agents", "departments", "models", "accounts"] as const).filter((by) => has[by]);
+  }, [view, sources, groups]);
+  const [picked, setBy] = useState<UsageWay>("agents");
   const by = ways.includes(picked) ? picked : (ways[0] ?? "agents");
   const [over, setOver] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string | null>(null);
   const [unit, setUnit] = useState(0);
-  const cuts = useMemo(() => usageCuts(t, locale, view, sources, by), [t, locale, view, sources, by]);
+  const cuts = useMemo(() => usageCuts(t, locale, view, sources, by, groups), [t, locale, view, sources, by, groups]);
   const tones = useCutTones(cuts);
   const cut = cuts.shown.find((c) => c.key === (over ?? pinned)) ?? null;
   const tone = cut && tones.alone(cut.key);
@@ -295,7 +310,7 @@ function Period({
               setPinned(null);
               setBy(next);
             }}
-            options={ways.map((value) => ({ value, label: t(`usageOverview.by.${value}`) }))}
+            options={ways.map((value) => ({ value, label: t(WAY_LABEL[value]) }))}
           />
         )}
         <DayChart

@@ -219,3 +219,12 @@ describe("what Reconectar adds", () => {
     expect(reconnectAddsText(words, fromConnection(connection("GitHub", null), [GITHUB]))).toBeNull();
   });
 });
+
+test("a one-click server at an address of one's own is that service, not an MCP the catalog doesn't list", () => {
+  const executor = remote("executor", "Executor", "https://mcp.executor.sh/mcp");
+  const own = server("Executor", null, "https://executor.example.com/mcp");
+  const [item] = connectedItems([], [{ ...own, preset: "executor" }], [STRIPE, executor]);
+  expect([item?.def?.id, item?.account, item && isMcpItem(item)]).toEqual(["executor", "executor.example.com", false]);
+  // Without its preset (an older server), by its address alone.
+  expect(connectedItems([], [own], [STRIPE, executor])[0]?.def).toBeNull();
+});

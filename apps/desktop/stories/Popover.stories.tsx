@@ -52,6 +52,11 @@ export const ServerHereFailing: StoryObj = desktopWindow(
   "window=popover&scenario=here&mac=ready&requests=0&phase=failing",
 );
 
+/** This computer's processor can't run the server here. */
+export const ServerHereOldProcessor: StoryObj = desktopWindow(
+  "window=popover&scenario=here&mac=ready&requests=0&phase=failing&old=1",
+);
+
 /** People reach the server here through Tailscale, whose admin hasn't allowed HTTPS yet. */
 export const ReachWaitsForApproval: StoryObj = desktopWindow(
   "window=popover&scenario=here&mac=ready&requests=0&reach=1&health=approve",
@@ -95,7 +100,7 @@ export const BackupCopyFailed: StoryObj = desktopWindow(
 
 export const BackupsOff: StoryObj = desktopWindow("window=popover&scenario=here&mac=ready&requests=0&backup=off");
 
-/** Installing updates at night turned off. */
+/** Installing updates by itself turned off. */
 export const AutoUpdateOff: StoryObj = desktopWindow("window=popover&scenario=here&mac=ready&requests=0", {
   setup: () => writePref(AUTO_UPDATE_PREF, false),
   covers: ["essential/autoUpdate"],

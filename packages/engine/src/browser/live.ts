@@ -16,7 +16,7 @@ import { and, eq, inArray, schema } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { type MachineHub, MachineRequestError } from "../machine-hub";
-import { getMachineById, MACHINE_CONTROL_TOPIC, shownOnline } from "../machines";
+import { getMachineById, MACHINE_CONTROL_TOPIC, shownReachable } from "../machines";
 import { isRightHand } from "../right-hand";
 import type { ClaimedStream, StreamSocket } from "../streams";
 import {
@@ -330,7 +330,8 @@ const hiddenFrom = (state: Pick<AgentLive, "controllerUserId" | "shared">, userI
 };
 
 export interface BrowserLiveDeps extends Omit<HandoffDeps, "live"> {
-  hub: Pick<MachineHub, "call" | "isLocal"> & Partial<Pick<MachineHub, "sendBrowserHandoff" | "localProtocol">>;
+  hub: Pick<MachineHub, "call" | "isLocal"> &
+    Partial<Pick<MachineHub, "bringHere" | "sendBrowserHandoff" | "localProtocol">>;
   graceMs?: number;
   accessRecheckMs?: number;
   /** Tests: how long the stream outlives its last viewer (`STREAM_STOP_DELAY_MS`). */
@@ -1063,6 +1064,8 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
         viewer.send({ type: "browser.unavailable", agentId, reason: "no_computer" });
         return { stop: () => {}, streaming: false };
       }
+      // Before the warm start: a computer isn't asked over while it works on a request.
+      const here = deps.hub.isLocal(machineId) || (await deps.hub.bringHere?.(machineId)) === true;
       // Someone opened the agent's computer: its browser gets ready for the agent's next command meanwhile.
       if (!profileId) deps.warm?.({ orgId, agentId, machineId });
       // A profile's Chrome too, so a view opened again after a failed start starts it again (a no-op while it runs).
@@ -1075,10 +1078,10 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
           )
           .catch(() => {});
       }
-      if (!deps.hub.isLocal(machineId)) {
+      if (!here) {
         // Held by another replica (or not connected): frames only flow where the socket is.
         const machine = await getMachineById(deps.db, machineId);
-        const online = machine && shownOnline(machine);
+        const online = machine && shownReachable(machine);
         viewer.send({ type: "browser.unavailable", agentId, reason: online ? "reconnecting" : "offline", machineId });
         return { stop: () => {}, streaming: false };
       }
@@ -1503,6 +1506,9 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
       }
       return due.length;
     },
+
+    /** Whether anyone watches a browser of this computer here. */
+    watchingOn: (machineId: string) => [...live.values()].some((s) => s.machineId === machineId && s.viewers.size > 0),
 
     /** Whether anyone watches this agent's browser here. */
     watching: (agentId: string) => (live.get(agentId)?.viewers.size ?? 0) > 0,

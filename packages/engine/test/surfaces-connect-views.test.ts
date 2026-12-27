@@ -342,6 +342,9 @@ describe("approval pages", () => {
 
     const decide = (decision: "approve" | "refuse") =>
       decideViewApproval({ db: f.db, pubsub: f.pubsub }, page.secret, page.view, { decision });
+    // An email's files are in the page's title, so one with files is decided here too.
+    const email = { tool: "mail_own_send", params: { file_ids: [crypto.randomUUID()] } };
+    await f.db.update(approvals).set(email).where(eq(approvals.id, asked.id));
     expect(await decide("approve")).toEqual({ status: "approved" });
     const [decided] = await f.db.select().from(approvals).where(eq(approvals.id, asked.id));
     expect([decided?.status, decided?.decidedByUserId]).toEqual(["approved", f.owner.id]);
@@ -365,6 +368,16 @@ describe("approval pages", () => {
     expect(
       await approvalViewLinks(f.db, f.org.id, { id: page.view.linkId, userId: f.owner.id }, asked.id, "en"),
     ).toEqual([]);
+  });
+
+  test("a command that takes a certificate has no page: the app shows the command whole", async () => {
+    const { linkId, asked } = await waiting();
+    const link = { id: linkId, userId: f.owner.id };
+    await f.db.update(approvals).set({ tool: "run_code", title: "Run bash code" }).where(eq(approvals.id, asked.id));
+    expect(await approvalViewLinks(f.db, f.org.id, link, asked.id, "en")).toHaveLength(1);
+    const title = "Use the certificate ACME_SIGNING";
+    await f.db.update(approvals).set({ title }).where(eq(approvals.id, asked.id));
+    expect(await approvalViewLinks(f.db, f.org.id, link, asked.id, "en")).toEqual([]);
   });
 
   test("a nudge carries a page for each request that waits on the person", async () => {

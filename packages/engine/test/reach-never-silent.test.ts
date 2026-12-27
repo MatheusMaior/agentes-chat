@@ -43,7 +43,7 @@ async function agentOf(name: string, handle: string, options: { inGeneral: boole
     f.db,
     f.owner.id,
     f.org.id,
-    { name, handle, role: "Pesquisa", credentialId: f.credential.id },
+    { name, handle, role: "Pesquisa", credentialId: f.credential.id, audienceMode: "everyone" },
     { model: "claude-sonnet-5-5" },
   );
   if (options.inGeneral)
@@ -238,7 +238,7 @@ describe("a member that takes consultations for the person behind an agent's mes
     const bob = await addMember(f.db, f.org.id, "member", "bob");
     await f.db
       .update(schema.agents)
-      .set({ ownerUserId: bob.id, audienceMode: "owner" })
+      .set({ ownerUserId: bob.id, audienceMode: "owner", consultable: true })
       .where(eq(schema.agents.id, gil.id));
     const sent = await devWrites("@gil revisa o relatório de hoje.", []);
     await drainOutbox(f.db, f.handlers);
@@ -269,7 +269,7 @@ describe("a member that takes consultations for the person behind an agent's mes
     const bob = await addMember(f.db, f.org.id, "member", "bob");
     await f.db
       .update(schema.agents)
-      .set({ ownerUserId: bob.id, audienceMode: "owner", model: "gpt-6-luna", credentialId: null })
+      .set({ ownerUserId: bob.id, audienceMode: "owner", consultable: true, model: "gpt-6-luna", credentialId: null })
       .where(eq(schema.agents.id, gil.id));
     const sent = await devWrites("@gil revisa o relatório de hoje.", []);
     await drainOutbox(f.db, f.handlers);
@@ -295,7 +295,7 @@ describe("a member that takes consultations for the person behind an agent's mes
     const bob = await addMember(f.db, f.org.id, "member", "bob");
     await f.db
       .update(schema.agents)
-      .set({ ownerUserId: bob.id, audienceMode: "owner" })
+      .set({ ownerUserId: bob.id, audienceMode: "owner", consultable: true })
       .where(eq(schema.agents.id, gil.id));
     await devWrites("@gil revisa o relatório de hoje.", []);
     await drainOutbox(f.db, f.handlers);
@@ -406,7 +406,7 @@ describe("never silent, the edges", () => {
     const bob = await addMember(f.db, f.org.id, "member", "bob");
     await f.db
       .update(schema.agents)
-      .set({ ownerUserId: bob.id, audienceMode: "owner" })
+      .set({ ownerUserId: bob.id, audienceMode: "owner", consultable: true })
       .where(eq(schema.agents.id, gil.id));
     const sent = await devWrites("@gil revisa o relatório de hoje.", []);
     // Gil never works on it: the note stays open.

@@ -27,10 +27,12 @@ import {
   connectCustomServer,
   connectorListing,
   createAgent,
+  createArtifact,
+  createChannel,
   createConnectorToolSource,
   createFileArtifact,
+  createScheduleToolSource,
   createToolGateway,
-  ForbiddenError,
   handleComposioWebhook,
   keepComposioFiles,
   MCP_PRESETS,
@@ -41,11 +43,13 @@ import {
   pendingConnectors,
   postPersonMessage,
   reconcileComposioConnectors,
+  refreshCustomServer,
   revokeConnection,
   saveCustomTools,
   syncCustomTools,
   type ToolContext,
   type UnlistedWhy,
+  updateAgent,
   ValidationError,
   withComposio,
 } from "../src";
@@ -95,11 +99,35 @@ async function world(options: { cap?: number } = {}) {
     },
     tool("GOOGLEDRIVE_CREATE_FOLDER"),
     tool("GOOGLEDRIVE_MOVE_FILE"),
+    {
+      slug: "GOOGLEDRIVE_UPLOAD_UPDATE_FILE",
+      description: "GOOGLEDRIVE_UPLOAD_UPDATE_FILE (fake)",
+      inputSchema: {
+        type: "object",
+        properties: {
+          fileId: { type: "string" },
+          addParents: { type: "string" },
+          removeParents: { type: "string" },
+          file_to_upload: {
+            type: "object",
+            file_uploadable: true,
+            properties: { name: { type: "string" }, mimetype: { type: "string" }, s3key: { type: "string" } },
+            required: ["name", "mimetype", "s3key"],
+          },
+        },
+        required: ["fileId", "file_to_upload"],
+      },
+      tags: ["updateHint"],
+    },
+    tool("GOOGLEDRIVE_TRASH_FILE", ["updateHint", "idempotentHint"]),
+    tool("GOOGLEDRIVE_UNTRASH_FILE", ["updateHint"]),
     tool("GOOGLEDRIVE_CREATE_COMMENT"),
     // It shares: it asks whatever Composio says (the entry's `ask`).
     tool("GOOGLEDRIVE_CREATE_PERMISSION", ["readOnlyHint"]),
-    // Not one of the entry's actions: never listed.
+    // Not the entry's actions: never listed.
     tool("GOOGLEDRIVE_EMPTY_TRASH", ["destructiveHint"]),
+    tool("GOOGLEDRIVE_UPDATE_FILE_PUT", ["updateHint"]),
+    tool("GOOGLEDRIVE_GOOGLE_DRIVE_DELETE_FOLDER_OR_FILE_ACTION", ["destructiveHint", "idempotentHint"]),
   ]);
   const signedIn = { email: "ana@acme.com" };
   fake.answer("GOOGLEDRIVE_GET_ABOUT", () => ({ user: { emailAddress: signedIn.email, displayName: "Ana" } }));
@@ -365,9 +393,6 @@ describe("connecting through Composio", () => {
     const [row] = await f.db.select().from(schema.oauthStates);
     expect(row).toMatchObject({ composioAccountId: "ca_1", verifierCiphertext: null, returnTo: "/x" });
 
-    // Someone else signed in where the link was opened: their session isn't the one that started it.
-    const bia = await addMember(f.db, f.org.id, "admin", "bia");
-    await expect(completeOAuth(w.deps, { id: bia.id }, { state, code: "ca_1" })).rejects.toBeInstanceOf(ForbiddenError);
     // Not finished at Composio: read again for a while, then refused.
     await expect(completeOAuth(w.deps, { id: f.owner.id }, { state, code: "ca_1" })).rejects.toMatchObject({
       code: "connector.unfinished",
@@ -386,6 +411,31 @@ describe("connecting through Composio", () => {
     await expect(completeOAuth(w.deps, { id: f.owner.id }, { state: second, code: "ca_2" })).rejects.toBeInstanceOf(
       ConflictError,
     );
+  });
+
+  test("another person comes back from the page: refused, the link over for everyone, its account forgotten", async () => {
+    const w = await world();
+    const bia = await addMember(f.db, f.org.id, "admin", "bia");
+    const start = async () => {
+      const started = await connectCustomServer(w.deps, f.owner.id, f.org.id, { serverUrl: DRIVE });
+      if (started.status !== "oauth") throw new Error("expected oauth");
+      const code = w.fake.state.links.at(-1)?.connectedAccountId ?? "";
+      w.fake.activate(code, "", null);
+      return { state: new URL(started.authorizeUrl).searchParams.get("state") ?? "", code };
+    };
+    const link = await start();
+    await expect(completeOAuth(w.deps, { id: bia.id }, link)).rejects.toMatchObject({ code: "oauth.other_account" });
+    expect(w.fake.state.grantsKept).toEqual([link.code]);
+    expect(w.fake.state.revokedAccounts).toEqual([]);
+    await expect(completeOAuth(w.deps, { id: f.owner.id }, link)).rejects.toMatchObject({ code: "oauth.link_expired" });
+    expect(await f.db.select().from(schema.connectorConnections)).toEqual([]);
+
+    // One its person already finished stays connected, whoever opens its return again.
+    const done = await start();
+    const { connection } = await completeOAuth(w.deps, { id: f.owner.id }, done);
+    await expect(completeOAuth(w.deps, { id: bia.id }, done)).rejects.toMatchObject({ code: "oauth.link_used" });
+    expect(w.fake.state.grantsKept).toEqual([link.code]);
+    expect(connection).toMatchObject({ status: "active", composioAccountId: done.code });
   });
 
   test("Instagram's publish step is stored as a write an admin can narrow, even when Composio tags it destructive", async () => {
@@ -447,6 +497,10 @@ describe("connecting through Composio", () => {
     expect(level.create_folder).toEqual(["write", false]);
     // Composio said it only reads; it shares, so it asks.
     expect(level.create_permission).toEqual(["approval", true]);
+    // Replacing a file's content, the trash and the way back ask.
+    expect(level.upload_update_file).toEqual(["approval", true]);
+    expect(level.trash_file).toEqual(["approval", true]);
+    expect(level.untrash_file).toEqual(["approval", true]);
     // Tools are listed once per pinned version, whatever the accounts.
     expect(w.fake.state.toolLists).toEqual([`googledrive@${VERSION}`]);
   });
@@ -480,6 +534,23 @@ describe("connecting through Composio", () => {
     expect(back.outcome).toBe("reconnected");
     expect(back.connection).toMatchObject({ id: bob.connection.id, toolPrefix: "google_drive_2", status: "active" });
     expect(w.fake.state.grantsKept).toContain(bob.code);
+  });
+
+  test("another admin's Reconectar: the row says whose sign-in it holds now, and still who added it", async () => {
+    const w = await world();
+    const bia = await addMember(f.db, f.org.id, "admin", "bia");
+    const { connection } = await w.connect("ana@acme.com");
+    expect(connection).toMatchObject({ createdByUserId: f.owner.id, signedInByUserId: f.owner.id });
+    const again = await w.connect("ana@acme.com", { actor: bia.id, connectionId: connection.id });
+    const [row] = await f.db
+      .select()
+      .from(schema.connectorConnections)
+      .where(eq(schema.connectorConnections.id, connection.id));
+    expect(row).toMatchObject({
+      composioAccountId: again.code,
+      createdByUserId: f.owner.id,
+      signedInByUserId: bia.id,
+    });
   });
 
   test("a service this server can't connect is refused before any link: a toolkit no entry has, or no Composio", async () => {
@@ -542,7 +613,7 @@ describe("tools through Composio", () => {
     expect(asked.approval.approveAlways).toEqual({ tool: "create_folder", actions: [] });
   });
 
-  test("a package sign-in through Composio keeps the selected agents across the callback", async () => {
+  test("a sign-in through Composio keeps the selected agents across the callback", async () => {
     const w = await world();
     const editor = await createAgent(
       f.db,
@@ -558,6 +629,13 @@ describe("tools through Composio", () => {
       .where(eq(schema.agentScopes.connectionId, connection.id));
     expect(scopes.map((s) => s.agentId)).toEqual([editor.id]);
     expect(JSON.stringify(w.fake.state.links)).not.toContain(editor.id);
+    // The team's account too: every other agent stays without it.
+    const team = await w.connect("team@example.com", { initialAgentIds: [editor.id] });
+    const teams = await f.db
+      .select()
+      .from(schema.agentScopes)
+      .where(eq(schema.agentScopes.connectionId, team.connection.id));
+    expect(teams.map((s) => s.agentId)).toEqual([editor.id]);
   });
 
   test("a personal sign-in is made and used under its person's own account id there, never the workspace's", async () => {
@@ -673,13 +751,166 @@ describe("tools through Composio", () => {
         },
       },
     });
+    // The file's own ending after its id is the same file.
+    await call(gateway, ctx, "google_drive_upload_file", { file_to_upload: `${xlsx.id}.xlsx` });
+    expect(w.fake.state.uploads[1]).toMatchObject({ name: "consolidado.xlsx", data });
+    // A document written here goes as the format its id ends with; one it can't be is said, nothing sent.
+    const doc = await createArtifact(f.artifactDeps, { type: "person", userId: f.owner.id }, f.org.id, {
+      title: "Quarterly plan",
+      content: { kind: "document", markdown: "Grow." },
+      channelId: f.general.id,
+    });
+    const word = await call(gateway, ctx, "google_drive_upload_file", { file_to_upload: `file ${doc.id}.docx` });
+    expect(word).toMatchObject({ type: "result", output: { isError: false } });
+    expect(w.fake.state.uploads.at(-1)).toMatchObject({ name: "Quarterly plan.docx" });
+    const text = await call(gateway, ctx, "google_drive_upload_file", { file_to_upload: `${doc.id}.txt` });
+    expect(text).toMatchObject({ type: "result", output: { isError: true } });
     // A path on the computer, or anything that isn't a Drive file: said plainly, nothing sent.
     const path = await call(gateway, ctx, "google_drive_upload_file", {
       file_to_upload: "/workspace/out/relatorio.docx",
     });
     if (path.type !== "result") throw new Error(`expected a result, got ${path.type}`);
     expect(path.output).toMatchObject({ isError: true, content: expect.stringContaining("upload_file") });
-    expect(w.fake.state.uploads).toHaveLength(1);
+    expect(w.fake.state.uploads).toHaveLength(3);
+  });
+
+  test("replacing a Drive file and the trash follow the agent's approval setting", async () => {
+    const w = await world();
+    await w.connect("ana@acme.com");
+    const gateway = createToolGateway({
+      sources: [createConnectorToolSource({ ...w.deps, artifacts: f.artifactDeps })],
+    });
+    const file = await createFileArtifact(f.artifactDeps, { type: "person", userId: f.owner.id }, f.org.id, {
+      title: "Price list",
+      name: "prices.xlsx",
+      bytes: new Uint8Array([0x50, 0x4b, 0x03, 0x04]),
+      channelId: f.general.id,
+    });
+    const calls: [string, Record<string, unknown>][] = [
+      ["google_drive_upload_update_file", { fileId: "g1", file_to_upload: `file ${file.id}`, why: WHY }],
+      ["google_drive_trash_file", { file_id: "g2", why: WHY }],
+      ["google_drive_untrash_file", { file_id: "g2", why: WHY }],
+    ];
+    const outcomes = async () => {
+      const ctx = await runOf(f);
+      const types: string[] = [];
+      for (const [name, input] of calls) types.push((await call(gateway, ctx, name, input)).type);
+      return types;
+    };
+    await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "risky" });
+    expect(await outcomes()).toEqual(["approval", "approval", "approval"]);
+    expect(w.fake.state.uploads).toEqual([]);
+
+    await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "never" });
+    expect(await outcomes()).toEqual(["result", "result", "result"]);
+    expect(w.fake.state.executions.slice(-3)).toMatchObject([
+      { slug: "GOOGLEDRIVE_UPLOAD_UPDATE_FILE", args: { fileId: "g1", file_to_upload: { name: "prices.xlsx" } } },
+      { slug: "GOOGLEDRIVE_TRASH_FILE" },
+      { slug: "GOOGLEDRIVE_UNTRASH_FILE" },
+    ]);
+  });
+
+  test("a replace can't move the file: its folders are no arguments of an agent's, and a call with one is refused", async () => {
+    const w = await world();
+    await w.connect("ana@acme.com");
+    const source = createConnectorToolSource({ ...w.deps, artifacts: f.artifactDeps });
+    const ctx = await runOf(f);
+    const tools = new Map((await source.tools(ctx)).map((t) => [t.name, t.inputSchema]));
+    const replace = tools.get("google_drive_upload_update_file");
+    expect(Object.keys(replace?.properties as object)).toEqual(["fileId", "file_to_upload"]);
+    expect(replace?.required).toEqual(["fileId", "file_to_upload"]);
+    // Any other action keeps what Composio says it takes.
+    expect(tools.get("google_drive_move_file")).toEqual(tool("GOOGLEDRIVE_MOVE_FILE").inputSchema);
+
+    await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "never" });
+    const gateway = createToolGateway({ sources: [source] });
+    for (const extra of [{ addParents: "p9" }, { removeParents: "p1" }]) {
+      const input = { fileId: "g1", file_to_upload: "file x", why: WHY, ...extra };
+      const refused = await call(gateway, await runOf(f), "google_drive_upload_update_file", input);
+      expect(refused).toMatchObject({ type: "result", output: { isError: true } });
+      expect(JSON.stringify(refused)).toContain(`input.${Object.keys(extra)[0]}: not allowed`);
+    }
+    expect(w.fake.state.executions.filter((e) => e.slug === "GOOGLEDRIVE_UPLOAD_UPDATE_FILE")).toEqual([]);
+  });
+
+  test("a card that replaces or trashes a Drive file names it, and still asks when its name can't be read", async () => {
+    const w = await world();
+    await w.connect("ana@acme.com");
+    await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "risky" });
+    const gateway = createToolGateway({
+      sources: [
+        createConnectorToolSource({ ...w.deps, artifacts: f.artifactDeps }),
+        createScheduleToolSource({ pubsub: f.pubsub, context: f.context }),
+      ],
+    });
+    const detailOf = async (name: string, input: Record<string, unknown>) => {
+      const asked = await call(gateway, await runOf(f), name, { ...input, why: WHY });
+      if (asked.type !== "approval") throw new Error(`expected a card, got ${asked.type}`);
+      return asked.approval.detail;
+    };
+    const names: Record<string, object> = {
+      g1: { name: "Price list.xlsx", mimeType: "text/csv" },
+      g2: { response_data: { name: "Old\ndrafts", mimeType: "application/vnd.google-apps.folder" } },
+    };
+    w.fake.answer("GOOGLEDRIVE_GET_FILE_METADATA", (args: Record<string, unknown>) => names[String(args.fileId)] ?? {});
+    const fileOf = async (title: string, channelId: string) =>
+      (
+        await createFileArtifact(f.artifactDeps, { type: "person", userId: f.owner.id }, f.org.id, {
+          title,
+          name: "prices.xlsx",
+          bytes: new Uint8Array([0x50, 0x4b, 0x03, 0x04]),
+          channelId,
+        })
+      ).id;
+    // A replace names both: Google's file, then the workspace's that goes in, as the agent reads it.
+    const goesIn = await fileOf("prices-\noctober.xlsx", f.general.id);
+    const replace = (fileId: string, file: string) =>
+      detailOf("google_drive_upload_update_file", { fileId, file_to_upload: file });
+    expect(await replace("g1", `file ${goesIn}`)).toBe(
+      `Price list.xlsx\nprices- october.xlsx\nupload_update_file · fileId=g1 · file_to_upload=file ${goesIn}`,
+    );
+    // The format it goes as after its id changes nothing on the card.
+    expect(await replace("g1", `${goesIn}.xlsx`)).toStartWith("Price list.xlsx\nprices- october.xlsx\n");
+    // One it can't read, or that is no file: never named, and the card asks.
+    const board = await createChannel(f.db, f.owner.id, f.org.id, { name: "board", visibility: "private" });
+    const unread = await fileOf("Salaries.xlsx", board.id);
+    for (const file of [unread, crypto.randomUUID(), "file x"])
+      expect(await replace("g1", file)).toStartWith("Price list.xlsx\n\nupload_update_file · fileId=g1");
+    // Google's can't be read: the one that goes in still shows. Neither: only the call.
+    expect(await replace("gone", goesIn)).toStartWith("\nprices- october.xlsx\nupload_update_file · fileId=gone");
+    expect(await replace("gone", unread)).toStartWith("upload_update_file · fileId=gone");
+    expect(await detailOf("google_drive_trash_file", { file_id: "g2" })).toStartWith(
+      "Old drafts/\ntrash_file · file_id=g2",
+    );
+    expect(await detailOf("google_drive_untrash_file", { file_id: "g2" })).toStartWith("Old drafts/\nuntrash_file · ");
+    // One prepared for later says it too.
+    const later = {
+      tool: "google_drive_trash_file",
+      arguments: { file_id: "g1" },
+      when: new Date(Date.now() + 7_200_000).toISOString(),
+      title: "Tidy the folder",
+    };
+    expect(await detailOf("schedule_action", later)).toStartWith("Price list.xlsx\ntrash_file · file_id=g1");
+    // The id the call runs with is the one read, whatever else its input names.
+    expect(await detailOf("google_drive_trash_file", { file_id: "gone", fileId: "g1" })).toStartWith("trash_file · ");
+    w.fake.answer("GOOGLEDRIVE_GET_FILE_METADATA", new ComposioActionError("File not found", false));
+    expect(await detailOf("google_drive_trash_file", { file_id: "g3" })).toStartWith("trash_file · file_id=g3");
+  });
+
+  test("an action added to an entry reaches a connection made before it by reading its tools again", async () => {
+    const w = await world();
+    const { connection } = await w.connect("ana@acme.com");
+    const added = and(eq(schema.customTools.connectionId, connection.id), eq(schema.customTools.name, "trash_file"));
+    await f.db.delete(schema.customTools).where(added);
+    const links = w.fake.state.links.length;
+    const names = async () => {
+      const source = createConnectorToolSource({ ...w.deps, artifacts: f.artifactDeps });
+      return (await source.tools(await runOf(f))).map((t) => t.name);
+    };
+    expect(await names()).not.toContain("google_drive_trash_file");
+    await refreshCustomServer(w.deps, f.owner.id, f.org.id, connection.id);
+    expect(await names()).toContain("google_drive_trash_file");
+    expect(w.fake.state.links).toHaveLength(links);
   });
 
   test("a link anywhere in a file, under any key, is fetched only off our own network", async () => {
@@ -789,6 +1020,36 @@ describe("tools through Composio", () => {
       JSON.stringify({ type: "account.expired", connectedAccountId: code }),
     );
     expect(await row()).toMatchObject({ status: "needs_reconnect", lastError: "composio_expired" });
+  });
+
+  test("a call that began before a Reconectar and fails on the account it replaced leaves the new sign-in working", async () => {
+    const w = await world();
+    const { connection, code } = await w.connect("ana@acme.com");
+    const gateway = createToolGateway({
+      sources: [createConnectorToolSource({ ...w.deps, artifacts: f.artifactDeps })],
+    });
+    const ctx = await runOf(f);
+    let now = "";
+    w.fake.answer("GOOGLEDRIVE_FIND_FILE", async () => {
+      now = (await w.connect("ana@acme.com", { connectionId: connection.id })).code;
+      throw fakeMailAuthError();
+    });
+    const failed = await call(gateway, ctx, "google_drive_find_file", { q: "x" });
+    if (failed.type !== "result") throw new Error(`expected a result, got ${failed.type}`);
+    expect(failed.output.isError).toBe(true);
+    const ran = () => w.fake.state.executions.filter((e) => e.slug === "GOOGLEDRIVE_FIND_FILE");
+    expect(ran().map((e) => e.account.connectedAccountId)).toEqual([code]);
+    expect(w.fake.state.grantsKept).toEqual([code]);
+    const row = async () =>
+      (
+        await f.db.select().from(schema.connectorConnections).where(eq(schema.connectorConnections.id, connection.id))
+      )[0];
+    expect(await row()).toMatchObject({ status: "active", lastError: null, composioAccountId: now });
+    // The same failure on the account the row has now marks it.
+    w.fake.answer("GOOGLEDRIVE_FIND_FILE", fakeMailAuthError());
+    await call(gateway, ctx, "google_drive_find_file", { q: "x" });
+    expect(ran().map((e) => e.account.connectedAccountId)).toEqual([code, now]);
+    expect(await row()).toMatchObject({ status: "needs_reconnect", composioAccountId: now });
   });
 
   test("a granted account whose sign-in stopped working is named so in the prompt, never as not enabled", async () => {

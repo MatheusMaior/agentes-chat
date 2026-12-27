@@ -201,6 +201,20 @@ test("a tap is taken only from a sender the question was delivered to, and not o
   expect(await codeOf(answer(m.id, "0"))).toBe("surface.question_gone");
 });
 
+test("a tap on a question delivered over 7 days ago is refused, though its row is kept longer", async () => {
+  const linkId = await link();
+  const { m } = await questionOn(await turn(linkId), ["PDF", "Sheet"]);
+  const deliveredAgo = (days: number) =>
+    f.db
+      .update(schema.surfaceDeliveries)
+      .set({ createdAt: new Date(Date.now() - days * 24 * 3_600_000) })
+      .where(eq(schema.surfaceDeliveries.messageId, m.id));
+  await deliveredAgo(8);
+  expect(await codeOf(answer(m.id, "0"))).toBe("surface.question_gone");
+  await deliveredAgo(6);
+  expect(await answer(m.id, "0")).toBe("answered");
+});
+
 test("a reply line that already asks is the question, read once over its options; one that doesn't, or a longer reply, stays above it", async () => {
   const linkId = await link();
   const run = await turn(linkId);

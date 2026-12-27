@@ -41,7 +41,13 @@ const callIn = (b: Browser, orgId: string, channelId: string) =>
 test("with no voice service nothing shows and every call route answers call.unavailable", async () => {
   const { owner, orgId, channelId } = await start(null);
   const available = await owner(`/api/app/organizations/${orgId}/calls/available`);
-  expect(await available.json()).toEqual({ available: false, recording: false, guests: false, ownAi: false });
+  expect(await available.json()).toEqual({
+    available: false,
+    recording: false,
+    guests: false,
+    ownAi: false,
+    agentCalls: false,
+  });
   expect(await (await owner(`/api/app/organizations/${orgId}/calls/live`)).json()).toEqual([]);
   expect(await (await owner(`/api/app/organizations/${orgId}/calls/presence`)).json()).toEqual([]);
   const res = await callIn(owner, orgId, channelId);
@@ -73,6 +79,65 @@ test("calls/available says whether this workspace's agents speak on their own AI
   expect(await ownAi("all")).toBe(true);
 });
 
+test("agents may call people only where the voice service lists the workspace: the answer says so, and the person's switch shows there alone", async () => {
+  const voice = createFakeVoiceService();
+  const { owner, orgId } = await start(voice);
+  const org = `/api/app/organizations/${orgId}`;
+  const shown = async (query: string, init?: Parameters<typeof owner>[1]) =>
+    (
+      (await (await owner(`${org}/notification-prefs${query}`, init)).json()) as {
+        categories: { id: string; on: boolean }[];
+      }
+    ).categories.find((c) => c.id === "agentCalls")?.on;
+  const seen = async (agentCallOrgs?: "all" | string[], ownAiOrgs: "all" | string[] = "all") => {
+    voice.setConfig({ calls: "on", orgs: "all", ownAiOrgs, agentCallOrgs });
+    forgetVoiceConfig();
+    const res = await owner(`${org}/calls/available`);
+    return [((await res.json()) as { agentCalls: boolean }).agentCalls, await shown("?all=2")];
+  };
+  expect(await seen()).toEqual([false, undefined]);
+  expect(await seen([crypto.randomUUID()])).toEqual([false, undefined]);
+  expect(await seen("all", [])).toEqual([false, undefined]);
+  expect(await seen([orgId])).toEqual([true, true]);
+  expect(await seen("all")).toEqual([true, true]);
+  // An app from before it has no words for it.
+  expect([await shown(""), await shown("?all=1")]).toEqual([undefined, undefined]);
+  const off = { method: "PUT", json: { category: "agentCalls", on: false } };
+  expect(await shown("?all=2", off)).toBe(false);
+  expect(await shown("?all=2")).toBe(false);
+});
+
+test("closing what an agent called about: only the person it called, whatever the call is now", async () => {
+  const { server, owner, orgId, agentId, channelId } = await start();
+  const me = ((await (await owner("/api/app/me")).json()) as { user: { id: string } }).user.id;
+  const rung = async (personId: string) => {
+    const [call] = await server.db
+      .insert(schema.calls)
+      .values({
+        orgId,
+        channelId,
+        state: "ended",
+        startedByAgentId: agentId,
+        agentRing: {
+          personId,
+          reason: "Backup done",
+          message: "The backup is done.",
+          askedBy: null,
+          matters: [],
+          runId: crypto.randomUUID(),
+          meta: {},
+          rungAt: new Date().toISOString(),
+        },
+      })
+      .returning();
+    return `/api/app/organizations/${orgId}/calls/${call?.id}/agent-call`;
+  };
+  const mine = await rung(me);
+  for (const closed of [true, false]) expect((await owner(mine, { method: "PUT", json: { closed } })).status).toBe(204);
+  expect((await owner(mine, { method: "PUT", json: {} })).status).toBe(400);
+  expect((await owner(await rung("someone-else"), { method: "PUT", json: { closed: true } })).status).toBe(404);
+});
+
 test("a call in a voice channel: start, the live list, an agent in, the transcript, leave", async () => {
   const voice = createFakeVoiceService();
   const { owner, orgId, agentId } = await start(voice);
@@ -81,6 +146,7 @@ test("a call in a voice channel: start, the live list, an agent in, the transcri
     recording: true,
     guests: false,
     ownAi: false,
+    agentCalls: false,
   });
   const made = await owner(`/api/app/organizations/${orgId}/channels`, { json: { name: "standup", voice: true } });
   expect(made.status).toBe(201);
@@ -167,6 +233,11 @@ test("a call in a voice channel: start, the live list, an agent in, the transcri
     json: { shareOffice: false },
   });
   expect(((await alone.json()) as { shareOffice: boolean }).shareOffice).toBe(false);
+  // Told again for a leave of a minute ago, before this seat: it stays.
+  const late = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/leave?ago=60000`, { json: {} });
+  expect(late.status).toBe(204);
+  const on = (await (await owner(`/api/app/organizations/${orgId}/calls/${call.id}`)).json()) as { state: string };
+  expect(on.state).toBe("live");
   const left = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/leave`, { json: {} });
   expect(left.status).toBe(204);
   const after = (await (await owner(`/api/app/organizations/${orgId}/calls/${call.id}`)).json()) as { state: string };
@@ -213,7 +284,17 @@ test("an sfu call's media steps: open with the device's offer, bounded SDP, and 
   expect(await (await media(owner, camera)).json()).toEqual({ op: "agent_camera" });
   expect(voice.mediaSteps.at(-1)).toMatchObject({ op: "agent_camera" });
   expect((await media(owner, { ...camera, agentId: "not-an-id" })).status).toBe(400);
-  const gone = await media(owner, { op: "state", sessionId: "lost", mic: true, camera: false, screen: false });
+  const elsewhere = await media(owner, { ...state, sessionId: "of-another-device" });
+  expect(elsewhere.status).toBe(409);
+  expect(await errorCode(elsewhere)).toBe("call.media_replaced");
+  // The voice service restarted, and knows nothing of the session.
+  await voice.media(orgId, started.call.id, {
+    identity: Object.keys(down.marks)[0] ?? "",
+    name: "Ana",
+    publish: { audio: true, video: true, screen: true },
+    request: { op: "close" },
+  });
+  const gone = await media(owner, state);
   expect(gone.status).toBe(409);
   expect(await errorCode(gone)).toBe("call.media_gone");
   const stranger = browser(server);
@@ -235,6 +316,7 @@ test("a phone app from before the forwarding unit's call client hears of no call
       recording: false,
       guests: false,
       ownAi: false,
+      agentCalls: false,
     });
     const start = await owner(`/api/app/organizations/${orgId}/channels/${channelId}/call`, {
       ...old,
@@ -250,6 +332,7 @@ test("a phone app from before the forwarding unit's call client hears of no call
       recording: true,
       guests: false,
       ownAi: false,
+      agentCalls: false,
     });
   }
   const joined = await owner(`/api/app/organizations/${orgId}/channels/${channelId}/call`, {
@@ -296,6 +379,7 @@ test("someone outside the workspace reads nothing of its calls", async () => {
     recording: false,
     guests: false,
     ownAi: false,
+    agentCalls: false,
   });
   expect((await stranger(`/api/app/organizations/${orgId}/calls/live`)).status).toBe(403);
   expect((await stranger(`/api/app/organizations/${orgId}/calls/presence`)).status).toBe(403);
@@ -346,7 +430,7 @@ test("a call rings on the person's other workspace too, and what rings them is a
   expect(ring).toMatchObject({ callId: call.id, orgId, orgName: "Acme", channelId: dmId, kind: "dm" });
   expect(said("call.ringing")).toEqual([]);
   const ringId = ring?.ringId as string;
-  const { type: _, ...drawn } = ring as Record<string, unknown>;
+  const { type: _, alert: __, ...drawn } = ring as Record<string, unknown>;
   expect(await ringing(ringId)).toEqual({ rings: [drawn as never], over: null });
 
   await owner(`/api/app/organizations/${orgId}/calls/${call.id}/leave`, { json: {} });

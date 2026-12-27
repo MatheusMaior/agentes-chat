@@ -59,6 +59,40 @@ export const Empty: StoryObj = screen(path, {
   },
 });
 
+/** The viewer's own Google Calendar among the workspace's events, one of its events opened. */
+export const GoogleCalendar: StoryObj = screen(path, {
+  prepare: async (api) => {
+    await workday(api);
+    api.calendar.external = async () => ({
+      events: [
+        {
+          id: "g1",
+          title: "Call with a supplier",
+          start: "2026-10-14T17:30:00.000Z",
+          end: "2026-10-14T18:00:00.000Z",
+          allDay: false,
+          startDate: null,
+          endDate: null,
+          location: "Room 2",
+          meetUrl: "https://meet.google.com/abc-defg-hij",
+          url: "https://calendar.google.com/calendar",
+        },
+      ],
+      reconnectId: null,
+    });
+  },
+  play: async () => {
+    await openItem("Call with a supplier");
+  },
+});
+
+/** Its sign-in stopped working: one link in the header. */
+export const GoogleCalendarReconnect: StoryObj = screen(path, {
+  prepare: (api) => {
+    api.calendar.external = async () => ({ events: [], reconnectId: "conn-1" });
+  },
+});
+
 /** An agent's proposed time stands in its day, and is confirmed there. */
 export const Proposal: StoryObj = screen(`${path}?day=2026-10-15`, {
   play: async (context) => {
@@ -79,6 +113,48 @@ export const NewEvent: StoryObj = screen(path, {
     await expect(await page().findByRole("dialog", { name: t("calendar.new") })).toBeVisible();
   },
 });
+
+/** A reminder an agent wrote as a page of notes: two lines in the schedule, whole in its card. */
+export const LongReminder: StoryObj = {
+  ...screen(path, {
+    prepare: (api) => {
+      api.calendar.range = async () => ({
+        events: [],
+        reminders: [
+          {
+            id: "rem-notes",
+            message: [
+              "Compare this month's report with the last one and write what changed.",
+              "The template is at https://example.com/reports/monthly",
+              "",
+              "1. Note the total of each category.",
+              "2. Mark whatever rose more than ten percent, with the likely cause.",
+              "3. Write five lines for the team, no table.",
+              "",
+              "If the report isn't ready yet, ask in the channel who has it and set another reminder for the next morning.",
+            ].join("\n"),
+            at: "2026-10-15T12:00:00.000Z",
+            forUserId: "u-walter",
+            channelId: ENG_ID,
+            threadId: null,
+            agentId: ADA_ID,
+            createdBy: "u-walter",
+            canCancel: true,
+          },
+        ],
+        routines: [],
+        deadlines: [],
+        proposals: [],
+      });
+    },
+    play: async () => {
+      const [entry] = await page().findAllByText(/^Compare this month's report/, {}, { timeout: 5000 });
+      await userEvent.click(entry as HTMLElement);
+      await expect(await page().findByRole("link", { name: /example\.com/ }, { timeout: 5000 })).toBeVisible();
+    },
+  }),
+  tags: ["narrow"],
+};
 
 /** Monday's standup opened. */
 export const EventCard: StoryObj = screen(`${path}?day=2026-10-12`, {

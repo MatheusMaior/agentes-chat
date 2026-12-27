@@ -31,7 +31,8 @@ import { RunnerError } from "./errors";
  *   by id, `--activate`, sessions, the clipboard.
  * - The agentes.chat app is never read or acted on (an agent must never click its own approval): an app named so is
  *   refused, and so is the person's web browser, where agentes.chat runs signed in as them (agents browse in their
- *   own browser). A snapshot of either is dropped, and so is one whose window shows agentes.chat.
+ *   own browser). So is the window that asks the person for a folder (`folder-ask.ts`), whose answer is theirs. A
+ *   snapshot of any of these is dropped, and so is one whose window shows agentes.chat.
  * - A ref acts only when this agent's own snapshot of an allowed app gave it.
  * - Text to type goes on the CLI's stdin, never in its arguments. Nothing it prints is logged.
  * - Each agent has a state root of its own (its snapshots), under the runner's home.
@@ -98,6 +99,11 @@ const READS: ReadonlySet<AppsCommand> = new Set(["list-apps", "list-windows", "s
 /** agentes.chat itself, by display name, bundle id (`chat.agentes.desktop`) or executable (`agentes-runner`). */
 const OURS = /agentes/i;
 /**
+ * What shows the runner's own questions to the person (`folder-ask.ts`): `osascript`, as its executable and in any
+ * bundle id. An agent pressing "Allow" there would grant itself the folder it asked for.
+ */
+const ASKS = /osascript/i;
+/**
  * The person's web browsers, by the names `list-apps` and `launch` take (macOS, Windows, Linux) and bundle ids. Our web
  * app runs in them signed in as the person, and its tab titles don't name us ("#general · Acme"), so a window title
  * can't tell it apart.
@@ -105,6 +111,11 @@ const OURS = /agentes/i;
  */
 const BROWSERS =
   /chrome|chromium|safari|firefox|microsoft edge|msedge|edgemac|\bbrave\b|\bopera\b|vivaldi|\barc\b|thebrowser|\borion\b|zen browser|app\.zen|duckduckgo|yandex|tor browser|waterfox|librewolf|floorp|thorium|sidekick|sigmaos|epiphany|falkon|midori|konqueror|\bcomet\b|chatgpt atlas|iexplore|internet explorer/i;
+/**
+ * Characters nobody sees (the direction marks in "\u200eWhatsApp"). The CLI skips them when it looks an app up, so a
+ * name is checked without them: "osa\u200escript" still reaches `osascript`.
+ */
+const UNSEEN = /\p{Cf}/gu;
 /** A window showing our web app where its title still names us (the default tab title, a page's own). */
 const OUR_WINDOW = /agentes\.chat/i;
 const REF = /^@([a-z0-9]{1,40}):e\d{1,6}$/;
@@ -306,13 +317,8 @@ export class AppControl {
   }
 
   private allowedApp(name: string): string {
-    if (OURS.test(name)) throw new RunnerError("not_allowed", "agentes.chat itself is never used by agents");
-    if (BROWSERS.test(name)) {
-      throw new RunnerError(
-        "not_allowed",
-        "The person's web browser isn't yours to use: browse in your own browser (browser_do) instead",
-      );
-    }
+    const no = refusal(name);
+    if (no) throw new RunnerError("not_allowed", no);
     // A path would start any program: commands are run_code's.
     if (/[/\\]/.test(name)) throw new RunnerError("not_allowed", "Name the app as list-apps does, not a path");
     return name;
@@ -331,20 +337,13 @@ export class AppControl {
     return app;
   }
 
-  /** A snapshot of an allowed app: its refs may act. One of agentes.chat (or a window showing it) never leaves. */
+  /** A snapshot of an allowed app: its refs may act. One of an app agents never use, or showing ours, never leaves. */
   private keepSnapshot(s: AgentState, reply: Extract<AppsRunReply, { ok: true }>, asked?: string): AppsRunReply {
     const data = isRecord(reply.data) ? reply.data : {};
     const app = typeof data.app === "string" ? data.app : asked;
-    if ((app && (OURS.test(app) || BROWSERS.test(app))) || windowTitles(data).some((t) => OUR_WINDOW.test(t))) {
-      return {
-        ok: false,
-        error: {
-          code: "NOT_ALLOWED",
-          message: "That window is agentes.chat itself, which agents never use",
-          retry: "safe",
-        },
-      };
-    }
+    const ours = windowTitles(data).some((t) => OUR_WINDOW.test(t));
+    const no = ours ? "That window is agentes.chat itself, which agents never use" : app && refusal(app);
+    if (no) return { ok: false, error: { code: "NOT_ALLOWED", message: no, retry: "safe" } };
     const id = typeof data.snapshot_id === "string" ? data.snapshot_id : null;
     if (id && app) {
       s.snapshots.delete(id);
@@ -499,6 +498,17 @@ export class AppControl {
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
+/** Why agents never use the app of this name; null when they may. */
+function refusal(app: string): string | null {
+  const name = app.replace(UNSEEN, "");
+  if (OURS.test(name)) return "agentes.chat itself is never used by agents";
+  if (ASKS.test(name)) return "That window asks the person at this computer: only they answer it";
+  if (BROWSERS.test(name)) {
+    return "The person's web browser isn't yours to use: browse in your own browser (browser_do) instead";
+  }
+  return null;
+}
 
 /**
  * The window titles a read names: a snapshot's `window` and its tree's window root, and each `find` match's path

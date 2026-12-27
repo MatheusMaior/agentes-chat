@@ -306,12 +306,13 @@ describe("IA e uso › Contas: the order of use at a limit (ADR 0041 §6)", () =
     shared: true,
     ...over,
   });
-  const ORDER: AiAccounts["accounts"] = [
+  const CLAUDES: AiAccounts["accounts"] = [
     claude("acct_b", "Pessoal", { useOrder: 1 }),
     claude("acct_a", "Trabalho", { useOrder: 0 }),
     claude("acct_j", "Conta do João", { mine: false, ownerId: "u-joao", ownerName: "João", email: null }),
-    { ...claude("acct_x", "ChatGPT Plus"), kind: "codex" },
   ];
+  const CHATGPT = { ...claude("acct_x", "ChatGPT Plus"), kind: "codex" as const };
+  const ELSEWHERE = { ...CHATGPT, machineId: "machine_2", computer: "Servidor" };
   const plans = () => screen().getByRole("dialog", { name: "Ordem de uso" });
   const order = () => plans().querySelector(".plan-order") as HTMLElement | null;
   const places = () =>
@@ -320,12 +321,12 @@ describe("IA e uso › Contas: the order of use at a limit (ADR 0041 §6)", () =
       r.querySelector(".plan-row__title")?.textContent?.trim(),
     ]);
 
-  test("a plan's accounts come together under one heading, first to last, each with its place; an order of one has none", async () => {
-    await go("settings/usage?tab=accounts", onPlans(), ORDER);
+  test("a computer's accounts come together under one heading, first to last, each with its place; an order of one has none", async () => {
+    await go("settings/usage?tab=accounts", onPlans(), [...CLAUDES, ELSEWHERE]);
     await openOrder();
     const group = order();
     if (!group) throw new Error("no order");
-    // The seeded workspace has accounts on two computers: the heading says which one.
+    // Accounts on two computers: the heading says which one.
     expect(group.querySelector(".plan-order__title .ac-hintline > span")?.textContent).toBe("Claude · MacBook");
     // The plan's mark leads the heading, the rows start with their places.
     expect(group.querySelector(".plan-order__title .ac-brand")).toBeTruthy();
@@ -339,7 +340,7 @@ describe("IA e uso › Contas: the order of use at a limit (ADR 0041 §6)", () =
     // Only whoever may move an account gets its grip: João's is a number.
     const grips = [...group.querySelectorAll("button.plan-row__place")].map((b) => b.getAttribute("aria-label"));
     expect(grips).toEqual(["Mover Trabalho, número 1 na ordem", "Mover Pessoal, número 2 na ordem"]);
-    // ChatGPT has one account: its own box, the account first and alone, nothing to move it past.
+    // The other computer has one account: its own box, the account first and alone, nothing to move it past.
     const boxes = plans().querySelectorAll(".plan-order");
     expect(boxes).toHaveLength(2);
     expect(boxes[1]?.querySelectorAll("button.plan-row__place")).toHaveLength(0);
@@ -347,15 +348,15 @@ describe("IA e uso › Contas: the order of use at a limit (ADR 0041 §6)", () =
     expect(boxes[1]?.querySelector(".plan-row__title")?.textContent).toBe("acct_x@example.com");
   });
 
-  test("one account of each AI: nothing to put in order, so no row that opens on nothing", async () => {
-    await go("settings/usage?tab=accounts", onPlans(), [ORDER[0], ORDER[3]] as AiAccounts["accounts"]);
+  test("one account on each computer: nothing to put in order, so no row that opens on nothing", async () => {
+    await go("settings/usage?tab=accounts", onPlans(), [CLAUDES[0], ELSEWHERE] as AiAccounts["accounts"]);
     const limit = screen().getByRole("region", { name: "Quando uma conta chega no limite" });
     expect(within(limit).queryByRole("button", { name: /^Ordem de uso/ })).toBeNull();
   });
 
   test("an account a run never moves to keeps its row in the order with no number, starting where the others do", async () => {
     await go("settings/usage?tab=accounts", onPlans(), [
-      ...ORDER,
+      ...CLAUDES,
       claude("acct_solo", "Só da Ada", { useOrder: 0, shared: false }),
       claude("acct_out", "Saiu", { status: "signed_out" }),
     ]);
@@ -375,7 +376,7 @@ describe("IA e uso › Contas: the order of use at a limit (ADR 0041 §6)", () =
 
   test("Mover para baixo from the place's menu saves the new place and the list follows", async () => {
     const state = onPlans();
-    await go("settings/usage?tab=accounts", state, ORDER);
+    await go("settings/usage?tab=accounts", state, CLAUDES);
     await openOrder();
     const grip = within(order() as HTMLElement).getByRole("button", { name: "Mover Trabalho, número 1 na ordem" });
     await click(grip);
@@ -398,7 +399,7 @@ describe("IA e uso › Contas: the order of use at a limit (ADR 0041 §6)", () =
   };
 
   test("after a move the keyboard stays on the moved account's grip, which says its new place", async () => {
-    await go("settings/usage?tab=accounts", onPlans(), ORDER);
+    await go("settings/usage?tab=accounts", onPlans(), CLAUDES);
     await openOrder();
     await moveDown("Mover Trabalho, número 1 na ordem");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Mover Trabalho, número 2 na ordem");
@@ -406,7 +407,7 @@ describe("IA e uso › Contas: the order of use at a limit (ADR 0041 §6)", () =
   });
 
   test("a move the server refuses says why; while one is saving, no grip takes another", async () => {
-    const { api } = await go("settings/usage?tab=accounts", onPlans(), ORDER);
+    const { api } = await go("settings/usage?tab=accounts", onPlans(), CLAUDES);
     await openOrder();
     api.machines.moveAccountInOrder = async () => {
       throw new ApiError(403, "account.order_forbidden", "Only the account's owner or an admin may move it");
@@ -510,7 +511,7 @@ describe("IA e uso › Contas: the order of use at a limit (ADR 0041 §6)", () =
 
   test("a drop before another row moves the account there", async () => {
     const state = onPlans();
-    await go("settings/usage?tab=accounts", state, ORDER);
+    await go("settings/usage?tab=accounts", state, CLAUDES);
     await openOrder();
     const rows = [...(order() as HTMLElement).querySelectorAll<HTMLElement>(".plan-row")];
     const grip = rows[1]?.querySelector("button.plan-row__place") as HTMLElement;
@@ -528,5 +529,27 @@ describe("IA e uso › Contas: the order of use at a limit (ADR 0041 §6)", () =
     expect(state.calls.filter((c) => c.method === "machines.moveAccountInOrder").map((c) => c.args.slice(1))).toEqual([
       ["acct_b", 0],
     ]);
+  });
+
+  test("one order across makers, Gemini's in it, each row with its maker's mark", async () => {
+    await go("settings/usage?tab=accounts", onPlans(), [
+      ...CLAUDES,
+      CHATGPT,
+      { ...claude("acct_g", "Gemini"), kind: "antigravity", email: "gemini@example.com" },
+    ]);
+    await openOrder();
+    const boxes = plans().querySelectorAll(".plan-order");
+    expect(boxes).toHaveLength(1);
+    // One computer in the order: its heading needs no computer's name.
+    expect(boxes[0]?.querySelector(".plan-order__title .ac-hintline > span")?.textContent).toBe("Todos os provedores");
+    expect(boxes[0]?.querySelector(".plan-order__title .ac-brand")).toBeNull();
+    expect(places().map(([, name]) => name)).toEqual([
+      "Trabalho",
+      "Pessoal",
+      "Conta do João",
+      "acct_x@example.com",
+      "gemini@example.com",
+    ]);
+    expect(boxes[0]?.querySelectorAll(".plan-row__head .ac-brand")).toHaveLength(5);
   });
 });

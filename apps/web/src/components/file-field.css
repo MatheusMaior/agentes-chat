@@ -1,0 +1,10 @@
+/* A file picked in a form (FileField). Before one is: Choose file at the end of the input's frame, the kit's height. */
+.file-field__choose {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1) 0 var(--space-3);
+}
+.file-field__pick {
+  margin-left: auto;
+}

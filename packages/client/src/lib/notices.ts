@@ -33,6 +33,8 @@ export const NOTICE_KINDS = [
   "coding_session",
   "call_ask",
   "call_missed",
+  "call_answered",
+  "thumbs_up",
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
@@ -72,6 +74,8 @@ export const AGENT_ONLY_NOTICES: ReadonlySet<string> = new Set<NoticeKind>([
   "coding_session",
   // Work asked out loud in a call (ADR 0298): people heard the ask, and hear the answer.
   "call_ask",
+  // A 👍 on a question it asked (ADR 0131): the reaction shows on the message.
+  "thumbs_up",
 ]);
 
 /** A message that is a notice only its agent reads: left out of the conversation. */
@@ -146,10 +150,14 @@ const SYSTEM_BODIES: ReadonlySet<unknown> = new Set([
   "meeting_invite",
   "call_voice_capped",
   "call_missed",
+  "call_answered",
 ]);
 
-/** A missed call's line: nobody's words, so it is nothing new to read and nobody's last message. */
-export const isMissedCall = (meta: Meta) => meta?.bodyCode === "call_missed";
+/**
+ * A missed call's line, or an answered one's an agent placed: nobody's words, so it is nothing new to read and nobody's
+ * last message.
+ */
+export const isMissedCall = (meta: Meta) => meta?.bodyCode === "call_missed" || meta?.bodyCode === "call_answered";
 
 /**
  * A line the workspace posts itself (a call's recap or recording, a missed call, the month's voice time used up): drawn
@@ -340,6 +348,8 @@ export function noticeView(
     // Drawn as a system line (`callMissedOf`): the server writes it with no `text`.
     case "call_missed":
       return line("chat.body.call_missed");
+    case "call_answered":
+      return line("chat.body.call_answered");
     // A return's line is the bar's (`isReturnLine`), never one of the conversation's.
     case "follow_up":
     case "member_joined":
@@ -354,6 +364,7 @@ export function noticeView(
     case "video_result":
     case "coding_session":
     case "call_ask":
+    case "thumbs_up":
       return line("chat.notice.other", { name: names.author });
     default:
       kind satisfies never;

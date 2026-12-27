@@ -161,6 +161,20 @@ if (flag("--session-id") && process.env.FAKE_CLAUDE_SESSION_TAKEN) {
   process.exit(1);
 }
 const out = (o) => process.stdout.write(`${JSON.stringify({ ...o, session_id: session })}\n`);
+// $FAKE_CLAUDE_EMPTY_TRANSCRIPT: a transcript file that holds no conversation while it is empty. As Claude Code 2.1.354
+// then: `--resume` is refused as the turn's result, and `--session-id` refuses the id while the file is there.
+const emptyTranscript = process.env.FAKE_CLAUDE_EMPTY_TRANSCRIPT;
+if (emptyTranscript && existsSync(emptyTranscript) && readFileSync(emptyTranscript, "utf8") === "") {
+  if (flag("--session-id")) {
+    process.stderr.write(`Session ID ${session} is already in use.\n`);
+    process.exit(1);
+  }
+  await new Promise((resolve) => process.stdin.once("data", resolve));
+  const why = `No conversation found with session ID: ${session}`;
+  process.stderr.write(`${why}\n`);
+  out({ type: "result", subtype: "error_during_execution", is_error: true, num_turns: 0, errors: [why] });
+  process.exit(1);
+}
 // $FAKE_CLAUDE_VERSION: the version its init line says (logs only).
 const version = process.env.FAKE_CLAUDE_VERSION;
 // $FAKE_CLAUDE_CAPS: its init `capabilities`, comma-separated (unset: none, an old CLI that can't be steered).

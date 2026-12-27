@@ -468,10 +468,6 @@ html:not([data-pointer]) .imp-link:focus-visible {
 }
 
 @media (max-width: 640px) {
-  /* Under its words when they need the width (the kit's `.ac-actrow`): whole there. */
-  .imp-row__chip {
-    max-width: none;
-  }
   .imp-apply {
     align-items: stretch;
   }

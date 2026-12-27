@@ -3,7 +3,7 @@
  * (§2); only agents' computers get one, sealed for them.
  */
 
-export type VaultItemKind = "login" | "key" | "contact";
+export type VaultItemKind = "login" | "key" | "certificate" | "contact";
 export type VaultScope = "personal" | "team";
 export type VaultMatch = "exact" | "site";
 
@@ -33,6 +33,14 @@ export interface VaultContactFields {
   country?: string;
 }
 
+/** A certificate as the app sends it (`file` in base64). It never comes back. */
+export interface VaultCertificateInput {
+  /** Ends in .pfx, .p12 or .pem. */
+  fileName: string;
+  file: string;
+  password?: string;
+}
+
 export interface VaultItem {
   id: string;
   kind: VaultItemKind;
@@ -45,11 +53,11 @@ export interface VaultItem {
   website: string | null;
   match: VaultMatch;
   username: string | null;
-  /** Key: the variable name. */
+  /** Key or certificate: the variable name. */
   keyName: string | null;
-  /** Key: the last 4 characters, to tell keys apart. */
+  /** Key: the last 4 characters, to tell keys apart. Certificate: its file's name. */
   keyHint: string | null;
-  /** Login or key: a value is saved. */
+  /** Login, key or certificate: a value is saved. */
   hasSecret: boolean;
   /**
    * A contact's fields, only on its own page (`item`): the list (`overview`) never has them, so a contact's row shows
@@ -167,6 +175,7 @@ export interface VaultItemInput {
   /** Login password or key value. */
   secret?: string;
   keyName?: string;
+  certificate?: VaultCertificateInput;
   contact?: VaultContactFields;
   access?: VaultAccess;
 }
@@ -180,6 +189,8 @@ export interface VaultItemPatch {
   /** A new value; absent keeps the saved one. */
   secret?: string;
   keyName?: string;
+  /** A new file with its password, in place of the saved one. */
+  certificate?: VaultCertificateInput;
   contact?: VaultContactFields;
   access?: VaultAccess;
   /** External items: go back to the connection's access. */

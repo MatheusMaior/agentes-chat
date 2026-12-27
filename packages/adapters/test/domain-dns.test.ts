@@ -67,6 +67,12 @@ describe("a domain's records", () => {
     expect(asked).not.toContain(`${MACHINE} TXT _agentes.agents.example.org`);
   });
 
+  test("a zone's name servers are read the one way, and a name that is no zone has none", async () => {
+    const { dns } = world({ "NS example.com": ["NS1.Host.Example.", "ns2.host.example"] });
+    expect(await dns.ns("example.com")).toEqual(["ns1.host.example", "ns2.host.example"]);
+    expect(await dns.ns("mail.example.com")).toEqual([]);
+  });
+
   test("those servers don't have are missing only once the machine's resolver says so too", async () => {
     // The answer of a server that hands the name on to a zone below, which names no name servers of its own.
     const servers = { [NS1]: { "SOA example.org": SOA } };

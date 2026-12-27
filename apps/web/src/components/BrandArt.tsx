@@ -13,20 +13,27 @@ const WHITE: Rgb = [255, 255, 255];
 const NIGHT: Rgb = [10, 10, 14];
 const BLUE: Rgb = [43, 116, 230];
 
-/** Marks drawn once per address: the file with a size, so every browser draws it (a bare viewBox has none). */
+/** Marks drawn once per address: an SVG with a size, so every browser draws it (a bare viewBox has none). */
 const marks = new Map<string, Promise<HTMLImageElement | null>>();
 function loadMark(url: string) {
   let p = marks.get(url);
   if (!p) {
-    p = fetch(url)
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+    const src = url.endsWith(".png")
+      ? Promise.resolve(url)
+      : fetch(url)
+          .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+          .then(
+            (svg) =>
+              `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace("<svg", '<svg width="256" height="256"'))}`,
+          );
+    p = src
       .then(
-        (svg) =>
+        (from) =>
           new Promise<HTMLImageElement | null>((done) => {
             const img = new Image();
             img.onload = () => done(img);
             img.onerror = () => done(null);
-            img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace("<svg", '<svg width="256" height="256"'))}`;
+            img.src = from;
           }),
       )
       .catch(() => null);

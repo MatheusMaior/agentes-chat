@@ -32,7 +32,7 @@ describe("back from a provider's sign-in that didn't connect", () => {
         cancelled: "A conexão foi cancelada. Nada mudou.",
         expired: "Esse link expirou. Comece de novo em Aplicativos.",
         used: "Esse link já foi usado. Se não conectou, comece de novo em Aplicativos.",
-        other_account: "Termine com a conta que começou. Este navegador entrou com outra.",
+        other_account: "Comece de novo com a mesma conta do início. Este navegador entrou com outra.",
         not_allowed: "Você não tem permissão para isso.",
         not_visible: "Sua conta do GitHub não vê essa instalação. Instale com uma conta que tenha acesso a ela.",
         other_workspace:
@@ -50,7 +50,7 @@ describe("back from a provider's sign-in that didn't connect", () => {
         cancelled: "The connection was cancelled. Nothing changed.",
         expired: "That link expired. Start again from Apps.",
         used: "That link was already used. If it didn't connect, start again from Apps.",
-        other_account: "Finish with the account that started it. This browser is signed in with another one.",
+        other_account: "Start again with the account that started it. This browser is signed in with another one.",
         not_allowed: "You don't have permission for this.",
         not_visible:
           "Your GitHub account can't see that installation. Install it with an account that has access to it.",

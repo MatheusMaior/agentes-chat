@@ -235,7 +235,7 @@ function QueueLists({
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const navigate = useNavigate();
-  const { stop, stopping } = useTaskStop();
+  const { stop, askStop, dialog, stopping } = useTaskStop();
   const view = queueView(queue, names.viewerId);
   const allStarted = queueAllStartedText(t, view, now);
   const fill = queueFillText(t, view.working);
@@ -243,6 +243,12 @@ function QueueLists({
   const open = (runId: string) => {
     onLeave();
     void navigate({ to: "/org/$orgId/task-manager", params: { orgId: org.id }, search: { task: runId } });
+  };
+  // A row doesn't know what its run asked of others: that stops with it.
+  const stopRow = ({ runId, agentId, purpose }: Queue["working"][number] | Queue["waiting"][number]) => {
+    const go = () => stop([runId], undefined, true);
+    if (purpose.kind === "routine") askStop({ title: null, agentId, onStop: go });
+    else go();
   };
   return (
     <div className="cq">
@@ -262,7 +268,7 @@ function QueueLists({
                 row={w}
                 name={agentName(w.agentId)}
                 onOpen={() => open(w.runId)}
-                onStop={() => stop([w.runId], undefined, true)}
+                onStop={() => stopRow(w)}
                 stopping={stopping.has(w.runId)}
               >
                 <span className="cq__l1 ac-tailrow">
@@ -297,7 +303,7 @@ function QueueLists({
                   row={w}
                   name={agentName(w.agentId)}
                   onOpen={() => open(w.runId)}
-                  onStop={() => stop([w.runId], undefined, true)}
+                  onStop={() => stopRow(w)}
                   stopping={stopping.has(w.runId)}
                 >
                   <span className="cq__l1 ac-tailrow">
@@ -308,7 +314,7 @@ function QueueLists({
                   <span className="cq__l2">
                     {[queuePurposeText(t, w.purpose, names), queueWhereText(t, names.place(w.where))].join(" · ")}
                   </span>
-                  {w.mine && w.people && <Chip className="cq-first">{t("queue.youFirst")}</Chip>}
+                  {w.mine && w.people && w.position === 1 && <Chip className="cq-first">{t("queue.youFirst")}</Chip>}
                 </QueueRowBody>
               </li>
             ))}
@@ -318,6 +324,7 @@ function QueueLists({
       <p className="cq__rule">{t("queue.rule")}</p>
       <BiggerComputer full={queue.full === true} />
       <SpillHere machineId={queue.machineId} />
+      {dialog}
     </div>
   );
 }
@@ -458,18 +465,18 @@ export function QueueWaitTurns({ channelId, messages }: { channelId: string; mes
 }
 
 /**
- * The agent's turn (its face, its name): one line ("In line · starts soon", or "In line, after Ada"
- * behind another agent's waiting turn), "You go first" on the viewer's own request, and "See queue".
+ * The agent's turn (its face, its name): one line ("In line · starts soon", or "In line · 3rd"
+ * with others ahead), "You go first" on the viewer's own request at the head of the line, and "See queue".
  */
 function QueueWaitTurn({ wait: { agentId, runId }, channelId }: { wait: ConversationWait; channelId: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const machineId = useAgentMachineId(agentId);
   const queue = useMachineQueue(org.id, machineId).data;
   const w = waitingFor(queue, runId ? { runOf: { [agentId]: runId } } : undefined, agentId, channelId);
   const name = dir.agentById.get(agentId)?.name ?? t("channel.unknownAgent");
-  const first = w?.people && w.purpose.kind === "person" && w.purpose.userId === me.user.id;
+  const first = w?.people && w.position === 1 && w.purpose.kind === "person" && w.purpose.userId === me.user.id;
   return (
     <MessageRow
       agent
@@ -482,7 +489,7 @@ function QueueWaitTurn({ wait: { agentId, runId }, channelId }: { wait: Conversa
     >
       <p className="cq-turn__say ac-iconline" aria-live="polite">
         <Icon name="waiting" size={14} />
-        <span>{queueWaitText(t, queue, w, (id) => dir.agentById.get(id)?.name)}</span>
+        <span>{queueWaitText(t, i18n.language, w)}</span>
       </p>
       <span className="cq-turn__acts">
         {first && <Chip className="cq-first">{t("queue.youFirst")}</Chip>}

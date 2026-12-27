@@ -59,7 +59,7 @@ export function OverviewTab() {
           </div>
         )}
         <DoesCard />
-        <AppsCard />
+        <AppsCard overview />
         <div className="agp-col agp-overview__side">
           <HowItWorks />
         </div>

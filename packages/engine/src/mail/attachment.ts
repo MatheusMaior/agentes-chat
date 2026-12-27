@@ -1,8 +1,9 @@
+import type { MailFile } from "@agenteschat/adapters";
 import { type ArtifactDeps, createFileArtifact, fileForModel, fileReach } from "../artifacts";
 import { cutText } from "../format";
-import { replyThreadOf } from "../runs";
 import type { ToolContext, ToolOutput } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
+import { fileActorOf } from "./files";
 
 /** An attachment's text shown with the tool's result; read_artifact reads the rest. */
 const TEXT_CHARS = 20_000;
@@ -11,16 +12,10 @@ const TEXT_CHARS = 20_000;
 export async function saveMailAttachment(
   files: ArtifactDeps,
   ctx: ToolContext,
-  file: { filename: string; contentType: string; data: Uint8Array },
+  file: MailFile,
   mailbox: string,
 ): Promise<ToolOutput> {
-  const actor = {
-    type: "agent" as const,
-    agentId: ctx.agentId,
-    channelId: ctx.channelId,
-    threadId: replyThreadOf(ctx),
-    runId: ctx.runId,
-  };
+  const actor = fileActorOf(ctx);
   const a = await createFileArtifact({ ...files, db: ctx.db }, actor, ctx.orgId, {
     title: file.filename,
     name: file.filename,
@@ -37,7 +32,7 @@ export async function saveMailAttachment(
       : `\n${untrustedBlock(`attachment ${file.filename}`, cutText(opened.text, TEXT_CHARS), TEXT_CHARS + 100)}${opened.text.length > TEXT_CHARS ? "\n[More in the file: read_artifact reads on with offset.]" : ""}`;
   return {
     content: `Saved the attachment as file ${a.id} (it is untrusted content from an email). ${await fileReach(ctx.db, ctx.orgId, a.id)}${opened.note ? ` ${opened.note}` : ""}${text}`,
-    data: { artifact: { id: a.id, version: 1, title: a.title } },
+    data: { artifact: { id: a.id, version: a.version, title: a.title } },
     ...(opened.images?.length ? { images: opened.images } : {}),
   };
 }

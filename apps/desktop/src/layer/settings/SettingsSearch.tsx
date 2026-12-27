@@ -137,7 +137,7 @@ export function SettingsSearch({
     add("app", t("desktop.settings.app.servers"), "servers");
     add("app", t("desktop.prefs.updates.title"), "updates", [
       t("desktop.settings.essentials.autoUpdate"),
-      t("desktop.prefs.updates.autoInstall"),
+      t(here ? "desktop.prefs.updates.autoInstall" : "desktop.prefs.updates.autoInstallAway"),
     ]);
     add("app", t("settings.section.about"), "about");
     if (works)

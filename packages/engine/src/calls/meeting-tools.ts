@@ -7,7 +7,7 @@ import { agentsByHandle } from "../agents";
 import { readableTitles } from "../artifacts";
 import { accountablePerson, fedByInbound, fedByWebhook, rootMessageId, runAuthorityById } from "../authority";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
-import { ownTypedSql } from "../message-origin";
+import { ownBodySql, ownTypedSql } from "../message-origin";
 import { callAskOf } from "../notices";
 import { place } from "../places";
 import { callAuthority, personLocale, typedPersonBehindCall } from "../requester";
@@ -299,7 +299,7 @@ async function typedLink(ctx: ToolContext, link: string): Promise<{ surface?: st
   // What anyone outside may write feeds these: the address may be theirs.
   if (routine && (fedByWebhook(authority) || fedByInbound(authority))) return null;
   const rows = await ctx.db
-    .select({ body: messages.body, meta: messages.meta })
+    .select({ body: ownBodySql(), meta: messages.meta })
     .from(messages)
     .where(
       routine

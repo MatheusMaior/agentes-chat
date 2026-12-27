@@ -17,7 +17,7 @@ import {
   ORG_ID,
   seedState,
 } from "./fake-api";
-import { typeIn } from "./new-agent-flow";
+import { pick, typeIn } from "./new-agent-flow";
 import { renderApp, screen, settle } from "./render";
 
 /** A narrow screen (the new agent's two steps, NEW_AGENT_STEPS_QUERY): only that query matches. */
@@ -355,8 +355,56 @@ describe("one request, one card: what it gets, created in one click", () => {
     await settle(6);
     const [card] = cardOf("Nina");
     if (!card) throw new Error("no card");
+    // Who talks to it is on the card itself, for whoever decides it, never among its lines too.
+    expect(within(card).getByRole("combobox", { name: "Quem pode falar" }).textContent).toContain("Só algumas pessoas");
+    expect(card.textContent).toContain("Walter e João");
     await openLines(card);
-    expect(lines(card).slice(-2)).toEqual(["Quem conversa: Walter, João", "Aprovações: Sempre"]);
+    expect(lines(card).at(-1)).toBe("Aprovações: Sempre");
+    expect(lines(card).join()).not.toContain("Quem conversa");
+  });
+
+  test("only whoever creates it talks to it, until they pick everyone or someone on the card, before it is made", async () => {
+    const state = seedState();
+    state.messages.push(proposal("p-1"));
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(6);
+    const card = () => cardOf("Nina")[0] as HTMLElement;
+    const who = () => within(card()).getByRole("combobox", { name: "Quem pode falar" });
+    expect(who().textContent).toBe("Só você, por enquanto");
+    await pick(who(), "Só algumas pessoas ou cargos");
+    await click(within(card()).getByRole("checkbox", { name: /João/ }));
+    await click(within(card()).getByRole("button", { name: "Criar Nina" }), 8);
+    const audience = { mode: "people", userIds: ["u-joao"], roleIds: [], consultable: false };
+    expect(state.calls.find((c) => c.method === "agents.createProposed")?.args).toEqual([ORG_ID, "p-1", { audience }]);
+    // Made, it is no longer chosen here: its lines say who was, and its page changes it.
+    expect(within(card()).queryByRole("combobox", { name: "Quem pode falar" })).toBeNull();
+    await openLines(card());
+    expect(lines(card()).at(-1)).toBe("Quem conversa: Algumas pessoas");
+  });
+
+  test("made for someone else, it starts with them too, by name, changed right there", async () => {
+    const state = seedState();
+    state.messages.push(proposal("p-1", { forUserId: "u-joao" }));
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(6);
+    const card = cardOf("Nina")[0] as HTMLElement;
+    expect(within(card).getByRole("combobox", { name: "Quem pode falar" }).textContent).toContain("Só algumas pessoas");
+    expect(card.textContent).toContain("Walter e João");
+    expect(within(card).queryByRole("checkbox")).toBeNull();
+    await click(within(card).getByRole("button", { name: "Editar" }));
+    expect(within(card).getByRole("checkbox", { name: /João/ }).getAttribute("aria-checked")).toBe("true");
+    // Untouched, the server starts it the same way.
+    await click(within(card).getByRole("button", { name: "Criar Nina" }), 8);
+    expect(state.calls.find((c) => c.method === "agents.createProposed")?.args).toEqual([ORG_ID, "p-1"]);
+  });
+
+  test("whoever may not create it isn't asked who talks to it", async () => {
+    const state = seedState();
+    asMember(state);
+    state.messages.push(proposal("p-1"));
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(6);
+    expect(within(cardOf("Nina")[0] as HTMLElement).queryByRole("combobox")).toBeNull();
   });
 
   test("a routine one click couldn't make waits for an admin, and its card makes it once the agent can report", async () => {
@@ -527,8 +575,28 @@ describe("Review: the new agent's card filled in with the proposal", () => {
       mode: "people",
       userIds: ["u-walter", "u-joao"],
       roleIds: [],
-      consultable: true,
+      consultable: false,
     });
+    expect(created?.audienceChosen).toBe(true);
+  });
+
+  test("who talks to it as picked on the card goes into the review, changes there, and Desfazer brings it back", async () => {
+    const state = seedState();
+    state.messages.push(proposal("p-1"));
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(6);
+    const card = cardOf("Nina")[0] as HTMLElement;
+    await pick(within(card).getByRole("combobox", { name: "Quem pode falar" }), "Todos do workspace");
+    await click(within(card).getByRole("button", { name: "Revisar" }), 10);
+    const dialog = screen().getByRole("dialog", { name: "Criar agente" });
+    const who = within(dialog).getByRole("combobox", { name: "Quem pode falar" });
+    expect(who.textContent).toBe("Todos do workspace");
+    await pick(who, "Só você, por enquanto");
+    await click(within(side(dialog)).getByRole("button", { name: /Desfazer/ }));
+    expect(who.textContent).toBe("Todos do workspace");
+    await click(within(dialog).getByRole("button", { name: "Criar Nina" }), 12);
+    const created = state.calls.find((c) => c.method === "agents.create")?.args[1] as AgentInput | undefined;
+    expect(created?.audience).toEqual({ mode: "everyone", userIds: [], roleIds: [], consultable: false });
   });
 
   test("its name kept, it keeps the @ it proposed", async () => {
@@ -588,6 +656,32 @@ describe("Review: the new agent's card filled in with the proposal", () => {
     await click(within(dialog).getByRole("button", { name: "Criar Nina" }), 12);
     const joined = state.calls.find((c) => c.method === "agents.setChannels")?.args[2];
     expect(joined).toEqual([{ channelId: ENG_ID }]);
+  });
+
+  test("a department, once there are any: none at first, listed with the changes, and where it goes", async () => {
+    narrowScreen();
+    const id = "00000000-0000-4000-8000-0000000000e1";
+    const state = seedState({ agentGroups: [{ id, name: "Integrations", agentIds: [ATLAS_ID] }] });
+    state.messages.push(proposal("p-1"));
+    const { dialog } = await review(state, "Nina");
+    const field = within(dialog).getByRole("combobox", { name: "Setor" });
+    expect(field.textContent).toBe("Sem setor");
+    expect(side(dialog).textContent).toContain("Nada ainda.");
+    const pick = async () => {
+      field.focus();
+      await act(async () => fireEvent.keyDown(field, { key: "Enter" }));
+      await click(screen().getByRole("option", { name: "Integrations" }));
+    };
+    await pick();
+    expect(side(dialog).textContent).toContain("Setor · Integrations");
+    await click(within(side(dialog)).getByRole("button", { name: "Desfazer" }));
+    expect(field.textContent).toBe("Sem setor");
+    await pick();
+    await click(within(dialog).getByRole("button", { name: "Criar Nina" }), 12);
+    const nina = state.agents.find((a) => a.name === "Nina")?.id;
+    expect(state.calls.filter((c) => c.method === "agentGroups.move").map((c) => c.args.slice(1))).toEqual([
+      [nina, { groupId: id }],
+    ]);
   });
 
   test("its first task waits in its chat's composer, and the button says it creates and tries", async () => {

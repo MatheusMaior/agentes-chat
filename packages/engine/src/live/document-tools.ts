@@ -16,7 +16,7 @@ import {
 } from "@agenteschat/live/document";
 import type { ToolImage } from "@agenteschat/providers";
 import * as Y from "yjs";
-import { type ArtifactActor, requireLiveFile } from "../artifacts";
+import { type ArtifactActor, readsFileForEveryone, requireLiveFile } from "../artifacts";
 import { ValidationError } from "../errors";
 import { plural } from "../format";
 import { replyThreadOf } from "../runs";
@@ -456,6 +456,7 @@ export function documentTools(deps: LiveFileToolDeps): ToolDefinition[] {
     description:
       "Read a live document (one made with create_artifact kind document, or a Word file opened to edit) as Markdown, each block starting with its id in brackets ([#k3j2h1a9x0] # Title). Change it with edit_document, naming blocks by those ids. A long one goes on at `offset` (blocks).",
     scope: "drive:read",
+    everyMember: readsFileForEveryone("file"),
     inputSchema: {
       type: "object",
       properties: { file: FILE_INPUT, offset: { type: "integer", minimum: 0 } },

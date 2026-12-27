@@ -9,6 +9,8 @@ import {
   busyOnComputer,
   cronRule,
   healthWords,
+  isInLine,
+  isRunAtWork,
   isStoppable,
   pausedFix,
   routineChannelOf,
@@ -225,6 +227,29 @@ describe("a routine's state and its one-tap fix", () => {
     expect(atWorkWords({ recentRuns: [run({ status: "running" })] }).key).toBe("routines.runningNow");
   });
 
+  test("a routine whose run is still in line says so, never that it is running", () => {
+    const queued = run({ status: "queued" });
+    const at = (...recentRuns: RoutineRun[]) => ({ ...state({ state: "running" }), recentRuns });
+    expect(isInLine(at(queued))).toBe(true);
+    expect(atWorkWords(at(queued)).key).toBe("routines.outcome.queued");
+    expect(routineStateWords(at(queued))).toMatchObject({ key: "routines.outcome.queued", icon: "waiting" });
+    // One of its runs working: it is running, whatever else waits.
+    const both = at(queued, run({ status: "running" }));
+    expect(isInLine(both)).toBe(false);
+    expect(atWorkWords(both).key).toBe("routines.runningNow");
+    expect(routineStateWords(both).key).toBe("routines.state.running");
+    // A run waiting days for an AI holds nothing: it doesn't put a routine at work in line.
+    expect(isInLine(at(run({ status: "queued", code: "waiting_ai_back" })))).toBe(false);
+    expect(isInLine(state({ state: "active", recentRuns: [queued] }))).toBe(false);
+  });
+
+  test("a run that waits for its agent's AI says so, and so does one whose wait ended", () => {
+    expect(runOutcome(run({ status: "queued", code: "waiting_ai_back" })).key).toBe("routines.outcome.waitingAiBack");
+    expect(runOutcome(run({ status: "missed", code: "ai_late" })).key).toBe("routines.code.ai_late");
+    expect(isRunAtWork("queued", "waiting_ai_back")).toBe(false);
+    expect(isRunAtWork("queued", "waiting_routine")).toBe(true);
+  });
+
   test("a run paused near its limit is stopped with Parar, and the list is read again at its reset", () => {
     expect(isStoppable({ state: "usage_paused" })).toBe(true);
     expect(isStoppable({ state: "running" })).toBe(true);
@@ -291,6 +316,11 @@ describe("a routine's state and its one-tap fix", () => {
     expect(
       routineStateWords(state({ state: "paused", active: false, pausedReason: "agent_not_in_channel" })),
     ).toMatchObject({ key: "routines.pausedReason.agent_not_in_channel", tone: "waiting" });
+    // Its agent ended it: nothing is wrong, so nothing asks for attention.
+    expect(routineStateWords(state({ state: "paused", active: false, pausedReason: "done" }))).toMatchObject({
+      key: "routines.pausedReason.done",
+      tone: "neutral",
+    });
     // Paused by a person, or for a reason the app doesn't know: a plain pause.
     expect(routineStateWords(state({ state: "paused", active: false }))).toMatchObject({
       key: "routines.state.paused",

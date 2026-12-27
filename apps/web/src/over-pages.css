@@ -110,7 +110,7 @@
 /* An event stands on the conversation's centre line. Compact uses the clock and avatar columns instead.
    Inside a message each part keeps the message's own edge. A GitHub event is a card: on the messages' edge, as theirs. */
 .channel__messages[data-look]:not([data-look="compact"])
-> :is(.cn-pill:not(.cn-pill--part, .cn-pill--github), .iw-line, .mi-evt) {
+> :is(.cn-pill:not(.cn-pill--part, .cn-pill--github), .mi-evt) {
   margin-inline: var(--space-3);
 }
 
@@ -118,6 +118,13 @@
 .ac-msg[data-look="compact"] .choice-reply {
   display: inline-flex;
   vertical-align: top;
+}
+
+/* A thread's line goes on right after the words in Compacta (over threads.css's): its faces as far from them as a receipt,
+   its own room above and below outside the words' line, which stays level with the clock and the face. */
+.ac-msg.ac-msg[data-look="compact"] .ac-msg__body > .ac-msg__text ~ .thread-line {
+  margin-block: calc(-1 * var(--space-1));
+  margin-inline-start: calc(var(--space-1) / 2);
 }
 
 /* A thread's line under my own message (over threads.css's `.thread-line`): never capped by a short bubble's width (a

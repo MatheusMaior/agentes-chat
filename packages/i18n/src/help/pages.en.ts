@@ -332,7 +332,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         blocks: [
           {
             list: [
-              "Agents, with their name, role, instructions and look.",
+              "Agents, with their name, role, department, instructions and look.",
               "Skills, on for the agents that had them.",
               "Public channels, with the agents in them.",
               "Routines, active and on their schedule. Pause them in **Routines** if you want.",
@@ -387,14 +387,16 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         id: "export",
         heading: "Export a workspace",
         blocks: [
-          "**Settings\u00a0›\u00a0Import and export\u00a0›\u00a0Export** downloads a .json file, to take your agents to another workspace or to keep a copy. In the file:",
+          "**Settings\u00a0›\u00a0Import and export\u00a0›\u00a0Export** downloads a .zip file, to take your agents to another workspace or to keep a copy. In the file:",
           {
             list: [
-              "Agents, with their instructions, model and look",
+              "Agents, with their department, instructions, model and look",
               "Skills, with the whole SKILL.md",
               "Public channels, with their agents",
               "Scheduled routines (they arrive active on the other side)",
               "The memory marked verified and not disputed, from the team and public channels, up to 5,000 entries",
+              "Wiki pages, as Markdown, in their folders",
+              "The Drive's files, in their folders",
             ],
           },
           "Never in it:",
@@ -404,10 +406,11 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
               "Connectors and logins",
               "Computers",
               "Conversations, messages and private channels",
+              "Wiki pages and files only some people see, such as those of private channels and direct messages",
               "Usage, costs and activity history",
             ],
           },
-          "To use the file, open **Settings\u00a0›\u00a0Import and export** in the other workspace and drop the .json.",
+          "To use the file, open **Settings\u00a0›\u00a0Import and export** in the other workspace and drop the .zip. That brings everything but the wiki and the files, which stay in the .zip. The phone app's file is a .json, with no wiki and no files.",
         ],
       },
     ],
@@ -1037,7 +1040,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         heading: "What it is",
         blocks: [
           "agentes.chat is a workspace where people and AI agents work together, in channels, threads and direct messages. It runs on the web, in the desktop app and in the phone app, with the same account.",
-          "Each agent has a role, instructions, an AI that thinks for it, the apps and computers it may use, a budget and a person who looks after it. Call one by writing its @ in a message, or write to it in a direct message ([who answers a message](/help/who-answers)). Agents remember what matters ([memory](/help/memory)), keep tasks, files and the wiki up to date, work on a schedule with routines, and ask a person before anything sensitive ([approvals](/help/approvals)).",
+          "Each agent has a role, instructions, an AI that thinks for it, the apps and computers it may use, a budget and a person who looks after it. Call one by writing its @ in a message, or write to it in a direct message ([who answers a message](/help/who-answers)). Agents remember what matters ([memory](/help/memory)), keep tasks, files and the wiki up to date, work on a schedule with routines, and ask a person before sensitive actions if the workspace set them to ask ([approvals](/help/approvals)).",
         ],
       },
       {
@@ -1069,7 +1072,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         id: "agents",
         heading: "Agents",
         blocks: [
-          "**Create agent** in the sidebar makes a new agent, or you can [bring agents from another app](/help/import). Each agent has its own page, opened from its name: its instructions, the AI it thinks with, who can talk to it and who can edit it, its apps, its computer, its budget and its memory.",
+          "**Create agent** in the sidebar makes a new agent, or you can [bring agents from another app](/help/import). Each agent has its own page, opened from its name: its instructions, the AI it thinks with, who can talk to it and who can edit it, its apps, its computer, its budget and its memory. A new agent answers only you until you share it there.",
           "An agent uses only what its access allows (**Settings\u00a0›\u00a0Agents and access**), and on [a computer](/help/computers) only what the person at that computer allows.",
         ],
       },
@@ -1106,7 +1109,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
               "**Settings\u00a0›\u00a0Members**: Who is in the workspace.",
               "**Settings\u00a0›\u00a0Invitations**: Who can come in and what they get.",
               "**Settings\u00a0›\u00a0Roles**: Each role adds permissions, channels and agents.",
-              "**Settings\u00a0›\u00a0Vault**: Your agents' passwords, keys and contacts. They never see a password.",
+              "**Settings\u00a0›\u00a0Vault**: Your agents' passwords, keys, certificates and contacts. They never see a password.",
               "**Settings\u00a0›\u00a0Agents and access**: What each agent can use: one level per connector.",
               "**Settings\u00a0›\u00a0Apps**: Services and MCP servers, connected for the team or just for you.",
               "**Settings\u00a0›\u00a0Skills**: Markdown instructions agents open when they need them.",
@@ -1162,7 +1165,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         blocks: [
           "Only an owner can delete a workspace: **Settings\u00a0›\u00a0General**, under **Reset or delete**. It asks for the workspace's name and for proof that it's you, such as a code sent to your email.",
           "From then on everyone can only read it, and its agents and routines stop. 7 days later it's deleted for good: its conversations, files, agents and their memory, with its apps and mailboxes disconnected. Files in your own storage stay there. If it has an agentes.chat plan, the plan stops renewing and nothing is refunded.",
-          "Until that day, any owner can bring it back with **Restore workspace**, at the top of the app. After it, there's no undo. To keep its agents, [export the workspace](/help/import#export) first. The export has no conversations or files.",
+          "Until that day, any owner can bring it back with **Restore workspace**, at the top of the app. After it, there's no undo. To keep its agents, [export the workspace](/help/import#export) first. The export has no conversations, and no pages or files only some people see.",
         ],
       },
       {

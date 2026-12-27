@@ -226,7 +226,10 @@ describe("desktop strings", () => {
       "prefs.general.notifySiteTitle",
       "prefs.general.notifySiteDesc",
       "prefs.general.menuBarTitle",
-      ...leaves(desktopEn.prefs.updates).map((k) => `prefs.updates.${k}`),
+      // When the app updates itself is about whoever is at the computer, in the Cloud too.
+      ...leaves(desktopEn.prefs.updates)
+        .filter((k) => k !== "autoInstallAway")
+        .map((k) => `prefs.updates.${k}`),
       // Settings with no computer of this app's own: App settings and its parts.
       "settings.nav.label",
       "settings.nav.app",

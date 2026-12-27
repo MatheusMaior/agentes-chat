@@ -14,7 +14,7 @@ import { useHost, useSnapshot, useStore } from "../../app";
 import { type LinkFailure, type LinkInfo, pairWithLink, worksFor } from "../../control/pair";
 import { serverName } from "../../control/server";
 import { type PairTools, pairTools, toolsFound } from "../../control/this-mac";
-import { useOpenPrefs } from "../../hooks";
+import { useLocalServer, useOpenPrefs } from "../../hooks";
 import { useThisComputerShape } from "../../ui/bits";
 import { needsPrepare } from "../../ui/permissions";
 import { CardTitle, hintFor, PrefRow } from "../../ui/settings";
@@ -113,6 +113,7 @@ export function PairLinkSheet({ server, code, onClose }: { server: string; code:
   const [asked, setAsked] = useState(0);
   const [tools, setTools] = useState<Partial<PairTools>>({});
   const from = serverName(server);
+  const local = useLocalServer();
   const snap = useSnapshot();
   const openPrefs = useOpenPrefs();
   // The sheet gone (Cancel, Esc, a newer link): the runner stops asking, even if it hadn't started yet.
@@ -200,6 +201,16 @@ export function PairLinkSheet({ server, code, onClose }: { server: string; code:
   // Where this setup is only when there is a next step: the picture already says it is this computer.
   const step = prepareNext ? t("desktop.sheets.step", { at: 1, total: 2 }) : undefined;
 
+  if (local.oldProcessor)
+    return (
+      <Sheet
+        screen="pairLink"
+        size="sm"
+        title={t("desktop.oldProcessor.title")}
+        lead={t("desktop.oldProcessor.agents")}
+        acts={close(true)}
+      />
+    );
   if (state.kind === "checking")
     return (
       <Sheet screen="pairLink" size="sm" title={t("desktop.pair.connectTitle")} acts={cancel}>

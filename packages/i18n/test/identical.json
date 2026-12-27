@@ -1,6 +1,7 @@
 {
   "app": {
     "pt-BR": [
+      "channel.original",
       "connectors.store.apps",
       "call.page.chat",
       "agentPage.voice.looks.natural",
@@ -126,7 +127,6 @@
       "machines.os.windows",
       "machines.thisMac.device.mac",
       "machines.thisMac.device.windows",
-      "mail.agent.title",
       "mail.choice.gmail.name",
       "mail.choice.icloud.name",
       "mail.choice.outlook.name",
@@ -392,11 +392,13 @@
       "usageShare.formats.post",
       "usageShare.formats.story",
       "agentPage.voice.paces.normal",
-      "agentEmail.cc",
+      "agentEmail.folder.spam",
       "agentPage.tabs.email",
-      "settings.section.email"
+      "settings.section.email",
+      "publicLink.reportLink"
     ],
     "es": [
+      "channel.original",
       "meetingInvite.answer.no",
       "approval.planAsk.no",
       "call.page.chat",
@@ -728,9 +730,10 @@
       "usagePoster.receipt.total",
       "agentPage.voice.paces.normal",
       "dashboards.edit.manyRoles",
-      "agentEmail.cc"
+      "agentEmail.folder.spam"
     ],
     "fr": [
+      "channel.original",
       "call.voice.noise.standard",
       "connectors.store.suggestions",
       "call.page.chat",
@@ -867,7 +870,6 @@
       "issues.agentRole",
       "issues.conversation.button",
       "issues.conversation.messages",
-      "issues.conversation.toggle",
       "issues.description",
       "issues.display.field.pullRequest",
       "issues.pr",
@@ -1326,8 +1328,8 @@
       "calendar.agents",
       "agentPage.voice.paces.normal",
       "routines.form.agent",
-      "agentEmail.cc",
-      "agentEmail.workspace.agents",
+      "agentEmail.folder.spam",
+      "agentEmail.date",
       "agentEmail.domain.records.type"
     ],
     "de": [
@@ -1904,11 +1906,12 @@
       "usagePoster.receipt.tokens",
       "agentPage.voice.paces.normal",
       "routines.form.agent",
-      "agentEmail.cc",
-      "agentEmail.workspace.domain",
+      "agentEmail.folder.spam",
       "agentEmail.domain.field",
       "agentEmail.domain.records.name",
-      "agentEmail.domain.records.optional"
+      "agentEmail.domain.records.optional",
+      "publicLink.reportLink",
+      "publicLink.reportDetails"
     ],
     "it": [
       "meetingInvite.answer.no",
@@ -2088,7 +2091,6 @@
       "machines.thisMac.device.linux",
       "machines.thisMac.device.mac",
       "machines.thisMac.device.windows",
-      "mail.agent.title",
       "mail.choice.gmail.name",
       "mail.choice.icloud.name",
       "mail.choice.outlook.name",
@@ -2169,7 +2171,6 @@
       "reach.inChannel",
       "reach.routine",
       "recurrence.wd.SA.short",
-      "repos.count",
       "roles.admin",
       "roles.adminLower",
       "rolesPage.base",
@@ -2368,7 +2369,8 @@
       "coding.session.files",
       "agentPage.tabs.email",
       "settings.section.email",
-      "agentEmail.cc"
+      "agentEmail.folder.spam",
+      "publicLink.reportLink"
     ],
     "nl": [
       "call.voice.camera",
@@ -2439,7 +2441,6 @@
       "agentComputer.button",
       "agentComputer.phone.trackpad",
       "agentComputer.state.offline",
-      "agentPage.access.filter",
       "agentPage.activity.filters.routines",
       "agentPage.activity.routine",
       "agentPage.activity.runs",
@@ -2574,7 +2575,6 @@
       "connectors.title",
       "connectors.tools",
       "connectors.toolsCount",
-      "database.agent.title",
       "database.count",
       "database.database",
       "database.host",
@@ -2740,7 +2740,6 @@
       "recurrence.interval",
       "recurrence.wd.MO.short",
       "recurrence.wd.WE.short",
-      "repos.count",
       "routines.form.kind.webhook",
       "routines.inChannel",
       "routines.inThread",
@@ -3134,9 +3133,10 @@
       "routines.panel.model",
       "calendar.agents",
       "routines.form.agent",
-      "agentEmail.cc",
-      "agentEmail.workspace.agents",
-      "agentEmail.domain.records.type"
+      "agentEmail.folder.spam",
+      "agentEmail.folder.inbox",
+      "agentEmail.domain.records.type",
+      "publicLink.reportLink"
     ],
     "ja": [
       "artifacts.versionShort",
@@ -3751,7 +3751,6 @@
       "access.area.browser",
       "access.area.desktop",
       "agentComputer.phone.trackpad",
-      "agentPage.access.filter",
       "agentPage.fields.model",
       "agentPage.work.brain.planModel",
       "agentPage.work.cell.browser",
@@ -3854,7 +3853,6 @@
       "machines.thisMac.device.mac",
       "machines.thisMac.device.windows",
       "machines.workspace",
-      "mail.agent.title",
       "mail.choice.gmail.name",
       "mail.choice.icloud.name",
       "mail.choice.outlook.name",
@@ -4072,8 +4070,7 @@
       "agentPage.voice.paces.normal",
       "agentPage.tabs.email",
       "settings.section.email",
-      "agentEmail.cc",
-      "agentEmail.workspace.domain",
+      "agentEmail.folder.spam",
       "agentEmail.domain.field"
     ],
     "tr": [
@@ -4312,7 +4309,7 @@
       "widgets.look.voices.mono",
       "routines.panel.model",
       "agentPage.voice.paces.normal",
-      "agentEmail.cc"
+      "agentEmail.folder.spam"
     ],
     "pl": [
       "call.page.agent",
@@ -4678,7 +4675,8 @@
       "usagePoster.receipt.agent",
       "routines.panel.model",
       "routines.form.agent",
-      "agentEmail.cc"
+      "agentEmail.folder.spam",
+      "publicLink.reportLink"
     ],
     "ru": [
       "artifacts.versionShort",
@@ -5331,7 +5329,8 @@
       "settings.machine.agents",
       "files.album.videos",
       "menu.title",
-      "calendar.line"
+      "calendar.line",
+      "phoneCall.camera"
     ],
     "ja": [
       "devices.os.android",
@@ -5423,7 +5422,8 @@
       "voice.nowPlayingFile",
       "menu.title",
       "calendar.line",
-      "chart.item"
+      "chart.item",
+      "phoneCall.speaker"
     ],
     "tr": [
       "devices.os.android",

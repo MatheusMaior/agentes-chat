@@ -23,7 +23,7 @@ import { caches } from "./cache";
 import { requireChannelAccess } from "./channels";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishOrgEvent } from "./events";
-import { cutText } from "./format";
+import { cutText, withoutEmbedded } from "./format";
 import { getMessage } from "./messages";
 import { can, type Membership, requireActiveMembership } from "./organizations";
 import { maySql } from "./permissions";
@@ -631,11 +631,13 @@ async function summaries(db: Executor, rows: PageRow[]): Promise<WikiPageSummary
   }));
 }
 
+/** What of a page's words an excerpt is taken from: its patterns read a long run of "[" again from each one. */
+const EXCERPT_FROM = 8_000;
+
 /** About 220 characters of plain text from the start of a page (a leading `# Title` is skipped). */
 export function plainExcerpt(body: string, title = "", max = 220) {
-  const text = body
-    .replace(/^---\n[\s\S]*?\n---\n?/, "")
-    .replace(/```[\s\S]*?```/g, " ")
+  const text = withoutEmbedded(body.replace(/^---\n[\s\S]*?\n---\n?/, "").replace(/```[\s\S]*?```/g, " "))
+    .slice(0, EXCERPT_FROM)
     .replace(new RegExp(`^#\\s+${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "m"), "")
     .replace(/!\[\[[^\]\n]*\]\]/g, " ")
     .replace(/\[\[([^\]|\n]+)\|([^\]\n]+)\]\]/g, "$2")
@@ -2229,6 +2231,34 @@ export async function setWikiPageAudience(
   return view;
 }
 
+/**
+ * The active agent that wrote text in more than half of the live pages `userId` sees in `folder` and its subfolders, if
+ * there is one. A rename, a move, new tags and the links another page's rename rewrites are versions too, but not text.
+ */
+export async function getWikiFolderWriter(db: Database, userId: string, orgId: string, folder: string) {
+  const live = and(
+    eq(wikiPages.orgId, orgId),
+    isNull(wikiPages.deletedAt),
+    inFolder(cleanFolder(folder)),
+    visibleTo({ type: "person", userId }),
+  );
+  const v = wikiPageVersions;
+  const wroteText = sql`${v.note} not like 'link updated: "%' and ${v.body} is distinct from (
+    select prev.body from wiki_page_versions prev where prev.page_id = ${v.pageId} and prev.version = ${v.version} - 1)`;
+  const pages = sql<number>`count(distinct ${v.pageId})`;
+  const [row] = await db
+    .select({ id: agents.id })
+    .from(v)
+    .innerJoin(wikiPages, eq(wikiPages.id, v.pageId))
+    .innerJoin(agents, eq(sql`${agents.id}::text`, v.authorId))
+    .where(and(live, eq(v.authorType, "agent"), eq(agents.orgId, orgId), isNull(agents.archivedAt), wroteText))
+    .groupBy(agents.id)
+    .having(sql`${pages} * 2 > (${db.select({ n: sql`count(*)` }).from(wikiPages).where(live)})`)
+    .orderBy(desc(pages), agents.id)
+    .limit(1);
+  return row?.id ?? null;
+}
+
 /** The audience set on `folder` itself, and the closest one above it (for the dialog). */
 export async function getWikiFolderAudience(db: Database, userId: string, orgId: string, folder: string) {
   const membership = await requireAudienceChooser(db, userId, orgId);
@@ -3056,7 +3086,7 @@ export async function wikiHiddenHere(
   return Boolean(hit);
 }
 
-/** What a search over everything hands an agent: wiki hits only for pages this run may read. */
+/** What a search over everything hands an agent: wiki hits only for pages this run may read, none deleted since. */
 export async function wikiHitsForAgent<T extends { kind: string; sourceId: string }>(
   db: Executor,
   actor: WikiActor,
@@ -3064,7 +3094,11 @@ export async function wikiHitsForAgent<T extends { kind: string; sourceId: strin
 ): Promise<T[]> {
   const ids = hits.filter((h) => h.kind === "wiki").map((h) => h.sourceId);
   if (ids.length === 0) return hits;
-  const seen = await visibleIds(db, actor, ids);
+  const rows = await db
+    .select({ id: wikiPages.id })
+    .from(wikiPages)
+    .where(and(inArray(wikiPages.id, ids), isNull(wikiPages.deletedAt), visibleTo(actor)));
+  const seen = new Set(rows.map((r) => r.id));
   return hits.filter((h) => h.kind !== "wiki" || seen.has(h.sourceId));
 }
 

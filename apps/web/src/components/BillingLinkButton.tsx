@@ -1,5 +1,5 @@
 import { type BillingFrom, useApi, useAuthConfig } from "@agenteschat/client";
-import { billingHoldOf } from "@agenteschat/client/lib/billing";
+import { billingHoldOf, type PlanPeriod } from "@agenteschat/client/lib/billing";
 import { can } from "@agenteschat/client/lib/permissions";
 import { Button, type ButtonProps } from "@agenteschat/ui";
 import { useMutation } from "@tanstack/react-query";
@@ -12,16 +12,17 @@ import { useToast } from "@/lib/toast";
 /**
  * Mints the workspace's billing link and leaves for it (ADR 0079), saying `billing.failed` when it can't. The link
  * goes nowhere but the address bar: it opens once and lasts minutes. The billing service sends the person back to
- * the page they opened it from, and opens its pages in the app's theme (`withTheme`).
+ * the page they opened it from, and opens its pages in the app's theme (`withTheme`). `period`: the one `plan` was
+ * offered on, outside the signed token like the theme, for its Checkout to open on.
  */
-export function useOpenBilling(orgId: string, from: BillingFrom, plan?: string) {
+export function useOpenBilling(orgId: string, from: BillingFrom, plan?: string, period?: PlanPeriod) {
   const { t } = useTranslation();
   const api = useApi();
   const toast = useToast();
   const here = useRouterState({ select: (s) => s.location.pathname });
   return useMutation({
     mutationFn: () => api.orgs.billingLink(orgId, from, here, plan),
-    onSuccess: ({ url }) => navigateAway(withTheme(url)),
+    onSuccess: ({ url }) => navigateAway(withPeriod(withTheme(url), period)),
     onError: () => toast.show(t("billing.failed"), "error"),
     meta: { silent: true },
   });
@@ -36,6 +37,13 @@ export function withTheme(url: string) {
   if (theme !== "light" && theme !== "dark") return url;
   const link = new URL(url);
   link.searchParams.set("theme", theme);
+  return link.href;
+}
+
+function withPeriod(url: string, period: PlanPeriod | undefined) {
+  if (!period) return url;
+  const link = new URL(url);
+  link.searchParams.set("period", period);
   return link.href;
 }
 

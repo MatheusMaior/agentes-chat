@@ -401,6 +401,11 @@
     "serverTooOld": "{{host}} perlu diperbarui. Minta pengelolanya untuk memperbaruinya.",
     "appTooOld": "Perbarui aplikasi untuk memakai {{host}}."
   },
+  "oldProcessor": {
+    "title": "Prosesor {{device}} ini terlalu lama",
+    "server": "Server lokal tidak bisa berjalan di sini. Jika ini mesin virtual, ubah jenis prosesornya ke host lalu mulai ulang.",
+    "agents": "Agen tidak bisa bekerja di {{device}} ini. Jika ini mesin virtual, ubah jenis prosesornya ke host lalu mulai ulang."
+  },
   "here": {
     "title": "Ayo siapkan {{device}} ini",
     "again": "Pernah berjalan di sini, dan datanya masih ada di {{path}}.",
@@ -965,6 +970,8 @@
       "downloading": "Mengunduh…",
       "installing": "Memasang…",
       "installFailed": "Tidak bisa memperbarui sendiri. Unduh dan pasang secara manual.",
+      "autoInstallAway": "Pasang pembaruan sendiri, saat tidak ada yang memakai komputer",
+      "autoInstallAwayDesc": "Aplikasi menutup dan membuka lagi sendiri, tidak pernah saat agen bekerja atau saat ada panggilan.",
       "autoInstall": "Pasang pembaruan sendiri, di malam hari",
       "autoInstallDesc": "Server dan agen dimulai ulang selama satu menit. Jika versi baru tidak berjalan, versi lama kembali dengan sendirinya.",
       "download": "Unduh versi {{version}}",
@@ -1094,7 +1101,7 @@
       "reachAddress": "Alamatmu sekarang tidak mengarah ke sini.",
       "checkAgain": "Periksa lagi",
       "backup": "Cadangan setiap malam",
-      "autoUpdate": "Memperbarui sendiri di malam hari",
+      "autoUpdate": "Memperbarui sendiri",
       "updateRequired": "Versi ini tidak bisa terus berjalan.",
       "awake": "Tidak tidur selama agen bekerja",
       "powerRestart": "Menyala sendiri setelah listrik padam"

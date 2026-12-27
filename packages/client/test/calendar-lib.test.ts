@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
-import type { Actor } from "../src/api/types";
+import type { Actor, ExternalCalendar, ExternalEvent } from "../src/api/types";
 import {
   addDays,
   type CalItem,
@@ -20,6 +20,7 @@ import {
   layoutDay,
   newEventStart,
   onDay,
+  placeMark,
   placeText,
   proposalConfirmedText,
   proposalConfirmText,
@@ -325,6 +326,58 @@ describe("times as the calendar says them", () => {
     );
     expect(say(item("trip", at(0), addDays(day, 3), true))).toBe("Today – Fri, Oct 16");
     expect(say(item("night", at(22), at(2, 0, addDays(day, 1))))).toBe("Today, 10 PM – Tomorrow, 2 AM");
+  });
+});
+
+describe("the viewer's own Google Calendar", () => {
+  const google = (over: Partial<ExternalEvent>): ExternalCalendar => ({
+    events: [
+      {
+        id: "g1",
+        title: "Dentist",
+        start: new Date(2026, 9, 14, 8, 30).toISOString(),
+        end: new Date(2026, 9, 14, 9, 30).toISOString(),
+        allDay: false,
+        startDate: null,
+        endDate: null,
+        location: null,
+        meetUrl: null,
+        url: "https://calendar.example.com/g1",
+        ...over,
+      },
+    ],
+    reconnectId: null,
+  });
+  const none = { events: [], routines: [], deadlines: [], proposals: [] };
+
+  test("stands among the items under its own mark, whatever it is held in, and is nobody's to edit here", () => {
+    const [item] = toItems(none, google({ location: "https://meet.google.com/abc-defg-hij" }));
+    if (!item) throw new Error("no item");
+    expect(itemMark(item)).toBe("google");
+    expect(placeMark(item)).toBe("meet");
+    expect(item).toMatchObject({ title: "Dentist", allDay: false, url: "https://calendar.example.com/g1" });
+    expect([item.eventId, item.owner]).toEqual([undefined, undefined]);
+    expect(item.start).toEqual(new Date(2026, 9, 14, 8, 30));
+  });
+
+  test("held in a Meet and a room, it keeps both", () => {
+    const meetUrl = "https://meet.google.com/abc-defg-hij";
+    expect(toItems(none, google({ location: "Room 2", meetUrl }))[0]).toMatchObject({
+      location: meetUrl,
+      room: "Room 2",
+    });
+    expect(toItems(none, google({ location: "Room 2" }))[0]).toMatchObject({ location: "Room 2", room: null });
+  });
+
+  test("all day it covers its days whole; with no title it goes by the calendar's name", () => {
+    const [item] = toItems(none, google({ title: "", allDay: true, startDate: "2026-10-14", endDate: "2026-10-15" }));
+    expect(item?.title).toBe("Google Calendar");
+    expect(item?.start).toEqual(new Date(2026, 9, 14));
+    expect(item?.end).toEqual(new Date(2026, 9, 16));
+  });
+
+  test("waits for the workspace's calendar", () => {
+    expect(toItems(undefined, google({}))).toEqual([]);
   });
 });
 

@@ -38,7 +38,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { useFilePicker } from "@/components/artifacts/Upload";
+import { FileField } from "@/components/FileField";
 import { FlowTitle } from "@/components/FlowTitle";
 import { useCopied } from "@/components/invite/copied";
 import { useOrg } from "@/components/org-context";
@@ -957,7 +957,7 @@ function PluginForm({
   );
 }
 
-/** A key file in the input's frame: Choose file, then its name, its size and Change. Read as text, never uploaded. */
+/** A key file. Read as text, never uploaded. */
 function KeyFileField({
   field,
   label,
@@ -973,42 +973,17 @@ function KeyFileField({
   onPick: (file: KeyFile) => void;
   onRefuse: () => void;
 }) {
-  const { t } = useTranslation();
-  const picker = useFilePicker({
-    label,
-    accept: field.accept,
-    onFiles: ([picked]) => {
-      if (!picked) return;
-      if (field.maxBytes && picked.size > field.maxBytes) return onRefuse();
-      void picked.text().then((text) => onPick({ name: picked.name, size: picked.size, text }));
-    },
-  });
-  // A picked key reads in the kit's one-line field, read only, its name whole (it scrolls), Change inside its end.
-  if (file)
-    return (
-      <Field label={label} error={error}>
-        <AffixInput
-          readOnly
-          value={file.name}
-          className="plugin-file"
-          action={
-            <Button size="sm" variant="ghost" className="plugin-file__pick" onClick={picker.open}>
-              {t("plugins.flow.changeFile")}
-            </Button>
-          }
-        />
-        {picker.input}
-      </Field>
-    );
   return (
-    <Field label={label} error={error} group>
-      <div className="ac-input plugin-choose">
-        {picker.input}
-        <Button size="sm" variant="ghost" icon="upload" className="plugin-file__pick" onClick={picker.open}>
-          {t("plugins.flow.chooseFile")}
-        </Button>
-      </div>
-    </Field>
+    <FileField
+      label={label}
+      accept={field.accept}
+      fileName={file?.name ?? null}
+      error={error}
+      onPick={(picked) => {
+        if (field.maxBytes && picked.size > field.maxBytes) return onRefuse();
+        void picked.text().then((text) => onPick({ name: picked.name, size: picked.size, text }));
+      }}
+    />
   );
 }
 

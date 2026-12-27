@@ -168,6 +168,22 @@ describe("Compartilhar (ADR 0157, 0202)", () => {
     expect(state.calls.some((call) => call.method === "artifacts.publishLink")).toBe(false);
   });
 
+  test("a file whose public link was ended says why, with nothing to make or change one", async () => {
+    const { api } = await drive();
+    const inspect = api.artifacts.inspectLink;
+    api.artifacts.inspectLink = async (orgId, target) => ({
+      ...(await inspect(orgId, target)),
+      ended: { reason: "Terms 5: phishing", cloud: true },
+    });
+    await fromDetails("Manual do time", "Compartilhar");
+    const section = shareDialog("Manual do time").querySelector(".public-link") as HTMLElement;
+    expect(section.querySelector("p")?.textContent).toBe(
+      "O link público deste arquivo foi encerrado: Terms 5: phishing. Para contestar, escreva para legal@agentes.chat.",
+    );
+    expect(section.textContent).not.toContain("Quem tiver o link");
+    expect(section.querySelectorAll("button, input, [role=switch]")).toHaveLength(0);
+  });
+
   test("publishing and renewing use 24 hours and keep the same public viewer, separate from workspace access", async () => {
     const { state, manual } = await drive();
     await fromDetails("Manual do time", "Compartilhar");

@@ -1082,7 +1082,7 @@ html:not([data-pointer]) .thread-line:focus-visible {
   top: calc(var(--shell-top, 0px) + var(--sheet-top));
   right: var(--space-2);
   bottom: var(--space-2);
-  width: min(640px, calc(100vw - 16px));
+  width: min(var(--pane-w, 640px), calc(100vw - 16px));
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1094,6 +1094,24 @@ html:not([data-pointer]) .thread-line:focus-visible {
   --surface: var(--pane);
   background: var(--pane);
   box-shadow: var(--e3), var(--top);
+}
+/* A pane the person sizes by its left edge (`SidePanel`'s `resizable`): `--thread-w` is on <body>, only once dragged.
+   The other panes, which may open over this one, keep their own width. */
+.thread-panel--sized {
+  --pane-w: var(--thread-w);
+}
+.lf-talk-grip.thread-panel__grip {
+  top: 0;
+  right: auto;
+  bottom: 0;
+  left: 0;
+  width: var(--space-2);
+}
+/* A finger has no edge to find, and the kit's bar would always show. */
+@media (hover: none) {
+  .lf-talk-grip.thread-panel__grip {
+    display: none;
+  }
 }
 .thread-panel:focus {
   outline: none;
@@ -1131,7 +1149,7 @@ html:not([data-pointer]) .thread-line:focus-visible {
 }
 @media (max-width: 1100px) {
   .thread-panel {
-    width: min(560px, calc(100vw - 16px));
+    width: min(var(--pane-w, 560px), calc(100vw - 16px));
   }
 }
 @media (max-width: 860px) {
@@ -1140,6 +1158,9 @@ html:not([data-pointer]) .thread-line:focus-visible {
     width: auto;
     border-radius: 0;
     box-shadow: none;
+  }
+  .lf-talk-grip.thread-panel__grip {
+    display: none;
   }
 }
 @media (min-width: 861px) {
@@ -1179,17 +1200,18 @@ html:not([data-pointer]) .thread-line:focus-visible {
     width: auto;
   }
 }
-/* Its × (AgentPanel), top right where the cover's buttons end, stays put while the page scrolls under it; the
-   cover's own buttons, a page's header and the tabs stuck under it make room for it. */
+/* Its × (AgentPanel), top right beside the cover's buttons, stays put while the page scrolls under it, over the bar its
+   tabs stick in and in the middle of it (48 high, 8 around a small control). The cover's own buttons, a page's header
+   and those tabs make room for it. */
 .thread-panel__close {
   position: absolute;
-  z-index: 2;
-  top: 14px;
-  right: 14px;
+  z-index: calc(var(--z-sticky) + 1);
+  top: var(--space-2);
+  right: var(--space-2);
 }
-/* The cover's buttons end the buttons' own 6px before the × (14px in, one small control wide). */
 .thread-panel--wide .agp-cover__acts {
-  right: calc(14px + var(--control-h-sm) + 6px);
+  top: var(--space-2);
+  right: calc(var(--control-h-sm) + 2 * var(--space-2));
 }
 .thread-panel--wide .page__header,
 .thread-panel--wide .agp-tabs .ac-tabs {

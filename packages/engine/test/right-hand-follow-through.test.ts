@@ -16,6 +16,7 @@ import {
   runAuthority,
   saidKey,
   setLodiPrefs,
+  settleLinkedPull,
   setWorkIssueState,
   updateIssue,
 } from "../src";
@@ -326,6 +327,19 @@ describe("a handed task that ends after its report", () => {
     expect(await tellTaskEnd(deps(), f.org.id, payload)).toBe(true);
     expect(await tellTaskEnd(deps(), f.org.id, payload)).toBe(false);
     expect(await noticesIn(dm.id)).toHaveLength(1);
+  });
+
+  test("closed by an outside GitHub account's merge: it says who merged, also to the person who linked the PR", async () => {
+    f = await setup({ rightHand: true });
+    const { dm, c, issue } = await handOver();
+    await reported(c);
+    await f.db.update(schema.agentWorks).set({ status: "done" });
+    const url = "https://github.com/acme/app/pull/7";
+    await updateIssue(deps(), person(f.owner.id), f.org.id, issue.id, { addPullRequest: { number: 7, url } });
+    await settleLinkedPull(deps(), f.org.id, { url, state: "merged" }, { actor: null, login: "octocat" });
+    const [job] = await jobsOf(TASK_END_JOB);
+    expect(await tellTaskEnd(deps(), f.org.id, job?.payload ?? {})).toBe(true);
+    expect(said((await noticesIn(dm.id))[0])).toContain("is now done: octocat merged its pull request on GitHub.");
   });
 
   test("background work that ends the task later is told by the job, in @dev's name", async () => {

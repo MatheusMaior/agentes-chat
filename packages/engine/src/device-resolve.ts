@@ -1,7 +1,7 @@
 import type { PhoneReason, PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, gt, inArray, isNull, rowsOf, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "./agents";
-import { accountablePerson, runAuthorityById } from "./authority";
+import { accountablePerson, mixedWidget, runAuthorityById } from "./authority";
 import { caches, cachesEnabled } from "./cache";
 import { announceCodeSessionById } from "./code-session-events";
 import {
@@ -134,12 +134,15 @@ export const phoneAliases = (p: MachinePhoneRow) => [p.model, p.serial].filter(B
  * Whom the agent works for on a device: the person behind the message (a hand-off's root person), a woken task's or
  * mission's requester, a routine's creator, else the agent's owner. The right hand's owner is only accountable for it
  * (the workspace's), not someone it works for: a run of it with nobody behind it works for no one, so it gets only
- * what is open to everyone, never the owner's own computers.
+ * what is open to everyone, never the owner's own computers. Nor does a widget's update that carries someone else's
+ * words (`mixedWidget`).
  */
 export async function deviceRequester(ctx: ToolContext): Promise<string | null> {
   const person = await taskRequester(ctx).catch(() => null);
   if (person) return person;
-  const routine = accountablePerson(await runAuthorityById(ctx.db, ctx.orgId, ctx.runId));
+  const authority = await runAuthorityById(ctx.db, ctx.orgId, ctx.runId);
+  if (mixedWidget(authority)) return null;
+  const routine = accountablePerson(authority);
   if (routine) return routine;
   const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
   return isRightHand(agent) ? null : (agent?.ownerUserId ?? null);
@@ -636,7 +639,7 @@ function statusWords(s: DeviceStatus, people: Map<string, string>) {
     case "moving":
       return s.maintenance ? maintenancePhrase(s.maintenance) : "moving to another server, back in a few minutes";
     case "offline":
-      return `${s.withHost ? "offline with its computer" : "offline"} (${seenAgo(s.lastSeenAt)})`;
+      return `${s.withHost ? "offline with its computer" : "offline"}${s.lastSeenAt ? ` (${seenAgo(s.lastSeenAt)})` : ""}`;
     case "unsupported":
       return `can't be used (${s.reason})`;
   }
@@ -756,7 +759,7 @@ export async function devicesForRequester(
   const requester = await deviceRequester(ctx);
   if (!requester) return { text: "" };
   // Someone no longer in the workspace sees no devices.
-  const all = await listDevices(ctx.db, ctx.orgId, requester).catch(() => null);
+  const all = await listDevices(ctx.db, ctx.orgId, requester, undefined, { forAgent: true }).catch(() => null);
   if (!all) return { text: "" };
   const { devices } = all;
   const people = await firstNames(ctx.db, [

@@ -1,6 +1,7 @@
 # 0296. Usage overview: will the AI last, and how much was used
 
-- Status: Proposed. Amended 2026-12-21 (AI and usage opens on the accounts; usage is its third tab)
+- Status: Proposed. Amended 2026-12-21 (AI and usage opens on the accounts; usage is its third tab) and 2026-12-25 (an
+  amount is what the API keys were charged; usage by department)
 - Date: 2026-12-11
 - Amends: 0063 (Settings › AI and usage opens on Usage, which gains an overview of its own)
 - Code: `packages/engine/src/usage-overview.ts` (`orgUsageOverview`, `overviewSpan`, `forecastOf`), what it reads the
@@ -207,3 +208,22 @@ columns, `tones.ts`, `posters.ts` and `city.ts` the pictures, `pen.ts` what they
 7. **Older servers.** Without `days[].agents`, `hours` or `savedUsd` the page leaves out what it can't say: the columns
    are one tone, and the hours and those facts don't show. With no `sources` there is no account to pick. This replaces
    point 6 of the addendum of 2026-12-14 for the phone, which no longer keeps the older page.
+
+## Addendum (2026-12-25): dollars are what was paid, and usage by department
+
+Code: `add` in `packages/engine/src/usage-overview.ts`; `departmentCuts` and `usageFacts` in
+`packages/client/src/lib/usage-parts.ts`; web `apps/web/src/components/usage/*`. Tests: the ones above.
+
+1. **An amount is a real charge.** A plan is paid whole, so what its use would have cost through the API is money
+   nobody spent, and "≈" beside it still read as a bill. `usd` now sums only what the API keys were charged, `null` where
+   nothing went through one, and `savedUsd` what the cache spared of that. The page's fact is "Paid through the key", and
+   absent on plans alone; the full lists and the receipt follow. Plans show tokens and shares. The API's price of a
+   plan's use stays inside, where it weighs each agent's part of a window. This supersedes "everything at the API's
+   price" above and in the addendum of 2026-12-23.
+2. **Older apps and servers.** `usd` keeps its place and `estimate` is always false, so an installed app shows the same
+   without an update. An app reading an older server leaves out an amount marked as an estimate.
+3. **By department**, between agents and models, only where a department holds an agent who used something, for
+   whoever sees the page: each department in its own colour and mark, biggest first, then the agents in none, then what agents out of sight
+   used, so it adds up to the period. Tokens and shares only: on plans a department's money would read zero. The app
+   adds up what it already has of each agent (`UsagePart`), with no other read. An agent counts, with all its past, in
+   the department it is in now. The phone doesn't offer it yet.

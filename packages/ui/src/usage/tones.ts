@@ -3,8 +3,8 @@ import { mix } from "../sky/math";
 import type { DayInk } from "./days";
 
 /*
- * The usage page's colours (ADR 0296, addendum of 2026-12-23): the page is ink, an agent keeps its own colour, and
- * models and accounts, which have none, are steps of the same ink.
+ * The usage page's colours (ADR 0296, addendum of 2026-12-23): the page is ink, an agent or a department keeps its
+ * own colour, and models and accounts, which have none, are steps of the same ink.
  */
 
 export const dayInk = (dark: boolean): DayInk =>

@@ -1,7 +1,7 @@
 /**
  * The first of this computer's essentials that needs the person (ADR 0265 §7), as a banner with its one fix: the
- * popover does what it can itself (opening at login, the notification prompt, the permission's page in System Settings, installing updates at
- * night, restarting the server here) and opens This computer's settings on the rest.
+ * popover does what it can itself (opening at login, the notification prompt, the permission's page in System Settings,
+ * installing updates by itself, restarting the server here) and opens This computer's settings on the rest.
  */
 import { Button } from "@agenteschat/ui";
 import { useState } from "react";

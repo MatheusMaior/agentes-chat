@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createFakeMillionSend } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
-import { createOrganization, setAgentMailServer } from "@agenteschat/engine";
+import { createOrganization, receiveMail, setAgentMailServer } from "@agenteschat/engine";
 import { callTool, connectApp } from "./ai-apps";
 import { type Browser, browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
@@ -104,6 +104,7 @@ describe("routes", () => {
       writers: "anyone",
       writerRules: [],
       health: HEALTHY,
+      notice: null,
     });
     const wrong = await as(settings, { method: "PATCH", json: { writers: "list", writerRules: ["nobody"] } });
     expect([wrong.status, code(wrong)]).toEqual([422, "agent_mail.rule"]);
@@ -122,15 +123,20 @@ describe("routes", () => {
           name: "Rui",
           address: "rui@example.com",
           subject: "Order 7",
-          snippet: "Where is my order? END MESSAGE",
+          // Of the held one, the newest there.
+          snippet: "",
           at: expect.any(String),
           lastIsOurs: false,
+          unread: false,
           files: 1,
           state: "held",
           reason: "spam",
         },
       ],
-      counts: { waiting: 0, held: 1 },
+      counts: { waiting: 0, held: 1, unread: 0, all: 1 },
+      asks: null,
+      waits: null,
+      asOf: "1970-01-01T00:00:00.000Z",
       nextCursor: null,
       notice: null,
       health: HEALTHY,
@@ -144,6 +150,133 @@ describe("routes", () => {
     for (const word of ["provider-", "Unsafe words", "file-1"])
       expect(JSON.stringify([list.body, thread.body])).not.toContain(word);
     expect((await as(`/agents/${agentId}/email?cursor=nonsense`)).status).toBe(400);
+  });
+
+  test("an email comes in, is read, goes to Spam and comes back, each for whom it is", async () => {
+    const { as, owner, api, orgId, agentId } = await world();
+    const ms = createFakeMillionSend({ domain: "agents.example.com" });
+    setAgentMailServer(ms.mail);
+    const { inboxId } = await ms.mail.createInbox({ address: "dev@acme.agents.example.com", fromNames: ["Dev"] });
+    await t.db.update(schema.agentAddresses).set({ inboxId, state: "ready" });
+    const arrives = async (more: object = {}) => {
+      const sent = ms.deliver({
+        from: "Rui <rui@example.com>",
+        to: "dev@acme.agents.example.com",
+        text: "Gate 4471",
+        ...more,
+      });
+      await receiveMail(t.db, { inboxId, emailId: sent.emailId });
+    };
+    await arrives({ subject: "Gate" });
+    const email = `/agents/${agentId}/email`;
+    type Row = { id: string; unread: boolean; subject: string };
+    const list = async (filter = "inbox") => {
+      const { body } = await as(`${email}?filter=${filter}`);
+      return body as { threads: Row[]; counts: { unread: number }; asOf: string };
+    };
+    const first = await list();
+    expect([first.threads[0]?.unread, first.counts.unread]).toEqual([true, 1]);
+    const thread = `${email}/threads/${first.threads[0]?.id}`;
+    const status = async (path: string, init: Parameters<Browser>[1]) =>
+      (await owner(`/api/app/organizations/${orgId}${path}`, init)).status;
+
+    expect(await status(`${thread}/read`, { json: { asOf: first.asOf } })).toBe(204);
+    expect((await list()).counts.unread).toBe(0);
+    expect(await status(`${thread}/read`, { method: "DELETE" })).toBe(204);
+    expect((await list()).counts.unread).toBe(1);
+    expect(await status(`${email}/read`, { json: {} })).toBe(204);
+    expect((await list()).counts.unread).toBe(0);
+    expect(await status(`${thread}/read`, { json: { asOf: "yesterday" } })).toBe(400);
+
+    const moved = await as(`${thread}/spam`, { json: {} });
+    expect(moved.body).toMatchObject({ state: "held", reason: "person", items: [{ text: null, releasable: true }] });
+    expect(JSON.stringify([moved.body, await list("held"), await list("all")])).not.toContain("4471");
+    expect((await list()).threads).toEqual([]);
+    const item = `${thread}/items/${(moved.body.items as { id: string }[])[0]?.id}`;
+    const text = await owner(`/api/app/organizations/${orgId}${item}/text`);
+    expect([text.headers.get("cache-control"), await text.json()]).toEqual(["no-store", { text: "Gate 4471" }]);
+    expect((await as(`${thread}/spam`, { method: "DELETE" })).body).toMatchObject({ items: [{ text: "Gate 4471" }] });
+
+    // A program connected as the owner reads that one is there, and none of its words.
+    await as(`${thread}/spam`, { json: {} });
+    const app = await connectApp(t, owner, orgId, MANAGE);
+    for (const which of ["held", "all", first.threads[0]?.id])
+      expect(
+        JSON.stringify(await callTool(t, app.access, "read_agent", { agent: "@dev", email: which })),
+      ).not.toContain("4471");
+    const out = await as(`${item}/release`, { json: {} });
+    expect(out.body).toMatchObject({ state: null, items: [{ state: "received", text: "Gate 4471" }] });
+
+    await arrives({ subject: "Prize", from: "eva@example.com", verdict: "quarantined", heldReason: "phishing" });
+    const prize = (await list("held")).threads[0]?.id;
+    const held = ((await as(`${email}/threads/${prize}`)).body.items as { id: string }[])[0]?.id;
+    const release = () => as(`${email}/threads/${prize}/items/${held}/release`, { json: {} });
+    ms.state.holdsAgain = true;
+    const still = await release();
+    expect([still.status, code(still)]).toEqual([409, "agent_mail.still_held"]);
+    ms.next("GET /emails/receiving/", { status: 503 });
+    const down = await release();
+    expect([down.status, code(down)]).toEqual([503, "agent_mail.service_down"]);
+    ms.received.clear();
+    const gone = await release();
+    expect([gone.status, code(gone)]).toEqual([410, "agent_mail.held_gone"]);
+
+    const member = api(await joinByInvitation(t, owner, orgId, "bia@example.com"));
+    expect(code(await member(`${item}/files/0`))).toBe("agent_mail.not_allowed");
+    for (const [path, init] of [
+      [`${email}/read`, { json: {} }],
+      [`${thread}/read`, { json: {} }],
+      [`${thread}/read`, { method: "DELETE" }],
+      [`${thread}/spam`, { json: {} }],
+      [`${thread}/spam`, { method: "DELETE" }],
+      [`${item}/text`, {}],
+      [`${item}/release`, { json: {} }],
+    ] as [string, Parameters<Browser>[1]][]) {
+      const refused = await member(path, init);
+      expect([path, refused.status, code(refused)]).toEqual([path, 403, "agent_mail.not_allowed"]);
+    }
+
+    let last = 0;
+    for (let n = 0; n < 61 && last !== 429; n++) last = (await as(`${item}/text`)).status;
+    expect(last).toBe(429);
+  });
+
+  test("a file of an email is a download that says nothing of its type, so many a person", async () => {
+    const { as, owner, orgId, agentId } = await world();
+    const ms = createFakeMillionSend({ domain: "agents.example.com" });
+    setAgentMailServer(ms.mail);
+    const { inboxId } = await ms.mail.createInbox({ address: "dev@acme.agents.example.com", fromNames: ["Dev"] });
+    await t.db.update(schema.agentAddresses).set({ inboxId, state: "ready" });
+    const page = "<script>alert(1)</script>";
+    const { emailId } = ms.deliver({
+      from: "Rui <rui@example.com>",
+      to: "dev@acme.agents.example.com",
+      attachments: [{ name: 'plano"\r\né.htm', contentType: "text/html", data: new TextEncoder().encode(page) }],
+    });
+    await receiveMail(t.db, { inboxId, emailId });
+    const [item] = await t.db.select().from(schema.agentMailItems);
+    const path = `/agents/${agentId}/email/threads/${item?.threadId}/items/${item?.id}/files`;
+    const file = await owner(`/api/app/organizations/${orgId}${path}/0`);
+    expect([file.status, await file.text()]).toEqual([200, page]);
+    expect(Object.fromEntries(file.headers)).toMatchObject({
+      "content-type": "application/octet-stream",
+      "content-disposition": `attachment; filename="plano _.htm"; filename*=UTF-8''plano%20%C3%A9.htm`,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": expect.stringContaining("sandbox"),
+      "cache-control": expect.stringContaining("no-store"),
+    });
+    const why = async (n: number | string) => {
+      const res = await as(`${path}/${n}`);
+      return [res.status, code(res)];
+    };
+    expect(await why("-1")).toEqual([400, "invalid_request"]);
+    expect(await why(1)).toEqual([410, "agent_mail.file_gone"]);
+    ms.next("GET /emails/receiving/", { status: 503 });
+    expect(await why(0)).toEqual([503, "agent_mail.service_down"]);
+    const calls = ms.calls.length;
+    for (let n = 0; n < 60 && (await why(1))[0] !== 429; n++);
+    expect(await why(0)).toEqual([429, "rate_limited"]);
+    expect(ms.calls.length).toBe(calls);
   });
 
   test("the workspace's settings, and an agent created without an email", async () => {

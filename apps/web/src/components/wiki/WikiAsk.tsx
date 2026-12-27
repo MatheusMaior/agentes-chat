@@ -1,4 +1,4 @@
-import { newClientId } from "@agenteschat/client";
+import { newClientId, UNTYPED } from "@agenteschat/client";
 import { canTalk, writesDm } from "@agenteschat/client/lib/audience";
 import { errorText, withServerTries } from "@agenteschat/client/lib/errors";
 import { Button, Dialog, DialogBody, DialogFooter, Field, Locked, Select, Textarea } from "@agenteschat/ui";
@@ -53,7 +53,7 @@ export function WikiAskDialog({
       const { channelId } = await api.dms.open(org.id, { agentId: agent.id });
       // A failure of the server's own goes again by itself, with the same `clientId`: written once.
       const clientId = newClientId();
-      await withServerTries(() => api.chat.post(org.id, channelId, { body, clientId }));
+      await withServerTries(() => api.chat.post(org.id, channelId, { body, clientId, ...UNTYPED }));
       toast.show(t("wiki.ask.sent", { name: agent.name }));
       onClose();
     } catch (e) {

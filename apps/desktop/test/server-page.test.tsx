@@ -12,9 +12,12 @@ import { createFakeHost, type FakeHost, type HereOptions } from "../src/host/fak
 import { createDesktopI18n } from "../src/i18n";
 import { Settings } from "../src/layer/settings/Settings";
 import { ToastProvider } from "../src/ui/Toast";
+import { noRelease } from "./release";
 import { until } from "./until";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+noRelease();
 
 /** Settings › Server on this Mac, on a fake host where agentes.chat runs here; how many sign-ins it made. */
 async function serverPage(here: HereOptions, check: (made: () => number) => Promise<void>) {
@@ -122,6 +125,14 @@ describe("Settings › Server on this Mac", () => {
       // Nobody outside reaches it: no tab offers a code that leads nowhere.
       expect(document.querySelector('[role="tab"]')).toBeNull();
       expect(made()).toBe(0);
+    }));
+
+  test("a processor too old for it: why, and another server instead of Start it", () =>
+    serverPage({ phase: "failing", oldProcessor: true }, async () => {
+      await until(() => buttonNamed("Use another server"));
+      expect(text(".dk-sx__top h2")).toBe("This Mac's processor is too old");
+      expect(text(".dk-sx__headline")).toStartWith("The local server can't run on it.");
+      expect(buttonNamed("Start it")).toBeUndefined();
     }));
 
   test("another app's data in its folder: the same choice the cover gives, and nothing that opens that folder", () =>

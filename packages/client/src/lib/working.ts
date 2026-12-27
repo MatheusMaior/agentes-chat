@@ -44,7 +44,7 @@ export function workingNow(runs: WorkingRun[] | undefined, missions: Mission[] |
   const seen = new Set<string>();
   const spot = (agentId: string, channelId: string, threadId: string | null) => `${agentId}:${threadId ?? channelId}`;
   for (const m of missions ?? []) {
-    if (m.status !== "active") continue;
+    if (m.status !== "active" || m.agentsPaused) continue;
     out.push({
       key: `m:${m.id}`,
       agentId: m.agentId,

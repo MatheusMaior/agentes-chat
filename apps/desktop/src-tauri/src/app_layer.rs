@@ -259,6 +259,8 @@ struct Inner {
     seq: u64,
     mode: Mode,
     route: Option<Route>,
+    /// The window comes in front with it (`show`).
+    front: bool,
     /// The layer is sized and shown now.
     shown: bool,
     /// The route `seq` was put on screen already (a late paint or timer for it does nothing).
@@ -355,7 +357,8 @@ pub fn shown(app: &AppHandle) -> bool {
 // ───────────────────────────── showing and hiding ─────────────────────────────
 
 /// The layer's web view, made the first time: the last child of the main window, so it is over the site and its cover.
-fn ensure_layer(app: &AppHandle) -> Result<tauri::Webview, String> {
+/// `focused`: a focused web view brings the whole app forward on a Mac.
+fn ensure_layer(app: &AppHandle, focused: bool) -> Result<tauri::Webview, String> {
     if let Some(layer) = app.get_webview(LABEL) {
         return Ok(layer);
     }
@@ -368,6 +371,7 @@ fn ensure_layer(app: &AppHandle) -> Result<tauri::Webview, String> {
         .transparent(OVERLAY)
         .background_color(main_window::backdrop(theme))
         .auto_resize()
+        .focused(focused)
         // Files dragged into the window go to the site; the layer drops nothing.
         .disable_drag_drop_handler()
         // Only the app's own pages load in the layer (its links go through `open_external`); a new window's link opens
@@ -412,7 +416,16 @@ fn own_page(url: &Url) -> bool {
 /// the layer needs to paint).
 pub fn show(app: &AppHandle, route: Route) -> Result<(), String> {
     main_window::ensure_window(app)?;
-    ensure_layer(app)?;
+    put(app, route, true)
+}
+
+/// As `show`, in a main window already made: it stays where it is, without the keyboard (`main_window::come_back`).
+pub fn show_in_place(app: &AppHandle, route: Route) -> Result<(), String> {
+    put(app, route, false)
+}
+
+fn put(app: &AppHandle, route: Route, front: bool) -> Result<(), String> {
+    ensure_layer(app, front)?;
     // Size the hidden layer to the window's logical size before emitting the route so React lays out and starts
     // entrance animations at real dimensions instead of 0x0.
     if let (Some(layer), Some(Ok(size))) =
@@ -427,6 +440,7 @@ pub fn show(app: &AppHandle, route: Route) -> Result<(), String> {
         let mut inner = lock(app);
         inner.seq += 1;
         inner.route = Some(route);
+        inner.front = front;
         inner.mode = mode;
         inner.hide_after_paint = None;
         (inner.seq, if inner.loaded { PAINT_WAIT } else { FIRST_PAINT_WAIT })
@@ -442,14 +456,14 @@ pub fn show(app: &AppHandle, route: Route) -> Result<(), String> {
 
 /// The page painted route `seq` (or the wait for it ran out): the layer takes its place in the window.
 fn reveal(app: &AppHandle, seq: u64) {
-    let (route, mode) = {
+    let (route, mode, front) = {
         let mut inner = lock(app);
         if inner.seq != seq || inner.revealed >= seq || inner.route.is_none() {
             return;
         }
         inner.revealed = seq;
         inner.shown = true;
-        (inner.route.clone(), inner.mode)
+        (inner.route.clone(), inner.mode, inner.front)
     };
     let Some(layer) = app.get_webview(LABEL) else { return };
     if let Some(Ok(size)) = app.get_window(main_window::LABEL).map(|w| main_window::window_points(&w)) {
@@ -471,7 +485,11 @@ fn reveal(app: &AppHandle, seq: u64) {
     if let (Mode::Full, Some(title), Some(window)) = (mode, title, app.get_window(main_window::LABEL)) {
         let _ = window.set_title(&title);
     }
-    let _ = main_window::front(app);
+    if front {
+        let _ = main_window::front(app);
+    } else {
+        main_window::focus_top(app, true);
+    }
     main_window::keep_lights(app);
 }
 

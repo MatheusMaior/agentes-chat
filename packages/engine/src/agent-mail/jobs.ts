@@ -1,6 +1,7 @@
 import { AgentMailError, MailAuthError, type PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, isNull, schema } from "@agenteschat/db";
-import { publishAgentsChanged } from "../events";
+import { publishAgentsChanged, publishListChanged } from "../events";
+import type { ModelGateway } from "../gateway";
 import type { NotificationDeps } from "../notifications";
 import { BusyJobError, enqueue, type JobContext, type JobHandlers, type OutboxJob, PermanentJobError } from "../outbox";
 import { claimSweep } from "../server-tasks";
@@ -27,10 +28,11 @@ import {
   tellOfDomain,
 } from "./domains";
 import { AGENT_MAIL_RECEIVED_JOB, receiveMail } from "./ingest";
-import { AGENT_MAIL_PAUSED_JOB } from "./limits";
+import { AGENT_MAIL_PAUSED_JOB, AGENT_MAIL_UNANSWERED_JOB } from "./limits";
 import { fromNames } from "./names";
 import { AGENT_MAIL_REFUSED_JOB } from "./send";
 import { AGENT_MAIL_STATUS_JOB, type SentStatus, setSentStatus, tellMailPaused } from "./status";
+import { tellUnanswered } from "./unanswered";
 
 const { agentAddresses, agentMailDomains, agents, organizations } = schema;
 
@@ -182,7 +184,11 @@ async function release(db: Database, address: string, inboxId: string | null) {
 const idOrNull = (id: unknown) => (typeof id === "string" ? id : null);
 
 /** The jobs of agents' own email, there with the feature off too: one queued before must not fail as unknown. */
-export function agentMailJobHandlers({ db, pubsub }: Pick<NotificationDeps, "db" | "pubsub">): JobHandlers {
+export function agentMailJobHandlers({
+  db,
+  pubsub,
+  gateway,
+}: Pick<NotificationDeps, "db" | "pubsub"> & { gateway?: ModelGateway }): JobHandlers {
   const run = (work: (payload: OutboxJob["payload"]) => Promise<void>) => (job: OutboxJob, ctx: JobContext) =>
     work(job.payload).catch(async (error) => {
       throw await mailJobError(db, error, ctx.finalAttempt);
@@ -206,9 +212,13 @@ export function agentMailJobHandlers({ db, pubsub }: Pick<NotificationDeps, "db"
           since: String(since),
         });
     },
-    [AGENT_MAIL_RECEIVED_JOB]: run((p) => receiveMail(db, { inboxId: String(p.inboxId), emailId: String(p.emailId) })),
+    [AGENT_MAIL_RECEIVED_JOB]: run(async (p) => {
+      const ref = { inboxId: String(p.inboxId), emailId: String(p.emailId) };
+      const orgId = await receiveMail(db, ref, new Date(), gateway);
+      if (orgId) await publishListChanged(pubsub, orgId, "email");
+    }),
     [AGENT_MAIL_STATUS_JOB]: async ({ payload }, { finalAttempt }) => {
-      const written = await setSentStatus(db, payload as unknown as SentStatus);
+      const written = await setSentStatus(db, payload as unknown as SentStatus, new Date(), pubsub);
       // The sweep saves its id with its next attempt.
       if (written === "unknown" && !finalAttempt)
         throw new AgentMailError("No email here has this id yet", true, "unknown_email");
@@ -218,6 +228,9 @@ export function agentMailJobHandlers({ db, pubsub }: Pick<NotificationDeps, "db"
     },
     [AGENT_MAIL_PAUSED_JOB]: async ({ orgId, payload }) => {
       if (orgId) await tellMailPaused({ db, pubsub }, orgId, String(payload.since));
+    },
+    [AGENT_MAIL_UNANSWERED_JOB]: async ({ orgId, payload }) => {
+      if (orgId) await tellUnanswered({ db, pubsub }, orgId, String(payload.agentId));
     },
   };
 }

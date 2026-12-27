@@ -1,6 +1,7 @@
-// The sender's face on a push (ADR 0071, addendum of 2026-12-10): a local Expo module, linked by `expo prebuild` from
-// apps/mobile/modules. It builds on expo-notifications' receiver, so it compiles against it and the libraries its
-// classes show (the same versions expo-notifications takes).
+// The sender's face on a push (ADR 0071, addendum of 2026-12-10) and the calls that ring by themselves (ADR 0298): a
+// local Expo module, linked by `expo prebuild` from apps/mobile/modules. It builds on
+// expo-notifications' receiver, so it compiles against it and the libraries its classes show (the same versions
+// expo-notifications takes).
 plugins {
   id 'com.android.library'
   id 'expo-module-gradle-plugin'
@@ -15,11 +16,22 @@ android {
     versionCode 1
     versionName '1.0.0'
   }
+  // The links that ring this phone with no server (src/preview): in the preview app alone, by the build's own variant.
+  if (System.getenv('APP_VARIANT') == 'preview') {
+    ['debug', 'release'].each { type ->
+      sourceSets[type].java.srcDir 'src/preview/java'
+      sourceSets[type].manifest.srcFile 'src/preview/AndroidManifest.xml'
+    }
+  }
 }
 
 dependencies {
   // As Expo's own modules take one another: its project when built from source, its prebuilt library otherwise.
   implementation expoModule.getExpoDependency("expo-notifications")
+  implementation project(':call-service') // the clock a call's timers go by
+  implementation project(':app-perf') // how the app draws its agents and its skies
   implementation 'androidx.core:core:1.17.0'
+  implementation 'androidx.lifecycle:lifecycle-process:2.9.3'
+  implementation 'com.facebook.react:react-android'
   implementation 'com.google.firebase:firebase-messaging:25.0.1'
 }

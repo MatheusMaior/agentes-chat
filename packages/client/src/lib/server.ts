@@ -76,6 +76,30 @@ export function normalizeServer(input: string, opts: { allowHttp?: boolean | "lo
   return allowed?.test(url.hostname) ? url.origin : null;
 }
 
+/**
+ * The host of a plain http address that `normalizeServer` refused for its http alone (`opts` as there), read from a
+ * typed address or from a connect link's server, so the apps can say the server needs https instead of "check the
+ * address". Null for anything else, an address it takes included.
+ */
+export function refusedHttpHost(input: string, opts: { allowHttp?: boolean | "loopback" } = {}): string | null {
+  const raw = input.trim();
+  if (raw.length > MAX_LINK) return null;
+  const link = CONNECT_LINK.exec(raw);
+  const address = (link ? (new URLSearchParams(link[1] ?? "").get("server") ?? "") : raw).trim();
+  if (!/^http:\/\//i.test(address) || normalizeServer(address, opts)) return null;
+  const asHttps = normalizeServer(`https://${address.slice("http://".length)}`);
+  return asHttps ? serverHost(asHttps) : null;
+}
+
+/** On the local network (a private IPv4 address, `.local`, this device): no public certificate, so no https there. */
+export function isLocalNetwork(server: string): boolean {
+  try {
+    return LOCAL_HOST.test(new URL(server).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** A server on this computer itself (`http://127.0.0.1:4310`, `localhost`, `[::1]`). */
 export function isLoopback(server: string): boolean {
   try {

@@ -401,6 +401,11 @@
     "serverTooOld": "{{host}}에 업데이트가 필요해요. 관리하는 사람에게 요청하세요.",
     "appTooOld": "{{host}}을(를) 쓰려면 앱을 업데이트하세요."
   },
+  "oldProcessor": {
+    "title": "이 {{device}}의 프로세서가 너무 오래됐어요",
+    "server": "로컬 서버를 실행할 수 없어요. 가상 머신이라면 프로세서 유형을 host로 바꾸고 다시 시작하세요.",
+    "agents": "에이전트가 이 {{device}}에서 작업할 수 없어요. 가상 머신이라면 프로세서 유형을 host로 바꾸고 다시 시작하세요."
+  },
   "here": {
     "title": "이 {{device}}를 준비해요",
     "again": "전에 여기서 실행한 적이 있고, 데이터가 아직 {{path}}에 있어요.",
@@ -965,6 +970,8 @@
       "downloading": "다운로드하는 중…",
       "installing": "설치하는 중…",
       "installFailed": "자동으로 업데이트하지 못했어요. 직접 다운로드해서 설치하세요.",
+      "autoInstallAway": "아무도 컴퓨터를 쓰지 않을 때 업데이트를 알아서 설치",
+      "autoInstallAwayDesc": "앱이 알아서 닫혔다가 다시 열려요. 에이전트가 일하는 중이거나 통화 중일 때는 하지 않아요.",
       "autoInstall": "밤에 업데이트를 알아서 설치",
       "autoInstallDesc": "서버와 에이전트가 1분 동안 다시 시작돼요. 새 버전이 시작되지 않으면 알아서 이전 버전으로 돌아가요.",
       "download": "버전 {{version}} 다운로드",
@@ -1094,7 +1101,7 @@
       "reachAddress": "내 주소가 지금 여기로 연결되지 않아요.",
       "checkAgain": "다시 확인",
       "backup": "매일 밤 백업",
-      "autoUpdate": "밤에 알아서 업데이트",
+      "autoUpdate": "알아서 업데이트",
       "updateRequired": "이 버전은 계속 쓸 수 없어요.",
       "awake": "에이전트가 일하는 동안 잠자기 안 함",
       "powerRestart": "정전 후 알아서 시작"

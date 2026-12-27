@@ -6,12 +6,14 @@ import {
   addChannelMember,
   answerQuestion,
   BROWSER_SCOPE,
+  bridgeToolsFor,
   createAgent,
   createBrowserHandoffToolSource,
   createChannel,
   createWithdrawRequestToolSource,
   drainOutbox,
   grantScopes,
+  invokeToolForRun,
   listMessages,
   loadReplyPolicy,
   type MachineCaller,
@@ -213,6 +215,20 @@ describe("withdraw_request", () => {
           .where(and(eq(schema.browserHandoffs.id, h?.id ?? ""), eq(schema.browserHandoffs.status, "pending")))
       ).length,
     ).toBe(1);
+  });
+
+  test("called after a person already answered the request: told so, never that the tool doesn't exist", async () => {
+    await start(true);
+    await post("@dev hello");
+    await drainOutbox(f.db, f.handlers);
+    const [run] = await f.db.select().from(schema.agentRuns);
+    if (!run) throw new Error("no run");
+    await f.db.update(schema.agentRuns).set({ status: "running" }).where(eq(schema.agentRuns.id, run.id));
+    const id = { orgId: f.org.id, agentId: f.agent.id, runId: run.id, machineId: "" };
+    const deps = { db: f.db, pubsub: f.pubsub, tools: f.tools ?? null };
+    expect((await bridgeToolsFor(deps, id)).map((t) => t.name)).not.toContain("withdraw_request");
+    const call = { id: "w1", name: "withdraw_request", input: { id: crypto.randomUUID() } };
+    expect((await invokeToolForRun(deps, id, call)).result.content).toStartWith("No open request of yours has that id");
   });
 
   test("a stale withdrawal rolls back the card and cannot replace a person's answer or queue the change", async () => {

@@ -60,7 +60,7 @@ test("a switch changed in one place reads the same in the other", async () => {
   );
   const inWorkspace = () => result.current.workspace.data?.agents.find((a) => a.agentId === agentId)?.enabled;
   await waitFor(() => expect(inWorkspace()).toBe(true));
-  expect(result.current.list.data?.pages[0]?.counts).toEqual({ waiting: 0, held: 0 });
+  expect(result.current.list.data?.pages[0]?.counts).toEqual({ waiting: 0, held: 0, unread: 0, all: 0 });
   // One agent's address is asked for every few seconds until it is ready; the whole workspace's list, far less often.
   const every = (key: readonly unknown[]) => {
     const query = qc.getQueryCache().find({ queryKey: key });

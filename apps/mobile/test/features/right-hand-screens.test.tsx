@@ -291,7 +291,10 @@ describe("a guard stopped its plan's turn", () => {
     body: "I stopped.",
     mentionedAgentIds: [],
     agentRunId: "r-line",
-    meta: { bodyCode: "no_ai", noAi: { agentId: LODI_ID, forUserId, reason: "plan_tools", intent: "task" } },
+    meta: {
+      bodyCode: "no_ai",
+      noAi: { agentId: LODI_ID, forUserId, reason: "plan_tools", why: "view_image", intent: "task" },
+    },
     createdAt: new Date().toISOString(),
   });
   const waiting = (state: FakeState) =>
@@ -303,6 +306,7 @@ describe("a guard stopped its plan's turn", () => {
     expect(asked(state, "chat.answerNow")).toEqual([[ORG_ID, "m-line"]]);
     await show(<NoAiCard message={stopped("u-joao")} />, { state: waiting(team([])) });
     expect(words()).toContain("Lodi stopped");
+    expect(words()).toContain("(view_image)");
     // Its plan is there: nobody is asked for one.
     expect(words()).not.toContain("connect");
     expect(controls()).toEqual([]);

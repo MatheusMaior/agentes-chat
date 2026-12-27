@@ -36,6 +36,7 @@ import {
 } from "@/ui";
 import { SheetLists } from "@/ui/Grouped";
 import { router } from "@/ui/navigation";
+import { sheetColors } from "@/ui/palette";
 import { chatHref } from "../links/logic";
 import { askTargets } from "../new/logic";
 import { AgentFace } from "../shared/Face";
@@ -73,7 +74,9 @@ export function ShareScreen() {
   const { t } = useTranslation();
   const navigation = useTrueSheetNavigation();
   const reduced = useReducedMotion();
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
+  // The sheet's own gray, never the screen's under it.
+  const ground = useMemo(() => sheetColors(colors, scheme).grouped, [colors, scheme]);
   const api = useApi();
   const orgId = useOrgId();
   const { org } = useOrg();
@@ -184,10 +187,10 @@ export function ShareScreen() {
           </View>
         </SheetContent>
       ) : undefined,
-      footerStyle: { backgroundColor: colors.grouped },
+      footerStyle: { backgroundColor: ground },
       footerOptions: { position: "absolute" },
     });
-  }, [navigation, hasShare, label, ready, sending, colors.grouped]);
+  }, [navigation, hasShare, label, ready, sending, ground]);
 
   // The list is the sheet's scroll view (dragging at its top moves the sheet; the sheet insets it for the keyboard
   // and the footer).

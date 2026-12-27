@@ -3,6 +3,7 @@ import {
   type Approval,
   type Member,
   sendHelpers,
+  UNTYPED,
   useAgents,
   useApprovals,
   useApprovalsDeciding,
@@ -18,6 +19,7 @@ import {
   approveAllScope,
   approveAlwaysAlso,
   approveAlwaysOn,
+  approvedAlone,
   decidedRuns,
   type LinePlace,
 } from "@agenteschat/client/lib/approval-card";
@@ -34,13 +36,13 @@ import {
 } from "@agenteschat/client/lib/approval-review";
 import {
   aheadEndLine,
-  approvalAnswersTo,
   approvalAskLine,
   approvalGroupWaitsFor,
   approvalLetter,
   approvalLetterKeys,
   approvalLetterTo,
   approvalOwnerOf,
+  approvalPostFiles,
   approvalTitle,
   approvalWaitsFor,
   asksAnotherAsker,
@@ -50,16 +52,19 @@ import {
 import { errorText } from "@agenteschat/client/lib/errors";
 import { daysBetween, firstName, formatTime, nextLabel, whenAt } from "@agenteschat/client/lib/format";
 import { messagePath } from "@agenteschat/client/lib/message-links";
+import { around, sentText, visibleText } from "@agenteschat/client/lib/text";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { Button, cx, Icon, type IconName } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AppLink } from "@/chat/AppLink";
 import { AheadLine, ApprovalGroupMore, ApprovalMore, CancelAhead } from "@/components/ApprovalItem";
 import { hasOwnMark } from "@/components/ConnectorIcon";
 import { DetailsLink } from "@/components/details-link";
+import { EmailFiles } from "@/components/EmailFiles";
 import { useOrg } from "@/components/org-context";
+import { useOverflows } from "@/hooks/useOverflows";
 import { inlineWords, Markdown } from "@/lib/markdown";
 import { softBreaks } from "@/lib/soft-breaks";
 import { useToast } from "@/lib/toast";
@@ -75,6 +80,7 @@ import {
   useApprovalVia,
 } from "@/pages/ApprovalsPage";
 import { type RequestAnswer, RequestCard, RequestMore, RequestResultLine, useExpired } from "./RequestCard";
+import { useRequestDock } from "./RequestDock";
 
 /** The warning line's icon, by what it warns of. */
 const WARNING_ICON: Record<ApprovalWarning, IconName> = {
@@ -95,7 +101,9 @@ export function useApprovalGlance(approval: Approval) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const via = useApprovalVia(approval);
-  const title = approvalTitle(t, approval);
+  const { email } = approval;
+  // The cards list an email's files under this title (`EmailFiles`).
+  const title = approvalTitle(t, email ? { ...approval, email: { ...email, files: undefined } } : approval);
   if (
     approval.tool === "request_public_link" ||
     (approval.tool === "request_permission" && approval.status === "pending")
@@ -151,6 +159,53 @@ export function ApprovalWarningLine({
   );
 }
 
+/**
+ * To whoever decides a request to read first (`Approval.readFirst`), right over what it would let out: that it may hold
+ * something from inside the workspace.
+ */
+export function MayHoldInside({ approval, className }: { approval: Approval; className?: string }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  if (!approval.readFirst || approval.status !== "pending" || !approval.canDecide) return null;
+  return (
+    <p className={cx("rq__warning rq__warning--read ac-iconline", className)}>
+      <Icon name="eye" size={14} />
+      <span>{t("approval.mayHoldInside", { org: org.name })}</span>
+    </p>
+  );
+}
+
+/** A card's title. An email's wraps between its parts: what is done, the address it goes to, the words after it. */
+function titleLine(approval: Approval, title: string): ReactNode {
+  const to = approval.email?.to[0] ?? "";
+  const cut = around(title, to);
+  if (!cut) return title;
+  return [cut[0], to, cut[1]].map((part, i) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one title, in its order
+    <Fragment key={i}>
+      {/^\s/.test(part) && " "}
+      {part.trim() && <span className="email-letter__part">{part.trim()}</span>}
+      {/\S\s+$/.test(part) && " "}
+    </Fragment>
+  ));
+}
+
+/** A post on its card's face: the names of the files it makes public, then its text. Nothing for any other request. */
+function PostOnCard({ approval, change }: { approval: Approval; change: ReturnType<typeof approvalChange> }) {
+  const { t } = useTranslation();
+  const files = approvalPostFiles(approval);
+  if (!files) return null;
+  return (
+    <div className="rq-post">
+      <div className="rq-change">
+        <span className="rq-change__label">{t("issues.files.title")}</span>
+        <p>{files}</p>
+      </div>
+      {change && <ApprovalChange change={change} />}
+    </div>
+  );
+}
+
 /** The text a request will write, as the conversation draws it, under what it is ("New description"). */
 export function ApprovalChange({ change }: { change: NonNullable<ReturnType<typeof approvalChange>> }) {
   const { t } = useTranslation();
@@ -179,8 +234,8 @@ export function useOwnerName(approval: Approval | undefined, agent: Agent | unde
 
 /**
  * A pending request shows the action, reason and risk above the decision. The title's chevron opens the full
- * action, origin and approval settings. Someone who cannot decide sees who can. Once decided, the outcome
- * takes the buttons' place in the same card (`ApprovalDecided`).
+ * action, origin and approval settings: one to read first (`Approval.readFirst`) starts with them open, but not in the
+ * dock, a few lines high, where its button opens it in its dialog. Someone who cannot decide sees who can. Once decided, the outcome takes the buttons' place in the same card (`ApprovalDecided`).
  */
 export function ApprovalAsk({
   approval: row,
@@ -214,6 +269,8 @@ export function ApprovalAsk({
   const approval: Approval = expired && row.status === "pending" ? { ...row, status: "expired" } : row;
   const pending = approval.status === "pending";
   const [refusing, setRefusing] = useState(false);
+  const roomy = useRequestDock() === null && !origin;
+  const [open, setOpen] = useState(approval.readFirst === true && roomy);
   const why = approvalWords(approval);
   const ownerName = useOwnerName(approval, agent, members);
   const waits = approvalWaitsFor(approval, ownerName);
@@ -222,6 +279,7 @@ export function ApprovalAsk({
   if (!pending && origin) return null;
   if (!pending) return <ApprovalDecided approval={approval} agent={agent} members={members} summary={summary} />;
   const item = { kind: "approval" as const, id: approval.id };
+  const title = titleLine(approval, glance.title);
   // Why only its asker decides waits in the details and on "Pedir para mim"'s tip, never on the card's face.
   const askerOnly = askForMe ? t("approval.askerOnly", { name: waits }) : null;
   const details = (
@@ -242,10 +300,10 @@ export function ApprovalAsk({
       heading={{
         title: origin ? (
           <DetailsLink className="wait-review__open" item={item} aria-haspopup="dialog">
-            {glance.title}
+            {title}
           </DetailsLink>
         ) : (
-          glance.title
+          title
         ),
         where: glance.card.card ?? undefined,
         mark: glance.card.marked ? <ConnectorMark approval={approval} /> : undefined,
@@ -269,7 +327,16 @@ export function ApprovalAsk({
           : undefined
       }
       details={origin ? undefined : details}
-      body={<AheadLine approval={approval} className="ap-ask__ahead" />}
+      open={open}
+      onOpenChange={origin ? undefined : setOpen}
+      body={
+        <>
+          {/* What leaves is named before the buttons; opened, the details' letter has it. */}
+          {!open && <EmailFiles files={approval.email?.files} />}
+          {!open && <PostOnCard approval={approval} change={glance.change} />}
+          <AheadLine approval={approval} className="ap-ask__ahead" />
+        </>
+      }
       actions={
         !approval.canDecide ? undefined : ask ? (
           <PlanAskActions approval={approval} ask={ask} />
@@ -277,7 +344,7 @@ export function ApprovalAsk({
           <RefuseBox approval={approval} agent={agent} onCancel={() => setRefusing(false)} />
         ) : (
           <>
-            <ApproveButton approval={approval} tip={glance.risk} />
+            <ApproveButton approval={approval} tip={glance.risk} whole={open && roomy} />
             <RefuseButton approval={approval} onRefusing={() => setRefusing(true)} />
             <ApprovalMore approval={approval} agent={agent} />
           </>
@@ -357,6 +424,7 @@ function ApprovalDetails({
       {why && !face && <p className="rq__origin rq__why-all">{inlineWords(why, "rq-w")}</p>}
       {!decided && <ApprovalWarningLine warning={glance.warning} />}
       <ApprovalTriggerQuote approval={approval} members={members} />
+      <MayHoldInside approval={approval} />
       <ApprovalPreview approval={approval} />
       {glance.change && <ApprovalChange change={glance.change} />}
       <ExactAction
@@ -414,7 +482,7 @@ function ApprovalDecided({
       label={t(decidedLabel(approval.status))}
       mine={approval.canDecide}
       heading={{
-        title: glance.title,
+        title: titleLine(approval, glance.title),
         where: glance.card.card ?? undefined,
         mark: glance.card.marked ? <ConnectorMark approval={approval} /> : undefined,
       }}
@@ -551,7 +619,8 @@ function endNotes(t: TFunction, locale: string, approval: Approval, zone: string
 /**
  * The message a request's run answers (`trigger`, read on its own), quoted with who wrote it and when, and "Abrir na
  * conversa" at that message: what led to the request, to read in its thread. Nothing for a request with none (a
- * mission's) or in a conversation the viewer doesn't read.
+ * mission's) or in a conversation the viewer doesn't read. The email an answer goes to (`from`) is in no conversation:
+ * who wrote it and its words as plain text, for its writer is someone outside.
  */
 export function ApprovalTriggerQuote({ approval, members }: { approval: Approval; members: Map<string, Member> }) {
   const { t, i18n } = useTranslation();
@@ -559,6 +628,17 @@ export function ApprovalTriggerQuote({ approval, members }: { approval: Approval
   const trigger = useApprovalTrigger(org.id, approval.id, Boolean(approval.runId)).data;
   const agents = useAgents(org.id, trigger?.author.type === "agent").data;
   if (!trigger) return null;
+  const when = ` · ${whenAt(t, i18n.language, trigger.at)}`;
+  if (trigger.from)
+    return (
+      <figure className="rq-trigger">
+        <figcaption className="rq-trigger__head">
+          {softBreaks(t("approval.trigger.email", { from: visibleText(trigger.from) }), "@.")}
+          {when}
+        </figcaption>
+        {trigger.text && <EmailQuote text={sentText(trigger.text)} />}
+      </figure>
+    );
   const { type, id } = trigger.author;
   const name =
     type === "person" && id
@@ -570,7 +650,7 @@ export function ApprovalTriggerQuote({ approval, members }: { approval: Approval
     <figure className="rq-trigger">
       <figcaption className="rq-trigger__head">
         {name ? t("approval.trigger.from", { name }) : t("approval.trigger.plain")}
-        {` · ${whenAt(t, i18n.language, trigger.at)}`}
+        {when}
       </figcaption>
       <blockquote className="rq-trigger__text">
         <Markdown source={trigger.text} variant="message" excerpt />
@@ -582,6 +662,29 @@ export function ApprovalTriggerQuote({ approval, members }: { approval: Approval
         {t("approval.trigger.open")}
       </AppLink>
     </figure>
+  );
+}
+
+/** Past ten lines an email's words fold to six (`request-card.css`): never for a last line or two. */
+const QUOTE_FOLDS_OVER = 200;
+
+/** An email's words, plain: whole, or a long one's first lines and the rest after "See more". */
+function EmailQuote({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const [whole, setWhole] = useState(false);
+  const box = useRef<HTMLQuoteElement>(null);
+  const folded = useOverflows(box, !whole, QUOTE_FOLDS_OVER) && !whole;
+  return (
+    <>
+      <blockquote ref={box} className={cx("rq-trigger__text rq-trigger__text--plain", folded && "is-folded")}>
+        {text}
+      </blockquote>
+      {folded && (
+        <Button variant="link" className="folded-body__more" onClick={() => setWhole(true)}>
+          {t("channel.long.more")}
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -674,8 +777,12 @@ export function ApprovalGroupAsk({
   const partial = approveAllPartial(t, items, waits);
   const line = approvalLine(items, known);
   const { ids } = approveAllScope(items);
-  // One left to decide here: its own buttons at the foot, as on a card of one.
-  const solo = ids.length === 1 ? waiting.find((a) => a.id === ids[0]) : undefined;
+  // One left to decide here: its own buttons at the foot, as on a card of one. Not under another to read first, whose
+  // decision is with its words: these would read as its own.
+  const solo =
+    ids.length === 1 && !waiting.some((a) => a.canDecide && approvedAlone(a))
+      ? waiting.find((a) => a.id === ids[0])
+      : undefined;
   return (
     <RequestCard
       id={first.id}
@@ -770,7 +877,7 @@ export function AskAgentButton({
       disabled={post.isPending || post.isSuccess}
       onClick={(e) => {
         e.stopPropagation();
-        sendHelpers(post).send(body, request.threadId);
+        sendHelpers(post).send(body, request.threadId, UNTYPED);
       }}
     >
       {children}
@@ -830,7 +937,7 @@ function GroupItem({
   const via = useApprovalVia(approval);
   const glance = useApprovalGlance(approval);
   const [refusing, setRefusing] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(approval.readFirst === true);
   const ownerName = useOwnerName(approval, agent, members);
   // On a shared card too, why only its asker decides is in its details: a link's tip never shows on a touch screen.
   const askerOnly = asksAnotherAsker(approval, me.user.id)
@@ -842,7 +949,6 @@ function GroupItem({
   const marked = via.kind === "connector" && hasOwnMark(via.def, via.image) && Boolean(detail);
   const pending = approval.status === "pending";
   const why = approvalWords(approval);
-  const answers = approvalAnswersTo(t, approval);
   if (!pending) {
     // Replaced by the agent's newer request for the same action, on the card under it: quiet, nothing to do about it.
     const replaced = approval.status === "canceled" && Boolean(approval.supersededById);
@@ -900,10 +1006,10 @@ function GroupItem({
             </small>
           )}
           {why && <span className="rq__why rq__why--whole">{inlineWords(why, "it-w")}</span>}
-          {/* Said before "Approve all" too, with the item closed: open, its details say it. */}
-          {!open && answers && <small>{softBreaks(answers, "@.")}</small>}
         </span>
       </div>
+      {!open && <EmailFiles files={approval.email?.files} />}
+      {!open && <PostOnCard approval={approval} change={glance.change} />}
       <RequestMore open={open} onClick={() => setOpen(!open)}>
         {t(open ? "approval.hideDetails" : "approval.seeDetails")}
       </RequestMore>
@@ -916,7 +1022,7 @@ function GroupItem({
               <RefuseBox approval={approval} agent={agent} onCancel={() => setRefusing(false)} />
             ) : (
               <div className="rq__item-acts ac-acts">
-                <ApproveButton approval={approval} tip={glance.risk} />
+                <ApproveButton approval={approval} tip={glance.risk} whole />
                 <RefuseButton approval={approval} onRefusing={() => setRefusing(true)} />
                 <ApprovalMore approval={approval} agent={agent} also={also} always={always} />
               </div>

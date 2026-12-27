@@ -18,7 +18,7 @@ import { useTranslation } from "react-i18next";
 import { useActors } from "@/components/actors";
 import { AgentsIn, CardPopover, type CardState, slotKey } from "./EventBlock";
 import { JoinButton } from "./JoinButton";
-import { Mark, useCallPeople, usePlace } from "./Mark";
+import { Mark, useCallPeople, useMarkName, usePlace } from "./Mark";
 
 /** What comes: only the days that have something, each thing with its time in a column of its own. */
 export function Schedule({
@@ -89,11 +89,11 @@ function Row({ item, day, state }: { item: CalItem; day: Date; state: CardState 
   const name = useRef<HTMLSpanElement>(null);
   const live = isOnNow(item, state.now);
   const mark = itemMark(item);
+  const markName = useMarkName()(mark);
   const place = usePlace()(item);
   const voice = item.call && place.channel?.voice;
   const inCall = useCallPeople(item, live);
-  const words =
-    item.kind === "event" ? place.text || t("calendar.mark.event") : t(`calendar.mark.${mark as "task" | "reminder"}`);
+  const words = (mark !== "google" && item.kind === "event" && place.text) || markName;
   const long = item.kind === "event" && !item.allDay ? workDuration(t, item.end.getTime() - item.start.getTime()) : "";
   const how = inCall.length > 0 ? t("calendar.inCall", { count: inCall.length }) : long;
   // On its later days an event that began before has no time to say.
@@ -158,7 +158,9 @@ function ProposalRow({
                 {proposal.title}
               </span>
             </span>
-            <span className="cal-list__where">{t("calendar.proposedBy", { name: actors.name(agent) })}</span>
+            <span className="cal-list__where">
+              <span dir="auto">{t("calendar.proposedBy", { name: actors.name(agent) })}</span>
+            </span>
           </Button>
         }
       >

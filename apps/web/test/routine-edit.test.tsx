@@ -3,10 +3,11 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
+import { type Connection, type ConnectorDef, keys } from "@agenteschat/client";
 import { browserTimezone } from "@agenteschat/client/lib/routines";
 import { defaultScheduler, notifyManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { createFakeApi, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, CATALOG, createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { hintOf, shownText } from "./hint";
 import { openRoutine, renderApp, routineRow, screen, settle } from "./render";
 
@@ -21,10 +22,12 @@ const key = async (el: Element, k: string) => {
   });
   await settle(1);
 };
-const open = async (prepare?: (api: ReturnType<typeof createFakeApi>) => Promise<unknown>) => {
+const open = async (
+  prepare?: (api: ReturnType<typeof createFakeApi>, state: ReturnType<typeof seedState>) => Promise<unknown>,
+) => {
   const state = seedState();
   const api = createFakeApi(state);
-  await prepare?.(api);
+  await prepare?.(api, state);
   await renderApp(`/org/${ORG_ID}/routines`, { api });
   await settle(8);
   return { state, api };
@@ -598,6 +601,193 @@ describe("Rotinas: the routine's page, edited where it is", () => {
     expect(fields(lighter).textContent).toContain("Haiku");
     expect(within(lighter).queryByRole("combobox", { name: "Modelo" })).toBeNull();
     expect(within(await own(null)).queryByText("Modelo")).toBeNull();
+  });
+});
+
+describe("Quando: Telegram", () => {
+  const bot: Connection = {
+    id: "conn-tg",
+    connector: "telegram",
+    label: "Telegram",
+    serverUrl: "https://api.telegram.org",
+    authType: "api_key",
+    accountLabel: "@acme_bot",
+    tokenExpiresAt: null,
+    createdAt: "2026-12-01T12:00:00.000Z",
+    revokedAt: null,
+  };
+  const telegram: ConnectorDef = {
+    ...(CATALOG.connectors.find((d) => d.id === "linear") as ConnectorDef),
+    id: "telegram",
+    label: "Telegram",
+    category: "social",
+    auth: ["api_key"],
+    oauthConfigured: false,
+    serverUrl: "https://api.telegram.org",
+    iconUrl: "/connectors/telegram.svg",
+  };
+  type Api = ReturnType<typeof createFakeApi>;
+  /** The bot is on these agents, as a first connection is on all of them. */
+  const onAgents = (api: Api, ids: string[]) =>
+    (api.access as Api["access"] & { connected: (id: string, agents: string[]) => void }).connected(bot.id, ids);
+  /** Rotinas with (or without) a bot, a new routine's form open. */
+  const newRoutine = async (bots: Connection[], agents: string[] = []) => {
+    const state = seedState();
+    state.connections.push(...bots);
+    const api = createFakeApi(state);
+    api.connectors.catalog = async () => ({ ...CATALOG, connectors: [telegram, ...CATALOG.connectors] });
+    onAgents(api, agents);
+    const { services } = await renderApp(`/org/${ORG_ID}/routines`, { api });
+    await settle(8);
+    await click(screen().getAllByRole("button", { name: "Criar" })[0] as HTMLElement);
+    await settle(4);
+    const form = screen().getByRole("dialog", { name: "Nova rotina" });
+    await type(within(form).getByLabelText("O que fazer"), "Responda quem escrever.");
+    return { state, api, form, qc: services.queryClient };
+  };
+  const when = (form: HTMLElement) => within(form).getByRole("combobox", { name: "Quando", hidden: true });
+  const createButton = (form: HTMLElement) =>
+    within(form).getByRole("button", { name: "Criar rotina", hidden: true }) as HTMLButtonElement;
+  const NO_BOT = "Conecte um bot do Telegram primeiro.";
+
+  test("it is a choice of its own with no bot connected, and no longer an event", async () => {
+    const { form } = await newRoutine([]);
+    when(form).focus();
+    await key(when(form), "Enter");
+    const options = within(screen().getByRole("listbox"));
+    expect(
+      options.getByRole("option", { name: "Quando chegar uma mensagem no Telegram", description: /conversa privada/ }),
+    ).toBeTruthy();
+    await click(options.getByRole("option", { name: "Quando um evento acontecer" }));
+    await settle(3);
+    const event = within(form).getByRole("combobox", { name: "Evento" });
+    event.focus();
+    await key(event, "Enter");
+    expect(within(screen().getByRole("listbox")).queryByRole("option", { name: /Telegram/ })).toBeNull();
+  });
+
+  test("picking it with no bot opens Telegram in the app store, and the form goes on once one is connected", async () => {
+    const { state, api, form, qc } = await newRoutine([]);
+    await pick(when(form), /^Quando chegar uma mensagem no Telegram/);
+    await settle(8);
+    const page = screen().getByRole("dialog", { name: /^Telegram/ });
+    expect(within(page).getByRole("button", { name: "Conectar Telegram" })).toBeTruthy();
+    expect(form.textContent).toContain(NO_BOT);
+    expect(createButton(form).disabled).toBe(true);
+    // Closed with nothing connected: the form is as it was, with the way back in its own words.
+    await key(page, "Escape");
+    await settle(4);
+    await key(document.querySelector(".app-store") as HTMLElement, "Escape");
+    await act(() => new Promise((done) => setTimeout(done, 250)));
+    await settle(4);
+    expect(document.querySelector(".app-store") === null).toBe(true);
+    expect((within(form).getByLabelText("O que fazer") as HTMLTextAreaElement).value).toBe("Responda quem escrever.");
+    expect(within(form).getByRole("link", { name: "Abrir a loja de apps" })).toBeTruthy();
+    state.connections.push(bot);
+    onAgents(api, [ADA_ID]);
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey: keys.connections(ORG_ID) });
+      await qc.invalidateQueries({ queryKey: keys.access(ORG_ID) });
+    });
+    await settle(4);
+    expect(form.textContent).not.toContain(NO_BOT);
+    await click(createButton(form));
+    await settle(5);
+    expect((await api.routines.list(ORG_ID)).find((r) => r.prompt === "Responda quem escrever.")?.trigger).toEqual({
+      type: "event",
+      event: "telegram.message",
+    });
+  });
+
+  test("a bot the routine's agent can't read says so with its way out, and opens no store", async () => {
+    const { form } = await newRoutine([bot]);
+    await pick(when(form), /^Quando chegar uma mensagem no Telegram/);
+    await settle(6);
+    expect(document.querySelector(".app-store")).toBeNull();
+    expect(form.textContent).toContain("ainda não lê o Telegram.");
+    expect(within(form).getByRole("link", { name: "Dar acesso" })).toBeTruthy();
+    expect(createButton(form).disabled).toBe(true);
+  });
+
+  test("a saved Telegram routine opens on its own choice, and saving it as it was changes nothing", async () => {
+    const { state } = await open(async (api, seeded) => {
+      const list = api.routines.list;
+      api.routines.list = async (orgId) =>
+        (await list(orgId)).map((r) => ({ ...r, trigger: { type: "event", event: "telegram.message" } }));
+      seeded.connections.push(bot);
+      onAgents(
+        api,
+        (await list(ORG_ID)).map((r) => r.agentId),
+      );
+    });
+    await menu("Resumo da semana", "Editar");
+    await quando(screen().getByRole("dialog", { name: "Resumo da semana" }));
+    const dialog = screen().getByRole("dialog", { name: "Quando" });
+    expect(when(dialog).textContent).toBe("Quando chegar uma mensagem no Telegram");
+    await click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await settle(3);
+    expect(screen().queryByRole("dialog", { name: "Quando" }) === null).toBe(true);
+    expect(state.calls.some((c) => c.method === "routines.update")).toBe(false);
+  });
+
+  /** "Resumo da semana" as a saved Telegram routine that lacks this, made by me or by someone else. */
+  const saved = (lacks: "bot" | "access" | null, creator?: string) => async (api: Api) => {
+    const list = api.routines.list;
+    api.routines.list = async (orgId) =>
+      (await list(orgId)).map((r) => ({
+        ...r,
+        active: true,
+        state: "active",
+        createdByUserId: creator ?? r.createdByUserId,
+        trigger: { type: "event", event: "telegram.message", lacks },
+      }));
+  };
+
+  test("a saved routine that hears no bot says why in the list and on its page, with the way out", async () => {
+    await open(saved("access"));
+    const row = routineRow("Resumo da semana");
+    expect(row.textContent).toContain("Quando chegar uma mensagem no Telegram");
+    expect(row.textContent).toContain("ainda não lê o Telegram.");
+    await openRoutine("Resumo da semana");
+    const page = screen().getByRole("dialog", { name: "Resumo da semana" });
+    expect(page.textContent).toContain("ainda não lê o Telegram.");
+    expect(within(page).getByRole("link", { name: "Dar acesso" })).toBeTruthy();
+    cleanup();
+    await open(saved("bot"));
+    expect(routineRow("Resumo da semana").textContent).toContain(NO_BOT);
+    cleanup();
+    await open(saved(null));
+    expect(routineRow("Resumo da semana").textContent).not.toMatch(/ainda não lê|Conecte um bot/);
+  });
+
+  test("someone else's routine on their own bot asks the viewer for none", async () => {
+    await open(saved(null, "someone-else"));
+    await menu("Resumo da semana", "Editar");
+    await quando(screen().getByRole("dialog", { name: "Resumo da semana" }));
+    const dialog = screen().getByRole("dialog", { name: "Quando" });
+    expect(when(dialog).textContent).toBe("Quando chegar uma mensagem no Telegram");
+    expect(dialog.textContent).not.toContain(NO_BOT);
+  });
+
+  test("the viewer's own bot doesn't count for someone else's routine", async () => {
+    await open(async (api, seeded) => {
+      const list = api.routines.list;
+      api.routines.list = async (orgId) => (await list(orgId)).map((r) => ({ ...r, createdByUserId: "someone-else" }));
+      seeded.connections.push({ ...bot, ownerUserId: seeded.me?.user.id });
+      onAgents(
+        api,
+        (await list(ORG_ID)).map((r) => r.agentId),
+      );
+    });
+    await menu("Resumo da semana", "Editar");
+    await quando(screen().getByRole("dialog", { name: "Resumo da semana" }));
+    const dialog = screen().getByRole("dialog", { name: "Quando" });
+    await pick(when(dialog), /^Quando chegar uma mensagem no Telegram/);
+    await settle(6);
+    expect(dialog.textContent).toContain(NO_BOT);
+    expect((within(dialog).getByRole("button", { name: "Salvar", hidden: true }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
   });
 });
 

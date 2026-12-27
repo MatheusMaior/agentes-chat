@@ -28,10 +28,11 @@ import {
 } from "@agenteschat/ui/widgets/spec";
 import { getAgent } from "../agents";
 import { canTalkTo, speakerOf } from "../audience";
-import { accountablePerson, runAuthorityById } from "../authority";
+import { accountablePerson, mixedWidget, runAuthorityById } from "../authority";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { getMembership } from "../organizations";
 import { holdPastedError } from "../pasted-errors";
+import { onlyTheirWords } from "../personal-use";
 import { routineBriefOf } from "../routine-brief";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { dashboardRights, dashboardSeerSql, viewerOf } from "./access";
@@ -116,8 +117,10 @@ const editPolicyIn = (v: unknown): DashboardEditPolicy | null =>
 async function makerOf(ctx: ToolContext): Promise<{ maker: AgentMaker; routine: boolean }> {
   const authority = await runAuthorityById(ctx.db, ctx.orgId, ctx.runId);
   const personId = authority.kind === "person" ? authority.personId : null;
-  let accountable = accountablePerson(authority);
-  if (!accountable) {
+  // What a widget's update reads of other boards is nobody's when it carries someone else's words.
+  const nobody = mixedWidget(authority);
+  let accountable = nobody ? null : accountablePerson(authority);
+  if (!accountable && !nobody) {
     // A board is one person's: an agent a role answers for has none to make it for (ADR 0085, addendum of 2026-11-21).
     const [a] = await ctx.db.select({ owner: agents.ownerUserId }).from(agents).where(eq(agents.id, ctx.agentId));
     accountable = a?.owner ?? null;
@@ -548,6 +551,7 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
           spec = check.spec;
         }
         const alertOn = typeof input.alert === "string";
+        const alone = await onlyTheirWords(ctx, person.userId);
         const row = await insertWidget(depsOf(ctx), {
           orgId: ctx.orgId,
           dashboardId: board.id,
@@ -565,6 +569,7 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
           createdByUserId: maker.personId,
           createdByRunId: ctx.runId,
           routineCreatorUserId: person.userId,
+          othersWords: !alone,
         });
         const where = board.kind === "home" ? `${person.name}'s Home` : `the dashboard «${board.title}»`;
         const shows = spec
@@ -575,12 +580,15 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
         const alertText = alertOn
           ? ` On each update you judge its alert (${str(input.alert).trim() || "when something is off"}); ${person.name} hears it in Waiting on you.`
           : "";
+        const shared = alone
+          ? ""
+          : ` Not only ${person.name} said what it shows, so its updates read only what the team shares with you, nobody's own connections.`;
         const cantUse = await refreshCantUse(ctx);
         const unattended = cantUse.length
           ? ` Its updates run with nobody behind them and only read: they can't use ${cantUse.join(", ")}, which you used here. If its data comes only from that, switch its source now to one an update reads (a connected app's read, the web, your browser, a command on your computer with run_code) with edit_widget; if none fits, tell ${person.name} in their language that it can't update by itself and what would let it.`
           : "";
         return {
-          content: `Added widget ${row.id} «${row.title}» to ${where}, updated ${SCHEDULE_WORDS[schedule]}. ${shows}${alertText}${unattended} Tell ${person.name} where it is.`,
+          content: `Added widget ${row.id} «${row.title}» to ${where}, updated ${SCHEDULE_WORDS[schedule]}. ${shows}${alertText}${shared}${unattended} Tell ${person.name} where it is.`,
           // The reply draws it (`meta.widgets`, ADR 0324 §6) for whoever sees its board.
           data: {
             widget: { id: row.id, dashboardId: board.id },
@@ -731,6 +739,7 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
           agentRunId: ctx.runId,
           replay: ctx.widgetReplay,
           script: ctx.scriptDelivery,
+          mixed: brief.widget.mixed,
           update: {
             ...(input.recipe ? { recipe: input.recipe as WidgetRecipeRequest } : {}),
             ...(input.data !== undefined && input.failed === undefined ? { spec: input.data as WidgetSpec } : {}),
@@ -904,7 +913,8 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
         );
       }
       try {
-        await changeWidget(depsOf(ctx), person.userId, ctx.orgId, widget.id, patch);
+        const alone = await onlyTheirWords(ctx, person.userId);
+        await changeWidget(depsOf(ctx), person.userId, ctx.orgId, widget.id, patch, { alone });
         // A new keeper or new instructions build it again now: its card shows them, not what was there.
         let built = "";
         if (takeOver || patch.prompt !== undefined || widget.status === "failed") {

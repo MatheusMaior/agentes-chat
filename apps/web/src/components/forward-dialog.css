@@ -1,0 +1,41 @@
+/* "Encaminhar mensagem" (ForwardDialog.tsx): a check per conversation on one edge, then what goes and the comment, which
+   stay in sight while the list scrolls. */
+.fwd-row {
+  align-items: center;
+  border-top: 0;
+}
+/* The box centred on the row, whose name may be one line or two. */
+.fwd-row > :first-child {
+  top: 0;
+  margin-block: 0;
+}
+.fwd-row[data-off] {
+  cursor: default;
+}
+/* The face alone steps back: the name still reads. */
+.fwd-row[data-off] > .fwd-row__lead {
+  opacity: 0.6;
+}
+.fwd-row__lead {
+  flex: none;
+  display: inline-flex;
+  justify-content: center;
+  width: 24px;
+  color: var(--muted);
+}
+.fwd-row__name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fwd-row__about {
+  flex: 1 1 0;
+  min-width: 40%;
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+  text-align: end;
+}
+.fwd-compose.fwd-compose {
+  flex: none;
+  gap: var(--space-3);
+}

@@ -3,7 +3,7 @@ import { setupDom } from "../testing/dom";
 
 setupDom();
 
-import { onSight, outOfSight, type Sight, setWindowSeen, sight, watchSight } from "../src";
+import { lastInputAt, onSight, outOfSight, type Sight, setWindowSeen, sight, watchSight } from "../src";
 
 let hidden = false;
 let focused = true;
@@ -106,6 +106,31 @@ test("no input for a while is idle, and the first input is present again", async
   window.dispatchEvent(new Event("keydown"));
   expect(sight()).toBe("present");
   expect(attr()).toBeUndefined();
+});
+
+test("coming back to the page after the idle wait passed is present before any input, whether its tab or its window came forward", async () => {
+  stop = watchSight(40);
+  hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await new Promise((r) => setTimeout(r, 120));
+  const before = lastInputAt();
+  // Told again that it is out of sight, as when it leaves: nobody came.
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(lastInputAt()).toBe(before);
+  hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(sight()).toBe("present");
+  expect(lastInputAt()).toBeGreaterThan(before);
+
+  focused = false;
+  window.dispatchEvent(new Event("blur"));
+  await new Promise((r) => setTimeout(r, 120));
+  focused = true;
+  window.dispatchEvent(new Event("focus"));
+  expect(sight()).toBe("present");
+  // And nobody at it again: idle as before.
+  await new Promise((r) => setTimeout(r, 120));
+  expect(sight()).toBe("idle");
 });
 
 test("listeners hear each change once; stopping puts it back to present", () => {

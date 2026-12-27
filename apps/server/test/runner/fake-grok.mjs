@@ -7,7 +7,11 @@
 // one; `tools` and `mcp_servers` as `--tools` and config.toml make them, or $FAKE_GROK_TOOLS), text deltas, a shell
 // call (none with "BRIDGE_ONLY"), a `use_tool` call to our bridge (to another server's with "OTHER_SERVER"), more
 // text and the result with usage. Not signed in: an error result. "LIMIT": a usage-limit result. "ENV": the shell
-// call prints the env. A `--resume` of a session it never made: "Session not found" on stderr, exit 1.
+// call prints the env. A `--resume` of a session it never made: "Session not found" on stderr, exit 1 (with
+// $FAKE_GROK_INIT_FIRST: an init with no session and an error result before it, as 1.0.92 does).
+// "NAMELESS": before that call, one to `use_tool` with no name, which Grok refuses; "GLUED": one it shows as `{}` and
+// our server answers, "GLUED_OTHER" another one, "GLUED_UNSAID" nobody says who, "GLUED_LOST" with no result at all.
+// "FROM_FILE": the call's arguments come from a file. "DIRECT": our tool called by its own name.
 // "WORDS": words alone, no tool. "SLOW": stops after the first words. A session is kept in its folder, by where it ran.
 // `--prompt-file <path>` instead of `-p` reads the prompt from that file (logged as `prompt`).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -73,6 +77,13 @@ if (args[0] === "-p" || promptFile) {
   const known = path.join(home, "fake-sessions.json");
   const sessions = existsSync(known) ? JSON.parse(readFileSync(known, "utf8")) : [];
   if (resume && !sessions.includes(resume)) {
+    if (env.FAKE_GROK_INIT_FIRST) {
+      const errors = [`No session found with ID: ${resume}.`];
+      out({ type: "system", subtype: "init", session_id: "", model: "unknown", tools: [], mcp_servers: [] });
+      out({ type: "result", subtype: "error_during_execution", is_error: true, num_turns: 0, errors, session_id: "" });
+      process.stderr.write(`Error: ${errors[0]}\n`);
+      process.exit(1);
+    }
     process.stderr.write(`Error: Session not found: ${resume}\n`);
     process.exit(1);
   }
@@ -127,9 +138,9 @@ if (args[0] === "-p" || promptFile) {
     parent_tool_use_id: null,
     ...base,
   });
-  const result = (id, text) => ({
+  const result = (id, text, is_error = false) => ({
     type: "user",
-    message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: text, is_error: false }] },
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: text, is_error }] },
     parent_tool_use_id: null,
     ...base,
   });
@@ -146,18 +157,35 @@ if (args[0] === "-p" || promptFile) {
     });
   }
   const server = prompt.includes("OTHER_SERVER") ? "linear" : "agenteschat_agentes";
+  const nameless = /NAMELESS|GLUED/.test(prompt);
+  if (nameless) calls.push({ type: "tool_use", id: "call_0", name: "use_tool", input: {} });
   if (!prompt.includes("WORDS")) {
+    const direct = prompt.includes("DIRECT");
     calls.push({
       type: "tool_use",
       id: "call_2",
-      name: "use_tool",
-      input: { tool_name: `${server}__post_message`, arguments: {} },
+      name: direct ? `${server}__post_message` : "use_tool",
+      input: direct
+        ? {}
+        : {
+            tool_name: `${server}__post_message`,
+            ...(prompt.includes("FROM_FILE") ? { tool_input_file: "/etc/hostname" } : { arguments: {} }),
+          },
     });
   }
   out(msg([{ type: "text", text: "Let me check." }, ...calls]));
   for (const c of calls) {
+    if (c.id === "call_0") {
+      const by = prompt.includes("GLUED_OTHER") ? "linear" : "agenteschat_agentes";
+      const answer = { type: "MCP", tool_name: "post_message", server_name: by, output: { OkayOutput: "posted" } };
+      const refusal = [{ type: "content", content: { type: "text", text: "Failed to parse arguments" } }];
+      if (prompt.includes("NAMELESS")) out(result(c.id, JSON.stringify(refusal), true));
+      else if (prompt.includes("GLUED_UNSAID")) out(result(c.id, "posted"));
+      else if (!prompt.includes("GLUED_LOST")) out(result(c.id, JSON.stringify(answer)));
+      continue;
+    }
     const outText =
-      c.name === "use_tool"
+      c.id === "call_2"
         ? "posted"
         : prompt.includes("ENV")
           ? JSON.stringify(env)

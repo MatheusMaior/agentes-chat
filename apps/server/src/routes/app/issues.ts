@@ -1,6 +1,7 @@
 import {
   askAgentToImplement,
   commentIssue,
+  countIdleIssues,
   createIssue,
   createIssueColumn,
   createIssueProject,
@@ -69,6 +70,10 @@ const ProjectId = z
   .uuid()
   .nullable()
   .openapi({ description: "The task's one project (`null`: none). An archived project takes no new task." });
+const ProjectFilter = z
+  .union([z.uuid(), z.literal("none")])
+  .optional()
+  .openapi({ description: "Only that project's tasks. `none`: the ones with no project." });
 const ProjectParams = OrgParams.extend({ projectId: z.uuid() });
 
 const ConversationRef = z.object({
@@ -122,7 +127,16 @@ const Issue = z
         description:
           'The task this one waits on ("Depois de"): its first agent starts on its own when that one is done or its PR merges. `title` is null when that task reaches fewer people than this one.',
       }),
-    pullRequests: z.array(z.object({ number: z.number(), url: z.string(), openedBy: Actor.nullable() })),
+    pullRequests: z.array(
+      z.object({
+        number: z.number(),
+        url: z.string(),
+        openedBy: Actor.nullable(),
+        state: z.enum(["merged", "closed"]).optional().openapi({
+          description: "How it ended on GitHub, once the server heard; none while it is open.",
+        }),
+      }),
+    ),
     githubUrl: z.string().nullable(),
     artifacts: z.array(z.object({ id: z.uuid(), title: z.string(), createdBy: Actor })),
     work: z
@@ -130,6 +144,10 @@ const Issue = z
         agentId: z.uuid(),
         runId: z.uuid().nullable(),
         state: z.enum(["running", "waiting_approval", "waiting_input", "stalled"]),
+        background: z
+          .boolean()
+          .optional()
+          .openapi({ description: "The live run is a routine's: stopped, it can't be continued." }),
         since: z.string(),
         steps: z.array(
           z.object({
@@ -157,6 +175,10 @@ const Issue = z
     }),
     conversation: Conversation.nullable().openapi({
       description: "Its conversation (ADR 0145), once opened or written: a thread the chat's routes read and post to.",
+    }),
+    idleSince: z.string().nullable().openapi({
+      description:
+        "When it last changed, once nobody touched it for a month and nothing holds it (work on it, a sub-task, a merge).",
     }),
     createdAt: z.string(),
     updatedAt: z.string(),
@@ -223,10 +245,11 @@ export function issueRoutes(deps: AppDeps) {
           q: z.string().max(200).optional(),
           status: Status.optional(),
           parentIssueId: z.uuid().optional(),
-          projectId: z
-            .union([z.uuid(), z.literal("none")])
+          projectId: ProjectFilter,
+          idle: z
+            .stringbool()
             .optional()
-            .openapi({ description: "Only that project's tasks. `none`: the ones with no project." }),
+            .openapi({ description: "Only the ones nobody touched for a month (`idleSince`)." }),
         }),
       },
       responses: { 200: json(z.object({ issues: z.array(Issue) })), ...errors },
@@ -239,8 +262,26 @@ export function issueRoutes(deps: AppDeps) {
         status: query.status,
         parentIssueId: query.parentIssueId,
         projectId: query.projectId,
+        idle: query.idle,
       });
       return c.json({ issues: list }, 200);
+    },
+  );
+
+  // Before the route of one issue, whose id would take "idle".
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/issues/idle",
+      tags,
+      security,
+      summary: "How many issues you can see were left untouched for a month",
+      request: { params: OrgParams, query: z.object({ projectId: ProjectFilter }) },
+      responses: { 200: json(z.object({ count: z.number().int() })), ...errors },
+    }),
+    async (c) => {
+      const { orgId } = c.req.valid("param");
+      return c.json({ count: await countIdleIssues(db, c.get("user").id, orgId, c.req.valid("query").projectId) }, 200);
     },
   );
 

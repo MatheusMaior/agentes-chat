@@ -17,11 +17,16 @@ export interface PendingFile {
   /** The share sent so far, 0 to 1, once the upload reports it. */
   progress?: number;
   ref?: ArtifactRef;
+  /** Its conversation's draft has it (not where the browser refuses to store): a reload brings it back. */
+  kept?: boolean;
   /** The file itself until it is uploaded, to send it again after a failure. */
   file?: File;
 }
 
-/** The files of each composer (`useComposerFiles`): a conversation's wait here, as its unsent text does. */
+/**
+ * The files of each composer (`useComposerFiles`): a conversation's wait here, as its unsent text does. The uploaded
+ * ones are also in its draft (`writeComposerDraftFiles`), which a reload reads.
+ */
 export const boxes = createDraftFiles<PendingFile>();
 
 /** What is on its way, by its key: a file taken out of its box stops going up. */

@@ -22,6 +22,12 @@ export const APP_PAGES = {
     label: "deleteAccount.menu",
   },
   account: { web: "/settings/account", phone: "/me/account", may: null, label: "settings.section.account" },
+  appearance: {
+    web: "/settings/appearance",
+    phone: "/me/appearance",
+    may: null,
+    label: "settings.section.appearance",
+  },
   ai_accounts: {
     web: "/settings/usage?tab=accounts",
     phone: "/ai-accounts",

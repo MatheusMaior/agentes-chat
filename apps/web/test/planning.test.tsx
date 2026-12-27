@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { ApiError, type Issue, type IssueWork } from "@agenteschat/client";
+import { ApiError, type Issue, type IssueActivity, type IssueWork } from "@agenteschat/client";
 import { browserTimezone } from "@agenteschat/client/lib/routines";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { splitCriteria } from "@/pages/IssuesPage";
@@ -145,7 +145,7 @@ describe("Issues (board and list)", () => {
     expect(router.state.location.href).not.toContain("open=");
   });
 
-  test("the dialog's bar: #131 and the title, then one ⋯ beside the × with the conversation, its page and Excluir", async () => {
+  test("the dialog's bar: #131 and the title, then one ⋯ beside the × with its page and Excluir", async () => {
     const { router } = await go("issues?open=131");
     const dialog = screen().getByRole("dialog", { name: "Confirmação do agendamento por WhatsApp" });
     const close = dialog.querySelector(".ac-details__close") as HTMLElement;
@@ -159,8 +159,8 @@ describe("Issues (board and list)", () => {
     more.focus();
     await key(more, "Enter");
     const items = within(screen().getByRole("menu")).getAllByRole("menuitem");
-    expect(items.map((m) => m.textContent)).toEqual(["Conversa", "Abrir página da tarefa", "Excluir tarefa"]);
-    await click(items[1] as HTMLElement);
+    expect(items.map((m) => m.textContent)).toEqual(["Abrir página da tarefa", "Excluir tarefa"]);
+    await click(items[0] as HTMLElement);
     await settle(4);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/issues/131`);
   });
@@ -739,20 +739,42 @@ describe("Issue detail", () => {
     expect(screen().getByRole("region", { name: "Histórico" }).textContent).toContain("mudou o status para Em revisão");
   });
 
-  test("the conversation (variant B): Conversa in the bar's ⋯ opens the thread panel beside the details, chat's own box", async () => {
+  test("the history of a merge: a GitHub account of nobody here by its name, and what keeps the task in review", async () => {
+    const api = createFakeApi(seedState());
+    const ada = { type: "agent" as const, id: ADA_ID };
+    const row = { kind: "event" as const, author: ada, text: "", createdAt: new Date().toISOString() };
+    api.issues.activity = async (): Promise<IssueActivity[]> => [
+      { ...row, id: "m1", textCode: "pr_merged", textParams: { number: "40", login: "octocat" } },
+      {
+        ...row,
+        id: "m2",
+        textCode: "pr_merged_open_criteria",
+        textParams: { number: "41", count: "1", status: "in_review" },
+      },
+      {
+        ...row,
+        id: "m3",
+        textCode: "pr_merged_open_steps",
+        textParams: { number: "42", count: "2", status: "in_review" },
+      },
+    ];
+    await go("issues/129", api);
+    await tab("Histórico");
+    const history = screen().getByRole("region", { name: "Histórico" }).textContent ?? "";
+    expect(history).toContain("octocat fez o merge do PR #40");
+    expect(history).toContain(
+      "Ada fez o merge do PR #41. Ainda há 1 critério em aberto, então a tarefa continua Em revisão",
+    );
+    expect(history).toContain("Ainda há 2 subtarefas em aberto");
+  });
+
+  test("the conversation is the task's first tab, with chat's own box", async () => {
     const { api } = await go("issues?open=131");
     const dialog = screen().getByRole("dialog", { name: "Confirmação do agendamento por WhatsApp" });
-    // Where Discussão was: one line that opens it.
-    const summary = within(dialog).getByRole("button", { name: /Conversar sobre a tarefa/ });
-    expect(summary).toBeTruthy();
-    const more = within(dialog).getByRole("button", { name: "Mais opções" });
-    more.focus();
-    await key(more, "Enter");
-    await click(within(screen().getByRole("menu")).getByRole("menuitem", { name: "Conversa" }));
+    expect(within(dialog).getAllByRole("tab")[0]?.textContent).toBe("Conversa");
+    await tab("Conversa");
     await settle(6);
-    expect(dialog.className).toContain("ac-details--side");
-    expect(within(dialog).getByRole("heading", { name: "Conversa da tarefa" })).toBeTruthy();
-    // The chat's composer, never locked while sending; the message shows in the panel, oldest first.
+    // The chat's composer, never locked while sending; the message shows above it, oldest first.
     const box = within(dialog).getByRole("combobox", { name: "Comentar na tarefa · use @ para chamar um agente" });
     await type(box, "Começo amanhã.");
     await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
@@ -763,11 +785,8 @@ describe("Issue detail", () => {
     const posted = (await api.chat.messages(ORG_ID, at?.channelId ?? "", { threadId: at?.rootId })).map((m) => m.body);
     expect(posted.at(-1)).toBe("Começo amanhã.");
     expect(within(dialog).getByText("Começo amanhã.")).toBeTruthy();
-    // Its root stands for the task: never drawn in the panel.
+    // Its root stands for the task: never drawn in the conversation.
     expect(within(dialog).queryByText(/^Task #131/)).toBeNull();
-    // Closing the panel gives the details their width back.
-    await click(within(dialog).getByRole("button", { name: "Fechar a conversa" }));
-    expect(dialog.className).not.toContain("ac-details--side");
   });
 
   test("a card with new replies counts its messages among its facts; a turn live in it is the card's one state", async () => {
@@ -809,7 +828,7 @@ describe("Issue detail", () => {
     const at = await api.issues.conversation(ORG_ID, (await api.issues.get(ORG_ID, 131)).id);
     const said = await api.chat.post(ORG_ID, at.channelId, { body: "Olhem isto", threadId: at.rootId });
     await go(`issues/131?m=${said.id}`, api);
-    expect(screen().getByRole("complementary", { name: "Conversa da tarefa" })).toBeTruthy();
+    expect(screen().getByRole("tab", { name: "Conversa" }).getAttribute("aria-selected")).toBe("true");
     expect(screen().getByText("Olhem isto")).toBeTruthy();
   });
 
@@ -819,6 +838,22 @@ describe("Issue detail", () => {
     expect(screen().getByText("Esta tarefa não existe ou você não tem acesso.")).toBeTruthy();
     // Not an error's red strip: nothing broke.
     expect(document.querySelector(".ac-alert")).toBeNull();
+  });
+
+  test("a delegated task links to the review instead of asking to restart its parent", async () => {
+    const api = createFakeApi(seedState());
+    const get = api.issues.get;
+    api.issues.get = async (org, number) => ({
+      ...(await get(org, number)),
+      work: null,
+      downstream: [{ number: 49, title: "Review copy", state: "in_review", agentId: ADA_ID }],
+    });
+    await go("issues/129", api);
+    const link = document.querySelector(".issue-handoffs a");
+    expect(link?.getAttribute("href")).toBe(`/org/${ORG_ID}/issues/49`);
+    expect(link?.textContent).toContain("Em revisão");
+    expect(link?.textContent).toContain("Review copy");
+    expect(document.querySelector(".issue-work.is-stalled")).toBeNull();
   });
 
   test("the agent's work: the same step in a row once with how many; a refused command says so", async () => {
@@ -843,6 +878,33 @@ describe("Issue detail", () => {
       "Rodou: Run the unit tests ×3",
       "Recusado: rm /etc/agentes",
     ]);
+  });
+
+  test("Parar on a task's work asks first only when the run is a routine's", async () => {
+    const page = async (background: boolean) => {
+      const api = createFakeApi(seedState());
+      const get = api.issues.get;
+      api.issues.get = async (orgId, number) => {
+        const issue = await get(orgId, number);
+        return issue.work
+          ? { ...issue, work: { ...issue.work, state: "running", runId: "r-work", background } }
+          : issue;
+      };
+      const cancel = spyOn(api.agents, "cancelRun");
+      await go("issues/129", api);
+      const work = document.querySelector(".issue-work") as HTMLElement;
+      await click(within(work).getByRole("button", { name: "Parar" }));
+      return cancel;
+    };
+    const chat = await page(false);
+    expect(screen().queryByRole("dialog", { name: "Parar a execução desta rotina?" })).toBeNull();
+    expect(chat).toHaveBeenCalledTimes(1);
+    cleanup();
+    const routine = await page(true);
+    const ask = screen().getByRole("dialog", { name: "Parar a execução desta rotina?" });
+    expect(routine).not.toHaveBeenCalled();
+    await click(within(ask).getByRole("button", { name: "Parar" }));
+    expect(routine).toHaveBeenCalledTimes(1);
   });
 
   test("the agent's work never names the task's own number; another task's stays", async () => {
@@ -911,6 +973,10 @@ describe("Rotinas", () => {
     await menu("Rodar agora");
     expect(weekly().dataset.state).toBe("running");
     await menu("Parar");
+    expect(weekly().dataset.state).toBe("running");
+    const ask = screen().getByRole("dialog", { name: "Parar “Resumo da semana”?" });
+    await click(within(ask).getByRole("button", { name: "Parar" }));
+    await settle(5);
     expect(screen().getByText("Execução parada.")).toBeTruthy();
     expect(weekly().dataset.state).toBe("active");
     // Straight to its runs, in plain words.

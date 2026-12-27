@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { busyResponse, MAX_SOCKETS_PER_PERSON, retryAfterSeconds, watchLoad } from "../src/load-shed";
+import { busyResponse, MAX_SOCKETS_PER_PERSON, readsInLine, retryAfterSeconds, watchLoad } from "../src/load-shed";
 import { browser, createTestServer, listen, ORIGIN, seedOrg, signUp, type TestServer, upgradeStatus } from "./harness";
 
 const quiet = { warn: () => {} };
@@ -62,12 +62,107 @@ test("busyResponse: a 503 with a Retry-After of 5 to 15 seconds", async () => {
   expect(((await res.json()) as { error: { code: string } }).error.code).toBe("server_busy");
 });
 
+/** Reads of a line that end when told to, and the order in which they started. */
+function lineOf(...args: Parameters<typeof readsInLine>) {
+  const inLine = readsInLine(...args);
+  const started: string[] = [];
+  const read = (name: string, queries?: () => number) => {
+    const end = Promise.withResolvers<string>();
+    const work = () => {
+      started.push(name);
+      return end.promise;
+    };
+    const answer = inLine(name.charAt(0), work, queries);
+    return { answer, end: () => end.resolve(name), fail: () => end.reject(new Error("no")) };
+  };
+  return { started, read };
+}
+
+test("readsInLine: past the limit one read of each person in turn, of one person the newest and the oldest by turns", async () => {
+  const { started, read } = lineOf(1);
+  const first = read("a0");
+  const waiting = ["a1", "a2", "a3", "a4", "b1", "b2", "c1"].map((name) => read(name));
+  await Bun.sleep(0);
+  expect(started).toEqual(["a0"]);
+  first.end();
+  for (const r of waiting) r.end();
+  expect(await Promise.all(waiting.map((r) => r.answer))).toEqual(["a1", "a2", "a3", "a4", "b1", "b2", "c1"]);
+  expect(started).toEqual(["a0", "a4", "b2", "c1", "a1", "b1", "a3", "a2"]);
+});
+
+test("readsInLine: a read that fails or takes long gives its place up, once", async () => {
+  const { started, read } = lineOf(2, { placeMs: 40 });
+  const [fails, slow, third, fourth] = ["a", "b", "c", "d"].map((name) => read(name));
+  fails?.fail();
+  await expect(fails?.answer).rejects.toThrow("no");
+  expect(started).toEqual(["a", "b", "c"]);
+  await Bun.sleep(80);
+  expect(started).toEqual(["a", "b", "c", "d"]);
+  for (const r of [slow, third, fourth]) r?.end();
+  await Promise.all([slow, third, fourth].map((r) => r?.answer));
+  const again = ["e", "f", "g"].map((name) => read(name));
+  await Bun.sleep(0);
+  expect(started.slice(4)).toEqual(["e", "f"]);
+  for (const r of again) r.end();
+  await Promise.all(again.map((r) => r.answer));
+});
+
+test("readsInLine: a read keeps its place for as long as it starts queries", async () => {
+  const { started, read } = lineOf(1, { placeMs: 20 });
+  let queries = 0;
+  const busy = read("a", () => (queries < 6 ? ++queries : queries));
+  const waits = read("b");
+  await Bun.sleep(60);
+  expect(started).toEqual(["a"]);
+  await Bun.sleep(140);
+  expect(started).toEqual(["a", "b"]);
+  busy.end();
+  waits.end();
+  await Promise.all([busy.answer, waits.answer]);
+});
+
+test("readsInLine: a read that waited too long is not worked out, and keeps no place", async () => {
+  const { started, read } = lineOf(1, { waitMs: 30 });
+  const first = read("a");
+  expect(await read("b").answer).toBeNull();
+  first.end();
+  await first.answer;
+  const next = read("c");
+  next.end();
+  expect(await next.answer).toBe("c");
+  expect(started).toEqual(["a", "c"]);
+});
+
 let t: TestServer | null = null;
 let server: ReturnType<typeof listen> | null = null;
 afterEach(async () => {
   if (server) await Promise.race([server.stop(true), Bun.sleep(500)]);
   await t?.close();
   t = server = null;
+});
+
+test("with one read at a time every read, page link and write is answered, whoever hung up in line for nothing", async () => {
+  t = await createTestServer({ env: { ALLOW_SIGNUP: "true" }, readsAtOnce: 1 });
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, channelId } = await seedOrg(owner);
+  const channels = `/api/app/organizations/${orgId}/channels`;
+  const gone = new AbortController();
+  const link = { headers: { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" } };
+  const answers = [
+    ...[1, 2, 3].map(() => owner(channels)),
+    // Worked out though it hung up: a link a person opened never comes to the line.
+    t.app.request(
+      new Request(`${ORIGIN}${channels}`, {
+        signal: gone.signal,
+        headers: { ...link.headers, cookie: owner.cookie() },
+      }),
+    ),
+    owner(`${channels}/${channelId}/messages`, { json: { body: "hi" } }),
+    t.app.request(new Request(`${ORIGIN}${channels}`, { signal: gone.signal, headers: { cookie: owner.cookie() } })),
+  ];
+  gone.abort();
+  expect((await Promise.all(answers)).map((res) => res.status)).toEqual([200, 200, 200, 200, 201, 499]);
 });
 
 test("overloaded: reads, new sockets and the health check answer 503, writes and open sockets carry on; a full count sheds sockets only", async () => {

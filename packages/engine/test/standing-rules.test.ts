@@ -145,6 +145,7 @@ describe("rules people gave", () => {
     // Scout, working for Ana, hands Dev the posts.
     const scout = (await f.db.select().from(schema.agents).where(eq(schema.agents.handle, "scout")))[0];
     if (!scout) throw new Error("no scout");
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: scout.id });
     const ctx = await runFor(scout.id, f.owner.id, "@scout acha as ofertas de hoje");
     if (!f.tools) throw new Error("no tools");
     await f.tools.invoke(ctx, {

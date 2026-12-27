@@ -59,6 +59,7 @@ import { useToast } from "@/lib/toast";
 import { SkillFaces, SkillMark, skillLine, skillTitle } from "./common";
 import { SkillAgentsDialog } from "./SkillAgentsDialog";
 import { SkillProposalCard, SkillSaveBar, type SkillText, SkillTextEditor } from "./SkillEditor";
+import { useSkillSecretGuard } from "./skill-secret-guard";
 import "./skills.css";
 
 /** How many files its "Also uses" names before "and N more". */
@@ -142,6 +143,11 @@ export function SkillPage({ id, teach = false }: { id: string; teach?: boolean }
   const [ask, setAsk] = useState("");
   const [askError, setAskError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  // In the editor's text, or in Lodi's proposal and the words it was asked in, which the history shows.
+  const secrets = useSkillSecretGuard((out) => {
+    setDraft((d) => d && { ...d, description: out(d.description), body: out(d.body) });
+    setProposal((p) => p && { ...p, description: out(p.description), body: out(p.body), words: out(p.words) });
+  });
   const s = skill.data;
   usePageTitle([s?.name, t("skills.title")]);
   const nobodyKnows = s && !s.ownerUserId && !s.agentIds?.length && can(org, "manage_agents") && dir.agents.length > 0;
@@ -238,6 +244,7 @@ export function SkillPage({ id, teach = false }: { id: string; teach?: boolean }
     setBase(null);
     setMeanwhile(null);
     setSaveError(null);
+    secrets.reset();
     setMode("read");
   };
   /** The skill read again; when the save was refused as changed meanwhile, its new version (else null). */
@@ -245,9 +252,15 @@ export function SkillPage({ id, teach = false }: { id: string; teach?: boolean }
     const fresh = (await skill.refetch()).data;
     return fresh && skillChangedMeanwhile(e) ? skillTextOn(fresh) : null;
   };
+  /** `save`, once the keys and passwords in `text` that the skill didn't have yet are answered for. */
+  const guarded = (text: string, save: () => void) =>
+    secrets.guard(text, save, { saved: `${s.description}\n${s.body}` });
   /** The editor's text as the next version; a refused save keeps the text where it was typed. */
   const saveDraft = () => {
     if (!draft || !dirty || saveText.isPending) return;
+    guarded(`${draft.description}\n${draft.body}`, () => saveNow(draft));
+  };
+  const saveNow = (draft: SkillText) => {
     setSaveError(null);
     saveText.mutate(skillTextOn(draft), {
       onSuccess: () => {
@@ -267,6 +280,9 @@ export function SkillPage({ id, teach = false }: { id: string; teach?: boolean }
   };
   const applyProposal = () => {
     if (!proposal) return;
+    guarded(`${proposal.description}\n${proposal.body}\n${proposal.words}`, () => applyNow(proposal));
+  };
+  const applyNow = (proposal: SkillProposal & { words: string }) => {
     setApplyError(null);
     saveText.mutate(proposal, {
       onSuccess: () => {
@@ -725,6 +741,7 @@ export function SkillPage({ id, teach = false }: { id: string; teach?: boolean }
           onDiscard={stopEditing}
         />
       )}
+      {secrets.dialog}
       <Dialog
         open={blocker.status === "blocked"}
         onOpenChange={(o) => !o && blocker.reset?.()}

@@ -20,6 +20,7 @@ export function MessageBody({
   renderRef,
   wikiLink,
   channelRefs,
+  quote,
   accent = "sky",
   pinFrom = null,
   className,
@@ -37,6 +38,8 @@ export function MessageBody({
   wikiLink?: WikiLinkRenderer;
   /** The message's `meta.channelRefs`: the channel each `#name` meant when written (a renamed one still links). */
   channelRefs?: Record<string, string>;
+  /** The card of a passage quoted from another message, by its quote lines (`passageOf`). */
+  quote?: (words: string) => ReactNode;
   /** The writing agent's color: its charts take its tones. */
   accent?: AgentColor;
   /** An agent's saved message: its charts can be pinned to a board (ADR 0135). */
@@ -72,6 +75,7 @@ export function MessageBody({
           channel={channel}
           wikiLink={wikiLink}
           idRef={renderIdRef}
+          quote={quote}
           className={className}
         />
       </ChartMessage.Provider>

@@ -1,19 +1,12 @@
 import { type Agent, type Message, useIssue } from "@agenteschat/client";
-import { formatTime } from "@agenteschat/client/lib/format";
-import {
-  chippedTasksOf,
-  type HandedTask,
-  type IssueWorkRef,
-  issueTakenOf,
-  STATUS_ICON,
-} from "@agenteschat/client/lib/issues";
+import { chippedTasksOf, type IssueWorkRef, issueTakenOf, STATUS_ICON } from "@agenteschat/client/lib/issues";
 import { viewRefsOf } from "@agenteschat/client/lib/surface-view";
-import { Chip, EventPill, Icon } from "@agenteschat/ui";
+import { Chip, Icon } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { TaskLine } from "@/components/BackgroundWork";
 import { useLinedTasks } from "@/components/ConsultGroup";
-import { useChannelActions } from "@/components/channel-actions";
 import { useOpensComputer } from "@/components/computer/facts";
 import { useOpenComputer } from "@/components/computer/open";
 import { useInPlace } from "@/components/InPlace";
@@ -71,89 +64,37 @@ export function IssueWorkCard({ work, authorId }: { work: IssueWorkRef; authorId
   );
 }
 
-/** Where the issue came from (a channel message): one event pill, "Ada took task #24 · its title", linking to it. */
+/** Under the message a task came from: the task's line, live here until it is done. */
 export function IssueTakenLine({ message }: { message: Message }) {
-  const { t, i18n } = useTranslation();
-  const { org } = useOrg();
-  const dir = useDirectory(org.id);
-  const inPlace = useInPlace();
   const taken = issueTakenOf(message.meta);
   if (!taken) return null;
-  const name = dir.authorName(message.author);
+  const author = message.author.type === "agent" ? message.author.id : null;
   return (
-    <EventPill
-      className="iw-line"
-      data-message-id={message.id}
-      mark={<Icon name="issues" size={14} />}
-      time={formatTime(i18n.language, message.createdAt)}
-    >
-      {t("chat.issueWork.taken", { name })}{" "}
-      <Link
-        to="/org/$orgId/issues/$number"
-        params={{ orgId: org.id, number: String(taken.number) }}
-        className="iw-line__link"
-        onClick={inPlace ? (e) => inPlaceClick(e, () => inPlace.issue(taken.number)) : undefined}
-      >
-        <span className="tabular">#{taken.number}</span> · {taken.title}
-      </Link>
-    </EventPill>
-  );
-}
-
-/**
- * The tasks the right hand handed on in this reply (ADR 0137 §13), one chip each: "#42 Campanha de Natal · Ada · em
- * andamento", live. It opens the task's conversation in the column beside the chat, where the work happens; with no
- * column there, the task itself. A task a hand-off line of this conversation follows has that line, not a chip
- * (`chippedTasksOf`).
- */
-export function HandedTaskChips({ message }: { message: Message }) {
-  const tasks = chippedTasksOf(message.meta, useLinedTasks());
-  if (tasks.length === 0) return null;
-  return (
-    <div className="iw-chips">
-      {tasks.map((task) => (
-        <HandedTaskChip key={task.issueId} task={task} />
-      ))}
+    <div className="task-lines" data-message-id={message.id}>
+      <TaskLine {...taken} agentId={taken.agentId ?? author} />
     </div>
   );
 }
 
-function HandedTaskChip({ task }: { task: HandedTask }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const dir = useDirectory(org.id);
-  const issue = useIssue(org.id, task.number);
-  const live = issue.data?.id === task.issueId ? issue.data : null;
-  const status = live?.status ?? "in_progress";
-  const agent = dir.agentById.get(task.agentId);
-  const openThread = useChannelActions()?.openThread;
-  const inPlace = useInPlace();
+/**
+ * The tasks the right hand handed on in this reply (ADR 0137 §13), a live line each. A task a hand-off line of this
+ * conversation follows has that line, not one of these (`chippedTasksOf`).
+ */
+export function HandedTaskLines({ message }: { message: Message }) {
+  const tasks = chippedTasksOf(message.meta, useLinedTasks());
+  if (tasks.length === 0) return null;
   return (
-    <Link
-      to="/org/$orgId/issues/$number"
-      params={{ orgId: org.id, number: String(task.number) }}
-      className="iw-chip"
-      aria-label={t("chat.issueWork.chipLabel", { number: task.number, title: live?.title ?? task.title })}
-      onClick={(e) =>
-        openThread
-          ? inPlaceClick(e, () => openThread(task.rootId))
-          : inPlace
-            ? inPlaceClick(e, () => inPlace.issue(task.number))
-            : undefined
-      }
-    >
-      <Icon name="issues" size={14} />
-      <span className="iw-chip__t">
-        <span className="tabular">#{task.number}</span> {live?.title ?? task.title}
-      </span>
-      {agent && (
-        <span className="iw-chip__agent">
-          <AgentAvatar agentId={agent.id} name={agent.name} state="idle" size="xs" />
-          {agent.name}
-        </span>
-      )}
-      <Chip icon={STATUS_ICON[status]}>{t(`issues.status.${status}`)}</Chip>
-    </Link>
+    <div className="task-lines work-slot">
+      {tasks.map((task) => (
+        <TaskLine
+          key={task.issueId}
+          issueId={task.issueId}
+          number={task.number}
+          title={task.title}
+          agentId={task.agentId}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -186,7 +127,7 @@ function BoardViewChip() {
   return (
     <Link to="/org/$orgId/issues" params={{ orgId: org.id }} className="iw-chip">
       <Icon name="issues" size={14} />
-      <span className="iw-chip__t iw-chip__t--wrap">{t("surface.view.title.board")}</span>
+      <span className="iw-chip__t">{t("surface.view.title.board")}</span>
     </Link>
   );
 }
@@ -205,7 +146,7 @@ function TaskViewChip({ id, number }: { id: string; number: number }) {
       onClick={inPlace ? (e) => inPlaceClick(e, () => inPlace.issue(number)) : undefined}
     >
       <Icon name="issues" size={14} />
-      <span className="iw-chip__t iw-chip__t--wrap">
+      <span className="iw-chip__t">
         <span className="tabular">#{number}</span> {softBreaks(issue.data.title)}
       </span>
     </Link>
@@ -232,7 +173,7 @@ function AgentScreenChip({ agent }: { agent: Agent }) {
       onClick={(e) => inPlaceClick(e, () => openComputer(agent.id))}
     >
       <Icon name="computer" size={14} />
-      <span className="iw-chip__t iw-chip__t--wrap">{t("surface.view.title.screen", { name: agent.name })}</span>
+      <span className="iw-chip__t">{t("surface.view.title.screen", { name: agent.name })}</span>
     </Link>
   );
 }

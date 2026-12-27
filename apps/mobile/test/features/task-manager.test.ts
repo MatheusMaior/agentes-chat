@@ -322,12 +322,12 @@ describe("a computer's line (ADR 0128)", () => {
   const now = Date.parse("2026-11-02T14:00:00.000Z");
   const full = { machineId: "m1", position: 2, of: 3, people: false, estimatedStartAt: null };
 
-  test("a task waiting its turn says one line, whatever holds it, its place or its estimate", async () => {
+  test("a task waiting its turn says its place, and the first in line that it starts soon, whatever its estimate", async () => {
     const t = await translator("pt-BR");
     const inLine = task({ runId: "r1", status: "waiting_input", held: "computer_busy", line: full });
     const words = (x: ManagedTask) => taskStateWords(t, "pt-BR", x, rowState(x, NONE), now);
     const one = { state: "Na fila · começa em seguida", next: null };
-    expect(words(inLine)).toEqual(one);
+    expect(words(inLine)).toEqual({ state: "Na fila · 2º", next: null });
     expect(words({ ...inLine, line: null })).toEqual(one);
     expect(words({ ...inLine, line: { ...full, position: 1, estimatedStartAt: "2026-11-02T14:03:00.000Z" } })).toEqual(
       one,

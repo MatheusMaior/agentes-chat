@@ -25,6 +25,13 @@ export const appScopesFor = (access: AppAccess): AppScope[] => APP_SCOPES.slice(
 export const appAccessOf = (scopes: readonly string[]): AppAccess =>
   [...APP_SCOPES].reverse().find((s) => scopes.includes(s)) ?? "read";
 
+/**
+ * What a connection holds beside its access when its person allowed it from a page that names files: it opens files and
+ * puts them on messages. Not an access level: never asked for, offered or answered as one, and a connection from before
+ * gets it only by connecting again.
+ */
+export const APP_FILES_SCOPE = "files";
+
 export const ACCESS_TOKEN_PREFIX = "aga_";
 export const REFRESH_TOKEN_PREFIX = "agf_";
 export const PERSONAL_TOKEN_PREFIX = "agp_";

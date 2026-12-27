@@ -7,12 +7,14 @@ import {
   createWikiToolSource,
   deleteWikiPage,
   getWikiFolderAudience,
+  getWikiFolderWriter,
   getWikiPage,
   importWikiPages,
   insertMessage,
   moveWikiPage,
   NotFoundError,
   removeMember,
+  renameWikiPage,
   retrieveWikiForRun,
   searchWiki,
   setMemberRoles,
@@ -44,7 +46,7 @@ async function workspace() {
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Infra", handle: "infra", role: "Infra", credentialId: f.credential.id },
+    { name: "Infra", handle: "infra", role: "Infra", credentialId: f.credential.id, audienceMode: "everyone" },
     { model: "claude-sonnet-5-5" },
   );
   const ana = await addMember(f.db, f.org.id, "admin", "ana");
@@ -137,6 +139,82 @@ describe("wiki pages limited to some agents", () => {
     expect((await ask()).pageIds).toContain(page.id);
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: other.id });
     expect((await ask()).pageIds).not.toContain(page.id);
+  });
+});
+
+describe("the agent that wrote most of a folder", () => {
+  const writer = (folder: string, userId = f.owner.id) => getWikiFolderWriter(f.db, userId, f.org.id, folder);
+
+  test("counts live pages in the folder and its subfolders, however many times each was saved", async () => {
+    const { deps, other } = await workspace();
+    const add = (by: WikiActor, title: string, folder: string) =>
+      createWikiPage(deps, by, f.org.id, { title, folder, body: title });
+    expect(await writer("Financeiro")).toBeNull();
+    expect(await writer("Vazia")).toBeNull();
+    let notes = await add(agent(f.agent.id), "Notas", "Pesquisa");
+    await add(agent(other.id), "Preços", "Pesquisa/Mercado");
+    // Half of the pages is not most of them, even with more saves.
+    notes = await updateWikiPage(deps, agent(f.agent.id), f.org.id, notes.slug, {
+      body: "Notas novas",
+      baseVersion: notes.version,
+    });
+    expect(await writer("Pesquisa")).toBeNull();
+    const trend = await add(agent(f.agent.id), "Tendências", "Pesquisa/Mercado");
+    // A folder whose name only starts the same is another folder.
+    await add(agent(other.id), "Fora", "Pesquisa2");
+    expect(await writer("Pesquisa")).toBe(f.agent.id);
+    expect(await writer("Pesquisa/Mercado")).toBeNull();
+    // Of the whole wiki's five pages, two: nobody wrote most of it.
+    expect(await writer("")).toBeNull();
+    await deleteWikiPage(deps, person(f.owner.id), f.org.id, trend.slug);
+    expect(await writer("Pesquisa")).toBeNull();
+  });
+
+  test("an archived agent is nobody's writer", async () => {
+    const { deps } = await workspace();
+    await createWikiPage(deps, agent(f.agent.id), f.org.id, { title: "Notas", folder: "Pesquisa", body: "x" });
+    expect(await writer("Pesquisa")).toBe(f.agent.id);
+    await f.db.update(schema.agents).set({ archivedAt: new Date() }).where(eq(schema.agents.id, f.agent.id));
+    expect(await writer("Pesquisa")).toBeNull();
+  });
+
+  test("renaming, moving, tagging and the links a rename rewrites are not writing", async () => {
+    const { deps } = await workspace();
+    const ada = agent(f.agent.id);
+    const add = (title: string, folder: string, body: string) =>
+      createWikiPage(deps, person(f.owner.id), f.org.id, { title, folder, body });
+    await add("Índice", "", "Início");
+    const linking = await add("Notas", "Links", "Veja [[Índice]].");
+    await renameWikiPage(deps, ada, f.org.id, "indice", { title: "Sumário" });
+    const rewritten = await getWikiPage(f.db, ada, f.org.id, linking.slug);
+    expect(rewritten.body).toBe("Veja [[Sumário]].");
+    expect(await writer("Links")).toBeNull();
+    await add("Preços", "Rascunhos", "Tabela");
+    await moveWikiPage(deps, ada, f.org.id, "precos", "Vendas");
+    expect(await writer("Vendas")).toBeNull();
+    const renamed = await renameWikiPage(deps, ada, f.org.id, "precos", { title: "Valores" });
+    const tagged = await updateWikiPage(deps, ada, f.org.id, renamed.slug, {
+      tags: ["vendas"],
+      baseVersion: renamed.version,
+    });
+    expect(await writer("Vendas")).toBeNull();
+    // Text of their own in a page a person started does count.
+    await updateWikiPage(deps, ada, f.org.id, tagged.slug, { body: "Tabela nova", baseVersion: tagged.version });
+    expect(await writer("Vendas")).toBe(f.agent.id);
+  });
+
+  test("pages the person doesn't see neither name a writer nor hide one", async () => {
+    const { deps, other } = await workspace();
+    const manager = await rolesManager();
+    const add = (by: WikiActor, title: string) =>
+      createWikiPage(deps, by, f.org.id, { title, folder: "Pesquisa", body: title });
+    await add(agent(f.agent.id), "Aberta");
+    for (const title of ["Salários", "Bônus"]) {
+      const page = await add(agent(other.id), title);
+      await setWikiPageAudience(deps, f.owner.id, f.org.id, page.slug, { roleIds: [], userIds: [f.owner.id] });
+    }
+    expect(await writer("Pesquisa")).toBe(other.id);
+    expect(await writer("Pesquisa", manager.id)).toBe(f.agent.id);
   });
 });
 
@@ -315,7 +393,13 @@ describe("who edits a wiki page", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Reservado", handle: "reservado", role: "Outro", credentialId: f.credential.id },
+      {
+        name: "Reservado",
+        handle: "reservado",
+        role: "Outro",
+        credentialId: f.credential.id,
+        audienceMode: "everyone",
+      },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.update(schema.agents).set({ audienceMode: "owner" }).where(eq(schema.agents.id, hidden.id));

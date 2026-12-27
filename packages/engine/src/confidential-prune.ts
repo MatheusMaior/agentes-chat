@@ -1,5 +1,5 @@
 import type { BlobStoreResolver, PubSub } from "@agenteschat/adapters";
-import { and, type Database, eq, inArray, isNotNull, lt, notInArray, or, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, inArray, isNotNull, isNull, lt, notInArray, or, schema, sql } from "@agenteschat/db";
 import { ARTIFACT_TRASH_DAYS } from "./artifacts";
 import { UUID } from "./authority";
 import { CONFIDENTIAL_KEEP_DAYS, CONFIDENTIAL_STUB, sealStragglers } from "./confidential";
@@ -18,7 +18,9 @@ const {
   artifactVersions,
   confidentialThreads,
   contextItems,
+  messageForwards,
   messages,
+  messageVersions,
   threads,
 } = schema;
 
@@ -81,9 +83,28 @@ export async function pruneConfidential(
             : undefined,
         ),
       );
-      const kept = and(inThread, sql`coalesce(${messages.meta}->>'pruned', '') <> 'true'`);
+      // A deleted one holds no words already (`messages_keep_deleted_empty`): they wait for Undo in its versions.
+      const kept = and(inThread, isNull(messages.deletedAt), sql`coalesce(${messages.meta}->>'pruned', '') <> 'true'`);
+      const versions = await tx
+        .delete(messageVersions)
+        .where(
+          and(
+            eq(messageVersions.orgId, thread.orgId),
+            inArray(messageVersions.messageId, tx.select({ id: messages.id }).from(messages).where(inThread)),
+          ),
+        )
+        .returning({ meta: messageVersions.meta });
+      await tx
+        .delete(messageForwards)
+        .where(
+          and(
+            eq(messageForwards.orgId, thread.orgId),
+            inArray(messageForwards.messageId, tx.select({ id: messages.id }).from(messages).where(inThread)),
+          ),
+        );
       // Read before the words go: what its messages carried as files.
-      const attached = (await tx.select({ meta: messages.meta }).from(messages).where(kept)).flatMap((m) =>
+      const carried = await tx.select({ meta: messages.meta }).from(messages).where(kept);
+      const attached = [...carried, ...versions].flatMap((m) =>
         (Array.isArray(m.meta.artifacts) ? (m.meta.artifacts as { id?: unknown }[]) : []).flatMap((a) =>
           typeof a?.id === "string" && UUID.test(a.id) ? [a.id] : [],
         ),

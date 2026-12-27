@@ -1,4 +1,11 @@
-import type { AgentDraft, AgentProposalCard, AudienceMode, Message, SkillSourceUpdate } from "@agenteschat/client";
+import type {
+  AgentAudience,
+  AgentDraft,
+  AgentProposalCard,
+  AudienceMode,
+  Message,
+  SkillSourceUpdate,
+} from "@agenteschat/client";
 import {
   proxyTestLine,
   useAgentProxyMutations,
@@ -32,10 +39,13 @@ import {
   installSkillDone,
   installSkillSource,
   inviteDone,
+  madeDraft,
   type ProposalLine,
   type ProxyCard,
   proposalLines,
   proposalStatus,
+  proposedAudience,
+  proposedOwner,
   routineLeft,
   settingKey,
   skillUpdateState,
@@ -43,7 +53,7 @@ import {
   type UpdateSkillsCard,
 } from "@agenteschat/client/lib/action-cards";
 import { delegateUndoLine } from "@agenteschat/client/lib/approval-words";
-import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
+import { audiencePatch, createsRoutinesFor, startingAudience } from "@agenteschat/client/lib/audience";
 import { connectedItems, connectedSummary, itemName, personalServesAgents } from "@agenteschat/client/lib/connected";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -62,7 +72,7 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useConnectedById } from "@/components/AccessLevels";
 import { AskAdminButton } from "@/components/AdminAsk";
-import { AUDIENCE_ICON } from "@/components/AgentAudience";
+import { AUDIENCE_ICON, NewAudience } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { AgentPackageCard } from "@/components/AgentPackageCard";
 import { useOpenAgentPanel } from "@/components/agent-panel-context";
@@ -611,7 +621,10 @@ export function AgentProposalCardView({
   const deny = useDenyAgentProposal(org.id);
   const toast = useToast();
   const openPanel = useOpenAgentPanel();
-  const { draft, why } = card.params;
+  const { why } = card.params;
+  const draft = madeDraft(card);
+  const [picked, setPicked] = useState<AgentAudience>();
+  const audience = picked ?? startingAudience(card, me.user.id, proposedAudience(draft));
   const status = proposalStatus(card);
   // The right hand looked at it for the person it is for (ADR 0139): its line, Desfazer and "Por quê?".
   const delegate = card.delegate;
@@ -625,7 +638,11 @@ export function AgentProposalCardView({
   const asks = status === "open" && rightHand && !decides && card.forUserId === me.user.id;
   const proposer = agent?.name || t("channel.unknownAgent");
   const title = t("actionCard.agentProposal.title", { agent: proposer });
-  const lines = proposalLines(card, { userId: me.user.id, admin: can(org, "manage_agents") });
+  // Who talks to it is chosen on the card itself while the viewer decides, never said twice.
+  const lines = proposalLines(
+    { ...card, params: { ...card.params, draft } },
+    { userId: me.user.id, admin: can(org, "manage_agents") },
+  ).filter((l) => !(decides && l.key === "setting:audience:"));
   const failed = (error: unknown) => toast.show(errorText(t, error), "error");
   const busy = create.isPending || deny.isPending;
   // Only for the person it was written for: anyone else (an admin from the inbox) gets the plain Criar.
@@ -728,8 +745,19 @@ export function AgentProposalCardView({
       }}
       details={<ProposalLines lines={lines} draft={draft} />}
       body={
-        (open && delegated) || after ? (
+        decides || (open && delegated) || after ? (
           <>
+            {decides && (
+              <div className="rq__who">
+                <NewAudience
+                  value={audience}
+                  onChange={setPicked}
+                  {...proposedOwner(draft, me.user.id)}
+                  idPrefix={messageId}
+                  disabled={busy}
+                />
+              </div>
+            )}
             {open && <DelegateNote d={delegate} />}
             {after}
           </>
@@ -745,7 +773,7 @@ export function AgentProposalCardView({
               disabled={deny.isPending}
               onClick={() =>
                 create.mutate(
-                  { messageId, test },
+                  { messageId, test, audience: picked && audiencePatch(picked) },
                   {
                     // Nothing to think with yet (the clicker's accounts decide, not the suggestion): it is
                     // created all the same, and Connect opens for it. Tried: its DM, the task in the composer.
@@ -779,6 +807,7 @@ export function AgentProposalCardView({
                       proposerId,
                       proposerName: proposer,
                       ...(firstTask ? { firstTask } : {}),
+                      ...(picked ? { audience: picked } : {}),
                     },
                   })
                 }

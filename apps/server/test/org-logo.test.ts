@@ -302,8 +302,8 @@ test("workspace accent: 20 changes an hour per workspace, then 429 rate_limited"
   const owner = browser(t);
   await signUp(owner, "owner@example.com");
   const { orgId } = await seedOrg(owner);
-  const put = (i: number) =>
-    owner(`/api/app/organizations/${orgId}/accent`, {
+  const put = (i: number, id = orgId) =>
+    owner(`/api/app/organizations/${id}/accent`, {
       method: "PUT",
       json: { accent: `#0000${i.toString(16).padStart(2, "0")}` },
     });
@@ -311,4 +311,7 @@ test("workspace accent: 20 changes an hour per workspace, then 429 rate_limited"
   const limited = await put(20);
   expect(limited.status).toBe(429);
   expect(((await limited.json()) as { error: { code: string } }).error.code).toBe("rate_limited");
+  // The same workspace however its id is written.
+  expect((await put(20, orgId.toUpperCase())).status).toBe(429);
+  expect((await put(20, orgId.replaceAll("a", "%41"))).status).toBe(429);
 });

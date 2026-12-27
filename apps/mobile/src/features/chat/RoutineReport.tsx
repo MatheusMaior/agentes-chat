@@ -52,7 +52,10 @@ const UNHEARD = { accessibilityElementsHidden: true, importantForAccessibility: 
 
 /** Words that read the same with their lines cut: bold and code, never a pill or a link a cut would take in half. */
 const cuts = (inline: readonly Inline[]) =>
-  inline.every((s) => s.kind === "text" || s.kind === "bold" || s.kind === "italic" || s.kind === "code");
+  inline.every(
+    (s) =>
+      s.kind === "text" || s.kind === "bold" || s.kind === "italic" || s.kind === "boldItalic" || s.kind === "code",
+  );
 /** A title of words alone, with nothing in it to open. */
 const isWords = (title: string) => {
   const [line] = blocksOf(headed(title));

@@ -57,10 +57,13 @@ export async function briefs(f: Fixture) {
   );
 }
 
-/** Messages in a conversation, oldest first. */
+/**
+ * Messages in a conversation, oldest first, without the line that says who joined: it comes `JOIN_LINE_DELAY_MS` after
+ * the join, so only a test slower than that would find it.
+ */
 export async function messagesIn(f: Fixture, channelId: string) {
   return (await f.db.select().from(schema.messages).orderBy(schema.messages.createdAt)).filter(
-    (m) => m.channelId === channelId,
+    (m) => m.channelId === channelId && (m.meta.notice as { kind?: string } | undefined)?.kind !== "joined",
   );
 }
 

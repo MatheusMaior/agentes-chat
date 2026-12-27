@@ -167,7 +167,10 @@ export const ChangePhoto: StoryObj = screen(HOME, {
   },
 });
 
-/** Direct messages' ⋯: who the part shows, and where the agents are listed, with the people or apart by department. */
+/**
+ * Direct messages' ⋯: who the part shows, and where the agents are listed, with the people or apart by department,
+ * and the way to everything unread.
+ */
 export const DirectMessagesOptions: StoryObj = screen(HOME, {
   play: async () => {
     await openNav();

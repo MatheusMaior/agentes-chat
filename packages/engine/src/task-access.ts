@@ -29,6 +29,13 @@ export function taskSeenSql(alias: string, userId: SQL): SQL {
         and tc.kind = 'channel'))))`;
 }
 
+/** Whether every member of the workspace sees the `issues` row `alias` (`taskSeenSql`), in a channel still open. */
+export function taskForEveryoneSql(alias: string): SQL {
+  const t = sql.raw(alias);
+  return sql`(not ${t}.restricted and (${t}.channel_id is null or exists (select 1 from ${channels} oc
+    where oc.id = ${t}.channel_id and oc.visibility = 'public' and oc.kind = 'channel' and oc.archived_at is null)))`;
+}
+
 /**
  * A task's conversation (ADR 0145) is read by whoever sees the task, never by its own membership: people are never
  * members of a `task` channel. True when `channelId` is a task's conversation and `userId` sees that task.

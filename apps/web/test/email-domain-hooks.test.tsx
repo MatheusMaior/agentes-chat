@@ -57,7 +57,9 @@ test("each state a domain's screen draws can be shown", async () => {
   expect(await seen("making")).toEqual(["pending", false, 0, null, null]);
   expect(await seen("pending")).toEqual(["pending", false, 0, ["return", "return", "receive"], null]);
   expect(await seen("proof")).toEqual(["pending", false, 0, ["proof"], null]);
-  expect(await seen("conflict")).toEqual(["pending", false, 0, ["receive"], "receive"]);
+  // Ours is there too: only the other server's has to go.
+  expect(await seen("conflict")).toEqual(["pending", false, 0, [], "receive"]);
+  expect(await seen("conflictMissing")).toEqual(["pending", false, 0, ["return", "return", "receive"], "receive"]);
   expect(await seen("ready")).toEqual(["ready", false, 0, [], null]);
   expect(await seen("moving")).toEqual(["ready", true, 3, [], null]);
   expect(await seen("used")).toEqual(["ready", true, 0, [], null]);

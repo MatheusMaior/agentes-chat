@@ -88,6 +88,17 @@ export function TeamSky({ glow, fade, style }: { glow: number; fade: number; sty
   );
 }
 
+/**
+ * The same sky on a sheet, behind who calls (`RingPage`): an agent's in its own color. Its glow keeps to the light
+ * tones, as the first deep one would come out as a few specks at the face's edges.
+ */
+export function CallerSky({ glow, color = "sky", style }: { glow: number } & Pick<SkyProps, "color" | "style">) {
+  const { colors } = useTheme();
+  const tones = fromSurface(colors.grouped, 0.9, color);
+  tones[4] = tones[3] ?? colors.grouped;
+  return <Dither kind="team" tones={tones} pixel={4} extra={{ glow }} style={style} />;
+}
+
 /** The host of a server's address ("" when it isn't one). */
 function hostOf(url: string): string {
   try {

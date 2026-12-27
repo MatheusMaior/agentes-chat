@@ -1,13 +1,15 @@
 import type { ReactNode } from "react";
+import { cx } from "../cx";
 import { type DiffLine, diffBlocks } from "../diff";
 
-export { type DiffBlock, type DiffKind, type DiffLine, diffBlocks, diffLines } from "../diff";
+export { type DiffBlock, type DiffKind, type DiffLine, diffBlocks, diffLines, diffWords } from "../diff";
 
 /**
  * Before and after, as GitHub shows a change: added lines on green, removed ones on red, struck through (the tint
  * alone says which: no bar on the edge). `prose`: words in Markdown (an agent's instructions, a context), each run of
  * lines rendered as one block by `render`, with no mark column, and long unchanged runs folded to the line beside each
- * change (`folded` says how many). Labels are for screen readers.
+ * change (`folded` says how many). `words`: a short text read in one flow (`diffWords`), its changes marked in place.
+ * Labels are for screen readers.
  */
 export function Diff({
   lines,
@@ -15,6 +17,8 @@ export function Diff({
   removedLabel,
   code,
   prose,
+  words,
+  className,
   "aria-label": ariaLabel,
 }: {
   lines: DiffLine[];
@@ -23,10 +27,29 @@ export function Diff({
   /** Real code: monospace, whitespace kept. */
   code?: boolean;
   prose?: { render: (text: string) => ReactNode; folded: (count: number) => string };
+  words?: boolean;
+  className?: string;
   "aria-label"?: string;
 }) {
   const said = (kind: DiffLine["kind"]) =>
     kind !== "same" && <span className="ac-visually-hidden">{kind === "add" ? addedLabel : removedLabel}</span>;
+  if (words) {
+    return (
+      // biome-ignore lint/a11y/useSemanticElements: a figure-like group of words
+      <div className={cx("ac-diffwords", className)} role="group" aria-label={ariaLabel}>
+        {lines.map((l, i) => {
+          const Tag = l.kind === "add" ? "ins" : l.kind === "del" ? "del" : "span";
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: runs can repeat; order is the identity
+            <Tag key={i}>
+              {said(l.kind)}
+              {l.text}
+            </Tag>
+          );
+        })}
+      </div>
+    );
+  }
   if (prose) {
     return (
       // biome-ignore lint/a11y/useSemanticElements: a figure-like group of blocks

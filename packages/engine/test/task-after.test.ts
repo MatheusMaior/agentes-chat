@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
 import {
+  announceTaskConversation,
   askAgentToImplement,
+  commentIssue,
+  createArtifact,
   createIssue,
   getIssue,
   listIssueActivity,
+  openTaskConversation,
+  postPersonMessage,
   queueAfterMerged,
   startWaitingTasks,
   TASK_AFTER_JOB,
@@ -85,6 +90,77 @@ describe('"Depois de": a task that waits on another', () => {
     // The job again (a retry): it doesn't start a second time.
     expect(await startWaitingTasks(deps(), f.org.id, first.id)).toBe(0);
     expect(await runsOf(second.id)).toHaveLength(1);
+  });
+
+  test("it starts in the name of who last changed what it asks, and never as someone who can't talk to its agent", async () => {
+    f = await setup();
+    const owner = person(f.owner.id);
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const first = await createIssue(deps(), owner, f.org.id, { title: "Part 1" });
+    const waiting = (title: string) =>
+      createIssue(deps(), owner, f.org.id, { title, assignees: [a(f.agent.id)], afterIssueId: first.id });
+    const [hers, still, nobodys] = [await waiting("Part 2"), await waiting("Part 3"), await waiting("Part 4")];
+    await updateIssue(deps(), person(bia.id), f.org.id, hers.id, { description: "Do it this way." });
+    // What it asks is as it was: the order stays its person's.
+    await updateIssue(deps(), person(bia.id), f.org.id, still.id, {
+      priority: "high",
+      assignees: [a(f.agent.id), { type: "person", id: bia.id }],
+    });
+    const alone = { type: "agent" as const, agentId: f.agent.id, channelId: f.general.id, runId: crypto.randomUUID() };
+    await updateIssue(deps(), alone, f.org.id, nobodys.id, { description: "Written with nobody behind it." });
+    await updateIssue(deps(), owner, f.org.id, first.id, { status: "done" });
+    expect(await startWaitingTasks(deps(), f.org.id, first.id)).toBe(2);
+    const askedBy = async (id: string) =>
+      (await listIssueActivity(f.db, owner, f.org.id, id)).find((e) => e.event === "agent_asked")?.author.id;
+    expect([await askedBy(hers.id), await askedBy(still.id), await askedBy(nobodys.id)]).toEqual([
+      bia.id,
+      f.owner.id,
+      undefined,
+    ]);
+
+    const second = await createIssue(deps(), owner, f.org.id, { title: "Part 5" });
+    const last = await createIssue(deps(), owner, f.org.id, {
+      title: "Part 6",
+      assignees: [a(f.agent.id)],
+      afterIssueId: second.id,
+    });
+    await f.db.update(schema.agents).set({ audienceMode: "owner" }).where(eq(schema.agents.id, f.agent.id));
+    await updateIssue(deps(), person(bia.id), f.org.id, last.id, { title: "Part 6, her way" });
+    expect(await startWaitingTasks(deps(), f.org.id, second.id)).toBe(0);
+  });
+
+  test("a file someone adds in its conversation is part of what it asks: it starts in their name", async () => {
+    f = await setup();
+    const owner = person(f.owner.id);
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const first = await createIssue(deps(), owner, f.org.id, { title: "Part 1" });
+    const waiting = (title: string) =>
+      createIssue(deps(), owner, f.org.id, { title, assignees: [a(f.agent.id)], afterIssueId: first.id });
+    const [commented, said, untouched] = [await waiting("Part 2"), await waiting("Part 3"), await waiting("Part 4")];
+    const file = async (name: string) =>
+      (
+        await createArtifact(f.artifactDeps, { type: "person", userId: bia.id }, f.org.id, {
+          title: name,
+          content: { kind: "document", markdown: "x" },
+        })
+      ).id;
+    await commentIssue(deps(), person(bia.id), f.org.id, untouched.id, "No file here");
+    await commentIssue(deps(), person(bia.id), f.org.id, commented.id, "", { attachmentIds: [await file("a.md")] });
+    const at = await openTaskConversation(f.db, person(bia.id), f.org.id, said.id);
+    const message = await postPersonMessage(deps(), bia.id, f.org.id, at.channelId, {
+      body: "Use this one",
+      threadId: at.rootId,
+      attachments: [await file("b.md")],
+    });
+    await announceTaskConversation(deps(), f.org.id, message.id);
+    const by = async (id: string) =>
+      (await f.db.select().from(schema.issues).where(eq(schema.issues.id, id))).map((i) => [
+        i.artifactIds.length,
+        i.afterBy,
+      ])[0];
+    expect(await by(commented.id)).toEqual([1, bia.id]);
+    expect(await by(said.id)).toEqual([1, bia.id]);
+    expect(await by(untouched.id)).toEqual([0, f.owner.id]);
   });
 
   // PGlite has one connection: who set the order, looked up on the shared handle inside the insert's transaction, hung it.

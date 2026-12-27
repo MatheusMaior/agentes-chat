@@ -20,6 +20,7 @@ import {
   type TaskRoomReport,
 } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, gt, inArray, isNull, lt, rowsOf, schema, sql } from "@agenteschat/db";
+import { codingAppIds, codingApps, isDirectCodingApp } from "@agenteschat/providers/coding";
 import { AUDIENCE_MODES, type AudienceMode } from "./audience";
 import { recordAudit } from "./audit";
 import { announceCodeSessionById } from "./code-session-events";
@@ -46,6 +47,7 @@ import {
   serverLending,
   shownMaintenance,
   shownOnline,
+  shownReachable,
   withTaskLimit,
 } from "./machines";
 import { resolveNotifications } from "./notifications";
@@ -404,6 +406,44 @@ export const mayManageDevice = (
   ownerUserId: string | null,
 ) => ownerUserId === userId || can(membership, "configure");
 
+const unseen = (s: DeviceStatus): DeviceStatus => (s.kind === "offline" ? { ...s, lastSeenAt: null } : s);
+
+const CODING_TOOLS = new Set<string>(
+  codingAppIds.filter(isDirectCodingApp).flatMap((id) => Object.values(codingApps[id].toolchains)),
+);
+
+/**
+ * A connected computer as someone who may not manage it reads it: its name, system, owner, state and rule, none of its
+ * details (host name, hardware, versions, tools, when it was last seen), nor its phones', but of those `seen`.
+ * A coding app agents open there stays for whoever may run commands on it: the connectors page names that computer.
+ */
+const withoutDetails = (d: ComputerDevice, seen: (x: ComputerDevice | PhoneDevice) => boolean): ComputerDevice => ({
+  ...d,
+  ...(seen(d)
+    ? {}
+    : {
+        hostname: "",
+        arch: "",
+        cpus: null,
+        cpuModel: null,
+        cores: null,
+        system: null,
+        model: null,
+        memoryGb: null,
+        toolchains: d.commandsAllowed
+          ? Object.fromEntries(Object.entries(d.toolchains).filter(([tool]) => CODING_TOOLS.has(tool)))
+          : {},
+        permissions: [],
+        lastSeenAt: null,
+        status: unseen(d.status),
+      }),
+  phones: d.phones.map((p) => {
+    if (!seen(p)) return { ...p, model: "", osVersion: "", lastSeenAt: null, status: unseen(p.status) };
+    // Offline with its computer, it says when the computer was last seen (`phoneStatus`).
+    return p.status.kind === "offline" && p.status.withHost && !seen(d) ? { ...p, status: unseen(p.status) } : p;
+  }),
+});
+
 /** The holder a phone op runs for. */
 export const phoneHolder = (h: Omit<PhoneHolder, "since"> & { since?: string }): PhoneHolder => ({
   ...h,
@@ -508,13 +548,17 @@ function phoneStatus(
 
 /**
  * `GET …/devices`: the workspace's computers (the workspace's own first) with the phones they reach, as `viewerUserId`
- * sees them. Every member sees every device, its owner and status; join requests only their link's maker and admins.
+ * sees them. Every member sees every device, its owner and status; a connected computer's details only who may manage
+ * it (`withoutDetails`), or with `forAgent` who may use it too: an agent picks a computer by them. The workspace's own
+ * belongs to nobody, and its size is its plan's: every member's to read. Join requests only their link's maker and
+ * admins.
  */
 export async function listDevices(
   db: Database,
   orgId: string,
   viewerUserId: string,
   now = new Date(),
+  { forAgent = false }: { forAgent?: boolean } = {},
 ): Promise<DevicesList> {
   const membership = await requirePermission(db, viewerUserId, orgId, "read");
   const admin = can(membership, "configure");
@@ -611,7 +655,7 @@ export async function listDevices(
     const failed = (failing.get(m.id) ?? [])
       .filter((f) => names.agents.has(f.agentId))
       .sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
-    return {
+    const device: ComputerDevice = {
       id: m.id,
       machineKind: m.kind,
       name: m.name,
@@ -687,6 +731,7 @@ export async function listDevices(
           };
         }),
     };
+    return managed || mayManage ? device : withoutDetails(device, (x) => x.mayManage || (forAgent && x.mayUse));
   });
 
   const asking = await db
@@ -1265,11 +1310,15 @@ async function phoneStreamAccess(
 
 /**
  * The broker's `authorize` for a phone's screen: at most `opensPerMinute` opens a minute per person (shared with
- * desktops and terminals), `phoneStreamAccess`, then its host: online on this server (streams don't cross servers)
+ * desktops and terminals), `phoneStreamAccess`, then its host: online on this server (or brought here, `bringHere`)
  * and new enough. Control goes to the host as the person's own hold of the phone.
  */
 export async function authorizePhoneStream(
-  deps: { db: Database; hub: Pick<MachineHub, "isLocal">; rateLimiter?: RateLimiter },
+  deps: {
+    db: Database;
+    hub: Pick<MachineHub, "isLocal"> & Partial<Pick<MachineHub, "bringHere">>;
+    rateLimiter?: RateLimiter;
+  },
   input: StreamInput,
 ): Promise<StreamTarget> {
   const rate = await deps.rateLimiter?.consume(`stream-open:${input.userId}`, {
@@ -1280,10 +1329,11 @@ export async function authorizePhoneStream(
   const access = await phoneStreamAccess(deps.db, input);
   if ("refused" in access) return access;
   const { phone, host } = access;
-  if (!deps.hub.isLocal(host.id)) {
-    return { refused: STREAM_CLOSE.unreachable, reason: machineOnline(host) ? "other_server" : "offline" };
+  const outdated = host.protocol < PHONE_SCREEN_PROTOCOL;
+  if (!deps.hub.isLocal(host.id) && (outdated || !(await deps.hub.bringHere?.(host.id)))) {
+    return { refused: STREAM_CLOSE.unreachable, reason: shownReachable(host) ? "other_server" : "offline" };
   }
-  if (host.protocol < PHONE_SCREEN_PROTOCOL) return { refused: STREAM_CLOSE.refused, reason: "runner_outdated" };
+  if (outdated) return { refused: STREAM_CLOSE.refused, reason: "runner_outdated" };
   const holder = phoneHolder({ runId: null, agentId: null, userId: input.userId });
   return { machineId: host.id, phone: phoneTargetOf(phone, holder) };
 }

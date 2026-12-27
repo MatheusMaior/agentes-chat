@@ -3,6 +3,7 @@ import {
   agentListOf,
   CHAT_TEXT_SIZES,
   chatLookOf,
+  chatWidthOf,
   facesShown,
   firstUnreadId,
   listStyleOf,
@@ -31,6 +32,12 @@ test("the sidebar's agents: with the people in Mensagens diretas until the perso
   expect(agentListOf(undefined)).toBe("dms");
   expect(agentListOf({ listStyle: "compact" })).toBe("dms");
   expect(agentListOf({ agentList: "sections" })).toBe("sections");
+});
+
+test("the conversation takes the whole width until the person picks", () => {
+  expect(chatWidthOf(undefined)).toBe("full");
+  expect(chatWidthOf({ textSize: "xs" })).toBe("full");
+  expect(chatWidthOf({ width: "medium" })).toBe("medium");
 });
 
 const said = (id: string, author: { type: "person" | "agent"; id: string }, createdAt: string) => ({

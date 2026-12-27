@@ -1695,7 +1695,8 @@ html:not([data-pointer]) .wg__toggle:focus-visible {
   display: inline-flex;
   flex: none;
 }
-.wg:has(> .wg__head > .wg__acts):is(:hover, :focus-within) .wg__by,
+.wg:hover:has(> .wg__head > .wg__acts) .wg__by,
+.wg:focus-within:has(> .wg__head > .wg__acts) .wg__by,
 .wg:has(.wg__acts [data-state="open"]) .wg__by {
   visibility: hidden;
 }

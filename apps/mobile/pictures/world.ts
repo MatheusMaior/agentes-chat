@@ -4,7 +4,7 @@ import { englishAnswers, inEnglish } from "../../web/stories/english";
 import { createFakeApi, fakeLiveOf, seedState } from "../../web/test/fake-api";
 import { FakeSocket, fakeSockets } from "../../web/test/fake-socket";
 import { demoGallery } from "./gallery";
-import { DM_ADA_ID, demoAttachment, firstFile, pageCards, team, teamApi, timingDm } from "./worlds";
+import { DM_ADA_ID, demoAttachment, firstFile, northwind, pageCards, team, teamApi, timingDm } from "./worlds";
 
 /** The workspace's fixed ids (`firstFile`) both ways, once known: until then a call waits for `ready`. */
 type Ids = { ready: Promise<void>; known: boolean; in: Map<string, string>; out: Map<string, string> };
@@ -57,6 +57,8 @@ export function current(): Built {
   englishAnswers(api);
   pageCards(api);
   teamApi(api);
+  // The timing walks' home stays as it was measured before: one workspace.
+  if (!measuring) northwind(state, api);
   if (interactive) {
     void demoAttachment(api);
     void demoGallery(api);

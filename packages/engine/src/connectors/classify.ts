@@ -233,6 +233,9 @@ export const POSTING_ACTIONS: ReadonlySet<string> = new Set([
   "LINKEDIN_CREATE_ARTICLE_OR_URL_SHARE",
 ]);
 
+/** The actions that publish a post, which `schedule_action` sets without a card where a call now would open none. */
+export const SCHEDULED_POSTS: ReadonlySet<string> = new Set([...POSTING_ACTIONS, "LINKEDIN_CREATE_LINKED_IN_POST"]);
+
 /** Sends, deletes and payments that actions name with other words (`GMAIL_REPLY_TO_THREAD`, `VERCEL_BUY_DOMAINS`). */
 const SENSITIVE_ACTIONS = new Set([
   ...SENSITIVE_VERBS,

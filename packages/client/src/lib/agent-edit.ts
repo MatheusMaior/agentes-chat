@@ -1,4 +1,5 @@
 import type { AgentAudience, BrainKind, Run } from "../api/types";
+import { type EmailFolder, emailFolder } from "./agent-email";
 import type { EditorsValue } from "./audience";
 import { readBudget } from "./new-agent";
 import { sameSet } from "./sets";
@@ -83,7 +84,7 @@ export const shownAgentTab = (tab: AgentTab): Exclude<AgentTab, "advanced"> => (
  * `?tab=settings&sec=brain` (unknown values are dropped; the old `sec=model` lands on "Quem pensa"), with `&brain=model`
  * (or `more`, `switch`, `add`, `key`, `key:<provider>`, `add:<plan>`: a `BrainLink`) opening "Who thinks" on that screen.
  * `?computer=1` opens the agent's computer; `?browser=1`, `?desktop=1` and `?terminal=1` are older links to it
- * (notifications, the Mac app's tray). `?tab=email&mail=` opens one email conversation.
+ * (notifications, the Mac app's tray). `?tab=email&mail=` opens one email conversation, `&folder=` says from which.
  */
 export function agentSearch(search: Record<string, unknown>): {
   tab?: AgentTab;
@@ -91,6 +92,7 @@ export function agentSearch(search: Record<string, unknown>): {
   brain?: BrainLink;
   computer?: 1;
   mail?: string;
+  folder?: EmailFolder;
 } {
   const sec = search.sec === "model" ? "brain" : search.sec;
   const on = (v: unknown) => v === 1 || v === "1" || v === true;
@@ -100,7 +102,7 @@ export function agentSearch(search: Record<string, unknown>): {
     ...(sec === "brain" && isBrainLink(search.brain) ? { brain: search.brain } : {}),
     ...([search.computer, search.browser, search.desktop, search.terminal].some(on) ? { computer: 1 as const } : {}),
     ...(search.tab === "email" && typeof search.mail === "string" && /^[\w-]{1,64}$/.test(search.mail)
-      ? { mail: search.mail }
+      ? { mail: search.mail, folder: emailFolder(search.folder) }
       : {}),
   };
 }
@@ -173,6 +175,10 @@ export function channelsAfter(
 
 /* ---------- Atividade ---------- */
 
+/** It waits on a person: paused with every other agent, it doesn't. */
+export const runWaits = (run: Pick<Run, "status" | "paused">) =>
+  run.status === "waiting_approval" || (run.status === "waiting_input" && !run.paused);
+
 export type RunFilter = "all" | "failed" | "waiting" | "routines";
 
 /**
@@ -195,7 +201,7 @@ export function runMatches(
   extra: { where: string; routine: boolean },
 ): boolean {
   if (filter === "failed" && run.status !== "failed") return false;
-  if (filter === "waiting" && run.status !== "waiting_approval" && run.status !== "waiting_input") return false;
+  if (filter === "waiting" && !runWaits(run)) return false;
   if (filter === "routines" && !extra.routine) return false;
   const q = query.trim().toLowerCase();
   return !q || `${run.what} ${extra.where}`.toLowerCase().includes(q);

@@ -233,7 +233,7 @@ test("a routine waits in line first, and once it waited long thinks on its owner
   const home = await fullHome();
   const laptop = await pair(f.owner.id, "laptop");
   const { handlers, seen } = handlersSeeing();
-  const fired = await fire(f, (await channelRoutine(f)).id, new Date());
+  const fired = await fire(f, (await channelRoutine(f)).id, new Date(), "schedule");
   await drainOutbox(f.db, handlers);
   const id = fired.agentRunId ?? "";
   expect((await runOf(id))?.waitingMachineId).toBe(home);
@@ -262,7 +262,7 @@ test("a run that looked for another computer and found none looks again only onc
     createdBy: f.owner.id,
   });
   const { handlers, seen } = handlersSeeing();
-  const fired = await fire(f, (await channelRoutine(f)).id, new Date());
+  const fired = await fire(f, (await channelRoutine(f)).id, new Date(), "schedule");
   await drainOutbox(f.db, handlers);
   const id = fired.agentRunId ?? "";
   await waitedLong(id);
@@ -378,7 +378,7 @@ test("a computer its owner uses for their agents' work takes their routine at on
 
   // Home has room: the routine still starts on the computer its owner chose, and says why.
   const { handlers, seen } = handlersSeeing();
-  const fired = await fire(f, (await channelRoutine(f)).id, new Date());
+  const fired = await fire(f, (await channelRoutine(f)).id, new Date(), "schedule");
   await drainOutbox(f.db, handlers);
   const id = fired.agentRunId ?? "";
   expect((await runOf(id))?.status).toBe("done");
@@ -414,7 +414,7 @@ test("a computer used for its owner's agents' work that can't take the routine n
   const { handlers, seen } = handlersSeeing((id) =>
     id === pc ? { ...statusOf(id), executors: { detectedAt: new Date().toISOString() } } : statusOf(id),
   );
-  const fired = await fire(f, (await channelRoutine(f)).id, new Date());
+  const fired = await fire(f, (await channelRoutine(f)).id, new Date(), "schedule");
   await drainOutbox(f.db, handlers);
   const id = fired.agentRunId ?? "";
   expect((await runOf(id))?.waitingMachineId).toBe(home);
@@ -462,7 +462,7 @@ test("a computer used for its owner's agents' work that turns out not signed in 
   });
 
   const routine = await channelRoutine(f);
-  const fired = await fire(f, routine.id, new Date());
+  const fired = await fire(f, routine.id, new Date(), "schedule");
   await drainOutbox(f.db, handlers);
   const id = fired.agentRunId ?? "";
   // Its own computer, signed in, answers: no "no AI" for a sign-in the helping computer lacks.
@@ -471,6 +471,75 @@ test("a computer used for its owner's agents' work that turns out not signed in 
   const transcript = (await runOf(id))?.transcript as Record<string, unknown>;
   expect(transcript.spill).toBeUndefined();
   expect(transcript.spillRefused).toEqual([pc]);
+});
+
+/** A routine's run that spilled over to `pc`, waited there for room, and is refused by its app on the next claim. */
+async function refusedAfterRoomWait(beforeRefusal: (runId: string) => Promise<unknown> = async () => {}) {
+  f = await setup();
+  const home = await pair(f.owner.id, "Team computer");
+  await f.db
+    .update(schema.agents)
+    .set({ machineId: home, brain: "claude_code", brainModel: "auto" })
+    .where(eq(schema.agents.id, f.agent.id));
+  await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+  const pc = await pair(f.owner.id, "Ana's PC");
+  await updateComputerDevice({ db: f.db }, f.owner.id, f.org.id, pc, { spill: { first: true } });
+  const seen: BrainTurn[] = [];
+  const refusals = [
+    { code: "busy", message: "No room for another turn." },
+    { code: "runner_outdated", message: "The agentes.chat app on this computer is too old." },
+  ];
+  const brain: Brain = {
+    kind: "claude_code",
+    async *run(turn) {
+      seen.push(turn);
+      const refusal = turn.session?.machineId === pc ? refusals.shift() : undefined;
+      if (refusal) {
+        yield { type: "error", ...refusal, retryable: true } as BrainEvent;
+        return;
+      }
+      yield { type: "usage", input: 10, output: 2, source: "plan" } as BrainEvent;
+      yield { type: "done", text: "Pronto." } as BrainEvent;
+    },
+  };
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  const id = (await fire(f, (await channelRoutine(f)).id, new Date(), "schedule")).agentRunId ?? "";
+  await drainOutbox(f.db, handlers);
+  // Full there: it waits in that computer's line, still a turn that hasn't started.
+  expect(await runOf(id)).toMatchObject({ status: "waiting_input", waitingMachineId: pc, turns: 0 });
+  await beforeRefusal(id);
+  await drainOutbox(f.db, handlers, { now: new Date(Date.now() + COMPUTER_BUSY_RETRY_MS + 1_000) });
+  return { home, pc, seen, run: await runOf(id) };
+}
+
+test("a turn that waited for room on the computer that helps goes back home when that computer then can't think for it", async () => {
+  const { home, pc, seen, run } = await refusedAfterRoomWait();
+  // The claim that found it out isn't the one that spilled over: its own computer still answers.
+  expect(run?.status).toBe("done");
+  expect(seen.map((t) => t.session?.machineId)).toEqual([pc, pc, home]);
+  const [first, , back] = seen;
+  expect(back?.session?.resume).toBe(false);
+  expect(back?.session?.id).not.toBe(first?.session?.id);
+  expect(run?.brainSessionId).toBe(back?.session?.id ?? "");
+  // "Automático" chose once: the same model at home.
+  expect(first?.model).toBeTruthy();
+  expect(first?.model).not.toBe("auto");
+  expect(back?.model).toBe(first?.model);
+  const transcript = run?.transcript as Record<string, unknown>;
+  expect(transcript.spill).toBeUndefined();
+  expect(transcript.spillRefused).toEqual([pc]);
+});
+
+test("a run that already had a turn on the computer that helps waits for it, and never starts over at home", async () => {
+  const { pc, seen, run } = await refusedAfterRoomWait((id) =>
+    f.db.update(schema.agentRuns).set({ turns: 1 }).where(eq(schema.agentRuns.id, id)),
+  );
+  expect(run).toMatchObject({ status: "waiting_input", waitingMachineId: pc, transcript: { spill: { to: pc } } });
+  expect(seen.map((t) => t.session?.machineId)).toEqual([pc, pc]);
 });
 
 test("used for its owner's agents' work turns its help on, and help off turns both off; only its owner chooses it", async () => {

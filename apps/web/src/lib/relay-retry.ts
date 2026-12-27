@@ -11,7 +11,12 @@ export interface SignInLeft {
   defId?: string;
   /** A package retry must keep the original personal grant, even after a page reload. */
   packageAccess?: { orgId: string; userId: string; agentIds: string[] };
+  /** The agents picked before connecting, when not every one: a retry never gives it to more. */
+  giveTo?: string[];
 }
+
+const ids = (list: unknown): list is string[] =>
+  Array.isArray(list) && list.every((id) => typeof id === "string" && id !== "");
 
 /** Kept before leaving: if the person comes back without connecting, it may have refused our return address. */
 export function rememberSignIn(left: SignInLeft) {
@@ -53,13 +58,38 @@ export function takeUnfinishedSignIn(search: string, now = Date.now()): SignInLe
         !access.agentIds.every((id) => typeof id === "string" && id))
     )
       return null;
+    if (left.giveTo !== undefined && !ids(left.giveTo)) return null;
     return {
       serverUrl: left.serverUrl,
       name: left.name,
       ...(left.defId ? { defId: left.defId } : {}),
       ...(access ? { packageAccess: access } : {}),
+      ...(left.giveTo ? { giveTo: left.giveTo } : {}),
     };
   } catch {
     return null;
+  }
+}
+
+const GIVE_TO = "agentes.signInGiveTo";
+
+/**
+ * Before leaving for `app`'s page: the agents picked for it, so its return says who uses it and doesn't ask again.
+ * With no pick, an earlier one a person never came back from is forgotten.
+ */
+export function keepGiveTo(app: string | undefined, giveTo: string[] | undefined) {
+  if (app && giveTo) sessionStore.set(GIVE_TO, JSON.stringify({ app, giveTo }));
+  else sessionStore.remove(GIVE_TO);
+}
+
+/** The agents picked for the app that just came back connected, once; none when they were picked for another one. */
+export function takeGiveTo(app: string | undefined): string[] | undefined {
+  const raw = sessionStore.get(GIVE_TO);
+  sessionStore.remove(GIVE_TO);
+  try {
+    const kept = JSON.parse(raw ?? "null") as { app?: unknown; giveTo?: unknown } | null;
+    return kept && kept.app === app && ids(kept.giveTo) ? kept.giveTo : undefined;
+  } catch {
+    return undefined;
   }
 }

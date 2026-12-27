@@ -1,7 +1,7 @@
 import { and, type Executor, eq, gte, inArray, schema, sql } from "@agenteschat/db";
 import { caches, cachesEnabled } from "./cache";
 import { threadIsConfidential } from "./confidential";
-import { ownTyped } from "./message-origin";
+import { asksAsPerson } from "./message-origin";
 import { OPEN_MISSION_STATUSES } from "./mission-limits";
 import { getMembership, outsideOfMember } from "./organizations";
 import { type RoutineBrief, routineBriefOf } from "./routine-brief";
@@ -27,9 +27,10 @@ const {
  *   person behind the run that wrote it), or work came back to a run of theirs (an answer, a note's
  *   reply, the end of a wait or of a background task, a decision on a folder or on a proposed agent, a
  *   follow-up), or they wrote on GitHub with their linked account, or a background work ended after taking on what
- *   they passed on to it, or they asked for an agent's first delivery on the onboarding, or out loud in a call (a
- *   `github_event`, `work_follow_up`, `first_delivery` or `call_ask` notice's server-set `refs.personId`). Tools act on
- *   their behalf, within their permissions and the agent's scopes.
+ *   they passed on to it, or they asked for an agent's first delivery on the onboarding, or out loud in a call, or
+ *   gave a 👍 to a question it asked them (a `github_event`, `work_follow_up`, `first_delivery`, `call_ask` or
+ *   `thumbs_up` notice's server-set `refs.personId`). Tools act on their behalf, within their permissions and the
+ *   agent's scopes.
  * - `routine`: a routine's background run. Nobody is behind it: its creator set it up and stays
  *   accountable (notifications, approvals), but the run never acts as them. What it may do comes only
  *   from the agent's own permissions, like any run (ADR 0109), within a routine's bounds (`run-policy.ts`).
@@ -187,6 +188,10 @@ function mailRootOf({ channelId, messageId }: RootAt, meta: Record<string, unkno
     ...(memberId ? { memberId } : limitedMemberId ? { limitedMemberId } : {}),
   };
 }
+
+/** Whether an AI app its author connected sent the message in their name (`meta.via`). */
+export const sentViaApp = (meta: Record<string, unknown>) =>
+  (meta.via as { kind?: unknown } | undefined)?.kind === "app";
 
 const noticeOf = (meta: Record<string, unknown>) =>
   meta.notice as { kind?: unknown; refs?: Record<string, unknown> } | undefined;
@@ -350,8 +355,8 @@ async function walkRoot(
       // A routine's brief is written by its creator, but nobody is behind the work it starts.
       if (routineBriefOf(m.meta) || m.meta.background === true) return { kind: "routine", briefMessageId: id };
       if (!m.authorUserId) return { kind: "agent", at };
-      if ((m.meta.via as { kind?: unknown } | undefined)?.kind === "app") at.viaApp = true;
-      return ownTyped(m)
+      if (sentViaApp(m.meta)) at.viaApp = true;
+      return asksAsPerson(m)
         ? { kind: "person", personId: m.authorUserId, at }
         : { kind: "person", personId: m.authorUserId, relayed: true, at };
     }
@@ -372,16 +377,19 @@ async function walkRoot(
     // What happened on GitHub (`git/github-events.ts`): the member whose linked account wrote it, or who asked the
     // agent to answer it; nobody for anyone else. What a person passed on to a work that ended (`followUpWork`): that
     // person, not who asked for the work. A first delivery (`first-delivery.ts`, ADR 0264 addendum): the person who
-    // asked for it as they set the agent up on the onboarding. Work asked out loud in a call (ADR 0298): who said it.
+    // asked for it as they set the agent up on the onboarding. Work asked out loud in a call (ADR 0298): who said it. A 👍
+    // on a question of the agent's (`go-ahead.ts`): who gave it.
     if (
       notice?.kind === "github_event" ||
       notice?.kind === "work_follow_up" ||
       notice?.kind === "first_delivery" ||
-      notice?.kind === "call_ask"
+      notice?.kind === "call_ask" ||
+      notice?.kind === "thumbs_up"
     ) {
       const personId = notice.refs?.personId;
       if (typeof personId !== "string" || !personId) return { kind: "agent", at };
       const { relayed, apart } = notice.refs ?? {};
+      if (notice.kind === "work_follow_up" && notice.refs?.viaApp === "1") at.viaApp = true;
       return {
         kind: "person",
         personId,
@@ -680,6 +688,17 @@ export const fedByRoutine = (authority: RunAuthority | null): boolean =>
  */
 export const fedByWebhook = (authority: RunAuthority | null): boolean =>
   !!authority && authority.kind !== "person" && fedByRoutine(authority) && authority.brief?.webhook === true;
+
+/**
+ * Whether a widget's update carries words of someone it doesn't run as (`RoutineBrief.widget.mixed`): nobody's own
+ * things serve what another person wrote, so it reads only what its agent reads for nobody in particular.
+ */
+export const mixedWidget = (authority: RunAuthority | null): boolean =>
+  !!authority && authority.kind !== "person" && fedByRoutine(authority) && authority.brief?.widget?.mixed === true;
+
+/** Whether a routine's run acts for nobody, not even its creator (`fedByWebhook`, `mixedWidget`). */
+export const actsForNobody = (authority: RunAuthority | null): boolean =>
+  fedByWebhook(authority) || mixedWidget(authority);
 
 /**
  * Whether text from outside the team that isn't a plain webhook's feeds this run (`RoutineBrief.inbound`): an email its

@@ -1,8 +1,11 @@
 import { useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useSessionCookie } from "@/lib/auth";
 import { usePlace, useSignedInServers } from "@/lib/server";
 import { useOrg } from "@/providers/org";
 import { usePush } from "@/providers/push";
+import { useTheme } from "@/ui/theme";
+import { ringTheme, ringWords } from "../calls/system-ring";
 import { AfterLaunch } from "../launch/after-launch";
 import { useDirectory, useMeId } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
@@ -28,6 +31,19 @@ function PushFacesWriter() {
   const dir = useDirectory();
   const meId = useMeId();
   const { allowed } = usePush();
+  const { preference } = useTheme();
+  const { t } = useTranslation();
+  useEffect(() => void ringTheme(preference), [preference]);
+  useEffect(() => {
+    ringWords({
+      ringing: t("mobile.phoneCall.ringing"),
+      ringingIn: t("mobile.phoneCall.ringingIn", { place: "%s" }),
+      decline: t("mobile.phoneCall.decline"),
+      answer: t("mobile.phoneCall.answer"),
+      connecting: t("mobile.phoneCall.connecting"),
+      leave: t("mobile.phoneCall.leave"),
+    });
+  }, [t]);
   const { orgId, orgs } = useOrg();
   const place = usePlace();
   const signedIn = useSignedInServers();

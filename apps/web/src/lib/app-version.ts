@@ -2,11 +2,12 @@
  * A tab opened before a deploy keeps running the old app: it reads events the new server sends
  * with old code (another agent's answer shown as the agent's raw words), and crashes already fixed
  * keep coming from it. The page's own bundle (`/assets/index-<hash>.js`) is compared with the one
- * the server's index.html names now; once they differ the app is stale: it says so, and loads the new one at the first
- * safe moment (`reloadWhenSafe`), or at the next page change when the version is urgent.
+ * the server's index.html names now; once they differ the app is stale: it says so, and loads the new one at a safe
+ * moment, each tab at its own (`reloadWhenSafe`), or at the next page change when the version is urgent.
  */
 import { writesInFlight } from "@agenteschat/client";
 import { lastInputAt, onScreenKeyboard, onSight, recordingVoice, type Sight, sight } from "@agenteschat/ui";
+import { boxes } from "./composer-files";
 import { STORAGE_KEYS, sessionStore } from "./storage";
 
 /** How often an open tab asks, besides on focus and after the realtime socket reconnects (a deploy). */
@@ -34,7 +35,8 @@ export function metaOf(html: string, name: string): string | null {
 export const URGENT_BEHIND = 3;
 
 export interface VersionWatch {
-  check(): Promise<void>;
+  /** Asks the server which version it serves; whether it answered with the app's page. */
+  check(): Promise<boolean>;
   readonly stale: boolean;
   /** New versions seen since this page loaded (each deploy restarts the socket, which asks). */
   readonly behind: number;
@@ -55,7 +57,7 @@ export function createVersionWatch(options: {
   let behind = 0;
   let bad = false;
   let seen: string | null = null;
-  let inFlight: Promise<void> | null = null;
+  let inFlight: Promise<boolean> | null = null;
   const built = Date.parse(options.built ?? "");
   return {
     get stale() {
@@ -68,24 +70,27 @@ export function createVersionWatch(options: {
       return bad || behind >= URGENT_BEHIND;
     },
     check() {
-      if (!options.loaded) return Promise.resolve();
+      if (!options.loaded) return Promise.resolve(false);
       inFlight ??= options
         .fetchHtml()
         .then((html) => {
           const current = entryOf(html);
-          if (!current || current === options.loaded) return;
+          // Another page in the app's place (a network's sign-in, a proxy's own notice).
+          if (!current) return false;
+          if (current === options.loaded) return true;
           if (current !== seen) {
             seen = current;
             behind++;
           }
           // A build with a fix every open tab must get names the oldest one still good (`agentes-oldest-good`).
           if (Date.parse(metaOf(html, "agentes-oldest-good") ?? "") > built) bad = true;
-          if (stale) return;
+          if (stale) return true;
           stale = true;
           options.onStale();
+          return true;
         })
         // Offline or a deploy in progress: the next check asks again.
-        .catch(() => undefined)
+        .catch(() => false)
         .finally(() => {
           inFlight = null;
         });
@@ -107,9 +112,16 @@ export function loadedBuild(doc: Document = document): string | null {
 /** A build's number from its time (`agentes-build`): "2026-11-28T22:21:09Z" is 20261128.2221, in UTC. */
 export const buildNumber = (iso: string) => iso.slice(0, 16).replace(/[-:]/g, "").replace("T", ".");
 
+/** An answer that never comes (the connection died with the computer asleep) would keep every later check waiting. */
+const INDEX_WAIT_MS = 30_000;
+
 /** The server's index.html now (revalidated: never the browser's cached copy). */
 export async function fetchIndexHtml(): Promise<string> {
-  const res = await fetch("/index.html", { cache: "no-store", credentials: "same-origin" });
+  const res = await fetch("/index.html", {
+    cache: "no-store",
+    credentials: "same-origin",
+    signal: AbortSignal.timeout(INDEX_WAIT_MS),
+  });
   if (!res.ok) throw new Error(`index.html: ${res.status}`);
   return res.text();
 }
@@ -122,7 +134,7 @@ export function startVersionWatch(watch: VersionWatch) {
   return watch;
 }
 
-export const checkAppVersion = () => current?.check() ?? Promise.resolve();
+export const checkAppVersion = () => current?.check() ?? Promise.resolve(false);
 
 /** A page's file missing again within this long is a crash, not a deploy. */
 const VERSION_RELOAD_MS = 60_000;
@@ -235,10 +247,11 @@ const textOf = (field: Element) =>
 
 /**
  * A reload now would lose something: text the person typed and hasn't sent or cleared (a composer, a dialog's
- * field), an open dialog, a write on its way (a message, an upload), a voice note being recorded, or a hold.
+ * field), files of any conversation's box that its draft doesn't have, an open dialog, a write on its way (a message, an
+ * upload), a voice note being recorded, or a hold.
  */
 export function reloadWouldCut(doc: Document = document): boolean {
-  if (holds > 0 || writesInFlight() > 0 || recordingVoice()) return true;
+  if (holds > 0 || writesInFlight() > 0 || recordingVoice() || boxes.any((f) => !f.kept)) return true;
   for (const layer of doc.querySelectorAll(OPEN_DIALOG)) if (layer.checkVisibility?.() !== false) return true;
   for (const field of typed) {
     if (!field.isConnected) typed.delete(field);
@@ -275,19 +288,57 @@ export const reloadOnNavigation = (watch: Pick<VersionWatch, "stale" | "urgent">
 const SAFE_CHECK_MS = 5_000;
 
 /**
- * Once stale, the tab moves to the new version at its first safe moment (`safeToReload`), on the address it is on
- * (the router keeps each page's scroll); until then the notice stays its way. Returns the stop.
+ * A tab moves by itself at a random moment within this long of learning of a new version. A release tells every open
+ * tab within a minute, and all of them moving then load the whole app from the server together. Minutes
+ * flatten that; no longer, so a tab left alone is new when its person comes back, and before the next release.
  */
-export function reloadWhenSafe(watch: VersionWatch, now = () => Date.now()) {
-  const attempt = () => {
-    const state = {
+export const MOVE_SPREAD_MS = 10 * 60_000;
+/** The same for an urgent version, from when it became urgent: sooner, and still not every tab at once. */
+export const URGENT_MOVE_SPREAD_MS = 3 * 60_000;
+/** No look for this long: the computer slept (a browser runs the timers of a tab out of sight once a minute). */
+const SLEPT_MS = 2 * 60_000;
+
+/**
+ * Once stale, the tab moves to the new version by itself at a safe moment (`safeToReload`) after a wait of its own
+ * (`MOVE_SPREAD_MS`), on the address it is on (the router keeps each page's scroll); until then the notice stays its
+ * way. Returns the stop.
+ */
+export function reloadWhenSafe(watch: VersionWatch, now = () => Date.now(), random = Math.random) {
+  let urgent = watch.urgent;
+  let looked = now();
+  const moment = () => now() + random() * (urgent ? URGENT_MOVE_SPREAD_MS : MOVE_SPREAD_MS);
+  let due = moment();
+  let redrawn = false;
+  const safe = () =>
+    watch.stale &&
+    safeToReload({
       sight: sight(),
       pausedMs: now() - lastInputAt(),
       urgent: watch.urgent,
       cuts: reloadWouldCut(),
       touch: onScreenKeyboard(),
-    };
-    if (watch.stale && safeToReload(state)) reloadForNewVersion(now());
+    });
+  const attempt = () => {
+    const at = now();
+    const slept = at - looked > SLEPT_MS;
+    const waiting = due > looked;
+    looked = at;
+    if (watch.urgent && !urgent) {
+      // Every tab in use may move from now on, and their waits are long over: a new one, unless this tab's ends sooner.
+      urgent = true;
+      due = waiting && !slept ? Math.min(due, moment()) : moment();
+    } else if (slept && due <= at && !redrawn) {
+      // The waits of all this computer's tabs ended in its sleep. Once: a browser also lets a hidden tab run only every
+      // few minutes, or for seconds at a time, where a new wait after each gap would never end.
+      redrawn = true;
+      due = moment();
+    }
+    if (at < due || !safe()) return;
+    // Minutes after it learned of the version the server may be restarting again, or the connection gone: a reload
+    // then leaves the browser's own error page, which never comes back by itself.
+    void watch.check().then((answered) => {
+      if (answered && safe()) reloadForNewVersion(now());
+    });
   };
   const timer = setInterval(attempt, SAFE_CHECK_MS);
   const off = onSight(attempt);

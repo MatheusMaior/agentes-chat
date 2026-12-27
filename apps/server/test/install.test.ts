@@ -44,7 +44,10 @@ setDefaultTimeout(30_000);
 const SCRIPT = join(import.meta.dir, "../../../install.sh");
 const text = readFileSync(SCRIPT, "utf8");
 const setup = JSON.parse(readFileSync(join(import.meta.dir, "../../../packages/setup/package.json"), "utf8"));
-const SETUP = `@agenteschat/setup@${setup.version}`;
+/** The setup it runs, from npm. It may be older than packages/setup: a version is raised here only once npm has it. */
+const SETUP_VERSION = /\n {2}SETUP_VERSION=(\d+\.\d+\.\d+)\n/.exec(text)?.[1] ?? "";
+const BUN_VERSION = /\n {2}BUN_VERSION=([\d.]+)\n/.exec(text)?.[1] ?? "1.5.0";
+const SETUP = `@agenteschat/setup@${SETUP_VERSION}`;
 const dirs: string[] = [];
 afterAll(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
@@ -369,7 +372,7 @@ describe("install.sh", () => {
 
   test("a real run says what it found, echoes no command, and hands over to the setup in its own frame", async () => {
     const dir = tempDir("dir");
-    const machine = { ...linuxRoot, docker: "26.1.5", compose: "2.26.1", bun: "1.4.4" };
+    const machine = { ...linuxRoot, docker: "26.1.5", compose: "2.26.1", bun: BUN_VERSION };
     const run = await plan(machine, ["--dir", dir, "--network", "local"], { real: true });
     expect(run.code).toBe(0);
     expect(run.out).toContain("◇  Docker 26.1.5\n◇  Compose 2.26.1\n");
@@ -382,7 +385,7 @@ describe("install.sh", () => {
 
   test("on a terminal, the setup reads it by its own name: Bun on macOS can't wait for keys on /dev/tty", async () => {
     const dir = tempDir("dir");
-    const machine = { ...linuxRoot, docker: "26.1.5", compose: "2.26.1", bun: "1.4.4" };
+    const machine = { ...linuxRoot, docker: "26.1.5", compose: "2.26.1", bun: BUN_VERSION };
     const run = await plan(machine, ["--dir", dir], { real: true, tty: true });
     expect(run.code).toBe(0);
     expect(plain(run.out)).toContain(`◇  The setup, in ${dir}:\n│    ${run.bin}/bun x --bun ${SETUP}\n│\n`);
@@ -395,7 +398,7 @@ describe("install.sh", () => {
     async () => {
       const dir = tempDir("dir");
       const device = join(tempDir("device"), "name");
-      const machine = { ...linuxRoot, docker: "26.1.5", compose: "2.26.1", bun: "1.4.4" };
+      const machine = { ...linuxRoot, docker: "26.1.5", compose: "2.26.1", bun: BUN_VERSION };
       // Its terminal as after su: /dev/tty opens, the device by its name doesn't.
       const before = `d=$(${Bun.which("tty")}) && echo "$d" > ${device} && ${Bun.which("chmod")} u-r "$d"`;
       try {
@@ -409,8 +412,9 @@ describe("install.sh", () => {
     },
   );
 
-  test("hands over to the setup it ships with, on a Bun at least the repository's", () => {
-    expect(text).toContain(`\n  SETUP_VERSION=${setup.version}\n`);
+  test("hands over to a setup no newer than the repository's, on a Bun at least the repository's", () => {
+    expect(SETUP_VERSION).not.toBe("");
+    expect(Bun.semver.order(SETUP_VERSION, setup.version)).toBeLessThanOrEqual(0);
     const root = JSON.parse(readFileSync(join(import.meta.dir, "../../../package.json"), "utf8"));
     const repo = (root.packageManager as string).replace(/^bun@/, "").split(".").map(Number);
     const pinned = (/\n {2}BUN_VERSION=([\d.]+)\n/.exec(text)?.[1] ?? "").split(".").map(Number);
@@ -541,7 +545,7 @@ describe("install.sh", () => {
     for (const run of [
       await plan(user, ["--computer", "yes", "--computer", "no"]),
       await plan({ ...linuxRoot, docker: "26.1.5", compose: "2.26.1" }, ["--computer", "yes"]),
-      await plan({ ...mac, docker: "28.5.1", bun: "1.4.4" }, ["--computer", "yes"]),
+      await plan({ ...mac, docker: "28.5.1", bun: BUN_VERSION }, ["--computer", "yes"]),
     ]) {
       expect(run.code).toBe(0);
       expect(run.out).not.toContain("sudo");
@@ -558,11 +562,11 @@ describe("install.sh", () => {
   });
 
   test("a Mac with Docker running: Docker, and the bun it already has", async () => {
-    const run = await plan({ ...mac, docker: "28.5.1", bun: "1.4.4" }, ["--network", "local"]);
+    const run = await plan({ ...mac, docker: "28.5.1", bun: BUN_VERSION }, ["--network", "local"]);
     expect(run.code).toBe(0);
     expect(run.out).toContain("◇  macOS on Apple silicon");
     expect(run.out).toContain("◇  Docker 28.5.1");
-    expect(run.out).toContain(`◇  Bun 1.4.4 (${run.bin}/bun)`);
+    expect(run.out).toContain(`◇  Bun ${BUN_VERSION} (${run.bin}/bun)`);
     expect(run.out).toContain(`$ cd ${run.home}/agentes`);
     expect(run.out).toContain(`$ ${run.bin}/bun x --bun ${SETUP} --network local </dev/null`);
     expect(run.out).not.toContain("--native");
@@ -598,7 +602,7 @@ describe("install.sh", () => {
   });
 
   test("a Mac with Colima stopped: started (--yes), then the wait for Docker to answer", async () => {
-    const run = await plan({ ...mac, docker: "down", has: ["colima"], bun: "1.4.4" }, ["--yes"]);
+    const run = await plan({ ...mac, docker: "down", has: ["colima"], bun: BUN_VERSION }, ["--yes"]);
     expect(run.code).toBe(0);
     expect(run.out).toContain("◇  Colima isn't running: starting it, once you say yes (--yes doesn't ask)");
     expect(run.out).toContain("$ colima start");
@@ -607,7 +611,7 @@ describe("install.sh", () => {
   });
 
   test("a Mac with no Docker: Colima with Homebrew (--yes), and Homebrew first only on a terminal", async () => {
-    const brew = await plan({ ...mac, has: ["brew"], bun: "1.4.4" }, ["--yes"]);
+    const brew = await plan({ ...mac, has: ["brew"], bun: BUN_VERSION }, ["--yes"]);
     expect(brew.code).toBe(0);
     expect(brew.out).toContain("◇  No Docker: installing Colima with Homebrew and starting it");
     expect(brew.out).toContain(`$ ${brew.bin}/brew install colima docker docker-compose`);
@@ -690,7 +694,7 @@ describe("install.sh", () => {
   test("a local build of the setup, and --json output kept off stdout", async () => {
     const build = join(tempDir("setup"), "index.js");
     writeFileSync(build, "");
-    const run = await plan({ ...linuxRoot, docker: "26.1.5", compose: "2.26.1", bun: "1.4.4" }, ["--json"], {
+    const run = await plan({ ...linuxRoot, docker: "26.1.5", compose: "2.26.1", bun: BUN_VERSION }, ["--json"], {
       env: { AGENTES_INSTALL_SETUP: build },
     });
     expect(run.code).toBe(0);

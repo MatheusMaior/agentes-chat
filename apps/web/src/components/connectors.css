@@ -114,6 +114,10 @@
   align-items: center;
   min-height: var(--mediarow-axis);
 }
+/* The row over the agents picked: the group's mark where each agent's face is, in the secondary ink. */
+.conn-who__every {
+  color: var(--ink2);
+}
 /* The level: its words and the mark that opens its menu, a small ghost button that reaches out by its padding, so its
    chevron ends on the row's edge as a row's chevron does. */
 .conn-level {
@@ -245,6 +249,9 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-4);
   align-items: start;
+}
+.cflow-adv__pair > :only-child {
+  grid-column: 1 / -1;
 }
 @media (max-width: 640px) {
   .cflow-adv__pair {

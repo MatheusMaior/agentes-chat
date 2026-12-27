@@ -313,6 +313,11 @@ describe("what only the writer keeps, and who the page shows", () => {
     expect(await view()).toEqual({ kind: "conversation", n: 2, threadId: second, waits: null, runId: a.id });
     await setRun(a.id, "waiting_input");
     expect(await view()).toMatchObject({ kind: "conversation", waits: "input" });
+    await f.db
+      .update(schema.agentRuns)
+      .set({ transcript: { waitingForBrain: { code: "agents_paused" } } })
+      .where(eq(schema.agentRuns.id, a.id));
+    expect(await view()).toMatchObject({ kind: "conversation", waits: null });
     await setRun(a.id, "done");
     expect(await view()).toBeNull();
     // Tasks: one taken from the line before those waiting, then the oldest.

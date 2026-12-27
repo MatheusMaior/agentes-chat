@@ -62,7 +62,7 @@ export interface NoAiCard {
   planLine?: RightHandPlanLine;
   /** With `model_limit`, `model_region` and `model_off`: the model's name. */
   model?: string;
-  /** With `planLine` `cli_failed`: what the plan's CLI said, the cause its line names. */
+  /** The cause its line names: with `cli_failed` what the plan's CLI said, with `plan_tools` the tool it reached for. */
   why?: string;
   /**
    * Not "no AI": its computer has no such CLI installed, it has no computer at all, or its provider put its account
@@ -175,7 +175,9 @@ export function noAiCardOf(meta: Record<string, unknown> | null | undefined): No
       ? { planLine: o.reason as RightHandPlanLine }
       : {}),
     ...(typeof o.model === "string" && o.model ? { model: o.model } : {}),
-    ...(o.reason === "cli_failed" && typeof o.why === "string" && o.why ? { why: o.why } : {}),
+    ...((o.reason === "cli_failed" || o.reason === "plan_tools") && typeof o.why === "string" && o.why
+      ? { why: o.why }
+      : {}),
     ...(o.reason === "cli_missing" || o.reason === "no_computer" || o.reason === "account_on_hold"
       ? { missing: o.reason }
       : {}),
@@ -218,9 +220,14 @@ export function keptCardState(s: { hold: BillingHold | null; paid: boolean; read
   return s.ready ? ("answer" as const) : ("connect" as const);
 }
 
-/** The key of a plan line's sentence (`name`, `model` and `why` fill it): the CLI's failure with what it said. */
+/**
+ * The key of a plan line's sentence (`name`, `model` and `why` fill it): the CLI's failure with what it said, a
+ * guard's stop with the tool it reached for.
+ */
 export const planLineKey = (line: RightHandPlanLine, why?: string) =>
-  line === "cli_failed" && why ? ("noAi.rightHand.cli_failedWhy" as const) : (`noAi.rightHand.${line}` as const);
+  why && (line === "cli_failed" || line === "plan_tools")
+    ? (`noAi.rightHand.${line}Why` as const)
+    : (`noAi.rightHand.${line}` as const);
 
 /** A missing piece's sentence (it names the agent): Connect is still the way out. */
 const MISSING_LINES = {
@@ -818,24 +825,30 @@ export const gateRechecks = (gate: PlanGate, edition: Edition | null) =>
     (gate.reason === "not_reported" || (edition === "cloud" && gate.reason !== "tool_off")));
 
 /**
- * How long the server's own computer may take to connect the first time: its runner asks for its token every minute
- * (`agentes-runner host`), the desktop app at once when the site tells it of a new workspace and every five minutes
- * otherwise. Past this, it is offline like any other computer.
+ * How long the server's own computer may take to connect the first time: its runner asks for its token every minute,
+ * every 3 seconds before the server's first workspace (`agentes-runner host`), the desktop app at once when the site
+ * tells it of a new workspace and every five minutes otherwise. Past this, it is offline like any other computer.
  */
 export const HOST_CONNECT_WAIT_MS = 5 * 60_000;
+
+type HostRow = Pick<Machine, "kind" | "lastSeenAt" | "protocol" | "createdAt">;
 
 /**
  * The server's own computer (ADR 0060 §3), added with a new workspace and not connected yet: its row exists before the
  * runner here gets its token, so a plan's panel says it is connecting, with its steps waiting, instead of offline.
  */
-export const hostConnecting = (
-  gate: PlanGate,
-  machine: Pick<Machine, "kind" | "lastSeenAt" | "createdAt"> | null | undefined,
-  now = Date.now(),
-) => gate.state === "offline" && hostJoining(machine, now);
+export const hostConnecting = (gate: PlanGate, machine: HostRow | null | undefined, now = Date.now()) =>
+  gate.state === "offline" && hostJoining(machine, now);
 
-const hostJoining = (machine: Pick<Machine, "kind" | "lastSeenAt" | "createdAt"> | null | undefined, now: number) =>
-  machine?.kind === "host" && machine.lastSeenAt === null && now - Date.parse(machine.createdAt) < HOST_CONNECT_WAIT_MS;
+/**
+ * Never connected: `lastSeenAt` is null too for who may not read it (ADR 0025), so the row must also have the protocol
+ * it was made with, 1, which no runner that serves a host says.
+ */
+const hostJoining = (machine: HostRow | null | undefined, now: number) =>
+  machine?.kind === "host" &&
+  machine.lastSeenAt === null &&
+  (machine.protocol ?? 1) === 1 &&
+  now - Date.parse(machine.createdAt) < HOST_CONNECT_WAIT_MS;
 
 /**
  * A self-hosted agent with no computer, as its plan's panel reads it: on a computer of the workspace the person may
@@ -846,7 +859,7 @@ const hostJoining = (machine: Pick<Machine, "kind" | "lastSeenAt" | "createdAt">
 export function withHomeComputer(
   brain: AgentBrain | undefined,
   computers: readonly AiComputer[] | undefined,
-  machines: readonly Pick<Machine, "id" | "kind" | "lastSeenAt" | "createdAt">[] | undefined,
+  machines: readonly (HostRow & Pick<Machine, "id">)[] | undefined,
   edition: Edition | null,
   now = Date.now(),
 ): AgentBrain | undefined {

@@ -14,11 +14,13 @@ import type { Database } from "@agenteschat/db";
 import {
   confirmDeviceCode,
   grantScopes,
+  HANDOVER_EVERY_MS,
   type MachineHub,
   MachineRequestError,
   openFilePull,
   pollDeviceToken,
   receiveMachineUpload,
+  SERVER_HANDOVER_CLOSE,
   setAgentComputerTarget,
   startDeviceCode,
 } from "../src";
@@ -332,6 +334,53 @@ export function fakeRunner(hub: MachineHub, options: FakeRunnerOptions = {}) {
     frame: (frame: Record<string, unknown>) => reply(frame),
   };
 }
+
+/**
+ * A computer whose runner dials again as a real one does once its link was handed over: at once, to the process `on`
+ * names then (null: none answers). `answer`: its reply to a request `fakeRunner` has none for.
+ */
+export async function dialingComputer(
+  paired: { machineId: string; token: string; hello?: Record<string, unknown> },
+  on: () => MachineHub | null,
+  options: FakeRunnerOptions = {},
+  answer?: (request: Request) => unknown,
+) {
+  const links: ReturnType<typeof fakeRunner>[] = [];
+  const closes: { orgId: string | null; code?: number; at: number }[] = [];
+  const dial = async () => {
+    const hub = on();
+    if (!hub) return;
+    const runner = fakeRunner(hub, options);
+    const { socket } = runner.conn;
+    const { close, send } = socket;
+    socket.close = (code, reason) => {
+      closes.push({ orgId: runner.conn.orgId, code, at: Date.now() });
+      close(code, reason);
+      if (code === SERVER_HANDOVER_CLOSE.code) setTimeout(() => void dial(), 20);
+    };
+    socket.send = (text) => {
+      send(text);
+      const request = JSON.parse(text) as Request;
+      const data = request.type === "request" ? answer?.(request) : undefined;
+      if (data !== undefined)
+        setTimeout(() => void runner.frame({ type: "result", id: request.id, ok: true, data }), 1);
+    };
+    links.push(runner);
+    await runner.hello(paired.token, paired.hello);
+  };
+  await dial();
+  return {
+    id: paired.machineId,
+    links,
+    closes,
+    /** Its link was up for the minute between two hand-overs. */
+    upAMinute() {
+      const conn = links.at(-1)?.conn as { openedAt: number };
+      conn.openedAt -= HANDOVER_EVERY_MS;
+    },
+  };
+}
+export type DialingComputer = Awaited<ReturnType<typeof dialingComputer>>;
 
 /** A connected computer for `f`'s agent: paired, `sandbox:run` granted, the agent on it, its runner said hello. */
 export async function connectedComputer(f: Fixture, options: FakeRunnerOptions = {}, name = "Build box") {

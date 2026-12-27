@@ -257,6 +257,18 @@ export function createSayNowToolSource(deps: { pubsub?: PubSub }): ToolSource {
         const said = await linesSaid(tx, locked, 50);
         // Messages they sent meanwhile that it takes in with this line (one more line for them, then none).
         const took = await linesOwed(tx, locked, said);
+        // The opening line only ever leads: not once anything of the run is in the chat, such as an answer posted
+        // mid-turn while this call was on its way.
+        if (
+          ctx.openingLine &&
+          (locked.status !== "running" ||
+            locked.workId ||
+            said.length ||
+            took.length ||
+            ctx.signal?.aborted ||
+            (await hasPosted(tx, locked)))
+        )
+          return { kind: "ended" } as const;
         const before = said.at(-1);
         // Long work may say how it goes, now and then (`progressDue`); otherwise the first line stands.
         const progress = Boolean(before) && took.length === 0 && progressDue(locked, said, Date.now());
@@ -313,6 +325,25 @@ export function createSayNowToolSource(deps: { pubsub?: PubSub }): ToolSource {
       return (listsEveryTool(ctx) ? !(await answersQuestion(ctx)) : !(await inAgentOnlyDm(ctx))) ? [tool] : [];
     },
   };
+}
+
+/** Whether a message of the run is in the chat. Its own lines don't count: they carry no run on the row. */
+async function hasPosted(db: Executor, run: RunRow) {
+  const [row] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, run.orgId),
+        eq(messages.channelId, run.channelId),
+        eq(messages.authorAgentId, run.agentId),
+        // The monthly partitions before the run aren't read.
+        gte(messages.createdAt, run.createdAt),
+        eq(messages.agentRunId, run.id),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }
 
 /**

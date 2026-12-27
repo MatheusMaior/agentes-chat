@@ -29,15 +29,30 @@ const RUN_MAX = 30;
 
 /** Zero-width, bidi and the other format and default-ignorable characters, except those writing uses. */
 const INVISIBLE = /(?!\u200c|\u200d|\ufe0e|\ufe0f)[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+/** The scripts whose letters take another shape beside a joiner: anywhere else one is only a hidden character. */
+const SHAPED = "Arab Syrc Mong Deva Beng Guru Gujr Orya Taml Telu Knda Mlym Sinh Khmr Mymr"
+  .split(" ")
+  .map((script) => `\\p{Script=${script}}`)
+  .join("");
 /**
  * Those stay only where writing puts them: a presentation selector right after an emoji, a joiner inside
  * an emoji sequence or between letters of a script that shapes with it (Persian ZWNJ, Indic ZWJ).
  */
 const STRAY_SELECTOR = /(?<!\p{Extended_Pictographic})(?:\ufe0e|\ufe0f)/gu;
-const STRAY_JOINER =
-  /(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Lo}\p{M}])(?:\u200c|\u200d)|(?:\u200c|\u200d)(?![\p{Extended_Pictographic}\p{Lo}])/gu;
+const STRAY_JOINER = new RegExp(
+  `(?<![\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\p{M}${SHAPED}])[\\u200c\\u200d]|[\\u200c\\u200d](?![\\p{Extended_Pictographic}${SHAPED}])`,
+  "gu",
+);
 /** Controls (newlines, tabs) and line or paragraph separators. */
 const LINE_BREAKING = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
+/** A line's or a paragraph's end, however it is written. */
+const LINE_END = /\r\n|[\r\v\f\u0085\u2028\u2029]/g;
+/** Shown as nothing or as an empty box: controls (but the line's end and the tab), private and unassigned characters. */
+const UNSEEN = /(?![\n\t])[\p{Cc}\p{Co}\p{Cn}\p{Cs}]/gu;
+/** Every character that shows as an empty place. */
+const BLANK = /[\p{Zs}\t\u2800\ufffc\u{1d159}]/gu;
+/** The most a line is set in: past it, what follows could sit out of sight. */
+const INDENT_MAX = 16;
 /** Combining marks past the fourth in a row: a flood of them is one character the length cap would never cut. */
 const MARK_FLOOD = /(\p{M}{4})\p{M}+/gu;
 /**
@@ -61,6 +76,23 @@ function dropInvisible(value: string): string {
 /** One line of visible text: line breaks and controls become spaces, invisible characters go. */
 export function stripInvisible(value: string): string {
   return dropInvisible(value.replace(LINE_BREAKING, " ")).replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Text as a person sees it, its lines kept: nothing hidden in it, and nothing pushed out of sight by spaces or empty
+ * lines. What a person approves on a card is then all that is sent.
+ */
+export function plainLines(value: string): string {
+  return dropInvisible(value.replace(LINE_END, "\n").replace(UNSEEN, ""))
+    .replace(BLANK, " ")
+    .split("\n")
+    .map((line) => {
+      const words = line.trimStart();
+      return (" ".repeat(Math.min(line.length - words.length, INDENT_MAX)) + words.replace(/ +/g, " ")).trimEnd();
+    })
+    .join("\n")
+    .replace(/\n{4,}/g, "\n\n\n")
+    .replace(MARK_FLOOD, "$1");
 }
 
 /** ".", ":", "@" or "\", or a character whose compatibility form is one ("．" "＠" "﹕"), or "。". */

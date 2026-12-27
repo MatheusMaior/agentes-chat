@@ -435,8 +435,8 @@ export async function renewLease(
   return rows.length > 0;
 }
 
-/** Marks a job done, unless it was taken over after its lease expired. */
-export async function completeJob(db: Database, job: OutboxJob, now = new Date()): Promise<boolean> {
+/** Marks a job done, unless it was taken over after its lease expired. Can share a transaction with its effects. */
+export async function completeJob(db: Executor, job: OutboxJob, now = new Date()): Promise<boolean> {
   const rows = await db
     .update(outbox)
     .set({ status: "done", completedAt: now, lockedUntil: null, lastError: null, lastErrorStatus: null })

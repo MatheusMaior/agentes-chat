@@ -21,6 +21,9 @@ export type ChatListStyle = (typeof CHAT_LIST_STYLES)[number];
 /** Where the sidebar lists agents: with the people in Mensagens diretas, or in a part of their own by sector. */
 export const CHAT_AGENT_LISTS = ["dms", "sections"] as const;
 export type ChatAgentList = (typeof CHAT_AGENT_LISTS)[number];
+/** How wide the messages and the composer get on a large screen, in one centered column; `full` has no limit. */
+export const CHAT_WIDTHS = ["full", "narrow", "medium", "wide"] as const;
+export type ChatWidth = (typeof CHAT_WIDTHS)[number];
 /** How the wiki's map draws: brain, town, metro lines, bookshelves or the plain graph. Mirrored in packages/client/src/lib/wiki-scene.ts. */
 export const WIKI_VIEWS = ["brain", "town", "lines", "shelves", "graph"] as const;
 export type WikiView = (typeof WIKI_VIEWS)[number];
@@ -37,6 +40,8 @@ export interface ChatPrefs {
   listStyle?: ChatListStyle;
   /** Where the sidebar lists agents (`CHAT_AGENT_LISTS`). */
   agentList?: ChatAgentList;
+  /** The conversation's column on the web and the desktop (`CHAT_WIDTHS`). */
+  width?: ChatWidth;
   /** Show every message in full, without folding it behind See more. */
   fullMessages?: boolean;
   /** Requests waiting for the person sit over the composer; absent: they do. */
@@ -150,6 +155,7 @@ export function chatPrefsOf(stored: unknown): ChatPrefs {
     textSize: oneOf(CHAT_TEXT_SIZES, o.textSize),
     listStyle: oneOf(CHAT_LIST_STYLES, o.listStyle),
     agentList: oneOf(CHAT_AGENT_LISTS, o.agentList),
+    width: oneOf(CHAT_WIDTHS, o.width),
     fullMessages: typeof o.fullMessages === "boolean" ? o.fullMessages : undefined,
     dockRequests: typeof o.dockRequests === "boolean" ? o.dockRequests : undefined,
     feedbackAuto: typeof o.feedbackAuto === "boolean" ? o.feedbackAuto : undefined,

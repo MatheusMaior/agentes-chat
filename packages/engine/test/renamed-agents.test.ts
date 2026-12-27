@@ -201,7 +201,7 @@ describe("the old handle still reaches the agent", () => {
     });
     await renamedAda();
     const routine = await channelRoutine(f, { prompt: "Pergunte à @ada se o deploy de staging terminou." });
-    await fire(f, routine.id, new Date());
+    await fire(f, routine.id, new Date(), "schedule");
     await drainOutbox(f.db, f.handlers);
 
     expect(systemText(requests.at(-1)?.system ?? [])).toContain(

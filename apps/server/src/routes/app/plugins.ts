@@ -18,14 +18,13 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import { apiError, errorResponse } from "../../http/errors";
 import {
-  APP_CLIENT_HEADER,
   type AppDeps,
   body,
   createAppRouter,
   errors,
+  fromApp,
   hookConfig,
   json,
-  MOBILE_CLIENT,
   noContent,
   OrgParams,
   requireSession,
@@ -36,10 +35,6 @@ import {
 import { vaultDepsOf } from "./vault";
 
 const tags = ["Plugins"];
-
-/** The phone app asked (`X-Agentes-Client: mobile`, which no web page can send): a sign-in page comes back to it. */
-const fromApp = (c: { req: { header: (name: string) => string | undefined } }) =>
-  c.req.header(APP_CLIENT_HEADER) === MOBILE_CLIENT;
 
 /** Per person: installs reach a computer and a service's sign-in, a handful at a time is plenty. */
 const INSTALLS = { limit: 20, windowMs: 10 * 60_000 };
@@ -89,7 +84,7 @@ const Install = z
     machine: z.object({ id: z.uuid(), name: z.string() }).nullable(),
     detail: z.record(z.string(), z.unknown()).openapi({
       description:
-        "What its step shows: `qr` (a code to scan), `code` (one to type on the phone, or at `device` on the service's page), `url` (the sign-in page, or at `device` the page to type the code on), `callbackUrl` (the address the person's X app allows), `linked`, `phase`, `email` (the address to invite), `need` (`invite` or `api`), `apiLink`, `said` (the program's last words on a failure), `expired`, `link` (the bot's), `phone`.",
+        "What its step shows. Whoever sees the agent gets how far it is (`linked`, `phase`, `need`, `expired`, `link`); the rest only who started the install, while they may install plugins on that agent: `qr` (a code to scan), `code` (one to type on the phone, or at `device` on the service's page), `url` (the sign-in page, or at `device` the page to type the code on), `callbackUrl` (the address the person's X app allows), `linked`, `phase`, `email` (the address to invite), `need` (`invite` or `api`), `apiLink`, `said` (the program's last words on a failure), `expired`, `link` (the bot's), `phone`.",
     }),
     installedByUserId: z.string().nullable(),
     readyAt: z.string().nullable(),
@@ -191,7 +186,7 @@ export function pluginRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/plugins",
       tags,
       security,
-      summary: "The workspace's plugins, every agent's or one agent's (`agentId`)",
+      summary: "The plugins of the agents I see, every agent's or one agent's (`agentId`)",
       request: { params: OrgParams, query: z.object({ agentId: z.uuid().optional() }) },
       responses: { 200: json(z.object({ plugins: z.array(Install) })), ...errors },
     }),

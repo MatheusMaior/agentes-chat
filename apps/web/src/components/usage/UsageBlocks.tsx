@@ -61,7 +61,6 @@ export function UsageFacts({ view, cut }: PartProps) {
         <div key={f.key}>
           <dt>{f.label}</dt>
           <dd className="tabular">{f.value}</dd>
-          {f.more && <dd className="uso-facts__more tabular">{f.more}</dd>}
         </div>
       ))}
     </dl>

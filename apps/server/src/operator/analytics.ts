@@ -306,7 +306,7 @@ const Tokens = z
 const Payer = z.object({
   payer: z.string().openapi({
     description:
-      "Who pays: `plan` (a computer brain's plan), `workspace_key` (the workspace's API key), `platform_key` (this server's model key, or a key since removed), `platform` (this server's own services).",
+      "Who pays: `plan` (a computer brain's plan), `workspace_key` (the workspace's API key), `platform_key` (this server's model key, or a key since removed), `platform` (this server's own services), `server` (what this server asked for itself).",
   }),
   ...Tokens.shape,
 });

@@ -47,6 +47,7 @@ import {
 } from "../src";
 import { AGENT_MEDIA_JOB, replySkip } from "../src/agent-media";
 import { renderSteered, SAY_HOW_YOU_TAKE_IT } from "../src/live-steer";
+import { computerAgent, statusOf } from "./engine-brains-fixtures";
 import { type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
@@ -972,4 +973,74 @@ describe("the prompt", () => {
     expect(system).toContain(finishWhatYouStart(false));
     expect(system).not.toContain(SAY_NOW_LINE);
   });
+});
+
+test("a slow first DM turn gets an acknowledgement before its own calls, with no second opening or repeated reply", async () => {
+  const opening = "Vou conferir o build.";
+  const pause = Promise.withResolvers<void>();
+  f = await setup({ sayNow: true, openingLineMs: 10 });
+  await computerAgent(f, { brain: "codex" });
+  const brain: Brain = {
+    kind: "codex",
+    async *run(_turn, io) {
+      await pause.promise;
+      const input = { text: LINE };
+      const executed = await io.executeTool({ id: "say-1", name: SAY_NOW_TOOL, input });
+      yield { type: "tool_call", id: "say-1", name: SAY_NOW_TOOL, input, executed };
+      yield { type: "done", text: BUILT };
+    },
+  };
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { codex: () => brain },
+    machines: {
+      status: async (id) =>
+        statusOf(id, {
+          protocol: MACHINE_PROTOCOL_VERSION,
+          executors: { codex: { version: "codex-cli 0.166.0" }, detectedAt: new Date().toISOString() },
+        }),
+    },
+  });
+  f.context.intents = {
+    write: async (input) => (input.direct ? { line: "conferindo o build", acknowledgement: opening } : null),
+  };
+  const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+  await post(dm.id, "roda o build");
+  const drain = drainOutbox(f.db, handlers);
+  try {
+    for (let i = 0; i < 100 && !(await lines()).length; i++) await Bun.sleep(20);
+    expect(await agentSaid(dm.id)).toEqual([opening]);
+  } finally {
+    pause.resolve();
+    await drain;
+  }
+  expect(await agentSaid(dm.id)).toEqual([opening, BUILT]);
+});
+
+test("a quick DM answer cancels its pending opening", async () => {
+  f = await setup({ sayNow: true, openingLineMs: 150, reply: () => ({ chunks: [BUILT] }) });
+  f.context.intents = { write: async () => ({ line: "conferindo o build", acknowledgement: LINE }) };
+  const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+  await post(dm.id, "como ficou o build?");
+  await drainOutbox(f.db, f.handlers);
+  await Bun.sleep(180);
+  expect(await agentSaid(dm.id)).toEqual([BUILT]);
+});
+
+test("the opening line is dropped once the run has posted, as an answer that went out while it was on its way", async () => {
+  f = await setup({ sayNow: true });
+  const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+  const run = await runOver(dm.id);
+  await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: dm.id,
+    author: { type: "agent", agentId: f.agent.id, runId: run.id, hop: run.hop },
+    body: BUILT,
+  });
+  await tools().invoke(
+    { ...ctxOf(run), openingLine: true },
+    { toolUseId: `opening_${run.id}`, name: SAY_NOW_TOOL, input: { text: LINE } },
+  );
+  expect(await lines()).toEqual([]);
+  expect(await agentSaid(dm.id)).toEqual([BUILT]);
 });

@@ -43,8 +43,9 @@ One list of workspaces, grouped by server, in both apps; switching keeps every s
   by address or QR code. Adding a server makes it the current one: signed in there already, its workspaces; otherwise
   its sign-in, with a way back to the workspace before. Nothing signs out. On any server but agentes.chat, "Novo
   workspace" comes first: a new workspace on that server, its creation over the app.
-- Signing out of a server signs out of that one only: its push registration, session and per-server values go, the
-  others and the phone's own preferences (theme, sounds) stay.
+- Signing out of a server signs out of that one only: its push registration, session, per-server values and the
+  notifications it left in the phone's tray go (`clearPushesOf`; for a session that ended by itself, once the app is on
+  that account); the others' and the phone's own preferences (theme, sounds) stay.
 - Push: the phone registers its token with every server signed in to (again when the token changes). A tap reads
   `server`: on another server it switches there, then opens the workspace and place. A push without `server` (an older
   server) belongs to the current one.

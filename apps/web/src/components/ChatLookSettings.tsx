@@ -2,11 +2,14 @@ import { type AgentStyle, useSetAgentStyle, useSetChatPrefs } from "@agenteschat
 import {
   CHAT_STYLES,
   CHAT_TEXT_SIZES,
+  CHAT_WIDTHS,
   type ChatOpenAt,
   type ChatStyle,
   type ChatTextSize,
   type ChatTone,
+  type ChatWidth,
   chatLookOf,
+  chatWidthOf,
   DEFAULT_TEXT_SIZE,
   dockRequestsOf,
   facesShown,
@@ -193,6 +196,20 @@ export function ChatLookSettings() {
             />
           }
         />
+        <SettingRow
+          id="look-width"
+          title={t("settings.account.chat.width")}
+          hint={t("settings.account.chat.widthHelp")}
+        >
+          <Select
+            size="sm"
+            align="end"
+            aria-label={t("settings.account.chat.width")}
+            value={chatWidthOf(prefs)}
+            options={CHAT_WIDTHS.map((w) => ({ value: w, label: t(`settings.account.chat.width_${w}`) }))}
+            onValueChange={(v: ChatWidth) => save({ width: v })}
+          />
+        </SettingRow>
         {/* Background: the one behind every conversation, mine alone, chosen in a dialog. */}
         <SettingRow
           id="look-wallpaper"

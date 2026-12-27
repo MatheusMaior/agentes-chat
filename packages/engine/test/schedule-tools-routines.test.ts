@@ -496,6 +496,7 @@ describe("schedule tools: routines", () => {
     const ran = await call("run_routine_now", { id });
     expect(ran.isError).toBeFalsy();
     expect(ran.content).toContain("works in the background");
+    expect(ran.content).toContain("even when nothing is new");
     const queued = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, id));
     expect(queued).toMatchObject([{ trigger: "manual", status: "queued" }]);
     // The run it queued rides on the reply (`meta.routineRuns`): its card there follows it while it works elsewhere.

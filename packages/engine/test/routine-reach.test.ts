@@ -52,7 +52,7 @@ async function agentIn(fx: Fixture, name: string, handle: string) {
     fx.db,
     fx.owner.id,
     fx.org.id,
-    { name, handle, role: "Developer", credentialId: fx.credential.id },
+    { name, handle, role: "Developer", credentialId: fx.credential.id, audienceMode: "everyone" },
     { model: "claude-sonnet-5-5" },
   );
   await fx.db.insert(schema.channelMembers).values({ orgId: fx.org.id, channelId: fx.general.id, agentId: agent.id });
@@ -89,7 +89,7 @@ test("a routine set to act tells another agent: it wakes, and its reply reaches 
   });
   const iris = await agentIn(f, "Iris", "iris");
   const routine = await channelRoutine(f, { access: "act", prompt: "Cobre a Iris até o PR #42 ficar pronto." });
-  await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+  await fire(f, routine.id, new Date(), "schedule");
   await drainOutbox(f.db, f.handlers);
 
   const [brief] = await briefs(f);
@@ -199,7 +199,7 @@ test("a routine posts only where its creator can post, and writes in a DM only t
   await addChannelMember(f.db, f.owner.id, f.org.id, dev.id, { agentId: iris.id });
   const vendas = await createChannel(f.db, bob.id, f.org.id, { name: "vendas" });
   const routine = await channelRoutine(f, { access: "act", prompt: "Cobre a Iris até o PR #42 ficar pronto." });
-  await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+  await fire(f, routine.id, new Date(), "schedule");
   await drainOutbox(f.db, f.handlers);
 
   expect(results[0]).toContain("No channel #vendas that this routine's creator can post in.");
@@ -329,10 +329,10 @@ test("a routine's creator outside the consulted agent's audience: its approval s
     },
   });
   const iris = await agentIn(f, "Iris", "iris");
-  // Iris answers only its owner; other agents may consult it (the default).
+  // Iris answers only its owner; other agents may consult it.
   await f.db
     .update(schema.agents)
-    .set({ audienceMode: "owner", ownerUserId: f.owner.id })
+    .set({ audienceMode: "owner", consultable: true, ownerUserId: f.owner.id })
     .where(eq(schema.agents.id, iris.id));
   await grantScopes(f.db, f.org.id, iris.id, [{ connectionId: null, scope: "github:pr.write" }]);
   const lia = await addMember(f.db, f.org.id, "member", "lia");
@@ -376,7 +376,7 @@ test("agents a routine's post set off go on with no pause card, until the hop ba
   const dev = await createChannel(f.db, f.owner.id, f.org.id, { name: "dev" });
   for (const agentId of [iris.id, f.agent.id]) await addChannelMember(f.db, f.owner.id, f.org.id, dev.id, { agentId });
   const routine = await channelRoutine(f, { access: "act", prompt: "Cobre a Iris até o PR #42 ficar pronto." });
-  await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+  await fire(f, routine.id, new Date(), "schedule");
   await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, maxHops: 15 }), { maxBatches: 2000 });
 
   const [brief] = await briefs(f);
@@ -399,6 +399,8 @@ test("only its creator sets what a routine does: anyone else takes it over first
   const refused = { code: "routine.act_take_over" };
   await expect(edit(f.owner.id, { prompt: "Cobre o @hr-bot e poste no #m-team." })).rejects.toMatchObject(refused);
   expect((await edit(bob.id, { prompt: "Cobre o PR #42." })).prompt).toBe("Cobre o PR #42.");
+  // Where it reports too: what its run reads with Bob's reach goes to whom Bob chose.
+  await expect(edit(f.owner.id, { target: { type: "artifact" } })).rejects.toMatchObject(refused);
   // The rest stays hers to change; an old client's "read" changes nothing: every routine acts.
   expect((await edit(f.owner.id, { name: "PR #42", prompt: "Cobre o PR #42." })).name).toBe("PR #42");
   expect((await edit(f.owner.id, { access: "read" })).access).toBe("act");

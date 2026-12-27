@@ -81,7 +81,7 @@ import { withGitBash } from "./cli-install";
 import { codexLoginStatusOf } from "./codex-sign-in";
 import { ConsoleDecoder } from "./console-text";
 import { prepareDevinHome } from "./devin-home";
-import { egressProxyEnv } from "./egress-relay";
+import { egressProxyEnv, hasOwnProxy } from "./egress-relay";
 import { errnoCode, RunnerError } from "./errors";
 import { endTree, killTree } from "./exec";
 import {
@@ -197,6 +197,13 @@ export const SHARED_LOGIN_WAIT_MS = 45_000;
 const SHARED_LOGIN_POLL_MS = 500;
 /** The longest Claude code accepted (they are a few dozen characters). */
 const MAX_CODE_CHARS = 2000;
+/** How long after a pasted code a sign-in's CLI has to end (or show its token) before the sign-in is given up. */
+const CODE_ANSWER_MS = 30_000;
+/**
+ * What Claude Code prints when it won't take a pasted code and goes on waiting: `auth login` asks for the rest of an
+ * incomplete one, and `setup-token` stays on "Press Enter to retry" after a failed exchange.
+ */
+const CODE_REFUSED = /doesn't look like the full code|press enter to retry/i;
 const OUTPUT_KEEP = 16_000;
 const EMAIL = /^[^\s@]+@[^\s@]+$/;
 
@@ -1034,8 +1041,9 @@ export function accountSettingsEnv(
   for (const k of CLOUD_ENV) env[k] = own ? (runner[k] ?? "") : "";
   // ADR 0237: a borrowing computer's proxy, for the CLI's own commands; its endpoint keeps the computer's own way.
   const endpoint = URL.parse(env.ANTHROPIC_BASE_URL ?? "")?.hostname;
-  const proxy = egressProxyEnv(endpoint ? [endpoint] : []);
-  for (const k of NETWORK_ENV) env[k] = runner[k] ?? proxy[k] ?? "";
+  // Our proxy keeps our `NO_PROXY`: an operator's own, set without a proxy, would send this server's address through it.
+  const proxy = hasOwnProxy(runner) ? {} : egressProxyEnv(endpoint ? [endpoint] : []);
+  for (const k of NETWORK_ENV) env[k] = proxy[k] ?? runner[k] ?? "";
   if (!plan) {
     // The computer's own API key on Anthropic's API: its conversation stays cached for an hour between messages, as a
     // subscription's does by default (Claude Code 2.1.242 and later read it), unless its owner chose a TTL.
@@ -1516,7 +1524,11 @@ export function loginFailureOf(output: string): AccountLoginFailure {
   ) {
     return "network";
   }
-  if (/invalid_grant|invalid (?:authorization )?code|code (?:is |has )?(?:invalid|expired)/i.test(output)) {
+  if (
+    /invalid_grant|invalid (?:authorization )?code|code (?:is |has )?(?:invalid|expired)|code wasn't accepted|doesn't look like the full code/i.test(
+      output,
+    )
+  ) {
     return "bad_code";
   }
   return "cli_exit";
@@ -1604,6 +1616,7 @@ export interface AccountManagerOptions {
   /** How to start each CLI (tests: a fake script). Default `["claude"]` / `["codex"]`. */
   commands?: Partial<Record<AccountKind, string[]>>;
   beginWaitMs?: number;
+  codeAnswerMs?: number;
   ttlMs?: number;
   finishedKeepMs?: number;
   listTtlMs?: number;
@@ -1708,8 +1721,10 @@ interface Login {
   again: boolean;
   /** `begin` returned its link: from then on its end removes the folder (before, `begin` itself does). */
   started?: boolean;
-  /** `begin` waits on this for the printed URL. */
+  /** `begin` waits on this for the printed URL; after a pasted code, for the CLI's refusal of it. */
   watch?: () => void;
+  /** The time the CLI has to answer a pasted code (`CODE_ANSWER_MS`). */
+  answer?: ReturnType<typeof setTimeout>;
 }
 
 export class AccountManager {
@@ -1962,7 +1977,7 @@ export class AccountManager {
   /** An account's folder for a brain turn; null when it isn't here (or is still signing in). */
   accountDir(kind: AccountKind, id: string): string | null {
     if (!isAccountKind(kind) || !isAccountId(id)) return null;
-    if (this.logins.get(id)?.state === "waiting") return null;
+    if (this.starting.has(id) || this.logins.get(id)?.state === "waiting") return null;
     const dir = this.dirOf(kind, id);
     try {
       return statSync(dir).isDirectory() ? dir : null;
@@ -2506,13 +2521,43 @@ export class AccountManager {
         if (login.state === "waiting") login.term?.write("\r");
       }, PASTE_ENTER_MS);
       enter.unref?.();
-      return;
+    } else {
+      try {
+        login.child?.stdin?.write(`${code}\n`);
+      } catch {
+        throw new RunnerError("internal", `${LABEL[login.kind]} stopped waiting for the code`);
+      }
     }
-    try {
-      login.child?.stdin?.write(`${code}\n`);
-    } catch {
-      throw new RunnerError("internal", `${LABEL[login.kind]} stopped waiting for the code`);
+    this.awaitAnswer(login);
+  }
+
+  /**
+   * After a pasted code the CLI ends, unless it refused it and waits for another, or says nothing at all. Either way
+   * the sign-in fails then, for the person to start one with a new link, not at `ACCOUNT_LOGIN_TTL_MS`.
+   */
+  private awaitAnswer(login: Login) {
+    clearTimeout(login.answer);
+    login.watch = () => {
+      const shown = stripAnsi(this.shown(login));
+      if (CODE_REFUSED.test(shown)) this.codeFailed(login, loginFailureOf(shown));
+    };
+    login.answer = setTimeout(() => this.codeFailed(login), this.opts.codeAnswerMs ?? CODE_ANSWER_MS);
+    login.answer.unref?.();
+  }
+
+  /** `failure`: why the CLI refused the code; none when it didn't answer. */
+  private codeFailed(login: Login, failure?: AccountLoginFailure) {
+    // Once the CLI ended, its exit decides. A token on the screen is a sign-in that worked.
+    if (login.state !== "waiting" || login.exited || login.token) return;
+    if (failure) {
+      const said = saidIn(this.printed(login));
+      const error = `${LABEL[login.kind]} couldn't sign in with that code${said ? `: ${said}` : ""}`;
+      this.failWith(login, "failed", failure, error, said);
+    } else {
+      this.settle(login, "failed", `${LABEL[login.kind]} didn't answer the code. Start again.`);
+      this.log(`account sign-in ${login.id.slice(0, 8)} (${login.kind}) failed: no answer to the code`);
     }
+    void this.drop(login);
   }
 
   /** Whether an account thinks for all of its owner's agents: every one where they are the runner's own user. */
@@ -2586,6 +2631,11 @@ export class AccountManager {
       ...(login.failure ? { code: login.failure } : {}),
       ...(login.said ? { message: login.said } : {}),
     };
+  }
+
+  /** A sign-in goes on: starting, or waiting for the person until its time runs out. */
+  signingIn(): boolean {
+    return this.starting.size > 0 || [...this.logins.values()].some((l) => l.state === "waiting");
   }
 
   /** Stops a sign-in and removes its folder; false when there was nothing to stop. */
@@ -2850,6 +2900,7 @@ export class AccountManager {
     login.code = undefined;
     login.token = undefined;
     login.screen = undefined;
+    clearTimeout(login.answer);
     if (login.timer) clearTimeout(login.timer);
     login.timer = setTimeout(() => {
       if (this.logins.get(login.id) === login) this.logins.delete(login.id);
@@ -3545,9 +3596,15 @@ export class AccountManager {
   async lendTo(kind: AccountKind, id: string, uid: number): Promise<boolean> {
     const chown = this.opts.lending?.chown;
     if (!chown || !Number.isInteger(uid) || uid <= 0) return false;
-    const dir = this.accountDir(kind, id);
-    if (!dir || this.isShared(kind, id) || (await lstat(path.join(dir, SIGNING_IN)).catch(() => null))) return false;
+    const dir = this.dirOf(kind, id);
+    const lendable = async () =>
+      this.accountDir(kind, id) !== null &&
+      !this.isShared(kind, id) &&
+      !(await lstat(path.join(dir, SIGNING_IN)).catch(() => null));
+    if (!(await lendable())) return false;
     return this.serial(id, async () => {
+      // Asked again in the folder's own turn: a sign-in may have begun, or ended for all agents, while this waited.
+      if (!(await lendable())) return false;
       const now = this.lentTo(kind, id);
       if (now === uid) return true;
       if (now) await this.reclaimNow(kind, id);

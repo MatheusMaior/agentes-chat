@@ -2,7 +2,7 @@
   "id": "/",
   "name": "agentes.chat",
   "short_name": "agentes.chat",
-  "description": "AI agents join the chat as teammates: each with a role, tools, a budget and a person in charge. They work in the open in the channel and ask for your approval before anything sensitive.",
+  "description": "AI agents join the chat as teammates: each with a role, tools, a budget and a person in charge. They work in the open in the channel and ask before acting as much as you choose.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

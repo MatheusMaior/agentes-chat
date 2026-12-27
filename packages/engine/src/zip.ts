@@ -1,4 +1,5 @@
-import { constants, deflateRawSync, inflateRawSync } from "node:zlib";
+import { pipeline } from "node:stream";
+import { constants, createDeflateRaw, deflateRawSync, inflateRawSync, crc32 as runningCrc32 } from "node:zlib";
 import { ValidationError } from "./errors";
 
 export interface ZipEntry {
@@ -200,4 +201,240 @@ export function zip(files: [string, string | Uint8Array][], options: { store?: (
     at += part.length;
   }
   return out;
+}
+
+/** One file of a `zipStream`, or a folder (no `data`), so an empty one is there too. */
+export interface ZipStreamEntry {
+  /** With "/" between folders; safe and unique (`zipPaths`). */
+  path: string;
+  data?: Uint8Array | ReadableStream<Uint8Array>;
+  /** The bytes `data` is expected to hold: from 4 GiB on, its records have to be written in another form. */
+  size?: number;
+  /** The bytes are compressed already (a picture, a video, an Office file): no time spent on them. */
+  packed?: boolean;
+  modified?: Date;
+}
+
+const MAX32 = 0xffff_ffff;
+const MAX16 = 0xffff;
+/** Deflate adds a few bytes to what it can't shrink: an entry this close to 4 GiB is written as one past it. */
+const BIG_ENTRY = 0xf000_0000;
+
+/** A record's bytes from its fields, each a value and its width (2, 4 or 8). */
+function record(...fields: [value: number, width: 2 | 4 | 8][]) {
+  const out = new DataView(new ArrayBuffer(fields.reduce((n, [, width]) => n + width, 0)));
+  let at = 0;
+  for (const [value, width] of fields) {
+    if (width === 2) out.setUint16(at, value, true);
+    else if (width === 4) out.setUint32(at, value, true);
+    else out.setBigUint64(at, BigInt(value), true);
+    at += width;
+  }
+  return new Uint8Array(out.buffer);
+}
+
+/** MS-DOS time and date, in UTC: two-second steps, from 1980. */
+function dosTime(at: Date) {
+  const year = at.getUTCFullYear();
+  if (!(year >= 1980 && year <= 2107)) return { time: 0, date: 0x21 };
+  return {
+    time: (at.getUTCHours() << 11) | (at.getUTCMinutes() << 5) | (at.getUTCSeconds() >> 1),
+    date: ((year - 1980) << 9) | ((at.getUTCMonth() + 1) << 5) | at.getUTCDate(),
+  };
+}
+
+async function* zipChunks(
+  entries: Iterable<ZipStreamEntry> | AsyncIterable<ZipStreamEntry>,
+  reading: { source?: { cancel(): Promise<void> } },
+) {
+  const centrals: Uint8Array[] = [];
+  let count = 0;
+  let offset = 0;
+  const put = (bytes: Uint8Array) => {
+    offset += bytes.length;
+    return bytes;
+  };
+  for await (const { path, data, size: expected = 0, packed = false, modified = new Date() } of entries) {
+    try {
+      const at = offset;
+      const name = new TextEncoder().encode(data ? path : `${path}/`);
+      if (name.length > MAX16) throw new Error("A path is longer than a zip can hold");
+      const big = expected >= BIG_ENTRY;
+      // UTF-8 names; a file's sizes and checksum follow its bytes, known only then.
+      const flags = data ? 0x0808 : 0x0800;
+      // Deflated even when `packed` (level 0 copies): readers find where a file of unknown size ends only in deflate.
+      const method = data ? 8 : 0;
+      const { time, date } = dosTime(modified);
+      const about: Parameters<typeof record> = [
+        [flags, 2],
+        [method, 2],
+        [time, 2],
+        [date, 2],
+      ];
+      const later = big ? MAX32 : 0;
+      yield put(
+        record(
+          [0x04034b50, 4],
+          [big ? 45 : 20, 2],
+          ...about,
+          [0, 4],
+          [later, 4],
+          [later, 4],
+          [name.length, 2],
+          [big ? 20 : 0, 2],
+        ),
+      );
+      yield put(name);
+      if (big) yield put(record([1, 2], [16, 2], [0, 8], [0, 8]));
+
+      let crc = 0;
+      let size = 0;
+      let compressed = 0;
+      if (data) {
+        const source = data instanceof Uint8Array ? undefined : data.getReader();
+        reading.source = source;
+        const next = async () => (await source?.read())?.value;
+        const read = async function* () {
+          for (let chunk = data instanceof Uint8Array ? data : await next(); chunk; chunk = await next()) {
+            crc = runningCrc32(chunk, crc);
+            size += chunk.length;
+            yield chunk;
+          }
+        };
+        const deflate = createDeflateRaw({ level: packed ? 0 : 1, chunkSize: 64 * 1024 });
+        // Its failure destroys `deflate`, which throws it below.
+        pipeline(read, deflate, () => {});
+        for await (const chunk of deflate as AsyncIterable<Uint8Array>) {
+          compressed += chunk.length;
+          yield put(chunk);
+        }
+        if (!big && (size > MAX32 || compressed > MAX32)) throw new Error(`${path} is larger than it was said to be`);
+        const width = big ? 8 : 4;
+        yield put(record([0x08074b50, 4], [crc, 4], [compressed, width], [size, width]));
+      }
+
+      count++;
+      const wide = big || at >= MAX32;
+      centrals.push(
+        record(
+          [0x02014b50, 4],
+          // Made on Unix, with its modes: from any other system the Mac's own `unzip` reads the names as MS-DOS ones.
+          [0x0300 | (wide ? 45 : 20), 2],
+          [wide ? 45 : 20, 2],
+          ...about,
+          [crc, 4],
+          [wide ? MAX32 : compressed, 4],
+          [wide ? MAX32 : size, 4],
+          [name.length, 2],
+          [wide ? 28 : 0, 2],
+          [0, 2],
+          [0, 2],
+          [0, 2],
+          [data ? 0o100644 * 0x10000 : 0o40755 * 0x10000 + 0x10, 4],
+          [wide ? MAX32 : at, 4],
+        ),
+        name,
+      );
+      if (wide) centrals.push(record([1, 2], [24, 2], [size, 8], [compressed, 8], [at, 8]));
+    } finally {
+      // Not waited for, nor its failure heard: a source that stopped answering may never say it stopped.
+      if (data instanceof ReadableStream) (reading.source ?? data).cancel().catch(() => {});
+      reading.source = undefined;
+    }
+  }
+
+  const directory = offset;
+  for (const bytes of centrals) yield put(bytes);
+  const length = offset - directory;
+  const wide = count >= MAX16 || directory >= MAX32 || length >= MAX32;
+  if (wide) {
+    const at = offset;
+    const totals: Parameters<typeof record> = [
+      [count, 8],
+      [count, 8],
+      [length, 8],
+      [directory, 8],
+    ];
+    yield put(record([0x06064b50, 4], [44, 8], [45, 2], [45, 2], [0, 4], [0, 4], ...totals));
+    yield put(record([0x07064b50, 4], [0, 4], [at, 8], [1, 4]));
+  }
+  const files = wide ? MAX16 : count;
+  yield record(
+    [0x06054b50, 4],
+    [0, 2],
+    [0, 2],
+    [files, 2],
+    [files, 2],
+    [wide ? MAX32 : length, 4],
+    [wide ? MAX32 : directory, 4],
+    [0, 2],
+  );
+}
+
+/**
+ * A zip written as it is read, for a download of any size: `entries` are asked for one at a time, each once the one
+ * before it has been sent, so only a small part of one file is ever in memory. Past 65,535 files or 4 GiB it is a
+ * zip64. An entry that fails, or `entries` themselves, breaks the stream off: a download that stops, never an archive
+ * that looks whole. Canceled, it stops reading.
+ */
+export function zipStream(
+  entries: Iterable<ZipStreamEntry> | AsyncIterable<ZipStreamEntry>,
+): ReadableStream<Uint8Array> {
+  const reading: Parameters<typeof zipChunks>[1] = {};
+  const chunks = zipChunks(entries, reading);
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        const next = await chunks.next();
+        if (next.done) controller.close();
+        else controller.enqueue(next.value);
+      },
+      async cancel() {
+        // A generator hears `return` only once its pending read answers: the read itself is what is canceled.
+        await Promise.all([reading.source?.cancel().catch(() => {}), chunks.return()]);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
+
+/** The longest name Linux, macOS and Windows all take, in UTF-8 bytes; what is kept of it for " (2)" and its like. */
+const NAME_BYTES = 255;
+const NUMBER_BYTES = 10;
+/** Past this, what follows a name's last dot is no extension to keep whole. */
+const EXTENSION_BYTES = 40;
+/** Devices to Windows, with any extension. */
+const RESERVED = /^(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3]|conin\$|conout\$) *(\.|$)/i;
+
+/**
+ * Names the entries of one archive: `place("Reports/", "March", ".docx")`. What a computer can't have in a name becomes
+ * "-", so a title never makes or leaves a folder, a name too long is cut before its extension, and one already taken in
+ * its folder (in any case, as Windows and macOS compare them) gets " (2)". How deep folders go is the caller's to limit.
+ */
+export function zipPaths() {
+  /** Each path taken, and the number to try next for another of its name. */
+  const taken = new Map<string, number>();
+  return (folder: string, title: string, extension = "") => {
+    const clean = (part: string) => part.replace(/[\p{Cc}<>:"/\\|?*]/gu, "-");
+    // Windows drops a name's last dots and spaces, and "." and ".." are folders.
+    const trimEnd = (part: string) => part.replace(/[. ]+$/, "");
+    let end = trimEnd(clean(extension));
+    let stem = clean(title).trim();
+    if (Buffer.byteLength(end) > EXTENSION_BYTES) {
+      stem += end;
+      end = "";
+    }
+    const room = new Uint8Array(NAME_BYTES - NUMBER_BYTES - Buffer.byteLength(end));
+    // `encodeInto` stops at the last whole character that fits.
+    stem = stem.slice(0, new TextEncoder().encodeInto(stem, room).read);
+    if (!end) stem = trimEnd(stem);
+    if (RESERVED.test(stem + end)) stem = stem.replace(/^[^.]*/, "$&-");
+    const path = (n: number) => `${folder}${stem || "-"}${n > 1 ? ` (${n})` : ""}${end}`;
+    const key = (n: number) => path(n).normalize("NFC").toLowerCase();
+    let n = taken.get(key(1)) ?? 1;
+    while (taken.has(key(n))) n++;
+    taken.set(key(n), 2);
+    taken.set(key(1), n + 1);
+    return path(n);
+  };
 }

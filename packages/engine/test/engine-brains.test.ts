@@ -54,6 +54,7 @@ import {
   type ToolSource,
 } from "../src";
 import { computerPrompt } from "../src/brains/prompt";
+import { deliverNotice } from "../src/delivery";
 import type { StageTiming } from "../src/profile";
 import { computerAgent, post, RUNNER, scriptedComputerBrain, statusOf, timeline } from "./engine-brains-fixtures";
 import { addMember, type Fixture, setup } from "./fixtures";
@@ -1252,6 +1253,60 @@ test("a question asked through the bridge before the draft it asks about: the dr
   const fromAgent = (await timeline(f)).filter((m) => m.author.type === "agent");
   // The draft first, then the card; the lines that only repeat the card are left out.
   expect(fromAgent.map((m) => (m.meta.question ? "card" : m.body))).toEqual([`Este é o aviso:\n\n${draft}`, "card"]);
+});
+
+test("asked in a call for more while its first answer waits, an approval through the bridge: what it wrote before the call goes above the card", async () => {
+  f = await setup({ toolSources: [fakeGithub().source] });
+  await grantScopes(f.db, f.org.id, f.agent.id, ALL_GITHUB_SCOPES);
+  const machineId = await computerAgent(f);
+  const ask = (words: string) =>
+    f.db.transaction((tx) =>
+      deliverNotice(tx, {
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        threadId: null,
+        hop: 0,
+        stretchId: null,
+        notice: {
+          kind: "call_ask",
+          from: "Ana",
+          text: `Ana asked you this out loud just now: "${words}"`,
+          refs: { personId: f.owner.id, callId: crypto.randomUUID(), words },
+        },
+      }),
+    );
+  const march = "Março teve doze pedidos.";
+  const { brain } = scriptedComputerBrain(async function* (n, turn) {
+    if (n === 0) {
+      await ask("E faz o merge do 42.");
+      return yield { type: "done", text: march };
+    }
+    yield { type: "text_delta", text: march };
+    const merge = {
+      id: "merge",
+      name: "github_merge_pr",
+      input: { repo: "acme/app", pr: 42, why: "The tests passed and Ana asked for the merge in the call." },
+    };
+    const id = { orgId: turn.orgId, agentId: turn.agentId, runId: turn.runId, machineId };
+    yield { type: "tool_call", ...merge, executed: await executeToolForRun(f.jobDeps, id, merge) };
+    await Bun.sleep(400);
+    yield { type: "text_delta", text: "Pedi o ok para o merge." };
+    yield { type: "done", text: "Pedi o ok para o merge." };
+  });
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  await ask("Quantos pedidos teve março?");
+  await drainOutbox(f.db, handlers);
+  expect((await f.db.select().from(schema.agentRuns)).map((r) => r.status)).toEqual(["waiting_approval"]);
+  const own = (await timeline(f)).filter((m) => m.author.type === "agent" && !m.meta.notice);
+  expect(own.map((m) => (m.meta.approvalId ? "card" : m.body))).toEqual([
+    `${march}\n\nPedi o ok para o merge.`,
+    "card",
+  ]);
 });
 
 test("a question for one person, through the bridge: it is theirs alone", async () => {

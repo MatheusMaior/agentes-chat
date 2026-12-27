@@ -1,6 +1,7 @@
 import {
   APPROVAL_REASON_MAX,
   APPROVE_ALWAYS_OFF,
+  addAgentRule,
   COVER_MODES,
   cancelAheadApproval,
   decideApproval,
@@ -37,12 +38,7 @@ const tags = ["Approvals"];
 /** Where an approval asked while nobody watched comes from (ADR 0053 §8): a routine, or unattended work. */
 export const ApprovalOrigin = z.union([
   z.object({ kind: z.literal("routine"), routineId: z.string(), routineName: z.string() }),
-  z.object({
-    kind: z.literal("unattended"),
-    answersTo: z.string().optional().openapi({
-      description: "A read an outsider's email asked for: who gets the agent's answer, sent without asking again.",
-    }),
-  }),
+  z.object({ kind: z.literal("unattended") }),
 ]);
 
 /** The email a mail approval writes, as its card shows it. */
@@ -56,11 +52,24 @@ export const ApprovalEmail = z
     cc: z.array(z.string()),
     bcc: z.array(z.string()),
     subject: z.string(),
-    body: z.string().openapi({ description: "The text, cut after 1500 characters." }),
+    body: z.string().openapi({ description: "The text: whole from an agent's own address, else its start." }),
     original: z
       .object({ subject: z.string(), from: z.string().nullable() })
       .nullable()
       .openapi({ description: "The message it answers or forwards." }),
+    files: z
+      .array(
+        z.object({
+          id: z.string().nullable().openapi({ description: "The Drive's; null: one the forwarded message came with." }),
+          version: z.number().int().nullable().openapi({
+            description: "The version that leaves; null for a file people edit live, which opens as it is now.",
+          }),
+          name: z.string().openapi({ example: "October invoice.pdf" }),
+          size: z.number().int(),
+        }),
+      )
+      .optional()
+      .openapi({ description: "The files that leave with it." }),
   })
   .openapi("ApprovalEmail");
 
@@ -121,7 +130,15 @@ export const Approval = z
       .nullable()
       .openapi({ description: "The agent's required reason: what it found and why this action." }),
     origin: ApprovalOrigin.nullable().openapi({
-      description: "Asked while nobody was watching: by a routine, or by unattended work.",
+      description:
+        "Asked while nobody was watching: by a routine, or by unattended work. Null where an email started the work.",
+    }),
+    readFirst: z.boolean().openapi({
+      description:
+        "An outsider's email led to it and it may hold something from inside the workspace: approving it takes `read`, never several at once. Refusing it doesn't.",
+    }),
+    learns: z.boolean().openapi({
+      description: "Whether a refusal teaches the agent: not in work an outsider's email started.",
     }),
     issue: z.object({ id: z.uuid(), number: z.number().int(), title: z.string() }).nullable(),
     trail: z
@@ -134,6 +151,9 @@ export const Approval = z
         channelId: z.uuid(),
         threadId: z.uuid().nullable(),
         author: z.object({ type: z.enum(["person", "agent", "app"]), id: z.string().nullable() }),
+        from: z.string().optional().openapi({
+          description: "On an answer from the agent's own address: who wrote the email it answers. `messageId` is it.",
+        }),
         text: z.string().openapi({ description: "The start of its text." }),
         at: z.string(),
       })
@@ -154,6 +174,9 @@ export const Approval = z
     approveAlwaysOff: z.enum(APPROVE_ALWAYS_OFF).nullable().openapi({
       description:
         'Waiting and yours to decide, why "Aprovar sempre" is off for you (ADR 0273, addendum of 2026-12-16): the agent always asks (`level`), a mailbox\'s action (`mail`), a run outside text fed (`outside`), a request the agent made on purpose (`asked`), this time only (`once`), you decide it covering someone (`cover`), only the people it names may (`named`), its agent changed hands since (`owner`). Null: offered to you, or not yours to decide.',
+    }),
+    agentsPaused: z.literal(true).optional().openapi({
+      description: "Approved and not run yet, because an admin paused every agent (ADR 0340): it runs once they go on.",
     }),
     runAt: z.string().nullable().openapi({
       description:
@@ -251,7 +274,13 @@ const AgentParams = OrgParams.extend({ agentId: z.uuid() });
 /** The card it was decided from, for the audit's "via" (ADR 0137 §4): ignored unless that card lists it. */
 const Via = z.uuid().optional().openapi({ description: "The right hand's approvals card it was decided from." });
 const Decision = z.object({ reason: z.string().max(APPROVAL_REASON_MAX).optional(), via: Via });
+/** Sent by an app that names an email's files (`ApprovalEmail.files`) wherever it approves. */
+const Files = z.boolean().optional().openapi({
+  description:
+    "The person was shown the name of each file the email carries: approving one with files of the Drive takes it (else 409 `approval.read_first`, or `skipped` among several).",
+});
 const Approve = Decision.extend({
+  files: Files,
   always: z.boolean().optional().openapi({
     description:
       "Also approve this kind for good (only where `approveAlways` is set, else 409 `approval.always_unavailable`). On a plan ask (`answer_with_plan`): its plan answers this person from now on.",
@@ -259,6 +288,9 @@ const Approve = Decision.extend({
   everyone: z.boolean().optional().openapi({
     description:
       "On a plan ask (`answer_with_plan`) only: its plan answers everyone from now on (its owner or an admin), then this one is approved.",
+  }),
+  read: z.boolean().optional().openapi({
+    description: "The person was shown the whole request: `readFirst` takes it (else 409 `approval.read_first`).",
   }),
 });
 
@@ -327,6 +359,7 @@ export function approvalRoutes(deps: AppDeps) {
             decision: z.enum(["approve", "refuse"]),
             reason: z.string().max(APPROVAL_REASON_MAX).optional(),
             via: Via,
+            files: Files,
             only: z.literal("routine").optional().openapi({
               description:
                 "Decide only the ones the server calls `routine` among these ids. Every other stays waiting and comes back in `skipped`.",
@@ -340,7 +373,7 @@ export function approvalRoutes(deps: AppDeps) {
             approvals: z.array(Approval),
             skipped: z.array(z.uuid()).openapi({
               description:
-                "Not decided: already decided, not found, not yours to decide, or not `routine` with `only`.",
+                "Not decided: already decided, not found, not yours to decide, `readFirst` when approving, or not `routine` with `only`.",
             }),
           }),
         ),
@@ -378,7 +411,7 @@ export function approvalRoutes(deps: AppDeps) {
       }),
       async (c) => {
         const { orgId, approvalId } = c.req.valid("param");
-        const input: { reason?: string; always?: boolean; everyone?: boolean; via?: string } = c.req.valid("json");
+        const input: z.infer<typeof Approve> = c.req.valid("json");
         const view = await decideApproval(
           {
             db,
@@ -394,6 +427,8 @@ export function approvalRoutes(deps: AppDeps) {
             always: decision === "approve" && input.always === true,
             everyone: decision === "approve" && input.everyone === true,
             via: input.via,
+            read: input.read,
+            files: input.files,
           },
         );
         deps.wakeWorkers?.();
@@ -590,11 +625,33 @@ export function approvalRoutes(deps: AppDeps) {
 
   app.openapi(
     createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/agents/{agentId}/approval-rules",
+      tags,
+      security,
+      summary: "Approve one tool of a connected app for good, before it asks (admins and the agent's owner)",
+      description:
+        "`tool` is the `rule` of a tool in the agent's access tree. On a personal connection only its person may (403 otherwise); 409 `approval.always_unavailable` for any other tool, and while the agent always or never asks. Requests already waiting stay.",
+      request: {
+        params: AgentParams,
+        body: body(z.object({ connectionId: z.uuid(), tool: z.string().min(1).max(200) })),
+      },
+      responses: { ...noContent, ...errors },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      await addAgentRule(db, c.get("user").id, orgId, agentId, c.req.valid("json"));
+      return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
       method: "delete",
       path: "/organizations/{orgId}/agents/{agentId}/approval-rules/{ruleId}",
       tags,
       security,
-      summary: "The agent asks again for this kind (admins and the agent's owner)",
+      summary: "The agent asks again for this kind (admins, the agent's owner, a personal connection's person)",
       request: { params: AgentParams.extend({ ruleId: z.uuid() }) },
       responses: { ...noContent, ...errors },
     }),

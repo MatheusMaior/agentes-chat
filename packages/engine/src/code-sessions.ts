@@ -63,9 +63,10 @@ import { type MachineCaller, MachineRequestError } from "./machine-hub";
 import { cancelOrgTasks, type TaskCall } from "./machine-tasks";
 import { getMachine, MachineOfflineError, MachinePausedError } from "./machines";
 import { readableBody } from "./message-preview";
-import { getMessage, replyExcerpt } from "./messages";
+import { getMessage, type Message, replyExcerpt } from "./messages";
 import { branchSlug } from "./mission-worktree";
 import type { Notice } from "./notices";
+import { relabelNotifications } from "./notifications";
 import { can, getMembership } from "./organizations";
 import { ACTIVE_RUN_STATUSES } from "./run-inbox";
 import type { SystemStopReason } from "./runs";
@@ -857,7 +858,10 @@ async function requireOrigin(db: Database, userId: string, orgId: string, from: 
  * request waits for it (`codeAgentSql` reads only a ready session) and goes to the agent once it is ready.
  */
 export async function createCodeSession(
-  deps: CodeSessionDeps & { postRequest: (channelId: string, rootId: string, text: string) => Promise<unknown> },
+  deps: CodeSessionDeps & {
+    /** `meta`: as `postPersonMessage`'s. */
+    postRequest: (channelId: string, rootId: string, text: string, meta?: Record<string, unknown>) => Promise<unknown>;
+  },
   userId: string,
   orgId: string,
   input: CreateCodeSessionInput,
@@ -1371,6 +1375,53 @@ export async function renameCodeSession(
   if (!clean) throw new ValidationError("A name is needed", "code_session.empty_title");
   await setSession(deps, row, { title: clean });
   return getCodeSession(deps.db, userId, orgId, sessionId);
+}
+
+/**
+ * The message that opened a session was edited, deleted or brought back: the session named by it (`titleOfRequest`) is
+ * named again from what it says now, its conversations' first lines and people's inboxes too. A name somebody gave
+ * stays, and so does the branch, which may be pushed.
+ */
+export async function renameSessionOf(deps: { db: Database; pubsub?: PubSub }, before: Message, after: Message) {
+  const { db } = deps;
+  const { orgId, channelId, threadId } = after;
+  const [was, title] = [titleOfRequest(before.body), titleOfRequest(after.body)];
+  if (!threadId || was === title) return;
+  const [row] = await db
+    .update(codeSessions)
+    .set({ title, updatedAt: new Date() })
+    .where(
+      and(
+        eq(codeSessions.orgId, orgId),
+        eq(codeSessions.channelId, channelId),
+        eq(codeSessions.rootMessageId, threadId),
+        eq(codeSessions.title, was),
+        sql`not exists (select 1 from ${messages} e where e.org_id = ${orgId}::uuid and e.thread_id = ${threadId}::uuid
+          and e.created_at < ${after.createdAt.toISOString()}::timestamptz)`,
+      ),
+    )
+    .returning();
+  if (!row) return;
+  await db
+    .update(messages)
+    .set({
+      body: sql`${`Code session: ${title}`}::text || substr(${messages.body}, char_length(${`Code session: ${was}`}::text) + 1)`,
+      meta: sql`jsonb_set(${messages.meta}, '{codeSession,title}', to_jsonb(${title}::text))`,
+    })
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        eq(messages.channelId, channelId),
+        sql`${messages.meta}->'codeSession'->>'title' = ${was}`,
+      ),
+    );
+  await relabelNotifications(
+    deps,
+    orgId,
+    sql`${notifications.groupKey} like ${`agent_reply:${channelId}:%`} and ${notifications.source}->>'label' = ${was}`,
+    title,
+  );
+  await announceCodeSession(deps, row);
 }
 
 /**

@@ -14,6 +14,7 @@ import { and, eq, isNull, schema, sql } from "@agenteschat/db";
 import { usdToNanoUsd } from "@agenteschat/providers";
 import {
   applyVoiceEvents,
+  assertMayStart,
   brainSessionId,
   CALL_AI_JOB,
   type CallAgentAi,
@@ -32,12 +33,14 @@ import {
   isLockedTurn,
   leaveCall,
   lookAtCallAis,
+  type MachineCallOptions,
   MachineDroppedError,
   type MachineHub,
   MachineOfflineError,
   MachineRequestError,
   type MachineStatus,
   openDm,
+  pauseAgents,
   processOutbox,
   RIGHT_HAND,
   setPersonLimits,
@@ -150,7 +153,12 @@ async function world(
   const hub = {
     status: async () => ({ ...status }),
     wake: async (_: string, why: string) => void woken.push(why),
-    call: async (id: string, request: MachineRequest, opts: { signal?: AbortSignal } = {}) => {
+    call: async (
+      id: string,
+      request: MachineRequest,
+      opts: Pick<MachineCallOptions, "signal" | "whilePaused"> = {},
+    ) => {
+      await assertMayStart(fx.db, fx.org.id, request, opts);
       if (request.op === "brain.warm") {
         warms.push(request);
         return { open: request.voice?.end !== true, started: true };
@@ -680,21 +688,25 @@ test("at its limit the next account answers the same line, and stays for the res
   expect(await w.seat()).toBeNull();
 });
 
-test("at its limit with no other account: the workspace's key where it chose that, else when it resets", async () => {
-  const w = await world({ reply: () => ({ chunks: ["From the key."] }) });
-  w.run(async (_, io) => {
-    await io.event({ type: "limit", resetsAt: RESETS });
-    return failed("plan_limit");
+for (const lodi of [false, true]) {
+  test(`${lodi ? "Lodi" : "an agent"} at its limit with no other account: the workspace's key where it chose that, else when it resets`, async () => {
+    const w = await world({ lodi, reply: () => ({ chunks: ["From the key."] }) });
+    if (lodi) await w.agentSet({ brain: "claude_code", brainAccountId: OWNS }, w.agentId);
+    w.run(async (_, io) => {
+      await io.event({ type: "limit", resetsAt: RESETS });
+      return failed("plan_limit");
+    });
+    const refused = await w.ask();
+    // The right hand's plan is each person's, so only the person who asked hears why.
+    expect(refused).toMatchObject({ ai: "limit", forYou: lodi, say: expect.stringContaining("reached its limit") });
+    if (!lodi) expect(await w.seat()).toEqual({ code: "limit", reason: "plan_limit", resetsAt: RESETS });
+    await setPlanKeyFallback(w.fx.db, w.fx.owner.id, w.fx.org.id, true);
+    await w.look();
+    expect(await w.seat()).toBeNull();
+    expect(await w.ask()).toEqual({ said: "From the key.", cost: 0 });
+    expect(w.turns).toHaveLength(1);
   });
-  const refused = await w.ask();
-  expect(refused).toMatchObject({ ai: "limit", forYou: false, say: expect.stringContaining("reached its limit") });
-  expect(await w.seat()).toEqual({ code: "limit", reason: "plan_limit", resetsAt: RESETS });
-  await setPlanKeyFallback(w.fx.db, w.fx.owner.id, w.fx.org.id, true);
-  await w.look();
-  expect(await w.seat()).toBeNull();
-  expect(await w.ask()).toEqual({ said: "From the key.", cost: 0 });
-  expect(w.turns).toHaveLength(1);
-});
+}
 
 test("only its model at a limit: a chosen one says so, Automático goes on with another of the plan", async () => {
   const w = await world();
@@ -1676,6 +1688,24 @@ test("the recap is written on the plan of an agent of the call, in one locked tu
     { agentId: w.agentId, billedTo: "plan", brainAccountId: OWNS, costNanoUsd: 0 },
   ]);
   expect(w.fx.provider.calls).toHaveLength(0);
+});
+
+test("a recap due while an admin has every agent paused is written all the same: no agent acts in it", async () => {
+  const w = await world();
+  w.run(async () => done(JSON.stringify(RECAP)));
+  const recap = await after(w);
+  await pauseAgents({ db: w.fx.db, pubsub: w.fx.pubsub }, w.fx.owner.id, w.fx.org.id);
+  expect(await recap.run()).toBeNull();
+  expect(await recap.card()).toMatchObject({ state: "posted", decisions: ["Ship on Friday"] });
+  expect(w.turns).toHaveLength(1);
+
+  const key = await world({ reply: () => ({ chunks: [JSON.stringify(RECAP)] }) });
+  await key.onKey();
+  const onKey = await after(key);
+  await pauseAgents({ db: key.fx.db, pubsub: key.fx.pubsub }, key.fx.owner.id, key.fx.org.id);
+  expect(await onKey.run()).toBeNull();
+  expect(await onKey.card()).toMatchObject({ state: "posted", decisions: ["Ship on Friday"] });
+  expect(key.fx.provider.calls).toHaveLength(1);
 });
 
 test("an answer that isn't the card's JSON is asked for once more; still not, the job tries again and then gives up", async () => {

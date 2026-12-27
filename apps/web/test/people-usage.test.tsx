@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -22,12 +22,19 @@ const tab = async (name: string) => {
   await act(async () => fireEvent.mouseDown(screen().getByRole("tab", { name }), { button: 0 }));
   await settle(6);
 };
+const pickPeriod = async (name: string) => {
+  const select = screen().getByRole("combobox", { name: "Período" });
+  select.focus();
+  await act(async () => fireEvent.keyDown(select, { key: "Enter" }));
+  await click(screen().getByRole("option", { name }));
+};
 
 const people: PeopleUsage = {
   month: NOW.slice(0, 7),
   since: NOW,
   until: NOW,
   totalUsd: 36.3,
+  totalPaidUsd: 36.3,
   plansOnly: false,
   limitsOn: true,
   live: [
@@ -162,13 +169,29 @@ describe("IA e uso › Pessoas", () => {
     expect(within(drawer).getByRole("button", { name: /^Aumentar para US\$\s45,00 este mês$/ })).toBeTruthy();
   });
 
-  test("plans and API keys in one month: each amount is an estimate by its own use, the column's ⓘ says so (#24)", async () => {
+  test("plans and API keys in one month: a share for who used a plan, an amount only for what a key was charged", async () => {
     const state = seedState();
     const [joao, walter] = people.people as [PeopleUsage["people"][number], PeopleUsage["people"][number]];
     state.peopleUsage = {
       ...people,
+      totalUsd: 12_345_708.9,
+      totalPaidUsd: 12_345_682.9,
       people: [
-        { ...joao, estimated: true },
+        { ...joao, estimated: true, paidUsd: 4 },
+        // On plans alone and with no limit: of everyone's use, however small.
+        {
+          ...joao,
+          userId: "u-bia",
+          name: "Bia",
+          estimated: true,
+          paidUsd: 0,
+          costUsd: 3,
+          monthUsd: 3,
+          limitUsd: null,
+          percent: null,
+          state: "none",
+          reachedAt: null,
+        },
         // The worst case: a long name, an amount in the millions and runs in the thousands, on the API.
         {
           ...walter,
@@ -179,43 +202,103 @@ describe("IA e uso › Pessoas", () => {
         },
       ],
     };
-    state.personUsage = { "u-joao": { ...joaoMonth(true), estimated: true } };
+    state.personUsage = { "u-joao": { ...joaoMonth(true), estimated: true, paidUsd: 4 } };
     await renderApp(`/org/${ORG_ID}/settings/usage`, { api: createFakeApi(state) });
     await settle(5);
     await tab("Pessoas");
     const table = screen().getByRole("table");
     const row = (name: string) => within(table).getByText(name).closest("tr") as HTMLElement;
-    expect(text(row("João"))).toContain("≈ US$ 30,00");
+    expect(text(row("João"))).toContain("100% do limite · US$ 4,00 pagosNo limite");
+    expect(text(row("João"))).not.toContain("30,00");
+    expect(text(row("Bia"))).toContain("<1% do total");
+    expect(text(row("Bia"))).not.toContain("$");
     const aleksandra = row("Aleksandra Wiśniewska-Kowalczyk");
     expect(text(aleksandra)).toContain("US$ 12.345.678,90");
     expect(text(aleksandra)).toContain("1.284");
-    expect(text(aleksandra)).not.toContain("≈");
-    const head = within(table).getByRole("columnheader", { name: /Uso do mês/ });
-    const hint = within(head).getByRole("button", { name: "Sobre o preço da API" });
-    const words =
-      "Quando os agentes usam planos, ninguém paga por uso. Este valor é o que o mesmo uso custaria pela API.";
-    expect(document.getElementById(hint.getAttribute("aria-describedby") ?? "")?.textContent).toBe(words);
-    // A press shows the words beside the column's name, and keeps them until the next one.
-    await click(hint, 3);
-    expect(screen().getByRole("tooltip").textContent).toBe(words);
-    await click(hint, 3);
-    expect(screen().queryByRole("tooltip")).toBeNull();
-    expect(text(document.body)).not.toContain("pela API de IA");
+    expect(text(document.querySelector(".pu-head__text"))).toContain("US$ 12.345.682,90 de IA");
+    expect(text(document.body)).not.toContain("≈");
 
     await click(row("João"));
-    expect(text(screen().getByRole("dialog", { name: "João" }))).toContain("≈ US$ 30,00 usados");
+    const drawer = screen().getByRole("dialog", { name: "João" });
+    // The limit is the admin's own number; the use against it, the days, the agents and the work are parts of it.
+    expect(text(drawer)).toContain("Limite deste mês: US$ 30,00");
+    expect(text(drawer)).toMatch(/Chegou ao limite em .+ · 100% usados · US\$ 4,00 pagos/);
+    expect([...drawer.querySelectorAll(".pu-recent__amount")].map(text)).toEqual(["100%", "2,7%", "3,7%"]);
+    expect(text(drawer.querySelector(".plan-legend"))).toBe("Atlas · 100%");
   });
 
-  test("only API keys: amounts as they are, no ⓘ on the column", async () => {
+  test("on plans alone: the month has no amount, and another period is compared by its own use, not this month's limit", async () => {
+    const state = seedState();
+    const [joao, walter] = people.people as [PeopleUsage["people"][number], PeopleUsage["people"][number]];
+    state.peopleUsage = {
+      ...people,
+      totalUsd: 40,
+      totalPaidUsd: 0,
+      plansOnly: true,
+      people: [
+        { ...joao, estimated: true, paidUsd: 0 },
+        { ...walter, paidUsd: 0 },
+      ],
+    };
+    state.personUsage = {
+      "u-joao": {
+        ...joaoMonth(true),
+        estimated: true,
+        paidUsd: 0,
+        limit: { percent: null, state: "none", requested: false, reachedAt: null, limitUsd: null, monthUsd: 30 },
+        total: 60,
+      },
+    };
+    await renderApp(`/org/${ORG_ID}/settings/usage`, { api: createFakeApi(state) });
+    await settle(5);
+    await tab("Pessoas");
+    const head = () => text(document.querySelector(".pu-head__text"));
+    expect(head()).toEndWith("2 pessoas");
+    expect(head()).not.toContain("$");
+    const uses = () => [...document.querySelectorAll(".pu-use .pu-meter__line")].map(text);
+    expect(uses()).toEqual(["100% do limiteNo limite", "0% do total"]);
+
+    // The limit's filters are this month's: they leave with it, and the one that was on lets everyone back in.
+    const chips = () =>
+      ["Perto do limite", "No limite", "Sem uso"].filter((c) =>
+        screen().queryByRole("button", { name: new RegExp(`^${c}`) }),
+      );
+    expect(chips()).toEqual(["Perto do limite", "No limite", "Sem uso"]);
+    await click(screen().getByRole("button", { name: /^No limite/ }));
+    expect(uses()).toEqual(["100% do limiteNo limite"]);
+    await pickPeriod("Últimos 7 dias");
+    expect(chips()).toEqual(["Sem uso"]);
+    expect(uses()).toEqual(["75% do total", "0% do total"]);
+    expect(screen().getByRole("columnheader", { name: "Últimos 7 dias" })).toBeTruthy();
+
+    // No limit: parts of their own month.
+    await click(screen().getByRole("table").querySelector(".pu-person") as HTMLElement);
+    const drawer = screen().getByRole("dialog", { name: "João" });
+    expect(text(drawer.querySelector(".pu-agents .pu-recent__amount"))).toBe("50%");
+    expect(text(drawer)).not.toContain("$");
+  });
+
+  test("another period is read once, not again on every draw", async () => {
+    const state = seedState();
+    state.peopleUsage = people;
+    const api = createFakeApi(state);
+    const read = spyOn(api.orgs, "peopleUsage");
+    await renderApp(`/org/${ORG_ID}/settings/usage?tab=people`, { api });
+    await settle(5);
+    const before = read.mock.calls.length;
+    await pickPeriod("Últimos 7 dias");
+    expect(read.mock.calls.length).toBe(before + 1);
+  });
+
+  test("only API keys: amounts as they are", async () => {
     const state = seedState();
     state.peopleUsage = people;
     await renderApp(`/org/${ORG_ID}/settings/usage`, { api: createFakeApi(state) });
     await settle(5);
     await tab("Pessoas");
     const table = screen().getByRole("table");
-    const head = within(table).getByRole("columnheader", { name: /Uso do mês/ });
-    expect(within(head).queryByRole("button", { name: "Sobre o preço da API" })).toBeNull();
-    expect(text(table)).not.toContain("≈");
+    expect(text(table)).toContain("US$ 30,00de 30");
+    expect(text(table)).not.toContain("%");
   });
 
   test("Limites: off by default; a default and an exception are saved", async () => {

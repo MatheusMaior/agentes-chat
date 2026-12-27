@@ -1,5 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, count, desc, eq, isNull, or, schema, sql } from "@agenteschat/db";
+import { and, count, desc, eq, isNotNull, isNull, or, schema, sql } from "@agenteschat/db";
 import { type ArtifactDeps, shareArtifact } from "./artifacts";
 import { recordAudit } from "./audit";
 import { channelNameIs, typedChannelName } from "./channels";
@@ -22,6 +22,7 @@ import {
 } from "./messages";
 import { enqueue } from "./outbox";
 import { runReadOutsideById } from "./outside";
+import { readThreadOf } from "./outsider";
 import { actingRoutineOfCall, personBehindCall, triggerPerson } from "./requester";
 import { isRightHandId } from "./right-hand";
 import { isHiddenRoomKey } from "./routine-brief";
@@ -69,7 +70,10 @@ const AGENTS_ONLY =
  * person who asked (`byUserId`), whom the apps name on it ("on behalf of …") so a reader never takes it for the agent's own
  * words to them. What they said stays where they said it.
  */
-const origin = (ctx: ToolContext, byUserId: string | null) => ({
+export const dmOrigin = (
+  ctx: Pick<ToolContext, "channelId" | "triggerMessageId" | "threadRootId">,
+  byUserId: string | null,
+) => ({
   fromChannelId: ctx.channelId,
   fromMessageId: ctx.triggerMessageId,
   fromThreadId: ctx.threadRootId,
@@ -258,6 +262,38 @@ export async function findMember(
   return people.filter((p) => first(p).startsWith(q));
 }
 
+/** Refuses a run that already sent as many DMs as one may: its calls count, each by what it left written or itself. */
+export async function dmsSpent(ctx: Pick<ToolContext, "db" | "orgId" | "runId">) {
+  const { calls, messages } = schema;
+  const [sent] = await ctx.db
+    .select({ n: count() })
+    .from(messages)
+    .where(and(eq(messages.orgId, ctx.orgId), eq(messages.agentRunId, ctx.runId), sql`${messages.meta} ? 'agentDm'`));
+  const [rung] = await ctx.db
+    .select({ n: count() })
+    .from(calls)
+    .where(
+      and(
+        eq(calls.orgId, ctx.orgId),
+        isNotNull(calls.agentRing),
+        sql`${calls.agentRing}->>'runId' = ${ctx.runId}`,
+        or(eq(calls.state, "live"), sql`${calls.agentRing} ? 'saidAt'`),
+      ),
+    );
+  if ((sent?.n ?? 0) + (rung?.n ?? 0) < MAX_DMS_PER_RUN) return null;
+  return { content: `You already sent ${MAX_DMS_PER_RUN} DMs in this turn, calls included.`, isError: true };
+}
+
+/** The one person `who` names, or what the agent is told: nobody is called that, or several are. */
+export async function oneMember(ctx: Pick<ToolContext, "db" | "orgId">, who: string) {
+  const matches = await findMember(ctx, who);
+  const [to] = matches;
+  if (!to) return { refused: { content: `No one called "${who}" in this organization.`, isError: true } };
+  if (matches.length === 1) return { to };
+  const names = matches.map((m) => (m.handle ? `${m.name} (@${m.handle})` : m.name)).join(", ");
+  return { refused: { content: `Several people match: ${names}. Ask which one.`, isError: true } };
+}
+
 /** What `send_dm` does, as the model reads it. */
 const SEND_DM_DESCRIPTION =
   'Send a direct message to a person in the organization, e.g. "avisa a Ana na DM". `person` is their name, @handle or email. It goes in your DM with them (they get a notification); say in the text who asked and why, in their language, unless they asked in a DM: then only what they told you to say. Attach files (a video, a PDF, an image, a document) with `artifact_ids`: from list_artifacts, files you made, or files attached in this conversation; a file from another DM goes as a copy. Never send only a file\'s name when the person should get the file. Only when someone asked you. If several people match, ask which one. Then reply here saying you sent it.';
@@ -375,7 +411,7 @@ export function createChatToolSource(deps: {
             if (input.move_here === true)
               return { content: "Give `reply_to` or `move_here`, not both.", isError: true };
             const id = messageIdOf(str(input.reply_to), ctx.orgId);
-            const [target] = id ? await describeMessages(ctx.db, ctx.orgId, [id]) : [];
+            const [target] = id ? await describeMessages(ctx.db, ctx.orgId, [id], { roots: true }) : [];
             if (target?.channelId !== channel.id) {
               return { content: `\`reply_to\`: no such message in #${channel.name}.`, isError: true };
             }
@@ -482,7 +518,7 @@ export function createChatToolSource(deps: {
               ...(files.length > 0 ? { artifacts: files } : {}),
               // Kept as `send_gif` keeps it: no URL, and its title never reaches the model (ADR 0091 §6).
               ...(gif ? { media: gif } : {}),
-              ...(asReply ? {} : { postedFrom: origin(ctx, requester) }),
+              ...(asReply ? {} : { postedFrom: dmOrigin(ctx, requester) }),
               ...(unreached.length > 0 ? { unreachedAgents: unreached } : {}),
               ...(missed.length > 0 ? { unreachedPeople: missed } : {}),
               ...((await runReadOutsideById(ctx.db, ctx.orgId, ctx.runId)) ? { readOutside: true } : {}),
@@ -567,15 +603,8 @@ export function createChatToolSource(deps: {
           if (!text && ids.length === 0 && !gifAsked) {
             return { content: "Give a text, files or a GIF to send.", isError: true };
           }
-          const matches = await findMember(ctx, str(input.person));
-          if (matches.length === 0) {
-            return { content: `No one called "${str(input.person)}" in this organization.`, isError: true };
-          }
-          if (matches.length > 1) {
-            const names = matches.map((m) => (m.handle ? `${m.name} (@${m.handle})` : m.name)).join(", ");
-            return { content: `Several people match: ${names}. Ask which one.`, isError: true };
-          }
-          const to = matches[0] as (typeof matches)[number];
+          const { to, refused } = await oneMember(ctx, str(input.person));
+          if (refused) return refused;
           if (creator && to.userId !== creator) {
             return {
               content:
@@ -583,16 +612,8 @@ export function createChatToolSource(deps: {
               isError: true,
             };
           }
-          const { messages } = schema;
-          const [sent] = await ctx.db
-            .select({ n: count() })
-            .from(messages)
-            .where(
-              and(eq(messages.orgId, ctx.orgId), eq(messages.agentRunId, ctx.runId), sql`${messages.meta} ? 'agentDm'`),
-            );
-          if ((sent?.n ?? 0) >= MAX_DMS_PER_RUN) {
-            return { content: `You already sent ${MAX_DMS_PER_RUN} DMs in this turn.`, isError: true };
-          }
+          const spent = await dmsSpent(ctx);
+          if (spent) return spent;
           const dm = await openPersonAgentDm(ctx.db, ctx.orgId, to.userId, ctx.agentId);
           if (dm.id === ctx.channelId) return { content: SAME_CONVERSATION, isError: true };
           // Found before any file is copied or anything is sent, as post_message finds its GIF.
@@ -665,7 +686,7 @@ export function createChatToolSource(deps: {
               // Kept as `send_gif` keeps it: no URL, and its title never reaches the model (ADR 0091 §6).
               ...(gif ? { media: gif } : {}),
               // Sent to the person who asked: nobody else to name.
-              agentDm: origin(ctx, requester === to.userId ? null : requester),
+              agentDm: dmOrigin(ctx, requester === to.userId ? null : requester),
               ...(unreached.length > 0 ? { unreachedAgents: unreached } : {}),
               ...(missed.length > 0 ? { unreachedPeople: missed } : {}),
               ...(readOutside ? { readOutside: true } : {}),
@@ -780,9 +801,9 @@ const REACT_LOOKBACK = 50;
  * is in one (`threadRootId` is the root) or answers under its trigger (ADR 0214), else the channel's main timeline.
  * `id`: that one message only.
  */
-function conversationMessages(ctx: ToolContext, id?: string) {
+async function conversationMessages(ctx: ToolContext, id?: string) {
   const m = schema.messages;
-  const inThread = ctx.threadRootId !== ctx.triggerMessageId || ctx.replyInThread === true;
+  const inThread = (await readThreadOf(ctx.db, ctx)) !== null;
   return ctx.db
     .select({
       id: m.id,

@@ -1,7 +1,7 @@
 import { and, type Database, eq, inArray, isNull, rowsOf, schema, sql, untimedTransaction } from "@agenteschat/db";
 import { caches, rulesPresenceKey } from "../cache";
 import { isAgentOnlyDm } from "../dms";
-import { ownTypedSql } from "../message-origin";
+import { ownBodySql, ownTypedSql } from "../message-origin";
 import { unaskedDestination } from "../outside";
 import { isMailRoomKey } from "../routine-brief";
 import { enqueueIndex } from "../search";
@@ -52,7 +52,7 @@ export async function backfillMemoryTrust(db: Database): Promise<TrustBackfill> 
   const refs = [...new Set(items.flatMap(refOf))];
   const said = refs.length
     ? await db
-        .select({ id: messages.id, orgId: messages.orgId, userId: messages.authorUserId, body: messages.body })
+        .select({ id: messages.id, orgId: messages.orgId, userId: messages.authorUserId, body: ownBodySql() })
         .from(messages)
         .where(
           and(

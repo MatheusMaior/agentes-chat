@@ -42,8 +42,8 @@ export interface VaultItemNaming {
 
 /**
  * How the agent's tool text names an item outside `vault_list`'s blocks (ADR 0144 §4, ADR 0117): its kind and id, a
- * login's site (the host of its rule, parsed from the saved HTTPS origin) and a key's variable name (checked against
- * `SECRET_NAME`). Never its title, description or username, which people, agents, password managers and CSV files
+ * login's site (the host of its rule, parsed from the saved HTTPS origin) and a key's or a certificate's variable name
+ * (checked against `SECRET_NAME`). Never its title, description or username, which people, agents, password managers and CSV files
  * write: those reach the model only in an `untrustedBlock`. Lowercase, for the middle of a sentence (`named`
  * capitalizes it).
  */
@@ -57,6 +57,7 @@ export function vaultItemName(item: VaultItemNaming): string {
       ? `the key ${item.keyName} (${item.id})`
       : `the key ${item.id}`;
   }
+  if (item.kind === "certificate") return `the certificate ${item.keyName} (${item.id})`;
   return `the contact ${item.id}`;
 }
 
@@ -98,6 +99,12 @@ export const ASK_PERSON = `request_secret isn't yours to use in this run, so don
 /** `ASK_CARD` when the run may open the card, else `ASK_PERSON`. */
 export const askLine = (mayAsk: boolean) => (mayAsk ? ASK_CARD : ASK_PERSON);
 
+/** The way on for an item when no card gets it: a certificate, or a run that may not open one. */
+const noCard = (item: VaultItemNaming) =>
+  item.kind === "certificate"
+    ? "request_secret never takes a certificate, so don't call it."
+    : "request_secret isn't yours to use in this run, so don't call it.";
+
 const NOT_FOUND = `No Vault item like that is shared with you. Look with vault_list. ${ASK_CARD}`;
 
 export const refuse = {
@@ -105,9 +112,9 @@ export const refuse = {
   notShared: (item: VaultItemNaming, mayAsk: boolean) =>
     new VaultRefusal(
       "not_shared",
-      mayAsk
+      mayAsk && item.kind !== "certificate"
         ? `${named(item)} is in the Vault but not shared with you. Call request_secret for it now: when the person manages it, its card shares it with you in one press. Otherwise someone who manages it adds you in ${appPlace("vault")}.`
-        : `${named(item)} is in the Vault but not shared with you. Someone who manages it adds you in ${appPlace("vault")}: tell the person. request_secret isn't yours to use in this run, so don't call it.`,
+        : `${named(item)} is in the Vault but not shared with you. Someone who manages it adds you in ${appPlace("vault")}: tell the person. ${noCard(item)}`,
     ),
   /**
    * A key personal to someone who isn't behind this run, who picked this agent for it. `byCard`: the call came
@@ -143,9 +150,11 @@ export const refuse = {
   noValue: (item: VaultItemNaming, mayAsk: boolean) =>
     new VaultRefusal(
       "no_value",
-      mayAsk
-        ? `${named(item)} has nothing saved to use. Call request_secret for it now.`
-        : `${named(item)} has nothing saved to use. ${ASK_PERSON}`,
+      item.kind === "certificate"
+        ? `${named(item)} can't be read here. Tell the person: someone saves its file again in ${appPlace("vault")}.`
+        : mayAsk
+          ? `${named(item)} has nothing saved to use. Call request_secret for it now.`
+          : `${named(item)} has nothing saved to use. ${ASK_PERSON}`,
     ),
   sourceError: (source: string, reason: string) =>
     new VaultRefusal("source_error", `Couldn't read it from ${source}: ${reason}`),

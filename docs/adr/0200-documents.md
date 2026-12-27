@@ -80,6 +80,13 @@ as `data:` addresses, since a downloaded file is read where the app's sign-in do
 Markdown PDF, its pictures drawn at the document's width; one in a quote shows as its alt text), at its head or at a
 version. Every download puts the title first, so a first heading that only repeats it is left out.
 
+An agent sends a document to a connected app, or to an upload address one gave it, by its id with the format it
+should arrive in: `<id>.pdf`, `<id>.docx` or `<id>.md`. The id alone goes as a PDF, or as Word when the text has
+characters the PDF's font lacks (it has Latin and Cyrillic letters, no other script and no emoji). It is the same export,
+made when the call runs from what the agent may read (`fileBytesOf`), named by the document's title; no copy is kept in
+the Drive. One whose pictures alone pass what the app takes is refused before they are read. A spreadsheet goes as xlsx,
+a presentation as pptx and a table as csv unless their id says otherwise.
+
 ### 5. The apps meanwhile
 
 Until the web and the phone edit documents, they open one where files open, read-only, from the Markdown the server

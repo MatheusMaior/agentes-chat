@@ -4,10 +4,13 @@
 //!
 //! On Linux the person chooses it (Compatibility mode in Preferences › General): on, WebKitGTK draws without the
 //! graphics card (`WEBKIT_DISABLE_DMABUF_RENDERER`); off, with it. Until they choose, it is off on a stack known to
-//! draw well with the graphics card (`good_stack`: Intel's or AMD's cards on their Mesa drivers, from a package) and on
-//! anywhere else. The choice is read before anything starts (`choose`), since WebKitGTK reads that variable once. An
+//! draw well with the graphics card (`good_stack`: Intel's or AMD's cards on their Mesa drivers, from a package; NVIDIA's
+//! driver on Wayland) and on anywhere else. NVIDIA's driver on Wayland needs a few variables of its own to draw with the
+//! card (`NVIDIA_VARS`), set with the choice. The choice is read before anything starts (`choose`), since WebKitGTK
+//! reads them once. An
 //! opening with the graphics card whose page arrived from its server and never painted turns it on for the next one,
-//! so a black window is never more than one opening away from a window. Without painting anything,
+//! so a black window is never more than one opening away from a window; so does one that ended in its first seconds
+//! (`GPU_STARTING`), as GDK ends the app when the compositor refuses what the driver sent. Without painting anything,
 //! `--compatibility-mode` turns it on too (and reopens an app already running). A server older than the site's
 //! `page_ready` never clears the opening's marker: with the switch off, every other opening there falls back.
 
@@ -30,8 +33,30 @@ pub const COMPAT_ARG: &str = "--compatibility-mode";
 /// Set once `COMPAT_ARG` was taken: a reopened app keeps its arguments, and must not undo a later switch off.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const ARG_TAKEN_VAR: &str = "AGENTES_DESKTOP_COMPAT_ARG_TAKEN";
-/// The opening's marker (cover.rs `PENDING_FILE`) on the graphics card until its page arrives from its server, then
-/// `GPU_LOADED`: only that one falls back when it never painted.
+/// What WebKitGTK's DMA-BUF renderer needs to draw with NVIDIA's driver on Wayland. The driver's explicit sync breaks
+/// GTK 3's surfaces there, and GDK ends the app with `Error 71 (Protocol error)` (WebKit bug 280210): off for this app.
+/// Debian's and Ubuntu's WebKitGTK, the AppImage's too, keep the renderer off on NVIDIA unless it is forced
+/// (`disable-nvidia-dmabuf.patch`); elsewhere forcing it changes nothing.
+/// WebKitGTK painting the page's tiles on the card leaks `sync_file` descriptors with this driver, tens a second in a
+/// conversation being read, until the page's process has none left: the tiles are painted on the CPU, and the card
+/// still puts the frame together.
+/// GStreamer's OpenGL sink drops most of a clip's frames with this driver (GStreamer 1.24), or can't share WebKitGTK's
+/// context and shows none (1.20): the frames go to the page without it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const NVIDIA_VARS: [&str; 4] = [
+    "__NV_DISABLE_EXPLICIT_SYNC",
+    "WEBKIT_FORCE_DMABUF_RENDERER",
+    "WEBKIT_SKIA_ENABLE_CPU_RENDERING",
+    "WEBKIT_GST_DISABLE_GL_SINK",
+];
+/// Which of `NVIDIA_VARS` the app set, by name: a reopened app inherits them, and they are not the person's.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const NVIDIA_SET_VAR: &str = "AGENTES_DESKTOP_NVIDIA_BY_APP";
+/// The opening's marker (cover.rs `PENDING_FILE`) on the graphics card in its first seconds: still there at the next
+/// opening, the app ended before it could draw, and that one falls back.
+pub const GPU_STARTING: &str = "gpu-starting";
+/// The marker from then until its page arrives from its server, then `GPU_LOADED`: of the two, only `GPU_LOADED` falls
+/// back when it never painted.
 pub const GPU_LOADING: &str = "gpu-loading";
 pub const GPU_LOADED: &str = "gpu";
 
@@ -91,20 +116,32 @@ fn compat_on(text: Option<&str>, good: bool) -> bool {
 }
 
 /// Drawing with the graphics card is known to work: every graphics card is Intel's or AMD's on its Mesa driver, and
-/// the app came in a package. WebKitGTK's DMA-BUF renderer leaves the window blank with NVIDIA's driver and in
-/// virtual machines, and an AppImage brings its own copies of libraries that must match the system's Mesa.
+/// the app came in a package (an AppImage brings its own copies of libraries that must match the system's Mesa); or
+/// every one is NVIDIA's on its own driver, on Wayland (`NVIDIA_VARS`), from an AppImage too: that driver is the
+/// system's whole. WebKitGTK's DMA-BUF renderer leaves the window blank with NVIDIA's driver on X11 and in virtual
+/// machines.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn good_stack(drivers: &[String], appimage: bool) -> bool {
-    !appimage && !drivers.is_empty() && drivers.iter().all(|d| matches!(d.as_str(), "i915" | "xe" | "amdgpu"))
+fn good_stack(drivers: &[String], appimage: bool, wayland: bool) -> bool {
+    let all = |good: fn(&str) -> bool| !drivers.is_empty() && drivers.iter().all(|d| good(d));
+    (!appimage && all(|d| matches!(d, "i915" | "xe" | "amdgpu"))) || (wayland && all(|d| d == "nvidia"))
+}
+
+/// GDK opens the windows on Wayland: there is a compositor, and `GDK_BACKEND` (a list, in order) doesn't ask for
+/// another one first.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn on_wayland(display: Option<&str>, backends: Option<&str>) -> bool {
+    let first = backends.and_then(|b| b.split(',').next()).map_or("", str::trim);
+    display.is_some_and(|d| !d.is_empty()) && matches!(first, "" | "*" | "wayland")
 }
 
 /// How this opening draws (true: without the graphics card), and why. `own`: the person's own variable, which always
 /// wins. `chosen`: the switch, when the person set it. `good`: the stack draws well with the graphics card
 /// (`good_stack`). `last_unpainted`: what the last opening that never painted wrote in its marker (`marker`): only one
-/// whose page arrived on the graphics card counts, never one that was offline, found its server down or quit first.
+/// on the graphics card whose page arrived, or that ended in its first seconds, counts, never one that was offline,
+/// found its server down or quit first.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn decide(own: Option<&str>, chosen: Option<bool>, good: bool, last_unpainted: Option<&str>) -> (bool, Why) {
-    let unpainted = last_unpainted.map(str::trim) == Some(GPU_LOADED);
+    let unpainted = matches!(last_unpainted.map(str::trim), Some(GPU_LOADED | GPU_STARTING));
     match (own, chosen) {
         (Some(value), _) => (value != "0", Why::Variable),
         (None, Some(true)) => (true, Why::Chosen),
@@ -115,14 +152,14 @@ fn decide(own: Option<&str>, chosen: Option<bool>, good: bool, last_unpainted: O
     }
 }
 
-/// The opening's marker as it starts (cover.rs `opening`): "cpu", or `GPU_LOADING`; empty outside Linux.
+/// The opening's marker as it starts (cover.rs `opening`): "cpu", or `GPU_STARTING`; empty outside Linux.
 pub fn marker() -> &'static str {
     if !cfg!(target_os = "linux") {
         ""
     } else if renderer() == "cpu" {
         "cpu"
     } else {
-        GPU_LOADING
+        GPU_STARTING
     }
 }
 
@@ -158,7 +195,14 @@ pub fn choose() {
         std::env::set_var(ARG_TAKEN_VAR, "1");
     }
     let last = read(crate::cover::PENDING_FILE);
-    let good = good_stack(&cards().into_iter().map(|(_, driver)| driver).collect::<Vec<_>>(), std::env::var_os("APPIMAGE").is_some());
+    if let Ok(names) = std::env::var(NVIDIA_SET_VAR) {
+        NVIDIA_VARS.iter().filter(|name| names.split(',').any(|n| n == **name)).for_each(|name| std::env::remove_var(name));
+        std::env::remove_var(NVIDIA_SET_VAR);
+    }
+    let drivers: Vec<String> = cards().into_iter().map(|(_, driver)| driver).collect();
+    let wayland =
+        on_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref(), std::env::var("GDK_BACKEND").ok().as_deref());
+    let good = good_stack(&drivers, std::env::var_os("APPIMAGE").is_some(), wayland);
     let _ = GOOD_STACK.set(good);
     let choice = if asked { Some(true) } else { chosen(read(COMPAT_FILE).as_deref()) };
     let (cpu, why) = decide(own.as_deref(), choice, good, last.as_deref());
@@ -170,6 +214,12 @@ pub fn choose() {
             std::env::remove_var(DMABUF_VAR);
             std::env::remove_var(APP_SET_VAR);
         }
+    }
+    if !cpu && wayland && drivers.iter().any(|d| d == "nvidia") {
+        // The person's own value of any of them wins.
+        let ours: Vec<&str> = NVIDIA_VARS.into_iter().filter(|name| std::env::var_os(name).is_none()).collect();
+        ours.iter().for_each(|name| std::env::set_var(name, "1"));
+        std::env::set_var(NVIDIA_SET_VAR, ours.join(","));
     }
     let _ = WHY.set(why);
 }
@@ -501,6 +551,8 @@ mod tests {
         assert_eq!(decide(None, Some(false), true, Some("cpu")), (false, Why::Chosen));
         // ...unless the last opening with it never painted.
         assert_eq!(decide(None, Some(false), true, Some("gpu")), (true, Why::Fallback));
+        // ...or ended in its first seconds.
+        assert_eq!(decide(None, Some(false), true, Some(GPU_STARTING)), (true, Why::Fallback));
         // A marker from before the mode was written in it says nothing.
         assert_eq!(decide(None, Some(false), true, Some("")), (false, Why::Chosen));
         // Nor an opening whose page never arrived from its server (offline, the server down, quit first).
@@ -527,19 +579,32 @@ mod tests {
     }
 
     #[test]
-    fn a_good_stack_is_intel_or_amd_on_mesa_from_a_package() {
-        let drivers = |list: &[&str]| list.iter().map(|d| d.to_string()).collect::<Vec<_>>();
-        assert!(good_stack(&drivers(&["i915"]), false));
-        assert!(good_stack(&drivers(&["xe"]), false));
-        assert!(good_stack(&drivers(&["amdgpu"]), false));
-        assert!(good_stack(&drivers(&["i915", "amdgpu"]), false));
-        // NVIDIA's driver, beside Intel's too; nouveau; virtual machines; no card; an AppImage.
-        assert!(!good_stack(&drivers(&["i915", "nvidia"]), false));
-        assert!(!good_stack(&drivers(&["nouveau"]), false));
-        assert!(!good_stack(&drivers(&["virtio-pci"]), false));
-        assert!(!good_stack(&drivers(&["vmwgfx"]), false));
-        assert!(!good_stack(&drivers(&[]), false));
-        assert!(!good_stack(&drivers(&["i915"]), true));
+    fn a_good_stack_is_mesa_from_a_package_or_nvidia_on_wayland() {
+        let good = |list: &[&str], appimage, wayland| {
+            good_stack(&list.iter().map(|d| d.to_string()).collect::<Vec<_>>(), appimage, wayland)
+        };
+        // Intel's and AMD's on Mesa, from a package, on X11 or Wayland.
+        for mesa in [&["i915"][..], &["xe"], &["amdgpu"], &["i915", "amdgpu"]] {
+            assert!(good(mesa, false, false) && good(mesa, false, true), "{mesa:?}");
+            assert!(!good(mesa, true, true), "{mesa:?} in an AppImage");
+        }
+        // NVIDIA's driver: on Wayland only, from an AppImage too.
+        assert!(good(&["nvidia"], false, true) && good(&["nvidia"], true, true));
+        assert!(!good(&["nvidia"], false, false) && !good(&["nvidia"], true, false));
+        // Beside another card, nouveau, virtual machines, no card.
+        for other in [&["i915", "nvidia"][..], &["nouveau"], &["virtio-pci"], &["vmwgfx"], &[]] {
+            assert!(!good(other, false, true), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn wayland_as_gdk_will_open_it() {
+        assert!(on_wayland(Some("wayland-0"), None));
+        assert!(on_wayland(Some("wayland-0"), Some("wayland,x11")));
+        assert!(on_wayland(Some("wayland-0"), Some("*")));
+        assert!(!on_wayland(Some("wayland-0"), Some("x11,wayland")));
+        assert!(!on_wayland(Some(""), None));
+        assert!(!on_wayland(None, Some("wayland")));
     }
 
     #[test]

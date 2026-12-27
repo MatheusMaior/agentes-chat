@@ -401,6 +401,11 @@
     "serverTooOld": "{{host}} 需要更新。请联系服务器的管理者。",
     "appTooOld": "请更新应用以使用 {{host}}。"
   },
+  "oldProcessor": {
+    "title": "这台 {{device}} 的处理器太旧",
+    "server": "本地服务器无法在上面运行。如果这是虚拟机，请将处理器类型设为 host，然后重启虚拟机。",
+    "agents": "智能体无法在这台 {{device}} 上工作。如果这是虚拟机，请将处理器类型设为 host，然后重启虚拟机。"
+  },
   "here": {
     "title": "一起准备这台 {{device}}",
     "again": "它之前在这里运行过，数据仍在 {{path}} 中。",
@@ -965,6 +970,8 @@
       "downloading": "正在下载…",
       "installing": "正在安装…",
       "installFailed": "无法自动更新。请手动下载并安装。",
+      "autoInstallAway": "无人使用电脑时自动安装更新",
+      "autoInstallAwayDesc": "应用会自动关闭并重新打开，绝不会在智能体工作或通话期间进行。",
       "autoInstall": "夜间自动安装更新",
       "autoInstallDesc": "服务器和智能体会重启约一分钟。如果新版本无法启动，会自动回到旧版本。",
       "download": "下载版本 {{version}}",
@@ -1094,7 +1101,7 @@
       "reachAddress": "你的地址现在没有指向这里。",
       "checkAgain": "再检查一次",
       "backup": "每晚备份",
-      "autoUpdate": "夜间自动更新",
+      "autoUpdate": "自动更新",
       "updateRequired": "这个版本无法继续使用。",
       "awake": "智能体工作时不睡眠",
       "powerRestart": "断电后自动启动"

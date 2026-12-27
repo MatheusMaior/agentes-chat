@@ -364,3 +364,20 @@ test("someone whose voice stops coming reads as dropped until it comes back; my 
   expect([step(400, true, true), step(400, true, true), step(400, true, true)]).toEqual([false, false, false]);
   expect([step(500, true, true), step(500, true, true), step(500, true, true)]).toEqual([false, false, true]);
 });
+
+test("a phone that sends nothing once muted isn't dropped, though its last packets came with the news of the mute", () => {
+  let s = VOICES_GONE_START;
+  let prev: LinkReading | null = null;
+  let arrived = 0;
+  const step = (bo: number, muted: boolean) => {
+    arrived += 100;
+    const now = reading({ heard: { bo }, arrived });
+    s = voicesGoneStep(s, prev, now, { bo: muted });
+    prev = now;
+    return voiceGone(s, "bo");
+  };
+  expect([step(0, false), step(100, false), step(150, true)]).toEqual([false, false, false]);
+  expect([step(150, true), step(150, true), step(150, true), step(150, true)]).toEqual([false, false, false, false]);
+  // Speaking again, then really gone.
+  expect([step(180, false), step(280, false), step(280, false), step(280, false)]).toEqual([false, false, false, true]);
+});

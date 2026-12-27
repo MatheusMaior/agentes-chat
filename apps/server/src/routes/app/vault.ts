@@ -1,4 +1,10 @@
-import { MAX_SECRET_BYTES, SECRET_NAME, VaultSourceError } from "@agenteschat/adapters";
+import {
+  MAX_CERTIFICATE_BYTES,
+  MAX_CERTIFICATE_PASSWORD,
+  MAX_SECRET_BYTES,
+  SECRET_NAME,
+  VaultSourceError,
+} from "@agenteschat/adapters";
 import {
   connectVaultSource,
   createVaultItem,
@@ -51,7 +57,7 @@ const IMPORTS = { limit: 10, windowMs: 60_000 };
 
 // ── Schemas (the apps' `packages/client/src/vault/types.ts`, field for field) ─────────────────────────────────
 
-const Kind = z.enum(["login", "key", "contact"]);
+const Kind = z.enum(["login", "key", "certificate", "contact"]);
 const Scope = z.enum(["personal", "team"]).openapi({
   description: "`personal`: only its owner sees it. `team`: who manages credentials edits it; its audience sees it.",
 });
@@ -81,6 +87,24 @@ const KeyName = z
   .openapi({
     description: `An environment variable name (\`ACME_API_KEY\`, \`${SECRET_NAME.source}\`), not one the computer reserves.`,
   });
+
+/** Its format, type and size are the engine's checks (`vault.certificate_*`), codes the apps say in words. */
+const Certificate = z
+  .object({
+    fileName: z.string().trim().min(1).max(255).openapi({ description: "Ends in .pfx, .p12 or .pem." }),
+    // Room to be read and refused as too large in words.
+    file: z
+      .string()
+      .min(1)
+      .max(MAX_CERTIFICATE_BYTES * 4)
+      .openapi({ description: "The file in base64, at most 32 KB before it. Never sent back." }),
+    password: z
+      .string()
+      .max(MAX_CERTIFICATE_PASSWORD)
+      .optional()
+      .openapi({ description: "What opens the file, when something does. Never sent back." }),
+  })
+  .openapi("VaultCertificateInput");
 
 const contactField = z.string().trim().max(300).optional();
 export const VaultContactFields = z
@@ -124,11 +148,16 @@ export const VaultItem = z
     website: z.string().nullable().openapi({ description: "Login: `https://host[:port]`." }),
     match: Match,
     username: z.string().nullable(),
-    keyName: z.string().nullable().openapi({ description: "Key: the variable name." }),
-    keyHint: z.string().nullable().openapi({ description: "Key: its last 4 characters, to tell keys apart." }),
-    hasSecret: z.boolean().openapi({ description: "Login or key: a value is saved. The value itself never is here." }),
+    keyName: z.string().nullable().openapi({ description: "Key or certificate: the variable name." }),
+    keyHint: z
+      .string()
+      .nullable()
+      .openapi({ description: "Key: its last 4 characters. Certificate: its file's name." }),
+    hasSecret: z
+      .boolean()
+      .openapi({ description: "Login, key or certificate: a value is saved. The value itself never is here." }),
     contact: VaultContactFields.nullable().openapi({
-      description: "A contact's fields, only in one item's details: null in the list, and for logins and keys.",
+      description: "A contact's fields, only in one item's details: null in the list, and for every other kind.",
     }),
     connectionId: z.uuid().nullable().openapi({ description: "Null: kept here (built-in)." }),
     sourceName: z.string().nullable().openapi({ description: "The source's brand name when external (`1Password`)." }),
@@ -243,10 +272,13 @@ const ItemInput = z
     username: Username.optional(),
     secret: SecretValue.optional().openapi({ description: "Login password or key value. Never sent back." }),
     keyName: KeyName.optional(),
+    certificate: Certificate.optional().openapi({
+      description: "A certificate: a command gets its path as `$NAME` and its password as `$NAME_PASSWORD`.",
+    }),
     contact: VaultContactFields.optional(),
     access: VaultAccess.optional().openapi({
       description:
-        "Absent: a personal item for every agent of its owner; a team item for everyone in the workspace and no agent yet.",
+        "Absent: every agent, for its owner on a personal item and for everyone in the workspace on a team one.",
     }),
   })
   .openapi("VaultItemInput");
@@ -260,6 +292,7 @@ const ItemPatch = z
     username: Username.optional(),
     secret: SecretValue.optional().openapi({ description: "A new value; absent keeps the saved one." }),
     keyName: KeyName.optional(),
+    certificate: Certificate.optional().openapi({ description: "A new file and password, in place of the saved." }),
     contact: VaultContactFields.optional(),
     access: VaultAccess.optional(),
     accessFromConnection: z
@@ -417,7 +450,7 @@ export async function vaultCall<T>(work: Promise<T>): Promise<T> {
 const noStore = (c: Context) => c.header("Cache-Control", "no-store");
 
 /**
- * The Vault (ADR 0144): logins, keys and contacts the workspace's agents use without seeing a password or a key.
+ * The Vault (ADR 0144): logins, keys, certificates and contacts the workspace's agents use without seeing a password or a key.
  * Personal items are their owner's alone (admins included: they never see them); team items are edited by who has
  * `manage_credentials` and seen by their audience. No answer here carries a value: once saved, a password or a key
  * never comes back to an app (§2).
@@ -497,9 +530,9 @@ export function vaultRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/vault/items",
       tags,
       security,
-      summary: "Save a login, a key or a contact",
+      summary: "Save a login, a key, a certificate or a contact",
       description:
-        "Any member saves personal items; team items take `manage_credentials` (403 `vault.team_needs_permission`). 400 `vault.not_https` for a website that isn't HTTPS, `vault.key_name_reserved`, `vault.audience_invalid`, `vault.agents_invalid`; 409 `vault.key_name_taken`, `vault.too_many_items`.",
+        "Any member saves personal items; team items take `manage_credentials` (403 `vault.team_needs_permission`). 400 `vault.not_https` for a website that isn't HTTPS, `vault.key_name_reserved`, `vault.certificate_type`, `vault.certificate_too_large`, `vault.audience_invalid`, `vault.agents_invalid`; 409 `vault.key_name_taken`, `vault.certificate_password_name`, `vault.too_many_items`.",
       request: { params: OrgParams, body: body(ItemInput) },
       responses: { 201: json(VaultItem), ...errors },
     }),
@@ -615,7 +648,7 @@ export function vaultRoutes(deps: AppDeps) {
       security,
       summary: "Save several keys at once (what an imported .env file becomes)",
       description:
-        "All or none, each checked as a single key is: personal for any member, the team's with `manage_credentials` (403 `vault.team_needs_permission`). A name already saved in the scope is left unless `replace`, and then only its value changes. 400 `vault.key_name_invalid`, `vault.key_name_reserved`, `vault.too_many_keys`, `vault.agents_invalid`; 409 `vault.too_many_items`. 10 a minute per person.",
+        "All or none, each checked as a single key is: personal for any member, the team's with `manage_credentials` (403 `vault.team_needs_permission`). A name already saved in the scope is left unless `replace`, and then only its value changes; a certificate's name, or its password's, is always left. 400 `vault.key_name_invalid`, `vault.key_name_reserved`, `vault.too_many_keys`, `vault.agents_invalid`; 409 `vault.too_many_items`. 10 a minute per person.",
       request: { params: OrgParams, body: body(KeysImportInput) },
       responses: { 200: json(KeysImportResult), ...errors, ...tooMany },
     }),
@@ -635,7 +668,7 @@ export function vaultRoutes(deps: AppDeps) {
       security,
       summary: "Move an item between Personal and Team",
       description:
-        "Only an item kept here (400 `vault.external_read_only` for a password manager's), by who edits it and holds `manage_credentials` (403 otherwise). To `personal` it becomes the mover's own. Its agents stay; a team item starts seen by everyone. 409 `vault.key_name_taken` when a key of that name is already there, `vault.unreadable` when its saved value doesn't open on this server.",
+        "Only an item kept here (400 `vault.external_read_only` for a password manager's), by who edits it and holds `manage_credentials` (403 otherwise). To `personal` it becomes the mover's own. Its agents stay; a team item starts seen by everyone. 409 `vault.key_name_taken` or `vault.certificate_password_name` when that name is used there, `vault.unreadable` when its saved value doesn't open on this server.",
       request: { params: ItemParams, body: body(MoveInput) },
       responses: { 200: json(VaultItem), ...errors },
     }),

@@ -3,7 +3,7 @@ import { answersAppOf, answersAppSql } from "./app-answers";
 import { readableChannelIds } from "./channels";
 import { wordsOf } from "./confidential";
 import { type PreviewMeta, previewMediaKind, previewMeta, readableBody } from "./message-preview";
-import { replyExcerpt } from "./messages";
+import { hasRepliesSql, replyExcerpt } from "./messages";
 import { quietNoticeSql, threadActivitySql } from "./notices";
 import { requirePermission } from "./organizations";
 import { workThreadTitleSql } from "./threads";
@@ -166,7 +166,9 @@ export async function listRecents(
       ? []
       : db.execute(sql`select r.id, r.body, r.meta, coalesce(t.title, ${workThreadTitleSql(sql`r`)}) as title from ${messages} r
           left join ${threads} t on t.org_id = r.org_id and t.root_message_id = r.id
-          where r.org_id = ${orgId}::uuid and r.id = any(${`{${roots.join(",")}}`}::uuid[]) and r.deleted_at is null`),
+          where r.org_id = ${orgId}::uuid and r.id = any(${`{${roots.join(",")}}`}::uuid[])
+            -- A thread that goes on without its first message is still a place, by its own title.
+            and (r.deleted_at is null or (t.title is not null and ${hasRepliesSql(orgId, sql`r.id`)}))`),
     db.execute(sql`select conversation_channel_id as channel_id, number, title from ${issues}
       where org_id = ${orgId}::uuid and conversation_channel_id = any(${idList}::uuid[])`),
     db.execute(sql`select conversation_channel_id as channel_id, id, title from ${artifacts}

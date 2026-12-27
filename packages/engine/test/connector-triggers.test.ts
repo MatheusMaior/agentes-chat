@@ -12,6 +12,7 @@ import {
   getRoutineView,
   inboundOfRun,
   inboundSource,
+  letGoOfRoutine,
   type McpSession,
   newRoutineHookAddress,
   newRoutineHookSecret,
@@ -20,6 +21,7 @@ import {
   type RoutineHookDeps,
   receiveRoutineHook,
   setRoutineActive,
+  undoAgentAction,
   updateRoutine,
 } from "../src";
 import { addMember, type Fixture, SECRET, setup } from "./fixtures";
@@ -354,4 +356,41 @@ describe("what outside text fed a routine's run", () => {
     expect(inboundOfRun({ type: "deploy.succeeded", summary: "" }, null)).toBe(false);
     expect(inboundOfRun({ type: "issue.created", summary: "" }, null)).toBe(false);
   });
+});
+
+test("a routine its agent ended lets go of the webhook, and undoing that registers it again", async () => {
+  f = await setup();
+  const { connection, calls, deps } = await millionSend();
+  const routine = await createRoutine(deps, f.owner.id, f.org.id, {
+    name: "Answer from the supplier",
+    agentId: f.agent.id,
+    prompt: "Tell us when the supplier answers.",
+    target: { type: "channel", channelId: f.general.id },
+    trigger: { type: "connector", connectionId: connection.id, event: "millionsend.email.received" },
+  });
+  const named = (name: string) => calls.filter((c) => c.name === name).length;
+  await f.db.update(schema.routines).set({ active: false }).where(eq(schema.routines.id, routine.id));
+  await letGoOfRoutine(deps, f.org.id, routine.id, crypto.randomUUID());
+  expect([named("create_webhook"), named("delete_webhook")]).toEqual([1, 1]);
+
+  const [receipt] = await f.db
+    .insert(schema.agentActions)
+    .values({
+      orgId: f.org.id,
+      runId: crypto.randomUUID(),
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      kind: "routine.updated",
+      targetType: "routine",
+      targetId: routine.id,
+      target: { title: routine.name },
+      params: {},
+      before: { active: true },
+      after: { active: false },
+      undoableUntil: new Date(Date.now() + 60_000),
+    })
+    .returning();
+  const undo = { db: f.db, pubsub: f.pubsub, services: { routines: deps } };
+  await undoAgentAction(undo, f.owner.id, f.org.id, receipt?.id ?? "");
+  expect([named("create_webhook"), named("delete_webhook")]).toEqual([2, 1]);
 });

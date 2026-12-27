@@ -40,24 +40,24 @@ const actions = (...names: string[]) => names.map((key) => ({ key }));
 describe("a held message's menu", () => {
   test("a text message: answer and keep first, in two groups of three, the rest behind More", () => {
     const menu = holdMenuOf(
-      actions("reply", "thread", "copy", "select", "pin", "remind", "mission", "link", "dashboard", "agent"),
+      actions("reply", "forward", "thread", "copy", "select", "pin", "remind", "mission", "link", "dashboard", "agent"),
     );
     expect(menu.groups.map(keys)).toEqual([
       ["reply", "thread", "copy"],
-      ["pin", "remind", "mission"],
+      ["forward", "pin", "remind"],
     ]);
-    expect(keys(menu.more)).toEqual(["select", "link", "dashboard", "agent"]);
+    expect(keys(menu.more)).toEqual(["mission", "select", "link", "dashboard", "agent"]);
   });
 
   test("an album's message: see them all and save them all under Reply, five before More, its caption's copy behind it", () => {
     const menu = holdMenuOf(
-      actions("reply", "thread", "copy", "select", "pin", "remind", "mission", "link", "agent", "album", "save"),
+      actions("reply", "forward", "thread", "copy", "select", "pin", "remind", "mission", "link", "album", "save"),
     );
     expect(menu.groups.map(keys)).toEqual([
       ["reply", "album", "save"],
-      ["thread", "pin"],
+      ["thread", "forward"],
     ]);
-    expect(keys(menu.more)).toEqual(["remind", "copy", "mission", "select", "link", "agent"]);
+    expect(keys(menu.more)).toEqual(["pin", "remind", "copy", "mission", "select", "link"]);
   });
 
   test("never a More that holds one action, never more than the first six before it", () => {

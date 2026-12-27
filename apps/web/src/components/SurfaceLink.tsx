@@ -90,15 +90,15 @@ const MINT_FINAL = new Set(["surface.off", "surface.not_allowed", "surface.no_as
  * inside the kit's 20 grid where its strokes sit (3 clear on each side), so it weighs what the glyphs beside it do. A
  * plain chat glyph while the logo loads, or when the surface's id names no file.
  */
-export function SurfaceMark({ id, size = 16 }: { id: string; size?: 14 | 16 }) {
+export function SurfaceMark({ id, size = 16, muted = false }: { id: string; size?: 14 | 16; muted?: boolean }) {
   const url = surfaceMarkUrl(id);
   const loads = useImageLoads(url);
   const mask = `surface-mark-${useId().replace(/[^\w-]/g, "")}`;
-  if (!loads || !url) return <Icon name="message" size={size} />;
+  if (!loads || !url) return <Icon name="message" size={size} tone={muted ? "muted" : undefined} />;
   return (
     <svg
       viewBox="0 0 20 20"
-      className="ac-icon"
+      className={muted ? "ac-icon ac-icon--muted" : "ac-icon"}
       style={{ width: size, height: size }}
       aria-hidden="true"
       focusable="false"

@@ -1,10 +1,12 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  foreignKey,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -13,7 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { agents } from "./agents";
 import { users } from "./auth";
-import { organizations } from "./tenancy";
+import { organizationMembers, organizations } from "./tenancy";
 
 /**
  * Every address and workspace name ever given for agents' email (ADR 0333), as a hash: sha256 of the lower-case
@@ -42,7 +44,7 @@ export interface AgentMailDomainRecord {
   found: boolean;
   /**
    * On the one for receiving: another mail server that gets the domain's email first, or as often. Its MX record has to
-   * go before the domain works. `.` is a record that says the domain takes no email.
+   * go before the domain works, also with ours `found`. `.` is a record that says the domain takes no email.
    */
   conflict?: string;
 }
@@ -83,6 +85,8 @@ export const agentMailDomains = pgTable(
     proof: text().notNull(),
     /** The DNS zone it is in. */
     zone: text().notNull(),
+    /** That zone's name servers, as of the last check that got an answer. */
+    nameServers: text().array(),
     /** The proof's own is not among them. Null until the provider has the domain. */
     records: jsonb().$type<AgentMailDomainRecord[]>(),
     proofFound: boolean().notNull().default(false),
@@ -199,12 +203,30 @@ export type AgentMailItemState =
   | "complained"
   | "failed";
 
-/** What the row keeps of a received file: its bytes stay at the provider. */
+/**
+ * What the row keeps of a file: a received one's bytes stay at the provider, and one that was sent is a file of the
+ * Drive, its id with the format it went as (`<id>.pdf`).
+ */
 export interface AgentMailAttachment {
   id: string;
   name: string;
   size: number;
   contentType: string;
+  /** Only on a sent one: the state of the file that went (`SentFile.pin` in the engine). */
+  pin?: string;
+}
+
+/**
+ * What an email a person put in Spam says, kept out of `text` and `attachments`: a held email has neither, so nothing
+ * that reads emails can show one, and only what lets it out again, or shows it to a person who asks, looks here.
+ */
+export interface AgentMailSetAside {
+  text: string | null;
+  attachments: AgentMailAttachment[];
+  /** What had become of it before; absent on one that was held as it came in, which nothing has read yet. */
+  was?: { reason: string | null };
+  /** The runs whose work on it a move to Spam ended (ADR 0333): once it is back, one of its own goes on with it. */
+  owedBy?: string[];
 }
 
 /** One email in or out of an agent's address (ADR 0333). A held one has no text and no attachments. */
@@ -221,7 +243,7 @@ export const agentMailItems = pgTable(
       .notNull()
       .references(() => agents.id, { onDelete: "cascade" }),
     /**
-     * Null while the provider hasn't taken an outgoing email. Null with `address_id` on what is kept a while after its
+     * Null while a new outgoing email is on its way. Null with `address_id` on what is kept a while after its
      * agent is deleted: outgoing rows, blanked, so its bounces and complaints still count.
      */
     threadId: uuid().references(() => agentMailThreads.id, { onDelete: "set null" }),
@@ -244,14 +266,17 @@ export const agentMailItems = pgTable(
     text: text(),
     attachments: jsonb().$type<AgentMailAttachment[]>().notNull().default([]),
     state: text().$type<AgentMailItemState>().notNull(),
-    /** Why it was held, why nobody answered it, or why it was not sent. */
+    /** Why it was held (`person`: someone here did), why nobody answered it, or why it was not sent. */
     reason: text(),
+    /** Only on one held for `person`. */
+    setAside: jsonb().$type<AgentMailSetAside>(),
     /** The sender proved to be who the From says, by the check a member has to pass. */
     verified: boolean().notNull().default(false),
     /**
      * In: what the provider's screening said of it, as its codes (`override`, `credential_lure`…): of one it let through
-     * after setting it aside, also why it had. `not_addressed` is ours: its To does not name the agent. Shown as words
-     * of ours, so a code nobody here knows says nothing.
+     * after setting it aside, also why it had. Ours: `not_addressed`, its To does not name the agent, and
+     * `left_out`, who decides for the agent is told of it. Shown as words of ours, so a code nobody here knows says
+     * nothing. Out: which of its To and Cc were from outside as it left.
      */
     flags: text().array().notNull().default(sql`'{}'::text[]`),
     /**
@@ -267,7 +292,10 @@ export const agentMailItems = pgTable(
     internal: boolean().notNull().default(false),
     /** Out: the email it answers. No foreign key: that one may be deleted first. */
     answersId: uuid(),
-    /** In: the run it started or joined. Out: the run that sent it. No foreign key: runs go before their emails. */
+    /**
+     * In: the run it started or joined, or the later one at work on it that a move to Spam ended. Out: the run that sent
+     * it. No foreign key: runs go before their emails.
+     */
     runId: uuid(),
     /** Out: the approval a person gave it. */
     approvalId: uuid(),
@@ -277,6 +305,11 @@ export const agentMailItems = pgTable(
     draftId: text(),
     /** When it arrived or was sent. */
     at: timestamp({ withTimezone: true }).notNull(),
+    /**
+     * In: when it came into the folder it is in, by the database's clock and with the workspace's email locked, so a
+     * later one is always newer. What is newer than a person's `read_at` is unread to them. Null is read by everyone.
+     */
+    storedAt: timestamp({ withTimezone: true }),
     /** The sweep's last look at it, so each pass starts with the one looked at longest ago. */
     checkedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
@@ -293,6 +326,61 @@ export const agentMailItems = pgTable(
     index("agent_mail_items_senders").on(t.orgId, t.fromAddress).where(sql`${t.direction} = 'in'`),
     // The provider keeps one unsent draft per email answered: a second answer would take the first one's place.
     uniqueIndex("agent_mail_items_one_answer").on(t.answersId).where(sql`${t.state} = 'sending'`),
+    // What each person hasn't read, counted every time a list is: from here alone, never the emails' texts.
+    index("agent_mail_items_unread")
+      .on(t.agentId, t.storedAt, t.threadId, t.state)
+      .where(sql`${t.storedAt} is not null`),
+    // From a request that waits to the email it is about, among all the agent ever got.
+    index().on(t.runId).where(sql`${t.runId} is not null`),
+    // The inbox a page at a time, by the newest email of each conversation, whoever wrote it.
+    index("agent_mail_items_newest").on(t.agentId, t.at, t.id).where(sql`${t.state} <> 'held'`),
+    // Spam, which is a few emails among all an agent got.
+    index("agent_mail_items_held").on(t.agentId, t.at).where(sql`${t.state} = 'held'`),
     index("agent_mail_items_to_check").on(t.checkedAt).where(sql`${t.state} in ('sending', 'sent', 'held')`),
   ],
+);
+
+/**
+ * Up to when a person has read one conversation of an agent's email. No row: nothing of it since they joined. `unread`:
+ * they marked it unread, whatever `read_at` says.
+ */
+export const agentMailReads = pgTable(
+  "agent_mail_reads",
+  {
+    orgId: uuid().notNull(),
+    threadId: uuid()
+      .notNull()
+      .references(() => agentMailThreads.id, { onDelete: "cascade" }),
+    userId: text().notNull(),
+    readAt: timestamp({ withTimezone: true }),
+    unread: boolean().notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ columns: [t.threadId, t.userId] }),
+    index().on(t.orgId, t.userId),
+    foreignKey({
+      name: "agent_mail_reads_member_fk",
+      columns: [t.orgId, t.userId],
+      foreignColumns: [organizationMembers.orgId, organizationMembers.userId],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** Whose emails to an agent go to Spam as they arrive: a person moved one of theirs there. */
+export const agentMailSpamSenders = pgTable(
+  "agent_mail_spam_senders",
+  {
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    agentId: uuid()
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    /** Lower case. */
+    address: text().notNull(),
+    /** Who moved it. */
+    userId: text().references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.agentId, t.address] }), index().on(t.orgId)],
 );

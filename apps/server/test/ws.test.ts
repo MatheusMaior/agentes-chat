@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chatActivityTopic, listenResumedTopic, orgTopic } from "@agenteschat/adapters";
 import { schema } from "@agenteschat/db";
-import { publishUserEvent } from "@agenteschat/engine";
+import { createOrganization, notify, publishUserEvent } from "@agenteschat/engine";
 import { createLogger } from "../src/logger";
 import {
   authorizeSubscription,
@@ -110,6 +110,24 @@ test("on a restart each app's socket closes as going away (1001) and waits a mom
   );
   t.realtime.closeForRestart(() => 0.999);
   expect(await closed).toEqual({ code: 1001, reason: "server restarting; retry-after=3" });
+});
+
+test("with another process ready the apps' sockets close one by one, with no wait asked before they dial again", async () => {
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId } = await seedOrg(owner);
+  const tabs = [1, 2, 3].map(() => connect(wsUrl(orgId), { origin: ORIGIN, cookie: owner.cookie() }));
+  await Promise.all(tabs.map((tab) => tab.opened));
+  const closed = tabs.map(
+    (tab) =>
+      new Promise<{ code: number; reason: string; at: number }>((resolve) =>
+        tab.ws.addEventListener("close", (e) => resolve({ code: e.code, reason: e.reason, at: performance.now() })),
+      ),
+  );
+  await t.realtime.leaveOneByOne(150);
+  const ends = await Promise.all(closed);
+  for (const end of ends) expect(end).toMatchObject({ code: 1001, reason: "server restarting" });
+  expect(Math.max(...ends.map((e) => e.at)) - Math.min(...ends.map((e) => e.at))).toBeGreaterThan(60);
 });
 
 test("revoked signed cookies cannot open a new realtime socket", async () => {
@@ -767,6 +785,37 @@ test("a call rings on the web and a newer phone, never on a phone app too old to
   await old.next(heard("call.ring_ended"));
   expect(old.frames.some(heard("call.ringing"))).toBe(false);
   for (const c of [...sockets, old]) c.ws.close();
+});
+
+test("what reaches a person in one workspace is told to the app they have open in another, and to nobody else there", async () => {
+  const owner = browser(t);
+  const { user } = (await (await signUp(owner, "owner@example.com")).json()) as { user: { id: string } };
+  const open = await seedOrg(owner);
+  const other = await createOrganization(t.db, user.id, { name: "Northwind" });
+  const member = await joinByInvitation(t, owner, open.orgId, "mia@example.com");
+  const [mine, theirs] = [owner, member].map((who) =>
+    connect(wsUrl(open.orgId), { origin: ORIGIN, cookie: who.cookie() }),
+  ) as [ReturnType<typeof connect>, ReturnType<typeof connect>];
+  await Promise.all([mine, theirs].map((c) => c.next((f) => f.type === "ready")));
+  await notify(
+    { db: t.db, pubsub: t.adapters.pubsub },
+    {
+      orgId: other.organization.id,
+      userIds: [user.id],
+      kind: "agent_reply",
+      groupKey: "reply:1",
+      source: {},
+      latest: { text: "The report is ready." },
+    },
+  );
+  await t.drain();
+  const told = (f: Record<string, unknown>) => (f.event as { type?: string } | undefined)?.type === "notice.elsewhere";
+  expect(await mine.next(told)).toMatchObject({
+    scope: "user",
+    event: { orgId: other.organization.id, orgName: "Northwind", kind: "agent_reply", body: "The report is ready." },
+  });
+  expect(theirs.frames.some(told)).toBe(false);
+  for (const c of [mine, theirs]) c.ws.close();
 });
 
 test("a socket subscribed to no channel hears of the agents and channels the workspace makes, ids left out", async () => {

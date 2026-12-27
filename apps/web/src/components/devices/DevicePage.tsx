@@ -378,9 +378,9 @@ function WorkFailed({ failed, computer }: { failed: NonNullable<ComputerDevice["
 }
 
 /**
- * A computer someone connected: its state and one action, facts and toolchains; who can use it, how many tasks at once
- * and whether it belongs to the workspace; the phones it reaches; then its folders and tools; Remove. The workspace
- * computer keeps its own page.
+ * A computer someone connected: its state and one action; its facts and toolchains, for who may change it; who can use
+ * it, how many tasks at once and whether it belongs to the workspace; the phones it reaches; then its folders and
+ * tools; Remove. The workspace computer keeps its own page.
  */
 function ComputerPage({ machineId }: { machineId: string }) {
   const { t, i18n } = useTranslation();
@@ -533,16 +533,18 @@ function ComputerPage({ machineId }: { machineId: string }) {
             {t("machines.egress.own")}
           </span>
         )}
-        <Disclosure summary={t("common.details")}>
-          <Facts facts={more} />
-          {machine && <MachineFactsExtra machine={machine} />}
-          {d.systemMode ? (
-            <p className="ac-setnote ac-iconline">
-              <Icon name="code" size={14} />
-              <span>{t("machines.agentUsers")}</span>
-            </p>
-          ) : null}
-        </Disclosure>
+        {d.mayManage && (
+          <Disclosure summary={t("common.details")}>
+            <Facts facts={more} />
+            {machine && <MachineFactsExtra machine={machine} />}
+            {d.systemMode ? (
+              <p className="ac-setnote ac-iconline">
+                <Icon name="code" size={14} />
+                <span>{t("machines.agentUsers")}</span>
+              </p>
+            ) : null}
+          </Disclosure>
+        )}
         {machine && <MachineAgents machine={machine} />}
         {machine && <SignedOutLines agentIds={machine.agents.map((a) => a.id)} />}
       </Card>
@@ -832,7 +834,7 @@ function PhonePage({ phoneId }: { phoneId: string }) {
   const forgetWords = iphoneOverWifi(p) ? t("devices.iphone.wifi.stop") : t("devices.forget");
   const facts = [
     { label: t("devices.facts.system"), value: phoneSystem(t, p) },
-    { label: t("devices.facts.model"), value: p.model },
+    ...(p.model ? [{ label: t("devices.facts.model"), value: p.model }] : []),
     ...(link ? [{ label: t("devices.facts.connection"), value: link }] : []),
   ];
   return (

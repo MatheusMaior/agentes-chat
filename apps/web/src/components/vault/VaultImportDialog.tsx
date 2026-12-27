@@ -1,11 +1,12 @@
 import type { VaultAccess, VaultImportResult, VaultScope } from "@agenteschat/client";
+import { defaultAccess } from "@agenteschat/client/lib/vault";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { Button, Dialog, DialogBody, DialogFooter, Icon, Locked, Segmented, SettingNote } from "@agenteschat/ui";
 import { type DragEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useVaultImport } from "./data";
-import { CSV_MAX_BYTES, defaultAccess } from "./lib";
+import { CSV_MAX_BYTES } from "./lib";
 import { AccessBlock } from "./VaultAccess";
 import "./vault.css";
 

@@ -1,3 +1,4 @@
+import type { ApiClient } from "@agenteschat/client";
 import { EXTENSION_BROWSER, EXTENSION_STATE, type ExtensionState } from "@agenteschat/client/lib/browser-extension";
 import { platformOf } from "@agenteschat/client/lib/machines";
 import type { Meta, StoryObj } from "@storybook/react-vite";
@@ -36,10 +37,11 @@ const page = () => within(document.body);
 /** The people and agents of the Devices fixture: a Mac with two phones, a Windows PC, a build box, an offline iMac. */
 const state = () => acmeState();
 
-const withDevices = (path: string, play?: StoryObj["play"]) =>
+const withDevices = (path: string, play?: StoryObj["play"], more?: (api: ApiClient) => void) =>
   screen(path, {
     state,
     prepare: (api) => {
+      more?.(api);
       const fake = fakeDevicesOf.get(api);
       fake?.set(acmeDevices(NOW));
       const machines = fakeMachinesOf.get(api);
@@ -63,6 +65,24 @@ const withDevices = (path: string, play?: StoryObj["play"]) =>
 
 /** Computers with their phones nested, one asking to join on top. */
 export const List: StoryObj = withDevices(devices);
+
+/** The workspace computer goes out through a proxy of its own, which doesn't answer. */
+const withOwnProxy = (api: ApiClient) => {
+  const label = "socks5://proxy.example.com:1080";
+  api.agentProxies = {
+    list: async () => ({ workspace: null, computers: { "m-workspace": { label, hasAuth: true } } }),
+    test: async () => ({ ok: false, reason: "unreachable" }),
+  } as unknown as NonNullable<typeof api.agentProxies>;
+};
+
+/** The proxy's line names the computer that has its own, though none is set for all. */
+export const OwnProxyList: StoryObj = withDevices(devices, undefined, withOwnProxy);
+
+/** That computer's page: its proxy, that it can't be reached, and Remove. */
+export const OwnProxyPage: StoryObj = {
+  ...withDevices(`${devices}/m-workspace`, undefined, withOwnProxy),
+  tags: ["long-text"],
+};
 
 /** Phones only. */
 export const PhonesOnly: StoryObj = withDevices(devices, async () => {

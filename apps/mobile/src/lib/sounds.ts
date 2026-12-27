@@ -24,6 +24,7 @@ import { File, Paths } from "expo-file-system";
 import { useEffect, useSyncExternalStore } from "react";
 import { afterLaunch } from "./after-launch";
 import { appAudio, inCall } from "./audio-mode";
+import { playInCall } from "./call-audio";
 import { readValueSync, STORED, writeValue } from "./storage";
 import { playSystemSound, systemSounds } from "./voice-session";
 
@@ -172,6 +173,7 @@ function playNow(name: SoundName) {
       playSystemSound(fileFor(choice, name, true).uri);
       return;
     }
+    if (inCall() && playInCall(fileFor(choice, name).uri, volumeNow())) return;
     const player = playerFor(choice, name);
     // Back at the start before it plays, never both at once: `seekTo` lands later (it is async) and, landing after the
     // sound began, played its start a second time, heard as the sound twice. A player that never played is there.
@@ -199,6 +201,9 @@ function warm(style: SoundStyle) {
   };
   setTimeout(next, 0);
 }
+
+/** The call's sounds play with none of the app's screens up too: a call answered over the lock screen (`useSounds`). */
+export const playSoundsInCall = () => setSoundPlayer(play);
 
 /**
  * In the signed-in app: the player for the shared code at once; the audio session and the files once the app is in

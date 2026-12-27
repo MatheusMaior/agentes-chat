@@ -13,6 +13,7 @@ import {
   auditStream,
   authorizeStream,
   createDesktopPointers,
+  createMachineHub,
   createStreamBroker,
   DESKTOP_SCOPE,
   grantScopes,
@@ -29,7 +30,7 @@ import {
   startTakeover,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
-import { pairMachine } from "./machine-fixtures";
+import { dialingComputer, pairMachine } from "./machine-fixtures";
 import { type FakeSocket, fakeSocket, until } from "./stream-fixtures";
 
 let f: Fixture;
@@ -1004,11 +1005,16 @@ describe("who may open which stream, and where", () => {
       executors: { desktop: { available: true }, terminal: { available: true } },
     });
     const local = new Set([machine.machineId]);
-    const deps = { db: f.db, hub: { isLocal: (id: string) => local.has(id) } };
+    const asked: string[] = [];
+    const bringHere = async (id: string) => {
+      asked.push(id);
+      return false;
+    };
+    const deps = { db: f.db, hub: { isLocal: (id: string) => local.has(id), bringHere } };
     const check = (userId: string, request: StreamRequest, rateLimiter?: ReturnType<typeof createMemoryRateLimiter>) =>
       authorizeStream({ ...deps, rateLimiter }, input(request, f.agent.id, userId));
     const target = { machineId: machine.machineId, agent: { id: f.agent.id, handle: "dev", name: "Dev" } };
-    return { machine, local, check, target };
+    return { machine, local, asked, check, target };
   }
 
   test("watching follows the browser's rule; control and the terminal only the person who paired the computer", async () => {
@@ -1036,18 +1042,24 @@ describe("who may open which stream, and where", () => {
   });
 
   test("the computer: here, on protocol 18, switched on and able to serve it; the agent may use its desktop", async () => {
-    const { machine, local, check } = await start();
+    const { machine, local, asked, check } = await start();
     const id = machine.machineId;
     local.delete(id);
     expect(await check(f.owner.id, WATCH)).toEqual(refused(4503, "offline"));
     // The workspace's own computer asleep in standby: coming back, never offline (ADR 0161).
     await setMachine(id, { kind: "managed", standbyAt: new Date() });
     expect(await check(f.owner.id, WATCH)).toEqual(refused(4503, "other_server"));
-    await setMachine(id, { kind: "connected", standbyAt: null });
+    // Just gone, its runner dialing again: the apps say reconnecting, and so does this.
+    await setMachine(id, { kind: "connected", standbyAt: null, lastSeenAt: new Date() });
+    expect(await check(f.owner.id, WATCH)).toEqual(refused(4503, "other_server"));
     await setMachine(id, { online: true, connectedReplica: "replica-b", lastSeenAt: new Date() });
     expect(await check(f.owner.id, WATCH)).toEqual(refused(4503, "other_server"));
-    local.add(id);
+    // One that couldn't show it anyway isn't asked over.
+    asked.length = 0;
     await setMachine(id, { protocol: DESKTOP_PROTOCOL - 1 });
+    expect(await check(f.owner.id, WATCH)).toEqual(refused(4503, "other_server"));
+    expect(asked).toEqual([]);
+    local.add(id);
     expect(await check(f.owner.id, WATCH)).toEqual(refused(4502, "runner_outdated"));
     await setMachine(id, {
       protocol: DESKTOP_PROTOCOL,
@@ -1069,6 +1081,61 @@ describe("who may open which stream, and where", () => {
     expect(await check(f.owner.id, WATCH)).toEqual(refused(4404, "no_desktop"));
     await f.db.update(schema.agents).set({ machineId: null }).where(eq(schema.agents.id, f.agent.id));
     expect(await check(f.owner.id, TERMINAL)).toEqual(refused(4404, "not_found"));
+  });
+
+  test("opened on the process without the computer's link: the link comes and the stream opens; not from who watches there", async () => {
+    const { machine } = await start();
+    const hubs = ["a", "b"].map((replicaId) =>
+      createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId, handsOver: true }),
+    ) as [MachineHub, MachineHub];
+    const brokers = hubs.map((hub) => {
+      const made = createStreamBroker({ db: f.db, hub, authorize: (i) => authorizeStream({ db: f.db, hub }, i) });
+      hub.setBrowserHooks({ watched: (id) => made.some((s) => s.machineId === id) });
+      return made;
+    }) as [StreamBroker, StreamBroker];
+    let on: 0 | 1 = 0;
+    const access = {
+      folders: [],
+      tools: { claude: false, codex: false, commands: true, desktop: true, terminal: true },
+    };
+    const hello = { desktop: { available: true }, terminal: { available: true }, access };
+    /** Dials its data socket to the process new sockets go to, as the link. */
+    const open = async (streamId: string) => {
+      const link = brokers[on].accept(fakeSocket().socket);
+      await brokers[on].fromRunner(link, JSON.stringify({ type: "stream.hello", token: machine.token, streamId }));
+    };
+    const c = await dialingComputer(
+      { ...machine, hello },
+      () => hubs[on],
+      {},
+      (request) => {
+        if (request.op !== "stream.open") return undefined;
+        void open(request.streamId);
+        return { opened: true };
+      },
+    );
+    c.upAMinute();
+    on = 1;
+    const viewer = fakeSocket();
+    const stream = brokers[1].open(viewer.socket, input(TERMINAL));
+    await until(() => stream.runner !== null, "the terminal");
+    expect(c.closes.map((x) => x.code)).toEqual([1012]);
+
+    // Somebody watches here now: another process's viewer hears what it always did.
+    c.upAMinute();
+    on = 0;
+    const other = fakeSocket();
+    brokers[0].open(other.socket, input(WATCH));
+    await until(() => other.closed !== null, "the refusal");
+    expect(other.closed).toEqual({ code: STREAM_CLOSE.unreachable, reason: "other_server" });
+    expect([stream.closed, c.closes.length]).toEqual([false, 1]);
+
+    brokers[1].close(stream);
+    const again = brokers[0].open(fakeSocket().socket, input(WATCH));
+    await until(() => again.runner !== null, "the desktop");
+    expect(c.closes).toHaveLength(2);
+    for (const made of brokers) made.stop();
+    for (const hub of hubs) await hub.stop();
   });
 
   test("a held agent's desktop, or one in a workspace on hold, may be watched as it runs; nothing starts it", async () => {

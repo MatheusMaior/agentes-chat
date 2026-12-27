@@ -1,12 +1,26 @@
 import type { PlanUsage } from "@agenteschat/adapters";
-import { and, type Executor, eq, isNull, ne, notInArray, schema, sql } from "@agenteschat/db";
+import { and, type Executor, eq, inArray, isNull, ne, notInArray, schema, sql } from "@agenteschat/db";
 import { isAutoModel } from "@agenteschat/providers";
-import { autoPlanModel, claudeCodeModel, NEXT_ACCOUNT_KINDS, OWN_SIGN_IN, planOf } from "@agenteschat/providers/plans";
+import {
+  autoPlanModel,
+  claudeCodeModel,
+  NEXT_ACCOUNT_KINDS,
+  nextAccountKinds,
+  OWN_SIGN_IN,
+  planOf,
+} from "@agenteschat/providers/plans";
 import type { Agent } from "./agents";
 import { accountOrderSql, chainWhereSql } from "./ai-accounts/chain";
 import { accountDisplayName, accountNameColumns } from "./ai-accounts/name";
-import { type BrainPlan, computerBrainUnavailable, NO_AI_CODES, planIsOwners, storedPlanUsage } from "./brains/select";
-import type { BrainAccount, BrainSession } from "./brains/types";
+import {
+  type BrainPlan,
+  brainModelFor,
+  computerBrainUnavailable,
+  NO_AI_CODES,
+  planIsOwners,
+  storedPlanUsage,
+} from "./brains/select";
+import type { BrainAccount, BrainKind, BrainSession } from "./brains/types";
 import { machineRule, mayUseDevice } from "./devices";
 import type { MachineStatus } from "./machine-hub";
 import { isRightHand } from "./right-hand";
@@ -142,21 +156,37 @@ const sameSeat = (a: SeatRow, b: SeatRow) =>
     a.email.toLowerCase() === b.email?.toLowerCase() &&
     (!a.providerOrgId || !b.providerOrgId || a.providerOrgId === b.providerOrgId));
 
-type ChainAgent = Pick<Agent, "orgId" | "ownerUserId" | "brainAccountPinned" | "builtin">;
+type ChainAgent = Pick<Agent, "orgId" | "ownerUserId" | "brainAccountPinned" | "builtin"> &
+  Partial<Pick<Agent, "brain" | "brainModel">>;
+
+/** What a run thinks with on its agent's own sign-in: a run that moved onto another maker's account comes back to it. */
+export type HomeBrain = Pick<BrainPlan, "kind" | "model">;
+
+/**
+ * The model a run on `plan` thinks with on an account of `kind`: the plan's own on its kind, the one it started with
+ * back on `home`'s, else what the agent chose for that brain or the brain's default (`brainModelFor`): an Opus means
+ * nothing to Codex.
+ */
+const modelOnKind = (agent: ChainAgent, plan: BrainPlan, kind: BrainKind, home?: HomeBrain) =>
+  kind === plan.kind
+    ? plan.model
+    : kind === home?.kind
+      ? home.model
+      : brainModelFor(kind, { brain: agent.brain ?? "model", brainModel: agent.brainModel ?? null });
 
 /** Whose account a run of `agent` may take past its windows, into what they pay (`paysExtraUsage`). */
 const payerOf = (agent: ChainAgent, forPerson: string | null | undefined) =>
   (isRightHand(agent) ? forPerson : agent.ownerUserId) ?? null;
 
 /**
- * The accounts on `machineId` of `kind` a run of `agent` may go on with at its plan's limit (ADR 0041 §6,
+ * The accounts on `machineId` of `kinds` a run of `agent` may go on with at its plan's limit (ADR 0041 §6,
  * `chainWhereSql`): those that serve its owner. The right hand goes on only with the accounts of the person it answers
  * (`forPerson`), so never on a plan someone else gave it. `keep`: the run's own accounts, whatever their sharing.
  * `asker`: someone besides its owner the run answers, whom the account's "Atender todos" must take.
  */
 function chainWhere(
   agent: ChainAgent,
-  kind: string,
+  kinds: readonly string[],
   machineId: string,
   forPerson: string | null,
   keep: string[],
@@ -164,8 +194,8 @@ function chainWhere(
 ) {
   const owner = agent.ownerUserId ?? null;
   if (isRightHand(agent))
-    return chainWhereSql(agent.orgId, machineId, kind, forPerson === owner ? owner : null, keep, true);
-  return chainWhereSql(agent.orgId, machineId, kind, owner, keep, false, asker);
+    return chainWhereSql(agent.orgId, machineId, kinds, forPerson === owner ? owner : null, keep, true);
+  return chainWhereSql(agent.orgId, machineId, kinds, owner, keep, false, asker);
 }
 
 /** Its owner still in the workspace (`planIsOwners`). */
@@ -175,8 +205,8 @@ const ownerIsMember = and(
 );
 
 /**
- * The next account a run at its plan's limit goes on with (ADR 0041 §6), on the same computer and of the same kind
- * (`chainWhere`): its owner's own first and then the others that serve everyone, each by `use_order`. Never an account
+ * The next account a run at its plan's limit goes on with (ADR 0041 §6), on the same computer, whatever its maker
+ * (`nextAccountKinds`, `chainWhere`): its owner's own first and then the others that serve everyone, each by `use_order`. Never an account
  * `tried` or one of their seats, nor one limited by what is stored: unknown usage is worth a try (a setup token can't
  * read its usage without a turn). `own`: the agent's own account, which takes the run back when it has room. `room`:
  * what long work also needs of an account's stored usage. An account with room in its windows comes first; with none,
@@ -201,16 +231,38 @@ export async function nextAccountPlan(
     own?: string;
     /** The session the run goes on in on that account (null: the computer's own sign-in); absent or null, a fresh one. */
     session?: (
+      kind: BrainKind,
       machineId: string,
       accountId: string | null,
     ) => Promise<Pick<BrainSession, "id" | "resume" | "partsRead" | "refreshRead"> | null>;
+    /** What `own` thinks with, where the run may have moved onto another maker's account since; absent: as `plan`. */
+    home?: HomeBrain;
+    /** Only the same maker's accounts (a confidential thread's run). */
+    sameKind?: boolean;
   } = {},
 ): Promise<NextAccount> {
   const machineId = plan.session?.machineId;
   const owner = agent.ownerUserId;
   const none = { plan: null, chain: 0 } as const;
-  if (!machineId || !owner || plan.missionId || !NEXT_ACCOUNT_KINDS.includes(plan.kind)) return none;
+  if (!machineId || !owner || plan.missionId || plan.kind === "model") return none;
   if (agent.brainAccountPinned || plan.account?.provider || (!plan.account && isRightHand(agent))) return none;
+  const ownKind = options.home?.kind ?? plan.kind;
+  // What the run used so far (where it started and every account it tried): one Gemini account per run at most.
+  const usedIds = [plan.account?.id, options.own, ...tried].filter((id): id is string => !!id && id !== OWN_SIGN_IN);
+  const usedKinds = [
+    plan.kind,
+    ownKind,
+    ...(!options.sameKind && usedIds.length > 0
+      ? (
+          await deps.db
+            .select({ kind: machineAccounts.kind })
+            .from(machineAccounts)
+            .where(and(eq(machineAccounts.orgId, agent.orgId), inArray(machineAccounts.id, usedIds)))
+        ).map((r) => r.kind)
+      : []),
+  ];
+  const kinds = nextAccountKinds(plan.kind, usedKinds, options.sameKind);
+  if (kinds.length === 0) return none;
   const keep = [plan.account?.id, options.own].filter((id): id is string => !!id && id !== OWN_SIGN_IN);
   const signInTried = tried.includes(OWN_SIGN_IN);
   const signInOwn = options.own === OWN_SIGN_IN && !signInTried && !isRightHand(agent);
@@ -230,45 +282,62 @@ export async function nextAccountPlan(
       .leftJoin(schema.users, eq(schema.users.id, machineAccounts.createdBy))
       .where(
         and(
-          chainWhere(agent, plan.kind, machineId, options.forPerson ?? null, keep, options.asker ?? null),
+          chainWhere(
+            agent,
+            options.sameKind ? kinds : NEXT_ACCOUNT_KINDS,
+            machineId,
+            options.forPerson ?? null,
+            keep,
+            options.asker ?? null,
+          ),
           eq(machineAccounts.status, "active"),
         ),
       )
       .orderBy(...accountOrderSql(owner)),
-    signInTried || signInOwn ? storedPlanUsage(deps.db, agent.orgId, machineId, plan.kind).catch(() => null) : null,
+    signInTried || signInOwn ? storedPlanUsage(deps.db, agent.orgId, machineId, ownKind).catch(() => null) : null,
     signInOwn ? planIsOwners(deps.db, agent, machineId, undefined).catch(() => false) : false,
   ]);
-  const triedRows = rows.filter((r) => tried.includes(r.id));
+  // The run's own account takes it back whatever its kind, a Gemini one too.
+  const candidates = rows.filter((r) => kinds.includes(r.kind) || r.id === options.own);
+  const triedRows = candidates.filter((r) => tried.includes(r.id));
   const now = Date.now();
   const chain: SeatRow[] = [];
   let earliest: number | null = null;
   const payer = payerOf(agent, options.forPerson);
-  const modelFor = (usage: PlanUsage | null) =>
-    isAutoModel(plan.model) ? autoPlanModel(undefined, plan.model, usage) : plan.model;
-  const sessionOn = async (accountId: string | null): Promise<BrainSession> => ({
+  const modelFor = (kind: BrainKind, usage: PlanUsage | null) => {
+    const model = modelOnKind(agent, plan, kind, options.home);
+    return isAutoModel(model) ? autoPlanModel(undefined, model, usage) : model;
+  };
+  const sessionOn = async (kind: BrainKind, accountId: string | null): Promise<BrainSession> => ({
     ...(plan.session as BrainSession),
     id: Bun.randomUUIDv7(),
     resume: false,
-    ...(await options.session?.(machineId, accountId)),
+    ...(await options.session?.(kind, machineId, accountId)),
   });
   const signInWhy = (paid = false) =>
     computerBrainUnavailable(
-      plan.kind,
+      ownKind,
       machineId,
       status,
       now,
       undefined,
       true,
       signInUsage,
-      modelFor(signInUsage),
+      modelFor(ownKind, signInUsage),
       paid,
     );
+  /** `plan` on an account of `kind`: that maker's model, the rest of the plan as it was. */
+  const onKind = (kind: BrainKind) => {
+    const { unavailable: _, usage: _usage, model: _model, ...rest } = plan;
+    const model = modelOnKind(agent, plan, kind, options.home);
+    return { ...rest, kind, ...(model ? { model } : {}) };
+  };
   // `r` null: the computer's own sign-in the run started on, its owner's plan, first in either look.
   const looks = [
     ...(back ? [{ r: null, paid: false }] : []),
-    ...rows.map((r) => ({ r, paid: false })),
+    ...candidates.map((r) => ({ r, paid: false })),
     ...(back && !options.free ? [{ r: null, paid: true }] : []),
-    ...(options.free ? [] : rows.filter((r) => payer !== null && r.createdBy === payer)).map((r) => ({
+    ...(options.free ? [] : candidates.filter((r) => payer !== null && r.createdBy === payer)).map((r) => ({
       r,
       paid: true,
     })),
@@ -276,16 +345,26 @@ export async function nextAccountPlan(
   for (const { r, paid } of looks) {
     if (!r) {
       if (signInWhy(paid) || (options.room && !options.room(signInUsage, OWN_SIGN_IN, paid))) continue;
-      const { unavailable: _, usage: _usage, account: _account, ...rest } = plan;
+      const { account: _account, ...rest } = onKind(ownKind);
       return {
-        plan: { ...rest, ...(signInUsage ? { usage: signInUsage } : {}), session: await sessionOn(null) },
+        plan: { ...rest, ...(signInUsage ? { usage: signInUsage } : {}), session: await sessionOn(ownKind, null) },
         lentBy: null,
       };
     }
+    const kind = r.kind as BrainKind;
     const account: BrainAccount = { id: r.id, label: accountDisplayName(r), status: "active" };
     const usage = (r.usage as PlanUsage | null) ?? null;
-    const model = modelFor(usage);
-    const why = computerBrainUnavailable(plan.kind, machineId, status, now, account, true, usage, model, paid);
+    const why = computerBrainUnavailable(
+      kind,
+      machineId,
+      status,
+      now,
+      account,
+      true,
+      usage,
+      modelFor(kind, usage),
+      paid,
+    );
     const limited = why?.code === "plan_limit";
     if (limited || tried.includes(r.id)) {
       if (!chain.some((c) => sameSeat(c, r))) chain.push(r);
@@ -294,15 +373,8 @@ export async function nextAccountPlan(
     }
     if (why || tried.includes(r.id) || triedRows.some((t) => sameSeat(t, r))) continue;
     if (options.room && !options.room(usage, r.id, paid)) continue;
-    const { unavailable: _, usage: _usage, ...rest } = plan;
     return {
-      plan: {
-        ...rest,
-        account,
-        ...(plan.model ? { model: plan.model } : {}),
-        ...(usage ? { usage } : {}),
-        session: await sessionOn(r.id),
-      },
+      plan: { ...onKind(kind), account, ...(usage ? { usage } : {}), session: await sessionOn(kind, r.id) },
       lentBy: r.createdBy === owner ? null : r.createdBy,
       ...(r.createdBy !== owner && r.ownerName ? { lenderName: r.ownerName } : {}),
     };
@@ -335,9 +407,11 @@ export async function movedAccountPlan(
   accountId: string,
   forPerson: string | null = null,
   asker: string | null = null,
+  askedNow = false,
 ): Promise<BrainPlan | null> {
   const machineId = plan.session?.machineId;
   if (!machineId || plan.kind === "model") return null;
+  // The move was made by the order's rules then: another maker's account takes the run back as it took it.
   const [row] = await deps.db
     .select({
       id: machineAccounts.id,
@@ -347,8 +421,11 @@ export async function movedAccountPlan(
     })
     .from(machineAccounts)
     .innerJoin(schema.organizationMembers, ownerIsMember)
-    .where(and(eq(machineAccounts.id, accountId), chainWhere(agent, plan.kind, machineId, forPerson, [], asker)));
+    .where(
+      and(eq(machineAccounts.id, accountId), chainWhere(agent, NEXT_ACCOUNT_KINDS, machineId, forPerson, [], asker)),
+    );
   if (!row) return null;
+  const kind = row.kind as BrainKind;
   const account: BrainAccount = {
     id: row.id,
     label: accountDisplayName(row),
@@ -356,9 +433,10 @@ export async function movedAccountPlan(
   };
   const [status, usage] = await Promise.all([
     deps.machines ? deps.machines.status(machineId).catch(() => null) : null,
-    storedPlanUsage(deps.db, agent.orgId, machineId, plan.kind, row.id).catch(() => null),
+    storedPlanUsage(deps.db, agent.orgId, machineId, kind, row.id).catch(() => null),
   ]);
-  const model = isAutoModel(plan.model) ? autoPlanModel(undefined, plan.model, usage) : plan.model;
+  const kindModel = modelOnKind(agent, plan, kind);
+  const model = isAutoModel(kindModel) ? autoPlanModel(undefined, kindModel, usage) : kindModel;
   // Of its own account's refusal only what holds for the run on any account (the right hand's, say): its limit,
   // its sign-in, its owner's sharing or whom it answers belong to that account.
   const own = plan.unavailable;
@@ -373,9 +451,17 @@ export async function movedAccountPlan(
   const payer = payerOf(agent, forPerson);
   const mayPay = payer !== null && row.createdBy === payer;
   const why =
-    computerBrainUnavailable(plan.kind, machineId, status, Date.now(), account, true, usage, model, mayPay) ?? carried;
-  const { unavailable: _, usage: _usage, ...rest } = plan;
-  return { ...rest, account, ...(usage ? { usage } : {}), ...(why ? { unavailable: why } : {}) };
+    computerBrainUnavailable(kind, machineId, status, Date.now(), account, true, usage, model, mayPay, askedNow) ??
+    carried;
+  const { unavailable: _, usage: _usage, model: _model, ...rest } = plan;
+  return {
+    ...rest,
+    kind,
+    ...(kindModel ? { model: kindModel } : {}),
+    account,
+    ...(usage ? { usage } : {}),
+    ...(why ? { unavailable: why } : {}),
+  };
 }
 
 /** The workspace lets devices help (`organization_settings.devices_help`): on unless an admin turned it off. */

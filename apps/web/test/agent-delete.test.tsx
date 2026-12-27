@@ -149,6 +149,53 @@ describe("deleting an agent (ADR 0082)", () => {
     expect(screen().queryByRole("heading", { name: "Arquivados" })).toBeNull();
   });
 
+  test("several archived agents picked come back together, and one bar shows at a time", async () => {
+    const state = seedState();
+    state.former = ["Nico", "Opal", "Remy", "Suri"].map((name) => ({
+      id: `old-${name}`,
+      name,
+      role: "",
+      appearance: null,
+      deleted: false,
+    }));
+    await go("team", state);
+    const pickAgent = (name: string) => click(screen().getByRole("checkbox", { name: `Selecionar ${name}` }));
+    const bars = () => screen().queryAllByRole("toolbar", { name: "Agentes selecionados" });
+    await pickAgent("Ada");
+    expect(bars()).toHaveLength(1);
+    await pickAgent("Nico");
+    expect(bars()).toHaveLength(1);
+    expect(screen().getByRole("checkbox", { name: "Selecionar Ada" }).getAttribute("aria-checked")).toBe("false");
+    await pickAgent("Ada");
+    expect(screen().getByRole("checkbox", { name: "Selecionar Nico" }).getAttribute("aria-checked")).toBe("false");
+    // Another view shows neither list: what was picked in either is let go.
+    const show = async (view: string) => {
+      await act(async () => fireEvent.mouseDown(screen().getByRole("tab", { name: view }), { button: 0 }));
+      await settle(4);
+    };
+    for (const name of ["Ada", "Nico"]) {
+      if (name === "Nico") await pickAgent(name);
+      expect(bars()).toHaveLength(1);
+      await show("Organograma");
+      await show("Lista");
+      expect(bars()).toHaveLength(0);
+    }
+    await click(screen().getByRole("heading", { name: "Arquivados" }));
+    for (const name of ["Nico", "Opal", "Remy"]) await pickAgent(name);
+    const bar = within(bars()[0] as HTMLElement);
+    expect(bar.getByText("3 agentes")).toBeTruthy();
+    await click(bar.getByRole("button", { name: "Restaurar" }));
+    await settle(6);
+    expect(state.calls.filter((c) => c.method === "agents.unarchive").map((c) => c.args[1])).toEqual([
+      "old-Nico",
+      "old-Opal",
+      "old-Remy",
+    ]);
+    expect(document.body.textContent).toContain("3 agentes voltaram para o time.");
+    expect(bars()).toHaveLength(0);
+    expect(document.querySelector(".team-archived")?.textContent).toContain("Suri");
+  });
+
   test("archiving an agent: Desfazer in its toast brings it back, on its page", async () => {
     const { state, router } = await go(`agents/${ADA_ID}`);
     const more = screen().getByRole("button", { name: "Mais ações" });

@@ -12,7 +12,7 @@ import { type Foot, TabFoot } from "@/ui/tab-foot";
 import { useTheme } from "@/ui/theme";
 import { MenuHost } from "../menu/MenuHost";
 import { AlongStrip, STRIP_HEIGHT } from "../work-along/WorkAlong";
-import { BottomBar, CALL_ROOM } from "./BottomBar";
+import { BottomBar } from "./BottomBar";
 import { BAR, barParts, barRoom } from "./bar";
 import { BarContext, type BarControl, createBarControl, useBarState } from "./control";
 import { ACCESSORY, SystemTabBar, showTab } from "./SystemTabBar";
@@ -26,10 +26,8 @@ export interface AppTabsProps {
   /** Unread conversations, and what waits on you. */
   chats: number;
   waiting: number;
-  /** Long work, or a call, goes with you across the tabs (`useHasWorkAlong`): a wide window has a line for it. */
+  /** Long work goes with you across the tabs (`useHasWorkAlong`): a wide window has a line for it. */
   along: boolean;
-  /** This phone is in a call, which stands over the bar. */
-  onCall: boolean;
 }
 
 /**
@@ -41,7 +39,7 @@ export interface AppTabsProps {
  * What the bar shows reaches it as counts, and what moves it stays on the UI thread (`useBarMotion`): the tabs are
  * drawn again for neither.
  */
-export function AppTabs({ chats, waiting, along, onCall }: AppTabsProps) {
+export function AppTabs({ chats, waiting, along }: AppTabsProps) {
   const wide = useWide();
   const { bottom } = useSafeAreaInsets();
   const glass = composerGlass(liquidHere, useTheme());
@@ -53,8 +51,8 @@ export function AppTabs({ chats, waiting, along, onCall }: AppTabsProps) {
   const strip = wide && along && !ACCESSORY;
   const foot = useMemo<Foot | null>(() => {
     if (wide) return strip ? { node: <AlongStrip />, height: STRIP_HEIGHT } : null;
-    return { node: null, height: barRoom(os, bottom, parts) + (onCall ? CALL_ROOM : 0), bar: motion.foot };
-  }, [wide, strip, bottom, parts, onCall, motion.foot]);
+    return { node: null, height: barRoom(os, bottom, parts), bar: motion.foot };
+  }, [wide, strip, bottom, parts, motion.foot]);
   // Hidden, the system's bar has nothing to say: a new count draws no tab again.
   const tabs = (
     <SystemTabBar
@@ -71,22 +69,14 @@ export function AppTabs({ chats, waiting, along, onCall }: AppTabsProps) {
         {ANDROID ? (
           <ToastRoom
             control={control}
-            height={wide ? NAVIGATION_BAR + bottom + (strip ? STRIP_HEIGHT : 0) : parts.top + (onCall ? CALL_ROOM : 0)}
+            height={wide ? NAVIGATION_BAR + bottom + (strip ? STRIP_HEIGHT : 0) : parts.top}
             lift={parts.field - BAR.gap}
           />
         ) : null}
         <MenuHost>
           {ANDROID ? <Under control={control}>{tabs}</Under> : tabs}
           {wide ? null : (
-            <BottomBar
-              control={control}
-              motion={motion}
-              parts={parts}
-              glass={glass}
-              chats={chats}
-              waiting={waiting}
-              onCall={onCall}
-            />
+            <BottomBar control={control} motion={motion} parts={parts} glass={glass} chats={chats} waiting={waiting} />
           )}
         </MenuHost>
       </TabFoot.Provider>

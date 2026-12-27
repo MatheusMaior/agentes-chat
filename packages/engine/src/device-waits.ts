@@ -103,6 +103,7 @@ export interface DeviceWaitCard {
   detail: string | null;
   /** With `asked`: the access request its owner answers on the card itself (`decideDeviceAccess`). */
   requestId?: string | null;
+  /** With `offline` or `missing` only: why the work waits. A device the person may not use says nothing of it. */
   lastSeenAt: string | null;
   /** With `busy`: who holds the phone. */
   holder: { agentId: string | null; userId: string | null; label: string | null; since: string } | null;
@@ -168,8 +169,9 @@ export async function startDeviceWait(
     detail: input.detail ?? null,
     requestId: input.requestId ?? null,
     lastSeenAt:
-      (target.kind === "phone" ? (target.phone.lastSeenAt ?? host?.lastSeenAt) : host?.lastSeenAt)?.toISOString() ??
-      null,
+      input.reason === "offline" || input.reason === "missing"
+        ? ((target.kind === "phone" ? target.phone : target.computer).lastSeenAt?.toISOString() ?? null)
+        : null,
     holder: input.holder ?? null,
     note: input.note?.trim() || null,
     since: now.toISOString(),

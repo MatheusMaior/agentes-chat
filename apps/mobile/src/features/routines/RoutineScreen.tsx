@@ -721,7 +721,7 @@ function useNode(run: RoutineRun): { bg: string; ink: string; icon: IconName | n
   // Each fill's own ink: white stood on dark's light red, amber and blue with too little contrast.
   if (pixel === "failed") return { bg: c.danger, ink: c.bg, icon: "x" };
   if (pixel === "skipped") return { bg: c.warn, ink: c.onWarn, icon: "pause" };
-  if (pixel === null && isRunAtWork(run.status)) return { bg: c.agent, ink: c.onAgent, icon: "play" };
+  if (pixel === null && isRunAtWork(run.status, run.code)) return { bg: c.agent, ink: c.onAgent, icon: "play" };
   return { bg: c.sunken, ink: c.ink2, icon: null };
 }
 

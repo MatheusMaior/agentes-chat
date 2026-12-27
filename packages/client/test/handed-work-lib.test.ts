@@ -3,7 +3,7 @@ import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import { withHandedWork } from "../src/api/queries";
 import type { Message, WorkView } from "../src/api/types";
-import { handedLine, handedReportsShown, handedRows, questionWorkTitle } from "../src/lib/long-work";
+import { handedLine, handedReportsShown, handedRows, questionWorkTitle, workLine } from "../src/lib/long-work";
 
 const NOW = new Date("2026-11-15T21:20:00Z");
 const ago = (min: number) => new Date(NOW.getTime() - min * 60_000).toISOString();
@@ -70,6 +70,10 @@ describe("a handed work's line under the reply that handed it (F1)", () => {
       facts: ["1\u00a0min"],
     });
     expect(handedLine(en, waiting, { ...ctx, meId: "joao" }).state).toBe("waiting for an answer");
+    // An admin paused every agent: neither in line behind this agent's other work nor stopped at a plan's limit.
+    const paused = work({ state: "agents_paused" });
+    expect(handedLine(en, paused, ctx).state).toBe("paused");
+    expect(workLine(en, paused, ctx)).toMatchObject({ text: "Paused", tone: "waiting" });
   });
 
   test("done: its state, how long it took and See the result, nothing to stop", () => {

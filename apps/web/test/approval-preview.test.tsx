@@ -57,6 +57,31 @@ describe("an approval's preview: what will happen, in what Detalhes opens", () =
     expect(request.queryByText(warning)).toBeNull();
   });
 
+  test("a post: its files and its text on the card's face, and once in its details", async () => {
+    const card = await openCard((a) => {
+      Object.assign(a, {
+        tool: "instagram_post_ig_user_media",
+        scope: "custom:c-1:approval",
+        connector: "custom",
+        title: "Instagram: Post ig user media",
+        detail: "forno.jpg\npost_ig_user_media · caption=O forno já está quente.",
+        why: "A foto da padaria.",
+        params: {
+          caption: "O forno já está quente.",
+          image_url: "01a2ac23-0854-4c5e-9d1b-6f0c5b7a1e42",
+          ig_user_id: "1784",
+        },
+      });
+    });
+    const face = card.querySelector(".rq-post");
+    expect(face?.textContent).toContain("Anexosforno.jpg");
+    expect(face?.textContent).toContain("O forno já está quente.");
+    await click(within(card).getByRole("button", { name: "Ver detalhes" }));
+    expect(card.querySelector(".rq-post")).toBeNull();
+    expect(within(card).getAllByText("O forno já está quente.")).toHaveLength(1);
+    expect(card.querySelector(".ap-exact__rows")?.textContent).toBe("Anexosforno.jpg");
+  });
+
   test("an email as it will go out: not on the card's face; Detalhes opens it whole", async () => {
     const card = await openCard((a) => {
       a.email = {
@@ -128,6 +153,72 @@ describe("an approval's preview: what will happen, in what Detalhes opens", () =
     expect(card.querySelector(".rq__preview")).toBeNull();
     // The action on the card's first line (ADR 0273, addendum of 2026-12-14, second round).
     expect(card.querySelector(".rq__top-words")?.textContent).toBe("Fazer um merge");
+  });
+});
+
+describe("the files that leave with an email", () => {
+  /** The card of an email with a file of the Drive, one this person can't open and one the forwarded message had. */
+  async function openWithFiles(change: (state: FakeState) => void = () => {}) {
+    const state = seedState();
+    const first = state.approvals[0];
+    if (!first) throw new Error("no approval");
+    const api = createFakeApi(state);
+    const mine = await api.artifacts.upload(ORG_ID, new File(["Chá 4"], "precos.txt", { type: "text/plain" }));
+    first.email = {
+      verb: "forward",
+      mailbox: "suporte@example.com",
+      provider: "Gmail",
+      from: "suporte@example.com",
+      to: ["cliente@example.com"],
+      cc: [],
+      bcc: [],
+      subject: "Preços",
+      body: "Segue a tabela.",
+      original: null,
+      files: [
+        { id: mine.id, version: 1, name: "precos.txt", size: 2048 },
+        { id: "not-mine", version: 3, name: "salarios.xlsx", size: 5 },
+        { id: null, version: null, name: "pedido.pdf", size: 7 },
+      ],
+    };
+    change(state);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(6);
+    return screen().getByRole("group", { name: "Pedido de aprovação" });
+  }
+  const listed = (el: Element) => [...el.querySelectorAll(".artifact-item__name")].map((n) => n.textContent);
+  const NAMES = ["precos.txt", "salarios.xlsx", "pedido.pdf"];
+
+  test("each is named on the card before the buttons, once also with the details open", async () => {
+    const card = await openWithFiles();
+    expect(listed(card)).toEqual(NAMES);
+    const files = within(card).getByRole("group", { name: "Anexos" });
+    const approve = within(card).getByRole("button", { name: /Aprovar/ });
+    expect(files.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(files.textContent).toContain("TXT · 2 kB");
+    // How many, for a card whose end is out of sight; the title doesn't repeat them.
+    expect(files.textContent).toStartWith("3 arquivos");
+    expect(card.textContent?.split("precos.txt")).toHaveLength(2);
+    await click(within(card).getByRole("button", { name: "Ver detalhes" }));
+    expect(listed(card)).toEqual(NAMES);
+    expect(card.querySelectorAll(".email-letter .artifact-item")).toHaveLength(3);
+  });
+
+  test("a click opens the one this person sees in the viewer; the others are only named", async () => {
+    const card = await openWithFiles();
+    const files = within(within(card).getByRole("group", { name: "Anexos" }));
+    expect(files.getAllByRole("button")).toHaveLength(1);
+    await click(files.getByRole("button", { name: "Abrir precos.txt" }));
+    expect(screen().getByRole("dialog").textContent).toContain("precos.txt");
+  });
+
+  test("on a card of several requests each email names its own, for who approves them all at once", async () => {
+    const card = await openWithFiles((state) => {
+      const [first] = state.approvals;
+      if (first) state.approvals.push({ ...structuredClone(first), id: "ap-2", email: null });
+    });
+    expect(card.querySelectorAll(".rq__item")).toHaveLength(2);
+    expect(listed(card)).toEqual(NAMES);
   });
 });
 

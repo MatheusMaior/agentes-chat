@@ -22,7 +22,8 @@ import { nanoUsdToUsd } from "@agenteschat/providers";
 import { z } from "zod";
 import { accountDisplayName, accountNameColumns } from "./ai-accounts/name";
 import type { AccountAudienceMode } from "./ai-accounts/serves";
-import { notifiedIds } from "./approvals";
+import { approvalTitleIn } from "./approval-wording";
+import { listApprovals, notifiedIds } from "./approvals";
 import { agentOwnerIds } from "./audience";
 import { type BrainKind, isComputerBrain, planName } from "./brains/types";
 import { confidentialRoots } from "./confidential";
@@ -76,7 +77,7 @@ const {
  * The sender's name when `EMAIL_FROM` is unset: the name on the logo and in the subjects. The self-host setup
  * writes the same into a new server's `.env` (`senderAt` in packages/setup/src/lib.ts).
  */
-const SENDER_NAME = "agentes.chat";
+export const SENDER_NAME = "agentes.chat";
 
 /** The sender when `EMAIL_FROM` is unset, at this server's host (`loadConfig` sets the Cloud's: ping@agentes.chat). */
 export const defaultEmailFrom = (publicUrl: string) => `${SENDER_NAME} <ping@${new URL(publicUrl).hostname}>`;
@@ -296,6 +297,11 @@ export type EmailTemplate =
    * before it existed).
    */
   | { kind: "waitlist_confirm"; locale: EmailLocale; url: string; email?: string }
+  /**
+   * The receipt of an application to the partner program (`joinPartnerWaitlist`). It carries nothing the person typed:
+   * anyone can type any address into a public form. `url`: the server's own address, for the pictures.
+   */
+  | { kind: "partner_waitlist"; locale: EmailLocale; url: string }
   /**
    * Early access (ADR 0078): `email` may now create an account and workspaces, through `url` (the sign-up page
    * with the address filled in and the link's token), for `days` days.
@@ -654,6 +660,14 @@ function withoutQuery(url: string): string {
   return url;
 }
 
+/** Emails to people who may have no account yet: the app's support chat is behind a sign-in, so an address comes first. */
+const BEFORE_AN_ACCOUNT: ReadonlySet<EmailTemplate["kind"]> = new Set([
+  "partner_waitlist",
+  "waitlist_confirm",
+  "early_access",
+  "invitation",
+]);
+
 /**
  * One email's content: our words in the subject, preheader, headline and buttons; what people typed or
  * agents wrote only in the body, made inert. `sender`: the self-hosted server's host, or null on agentes.chat.
@@ -662,16 +676,14 @@ function docOf(t: EmailTemplate, sender: string | null, help?: EmailHelp): Email
   const lang = emailLocale(t.locale);
   const w = wordsFor(lang);
   // Not where the body already says whom to write to (`support`), nor on an invite to an event, which may go outside.
+  const inApp = help?.chat ? (help.replies ? w.help.replyOrApp : w.help.app) : null;
+  const write = help?.email ? w.help.write(help.email) : null;
   const reach =
-    !help || "support" in t || t.kind === "calendar_invite"
+    "support" in t || t.kind === "calendar_invite"
       ? null
-      : help.chat
-        ? help.replies
-          ? w.help.replyOrApp
-          : w.help.app
-        : help.email
-          ? w.help.write(help.email)
-          : null;
+      : BEFORE_AN_ACCOUNT.has(t.kind)
+        ? (write ?? inApp)
+        : (inApp ?? write);
   const doc = (
     subject: string,
     preheader: string,
@@ -811,6 +823,10 @@ function docOf(t: EmailTemplate, sender: string | null, help?: EmailHelp): Email
         c.why,
       );
     }
+    case "partner_waitlist": {
+      const c = w.partnerWaitlist;
+      return doc(c.subject, c.preheader, c.headline, [{ p: c.body }, { p: c.next }], c.why, { crew: ONBOARDING_CREW });
+    }
     case "early_access": {
       const c = w.earlyAccess;
       return doc(
@@ -892,7 +908,7 @@ function docOf(t: EmailTemplate, sender: string | null, help?: EmailHelp): Email
       const c = inMode(w.digest, t.personal);
       const org = inertText(t.orgName);
       const n = t.items.length;
-      const shown = t.items.slice(0, 10);
+      const shown = t.items.slice(0, DIGEST_SHOWN);
       return doc(
         c.subject(n),
         c.preheader,
@@ -2026,6 +2042,9 @@ export async function queueAccountOpenedEmail(
   });
 }
 
+/** The requests an approvals email lists; it counts the rest. */
+const DIGEST_SHOWN = 10;
+
 /**
  * Worker: approvals pending longer than `afterHours` get one digest email per
  * person told about them (`notifiedIds`: the agent's owner, else the admins), and are marked so nobody is
@@ -2076,35 +2095,41 @@ export async function queueApprovalDigests(db: Database, publicUrl: string, afte
         : []
       ).map((u) => [u.id, u]),
     );
+    const mails: Parameters<typeof queueEmail>[1][] = [];
+    for (const [userId, items] of byUser) {
+      const person = people.get(userId);
+      if (!person || !noticeCategoryOn(noticePrefsOf(person.prefs), "waitingEmail")) continue;
+      const locale = emailLocale(person.locale);
+      // Each request as its card says it to this person; one that can't be read as them keeps its stored title.
+      const ids = items.slice(0, DIGEST_SHOWN).map((i) => i.id);
+      const views = await listApprovals(db, userId, orgId, { ids }).catch(() => []);
+      const asked = new Map(views.map((a) => [a.id, approvalTitleIn(locale, a)]));
+      mails.push({
+        orgId,
+        key: `approval-digest:${userId}:${items
+          .map((i) => i.id)
+          .sort()
+          .join(",")
+          .slice(0, 200)}`,
+        to: [person.email],
+        template: {
+          kind: "approval_digest",
+          locale,
+          orgName: org?.name ?? "",
+          items: items.map((i) => ({
+            agentName: agentOf.get(i.agentId)?.name ?? "",
+            agentColor: agentOf.get(i.agentId)?.appearance?.color,
+            title: sealed.has(i.threadRootId) ? "" : (asked.get(i.id) ?? i.title),
+            ageHours: (now.getTime() - i.createdAt.getTime()) / 3600_000,
+          })),
+          // One request: the button opens it.
+          url: `${publicUrl.replace(/\/$/, "")}/org/${orgId}/approvals${items.length === 1 ? `?open=${items[0]?.id}` : ""}`,
+          ...mode,
+        },
+      });
+    }
     await db.transaction(async (tx) => {
-      for (const [userId, items] of byUser) {
-        const person = people.get(userId);
-        if (!person || !noticeCategoryOn(noticePrefsOf(person.prefs), "waitingEmail")) continue;
-        await queueEmail(tx, {
-          orgId,
-          key: `approval-digest:${userId}:${items
-            .map((i) => i.id)
-            .sort()
-            .join(",")
-            .slice(0, 200)}`,
-          to: [person.email],
-          template: {
-            kind: "approval_digest",
-            locale: emailLocale(person.locale),
-            orgName: org?.name ?? "",
-            items: items.map((i) => ({
-              agentName: agentOf.get(i.agentId)?.name ?? "",
-              agentColor: agentOf.get(i.agentId)?.appearance?.color,
-              title: sealed.has(i.threadRootId) ? "" : i.title,
-              ageHours: (now.getTime() - i.createdAt.getTime()) / 3600_000,
-            })),
-            // One request: the button opens it.
-            url: `${publicUrl.replace(/\/$/, "")}/org/${orgId}/approvals${items.length === 1 ? `?open=${items[0]?.id}` : ""}`,
-            ...mode,
-          },
-        });
-        queued++;
-      }
+      for (const mail of mails) await queueEmail(tx, mail);
       await tx
         .update(approvals)
         .set({ remindedAt: now })
@@ -2115,6 +2140,7 @@ export async function queueApprovalDigests(db: Database, publicUrl: string, afte
           ),
         );
     });
+    queued += mails.length;
   }
   return queued;
 }

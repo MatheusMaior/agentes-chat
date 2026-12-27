@@ -4,12 +4,12 @@ import {
   emailDomainLine,
   emailDomainStage,
   missingRecords,
-  onlyConflict,
   receivesNothing,
-  recordsInOrder,
+  recordsLeft,
   recordsText,
   suggestedEmailDomain,
 } from "@agenteschat/client/lib/agent-email";
+import { dnsHost, zoneFile } from "@agenteschat/client/lib/dns-hosts";
 import { errorText } from "@agenteschat/client/lib/errors";
 import {
   Button,
@@ -17,18 +17,24 @@ import {
   DialogBody,
   DialogFooter,
   type DialogSize,
+  Disclosure,
   Field,
   FormStack,
   Icon,
   Input,
+  List,
   Locked,
   SettingNote,
+  SettingRow,
+  SettingRows,
 } from "@agenteschat/ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { saveBlob } from "@/components/artifacts/fileSaver";
 import { useCopy } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { softBreaks } from "@/lib/soft-breaks";
 import { useToast } from "@/lib/toast";
 import "./email-domain.css";
 
@@ -134,34 +140,37 @@ export function EmailDomainDialog({
     });
 
   if ((stage === "records" || stage === "broken") && domain.records) {
-    const records = recordsInOrder(stage === "broken" ? missingRecords(domain.records) : domain.records);
-    const [title, text] =
-      stage === "broken"
+    const records = stage === "broken" ? missingRecords(domain.records) : domain.records;
+    const { remove, add } = recordsLeft(records);
+    // Only another server's record is in the way.
+    const conflict = remove.length > 0 && add.every((r) => r.optional);
+    const [title, text] = conflict
+      ? (["conflictTitle", "conflictText"] as const)
+      : stage === "broken"
         ? (["brokenTitle", receivesNothing(records) ? "brokenReceiveText" : "brokenText"] as const)
-        : onlyConflict(records)
-          ? (["conflictTitle", "conflictText"] as const)
-          : (["title", "text"] as const);
+        : (["title", "text"] as const);
+    const host = dnsHost(domain.nameServers)?.name;
     return step(t(`agentEmail.domain.records.${title}`, { domain: name }), {
-      text: t(`agentEmail.domain.records.${text}`, { zone }),
-      size: "lg",
-      body: <Records records={records} missing={stage === "broken"} />,
+      text:
+        text === "text" && host
+          ? t("agentEmail.domain.records.textAt", { zone, host })
+          : t(`agentEmail.domain.records.${text}`, { zone }),
+      size: "md",
+      body: <RecordSteps domain={domain} records={records} missing={stage === "broken"} />,
       actions: (
-        <>
-          <CopyAll records={records} />
-          <Button
-            variant="primary"
-            icon="refresh"
-            loading={act.check.isPending}
-            onClick={() =>
-              act.check.mutate(undefined, {
-                // Ready turns the dialog over by itself; still waiting has to answer the press.
-                onSuccess: (now) => now && now.state === domain.state && toast.show(emailDomainLine(t, now)),
-              })
-            }
-          >
-            {t("agentEmail.domain.records.check")}
-          </Button>
-        </>
+        // We check by ourselves: the main button is the person's next step, in `RecordSteps`.
+        <Button
+          icon="refresh"
+          loading={act.check.isPending}
+          onClick={() =>
+            act.check.mutate(undefined, {
+              // Ready turns the dialog over by itself; still waiting has to answer the press.
+              onSuccess: (now) => now && now.state === domain.state && toast.show(emailDomainLine(t, now)),
+            })
+          }
+        >
+          {t("agentEmail.domain.records.check")}
+        </Button>
       ),
     });
   }
@@ -321,25 +330,145 @@ function AddDomain({ open, onClose, add }: { open: boolean; onClose: () => void;
   );
 }
 
-function CopyAll({ records }: { records: EmailDomainRecord[] }) {
+/**
+ * What is left to do with the records where the domain's DNS is managed, the shortest way it takes: another server's to
+ * remove, ours to add, and the ones that are there behind one line.
+ */
+function RecordSteps({
+  domain,
+  records,
+  missing,
+}: {
+  domain: EmailDomain;
+  records: EmailDomainRecord[];
+  /** They were there and are gone, rather than on their way. */
+  missing: boolean;
+}) {
   const { t } = useTranslation();
   const copy = useCopy();
-  return (
-    <Button icon="copy" onClick={() => void copy(recordsText(t, records), t("agentEmail.domain.records.copied"))}>
-      {t("agentEmail.domain.records.copyAll")}
+  const host = dnsHost(domain.nameServers);
+  const { zone } = domain;
+  const { remove, add, found: there } = recordsLeft(records);
+  const left = remove.length + add.length;
+  // Of one that stopped working, only what has to be put right.
+  const found = missing && left > 0 ? [] : there;
+  // One record is sooner added by hand.
+  const imports = add.length > 1 ? host?.imports : undefined;
+  const file = imports?.as === "file";
+  const copied = t("agentEmail.domain.records.copied");
+  const link = host && (
+    <Button asChild size="sm" variant={imports ? undefined : "primary"}>
+      <a href={host.url(zone)} target="_blank" rel="noreferrer">
+        {t("agentEmail.domain.records.open", { host: host.name })}
+        <Icon name="external" size={14} />
+      </a>
     </Button>
+  );
+  const conflicts = remove.length > 0 && <Records records={remove} state="attention" told={add.length === 0} />;
+  const toAdd = add.length > 0 && <Records records={add} state={missing ? "missing" : "waiting"} />;
+  const count = add.length > 0 && (
+    <span className="email-records__count">{t("agentEmail.domain.records.toAdd", { count: add.length })}</span>
+  );
+  return (
+    <>
+      {imports && host ? (
+        <>
+          {conflicts}
+          {count}
+          <SettingRows dialog>
+            <SettingRow title={t(file ? "agentEmail.domain.records.file" : "agentEmail.domain.records.copyText")}>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={file ? "download" : "copy"}
+                onClick={() => {
+                  if (!file) return void copy(zoneFile(add), copied);
+                  saveBlob(new Blob([zoneFile(add)], { type: "text/plain" }), `${domain.domain}.txt`);
+                }}
+              >
+                {t(file ? "agentEmail.domain.records.download" : "common.copy")}
+              </Button>
+            </SettingRow>
+            <SettingRow
+              title={t(file ? "agentEmail.domain.records.importAt" : "agentEmail.domain.records.pasteAt", {
+                host: host.name,
+              })}
+              status={imports.path(zone)}
+            >
+              {link}
+            </SettingRow>
+          </SettingRows>
+          <div>
+            <Disclosure summary={t("agentEmail.domain.records.byHand")}>{toAdd}</Disclosure>
+          </div>
+        </>
+      ) : (
+        <>
+          {add.length > 0 && conflicts}
+          <div className="email-records__group">
+            {(count || link) && (
+              <div className="email-records__head">
+                {count}
+                <span className="ac-acts email-records__acts">
+                  {add.length > 1 && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon="copy"
+                      onClick={() => void copy(recordsText(t, add), copied)}
+                    >
+                      {t("agentEmail.domain.records.copyAll")}
+                    </Button>
+                  )}
+                  {link}
+                </span>
+              </div>
+            )}
+            {toAdd || conflicts}
+          </div>
+        </>
+      )}
+      {found.length > 0 && (
+        <div>
+          <Disclosure
+            summary={t("agentEmail.domain.records.there", { count: found.length })}
+            // All of them there, and the check of them not done yet.
+            defaultOpen={left === 0}
+          >
+            <Records records={found} state="found" />
+          </Disclosure>
+        </div>
+      )}
+    </>
   );
 }
 
-/** The records to add, each with its name and value to copy and whether it was found. */
-function Records({ records, missing }: { records: EmailDomainRecord[]; missing: boolean }) {
+const SIGN = { found: "check", waiting: "clock", missing: "alert", attention: "alert" } as const;
+
+/**
+ * Records in one state, each on one line, opening to its name and value. `attention`: another server's, to remove, so
+ * its own value and nothing to copy. `told`: the dialog's own words say what to do with them.
+ */
+function Records({
+  records,
+  state,
+  told = false,
+}: {
+  records: EmailDomainRecord[];
+  state: keyof typeof SIGN;
+  told?: boolean;
+}) {
   const { t } = useTranslation();
   const copy = useCopy();
-  const cell = (label: string, value: string, copyLabel: string, under?: string) => (
-    <span className="email-record__cell">
-      <span className="email-record__label">{label}</span>
-      <code title={value}>{value}</code>
-      <span className="email-record__copy">
+  const remove = state === "attention";
+  const word = t(remove ? "agentEmail.domain.attention" : `agentEmail.domain.records.${state}`);
+  const cell = (label: string, value: string, copyLabel?: string) => (
+    <div className="email-record__cell">
+      <dt>{label}</dt>
+      <dd>
+        <code title={value}>{value}</code>
+      </dd>
+      {copyLabel && (
         <Button
           size="sm"
           variant="ghost"
@@ -349,54 +478,61 @@ function Records({ records, missing }: { records: EmailDomainRecord[]; missing: 
           title={copyLabel}
           onClick={() => void copy(value, t("agentEmail.domain.records.copied"))}
         />
-      </span>
-      {under && <small>{under}</small>}
-    </span>
+      )}
+    </div>
   );
   return (
-    <ul className="email-records">
-      {records.map((r) => (
-        <li key={`${r.type} ${r.name} ${r.purpose}`} className="email-record">
-          <span className="email-record__type">
-            <span className="email-record__label">{t("agentEmail.domain.records.type")}</span>
-            <b>{r.type}</b>
-            {r.optional && <small>{t("agentEmail.domain.records.optional")}</small>}
-          </span>
-          {cell(t("agentEmail.domain.records.name"), r.host, t("agentEmail.domain.records.copyName", { name: r.host }))}
-          {cell(
-            t("agentEmail.domain.records.value"),
-            r.value,
-            t("agentEmail.domain.records.copyValue", { name: r.host }),
-            r.priority === null ? undefined : t("agentEmail.domain.records.priority", { number: r.priority }),
-          )}
-          <span
-            className="email-record__state ac-iconline"
-            data-state={r.found && !r.conflict ? "found" : missing || r.conflict ? "fix" : undefined}
+    <List>
+      {records.map((r) => {
+        const note = remove
+          ? r.conflict === "."
+            ? t("agentEmail.domain.records.refuses")
+            : told
+              ? undefined
+              : t("agentEmail.domain.records.conflict", { server: r.conflict })
+          : r.purpose === "proof" && state !== "found"
+            ? t("agentEmail.domain.records.proof")
+            : undefined;
+        return (
+          <Disclosure
+            key={`${r.type} ${r.name} ${r.purpose}`}
+            className="email-record"
+            // One alone is what the person came for.
+            defaultOpen={records.length === 1 && state !== "found"}
+            face={
+              <span className="email-record__state" data-state={state}>
+                <Icon name={SIGN[state]} size={16} label={word} />
+              </span>
+            }
+            summary={
+              <span className="email-record__line">
+                <b>{r.type}</b>
+                <span>
+                  <code>{softBreaks(r.host, ".")}</code>{" "}
+                  {r.optional && <small>{t("agentEmail.domain.records.optional")}</small>}
+                </span>
+              </span>
+            }
+            meta={note && <span className="email-record__note">{note}</span>}
           >
-            <Icon name={r.found && !r.conflict ? "check" : missing || r.conflict ? "alert" : "clock"} size={14} />
-            <span>
-              {t(
-                r.found && !r.conflict
-                  ? "agentEmail.domain.records.found"
-                  : r.conflict
-                    ? "agentEmail.domain.attention"
-                    : missing
-                      ? "agentEmail.domain.records.missing"
-                      : "agentEmail.domain.records.waiting",
+            <dl className="email-record__facts">
+              {cell(
+                t("agentEmail.domain.records.name"),
+                r.host,
+                remove ? undefined : t("agentEmail.domain.records.copyName", { name: r.host }),
               )}
-            </span>
-          </span>
-          {(r.conflict || r.purpose === "proof") && (
-            <p className="email-record__note">
-              {r.conflict === "."
-                ? t("agentEmail.domain.records.refuses")
-                : r.conflict
-                  ? t("agentEmail.domain.records.conflict", { server: r.conflict })
-                  : t("agentEmail.domain.records.proof")}
-            </p>
-          )}
-        </li>
-      ))}
-    </ul>
+              {cell(
+                t("agentEmail.domain.records.value"),
+                (remove && r.conflict) || r.value,
+                remove ? undefined : t("agentEmail.domain.records.copyValue", { name: r.host }),
+              )}
+            </dl>
+            {r.priority !== null && !remove && (
+              <small>{t("agentEmail.domain.records.priority", { number: r.priority })}</small>
+            )}
+          </Disclosure>
+        );
+      })}
+    </List>
   );
 }
