@@ -24,6 +24,8 @@ const USUAL_MIN_WEEKS = 2;
 /** Flags one card shows at most. */
 const ROWS_SHOWN = 3;
 const ENQUEUE_BATCH = 1000;
+/** Delay between consecutive agents queued in the weekly pass so they don't stampede the database together. */
+export const AGENT_QUALITY_STAGGER_MS = 5_000;
 
 export interface QualityNumbers {
   /** Runs done and failed. A run a person stopped, or a restart cut, is neither. */
@@ -180,16 +182,27 @@ export async function qualityWeeks(
       where i.org_id = ${orgId} and i.status = 'done' and i.updated_at >= ${from}
       group by 1`),
     // A person's message whose message before it, in the same conversation and thread, is this agent's.
-    db.execute(sql`select ${week(sql`m.created_at`)} as w, count(*) as n from messages m
+    // Materialize the agent's channels and person messages first so Postgres filters out agent replies
+    // before evaluating the 12-language REDO regex.
+    db.execute(sql`with agent_channels as materialized (
+        select distinct r.channel_id from agent_runs r
+        where r.org_id = ${orgId} and r.agent_id = ${agentId}
+          and r.created_at >= ${from} and r.created_at < ${to}
+      ),
+      person_messages as materialized (
+        select m.org_id, m.channel_id, m.thread_id, m.created_at, m.body
+        from messages m
+        join agent_channels c on c.channel_id = m.channel_id
+        where m.org_id = ${orgId} and m.author_type = 'person' and m.deleted_at is null
+          and m.created_at >= ${from} and m.created_at < ${to}
+      )
+      select ${week(sql`m.created_at`)} as w, count(*) as n
+      from person_messages m
       cross join lateral (select p.author_agent_id from messages p
         where p.org_id = m.org_id and p.channel_id = m.channel_id and p.thread_id is not distinct from m.thread_id
           and p.deleted_at is null and p.created_at < m.created_at and p.created_at >= ${from}
         order by p.created_at desc limit 1) prev
-      where m.org_id = ${orgId} and m.author_type = 'person' and m.deleted_at is null
-        and m.created_at >= ${from} and m.created_at < ${to}
-        and m.channel_id in (select r.channel_id from agent_runs r where r.org_id = ${orgId} and r.agent_id = ${agentId}
-          and r.created_at >= ${from} and r.created_at < ${to})
-        and m.body ~* ${REDO} and prev.author_agent_id = ${agentId}
+      where m.body ~* ${REDO} and prev.author_agent_id = ${agentId}
       group by 1`),
   ]);
   const out: QualityNumbers[] = Array.from({ length: weeks }, () => ({
@@ -270,7 +283,7 @@ const jobKey = (agentId: string, week: string) => `${AGENT_QUALITY_JOB}:${agentI
  * Queues one job per agent that worked in the week that ended last Monday and has no measure of it yet, in open
  * workspaces. Runs on the right hand's tick: an agent comes back only until its job is queued or its week is kept.
  */
-export async function enqueueAgentQuality(db: Database, now = new Date()) {
+export async function enqueueAgentQuality(db: Database, now = new Date(), staggerMs = AGENT_QUALITY_STAGGER_MS) {
   const week = qualityWeekOf(now);
   const end = new Date(`${week}T00:00:00Z`);
   const due = rowsOf<{ org_id: string; id: string }>(
@@ -281,18 +294,20 @@ export async function enqueueAgentQuality(db: Database, now = new Date()) {
           and r.created_at >= ${new Date(end.getTime() - WEEK_MS).toISOString()}::timestamptz
           and r.created_at < ${end.toISOString()}::timestamptz)
         and not exists (select 1 from agent_quality_weeks q where q.agent_id = a.id and q.week = ${week}::date)
-        and not exists (select 1 from outbox o where o.dedupe_key = ${`${AGENT_QUALITY_JOB}:`} || a.id::text || ${`:${week}`})`),
+        and not exists (select 1 from outbox o where o.dedupe_key = ${`${AGENT_QUALITY_JOB}:`} || a.id::text || ${`:${week}`})
+      order by a.org_id, a.id`),
   );
   let queued = 0;
   for (let i = 0; i < due.length; i += ENQUEUE_BATCH) {
     const rows = await db
       .insert(outbox)
       .values(
-        due.slice(i, i + ENQUEUE_BATCH).map((a) => ({
+        due.slice(i, i + ENQUEUE_BATCH).map((a, offset) => ({
           orgId: a.org_id,
           kind: AGENT_QUALITY_JOB,
           payload: { agentId: a.id, week },
           dedupeKey: jobKey(a.id, week),
+          nextAttemptAt: new Date(now.getTime() + (i + offset) * staggerMs),
           maxAttempts: 3,
         })),
       )
