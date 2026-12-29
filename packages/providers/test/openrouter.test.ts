@@ -625,6 +625,66 @@ describe("OpenRouter adapter (Chat Completions, scripted transport)", () => {
     expect(e).toMatchObject({ retryable: true });
     expect(e.message).toContain("ended early");
   });
+
+  test("distinguishes reasoning-only replies from totally empty replies without storing internal reasoning", async () => {
+    setOpenRouterModels(models());
+    const secretThought = "internal chain of thought that must not be stored";
+
+    // Reasoning-only via reasoning_content
+    const byContent = await call(
+      {},
+      scripted({
+        body: sse([delta({ reasoning_content: secretThought }), delta({}, "stop")]),
+      }).fetcher,
+    ).result;
+    expect(byContent.reasoningOnly).toBe(true);
+    expect(byContent.text).toBe("");
+    expect(byContent.content).toEqual([]);
+    expect(JSON.stringify(byContent)).not.toContain(secretThought);
+
+    // Reasoning-only via reasoning_details
+    const byDetails = await call(
+      {},
+      scripted({
+        body: sse([
+          delta({ reasoning_details: [{ type: "reasoning.text", text: secretThought, index: 0 }] }),
+          delta({}, "stop"),
+        ]),
+      }).fetcher,
+    ).result;
+    expect(byDetails.reasoningOnly).toBe(true);
+    expect(byDetails.text).toBe("");
+    expect(byDetails.content).toEqual([]);
+    expect(JSON.stringify(byDetails)).not.toContain(secretThought);
+
+    // Reasoning-only via reasoning string
+    const byReasoning = await call(
+      {},
+      scripted({
+        body: sse([delta({ reasoning: secretThought }), delta({}, "stop")]),
+      }).fetcher,
+    ).result;
+    expect(byReasoning.reasoningOnly).toBe(true);
+    expect(byReasoning.text).toBe("");
+    expect(byReasoning.content).toEqual([]);
+    expect(JSON.stringify(byReasoning)).not.toContain(secretThought);
+
+    // Totally empty response (no reasoning, no text, no tool calls)
+    const empty = await call({}, scripted({ body: sse([delta({}, "stop")]) }).fetcher).result;
+    expect(empty.reasoningOnly).toBeUndefined();
+    expect(empty.text).toBe("");
+    expect(empty.content).toEqual([]);
+
+    // Normal response with reasoning + visible text
+    const normal = await call(
+      {},
+      scripted({
+        body: sse([delta({ reasoning_content: secretThought }), delta({ content: "Visible answer." }, "stop")]),
+      }).fetcher,
+    ).result;
+    expect(normal.reasoningOnly).toBeUndefined();
+    expect(normal.text).toBe("Visible answer.");
+  });
 });
 
 describe("the key check", () => {

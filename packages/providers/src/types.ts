@@ -230,6 +230,8 @@ export interface ModelResult {
   thinking?: { dropped?: Record<string, number>; refused?: string };
   /** Tool results' pictures or PDFs were left out: this connection takes text only (`withoutImages`). */
   imagesLeftOut?: true;
+  /** The model streamed only internal reasoning (no visible text and no tool calls); its content is never stored. */
+  reasoningOnly?: true;
 }
 
 export interface StreamOptions {
