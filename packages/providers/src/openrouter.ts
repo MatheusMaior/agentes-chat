@@ -371,6 +371,7 @@ interface Chunk {
       tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[];
       reasoning_details?: Raw[];
       reasoning_content?: string;
+      reasoning?: string;
     };
   }[];
 }
@@ -701,6 +702,7 @@ export function createOpenRouterProvider(
       // stream it leave `reasoning` undefined and receive no extra field.
       const replay = Boolean(compatible?.modelId && request.tools?.length);
       let reasoning: string | undefined;
+      let sawReasoning = false;
       try {
         const client = new OpenAI({
           apiKey,
@@ -745,8 +747,13 @@ export function createOpenRouterProvider(
           if (choice.finish_reason) finish = choice.finish_reason;
           const delta = choice.delta;
           if (typeof delta?.reasoning_content === "string") {
+            if (delta.reasoning_content.length > 0) sawReasoning = true;
             if (replay) reasoning = (reasoning ?? "") + delta.reasoning_content;
             partial.outputChars += delta.reasoning_content.length;
+          }
+          if (typeof delta?.reasoning === "string" && delta.reasoning.length > 0) {
+            sawReasoning = true;
+            partial.outputChars += delta.reasoning.length;
           }
           const said = typeof delta?.content === "string" ? delta.content : textOf(delta?.content);
           if (said) {
@@ -755,7 +762,13 @@ export function createOpenRouterProvider(
             onDelta(said);
           }
           if (Array.isArray(delta?.content)) {
-            for (const part of delta.content) partial.outputChars += textOf(obj(part)?.thinking).length;
+            for (const part of delta.content) {
+              const thinkingLen = textOf(obj(part)?.thinking).length;
+              if (thinkingLen > 0) {
+                sawReasoning = true;
+                partial.outputChars += thinkingLen;
+              }
+            }
           }
           for (const tc of delta?.tool_calls ?? []) {
             // Some compatible servers leave out `index`: a new id is a new call, else the last one goes on.
@@ -777,17 +790,22 @@ export function createOpenRouterProvider(
           }
           for (const d of delta?.reasoning_details ?? []) {
             if (!obj(d)) continue;
+            sawReasoning = true;
             mergeDetail(details, d);
             partial.outputChars += JSON.stringify(d).length;
           }
         }
         if (!finish) throw new ProviderError("could not read the model's reply: the stream ended early", true);
+        const reasoningOnly = sawReasoning && text.trim().length === 0 && calls.length === 0;
+        const visibleText = reasoningOnly ? "" : text;
         const content: ContentBlock[] = [
-          ...(details.length > 0 ? [{ type: "opaque" as const, provider: scope, data: { details } }] : []),
+          ...(!reasoningOnly && details.length > 0
+            ? [{ type: "opaque" as const, provider: scope, data: { details } }]
+            : []),
           ...(reasoning !== undefined && calls.length
             ? [{ type: "opaque" as const, provider: scope, data: { reasoning_content: reasoning } }]
             : []),
-          ...(text ? [{ type: "text" as const, text }] : []),
+          ...(visibleText ? [{ type: "text" as const, text: visibleText }] : []),
           ...calls.flatMap((c, i) => {
             if (!c) return [];
             let input: Record<string, unknown>;
@@ -810,7 +828,7 @@ export function createOpenRouterProvider(
                 : "other";
         const cost = usage && !compatible ? costOf(usage) : undefined;
         return {
-          text,
+          text: visibleText,
           content,
           model,
           stopReason,
@@ -826,6 +844,7 @@ export function createOpenRouterProvider(
           ...(hasToolImages(request.messages, lostWithoutImages(readsPictures(request, compatible)))
             ? { imagesLeftOut: true as const }
             : {}),
+          ...(reasoningOnly ? { reasoningOnly: true as const } : {}),
         };
       } catch (error) {
         const mapped = request.signal?.aborted

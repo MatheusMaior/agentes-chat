@@ -975,6 +975,12 @@ export interface Transcript {
    * it over (they are the bound); another agent's answer doesn't.
    */
   continuation?: ContinuationState;
+  /** Reasoning-only reply recovery was already attempted once in this run. */
+  reasoningRecovered?: true;
+  /** Next turn is the single recovery turn after a reasoning-only reply (tools withheld). */
+  reasoningRecoveryPending?: true;
+  /** Last continuation/recovery instruction appended to a user message, so retries never stack duplicates. */
+  lastContinuationText?: string;
   /** A routine run's record of the turns before a continue: its ledger and report keep what they found. */
   routineRecord?: string;
   /**
@@ -5525,7 +5531,7 @@ async function executeRunInner(
       if (!over) {
         // The message is back: it is asked for its answer, as any turn with no words.
         delete t.passed;
-        appendUserText(t, ANSWER_NUDGE);
+        appendContinuationText(t, ANSWER_NUDGE);
         if (plan.kind !== "model") nextPrompt = ANSWER_NUDGE;
         return false;
       }
@@ -7528,7 +7534,9 @@ async function executeRunInner(
         await usageCardResumed({ db, pubsub: deps.pubsub }, run.orgId, card).catch(() => {});
       }
       const openingTurn = firstTurn && directOpening && intents;
-      const turnTools = firstTurn ? tools : await listRunTools(deps, ctx);
+      const recoveringReasoningOnly = transcript.reasoningRecoveryPending === true;
+      if (recoveringReasoningOnly) delete transcript.reasoningRecoveryPending;
+      const turnTools = recoveringReasoningOnly ? [] : firstTurn ? tools : await listRunTools(deps, ctx);
       firstTurn = false;
       const toolScope: RunToolScope | null = deps.tools
         ? { deps: { db, pubsub: deps.pubsub, judge }, tools: deps.tools, ctx, where, turnTools }
@@ -8727,7 +8735,12 @@ async function executeRunInner(
         transcript.executedCalls = (transcript.executedCalls ?? 0) + bridged.calls;
       }
       // A computer brain's turn with nothing to say (its tools ran through the bridge) adds no empty message.
-      if (result.content.length > 0) transcript.messages.push({ role: "assistant", content: result.content });
+      // On a reasoning-only recovery turn, never persist a turn that attempts tool calls or was cut at max_tokens.
+      const blockedRecoveryToolCall = recoveringReasoningOnly && result.toolCalls.length > 0;
+      const truncatedRecovery = recoveringReasoningOnly && result.stopReason === "max_tokens";
+      const rejectedRecoveryTurn = blockedRecoveryToolCall || truncatedRecovery;
+      if (!rejectedRecoveryTurn && result.content.length > 0)
+        transcript.messages.push({ role: "assistant", content: result.content });
       // Text before tool calls is narration of the work: kept on the model call's step for its activity, never live.
       const joined = dropSquashedEcho(`${transcript.cutReply ?? ""}${textOf(result.content)}`.trim());
       const turnText = isComputerBrain(plan.kind) ? dropRestated(joined) : joined;
@@ -8736,7 +8749,7 @@ async function executeRunInner(
       // Notes its API kept apart (Claude's progress updates, a reasoning summary) narrate the same work.
       const worded = turnText || deltas.notes();
       const narration =
-        result.stopReason === "tool_use" && worded
+        !rejectedRecoveryTurn && result.stopReason === "tool_use" && worded
           ? withoutSaidNow(
               worded,
               lines.map((c) => ({ text: sayNowText((c.input as { text?: unknown }).text) })),
@@ -8776,6 +8789,7 @@ async function executeRunInner(
         costNanoUsd: result.costNanoUsd,
         ...result.usage,
         thinking: result.thinking,
+        ...(result.reasoningOnly ? { reasoningOnly: true } : {}),
         turn,
         ...(narration ? { narration: cutText(narration, 4000) } : {}),
         // Its work goes on after the pause: a restart then still tells the agent what this turn did.
@@ -8792,6 +8806,18 @@ async function executeRunInner(
         return stopCanceled("");
       }
       const toolUses = result.toolCalls;
+      if (rejectedRecoveryTurn) {
+        later(() =>
+          addRunStep(db, run, "context", {
+            reasoningOnlyRecovery: {
+              exhausted: true,
+              ...(toolUses.length > 0 ? { blockedToolCalls: toolUses.map((u) => u.name) } : {}),
+              ...(truncatedRecovery ? { truncated: true } : {}),
+            },
+          }),
+        );
+        return fail(result.stopReason === "max_tokens" ? "empty_reply_limit" : "empty_reply");
+      }
       // Cut mid-call: its input is partial, so it never runs. Left without a result, the next call is refused for the
       // unanswered tool use, and asking again cuts it the same way: the model is told why and goes on.
       if (result.stopReason === "max_tokens" && toolUses.length > 0 && turnPlan.kind === "model") {
@@ -9087,6 +9113,20 @@ async function executeRunInner(
         // `reported`), so a routine that goes in circles on every firing is heard of and paused like any failing one.
         if (transcript.stuck?.endAt !== undefined)
           return fail(STUCK_ERROR, { code: STUCK_ERROR, ...(record ? { detail: record } : {}) });
+        if (!record && (recoveringReasoningOnly || result.reasoningOnly)) {
+          if (result.reasoningOnly && !recoveringReasoningOnly && !transcript.reasoningRecovered) {
+            transcript.reasoningRecovered = true;
+            transcript.reasoningRecoveryPending = true;
+            const recoveryNote = withLanguageLine(REASONING_ONLY_RECOVERY_NUDGE, transcript.system);
+            appendContinuationText(transcript, recoveryNote);
+            if (plan.kind !== "model") nextPrompt = recoveryNote;
+            later(() => addRunStep(db, run, "context", { reasoningOnlyRecovery: { attempt: 1 } }));
+            await saveTranscript(db, transcript);
+            continue;
+          }
+          later(() => addRunStep(db, run, "context", { reasoningOnlyRecovery: { exhausted: true } }));
+          return fail(result.stopReason === "max_tokens" ? "empty_reply_limit" : "empty_reply");
+        }
         // Work it said it would do still undone: once more in the same run (ADR 0097). It never asks: its report
         // goes to a conversation whose own run can.
         // A report `hand_off` held as untried (ADR 0109) used the run's extra turn too.
@@ -9181,7 +9221,7 @@ async function executeRunInner(
         if (decision.outcome === "continue" && nudge) {
           transcript.routineRecord = kept;
           const told = withLanguageLine(nudge, transcript.system);
-          appendUserText(transcript, told);
+          appendContinuationText(transcript, told);
           if (plan.kind !== "model") nextPrompt = told;
           await saveTranscript(db, transcript);
           continue;
@@ -9324,6 +9364,23 @@ async function executeRunInner(
           (transcript.heldWording ?? transcript.workDraft ?? "");
       // The message is the final answer only: the model's own words, this call's or its last narration since its last post.
       const written = silent ? "" : words || closingSummary(transcript);
+      // Reasoning-only turn (no visible reply, no tool calls): allow at most one recovery turn with tools withheld
+      // so effectful calls cannot repeat, preserving history, tool results, and any concurrent user message.
+      // Once recovery is exhausted, fail explicitly without restarting the run.
+      if (!silent && !written && !anythingPosted && (recoveringReasoningOnly || result.reasoningOnly)) {
+        if (result.reasoningOnly && !recoveringReasoningOnly && !transcript.reasoningRecovered) {
+          transcript.reasoningRecovered = true;
+          transcript.reasoningRecoveryPending = true;
+          const recoveryNote = withLanguageLine(REASONING_ONLY_RECOVERY_NUDGE, transcript.system);
+          appendContinuationText(transcript, recoveryNote);
+          if (plan.kind !== "model") nextPrompt = recoveryNote;
+          later(() => addRunStep(db, run, "context", { reasoningOnlyRecovery: { attempt: 1 } }));
+          await saveTranscript(db, transcript);
+          continue;
+        }
+        later(() => addRunStep(db, run, "context", { reasoningOnlyRecovery: { exhausted: true } }));
+        return fail(result.stopReason === "max_tokens" ? "empty_reply_limit" : "empty_reply");
+      }
       // It changed something (receipts, memory, files) and wrote no words: never a stand-in reply. It is asked for
       // its answer (`unanswered`). Still none, its changes go out on a line that says it wrote no reply, and why.
       const noReply =
@@ -9672,7 +9729,7 @@ async function executeRunInner(
               : decision.nudge,
           t.system,
         );
-        appendUserText(t, nudge);
+        appendContinuationText(t, nudge);
         if (plan.kind !== "model") nextPrompt = nudge;
         // Nothing to post first: it simply goes on. A give-up judged untried in an agents' DM, or before any call,
         // isn't posted either: it would send its reader after something the next turn may do itself.
@@ -10206,6 +10263,7 @@ interface BrainStep {
   >;
   thinking?: ModelResult["thinking"];
   imagesLeftOut?: true;
+  reasoningOnly?: true;
   /** How the computer started the turn (`done.timings`). */
   timings?: BrainTurnTimings;
 }
@@ -10395,6 +10453,7 @@ async function thinkOnce(
       usage: r.usage,
       thinking: r.thinking,
       ...(r.imagesLeftOut ? { imagesLeftOut: r.imagesLeftOut } : {}),
+      ...(r.reasoningOnly ? { reasoningOnly: r.reasoningOnly } : {}),
       executedCount,
     };
   }
@@ -11144,6 +11203,10 @@ export const overtakenNote = (draft: string) =>
 export const UNHEARD_NOTE =
   "[Nobody heard your answer above: they said more before it went out (it follows). What you write next is all the call hears, so write the whole answer, with what still holds of the one above. If you stop first for a question, an approval or a secret, write what still holds of it right before that call: it is said while you wait. If nothing changes, end without text and it is said as it is.]";
 
+/** Single recovery prompt when a model returns only internal reasoning and no visible reply. */
+export const REASONING_ONLY_RECOVERY_NUDGE =
+  "Your previous turn produced only internal reasoning and no visible reply. Answer the person directly now using the conversation history and tool results already available, without calling tools again.";
+
 export function appendUserText(t: Pick<Transcript, "messages">, text: string) {
   const last = t.messages.at(-1);
   if (last?.role === "user") {
@@ -11153,6 +11216,26 @@ export function appendUserText(t: Pick<Transcript, "messages">, text: string) {
   } else {
     t.messages.push({ role: "user", content: [{ type: "text", text }] });
   }
+}
+
+/**
+ * Appends a continuation or recovery instruction without stacking duplicates on the same user message,
+ * preserving tool results and any concurrent user messages already in that turn.
+ */
+export function appendContinuationText(t: Pick<Transcript, "messages" | "lastContinuationText">, text: string) {
+  const last = t.messages.at(-1);
+  if (last?.role === "user") {
+    const blocks: ContentBlock[] =
+      typeof last.content === "string" ? [{ type: "text", text: last.content }] : last.content;
+    const prev = t.lastContinuationText;
+    const preserved = blocks.filter(
+      (b) => !(b.type === "text" && (b.text === text || (prev !== undefined && b.text === prev))),
+    );
+    last.content = [...preserved, { type: "text", text }];
+  } else {
+    t.messages.push({ role: "user", content: [{ type: "text", text }] });
+  }
+  t.lastContinuationText = text;
 }
 
 /**

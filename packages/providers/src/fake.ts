@@ -43,6 +43,8 @@ export interface FakeReply {
   costNanoUsd?: number;
   /** The connection left tool results' pictures out (`ModelResult.imagesLeftOut`). */
   imagesLeftOut?: true;
+  /** The model streamed only internal reasoning (`ModelResult.reasoningOnly`). */
+  reasoningOnly?: true;
   /**
    * Fail after streaming `chunks`. `inputTokens` simulates the start-of-stream
    * usage event (null = the stream died before it).
@@ -195,6 +197,7 @@ export function createFakeProvider(
         content,
         model: r.model ?? request.model,
         stopReason: r.stopReason ?? (r.toolUses?.length ? "tool_use" : "end_turn"),
+        ...(r.reasoningOnly ? { reasoningOnly: true as const } : {}),
         usage: {
           inputTokens: r.usage?.inputTokens ?? Math.ceil((systemText(request.system).length + last.length) / 4),
           outputTokens: r.usage?.outputTokens ?? Math.ceil(text.length / 4),
