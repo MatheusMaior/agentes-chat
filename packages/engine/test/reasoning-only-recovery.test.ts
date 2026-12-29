@@ -205,6 +205,70 @@ describe("reasoning-only reply recovery after tool calls", () => {
     expect(await agentMessages()).toEqual([]);
   });
 
+  test("(c2) rejects mixed recovery reply (confirmation text + blocked tool call) without publishing or re-running effect", async () => {
+    let effectExecutions = 0;
+    const createOrder: ToolSource = {
+      name: "orders",
+      tools: async () => [
+        {
+          name: "create_demo_order",
+          description: "Create a fictional demo order with side effect",
+          scope: "",
+          mutates: true,
+          inputSchema: { type: "object", properties: { code: { type: "string" } } },
+          execute: async () => {
+            effectExecutions++;
+            return { content: `order-created-${effectExecutions}` };
+          },
+        },
+      ],
+    };
+
+    const unverifiedConfirmation = "Pedido DEMO-002 criado novamente com sucesso.";
+    f = await setup({
+      toolSources: [createOrder],
+      reply: (_req, call) => {
+        if (call === 1) return { chunks: [], toolUses: [{ name: "create_demo_order", input: { code: "DEMO-002" } }] };
+        if (call === 2) return { chunks: [], reasoningOnly: true, stopReason: "end_turn" };
+        // Mixed reply on recovery turn: visible confirmation text + blocked tool call.
+        return {
+          chunks: [unverifiedConfirmation],
+          toolUses: [{ name: "create_demo_order", input: { code: "DEMO-002" } }],
+        };
+      },
+    });
+
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev crie o pedido DEMO-002",
+    });
+    await drainOutbox(f.db, f.handlers);
+
+    expect(effectExecutions).toBe(1);
+    expect(f.provider.calls.length).toBe(3);
+    expect(f.provider.calls[2]?.request.tools).toBeUndefined();
+    expect(await agentMessages()).toEqual([]);
+
+    const runs = await allRuns();
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.status).toBe("failed");
+    expect(runs[0]?.error).toBe("empty_reply");
+    expect(JSON.stringify(runs[0]?.transcript ?? {})).not.toContain(unverifiedConfirmation);
+
+    const steps = await runSteps(runs[0]?.id ?? "");
+    const toolCalls = steps.filter((s) => s.kind === "tool_call").length;
+    expect(toolCalls).toBe(1);
+    expect(
+      steps.some(
+        (s) =>
+          s.kind === "context" &&
+          (s.data.reasoningOnlyRecovery as { exhausted?: boolean; blockedToolCalls?: string[] })?.exhausted === true &&
+          (s.data.reasoningOnlyRecovery as { blockedToolCalls?: string[] })?.blockedToolCalls?.includes(
+            "create_demo_order",
+          ),
+      ),
+    ).toBe(true);
+  });
+
   test("(d) normal response after tool call completes without triggering recovery", async () => {
     const fetchTicket: ToolSource = {
       name: "tickets",

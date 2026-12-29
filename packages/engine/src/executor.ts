@@ -8735,12 +8735,9 @@ async function executeRunInner(
         transcript.executedCalls = (transcript.executedCalls ?? 0) + bridged.calls;
       }
       // A computer brain's turn with nothing to say (its tools ran through the bridge) adds no empty message.
-      // On a reasoning-only recovery turn, strip any unexpected tool_use blocks so unexecuted calls never linger.
-      const persistedContent =
-        recoveringReasoningOnly && result.toolCalls.length > 0
-          ? result.content.filter((b) => b.type !== "tool_use")
-          : result.content;
-      if (persistedContent.length > 0) transcript.messages.push({ role: "assistant", content: persistedContent });
+      // On a reasoning-only recovery turn, never persist a turn that attempts tool calls (even with mixed text).
+      if (!(recoveringReasoningOnly && result.toolCalls.length > 0) && result.content.length > 0)
+        transcript.messages.push({ role: "assistant", content: result.content });
       // Text before tool calls is narration of the work: kept on the model call's step for its activity, never live.
       const joined = dropSquashedEcho(`${transcript.cutReply ?? ""}${textOf(result.content)}`.trim());
       const turnText = isComputerBrain(plan.kind) ? dropRestated(joined) : joined;
@@ -8840,251 +8837,249 @@ async function executeRunInner(
         continue;
       }
       delete transcript.cutReply;
+      if (recoveringReasoningOnly && toolUses.length > 0) {
+        later(() =>
+          addRunStep(db, run, "context", {
+            reasoningOnlyRecovery: { exhausted: true, blockedToolCalls: toolUses.map((u) => u.name) },
+          }),
+        );
+        return fail(result.stopReason === "max_tokens" ? "empty_reply_limit" : "empty_reply");
+      }
       if (result.stopReason === "tool_use" && toolUses.length > 0 && toolScope) {
-        if (recoveringReasoningOnly) {
-          later(() =>
-            addRunStep(db, run, "context", {
-              reasoningOnlyRecovery: { exhausted: true, blockedToolCalls: toolUses.map((u) => u.name) },
-            }),
-          );
-          if (!turnText) return fail("empty_reply");
-        } else {
-          toolsOfTurn = run.turns;
-          const calls: PendingCall[] = [];
-          const waiting: Approval[] = [];
-          const asks: PauseRequests["questions"] = [];
-          const secretAsks: string[] = [];
-          /** Mission tools' own waits (a blocking decision, a review): their ids. */
-          const waits: string[] = [];
-          // What it wrote before these calls is the first one's step line (`takeStepWords`), never posted.
-          if (!run.background) holdStepWords(run.id, isRightHand(agent) ? scrubSignIns(worded, "••••").text : worded);
-          // Its line on the way (`say_now`, ADR 0207) goes out before the work it announces, whatever order it wrote them in.
-          const saidBefore = transcript.saidNow?.length ?? 0;
-          const callingAt = transcript.messages.length - 1;
-          const ordered = [...toolUses.filter((u) => isSayNow(u.name)), ...toolUses.filter((u) => !isSayNow(u.name))];
-          // Calls next to each other that only read and ask nobody run side by side; anything else (a change, a card, a
-          // tool the turn's list doesn't know) runs alone. Their results still go in in the order the model called them.
-          const readsOnly = (use: { name: string }) => {
-            const def = toolScope.turnTools?.find((t) => t.name === use.name);
-            return def !== undefined && !def.sensitive && toolKind(def).kind === "read";
-          };
-          const groups: (typeof toolUses)[] = [];
-          for (const use of ordered) {
-            const last = groups.at(-1);
-            const first = last?.[0];
-            if (last && first && readsOnly(first) && readsOnly(use)) last.push(use);
-            else groups.push([use]);
-          }
-          for (const group of groups) {
-            // Canceled during a tool, or the server is shutting down: the rest never run.
-            if (signal.aborted) break;
-            const atOnce = group.every((use) => WEB_READ_TOOLS.has(use.name)) ? PARALLEL_WEB_READS : PARALLEL_READS;
-            const ran = await mapInBatches(group, atOnce, async (use) => {
-              if (signal.aborted) return null;
-              try {
-                const outcome = await invokeWithChip(toolScope, use);
-                // The shutdown aborted it while it ran: its error may hide work it already did.
-                return { use, outcome, cutShort: handingBack() };
-              } catch (error) {
-                return { use, error };
-              }
-            });
-            // A call that threw fails the run as before, once the reads beside it are done.
-            const thrown = ran.find((r) => r !== null && "error" in r);
-            if (thrown && "error" in thrown) throw thrown.error;
-            for (const r of ran) {
-              if (r === null || "error" in r) continue;
-              const { use, outcome, cutShort } = r;
-              followThread();
-              await absorbToolOutcome(use, outcome);
-              if (outcome.type === "approval") {
-                calls.push({ toolUseId: use.id, name: use.name, approvalId: outcome.approval.id });
-                waiting.push(outcome.approval);
-              } else if (outcome.type === "secret") {
-                calls.push({ toolUseId: use.id, name: use.name, secretRequestId: outcome.requestId });
-                secretAsks.push(outcome.requestId);
-              } else if (outcome.type === "question") {
-                const questionId = Bun.randomUUIDv7();
-                calls.push({
-                  toolUseId: use.id,
-                  name: use.name,
-                  questionId,
-                  ...(outcome.kind === "coding" && { codingLaunch: outcome.launch }),
-                });
-                asks.push({
-                  id: questionId,
-                  toolUseId: use.id,
-                  text: outcome.text,
-                  choices: outcome.choices,
-                  requestedForUserId: outcome.requestedForUserId,
-                  why: outcome.why,
-                  ...(outcome.kind ? { kind: outcome.kind } : {}),
-                });
-              } else if (!outcome.output.isError && waitOf(outcome.output.data)) {
-                const wait = waitOf(outcome.output.data) as { id: string };
-                calls.push({ toolUseId: use.id, name: use.name, waitId: wait.id });
-                waits.push(wait.id);
-              } else {
-                const { content, isError, images } = outcome.output;
-                calls.push({
-                  toolUseId: use.id,
-                  name: use.name,
-                  result: {
-                    content: cutShort && isError ? `${cutShortBy(signal.reason)}\n${content}` : content,
-                    isError: isError === true,
-                    ...(images?.length ? { images } : {}),
-                  },
-                });
-              }
-            }
-          }
-          takeStepWords(run.id);
-          heardSaidNow(transcript, saidBefore, callingAt);
-          // Results in the order the model called them, the line on the way included.
-          const calledAt = (id: string) => toolUses.findIndex((u) => u.id === id);
-          calls.sort((a, b) => calledAt(a.toolUseId) - calledAt(b.toolUseId));
-          // The server is shutting down: the calls that never started say so, and the step ends as any other (its
-          // results saved, its approvals and questions asked); the next instance takes the run from there.
-          if (handingBack()) {
-            for (const use of toolUses) {
-              if (!calls.some((c) => c.toolUseId === use.id))
-                calls.push({
-                  toolUseId: use.id,
-                  name: use.name,
-                  result: { content: notRunBy(signal.reason), isError: true },
-                });
-            }
-          } else if (aborted()) {
-            // The calls made are kept for the record; the run ends here.
-            transcript.messages.push({
-              role: "user",
-              content: toolUses.map((use) => {
-                const c = calls.find((x) => x.toolUseId === use.id);
-                return {
-                  type: "tool_result" as const,
-                  toolUseId: use.id,
-                  content:
-                    c?.result?.content ?? (c?.waitId ? CUT_BEFORE_RESULT : "Canceled by a person before it ran."),
-                  isError: !c?.result || c.result.isError,
-                };
-              }),
-            });
-            await saveTranscript(db, transcript);
-            return stopCanceled("");
-          }
-          if (waiting.length === 0 && asks.length === 0 && secretAsks.length === 0 && waits.length === 0) {
-            transcript.messages.push({
-              role: "user",
-              content: calls.map((c) => ({
-                type: "tool_result" as const,
-                toolUseId: c.toolUseId,
-                content: c.result?.content ?? "",
-                ...(c.result?.isError ? { isError: true } : {}),
-                ...(c.result?.images ? { images: c.result.images } : {}),
-              })),
-            });
-            // Going in circles (`stuck.ts`): only a step that repeats is judged, and the next verdict needs new steps.
-            if (turnPlan.kind === "model" && transcript.stuck?.endAt === undefined && !handingBack()) {
-              const noted = noteStep(
-                transcript.stuck,
-                run.turns,
-                calls.map((c) => ({
-                  name: c.name,
-                  input: toolUses.find((u) => u.id === c.toolUseId)?.input,
-                  content: c.result?.content ?? "",
-                  isError: c.result?.isError === true,
-                })),
-              );
-              const stuck = noted.state;
-              transcript.stuck = stuck;
-              const sign = noted.sign;
-              if (sign) {
-                const verdict = await isStuck(judge, {
-                  orgId: run.orgId,
-                  agentId: run.agentId,
-                  runId: run.id,
-                  request: transcript.request ?? triggerMessage?.body ?? triggerText,
-                  sign,
-                  steps: stuck.steps,
-                });
-                stuck.since = run.turns;
-                const action = !verdict.stuck ? null : !stuck.noted ? "note" : "end";
-                later(() => addRunStep(db, run, "context", { stuckCheck: { sign, ...verdict, action } }));
-                if (action === "note") {
-                  stuck.noted = true;
-                  appendUserText(transcript, STUCK_NOTE);
-                } else if (action === "end") {
-                  // A couple of calls to say where it stands, then the run ends.
-                  stuck.endAt = run.turns + WRAP_UP_TURNS;
-                  maxTurns = Math.min(maxTurns, stuck.endAt);
-                  appendUserText(transcript, run.background ? STUCK_END_NOTE : STUCK_END_REPLY_NOTE);
-                }
-              }
-            }
-            await saveTranscript(db, transcript);
-            // It passed and did nothing else: the run ends here, no closing call spent.
-            if (transcript.passed && toolUses.every((u) => u.name === PASS_TOOL)) {
-              if (await endQuietly("pass", transcript.passed.reason)) return;
-            }
-            continue;
-          }
-
-          // Suspend: post what the agent said (`pauseLead`), one card per approval and each question, then wait.
-          transcript.pending = { calls };
-          const t = transcript;
-          // Only this turn's text: what leads to a question, or what says more than an approval's or a secret's
-          // card, with a reply it held back (`heldWords`). Earlier narration is in the steps. A background run never
-          // posts by itself (ADR 0053 §5): its cards speak for it.
-          const text = withoutSaidNow(stripSentinel(turnText), t.saidNow);
-          const spoken = run.background ? "" : asks.length > 0 || unheardAnswer() ? text : pauseLead(text);
-          const { said, mark } = await pauseWords(repeatsLastPost(spoken) ? "" : spoken, asks.length > 0);
-          // Its cards are its next step: a reply held for its wording no longer stands in for an answer.
-          delete t.heldWording;
-          delete t.workDraft;
-          const posted = await db.transaction(async (tx) => {
-            // Its email went to Spam while it worked, and what it asked was taken back: no card is posted for that.
-            if (mailFed(behindIt)) {
-              await lockWorkspaceMail(tx, run.orgId);
-              if (await isCut(tx, run.id)) return null;
-            }
-            const lead = said
-              ? await post(tx, replyThreadId, said, withFallback(t, { ...takeMemoryUpdates(t), ...mark }))
-              : null;
-            // The cards, the same way a computer brain's bridged call posts them (`postPauseCards`).
-            const pause = await postPauseCards(tx, run, {
-              approvals: waiting,
-              questions: asks,
-              secretRequestIds: secretAsks,
-            });
-            t.postedUpTo = t.messages.length;
-            t.postedCount += (lead ? 1 : 0) + pause.messages.length;
-            await saveTranscript(tx, t);
-            const suspended = await transitionRun(
-              tx,
-              run.id,
-              "running",
-              asks.length > 0 || secretAsks.length > 0 || waits.length > 0 ? "waiting_input" : "waiting_approval",
-            );
-            if (!suspended) throw new PermanentJobError("run changed state while executing");
-            return { lead, pause };
-          });
-          if (!posted) {
-            delete transcript.pending;
-            continue;
-          }
-          prof.mark("persist");
-          if (posted.lead) {
-            const [view] = await withWikiLinks(db, run.orgId, [messageView(posted.lead)]);
-            if (view) await publishMessageCreated(deps.pubsub, view);
-          }
-          await publishPauseCards(deps, run, posted.pause);
-          const waitingFor =
-            asks.length > 0 || secretAsks.length > 0 || waits.length > 0 ? "waiting_input" : "waiting_approval";
-          await publishChannelEvent(deps.pubsub, event(waitingFor));
-          unsaid = lastWords(posted.lead);
-          await finished(waitingFor);
-          return;
+        toolsOfTurn = run.turns;
+        const calls: PendingCall[] = [];
+        const waiting: Approval[] = [];
+        const asks: PauseRequests["questions"] = [];
+        const secretAsks: string[] = [];
+        /** Mission tools' own waits (a blocking decision, a review): their ids. */
+        const waits: string[] = [];
+        // What it wrote before these calls is the first one's step line (`takeStepWords`), never posted.
+        if (!run.background) holdStepWords(run.id, isRightHand(agent) ? scrubSignIns(worded, "••••").text : worded);
+        // Its line on the way (`say_now`, ADR 0207) goes out before the work it announces, whatever order it wrote them in.
+        const saidBefore = transcript.saidNow?.length ?? 0;
+        const callingAt = transcript.messages.length - 1;
+        const ordered = [...toolUses.filter((u) => isSayNow(u.name)), ...toolUses.filter((u) => !isSayNow(u.name))];
+        // Calls next to each other that only read and ask nobody run side by side; anything else (a change, a card, a
+        // tool the turn's list doesn't know) runs alone. Their results still go in in the order the model called them.
+        const readsOnly = (use: { name: string }) => {
+          const def = toolScope.turnTools?.find((t) => t.name === use.name);
+          return def !== undefined && !def.sensitive && toolKind(def).kind === "read";
+        };
+        const groups: (typeof toolUses)[] = [];
+        for (const use of ordered) {
+          const last = groups.at(-1);
+          const first = last?.[0];
+          if (last && first && readsOnly(first) && readsOnly(use)) last.push(use);
+          else groups.push([use]);
         }
+        for (const group of groups) {
+          // Canceled during a tool, or the server is shutting down: the rest never run.
+          if (signal.aborted) break;
+          const atOnce = group.every((use) => WEB_READ_TOOLS.has(use.name)) ? PARALLEL_WEB_READS : PARALLEL_READS;
+          const ran = await mapInBatches(group, atOnce, async (use) => {
+            if (signal.aborted) return null;
+            try {
+              const outcome = await invokeWithChip(toolScope, use);
+              // The shutdown aborted it while it ran: its error may hide work it already did.
+              return { use, outcome, cutShort: handingBack() };
+            } catch (error) {
+              return { use, error };
+            }
+          });
+          // A call that threw fails the run as before, once the reads beside it are done.
+          const thrown = ran.find((r) => r !== null && "error" in r);
+          if (thrown && "error" in thrown) throw thrown.error;
+          for (const r of ran) {
+            if (r === null || "error" in r) continue;
+            const { use, outcome, cutShort } = r;
+            followThread();
+            await absorbToolOutcome(use, outcome);
+            if (outcome.type === "approval") {
+              calls.push({ toolUseId: use.id, name: use.name, approvalId: outcome.approval.id });
+              waiting.push(outcome.approval);
+            } else if (outcome.type === "secret") {
+              calls.push({ toolUseId: use.id, name: use.name, secretRequestId: outcome.requestId });
+              secretAsks.push(outcome.requestId);
+            } else if (outcome.type === "question") {
+              const questionId = Bun.randomUUIDv7();
+              calls.push({
+                toolUseId: use.id,
+                name: use.name,
+                questionId,
+                ...(outcome.kind === "coding" && { codingLaunch: outcome.launch }),
+              });
+              asks.push({
+                id: questionId,
+                toolUseId: use.id,
+                text: outcome.text,
+                choices: outcome.choices,
+                requestedForUserId: outcome.requestedForUserId,
+                why: outcome.why,
+                ...(outcome.kind ? { kind: outcome.kind } : {}),
+              });
+            } else if (!outcome.output.isError && waitOf(outcome.output.data)) {
+              const wait = waitOf(outcome.output.data) as { id: string };
+              calls.push({ toolUseId: use.id, name: use.name, waitId: wait.id });
+              waits.push(wait.id);
+            } else {
+              const { content, isError, images } = outcome.output;
+              calls.push({
+                toolUseId: use.id,
+                name: use.name,
+                result: {
+                  content: cutShort && isError ? `${cutShortBy(signal.reason)}\n${content}` : content,
+                  isError: isError === true,
+                  ...(images?.length ? { images } : {}),
+                },
+              });
+            }
+          }
+        }
+        takeStepWords(run.id);
+        heardSaidNow(transcript, saidBefore, callingAt);
+        // Results in the order the model called them, the line on the way included.
+        const calledAt = (id: string) => toolUses.findIndex((u) => u.id === id);
+        calls.sort((a, b) => calledAt(a.toolUseId) - calledAt(b.toolUseId));
+        // The server is shutting down: the calls that never started say so, and the step ends as any other (its
+        // results saved, its approvals and questions asked); the next instance takes the run from there.
+        if (handingBack()) {
+          for (const use of toolUses) {
+            if (!calls.some((c) => c.toolUseId === use.id))
+              calls.push({
+                toolUseId: use.id,
+                name: use.name,
+                result: { content: notRunBy(signal.reason), isError: true },
+              });
+          }
+        } else if (aborted()) {
+          // The calls made are kept for the record; the run ends here.
+          transcript.messages.push({
+            role: "user",
+            content: toolUses.map((use) => {
+              const c = calls.find((x) => x.toolUseId === use.id);
+              return {
+                type: "tool_result" as const,
+                toolUseId: use.id,
+                content: c?.result?.content ?? (c?.waitId ? CUT_BEFORE_RESULT : "Canceled by a person before it ran."),
+                isError: !c?.result || c.result.isError,
+              };
+            }),
+          });
+          await saveTranscript(db, transcript);
+          return stopCanceled("");
+        }
+        if (waiting.length === 0 && asks.length === 0 && secretAsks.length === 0 && waits.length === 0) {
+          transcript.messages.push({
+            role: "user",
+            content: calls.map((c) => ({
+              type: "tool_result" as const,
+              toolUseId: c.toolUseId,
+              content: c.result?.content ?? "",
+              ...(c.result?.isError ? { isError: true } : {}),
+              ...(c.result?.images ? { images: c.result.images } : {}),
+            })),
+          });
+          // Going in circles (`stuck.ts`): only a step that repeats is judged, and the next verdict needs new steps.
+          if (turnPlan.kind === "model" && transcript.stuck?.endAt === undefined && !handingBack()) {
+            const noted = noteStep(
+              transcript.stuck,
+              run.turns,
+              calls.map((c) => ({
+                name: c.name,
+                input: toolUses.find((u) => u.id === c.toolUseId)?.input,
+                content: c.result?.content ?? "",
+                isError: c.result?.isError === true,
+              })),
+            );
+            const stuck = noted.state;
+            transcript.stuck = stuck;
+            const sign = noted.sign;
+            if (sign) {
+              const verdict = await isStuck(judge, {
+                orgId: run.orgId,
+                agentId: run.agentId,
+                runId: run.id,
+                request: transcript.request ?? triggerMessage?.body ?? triggerText,
+                sign,
+                steps: stuck.steps,
+              });
+              stuck.since = run.turns;
+              const action = !verdict.stuck ? null : !stuck.noted ? "note" : "end";
+              later(() => addRunStep(db, run, "context", { stuckCheck: { sign, ...verdict, action } }));
+              if (action === "note") {
+                stuck.noted = true;
+                appendUserText(transcript, STUCK_NOTE);
+              } else if (action === "end") {
+                // A couple of calls to say where it stands, then the run ends.
+                stuck.endAt = run.turns + WRAP_UP_TURNS;
+                maxTurns = Math.min(maxTurns, stuck.endAt);
+                appendUserText(transcript, run.background ? STUCK_END_NOTE : STUCK_END_REPLY_NOTE);
+              }
+            }
+          }
+          await saveTranscript(db, transcript);
+          // It passed and did nothing else: the run ends here, no closing call spent.
+          if (transcript.passed && toolUses.every((u) => u.name === PASS_TOOL)) {
+            if (await endQuietly("pass", transcript.passed.reason)) return;
+          }
+          continue;
+        }
+
+        // Suspend: post what the agent said (`pauseLead`), one card per approval and each question, then wait.
+        transcript.pending = { calls };
+        const t = transcript;
+        // Only this turn's text: what leads to a question, or what says more than an approval's or a secret's
+        // card, with a reply it held back (`heldWords`). Earlier narration is in the steps. A background run never
+        // posts by itself (ADR 0053 §5): its cards speak for it.
+        const text = withoutSaidNow(stripSentinel(turnText), t.saidNow);
+        const spoken = run.background ? "" : asks.length > 0 || unheardAnswer() ? text : pauseLead(text);
+        const { said, mark } = await pauseWords(repeatsLastPost(spoken) ? "" : spoken, asks.length > 0);
+        // Its cards are its next step: a reply held for its wording no longer stands in for an answer.
+        delete t.heldWording;
+        delete t.workDraft;
+        const posted = await db.transaction(async (tx) => {
+          // Its email went to Spam while it worked, and what it asked was taken back: no card is posted for that.
+          if (mailFed(behindIt)) {
+            await lockWorkspaceMail(tx, run.orgId);
+            if (await isCut(tx, run.id)) return null;
+          }
+          const lead = said
+            ? await post(tx, replyThreadId, said, withFallback(t, { ...takeMemoryUpdates(t), ...mark }))
+            : null;
+          // The cards, the same way a computer brain's bridged call posts them (`postPauseCards`).
+          const pause = await postPauseCards(tx, run, {
+            approvals: waiting,
+            questions: asks,
+            secretRequestIds: secretAsks,
+          });
+          t.postedUpTo = t.messages.length;
+          t.postedCount += (lead ? 1 : 0) + pause.messages.length;
+          await saveTranscript(tx, t);
+          const suspended = await transitionRun(
+            tx,
+            run.id,
+            "running",
+            asks.length > 0 || secretAsks.length > 0 || waits.length > 0 ? "waiting_input" : "waiting_approval",
+          );
+          if (!suspended) throw new PermanentJobError("run changed state while executing");
+          return { lead, pause };
+        });
+        if (!posted) {
+          delete transcript.pending;
+          continue;
+        }
+        prof.mark("persist");
+        if (posted.lead) {
+          const [view] = await withWikiLinks(db, run.orgId, [messageView(posted.lead)]);
+          if (view) await publishMessageCreated(deps.pubsub, view);
+        }
+        await publishPauseCards(deps, run, posted.pause);
+        const waitingFor =
+          asks.length > 0 || secretAsks.length > 0 || waits.length > 0 ? "waiting_input" : "waiting_approval";
+        await publishChannelEvent(deps.pubsub, event(waitingFor));
+        unsaid = lastWords(posted.lead);
+        await finished(waitingFor);
+        return;
       }
 
       // Final answer.
