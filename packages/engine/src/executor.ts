@@ -8735,8 +8735,11 @@ async function executeRunInner(
         transcript.executedCalls = (transcript.executedCalls ?? 0) + bridged.calls;
       }
       // A computer brain's turn with nothing to say (its tools ran through the bridge) adds no empty message.
-      // On a reasoning-only recovery turn, never persist a turn that attempts tool calls (even with mixed text).
-      if (!(recoveringReasoningOnly && result.toolCalls.length > 0) && result.content.length > 0)
+      // On a reasoning-only recovery turn, never persist a turn that attempts tool calls or was cut at max_tokens.
+      const blockedRecoveryToolCall = recoveringReasoningOnly && result.toolCalls.length > 0;
+      const truncatedRecovery = recoveringReasoningOnly && result.stopReason === "max_tokens";
+      const rejectedRecoveryTurn = blockedRecoveryToolCall || truncatedRecovery;
+      if (!rejectedRecoveryTurn && result.content.length > 0)
         transcript.messages.push({ role: "assistant", content: result.content });
       // Text before tool calls is narration of the work: kept on the model call's step for its activity, never live.
       const joined = dropSquashedEcho(`${transcript.cutReply ?? ""}${textOf(result.content)}`.trim());
@@ -8746,7 +8749,7 @@ async function executeRunInner(
       // Notes its API kept apart (Claude's progress updates, a reasoning summary) narrate the same work.
       const worded = turnText || deltas.notes();
       const narration =
-        result.stopReason === "tool_use" && worded
+        !rejectedRecoveryTurn && result.stopReason === "tool_use" && worded
           ? withoutSaidNow(
               worded,
               lines.map((c) => ({ text: sayNowText((c.input as { text?: unknown }).text) })),
@@ -8803,6 +8806,18 @@ async function executeRunInner(
         return stopCanceled("");
       }
       const toolUses = result.toolCalls;
+      if (rejectedRecoveryTurn) {
+        later(() =>
+          addRunStep(db, run, "context", {
+            reasoningOnlyRecovery: {
+              exhausted: true,
+              ...(toolUses.length > 0 ? { blockedToolCalls: toolUses.map((u) => u.name) } : {}),
+              ...(truncatedRecovery ? { truncated: true } : {}),
+            },
+          }),
+        );
+        return fail(result.stopReason === "max_tokens" ? "empty_reply_limit" : "empty_reply");
+      }
       // Cut mid-call: its input is partial, so it never runs. Left without a result, the next call is refused for the
       // unanswered tool use, and asking again cuts it the same way: the model is told why and goes on.
       if (result.stopReason === "max_tokens" && toolUses.length > 0 && turnPlan.kind === "model") {
@@ -8837,14 +8852,6 @@ async function executeRunInner(
         continue;
       }
       delete transcript.cutReply;
-      if (recoveringReasoningOnly && toolUses.length > 0) {
-        later(() =>
-          addRunStep(db, run, "context", {
-            reasoningOnlyRecovery: { exhausted: true, blockedToolCalls: toolUses.map((u) => u.name) },
-          }),
-        );
-        return fail(result.stopReason === "max_tokens" ? "empty_reply_limit" : "empty_reply");
-      }
       if (result.stopReason === "tool_use" && toolUses.length > 0 && toolScope) {
         toolsOfTurn = run.turns;
         const calls: PendingCall[] = [];

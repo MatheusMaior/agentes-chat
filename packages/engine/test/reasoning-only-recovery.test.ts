@@ -257,6 +257,7 @@ describe("reasoning-only reply recovery after tool calls", () => {
     const steps = await runSteps(runs[0]?.id ?? "");
     const toolCalls = steps.filter((s) => s.kind === "tool_call").length;
     expect(toolCalls).toBe(1);
+    expect(JSON.stringify(steps)).not.toContain(unverifiedConfirmation);
     expect(
       steps.some(
         (s) =>
@@ -265,6 +266,143 @@ describe("reasoning-only reply recovery after tool calls", () => {
           (s.data.reasoningOnlyRecovery as { blockedToolCalls?: string[] })?.blockedToolCalls?.includes(
             "create_demo_order",
           ),
+      ),
+    ).toBe(true);
+  });
+
+  test("(c3) rejects max_tokens + blocked tool call during recovery without orphan tool_result, narration, or retry", async () => {
+    let effectExecutions = 0;
+    const createOrder: ToolSource = {
+      name: "orders",
+      tools: async () => [
+        {
+          name: "create_demo_order",
+          description: "Create a fictional demo order with side effect",
+          scope: "",
+          mutates: true,
+          inputSchema: { type: "object", properties: { code: { type: "string" } } },
+          execute: async () => {
+            effectExecutions++;
+            return { content: `order-created-${effectExecutions}` };
+          },
+        },
+      ],
+    };
+
+    const unverifiedConfirmation = "Confirmacao bloqueada cortada por max_tokens.";
+    f = await setup({
+      toolSources: [createOrder],
+      reply: (_req, call) => {
+        if (call === 1) return { chunks: [], toolUses: [{ name: "create_demo_order", input: { code: "DEMO-003" } }] };
+        if (call === 2) return { chunks: [], reasoningOnly: true, stopReason: "end_turn" };
+        // Recovery turn cut at max_tokens while attempting a tool call with mixed text.
+        return {
+          chunks: [unverifiedConfirmation],
+          toolUses: [{ id: "toolu_blocked_cut", name: "create_demo_order", input: { code: "DEMO-003" } }],
+          stopReason: "max_tokens",
+        };
+      },
+    });
+
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev crie o pedido DEMO-003",
+    });
+    await drainOutbox(f.db, f.handlers);
+
+    expect(effectExecutions).toBe(1);
+    expect(f.provider.calls.length).toBe(3);
+    expect(await agentMessages()).toEqual([]);
+
+    const runs = await allRuns();
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.status).toBe("failed");
+    expect(runs[0]?.error).toBe("empty_reply_limit");
+
+    const transcript = runs[0]?.transcript as { messages?: ModelRequest["messages"] } | undefined;
+    const allBlocks = (transcript?.messages ?? []).flatMap((m) => (typeof m.content === "string" ? [] : m.content));
+    const toolUseIds = new Set(allBlocks.flatMap((b) => (b.type === "tool_use" ? [b.id] : [])));
+    const toolResults = allBlocks.filter((b) => b.type === "tool_result");
+    expect(toolResults).toHaveLength(1);
+    expect(toolResults.every((b) => toolUseIds.has(b.toolUseId))).toBe(true);
+    expect(JSON.stringify(transcript ?? {})).not.toContain("toolu_blocked_cut");
+    expect(JSON.stringify(transcript ?? {})).not.toContain(unverifiedConfirmation);
+
+    const steps = await runSteps(runs[0]?.id ?? "");
+    const toolCalls = steps.filter((s) => s.kind === "tool_call").length;
+    expect(toolCalls).toBe(1);
+    expect(JSON.stringify(steps)).not.toContain(unverifiedConfirmation);
+    expect(
+      steps.some(
+        (s) =>
+          s.kind === "context" &&
+          (s.data.reasoningOnlyRecovery as { exhausted?: boolean; truncated?: boolean; blockedToolCalls?: string[] })
+            ?.exhausted === true &&
+          (s.data.reasoningOnlyRecovery as { truncated?: boolean })?.truncated === true &&
+          (s.data.reasoningOnlyRecovery as { blockedToolCalls?: string[] })?.blockedToolCalls?.includes(
+            "create_demo_order",
+          ),
+      ),
+    ).toBe(true);
+  });
+
+  test("(c4) rejects truncated text (max_tokens) during recovery without continuing to another turn", async () => {
+    let effectExecutions = 0;
+    const createOrder: ToolSource = {
+      name: "orders",
+      tools: async () => [
+        {
+          name: "create_demo_order",
+          description: "Create a fictional demo order with side effect",
+          scope: "",
+          mutates: true,
+          inputSchema: { type: "object", properties: { code: { type: "string" } } },
+          execute: async () => {
+            effectExecutions++;
+            return { content: `order-created-${effectExecutions}` };
+          },
+        },
+      ],
+    };
+
+    const truncatedFragment = "Pedido DEMO-004 confirmado parcial...";
+    f = await setup({
+      toolSources: [createOrder],
+      reply: (_req, call) => {
+        if (call === 1) return { chunks: [], toolUses: [{ name: "create_demo_order", input: { code: "DEMO-004" } }] };
+        if (call === 2) return { chunks: [], reasoningOnly: true, stopReason: "end_turn" };
+        // Recovery turn cut at max_tokens with truncated text and no tool calls.
+        return {
+          chunks: [truncatedFragment],
+          stopReason: "max_tokens",
+        };
+      },
+    });
+
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev crie o pedido DEMO-004",
+    });
+    await drainOutbox(f.db, f.handlers);
+
+    expect(effectExecutions).toBe(1);
+    expect(f.provider.calls.length).toBe(3);
+    expect(await agentMessages()).toEqual([]);
+
+    const runs = await allRuns();
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.status).toBe("failed");
+    expect(runs[0]?.error).toBe("empty_reply_limit");
+    expect(JSON.stringify(runs[0]?.transcript ?? {})).not.toContain(truncatedFragment);
+
+    const steps = await runSteps(runs[0]?.id ?? "");
+    const toolCalls = steps.filter((s) => s.kind === "tool_call").length;
+    expect(toolCalls).toBe(1);
+    expect(JSON.stringify(steps)).not.toContain(truncatedFragment);
+    expect(
+      steps.some(
+        (s) =>
+          s.kind === "context" &&
+          (s.data.reasoningOnlyRecovery as { exhausted?: boolean; truncated?: boolean })?.exhausted === true &&
+          (s.data.reasoningOnlyRecovery as { truncated?: boolean })?.truncated === true,
       ),
     ).toBe(true);
   });
