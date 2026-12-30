@@ -22,6 +22,7 @@ import { getAgent } from "./agents";
 import { audienceError, canTalkTo, speakerFor } from "./audience";
 import { recordAudit } from "./audit";
 import { runAuthorityById, runPerson, UUID } from "./authority";
+import { callableAgents } from "./brakes";
 import { requireChannelAccess } from "./channels";
 import { traceHandOff } from "./consultations";
 import { attributeSubject } from "./context/outcomes";
@@ -2530,6 +2531,29 @@ async function wasAsked(db: Executor, issueId: string) {
   return Boolean(asked);
 }
 
+/** Records why an automatic "Depois de" wake-up was refused under the row lock, without starting or escalating. */
+async function recordAfterStartSkipped(
+  tx: Executor,
+  orgId: string,
+  issueId: string,
+  reason:
+    | "creator_missing"
+    | "creator_archived"
+    | "executor_unavailable"
+    | "executor_not_callable"
+    | "requester_unauthorized",
+  details: Record<string, unknown>,
+) {
+  await recordAudit(tx, {
+    orgId,
+    actor: { type: "system", id: null },
+    action: "issue.after_start_skipped",
+    target: { type: "issue", id: issueId },
+    details: { reason, ...details },
+    outcome: "refused",
+  });
+}
+
 /**
  * Starts a waiting task in the name of `userId` (`afterBy`): locks the row and revalidates dependency link, `afterBy`,
  * current assignee, visibility, and audience before creating/admitting the task conversation or starting a run.
@@ -2566,11 +2590,35 @@ async function startWaitingTaskForPerson(
     const had = await assigneesOfIssue(txDb, locked.id);
     const currentAgent = had.find((a) => a.type === "agent");
     if (currentAgent?.id !== agentId) return null;
-    await findVisible(txDb, actor, orgId, { id: locked.id });
+    const visible = await findVisible(txDb, actor, orgId, { id: locked.id }).catch((error) => {
+      if (error instanceof NotFoundError || error instanceof ForbiddenError) return null;
+      throw error;
+    });
+    if (!visible) {
+      await recordAfterStartSkipped(tx, orgId, locked.id, "requester_unauthorized", {
+        agentId,
+        userId,
+        afterIssueId,
+      });
+      return null;
+    }
     const agent = await getAgent(tx, orgId, agentId);
-    if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
-    if (!canTalkTo(agent, userId, await speakerFor(txDb, orgId, userId)))
-      throw await audienceError(txDb, agent, userId);
+    if (!agent || agent.archivedAt) {
+      await recordAfterStartSkipped(tx, orgId, locked.id, "executor_unavailable", {
+        agentId,
+        userId,
+        afterIssueId,
+      });
+      return null;
+    }
+    if (!canTalkTo(agent, userId, await speakerFor(txDb, orgId, userId))) {
+      await recordAfterStartSkipped(tx, orgId, locked.id, "requester_unauthorized", {
+        agentId,
+        userId,
+        afterIssueId,
+      });
+      return null;
+    }
     const asked: WorkActor = { type: "agent", id: agentId };
     const first = [asked, ...assigneesNotIn(had, [asked])];
     if (!sameAssignees(had, first)) await setAssignees(tx, locked, first);
@@ -2638,7 +2686,8 @@ async function startWaitingTaskForPerson(
 /**
  * Starts a waiting task created by an agent without a person behind its run (`afterBy` null): posts the start line as
  * an agent message (`origin: "agent"`) so the triggered run stays unattended and never escalates to person authority.
- * Revalidates dependency link, current assignee, and authority under the row lock before admitting or starting.
+ * Revalidates dependency link, current assignee, active creator identity, and executor authority under the row lock
+ * before admitting or starting; never falls back to the executor's identity when the creator is missing or archived.
  */
 async function startWaitingTaskAsAgent(
   deps: IssueDeps,
@@ -2671,10 +2720,45 @@ async function startWaitingTaskAsAgent(
     const currentAgent = had.find((a) => a.type === "agent");
     if (currentAgent?.id !== agentId) return null;
     const agent = await getAgent(tx, orgId, agentId);
-    if (!agent || agent.archivedAt) return null;
+    if (!agent || agent.archivedAt) {
+      await recordAfterStartSkipped(tx, orgId, locked.id, "executor_unavailable", {
+        agentId,
+        creatorId: locked.createdById || null,
+        afterIssueId,
+      });
+      return null;
+    }
     const creator =
-      locked.createdById && locked.createdById !== agentId ? await getAgent(tx, orgId, locked.createdById) : null;
-    const starterAgentId = creator && !creator.archivedAt ? creator.id : agent.id;
+      locked.createdById && UUID.test(locked.createdById)
+        ? locked.createdById === agent.id
+          ? agent
+          : await getAgent(tx, orgId, locked.createdById)
+        : null;
+    if (!creator) {
+      await recordAfterStartSkipped(tx, orgId, locked.id, "creator_missing", {
+        agentId,
+        creatorId: locked.createdById || null,
+        afterIssueId,
+      });
+      return null;
+    }
+    if (creator.archivedAt) {
+      await recordAfterStartSkipped(tx, orgId, locked.id, "creator_archived", {
+        agentId,
+        creatorId: creator.id,
+        afterIssueId,
+      });
+      return null;
+    }
+    if (creator.id !== agent.id && !(await callableAgents(tx, orgId, creator.id, [agent.id])).has(agent.id)) {
+      await recordAfterStartSkipped(tx, orgId, locked.id, "executor_not_callable", {
+        agentId,
+        creatorId: creator.id,
+        afterIssueId,
+      });
+      return null;
+    }
+    const starterAgentId = creator.id;
     const asked: WorkActor = { type: "agent", id: agentId };
     const first = [asked, ...assigneesNotIn(had, [asked])];
     if (!sameAssignees(had, first)) await setAssignees(tx, locked, first);

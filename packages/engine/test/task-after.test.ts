@@ -513,4 +513,219 @@ describe('"Depois de": a task that waits on another', () => {
       .where(eq(schema.issues.id, restricted.id));
     expect(row?.channelId).toBeNull();
   });
+
+  test("archived creator: executor never assumes creator identity, refuses admission/start and audits reason", async () => {
+    f = await setup();
+    const owner = person(f.owner.id);
+    const executor = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Nora", handle: "nora", role: "Operations" },
+      NEW_AGENT_DEFAULTS,
+    );
+    const creator = {
+      type: "agent" as const,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      runId: crypto.randomUUID(),
+    };
+    const first = await createIssue(deps(), creator, f.org.id, { title: "Step A (archived creator)" });
+    const dependent = await createIssue(deps(), creator, f.org.id, {
+      title: "Step B (archived creator)",
+      assignees: [a(executor.id)],
+      afterIssueId: first.id,
+    });
+
+    await f.db.update(schema.agents).set({ archivedAt: new Date() }).where(eq(schema.agents.id, f.agent.id));
+    await updateIssue(deps(), owner, f.org.id, first.id, { status: "done" });
+
+    expect(await startWaitingTasks(deps(), f.org.id, first.id)).toBe(0);
+    expect(await runsOf(dependent.id)).toHaveLength(0);
+    expect((await getIssue(f.db, owner, f.org.id, { id: dependent.id })).status).toBe("todo");
+
+    const [row] = await f.db
+      .select({ channelId: schema.issues.conversationChannelId })
+      .from(schema.issues)
+      .where(eq(schema.issues.id, dependent.id));
+    expect(row?.channelId).toBeNull();
+
+    const audits = await f.db
+      .select()
+      .from(schema.auditLog)
+      .where(
+        and(
+          eq(schema.auditLog.orgId, f.org.id),
+          eq(schema.auditLog.action, "issue.after_start_skipped"),
+          eq(schema.auditLog.targetId, dependent.id),
+        ),
+      );
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      actorType: "system",
+      actorId: null,
+      outcome: "refused",
+      details: { reason: "creator_archived", agentId: executor.id, creatorId: f.agent.id },
+    });
+  });
+
+  test("missing or removed creator: executor never assumes creator identity, refuses admission/start and audits reason", async () => {
+    f = await setup();
+    const owner = person(f.owner.id);
+    const executor = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Otto", handle: "otto", role: "Operations" },
+      NEW_AGENT_DEFAULTS,
+    );
+    const creator = {
+      type: "agent" as const,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      runId: crypto.randomUUID(),
+    };
+    const first = await createIssue(deps(), creator, f.org.id, { title: "Step A (removed creator)" });
+    const dependent = await createIssue(deps(), creator, f.org.id, {
+      title: "Step B (removed creator)",
+      assignees: [a(executor.id)],
+      afterIssueId: first.id,
+    });
+
+    // Creator agent record no longer exists (removed/absent).
+    const missingCreatorId = crypto.randomUUID();
+    await f.db.update(schema.issues).set({ createdById: missingCreatorId }).where(eq(schema.issues.id, dependent.id));
+    await updateIssue(deps(), owner, f.org.id, first.id, { status: "done" });
+
+    expect(await startWaitingTasks(deps(), f.org.id, first.id)).toBe(0);
+    expect(await runsOf(dependent.id)).toHaveLength(0);
+    expect((await getIssue(f.db, owner, f.org.id, { id: dependent.id })).status).toBe("todo");
+
+    const [row] = await f.db
+      .select({ channelId: schema.issues.conversationChannelId })
+      .from(schema.issues)
+      .where(eq(schema.issues.id, dependent.id));
+    expect(row?.channelId).toBeNull();
+
+    const audits = await f.db
+      .select()
+      .from(schema.auditLog)
+      .where(
+        and(
+          eq(schema.auditLog.orgId, f.org.id),
+          eq(schema.auditLog.action, "issue.after_start_skipped"),
+          eq(schema.auditLog.targetId, dependent.id),
+        ),
+      );
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      actorType: "system",
+      actorId: null,
+      outcome: "refused",
+      details: { reason: "creator_missing", agentId: executor.id, creatorId: missingCreatorId },
+    });
+  });
+
+  test("mid-flight executor authority loss aborts before admitting or starting and audits reason (agent and person paths)", async () => {
+    f = await setup();
+    const owner = person(f.owner.id);
+    const blockedExecutor = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Rita", handle: "rita", role: "Operations" },
+      NEW_AGENT_DEFAULTS,
+    );
+    const archivedExecutor = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Sam", handle: "sam", role: "Operations" },
+      NEW_AGENT_DEFAULTS,
+    );
+    const creator = {
+      type: "agent" as const,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      runId: crypto.randomUUID(),
+    };
+    const first = await createIssue(deps(), owner, f.org.id, { title: "Predecessor (executor loss)" });
+    const lead = await createIssue(deps(), owner, f.org.id, {
+      title: "Lead (executor loss)",
+      assignees: [a(f.agent.id)],
+      afterIssueId: first.id,
+    });
+    const agentPathTask = await createIssue(deps(), creator, f.org.id, {
+      title: "Agent path (executor loses call permission)",
+      assignees: [a(blockedExecutor.id)],
+      afterIssueId: first.id,
+    });
+    const personPathTask = await createIssue(deps(), owner, f.org.id, {
+      title: "Person path (executor archived mid-flight)",
+      assignees: [a(archivedExecutor.id)],
+      afterIssueId: first.id,
+    });
+
+    await updateIssue(deps(), owner, f.org.id, first.id, { status: "done" });
+
+    let mutated = false;
+    const started = await startWaitingTasks(
+      {
+        db: f.db,
+        pubsub: {
+          ...f.pubsub,
+          async publish(channel, event) {
+            await f.pubsub.publish(channel, event);
+            if (!mutated) {
+              mutated = true;
+              // Between selection and dispatch: creator can no longer call blockedExecutor, and archivedExecutor is archived.
+              await f.db
+                .update(schema.agents)
+                .set({ autonomyBrakes: { callAgents: "none" } })
+                .where(eq(schema.agents.id, f.agent.id));
+              await f.db
+                .update(schema.agents)
+                .set({ archivedAt: new Date() })
+                .where(eq(schema.agents.id, archivedExecutor.id));
+            }
+          },
+        },
+      },
+      f.org.id,
+      first.id,
+    );
+
+    expect(started).toBe(1);
+    expect(await runsOf(lead.id)).toHaveLength(1);
+
+    for (const [task, expectedReason] of [
+      [agentPathTask, "executor_not_callable"],
+      [personPathTask, "executor_unavailable"],
+    ] as const) {
+      expect(await runsOf(task.id)).toHaveLength(0);
+      expect((await getIssue(f.db, owner, f.org.id, { id: task.id })).status).toBe("todo");
+      const [row] = await f.db
+        .select({ channelId: schema.issues.conversationChannelId })
+        .from(schema.issues)
+        .where(eq(schema.issues.id, task.id));
+      expect(row?.channelId).toBeNull();
+      const audits = await f.db
+        .select()
+        .from(schema.auditLog)
+        .where(
+          and(
+            eq(schema.auditLog.orgId, f.org.id),
+            eq(schema.auditLog.action, "issue.after_start_skipped"),
+            eq(schema.auditLog.targetId, task.id),
+          ),
+        );
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({
+        actorType: "system",
+        actorId: null,
+        outcome: "refused",
+        details: { reason: expectedReason },
+      });
+    }
+  });
 });
