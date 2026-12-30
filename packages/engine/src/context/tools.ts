@@ -32,6 +32,7 @@ import { sessionChannelsReadByAll } from "../code-session-readers";
 import { codeSessionOf } from "../code-sessions";
 import { CONFIDENTIAL_STUB, confidentialThreadSql, isConfidential, stubOf } from "../confidential";
 import { agentsDmsOf, consultationOrigin } from "../consultations";
+import { corvusMemoryBudgetChars } from "../corvus";
 import { personAgentDmKey } from "../dms";
 import type { MemoryUpdate } from "../events";
 import { cutExpandable, cutMarked, cutText } from "../format";
@@ -2293,7 +2294,7 @@ const ACCESS_IN_PROMPT = 8;
 const accessInPrompt = () => (process.env.CORVUS_ERP_FORK === "1" ? 30 : ACCESS_IN_PROMPT);
 /** Memory in a run's prompt, at most (characters), pinned items aside. */
 export const MEMORY_BUDGET_CHARS = 3500;
-const memoryBudgetChars = () => (process.env.CORVUS_ERP_FORK === "1" ? 15000 : MEMORY_BUDGET_CHARS);
+const memoryBudgetChars = () => corvusMemoryBudgetChars(MEMORY_BUDGET_CHARS);
 /** One item's content in the prompt, at most (pinned ones, how-tos and people's preferences: 600 / 2000 in Corvus). */
 const MEMORY_ITEM_CHARS = 240;
 const memoryItemChars = () => (process.env.CORVUS_ERP_FORK === "1" ? 1000 : MEMORY_ITEM_CHARS);

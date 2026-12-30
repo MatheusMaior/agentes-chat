@@ -5,7 +5,17 @@ import path from "node:path";
 import type { Agent } from "../src/agents";
 import { ModelBrain, opencodeAgentSession } from "../src/brains/model";
 import {
+  CORVUS_CONFERENCE_PROOF_SQL_RE,
   corvusCodexSlots,
+  corvusEmptyReasoningNudge,
+  corvusEmptyReplyRetries,
+  corvusFinalWrapUpNudge,
+  corvusIsPriorityRoutineName,
+  corvusLearnDelayMs,
+  corvusMemoryBudgetChars,
+  corvusSteeringCutoffTurns,
+  corvusTurnWrapUpCap,
+  corvusWrapUpNudge,
   corvusRoutineSkillCreationEnabled,
   corvusSkillCreatePerRun,
   corvusSkipScheduledRoutine,
@@ -331,5 +341,56 @@ describe("ModelBrain custom endpoint KV-cache session affinity", () => {
     const expected = opencodeAgentSession("01950000-0000-7000-8000-0000000000a1");
     expect(expected).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(capturedSessions).toEqual([expected, expected, "thread-session-catalog"]);
+  });
+});
+
+describe("Corvus Onda 2A orchestration helpers", () => {
+  test("corvusTurnWrapUpCap returns null for interactive hop<=1 and tiered soft/hard caps when CORVUS_ERP_FORK=1", () => {
+    setEnv("CORVUS_ERP_FORK", undefined);
+    expect(corvusTurnWrapUpCap({ hop: 2, background: false, hasWorkId: false })).toBeNull();
+
+    setEnv("CORVUS_ERP_FORK", "1");
+    expect(corvusTurnWrapUpCap({ hop: 0, background: false, hasWorkId: false })).toBeNull();
+    expect(corvusTurnWrapUpCap({ hop: 1, background: false, hasWorkId: false })).toBeNull();
+    expect(corvusTurnWrapUpCap({ hop: 2, background: false, hasWorkId: false })).toEqual({ soft: 40, hard: 45 });
+    expect(corvusTurnWrapUpCap({ hop: 2, background: false, hasWorkId: true })).toEqual({ soft: 50, hard: 55 });
+    expect(corvusTurnWrapUpCap({ hop: 1, background: true, hasWorkId: false })).toEqual({ soft: 35, hard: 40 });
+    expect(corvusWrapUpNudge(3)).toContain("3 turn(s) remaining");
+    expect(corvusWrapUpNudge(3)).not.toContain("exact saved file names/paths");
+    expect(corvusFinalWrapUpNudge(false)).toContain("Final turn before wrap-up");
+    expect(corvusFinalWrapUpNudge(true)).toContain("hand_off");
+  });
+
+  test("corvusSteeringCutoffTurns, corvusEmptyReplyRetries, corvusLearnDelayMs, corvusMemoryBudgetChars and priority routine names", () => {
+    setEnv("CORVUS_ERP_FORK", undefined);
+    expect(corvusSteeringCutoffTurns()).toBe(Number.POSITIVE_INFINITY);
+    expect(corvusEmptyReplyRetries()).toBe(0);
+    expect(corvusLearnDelayMs()).toBe(0);
+    expect(corvusMemoryBudgetChars(3500)).toBe(3500);
+
+    setEnv("CORVUS_ERP_FORK", "1");
+    expect(corvusSteeringCutoffTurns()).toBe(25);
+    expect(corvusEmptyReplyRetries()).toBe(2);
+    expect(corvusLearnDelayMs()).toBe(5_000);
+    expect(corvusMemoryBudgetChars(3500)).toBe(8000);
+    setEnv("CORVUS_MEMORY_BUDGET_CHARS", "6000");
+    expect(corvusMemoryBudgetChars(3500)).toBe(6000);
+    expect(corvusEmptyReasoningNudge(false)).toContain("visible reply text");
+    expect(corvusEmptyReasoningNudge(true)).toContain("NO_REPLY");
+
+    setEnv("CORVUS_PRIORITY_WEBHOOK_ROUTINES", "whatsapp-entrada,rh-webhook");
+    expect(corvusIsPriorityRoutineName("whatsapp-entrada")).toBe(true);
+    expect(corvusIsPriorityRoutineName("rh-webhook")).toBe(true);
+    expect(corvusIsPriorityRoutineName("other-routine")).toBe(false);
+    expect(corvusIsPriorityRoutineName(null)).toBe(false);
+  });
+
+  test("CORVUS_CONFERENCE_PROOF_SQL_RE matches plain and markdown-prefixed conference proofs", () => {
+    const jsRe = new RegExp(CORVUS_CONFERENCE_PROOF_SQL_RE.replaceAll("[[:space:]]", "\\s").replaceAll("[[]", "\\[").replaceAll("[]]", "\\]"), "i");
+    expect(jsRe.test("[Conferência] Planilha entregue e conferida com sucesso.")).toBe(true);
+    expect(jsRe.test("**[Conferência]** Planilha entregue e conferida.")).toBe(true);
+    expect(jsRe.test("> [Conferencia] Conferido no ERP e enviado.")).toBe(true);
+    expect(jsRe.test("### [Conferência] Tudo certo.")).toBe(true);
+    expect(jsRe.test("Texto solto sem prefixo [Conferência] no meio.")).toBe(false);
   });
 });

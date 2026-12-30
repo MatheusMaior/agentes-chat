@@ -16,6 +16,7 @@ import {
   mayCall,
 } from "./autonomy-settings";
 import { crowdedAgents } from "./computer-queue";
+import { corvusIsPriorityRoutineName } from "./corvus";
 import { publishDelivery } from "./delivery";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishMessageCreated } from "./events";
@@ -576,6 +577,34 @@ async function isHandOff(db: Executor, message: Message): Promise<boolean> {
  * noise and the caps hold it. `triage: false`: work an agent handed on on purpose (`tell_agent`), never noise.
  * Returns the agents to wake now; every outcome is recorded (`autonomy_signals`).
  */
+async function isPriorityWebhookRoot(
+  db: Executor,
+  orgId: string,
+  root: Awaited<ReturnType<typeof messageRoot>>,
+): Promise<boolean> {
+  if (root.kind !== "routine" && root.kind !== "routine_report") return false;
+  let briefId: string | null = root.kind === "routine" ? root.briefMessageId : null;
+  if (!briefId && root.kind === "routine_report" && root.backgroundRunId) {
+    const [bgRun] = await db
+      .select({ triggerMessageId: agentRuns.triggerMessageId })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, root.backgroundRunId)));
+    briefId = bgRun?.triggerMessageId ?? null;
+  }
+  if (!briefId) return false;
+  const [briefMsg] = await db
+    .select({ meta: messages.meta })
+    .from(messages)
+    .where(and(eq(messages.orgId, orgId), eq(messages.id, briefId)));
+  const brief = routineBriefOf(briefMsg?.meta);
+  const routineName =
+    (brief?.name || undefined) ??
+    (typeof (briefMsg?.meta?.routine as { name?: unknown } | undefined)?.name === "string"
+      ? (briefMsg?.meta?.routine as { name: string }).name
+      : undefined);
+  return corvusIsPriorityRoutineName(routineName);
+}
+
 export async function brakeWakes(
   deps: { db: Database; pubsub?: PubSub; judge?: Judge | null },
   message: Message,
@@ -587,6 +616,7 @@ export async function brakeWakes(
   const { db } = deps;
   const root = await messageRoot(db, message.orgId, message.id);
   if (root.kind === "person") return { wake: agentIds, held };
+  if (await isPriorityWebhookRoot(db, message.orgId, root)) return { wake: agentIds, held };
   const said = signatureOf(message.body);
   const handOff = said?.alert ? await isHandOff(db, message) : false;
   const sig = said && handOff ? { ...said, alert: false } : said;

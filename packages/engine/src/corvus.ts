@@ -212,3 +212,78 @@ export function corvusSkipScheduledRoutine(id: string, trigger: string, now = Da
     return null;
   }
 }
+
+export function corvusIsPriorityRoutineName(name: string | null | undefined): boolean {
+  if (!name) return false;
+  const trimmed = name.trim();
+  if (!trimmed) return false;
+  return corvusPriorityWebhookRoutines().includes(trimmed);
+}
+
+export function corvusTurnWrapUpCap(input: {
+  hop: number;
+  background: boolean;
+  hasWorkId: boolean;
+}): { soft: number; hard: number } | null {
+  if (process.env.CORVUS_ERP_FORK !== "1" || process.env.CORVUS_TURN_WRAPUP === "0") return null;
+  if (!input.background && input.hop <= 1) return null;
+  const parsePos = (raw: string | undefined, fallback: number) => {
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 5 ? n : fallback;
+  };
+  if (input.background) {
+    const soft = parsePos(process.env.CORVUS_WRAPUP_BG_SOFT, 35);
+    return { soft, hard: soft + 5 };
+  }
+  const soft = input.hasWorkId
+    ? parsePos(process.env.CORVUS_WRAPUP_WORK_SOFT, 50)
+    : parsePos(process.env.CORVUS_WRAPUP_HOP_SOFT, 40);
+  return { soft, hard: soft + 5 };
+}
+
+export function corvusWrapUpNudge(turnsLeft: number): string {
+  return (
+    `Turn budget notice (${turnsLeft} turn(s) remaining before wrap-up). ` +
+    "Stop opening new exploratory queries. Consolidate everything already verified, share any generated deliverable via upload_file or its artifact title (never raw local paths), and deliver your final answer now."
+  );
+}
+
+export function corvusFinalWrapUpNudge(background = false): string {
+  return background
+    ? "Final turn before wrap-up. Do not start any new exploratory reads or searches. Send your delivery or hand_off now if needed and write your concise closing record."
+    : "Final turn before wrap-up. Do not start any new exploratory reads or searches. Write your complete final answer now with everything already verified.";
+}
+
+export function corvusSteeringCutoffTurns(): number {
+  if (process.env.CORVUS_ERP_FORK !== "1" || process.env.CORVUS_STEERING_CUTOFF === "0") {
+    return Number.POSITIVE_INFINITY;
+  }
+  const n = Number(process.env.CORVUS_STEERING_CUTOFF_TURNS);
+  return Number.isInteger(n) && n >= 5 ? n : 25;
+}
+
+export function corvusEmptyReplyRetries(): number {
+  if (process.env.CORVUS_ERP_FORK !== "1") return 0;
+  const n = Number(process.env.CORVUS_EMPTY_REPLY_RETRIES);
+  return Number.isInteger(n) && n >= 0 ? n : 2;
+}
+
+export function corvusEmptyReasoningNudge(background = false): string {
+  return background
+    ? "Your previous turn produced no visible output or tool call (only internal reasoning or an empty response). Execute your pending action/tool call now, write your concise closing record, or reply NO_REPLY if your action was already completed."
+    : "Your previous turn produced no visible reply text (only internal reasoning or an empty response). Write your complete visible answer directly in the message content now — do not leave the reply empty.";
+}
+
+export function corvusMemoryBudgetChars(fallback = 3500): number {
+  if (process.env.CORVUS_ERP_FORK !== "1") return fallback;
+  const n = Number(process.env.CORVUS_MEMORY_BUDGET_CHARS);
+  return Number.isInteger(n) && n >= 1500 ? n : 8000;
+}
+
+export function corvusLearnDelayMs(): number {
+  if (process.env.CORVUS_ERP_FORK !== "1") return 0;
+  const n = Number(process.env.CORVUS_LEARN_DELAY_MS);
+  return Number.isFinite(n) && n >= 0 ? n : 5_000;
+}
+
+export const CORVUS_CONFERENCE_PROOF_SQL_RE = "^[[:space:]]*([*#_>-]+[[:space:]]*)*[[]confer[êe]ncia[]]";

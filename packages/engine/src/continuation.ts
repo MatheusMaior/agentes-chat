@@ -1173,6 +1173,7 @@ export async function decideTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
 const UNPOSTED = new Set([
   "pause",
   "stuck",
+  "turn_cap",
   "widget",
   "quiet",
   "decision",

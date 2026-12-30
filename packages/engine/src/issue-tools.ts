@@ -658,6 +658,12 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
             maximum: 50_000,
             description: "Continue a list, or with issue its earlier comments, from the returned offset.",
           },
+          limit: {
+            type: "integer",
+            minimum: 1,
+            maximum: 100,
+            description: "Optional maximum number of issues to return per page (1-100).",
+          },
         },
         additionalProperties: false,
       },
@@ -690,7 +696,7 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
                     : undefined,
               everyMember: ctx.everyMember,
             },
-            { offset, size: ISSUES_PAGE },
+            { offset, size: input.limit !== undefined ? Math.min(100, Math.max(1, Math.trunc(Number(input.limit)) || ISSUES_PAGE)) : ISSUES_PAGE },
           );
           const names = await assigneeNames(deps, ctx, list);
           const columns = await boardColumns(deps.db, ctx.orgId);

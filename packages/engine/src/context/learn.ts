@@ -12,6 +12,7 @@ import { cutText } from "../format";
 import { oneLine } from "../mail/text";
 import { ownTyped } from "../message-origin";
 import { noticeWriter } from "../notices";
+import { corvusLearnDelayMs } from "../corvus";
 import { enqueue } from "../outbox";
 import { conversationHasOthers, runItselfReadOutside, runReadOutsideById } from "../outside";
 import { askedFromOutside } from "../outsider";
@@ -314,11 +315,13 @@ export async function afterTurnDone(
     if (mailFed(await runAuthorityById(db, run.orgId, run.id))) return false;
     // A person's correction is never crowded out by the day's other learning (a routine every 15 minutes).
     if (input.signal !== "correction" && (await jobsToday(db, run.agentId)) >= cfg.maxPerAgentDay) return false;
+    const delayMs = corvusLearnDelayMs();
     await enqueue(db, {
       orgId: run.orgId,
       kind: LEARN_JOB,
       payload: { runId: run.id, signal: input.signal ?? "code" },
       dedupeKey: `${LEARN_JOB}:${run.id}`,
+      ...(delayMs > 0 ? { runAt: new Date(Date.now() + delayMs) } : {}),
     });
     return true;
   } catch (error) {

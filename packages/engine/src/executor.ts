@@ -335,7 +335,17 @@ import {
   verdictRecord,
   withLanguageLine,
 } from "./continuation";
-import { corvusCodexSlots, corvusPriorityWebhookRoutines } from "./corvus";
+import {
+  corvusCodexSlots,
+  corvusEmptyReasoningNudge,
+  corvusEmptyReplyRetries,
+  corvusFinalWrapUpNudge,
+  corvusIsPriorityRoutineName,
+  corvusPriorityWebhookRoutines,
+  corvusSteeringCutoffTurns,
+  corvusTurnWrapUpCap,
+  corvusWrapUpNudge,
+} from "./corvus";
 import { modelInfoFor } from "./credentials";
 import { sha256 } from "./crypto";
 import { outcomeUnknown, unansweredCalls } from "./cut-turn";
@@ -880,6 +890,14 @@ export interface Transcript {
   postedCount: number;
   /** The text of replies cut at the output limit with no call in flight, which the next call goes on with. */
   cutReply?: string;
+  /** Corvus fork: graceful wrap-up notice already injected on this run. */
+  corvusWrapUpWarned?: boolean;
+  /** Corvus fork: final-turn wrap-up notice already injected on this run. */
+  corvusFinalWrapUpWarned?: boolean;
+  /** Corvus fork: effective wrap-up hard turn ceiling (preserved across resumes). */
+  corvusWrapUpHard?: number;
+  /** Corvus fork: consecutive empty/reasoning-only model turn retries. */
+  corvusEmptyRetries?: number;
   /** The words of the last message it posted (trimmed): saying exactly them again next adds nothing. */
   lastPosted?: string;
   /**
@@ -7287,13 +7305,28 @@ async function executeRunInner(
 
   // No count of model calls ends a run: it goes on while it makes progress. Found stuck again (`stuck.ts`) it ends at
   // `stuck.endAt`, after a couple of calls to say where it stands.
+  const corvusWrapUp =
+    plan.kind === "model"
+      ? corvusTurnWrapUpCap({ hop: run.hop, background: run.background, hasWorkId: Boolean(run.workId) })
+      : null;
+  const corvusSteeringCutoff = plan.kind === "model" ? corvusSteeringCutoffTurns() : Number.POSITIVE_INFINITY;
   let maxTurns = transcript.stuck?.endAt ?? Number.POSITIVE_INFINITY;
+  if (corvusWrapUp) {
+    const effectiveHard =
+      transcript.corvusWrapUpHard ??
+      (!transcript.corvusWrapUpWarned && run.turns >= corvusWrapUp.soft
+        ? Math.max(corvusWrapUp.hard, run.turns + 2)
+        : corvusWrapUp.hard);
+    if (effectiveHard !== corvusWrapUp.hard) transcript.corvusWrapUpHard = effectiveHard;
+    maxTurns = Math.min(maxTurns, effectiveHard);
+  }
   let askedPastFull =
     transcript.usageWait?.asked === true &&
     plan.kind !== "model" &&
     storedPlanLimit(plan.usage) !== null &&
     mayAskPlanAgain(plan.kind, plan.usage, await mayPay(await longNow()));
   let firstTurn = true;
+  let interruptedBySteer = false;
   // Live steering (`live-steer.ts`): while a computer turn is in flight, a person's message goes to it
   // (read at its next tool boundary) instead of waiting for the turn's end; any other time, it waits.
   steerGate.close();
@@ -7452,7 +7485,9 @@ async function executeRunInner(
         return finishBackground(transcript.routineRecord ?? "");
       if (run.turns >= maxTurns) return run.background ? fail(STUCK_ERROR) : endStuck();
       // A turn taken over reads what waits as it goes (`live`), or the next turn does.
-      const steered = taking ? null : await deliverSteering(firstTurn && run.turns === 0);
+      const allowSteering = !taking && (interruptedBySteer || run.turns < corvusSteeringCutoff);
+      interruptedBySteer = false;
+      const steered = allowSteering ? await deliverSteering(firstTurn && run.turns === 0) : null;
       if (ended) return;
       if (steered && plan.kind !== "model") {
         nextPrompt = [nextPrompt ?? (computerTurns === 0 ? triggerText : ""), steered].filter(Boolean).join("\n\n");
@@ -7528,6 +7563,28 @@ async function executeRunInner(
         await usageCardResumed({ db, pubsub: deps.pubsub }, run.orgId, card).catch(() => {});
       }
       const openingTurn = firstTurn && directOpening && intents;
+      const corvusHard = transcript.corvusWrapUpHard ?? corvusWrapUp?.hard;
+      if (corvusWrapUp && corvusHard !== undefined) {
+        if (run.turns >= corvusWrapUp.soft && !transcript.corvusWrapUpWarned) {
+          transcript.corvusWrapUpWarned = true;
+          appendUserText(transcript, corvusWrapUpNudge(Math.max(1, corvusHard - run.turns)));
+          await saveTranscript(db, transcript);
+          later(() =>
+            addRunStep(db, run, "context", {
+              corvusWrapUp: { turn: run.turns, soft: corvusWrapUp.soft, hard: corvusHard },
+            }),
+          );
+        } else if (run.turns >= corvusHard - 1 && !transcript.corvusFinalWrapUpWarned) {
+          transcript.corvusFinalWrapUpWarned = true;
+          appendUserText(transcript, corvusFinalWrapUpNudge(run.background));
+          await saveTranscript(db, transcript);
+          later(() =>
+            addRunStep(db, run, "context", {
+              corvusFinalWrapUp: { turn: run.turns, hard: corvusHard },
+            }),
+          );
+        }
+      }
       const turnTools = firstTurn ? tools : await listRunTools(deps, ctx);
       firstTurn = false;
       const toolScope: RunToolScope | null = deps.tools
@@ -7648,6 +7705,7 @@ async function executeRunInner(
       // A message to read now landed after the steering was taken above: read it first, no call spent.
       if (turnAbort?.signal.aborted) {
         unregisterTurnAbort(run.id, turnAbort);
+        interruptedBySteer = true;
         continue;
       }
       /** This turn's trace, from its start (`thinkOnce`) to its end. */
@@ -8203,6 +8261,7 @@ async function executeRunInner(
         if (executedNow.length > 0 || deltas.text()) delete transcript.freshSession;
         if (turnAbort?.signal.aborted) {
           await interruptedTurn(turn, deltas.text());
+          interruptedBySteer = true;
           continue;
         }
         /**
@@ -8663,6 +8722,7 @@ async function executeRunInner(
         await addRunStep(db, run, "error", { reason: "transient", message: String(error), willRetry: true });
         throw error;
       } finally {
+        if (turnAbort?.signal.aborted) interruptedBySteer = true;
         if (turnAbort) unregisterTurnAbort(run.id, turnAbort);
         if (trace) {
           const system = turnPlan.kind !== "model" ? agentSystemParts(transcript.system) : undefined;
@@ -8731,6 +8791,7 @@ async function executeRunInner(
       // Text before tool calls is narration of the work: kept on the model call's step for its activity, never live.
       const joined = dropSquashedEcho(`${transcript.cutReply ?? ""}${textOf(result.content)}`.trim());
       const turnText = isComputerBrain(plan.kind) ? dropRestated(joined) : joined;
+      if (result.toolCalls.length > 0) delete transcript.corvusEmptyRetries;
       // Text it wrote before its calls, without the line it said on the way in the same response (`say_now`).
       const lines = result.toolCalls.filter((c) => isSayNow(c.name));
       // Notes its API kept apart (Claude's progress updates, a reasoning summary) narrate the same work.
@@ -9079,6 +9140,7 @@ async function executeRunInner(
       const sentinelOnly = isSentinelOnly(turnText);
       // Quiet on purpose: only the word, or a note it closes ("Nada novo desde ontem.\n\nNO_REPLY").
       const wantsQuiet = endsWithSentinel(turnText);
+      if (said.trim() || (run.background && wantsQuiet)) delete transcript.corvusEmptyRetries;
       if (run.background) {
         const record = wantsQuiet ? "" : said;
         // Its answer about the routine's script (ADR 0317): the firing ends with the record it had, nothing judged.
@@ -9101,6 +9163,38 @@ async function executeRunInner(
               .from(routineRuns)
               .where(and(eq(routineRuns.id, routineRunId), eq(routineRuns.orgId, run.orgId)))
           : [];
+        const bgMaxEmptyRetries = corvusEmptyReplyRetries();
+        const bgRoutineName =
+          (routineBriefOf(triggerMessage?.meta)?.name || undefined) ??
+          (typeof (triggerMessage?.meta?.routine as { name?: unknown } | undefined)?.name === "string"
+            ? (triggerMessage?.meta?.routine as { name: string }).name
+            : undefined);
+        const bgIsPriority = corvusIsPriorityRoutineName(bgRoutineName);
+        if (
+          !wantsQuiet &&
+          !record &&
+          routineRun?.status !== "reported" &&
+          !isComputerBrain(plan.kind) &&
+          result.stopReason !== "max_tokens" &&
+          (bgIsPriority || (transcript.executedCalls ?? 0) === 0)
+        ) {
+          if (run.turns < maxTurns && (transcript.corvusEmptyRetries ?? 0) < bgMaxEmptyRetries) {
+            transcript.corvusEmptyRetries = (transcript.corvusEmptyRetries ?? 0) + 1;
+            appendUserText(transcript, corvusEmptyReasoningNudge(true));
+            await saveTranscript(db, transcript);
+            later(() =>
+              addRunStep(db, run, "context", {
+                corvusEmptyRetry: transcript.corvusEmptyRetries,
+                background: true,
+                outputTokens: result.usage?.outputTokens ?? 0,
+              }),
+            );
+            continue;
+          }
+          if (bgIsPriority && (transcript.executedCalls ?? 0) === 0 && bgMaxEmptyRetries > 0) {
+            return fail("empty_reply");
+          }
+        }
         const judging = evidenceFor(transcript);
         const work = await workDone(transcript);
         const checker = turnEndJudge();
@@ -9449,12 +9543,12 @@ async function executeRunInner(
         localPaths,
         language,
         executed: work,
-        bound: t.stuck?.endAt !== undefined ? "stuck" : null,
+        bound: t.stuck?.endAt !== undefined ? "stuck" : run.turns >= maxTurns ? "turn_cap" : null,
         quiet: silent && !judged,
         decided: decided && !silent && !said && !capped && !closingSummary(t) ? decided : null,
         unanswered:
           !silent &&
-          !viaRoutine &&
+          (!viaRoutine || corvusIsPriorityRoutineName(viaRoutine.name)) &&
           !words &&
           (sentinelOnly || Boolean(noReply) || (!text && (!anythingPosted || pendingOffer))),
         unreached,
@@ -9718,8 +9812,26 @@ async function executeRunInner(
         if (shown) addsTo = decision.rule === "promise" ? "promise" : true;
       }
       // No words after being asked for them: a computer brain's CLI answered nothing (`cli_empty`, whose line says to
-      // ask again and check that program there); the API's model fails saying how its last call ended.
-      if (!text && !anythingPosted && !silent)
+      // ask again and check that program there); the API's model retries with a visible-content nudge before failing.
+      if (!text && !anythingPosted && !silent) {
+        const maxEmptyRetries = corvusEmptyReplyRetries();
+        if (
+          !isComputerBrain(plan.kind) &&
+          result.stopReason !== "max_tokens" &&
+          run.turns < maxTurns &&
+          (t.corvusEmptyRetries ?? 0) < maxEmptyRetries
+        ) {
+          t.corvusEmptyRetries = (t.corvusEmptyRetries ?? 0) + 1;
+          appendUserText(t, corvusEmptyReasoningNudge());
+          await saveTranscript(db, t);
+          later(() =>
+            addRunStep(db, run, "context", {
+              corvusEmptyRetry: t.corvusEmptyRetries,
+              outputTokens: result.usage?.outputTokens ?? 0,
+            }),
+          );
+          continue;
+        }
         return fail(
           isComputerBrain(plan.kind)
             ? `cli_empty: ${BRAIN_NAMES[plan.kind]}`
@@ -9727,6 +9839,7 @@ async function executeRunInner(
               ? "empty_reply_limit"
               : "empty_reply",
         );
+      }
       // Its first short reply, and the person is typing the rest of what they want: it waits for that, so the reply is
       // rewritten with it (overtaken, below) rather than greeting a conversation that has moved on.
       if (deps.quietMs && text && !anythingPosted && text.length <= OVERTAKEN_MAX_CHARS && !run.background)
@@ -9734,7 +9847,7 @@ async function executeRunInner(
       // Someone wrote while it answered: post this answer, then read the new message(s) and go on.
       const still = { pending: await unreadNow(db, run.id, { awaitTriage }) };
       // At a stuck end this answer ends the run instead: what came in gets a run of its own.
-      if ((still.pending.length > 0 && run.turns < maxTurns) || keep) {
+      if ((still.pending.length > 0 && run.turns < Math.min(maxTurns, corvusSteeringCutoff)) || keep) {
         // A work promises one report. A turn-end check or a message passed on while the model was writing
         // reopens the draft. Keep its files, receipts and words together until the work actually reports. As
         // for a wording rewrite, a complete replacement wins and silence preserves the draft. Never hold

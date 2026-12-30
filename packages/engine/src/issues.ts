@@ -9,6 +9,7 @@ import {
   eq,
   gt,
   inArray,
+  isNotNull,
   isNull,
   notInArray,
   or,
@@ -25,7 +26,7 @@ import { runAuthorityById, runPerson, UUID } from "./authority";
 import { requireChannelAccess } from "./channels";
 import { traceHandOff } from "./consultations";
 import { attributeSubject } from "./context/outcomes";
-import { corvusDefaultCriteria, corvusReadyCriteria, corvusStrictTaskProofEnabled } from "./corvus";
+import { CORVUS_CONFERENCE_PROOF_SQL_RE, corvusDefaultCriteria, corvusReadyCriteria, corvusStrictTaskProofEnabled } from "./corvus";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import {
   publishChannelEvent,
@@ -1593,19 +1594,58 @@ export async function updateIssue(
         "Registre a prova no item e marque os critérios conferidos antes de encerrar. Sem critérios, mantenha em revisão para aceite da pessoa.",
       );
     }
+    const proofRefs: Array<{ channelId: string; rootId: string }> = [];
+    const addProofRef = (channelId: string | null | undefined, rootId: string | null | undefined) => {
+      if (!channelId || !rootId) return;
+      if (!proofRefs.some((r) => r.channelId === channelId && r.rootId === rootId)) {
+        proofRefs.push({ channelId, rootId });
+      }
+    };
+    addProofRef(current.conversationChannelId, current.conversationRootId);
+    const linkedWorks = await db
+      .select({
+        channelId: schema.agentWorks.channelId,
+        how: schema.agentWorks.how,
+        ownThread: schema.agentWorks.ownThread,
+        anchorMessageId: schema.agentWorks.anchorMessageId,
+        anchorChannelId: schema.messages.channelId,
+        homeThreadId: schema.agentWorks.homeThreadId,
+        handedThreadId: schema.agentWorks.handedThreadId,
+        resultMessageId: schema.agentWorks.resultMessageId,
+      })
+      .from(schema.agentWorks)
+      .leftJoin(
+        schema.messages,
+        and(eq(schema.messages.orgId, orgId), eq(schema.messages.id, schema.agentWorks.anchorMessageId)),
+      )
+      .where(and(eq(schema.agentWorks.orgId, orgId), eq(schema.agentWorks.issueId, current.id)));
+    for (const w of linkedWorks) {
+      const anchorChannel = w.anchorChannelId ?? w.channelId;
+      addProofRef(w.channelId, updatesThreadOf(w));
+      addProofRef(w.channelId, w.handedThreadId);
+      addProofRef(w.channelId, w.resultMessageId);
+      addProofRef(anchorChannel, w.anchorMessageId);
+      addProofRef(w.how === "handed" ? anchorChannel : w.channelId, w.homeThreadId);
+    }
     const [proof] =
-      current.conversationChannelId && current.conversationRootId
+      proofRefs.length > 0
         ? await db
             .select({ id: schema.messages.id })
             .from(schema.messages)
             .where(
               and(
                 eq(schema.messages.orgId, orgId),
-                eq(schema.messages.channelId, current.conversationChannelId),
-                eq(schema.messages.threadId, current.conversationRootId),
-                eq(schema.messages.authorAgentId, actor.agentId),
+                or(
+                  ...proofRefs.map((ref) =>
+                    and(
+                      eq(schema.messages.channelId, ref.channelId),
+                      or(eq(schema.messages.threadId, ref.rootId), eq(schema.messages.id, ref.rootId)),
+                    ),
+                  ),
+                ),
+                isNotNull(schema.messages.authorAgentId),
                 isNull(schema.messages.deletedAt),
-                sql`char_length(btrim(${schema.messages.body})) >= 32 and ${schema.messages.body} ~* '^[[:space:]]*[[]confer[êe]ncia[]]'`,
+                sql`char_length(btrim(${schema.messages.body})) >= 32 and ${schema.messages.body} ~* ${CORVUS_CONFERENCE_PROOF_SQL_RE}`,
               ),
             )
             .limit(1)

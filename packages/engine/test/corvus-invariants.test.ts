@@ -23,6 +23,9 @@ import {
   type ToolSource,
   updateAgent,
 } from "../src";
+import { brakeWakes } from "../src/brakes";
+import { decideTurnEnd } from "../src/continuation";
+import { commentIssue, createIssue, updateIssue } from "../src/issues";
 import { _resetDecision2StateForTest, callJev } from "../src/jev-key";
 import { OUTSIDE_REFUSAL, REFUSALS } from "../src/tools/run-policy";
 import { type Fixture, SECRET, setup } from "./fixtures";
@@ -789,5 +792,332 @@ describe("Gemini Decision 2 fallback & Corvus ERP production policies", () => {
         "Only a scheduled or manual routine",
       );
     }
+  });
+
+  test("strict task proof accepts [Conferência] posted by another agent in a linked agent_works DM thread even when conversationRootId has messages", async () => {
+    setEnv("CORVUS_STRICT_TASK_PROOF", "1");
+    f = await setup();
+    const coordinator = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Coord", handle: "coord", instructions: "Coordinates work." },
+      { model: "claude-sonnet-5-5" },
+    );
+    const specialist = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Spec", handle: "spec", instructions: "Delivers files." },
+      { model: "claude-sonnet-5-5" },
+    );
+
+    const issue = await createIssue(
+      { db: f.db, pubsub: f.pubsub },
+      { type: "person", userId: f.owner.id },
+      f.org.id,
+      {
+        title: "Verify delivery",
+        criteria: ["Checked output"],
+      },
+    );
+    await f.db
+      .update(schema.issues)
+      .set({ criteria: [{ text: "Checked output", done: true }] })
+      .where(eq(schema.issues.id, issue.id));
+
+    // Put a non-proof message inside the task's own conversationRootId (so taskConversationSummaries would short-circuit).
+    await commentIssue(
+      { db: f.db, pubsub: f.pubsub },
+      { type: "agent", agentId: coordinator.id, channelId: f.general.id },
+      f.org.id,
+      issue.id,
+      "Aguardando retorno do especialista.",
+    );
+    const [issueRow] = await f.db.select().from(schema.issues).where(eq(schema.issues.id, issue.id));
+    expect(issueRow?.conversationChannelId).toBeTruthy();
+    expect(issueRow?.conversationRootId).toBeTruthy();
+
+    // Without [Conferência] anywhere, closing fails.
+    await expect(
+      updateIssue(
+        { db: f.db, pubsub: f.pubsub },
+        { type: "agent", agentId: coordinator.id, channelId: f.general.id },
+        f.org.id,
+        issue.id,
+        { status: "done" },
+      ),
+    ).rejects.toThrow("Conferência");
+
+    // Specialist runs background work in a private DM channel linked to the issue and posts **[Conferência]** there.
+    const [dm] = await f.db
+      .insert(schema.channels)
+      .values({
+        orgId: f.org.id,
+        name: "dm-coord-spec",
+        kind: "dm",
+        dmKey: `agents:${coordinator.id}:${specialist.id}`,
+      })
+      .returning();
+    const [anchor] = await f.db
+      .insert(schema.messages)
+      .values({
+        orgId: f.org.id,
+        channelId: dm!.id,
+        authorType: "agent",
+        authorAgentId: specialist.id,
+        body: "Iniciando trabalho em segundo plano.",
+      })
+      .returning();
+    // Handed work (handOverWork): channelId is the person's channel (f.general.id), handedThreadId is null (main timeline),
+    // while anchorMessageId and homeThreadId live in the private Coord<->Spec DM channel!
+    await f.db.insert(schema.agentWorks).values({
+      orgId: f.org.id,
+      agentId: specialist.id,
+      channelId: f.general.id,
+      anchorMessageId: anchor!.id,
+      homeThreadId: anchor!.id,
+      handedThreadId: null,
+      ownThread: false,
+      title: "Handed delivery work",
+      issueId: issue.id,
+      status: "done",
+      how: "handed",
+      lastUpdateAt: new Date(),
+    });
+    await f.db.insert(schema.messages).values({
+      orgId: f.org.id,
+      channelId: dm!.id,
+      threadId: anchor!.id,
+      authorType: "agent",
+      authorAgentId: specialist.id,
+      body: "**[Conferência]** Planilha conferida, entregue ao solicitante e validada com referência verificável.",
+    });
+
+    // Coordinator closes the issue using Specialist's proof in the handed DM work thread.
+    const closed = await updateIssue(
+      { db: f.db, pubsub: f.pubsub },
+      { type: "agent", agentId: coordinator.id, channelId: f.general.id },
+      f.org.id,
+      issue.id,
+      { status: "done" },
+    );
+    expect(closed.status).toBe("done");
+
+    // Second issue: proof published only as resultMessageId on the main timeline of f.general (threadId=null, handedThreadId=null).
+    const issue2 = await createIssue(
+      { db: f.db, pubsub: f.pubsub },
+      { type: "person", userId: f.owner.id },
+      f.org.id,
+      { title: "Verify resultMessageId delivery", criteria: ["Checked result"] },
+    );
+    await f.db
+      .update(schema.issues)
+      .set({ criteria: [{ text: "Checked result", done: true }] })
+      .where(eq(schema.issues.id, issue2.id));
+    const [anchor2] = await f.db
+      .insert(schema.messages)
+      .values({
+        orgId: f.org.id,
+        channelId: dm!.id,
+        authorType: "agent",
+        authorAgentId: specialist.id,
+        body: "Handoff anchor 2.",
+      })
+      .returning();
+    const [resultMsg] = await f.db
+      .insert(schema.messages)
+      .values({
+        orgId: f.org.id,
+        channelId: f.general.id,
+        authorType: "agent",
+        authorAgentId: specialist.id,
+        body: "[Conferência] Relatório final publicado na timeline principal e validado com o solicitante.",
+      })
+      .returning();
+    await f.db.insert(schema.agentWorks).values({
+      orgId: f.org.id,
+      agentId: specialist.id,
+      channelId: f.general.id,
+      anchorMessageId: anchor2!.id,
+      homeThreadId: anchor2!.id,
+      handedThreadId: null,
+      resultMessageId: resultMsg!.id,
+      ownThread: false,
+      title: "Handed resultMessageId work",
+      issueId: issue2.id,
+      status: "done",
+      how: "handed",
+      lastUpdateAt: new Date(),
+    });
+    const closed2 = await updateIssue(
+      { db: f.db, pubsub: f.pubsub },
+      { type: "agent", agentId: coordinator.id, channelId: f.general.id },
+      f.org.id,
+      issue2.id,
+      { status: "done" },
+    );
+    expect(closed2.status).toBe("done");
+  });
+
+  test("brakeWakes exempts priority webhook routine chains from autonomy.later while non-priority routines stay braked", async () => {
+    setEnv("CORVUS_PRIORITY_WEBHOOK_ROUTINES", "priority-inbound");
+    f = await setup();
+    const target = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Target", handle: "target", instructions: "Handles inbound requests." },
+      { model: "claude-sonnet-5-5" },
+    );
+    await f.db
+      .update(schema.agents)
+      .set({ autonomyBrakes: { maxUnrequested: 1 } })
+      .where(eq(schema.agents.id, target.id));
+
+    const makeRoutineRun = async (name: string) => {
+      const [routine] = await f.db
+        .insert(schema.routines)
+        .values({
+          orgId: f.org.id,
+          agentId: f.agent.id,
+          name,
+          prompt: "Handle item.",
+          target: { type: "channel", channelId: f.general.id },
+          triggerType: "event",
+          createdByUserId: f.owner.id,
+        })
+        .returning();
+      const [fired] = await f.db
+        .insert(schema.routineRuns)
+        .values({
+          orgId: f.org.id,
+          routineId: routine!.id,
+          at: new Date(),
+          trigger: "event",
+          event: { type: "webhook.received" },
+        })
+        .returning();
+      const routineBrief = {
+        routineId: routine!.id,
+        routineRunId: fired!.id,
+        name,
+        creatorUserId: f.owner.id,
+        deliverTo: { channelId: f.general.id, threadId: null },
+        access: "act",
+        report: "when_new",
+        trigger: "event",
+        webhook: true,
+        dueAt: new Date().toISOString(),
+      };
+      const [brief] = await f.db
+        .insert(schema.messages)
+        .values({
+          orgId: f.org.id,
+          channelId: f.general.id,
+          authorType: "person",
+          authorUserId: f.owner.id,
+          body: name,
+          meta: { routineBrief, background: true },
+        })
+        .returning();
+      const [bgRun] = await f.db
+        .insert(schema.agentRuns)
+        .values({
+          orgId: f.org.id,
+          agentId: f.agent.id,
+          channelId: f.general.id,
+          threadRootId: brief!.id,
+          triggerMessageId: brief!.id,
+          trigger: "mention",
+          hop: 1,
+          background: true,
+          status: "done",
+        })
+        .returning();
+      return bgRun!.id;
+    };
+
+    const normalBgRunId = await makeRoutineRun("regular-cron");
+    const priorityBgRunId = await makeRoutineRun("priority-inbound");
+
+    // 1. Occupy target's 1 unrequested slot with an active run from regular-cron.
+    const [firstMsg] = await f.db
+      .insert(schema.messages)
+      .values({
+        orgId: f.org.id,
+        channelId: f.general.id,
+        authorType: "agent",
+        authorAgentId: f.agent.id,
+        agentRunId: normalBgRunId,
+        body: "First background check for @target",
+      })
+      .returning();
+    const firstRes = await brakeWakes({ db: f.db }, firstMsg!, [target.id], { triage: false });
+    expect(firstRes.wake).toEqual([target.id]);
+    await f.db.insert(schema.agentRuns).values({
+      orgId: f.org.id,
+      agentId: target.id,
+      channelId: f.general.id,
+      threadRootId: firstMsg!.id,
+      triggerMessageId: firstMsg!.id,
+      trigger: "mention",
+      hop: 2,
+      background: false,
+      status: "running",
+    });
+
+    // 2. Second non-priority routine handoff -> held as `later`.
+    const [normalMsg] = await f.db
+      .insert(schema.messages)
+      .values({
+        orgId: f.org.id,
+        channelId: f.general.id,
+        authorType: "agent",
+        authorAgentId: f.agent.id,
+        agentRunId: normalBgRunId,
+        body: "Second background check for @target",
+      })
+      .returning();
+    const normalRes = await brakeWakes({ db: f.db }, normalMsg!, [target.id], { triage: false });
+    expect(normalRes.wake).toEqual([]);
+    expect(normalRes.held.get(target.id)).toBe("later");
+
+    // 3. Priority webhook routine chain -> bypasses autonomy.later and wakes immediately!
+    const [priorityMsg] = await f.db
+      .insert(schema.messages)
+      .values({
+        orgId: f.org.id,
+        channelId: f.general.id,
+        authorType: "agent",
+        authorAgentId: f.agent.id,
+        agentRunId: priorityBgRunId,
+        body: "Urgent inbound customer request @target",
+      })
+      .returning();
+    const priorityRes = await brakeWakes({ db: f.db }, priorityMsg!, [target.id], { triage: false });
+    expect(priorityRes.wake).toEqual([target.id]);
+    expect(priorityRes.held.size).toBe(0);
+  });
+
+  test("decideTurnEnd finishes immediately on bound='turn_cap' without wording holds or openRequest continuation", async () => {
+    const decision = await decideTurnEnd({
+      state: { count: 0 },
+      kind: "conversation",
+      executed: 10,
+      bound: "turn_cap",
+      quiet: false,
+      decided: null,
+      unanswered: false,
+      unreached: "",
+      judged: "Entrega final pronta.",
+      openRequest: "Still need your open request?",
+      localPaths: ["/srv/agentes/out/report.xlsx"],
+      namedTools: ["list_issues"],
+      mission: false,
+      wakesLater: async () => false,
+      verdict: async () => "continue",
+    });
+    expect(decision).toEqual({ outcome: "done", rule: "turn_cap" });
   });
 });
