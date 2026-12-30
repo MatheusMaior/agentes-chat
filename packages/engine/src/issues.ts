@@ -2493,26 +2493,27 @@ export async function startWaitingTasks(deps: IssueDeps, orgId: string, doneId: 
     .select()
     .from(issues)
     .where(and(eq(issues.orgId, orgId), eq(issues.afterIssueId, doneId), eq(issues.status, "todo")));
+  const assigneesByIssue = await assigneesOf(
+    deps.db,
+    waiting.map((w) => w.id),
+  );
   let started = 0;
   for (const w of waiting) {
-    const agent = (await assigneesOfIssue(deps.db, w.id)).find((a) => a.type === "agent");
+    const agent = (assigneesByIssue.get(w.id) ?? []).find((a) => a.type === "agent");
     if (!agent || (await wasAsked(deps.db, w.id))) continue;
     const by = w.afterBy;
     if (by) {
-      const ok = await askAgentToImplementInternal(deps, by, orgId, w.id, agent.id, undefined, true).then(
-        (res) => res.started,
-        (error) => {
-          if (error instanceof NotFoundError || error instanceof ForbiddenError || error instanceof ValidationError) {
-            return false;
-          }
-          throw error;
-        },
-      );
+      const ok = await startWaitingTaskForPerson(deps, by, orgId, w.id, agent.id, doneId).catch((error) => {
+        if (error instanceof NotFoundError || error instanceof ForbiddenError || error instanceof ValidationError) {
+          return false;
+        }
+        throw error;
+      });
       if (ok) started++;
       continue;
     }
     if (w.createdByType === "agent") {
-      const ok = await startWaitingTaskAsAgent(deps, orgId, w, agent.id);
+      const ok = await startWaitingTaskAsAgent(deps, orgId, w, agent.id, doneId);
       if (ok) started++;
     }
   }
@@ -2530,54 +2531,67 @@ async function wasAsked(db: Executor, issueId: string) {
 }
 
 /**
- * Starts a waiting task created by an agent without a person behind its run (`afterBy` null): posts the start line as
- * an agent message (`origin: "agent"`) so the triggered run stays unattended and never escalates to person authority.
+ * Starts a waiting task in the name of `userId` (`afterBy`): locks the row and revalidates dependency link, `afterBy`,
+ * current assignee, visibility, and audience before creating/admitting the task conversation or starting a run.
  */
-async function startWaitingTaskAsAgent(
+async function startWaitingTaskForPerson(
   deps: IssueDeps,
+  userId: string,
   orgId: string,
-  issue: IssueRow,
+  issueId: string,
   agentId: string,
+  afterIssueId: string,
 ): Promise<boolean> {
   const { db } = deps;
-  if (!deps.pubsub) throw new Error("startWaitingTaskAsAgent needs pub/sub");
+  if (!deps.pubsub) throw new Error("askAgentToImplement needs pub/sub");
   const pubsub = deps.pubsub;
-  const agent = await getAgent(db, orgId, agentId);
-  if (!agent || agent.archivedAt) return false;
-  const creator =
-    issue.createdById && issue.createdById !== agentId ? await getAgent(db, orgId, issue.createdById) : null;
-  const starterAgentId = creator && !creator.archivedAt ? creator.id : agent.id;
-  const had = await assigneesOfIssue(db, issue.id);
-  const asked: WorkActor = { type: "agent", id: agentId };
-  const first = [asked, ...assigneesNotIn(had, [asked])];
-  const conversation = await ensureTaskConversation(db, issue.id);
-  await admitTaskAgents(db, orgId, conversation.channelId, { ids: [agentId] });
-  const card: IssueWorkMeta = { issueId: issue.id, number: issue.number, title: issue.title, agentId };
-  const author: WorkActor = { type: "agent", id: starterAgentId };
+  const actor: IssueActor = { type: "person", userId };
+  const author: WorkActor = { type: "person", id: userId };
   const outcome = await db.transaction(async (tx) => {
+    const txDb = tx as unknown as Database;
     const [locked] = await tx
-      .select({ status: issues.status })
+      .select()
       .from(issues)
-      .where(and(eq(issues.id, issue.id), eq(issues.orgId, orgId)))
+      .where(and(eq(issues.id, issueId), eq(issues.orgId, orgId)))
       .for("update");
-    if (locked?.status !== "todo" || (await wasAsked(tx, issue.id))) return null;
-    if (!sameAssignees(had, first)) await setAssignees(tx, issue, first);
+    if (!locked) return null;
+    if (
+      locked.status !== "todo" ||
+      locked.afterIssueId !== afterIssueId ||
+      locked.afterBy !== userId ||
+      (await wasAsked(tx, locked.id))
+    ) {
+      return null;
+    }
+    const had = await assigneesOfIssue(txDb, locked.id);
+    const currentAgent = had.find((a) => a.type === "agent");
+    if (currentAgent?.id !== agentId) return null;
+    await findVisible(txDb, actor, orgId, { id: locked.id });
+    const agent = await getAgent(tx, orgId, agentId);
+    if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
+    if (!canTalkTo(agent, userId, await speakerFor(txDb, orgId, userId)))
+      throw await audienceError(txDb, agent, userId);
+    const asked: WorkActor = { type: "agent", id: agentId };
+    const first = [asked, ...assigneesNotIn(had, [asked])];
+    if (!sameAssignees(had, first)) await setAssignees(tx, locked, first);
+    const conversation = await ensureTaskConversation(txDb, locked.id);
+    await admitTaskAgents(tx, orgId, conversation.channelId, { ids: [agentId] });
     const start = await insertMessage(tx, {
       orgId,
       channelId: conversation.channelId,
       threadId: conversation.rootId,
-      author: { type: "agent", agentId: starterAgentId, runId: null, hop: 0, stretchId: null },
-      body: `Please implement issue #${issue.number}.`,
-      origin: "agent",
+      author: { type: "person", userId },
+      body: `Please implement issue #${locked.number}.`,
+      origin: "system",
       meta: {
-        issueId: issue.id,
+        issueId: locked.id,
         issueWorkStart: true,
         bodyCode: "issue_work_start",
-        bodyParams: { number: issue.number },
+        bodyParams: { number: locked.number },
       },
     });
     const { run } = await enqueueRunJob(tx, start, agentId);
-    await addActivity(tx, issue, {
+    await addActivity(tx, locked, {
       kind: "event",
       author,
       text: `asked ${agent.name} to implement`,
@@ -2596,25 +2610,132 @@ async function startWaitingTaskAsAgent(
       orgId,
       actor: author,
       action: "issue.agent_asked",
-      target: { type: "issue", id: issue.id },
+      target: { type: "issue", id: locked.id },
       details: { agentId },
     });
-    return { start, runId: run?.id ?? null };
+    return { locked, conversation, start, runId: run?.id ?? null };
   });
   if (!outcome) return false;
-  await publishMessageCreated(pubsub, messageView(outcome.start));
-  if (outcome.runId) {
+  const { locked, conversation, start, runId } = outcome;
+  const card: IssueWorkMeta = { issueId: locked.id, number: locked.number, title: locked.title, agentId };
+  await publishMessageCreated(pubsub, messageView(start));
+  if (runId) {
     await publishChannelEvent(pubsub, {
       type: "agent.thinking",
       channelId: conversation.channelId,
       threadId: conversation.rootId,
       agentId,
-      runId: outcome.runId,
+      runId,
     });
   }
-  await announceTaken(deps, issue, card);
-  await startedWork(deps, issue, agentId, outcome.runId ? [outcome.runId] : []);
-  const fresh = await reload(db, issue);
+  await announceTaken(deps, locked, card);
+  await startedWork(deps, locked, agentId, runId ? [runId] : []);
+  const fresh = await reload(db, locked);
+  if (fresh) await announce(deps, orgId, await one(db, fresh), "issue.updated");
+  return true;
+}
+
+/**
+ * Starts a waiting task created by an agent without a person behind its run (`afterBy` null): posts the start line as
+ * an agent message (`origin: "agent"`) so the triggered run stays unattended and never escalates to person authority.
+ * Revalidates dependency link, current assignee, and authority under the row lock before admitting or starting.
+ */
+async function startWaitingTaskAsAgent(
+  deps: IssueDeps,
+  orgId: string,
+  issue: IssueRow,
+  agentId: string,
+  afterIssueId: string,
+): Promise<boolean> {
+  const { db } = deps;
+  if (!deps.pubsub) throw new Error("startWaitingTaskAsAgent needs pub/sub");
+  const pubsub = deps.pubsub;
+  const outcome = await db.transaction(async (tx) => {
+    const txDb = tx as unknown as Database;
+    const [locked] = await tx
+      .select()
+      .from(issues)
+      .where(and(eq(issues.id, issue.id), eq(issues.orgId, orgId)))
+      .for("update");
+    if (!locked) return null;
+    if (
+      locked.status !== "todo" ||
+      locked.afterIssueId !== afterIssueId ||
+      locked.afterBy !== null ||
+      locked.createdByType !== "agent" ||
+      (await wasAsked(tx, locked.id))
+    ) {
+      return null;
+    }
+    const had = await assigneesOfIssue(txDb, locked.id);
+    const currentAgent = had.find((a) => a.type === "agent");
+    if (currentAgent?.id !== agentId) return null;
+    const agent = await getAgent(tx, orgId, agentId);
+    if (!agent || agent.archivedAt) return null;
+    const creator =
+      locked.createdById && locked.createdById !== agentId ? await getAgent(tx, orgId, locked.createdById) : null;
+    const starterAgentId = creator && !creator.archivedAt ? creator.id : agent.id;
+    const asked: WorkActor = { type: "agent", id: agentId };
+    const first = [asked, ...assigneesNotIn(had, [asked])];
+    if (!sameAssignees(had, first)) await setAssignees(tx, locked, first);
+    const conversation = await ensureTaskConversation(txDb, locked.id);
+    await admitTaskAgents(tx, orgId, conversation.channelId, { ids: [agentId] });
+    const author: WorkActor = { type: "agent", id: starterAgentId };
+    const start = await insertMessage(tx, {
+      orgId,
+      channelId: conversation.channelId,
+      threadId: conversation.rootId,
+      author: { type: "agent", agentId: starterAgentId, runId: null, hop: 0, stretchId: null },
+      body: `Please implement issue #${locked.number}.`,
+      origin: "agent",
+      meta: {
+        issueId: locked.id,
+        issueWorkStart: true,
+        bodyCode: "issue_work_start",
+        bodyParams: { number: locked.number },
+      },
+    });
+    const { run } = await enqueueRunJob(tx, start, agentId);
+    await addActivity(tx, locked, {
+      kind: "event",
+      author,
+      text: `asked ${agent.name} to implement`,
+      event: "agent_asked",
+      data: {
+        agentId,
+        agentName: agent.name,
+        channelId: conversation.channelId,
+        messageId: start.id,
+        threadId: conversation.rootId,
+        inConversation: true,
+        auto: true,
+      },
+    });
+    await recordAudit(tx, {
+      orgId,
+      actor: author,
+      action: "issue.agent_asked",
+      target: { type: "issue", id: locked.id },
+      details: { agentId },
+    });
+    return { locked, conversation, start, runId: run?.id ?? null };
+  });
+  if (!outcome) return false;
+  const { locked, conversation, start, runId } = outcome;
+  const card: IssueWorkMeta = { issueId: locked.id, number: locked.number, title: locked.title, agentId };
+  await publishMessageCreated(pubsub, messageView(start));
+  if (runId) {
+    await publishChannelEvent(pubsub, {
+      type: "agent.thinking",
+      channelId: conversation.channelId,
+      threadId: conversation.rootId,
+      agentId,
+      runId,
+    });
+  }
+  await announceTaken(deps, locked, card);
+  await startedWork(deps, locked, agentId, runId ? [runId] : []);
+  const fresh = await reload(db, locked);
   if (fresh) await announce(deps, orgId, await one(db, fresh), "issue.updated");
   return true;
 }
@@ -2633,18 +2754,6 @@ export async function askAgentToImplement(
   /** Started on its own: the task it waited on is done ("Depois de"); its history marks it automatic. */
   auto = false,
 ): Promise<IssueView> {
-  return (await askAgentToImplementInternal(deps, userId, orgId, issueId, agentId, by, auto)).view;
-}
-
-async function askAgentToImplementInternal(
-  deps: IssueDeps,
-  userId: string,
-  orgId: string,
-  issueId: string,
-  agentId: string,
-  by?: { agentId: string; runId: string; hop: number },
-  auto = false,
-): Promise<{ view: IssueView; started: boolean }> {
   const { db } = deps;
   if (!deps.pubsub) throw new Error("askAgentToImplement needs pub/sub");
   const pubsub = deps.pubsub;
@@ -2745,7 +2854,7 @@ async function askAgentToImplementInternal(
     });
     return { start, runId: run?.id ?? null, consultationId: by ? consultationId : null, trace };
   });
-  if (!outcome) return { view: updated, started: false };
+  if (!outcome) return updated;
   const { start, runId, consultationId, trace } = outcome;
   await publishMessageCreated(pubsub, messageView(start));
   if (trace) await publishMessageCreated(pubsub, messageView(trace)).catch(() => {});
@@ -2763,10 +2872,10 @@ async function askAgentToImplementInternal(
   // Handed by the right hand: the work reports in the person's DM, and this card follows it by itself.
   if (consultationId) await handOverWork(deps, consultationId).catch(() => null);
   const fresh = await reload(db, issue);
-  if (!fresh) return { view: updated, started: true };
+  if (!fresh) return updated;
   const view = await one(db, fresh);
   await announce(deps, orgId, view, "issue.updated");
-  return { view, started: true };
+  return view;
 }
 
 /** How long a hand-off of a task waits before it counts as hung while its agent hasn't started (the work extends it). */

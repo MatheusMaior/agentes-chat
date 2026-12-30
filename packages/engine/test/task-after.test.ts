@@ -368,4 +368,149 @@ describe('"Depois de": a task that waits on another', () => {
     expect(await runsOf(linkedAfter.id)).toHaveLength(1);
     expect(await startWaitingTasks(deps(), f.org.id, first.id)).toBe(0);
   });
+
+  test.each(["person", "agent"] as const)(
+    "mid-flight link removal, retargeting, or assignee swap aborts before admitting or starting (%s path)",
+    async (mode) => {
+      const admittedAgents = async (issueId: string) => {
+        const [row] = await f.db
+          .select({ channelId: schema.issues.conversationChannelId })
+          .from(schema.issues)
+          .where(eq(schema.issues.id, issueId));
+        if (!row?.channelId) return [];
+        const members = await f.db
+          .select({ agentId: schema.channelMembers.agentId })
+          .from(schema.channelMembers)
+          .where(eq(schema.channelMembers.channelId, row.channelId));
+        return members.flatMap((m) => (m.agentId ? [m.agentId] : []));
+      };
+
+      const withMidFlightMutation = (mutate: () => Promise<void>) => {
+        let ran = false;
+        return {
+          db: f.db,
+          pubsub: {
+            ...f.pubsub,
+            async publish(channel: string, event: Parameters<typeof f.pubsub.publish>[1]) {
+              await f.pubsub.publish(channel, event);
+              if (!ran) {
+                ran = true;
+                await mutate();
+              }
+            },
+          },
+        };
+      };
+
+      f = await setup();
+      const owner = person(f.owner.id);
+      const otherAgent = await createAgent(
+        f.db,
+        f.owner.id,
+        f.org.id,
+        { name: "Mira", handle: "mira", role: "Review" },
+        NEW_AGENT_DEFAULTS,
+      );
+      const actor =
+        mode === "person"
+          ? owner
+          : { type: "agent" as const, agentId: f.agent.id, channelId: f.general.id, runId: crypto.randomUUID() };
+
+      const first = await createIssue(deps(), owner, f.org.id, { title: `First (${mode})` });
+      const otherPred = await createIssue(deps(), owner, f.org.id, { title: `Other predecessor (${mode})` });
+
+      // Lead task triggers the first pubsub publish while the other three are already in startWaitingTasks's selection.
+      const lead = await createIssue(deps(), actor, f.org.id, {
+        title: `Lead (${mode})`,
+        assignees: [a(f.agent.id)],
+        afterIssueId: first.id,
+      });
+      const cleared = await createIssue(deps(), actor, f.org.id, {
+        title: `Cleared link (${mode})`,
+        assignees: [a(f.agent.id)],
+        afterIssueId: first.id,
+      });
+      const retargeted = await createIssue(deps(), actor, f.org.id, {
+        title: `Retargeted link (${mode})`,
+        assignees: [a(f.agent.id)],
+        afterIssueId: first.id,
+      });
+      const reassigned = await createIssue(deps(), actor, f.org.id, {
+        title: `Reassigned (${mode})`,
+        assignees: [a(f.agent.id)],
+        afterIssueId: first.id,
+      });
+
+      await updateIssue(deps(), owner, f.org.id, first.id, { status: "done" });
+
+      const started = await startWaitingTasks(
+        withMidFlightMutation(async () => {
+          await updateIssue(deps(), owner, f.org.id, cleared.id, { afterIssueId: null });
+          await updateIssue(deps(), owner, f.org.id, retargeted.id, { afterIssueId: otherPred.id });
+          await updateIssue(deps(), owner, f.org.id, reassigned.id, { assignees: [a(otherAgent.id)] });
+        }),
+        f.org.id,
+        first.id,
+      );
+
+      expect(started).toBe(1);
+      expect(await runsOf(lead.id)).toHaveLength(1);
+
+      for (const skipped of [cleared, retargeted, reassigned]) {
+        expect(await runsOf(skipped.id)).toHaveLength(0);
+        expect((await getIssue(f.db, owner, f.org.id, { id: skipped.id })).status).toBe("todo");
+        expect(await admittedAgents(skipped.id)).toEqual([]);
+      }
+    },
+  );
+
+  test("mid-flight authority loss aborts before admitting or starting on the person path", async () => {
+    f = await setup();
+    const owner = person(f.owner.id);
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const first = await createIssue(deps(), owner, f.org.id, { title: "First authority check" });
+    const lead = await createIssue(deps(), owner, f.org.id, {
+      title: "Lead authority check",
+      assignees: [a(f.agent.id)],
+      afterIssueId: first.id,
+    });
+    const restricted = await createIssue(deps(), owner, f.org.id, {
+      title: "Restricted mid-flight",
+      assignees: [a(f.agent.id)],
+      afterIssueId: first.id,
+    });
+    // Bia owns the order initially (agent is still open to everyone).
+    await updateIssue(deps(), person(bia.id), f.org.id, restricted.id, { description: "Bia's wording" });
+    await updateIssue(deps(), owner, f.org.id, first.id, { status: "done" });
+
+    let ran = false;
+    const started = await startWaitingTasks(
+      {
+        db: f.db,
+        pubsub: {
+          ...f.pubsub,
+          async publish(channel, event) {
+            await f.pubsub.publish(channel, event);
+            if (!ran) {
+              ran = true;
+              // Between selection and dispatch, the agent becomes owner-only so Bia can no longer talk to it.
+              await f.db.update(schema.agents).set({ audienceMode: "owner" }).where(eq(schema.agents.id, f.agent.id));
+            }
+          },
+        },
+      },
+      f.org.id,
+      first.id,
+    );
+
+    expect(started).toBe(1);
+    expect(await runsOf(lead.id)).toHaveLength(1);
+    expect(await runsOf(restricted.id)).toHaveLength(0);
+    expect((await getIssue(f.db, owner, f.org.id, { id: restricted.id })).status).toBe("todo");
+    const [row] = await f.db
+      .select({ channelId: schema.issues.conversationChannelId })
+      .from(schema.issues)
+      .where(eq(schema.issues.id, restricted.id));
+    expect(row?.channelId).toBeNull();
+  });
 });
