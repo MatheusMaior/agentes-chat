@@ -197,8 +197,9 @@ export const conversationMessageSql = (task: SQL) => sql`m.org_id = ${task}.org_
   and m.deleted_at is null and not ${quietNoticeSql(sql`m.meta`)}`;
 
 /**
- * The conversations of these tasks (a whole board): each one's own once anybody wrote there, else the thread its
- * work is in (`threads`, by task, only the ones the reader reads: ADR 0334), else its own, still empty.
+ * The conversations of these tasks (a whole board): always each task's own conversation (channel kind `task`, root
+ * `meta.taskConversation`), never redirected to a background work thread. When the task's own conversation exists,
+ * `threads` may still flag an active background work on `working` without changing `channelId`/`rootId`.
  */
 export async function taskConversationSummaries(
   db: Database,
@@ -216,12 +217,11 @@ export async function taskConversationSummaries(
         : [],
     ),
   );
-  const elsewhere = rows.flatMap((r) => {
-    const thread = out.get(r.id)?.count ? undefined : threads.get(r.id);
-    return thread ? [{ issueId: r.id, ...thread }] : [];
-  });
-  for (const [id, summary] of await summariesAt(db, orgId, elsewhere))
-    out.set(id, { ...summary, working: summary.working || Boolean(threads.get(id)?.working) });
+  for (const [id, summary] of out) {
+    if (threads.get(id)?.working && !summary.working) {
+      out.set(id, { ...summary, working: true });
+    }
+  }
   return out;
 }
 

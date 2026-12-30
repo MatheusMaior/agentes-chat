@@ -16,8 +16,10 @@ import {
   executeRoutineRun,
   getRoutineView,
   grantScopes,
+  NotFoundError,
   personAskedLately,
   receiveRoutineHook,
+  requireChannelAccess,
   type ToolContext,
   type ToolDefinition,
   type ToolSource,
@@ -25,10 +27,10 @@ import {
 } from "../src";
 import { brakeWakes } from "../src/brakes";
 import { decideTurnEnd } from "../src/continuation";
-import { commentIssue, createIssue, updateIssue } from "../src/issues";
+import { commentIssue, createIssue, getIssue, openTaskConversation, setCriterion, updateIssue } from "../src/issues";
 import { _resetDecision2StateForTest, callJev } from "../src/jev-key";
 import { OUTSIDE_REFUSAL, REFUSALS } from "../src/tools/run-policy";
-import { type Fixture, SECRET, setup } from "./fixtures";
+import { addMember, type Fixture, SECRET, setup } from "./fixtures";
 import { agentRunRow, routineDeps } from "./routine-fixtures";
 
 setDefaultTimeout(60_000);
@@ -794,9 +796,10 @@ describe("Gemini Decision 2 fallback & Corvus ERP production policies", () => {
     }
   });
 
-  test("strict task proof accepts [Conferência] posted by another agent in a linked agent_works DM thread even when conversationRootId has messages", async () => {
+  test("strict task proof requires the closing author's own [Conferência] in the task's own thread, rejects third-party/work-thread proofs, and keeps restricted tasks isolated", async () => {
     setEnv("CORVUS_STRICT_TASK_PROOF", "1");
     f = await setup();
+    const outsider = await addMember(f.db, f.org.id, "member", "Outsider");
     const coordinator = await createAgent(
       f.db,
       f.owner.id,
@@ -812,53 +815,32 @@ describe("Gemini Decision 2 fallback & Corvus ERP production policies", () => {
       { model: "claude-sonnet-5-5" },
     );
 
-    const issue = await createIssue(
-      { db: f.db, pubsub: f.pubsub },
-      { type: "person", userId: f.owner.id },
-      f.org.id,
-      {
-        title: "Verify delivery",
-        criteria: ["Checked output"],
-      },
-    );
-    await f.db
-      .update(schema.issues)
-      .set({ criteria: [{ text: "Checked output", done: true }] })
-      .where(eq(schema.issues.id, issue.id));
+    const issue = await createIssue({ db: f.db, pubsub: f.pubsub }, { type: "person", userId: f.owner.id }, f.org.id, {
+      title: "Verify isolated delivery",
+      criteria: ["Checked output"],
+      assignees: [
+        { type: "agent", id: coordinator.id },
+        { type: "agent", id: specialist.id },
+      ],
+      audience: { mode: "people", userIds: [f.owner.id] },
+    });
+    const criterionId = issue.criteria[0]!.id;
 
-    // Put a non-proof message inside the task's own conversationRootId (so taskConversationSummaries would short-circuit).
-    await commentIssue(
-      { db: f.db, pubsub: f.pubsub },
-      { type: "agent", agentId: coordinator.id, channelId: f.general.id },
-      f.org.id,
-      issue.id,
-      "Aguardando retorno do especialista.",
-    );
-    const [issueRow] = await f.db.select().from(schema.issues).where(eq(schema.issues.id, issue.id));
-    expect(issueRow?.conversationChannelId).toBeTruthy();
-    expect(issueRow?.conversationRootId).toBeTruthy();
-
-    // Without [Conferência] anywhere, closing fails.
-    await expect(
-      updateIssue(
-        { db: f.db, pubsub: f.pubsub },
-        { type: "agent", agentId: coordinator.id, channelId: f.general.id },
-        f.org.id,
-        issue.id,
-        { status: "done" },
-      ),
-    ).rejects.toThrow("Conferência");
-
-    // Specialist runs background work in a private DM channel linked to the issue and posts **[Conferência]** there.
+    // A background work thread exists in a private DM while the task's own conversation is still empty.
     const [dm] = await f.db
       .insert(schema.channels)
       .values({
         orgId: f.org.id,
-        name: "dm-coord-spec",
+        name: "dm-owner-coord",
         kind: "dm",
-        dmKey: `agents:${coordinator.id}:${specialist.id}`,
+        dmKey: `dm:${f.owner.id}:${coordinator.id}`,
       })
       .returning();
+    await f.db.insert(schema.channelMembers).values([
+      { orgId: f.org.id, channelId: dm!.id, userId: f.owner.id },
+      { orgId: f.org.id, channelId: dm!.id, agentId: coordinator.id },
+      { orgId: f.org.id, channelId: dm!.id, agentId: specialist.id },
+    ]);
     const [anchor] = await f.db
       .insert(schema.messages)
       .values({
@@ -869,95 +851,104 @@ describe("Gemini Decision 2 fallback & Corvus ERP production policies", () => {
         body: "Iniciando trabalho em segundo plano.",
       })
       .returning();
-    // Handed work (handOverWork): channelId is the person's channel (f.general.id), handedThreadId is null (main timeline),
-    // while anchorMessageId and homeThreadId live in the private Coord<->Spec DM channel!
     await f.db.insert(schema.agentWorks).values({
       orgId: f.org.id,
       agentId: specialist.id,
-      channelId: f.general.id,
+      channelId: dm!.id,
       anchorMessageId: anchor!.id,
       homeThreadId: anchor!.id,
       handedThreadId: null,
       ownThread: false,
-      title: "Handed delivery work",
+      title: "Background delivery work",
       issueId: issue.id,
       status: "done",
       how: "handed",
       lastUpdateAt: new Date(),
     });
+    // Third-party proof posted only in the background work DM thread.
     await f.db.insert(schema.messages).values({
       orgId: f.org.id,
       channelId: dm!.id,
       threadId: anchor!.id,
       authorType: "agent",
       authorAgentId: specialist.id,
-      body: "**[Conferência]** Planilha conferida, entregue ao solicitante e validada com referência verificável.",
+      body: "**[Conferência]** Planilha conferida no fio do trabalho com referência verificável.",
     });
 
-    // Coordinator closes the issue using Specialist's proof in the handed DM work thread.
-    const closed = await updateIssue(
+    const coordActor = { type: "agent" as const, agentId: coordinator.id, channelId: dm!.id };
+    const specActor = { type: "agent" as const, agentId: specialist.id, channelId: dm!.id };
+
+    await setCriterion({ db: f.db, pubsub: f.pubsub }, coordActor, f.org.id, issue.id, criterionId, true);
+
+    // Proof in an external work thread does NOT allow closing.
+    await expect(
+      updateIssue({ db: f.db, pubsub: f.pubsub }, coordActor, f.org.id, issue.id, { status: "done" }),
+    ).rejects.toThrow("Conferência");
+
+    // Third-party proof posted in the task's own thread by `specialist` does NOT allow `coordinator` to close either.
+    await commentIssue(
       { db: f.db, pubsub: f.pubsub },
-      { type: "agent", agentId: coordinator.id, channelId: f.general.id },
+      specActor,
       f.org.id,
       issue.id,
-      { status: "done" },
+      "[Conferência] Relatório conferido pelo especialista com referência verificável no cartão.",
     );
+    const afterSpec = await getIssue(f.db, { type: "person", userId: f.owner.id }, f.org.id, { id: issue.id });
+    expect(afterSpec.conversation?.channelId).not.toBe(dm!.id);
+    expect(afterSpec.conversation?.count).toBe(1);
+
+    await expect(
+      updateIssue({ db: f.db, pubsub: f.pubsub }, coordActor, f.org.id, issue.id, { status: "done" }),
+    ).rejects.toThrow("Conferência");
+
+    // When `coordinator` itself posts [Conferência] via commentIssue, it lands in the task's own thread and unlocks closing.
+    const ownComment = await commentIssue(
+      { db: f.db, pubsub: f.pubsub },
+      coordActor,
+      f.org.id,
+      issue.id,
+      "[Conferência] Entrega validada pelo coordenador, referência conferida e retorno registrado.",
+    );
+    const afterCoord = await getIssue(f.db, { type: "person", userId: f.owner.id }, f.org.id, { id: issue.id });
+    expect(afterCoord.conversation?.channelId).toBe(afterSpec.conversation?.channelId);
+    expect(afterCoord.conversation?.rootId).toBe(afterSpec.conversation?.rootId);
+    expect(afterCoord.conversation?.count).toBe(2);
+
+    // Author can read its own comment from the task's own thread via list_issues in the DM, while public channels never see it.
+    const toolCtx: ToolContext = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: coordinator.id,
+      runId: "",
+      channelId: dm!.id,
+      threadRootId: anchor!.id,
+      triggerMessageId: anchor!.id,
+    };
+    const issueTools = await createIssueToolSource(f.artifactDeps).tools(toolCtx);
+    const listTool = issueTools.find((t) => t.name === "list_issues")!;
+    const readInDm = await listTool.execute({ issue: `#${issue.number}` }, toolCtx);
+    expect(readInDm.content).toContain("Entrega validada pelo coordenador");
+    const ownMessages = await f.db
+      .select()
+      .from(schema.messages)
+      .where(eq(schema.messages.channelId, afterCoord.conversation!.channelId));
+    expect(ownMessages.some((m) => m.id === ownComment.id && m.authorAgentId === coordinator.id)).toBe(true);
+
+    const closed = await updateIssue({ db: f.db, pubsub: f.pubsub }, coordActor, f.org.id, issue.id, {
+      status: "done",
+    });
     expect(closed.status).toBe("done");
 
-    // Second issue: proof published only as resultMessageId on the main timeline of f.general (threadId=null, handedThreadId=null).
-    const issue2 = await createIssue(
-      { db: f.db, pubsub: f.pubsub },
-      { type: "person", userId: f.owner.id },
-      f.org.id,
-      { title: "Verify resultMessageId delivery", criteria: ["Checked result"] },
-    );
-    await f.db
-      .update(schema.issues)
-      .set({ criteria: [{ text: "Checked result", done: true }] })
-      .where(eq(schema.issues.id, issue2.id));
-    const [anchor2] = await f.db
-      .insert(schema.messages)
-      .values({
-        orgId: f.org.id,
-        channelId: dm!.id,
-        authorType: "agent",
-        authorAgentId: specialist.id,
-        body: "Handoff anchor 2.",
-      })
-      .returning();
-    const [resultMsg] = await f.db
-      .insert(schema.messages)
-      .values({
-        orgId: f.org.id,
-        channelId: f.general.id,
-        authorType: "agent",
-        authorAgentId: specialist.id,
-        body: "[Conferência] Relatório final publicado na timeline principal e validado com o solicitante.",
-      })
-      .returning();
-    await f.db.insert(schema.agentWorks).values({
-      orgId: f.org.id,
-      agentId: specialist.id,
-      channelId: f.general.id,
-      anchorMessageId: anchor2!.id,
-      homeThreadId: anchor2!.id,
-      handedThreadId: null,
-      resultMessageId: resultMsg!.id,
-      ownThread: false,
-      title: "Handed resultMessageId work",
-      issueId: issue2.id,
-      status: "done",
-      how: "handed",
-      lastUpdateAt: new Date(),
-    });
-    const closed2 = await updateIssue(
-      { db: f.db, pubsub: f.pubsub },
-      { type: "agent", agentId: coordinator.id, channelId: f.general.id },
-      f.org.id,
-      issue2.id,
-      { status: "done" },
-    );
-    expect(closed2.status).toBe("done");
+    // Privacy: a workspace member outside the restricted audience cannot read the task or its task conversation.
+    await expect(
+      getIssue(f.db, { type: "person", userId: outsider.id }, f.org.id, { id: issue.id }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    await expect(
+      openTaskConversation(f.db, { type: "person", userId: outsider.id }, f.org.id, issue.id),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    await expect(
+      requireChannelAccess(f.db, outsider.id, f.org.id, afterCoord.conversation!.channelId),
+    ).rejects.toThrow();
   });
 
   test("brakeWakes exempts priority webhook routine chains from autonomy.later while non-priority routines stay braked", async () => {

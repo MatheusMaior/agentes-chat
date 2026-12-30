@@ -9,7 +9,6 @@ import {
   eq,
   gt,
   inArray,
-  isNotNull,
   isNull,
   notInArray,
   or,
@@ -26,7 +25,12 @@ import { runAuthorityById, runPerson, UUID } from "./authority";
 import { requireChannelAccess } from "./channels";
 import { traceHandOff } from "./consultations";
 import { attributeSubject } from "./context/outcomes";
-import { CORVUS_CONFERENCE_PROOF_SQL_RE, corvusDefaultCriteria, corvusReadyCriteria, corvusStrictTaskProofEnabled } from "./corvus";
+import {
+  CORVUS_CONFERENCE_PROOF_SQL_RE,
+  corvusDefaultCriteria,
+  corvusReadyCriteria,
+  corvusStrictTaskProofEnabled,
+} from "./corvus";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import {
   publishChannelEvent,
@@ -988,16 +992,9 @@ async function backgroundWorksOf(
   return { works, threads };
 }
 
-/** Where the task's conversation goes on for `actor`: the thread its work is in, or its own, made on first use. */
-async function conversationFor(db: Database, actor: IssueActor, issue: IssueRow): Promise<TaskConversationRef> {
-  const { threads } = await backgroundWorksOf(
-    db,
-    [issue],
-    readerOf(actor),
-    actor.type === "agent" ? actor.channelId : undefined,
-  );
-  const at = (await taskConversationSummaries(db, [issue], threads)).get(issue.id);
-  return at ? { channelId: at.channelId, rootId: at.rootId } : ensureTaskConversation(db, issue.id);
+/** The task's own conversation (channel kind `task`, root `meta.taskConversation`), made on first use. */
+async function conversationFor(db: Database, _actor: IssueActor, issue: IssueRow): Promise<TaskConversationRef> {
+  return ensureTaskConversation(db, issue.id);
 }
 
 /** Of `channelIds`, the DMs and code sessions `reader` isn't in (only members read them); with no reader, all of them. */
@@ -1594,56 +1591,17 @@ export async function updateIssue(
         "Registre a prova no item e marque os critérios conferidos antes de encerrar. Sem critérios, mantenha em revisão para aceite da pessoa.",
       );
     }
-    const proofRefs: Array<{ channelId: string; rootId: string }> = [];
-    const addProofRef = (channelId: string | null | undefined, rootId: string | null | undefined) => {
-      if (!channelId || !rootId) return;
-      if (!proofRefs.some((r) => r.channelId === channelId && r.rootId === rootId)) {
-        proofRefs.push({ channelId, rootId });
-      }
-    };
-    addProofRef(current.conversationChannelId, current.conversationRootId);
-    const linkedWorks = await db
-      .select({
-        channelId: schema.agentWorks.channelId,
-        how: schema.agentWorks.how,
-        ownThread: schema.agentWorks.ownThread,
-        anchorMessageId: schema.agentWorks.anchorMessageId,
-        anchorChannelId: schema.messages.channelId,
-        homeThreadId: schema.agentWorks.homeThreadId,
-        handedThreadId: schema.agentWorks.handedThreadId,
-        resultMessageId: schema.agentWorks.resultMessageId,
-      })
-      .from(schema.agentWorks)
-      .leftJoin(
-        schema.messages,
-        and(eq(schema.messages.orgId, orgId), eq(schema.messages.id, schema.agentWorks.anchorMessageId)),
-      )
-      .where(and(eq(schema.agentWorks.orgId, orgId), eq(schema.agentWorks.issueId, current.id)));
-    for (const w of linkedWorks) {
-      const anchorChannel = w.anchorChannelId ?? w.channelId;
-      addProofRef(w.channelId, updatesThreadOf(w));
-      addProofRef(w.channelId, w.handedThreadId);
-      addProofRef(w.channelId, w.resultMessageId);
-      addProofRef(anchorChannel, w.anchorMessageId);
-      addProofRef(w.how === "handed" ? anchorChannel : w.channelId, w.homeThreadId);
-    }
     const [proof] =
-      proofRefs.length > 0
+      current.conversationChannelId && current.conversationRootId
         ? await db
             .select({ id: schema.messages.id })
             .from(schema.messages)
             .where(
               and(
                 eq(schema.messages.orgId, orgId),
-                or(
-                  ...proofRefs.map((ref) =>
-                    and(
-                      eq(schema.messages.channelId, ref.channelId),
-                      or(eq(schema.messages.threadId, ref.rootId), eq(schema.messages.id, ref.rootId)),
-                    ),
-                  ),
-                ),
-                isNotNull(schema.messages.authorAgentId),
+                eq(schema.messages.channelId, current.conversationChannelId),
+                eq(schema.messages.threadId, current.conversationRootId),
+                eq(schema.messages.authorAgentId, actor.agentId),
                 isNull(schema.messages.deletedAt),
                 sql`char_length(btrim(${schema.messages.body})) >= 32 and ${schema.messages.body} ~* ${CORVUS_CONFERENCE_PROOF_SQL_RE}`,
               ),
@@ -2056,7 +2014,7 @@ export async function commentIssue(
   const issue = await findVisible(deps.db, actor, orgId, { id: issueId });
   const uploaded = await ownFiles(deps.db, actor, orgId, options.attachmentIds);
   const files = await withLinked(deps.db, orgId, uploaded, options.linkFileIds);
-  const conversation = await conversationFor(deps.db, actor, issue);
+  const conversation = await ensureTaskConversation(deps.db, issue.id);
   const message = await postInConversation(
     deps,
     actor,
