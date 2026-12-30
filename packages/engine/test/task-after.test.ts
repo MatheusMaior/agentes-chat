@@ -4,13 +4,16 @@ import {
   announceTaskConversation,
   askAgentToImplement,
   commentIssue,
+  createAgent,
   createArtifact,
   createIssue,
   getIssue,
   listIssueActivity,
+  NEW_AGENT_DEFAULTS,
   openTaskConversation,
   postPersonMessage,
   queueAfterMerged,
+  runAuthorityById,
   startWaitingTasks,
   TASK_AFTER_JOB,
   updateIssue,
@@ -216,5 +219,153 @@ describe('"Depois de": a task that waits on another', () => {
     await expect(updateIssue(deps(), person(bia.id), f.org.id, mine.id, { afterIssueId: secret.id })).rejects.toThrow(
       "does not exist",
     );
+  });
+
+  test("regression: agent creates predecessor and dependent without person behind the run, then closes predecessor; dependent wakes once and stays unattended", async () => {
+    f = await setup();
+    const owner = person(f.owner.id);
+    const worker = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Leo", handle: "leo", role: "Operations" },
+      NEW_AGENT_DEFAULTS,
+    );
+    const planner = {
+      type: "agent" as const,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      runId: crypto.randomUUID(),
+    };
+    const first = await createIssue(deps(), planner, f.org.id, {
+      title: "Step 1: gather data",
+      assignees: [a(f.agent.id)],
+    });
+    const second = await createIssue(deps(), planner, f.org.id, {
+      title: "Step 2: send summary",
+      assignees: [a(worker.id)],
+      afterIssueId: first.id,
+    });
+    expect(second.after).toMatchObject({ id: first.id, number: first.number, status: "todo" });
+
+    // Predecessor still open (todo, in_progress, in_review): no unlock job, no wake-up, no run.
+    for (const status of ["in_progress", "in_review"] as const) {
+      await updateIssue(deps(), planner, f.org.id, first.id, { status });
+      expect(await afterJobs(first.id)).toHaveLength(0);
+      expect(await runsOf(second.id)).toHaveLength(0);
+    }
+
+    // Predecessor closed by an agent: unlock job queued, idle owner agent of B woken once.
+    await updateIssue(deps(), planner, f.org.id, first.id, { status: "done" });
+    expect(await afterJobs(first.id)).toHaveLength(1);
+    expect(await startWaitingTasks(deps(), f.org.id, first.id)).toBe(1);
+
+    const started = await getIssue(f.db, owner, f.org.id, { id: second.id });
+    expect(started.status).toBe("in_progress");
+    const runs = await runsOf(second.id);
+    expect(runs).toHaveLength(1);
+    const run = runs[0];
+    if (!run) throw new Error("expected one run");
+    expect(run.agentId).toBe(worker.id);
+    // Unattended authority is preserved: never borrows a person's authority.
+    expect(await runAuthorityById(f.db, f.org.id, run.id)).toMatchObject({
+      kind: "unattended",
+      personId: null,
+      reason: "agent",
+    });
+
+    // Wake-up message posted in the dependent task's conversation and outbox run job queued once.
+    const conversation = started.conversation;
+    if (!conversation) throw new Error("expected task conversation");
+    const startMessages = (
+      await f.db
+        .select()
+        .from(schema.messages)
+        .where(and(eq(schema.messages.orgId, f.org.id), eq(schema.messages.channelId, conversation.channelId)))
+    ).filter((m) => (m.meta as { issueWorkStart?: boolean }).issueWorkStart === true);
+    expect(startMessages).toHaveLength(1);
+    const runJobs = await f.db
+      .select()
+      .from(schema.outbox)
+      .where(and(eq(schema.outbox.kind, "agent_run.execute"), eq(schema.outbox.orgId, f.org.id)));
+    expect(runJobs.filter((j) => (j.payload as { runId?: string }).runId === run.id)).toHaveLength(1);
+
+    const asked = (await listIssueActivity(f.db, owner, f.org.id, second.id)).filter((e) => e.event === "agent_asked");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ author: { type: "agent", id: f.agent.id }, auto: true });
+
+    // Reprocessing, editing, or reopening and re-closing predecessor never triggers a second notice or run.
+    await updateIssue(deps(), planner, f.org.id, first.id, { status: "in_review" });
+    await updateIssue(deps(), planner, f.org.id, first.id, { status: "done" });
+    expect(await startWaitingTasks(deps(), f.org.id, first.id)).toBe(0);
+    expect(await runsOf(second.id)).toHaveLength(1);
+    expect(
+      (
+        await f.db
+          .select()
+          .from(schema.messages)
+          .where(and(eq(schema.messages.orgId, f.org.id), eq(schema.messages.channelId, conversation.channelId)))
+      ).filter((m) => (m.meta as { issueWorkStart?: boolean }).issueWorkStart === true),
+    ).toHaveLength(1);
+  });
+
+  test("concurrent unlock jobs never start a waiting task twice", async () => {
+    f = await setup();
+    const owner = person(f.owner.id);
+    const first = await createIssue(deps(), owner, f.org.id, { title: "Predecessor" });
+    const byPerson = await createIssue(deps(), owner, f.org.id, {
+      title: "Dependent by person",
+      assignees: [a(f.agent.id)],
+      afterIssueId: first.id,
+    });
+    const planner = {
+      type: "agent" as const,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      runId: crypto.randomUUID(),
+    };
+    const byAgent = await createIssue(deps(), planner, f.org.id, {
+      title: "Dependent by agent",
+      assignees: [a(f.agent.id)],
+      afterIssueId: first.id,
+    });
+
+    await updateIssue(deps(), owner, f.org.id, first.id, { status: "done" });
+    const results = await Promise.all([
+      startWaitingTasks(deps(), f.org.id, first.id),
+      startWaitingTasks(deps(), f.org.id, first.id),
+    ]);
+    expect(results[0] + results[1]).toBe(2);
+    expect(await runsOf(byPerson.id)).toHaveLength(1);
+    expect(await runsOf(byAgent.id)).toHaveLength(1);
+  });
+
+  test("linking a dependent after the predecessor is already done still queues its unlock once", async () => {
+    f = await setup();
+    const owner = person(f.owner.id);
+    const first = await createIssue(deps(), owner, f.org.id, { title: "Already finished" });
+    await updateIssue(deps(), owner, f.org.id, first.id, { status: "done" });
+    const beforeJobs = (await afterJobs(first.id)).length;
+    await Bun.sleep(2);
+
+    const createdAfter = await createIssue(deps(), owner, f.org.id, {
+      title: "Created after done",
+      assignees: [a(f.agent.id)],
+      afterIssueId: first.id,
+    });
+    expect(await afterJobs(first.id)).toHaveLength(beforeJobs + 1);
+    await Bun.sleep(2);
+
+    const linkedAfter = await createIssue(deps(), owner, f.org.id, {
+      title: "Linked after done",
+      assignees: [a(f.agent.id)],
+    });
+    await updateIssue(deps(), owner, f.org.id, linkedAfter.id, { afterIssueId: first.id });
+    expect(await afterJobs(first.id)).toHaveLength(beforeJobs + 2);
+
+    expect(await startWaitingTasks(deps(), f.org.id, first.id)).toBe(2);
+    expect(await runsOf(createdAfter.id)).toHaveLength(1);
+    expect(await runsOf(linkedAfter.id)).toHaveLength(1);
+    expect(await startWaitingTasks(deps(), f.org.id, first.id)).toBe(0);
   });
 });
