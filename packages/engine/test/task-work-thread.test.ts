@@ -5,11 +5,15 @@ import {
   createChannel,
   deleteMessage,
   ensureTaskConversation,
+  ForbiddenError,
   getIssue,
+  getThread,
   listIssues,
+  listMessages,
   mirrorReplyToIssue,
   openTaskConversation,
   postPersonMessage,
+  requireChannelAccess,
   setIssueAudience,
 } from "../src";
 import { codeSession } from "./code-session-helpers";
@@ -200,6 +204,100 @@ describe("a task's conversation stays on its own task thread even with backgroun
     await setIssueAudience(deps(), person(f.owner.id), f.org.id, issueId, { mode: "people", userIds: [ana.id] });
     const at = await openTaskConversation(f.db, person(f.owner.id), f.org.id, issueId);
     expect(at.rootId).not.toBe(root);
+  });
+
+  test("authorized readers can still read history already recorded in the work thread without exposing private conversations", async () => {
+    // 1. Private channel work thread: member reads both the prior work-thread history and the task's own thread;
+    // an outside member seeing the shared task reads the task's own thread but is blocked from the private channel.
+    const secret = await createChannel(f.db, f.owner.id, f.org.id, {
+      name: "operacao-interna",
+      visibility: "private",
+      members: [{ agentId: f.agent.id }],
+    });
+    const { root: secretRoot, issueId: secretIssueId } = await workInThread(secret.id);
+    await postPersonMessage(deps(), f.owner.id, f.org.id, secret.id, {
+      body: "Histórico anterior gravado no fio de trabalho privado.",
+      threadId: secretRoot,
+    });
+    await commentIssue(
+      deps(),
+      { type: "agent", agentId: f.agent.id, channelId: secret.id },
+      f.org.id,
+      secretIssueId,
+      "Novo comentário no fio próprio da tarefa.",
+    );
+
+    const outsider = await addMember(f.db, f.org.id, "member", "Bia");
+    await setIssueAudience(deps(), person(f.owner.id), f.org.id, secretIssueId, { mode: "everyone" });
+
+    // Authorized member (f.owner) reads prior work-thread history via backgroundWork and new comments via conversation.
+    const ownerView = await seenBy(f.owner.id, secretIssueId);
+    const workChannelId = ownerView.backgroundWork?.channelId ?? "";
+    const workThreadId = ownerView.backgroundWork?.threadId ?? ownerView.backgroundWork?.anchorMessageId ?? "";
+    expect(workChannelId).toBe(secret.id);
+    const workHistory = await listMessages(f.db, f.owner.id, f.org.id, workChannelId, { threadId: workThreadId });
+    expect(workHistory.map((m) => m.body)).toContain("Histórico anterior gravado no fio de trabalho privado.");
+    const workThreadInfo = await getThread(f.db, f.owner.id, f.org.id, workThreadId);
+    expect(workThreadInfo.channelId).toBe(secret.id);
+
+    const ownTaskId = ownerView.conversation?.channelId ?? "";
+    const ownTaskRoot = ownerView.conversation?.rootId ?? "";
+    const ownHistory = await listMessages(f.db, f.owner.id, f.org.id, ownTaskId, { threadId: ownTaskRoot });
+    expect(ownHistory.map((m) => m.body)).toContain("Novo comentário no fio próprio da tarefa.");
+
+    // Outsider can see the shared task's own conversation, but CANNOT access the private work channel or its history.
+    const outsiderView = await seenBy(outsider.id, secretIssueId);
+    expect(outsiderView.conversation?.channelId).toBe(ownTaskId);
+    expect(outsiderView.backgroundWork?.question).toBeNull();
+    expect(outsiderView.backgroundWork?.approval).toBeNull();
+    const outsiderOwnHistory = await listMessages(f.db, outsider.id, f.org.id, ownTaskId, { threadId: ownTaskRoot });
+    expect(outsiderOwnHistory.map((m) => m.body)).toContain("Novo comentário no fio próprio da tarefa.");
+    await expect(
+      listMessages(f.db, outsider.id, f.org.id, workChannelId, { threadId: workThreadId }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(requireChannelAccess(f.db, outsider.id, f.org.id, secret.id)).rejects.toBeInstanceOf(ForbiddenError);
+
+    // 2. Private DM work thread: even an admin outside the DM sees the task's own thread without accessing the DM.
+    const [dm] = await f.db
+      .insert(schema.channels)
+      .values({
+        orgId: f.org.id,
+        name: "dm-owner-agent",
+        kind: "dm",
+        dmKey: `dm:${f.owner.id}:${f.agent.id}`,
+      })
+      .returning();
+    await f.db.insert(schema.channelMembers).values([
+      { orgId: f.org.id, channelId: dm!.id, userId: f.owner.id },
+      { orgId: f.org.id, channelId: dm!.id, agentId: f.agent.id },
+    ]);
+    const dmRun = await working("Sobre a cobrança na DM", undefined, dm!.id);
+    const { work: dmWork } = await moved(dmRun, { card: true });
+    const dmIssueId = dmWork.issueId as string;
+    const dmRoot = dmWork.anchorMessageId;
+    await postPersonMessage(deps(), f.owner.id, f.org.id, dm!.id, {
+      body: "Detalhe sensível da DM no fio de trabalho.",
+      threadId: dmRoot,
+    });
+    await commentIssue(
+      deps(),
+      { type: "agent", agentId: f.agent.id, channelId: dm!.id },
+      f.org.id,
+      dmIssueId,
+      "Registro público do cartão no fio próprio.",
+    );
+
+    const admin = await addMember(f.db, f.org.id, "admin", "Carlos");
+    const ownerDmHistory = await listMessages(f.db, f.owner.id, f.org.id, dm!.id, { threadId: dmRoot });
+    expect(ownerDmHistory.map((m) => m.body)).toContain("Detalhe sensível da DM no fio de trabalho.");
+
+    const adminView = await seenBy(admin.id, dmIssueId);
+    expect(adminView.conversation?.channelId).not.toBe(dm!.id);
+    expect(adminView.backgroundWork?.question).toBeNull();
+    expect(adminView.backgroundWork?.approval).toBeNull();
+    await expect(listMessages(f.db, admin.id, f.org.id, dm!.id, { threadId: dmRoot })).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
   });
 
   test("whoever sees a private channel's card without being in the channel is not shown its thread", async () => {

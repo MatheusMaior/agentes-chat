@@ -880,7 +880,30 @@ describe("Gemini Decision 2 fallback & Corvus ERP production policies", () => {
 
     await setCriterion({ db: f.db, pubsub: f.pubsub }, coordActor, f.org.id, issue.id, criterionId, true);
 
-    // Proof in an external work thread does NOT allow closing.
+    // Proof in an external work thread (by another agent) does NOT allow closing.
+    await expect(
+      updateIssue({ db: f.db, pubsub: f.pubsub }, coordActor, f.org.id, issue.id, { status: "done" }),
+    ).rejects.toThrow("Conferência");
+
+    // Counterproof 1: even the closing author's OWN [Conferência] outside the task's own thread
+    // (in the background work DM thread and in #general) MUST be rejected.
+    await f.db.insert(schema.messages).values([
+      {
+        orgId: f.org.id,
+        channelId: dm!.id,
+        threadId: anchor!.id,
+        authorType: "agent",
+        authorAgentId: coordinator.id,
+        body: "[Conferência] Validação do próprio autor gravada no fio do trabalho fora da conversa da tarefa.",
+      },
+      {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        authorType: "agent",
+        authorAgentId: coordinator.id,
+        body: "[Conferência] Validação do próprio autor gravada em outro canal fora da conversa da tarefa.",
+      },
+    ]);
     await expect(
       updateIssue({ db: f.db, pubsub: f.pubsub }, coordActor, f.org.id, issue.id, { status: "done" }),
     ).rejects.toThrow("Conferência");
