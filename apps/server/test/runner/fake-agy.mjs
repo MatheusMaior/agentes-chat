@@ -279,6 +279,7 @@ if (args[0] === "-p") {
     };
     if (prompt.includes("MISSPELT")) {
       refused({ ToolName: "post_message", Arguments: {} }, "invalid arguments:\n- missing property 'ServerName'");
+      refused({ ServerName: "run_code", Arguments: {} }, "invalid arguments:\n- missing property 'ToolName'");
       refused(
         { ServerName: "agenteschat-agentes", ToolName: "post_message", Arguments: {} },
         "tool post_message is not enabled for server agenteschat-agentes",

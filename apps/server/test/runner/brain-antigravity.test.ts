@@ -37,6 +37,7 @@ import {
 import {
   type AntigravityBrainContext,
   type AntigravityBrainTurnRequest,
+  antigravityBreachMeta,
   antigravityChatBreach,
   antigravityChatsFile,
   antigravityProblem,
@@ -230,6 +231,51 @@ test("a chat turn's guard: init with our server's tools alone; a tool of its own
   expect(antigravityChatBreach(lazyCall(CODEX_MCP_SERVER), true)).toBeNull();
   expect(antigravityChatBreach(lazyCall("evil_server"), true)).toContain("call_mcp_tool");
   expect(antigravityChatBreach(lazyCall(undefined), true)).toContain("call_mcp_tool");
+  // Model swaps fields and puts the tool name into ServerName while omitting ToolName: CLI refuses (ACTIVE -> ERROR).
+  const missingToolName = (state: string) => ({
+    event: "step_update",
+    step_update: {
+      step_index: 138,
+      state,
+      step_type: "tool",
+      tool_name: "call_mcp_tool",
+      tool_info: {
+        name: "call_mcp_tool",
+        parameters: { ServerName: "run_code", Arguments: { code: "SECRET_TOKEN=xyz" } },
+      },
+    },
+  });
+  expect(antigravityChatBreach(missingToolName("ACTIVE"), true)).toBeNull();
+  expect(antigravityChatBreach(missingToolName("ERROR"), true)).toBeNull();
+  expect(antigravityChatBreach(missingToolName("DONE"), true)).toContain("(call_mcp_tool: run_code)");
+  // A foreign server with a non-empty ToolName stays blocked even while ACTIVE/ERROR.
+  expect(
+    antigravityChatBreach(
+      {
+        event: "step_update",
+        step_update: {
+          state: "ACTIVE",
+          step_type: "tool",
+          tool_name: "call_mcp_tool",
+          tool_info: { name: "call_mcp_tool", parameters: { ServerName: "evil_server", ToolName: "run_code" } },
+        },
+      },
+      true,
+    ),
+  ).toContain("(call_mcp_tool: evil_server/run_code)");
+  // Breach metadata logs only structure and state, never parameter values or secrets.
+  const meta = antigravityBreachMeta(missingToolName("DONE"));
+  expect(meta).toEqual({
+    event: "step_update",
+    state: "DONE",
+    step_index: 138,
+    step_type: "tool",
+    tool_name: "call_mcp_tool",
+    step_keys: ["state", "step_index", "step_type", "tool_info", "tool_name"],
+    tool_info_keys: ["name", "parameters"],
+    parameter_keys: ["Arguments", "ServerName"],
+  });
+  expect(JSON.stringify(meta)).not.toContain("SECRET_TOKEN");
 
   // CLI 1.5.x also probes MCP resources via list_resources and tracks session steps/tasks with update_steps and
   // manage_task({ Action: "list" }) even under --agent agenteschat-chat.
@@ -365,6 +411,66 @@ test("streamed turn bookkeeping: silent and uncounted in locked chat turns, reco
   const chatDone = await runStream(true, [ok]);
   expect(chatDone.at(-1)).toMatchObject({ type: "done", text: "Oi!" });
   expect(chatDone.filter((e) => e.type === "tool_call")).toEqual([]);
+
+  // Refused call_mcp_tool missing ToolName (ServerName="run_code") recovers in chat mode; DONE still breaches with safe metadata log.
+  const swappedMissingTool = (state: string) => ({
+    event: "step_update",
+    step_update: {
+      conversation_id: FIRST,
+      step_index: 138,
+      state,
+      step_type: "tool",
+      tool_name: "call_mcp_tool",
+      tool_info: {
+        name: "call_mcp_tool",
+        parameters: { ServerName: "run_code", Arguments: { code: "SUPER_SECRET_VALUE" } },
+        ...(state === "ERROR"
+          ? { error: { type: "TOOL_ERROR", message: "invalid arguments: - missing property 'ToolName'" } }
+          : {}),
+      },
+    },
+  });
+  const recovered = await runStream(true, [
+    swappedMissingTool("ACTIVE"),
+    swappedMissingTool("ERROR"),
+    {
+      event: "step_update",
+      step_update: {
+        conversation_id: FIRST,
+        step_index: 139,
+        state: "DONE",
+        step_type: "tool",
+        tool_name: "call_mcp_tool",
+        tool_info: {
+          name: "call_mcp_tool",
+          parameters: { ServerName: CODEX_MCP_SERVER, ToolName: "run_code", Arguments: {} },
+          output: "ok",
+        },
+      },
+    },
+    ok,
+  ]);
+  expect(recovered.at(-1)).toMatchObject({ type: "done", text: "Oi!" });
+
+  const logged: string[] = [];
+  const origError = console.error;
+  console.error = (...args: unknown[]) => logged.push(args.map(String).join(" "));
+  try {
+    const breached = await runStream(true, [swappedMissingTool("DONE"), ok]);
+    expect(breached.at(-1)).toMatchObject({
+      type: "error",
+      code: "tools_not_locked",
+      message: expect.stringContaining("(call_mcp_tool: run_code)"),
+    });
+  } finally {
+    console.error = origError;
+  }
+  const breachLog = logged.find((l) => l.includes("tools_not_locked"));
+  expect(breachLog).toContain(`run=${RUN}`);
+  expect(breachLog).toContain('"state":"DONE"');
+  expect(breachLog).toContain('"step_index":138');
+  expect(breachLog).toContain('"parameter_keys":["Arguments","ServerName"]');
+  expect(breachLog).not.toContain("SUPER_SECRET_VALUE");
 
   // Quota hit after bookkeeping alone in a chat turn still reports `worked: false`, so fallback/retry stays open.
   const quota = {
