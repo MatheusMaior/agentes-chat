@@ -11,6 +11,7 @@ import {
   type QualityNumbers,
   qualityFlag,
   qualityWeekOf,
+  qualityWeeks,
   RIGHT_HAND,
   teamWeekCardOf,
 } from "../src";
@@ -189,5 +190,149 @@ describe("the weekly pass", () => {
     expect(perf.week).toMatchObject({ runs: 5, redoAsks: 4 });
     expect(perf.usual.redo).toBe(1);
     expect(perf.flag?.measure).toBe("redo");
+  });
+
+  test("excludes synthetic scheduled and webhook routine messages from redoAsks while keeping genuine human asks and thread isolation", async () => {
+    f = await setup();
+    const end = new Date("2026-12-22T00:00:00Z");
+    const base = new Date(end.getTime() - 2 * DAY);
+
+    // Register an agent run in #general so the channel is in scope for redo counting.
+    await f.db.insert(schema.agentRuns).values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      threadRootId: crypto.randomUUID(),
+      triggerMessageId: crypto.randomUUID(),
+      trigger: "mention",
+      hop: 1,
+      status: "done",
+      createdAt: base,
+      finishedAt: new Date(base.getTime() + 10_000),
+    });
+
+    // 1. Scheduled routine synthetic message (author_type = 'person') right after an agent reply: must NOT count.
+    const t1 = new Date(base.getTime() + 60_000);
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: "Scheduled check completed.",
+      createdAt: t1,
+    });
+    const schedRoutineId = crypto.randomUUID();
+    const schedRunId = crypto.randomUUID();
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      origin: "system",
+      body: "Run the check again and redo if anything changed.",
+      meta: {
+        routineBrief: {
+          routineId: schedRoutineId,
+          routineRunId: schedRunId,
+          name: "Daily check",
+          creatorUserId: f.owner.id,
+          deliverTo: { channelId: f.general.id, threadId: null },
+          access: "act",
+          report: "when_new",
+          trigger: "schedule",
+          dueAt: t1.toISOString(),
+        },
+        routine: { id: schedRoutineId, name: "Daily check", runId: schedRunId },
+        background: true,
+      },
+      createdAt: new Date(t1.getTime() + 10_000),
+    });
+
+    // 2. Webhook routine synthetic message (author_type = 'person') right after an agent reply: must NOT count.
+    const t2 = new Date(base.getTime() + 120_000);
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: "Invoice processed.",
+      createdAt: t2,
+    });
+    const hookRoutineId = crypto.randomUUID();
+    const hookRunId = crypto.randomUUID();
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      origin: "system",
+      body: "Processar novamente a nota recebida pelo webhook.",
+      meta: {
+        routineBrief: {
+          routineId: hookRoutineId,
+          routineRunId: hookRunId,
+          name: "Inbound invoice hook",
+          creatorUserId: f.owner.id,
+          deliverTo: { channelId: f.general.id, threadId: null },
+          access: "act",
+          report: "when_new",
+          trigger: "event",
+          webhook: true,
+          dueAt: t2.toISOString(),
+        },
+        routine: { id: hookRoutineId, name: "Inbound invoice hook", runId: hookRunId },
+        background: true,
+      },
+      createdAt: new Date(t2.getTime() + 10_000),
+    });
+
+    // 3. Genuine human redo ask in the main channel right after an agent reply: MUST count (1).
+    const t3 = new Date(base.getTime() + 180_000);
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: "Draft ready.",
+      createdAt: t3,
+    });
+    const threadRoot = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      origin: "app",
+      body: "Refaz esse resumo, por favor.",
+      createdAt: new Date(t3.getTime() + 10_000),
+    });
+
+    // 4. Thread isolation: a human redo ask in a thread whose previous message is NOT the agent's must NOT count.
+    const t4 = new Date(base.getTime() + 240_000);
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      threadId: threadRoot.id,
+      author: { type: "person", userId: f.owner.id },
+      origin: "app",
+      body: "Please redo this in another thread without an agent reply before it.",
+      createdAt: t4,
+    });
+
+    // 5. Genuine human redo ask in the same thread right after an agent reply: MUST count (2).
+    const t5 = new Date(base.getTime() + 300_000);
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      threadId: threadRoot.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: "Updated draft in thread.",
+      createdAt: t5,
+    });
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      threadId: threadRoot.id,
+      author: { type: "person", userId: f.owner.id },
+      origin: "app",
+      body: "Tenta de novo com outro formato.",
+      createdAt: new Date(t5.getTime() + 10_000),
+    });
+
+    const [current] = await qualityWeeks(f.db, f.org.id, f.agent.id, end, 1);
+    expect(current?.redoAsks).toBe(2);
   });
 });
