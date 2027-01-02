@@ -3,6 +3,29 @@ import { readFileSync } from "node:fs";
 type Args = Record<string, unknown>;
 
 const ALLOWED_RUN_CODE_LANGS = new Set(["python", "node", "bash"]);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function applyStringAlias(
+  copy: Args,
+  propRecord: Record<string, unknown>,
+  to: string,
+  keys: readonly string[],
+  coercePositiveInt = false,
+): boolean {
+  if (Object.hasOwn(copy, to) || !Object.hasOwn(propRecord, to)) return false;
+  const from = keys.filter((k) => Object.hasOwn(copy, k));
+  const aliasKey = from[0];
+  if (from.length !== 1 || !aliasKey || Object.hasOwn(propRecord, aliasKey)) return false;
+  const rawValue = copy[aliasKey];
+  const value =
+    coercePositiveInt && typeof rawValue === "number" && Number.isSafeInteger(rawValue) && rawValue > 0
+      ? String(rawValue)
+      : rawValue;
+  if (typeof value !== "string" || !value.trim()) return false;
+  copy[to] = value;
+  delete copy[aliasKey];
+  return true;
+}
 
 export function normalizeCorvusToolInput(name: string, schema: Args | undefined, input: Args): Args {
   const props = schema?.properties;
@@ -36,49 +59,81 @@ export function normalizeCorvusToolInput(name: string, schema: Args | undefined,
     }
   }
 
-  let to = "";
-  let keys: string[] = [];
+  const copy: Args = { ...input };
+  let changed = false;
+
   if (/^erp_[a-z0-9_]+_tabelas_do_banco$/.test(name)) {
-    to = "busca";
-    keys = ["filtro", "termo", "query"];
+    changed = applyStringAlias(copy, propRecord, "busca", ["filtro", "termo", "query"]) || changed;
+  } else if (/^erp_[a-z0-9_]+_buscar$/.test(name)) {
+    changed = applyStringAlias(copy, propRecord, "busca", ["consulta", "termo", "query"]) || changed;
+  } else if (/^erp_[a-z0-9_]+_ver_funcao$/.test(name)) {
+    changed = applyStringAlias(copy, propRecord, "nome", ["funcao", "name"]) || changed;
+  } else if (/^erp_[a-z0-9_]+_ver_tabela$/.test(name)) {
+    changed = applyStringAlias(copy, propRecord, "nome", ["tabela", "name"]) || changed;
+  } else if (name === "read_conversation") {
+    // `read_conversation` accepts `thread_id` (for thread/channel/DM UUID) or `channel` (channel name).
+    // CLI models without full schema often guess `channel_id` / `conversationId` / `conversation_id`.
+    const aliasKeys = ["channel_id", "channelId", "conversation_id", "conversationId"];
+    const present = aliasKeys.filter((k) => Object.hasOwn(copy, k));
+    if (
+      present.length === 1 &&
+      !Object.hasOwn(copy, "thread_id") &&
+      !Object.hasOwn(copy, "channel") &&
+      !Object.hasOwn(copy, "message")
+    ) {
+      const k = present[0]!;
+      const raw = copy[k];
+      if (!Object.hasOwn(propRecord, k) && typeof raw === "string" && raw.trim()) {
+        const trimmed = raw.trim();
+        const target = UUID_RE.test(trimmed) ? "thread_id" : "channel";
+        if (Object.hasOwn(propRecord, target)) {
+          copy[target] = trimmed;
+          delete copy[k];
+          changed = true;
+        }
+      }
+    }
   } else if (name === "list_issues") {
-    if (Object.hasOwn(input, "search")) {
-      to = "query";
-      keys = ["search"];
+    if (Object.hasOwn(copy, "search")) {
+      changed = applyStringAlias(copy, propRecord, "query", ["search"]) || changed;
     } else {
-      to = "issue";
-      keys = ["number", "issue_id", "id"];
+      changed = applyStringAlias(copy, propRecord, "issue", ["number", "issue_id", "id"], true) || changed;
+    }
+  } else if (name === "comment_issue") {
+    if (
+      Object.hasOwn(propRecord, "issue") &&
+      typeof copy.issue === "number" &&
+      Number.isSafeInteger(copy.issue) &&
+      copy.issue > 0
+    ) {
+      copy.issue = String(copy.issue);
+      changed = true;
+    } else {
+      changed = applyStringAlias(copy, propRecord, "issue", ["number", "issue_id", "id"], true) || changed;
+    }
+    changed = applyStringAlias(copy, propRecord, "text", ["body"]) || changed;
+  } else if (name === "create_issue") {
+    if (
+      Object.hasOwn(propRecord, "criteria") &&
+      !Object.hasOwn(copy, "criteria") &&
+      !Object.hasOwn(propRecord, "acceptance_criteria") &&
+      Array.isArray(copy.acceptance_criteria)
+    ) {
+      copy.criteria = copy.acceptance_criteria;
+      delete copy.acceptance_criteria;
+      changed = true;
     }
   } else if (name === "expand") {
-    to = "item_id";
-    keys = ["id"];
-  } else if (name === "comment_issue") {
-    to = "text";
-    keys = ["body"];
+    changed = applyStringAlias(copy, propRecord, "item_id", ["id", "message", "message_id"]) || changed;
   } else if (name === "tell_agent") {
-    to = "message";
-    keys = ["Message"];
+    changed = applyStringAlias(copy, propRecord, "message", ["Message"]) || changed;
   } else if (/(?:^|_)enviar_mensagem$/.test(name)) {
-    to = "texto";
-    keys = ["mensagem"];
+    changed = applyStringAlias(copy, propRecord, "texto", ["mensagem"]) || changed;
   } else if (/(?:^|_)ver_conversa$/.test(name)) {
-    to = "apelido";
-    keys = ["pessoa"];
+    changed = applyStringAlias(copy, propRecord, "apelido", ["pessoa"]) || changed;
   }
 
-  if (!to || Object.hasOwn(input, to) || !Object.hasOwn(propRecord, to)) return input;
-  const from = keys.filter((k) => Object.hasOwn(input, k));
-  const aliasKey = from[0];
-  if (from.length !== 1 || !aliasKey || Object.hasOwn(propRecord, aliasKey)) return input;
-  const rawValue = input[aliasKey];
-  const value =
-    to === "issue" && typeof rawValue === "number" && Number.isSafeInteger(rawValue) && rawValue > 0
-      ? String(rawValue)
-      : rawValue;
-  if (typeof value !== "string" || !value.trim()) return input;
-  const copy: Args = { ...input, [to]: value };
-  delete copy[aliasKey];
-  return copy;
+  return changed ? copy : input;
 }
 
 export function corvusCodexSlots(
@@ -246,6 +301,12 @@ export function corvusWrapUpNudge(turnsLeft: number): string {
     `Turn budget notice (${turnsLeft} turn(s) remaining before wrap-up). ` +
     "Stop opening new exploratory queries. Consolidate everything already verified, share any generated deliverable via upload_file or its artifact title (never raw local paths), and deliver your final answer now."
   );
+}
+
+export function corvusFinalWrapUpTriggerTurn(hard: number, background: boolean): number {
+  // Background routines that call `hand_off` spend 1 tool-use turn to deliver and 1 final text turn to close.
+  // Triggering at `hard - 2` leaves room for both instead of hitting `maxTurns` -> `stuck` right after `hand_off`.
+  return background ? Math.max(1, hard - 2) : Math.max(1, hard - 1);
 }
 
 export function corvusFinalWrapUpNudge(background = false): string {
