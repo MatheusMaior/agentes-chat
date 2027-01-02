@@ -935,9 +935,9 @@ describe("ask_agent", () => {
     await post("@dev how do we deploy to staging?");
     await drainOutbox(f.db, f.handlers);
 
-    // Its last message is its answer and nothing wakes it there again: it does the rest now (ADR 0095).
+    // Both the posted turn-1 reply and the kept turn-2 answer from this run are preserved in the consultation answer.
     expect(infraCalls).toBe(2);
-    expect(await consultations()).toMatchObject([{ status: "answered", answer: kept }]);
+    expect(await consultations()).toMatchObject([{ status: "answered", answer: `${promised}\n\n${kept}` }]);
     const judged = (f.context.judge as unknown as { calls: { kind: string; agentId?: string }[] }).calls;
     // Read again after the nudge: the kept answer is done (ADR 0097).
     expect(judged.filter((j) => j.kind === "follow_through" && j.agentId === infra.id)).toHaveLength(2);

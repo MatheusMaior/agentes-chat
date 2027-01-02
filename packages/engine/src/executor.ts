@@ -9742,15 +9742,20 @@ async function executeRunInner(
         // read that draft.
         const blind = decision.rule === "untried" && !t.executedCalls && !decision.judgeError && !run.workId;
         const holdUntried = decision.rule === "untried" && (betweenAgents || Boolean(callAsk) || blind);
+        const holdUnreached = decision.rule === "unreached" && (betweenAgents || Boolean(callAsk));
         const shown =
-          (decision.rule === "untried" || decision.rule === "promise" || decision.rule === "uncalled") &&
+          (decision.rule === "untried" ||
+            decision.rule === "promise" ||
+            decision.rule === "uncalled" ||
+            decision.rule === "unreached") &&
           !holdUntried &&
+          !holdUnreached &&
           !betweenAgents &&
           !callAsk &&
           !run.workId;
         // A reply beside a return of its own waits for the work it goes on with now (`RETURN_MEANWHILE_NUDGE`); held
         // again later with what that work added, it keeps its mark (`heldMeanwhile`).
-        if (holdUntried || decision.rule === "meanwhile") {
+        if (holdUntried || holdUnreached || decision.rule === "meanwhile") {
           t.held = text;
           if (blind) t.heldBlind = true;
           else delete t.heldBlind;
@@ -9761,7 +9766,7 @@ async function executeRunInner(
           // A call it owes is told whole: "that reply already gives them what they asked" is how it was missed.
           shown && decision.rule !== "uncalled"
             ? shownNudge(decision.nudge)
-            : decision.rule === "untried" && !decision.judgeError
+            : (decision.rule === "untried" && !decision.judgeError) || holdUnreached
               ? heldNudge(decision.nudge)
               : decision.nudge,
           t.system,
@@ -9770,6 +9775,8 @@ async function executeRunInner(
         if (plan.kind !== "model") nextPrompt = nudge;
         // Nothing to post first: it simply goes on. A give-up judged untried in an agents' DM, or before any call,
         // isn't posted either: it would send its reader after something the next turn may do itself.
+        // An unreached mention in an agents' DM or a call is also held so a short turn-2 clarification ("nothing
+        // pending, see above") never replaces a complete draft already written in turn 1.
         // Nor a secret asked in the chat (ADR 0109 addendum).
         // Nor a result it claims that no call produced (ADR 0167), nor an ask to approve what nobody here can see.
         // Nor a reply naming its tools to a person, nor one citing files on its computer, which nobody else can open,
@@ -9782,6 +9789,7 @@ async function executeRunInner(
           decision.rule === "decision" ||
           decision.rule === "answer" ||
           holdUntried ||
+          holdUnreached ||
           decision.rule === "meanwhile" ||
           decision.rule === "secret" ||
           decision.rule === "unbacked" ||

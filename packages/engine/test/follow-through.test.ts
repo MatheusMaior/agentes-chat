@@ -1177,7 +1177,7 @@ describe("between agents (ADR 0095)", () => {
     expect(infraJudged(fx)).toHaveLength(2);
     expect(dmNudges(fx)).toHaveLength(1);
     expect(await fx.db.select().from(schema.agentConsultations)).toMatchObject([
-      { status: "answered", answer: "Fila limpa: 0 jobs pendentes." },
+      { status: "answered", answer: "Vou limpar a fila e te digo.\n\nFila limpa: 0 jobs pendentes." },
     ]);
 
     // A note from before notes were rows: its run owes no answer, and isn't read.

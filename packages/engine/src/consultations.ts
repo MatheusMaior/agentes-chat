@@ -1752,6 +1752,38 @@ async function answerApart(db: Database, run: { id: string; orgId: string }, row
 }
 
 /**
+ * Collects all non-deleted, non-notice reply messages posted by a run in its own conversation, in chronological order.
+ * A run that continued across turns (e.g. a keep branch, steering, or a held reply beside a closing line) may publish
+ * more than one message while `agent_runs.reply_message_id` only points to the last one; keeping all of them prevents
+ * earlier substance from being truncated when settling consultations.
+ */
+async function runReplies(
+  db: Database,
+  run: { id: string; orgId: string },
+  ending: { channelId: string; agentId: string; replyMessageId: string | null; reply: string | null },
+): Promise<string | null> {
+  const posted = await db
+    .select({ id: messages.id, body: messages.body })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, run.orgId),
+        eq(messages.channelId, ending.channelId),
+        eq(messages.agentRunId, run.id),
+        eq(messages.authorAgentId, ending.agentId),
+        isNull(messages.deletedAt),
+        sql`${messages.meta}->'notice' is null`,
+      ),
+    )
+    .orderBy(asc(messages.createdAt), asc(messages.id));
+  const parts = posted.map((m) => m.body.trim()).filter(Boolean);
+  if (ending.replyMessageId && ending.reply?.trim() && !posted.some((m) => m.id === ending.replyMessageId)) {
+    parts.push(ending.reply.trim());
+  }
+  return parts.length > 0 ? parts.join("\n\n") : null;
+}
+
+/**
  * Closes what a run in an agents' DM owes now that it ended (ADR 0095), only what it read: a question or note still
  * unread in its inbox goes to the run that answers it (`handOn`). Done: once nothing it asked or handed on is out,
  * each with its reply, then what came back (`handBack`); a note's bare acknowledgement (the judge reads nothing in it
@@ -1765,7 +1797,13 @@ async function settleOwed(
 ): Promise<AgentConsultationRow[] | null> {
   const owed = async () => {
     const [ending] = await deps.db
-      .select({ pending: agentRuns.pendingMessageIds, reply: messages.body })
+      .select({
+        pending: agentRuns.pendingMessageIds,
+        channelId: agentRuns.channelId,
+        agentId: agentRuns.agentId,
+        replyMessageId: agentRuns.replyMessageId,
+        reply: messages.body,
+      })
       .from(agentRuns)
       .leftJoin(messages, and(eq(messages.orgId, agentRuns.orgId), eq(messages.id, agentRuns.replyMessageId)))
       .where(eq(agentRuns.id, run.id));
@@ -1779,7 +1817,8 @@ async function settleOwed(
           eq(agentConsultations.status, "open"),
         ),
       );
-    return { rows: rows.filter((r) => !ending?.pending.includes(r.messageId)), reply: ending?.reply?.trim() || null };
+    const reply = ending ? await runReplies(deps.db, run, ending) : null;
+    return { rows: rows.filter((r) => !ending?.pending.includes(r.messageId)), reply };
   };
   const read = await owed();
   const apart = await answerApart(deps.db, run, read.rows);
