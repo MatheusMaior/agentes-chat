@@ -142,14 +142,45 @@ const plainName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "")
 const OURS_MISSPELT = new Set([CODEX_MCP_SERVER, ...CODEX_MCP_SERVER.split("_")].map(plainName));
 
 /**
- * A `call_mcp_tool` the model wrote wrong: no server named, or ours misspelt. The CLI, whose one server is ours,
- * reports the step (`ACTIVE`), refuses the call (`ERROR`: "missing property 'ServerName'", "not enabled for server …")
- * and the model writes it again (seen on 1.5.14 and 1.6.4). In any other state it was answered, by nobody we can name.
+ * A `call_mcp_tool` the model wrote wrong: no server named, no tool named (e.g. placing the tool name in `ServerName`
+ * and omitting `ToolName`), or ours misspelt. The CLI, whose one server is ours, reports the step (`ACTIVE`), refuses
+ * the call (`ERROR`: "missing property 'ServerName'", "missing property 'ToolName'", "not enabled for server …") and
+ * the model writes it again (seen on 1.5.14, 1.6.4 and 1.6.7). In any other state it was answered, by nobody we can
+ * name.
  */
 function refusedAgyCall(name: unknown, info: Record<string, unknown> | null, state: unknown): boolean {
   if (name !== "call_mcp_tool" || (state !== "ACTIVE" && state !== "ERROR")) return false;
-  const server = isRecord(info?.parameters) ? info.parameters.ServerName : undefined;
-  return typeof server !== "string" || !server.trim() || OURS_MISSPELT.has(plainName(server));
+  const params = isRecord(info?.parameters) ? info.parameters : undefined;
+  const server = params?.ServerName;
+  const tool = params?.ToolName;
+  return (
+    typeof server !== "string" ||
+    !server.trim() ||
+    typeof tool !== "string" ||
+    !tool.trim() ||
+    OURS_MISSPELT.has(plainName(server))
+  );
+}
+
+/** Safe structural metadata for a `tools_not_locked` breach (keys and state only, never parameter values or outputs). */
+export function antigravityBreachMeta(ev: Record<string, unknown>): Record<string, unknown> {
+  const step = isRecord(ev.step_update) ? ev.step_update : null;
+  const info = step && isRecord(step.tool_info) ? step.tool_info : null;
+  const params = info && isRecord(info.parameters) ? info.parameters : null;
+  return {
+    event: typeof ev.event === "string" ? ev.event : typeof ev.event,
+    ...(step
+      ? {
+          ...(typeof step.state === "string" ? { state: step.state } : {}),
+          ...(typeof step.step_index === "number" ? { step_index: step.step_index } : {}),
+          ...(typeof step.step_type === "string" ? { step_type: step.step_type } : {}),
+          ...(typeof step.tool_name === "string" ? { tool_name: step.tool_name } : {}),
+          step_keys: Object.keys(step).sort(),
+        }
+      : {}),
+    ...(info ? { tool_info_keys: Object.keys(info).sort() } : {}),
+    ...(params ? { parameter_keys: Object.keys(params).sort() } : {}),
+  };
 }
 
 /** The tool a step used, as the error says it: a `call_mcp_tool` with the server and the tool it named. */
@@ -462,6 +493,9 @@ export async function runAntigravityTurn(input: AntigravityTurnInput, opts: Anti
       if (input.chat) {
         breach = antigravityChatBreach(ev, sawInit, !input.spoken);
         if (breach) {
+          console.error(
+            `[antigravity] tools_not_locked run=${input.runId} ${JSON.stringify(antigravityBreachMeta(ev))}`,
+          );
           killTree(child, "SIGKILL");
           return;
         }
