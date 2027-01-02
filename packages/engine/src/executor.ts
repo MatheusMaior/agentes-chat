@@ -340,6 +340,7 @@ import {
   corvusEmptyReasoningNudge,
   corvusEmptyReplyRetries,
   corvusFinalWrapUpNudge,
+  corvusFinalWrapUpTriggerTurn,
   corvusIsPriorityRoutineName,
   corvusPriorityWebhookRoutines,
   corvusSteeringCutoffTurns,
@@ -7483,7 +7484,25 @@ async function executeRunInner(
       // with its record, as it would have without the question.
       if (transcript.scriptAsked && run.turns >= (transcript.scriptAnswerEnds ?? maxTurns))
         return finishBackground(transcript.routineRecord ?? "");
-      if (run.turns >= maxTurns) return run.background ? fail(STUCK_ERROR) : endStuck();
+      if (run.turns >= maxTurns) {
+        if (run.background) {
+          const routine = await routineOfRun(db, run).catch(() => null);
+          if (routine?.routineRunId) {
+            const [rr] = await db
+              .select({ status: routineRuns.status })
+              .from(routineRuns)
+              .where(and(eq(routineRuns.id, routine.routineRunId), eq(routineRuns.orgId, run.orgId)))
+              .limit(1);
+            if (rr?.status === "reported") {
+              await addRunStep(db, run, "context", {
+                corvusWrapUpCompletedAfterHandOff: { turns: run.turns, maxTurns },
+              }).catch(() => {});
+              return finishBackground(transcript.routineRecord ?? "");
+            }
+          }
+        }
+        return run.background ? fail(STUCK_ERROR) : endStuck();
+      }
       // A turn taken over reads what waits as it goes (`live`), or the next turn does.
       const allowSteering = !taking && (interruptedBySteer || run.turns < corvusSteeringCutoff);
       interruptedBySteer = false;
@@ -7574,7 +7593,10 @@ async function executeRunInner(
               corvusWrapUp: { turn: run.turns, soft: corvusWrapUp.soft, hard: corvusHard },
             }),
           );
-        } else if (run.turns >= corvusHard - 1 && !transcript.corvusFinalWrapUpWarned) {
+        } else if (
+          run.turns >= corvusFinalWrapUpTriggerTurn(corvusHard, run.background) &&
+          !transcript.corvusFinalWrapUpWarned
+        ) {
           transcript.corvusFinalWrapUpWarned = true;
           appendUserText(transcript, corvusFinalWrapUpNudge(run.background));
           await saveTranscript(db, transcript);

@@ -509,3 +509,91 @@ describe("end_routine", () => {
     expect((await routineRow(f, once.id)).pausedReason).toBeNull();
   });
 });
+
+describe("corvus background turn wrap-up after hand_off", () => {
+  const savedFork = process.env.CORVUS_ERP_FORK;
+  const savedSoft = process.env.CORVUS_WRAPUP_BG_SOFT;
+  const savedWrap = process.env.CORVUS_TURN_WRAPUP;
+
+  afterEach(() => {
+    if (savedFork === undefined) delete process.env.CORVUS_ERP_FORK;
+    else process.env.CORVUS_ERP_FORK = savedFork;
+    if (savedSoft === undefined) delete process.env.CORVUS_WRAPUP_BG_SOFT;
+    else process.env.CORVUS_WRAPUP_BG_SOFT = savedSoft;
+    if (savedWrap === undefined) delete process.env.CORVUS_TURN_WRAPUP;
+    else process.env.CORVUS_TURN_WRAPUP = savedWrap;
+  });
+
+  const stepWord = (n: number) => String(n).replace(/\d/g, (d) => "abcdefghij"[Number(d)] ?? "");
+  const probeToolSource = () => ({
+    name: "probe",
+    tools: async () => [
+      {
+        name: "check_item",
+        description: "Check item",
+        scope: "context:read" as const,
+        inputSchema: { type: "object", properties: { item: { type: "string" } } },
+        execute: async (args: Record<string, unknown>) => ({ content: `Checked ${String(args.item)}` }),
+      },
+    ],
+  });
+
+  test("a background routine that calls hand_off on the hard cap turn finishes done (not stuck) without duplicating the report", async () => {
+    process.env.CORVUS_ERP_FORK = "1";
+    process.env.CORVUS_WRAPUP_BG_SOFT = "5"; // soft=5, hard=10
+    delete process.env.CORVUS_TURN_WRAPUP;
+
+    let turn = 0;
+    f = await setup({
+      handOff: true,
+      toolSources: [probeToolSource()],
+      reply: (req) => {
+        if (!isRoutine(req)) return { chunks: ["Ok."] };
+        turn += 1;
+        if (turn < 10) {
+          return { chunks: [], toolUses: [{ name: "check_item", input: { item: `item-${stepWord(turn)}` } }] };
+        }
+        return { chunks: [], toolUses: [{ name: "hand_off", input: { message: "Relatório de ponto entregue." } }] };
+      },
+    });
+    const routine = await channelRoutine(f, { name: "Ponto do dia" });
+    const rr = await run(routine.id);
+
+    expect(turn).toBe(10);
+    // Final wrap-up notice fires at hard - 2 (after turn 8, visible on turn 9).
+    const ninthPrompt = last(f.provider.calls[8]!.request);
+    expect(ninthPrompt).toContain("Final turn before wrap-up");
+    const runRow = await agentRunRow(f, rr.agentRunId);
+    expect(runRow).toMatchObject({ status: "done", error: null });
+    const [rrRow] = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.id, rr.id));
+    expect(rrRow?.status).toBe("reported");
+    expect((await messagesIn(f, f.general.id)).map((m) => m.body)).toEqual(["Relatório de ponto entregue."]);
+  });
+
+  test("a background routine that hits the hard cap without calling hand_off still fails as stuck", async () => {
+    process.env.CORVUS_ERP_FORK = "1";
+    process.env.CORVUS_WRAPUP_BG_SOFT = "5"; // soft=5, hard=10
+    delete process.env.CORVUS_TURN_WRAPUP;
+
+    let turn = 0;
+    f = await setup({
+      handOff: true,
+      toolSources: [probeToolSource()],
+      reply: (req) => {
+        if (!isRoutine(req)) return { chunks: ["Ok."] };
+        turn += 1;
+        return { chunks: [], toolUses: [{ name: "check_item", input: { item: `item-${stepWord(turn)}` } }] };
+      },
+    });
+    const routine = await channelRoutine(f, { name: "Ponto sem entrega" });
+    const rr = await run(routine.id);
+
+    expect(turn).toBe(10);
+    const runRow = await agentRunRow(f, rr.agentRunId);
+    expect(runRow.status).toBe("failed");
+    expect(runRow.error).toBe("stuck");
+    const [rrRow] = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.id, rr.id));
+    expect(rrRow?.status).toBe("failed");
+    expect(await messagesIn(f, f.general.id)).toEqual([]);
+  });
+});

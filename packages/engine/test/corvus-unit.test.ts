@@ -10,6 +10,7 @@ import {
   corvusEmptyReasoningNudge,
   corvusEmptyReplyRetries,
   corvusFinalWrapUpNudge,
+  corvusFinalWrapUpTriggerTurn,
   corvusIsPriorityRoutineName,
   corvusLearnDelayMs,
   corvusMemoryBudgetChars,
@@ -105,6 +106,51 @@ describe("normalizeCorvusToolInput", () => {
     expect(normalizeCorvusToolInput("atendimento_ver_conversa", waSchema, { pessoa: "Carol" })).toEqual({
       apelido: "Carol",
     });
+
+    const readConvSchema = {
+      properties: {
+        message: { type: "string" },
+        channel: { type: "string" },
+        thread_id: { type: "string" },
+      },
+    };
+    const uuid = "01a2d3bc-686d-71eb-91bb-f6c252cf993e";
+    expect(normalizeCorvusToolInput("read_conversation", readConvSchema, { channel_id: uuid })).toEqual({
+      thread_id: uuid,
+    });
+    expect(normalizeCorvusToolInput("read_conversation", readConvSchema, { channel_id: "fabrica-de-bots" })).toEqual({
+      channel: "fabrica-de-bots",
+    });
+    // Preserves already-valid call untouched
+    const validReadConv = { channel: "factory", limit: 10 };
+    expect(normalizeCorvusToolInput("read_conversation", readConvSchema, validReadConv)).toBe(validReadConv);
+
+    expect(
+      normalizeCorvusToolInput("erp_gerente_ver_funcao", { properties: { nome: { type: "string" } } }, { funcao: "baixarTitulo" }),
+    ).toEqual({ nome: "baixarTitulo" });
+    expect(
+      normalizeCorvusToolInput("erp_gerente_ver_tabela", { properties: { nome: { type: "string" } } }, { tabela: "bot_acoes" }),
+    ).toEqual({ nome: "bot_acoes" });
+    expect(
+      normalizeCorvusToolInput("erp_gerente_buscar", { properties: { busca: { type: "string" } } }, { consulta: "ponto" }),
+    ).toEqual({ busca: "ponto" });
+    expect(
+      normalizeCorvusToolInput(
+        "comment_issue",
+        { properties: { issue: { type: "string" }, text: { type: "string" } } },
+        { issue: 1787, body: "Conferido" },
+      ),
+    ).toEqual({ issue: "1787", text: "Conferido" });
+    expect(
+      normalizeCorvusToolInput(
+        "create_issue",
+        { properties: { title: { type: "string" }, criteria: { type: "array" } } },
+        { title: "Teste", acceptance_criteria: ["Critério 1"] },
+      ),
+    ).toEqual({ title: "Teste", criteria: ["Critério 1"] });
+    expect(
+      normalizeCorvusToolInput("expand", { properties: { item_id: { type: "string" } } }, { message: "msg-123" }),
+    ).toEqual({ item_id: "msg-123" });
   });
 });
 
@@ -359,6 +405,8 @@ describe("Corvus Onda 2A orchestration helpers", () => {
     expect(corvusWrapUpNudge(3)).not.toContain("exact saved file names/paths");
     expect(corvusFinalWrapUpNudge(false)).toContain("Final turn before wrap-up");
     expect(corvusFinalWrapUpNudge(true)).toContain("hand_off");
+    expect(corvusFinalWrapUpTriggerTurn(40, true)).toBe(38);
+    expect(corvusFinalWrapUpTriggerTurn(40, false)).toBe(39);
   });
 
   test("corvusSteeringCutoffTurns, corvusEmptyReplyRetries, corvusLearnDelayMs, corvusMemoryBudgetChars and priority routine names", () => {
