@@ -157,13 +157,15 @@ export function createSpeechSettings(deps: {
       const credentials = { apiKey: apiKey?.trim() || undefined, baseUrl: baseUrl?.trim() || undefined, model };
       const engine = createSpeechEngine(provider, credentials, { fetch: deps.fetch });
       if (!engine) throw invalid("This provider needs its key or address.");
-      // A second of silence: a provider that refuses the key says so here, and it is never kept.
+      // A second of silence: the provider is saved only when the probe succeeds.
       try {
         await engine.file({ audio: silentWav(), contentType: "audio/wav", language: "pt", terms: [] });
       } catch (error) {
         const reason = error instanceof SpeechError ? error.reason : "busy";
         if (reason === "auth") throw invalid("The provider didn't accept this key.");
         if (provider === "local") throw invalid("Couldn't reach this server.");
+        if (reason === "refused") throw invalid("Couldn't verify this key with the provider.");
+        throw invalid("Couldn't reach this provider to verify the key.");
       }
       const hint = provider === "local" ? (credentials.baseUrl ?? "") : (credentials.apiKey ?? "").slice(-4);
       const values = {
