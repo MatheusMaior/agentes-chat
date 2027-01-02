@@ -15,6 +15,7 @@ import {
   enqueue,
   failJob,
   heldByMemory,
+  KIND_MAX_CONCURRENCY,
   LANE_SLOW_FOR_MS,
   laneAlarm,
   laneLimits,
@@ -1340,4 +1341,30 @@ test("a claim reads what is due in the order of its indexes, which clears finish
   expect(plan).toContain("Index Scan using outbox_due_idx");
   expect(plan).toContain("Index Scan using outbox_leased_idx");
   expect(plan).not.toContain("Bitmap");
+});
+
+test("KIND_MAX_CONCURRENCY caps agent_quality.week across workers without delaying other quick or long kinds", async () => {
+  const cap = KIND_MAX_CONCURRENCY["agent_quality.week"] ?? 2;
+  for (let i = 0; i < 23; i++) await enqueue(db, job("agent_quality.week", { payload: { i } }));
+  await enqueue(db, job("message.posted", { payload: { i: 1 } }));
+  await enqueue(db, job("agent_run.execute", { payload: { i: 1 } }));
+
+  const first = await claimJobs(db, { workerId: "w1", batchSize: 10 });
+  expect(first.filter((j) => j.kind === "agent_quality.week")).toHaveLength(cap);
+  expect(first.filter((j) => j.kind === "agent_quality.week").every((j) => j.long)).toBe(true);
+  expect(first.filter((j) => j.kind === "message.posted")).toHaveLength(1);
+  expect(first.filter((j) => j.kind === "agent_run.execute")).toHaveLength(1);
+
+  // While `cap` agent_quality.week jobs are processing, another worker claims zero of them but still claims other kinds.
+  await enqueue(db, job("message.posted", { payload: { i: 2 } }));
+  await enqueue(db, job("agent_run.execute", { payload: { i: 2 } }));
+  const second = await claimJobs(db, { workerId: "w2", batchSize: 10 });
+  expect(second.filter((j) => j.kind === "agent_quality.week")).toHaveLength(0);
+  expect(second.map((j) => j.kind).sort()).toEqual(["agent_run.execute", "message.posted"]);
+
+  // Completing one opens exactly one slot for the next agent_quality.week job.
+  const firstQuality = first.find((j) => j.kind === "agent_quality.week") as OutboxJob;
+  expect(await completeJob(db, firstQuality)).toBe(true);
+  const third = await claimJobs(db, { workerId: "w2", batchSize: 10 });
+  expect(third.map((j) => j.kind)).toEqual(["agent_quality.week"]);
 });

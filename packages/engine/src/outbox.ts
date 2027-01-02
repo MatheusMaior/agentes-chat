@@ -168,6 +168,7 @@ export const LONG_JOB_KINDS = [
   "team_week.post",
   "team_day.post",
   "team_watch.check",
+  "agent_quality.week",
   // A model call each, the weekly one queued for every workspace at once (`right-hand-rules.ts`).
   "right_hand.rule_spread",
   "right_hand.instruction_conflicts",
@@ -192,6 +193,15 @@ export const LONG_JOB_KINDS = [
 ];
 
 const longJobSql = inArray(outbox.kind, LONG_JOB_KINDS);
+
+/**
+ * Maximum number of concurrently running jobs per kind across all workers.
+ * Keeps heavy weekly sweeps from saturating DB connections or CPU on bursts and simultaneous retries
+ * without blocking or delaying other job kinds.
+ */
+export const KIND_MAX_CONCURRENCY: Record<string, number> = {
+  "agent_quality.week": 2,
+};
 
 /**
  * Kinds only a process serving the app runs (`SERVER_ROLE=all`), never a worker: a push waits while its person has the
@@ -367,6 +377,15 @@ function claimWhere(
       ? sql`true`
       : sql`(coalesce(b.n, 0) + c.nth <= ${cap}
           or (select count(*) from (select key from busy union select key from cands) k) = 1)`;
+  const kindCaps = Object.entries(KIND_MAX_CONCURRENCY);
+  const limitedKinds = kindCaps.map(([k]) => k);
+  const kindCapSql =
+    kindCaps.length > 0
+      ? sql`case ${outbox.kind} ${sql.join(
+          kindCaps.map(([k, max]) => sql`when ${k} then ${max}::int`),
+          sql` `,
+        )} end`
+      : sql`null::int`;
   return db
     .update(outbox)
     .set({
@@ -381,11 +400,25 @@ function claimWhere(
           select ${turnKey} as key, count(*)::int as n from ${outbox}
           where ${outbox.status} = 'processing' and ${outbox.lockedUntil} >= ${at} and ${filter}
           group by 1
-        ), cands as materialized (
+        ), busy_kind as materialized (
+          select ${outbox.kind} as kind, count(*)::int as n from ${outbox}
+          where ${outbox.status} = 'processing' and ${outbox.lockedUntil} >= ${at}
+            and ${limitedKinds.length > 0 ? inArray(outbox.kind, limitedKinds) : sql`false`}
+          group by 1
+        ), eligible as materialized (
           select * from (
             select ${outbox.id} as id, ${turnKey} as key, ${outbox.nextAttemptAt} as due_at,
-              row_number() over (partition by ${turnKey} order by ${outbox.nextAttemptAt}, ${outbox.id}) as nth
-            from ${dueJobs} where ${mine}
+              ${kindCapSql} as kind_cap,
+              coalesce(bk.n, 0) as kind_busy,
+              row_number() over (partition by ${outbox.kind} order by ${outbox.nextAttemptAt}, ${outbox.id}) as kind_nth
+            from ${dueJobs} left join busy_kind bk on bk.kind = ${outbox.kind}
+            where ${mine}
+          ) e where e.kind_cap is null or e.kind_busy + e.kind_nth <= e.kind_cap
+        ), cands as materialized (
+          select * from (
+            select e.id, e.key, e.due_at,
+              row_number() over (partition by e.key order by e.due_at, e.id) as nth
+            from eligible e
           ) c where c.nth <= ${room}
         ), turns as materialized (
           select id, due_at, turn from (

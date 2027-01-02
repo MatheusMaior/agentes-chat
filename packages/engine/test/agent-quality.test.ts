@@ -2,15 +2,20 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
 import {
   AGENT_QUALITY_JOB,
+  AGENT_QUALITY_STAGGER_MS,
   actOnTeamWeek,
   agentPerformance,
+  createOutboxPump,
+  enqueue,
   enqueueAgentQuality,
   insertMessage,
+  KIND_MAX_CONCURRENCY,
   measureAgentQuality,
   postTeamWeek,
   type QualityNumbers,
   qualityFlag,
   qualityWeekOf,
+  qualityWeeks,
   RIGHT_HAND,
   teamWeekCardOf,
 } from "../src";
@@ -189,5 +194,170 @@ describe("the weekly pass", () => {
     expect(perf.week).toMatchObject({ runs: 5, redoAsks: 4 });
     expect(perf.usual.redo).toBe(1);
     expect(perf.flag?.measure).toBe("redo");
+  });
+
+  test("staggers 23 agents, caps concurrency across retries without duplicating/losing results or delaying other work", async () => {
+    f = await setup();
+    const now = new Date();
+    const week = qualityWeekOf(now);
+    const end = new Date(`${week}T00:00:00Z`);
+    const runAt = new Date(end.getTime() - DAY);
+
+    // Seed 23 active agents (f.agent + 22 additional) with work in the measured week.
+    const extraAgents = await f.db
+      .insert(schema.agents)
+      .values(
+        Array.from({ length: 22 }, (_, i) => ({
+          orgId: f.org.id,
+          name: `Agent ${i + 2}`,
+          handle: `agent-${i + 2}`,
+          model: f.agent.model,
+        })),
+      )
+      .returning();
+    const allAgents = [f.agent, ...extraAgents];
+    expect(allAgents).toHaveLength(23);
+
+    await f.db.insert(schema.agentRuns).values(
+      allAgents.map((a) => ({
+        orgId: f.org.id,
+        agentId: a.id,
+        channelId: f.general.id,
+        threadRootId: crypto.randomUUID(),
+        triggerMessageId: crypto.randomUUID(),
+        trigger: "mention" as const,
+        hop: 1,
+        status: "done" as const,
+        createdAt: runAt,
+        finishedAt: new Date(runAt.getTime() + 10_000),
+      })),
+    );
+
+    // Enqueueing schedules all 23 agents with staggered nextAttemptAt and is idempotent on repeat ticks.
+    expect(await enqueueAgentQuality(f.db, now)).toBe(23);
+    expect(await enqueueAgentQuality(f.db, now)).toBe(0);
+
+    const queued = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, AGENT_QUALITY_JOB));
+    expect(queued).toHaveLength(23);
+    const times = queued.map((j) => j.nextAttemptAt.getTime()).sort((a, b) => a - b);
+    expect(times[0]).toBe(now.getTime());
+    expect(times[22]).toBe(now.getTime() + 22 * AGENT_QUALITY_STAGGER_MS);
+    for (let i = 1; i < times.length; i++) {
+      expect((times[i] ?? 0) - (times[i - 1] ?? 0)).toBe(AGENT_QUALITY_STAGGER_MS);
+    }
+
+    // Force all 23 jobs due now (simulating burst/simultaneous retries) and fail the first attempt of 11 of them.
+    const dueNow = new Date(now.getTime() - 1_000);
+    await f.db.update(schema.outbox).set({ nextAttemptAt: dueNow }).where(eq(schema.outbox.kind, AGENT_QUALITY_JOB));
+
+    const cap = KIND_MAX_CONCURRENCY[AGENT_QUALITY_JOB] ?? 2;
+    let liveQuality = 0;
+    let peakQuality = 0;
+    const failedOnce = new Set<string>();
+    const otherDone: string[] = [];
+
+    const pump = createOutboxPump(
+      f.db,
+      {
+        [AGENT_QUALITY_JOB]: async (job) => {
+          liveQuality++;
+          peakQuality = Math.max(peakQuality, liveQuality);
+          try {
+            await Bun.sleep(15);
+            const agentId = String(job.payload.agentId ?? "");
+            if (job.attempts === 1 && !failedOnce.has(agentId) && failedOnce.size < 11) {
+              failedOnce.add(agentId);
+              throw Object.assign(new Error("transient timeout"), { retryable: true });
+            }
+            await measureAgentQuality(f.db, f.org.id, job.payload);
+          } finally {
+            liveQuality--;
+          }
+        },
+        "message.posted": async (job) => {
+          otherDone.push(`quick:${job.payload.n}`);
+        },
+        "agent_run.execute": async (job) => {
+          otherDone.push(`long:${job.payload.n}`);
+        },
+      },
+      { workerId: "w-quality", maxInFlight: 12, quickSlots: 4 },
+    );
+
+    // Enqueue other quick and long jobs alongside the 23 due agent_quality.week jobs.
+    await enqueue(f.db, { orgId: f.org.id, kind: "message.posted", payload: { n: 1 }, runAt: dueNow });
+    await enqueue(f.db, { orgId: f.org.id, kind: "agent_run.execute", payload: { n: 1 }, runAt: dueNow });
+
+    // First pump claims both non-quality jobs immediately plus at most `cap` quality jobs.
+    const firstClaimed = await pump.pump();
+    expect(firstClaimed).toBe(2 + cap);
+    await pump.idle();
+    expect(otherDone.sort()).toEqual(["long:1", "quick:1"]);
+
+    // Drain remaining quality jobs and retries (fast-forwarding retry backoff).
+    let safety = 0;
+    while (safety++ < 60) {
+      await f.db
+        .update(schema.outbox)
+        .set({ nextAttemptAt: new Date(Date.now() - 1000) })
+        .where(and(eq(schema.outbox.kind, AGENT_QUALITY_JOB), eq(schema.outbox.status, "pending")));
+      const started = await pump.pump();
+      await pump.idle();
+      if (started === 0) break;
+    }
+
+    expect(peakQuality).toBeLessThanOrEqual(cap);
+    expect(failedOnce.size).toBe(11);
+
+    const results = await f.db.select().from(schema.agentQualityWeeks);
+    expect(results).toHaveLength(23);
+    expect(new Set(results.map((r) => r.agentId)).size).toBe(23);
+    const outboxRows = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, AGENT_QUALITY_JOB));
+    expect(outboxRows.every((r) => r.status === "done")).toBe(true);
+  }, 30_000);
+
+  test("preserves 12-language REDO detection and ignores agent replies containing REDO words", async () => {
+    f = await setup();
+    const now = new Date();
+    const end = new Date(`${qualityWeekOf(now)}T00:00:00Z`);
+    const samples = [
+      "Please redo this", // EN
+      "Pode refazer de novo", // PT
+      "Hazlo otra vez por favor", // ES
+      "Peux-tu refaire cela ?", // FR
+      "Bitte nochmal machen", // DE
+      "Puoi rifare questo?", // IT
+      "Doe het opnieuw", // NL
+      "Zrób to jeszcze raz", // PL
+      "Пожалуйста, переделай это", // RU
+      "Bunu tekrar yap lütfen", // TR
+      "Tolong ulangi lagi", // ID
+      "もう一度やり直してください", // JA/CJK
+    ];
+
+    for (let i = 0; i < samples.length; i++) {
+      const at = new Date(end.getTime() - 2 * DAY + i * 120_000);
+      await exchange(f, at, samples[i] as string);
+    }
+
+    // Agent message containing REDO words followed by a non-redo person reply must NOT be counted.
+    const noiseAt = new Date(end.getTime() - DAY);
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: "I can redo this or try again if needed. Refazer de novo.",
+      createdAt: noiseAt,
+    });
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "Looks good, thanks!",
+      createdAt: new Date(noiseAt.getTime() + 10_000),
+    });
+
+    const [currentWeek] = await qualityWeeks(f.db, f.org.id, f.agent.id, end, 1);
+    expect(currentWeek?.redoAsks).toBe(samples.length);
   });
 });
